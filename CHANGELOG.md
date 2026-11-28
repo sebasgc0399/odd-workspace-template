@@ -16,7 +16,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 ### Detalle técnico
 
 - **El diff de la unidad (I98)** va en `entrada/unidad/<repo>.diff`, contra la misma base del recibo anterior. `rescatar.py --costo` cuenta las líneas de `entrada/*.diff` sin bajar a subcarpetas, y el recibo guarda la huella del diff de los repos, así que ni el costo ni el recibo cambian. `tapar.py` le tapa los secretos en el paso 8. Si los rechequeados son toda la unidad, no se arma.
-- **`podar_revision.py <ticket> [--aplicar]` (I99)** poda solo las carpetas con la forma de una ronda (`CARPETA_RE`, de `recibo.py`). Sin `--aplicar` solo lista. Con `--aplicar`, primero los `git rm`, por tandas y con `--literal-pathspecs`, y después lo sin commitear: si falla un `git rm`, no se borró nada sin historial. Sale con 0, con 1 si falló un borrado y con 2 ante un error de uso.
+- **`podar_revision.py <ticket> [--aplicar]` (I99)** poda solo las carpetas con la forma de una ronda (`CARPETA_RE`, de `recibo.py`). Sin `--aplicar` solo lista. Con `--aplicar`, primero los `git rm`, por tandas y con `--literal-pathspecs`, y después lo que nunca se trackeó. Si falla un `git rm`, lo que nunca se trackeó no se borró; un archivo trackeado con cambios sin commitear de una tanda anterior sí pudo salir, y el mensaje cuenta cuántos se podaron. Sale con 0, con 1 si falló un borrado y con 2 ante un error de uso.
 
 ## 0.20.0
 

@@ -36,7 +36,7 @@ El origen son las ideas I98 e I99 del roadmap, que nacieron del repaso de lo que
 | T0 | todas | Este documento, su espejo en engram y R23 en el roadmap | inline | hecha | |
 | T1 | S1 | El revisor de diseño del rechequeo ve la unidad | un writer, en paralelo con T2 (motivo: superficies disjuntas, y el contexto del orquestador pasó el respaldo de la sesión larga) | hecha (L2) | `9d9a3fd` |
 | T2 | S2 | La poda de `revision/` al cerrar | un writer, en paralelo con T1 | hecha (L3) | `74398c3` |
-| T3 | S3 | El CHANGELOG, la versión y el verificador | docs inline; verificador delegado | versión lista (L4); verificador en curso | |
+| T3 | S3 | El CHANGELOG, la versión y el verificador | docs inline; verificador delegado | hecha (L4, L5): el bloqueante de S3 corregido | `11c8dd8` y la corrección |
 
 ## Log
 
@@ -90,3 +90,26 @@ El origen son las ideas I98 e I99 del roadmap, que nacieron del repaso de lo que
     - el roadmap da por hechas R23, I98 e I99, y la tabla de seguimientos suma los documentos de la R18 a la R22, que faltaban;
     - `huellas.py`, después del cambio de versión.
   - **Falta:** el verificador independiente sobre toda la feature, desde `f4a02c4`, el CI, y el ok del autor para publicar.
+- **L5** (2026-11-28) El verificador independiente, sobre `11c8dd8` contra `f4a02c4`.
+  - **Veredicto:** S1 y S2 PASS. S3 FAIL por un bloqueante de documentación.
+  - **S1:**
+    - los cuatro scripts dan el mismo sha256 que la base;
+    - en un rechequeo real, `lineas_diff` no cuenta `entrada/unidad/`, `tapar.py` le tapa los secretos y el recibo sale igual con la unidad y sin ella;
+    - el texto lleva al orquestador a armar bien el diff de la unidad y a dárselo solo a la corrida de diseño.
+  - **S2,** sobre un ticket real con tres rondas, un caso sombra, nombres con `[`, `]` y ñ, y 580 archivos en varias tandas:
+    - el ensayo no escribe nada;
+    - `--aplicar` borra exactamente lo listado;
+    - lo que queda está intacto, y lo commiteado se recupera de `HEAD`;
+    - con un `index.lock` sale con 1 sin tocar nada;
+    - `--check` y `--ultimo-costo` dan lo mismo después de podar.
+  - **B1.** `Doc/uso.md` decía que el rechequeo revisa «solo» los archivos que cambiaron, y desde S1 la corrida de diseño ve la unidad. Ahora lo dice.
+  - **Una advertencia que era una frase falsa, y se corrigió en la misma tanda.** El CHANGELOG, `Doc/diseno.md` y `references/poda.md` decían que, si falla un `git rm`, no se borró nada sin commitear. Con más de 100 archivos trackeados con cambios sin commitear, que salen con `git rm -f` en varias tandas, una tanda posterior puede fallar después de que las anteriores ya salieron. Ahora los tres dicen que lo que nunca se trackeó no se borró, que esos sí pudieron salir y que el mensaje cuenta cuántos. El usuario ya había dicho sí a borrarlos.
+  - **También en la tanda:** la viñeta del rechequeo (I23) de `Doc/diseno.md` ya no dice «solo», un espacio en `recibo.tests.py` y una coma de más en la fila de la R23 del roadmap.
+  - **La recomprobación, en el orquestador, limitada a lo corregido:** ninguna de las frases viejas queda en el repo; `recibo` 121/121, `podar_revision` 12/12, `registro` 8/8 y `memorias` 43/43.
+  - **Advertencias que quedan como seguimientos:**
+    - «no baja por junctions» vale desde Python 3.12 (`is_junction`);
+    - un archivo stageado y después borrado del disco sale contado como commiteado;
+    - la §9.1 del núcleo de `revisar` no dice la salvedad de cuándo no se arma la unidad (sí la dice `rechequeo.md`);
+    - el puntero del ítem 5 de `cerrar` no lleva «lee», porque el núcleo está a 1 byte de su tope.
+  - **El CI** dio verde en los 3 sistemas sobre `11c8dd8`. Falta el de la punta con la corrección.
+  - **Scratch del verificador:** `%TEMP%\tmp.UVfhc6hsVA`. Va a la limpieza del autor.

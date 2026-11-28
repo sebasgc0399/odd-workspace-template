@@ -1796,7 +1796,7 @@ def test_s1_en_un_rechequeo_solo_la_corrida_de_diseno_recibe_el_diff_de_la_unida
     assert "diff de la unidad" in cierre, "el anuncio del costo del rechequeo no dice que diseño lleva la unidad: %s" % cierre
 
 
-OPCION_RE =re.compile(r"(?<![\w-])--[a-z][a-z-]*")
+OPCION_RE = re.compile(r"(?<![\w-])--[a-z][a-z-]*")
 
 
 def opciones_de_recibo_en(texto):
