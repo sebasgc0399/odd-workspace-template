@@ -614,6 +614,19 @@ def test_cli_costo_cuenta_las_lineas_agregadas_y_quitadas_de_todos_los_diffs():
         assert (costo["modo"], costo["lineas_diff"]) == ("rapido", 8), costo
 
 
+def test_cli_costo_no_cuenta_el_diff_de_la_unidad_que_lleva_el_rechequeo_en_entrada_unidad():
+    with Temporal() as base:
+        rev = revision(base, carpeta="2026-11-18-rapido-2")
+        (rev / "entrada" / "unidad").mkdir()
+        (rev / "entrada" / "unidad" / "repo-a.diff").write_bytes((DIFF + DIFF_NUEVO).encode("utf-8"))
+        (rev / "entrada" / "unidad" / "repo-b.diff").write_bytes(DIFF_NUEVO.encode("utf-8"))
+        agente(base / "s", "a1", medida())
+        codigo, _, error = cli("--sesion", base / "s", "--destino", rev / "corridas", "--corrida", "c1=a1", "--costo")
+        assert (codigo, error) == (0, SIN_PRINCIPAL % (base / "s.jsonl")), (codigo, error)
+        costo = leer_json(rev / "corridas" / "costo.json")
+        assert (costo["modo"], costo["lineas_diff"]) == ("rapido", 4), "solo las líneas de entrada/*.diff: %s" % costo
+
+
 def test_cli_costo_suma_la_corrida_cortada_y_junta_los_rescates_por_agente():
     with Temporal() as base:
         rev = revision(base)

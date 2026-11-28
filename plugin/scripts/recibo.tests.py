@@ -1784,7 +1784,19 @@ def test_la_consolidacion_abre_con_el_rendimiento_y_el_recibo_completa_su_destin
     assert DESTINO in recibo and "`con-hallazgos` o `limpio`" in recibo, recibo
 
 
-OPCION_RE = re.compile(r"(?<![\w-])--[a-z][a-z-]*")
+UNIDAD_DEL_RECHEQUEO = "entrada/unidad/<repo>.diff"
+
+
+def test_s1_en_un_rechequeo_solo_la_corrida_de_diseno_recibe_el_diff_de_la_unidad_como_contexto():
+    assert UNIDAD_DEL_RECHEQUEO in texto_de_revisar("## 9."), "el rechequeo no dice dónde va el diff de la unidad"
+    prompt = [b for b in bloques_de_codigo(texto_de_revisar("## 4.")) if b.startswith("Revisa ")][0]
+    lineas = [l for l in prompt.split("\n") if l.startswith("- <solo diseño, rechequeo>")]
+    assert len(lineas) == 1 and "unidad/" in lineas[0] and "contexto" in lineas[0], lineas
+    cierre = seccion_de(SKILL_REVISAR.read_text(encoding="utf-8"), "## 9.")
+    assert "diff de la unidad" in cierre, "el anuncio del costo del rechequeo no dice que diseño lleva la unidad: %s" % cierre
+
+
+OPCION_RE =re.compile(r"(?<![\w-])--[a-z][a-z-]*")
 
 
 def opciones_de_recibo_en(texto):

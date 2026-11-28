@@ -329,6 +329,23 @@ def test_la_skill_revisar_tapa_la_entrada_y_la_consolidacion_antes_del_check():
     assert "/entrada/*.diff" in comandos[0] and "/consolidado.md" in comandos[0], comandos[0]
 
 
+def test_en_un_rechequeo_la_skill_tapa_tambien_el_diff_de_la_unidad_que_el_comodin_de_la_entrada_no_alcanza():
+    paso_8 = _seccion_8(SKILL_REVISAR.read_text(encoding="utf-8"))
+    textos = [(SKILL_REVISAR.parent / "references" / nombre).read_text(encoding="utf-8")
+              for nombre in sorted(set(REFERENCIA_RE.findall(paso_8)))]
+    comandos = [l for t in textos for l in t.split("\n") if 'python3 "<S>/tapar.py"' in l]
+    assert len(comandos) == 1 and "/entrada/unidad/*.diff" in comandos[0], comandos
+    with Temporal() as base:
+        entrada = base / "revision" / "2026-11-28-rapido-2" / "entrada"
+        cambio = escribir(entrada / "repo.diff", "+token = %s\n" % GITHUB)
+        unidad = escribir(entrada / "unidad" / "repo.diff", "+token = %s\n+clave = %s\n" % (GITHUB, AWS))
+        antes = unidad.read_bytes()
+        assert correr([entrada / "*.diff"]) == (0, linea(cambio, 1), "")
+        assert unidad.read_bytes() == antes, "control: el comodín de la entrada no alcanza la subcarpeta de la unidad"
+        assert correr([entrada / "*.diff", entrada / "unidad" / "*.diff"]) == (0, linea(cambio, 0) + linea(unidad, 2), "")
+        assert unidad.read_bytes() == b"+token = <GITHUB_TOKEN>\n+clave = <AWS_ACCESS_KEY_ID>\n", unidad.read_bytes()
+
+
 def test_la_cli_como_proceso_sale_con_su_codigo_y_escribe_utf8_aunque_la_consola_no_lo_sea():
     with Temporal() as base:
         ruta = escribir(base / "mañana.diff", "+%s\n" % GITHUB)
