@@ -59,7 +59,8 @@ Muestra, **antes de escribir nada**, todo lo que este cierre va a escribir, ya c
 2. **Los dos relojes** (paso 6): el valor y la fecha exactos de `Conocimiento`, y `Estado`, sin cambio o con su valor nuevo y por qué.
 3. **La entrada de la bitácora** (paso 6), con su texto y la foto de la entrega por repo, que miras antes con git de solo lectura.
 4. **Los enlaces que se arreglan** (paso 1): el de hoy y el que lo reemplaza, o que se saca. Se escriben en el paso 6, con los relojes.
-5. **El commit de cierre** (paso 9): los archivos del `git add` y el mensaje, marcando los que ya venían modificados: entran enteros, con los cambios que no son de este cierre.
+5. **La poda**: la salida del ensayo de `references/poda.md`.
+6. **El commit de cierre** (paso 9): los archivos del `git add` y el mensaje, marcando los que ya venían modificados: entran enteros, con los cambios que no son de este cierre.
 
 Después pide un sí explícito: sin sí, no se escribe nada. Si el usuario corrige una línea, ajusta la propuesta y vuelve a mostrarla.
 
@@ -94,17 +95,18 @@ Si el ticket usó un worktree («Worktree y rama»), lee «El worktree» en `ref
 
 ## 8. El conocimiento
 
-Después de editar los docs, corre `python3 "<S>/conocimiento.py"`, el nivel 1 de `/odd-ws:conocimiento` (el índice, los links, las anclas y el tope de líneas). Sale con 0 si está sano, con 1 si hay algún `FAIL` (corrígelo antes del commit), con 3 si solo hay deuda y con 2 por un error de entorno. El aviso «todo commiteado» es esperado aquí: el commit de cierre lo resuelve.
+Después de editar los docs, corre `python3 "<S>/conocimiento.py"`, el nivel 1 de `/odd-ws:conocimiento`. Sale con 0 si está sano, con 1 si hay algún `FAIL` (corrígelo antes del commit), con 3 si solo hay deuda y con 2 por un error de entorno. El aviso «todo commiteado» es esperado aquí: el commit de cierre lo resuelve.
 
 ## 9. El commit de cierre
 
 Un solo commit, **en la raíz de la instancia y nunca en los repos del equipo**, con el cierre y lo promovido, para que los docs no queden rezagados del ticket que los cambió.
 
-1. **Muestra el estado antes de commitear:** `git -c status.relativePaths=false status --short`.
-2. **`git add` explícito, nunca `-A`**, que barre la instancia entera con los tickets de otros y los cambios ajenos: solo lo que **este cierre** tocó, anclado a la raíz con `:/`, que vale desde cualquier profundidad: `git add -- ':/<ruta>' ':/<ruta>' …`.
-3. **Lo ajeno se saca del índice** con `git reset -q -- ':/<ruta>'`, y se avisa: lo stageado que el cierre no tocó (un ticket de otro, un archivo del ambiente local). Un archivo que ya venía modificado entra entero solo si estuvo en la propuesta, para que el sí lo cubra; si aparece recién aquí, sácalo y avísalo.
-4. Muestra el `status` otra vez, con lo stageado a la izquierda, y **commitea sin volver a preguntar**: el sí del paso 4 ya cubrió el commit, y en la raíz de la instancia el agente commitea sin pedir aprobación; solo con `"ask_before_commit": true` en `workspace.config.json`, pide el sí antes. Nunca hagas push. Un mensaje convencional: `git commit -m "chore(<id>): cierre e hidratación"`. Si el pre-commit de la instancia falla, muestra su salida y no lo saltees con `--no-verify`.
-5. **Si la entrega ya está** (`Estado` en `listo`), sácale la marca de ticket activo, que solo se quita si es la suya: `python3 "<S>/ticket.py" --desactivar <id>`. Si no, la marca se queda hasta «La entrega después del cierre».
+1. **La poda**, con su sí: `--aplicar`, como dice `references/poda.md`.
+2. **Muestra el estado antes de commitear:** `git -c status.relativePaths=false status --short`.
+3. **`git add` explícito, nunca `-A`**, que barre la instancia entera con los tickets de otros y los cambios ajenos: solo lo que **este cierre** tocó, anclado a la raíz con `:/`, que vale desde cualquier profundidad: `git add -- ':/<ruta>' ':/<ruta>' …`.
+4. **Lo ajeno se saca del índice** con `git reset -q -- ':/<ruta>'`, y se avisa: lo stageado que el cierre no tocó (un ticket de otro, un archivo del ambiente local). Un archivo que ya venía modificado entra entero solo si estuvo en la propuesta, para que el sí lo cubra; si aparece recién aquí, sácalo y avísalo.
+5. Muestra el `status` otra vez, con lo stageado a la izquierda, y **commitea sin volver a preguntar**: el sí del paso 4 ya cubrió el commit en la raíz de la instancia; solo con `"ask_before_commit": true` en `workspace.config.json`, pide el sí antes. Nunca hagas push. Un mensaje convencional: `git commit -m "chore(<id>): cierre e hidratación"`. Si el pre-commit de la instancia falla, muestra su salida y no lo saltees con `--no-verify`.
+6. **Si la entrega ya está** (`Estado` en `listo`), sácale la marca de ticket activo, que solo se quita si es la suya: `python3 "<S>/ticket.py" --desactivar <id>`. Si no, la marca se queda hasta «La entrega después del cierre».
 
 ## 10. Las memorias sin triar
 
@@ -116,4 +118,4 @@ El resumen del cierre: lo graduado y a dónde, lo que se quedó en el ticket, lo
 
 ## La entrega después del cierre
 
-Un ticket puede cerrarse `en revisión` y entregarse después. Cuando la entrega queda hecha (el usuario lo dice, o la hiciste tú en un repo propio con su sí), no se vuelve a correr el cierre: sigue los pasos de `references/entrega.md`.
+Un ticket cerrado `en revisión` se entrega después sin volver a correr el cierre: cuando la entrega queda hecha (lo dice el usuario, o la hiciste tú en un repo propio con su sí), sigue `references/entrega.md`.

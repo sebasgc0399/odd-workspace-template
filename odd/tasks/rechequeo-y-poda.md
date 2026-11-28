@@ -34,7 +34,7 @@ El origen son las ideas I98 e I99 del roadmap, que nacieron del repaso de lo que
 | ID | Specs | Qué | Ruta | Estado | Commit |
 |----|-------|-----|------|--------|--------|
 | T0 | todas | Este documento, su espejo en engram y R23 en el roadmap | inline | hecha | |
-| T1 | S1 | El revisor de diseño del rechequeo ve la unidad | un writer, en paralelo con T2 (motivo: superficies disjuntas, y el contexto del orquestador pasó el respaldo de la sesión larga) | hecha (L2) | |
+| T1 | S1 | El revisor de diseño del rechequeo ve la unidad | un writer, en paralelo con T2 (motivo: superficies disjuntas, y el contexto del orquestador pasó el respaldo de la sesión larga) | hecha (L2) | `9d9a3fd` |
 | T2 | S2 | La poda de `revision/` al cerrar | un writer, en paralelo con T1 | hecha (L3) | |
 | T3 | S3 | El CHANGELOG, la versión y el verificador | docs inline; verificador delegado | pendiente | |
 
