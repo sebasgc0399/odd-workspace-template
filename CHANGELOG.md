@@ -2,6 +2,22 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.21.0
+
+**El rechequeo que ve la unidad y la poda al cerrar: el revisor de diseño de un rechequeo ve el diff completo, y `cerrar` deja fuera del commit el material de medición que nadie va a medir.**
+
+### Lo que cambia para ti
+
+- **El rechequeo ya no pasa por alto lo que la corrección volvió alcanzable.** La corrida de diseño de un rechequeo recibe, además del diff de lo que cambió, el diff de toda la unidad como contexto, y reporta un defecto en código que la corrección no tocó pero volvió alcanzable. Las corridas de capa siguen con lo que cambió, así que el costo extra es de una sola corrida, y el anuncio del costo lo dice.
+- **`cerrar` poda el material de medición de las rondas.** En la propuesta te muestra qué se va: los diffs de `entrada/` y el prompt, las lecturas y los comandos de cada revisor, que solo usa la medición. Con tu sí lo borra antes del commit de cierre. Quedan el consolidado, los reportes, el recibo, el triaje y el costo, y un caso del modo sombra queda entero.
+  - Lo commiteado sale con `git rm` y queda en el historial; lo que nunca se commiteó se borra del disco, sin historial. La propuesta cuenta cada cosa antes de tu sí.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no cambia ninguna plantilla.
+
+### Detalle técnico
+
+- **El diff de la unidad (I98)** va en `entrada/unidad/<repo>.diff`, contra la misma base del recibo anterior. `rescatar.py --costo` cuenta las líneas de `entrada/*.diff` sin bajar a subcarpetas, y el recibo guarda la huella del diff de los repos, así que ni el costo ni el recibo cambian. `tapar.py` le tapa los secretos en el paso 8. Si los rechequeados son toda la unidad, no se arma.
+- **`podar_revision.py <ticket> [--aplicar]` (I99)** poda solo las carpetas con la forma de una ronda (`CARPETA_RE`, de `recibo.py`). Sin `--aplicar` solo lista. Con `--aplicar`, primero los `git rm`, por tandas y con `--literal-pathspecs`, y después lo sin commitear: si falla un `git rm`, no se borró nada sin historial. Sale con 0, con 1 si falló un borrado y con 2 ante un error de uso.
+
 ## 0.20.0
 
 **Revisar en todos los hosts: los revisores de Codex se rescatan y se miden como en Claude Code y Pi, los textos de Codex y Pi dicen lo que pasa, y se reconocen más formas del veredicto.**

@@ -35,8 +35,8 @@ El origen son las ideas I98 e I99 del roadmap, que nacieron del repaso de lo que
 |----|-------|-----|------|--------|--------|
 | T0 | todas | Este documento, su espejo en engram y R23 en el roadmap | inline | hecha | |
 | T1 | S1 | El revisor de diseño del rechequeo ve la unidad | un writer, en paralelo con T2 (motivo: superficies disjuntas, y el contexto del orquestador pasó el respaldo de la sesión larga) | hecha (L2) | `9d9a3fd` |
-| T2 | S2 | La poda de `revision/` al cerrar | un writer, en paralelo con T1 | hecha (L3) | |
-| T3 | S3 | El CHANGELOG, la versión y el verificador | docs inline; verificador delegado | pendiente | |
+| T2 | S2 | La poda de `revision/` al cerrar | un writer, en paralelo con T1 | hecha (L3) | `74398c3` |
+| T3 | S3 | El CHANGELOG, la versión y el verificador | docs inline; verificador delegado | versión lista (L4); verificador en curso | |
 
 ## Log
 
@@ -82,3 +82,11 @@ El origen son las ideas I98 e I99 del roadmap, que nacieron del repaso de lo que
   - **El orquestador integró el texto de T2 en `Doc/diseno.md`.** La línea de `Doc/uso.md` sobre `tapar.py` ya decía «los diffs de entrada», sin comodín, así que cubre `entrada/unidad/`.
   - **Risk: ítem 1.** `--aplicar` borra del disco, sin historial, el material de medición sin commitear. Corre solo con el sí del paso 4, después del ensayo que lo cuenta. Lo cubre el verificador de T3.
   - **Scratch del writer:** `%TEMP%\tmp.1ShesPiEl6` y `%TEMP%\tmp.tws7fbJC2E`. Van a la limpieza del autor.
+- **L4** (2026-11-28) La versión.
+  - T1 quedó en `9d9a3fd` y T2 en `74398c3`. La rama nace de `f4a02c4`, que ya trae la `0.20.0` publicada (`a89bb60`), así que no hubo merge.
+  - **T3:**
+    - el CHANGELOG de la `0.21.0`;
+    - la versión en los dos `plugin.json`, `package.json`, el README, `Doc/uso.md` y `Doc/actualizar.md`;
+    - el roadmap da por hechas R23, I98 e I99, y la tabla de seguimientos suma los documentos de la R18 a la R22, que faltaban;
+    - `huellas.py`, después del cambio de versión.
+  - **Falta:** el verificador independiente sobre toda la feature, desde `f4a02c4`, el CI, y el ok del autor para publicar.
