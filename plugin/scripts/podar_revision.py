@@ -4,6 +4,7 @@ sys.dont_write_bytecode = True
 
 import argparse
 import os
+import stat
 import subprocess
 from collections import namedtuple
 
@@ -18,6 +19,7 @@ DE_CADA_REVISOR = (".prompt.txt", ".lecturas.json", ".comandos.json")
 SOMBRA = "-sombra"
 TANDA = 100
 TOPE_DE_LA_TANDA = 8000
+PUNTO_DE_REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 NADA = "no hay material de medición que podar: no se borró nada"
 DESCRIPCION = ("Poda el material de medición de las rondas de <ticket>/revision/ (las carpetas <fecha>-<modo>[-<n>]): los diffs "
                "de entrada/ y el prompt, las lecturas y los comandos de cada revisor en corridas/. Quedan consolidado.md, los "
@@ -47,12 +49,27 @@ def se_va(relativa):
     return partes[0] == CORRIDAS and len(partes) == 2 and partes[1].endswith(DE_CADA_REVISOR)
 
 
+def _es_punto_de_reparse(ruta):
+    try:
+        return bool(getattr(os.lstat(ruta), "st_file_attributes", 0) & PUNTO_DE_REPARSE)
+    except OSError:
+        return False
+
+
 def _es_enlace(entrada):
-    return entrada.is_symlink() or getattr(entrada, "is_junction", lambda: False)()
+    return entrada.is_symlink() or _es_punto_de_reparse(entrada.path)
 
 
 def _ruta_enlazada(ruta):
-    return os.path.islink(ruta) or getattr(os.path, "isjunction", lambda _: False)(ruta)
+    return os.path.islink(ruta) or _es_punto_de_reparse(ruta)
+
+
+def _dentro(ruta, raiz):
+    real, base = os.path.realpath(ruta), os.path.realpath(raiz)
+    try:
+        return os.path.commonpath([os.path.normcase(real), os.path.normcase(base)]) == os.path.normcase(base)
+    except ValueError:
+        return False
 
 
 def _archivos(carpeta, prefijo=""):
@@ -182,12 +199,14 @@ def _tandas(rutas):
         yield tanda
 
 
-def _quitar_vacias(carpeta):
+def _quitar_vacias(carpeta, raiz):
+    if not _dentro(carpeta, raiz):
+        return 0
     quitadas = 0
     with os.scandir(carpeta) as entradas:
         hijas = [e.path for e in entradas if e.is_dir(follow_symlinks=False) and not _es_enlace(e)]
     for hija in hijas:
-        quitadas += _quitar_vacias(hija)
+        quitadas += _quitar_vacias(hija, raiz)
     try:
         os.rmdir(carpeta)
     except OSError:
@@ -196,6 +215,11 @@ def _quitar_vacias(carpeta):
 
 
 def _borrar(ticket, van):
+    revision = os.path.join(ticket, REVISION)
+    fuera = [v.ruta for v in van if not _dentro(os.path.join(ticket, *v.ruta.split("/")), revision)]
+    if fuera:
+        raise FallaAlBorrar("%d ruta(s) del plan caen fuera de revision/ por un enlace, y no se borró nada: %s"
+                            % (len(fuera), ", ".join(fuera[:3])))
     hechos = 0
     limpios = [v.ruta for v in van if v.rastreado and v.limpio]
     forzados = [v.ruta for v in van if v.rastreado and not v.limpio]
@@ -227,7 +251,7 @@ def aplicar(ticket, carpetas):
     for nombre in sorted(carpetas):
         ronda = os.path.join(ticket, REVISION, nombre)
         if carpetas[nombre]["van"] and os.path.isdir(ronda) and not _ruta_enlazada(ronda):
-            vacias += _quitar_vacias(ronda)
+            vacias += _quitar_vacias(ronda, os.path.join(ticket, REVISION))
     sin_historial = sum(1 for v in van if v.sin_historial)
     partes = []
     if len(van) - sin_historial:

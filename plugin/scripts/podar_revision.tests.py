@@ -384,6 +384,67 @@ def test_cerrar_muestra_la_poda_en_la_propuesta_y_la_corre_antes_del_commit_de_c
         assert pedazo in referencia, pedazo
 
 
+def _enlace_a_carpeta(enlace, destino):
+    enlace.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        r = subprocess.run(["cmd", "/c", "mklink", "/J", str(enlace), str(destino)], capture_output=True)
+        assert r.returncode == 0, r.stderr
+    else:
+        os.symlink(str(destino), str(enlace), target_is_directory=True)
+
+
+def _ronda_con_enlace_afuera(raiz):
+    inst, ticket = instancia(raiz)
+    archivos = ronda(ticket, "2026-11-20-completo")
+    afuera = raiz / "afuera"
+    escribir(afuera, {"secreto.diff": "NO BORRAR\n"})
+    enlace = ticket / "revision" / "2026-11-20-completo" / "entrada" / "enlace"
+    _enlace_a_carpeta(enlace, afuera)
+    return inst, ticket, archivos, afuera, enlace
+
+
+def test_un_enlace_a_una_carpeta_de_afuera_no_se_sigue_y_lo_de_afuera_queda():
+    with temporal() as raiz:
+        inst, ticket, archivos, afuera, enlace = _ronda_con_enlace_afuera(raiz)
+        if os.name == "nt":
+            assert M._es_punto_de_reparse(str(enlace)), "un junction se reconoce por su atributo, sin is_junction"
+        codigo, salida, _ = correr(raiz, ticket)
+        assert codigo == 0, salida
+        assert "2026-11-20-completo: se van %d" % len(se_van(archivos)) in salida, salida
+        codigo, salida, error = correr(raiz, ticket, "--aplicar")
+        assert codigo == 0, error
+        assert (afuera / "secreto.diff").read_text(encoding="utf-8") == "NO BORRAR\n"
+
+
+def test_una_ruta_del_plan_que_cae_fuera_de_revision_frena_sin_borrar_nada():
+    with temporal() as raiz:
+        inst, ticket, archivos, afuera, enlace = _ronda_con_enlace_afuera(raiz)
+        antes = en_disco(ticket)
+        original = M._archivos
+
+        def baja_por_el_enlace(carpeta, prefijo=""):
+            salida = original(carpeta, prefijo)
+            return salida + ["2026-11-20-completo/entrada/enlace/secreto.diff"] if prefijo == "" else salida
+
+        viejo = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM")}
+        os.environ.update({k: v for k, v in _config_aislada(raiz).items() if k in viejo})
+        M._archivos, error = baja_por_el_enlace, io.StringIO()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(error):
+                codigo = M.main([str(ticket), "--aplicar"])
+        finally:
+            M._archivos = original
+            for k, v in viejo.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        assert codigo == 1, error.getvalue()
+        assert "fuera de revision/" in error.getvalue() and "no se borró nada" in error.getvalue(), error.getvalue()
+        assert (afuera / "secreto.diff").read_text(encoding="utf-8") == "NO BORRAR\n"
+        assert en_disco(ticket) == antes, "frena antes de borrar cualquier cosa"
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

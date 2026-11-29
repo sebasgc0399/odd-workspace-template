@@ -113,3 +113,14 @@ El origen son las ideas I98 e I99 del roadmap, que nacieron del repaso de lo que
     - el puntero del ítem 5 de `cerrar` no lleva «lee», porque el núcleo está a 1 byte de su tope.
   - **El CI** dio verde en los 3 sistemas sobre `11c8dd8`. Falta el de la punta con la corrección.
   - **Scratch del verificador:** `%TEMP%\tmp.UVfhc6hsVA`. Va a la limpieza del autor.
+- **L6** (2026-11-28) El auditor de versiones (la sesión «Auditor Release 0dd-ws»), sobre la punta `445d52f`, adelantó un bloqueante.
+  - **B1.** En Windows con Python 3.7 a 3.11, `podar_revision.py --aplicar` bajaba por un junction dentro de una ronda y borraba del disco archivos de afuera del ticket, hasta de afuera del repo. `is_junction` y `os.path.isjunction` recién existen desde la 3.12; antes, el `getattr` daba False, y un junction no es un symlink. El auditor lo reprodujo simulando la 3.11: el archivo de afuera desapareció.
+  - **El arreglo, en las dos partes que propuso el auditor:**
+    - un junction se reconoce por su atributo de punto de reparse (`st_file_attributes` de `lstat`), sin `is_junction`;
+    - antes de borrar, cada ruta del plan tiene que quedar dentro de `<ticket>/revision` con su `realpath`. Si alguna cae fuera, sale con 1 sin borrar nada, y al quitar las carpetas vacías no entra en una que caiga fuera.
+  - **Las pruebas,** vistas en RED contra `445d52f` y después GREEN:
+    - un enlace (junction en Windows, symlink de carpeta en Linux y macOS) a una carpeta de afuera: el ensayo no lo cuenta, `--aplicar` sale con 0 y lo de afuera queda. En Windows, el junction se reconoce por su atributo;
+    - la guarda, con la ruta que baja por el enlace inyectada en el plan, como lo haría un recorrido que la siguiera (la corrección del auditor: con un symlink el recorrido no baja y la guarda no se alcanza): sale con 1, lo de afuera queda y no se borra nada del ticket. Contra la base, ese archivo de afuera se borraba.
+    - `podar_revision` 14/14.
+  - **Docs:** `Doc/diseno.md`, el CHANGELOG y `references/poda.md` dicen las dos cosas.
+  - **Risk: ítem 1.** El borrado sin historial queda acotado a `<ticket>/revision`. Lo recomprueba el auditor sobre la punta corregida.

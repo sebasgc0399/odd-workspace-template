@@ -29,5 +29,6 @@ python3 "<S>/podar_revision.py" "<ticket>" --aplicar
 
 - **Vuelve a calcular la lista**, así que borra lo que mostró el ensayo si nada cambió entre medio, y después quita las carpetas que quedaron vacías. Termina con una línea `podados …` que va al resumen del final.
 - **Las rutas van a `git rm` literales,** sin comodines, y en tandas.
+- **Nunca borra fuera de `<ticket>/revision`:** no baja por enlaces ni por junctions, y si una ruta del plan cae fuera, sale con 1 sin borrar nada.
 - **Sale con 0** si podó o no había nada, **con 1** si falló un borrado y **con 2** por un error de uso o de entorno. Con 1, muestra el mensaje: lo podado antes del error ya no está. Si falló `git rm`, todavía no borró nada sin trackear, pero un archivo trackeado con cambios sin commitear de una tanda anterior sí pudo salir: el mensaje dice cuántos se podaron. Arregla la causa, por ejemplo un `index.lock` que dejó otro git, y vuelve a correrlo: solo poda lo que falta.
 - **Los borrados de `git rm` quedan stageados** y entran al commit de cierre: no los saques del índice como si fueran ajenos. Lo que queda de `revision/` entra al commit como hasta ahora.
