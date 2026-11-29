@@ -22,6 +22,19 @@ EJEMPLOS = (".env.example", ".env.sample", ".env.template", "config/.ENV.Example
             "certs/server.sample.pem", "id_rsa.pub")
 MARCADORES = ("/home/<usuario>/x", "/Users/$USER/x", "C:\\Users\\%USERNAME%\\x", "/home/{user}/x", "/Users/Shared/x",
               "C:\\Users\\Public\\x", "/api/home/ana/x")
+MIB = 1024 * 1024
+RUTA_PERSONAL = "copia de C:\\Users\\ana\\Desktop\n"
+MEDIR = ("import os, runpy, sys, tracemalloc\n"
+         "script = sys.argv[1]\n"
+         "sys.path.insert(0, os.path.dirname(script))\n"
+         "sys.argv = sys.argv[1:]\n"
+         "codigo = None\n"
+         "tracemalloc.start()\n"
+         "try:\n"
+         "    runpy.run_path(script, run_name='__main__')\n"
+         "except SystemExit as salida:\n"
+         "    codigo = salida.code\n"
+         "print('pico=%d codigo=%s' % (tracemalloc.get_traced_memory()[1], codigo), file=sys.stderr)\n")
 SOBRANTES = []
 
 
@@ -36,6 +49,10 @@ def _quitar(func, ruta, _exc):
 def clave_privada(fin="\n"):
     cuerpo = [(CUERPO * 2)[i * 7:i * 7 + 64] for i in range(4)]
     return fin.join(["-----BEGIN RSA PRIVATE KEY-----", *cuerpo, "-----END RSA PRIVATE KEY-----"]) + fin
+
+
+def relleno(tamano, linea="una linea de relleno sin nada personal\n"):
+    return (linea * (tamano // len(linea) + 1))[:tamano]
 
 
 class Repo:
@@ -91,6 +108,13 @@ class Repo:
         r = subprocess.run([sys.executable, str(script), *args, "--raiz", str(self.raiz)], cwd=self.raiz,
                            capture_output=True, env={**self.env, **(extra or {})})
         return tuple([r.returncode] + [crudo.decode("utf-8", "replace").replace("\r\n", "\n") for crudo in (r.stdout, r.stderr)])
+
+    def medir(self):
+        r = subprocess.run([sys.executable, "-c", MEDIR, str(PRE_COMMIT), "--raiz", str(self.raiz)], cwd=self.raiz, capture_output=True,
+                           env=self.env)
+        errores = r.stderr.decode("utf-8", "replace").replace("\r\n", "\n")
+        campos = dict(campo.split("=", 1) for campo in errores.strip().splitlines()[-1].split())
+        return campos["codigo"], int(campos["pico"]), errores
 
     def __exit__(self, *_):
         shutil.rmtree(self.base, onexc=_quitar)
@@ -190,6 +214,77 @@ def test_un_archivo_utf16_con_bom_tambien_se_revisa():
         r.stagear("datos.sql", codecs.BOM_UTF16_LE + "-- de C:\\Users\\ana\\Desktop\n".encode("utf-16-le"))
         codigo, _, errores = r.correr()
         assert codigo == 0 and "  datos.sql:1: C:\\Users\\ana\\\n" in errores, errores
+
+
+def test_los_archivos_normales_dan_la_misma_salida_que_antes():
+    with Repo() as r:
+        r.stagear(".env", "A=1\n")
+        r.stagear("guia.md", "ruta C:\\Users\\beto\\y\n")
+        r.stagear("notas.md", "Pega esto:\n" + clave_privada() + "en /home/ana/x\n")
+        r.stagear("utf16.sql", codecs.BOM_UTF16_LE + "-- de /Users/carla/z\n".encode("utf-16-le"))
+        codigo, salida, errores = r.correr()
+        assert (codigo, salida) == (1, ""), (codigo, salida, errores)
+        assert errores == ("pre-commit: aviso, lo stageado trae rutas personales (no frena el commit):\n"
+                           "  guia.md:1: C:\\Users\\beto\\\n"
+                           "  notas.md:8: /home/ana/\n"
+                           "  utf16.sql:1: /Users/carla/\n"
+                           "Si no van a propósito, cámbialas por un marcador como <usuario> antes de que salgan de tu máquina.\n"
+                           "pre-commit: commit frenado. Esto no debe salir de tu máquina:\n"
+                           "  .env: su nombre es de un archivo de secretos (.env, una clave o un credentials*.json)\n"
+                           "  notas.md: tiene una clave privada pegada\n"
+                           "Sácalos del stage; los archivos siguen en tu disco:\n"
+                           "  git restore --staged .env\n"
+                           "  git restore --staged notas.md\n"
+                           "Si es un ejemplo sin secretos, nómbralo con .example, .sample o .template (como .env.example).\n"
+                           "Si la clave no va en el repo, bórrala del archivo y vuelve a stagearlo.\n"), errores
+
+
+def test_un_archivo_de_mas_de_5_mib_o_binario_solo_se_revisa_por_la_clave_privada_tambien_en_utf16_y_lo_dice():
+    with Repo() as r:
+        r.stagear("grande.txt", relleno(6 * MIB) + RUTA_PERSONAL)
+        r.stagear("imagen.bin", b"\x89PNG\r\n\x1a\n\0\0" + RUTA_PERSONAL.encode("ascii") + bytes(range(256)) * 64)
+        r.stagear("limite.txt", relleno(5 * MIB - len(RUTA_PERSONAL)) + RUTA_PERSONAL)
+        codigo, salida, errores = r.correr()
+        assert codigo == 0 and "suite sql corrio" in salida and "commit frenado" not in errores, (codigo, salida, errores)
+        assert "pre-commit: 2 grandes o binarios: solo se buscó la clave privada\n" in errores, errores
+        assert "  limite.txt:" in errores, "uno de 5 MiB justos sigue avisando: %s" % errores
+        assert "grande.txt:" not in errores and "imagen.bin:" not in errores, errores
+    texto = relleno(6 * MIB) + clave_privada()
+    con_clave = {"grande.txt": texto.encode("utf-8"),
+                 "grande-utf16.txt": codecs.BOM_UTF16_LE + texto.encode("utf-16-le"),
+                 "datos.bin": b"\0\x01bin" + clave_privada().encode("ascii") + b"\0\x02",
+                 "datos-utf16le.bin": b"\0\x01bin" + clave_privada().encode("utf-16-le") + b"\0",
+                 "datos-utf16be.bin": b"\0\x01bina" + clave_privada().encode("utf-16-be")}
+    with Repo() as r:
+        for nombre, contenido in con_clave.items():
+            r.stagear(nombre, contenido)
+        codigo, salida, errores = r.correr()
+        assert codigo == 1 and "commit frenado" in errores and "== sql" not in salida, (codigo, salida, errores)
+        for nombre in con_clave:
+            assert f"  {nombre}: tiene una clave privada pegada\n" in errores, (nombre, errores)
+        assert "pre-commit: 5 grandes o binarios: solo se buscó la clave privada\n" in errores, errores
+
+
+def test_una_clave_que_cruza_el_borde_de_un_tramo_tambien_frena():
+    clave, ancha = clave_privada().encode("ascii"), clave_privada().encode("utf-16-le")
+    bordes = [1 << potencia for potencia in range(16, 23)]
+    with Repo() as r:
+        for borde in bordes:
+            r.stagear("borde-%d.bin" % borde, b"\0" * (borde - len(clave) // 2) + clave + b"\0" * 64)
+        r.stagear("borde-utf16.bin", b"\0" * (MIB - len(ancha) // 2 + 1) + ancha + b"\0" * 64)
+        codigo, salida, errores = r.correr()
+        assert codigo == 1 and "commit frenado" in errores, (codigo, salida, errores)
+        for nombre in ["borde-%d.bin" % borde for borde in bordes] + ["borde-utf16.bin"]:
+            assert f"  {nombre}: tiene una clave privada pegada\n" in errores, (nombre, errores)
+
+
+def test_un_archivo_grande_se_lee_por_tramos_sin_cargarlo_entero_en_memoria():
+    with Repo() as r:
+        r.stagear("enorme.txt", relleno(24 * MIB))
+        codigo, pico, errores = r.medir()
+        assert codigo == "0", (codigo, errores)
+        assert pico < 12 * MIB, "pico de %d bytes: tiene que quedar bajo la mitad del archivo de 24 MiB" % pico
+        assert "pre-commit: 1 grande o binario: solo se buscó la clave privada\n" in errores, errores
 
 
 def test_las_pruebas_de_las_reglas_corren_despues_con_el_mismo_resultado_que_reglas_test():

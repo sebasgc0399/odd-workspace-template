@@ -142,8 +142,8 @@ def test_fusionar_con_escribir_reemplaza_la_copia_entera_y_conserva_su_modo():
             os.chmod(ruta, 0o755)
         codigo, salida, error = e.correr("--fusionar", ".githooks/pre-commit", "--escribir")
         assert codigo == 0 and error == "", (codigo, salida, error)
-        assert salida == (".githooks/pre-commit: fusionada con la plantilla de la 0.2.0. Revisa el cambio con git diff y "
-                          "commitéala.\n"), salida
+        assert salida == (".githooks/pre-commit: fusionada con la plantilla de la 0.2.0. Revisa el cambio con git diff, "
+                          "commitéala y corre /odd-ws:doctor --arreglar plantillas.\n"), salida
         assert e.leer(".githooks/pre-commit") == PRE_02.replace("echo fin\n", "echo fin propio\n").encode("utf-8")
         assert sorted(p.name for p in ruta.parent.iterdir()) == ["pre-commit"], "sin temporales"
         if os.name != "nt":
@@ -151,6 +151,31 @@ def test_fusionar_con_escribir_reemplaza_la_copia_entera_y_conserva_su_modo():
         codigo, salida, error = e.correr("--fusionar", ".githooks/pre-commit", "--escribir")
         assert (codigo, salida) == (0, ".githooks/pre-commit ya tiene los cambios de la plantilla de la 0.2.0: "
                                        "no hay nada que escribir\n"), (codigo, salida, error)
+
+
+def test_tras_fusionar_la_copia_sale_fusionada_y_el_aviso_de_inicio_ya_no_la_nombra():
+    editada = PRE_01.replace("echo fin\n", "echo fin propio\n")
+    with Escenario(copias={".githooks/pre-commit": editada}) as e:
+        aislado = {clave: e.env[clave] for clave in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")}
+        previo = {clave: os.environ.get(clave) for clave in aislado}
+        os.environ.update(aislado)
+        try:
+            antes = m().aviso_de_inicio(e.raiz, e.plugin)
+            assert e.correr("--fusionar", ".githooks/pre-commit", "--escribir")[0] == 0
+            revision = m().revisar(e.raiz, e.plugin)
+            despues = m().aviso_de_inicio(e.raiz, e.plugin)
+        finally:
+            for clave, valor in previo.items():
+                if valor is None:
+                    os.environ.pop(clave, None)
+                else:
+                    os.environ[clave] = valor
+        assert "que no se actualizan solas: CLAUDE.md, .githooks/pre-commit. " in antes, antes
+        estados = {revisada.ruta: revisada.estado for revisada in revision.revisadas}
+        assert estados == {"CLAUDE.md": "sin tocar", "tickets/_plantilla/CLAUDE.md": "al día", ".githooks/pre-commit": "fusionada",
+                           ".claude/reglas/verificar_sql.tests.py": "al día"}, estados
+        assert [revisada.ruta for revisada in revision.pendientes] == ["CLAUDE.md"], revision.pendientes
+        assert "que no se actualizan solas: CLAUDE.md. " in despues, despues
 
 
 def test_fusionar_con_conflictos_muestra_solo_los_bloques_sale_con_cuantos_son_y_no_escribe_nada():

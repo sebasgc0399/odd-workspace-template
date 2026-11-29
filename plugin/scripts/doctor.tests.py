@@ -1332,6 +1332,7 @@ VERSIONES_FALSAS = ("0.1.0", "0.2.0", "0.2.1", "0.3.0")
 CAMBIOS_FALSOS = {"CLAUDE.md": ("0.1.0", "0.2.0", "0.3.0"), "CLAUDE.controles.md": ("0.2.0", "0.3.0"), "ticket.md": ("0.1.0",),
                   "pre-commit": ("0.1.0", "0.3.0"), "reglas/verificar.tests.py": ("0.1.0",)}
 NOMBRE_DEL_PROYECTO = "Mi proyecto"
+EDITADA = "editada: fusiónala con fusionar_plantillas.py --fusionar --escribir (o a mano); después, --arreglar plantillas"
 
 
 def plantilla_falsa(plantilla, version):
@@ -1416,8 +1417,7 @@ def test_plantillas_avisa_que_copias_cambiaron_y_separa_las_sin_tocar_de_las_edi
         r = por_id(ctx)["plantillas"]
         assert r.estado == "AVISO" and r.arreglo is not None and r.comando is None, r
         assert r.detalle == ("anotadas en la 0.1.0 y el plugin es la 0.3.0; cambiaron: CLAUDE.md (sin tocar: se reemplaza), "
-                             ".githooks/pre-commit (editada: fusiónala a mano); lee en Doc/actualizar.md lo de después de la 0.1.0 "
-                             "hasta la 0.3.0"), r.detalle
+                             f".githooks/pre-commit ({EDITADA}); lee en Doc/actualizar.md lo de después de la 0.1.0 hasta la 0.3.0"), r.detalle
         assert "ANTES de correr --arreglar plantillas" in r.ayuda and "Doc/actualizar.md" in r.ayuda, r.ayuda
         lineas = correr([], ctx)[1].splitlines()
         i = next(i for i, linea in enumerate(lineas) if linea.startswith("plantillas "))
@@ -1449,7 +1449,7 @@ def test_plantillas_compara_el_claude_md_raiz_con_el_nombre_de_la_instancia_vuel
             antes = (raiz / "CLAUDE.md").read_bytes()
             ctx = con_plugin(Falso(e.base, cwd=raiz), plugin_falso(e.base))
             r = por_id(ctx)["plantillas"]
-            assert "CLAUDE.md (editada: fusiónala a mano)" in r.detalle, (caso, r.detalle)
+            assert f"CLAUDE.md ({EDITADA})" in r.detalle, (caso, r.detalle)
             assert correr(["--arreglar", "plantillas"], ctx)[0] == 0, caso
             assert (raiz / "CLAUDE.md").read_bytes() == antes, (caso, "una copia editada nunca se reemplaza")
     with Escenario() as e:
@@ -1481,8 +1481,37 @@ def test_plantillas_sin_la_clave_infiere_la_version_de_las_copias_sin_tocar_y_av
             poner(raiz, relativa, "todo editado\n")
         r = por_id(con_plugin(Falso(e.base, cwd=raiz), plugin_falso(e.base)))["plantillas"]
         assert r.detalle.startswith("sin versión anotada en workspace.config.json (ninguna copia coincide con una versión publicada) y "
-                                    "el plugin es la 0.3.0; cambiaron: CLAUDE.md (editada: fusiónala a mano), "), r.detalle
+                                    f"el plugin es la 0.3.0; cambiaron: CLAUDE.md ({EDITADA}), "), r.detalle
         assert r.detalle.endswith("; lee en Doc/actualizar.md lo de todas las versiones hasta la 0.3.0"), r.detalle
+
+
+def test_una_copia_fusionada_con_fusionar_plantillas_deja_de_estar_pendiente_y_el_arreglo_solo_anota_la_version():
+    def con_nota(texto):
+        return texto.replace("\n\n", "\n\nNota propia.\n\n", 1)
+
+    with Escenario() as e:
+        raiz = instancia_copiada(e, "0.2.0", anotada="0.2.0")
+        poner(raiz, ".githooks/pre-commit", renderizada("pre-commit", "0.3.0"))
+        poner(raiz, "CLAUDE.md", con_nota(renderizada("CLAUDE.md", "0.2.0")))
+        plugin = plugin_falso(e.base)
+        ctx = con_plugin(Falso(e.base, cwd=raiz), plugin)
+        r = por_id(ctx)["plantillas"]
+        assert r.estado == "AVISO" and r.detalle == (f"anotadas en la 0.2.0 y el plugin es la 0.3.0; cambiaron: CLAUDE.md ({EDITADA}); "
+                                                     "lee en Doc/actualizar.md lo de después de la 0.2.0 hasta la 0.3.0"), r.detalle
+        fusion = subprocess.run([sys.executable, str(AQUI / "fusionar_plantillas.py"), "--fusionar", "CLAUDE.md", "--escribir",
+                                 "--raiz", str(raiz), "--plugin", str(plugin)], capture_output=True, env=entorno_sin_git())
+        assert (fusion.returncode, fusion.stdout.decode("utf-8").replace("\r\n", "\n")) == (
+            0, "CLAUDE.md: fusionada con la plantilla de la 0.3.0. Revisa el cambio con git diff, commitéala y corre "
+               "/odd-ws:doctor --arreglar plantillas.\n"), (fusion.returncode, fusion.stdout, fusion.stderr)
+        fusionada = con_nota(renderizada("CLAUDE.md", "0.3.0"))
+        assert (raiz / "CLAUDE.md").read_text(encoding="utf-8") == fusionada
+        r = por_id(ctx)["plantillas"]
+        assert r.estado == "AVISO" and r.arreglo is not None, r
+        assert r.detalle == "anotadas en la 0.2.0 y el plugin es la 0.3.0; las copias ya están al día: falta anotar la versión", r.detalle
+        codigo, salida = correr(["--arreglar", "plantillas"], ctx)
+        assert codigo == 0 and salida.splitlines() == ['escribiendo: "plantillas": "0.3.0" en workspace.config.json',
+                                                       "plantillas: OK — las plantillas copiadas están anotadas en la 0.3.0, la del plugin"], salida
+        assert (raiz / "CLAUDE.md").read_text(encoding="utf-8") == fusionada, "el arreglo no toca la copia fusionada"
 
 
 def test_arreglar_plantillas_reemplaza_solo_las_copias_sin_tocar_y_anota_la_version():

@@ -5,6 +5,8 @@ sys.dont_write_bytecode = True
 import json
 import os
 import re
+import subprocess
+import tempfile
 from collections import namedtuple
 from pathlib import Path
 
@@ -27,15 +29,22 @@ BOM = b"\xef\xbb\xbf"
 PREFIJO_DE_LA_HUELLA = "sha256:"
 HUELLA_RE = re.compile(r"sha256:[0-9a-f]{64}")
 VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)(.*)")
-AL_DIA, SIN_TOCAR, EDITADA = "al día", "sin tocar", "editada"
-QUE_HACER = {SIN_TOCAR: "sin tocar: se reemplaza", EDITADA: "editada: fusiónala a mano"}
+AL_DIA, SIN_TOCAR, EDITADA, FUSIONADA = "al día", "sin tocar", "editada", "fusionada"
+QUE_HACER = {SIN_TOCAR: "sin tocar: se reemplaza",
+             EDITADA: f"editada: fusiónala con fusionar_plantillas.py --fusionar --escribir (o a mano); después, --arreglar {ID}"}
 DONDE_LEER = "Doc/actualizar.md"
 AYUDA_DEL_PLUGIN = "Reinstala el plugin: le falta o tiene roto un archivo que trae de fábrica. Después, otra vez el doctor."
+TU_COPIA = "tu copia"
 
 Copia = namedtuple("Copia", "ruta plantilla")
 Revisada = namedtuple("Revisada", "ruta plantilla estado versiones nombre")
 Revision = namedtuple("Revision", "rota error ayuda actual anotada inferida base cambiaron pendientes hasta revisadas",
                       defaults=(None, None, None, None, None, None, None, False, (), None, ()))
+Fusion = namedtuple("Fusion", "ruta plantilla desde actual copia base nueva")
+
+
+class NoSeFusiona(Exception):
+    pass
 
 
 def orden(version):
@@ -186,6 +195,62 @@ def _coincidencias(plantilla, contenido, candidatas, viva):
     return coinciden, nombre or nombre_de(texto, viva)
 
 
+def etiqueta(version):
+    return f"plantilla de la {version}"
+
+
+def preparar_fusion(raiz, plugin, revisada, base, actual, tabla):
+    ruta = revisada.ruta
+    desde = max(revisada.versiones, key=orden) if revisada.versiones else base
+    if desde is None:
+        raise NoSeFusiona(f"no se sabe de qué versión del plugin es {ruta}: {config_loader.NOMBRE} no anota "
+                          f"«{config_loader.CLAVE_PLANTILLAS}» y ninguna copia coincide con una versión publicada. Fusiónala a mano con "
+                          f"{DONDE_LEER}")
+    if desde != actual and tabla.get(revisada.plantilla, {}).get(desde) is None:
+        raise NoSeFusiona(f"la plantilla {revisada.plantilla} no existía en la {desde}: no hay una base para fusionar. Fusiónala a mano "
+                          f"con {DONDE_LEER}")
+    de_la_base = texto_de_la_version(plugin, revisada.plantilla, desde, actual, tabla)
+    de_la_actual = texto_de_la_version(plugin, revisada.plantilla, actual, actual, tabla)
+    if de_la_base is None or de_la_actual is None:
+        version = desde if de_la_base is None else actual
+        raise NoSeFusiona(f"el plugin no trae el texto de la plantilla {revisada.plantilla} de la {version}. {AYUDA_DEL_PLUGIN}")
+    try:
+        copia = leer_texto(Path(raiz) / ruta)
+    except (OSError, UnicodeDecodeError) as error:
+        raise NoSeFusiona(f"no se puede leer {ruta} como texto UTF-8 ({error})")
+    nombre = None
+    if revisada.plantilla in INDICES:
+        nombre = revisada.nombre or nombre_de(copia, de_la_base)
+        if nombre is None:
+            raise NoSeFusiona(f"la primera línea de {ruta} no es la de la plantilla («{de_la_base.split(chr(10), 1)[0]}», con el nombre de "
+                              f"tu proyecto en lugar de {MARCA_NOMBRE}), así que no se sabe el nombre. Fusiónala a mano con {DONDE_LEER}")
+    return Fusion(ruta, revisada.plantilla, desde, actual, copia, renderizar(revisada.plantilla, de_la_base, nombre),
+                  renderizar(revisada.plantilla, de_la_actual, nombre))
+
+
+def fusion_de_3_vias(fusion):
+    with tempfile.TemporaryDirectory(prefix="odd-ws-fusion-") as carpeta:
+        rutas = []
+        for nombre, texto in (("copia", fusion.copia), ("base", fusion.base), ("nueva", fusion.nueva)):
+            rutas.append(os.path.join(carpeta, nombre))
+            with open(rutas[-1], "wb") as archivo:
+                archivo.write(texto.encode("utf-8"))
+        try:
+            return subprocess.run(["git", "merge-file", "-p", "-L", TU_COPIA, "-L", etiqueta(fusion.desde),
+                                   "-L", etiqueta(fusion.actual), *rutas], capture_output=True, stdin=subprocess.DEVNULL)
+        except OSError as error:
+            raise NoSeFusiona(f"no se pudo correr git merge-file ({error})")
+
+
+def _ya_fusionada(raiz, plugin, revisada, base, actual, tabla):
+    try:
+        fusion = preparar_fusion(raiz, plugin, revisada, base, actual, tabla)
+        resultado = fusion_de_3_vias(fusion)
+        return resultado.returncode == 0 and resultado.stdout.decode("utf-8") == fusion.copia
+    except (NoSeFusiona, OSError, UnicodeDecodeError):
+        return False
+
+
 def revisar(raiz, plugin):
     raiz, plugin = Path(raiz), Path(plugin)
     try:
@@ -213,7 +278,7 @@ def revisar(raiz, plugin):
         publicadas = dict.fromkeys(h for h in tabla.get(plantilla, {}).values() if h != viva)
         candidatas[plantilla] = {h: texto_del_historial(plugin, h) if plantilla in INDICES else None for h in publicadas}
         candidatas[plantilla][viva] = textos[plantilla]
-    revisadas = []
+    revisadas, enlaces = [], set()
     for copia in lista:
         ruta = raiz / copia.ruta
         if not os.path.lexists(ruta):
@@ -223,7 +288,9 @@ def revisar(raiz, plugin):
         except OSError as error:
             return Revision(error=f"no se puede leer {copia.ruta} de la instancia ({error.strerror or error})",
                             ayuda=f"Revisa que {copia.ruta} sea un archivo que se pueda leer y vuelve a correr el doctor.", actual=actual)
-        coinciden, nombre = ((set(), None) if os.path.islink(ruta)
+        if os.path.islink(ruta):
+            enlaces.add(copia.ruta)
+        coinciden, nombre = ((set(), None) if copia.ruta in enlaces
                              else _coincidencias(copia.plantilla, contenido, candidatas[copia.plantilla], textos[copia.plantilla]))
         versiones = [v for v, h in tabla.get(copia.plantilla, {}).items() if h in coinciden]
         if vivas[copia.plantilla] in coinciden:
@@ -238,7 +305,10 @@ def revisar(raiz, plugin):
         return vivas[plantilla] if version == actual else tabla.get(plantilla, {}).get(version)
 
     cambiaron = [p for p in vivas if base is None or en(p, base) != vivas[p]]
-    pendientes = tuple(r for r in revisadas if r.plantilla in cambiaron and r.estado != AL_DIA)
+    revisadas = [r._replace(estado=FUSIONADA) if (r.estado == EDITADA and r.plantilla in cambiaron and r.ruta not in enlaces
+                                                   and _ya_fusionada(raiz, plugin, r, base, actual, tabla)) else r
+                 for r in revisadas]
+    pendientes = tuple(r for r in revisadas if r.plantilla in cambiaron and r.estado not in (AL_DIA, FUSIONADA))
     return Revision(actual=actual, anotada=anotada, inferida=inferida, base=base, cambiaron=bool(cambiaron), pendientes=pendientes,
                     hasta=hasta, revisadas=tuple(revisadas))
 
