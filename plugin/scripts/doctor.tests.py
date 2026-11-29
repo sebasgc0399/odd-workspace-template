@@ -3445,7 +3445,8 @@ def test_pi_agentes_con_la_config_rota_es_una_sola_falta():
 
 
 SIN_OVERLAYS = ("el doctor no ve los overlays de herramientas de gentle-shell (#3223), que pueden cambiar las herramientas de "
-                "un agente al cargarlo")
+                "un agente al cargarlo: a un writer, la extensión le bloquea toda herramienta que su .md no declara, y a los demás "
+                "agentes no")
 
 
 def linea_del_doctor(ctx, id_):

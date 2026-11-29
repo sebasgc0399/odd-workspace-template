@@ -37,6 +37,17 @@ const EDICIONES: readonly string[] = ["edit", "write"];
 const COMANDO_BLOQUEADO = "este comando queda bloqueado";
 const EDICION_BLOQUEADA = "esta edición queda bloqueada";
 const SIN_CONFIRMAR = "No se confirmó (el usuario dijo que no, cerró el diálogo o venció el plazo de 60 s)";
+const AGENTES_DE_PI = ".pi/agents";
+const NOMBRE_DE_AGENTE = /^[a-z0-9][a-z0-9-]*$/;
+const BASH = "bash";
+const CUENTAN_COMO_BASH: readonly string[] = ["bash_background", "monitor"];
+const FRONTMATTER_DE_GENTLE_PI = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
+const ITEM_DE_GENTLE_PI = /^\s*-\s+(.*)$/;
+const PAR_DE_GENTLE_PI = /^([A-Za-z0-9_-]+):\s*(.*)$/;
+const CLAVE_DE_HERRAMIENTAS = "tools";
+const SIN_INSTANCIA = "no corre dentro de una instancia de odd-ws (ninguna carpeta, desde la suya hacia arriba, tiene workspace.config.json)";
+const NOMBRE_SIN_ARCHIVO = `su nombre no sirve para un archivo de ${AGENTES_DE_PI}`;
+const PARA_REGENERARLO = " Para regenerarlo desde .claude/agents, corre el doctor con --arreglar pi-agentes.";
 
 interface ContextoDePi {
   cwd: string;
@@ -79,7 +90,8 @@ interface Continuacion { entries: unknown[]; continue: true }
 interface Lanzamiento { agent: string; task: string; context?: string; repository_root?: unknown; workspace_root?: unknown }
 interface CwdDelHijo { cwd: string; campo?: string; valor?: string }
 interface Identidad { agent: string | null; agentId: string | null }
-interface Estado { hijo: boolean; fijada: boolean; identidad: Identidad; continuado: boolean }
+type Herramientas = { declaradas: ReadonlySet<string> } | { cerradas: string };
+interface Estado { hijo: boolean; fijada: boolean; identidad: Identidad; continuado: boolean; herramientas: Herramientas | null }
 interface Cierre { agente: string; oddWs: Record<string, unknown> }
 
 function esObjeto(valor: unknown): valor is Record<string, any> {
@@ -289,7 +301,103 @@ function nombreMarcado(texto: string): string | null {
   return marcas.length === 1 ? marcas[0][1] : null;
 }
 
-function fijarIdentidad(estado: Estado, evento: EventoDePi, ctx: ContextoDePi): void {
+function sinComillasComoGentlePi(valor: string): string {
+  const recortado = valor.trim();
+  const entre = (recortado.startsWith('"') && recortado.endsWith('"')) || (recortado.startsWith("'") && recortado.endsWith("'"));
+  return entre && recortado.length >= 2 ? recortado.slice(1, -1) : recortado;
+}
+
+function herramientasComoGentlePi(texto: string): string[] {
+  const encontrado = FRONTMATTER_DE_GENTLE_PI.exec(texto);
+  if (encontrado === null) {
+    return [];
+  }
+  const datos = new Map<string, string | string[]>();
+  let clave: string | undefined;
+  for (const crudo of encontrado[1].split(/\r?\n/)) {
+    const item = ITEM_DE_GENTLE_PI.exec(crudo);
+    const abierta = clave === undefined ? undefined : datos.get(clave);
+    if (item !== null && Array.isArray(abierta)) {
+      abierta.push(sinComillasComoGentlePi(item[1]));
+      continue;
+    }
+    const par = PAR_DE_GENTLE_PI.exec(crudo);
+    if (par === null) {
+      continue;
+    }
+    const valor = par[2].trim();
+    clave = valor === "" ? par[1] : undefined;
+    datos.set(par[1], valor === "" ? [] : valor.startsWith("[") && valor.endsWith("]")
+      ? valor.slice(1, -1).split(",").map(sinComillasComoGentlePi).filter((parte) => parte !== "") : sinComillasComoGentlePi(valor));
+  }
+  const herramientas = datos.get(CLAVE_DE_HERRAMIENTAS) ?? [];
+  return (Array.isArray(herramientas) ? herramientas : herramientas.split(",")).map((herramienta) => herramienta.trim())
+    .filter((herramienta) => herramienta !== "");
+}
+
+function cerradas(agente: string, motivo: string, arreglo = ""): Herramientas {
+  return { cerradas: `odd-ws: ${motivo}, así que este writer (${agente}) tiene bloqueadas todas sus herramientas: solo puede usar las que `
+    + `declara su ${AGENTES_DE_PI}/${agente}.md.${arreglo}` };
+}
+
+function codigoDe(error: unknown): string {
+  return esObjeto(error) && typeof error.code === "string" ? error.code : mensaje(error);
+}
+
+function herramientasDelWriter(agente: string, cwd: string | null): Herramientas {
+  if (!NOMBRE_DE_AGENTE.test(agente)) {
+    return cerradas(agente, NOMBRE_SIN_ARCHIVO);
+  }
+  const raiz = cwd === null ? null : raizDeLaInstancia(cwd);
+  if (raiz === null) {
+    return cerradas(agente, SIN_INSTANCIA);
+  }
+  const relativa = `${AGENTES_DE_PI}/${agente}.md`;
+  let texto: string;
+  try {
+    texto = readFileSync(join(raiz, relativa), "utf8");
+  } catch (error) {
+    return cerradas(agente, `no se pudo leer ${relativa} (${codigoDe(error)})`, PARA_REGENERARLO);
+  }
+  const declaradas = herramientasComoGentlePi(texto);
+  return declaradas.length === 0 ? cerradas(agente, `${relativa} no declara tools`, PARA_REGENERARLO) : { declaradas: new Set(declaradas) };
+}
+
+function herramientasDe(plugin: string, agente: string | null, ctx: ContextoDePi): Herramientas | null {
+  if (agente === null) {
+    return null;
+  }
+  let esWriter: boolean;
+  try {
+    esWriter = writerDe(lista(plugin)).test(agente);
+  } catch (error) {
+    return cerradas(agente, `el shim de Pi no pudo leer la regex de los writers (${mensaje(error)})`);
+  }
+  return esWriter ? herramientasDelWriter(agente, cwdDe(ctx)) : null;
+}
+
+function noLaDeclara(agente: string, herramienta: string, declaradas: ReadonlySet<string>): string {
+  return `odd-ws: ${AGENTES_DE_PI}/${agente}.md no declara la herramienta «${herramienta}», así que este writer no la puede usar: sus `
+    + `herramientas son ${[...declaradas].join(", ")}. Si te hace falta otra, dilo en tu bloque de resultado.`;
+}
+
+function fueraDeSusHerramientas(estado: Estado, herramienta: string | undefined): Bloqueo | undefined {
+  const herramientas = estado.herramientas;
+  if (herramientas === null) {
+    return undefined;
+  }
+  if ("cerradas" in herramientas) {
+    return { block: true, reason: herramientas.cerradas };
+  }
+  const nombre = herramienta ?? "";
+  const { declaradas } = herramientas;
+  if (declaradas.has(nombre) || (CUENTAN_COMO_BASH.includes(nombre) && declaradas.has(BASH))) {
+    return undefined;
+  }
+  return { block: true, reason: noLaDeclara(estado.identidad.agent ?? "", nombre, declaradas) };
+}
+
+function fijarIdentidad(plugin: string, estado: Estado, evento: EventoDePi, ctx: ContextoDePi): void {
   if (!estado.hijo || estado.fijada) {
     return;
   }
@@ -308,6 +416,7 @@ function fijarIdentidad(estado: Estado, evento: EventoDePi, ctx: ContextoDePi): 
     agentId = null;
   }
   estado.identidad = { agent, agentId };
+  estado.herramientas = herramientasDe(plugin, agent, ctx);
 }
 
 function conTexto(evento: EventoDePi, texto: string): unknown[] {
@@ -330,6 +439,10 @@ async function confirmar(ctx: ContextoDePi, texto: string, herramienta: string |
 
 async function antesDeLaHerramienta(plugin: string, evento: EventoDePi, ctx: ContextoDePi, estado: Estado): Promise<Bloqueo | undefined> {
   try {
+    const fuera = fueraDeSusHerramientas(estado, evento.toolName);
+    if (fuera !== undefined) {
+      return fuera;
+    }
     const hooks = lista(plugin);
     if (evento.toolName !== undefined && SUBAGENTES.includes(evento.toolName)) {
       const bloqueo = marcar(evento, hooks, ctx);
@@ -631,7 +744,8 @@ export function registrar(pi: ApiDePi, plugin: string = PLUGIN, entorno: Record<
   if (typeof entorno.CLAUDE_PLUGIN_ROOT !== "string" || entorno.CLAUDE_PLUGIN_ROOT === "") {
     entorno.CLAUDE_PLUGIN_ROOT = plugin;
   }
-  const estado: Estado = { hijo: entorno[VARIABLE_DEL_HIJO] === "1", fijada: false, identidad: { agent: null, agentId: null }, continuado: false };
+  const estado: Estado = { hijo: entorno[VARIABLE_DEL_HIJO] === "1", fijada: false, identidad: { agent: null, agentId: null }, continuado: false,
+    herramientas: null };
   let deInicio = "";
   const iniciar = async (evento: EventoDePi, ctx: ContextoDePi): Promise<void> => {
     deInicio = "";
@@ -646,7 +760,7 @@ export function registrar(pi: ApiDePi, plugin: string = PLUGIN, entorno: Record<
   pi.on("resources_discover", (evento: EventoDePi, ctx: Partial<ContextoDePi>) =>
     estado.hijo ? undefined : skillsDeLaInstancia(evento, ctx ?? {}));
   pi.on("before_agent_start", async (evento: EventoDePi, ctx: ContextoDePi) => {
-    fijarIdentidad(estado, evento, ctx);
+    fijarIdentidad(plugin, estado, evento, ctx);
     sinLasSkillsDeOddWs(evento, ctx ?? {}, plugin, estado.hijo);
     if (!estado.hijo) {
       await alEmpezarElTurnoDelPrincipal(plugin, evento, ctx, estado);

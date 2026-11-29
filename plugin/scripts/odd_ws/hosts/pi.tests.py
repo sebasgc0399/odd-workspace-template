@@ -681,10 +681,14 @@ def test_p1_y_p8_dicen_que_el_hijo_y_el_padre_fuera_de_una_instancia_no_suman_od
         assert frase in p8, (frase, p8)
 
 
-def test_p7_dice_que_el_doctor_no_ve_los_overlays_de_herramientas():
+def test_p7_dice_que_el_doctor_no_ve_los_overlays_y_que_a_un_writer_la_extension_le_bloquea_lo_que_no_declara():
     p7 = m().MANIFIESTO["P7"][1]
-    for frase in ("overlays de herramientas", "#3223", "al cargarlo", "sin tocar su .md"):
+    for frase in ("overlays de herramientas", "#3223", "al cargarlo", "sin tocar su .md", "en un writer", "una sola vez",
+                  "al fijar su identidad", ".pi/agents/<writer>.md", "bloquea toda herramienta que no está ahí",
+                  "bash_background y monitor cuentan como bash", "sin el archivo, ilegible o sin tools le bloquea todas",
+                  "en los demás agentes, un overlay sí les cambia las herramientas"):
         assert frase in p7, (frase, p7)
+    assert "a un writer, la extensión le bloquea toda herramienta que su .md no declara" in m().SIN_OVERLAYS, m().SIN_OVERLAYS
 
 
 def test_el_home_de_gentle_agents_sigue_la_regla_de_gentle_shell():

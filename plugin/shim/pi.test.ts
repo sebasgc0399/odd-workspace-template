@@ -177,6 +177,33 @@ function escribir(raiz: string, relativa: string, texto: string): void {
   writeFileSync(join(raiz, relativa), texto);
 }
 
+const MD_DE_PI = [
+  "import json, sys",
+  "sys.path.insert(0, sys.argv[1])",
+  "import bootstrap_agentes, plantilla_writer",
+  "from odd_ws.hosts import pi",
+  "writer = plantilla_writer.agente(bootstrap_agentes.armar('writer-sql', None, 'pi'))",
+  "datos = {'writer': pi.md(writer), 'leerYEditar': pi.md(writer._replace(herramientas=('Read', 'Edit'))),",
+  "         'todas': pi.md(writer._replace(herramientas=tuple(pi.HERRAMIENTAS))), 'dePi': list(dict.fromkeys(pi.HERRAMIENTAS.values()))}",
+  "sys.stdout.buffer.write(json.dumps(datos).encode('utf-8'))",
+  "",
+].join("\n");
+let generados: { writer: string; leerYEditar: string; todas: string; dePi: string[] } | undefined;
+
+function mdDePi() {
+  generados ??= JSON.parse(execFileSync(PYTHON, ["-I", "-c", MD_DE_PI, join(PLUGIN, "scripts")], { encoding: "utf8" }));
+  return generados!;
+}
+
+function instanciaConWriter(nombre: string, md: string | null): string {
+  const inst = join(BASE, nombre, "inst");
+  escribir(inst, "workspace.config.json", JSON.stringify({ schema_version: 1 }));
+  if (md !== null) {
+    escribir(inst, ".pi/agents/writer-sql.md", md);
+  }
+  return inst;
+}
+
 function mundo(nombre: string) {
   const raiz = join(BASE, nombre);
   const inst = join(raiz, "inst");
@@ -197,6 +224,7 @@ function mundo(nombre: string) {
   escribir(inst, "workspace.local.json", JSON.stringify({ repos: { db: { path: db }, api: { path: api } } }));
   escribir(inst, ".claude/skills/capa-sql/SKILL.md", SKILL_SQL);
   escribir(inst, ".claude/reglas/verificar_sql.py", REGLAS_SQL);
+  escribir(inst, ".pi/agents/writer-sql.md", mdDePi().writer);
   const corpus = join(raiz, "corpus-vacio");
   mkdirSync(corpus, { recursive: true });
   execFileSync(PYTHON, [join(PLUGIN, "scripts", "reglas.py"), "--calibrar", "sql", corpus, "--guardar", "--raiz", inst], { stdio: "pipe" });
@@ -830,7 +858,7 @@ test("si lanza un writer y no lo puede marcar, bloquea el lanzamiento con el mot
 test("el hijo lee la marca solo en su primer prompt, la fija para toda su vida y la manda en oddWs con el id de su sesion", async () => {
   const plugin = pluginFalso("hijo-eco", { "eco.py": ECO }, enTodo("eco.py", []));
   const pi = conPiEn(plugin, HIJO);
-  const ctx = ctxFalso(BASE, { sesion: "sesion-hija" });
+  const ctx = ctxFalso(instanciaConWriter("hijo-eco", mdDePi().writer), { sesion: "sesion-hija" });
   assert.deepEqual(await oddWsVisto(pi, ctx), { agent: null, agentId: null }, "antes del primer prompt");
   await pi.emitir(turnoDelHijo(`${MARCA_SQL}\nCambia x.sql`), ctx);
   assert.deepEqual(await oddWsVisto(pi, ctx), { agent: "writer-sql", agentId: "sesion-hija" });
@@ -1132,6 +1160,222 @@ test("de punta a punta, el hijo writer: writer_guard le aplica sus reglas en bas
   const registros = existsSync(bitacora) ? readFileSync(bitacora, "ascii").split("\n").filter((linea) => linea !== "").map((linea) => JSON.parse(linea)) : [];
   assert.deepEqual(registros, [{ tipo: "shell", comando: "ls -la bash_background", dialecto: "posix" },
     { tipo: "shell", comando: "ls -la monitor", dialecto: "posix" }]);
+});
+
+const TODAS_BLOQUEADAS = "así que este writer (writer-sql) tiene bloqueadas todas sus herramientas: solo puede usar las que declara su "
+  + ".pi/agents/writer-sql.md.";
+const PARA_REGENERARLO = " Para regenerarlo desde .claude/agents, corre el doctor con --arreglar pi-agentes.";
+
+function conEco(nombre: string): string {
+  return pluginFalso(nombre, { "eco.py": ECO }, enTodo("eco.py", []));
+}
+
+async function hijoWriter(plugin: string, cwd: string, sesion = "sesion-w") {
+  const pi = conPiEn(plugin, HIJO);
+  const ctx = ctxFalso(cwd, { sesion });
+  await pi.emitir(turnoDelHijo(`${MARCA_SQL}\nCambia x.sql`), ctx);
+  return { pi, ctx };
+}
+
+function alGuard(cwd: string, toolName: string, input: Record<string, unknown>, agent: string | null = "writer-sql", agentId = "sesion-w") {
+  return { type: "tool_call", toolName, input, ctx: { cwd, sessionId: agentId, hasUI: false, mode: "print" }, oddWs: { agent, agentId } };
+}
+
+async function loQueVeElGuard(pi: ReturnType<typeof piFalso>, ctx: unknown, toolName: string, input: Record<string, unknown>): Promise<unknown> {
+  const devuelto = await pi.emitir(llamada(toolName, input), ctx);
+  assert.equal(devuelto?.block, true, toolName);
+  assert.doesNotMatch(devuelto.reason, /^odd-ws: /, `${toolName} no llegó a los guards: ${devuelto.reason}`);
+  return JSON.parse(devuelto.reason).entrada;
+}
+
+function noDeclara(herramienta: string, declaradas: string): object {
+  return { block: true, reason: `odd-ws: .pi/agents/writer-sql.md no declara la herramienta «${herramienta}», así que este writer no la `
+    + `puede usar: sus herramientas son ${declaradas}. Si te hace falta otra, dilo en tu bloque de resultado.` };
+}
+
+test("en el hijo, un writer que declara read y edit: write, bash y lo que no declara se bloquean sin llegar a los guards, y read y edit llegan como antes", async () => {
+  const inst = instanciaConWriter("solo-lo-declarado", mdDePi().leerYEditar);
+  const { pi, ctx } = await hijoWriter(conEco("solo-lo-declarado"), inst);
+  for (const [herramienta, input] of [["write", { path: "x.sql", content: "x" }], ["bash", { command: "ls" }], ["powershell", { command: "ls" }],
+    ["find", { pattern: "*.sql" }], ["subagent_run", { agent: "explorador", task: "x" }], ["herramienta_de_un_overlay", {}]] as const) {
+    assert.deepEqual(await pi.emitir(llamada(herramienta, input), ctx), noDeclara(herramienta, "read, edit"), herramienta);
+  }
+  assert.deepEqual(await loQueVeElGuard(pi, ctx, "read", { path: "x.sql" }), alGuard(inst, "read", { path: "x.sql" }));
+  assert.deepEqual(await loQueVeElGuard(pi, ctx, "edit", { path: "x.sql", edits: [] }), alGuard(inst, "edit", { path: "x.sql", edits: [] }));
+  const post = await pi.emitir(resultado("write", { path: "x.sql" }), ctx);
+  assert.equal(JSON.parse(deOddWs(post.content[1].text)).entrada.toolName, "write", "el post no cambia: el bloqueo es antes de la herramienta");
+});
+
+test("en el hijo, bash_background y monitor cuentan como bash: con bash declarado llegan a los guards, y sin bash se bloquean", async () => {
+  const conBash = instanciaConWriter("de-fondo-con-bash", mdDePi().writer);
+  const conBashPi = await hijoWriter(conEco("de-fondo-con-bash"), conBash);
+  for (const herramienta of ["bash", "bash_background", "monitor"]) {
+    assert.deepEqual(await loQueVeElGuard(conBashPi.pi, conBashPi.ctx, herramienta, { command: "ls" }), alGuard(conBash, herramienta, { command: "ls" }));
+  }
+  const sinBash = instanciaConWriter("de-fondo-sin-bash", mdDePi().leerYEditar);
+  const sinBashPi = await hijoWriter(conEco("de-fondo-sin-bash"), sinBash);
+  for (const herramienta of ["bash_background", "monitor"]) {
+    assert.deepEqual(await sinBashPi.pi.emitir(llamada(herramienta, { command: "ls" }), sinBashPi.ctx), noDeclara(herramienta, "read, edit"), herramienta);
+  }
+  const soloDeFondo = instanciaConWriter("solo-de-fondo", "---\nname: writer-sql\ntools: read, bash_background\n---\nCuerpo.\n");
+  const soloDeFondoPi = await hijoWriter(conEco("solo-de-fondo"), soloDeFondo);
+  assert.deepEqual(await loQueVeElGuard(soloDeFondoPi.pi, soloDeFondoPi.ctx, "bash_background", { command: "ls" }),
+    alGuard(soloDeFondo, "bash_background", { command: "ls" }), "una herramienta declarada por su nombre pasa");
+  for (const herramienta of ["bash", "monitor"]) {
+    assert.deepEqual(await soloDeFondoPi.pi.emitir(llamada(herramienta, { command: "ls" }), soloDeFondoPi.ctx),
+      noDeclara(herramienta, "read, bash_background"), "bash_background no habilita bash ni monitor");
+  }
+});
+
+test("en el hijo, las herramientas de un writer son las que Python genera en su .md: las de pi.HERRAMIENTAS pasan, y ninguna otra", async () => {
+  const { dePi } = mdDePi();
+  assert.deepEqual(dePi, ["read", "find", "grep", "edit", "write", "bash", "powershell"]);
+  const todas = instanciaConWriter("todas-las-de-python", mdDePi().todas);
+  const conTodas = await hijoWriter(conEco("todas-las-de-python"), todas);
+  for (const herramienta of [...dePi, "bash_background", "monitor"]) {
+    assert.deepEqual(await loQueVeElGuard(conTodas.pi, conTodas.ctx, herramienta, { x: 1 }), alGuard(todas, herramienta, { x: 1 }), herramienta);
+  }
+  for (const herramienta of ["ls", "web_search", "subagent_continue", "Read", "read "]) {
+    assert.deepEqual(await conTodas.pi.emitir(llamada(herramienta, {}), conTodas.ctx), noDeclara(herramienta, dePi.join(", ")), herramienta);
+  }
+  const writer = instanciaConWriter("el-writer-de-la-plantilla", mdDePi().writer);
+  const delWriter = await hijoWriter(conEco("el-writer-de-la-plantilla"), writer);
+  assert.deepEqual(await delWriter.pi.emitir(llamada("powershell", { command: "ls" }), delWriter.ctx),
+    noDeclara("powershell", "read, find, grep, edit, write, bash"), "el writer de la plantilla no trae PowerShell");
+});
+
+test("en el hijo, subagent_parent_message, que gentle-shell suma a todo hijo con tools, se bloquea en un writer: su reporte es su ultimo mensaje", async () => {
+  const inst = instanciaConWriter("mensaje-al-padre", mdDePi().writer);
+  const { pi, ctx } = await hijoWriter(conEco("mensaje-al-padre"), inst);
+  assert.deepEqual(await pi.emitir(llamada("subagent_parent_message", { kind: "query", message: "¿sigo?" }), ctx),
+    noDeclara("subagent_parent_message", "read, find, grep, edit, write, bash"));
+  const noWriter = conPiEn(conEco("mensaje-al-padre"), HIJO);
+  const ctxNoWriter = ctxFalso(inst, { sesion: "sesion-r" });
+  await noWriter.emitir(turnoDelHijo("Revisa x.sql"), ctxNoWriter);
+  assert.deepEqual(await loQueVeElGuard(noWriter, ctxNoWriter, "subagent_parent_message", { message: "x" }),
+    alGuard(inst, "subagent_parent_message", { message: "x" }, null, "sesion-r"), "a un hijo que no es writer no lo toca");
+});
+
+test("en el hijo, un writer sin su .md, con uno ilegible, sin tools o fuera de una instancia tiene bloqueadas todas sus herramientas", async () => {
+  const sinTools = mdDePi().writer.replace(/\ntools: [^\n]*/, "");
+  assert.notEqual(sinTools, mdDePi().writer);
+  const casos: [string, string | null, string][] = [
+    ["sin-el-md", null, `no se pudo leer .pi/agents/writer-sql.md (ENOENT), ${TODAS_BLOQUEADAS}${PARA_REGENERARLO}`],
+    ["sin-tools", sinTools, `.pi/agents/writer-sql.md no declara tools, ${TODAS_BLOQUEADAS}${PARA_REGENERARLO}`],
+    ["tools-vacio", mdDePi().writer.replace(/\ntools: [^\n]*/, "\ntools:"), `.pi/agents/writer-sql.md no declara tools, ${TODAS_BLOQUEADAS}${PARA_REGENERARLO}`],
+    ["tools-lista-vacia", mdDePi().writer.replace(/\ntools: [^\n]*/, "\ntools: []"), `.pi/agents/writer-sql.md no declara tools, ${TODAS_BLOQUEADAS}${PARA_REGENERARLO}`],
+    ["con-bom", `﻿${mdDePi().writer}`, `.pi/agents/writer-sql.md no declara tools, ${TODAS_BLOQUEADAS}${PARA_REGENERARLO}`],
+    ["sin-frontmatter", "tools: read, edit\n\nCuerpo.\n", `.pi/agents/writer-sql.md no declara tools, ${TODAS_BLOQUEADAS}${PARA_REGENERARLO}`],
+  ];
+  for (const [nombre, md, motivo] of casos) {
+    const inst = instanciaConWriter(`cerrado-${nombre}`, md);
+    const { pi, ctx } = await hijoWriter(conEco(`cerrado-${nombre}`), inst);
+    for (const herramienta of ["read", "edit", "bash", "subagent_parent_message"]) {
+      assert.deepEqual(await pi.emitir(llamada(herramienta, { path: "x" }), ctx), { block: true, reason: `odd-ws: ${motivo}` }, `${nombre}: ${herramienta}`);
+    }
+  }
+  const carpeta = instanciaConWriter("cerrado-carpeta", null);
+  mkdirSync(join(carpeta, ".pi", "agents", "writer-sql.md"), { recursive: true });
+  const enCarpeta = await hijoWriter(conEco("cerrado-carpeta"), carpeta);
+  assert.match((await enCarpeta.pi.emitir(llamada("read", { path: "x" }), enCarpeta.ctx)).reason,
+    /^odd-ws: no se pudo leer \.pi\/agents\/writer-sql\.md \(E[A-Z]+\), así que este writer \(writer-sql\) tiene bloqueadas todas/);
+  const afuera = join(BASE, "cerrado-fuera-de-instancia");
+  mkdirSync(join(afuera, ".pi", "agents"), { recursive: true });
+  writeFileSync(join(afuera, ".pi", "agents", "writer-sql.md"), mdDePi().writer);
+  const sinInstancia = await hijoWriter(conEco("cerrado-fuera-de-instancia"), afuera);
+  assert.deepEqual(await sinInstancia.pi.emitir(llamada("read", { path: "x" }), sinInstancia.ctx), { block: true,
+    reason: `odd-ws: no corre dentro de una instancia de odd-ws (ninguna carpeta, desde la suya hacia arriba, tiene workspace.config.json), ${TODAS_BLOQUEADAS}` });
+});
+
+test("en el hijo, el .md del writer se lee una sola vez, al fijar su identidad: editarlo o borrarlo despues no cambia sus herramientas", async () => {
+  const inst = instanciaConWriter("una-sola-vez", mdDePi().leerYEditar);
+  const { pi, ctx } = await hijoWriter(conEco("una-sola-vez"), inst);
+  const md = join(inst, ".pi", "agents", "writer-sql.md");
+  writeFileSync(md, mdDePi().todas);
+  assert.deepEqual(await pi.emitir(llamada("write", { path: "x" }), ctx), noDeclara("write", "read, edit"), "editarlo no lo amplía");
+  await pi.emitir(turnoDelHijo(`${MARCA_SQL}\notro prompt`), ctx);
+  await pi.emitir({ type: "session_compact", reason: "manual" }, ctx);
+  assert.deepEqual(await pi.emitir(llamada("bash", { command: "ls" }), ctx), noDeclara("bash", "read, edit"), "ni un prompt nuevo ni compactar lo releen");
+  rmSync(md);
+  assert.deepEqual(await loQueVeElGuard(pi, ctx, "read", { path: "x" }), alGuard(inst, "read", { path: "x" }), "borrarlo no lo cierra");
+  const tarde = instanciaConWriter("una-sola-vez-tarde", null);
+  const antes = await hijoWriter(conEco("una-sola-vez"), tarde);
+  escribir(tarde, ".pi/agents/writer-sql.md", mdDePi().todas);
+  assert.match((await antes.pi.emitir(llamada("read", { path: "x" }), antes.ctx)).reason, /^odd-ws: no se pudo leer/,
+    "un .md que aparece después de fijar la identidad tampoco cuenta");
+});
+
+test("en el hijo, el frontmatter del .md se lee como lo lee gentle-pi: lista con guiones, entre corchetes, con comillas, con CRLF y la ultima clave gana", async () => {
+  const cuerpo = "\nCuerpo del writer.\n";
+  const casos: [string, string, string][] = [
+    ["guiones", "---\nname: writer-sql\ntools:\n  - read\n  # comentario\n  - 'edit'\n---", "read, edit"],
+    ["corchetes", "---\nname: writer-sql\ntools: [read, \"edit\", ]\n---", "read, edit"],
+    ["crlf", "---\r\nname: writer-sql\r\ntools: read ,edit\r\n---", "read, edit"],
+    ["repetida", "---\ntools: read, edit, write, bash\nname: writer-sql\ntools: read, edit\n---", "read, edit"],
+    ["cortada", "---\nname: writer-sql\ntools: read, edit\n---\ntools: write\n---", "read, edit"],
+  ];
+  for (const [nombre, cabecera, declaradas] of casos) {
+    const inst = instanciaConWriter(`gentle-pi-${nombre}`, cabecera + cuerpo);
+    const { pi, ctx } = await hijoWriter(conEco(`gentle-pi-${nombre}`), inst);
+    assert.deepEqual(await pi.emitir(llamada("write", { path: "x" }), ctx), noDeclara("write", declaradas), nombre);
+    assert.deepEqual(await loQueVeElGuard(pi, ctx, "edit", { path: "x" }), alGuard(inst, "edit", { path: "x" }), nombre);
+  }
+});
+
+test("un hijo que no es writer, uno sin marca y el padre no cambian: toda herramienta llega a los guards, sin leer ningun .md", async () => {
+  const inst = instanciaConWriter("no-writer", null);
+  const plugin = conEco("no-writer");
+  const casos: [string, string, string | null][] = [["sin marca", "Revisa x.sql", null],
+    ["marca de otro agente", "Revisa x.sql\n<!-- odd-ws:agente explorador -->", "explorador"]];
+  for (const [nombre, prompt, agente] of casos) {
+    const pi = conPiEn(plugin, HIJO);
+    const ctx = ctxFalso(inst, { sesion: "sesion-r" });
+    await pi.emitir(turnoDelHijo(prompt), ctx);
+    for (const herramienta of ["write", "bash", "monitor", "herramienta_de_un_overlay"]) {
+      assert.deepEqual(await loQueVeElGuard(pi, ctx, herramienta, { x: 1 }), alGuard(inst, herramienta, { x: 1 }, agente, "sesion-r"),
+        `${nombre}: ${herramienta}`);
+    }
+  }
+  const padre = conPiEn(plugin, {});
+  const ctx = ctxFalso(inst, { sesion: "sesion-p" });
+  await padre.emitir(turnoDelHijo(`${MARCA_SQL}\nx`), ctx);
+  const visto = await loQueVeElGuard(padre, ctx, "write", { x: 1 }) as Record<string, unknown>;
+  assert.deepEqual(visto, { type: "tool_call", toolName: "write", input: { x: 1 }, ctx: { cwd: inst, sessionId: "sesion-p", hasUI: false, mode: "print" } });
+});
+
+test("en el hijo, un writer marcado con un nombre que no sirve para un archivo, o sin la regex de los writers, tiene bloqueadas todas sus herramientas", async () => {
+  const inst = instanciaConWriter("nombre-raro", mdDePi().writer);
+  const suelta = pluginFalso("nombre-raro", { "eco.py": ECO }, enTodo("eco.py", []), PYTHON, "^writer-");
+  const pi = conPiEn(suelta, HIJO);
+  const ctx = ctxFalso(inst, { sesion: "sesion-w" });
+  await pi.emitir(turnoDelHijo("Cambia x.sql\n<!-- odd-ws:agente writer-../agents/writer-sql -->"), ctx);
+  assert.deepEqual(await pi.emitir(llamada("read", { path: "x" }), ctx), { block: true, reason: "odd-ws: su nombre no sirve para un archivo de "
+    + ".pi/agents, así que este writer (writer-../agents/writer-sql) tiene bloqueadas todas sus herramientas: solo puede usar las que declara su "
+    + ".pi/agents/writer-../agents/writer-sql.md." });
+  const sinRegex = pluginFalso("sin-regex-hijo", { "eco.py": ECO }, enTodo("eco.py", []), PYTHON, null);
+  const hijo = await hijoWriter(sinRegex, inst);
+  assert.deepEqual(await hijo.pi.emitir(llamada("read", { path: "x" }), hijo.ctx), { block: true, reason: "odd-ws: el shim de Pi no pudo leer "
+    + `la regex de los writers (la lista de hooks no trae la regex de los writers (writer)), ${TODAS_BLOQUEADAS}` });
+});
+
+test("de punta a punta, el hijo writer con el .md que genera Python: los guards reales le rechazan bash igual que antes, y lo que no declara se bloquea", async () => {
+  const { inst, db } = mundo("writer-declarado");
+  const entrada = { agent: "writer-sql", task: "Cambia x.sql" };
+  assert.equal(await conPi().emitir(lanzamiento(entrada), ctxFalso(inst, { sesion: "padre" })), undefined);
+  const hijo = conPiEn(PLUGIN, HIJO);
+  const ctx = ctxFalso(inst, { sesion: "hija-declarada" });
+  await hijo.emitir(turnoDelHijo(entrada.task), ctx);
+  for (const herramienta of ["bash", "bash_background", "monitor"]) {
+    const push = await hijo.emitir(llamada(herramienta, { command: "git push --force origin main" }), ctx);
+    assert.equal(push?.block, true, herramienta);
+    assert.match(push.reason, /^writer-guard bloqueó el comando\. `git push`: los writers no commitean/, herramienta);
+    assert.match(push.reason, /\n\nguard-comandos bloqueó el comando: /, herramienta);
+  }
+  const commit = await hijo.emitir(llamada("bash", { command: `git -C ${aPosix(db)} commit -am x` }), ctx);
+  assert.match(commit.reason, /^writer-guard bloqueó el comando\. `git [^`]*commit[^`]*`: los writers no commitean/);
+  assert.equal(await hijo.emitir(llamada("bash", { command: "git status" }), ctx), undefined);
+  assert.deepEqual(await hijo.emitir(llamada("powershell", { command: "git status" }), ctx),
+    noDeclara("powershell", "read, find, grep, edit, write, bash"));
 });
 
 function hayGitArriba(desde: string): boolean {

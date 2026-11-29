@@ -71,7 +71,10 @@ MANIFIESTO = {
                       "con read al arrancar; sin model, thinking ni mode, así que rigen los de subagents.json; gentle-shell lee "
                       "solo <cwd>/.pi/agents y no sube a los padres, así que se abre en la raíz de la instancia; el doctor no ve "
                       "los overlays de herramientas de gentle-shell (#3223), que pueden cambiar las herramientas de un agente al "
-                      "cargarlo, sin tocar su .md; con Pi a secas no hay subagentes"),
+                      "cargarlo, sin tocar su .md: en un writer, la extensión del hijo lee una sola vez, al fijar su identidad, el "
+                      "tools de .pi/agents/<writer>.md en la raíz de la instancia y bloquea toda herramienta que no está ahí "
+                      "(bash_background y monitor cuentan como bash), y sin el archivo, ilegible o sin tools le bloquea todas; en "
+                      "los demás agentes, un overlay sí les cambia las herramientas; con Pi a secas no hay subagentes"),
     "P8": (SOPORTADO, "las skills del plugin llegan por el paquete de Pi: pi.skills del package.json de la raíz del repositorio "
                       "apunta a plugin/skills, y Pi carga cada SKILL.md que trae description, sin namespace, con los nombres que "
                       "valida su regla, sin chocar con las de gentle-pi, que se llaman gentle-, y respetando "
@@ -258,7 +261,8 @@ TAB_O_SALTO = re.compile("[\t\n\r]")
 ID_VERSION = "pi"
 ID_AGENTES = "pi-agentes"
 SIN_OVERLAYS = ("el doctor no ve los overlays de herramientas de gentle-shell (#3223), que pueden cambiar las herramientas de "
-                "un agente al cargarlo")
+                "un agente al cargarlo: a un writer, la extensión le bloquea toda herramienta que su .md no declara, y a los demás "
+                "agentes no")
 TAREAS_DE_GENTLE_AGENTS = Path("gentle-agents", "tasks")
 ARCHIVO_DE_HOOKS = "hooks/hooks.pi.json"
 PYTHON = "python3"
