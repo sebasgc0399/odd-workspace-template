@@ -325,7 +325,7 @@
           <a class="boton principal" href="#instalar">Instalar paso a paso</a>
           <a class="boton" href="https://github.com/sebasgc0399/odd-workspace-template">Ver en GitHub</a>
         </div>
-        <p class="version">Versión actual: <b>0.22.0</b> · <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">qué cambió en cada versión</a></p>
+        <p class="version">Versión actual: <b>0.23.0</b> · <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">qué cambió en cada versión</a></p>
       </div>
       <figure class="demo">
         <img src="https://raw.githubusercontent.com/sebasgc0399/odd-workspace-template/main/Doc/img/odd-ws-portada.gif" width="960" height="640" alt="Ejemplo del ciclo de odd-ws: el agente escribe una vista sin el filtro WHERE activo = 1, el usuario lo corrige en el ticket, /odd-ws:cerrar lo vuelve la regla SQL-01 y en el próximo ticket el chequeo la marca solo como SQL-01 CRITICAL.">
@@ -403,7 +403,7 @@ Comando: «git push --force origin main»</code></pre>
         <div class="tarjeta ventaja">
           <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg></span>
           <h3>Un ticket, una carpeta</h3>
-          <p>Con su objetivo, sus criterios de aceptación y su alcance. <code>/odd-ws:abrir</code> y <code>/odd-ws:cerrar</code> commitean en la instancia; con <code>ask_before_commit</code> en la config, te preguntan antes.</p>
+          <p>Con su objetivo, sus criterios de aceptación y su alcance. <code>/odd-ws:abrir</code>, <code>/odd-ws:cerrar</code> y el sello de <code>/odd-ws:revisar</code> commitean en la instancia; con <code>ask_before_commit</code> en la config, te preguntan antes.</p>
         </div>
         <div class="tarjeta ventaja">
           <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg></span>
@@ -414,7 +414,6 @@ Comando: «git push --force origin main»</code></pre>
           <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg></span>
           <h3>Reglas que primero observan</h3>
           <p>Una regla avisa hasta que se calibra contra tu código, y recién ahí bloquea. Si un bloqueo es un falso positivo, una disputa la vuelve aviso hasta que se arregle su chequeo.</p>
-          <p class="nota">¿Vienes de una versión anterior a la 0.12.0? <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md#después-de-actualizar-calibrar-las-reglas-que-bloquean">Calibra tus reglas</a>: hasta entonces solo avisan.</p>
         </div>
         <div class="tarjeta ventaja">
           <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m9 15 2 2 4-4"/></svg></span>
@@ -517,7 +516,7 @@ Comando: «git push --force origin main»</code></pre>
                 <pre><code><span class="l">codex plugin marketplace add sebasgc0399/odd-workspace-template</span><span class="l">codex plugin add odd-ws@odd-workspace-template</span></code></pre>
               </div>
             </li>
-            <li><b>Crea o completa la instancia.</b> En una carpeta nueva, abre <code>codex</code> y corre <code>$bootstrap</code>: si mencionas Codex, te pregunta los hosts. En una instancia que ya existe, declara Codex en <code>workspace.config.json</code> con <code class="ajusta">"hosts": ["claude-code", "codex"]</code>, o solo <code>["codex"]</code>, y corre el doctor con <code>--arreglar codex-config</code> y <code>--arreglar codex-agentes</code>.</li>
+            <li><b>Crea o completa la instancia.</b> En una carpeta nueva, abre <code>codex</code>, corre <code>$bootstrap</code> y dile que usas Codex: así lo declara en los hosts de la config. En una instancia que ya existe, declara Codex en <code>workspace.config.json</code> con <code class="ajusta">"hosts": ["claude-code", "codex"]</code>, o solo <code>["codex"]</code>, y corre el doctor con <code>--arreglar codex-config</code> y <code>--arreglar codex-agentes</code>.</li>
             <li><b>Abre <code>codex</code> en la raíz de la instancia,</b> acepta confiar en la carpeta y confía los hooks de odd-ws cuando Codex lo pida, o desde <code>/hooks</code>. Las skills se invocan con <code>$</code>, por ejemplo <code>$doctor</code>.</li>
           </ol>
           <p>Para sumar Codex a una instancia que ya existe, o configurar los writers en Windows, ve a <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/uso.md#usarlo-desde-codex">Usarlo desde Codex</a>.</p>
@@ -529,12 +528,12 @@ Comando: «git push --force origin main»</code></pre>
             <li><b>Instala gentle-shell y el paquete de odd-ws.</b> El paquete no está en npm: se instala desde git, con la etiqueta de la versión actual, y necesita <code>npm</code> en el <code>PATH</code>.
               <div class="bloque">
                 <div class="barra"><span class="barra-etiqueta">gentle-shell</span><button type="button" class="copiar" hidden></button></div>
-                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.22.0</span></code></pre>
+                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.23.0</span></code></pre>
               </div>
             </li>
-            <li><b>Crea o completa la instancia.</b> En una carpeta nueva, abre gentle-shell y corre <code>/skill:bootstrap</code>. En una instancia que ya existe, declara Pi en <code>workspace.config.json</code> con <code class="ajusta">"hosts": ["claude-code", "pi"]</code>, o solo <code>["pi"]</code>; los agentes de <code>.pi/agents</code> los genera el doctor en el paso 4.</li>
+            <li><b>Crea o completa la instancia.</b> En una carpeta nueva, abre gentle-shell, corre <code>/skill:bootstrap</code> y dile que usas Pi: así lo declara en los hosts de la config. En una instancia que ya existe, declara Pi en <code>workspace.config.json</code> con <code class="ajusta">"hosts": ["claude-code", "pi"]</code>, o solo <code>["pi"]</code>; los agentes de <code>.pi/agents</code> los genera el doctor en el paso 4.</li>
             <li><b>Abre gentle-shell en la raíz de la instancia</b> y dale confianza al proyecto con <code>/trust</code>. Sin confianza no llegan las skills de la instancia.</li>
-            <li><b>Corre <code>/skill:doctor</code>.</b> En Pi, las skills se invocan con <code>/skill:&lt;nombre&gt;</code>. En una instancia que ya existía, el doctor genera los agentes de <code>.pi/agents</code>.</li>
+            <li><b>Corre <code>/skill:doctor</code>.</b> En Pi, las skills se invocan con <code>/skill:&lt;nombre&gt;</code>. En una instancia que ya existía, el doctor te ofrece generar los agentes de <code>.pi/agents</code> con <code>--arreglar pi-agentes</code>, y los escribe con tu sí.</li>
           </ol>
           <p>Antes de lanzar un writer, lee <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/uso.md#usarlo-desde-gentle-shell">Usarlo desde gentle-shell</a>: ahí está dónde corre el writer, qué herramientas cubren los guards y qué hacer si el doctor no arranca.</p>
         </div>
@@ -593,7 +592,7 @@ Comando: «git push --force origin main»</code></pre>
       </details>
       <details>
         <summary>¿Toca mi repo de código?</summary>
-        <div><p>La instancia vive en una carpeta aparte, con su propio git, y apunta a tus repos por su ruta. Los commits de <code>/odd-ws:abrir</code> y <code>/odd-ws:cerrar</code> van a la instancia, y ninguno hace push.</p><p>En un repo que marcas como tuyo (<code>own</code>), <code>/odd-ws:abrir</code> hace el <code>fetch</code> y crea el worktree del ticket, y <code>/odd-ws:cerrar</code> lo desarma si está limpio y su rama ya está en <code>origin</code>. En un repo del equipo, te da los comandos y los corres tú.</p></div>
+        <div><p>La instancia vive en una carpeta aparte, con su propio git, y apunta a tus repos por su ruta. Los commits de <code>/odd-ws:abrir</code>, <code>/odd-ws:cerrar</code> y el sello de <code>/odd-ws:revisar</code> van a la instancia, y ninguno hace push.</p><p>En un repo que marcas como tuyo (<code>own</code>), <code>/odd-ws:abrir</code> hace el <code>fetch</code> y crea el worktree del ticket, y <code>/odd-ws:cerrar</code> lo desarma si está limpio y su rama ya está en <code>origin</code>. En un repo del equipo, te da los comandos y los corres tú.</p></div>
       </details>
       <details>
         <summary>¿Qué pasa con un falso positivo?</summary>
@@ -620,11 +619,11 @@ Comando: «git push --force origin main»</code></pre>
     <section id="novedades" aria-labelledby="titulo-novedades">
       <h2 id="titulo-novedades">Novedades</h2>
       <ul class="novedades">
+        <li><b>0.23.0</b><span>Ves qué archivos tocó más de un writer en paralelo, un writer de Pi solo usa las herramientas que declaró, un subagente pregunta antes de salir a la red con tu sesión, y hay un writer para lo que no es de ninguna capa.</span></li>
         <li><b>0.22.0</b><span>El commit vuelve a comprobar que lo que entra es lo que se revisó, y al sellar la revisión queda en el historial lo que sirve, sin el material de medición.</span></li>
         <li><b>0.21.0</b><span>El rechequeo ve la unidad entera y no pasa por alto lo que la corrección volvió alcanzable, y al cerrar un ticket el material de medición que nadie va a medir queda fuera del commit.</span></li>
         <li><b>0.20.0</b><span>Revisar en todos los hosts: los revisores de Codex se rescatan y se miden como en Claude Code y Pi, y los textos de Codex y Pi dicen lo que de verdad pasa.</span></li>
         <li><b>0.19.0</b><span>Actualizar sin miedo: el doctor te muestra qué cambió en una plantilla que editaste y te propone la fusión, avisa cuando lo que se carga entero crece de más, y revisar gasta menos.</span></li>
-        <li><b>0.18.0</b><span>Lo que sale de la máquina: el commit frena un archivo de secretos o una clave privada pegada, un paquete de reglas se revisa antes de publicarlo, y <code>SECURITY.md</code> dice todo lo que odd-ws puede mandar a la red.</span></li>
       </ul>
       <p><a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">Todas las versiones, en el CHANGELOG</a>.</p>
     </section>
@@ -659,6 +658,7 @@ Comando: «git push --force origin main»</code></pre>
         <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/hooks.md"><span class="doc-titulo">Hooks</span>Por qué el agente frenó una edición o un comando.<span class="doc-ruta">Doc/hooks.md</span></a>
         <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/capas-y-reglas.md"><span class="doc-titulo">Capas y reglas</span>Escribir reglas para tu stack, o traerlas de otro repo como paquete.<span class="doc-ruta">Doc/capas-y-reglas.md</span></a>
         <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/equipo.md"><span class="doc-titulo">Uso en equipo</span>Compartir una instancia con tu equipo.<span class="doc-ruta">Doc/equipo.md</span></a>
+        <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/SECURITY.md"><span class="doc-titulo">Seguridad</span>Qué puede salir de tu máquina y cuándo.<span class="doc-ruta">SECURITY.md</span></a>
         <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md"><span class="doc-titulo">Actualizar el plugin</span>Los comandos de cada CLI y qué hacer después.<span class="doc-ruta">Doc/actualizar.md</span></a>
         <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md"><span class="doc-titulo">Qué cambió</span>Las notas de cada versión.<span class="doc-ruta">CHANGELOG.md</span></a>
         <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/diseno.md"><span class="doc-titulo">Diseño</span>El porqué de cada decisión.<span class="doc-ruta">Doc/diseno.md</span></a>
@@ -670,7 +670,7 @@ Comando: «git push --force origin main»</code></pre>
 
 <footer class="pie">
   <div class="contenedor">
-    <p>odd-ws 0.22.0 · <a href="https://github.com/sebasgc0399/odd-workspace-template">github.com/sebasgc0399/odd-workspace-template</a> · Licencia MIT</p>
+    <p>odd-ws 0.23.0 · <a href="https://github.com/sebasgc0399/odd-workspace-template">github.com/sebasgc0399/odd-workspace-template</a> · Licencia MIT</p>
     <p>Íconos de <a href="https://lucide.dev">Lucide</a>, con licencia ISC (<a href="assets/icons.txt">cuáles y su licencia</a>). Fuentes Shantell Sans y Red Hat Mono, con licencia OFL (<a href="assets/fonts/OFL-shantell-sans.txt">Shantell Sans</a>, <a href="assets/fonts/OFL-red-hat-mono.txt">Red Hat Mono</a>).</p>
   </div>
 </footer>
