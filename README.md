@@ -23,7 +23,7 @@ Con Claude Code, en tres pasos:
    ```
 
 2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Te muestra la propuesta completa y solo escribe después de tu sí.
-3. **Corre `/odd-ws:doctor`** y abre tu primer ticket con `/odd-ws:abrir`.
+3. **Abre tu primer ticket con `/odd-ws:abrir`.** El bootstrap termina con el doctor; vuelve a correrlo (`/odd-ws:doctor`) si quedó una FALTA.
 
 ¿Usas Codex o gentle-shell? Sigue su guía: [Codex CLI](#con-codex-cli) o [gentle-shell (Pi)](#con-gentle-shell-pi).
 
@@ -65,7 +65,7 @@ Lo mismo vale para tu stack: si el agente no cargó los no-negociables de una ca
 
 - **Cada ticket tiene su carpeta,** con su objetivo, sus criterios de aceptación y su alcance. `/odd-ws:abrir`, `/odd-ws:cerrar` y el sello de `/odd-ws:revisar` commitean en la instancia; con `ask_before_commit` en la config, te preguntan antes.
 - **Los hooks revisan cada edición y cada comando.** Corren las reglas de la capa del archivo y frenan los comandos peligrosos, también cuando el agente escribe por la shell. Frenan errores y atajos, no a un agente que los esquiva a propósito: para eso está el sandbox de tu sistema. Fuera de una instancia, dejan pasar todo.
-- **Las reglas empiezan observando.** Una instancia nueva arranca sin reglas: se suman cuando cierras tickets, o las traes de otro repo con `/odd-ws:paquetes`. Una regla avisa hasta que se calibra contra tu código, y recién ahí bloquea. Si un bloqueo es un falso positivo, una disputa la vuelve aviso hasta que se arregle su chequeo. Si actualizas desde una versión anterior a la `0.12.0`, calibra tus reglas ([cómo](Doc/actualizar.md#después-de-actualizar-calibrar-las-reglas-que-bloquean)).
+- **Las reglas empiezan observando.** Una instancia nueva arranca sin reglas: se suman cuando cierras tickets, o las traes de otro repo con `/odd-ws:paquetes`. Una regla avisa hasta que se calibra contra tu código, y recién ahí bloquea. Si un bloqueo es un falso positivo, una disputa la vuelve aviso hasta que se arregle su chequeo.
 - **Los cambios grandes los escriben agentes con compuerta,** y los revisores dejan un recibo atado al diff. La revisión mide cuánto cuesta y explica por qué eligió su modo.
 - **Lo aprendido en un ticket sube** a reglas y docs verificables.
 - **Puedes apagar un hook puntual** con `disabled_hooks` en la config, sin desinstalar el plugin ([Hooks](Doc/hooks.md)).
@@ -75,7 +75,7 @@ Lo mismo vale para tu stack: si el agente no cargó los no-negociables de una ca
 | Si ya usas… | Haz esto |
 |---|---|
 | Solo Claude Code | Instala el plugin completo y corre `/odd-ws:bootstrap` ([Inicio rápido](#inicio-rápido)) |
-| gentle-ai | Si quieres conservar su revisión, elige en el bootstrap el perfil `controles`: solo guards, reglas por capa y doctor. Si no, el perfil completo, y el doctor te propone apagar su revisión solo en el clon de la instancia ([más abajo](#junto-a-gentle-ai-y-engram)) |
+| gentle-ai | Si quieres conservar su revisión, elige en el bootstrap el perfil `controles`: solo guards, reglas por capa y doctor. Si no, el perfil completo, y el doctor te propone apagar su revisión solo en el clon de la instancia y te muestra en qué repos de código sigue encendida ([más abajo](#junto-a-gentle-ai-y-engram)) |
 | Codex o gentle-shell (Pi) | Crea la instancia con su bootstrap (`$bootstrap` o `/skill:bootstrap`) y sigue su guía ([Codex](#con-codex-cli) o [gentle-shell](#con-gentle-shell-pi)) |
 
 ## Instalación
@@ -107,7 +107,7 @@ En Windows, `python3` lo crean el Python install manager de python.org y la Micr
    **`--scope project` es obligatorio:** sin él, los hooks correrían en todos tus proyectos. Si `marketplace add` falla con «its source doesn't match its extraKnownMarketplaces entry», el marketplace ya está registrado con otra fuente (por ejemplo, la URL git completa). No hace falta registrarlo de nuevo: sigue con `plugin install`.
 
 2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Toma tus repos del `.code-workspace` o te pregunta cuáles son, te muestra la propuesta completa (proyecto, repos y capas) junto con el plan y solo escribe después de tu sí, con el primer commit incluido.
-3. **Corre `/odd-ws:doctor`,** arregla lo que marque FALTA y abre tu primer ticket con `/odd-ws:abrir`.
+3. **Arregla lo que el doctor marque FALTA** y abre tu primer ticket con `/odd-ws:abrir`. El bootstrap termina con el doctor; vuelve a correrlo (`/odd-ws:doctor`) después de cada arreglo hasta que no quede ninguna FALTA.
 
 Antes de tu primer ticket, lee las [reglas de la instalación](Doc/uso.md#reglas-de-la-instalación): cada ticket lleva su `.claude/settings.json` y su sesión se abre con `--add-dir`.
 
@@ -122,7 +122,7 @@ Codex trabaja sobre la misma instancia: `.claude/` sigue siendo la fuente, y Cod
    codex plugin add odd-ws@odd-workspace-template
    ```
 
-2. **Crea o completa la instancia.** En una carpeta nueva, abre `codex` y corre `$bootstrap`: si mencionas Codex, te pregunta los hosts. En una instancia que ya existe, declara Codex en `workspace.config.json` con `"hosts": ["claude-code", "codex"]`, o solo `["codex"]`, y corre el doctor con `--arreglar codex-config` y `--arreglar codex-agentes`.
+2. **Crea o completa la instancia.** En una carpeta nueva, abre `codex`, corre `$bootstrap` y dile que usas Codex: así declara `"hosts": ["codex"]`, o `["claude-code", "codex"]` si usas los dos. Sin eso, la instancia queda solo de Claude Code. En una instancia que ya existe, declara Codex en `workspace.config.json` con esa misma clave y corre el doctor con `--arreglar codex-config` y `--arreglar codex-agentes`.
 3. **Abre `codex` en la raíz de la instancia,** acepta confiar en la carpeta y confía los hooks de `odd-ws` cuando Codex lo pida, o desde `/hooks`. Las skills se invocan con `$`, por ejemplo `$doctor`.
 
 Para sumar Codex a una instancia que ya existe, o configurar los writers en Windows, ve a [Usarlo desde Codex](Doc/uso.md#usarlo-desde-codex).
@@ -139,9 +139,9 @@ gentle-shell es Pi con subagentes, y trabaja sobre la misma instancia: `.claude/
    ```
 
    Desde un clon: `gentle-shell install <ruta del clon>`. La ruta es la raíz del clon, no `plugin/`, porque Pi instala un repo git entero. Con la fuente git, Pi corre `npm install`, así que necesita `npm` en el `PATH`. Si abres gentle-shell con `--link`, instala con `gentle-shell --link install <fuente>`.
-2. **Crea o completa la instancia.** En una carpeta nueva, abre gentle-shell y corre `/skill:bootstrap`. En una instancia que ya existe, declara Pi en `workspace.config.json` con `"hosts": ["claude-code", "pi"]`, o solo `["pi"]`; los agentes de `.pi/agents` los genera el doctor en el paso 4.
+2. **Crea o completa la instancia.** En una carpeta nueva, abre gentle-shell, corre `/skill:bootstrap` y dile que usas Pi: así declara `"hosts": ["pi"]`, o `["claude-code", "pi"]` si usas los dos. Sin eso, la instancia queda solo de Claude Code. En una instancia que ya existe, declara Pi en `workspace.config.json` con esa misma clave; los agentes de `.pi/agents` los genera el doctor en el paso 4.
 3. **Abre gentle-shell en la raíz de la instancia** y dale confianza al proyecto con `/trust`. gentle-shell solo lee los agentes de `<cwd>/.pi/agents`, y sin confianza no llegan las skills de la instancia.
-4. **Corre `/skill:doctor`.** En Pi, las skills del plugin se invocan con `/skill:<nombre>`. El doctor revisa la versión de Pi, gentle-shell, el paquete del home activo, la confianza del proyecto y los agentes de `.pi/agents`; en una instancia que ya existía, aplica `--arreglar pi-agentes`.
+4. **Arregla lo que el doctor marque FALTA.** El bootstrap termina con el doctor; vuelve a correrlo con `/skill:doctor` si quedó una FALTA. En Pi, las skills del plugin se invocan con `/skill:<nombre>`. El doctor revisa la versión de Pi, gentle-shell, el paquete del home activo, la confianza del proyecto y los agentes de `.pi/agents`; en una instancia que ya existía, córrelo y aplica `--arreglar pi-agentes`.
 
 Antes de lanzar un writer, lee [Usarlo desde gentle-shell](Doc/uso.md#usarlo-desde-gentle-shell): ahí está dónde corre el writer, qué herramientas cubren los guards y qué hacer si el doctor no arranca. Para pasar a otra versión, ve a [Actualizar el plugin](Doc/actualizar.md#en-gentle-shell-pi).
 
@@ -172,7 +172,7 @@ Cuándo usar cada una y quién la dispara está en la [guía de uso](Doc/uso.md#
 | odd-ws | Qué se exige en cada proyecto, con lo aprendido convertido en chequeos |
 
 - **Con engram,** `/odd-ws:cerrar memorias` suma las memorias del proyecto a la propuesta y te muestra cuáles vale la pena convertir en reglas.
-- **Con gentle-ai,** en el perfil completo el doctor te propone apagar su revisión nativa (`rdd`) solo en el clon de la instancia, porque ahí la instancia trae revisores propios que leen el repo y las reglas de cada capa. Lo aplica con tu sí (`--arreglar rdd`), nunca solo, y tus otros proyectos siguen con la revisión de gentle-ai.
+- **Con gentle-ai,** en el perfil completo el doctor te propone apagar su revisión nativa (`rdd`) solo en el clon de la instancia, porque ahí la instancia trae revisores propios que leen el repo y las reglas de cada capa. Lo aplica con tu sí (`--arreglar rdd`), nunca solo, y tus otros proyectos siguen con la revisión de gentle-ai. Ese apagado no alcanza a tus repos de código: el doctor lee el RDD de cada uno (`rdd-<repo>`) y te avisa si sigue encendido, sin tocarlo.
 - **Si prefieres quedarte con la revisión de gentle-ai,** el bootstrap te ofrece el perfil `controles`: solo los guards, las reglas por capa y el doctor, sin tickets, writers ni la revisión de `odd-ws`. Ahí no se pisan, y el doctor no te propone apagar el RDD. Ver [El perfil `controles`](Doc/uso.md#el-perfil-controles).
 
 ## Dónde funciona
@@ -188,7 +188,7 @@ El CI (`.github/workflows/pruebas.yml`) corre todas las suites en Ubuntu, Window
 <details>
 <summary><strong>Limitaciones conocidas</strong></summary>
 
-- **Codex en Windows:** los writers necesitan `[windows] sandbox` en la config de Codex. Con el sandbox `unelevated`, la medición de líneas del writer da 0/0 (pendiente X7). Afecta solo esa medición, no los bloqueos.
+- **Codex en Windows:** los writers necesitan `[windows] sandbox` en la config de Codex. Con el sandbox `unelevated`, la medición de líneas del writer da 0/0. Afecta solo esa medición, no los bloqueos.
 - **Si Python no arranca:** con Claude Code 2.1.295 o más, y en Pi, la herramienta se bloquea con el error. Con una versión anterior de Claude Code, y siempre en Codex, la herramienta pasa sin el chequeo.
 
 </details>
@@ -201,7 +201,9 @@ El CI (`.github/workflows/pruebas.yml`) corre todas las suites en Ubuntu, Window
 | Entender por qué el agente frenó una edición o un comando | [Doc/hooks.md](Doc/hooks.md) |
 | Escribir reglas para tu stack, o traerlas de otro repo como paquete | [Doc/capas-y-reglas.md](Doc/capas-y-reglas.md) |
 | Compartir una instancia con tu equipo | [Doc/equipo.md](Doc/equipo.md) |
+| Mudar la instancia a otro computador | [Doc/mudanza.md](Doc/mudanza.md) |
 | Actualizar el plugin | [Doc/actualizar.md](Doc/actualizar.md) |
+| Saber qué puede salir de tu máquina | [SECURITY.md](SECURITY.md) |
 | Saber qué cambió en cada versión | [CHANGELOG.md](CHANGELOG.md) |
 | Modificar la plantilla misma | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Conocer el porqué de cada decisión | [Doc/diseno.md](Doc/diseno.md) |

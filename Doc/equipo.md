@@ -15,9 +15,11 @@ Esta guía es para un equipo que ya tiene su instancia. Para crearla, empieza po
 | `.claude/settings.json`, con el plugin habilitado | Las memorias de cada uno, y el registro de las que ya viste en `/odd-ws:cerrar memorias` |
 | `CLAUDE.md` y `tickets/` | |
 
+Lo mismo vale si te mudas de computador: la lista completa de lo que se queda y cómo llevarlo está en [Mudar la instancia](mudanza.md).
+
 ## Al clonar la instancia
 
-Cada dev hace esto una vez por clon:
+Cada dev hace esto una vez por clon, y también tú en la máquina nueva si te mudas ([Mudar la instancia](mudanza.md)):
 
 1. **Instala el plugin en tu clon.** El plugin ya viene habilitado en `.claude/settings.json`, pero la instalación es de cada máquina y de cada carpeta. Desde la raíz del clon:
 

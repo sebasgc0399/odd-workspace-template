@@ -32,7 +32,7 @@ Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. 
 
 ## Después de actualizar: el doctor
 
-Corre `/odd-ws:doctor` (en Codex, `$doctor`). La ruta del plugin lleva la versión, y la primera sesión que abres en la instancia la pone al día sola: si `plugin_root` en `workspace.local.json` apunta a otra versión del mismo plugin (una carpeta con nombre de versión junto a la de esa sesión, como las del caché, que guarda una carpeta por versión), el hook de inicio de sesión anota la de esa sesión y se lo dice al agente en el contexto de la sesión. Así el pre-commit de la instancia corre las reglas de la versión vigente, y `plugin-root` sale OK. Si sale en FALTA igual (por ejemplo, con el hook `verificar_capa` apagado en `disabled_hooks`, o con una ruta anotada a mano fuera del caché), aplica su arreglo, `--arreglar plugin-root`, que anota la nueva.
+Corre `/odd-ws:doctor` (en Codex, `$doctor`; en Pi, `/skill:doctor`). La ruta del plugin lleva la versión, y la primera sesión que abres en la instancia la pone al día sola: si `plugin_root` en `workspace.local.json` apunta a otra versión del mismo plugin (una carpeta con nombre de versión junto a la de esa sesión, como las del caché, que guarda una carpeta por versión), el hook de inicio de sesión anota la de esa sesión y se lo dice al agente en el contexto de la sesión. Así el pre-commit de la instancia corre las reglas de la versión vigente, y `plugin-root` sale OK. Si sale en FALTA igual (por ejemplo, con el hook `verificar_capa` apagado en `disabled_hooks`, o con una ruta anotada a mano fuera del caché), aplica su arreglo, `--arreglar plugin-root`, que anota la nueva.
 
 ## Después de actualizar: las plantillas de la instancia
 
@@ -95,9 +95,15 @@ En la `0.23.0`:
 - **El `CLAUDE.md` de la raíz**: en «Ciclo de un ticket», el final del paso 5. Si lanzas varios writers en paralelo, al terminar el lote corres `writer_stop.py --solapes --desde <hora local del lanzamiento>`, que lista los archivos que tocó más de uno (ver [Varios writers en paralelo](uso.md#varios-writers-en-paralelo)).
 - **El `CLAUDE.md` de la raíz, una línea más en el paso 5**, debajo de la de `--solapes`: «Más que un ajuste mínimo en un archivo que no es de ninguna capa ⇒ el agente `writer-general`».
 
+En la `0.24.0`:
+
+- **La skill de cada capa y la de los criterios no se regeneran.** Son contenido de tu instancia: el bootstrap las escribe solo al crearlas, y el ítem `plantillas` del doctor no las mira. Para tener el texto nuevo, cópialo a mano:
+  - en cada `.claude/skills/capa-<capa>/SKILL.md`, la sección `## Moldes`, con su texto y su tabla, desde `plugin/plantillas/capa.md`, sin tocar el bloque `no-negociables`;
+  - en `.claude/skills/criterios/SKILL.md`, las dos líneas nuevas del Paso 0, desde `plugin/plantillas/criterios.md`: la de «Sin hermano» y la de una regla vigente que no coincide con el hermano.
+
 ## Después de actualizar: regenerar los writers
 
-Corre `/odd-ws:doctor` (en Codex, `$doctor`). Si una versión cambia la plantilla de los writers, cada `writer-<capa>` sale en AVISO, con el motivo «está en la plantilla v1 y el plugin trae la v2» (o las versiones que toquen). Aplica su arreglo, `--arreglar writer-<capa>`. Si usas Codex, `codex-agentes` sale en FALTA porque sus TOML quedaron atrás: aplica también `--arreglar codex-agentes`. Si usas gentle-shell, lo mismo con `pi-agentes`: aplica `--arreglar pi-agentes`. Regenerar conserva la `description` y los bloques `<!-- instancia:... -->` de cada writer.
+Corre `/odd-ws:doctor` (en Codex, `$doctor`; en Pi, `/skill:doctor`). Si una versión cambia la plantilla de los writers, cada `writer-<capa>` sale en AVISO, con el motivo «está en la plantilla v1 y el plugin trae la v2» (o las versiones que toquen). Aplica su arreglo, `--arreglar writer-<capa>`. Si usas Codex, `codex-agentes` sale en FALTA porque sus TOML quedaron atrás: aplica también `--arreglar codex-agentes`. Si usas gentle-shell, lo mismo con `pi-agentes`: aplica `--arreglar pi-agentes`. Regenerar conserva la `description` y los bloques `<!-- instancia:... -->` de cada writer.
 
 Desde la `0.23.0`, en el perfil completo el doctor suma el ítem `writer-general`, el writer de los archivos que no son de ninguna capa. Al actualizar sale en AVISO («falta `.claude/agents/writer-general.md`»): aplica `--arreglar writer-general` y, si usas Codex o gentle-shell, después `--arreglar codex-agentes` o `--arreglar pi-agentes`. El nombre `general` quedó reservado para ese writer: si tu config tiene una capa `general`, deja de cargar. Renómbrala en `workspace.config.json` y mueve sus archivos al nombre nuevo (`.claude/skills/capa-general/`, `.claude/agents/writer-general.md` y `revisor-general.md`, `.claude/reglas/verificar_general.py`) antes de pedir el arreglo.
 
@@ -105,7 +111,7 @@ Mientras un writer siga en la plantilla vieja, la compuerta de cierre le pide lo
 
 ## Después de actualizar: calibrar las reglas que bloquean
 
-Desde la versión que trae `reglas.py --calibrar … --guardar` (el CHANGELOG lo dice), una regla bloquea solo si está calibrada: ver [Cuándo bloquea una regla](capas-y-reglas.md#cuándo-bloquea-una-regla). Es un corte duro, para los módulos de tus capas y para los paquetes de reglas: al actualizar, todo `bloqueo` llega como aviso, con el motivo `sin calibrar` y el comando a correr, hasta que lo calibres. Ese aviso lo muestra el hook de después de editar. Los hooks de cierre (`writer_stop` y `revisar_turno`) solo muestran los hallazgos junto con un bloqueo, así que un bloqueo que pasó a aviso no les da ninguna señal hasta que la regla se calibre (ver [Hooks](hooks.md#cuándo-corre-cada-uno)). Para que una regla vuelva a bloquear:
+Si actualizas desde una versión anterior a la `0.12.0`, este paso es para ti. Desde la `0.12.0`, que trae `reglas.py --calibrar … --guardar`, una regla bloquea solo si está calibrada: ver [Cuándo bloquea una regla](capas-y-reglas.md#cuándo-bloquea-una-regla). Es un corte duro, para los módulos de tus capas y para los paquetes de reglas: al actualizar, todo `bloqueo` llega como aviso, con el motivo `sin calibrar` y el comando a correr, hasta que lo calibres. Ese aviso lo muestra el hook de después de editar. Los hooks de cierre (`writer_stop` y `revisar_turno`) solo muestran los hallazgos junto con un bloqueo, así que un bloqueo que pasó a aviso no les da ninguna señal hasta que la regla se calibre (ver [Hooks](hooks.md#cuándo-corre-cada-uno)). Para que una regla vuelva a bloquear:
 
 1. **Suma su `sembrado`.** En `.claude/reglas/verificar_<capa>.py`, el objeto de la regla en `REGLAS` lleva un atributo `sembrado`: un texto con el defecto que la regla tiene que atrapar. Si la regla mira la ruta del archivo o una extensión que no es la primera de la capa, el `sembrado` lleva también la ruta, relativa al repo y con `/`, porque un texto solo le llega como `sembrado<primera extensión>` en la raíz:
 

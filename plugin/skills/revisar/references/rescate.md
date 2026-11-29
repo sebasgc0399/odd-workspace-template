@@ -16,4 +16,4 @@ Detalle de la sección 6 del `SKILL.md` de `/odd-ws:revisar`. `<S>` es la carpet
 ## Lo que se mide
 
 - **El último costo medido** se anuncia, salvo en modo `0`, porque las corridas no dicen cuánto cuesta cada una. `python3 "<S>/rescatar.py" --ultimo-costo "<ticket>"` imprime una línea que se cita tal cual: es el `costo.json` más nuevo del ticket o, si el ticket no tiene, el de la instancia (las carpetas `-sombra` no cuentan). Es una referencia, no una estimación: no la multipliques ni la ajustes a este diff. Si sale con 1, no hay ningún costo medido: anuncia solo las corridas. Cada corrida cuesta lo que una corrida de revisor sobre este diff.
-- **El rendimiento** de la primera línea de `consolidado.md` es lo que mide qué rinde cada corrida: con esos datos se decide si un `completo` puede bajar a 2 corridas de diseño.
+- **El rendimiento** de la primera línea de `consolidado.md` es lo que mide qué rinde cada corrida: con esos datos se decide si un `completo` puede bajar a 2 corridas de diseño. En `completo`, la segunda línea desglosa su destino por acuerdo y severidad, y es la alarma de esa decisión (`references/recibo.md`).

@@ -2,6 +2,6 @@
   "name": "odd-ws",
   "displayName": "ODD Workspace",
   "version": "0.23.0",
-  "description": "Motor ODD: hooks deterministas por capa, primer toque, writers con compuerta y revisión con recibo atado al diff",
+  "description": "Que tu agente no vuelva a cometer el mismo error: lo que le corriges se vuelve un chequeo que corre solo",
   "author": { "name": "Sebastián Gutiérrez Clavijo" }
 }

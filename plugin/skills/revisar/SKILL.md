@@ -1,6 +1,6 @@
 ---
 name: revisar
-description: Revisar un cambio de un ticket con los revisores de la instancia, antes del commit o antes de mostrárselo a un líder. Hace el triaje y deja un recibo atado al diff.
+description: Revisa un cambio de un ticket con los revisores de la instancia, antes del commit o antes de mostrárselo a un líder. Hace el triaje y deja un recibo atado al diff.
 ---
 
 # /odd-ws:revisar
