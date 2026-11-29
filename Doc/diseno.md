@@ -1219,7 +1219,7 @@ Muestra los enlaces de un ticket, o de cualquier `.md`, y abre o copia el que el
 
 ### Revisar (`skills/revisar`, T9)
 
-Orquesta la revisión de un cambio de un ticket antes del commit, con los agentes que genera `/bootstrap`: `revisor-diseno` (entre capas) y el `revisor-<capa>` de cada capa tocada. Los revisores solo leen. La skill arma la entrada, lanza, rescata, consolida y escribe el recibo, y no commitea.
+Orquesta la revisión de un cambio de un ticket antes del commit, con los agentes que genera `/bootstrap`: `revisor-diseno` (entre capas) y el `revisor-<capa>` de cada capa tocada. Los revisores solo leen. La skill arma la entrada, lanza, rescata, consolida y escribe el recibo; al sellar, commitea en la raíz de la instancia lo que la poda conserva de la ronda.
 
 El `SKILL.md` es un núcleo de menos de unos 5.000 tokens, porque Claude Code solo vuelve a adjuntar los primeros 5.000 de una skill después de una compactación, y con la skill entera se perdían el recibo y el rechequeo (I65, `odd/tasks/carga-en-el-prompt.md`). El detalle vive en `skills/revisar/references/` (`recibo.md`, `rechequeo.md`, `rescate.md`, `hosts.md` y `prompt.md`), y el núcleo abre cada uno con una compuerta en el paso que lo necesita. Las rutas de las references usan el marcador `<S>` que define el núcleo, porque `${CLAUDE_PLUGIN_ROOT}` solo se reemplaza dentro del `SKILL.md`. Los tests que leen el texto leen el núcleo con sus references, y uno fija el tamaño del núcleo.
 

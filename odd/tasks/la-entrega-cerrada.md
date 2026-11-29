@@ -41,7 +41,7 @@ El origen es el plan que aprobó el autor (L1). Cada Spec cita su idea del roadm
 | T2 | S2, S4 (d), S5 | El sello commitea lo que la poda conserva, y la poda y los núcleos | un writer, en paralelo con T1 y T3 | hecha (L3) | `0be8b0d` |
 | T3 | S4 (a, b, c) | Los tres seguimientos del auditor fuera de la poda | un writer, en paralelo con T1 y T2 | hecha (L4) | `bcc84c6` |
 | T4 | S3 | El estudio de I100 | inline | hecha (`odd/estudios/vigilar-el-pr.md`) | `ce060f3` |
-| T5 | S6 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | en curso (L6) | |
+| T5 | S6 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | en curso (L7) | |
 
 ## Log
 
@@ -96,3 +96,17 @@ El origen es el plan que aprobó el autor (L1). Cada Spec cita su idea del roadm
   - La `0.22.0`: el CHANGELOG, la versión en los dos `plugin.json`, en `package.json`, el README y `Doc/`, el roadmap (R24, I1 e I43 hechas; I100, I80 e I63 estudiadas, a la espera del autor) y `huellas.json`, regenerada con la etiqueta nueva. Ninguna plantilla cambia.
   - **El seguimiento de L4, cerrado acá:** la ayuda del ítem `plantillas` del doctor (`AYUDA_PLANTILLAS`) nombra `fusionar_plantillas.py`; la prueba que la ata se vio en RED antes del cambio.
   - **Sigue:** el verificador independiente sobre toda la rama, después la auditoría, el CI y la página.
+- **L7** (2026-11-29) El verificador independiente, sobre `0be8b0d` contra `0ad6e65`, en copias aisladas con el git de prueba apartado.
+  - S1, S3, S4 (a, b, c y d) y S5 pasan; S2 pasa en su conducta. Las 69 suites de Python dan verde (3.062 pruebas) y las de Node 98/98. En el fuzz del guard, sin recibo, 624 de 624 iguales; con recibo, solo las preguntas nuevas, sin bloqueos nuevos. `recibo.py --check`, 44 de 44 estados iguales.
+  - **B1, de documentación, corregido acá:** `Doc/uso.md` decía «No commitea» y `Doc/diseno.md` «y no commitea», aunque el sello ahora commitea. El README nombra además el sello entre lo que commitea en la instancia.
+  - **Advertencias que se documentan en `Doc/hooks.md`:** el recibo sin sellar, que sigue abierto; los envoltorios que esconden el commit del chequeo del recibo; y la instancia que vive dentro del repo de código.
+  - **Advertencias que pasan al roadmap:** I101 (el análisis con muchos `git -c`, que ya pasaba en la `0.21.0`), I102 (el recibo sin sellar) e I103 (los envoltorios).
+  - **Otras, sin cambio:**
+    - `git commit --help` pregunta, como una opción que el guard no conoce;
+    - con un recibo de varios repos, el guard mira solo el repo del commit, así que «línea por línea» vale por repo;
+    - una ruta UNC puede demorar el guard, porque `realpath` no respeta el plazo;
+    - cada commit con un binario imprime el aviso de «grande o binario», como se decidió en L4;
+    - `_ya_fusionada` corre un `git merge-file` por copia editada en cada doctor.
+  - **Ya cerrado:** la ayuda `AYUDA_PLANTILLAS`, en `2e6cee8`, después de la punta que vio el verificador.
+  - **El estudio de convivir con el RDD** viaja en `ce060f3` como parte de los estudios sin versión del loop, no de un Spec de esta feature.
+  - **Las probes del verificador no se commitean:** cada regla ya tiene su prueba en RED y GREEN de T1 a T3, y el fuzz trae rutas de esta máquina. Quedan en `%TEMP%\tmp.7nclsMPabE`, con las copias en `%TEMP%\tmp.wTAFlQW4Uz` y `%TEMP%\tmp.E37J5BfYP8`, para la limpieza del autor.

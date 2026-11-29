@@ -48,7 +48,8 @@ Comando: «git commit -m "feat: lector"»
 - **En un repo con `agent_readonly: true`** el commit ya pregunta. El veredicto se suma a esa pregunta, que sale una sola vez.
 - **El plazo.** La comprobación corre dentro de los 8 s del guard. Si se vence, deja pasar, salvo en un repo protegido, donde la pregunta de siempre suma que no se pudo comprobar.
 - **En Codex, y en Pi sin pantalla, la pregunta es un bloqueo**, como toda pregunta del guard: corrige lo que entra al commit, o pídele al usuario que lo corra él.
-- **Lo que no ve:** un commit detrás de `xargs` o `find -exec`, un alias de git (`git ci`), lo que un script o un formateador cambia en el mismo comando antes de un `commit -a`, y un `cd` a una ruta que no se puede leer, como una variable que no está en el entorno.
+- **Un recibo sin sellar sigue abierto.** Si una unidad revisada se commiteó a mano, sin `recibo.py --sellar`, su recibo sigue abierto, y un commit nuevo que toque lo revisado pregunta (en Codex y Pi, bloquea). Sale con una ronda nueva de `/odd-ws:revisar` sobre lo que cambió, o sellando la unidad antes de volver a tocar esos archivos.
+- **Lo que no ve:** un commit detrás de `xargs` o `find -exec`, un alias de git (`git ci`), lo que un script o un formateador cambia en el mismo comando antes de un `commit -a`, un `cd` a una ruta que no se puede leer, como una variable que no está en el entorno, y un commit detrás de `cmd /c`, `eval`, `wsl`, un `powershell -Command` sin comillas, un grupo `{ …; }` o con una sustitución en sus argumentos, que la Capa 2 sí ve. Tampoco se cruza con un recibo cuando la instancia vive dentro del repo de código, en una subcarpeta.
 
 ## El porqué antes de editar
 
