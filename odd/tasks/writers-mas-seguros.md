@@ -46,7 +46,7 @@ El origen es el plan que aprobó el autor (L1). Cada Spec cita su idea del roadm
 | T2 | S1 | Los solapes después de un lote | un writer, en paralelo con T1 | hecha (L3) | `f28ee9e` |
 | T3 | S2 | Las herramientas que un writer de Pi no declaró | un writer, en paralelo con T1 desde que cerró T2 (superficies disjuntas con T1; comparte `pi.py` y las pruebas del doctor con T4) | hecha (L5) | `40afd3c` |
 | T4 | S4 | El writer general | un writer, después de T3 | hecha (L6) | `2a6cc46` |
-| T5 | S5 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | en curso (L7) | |
+| T5 | S5 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | en curso (L8) | |
 
 ## Log
 
@@ -119,3 +119,16 @@ El origen es el plan que aprobó el autor (L1). Cada Spec cita su idea del roadm
   - **La `0.23.0`:** el CHANGELOG, la versión en los dos `plugin.json`, en `package.json`, el README y `Doc/`, el roadmap (R25, I29, I37, I48 e I50 hechas; los estudios, decididos) y `huellas.json`, regenerada después del merge, que suma la huella nueva de la plantilla `CLAUDE.md`.
   - **Los estudios:** el autor dijo «sí a todo» a la página de decisiones y tomó las cuatro decisiones que eran suyas (la sección «Decidido» de la página).
   - **Sigue:** el verificador independiente sobre toda la rama, después la auditoría, el CI y la página.
+- **L8** (2026-11-29) El verificador independiente, sobre `df350c1` contra `c25e53e`, en copias aisladas.
+  - S1 a S4, W2 y el merge pasan, sin bloqueantes. El merge dejó la conducta del recibo de la `0.22.0` igual, byte a byte, y la regla de la red igual que en `2a6cc46`. Las 68 suites de Python dan verde (2987 pruebas) y las de Node 110/110. En la diferencial del guard, 4280 casos: las 741 diferencias son todas de un subagente que no es writer, en Claude Code y en Codex.
+  - **Lo que se corrige acá, en documentos:**
+    - `SECURITY.md` decía que la red de un subagente pregunta también en Codex, donde bloquea, y no nombraba `Invoke-WebRequest` ni `Invoke-RestMethod` (lo había visto la revisión de los documentos);
+    - la línea del costo en el CHANGELOG, más exacta: las dos décimas sin recibo son por cargar la comprobación en cada proceso del hook, aunque no haya tickets (lo midió el auditor con el hook real; los 0,001 s del verificador eran en un solo proceso, con los módulos ya cargados);
+    - «Lo que no ve» de la red de un subagente suma `cmd /c`, `wsl`, `find -exec`, `coproc` y un tercer shell anidado;
+    - la nota de actualizar para una capa vieja llamada `general` suma `verificar_general.tests.py` y los agentes de Codex y Pi que quedan huérfanos.
+  - **Advertencias que pasan a la `0.24.0`:**
+    - la entrada de W2 en el rastro de fallas no lleva el nombre del evento, porque recibe el evento leído y no el payload crudo;
+    - cargar `recibo` después de mirar si hay tickets activos, para que un `git commit` sin tickets no pague las dos décimas (lo propuso el auditor);
+    - detalles de la salida de `--solapes`: los milisegundos de `--desde`, la sesión en la línea, una `--sesion` que no existe y el código de salida con «sin datos»;
+    - un hijo marcado que no es writer en un `hooks.pi.json` sin la regex `writer` queda bloqueado (fuera de dominio: el archivo publicado siempre la trae).
+  - **Probes del verificador:** `%TEMP%\tmp.aNY6B3UD1D`, con las copias en `%TEMP%\tmp.kRQPuUEcgd` y `%TEMP%\tmp.FLNjlfHLlO`, para la limpieza del autor. Una línea suya corrió por error en otra carpeta, solo de lectura.

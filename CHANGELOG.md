@@ -21,7 +21,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 - **El shim de Pi** lee el `tools` como gentle-pi; `bash_background` y `monitor` cuentan como `bash`. `subagent_parent_message`, que gentle-shell suma a todo hijo con herramientas, queda bloqueada en un writer.
 - **La red de un subagente** corre al final del guard: lo que ya bloqueaba o preguntaba conserva su mensaje, también la pregunta del recibo de la `0.22.0`.
 - **`writer-general`** tiene su propia plantilla, `writer-generico.md` (versión 1), así `writer.md` sigue en la v2 y los writers de capa no se regeneran.
-- **El costo del guard ante un `git commit`** (I1, de la `0.22.0`): en un repo con un recibo abierto, el guard tarda alrededor de medio segundo más; sin recibo, unas dos décimas.
+- **El costo del guard ante un `git commit`** (I1, de la `0.22.0`): ante un `git commit`, el guard tarda unas dos décimas más aunque no haya recibo, por cargar la comprobación, y alrededor de medio segundo más con un recibo abierto en el repo.
 
 ## 0.22.0
 
