@@ -205,6 +205,27 @@ def test_la_skill_de_la_capa_guia_lo_que_va_abajo_sin_reglas_inventadas():
     assert "{{" not in texto and "}}" not in texto
 
 
+RELLENO_DEL_BLOQUE = ("Aquí van las reglas no negociables de la capa sql, una por línea: lo que un cambio nunca puede romper. Este "
+                      "bloque se le recuerda al agente la primera vez que toca un archivo de la capa. Mientras esté así, la capa no "
+                      "tiene reglas.")
+
+
+def test_moldes_de_la_skill_de_la_capa_es_una_tabla_medida_y_el_bloque_queda_igual():
+    texto = archivos("sql")[capas.skill("sql")]
+    dentro, _, estado = capas.partir_bloque(texto.splitlines())
+    assert estado == "ok" and capas.sin_espacios("\n".join(dentro)) == RELLENO_DEL_BLOQUE, dentro
+    assert capas.relleno_de_la_plantilla("sql") == RELLENO_DEL_BLOQUE
+    despues = texto.split(capas.MARCA_CIERRA, 1)[1]
+    assert despues.index("## Convenciones") < despues.index("## Moldes"), despues
+    moldes = despues.split("## Moldes", 1)[1].splitlines()
+    assert "Medido en `<repo>@<hash>`." in moldes, moldes
+    tabla = [l for l in moldes if l.startswith("|")]
+    assert tabla[:2] == ["| Pieza | Molde vigente | No se imita | Lo nuevo se registra en |", "|---|---|---|---|"], tabla
+    assert len(tabla) >= 3 and all(l.count("|") == 5 for l in tabla), tabla
+    for pedazo in ("fila por fila", "en la misma fila", "ticket de mapa"):
+        assert pedazo in "\n".join(moldes), (pedazo, moldes)
+
+
 def test_criterios_trae_los_criterios_transversales_genericos():
     texto = archivos("sql")[capas.CRITERIOS_SKILL]
     cabecera = frontmatter(texto)
@@ -213,6 +234,16 @@ def test_criterios_trae_los_criterios_transversales_genericos():
         assert pedida.lower() in texto.lower(), pedida
     assert capas.MARCA_ABRE not in texto
     assert len(texto.splitlines()) < 120, len(texto.splitlines())
+
+
+def test_criterios_dice_que_hacer_sin_hermano_y_quien_gana_si_la_regla_y_el_hermano_no_coinciden():
+    texto = " ".join(archivos("sql")[capas.CRITERIOS_SKILL].split())
+    paso_0 = texto[texto.index("## Paso 0"):texto.index("## Alcance mínimo")]
+    for pedazo in ("**Sin hermano,**", "tamaño relativo", "reglas generales de la capa", "`capa-<capa>`"):
+        assert pedazo in paso_0, (pedazo, paso_0)
+    for pedazo in ("no coinciden", "en código nuevo gana la regla", "lo existente no se toca", "se reporta siempre", "el ID de la regla",
+                   "la ruta del hermano"):
+        assert pedazo in paso_0, (pedazo, paso_0)
 
 
 def test_ninguna_skill_ni_agente_generado_lleva_paths_disable_hooks_ni_model():

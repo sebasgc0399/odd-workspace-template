@@ -2609,6 +2609,17 @@ def test_lo_detectado_es_una_tabla_con_encabezados_fijos_y_sus_filas_en_un_orden
         assert f"`{extension}`" in detectado, extension
 
 
+def test_el_molde_no_promete_que_propio_cambie_la_revision_y_se_sigue_proponiendo_repo():
+    detectado, esqueleto = parte_de_arriba()
+    molde = next(fila for fila in tabla_de_lo_detectado(esqueleto)[2:] if fila[0] == "Molde")
+    assert molde[1] == "`repo`", molde
+    assert "todavía no cambia" in molde[2] and "moldes de la instancia" not in molde[2], molde
+    vineta = next(l for l in detectado.split("\n") if l.startswith("- **El molde**"))
+    for pedazo in ("`defaults.mold_source`", "`repo`", "`propio`", "intención", "todavía no cambia", "Propón `repo`"):
+        assert pedazo in vineta, (pedazo, vineta)
+    assert "va a tener sus propios moldes" not in vineta, vineta
+
+
 def test_el_ensayo_lleva_su_titulo_fijo_y_sus_grupos_fijos():
     detectado, esqueleto = parte_de_arriba()
     titulo = esqueleto.index("**El ensayo** (no escribió nada)")
@@ -2736,6 +2747,32 @@ def test_el_cierre_del_bootstrap_es_un_texto_fijo_por_perfil_y_lo_variable_va_an
     assert "/odd-ws:abrir" not in controles, controles
     for pedazo in ("tal cual", "una línea aparte", "antes del texto fijo", "solo cuando", "`claude`", "paso 2"):
         assert pedazo in antes, (pedazo, antes)
+
+
+SKILL_ABRIR = AQUI.parent / "skills" / "abrir" / "SKILL.md"
+RECETA_DEL_MAPA = AQUI.parent / "skills" / "abrir" / "references" / "mapa.md"
+
+
+def test_el_cierre_completo_propone_el_ticket_de_mapa_y_controles_no():
+    _, perfiles = cierres_del_bootstrap()
+    fijos = {titulo: [l for lenguaje, lineas in bloques_de_codigo(parte) if lenguaje == "text" for l in lineas]
+             for titulo, parte in perfiles.items()}
+    mapa = [l for l in fijos["### Con `completo`"] if "ticket de mapa" in l]
+    assert len(mapa) == 1 and mapa[0].startswith("- **"), fijos["### Con `completo`"]
+    for pedazo in ("ya tiene código", "antes del primer cambio real", "siembra", "fila por fila", "`## Moldes`", "/odd-ws:abrir"):
+        assert pedazo in mapa[0], (pedazo, mapa[0])
+    assert not any("mapa" in l for l in fijos["### Con `controles`"]), fijos["### Con `controles`"]
+
+
+def test_abrir_apunta_a_la_receta_del_mapa_y_la_receta_lleva_sus_senales_y_su_destino():
+    abrir = seccion(SKILL_ABRIR, "## 7. El Paso 0 de diseño", "## 8. Mostrar, escribir y cerrar")
+    assert "ticket de mapa" in abrir and "`references/mapa.md`" in abrir, abrir
+    assert RECETA_DEL_MAPA.is_file(), RECETA_DEL_MAPA
+    receta = RECETA_DEL_MAPA.read_text(encoding="utf-8")
+    assert "\r" not in receta and "—" not in receta and "–" not in receta, "LF y sin guiones largos"
+    for pedazo in ("solo lectura", "--diff-filter=A", "obsoleto", "último commit", "los arreglos", "fila por fila", "`## Decisiones`",
+                   "`## Moldes`", "Medido en `<repo>@<hash>`", "Candidatos a graduar", "`/odd-ws:cerrar`", "17 KiB"):
+        assert pedazo in receta, (pedazo, receta)
 
 
 def test_los_textos_fijos_se_escriben_como_texto_normal_y_su_bloque_solo_los_delimita():

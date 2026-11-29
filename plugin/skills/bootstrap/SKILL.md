@@ -73,7 +73,7 @@ Lo detectado va en una tabla. Cada término que aparezca lleva su explicación e
   - el nombre, en minúsculas y con guiones. `diseno` está reservado para el revisor de diseño;
   - las extensiones, como `.sql`, y los repos que la usan;
   - el `rule_prefix`: el prefijo de los ids de las reglas de esa capa en la matriz (`TS-01`, `TS-02`…). Sale del nombre, en mayúsculas y dígitos, empezando por letra: `sql` da `SQL`, `capa-web` da `CW`. Tiene que ser único entre las capas.
-- **El molde** (`defaults.mold_source`): `repo` quiere decir que los revisores comparan cada cambio contra el código que ya está en el repo; `propio`, que la instancia va a tener sus propios moldes. Propón `repo`.
+- **El molde** (`defaults.mold_source`): `repo` quiere decir que los revisores comparan cada cambio contra el código que ya está en el repo. `propio` solo anota la intención de que la instancia tenga sus propios moldes: todavía no cambia ninguna revisión, así que hoy se revisa igual con los dos valores. Propón `repo`, también en un repo casi vacío.
 - **Los commits.** En la instancia, el agente commitea sin pedir aprobación: el primer commit lo hace este script, y los siguientes, las skills. Con `"ask_before_commit": true`, pide el sí antes de cada uno. Propón dejarlo sin la clave.
 
 `knowledge` y `hosts` son opcionales: súmalas solo si el usuario las menciona. `hosts` dice en qué CLI se trabaja la instancia (sin ella, solo Claude Code); el plugin conoce `claude-code`, `codex` y `pi`, y va dentro de `config`, como `"hosts": ["claude-code", "codex"]`.
@@ -91,7 +91,7 @@ Esto es lo que encontré y lo que voy a crear:
 | Repo | `<repo>` → `<ruta>` | El nombre corto es la clave en `config.repos`; la ruta va a `local.repos.<repo>.path`. |
 | Capa | `<capa>`: `<extensiones>` en `<repos>`, reglas `<PREFIJO>-01`… | Una por tecnología. Cuesta mantener su writer, su revisor, su skill y su regla, y una corrida de revisor más solo si un cambio la toca. |
 | Extensiones sin capa | `<extensiones>` | Ninguna capa las cubre: un cambio en ellas lleva `/odd-ws:revisar` a modo `completo`. <por qué> |
-| Molde | `repo` | Los revisores comparan cada cambio con el código que ya está en el repo; con `propio`, con los moldes de la instancia. |
+| Molde | `repo` | Los revisores comparan cada cambio con el código que ya está en el repo. `propio` solo anota una intención: todavía no cambia la revisión. |
 | Commits | sin `ask_before_commit` | El agente commitea sin pedirte el sí: el primer commit, el script; los siguientes, las skills. Con `true`, lo pide antes de cada uno. |
 
 **El ensayo** (no escribió nada)
@@ -224,6 +224,7 @@ El cierre va al final de la respuesta, después del doctor, y es un texto fijo s
 - **La matriz empieza vacía, y es lo normal.** Las reglas nacen al cerrar tickets: `/odd-ws:cerrar` gradúa lo aprendido. No hace falta cargarlas a mano.
 - **Dos atajos:** `/odd-ws:cerrar memorias` pasa a la matriz las reglas que ya están en las memorias del proyecto (las de la instancia y las de cada repo), y `/odd-ws:paquetes` trae las reglas de una capa desde otro repo git.
 - **Si alguno de los repos ya tiene reglas escritas** (su `CLAUDE.md`, una carpeta de gotchas, sus docs o sus propios agentes), que el primer ticket sea sembrarlas: en él se leen esas fuentes, se anota en la bitácora cada regla con su archivo y el commit del repo, y se gradúan al cerrarlo con `/odd-ws:cerrar`.
+- **Si alguno de los repos ya tiene código,** que un ticket de mapa vaya antes del primer cambio real, después de la siembra si la hay: un explorador propone el molde vigente de cada tipo de pieza de la capa, tú lo confirmas fila por fila y queda en la tabla `## Moldes` de su skill. `/odd-ws:abrir` trae la receta.
 ```
 
 La siembra pasa por un ticket porque la matriz cita la bitácora del ticket: un archivo de un repo de código no se puede citar directo como origen.

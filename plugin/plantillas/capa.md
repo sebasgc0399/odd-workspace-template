@@ -26,5 +26,14 @@ Debajo del bloque, lo que un writer y un revisor de la capa necesitan leer compl
 
 ## Moldes
 
-Un archivo vigente de la capa que sirve de modelo para lo nuevo, con su ruta, y qué se calca de él y qué
-no. Si no hay molde, se anota aquí.
+Una fila por tipo de pieza de la capa (por ejemplo, la vista, el caso de uso o el repositorio): el archivo
+vigente que lo nuevo calca, lo que sigue en el repo y no se imita (un archivo, o un patrón con su
+reemplazo) y dónde se registra una pieza nueva (la inyección, las rutas, un menú). Cada fila la confirma
+una persona en un ticket; en un repo que ya existe, el ticket de mapa la llena fila por fila. Reemplazar
+un molde es pasar el viejo a «No se imita», en la misma fila. Si una pieza no tiene molde, se anota.
+
+Medido en `<repo>@<hash>`.
+
+| Pieza | Molde vigente | No se imita | Lo nuevo se registra en |
+|---|---|---|---|
+| `<pieza>` | `<ruta del molde>` | `<archivo o patrón>`: usa `<reemplazo>` | `<archivo donde se registra>` |

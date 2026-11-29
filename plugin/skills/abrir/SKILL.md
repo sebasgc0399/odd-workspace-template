@@ -117,7 +117,7 @@ Recuérdalo y déjalo escrito en el ticket **antes de cualquier código**: para 
 
 `Paso 0 de diseño: pendiente: hermano vigente y consumidor de cada dato nuevo, antes de escribir código.`
 
-No lo llenes con suposiciones: se completa cuando se exploran los repos, y el revisor de diseño lo usa como entrada.
+No lo llenes con suposiciones: se completa al explorar los repos y lo usa el revisor de diseño. Un ticket de mapa sigue `references/mapa.md`.
 
 ## 8. Mostrar, escribir y cerrar
 

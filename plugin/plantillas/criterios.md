@@ -19,6 +19,12 @@ Antes de la primera línea de una pieza nueva, anótalo en la carpeta del ticket
 - **El consumidor de cada dato nuevo:** dónde se lee o se usa. Un dato sin consumidor en este flujo no se
   agrega, aunque el hermano lo tenga.
 
+**Sin hermano,** no hay tabla de tamaño relativo, porque no hay contra qué medir: la forma sale de las
+reglas generales de la capa, en su skill `capa-<capa>`.
+
+**Si una regla vigente y el hermano no coinciden,** en código nuevo gana la regla y lo existente no se
+toca. El conflicto se reporta siempre, con el ID de la regla y la ruta del hermano.
+
 ## Alcance mínimo
 
 El encargo es el encargo. Antes de editar algo compartido, cuenta sus consumidores (con Grep, citando el
