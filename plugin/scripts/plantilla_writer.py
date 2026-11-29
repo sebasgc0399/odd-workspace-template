@@ -8,7 +8,7 @@ import writer_stop
 from odd_ws import capas, hosts
 
 RUTA = Path(__file__).resolve().parents[1] / "plantillas" / "writer.md"
-RUTA_GENERAL = RUTA.with_name("writer-generico.md")
+RUTA_SIN_CAPA = RUTA.with_name("writer-generico.md")
 ABRE_RE = re.compile(r"<!-- instancia:([a-z][a-z0-9-]*) -->")
 CIERRA_RE = re.compile(r"<!-- /instancia:([a-z][a-z0-9-]*) -->")
 COMENTARIO_RE = re.compile(r"<!--.*-->")
@@ -58,7 +58,7 @@ def version(plantilla=None):
 
 
 def ruta_de(capa):
-    return RUTA_GENERAL if capa == capas.CAPA_GENERAL else RUTA
+    return RUTA_SIN_CAPA if capa == capas.CAPA_SIN_CAPA else RUTA
 
 
 def version_de(capa):

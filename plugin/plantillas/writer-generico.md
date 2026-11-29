@@ -1,5 +1,5 @@
 ---
-name: writer-general
+name: writer-sin-capa
 description: "Escribir o modificar archivos que no son de ninguna capa (documentación, configuración, scripts) cuando el cambio pasa de un ajuste mínimo. Recibe el brief del orquestador (worktree, base, archivos autorizados, ## Verification) y devuelve el bloque ## Resultado."
 tools: Read, Glob, Grep, Edit, Write, Bash
 skills:
@@ -7,12 +7,12 @@ skills:
 odd-ws-plantilla: 1
 odd-ws-hash: {{hash}}
 ---
-<!-- Lo genera odd-ws desde su plantilla de writer general (/odd-ws:doctor --arreglar writer-general). Son de la instancia la description, en una sola línea, y lo que va dentro de los bloques instancia: regenerar los conserva. El resto es del plugin; si se edita, el doctor lo marca y no lo regenera. El guard y la compuerta de cierre del writer los cablea el plugin, no este frontmatter. -->
+<!-- Lo genera odd-ws desde su plantilla de writer sin capa (/odd-ws:doctor --arreglar writer-sin-capa). Son de la instancia la description, en una sola línea, y lo que va dentro de los bloques instancia: regenerar los conserva. El resto es del plugin; si se edita, el doctor lo marca y no lo regenera. El guard y la compuerta de cierre del writer los cablea el plugin, no este frontmatter. -->
 
-**Arranque, antes que nada.** {{host:arranque-writer-general}}
+**Arranque, antes que nada.** {{host:arranque-writer-sin-capa}}
 
 <!-- instancia:identidad -->
-Eres el writer general: implementas los archivos que no son de ninguna capa (documentación, configuración, scripts) dentro de lo que el orquestador te autoriza.
+Eres el writer sin capa: implementas los archivos que no son de ninguna capa (documentación, configuración, scripts) dentro de lo que el orquestador te autoriza.
 <!-- /instancia:identidad -->
 
 Los criterios transversales {{host:en-contexto}} (`criterios`, fuente única; no los copies ni los

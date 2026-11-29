@@ -30,8 +30,8 @@ El origen es el plan que aprobó el autor (L1). Cada Spec cita su idea del roadm
     - Pi queda fuera de esta versión, porque el shim no nombra a esos hijos: lo dice el documento de hooks, como límite.
 - **S4** (I29). «Un writer genérico, con la misma compuerta, para los archivos que no son de ninguna capa.»
   - **Decisión de diseño** (L2):
-    - se llama `writer-general`, que ya cabe en `WRITER_RE` y en los matchers de los hooks, sin cambiar ningún contrato;
-    - el nombre queda reservado: el bootstrap y la config rechazan una capa con ese nombre;
+    - se llama `writer-sin-capa` (L9; antes era `writer-general`), que ya cabe en `WRITER_RE` y en los matchers de los hooks, sin cambiar ningún contrato;
+    - el nombre de capa `sin-capa` queda reservado: el bootstrap y la config rechazan una capa con ese nombre;
     - tiene su propia plantilla, `writer-generico.md`, así `writer.md` sigue en v2 y no hay que regenerar los writers de las instancias;
     - la compuerta es la misma `writer_stop`, y además `writer_guard` le frena un Edit o Write sobre un archivo que sí es de una capa, con «delega a writer-<capa>»;
     - el doctor suma su ítem, y el bootstrap lo crea en el perfil completo.
@@ -45,8 +45,8 @@ El origen es el plan que aprobó el autor (L1). Cada Spec cita su idea del roadm
 | T1 | S3 | La red de un subagente que no es writer | un writer, en paralelo con T2 (motivo: superficies disjuntas, de varios minutos cada una) | hecha (L4) | `f7e59b4` |
 | T2 | S1 | Los solapes después de un lote | un writer, en paralelo con T1 | hecha (L3) | `f28ee9e` |
 | T3 | S2 | Las herramientas que un writer de Pi no declaró | un writer, en paralelo con T1 desde que cerró T2 (superficies disjuntas con T1; comparte `pi.py` y las pruebas del doctor con T4) | hecha (L5) | `40afd3c` |
-| T4 | S4 | El writer general | un writer, después de T3 | hecha (L6) | `2a6cc46` |
-| T5 | S5 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | en curso (L7) | |
+| T4 | S4 | El writer general | un writer, después de T3; el renombre de L9, otro writer | hecha (L10) | `2a6cc46` y el commit del renombre |
+| T5 | S5 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | en curso (L9) | |
 
 ## Log
 
@@ -119,3 +119,38 @@ El origen es el plan que aprobó el autor (L1). Cada Spec cita su idea del roadm
   - **La `0.23.0`:** el CHANGELOG, la versión en los dos `plugin.json`, en `package.json`, el README y `Doc/`, el roadmap (R25, I29, I37, I48 e I50 hechas; los estudios, decididos) y `huellas.json`, regenerada después del merge, que suma la huella nueva de la plantilla `CLAUDE.md`.
   - **Los estudios:** el autor dijo «sí a todo» a la página de decisiones y tomó las cuatro decisiones que eran suyas (la sección «Decidido» de la página).
   - **Sigue:** el verificador independiente sobre toda la rama, después la auditoría, el CI y la página.
+- **L8** (2026-11-29) El verificador independiente, sobre `df350c1` contra `c25e53e`, en copias aisladas.
+  - S1 a S4, W2 y el merge pasan, sin bloqueantes. El merge dejó la conducta del recibo de la `0.22.0` igual, byte a byte, y la regla de la red igual que en `2a6cc46`. Las 68 suites de Python dan verde (2987 pruebas) y las de Node 110/110. En la diferencial del guard, 4280 casos: las 741 diferencias son todas de un subagente que no es writer, en Claude Code y en Codex.
+  - **Lo que se corrige acá, en documentos:**
+    - `SECURITY.md` decía que la red de un subagente pregunta también en Codex, donde bloquea, y no nombraba `Invoke-WebRequest` ni `Invoke-RestMethod` (lo había visto la revisión de los documentos);
+    - la línea del costo en el CHANGELOG, más exacta: las dos décimas sin recibo son por cargar la comprobación en cada proceso del hook, aunque no haya tickets (lo midió el auditor con el hook real; los 0,001 s del verificador eran en un solo proceso, con los módulos ya cargados);
+    - «Lo que no ve» de la red de un subagente suma `cmd /c`, `wsl`, `find -exec`, `coproc` y un tercer shell anidado;
+    - la nota de actualizar para una capa vieja llamada `general` suma `verificar_general.tests.py` y los agentes de Codex y Pi que quedan huérfanos.
+  - **Advertencias que pasan a la `0.24.0`:**
+    - la entrada de W2 en el rastro de fallas no lleva el nombre del evento, porque recibe el evento leído y no el payload crudo;
+    - cargar `recibo` después de mirar si hay tickets activos, para que un `git commit` sin tickets no pague las dos décimas (lo propuso el auditor);
+    - detalles de la salida de `--solapes`: los milisegundos de `--desde`, la sesión en la línea, una `--sesion` que no existe y el código de salida con «sin datos»;
+    - un hijo marcado que no es writer en un `hooks.pi.json` sin la regex `writer` queda bloqueado (fuera de dominio: el archivo publicado siempre la trae).
+  - **Probes del verificador:** `%TEMP%\tmp.aNY6B3UD1D`, con las copias en `%TEMP%\tmp.kRQPuUEcgd` y `%TEMP%\tmp.FLNjlfHLlO`, para la limpieza del autor. Una línea suya corrió por error en otra carpeta, solo de lectura.
+- **L9** (2026-11-29) La auditoría de `df350c1` dio «PUBLICABLE CON NOTAS, sin bloqueantes», y el ok final sobre `33245ea` con el CI en verde. Su W1 era para decidir antes de publicar: `general` es un nombre de capa plausible, y reservarlo rompe al actualizar la config de quien ya tenga esa capa (el doctor da FALTA y cada git de escritura en la instancia pregunta por la config rota).
+  - El orquestador le planteó al autor dejarlo (A) o renombrarlo a `writer-sin-capa` (B), recomendando B, porque el nombre reservado es para siempre y antes de publicar es el momento más barato. El autor: «Usemos la B». Y después: «Ya con eso puedes seguir».
+  - Se reescribe S4 y se reabre T4: `writer-sin-capa`, con la capa `sin-capa` reservada. La plantilla sigue siendo `writer-generico.md`, porque el nombre del archivo es interno.
+  - Con el renombre entran W2 (la ayuda del doctor ante una config rota por el nombre reservado apunta a `Doc/actualizar.md`) y W3 (`Doc/hooks.md` dice que la red de un subagente vale para todo subagente que no es writer, también los revisores de odd-ws y un `Explore`).
+- **L10** (2026-11-29) El renombre, un writer, sobre `33245ea`. Cubrió S4 reescrito, W2 y W3.
+  - `writer-general` pasa a `writer-sin-capa` y la capa reservada a `sin-capa`, en el código, los tres hosts (la clave `{{host:arranque-writer-sin-capa}}`), el doctor, el bootstrap, `writer_guard`, las pruebas, los documentos y el CHANGELOG. La plantilla sigue en `writer-generico.md`, versión 1, porque nunca se publicó. `config_loader` no limita los nombres de capa más que por el reservado, así que el guion vale.
+  - **W2:** el error del nombre reservado es su propia clase, `CapaReservada` (hija de `ConfigRota`), y el ítem `config` muestra una ayuda que apunta a `Doc/actualizar.md`; los demás errores de config siguen con la de siempre. La prueba se vio en RED (255/256) y después en GREEN.
+  - **W3:** `Doc/hooks.md` dice que la red de un subagente vale para todo subagente que no es writer, también los revisores de odd-ws (que en Codex leen con la shell) y un `Explore`.
+  - **Lo nuevo que se supo:** los pasos viejos de `Doc/actualizar.md` para una capa con el nombre reservado dejaban `agentes-skills` en FALTA, porque el writer y el revisor movidos precargan la skill vieja y el doctor nunca regenera un revisor. Los pasos nuevos (mover la skill y las reglas, `--arreglar` del writer, borrar los tres `revisor-sin-capa` y correr `/odd-ws:bootstrap` otra vez) se probaron de punta a punta.
+  - **Las pruebas:** las 70 suites de Python dan verde (3014 pruebas) y las de Node 110/110; las 16 suites tocadas también con un `GIT_INDEX_FILE` ajeno. Seis mutantes, atrapados.
+  - **La diferencial contra `33245ea`,** normalizada por el nombre:
+    - el bootstrap, 212 de 212 iguales;
+    - `writer_guard`, 1602 de 1602;
+    - `writer_stop`, 35 de 35;
+    - el doctor, 655 de 658: la ayuda de W2 dos veces, y un espacio de relleno por el largo del nombre.
+  - **La actualización desde la `0.22.0`:**
+    - una instancia común suma `writer-sin-capa` con `--arreglar` y sus copias de Codex y Pi;
+    - una capa `general` ahora carga como cualquier otra;
+    - una capa `sin-capa` da `config` en FALTA, con la ayuda de W2.
+  - **`huellas.json` regenerada,** con un texto nuevo en `historial/`. El texto anterior de la `0.23.0`, que nunca se publicó, queda en el historial: `tools/huellas.py` solo suma y nunca borra, y ninguna prueba lo pide.
+  - **Risk: ítem 3.** Cambian el nombre del agente, el de la capa reservada y el id del ítem del doctor. Como la `0.23.0` no se publicó, solo afecta la actualización desde la `0.22.0`.
+  - **Scratch del writer:** `%TEMP%25-sincapa-cRIqDm`, para la limpieza del autor.

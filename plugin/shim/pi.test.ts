@@ -1378,62 +1378,62 @@ test("de punta a punta, el hijo writer con el .md que genera Python: los guards 
     noDeclara("powershell", "read, find, grep, edit, write, bash"));
 });
 
-const MD_DEL_GENERAL = [
+const MD_DEL_SIN_CAPA = [
   "import json, sys",
   "sys.path.insert(0, sys.argv[1])",
   "import bootstrap_agentes",
   "spec = {'spec_version': 1, 'config': {'schema_version': 1, 'hosts': ['pi'], 'layers': {'sql': {'extensions': ['.sql']}}}}",
   "acciones = bootstrap_agentes.generar(spec, '2026-11-28')",
-  "sys.stdout.buffer.write(json.dumps(next(a[1] for a in acciones if a[0] == '.pi/agents/writer-general.md')).encode('utf-8'))",
+  "sys.stdout.buffer.write(json.dumps(next(a[1] for a in acciones if a[0] == '.pi/agents/writer-sin-capa.md')).encode('utf-8'))",
   "",
 ].join("\n");
-const MARCA_GENERAL = "<!-- odd-ws:agente writer-general -->";
-const DEL_GENERAL = "read, find, grep, edit, write, bash";
-let mdDelGeneral: string | undefined;
+const MARCA_SIN_CAPA = "<!-- odd-ws:agente writer-sin-capa -->";
+const DEL_SIN_CAPA = "read, find, grep, edit, write, bash";
+let mdDelSinCapa: string | undefined;
 
-function generalDeLaPlantilla(): string {
-  mdDelGeneral ??= JSON.parse(execFileSync(PYTHON, ["-I", "-c", MD_DEL_GENERAL, join(PLUGIN, "scripts")], { encoding: "utf8" })) as string;
-  return mdDelGeneral;
+function sinCapaDeLaPlantilla(): string {
+  mdDelSinCapa ??= JSON.parse(execFileSync(PYTHON, ["-I", "-c", MD_DEL_SIN_CAPA, join(PLUGIN, "scripts")], { encoding: "utf8" })) as string;
+  return mdDelSinCapa;
 }
 
-function noDeclaraElGeneral(herramienta: string): object {
-  return { block: true, reason: `odd-ws: .pi/agents/writer-general.md no declara la herramienta «${herramienta}», así que este writer no `
-    + `la puede usar: sus herramientas son ${DEL_GENERAL}. Si te hace falta otra, dilo en tu bloque de resultado.` };
+function noDeclaraElSinCapa(herramienta: string): object {
+  return { block: true, reason: `odd-ws: .pi/agents/writer-sin-capa.md no declara la herramienta «${herramienta}», así que este writer no `
+    + `la puede usar: sus herramientas son ${DEL_SIN_CAPA}. Si te hace falta otra, dilo en tu bloque de resultado.` };
 }
 
-test("en el hijo, el writer-general con el .md que genera el bootstrap: sus herramientas llegan a los guards y lo que no declara se bloquea", async () => {
-  const md = generalDeLaPlantilla();
-  assert.match(md, /\nname: writer-general\n/);
-  assert.match(md, new RegExp(`\\ntools: ${DEL_GENERAL}\\n`));
-  const inst = join(BASE, "general-declarado", "inst");
+test("en el hijo, el writer-sin-capa con el .md que genera el bootstrap: sus herramientas llegan a los guards y lo que no declara se bloquea", async () => {
+  const md = sinCapaDeLaPlantilla();
+  assert.match(md, /\nname: writer-sin-capa\n/);
+  assert.match(md, new RegExp(`\\ntools: ${DEL_SIN_CAPA}\\n`));
+  const inst = join(BASE, "sin-capa-declarado", "inst");
   escribir(inst, "workspace.config.json", JSON.stringify({ schema_version: 1 }));
-  escribir(inst, ".pi/agents/writer-general.md", md);
-  const pi = conPiEn(conEco("general-declarado"), HIJO);
+  escribir(inst, ".pi/agents/writer-sin-capa.md", md);
+  const pi = conPiEn(conEco("sin-capa-declarado"), HIJO);
   const ctx = ctxFalso(inst, { sesion: "sesion-g" });
-  await pi.emitir(turnoDelHijo(`${MARCA_GENERAL}\nCambia notas.md`), ctx);
-  assert.deepEqual(await oddWsVisto(pi, ctx), { agent: "writer-general", agentId: "sesion-g" });
-  for (const herramienta of [...DEL_GENERAL.split(", "), "bash_background", "monitor"]) {
+  await pi.emitir(turnoDelHijo(`${MARCA_SIN_CAPA}\nCambia notas.md`), ctx);
+  assert.deepEqual(await oddWsVisto(pi, ctx), { agent: "writer-sin-capa", agentId: "sesion-g" });
+  for (const herramienta of [...DEL_SIN_CAPA.split(", "), "bash_background", "monitor"]) {
     assert.deepEqual(await loQueVeElGuard(pi, ctx, herramienta, { path: "notas.md" }),
-      alGuard(inst, herramienta, { path: "notas.md" }, "writer-general", "sesion-g"), herramienta);
+      alGuard(inst, herramienta, { path: "notas.md" }, "writer-sin-capa", "sesion-g"), herramienta);
   }
   for (const herramienta of ["powershell", "subagent_parent_message", "subagent_run"]) {
-    assert.deepEqual(await pi.emitir(llamada(herramienta, { x: 1 }), ctx), noDeclaraElGeneral(herramienta), herramienta);
+    assert.deepEqual(await pi.emitir(llamada(herramienta, { x: 1 }), ctx), noDeclaraElSinCapa(herramienta), herramienta);
   }
 });
 
-test("de punta a punta, el writer-general en Pi: writer_guard le frena el edit de un archivo de capa con a quien delegarlo, y uno sin capa pasa", async () => {
-  const { inst, db } = mundo("general-de-punta-a-punta");
-  escribir(inst, ".pi/agents/writer-general.md", generalDeLaPlantilla());
-  const entrada = { agent: "writer-general", task: "Cambia notas.md" };
+test("de punta a punta, el writer-sin-capa en Pi: writer_guard le frena el edit de un archivo de capa con a quien delegarlo, y uno sin capa pasa", async () => {
+  const { inst, db } = mundo("sin-capa-de-punta-a-punta");
+  escribir(inst, ".pi/agents/writer-sin-capa.md", sinCapaDeLaPlantilla());
+  const entrada = { agent: "writer-sin-capa", task: "Cambia notas.md" };
   assert.equal(await conPi().emitir(lanzamiento(entrada), ctxFalso(inst, { sesion: "padre" })), undefined);
-  assert.match(entrada.task, /<!-- odd-ws:agente writer-general -->$/);
+  assert.match(entrada.task, /<!-- odd-ws:agente writer-sin-capa -->$/);
   const hijo = conPiEn(PLUGIN, HIJO);
-  const ctx = ctxFalso(inst, { sesion: "hija-general" });
+  const ctx = ctxFalso(inst, { sesion: "hija-sin-capa" });
   await hijo.emitir(turnoDelHijo(entrada.task), ctx);
   for (const herramienta of ["edit", "write"]) {
     const bloqueo = await hijo.emitir(llamada(herramienta, { path: join(db, "x.sql"), edits: [], content: "x" }), ctx);
     assert.equal(bloqueo?.block, true, herramienta);
-    assert.match(bloqueo.reason, /writer-guard bloqueó la edición: .*x\.sql es de la capa sql, y writer-general solo escribe/, herramienta);
+    assert.match(bloqueo.reason, /writer-guard bloqueó la edición: .*x\.sql es de la capa sql, y writer-sin-capa solo escribe/, herramienta);
     assert.match(bloqueo.reason, /el orquestador lo delega a writer-sql\./, herramienta);
   }
   const shell = await hijo.emitir(llamada("bash", { command: `echo x > ${aPosix(join(db, "x.sql"))}` }), ctx);

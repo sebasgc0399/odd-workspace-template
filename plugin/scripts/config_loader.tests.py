@@ -281,28 +281,28 @@ def test_capas_valida_el_resto_del_esquema():
             try:
                 m().capas(i.raiz)
             except m().ConfigRota as error:
-                assert palabra in str(error), (palabra, error)
+                assert palabra in str(error) and not isinstance(error, m().CapaReservada), (palabra, error)
             else:
                 raise AssertionError(f"debia ser rota por {palabra}")
 
 
-CAPA_RESERVADA = ("layers.general: el nombre «general» está reservado para writer-general, el writer de los archivos que no son "
+CAPA_RESERVADA = ("layers.sin-capa: el nombre «sin-capa» está reservado para writer-sin-capa, el writer de los archivos que no son "
                   "de ninguna capa; ponle otro nombre a la capa")
 
 
-def test_una_capa_llamada_general_es_rota_porque_su_writer_seria_el_writer_general():
+def test_una_capa_llamada_sin_capa_es_rota_porque_su_writer_seria_el_writer_sin_capa():
     config = config_valida()
-    config["layers"]["general"] = {"extensions": [".md"]}
+    config["layers"]["sin-capa"] = {"extensions": [".md"]}
     with Instancia(config=config) as i:
         e = m().estado(i.raiz)
         assert e.tipo == "rota" and e.razon == CAPA_RESERVADA, e
         try:
             m().capas(i.raiz)
         except m().ConfigRota as error:
-            assert str(error) == CAPA_RESERVADA, error
+            assert str(error) == CAPA_RESERVADA and isinstance(error, m().CapaReservada), error
         else:
-            raise AssertionError("capas() debia dar rota con una capa general")
-    for parecida in ("General", "generales", "general-2", "x-general"):
+            raise AssertionError("capas() debia dar rota con una capa sin-capa")
+    for parecida in ("Sin-capa", "sin-capas", "sin-capa-2", "x-sin-capa", "sin_capa", "general"):
         config = config_valida()
         config["layers"][parecida] = {"extensions": [".md"]}
         with Instancia(config=config) as i:

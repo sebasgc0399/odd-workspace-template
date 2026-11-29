@@ -60,7 +60,7 @@ TEXTOS = {
         "de la instancia: la carpeta que tiene `workspace.config.json`) antes de escribir, y avísalo en la PRIMERA\n"
         "línea de tu último mensaje: «<skill> no venía precargada; la leí del disco». Si tampoco está en el disco,\n"
         "no escribes código: cierras con `estado: blocked` y `regla: falta la skill <skill>`."),
-    "{{host:arranque-writer-general}}": (
+    "{{host:arranque-writer-sin-capa}}": (
         "Tu contexto trae precargada `criterios`. Si NO está la línea\n"
         "`CENTINELA criterios` (suelta, seguida de una fecha, fuera de este párrafo), lee\n"
         "`.claude/skills/criterios/SKILL.md` con Read, desde la raíz de la instancia (la carpeta que tiene\n"
