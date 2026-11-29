@@ -37,11 +37,11 @@ El origen es el plan que aprobó el autor (L1). Cada Spec cita su idea del roadm
 | ID | Specs | Qué | Ruta | Estado | Commit |
 |----|-------|-----|------|--------|--------|
 | T0 | todas | Este documento, su espejo en engram y R24 en el roadmap | inline | hecha | |
-| T1 | S1 | El commit vuelve a comprobar el recibo | un writer, en paralelo con T2 y T3 (motivo: superficies disjuntas, de varios minutos cada una) | hecha (L5) | |
-| T2 | S2, S4 (d), S5 | El sello commitea lo que la poda conserva, y la poda y los núcleos | un writer, en paralelo con T1 y T3 | hecha (L3) | |
-| T3 | S4 (a, b, c) | Los tres seguimientos del auditor fuera de la poda | un writer, en paralelo con T1 y T2 | hecha (L4) | |
-| T4 | S3 | El estudio de I100 | inline | hecha (`odd/estudios/vigilar-el-pr.md`) | |
-| T5 | S6 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | pendiente | |
+| T1 | S1 | El commit vuelve a comprobar el recibo | un writer, en paralelo con T2 y T3 (motivo: superficies disjuntas, de varios minutos cada una) | hecha (L5) | `ce060f3` |
+| T2 | S2, S4 (d), S5 | El sello commitea lo que la poda conserva, y la poda y los núcleos | un writer, en paralelo con T1 y T3 | hecha (L3) | `0be8b0d` |
+| T3 | S4 (a, b, c) | Los tres seguimientos del auditor fuera de la poda | un writer, en paralelo con T1 y T2 | hecha (L4) | `bcc84c6` |
+| T4 | S3 | El estudio de I100 | inline | hecha (`odd/estudios/vigilar-el-pr.md`) | `ce060f3` |
+| T5 | S6 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | en curso (L6) | |
 
 ## Log
 
@@ -91,3 +91,8 @@ El origen es el plan que aprobó el autor (L1). Cada Spec cita su idea del roadm
   - **El orquestador integró el texto de T1 en `Doc/diseno.md`** («El commit y el recibo») y su frase en `references/recibo.md`.
   - **Risk: ítems 2 y 3.** Una decisión nueva del guard, y la API interna de `recibo.py` cambia con su salida igual. Lo revisa el verificador.
   - **Scratch del writer:** `%TEMP%\entrega-cerrada-t1-inAn`. Va a la limpieza del autor.
+- **L6** (2026-11-28) T5, la versión, inline.
+  - Los commits por unidad, de a uno: T1 con el documento y los dos estudios en `ce060f3`, T3 en `bcc84c6` y T2 en `0be8b0d`. El texto de diseño de cada unidad entró con su commit.
+  - La `0.22.0`: el CHANGELOG, la versión en los dos `plugin.json`, en `package.json`, el README y `Doc/`, el roadmap (R24, I1 e I43 hechas; I100, I80 e I63 estudiadas, a la espera del autor) y `huellas.json`, regenerada con la etiqueta nueva. Ninguna plantilla cambia.
+  - **El seguimiento de L4, cerrado acá:** la ayuda del ítem `plantillas` del doctor (`AYUDA_PLANTILLAS`) nombra `fusionar_plantillas.py`; la prueba que la ata se vio en RED antes del cambio.
+  - **Sigue:** el verificador independiente sobre toda la rama, después la auditoría, el CI y la página.

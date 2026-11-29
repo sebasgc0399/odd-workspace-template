@@ -1419,6 +1419,7 @@ def test_plantillas_avisa_que_copias_cambiaron_y_separa_las_sin_tocar_de_las_edi
         assert r.detalle == ("anotadas en la 0.1.0 y el plugin es la 0.3.0; cambiaron: CLAUDE.md (sin tocar: se reemplaza), "
                              f".githooks/pre-commit ({EDITADA}); lee en Doc/actualizar.md lo de después de la 0.1.0 hasta la 0.3.0"), r.detalle
         assert "ANTES de correr --arreglar plantillas" in r.ayuda and "Doc/actualizar.md" in r.ayuda, r.ayuda
+        assert "fusionar_plantillas.py --fusionar --escribir" in r.ayuda and "Fusiona a mano" not in r.ayuda, r.ayuda
         lineas = correr([], ctx)[1].splitlines()
         i = next(i for i, linea in enumerate(lineas) if linea.startswith("plantillas "))
         assert lineas[i].split()[:2] == ["plantillas", "AVISO"], lineas[i]
