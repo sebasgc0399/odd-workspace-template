@@ -27,8 +27,9 @@ GIT = re.compile(r"(?i)\bgit\b")
 PUSH = re.compile(r"(?i)\bpush\b")
 FORCE_CORTO = re.compile(r"(?i)(^|\s)-f(\s|$)")
 PARCHE_DE_CODEX = re.compile(r"(?i)(^|\s)--codex-run-as-apply-patch(?=[\s;&|)}<>]|$)")
-PUSHES = re.compile(r"(?i)\bgit(?:\.exe)?(?:\s+(?:(?:-c|--git-dir|--work-tree|--namespace)\s+\S+|"
-                    r"(?!(?:-c|--git-dir|--work-tree|--namespace)(?!\S))-[\w-]+(?:=\S+)?))*\s+push\b([^;&|)}\r\n]*)")
+GLOBALES_CON_VALOR = r"-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source"
+PUSHES = re.compile(r"(?i)\bgit(?:\.exe)?(?:\s+(?:(?:%s)\s+\S+|(?!(?:%s)(?!\S))-[\w-]+(?:=\S+)?))*\s+push\b([^;&|)}\r\n]*)"
+                    % (GLOBALES_CON_VALOR, GLOBALES_CON_VALOR))
 CONTINUACION = re.compile(r"[\\`]\r?\n")
 REDIRECCION = re.compile(r"(^|\s)\d?[<>]+&?\S*")
 PEGADA = re.compile(r"[<>]\S*")
@@ -123,6 +124,15 @@ GH_FUERA_DE_LA_LISTA = ("fuera de la lista corta de gh de solo lectura (pr view,
                         "sin campos ni método)")
 GH_POR_NOMBRE = "el repo va por su nombre de GitHub y no por una ruta, así que no se puede saber si es uno de esos"
 GH_ILEGIBLE = "no se puede leer qué gh corre"
+VARIABLE_DEL_REPO = re.compile(r"(?i)^(?:\$env:)?GIT_(?:DIR|WORK_TREE)(?:=(.*))?$", re.DOTALL)
+CARPETA_DE_ENV = re.compile(r"^(?:-C(.*)|--chdir(?:=(.*))?)$", re.DOTALL)
+ENV_CON_VALOR = re.compile(r"^(?:-u|--unset)$")
+COMILLAS_SUELTAS = re.compile(r"[\"'`]")
+TRAS_ABRIDORES = re.compile(r"^(?:\w+=(?=[$({`]))?[$({`!@&]*")
+PIEZAS_DE_RUTA = re.compile(r"[\s$()`'\"{}<>|;&]+")
+DEJAN_EL_COMANDO = ("export", "set", "declare", "typeset", "local", "readonly")
+METEN_EN_LA_PILA = ("pushd", "push-location")
+SACAN_DE_LA_PILA = ("popd", "pop-location")
 SUSTITUYE = re.compile(r"(?:\$\(|[<>]\()\s*([^\s;|&()`'\"<>]+)")
 ENTRE_BACKTICKS = re.compile(r"`\s*([^\s;|&()`'\"<>]*)[^`]*`")
 LEE_UN_SHELL = re.compile(r"(?i)(?:^|[\s;&|(/\\])(?:bash|sh|zsh|dash|pwsh|powershell)(?:\.exe)?(?=[\s;&|)]|$)")
@@ -1259,6 +1269,119 @@ def _es_gh(palabra, resto):
     return palabra.lower() == "gh"
 
 
+def _rutas_de(texto, carpeta, variable):
+    ruta = rutas.resolver(texto, carpeta, variable, logica=True)
+    if ruta is not None:
+        return ruta, []
+    _, prefijo = rutas.expandir(texto.strip(), carpeta, variable)
+    piezas = ([prefijo] if prefijo else []) + [p for p in PIEZAS_DE_RUTA.split(texto) if p and p != texto]
+    return None, [rutas.resolver(p, carpeta, variable, logica=True) for p in piezas]
+
+
+def _carpetas_de_git(resto, actual, variable):
+    carpeta, salida, otras = actual, [], []
+    for opcion, valor in _globales(_argv_de_git(resto, 0, len(resto)))[0]:
+        if opcion != "-C":
+            otras.append(valor)
+        elif valor:
+            carpeta, extras = _rutas_de(valor, carpeta, variable)
+            salida += extras
+    salida.append(carpeta)
+    for valor in otras:
+        ruta, extras = _rutas_de(valor, carpeta, variable)
+        salida += [ruta] + extras
+    return salida
+
+
+def _carpetas_de_env(resto, actual, variable):
+    j = 0
+    while j < len(resto):
+        t = resto[j][0]
+        m = CARPETA_DE_ENV.match(t)
+        if m:
+            ruta, extras = _rutas_de(m.group(1) or m.group(2) or (resto[j + 1][0] if j + 1 < len(resto) else ""), actual, variable)
+            return [ruta] + extras
+        if not (t.startswith("-") or ASIGNACION.match(t)):
+            break
+        j += 2 if ENV_CON_VALOR.match(t) else 1
+    return []
+
+
+def _carpetas_del_comando(texto, carpeta, variable, unir, profundidad=0):
+    cuerpos = []
+
+    def apartar(m):
+        cuerpos.append(m.group(2))
+        return '"\x00%d\x00"' % (len(cuerpos) - 1)
+
+    def devolver(m):
+        indice = int(m.group(1))
+        return cuerpos[indice] if indice < len(cuerpos) else m.group(0)
+
+    if "<<" in texto:
+        texto = _sin_cuerpos_de_texto(texto, LEE_UN_SHELL, TUBO_A_UN_SHELL)
+    if HERE_STRING_ABRE.search(texto):
+        texto = HERE_STRING.sub(apartar, texto)
+    vistas = _vistas(texto, unir)
+    if vistas[0].ambiguo:
+        vistas += _vistas(COMILLAS_SUELTAS.sub(" ", texto), unir)
+    carpetas = []
+    for vista in vistas:
+        actual, previa, pila = carpeta, None, []
+        for tokens, _ in vista.segmentos:
+            inicio, abierto, envuelto, shell, une = True, False, False, False, unir
+            for k, (t, citado) in enumerate(tokens):
+                _vigente()
+                palabra, resto = _palabra(TRAS_ABRIDORES.sub("", t)).lower(), tokens[k + 1:]
+                if inicio or (not citado and (abierto or ABRE_GIT.search(t))):
+                    if palabra in CAMBIA_CARPETA or palabra in SACAN_DE_LA_PILA:
+                        if palabra in SACAN_DE_LA_PILA:
+                            nueva = pila.pop() if pila else None
+                        else:
+                            if palabra in METEN_EN_LA_PILA:
+                                pila.append(actual)
+                            destino = _destino_del_cd(resto[1:] if resto and resto[0][0].lower() == "/d" else resto)
+                            nueva, extras = (previa, []) if destino == "-" else _rutas_de(destino or "~", actual, variable)
+                            carpetas += [nueva] + extras
+                        if inicio:
+                            previa, actual = actual, nueva
+                    elif GIT_TOKEN.search(t):
+                        carpetas += _carpetas_de_git(resto, actual, variable)
+                    elif palabra == "env":
+                        carpetas += _carpetas_de_env(resto, actual, variable)
+                    asignada = VARIABLE_DEL_REPO.match(t)
+                    valor = asignada.group(1) if asignada else None
+                    if asignada and valor is None and len(resto) > 1 and resto[0][0] == "=":
+                        valor = resto[1][0]
+                    if valor:
+                        ruta, extras = _rutas_de(valor, actual, variable)
+                        carpetas += [ruta] + extras
+                if citado and profundidad < MAX_PROFUNDIDAD_SHELL and (shell or CODIGO.search(t)):
+                    carpetas += _carpetas_del_comando(CUERPO_APARTADO.sub(devolver, t), actual, variable, une, profundidad + 1)
+                if not citado and SHELL.search(t):
+                    shell, une = True, SHELL_UNE.search(t) is not None
+                if inicio:
+                    envuelto = ENVOLTORIO.match(t) is not None or (envuelto and ARGUMENTO_DE_ENVOLTORIO.match(t) is not None)
+                    inicio = (envuelto or ABRIDORES.match(t) is not None or ASIGNACION.match(t) is not None
+                              or palabra in DEJAN_EL_COMANDO)
+                abierto = not citado and ABRE_AL_FINAL.search(t) is not None
+    return carpetas
+
+
+def _repo_del_gh(comando, cwd, variable, prot, powershell):
+    if prot.rota is not None:
+        return ROTA
+    carpetas = [cwd]
+    for texto in [comando] + ([_sin_escapes_de_powershell(comando)] if powershell and "`" in comando else []):
+        carpetas += _carpetas_del_comando(texto, cwd, variable, not powershell)
+    for carpeta in dict.fromkeys(carpetas):
+        if carpeta and len(carpeta) <= MAX_RUTA and not NO_ES_RUTA.search(carpeta):
+            clave = prot.del_cwd(carpeta)
+            if clave is not None:
+                return clave
+    return None
+
+
 def _gh_de_la_sesion_principal(comando, cwd, entorno, prot, dialecto):
     powershell = dialecto in ("PowerShell", POWERSHELL)
     llamadas = [(palabra, resto) for palabra, resto in _llamadas(comando, powershell) if _es_gh(palabra, resto)]
@@ -1283,7 +1406,7 @@ def _gh_de_la_sesion_principal(comando, cwd, entorno, prot, dialecto):
             if opcion:
                 return GH_PREGUNTA % ("%s con %s" % (que, opcion), prot.donde(ROTA if prot.rota is not None else None), GH_POR_NOMBRE)
         if not calculada:
-            clave, calculada = _compuerta(comando, _base(comando), cwd, variable, prot, not powershell)[2], True
+            clave, calculada = _repo_del_gh(comando, cwd, variable, prot, powershell), True
         if clave is not None:
             return GH_PREGUNTA % (que, prot.donde(clave), porque)
     return None
@@ -1389,21 +1512,24 @@ def _leer_add(args):
     return MODELO, AddLeido("A" in efectos, "u" in efectos, rutas_)
 
 
-def _carpeta_del_cd(resto, carpeta, variable):
-    destino, j = None, 0
+def _destino_del_cd(resto):
+    j = 0
     while j < len(resto):
         t, citado = resto[j]
         j += 1
         pegada = None if citado else RUTA_DEL_CD_PEGADA.match(t)
         if pegada:
-            destino = pegada.group(2)
-        elif not citado and RUTA_DEL_CD.match(t):
-            destino = resto[j][0] if j < len(resto) else None
-        elif not citado and t.startswith("-") and t != "-":
+            return pegada.group(2)
+        if not citado and RUTA_DEL_CD.match(t):
+            return resto[j][0] if j < len(resto) else None
+        if not citado and t.startswith("-") and t != "-":
             continue
-        else:
-            destino = t if citado else CIERRES_GIT.sub("", t)
-        break
+        return t if citado else CIERRES_GIT.sub("", t)
+    return None
+
+
+def _carpeta_del_cd(resto, carpeta, variable):
+    destino = _destino_del_cd(resto)
     if not destino or destino == "-":
         return None
     return rutas.resolver(destino, carpeta, variable, logica=True)

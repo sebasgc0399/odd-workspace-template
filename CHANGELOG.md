@@ -10,14 +10,14 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 - **El doctor te muestra el RDD de cada repo de código.** Apagar la revisión nativa de gentle-ai con el doctor cubre solo el clon de la instancia. Ahora el doctor lee, sin tocarlo, el estado del RDD de cada repo de tu config (`rdd-<repo>`) y te avisa si sigue encendido. La ayuda para instalar gentle-ai apunta a la v5.
 - **Ves el estado de tu PR al cerrar.** En `/odd-ws:cerrar`, `vigilar_pr.py` lee con `gh`, solo en GitHub y de solo lectura, el estado del PR, los conflictos, los checks y los hilos sin resolver con su ubicación, sin traer el texto de ningún comentario.
-- **En un repo de solo lectura, un `gh` que escribe pregunta.** En un repo con `agent_readonly`, la sesión principal pregunta antes de un `gh` fuera de una lista corta de lecturas; en Codex, y en Pi sin pantalla, lo bloquea.
+- **En un repo de solo lectura, un `gh` que escribe pregunta.** En un repo con `agent_readonly`, la sesión principal pregunta antes de un `gh` fuera de una lista corta de lecturas; en Codex, y en Pi sin pantalla, lo bloquea. Con la configuración de la instancia rota pregunta igual, aunque no haya repos `agent_readonly`, como la Capa 2 ante un git de escritura.
 - **El guard ya no se cuelga con muchos `git -c` (I101).** Lee las opciones globales como git, así que cientos de `-c` se analizan en milisegundos.
 - **Moldes y mapa.** El bootstrap dice la verdad sobre `propio`: hoy solo anota la intención. La plantilla de capa trae `## Moldes` como tabla, `criterios` dice qué hacer sin hermano y quién gana si la regla y el hermano no coinciden, y `/odd-ws:abrir` trae la receta de un ticket de mapa.
 - **Retirar una regla.** Pasa a `descarte` con `reemplazada por <ID>` al comienzo del `motivo`, y `matriz.py --destinos` valida ese enlace.
 - **Mudar la instancia a otra máquina:** la guía [Doc/mudanza.md](Doc/mudanza.md).
 - **El consolidado** desglosa el destino de los hallazgos por acuerdo entre corridas y por severidad.
 - **Los documentos al día.** En Pi y en Codex, dile al bootstrap qué CLI usas, o la instancia queda solo de Claude Code. La descripción del plugin ahora dice para qué sirve.
-- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no cambia ninguna plantilla que el doctor siga en tu instancia. La tabla de `## Moldes` y las dos líneas nuevas de `criterios` las copias a mano si las quieres, como explica «En la `0.24.0`».
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no cambia ninguna plantilla que el doctor siga en tu instancia. La tabla de `## Moldes` y las dos líneas nuevas de `criterios` las copias a mano si las quieres, como explica «En la `0.24.0`». Si alguna regla de tu matriz, o de un paquete que importaste, tiene un `motivo` que empieza con «reemplazada por» sin un ID válido detrás, `matriz.py --destinos` ahora da FALLA: corrige ese `motivo`.
 
 ### Detalle técnico
 

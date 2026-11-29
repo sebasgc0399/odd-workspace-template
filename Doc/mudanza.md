@@ -13,11 +13,13 @@ La instancia es un repo git, así que llévala como un clon, por uno de estos do
   git bundle create instancia.bundle --all
   ```
 
-  Lleva el archivo a la máquina nueva y clónalo. El clon queda con un `origin` que apunta al archivo: quítalo.
+  Lleva el archivo a la máquina nueva y clónalo. El clon trae como locales solo la rama activa; las demás quedan bajo `origin`, que apunta al archivo. Bájalas como ramas locales antes de quitar el `origin`, y vuelve a la rama en la que trabajabas:
 
   ```text
   git clone instancia.bundle <carpeta>
+  git -C <carpeta> fetch --update-head-ok origin "+refs/heads/*:refs/heads/*"
   git -C <carpeta> remote remove origin
+  git -C <carpeta> checkout <tu-rama>
   ```
 
   Una carpeta sincronizada en la nube también es un host: pasa el archivo por un medio que tu organización permita.
@@ -70,7 +72,7 @@ odd-ws no copia la memoria ni escribe fuera de la instancia para eso: la copias 
 ## Al llegar
 
 1. **Clona tus repos de código,** si puedes en las mismas rutas.
-2. **Clona la instancia.** Con el bundle, quita después el `origin`.
+2. **Clona la instancia.** Con el bundle, baja todas las ramas y después quita el `origin`, como dice arriba.
 3. **Instala el plugin** desde la raíz de la instancia, como en [Al clonar la instancia](equipo.md#al-clonar-la-instancia); en Codex o en Pi, como dice el [README](../README.md#instalación).
 4. **Copia la memoria y su registro** a su lugar, y confirma el proyecto de engram con `mem_current_project`. Si la instancia quedó sin remoto, mira que sea el mismo de antes.
 5. **En Codex, confía el proyecto y los hooks** en `/hooks`; en Pi, el proyecto con `/trust`.

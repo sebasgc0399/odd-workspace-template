@@ -85,10 +85,10 @@ El origen es el alcance que aprobó el autor (L1), sacado de las respuestas que 
   - **Los documentos:** como el contexto del orquestador ya es largo, T6 y T7 van a un writer de documentos, con los textos de diseño y las líneas que pidió cada writer (`scratchpad/r26-docs-brief.md`). `SECURITY.md` queda para después de integrar la `0.23.0`, que también lo cambia.
   - **Scratch de los writers, para la limpieza del autor:**
     - writer A: `%TEMP%\estudios-t1-Vc8l`, con carpetas `con` que hay que borrar desde Git Bash; también `%TEMP%\estudios-t1-real-*`, `%TEMP%\estudios-t1-sonda-*` y `%TEMP%\doctor-vbx7m0gb`;
-    - writer B: `%TEMP%igilar-pr-egBG6w`;
+    - writer B: `%TEMP%\vigilar-pr-egBG6w`;
     - writer C: `%TEMP%\oddws-t3-34niEZ`;
     - writer D: `%TEMP%\writerD-lJOx`;
-    - writer E: `%TEMP%	mp.lmi0Q9UF0w`.
+    - writer E: `%TEMP%\tmp.lmi0Q9UF0w`.
 - **L5** (2026-11-29) Los documentos, el merge y la versión.
   - **T6 y T7, el writer de documentos:** la guía `Doc/mudanza.md`, el desglose de `destino` en `revisar/references/recibo.md`, los textos de diseño de T1 a T5, las líneas que pidió cada unidad y 17 de los 18 hallazgos de la revisión, con la frase nueva del plugin. Lo que corrigió con razón: en Pi la pregunta del guard es un bloqueo solo sin pantalla, y `autoMemoryDirectory` tiene que ser absoluto o empezar con `~/`. Sin enlaces rotos, con todas las suites tocadas en verde.
   - **Los commits por unidad, de a uno:**
@@ -107,3 +107,29 @@ El origen es el alcance que aprobó el autor (L1), sacado de las respuestas que 
     - `huellas.json` regenerada después del merge. Ninguna plantilla que el doctor sigue cambia.
   - **Al roadmap, como ideas:** I104 (el rastro de W2 sin evento y la carga de `recibo` sin tickets) e I105 (los detalles de la salida de `--solapes`), que vienen del verificador y el auditor de la `0.23.0`.
   - **Sigue:** el verificador independiente sobre toda la rama, después la auditoría, el CI y la página.
+- **L6** (2026-11-29) El verificador independiente y la auditoría, sobre `d3c1b67` contra `b8aeebe`.
+  - **El verificador:** S1, S2 y S4 a S10 pasan, y el merge también; las 68 suites de Python dan verde (3043 pruebas) y las de Node 110/110. Encontró un bloqueante, B1 en S3: en un repo que no es protegido, un `gh` que escribe preguntaba (y en Codex bloqueaba) si el texto entre comillas de un argumento nombraba una ruta que contiene a un repo protegido, como `-t "Bug in / page"`. La regla usaba las menciones de la Capa 2 sobre todo el comando; el git no lo hace con un `git commit -m`.
+  - **La auditoría:** «PUBLICABLE CON NOTAS», sin bloqueantes. Su W1, solo texto: con la configuración rota, la sesión principal pregunta ante un `gh` que escribe aunque no haya repos `agent_readonly`, y los documentos decían lo contrario.
+  - **La tanda de corrección, una sola:**
+    - **B1, un writer:** el `gh` se ubica por la carpeta de trabajo y los pasos del mismo comando (`cd`, `pushd`, `git -C`, `GIT_DIR` y los demás), como el git de la Capa 2, y no por las rutas del texto de sus argumentos; `-R`, `--repo`, `GH_REPO` y la configuración rota preguntan como antes. Las cinco órdenes del bloqueante salen iguales, byte a byte, a las de la `0.23.0`. 121/121 y doce mutantes.
+    - **El aviso 1 del verificador, con B1:** `PUSHES` suma `--config-env` y `--attr-source`, que git real también lee con valor, así que `git --config-env a=B push origin +main` bloquea.
+    - **W1 del auditor:** `Doc/hooks.md` y el CHANGELOG dicen lo de la configuración rota.
+    - **W3:** `vigilar_pr.tests.py` sin `missing_ok`, de Python 3.8.
+    - **W4:** dos rutas del L4 que un heredoc había convertido en caracteres de control.
+    - **Avisos del verificador en documentos:**
+      - los pasos del bundle de `Doc/mudanza.md` dejaban solo la rama activa; ahora bajan todas, y se probaron;
+      - `defaults` entre las claves opcionales de la config;
+      - el CHANGELOG avisa que `--destinos` puede dar FALLA en un `motivo` viejo que empieza con «reemplazada por»;
+      - `SECURITY.md` dice «fuera de una lista corta de lecturas».
+    - **Al roadmap:** I106 suma lo que el verificador vio que pregunta de más (`GH_REPO` en un texto y el valor de una opción que empieza con `-R`).
+  - **Quedan como notas:**
+    - `vigilar_pr.py` no reconoce un alias de ssh de GitHub;
+    - el agente conoce `vigilar_pr.py` solo desde `cerrar`;
+    - un valor por defecto futuro «off» de gentle-ai saldría como `unavailable`;
+    - los caracteres de control de gentle-ai en `rdd-<repo>`;
+    - `abrir` y `revisar` quedan a 5 y 4 bytes de su tope;
+    - el `gh` detrás de `env -C <dir>` o de una asignación entre comillas no se ve (ya pasaba).
+  - **Scratch, para la limpieza del autor:**
+    - verificador: `%TEMP%\tmp.rLU6lW8H0T`;
+    - auditor: `%TEMP%\audit-024.Ojgp`;
+    - writer de B1: `%TEMP%\oddws-b1-jvYu`.

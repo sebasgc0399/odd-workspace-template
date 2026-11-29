@@ -310,7 +310,7 @@ Cómo se escribe un paquete, qué revisa el doctor y por qué funciona así: [Pa
 
 | Ruta en la instancia | Para qué |
 |---|---|
-| `workspace.config.json` | La config versionada: los repos (con `agent_readonly` y `own` opcionales) y las capas. Las claves opcionales son [`knowledge`](#odd-wsconocimiento), [`hosts`](#odd-wsbootstrap), [`profile`](#el-perfil-controles), [`tickets`](#odd-wsbootstrap), [`ask_before_commit`](#odd-wsbootstrap), [`disabled_hooks`](hooks.md#apagar-un-hook), [`sin_capa`](#odd-wsdoctor) y [`porque_al_editar`](hooks.md#la-clave-porque_al_editar). Al final, `plantillas`: la versión del plugin con que se copiaron las plantillas, que lee el doctor. La anota el bootstrap al crear la instancia, y rechaza una spec que trae otra versión |
+| `workspace.config.json` | La config versionada: los repos (con `agent_readonly` y `own` opcionales) y las capas. Las claves opcionales son [`defaults`](#odd-wsbootstrap) (con `mold_source`), [`knowledge`](#odd-wsconocimiento), [`hosts`](#odd-wsbootstrap), [`profile`](#el-perfil-controles), [`tickets`](#odd-wsbootstrap), [`ask_before_commit`](#odd-wsbootstrap), [`disabled_hooks`](hooks.md#apagar-un-hook), [`sin_capa`](#odd-wsdoctor) y [`porque_al_editar`](hooks.md#la-clave-porque_al_editar). Al final, `plantillas`: la versión del plugin con que se copiaron las plantillas, que lee el doctor. La anota el bootstrap al crear la instancia, y rechaza una spec que trae otra versión |
 | `workspace.local.json` | Lo de tu máquina: la ruta de cada repo y `plugin_root`. Va en `.gitignore`, y el bootstrap nunca lo commitea, aunque el `.gitignore` no lo excluya |
 | `CLAUDE.md` | El índice y la metodología de la instancia |
 | `tickets/_plantilla/` | La plantilla de cada ticket, con su `.claude/settings.json` |

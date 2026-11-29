@@ -79,8 +79,8 @@ Comando: «gh pr merge 12 --squash»
 ```
 
 - **Lo que pasa sin preguntar:** `gh pr view`, `pr checks`, `pr list` y `pr diff`, `gh run view` y `run list`, y `gh api` sin `-f`, `-F`, `--field`, `--raw-field`, `-X`, `--method` ni `--input`. También `gh --version` y `gh` solo.
-- **Cuándo pregunta lo demás:** cuando el comando está en un repo protegido, sea por la carpeta donde corre o por una ruta que nombra, como la pregunta del git. Con `-R`, `--repo` o `GH_REPO` pregunta aunque no lo esté, porque ahí el repo va por su nombre de GitHub y no se puede saber si es uno de esos. Un `$(gh …)`, unos backticks o un `gh` con comillas escapadas no se pueden leer, y en un repo protegido preguntan.
-- **Quién:** solo la sesión principal. Un subagente que no es writer sigue con la pregunta de la red (arriba), y un writer pasa. Sin repos `agent_readonly`, todo `gh` pasa como antes.
+- **Cuándo pregunta lo demás:** cuando el `gh` corre en un repo protegido, por la carpeta donde corre o porque el mismo comando entra antes (`cd`, `pushd`, `git -C`, `GIT_DIR`). Una ruta escrita en el texto de un argumento, como el título o el cuerpo de un PR, no cuenta, igual que en un `git commit -m`. Con `-R`, `--repo` o `GH_REPO` pregunta aunque no lo esté, porque ahí el repo va por su nombre de GitHub y no se puede saber si es uno de esos. Un `$(gh …)`, unos backticks o un `gh` con comillas escapadas no se pueden leer, y en un repo protegido preguntan.
+- **Quién:** solo la sesión principal. Un subagente que no es writer sigue con la pregunta de la red (arriba), y un writer pasa. Sin repos `agent_readonly`, todo `gh` pasa como antes, salvo con la configuración de la instancia rota (por ejemplo, un repo sin su ruta en `workspace.local.json`): entonces la sesión principal pregunta ante un `gh` que escribe, como la Capa 2 ante un git de escritura.
 - **En cada CLI:** Claude Code pregunta. En Codex, y en Pi sin pantalla, la pregunta es un bloqueo (ver [En Codex](#en-codex)).
 - **Lo que no ve:**
   - un repo nombrado en un argumento, una URL o el endpoint de `gh api`, fuera de un repo protegido (`gh repo edit o/r`);

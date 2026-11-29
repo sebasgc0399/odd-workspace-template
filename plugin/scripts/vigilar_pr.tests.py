@@ -179,7 +179,10 @@ class Caso:
         self.limpiar()
 
     def limpiar(self):
-        (self.bin / "registro.jsonl").unlink(missing_ok=True)
+        try:
+            (self.bin / "registro.jsonl").unlink()
+        except FileNotFoundError:
+            pass
 
     def llamadas(self):
         ruta = self.bin / "registro.jsonl"

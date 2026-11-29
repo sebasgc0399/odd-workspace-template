@@ -825,9 +825,28 @@ def test_pushes_encuentra_lo_mismo_que_la_regex_anterior_cuando_git_lee_igual():
         assert [(m.span(), m.group(1)) for m in G.PUSHES.finditer(comando)] == anterior, comando
         casos += bool(anterior)
     assert casos > 500, casos
-    for comando in ("git -C push origin +main", "git --git-dir push -uf origin x", "git -c -C x push origin +main"):
+    for comando in ("git -C push origin +main", "git --git-dir push -uf origin x", "git -c -C x push origin +main",
+                    "git --config-env push origin +main", "git --attr-source push origin +main"):
         assert PUSHES_ANTERIOR.search(comando), "control: %s se leía como push" % comando
         assert G.analizar(comando, None, ENTORNO) == (None, None), "git toma la palabra siguiente como el valor: %s" % comando
+
+
+def test_config_env_y_attr_source_toman_su_valor_como_git_y_el_push_forzado_bloquea():
+    for comando in ("git --config-env a=B push origin +main", "git --attr-source x push origin +main",
+                    "git --config-env a.b=C --attr-source HEAD push -f origin main", "GIT --ATTR-SOURCE X PUSH --FORCE ORIGIN MAIN",
+                    "git -c a=b --config-env c=D --no-pager push origin +F_a:F_b"):
+        assert PUSHES_ANTERIOR.search(comando) is None, "control: %s no se leía como push" % comando
+        for herramienta in (None, "PowerShell"):
+            assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", PUSH_FORZADO), (comando, herramienta)
+    with carpeta() as base:
+        inst = instancia(base)
+        entorno = entorno_de(inst)
+        for comando in ("git --config-env a=B push origin +main", "git --attr-source x push origin +main"):
+            assert G.correr(evento(comando, cwd=str(inst)), entorno=entorno)[0] == 2, comando
+            assert (negado_en_codex(G.correr(evento(comando, cwd=str(inst)), entorno=entorno, host="codex")) or "").startswith(
+                "guard-comandos bloqueó"), comando
+            assert G.correr(evento_pi(comando, inst), entorno=entorno, host="pi") != G.correr(evento_pi("ls", inst), entorno=entorno,
+                                                                                               host="pi"), comando
 
 
 def capa_2(m, comando, cwd=None, entorno=ENTORNO):
@@ -2862,6 +2881,76 @@ def test_gh_fuera_de_un_repo_protegido_sigue_igual():
         inst = instancia(base)
         for comando in escrituras + ("gh pr create -R o/r", "GH_REPO=o/r gh pr create"):
             gh_pasa(comando, inst, entorno_de(inst))
+
+
+GH_RUTAS_EN_EL_TEXTO = ('gh issue create -t "Bug in / page" -b x', 'gh pr create -t x -b "cd .. && make"',
+                        'gh pr comment 1 -b "Fixes the / route"', 'gh pr create -t x -b "config lives in ~"', 'echo \\" gh')
+
+
+def test_gh_fuera_de_un_repo_protegido_no_lee_rutas_en_el_texto_de_sus_argumentos():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst, HOME=str(base), USERPROFILE=str(base))
+        for comando in GH_RUTAS_EN_EL_TEXTO + ('gh pr create -t x -b "ver %s/notas"' % fw(db), "gh pr create -F %s/cuerpo.md" % fw(db),
+                                               "cat '%s/cuerpo.md' | gh pr create -F -" % fw(db)):
+            gh_pasa(comando, app, entorno)
+        for comando in GH_RUTAS_EN_EL_TEXTO[:4]:
+            que = " ".join(comando.split()[1:3])
+            assert gh_pregunta(comando, db, entorno) == gh_esperado(que, EN_DB, GH_FUERA_DE_LA_LISTA, comando), comando
+            assert _pregunta(G.correr(revisor(comando, app), entorno=entorno)) == red_esperada("gh sale a la red", comando), comando
+            writer = evento(comando, cwd=str(app), agent_type="writer-sql", agent_id="w1")
+            assert G.correr(writer, entorno=entorno) == (0, "", b""), comando
+        comando = GH_RUTAS_EN_EL_TEXTO[4]
+        assert gh_pregunta(comando, db, entorno) == gh_esperado("(comillas escapadas o ambiguas)", EN_DB, GH_ILEGIBLE, comando)
+    with carpeta() as base:
+        inst = instancia(base, "{ rota")
+        for comando in GH_RUTAS_EN_EL_TEXTO[:4]:
+            motivo = gh_pregunta(comando, base, entorno_de(inst, HOME=str(base), USERPROFILE=str(base)))
+            assert motivo.startswith("guard-comandos pregunta antes de correr el comando: gh %s en un repo cualquiera, con la "
+                                     "configuración de la instancia rota" % " ".join(comando.split()[1:3])), motivo
+
+
+def test_gh_pregunta_si_el_cwd_o_un_paso_del_comando_lo_lleva_a_un_repo_protegido():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst, HOME=str(base), USERPROFILE=str(base))
+        casos = (("gh pr create --fill", db), ("cd '%s' && gh pr create --fill" % fw(db), app),
+                 ("cd ../equipo/db && gh pr create --fill", app), ("cd .. && cd equipo && cd db && gh pr create --fill", app),
+                 ("cd ~/equipo/db && gh pr create --fill", app), ("pushd '%s'; gh pr create --fill; popd" % fw(db), app),
+                 ("pushd ..; popd; cd ../equipo/db; gh pr create --fill", app), ("(cd '%s' && gh pr create --fill)" % fw(db), app),
+                 ("{ cd '%s'; gh pr create --fill; }" % fw(db), app), ("bash -c 'cd \"%s\" && gh pr create --fill'" % fw(db), app),
+                 ("bash <<'EOF'\ncd '%s'\ngh pr create --fill\nEOF" % fw(db), app),
+                 ("git -C '%s' status && gh pr create --fill" % fw(db), app),
+                 ("git -C .. -C equipo/db log -1 && gh pr create --fill", app),
+                 ("git --git-dir='%s/.git' log -1 && gh pr create --fill" % fw(db), app),
+                 ("GIT_DIR=%s/.git gh pr create --fill" % fw(db), app), ("export GIT_WORK_TREE=../equipo/db; gh pr create --fill", app),
+                 ("env --chdir=../equipo/db gh pr create --fill", app),
+                 ("cd \"$(git -C '%s' rev-parse --show-toplevel)\" && gh pr create --fill" % fw(db), app),
+                 ("cd '%s/$SIN_VALOR' && gh pr create --fill" % fw(db), app), ("R=$(cd ../equipo/db && gh pr create --fill)", app))
+        for comando, cwd in casos:
+            assert gh_pregunta(comando, cwd, entorno) == gh_esperado("pr create", EN_DB, GH_FUERA_DE_LA_LISTA, comando), (comando, cwd)
+        for comando in ("cd '%s' && R=$(gh pr create)" % fw(db), "pushd ../equipo/db && echo `gh pr merge 1`"):
+            assert gh_pregunta(comando, app, entorno) == gh_esperado("(en una sustitución)", EN_DB, GH_ILEGIBLE, comando), comando
+        comando = 'echo \\"; cd ../equipo/db; gh pr create --fill \\"'
+        assert gh_pregunta(comando, app, entorno) == gh_esperado("(comillas escapadas o ambiguas)", EN_DB, GH_ILEGIBLE, comando)
+        for comando in ("cd '%s' && gh pr view 12" % fw(db), "git -C '%s' status && gh pr checks 1" % fw(db)):
+            gh_pasa(comando, app, entorno)
+        for comando in ("cd .. && gh pr create --fill", "cd '%s' && gh pr create --fill" % fw(app / "db"), "cd ~ && gh pr create --fill",
+                        "git -C .. status && gh pr create --fill", "gh pr create --fill && echo cd ../equipo/db",
+                        'gh pr create -t x -b "$(cat %s/notas)"' % fw(db), "cd $SIN_VALOR && gh pr create --fill"):
+            gh_pasa(comando, app, entorno)
+        for comando in ("Set-Location '%s'; gh pr create --fill" % fw(db), "cd -Path ../equipo/db; gh pr create --fill",
+                        "Set-Lo`cation ../equipo/db; gh pr create --fill", "$env:GIT_DIR = '%s/.git'; gh pr create --fill" % fw(db),
+                        'powershell -Command "Push-Location ../equipo/db; gh pr create --fill"'):
+            for host, herramienta in (("claude-code", "PowerShell"), ("codex", "Bash")):
+                with plataforma("nt"):
+                    salida = G.correr(evento(comando, cwd=str(app), herramienta=herramienta), entorno=entorno, host=host)
+                motivo = _pregunta(salida) if host == "claude-code" else negado_en_codex(salida)
+                assert motivo and motivo.startswith(gh_esperado("pr create", EN_DB, GH_FUERA_DE_LA_LISTA, comando)), (host, comando, motivo)
+    with mundo() as m:
+        entorno = entorno_de(m.inst)
+        for comando, cwd in (("gh pr create --fill", m.worktree), ("cd '%s' && gh pr create --fill" % fw(m.worktree), m.inst)):
+            assert gh_pregunta(comando, cwd, entorno) == gh_esperado("pr create", EN_DB, GH_FUERA_DE_LA_LISTA, comando), (comando, cwd)
 
 
 def test_gh_un_subagente_sigue_con_la_pregunta_de_la_red_y_un_writer_pasa():
