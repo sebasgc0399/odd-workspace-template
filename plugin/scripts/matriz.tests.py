@@ -833,6 +833,125 @@ def test_esquema_los_destinos_validos_se_pasan_y_por_defecto_son_los_de_siempre(
     assert errores == [(2, "destino 'criterios' no es chequeo|pasiva|evidencia|descarte")], errores
 
 
+def correr_matriz(filas, archivos=None, modo="--destinos", capa="sql"):
+    with temporal() as raiz:
+        instancia(raiz)
+        escribir(raiz, archivos or {})
+        escribir_matriz(raiz, filas, nombre=MATRIZ_DEFECTO)
+        codigo, out, err = correr([modo, "--capa", capa, "--raiz", str(raiz)])
+    return codigo, lineas(out), err
+
+
+def test_reemplazo_por_una_regla_viva_de_la_misma_capa_pasa():
+    for motivo in ("reemplazada por SQL-02", "Reemplazada por SQL-02 (viva en abc1234): la forma A dejo de usarse",
+                   "reemplazada por SQL-02, viva en abc1234", "  reemplazada  por SQL-02."):
+        resultado = correr_matriz([fila("SQL-01", motivo=motivo), fila("SQL-02", destino="chequeo")], {H_SQL: "SQL-02\n"})
+        assert resultado == (0, ["RESUMEN destinos: filas=2 esquema=0 fallas=0 pendientes=0"], ""), (motivo, resultado)
+
+
+def test_reemplazo_por_un_id_que_no_esta_en_la_matriz_falla():
+    for objetivo in ("SQL-09", "ALF-01"):
+        codigo, ls, err = correr_matriz([fila("SQL-01", motivo="reemplazada por %s" % objetivo)])
+        assert (codigo, err) == (1, ""), (objetivo, codigo, err)
+        assert ls == ["FALLA SQL-01: reemplazada por %s, que no esta en la matriz" % objetivo,
+                      "RESUMEN destinos: filas=1 esquema=0 fallas=1 pendientes=0"], (objetivo, ls)
+
+
+def test_reemplazo_por_un_id_de_otra_capa_falla():
+    filas = [fila("SQL-01", motivo="reemplazada por WEB-01"), fila("WEB-01", destino="descarte")]
+    codigo, ls, _ = correr_matriz(filas)
+    assert codigo == 1 and ls == ["FALLA SQL-01: reemplazada por WEB-01, que es de la capa web y no de sql",
+                                  "RESUMEN destinos: filas=1 esquema=0 fallas=1 pendientes=0"], (codigo, ls)
+    codigo, ls, _ = correr_matriz(filas, capa="web")
+    assert codigo == 0 and ls == ["RESUMEN destinos: filas=1 esquema=0 fallas=0 pendientes=0"], (codigo, ls)
+
+
+def test_reemplazo_por_un_descarte_sin_reemplazo_falla():
+    codigo, ls, _ = correr_matriz([fila("SQL-01", motivo="reemplazada por SQL-02"),
+                                   fila("SQL-02", motivo="duplica otra regla")])
+    assert codigo == 1 and ls == ["FALLA SQL-01: reemplazada por SQL-02, que es un descarte sin reemplazo",
+                                  "RESUMEN destinos: filas=2 esquema=0 fallas=1 pendientes=0"], (codigo, ls)
+
+
+def test_reemplazo_la_cadena_de_una_reversion_que_llega_a_una_regla_viva_pasa():
+    resultado = correr_matriz([fila("SQL-01", motivo="reemplazada por SQL-02, viva en abc1234"),
+                               fila("SQL-02", motivo="reemplazada por SQL-03, viva en def5678"),
+                               fila("SQL-03", destino="chequeo", motivo="se vuelve a la forma de SQL-01")],
+                              {H_SQL: "SQL-03\n"})
+    assert resultado == (0, ["RESUMEN destinos: filas=3 esquema=0 fallas=0 pendientes=0"], ""), resultado
+
+
+def test_reemplazo_una_cadena_que_vuelve_sobre_si_misma_falla():
+    codigo, ls, _ = correr_matriz([fila("SQL-01", motivo="reemplazada por SQL-02"),
+                                   fila("SQL-02", motivo="reemplazada por SQL-01"),
+                                   fila("SQL-03", motivo="reemplazada por SQL-03")])
+    assert codigo == 1 and ls == [
+        "FALLA SQL-01: la cadena de reemplazos SQL-01, SQL-02 vuelve a SQL-01 sin llegar a una regla viva",
+        "FALLA SQL-02: la cadena de reemplazos SQL-02, SQL-01 vuelve a SQL-02 sin llegar a una regla viva",
+        "FALLA SQL-03: la cadena de reemplazos SQL-03 vuelve a SQL-03 sin llegar a una regla viva",
+        "RESUMEN destinos: filas=3 esquema=0 fallas=3 pendientes=0"], (codigo, ls)
+
+
+def test_reemplazo_sin_un_id_despues_de_la_marca_falla():
+    for motivo in ("reemplazada por la regla nueva", "Reemplazada por la regla nueva", "reemplazada por sql-02",
+                   "reemplazada por SQL-2",
+                   "reemplazada por", "reemplazada por: SQL-02"):
+        codigo, ls, _ = correr_matriz([fila("SQL-01", motivo=motivo), fila("SQL-02", destino="chequeo")],
+                                      {H_SQL: "SQL-02\n"})
+        assert codigo == 1 and ls == [
+            "FALLA SQL-01: el motivo empieza con 'reemplazada por' y no sigue un ID: la forma es 'reemplazada por <ID>'",
+            "RESUMEN destinos: filas=2 esquema=0 fallas=1 pendientes=0"], (motivo, codigo, ls)
+
+
+def test_reemplazo_la_marca_fuera_del_comienzo_del_motivo_es_texto_libre():
+    resultado = correr_matriz([fila("SQL-01", motivo="duplica SQL-02, reemplazada por la nueva"),
+                               fila("SQL-02", destino="chequeo", motivo="la forma A fue reemplazada por SQL-99"),
+                               fila("SQL-03", motivo="reemplazada porque nadie la usa")],
+                              {H_SQL: "SQL-02\n"})
+    assert resultado == (0, ["RESUMEN destinos: filas=3 esquema=0 fallas=0 pendientes=0"], ""), resultado
+
+
+def test_reemplazo_en_una_fila_que_no_es_descarte_falla():
+    codigo, ls, _ = correr_matriz([fila("SQL-01", destino="chequeo", motivo="reemplazada por SQL-02"),
+                                   fila("SQL-02", destino="chequeo")], {H_SQL: "SQL-01\nSQL-02\n"})
+    assert codigo == 1 and ls == [
+        "FALLA SQL-01: el motivo empieza con 'reemplazada por', la marca de una regla retirada, "
+        "pero su destino es chequeo y no descarte",
+        "RESUMEN destinos: filas=2 esquema=0 fallas=1 pendientes=0"], (codigo, ls)
+
+
+def test_reemplazo_el_descarte_sigue_fallando_si_la_regla_nueva_nombra_a_la_retirada():
+    skill = "# capa-sql\n\n<!-- no-negociables -->\nSQL-02: usa la forma B (reemplaza a SQL-01)\n<!-- /no-negociables -->\n"
+    resultado = correr_matriz([fila("SQL-01", motivo="reemplazada por SQL-02"), fila("SQL-02", destino="pasiva")],
+                              {P_SQL: skill})
+    assert resultado == (1, ["FALLA SQL-01: descarte aparece en " + P_SQL,
+                             "RESUMEN destinos: filas=2 esquema=0 fallas=1 pendientes=0"], ""), resultado
+
+
+def test_reemplazo_la_severidad_no_lo_valida_y_su_salida_es_la_de_siempre():
+    filas = [fila("SQL-01", motivo="reemplazada por SQL-09"), fila("SQL-02", destino="chequeo", motivo="reemplazada por x")]
+    resultado = correr_matriz(filas, {H_SQL: "SQL-02\n"}, modo="--severidad")
+    assert resultado == (0, ["RESUMEN severidad: filas=2 esquema=0 fallas=0 pendientes=0"], ""), resultado
+
+
+def test_reemplazo_en_el_paquete_se_valida_contra_su_propia_matriz():
+    with temporal() as raiz:
+        instancia(raiz)
+        escribir(raiz, {H_SQL: "SQL-01\n"})
+        escribir_matriz(raiz, [fila("SQL-01", destino="chequeo")], nombre=MATRIZ_DEFECTO)
+        paquete(raiz, "alfa", "sql", "ALF",
+                [fila("ALF-01", destino="chequeo"), fila("ALF-02", motivo="reemplazada por ALF-01"),
+                 fila("ALF-03", motivo="reemplazada por ALF-09"), fila("ALF-04", motivo="reemplazada por SQL-01")],
+                {"verificar.py": "ALF-01\n"})
+        codigo, out, err = correr(["--destinos", "--capa", "sql", "--raiz", str(raiz)])
+    assert (codigo, err) == (1, "") and lineas(out) == [
+        "RESUMEN destinos: filas=1 esquema=0 fallas=0 pendientes=0",
+        "paquete alfa: FALLA ALF-03: reemplazada por ALF-09, que no esta en la matriz",
+        "paquete alfa: FALLA ALF-04: reemplazada por SQL-01, que no esta en la matriz",
+        "paquete alfa: RESUMEN destinos: filas=4 esquema=0 fallas=2 pendientes=0",
+    ], (codigo, out, err)
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

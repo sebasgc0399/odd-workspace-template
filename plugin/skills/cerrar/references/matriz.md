@@ -1,4 +1,4 @@
-# La fila de la matriz: sus columnas, el script, la evidencia, el sembrado y las disputas
+# La fila de la matriz: sus columnas, el script, la evidencia, el retiro, el sembrado y las disputas
 
 Detalle del paso 5 del `SKILL.md` de `/odd-ws:cerrar`, que también usa M4 del modo memorias. `<S>` es la carpeta `scripts` del plugin, como en el `SKILL.md`, y los pasos que se citan son los del `SKILL.md`.
 
@@ -10,7 +10,7 @@ Las columnas, en este orden, son `id, origen, tipo, destino, severidad, numeros,
 - `origen`: fijado a un commit que ya existe, `<ruta>@<hash>:<ini>-<fin>` (el rango es de líneas, base 1), normalmente la decisión del ticket o su bitácora. **Si la fuente todavía no está commiteada, hay que commitearla antes** (con el sí del usuario): compruébalo con `git status --short -- <ruta>`, que tiene que salir vacío, y saca el hash con `git log -1 --format=%h -- <ruta>`. Una memoria va como `memoria:<slug>` y no lleva hash.
 - `tipo`: qué clase de conocimiento es la regla, uno de `CE` (convención de escritura), `CC` (convención con caso), `PR` (procedimiento de revisión), `CR` (contexto de repos), `MT` (matiz transversal) o `META` (los metadatos del agente, como su frontmatter). Propón el que corresponda y confírmalo con el usuario; si dudas, mira el de una fila vecina de la matriz con el mismo destino.
 - `destino`: **uno solo**: `chequeo`, `pasiva`, `skill`, `reviewer-PR`, `criterios`, `evidencia` o `descarte`. Son archivos de la instancia: `chequeo` es `.claude/reglas/verificar_<capa>.py`; `pasiva` es el bloque `no-negociables` de `.claude/skills/capa-<capa>/SKILL.md`; `skill` es ese mismo archivo, fuera del bloque; `reviewer-PR` es `.claude/agents/revisor-<capa>.md`; `criterios` es `.claude/skills/criterios/SKILL.md` (o su `references/`); `evidencia` es `.claude/reglas/evidencia.md`.
-- `severidad`: `CRITICAL`, `WARNING`, `SUGGESTION` o vacía. `numeros`: cifras que la regla tiene que citar, separadas por `;`, o vacío. `resumen` y `motivo`: texto, no pueden quedar vacíos.
+- `severidad`: `CRITICAL`, `WARNING`, `SUGGESTION` o vacía. `numeros`: cifras que la regla tiene que citar, separadas por `;`, o vacío. `resumen` y `motivo`: texto, no pueden quedar vacíos. El `motivo` de una regla retirada empieza con `reemplazada por <ID>` (abajo, «Retirar una regla»).
 - Una regla transversal lleva una fila por cada capa a la que aplica, y se deja escrito por qué no a las otras.
 
 ## El script que la agrega
@@ -49,6 +49,18 @@ Imprime el ID asignado. Después escribe la regla **en su destino, con ese ID**,
 ## La evidencia
 
 Una medición es una fila con `destino` `evidencia`: su ID tiene que aparecer **una sola vez** en `.claude/reglas/evidencia.md`, con su fuente (por ejemplo, bajo un encabezado con el ID). La evidencia de una regla que va a otro destino también se anota ahí citando su ID, salvo que la fila sea `descarte`: el chequeo exige que un descarte no aparezca en ningún destino. Una regla sin evidencia no entra a la matriz.
+
+## Retirar una regla
+
+Una regla vieja no se borra ni se reescribe: se retira, y solo con el sí del usuario. Un script puede señalarla, pero nunca la retira.
+
+- **Una fila se edita en su lugar solo por una errata o para retirarla.** El sentido de `resumen` nunca cambia en su lugar: si la convención cambia, la nueva entra como otra fila, con el script de arriba, y la vieja se retira.
+- **Retirar es editar solo esa línea:** `destino` pasa a `descarte` y `motivo` empieza con `reemplazada por <ID>`, el ID de la fila que la reemplaza, de la misma matriz y la misma capa. Después del ID va el commit de la instancia donde la regla todavía está viva (`git log -1 --format=%h`, antes de retirarla): su evidencia sale de `evidencia.md`, y el porqué se recupera de ese commit con git. Por ejemplo, `reemplazada por EJ-09, viva en 3f2a1bc`; si el `motivo` lleva comas, va entre comillas dobles.
+- **Su ID sale de todos los destinos**, como el de cualquier `descarte`, también del texto de la regla que la reemplaza: si la regla nueva dice «reemplaza a EJ-03», `--destinos` da `FALLA EJ-03: descarte aparece en …`. El enlace vive solo en la matriz.
+- **Una regla transversal** tiene una fila por capa: se retiran todas, cada una con el reemplazo de su capa.
+- **Si el equipo vuelve a una forma retirada,** el ID viejo no se reactiva: nace otra fila, que puede citar a la vieja en su `motivo`, y la intermedia se retira con `reemplazada por <el ID nuevo>`.
+
+`matriz.py --destinos` valida el enlace: el ID existe en la matriz y es de la misma capa, y si es otro `descarte`, tiene a su vez su `reemplazada por`, sin que la cadena vuelva sobre sí misma. Cada problema es una `FALLA`, como un descarte que aparece en un destino, y también lo es un `motivo` que empieza con `reemplazada por` en una fila que no es `descarte`: es un retiro a medias. La marca cuenta solo al comienzo del `motivo`; en otro lugar es texto libre.
 
 ## Un chequeo que tiene que bloquear
 

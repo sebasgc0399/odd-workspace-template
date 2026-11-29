@@ -24,6 +24,8 @@ SEVERIDADES = ("CRITICAL", "WARNING", "SUGGESTION")
 
 RE_MEMORIA = re.compile(r"memoria:([\w.\-]+)")
 RE_RANGO = re.compile(r"([^@:\\\s]+)(?:@([0-9a-f]{7,40}))?:([0-9]+)-([0-9]+)")
+RE_REEMPLAZO = re.compile(r"\s*reemplazada\s+por\b\s*([^\s,;.:()]*)", re.IGNORECASE)
+RE_FORMA_ID = re.compile(r"[A-Z][A-Z0-9]*-[0-9]{2,}")
 
 
 class ErrorEntorno(Exception):
@@ -294,6 +296,49 @@ def verificar_severidad(filas, capa, archivos, paquete=None):
     return fallas, pendientes
 
 
+def reemplazo_de(motivo):
+    m = RE_REEMPLAZO.match(motivo)
+    return None if m is None else m.group(1)
+
+
+def verificar_reemplazos(filas, capa):
+    por_id = {f["id"]: f for f in filas}
+    fallas = []
+    for f in filas:
+        objetivo = reemplazo_de(f["motivo"]) if f["capa"] == capa else None
+        if objetivo is None:
+            continue
+        id_ = f["id"]
+        if f["destino"] != "descarte":
+            fallas.append("FALLA %s: el motivo empieza con 'reemplazada por', la marca de una regla retirada, "
+                          "pero su destino es %s y no descarte" % (id_, f["destino"]))
+            continue
+        if not RE_FORMA_ID.fullmatch(objetivo):
+            fallas.append("FALLA %s: el motivo empieza con 'reemplazada por' y no sigue un ID: "
+                          "la forma es 'reemplazada por <ID>'" % id_)
+            continue
+        siguiente = por_id.get(objetivo)
+        if siguiente is None:
+            fallas.append("FALLA %s: reemplazada por %s, que no esta en la matriz" % (id_, objetivo))
+            continue
+        if siguiente["capa"] != capa:
+            fallas.append("FALLA %s: reemplazada por %s, que es de la capa %s y no de %s"
+                          % (id_, objetivo, siguiente["capa"], capa))
+            continue
+        if siguiente["destino"] == "descarte" and reemplazo_de(siguiente["motivo"]) is None:
+            fallas.append("FALLA %s: reemplazada por %s, que es un descarte sin reemplazo" % (id_, objetivo))
+            continue
+        cadena = [id_]
+        while siguiente is not None and siguiente["capa"] == capa and siguiente["destino"] == "descarte":
+            if siguiente["id"] in cadena:
+                fallas.append("FALLA %s: la cadena de reemplazos %s vuelve a %s sin llegar a una regla viva"
+                              % (id_, ", ".join(cadena), siguiente["id"]))
+                break
+            cadena.append(siguiente["id"])
+            siguiente = por_id.get(reemplazo_de(siguiente["motivo"]) or "")
+    return fallas
+
+
 def leer_texto(ruta):
     return Path(ruta).read_bytes().decode("utf-8", errors="replace")
 
@@ -326,6 +371,8 @@ def _reportar(filas, errores, archivos, capa, modo, paquete=None, prefijo=""):
     if not any(n == 1 for n, _ in errores):
         verificar = verificar_destinos if modo == "destinos" else verificar_severidad
         fallas, pendientes = verificar(filas, capa, archivos(), paquete)
+        if modo == "destinos":
+            fallas += verificar_reemplazos(filas, capa)
     filas = [f for f in filas if f["capa"] == capa]
     for n, msg in errores:
         print("%sESQUEMA fila %d: %s" % (prefijo, n, msg))
