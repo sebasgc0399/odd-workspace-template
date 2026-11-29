@@ -2112,6 +2112,174 @@ def test_cada_bloqueo_y_cada_pregunta_cita_el_comando_literal():
         assert G.correr(evento("git push --force origin main #\ud800", cwd=str(inst)), entorno=entorno)[0] == 2
 
 
+SIN_CONFIRMACION_CODEX = ("\nCodex no puede pedir confirmación desde un hook, así que este comando queda bloqueado: si hace falta, "
+                          "pídele al usuario que lo corra él.")
+CONSEJO_DE_RED = ("Confirmar solo si ese subagente necesita ese servicio. Si no se confirma, o nadie puede confirmarlo (en Codex, o "
+                  "con el subagente en segundo plano), no lo intentes por otro camino: termina sin eso y dile al agente principal "
+                  "qué querías consultar y para qué.")
+DE_RED = (("curl -s https://example.invalid/x", "curl"), ("gh pr view 12", "gh"),
+          ('bash -c "wget -q https://example.invalid/x"', "wget"))
+
+
+def revisor(comando, cwd, herramienta="Bash", agente="Explore"):
+    return evento(comando, cwd=str(cwd), herramienta=herramienta, agent_type=agente, agent_id="a1b2c3")
+
+
+def red_esperada(que, comando, agente="Explore"):
+    return ("guard-comandos pregunta antes de correr el comando: %s y lo corre un subagente que no es writer (%s): usa la sesión "
+            "del usuario (sus credenciales y su red). " % (que, agente)) + CONSEJO_DE_RED + cita(comando)
+
+
+def test_red_un_subagente_que_no_es_writer_pregunta_por_gh_curl_y_wget_en_claude_code_y_se_bloquea_en_codex():
+    with carpeta() as base:
+        inst = instancia(base)
+        entorno = entorno_de(inst)
+        for comando, palabra in DE_RED:
+            esperado = red_esperada("%s sale a la red" % palabra, comando)
+            assert _pregunta(G.correr(revisor(comando, inst), entorno=entorno)) == esperado, comando
+            for sistema in ("posix", "nt"):
+                with plataforma(sistema):
+                    negado = negado_en_codex(G.correr(revisor(comando, inst), entorno=entorno, host="codex"))
+                assert negado == esperado + SIN_CONFIRMACION_CODEX, (sistema, comando, negado)
+        sin_nombre = dict(revisor("gh pr view 12", inst))
+        del sin_nombre["agent_type"]
+        motivo = _pregunta(G.correr(sin_nombre, entorno=entorno))
+        assert motivo == red_esperada("gh sale a la red", "gh pr view 12").replace(" (Explore):", ":"), motivo
+        proceso = dict(os.environ, **entorno)
+        proceso.pop("PYTHONDONTWRITEBYTECODE", None)
+        comando = DE_RED[0][0]
+        for argumentos in ((), ("--host", "codex")):
+            r = subprocess.run([sys.executable, str(_RUTA), "--plazo", "8", *argumentos],
+                               input=json.dumps(revisor(comando, inst)).encode("utf-8"), capture_output=True, env=proceso,
+                               cwd=str(base), timeout=60)
+            decision = json.loads(r.stdout)["hookSpecificOutput"] if r.returncode == 0 and r.stdout else {}
+            assert decision.get("permissionDecision") == ("deny" if argumentos else "ask"), (argumentos, r)
+        apagar(inst, ["guard_comandos"])
+        for host in ("claude-code", "codex"):
+            assert G.correr(revisor(comando, inst), entorno=entorno, host=host) == (0, "", b""), host
+
+
+def test_red_el_principal_un_writer_y_el_principal_lanzado_con_agent_siguen_igual():
+    with carpeta() as base:
+        inst = instancia(base)
+        entorno = entorno_de(inst)
+        for comando, _ in DE_RED:
+            for host in ("claude-code", "codex"):
+                for extra in ({}, {"agent_type": "writer-sql", "agent_id": "w1"}, {"agent_type": "Explore"},
+                              {"agent_type": "Explore", "agent_id": ""}):
+                    salida = G.correr(evento(comando, cwd=str(inst), **extra), entorno=entorno, host=host)
+                    assert salida == (0, "", b""), (host, extra, comando, salida)
+        suelta = base / "suelta"
+        suelta.mkdir()
+        assert G.correr(revisor(DE_RED[0][0], suelta), entorno=dict(ENTORNO)) == (0, "", b""), "fuera de una instancia calla"
+
+
+def test_red_el_git_de_un_subagente_sigue_siendo_de_la_capa_2():
+    with mundo() as m:
+        entorno, db = entorno_de(m.inst), m.repos["db"]
+        for comando, cwd in (("git fetch origin", db), ("git fetch origin", m.inst), ("git ls-remote origin", db)):
+            for host in ("claude-code", "codex"):
+                assert G.correr(revisor(comando, cwd), entorno=entorno, host=host) == (0, "", b""), (host, comando)
+        for comando in ("git -C %s push -u origin F_x" % fw(db), "git -C %s push -u origin F_x && gh pr create --fill" % fw(db)):
+            principal = G.correr(evento(comando, cwd=str(m.inst)), entorno=entorno)
+            assert (_pregunta(principal) or "").startswith("guard-comandos pregunta antes de correr el comando: git push en el repo «db»")
+            for host in ("claude-code", "codex"):
+                assert G.correr(revisor(comando, m.inst), entorno=entorno, host=host) == G.correr(
+                    evento(comando, cwd=str(m.inst)), entorno=entorno, host=host), (host, comando)
+        comando = DE_RED[0][0]
+        assert G.correr(revisor(comando, m.inst), entorno=entorno, plazo=-1) == G.correr(
+            evento(comando, cwd=str(m.inst)), entorno=entorno, plazo=-1), "con repos marcados, el plazo vencido pregunta como antes"
+
+
+def test_red_una_palabra_que_no_es_el_comando_no_pregunta():
+    comandos = ("echo curl", 'grep -rn "curl" plugin', "rg 'gh pr view' Doc", "git log --grep=wget", "ls ghost curlrc", "curlie x",
+                "cat <<'EOF'\ncurl -s https://example.invalid/x\nEOF", "python3 - <<'EOF'\ncurl = 1\ngh = 2\nEOF",
+                "cat > deploy.sh <<'EOF'\ncurl -s https://example.invalid/x\nEOF", "echo '$(curl -s x)'", "# curl x",
+                'git commit -m "usar gh"', "Write-Output 'iwr y irm'", "command -v gh", "gh --version", "curl --help",
+                "echo `date` curl", "git commit -m \"$(cat <<'EOF'\nfix: curl\nEOF\n)\"")
+    with carpeta() as base:
+        inst = instancia(base)
+        for comando in comandos:
+            for host in ("claude-code", "codex"):
+                salida = G.correr(revisor(comando, inst), entorno=entorno_de(inst), host=host)
+                assert salida == (0, "", b""), (host, comando, salida)
+
+
+def test_red_cuenta_el_programa_al_frente_de_cada_segmento_tambien_dentro_de_un_shell():
+    bash = (("ls && curl -s https://example.invalid/x", "curl"), ("cat urls.txt | xargs -n 1 curl -sO", "curl"),
+            ("R=$(curl -s https://example.invalid/x)", "curl"), ("timeout 30 gh api repos/o/r", "gh"),
+            ("GH_TOKEN=x gh api user", "gh"), ("/usr/bin/curl -s x", "curl"), ("curl.exe -s x", "curl"),
+            ('"C:/Program Files/GitHub CLI/gh.exe" pr list', "gh"), ("diff <(curl -s a) b", "curl"),
+            ('echo "$(gh pr view 1)"', "gh"), ("echo `wget -qO- x`", "wget"), ("if gh auth status; then echo ok; fi", "gh"),
+            ("{ curl -s x; }", "curl"), ("bash <<'EOF'\ncurl -s https://example.invalid/x\nEOF", "curl"),
+            ("cat <<'EOF' | sh\nwget x\nEOF", "wget"), ("sh -c 'cd /tmp && bash -c \"curl -s x\"'", "curl"),
+            ("powershell -NoProfile -Command \"iwr https://example.invalid/x\"", "iwr"), ("command curl -s x", "curl"),
+            ("gh --version && gh pr list", "gh"))
+    powershell = (("Invoke-WebRequest https://example.invalid/x", "Invoke-WebRequest"), ("iwr https://example.invalid/x -OutFile a", "iwr"),
+                  ("irm https://example.invalid/api | ConvertTo-Json", "irm"), ("Invoke-RestMethod https://example.invalid/x", "Invoke-RestMethod"),
+                  ("$urls | % { iwr $_ }", "iwr"), ("$r = Invoke-RestMethod https://example.invalid/x", "Invoke-RestMethod"),
+                  ("(iwr https://example.invalid/x).Content", "iwr"), ("& curl.exe -s x", "curl"), ("c`url -s x", "curl"))
+    with carpeta() as base:
+        inst = instancia(base)
+        entorno = entorno_de(inst)
+        for herramienta, casos in (("Bash", bash), ("PowerShell", powershell)):
+            for comando, palabra in casos:
+                motivo = _pregunta(G.correr(revisor(comando, inst, herramienta), entorno=entorno))
+                assert motivo == red_esperada("%s sale a la red" % palabra, comando), (herramienta, comando, motivo)
+
+
+def test_red_pi_sigue_igual_aunque_el_hijo_traiga_agent_id():
+    with carpeta() as base:
+        inst = instancia(base)
+        entorno = entorno_de(inst)
+        libre = G.correr(evento_pi("ls", inst), entorno=entorno, host="pi")
+        for comando, _ in DE_RED:
+            assert G.correr(evento_pi(comando, inst), entorno=entorno, host="pi") == libre, comando
+            for identidad in ({"agent": None, "agentId": "s-hijo"}, {"agent": "Explore", "agentId": "s-hijo"}):
+                e = evento_pi(comando, inst)
+                e["oddWs"].update(identidad)
+                assert G.correr(e, entorno=entorno, host="pi") == libre, (identidad, comando)
+
+
+def test_red_si_no_se_puede_leer_un_subagente_pregunta_solo_si_el_comando_nombra_la_red():
+    with carpeta() as base:
+        inst = instancia(base)
+        entorno = entorno_de(inst)
+        comando = DE_RED[0][0]
+        motivo = _pregunta(G.correr(revisor(comando, inst), entorno=entorno, plazo=-1))
+        assert motivo == red_esperada("no se puede leer si el comando sale a la red (el análisis no terminó dentro del plazo)",
+                                      comando), motivo
+        assert G.correr(revisor("ls -la", inst), entorno=entorno, plazo=-1) == (0, "", b"")
+        assert G.correr(evento(comando, cwd=str(inst)), entorno=entorno, plazo=-1) == (0, "", b"")
+        original = G.Segmentos
+
+        def revienta(*_args, **_kwargs):
+            raise RuntimeError("falla sembrada")
+
+        G.Segmentos = revienta
+        try:
+            motivo = _pregunta(G.correr(revisor(comando, inst), entorno=entorno))
+            assert motivo == red_esperada("no se puede leer si el comando sale a la red (el guard falló al leerlo: falla sembrada)",
+                                          comando), motivo
+            assert G.correr(revisor("ls -la", inst), entorno=entorno) == (0, "", b"")
+            assert G.correr(evento(comando, cwd=str(inst)), entorno=entorno) == (0, "", b"")
+        finally:
+            G.Segmentos = original
+
+
+def test_red_lo_que_ya_bloqueaba_o_preguntaba_en_un_subagente_sigue_con_su_mensaje():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        for e, _ in comandos_que_frena(inst, app, db):
+            for sufijo in ("", " && curl -s https://example.invalid/x"):
+                principal = evento(e["tool_input"]["command"] + sufijo, cwd=e["cwd"])
+                subagente = dict(principal, agent_type="Explore", agent_id="a1b2c3")
+                for host in ("claude-code", "codex"):
+                    antes = G.correr(principal, entorno=entorno, host=host)
+                    assert antes != (0, "", b"") and G.correr(subagente, entorno=entorno, host=host) == antes, (host, principal)
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

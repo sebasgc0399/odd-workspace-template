@@ -110,6 +110,15 @@ HEREDOC_LINEA = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?([^\r\n]*)\r?\n")
 LEE_EL_HEREDOC = re.compile(r"(?i)\b(bash|sh|zsh|dash|pwsh|powershell|python|node)\b")
 TUBO_A_SHELL = re.compile(r"(?i)\|\s*(bash|sh|zsh|dash|pwsh|powershell|python|node)\b")
 MAX_PROFUNDIDAD_SHELL = 2
+RED = ("gh", "curl", "wget", "invoke-webrequest", "iwr", "invoke-restmethod", "irm")
+MENCIONA_RED = re.compile(r"(?i)(?<![\w-])(%s)(?![\w-])" % "|".join(map(re.escape, RED)))
+HOSTS_CON_SUBAGENTES = ("claude-code", "codex")
+SUSTITUYE = re.compile(r"(?:\$\(|[<>]\()\s*([^\s;|&()`'\"<>]+)")
+ENTRE_BACKTICKS = re.compile(r"`\s*([^\s;|&()`'\"<>]*)[^`]*`")
+LEE_UN_SHELL = re.compile(r"(?i)(?:^|[\s;&|(/\\])(?:bash|sh|zsh|dash|pwsh|powershell)(?:\.exe)?(?=[\s;&|)]|$)")
+TUBO_A_UN_SHELL = re.compile(r"(?i)\|\s*(?:\S*[\\/])?(?:bash|sh|zsh|dash|pwsh|powershell)(?:\.exe)?(?=[\s;&|)]|$)")
+ARGUMENTO_DE_ENVOLTORIO = re.compile(r"^(-\S*|\d+(\.\d+)?[smhd]?)$")
+ASIGNA_PS = re.compile(r"^([-+*/%]|\?\?)?=$")
 GIT_VARIABLE = re.compile(r"(?i)(^|[\s;&|(:])GIT_(CONFIG\w*|EXTERNAL_DIFF|EXEC_PATH|SSH|SSH_COMMAND|ASKPASS|PROXY_COMMAND)\s*=")
 HEREDOC_A_SHELL = re.compile(r"(?i)<<-?\s*['\"]?\w+['\"]?[^\r\n]*\|\s*(bash|sh|zsh|pwsh|powershell)\b")
 HERE_STRING_ABRE = re.compile(r"@['\"]\r?\n")
@@ -541,7 +550,7 @@ def _codigo_del_shell(nombre, resto):
     return None
 
 
-def _sin_cuerpos_de_texto(texto):
+def _sin_cuerpos_de_texto(texto, lee=LEE_EL_HEREDOC, tubo=TUBO_A_SHELL):
     salida, i = [], 0
     while True:
         m = HEREDOC_LINEA.search(texto, i)
@@ -552,7 +561,7 @@ def _sin_cuerpos_de_texto(texto):
         if cierre is None:
             break
         linea = texto[texto.rfind("\n", 0, m.start()) + 1:m.start()]
-        if LEE_EL_HEREDOC.search(linea) or TUBO_A_SHELL.search(m.group(2)):
+        if lee.search(linea) or tubo.search(m.group(2)):
             salida.append(texto[i:cierre.end()])
         else:
             salida.append(texto[i:m.start()] + " " + m.group(2))
@@ -627,6 +636,67 @@ def _capa_1(base, entorno, powershell=False, profundidad=0):
             motivo = _capa_1(interno, entorno, dialecto, profundidad + 1)
             if motivo:
                 return motivo
+    return None
+
+
+def _al_frente(tokens):
+    envuelto, k = False, 0
+    while k < len(tokens):
+        t, citado = tokens[k]
+        if _es_comando(t, RED):
+            resto = tokens[k + 1:]
+            return None if len(resto) == 1 and VERSION.search(resto[0][0]) else _palabra(t)
+        if citado:
+            return None
+        siguiente, citado_siguiente = tokens[k + 1] if k + 1 < len(tokens) else ("", True)
+        if VARIABLE_SOLA.search(t) and not citado_siguiente and ASIGNA_PS.search(siguiente):
+            k += 2
+            continue
+        if ENVOLTORIO.match(t):
+            if _palabra(t).lower() == "command" and siguiente in ("-v", "-V"):
+                return None
+            envuelto = True
+        elif not (ABRIDORES.match(t) or ASIGNACION.match(t) or (envuelto and ARGUMENTO_DE_ENVOLTORIO.match(t))):
+            return None
+        k += 1
+    return None
+
+
+def _de_red(texto, powershell, profundidad=0):
+    _vigente()
+    if not MENCIONA_RED.search(texto):
+        return None
+    codigo = _sin_cuerpos_de_texto(texto, LEE_UN_SHELL, TUBO_A_UN_SHELL) if "<<" in texto else texto
+    vista = codigo
+    if HERE_STRING_ABRE.search(vista):
+        vista = HERE_STRING.sub(lambda m: '"' + HERE_STRING_COMILLAS.sub(" ", m.group(2)) + '"', vista)
+    for tokens, _ in Segmentos(vista).segmentos:
+        palabra = _al_frente(tokens)
+        if palabra:
+            return palabra
+    sin_simples = SIMPLES.sub(" ", codigo)
+    sustituciones = [m.group(1) for m in SUSTITUYE.finditer(sin_simples)]
+    if not powershell:
+        sustituciones += [m.group(1) for m in ENTRE_BACKTICKS.finditer(sin_simples)]
+    palabra = next((_palabra(t) for t in sustituciones if _es_comando(t, RED)), None)
+    if palabra:
+        return palabra
+    if profundidad < MAX_PROFUNDIDAD_SHELL and NOMBRA_SHELL.search(codigo):
+        for interno, dialecto in _codigo_de_shells(codigo):
+            palabra = _de_red(interno, dialecto, profundidad + 1)
+            if palabra:
+                return palabra
+    return None
+
+
+def _red(comando, powershell):
+    textos = [comando]
+    if powershell and "`" in comando:
+        textos.append(_sin_escapes_de_powershell(comando))
+    for texto in textos:
+        palabra = _de_red(texto, powershell)
+        if palabra:
+            return palabra
     return None
 
 
@@ -1076,6 +1146,41 @@ def _mensaje_de_capa(ruta, capa, comando):
             % (ruta, capa) + _cita(comando))
 
 
+def _subagente_sin_writer(evento, host):
+    return (host in HOSTS_CON_SUBAGENTES and isinstance(evento, Herramienta) and bool(evento.id_agente)
+            and not convencion.es_writer(evento.agente))
+
+
+def _motivo_de_red(que, agente):
+    nombre = " (%s)" % agente.strip() if isinstance(agente, str) and agente.strip() else ""
+    return ("%s y lo corre un subagente que no es writer%s: usa la sesión del usuario (sus credenciales y su red). Confirmar solo si "
+            "ese subagente necesita ese servicio. Si no se confirma, o nadie puede confirmarlo (en Codex, o con el subagente en "
+            "segundo plano), no lo intentes por otro camino: termina sin eso y dile al agente principal qué querías consultar y "
+            "para qué." % (que, nombre))
+
+
+def _sin_lectura(comando, porque):
+    if not isinstance(comando, str) or not MENCIONA_RED.search(comando):
+        return None
+    return "no se puede leer si el comando sale a la red (%s)" % porque
+
+
+def _red_de_un_subagente(evento, comando):
+    try:
+        palabra = _red(comando, evento.dialecto in ("PowerShell", POWERSHELL))
+        que = None if palabra is None else "%s sale a la red" % palabra
+    except _SinTiempo:
+        que = _sin_lectura(comando, "el análisis no terminó dentro del plazo")
+    except Exception as error:
+        que = _sin_lectura(comando, "el guard falló al leerlo: %s" % error)
+    return None if que is None else _motivo_de_red(que, evento.agente)
+
+
+def _sin_lectura_de_un_subagente(evento, host, comando, porque):
+    que = _sin_lectura(comando, porque) if _subagente_sin_writer(evento, host) else None
+    return Permitir() if que is None else _preguntar(_motivo_de_red(que, evento.agente), comando)
+
+
 def _escritura_de_capa(evento, comando, cwd, protegidos):
     if protegidos.config is None or convencion.es_writer(evento.agente):
         return None
@@ -1094,7 +1199,7 @@ def _escritura_de_capa(evento, comando, cwd, protegidos):
     return None
 
 
-def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO):
+def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
     global _LIMITE
     protegidos, comando = None, None
     try:
@@ -1120,24 +1225,28 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO):
             return Bloquear(_mensaje_de_capa(*capa, comando))
         if resultado == "ask":
             return _preguntar(motivo, comando)
+        if _subagente_sin_writer(evento, host):
+            motivo = _red_de_un_subagente(evento, comando)
+            if motivo:
+                return _preguntar(motivo, comando)
         return Permitir()
     except _SinTiempo:
         if protegidos is not None and protegidos.activa:
             return _preguntar(_pregunta(protegidos, "(el análisis no terminó dentro del plazo)", "no se puede leer qué git corre",
                                         ROTA if protegidos.rota is not None else None), comando)
-        return Permitir()
+        return _sin_lectura_de_un_subagente(evento, host, comando, "el análisis no terminó dentro del plazo")
     except (Exception, SystemExit) as error:
         if protegidos is not None and protegidos.activa:
             return _preguntar(_pregunta(protegidos, "(el guard falló al leerlo)", "error interno: %s" % error,
                                         ROTA if protegidos.rota is not None else None), comando)
-        return Permitir()
+        return _sin_lectura_de_un_subagente(evento, host, comando, "el guard falló al leerlo: %s" % error)
     finally:
         _LIMITE = None
 
 
 def correr(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
     try:
-        return hosts.atender(host, evento, lambda leido: decidir(leido, entorno, plazo), pre_por_defecto=True)
+        return hosts.atender(host, evento, lambda leido: decidir(leido, entorno, plazo, host), pre_por_defecto=True)
     except (Exception, SystemExit) as error:
         fallas.anotar("guard_comandos", evento, error, entorno=entorno)
         return SILENCIO

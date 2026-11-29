@@ -18,7 +18,8 @@ ENLACE_A_DOC_RE = re.compile(r"\]\((Doc/[^)#\s]+\.md)#([^)\s]+)\)")
 TITULO_RE = re.compile(r"(?m)^#{1,6} (.+?)\s*$")
 EXCEPCIONES = {
     "plugin/scripts/guard_comandos.py": "lee push, pull, fetch y ls-remote como datos, para frenar o preguntar antes de que el "
-                                        "agente los corra; no corre ninguno",
+                                        "agente los corra, y gh, curl y wget, para preguntar antes de que los corra un subagente "
+                                        "que no es writer; no corre ninguno",
     "plugin/scripts/writer_guard.py": "lee push y pull como datos, para bloquear el git de escritura de un writer; no corre ninguno",
 }
 
@@ -127,6 +128,14 @@ def test_cada_excepcion_tiene_su_porque_y_sigue_haciendo_falta():
         assert len(porque.split()) >= 5, "la excepción %s necesita su porqué" % relativa
         assert relativa in con, "%s ya no nombra ningún verbo de red: sácala de EXCEPCIONES" % relativa
         assert relativa not in nombrados, "%s está en el inventario y en EXCEPCIONES: va en uno solo" % relativa
+
+
+def test_el_porque_de_cada_excepcion_nombra_cada_verbo_que_lee():
+    con = con_red(RAIZ)
+    for relativa, porque in EXCEPCIONES.items():
+        palabras = set(re.findall(r"[\w-]+", porque.lower()))
+        faltan = sorted({indicio for _, indicio in con.get(relativa, ()) if indicio.lower() in VERBOS} - palabras)
+        assert not faltan, "el porqué de %s no nombra %s, que también lee: súmalos a su porqué" % (relativa, ", ".join(faltan))
 
 
 def test_security_md_tiene_las_tres_partes_y_lo_que_nombra_existe():

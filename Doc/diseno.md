@@ -644,6 +644,17 @@ Corre en `PreToolUse` de `Bash` y `PowerShell` (`--plazo 8`, timeout 10) para la
   - **El tiempo.** El plazo de 8 s, con un timeout de 10, termina antes de que Code Mode rechace por tiempo. `onFailure: block` rechaza también un hook que no arranca.
   - **Lo que queda para el autor:** la corrida real con `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`. Pide una terminal, porque no anda en el panel de VS Code, y Claude Code 2.1.323 o más.
 
+### La red de un subagente (`guard_comandos.py`, I37)
+
+Un subagente que no es writer (llega con `agent_id` y su `agent_type` no cabe en `WRITER_RE`) y corre `gh`, `curl`, `wget`, `Invoke-WebRequest` (`iwr`) o `Invoke-RestMethod` (`irm`) como el programa de una parte del comando recibe una pregunta, aunque la instancia no tenga repos con `agent_readonly`. La regla corre al final de `decidir`: después de la Capa 1, del bloqueo de la escritura por shell en una capa y de la pregunta de la Capa 2, así que lo que ya bloqueaba o preguntaba conserva su mensaje byte a byte, y el git (también `git fetch` y `git ls-remote`) sigue siendo de la Capa 2.
+
+- **Qué es «el programa»:** el primer token de cada segmento de `Segmentos`, con su ruta o su `.exe`, detrás de asignaciones (`GH_TOKEN=x`, `$r =`), de abridores (`{`, `(`, `%`) y de un envoltorio de `ENVOLTORIO` con sus opciones o un número (`timeout 30`, `xargs -n 1`); la primera palabra de una sustitución (`$(…)`, `<(…)`, y backticks fuera de PowerShell, fuera de comillas simples); y lo mismo dentro de un shell, con `_codigo_de_shells` y la profundidad de la Capa 1. Un heredoc es código solo si lo lee un shell (no `python` ni `node`, a diferencia de la Capa 1). En PowerShell se mira también el texto sin los escapes de backtick.
+- **Lo que no pregunta:** la palabra como dato, `command -v` y el programa con un `--version` o un `--help` solo.
+- **PowerShell entra:** el parser de segmentos ya lo lee, así que sumar `Invoke-WebRequest`, `Invoke-RestMethod` y sus alias costó solo la lista, y en Windows `curl` y `wget` son alias de `Invoke-WebRequest`.
+- **Si no se puede leer** (plazo vencido o falla interna), un subagente pregunta solo si el texto nombra uno de esos programas; con repos marcados sigue la pregunta de siempre de la Capa 2.
+- **Por host:** pregunta en Claude Code, bloquea en Codex (la degradación de siempre) y no corre en Pi: el shim manda un `agentId` también para un hijo que no es writer, así que Pi queda fuera por el nombre del host, no por la falta del id.
+- **El mensaje** se explica solo: si nadie puede confirmar (Codex, o un subagente en segundo plano de Claude Code, que puede negarlo sin mostrarlo), le pide al subagente que siga sin eso y se lo cuente al agente principal.
+
 ### Revisión del fin del turno (`revisar_turno.py`, R1b)
 
 Es la segunda capa de X17 parte 2 (`odd/tasks/capa-por-shell.md`, L16), con el patrón del writer: el guard de comandos lee el comando antes de que corra, y esta revisión mira el resultado al final del turno, así que no depende de cómo se escribió el archivo. Corre solo en el agente principal; un writer tiene su propia compuerta. Lee `--host` como los guards. Sin instancia, con la config rota o con una sesión inválida, calla.
