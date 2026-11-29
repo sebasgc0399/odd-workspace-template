@@ -17,7 +17,7 @@ Comando: «git push --force origin main»
 | Antes de editar un archivo de una capa | Si los no-negociables no se cargaron, bloquea la primera edición y los inyecta. El reintento pasa, salvo que la edición toque además una desviación conocida: ahí el bloqueo trae también la pausa, y el reintento se frena en ella (ver [En cada CLI](#en-cada-cli)). |
 | Antes de editar un archivo de un repo | Si la edición toca las líneas de una desviación conocida, pregunta antes de seguir, con la desviación, su porqué y su fecha (ver [El porqué antes de editar](#el-porqué-antes-de-editar)). |
 | Después de editar | Corre las reglas de la capa (`.claude/reglas/verificar_<capa>.py`) y las de sus paquetes: un `bloqueo` de una regla calibrada frena, y lo demás llega como contexto. Un `bloqueo` de una regla sin calibrar, con la calibración vieja o con una disputa abierta, llega como aviso, con el motivo y lo que hay que hacer (ver [Cuándo bloquea una regla](capas-y-reglas.md#cuándo-bloquea-una-regla)). En un archivo de un repo, suma como contexto el porqué de las líneas reemplazadas, sacado de `git blame`. |
-| Antes de un comando de shell | `guard_comandos.py` bloquea todo push forzado (también con `--force-with-lease`, `--force-if-includes`, `--mirror` o un refspec `+`), `reset --hard`, `clean -f`, borrados recursivos fuera del scratch y el parche de Codex aplicado por la shell (`--codex-run-as-apply-patch`), que escribe archivos sin pasar por los chequeos de capa. Fuera de un writer, bloquea también una escritura por shell que deja contenido nuevo en un archivo de capa, y manda a la herramienta de edición para que corran el primer toque y las reglas. En un repo con `agent_readonly: true`, pregunta antes de cualquier git que no sea de lectura. |
+| Antes de un comando de shell | `guard_comandos.py` bloquea todo push forzado (también con `--force-with-lease`, `--force-if-includes`, `--mirror` o un refspec `+`), `reset --hard`, `clean -f`, borrados recursivos fuera del scratch y el parche de Codex aplicado por la shell (`--codex-run-as-apply-patch`), que escribe archivos sin pasar por los chequeos de capa. Fuera de un writer, bloquea también una escritura por shell que deja contenido nuevo en un archivo de capa, y manda a la herramienta de edición para que corran el primer toque y las reglas. En un repo con `agent_readonly: true`, pregunta antes de cualquier git que no sea de lectura. En un `git commit` sobre un repo con un recibo abierto, pregunta si lo que entra al commit no es lo que se revisó (ver [El commit y el recibo](#el-commit-y-el-recibo)). |
 | Dentro de un `writer-<capa>` | `writer_guard.py` bloquea el git de escritura y las escrituras por shell sobre los repos y el taller de la capa, y guarda una foto de cada archivo en su primer toque. |
 | Al terminar un `writer-<capa>` | `writer_stop.py` compara las líneas reales contra la foto, corre los chequeos de la capa y exige el bloque `## Resultado`. Bloquea una sola vez; un chequeo de capa frena solo si su regla está calibrada. |
 | Al terminar el turno | `revisar_turno.py` corre las reglas de la capa sobre los archivos de capa que cambiaron durante el turno, sin importar cómo se escribieron: con la herramienta de edición, por la shell, con un script o con git. Mira solo las líneas nuevas del turno. Si hay un `bloqueo` de una regla calibrada, el agente sigue una vez más para corregirlo, y los avisos llegan en el mismo mensaje. No distingue quién escribió el cambio: si el usuario editó un archivo de capa durante el turno, el agente igual recibe esa vuelta, con el pedido de avisarle al usuario y no tocarlo. Si el hook falla, el turno cierra igual, sin revisión. |
@@ -27,6 +27,28 @@ Las reglas que corren después de editar son las de tu instancia: ver [Capas y r
 ## Qué frenan y qué no
 
 Los guards frenan los errores y los atajos del agente, también cuando escribe el comando dentro de un shell (`bash -c '…'`, `powershell -Command "…"`, `iex '…'`) o llama a git por su ruta completa. No frenan a un agente que intenta esquivarlos a propósito, por ejemplo partiendo una palabra con comillas (`gi''t`). Para eso está el sandbox del sistema, no un hook. La lista de formas conocidas que quedan fuera está en [`Doc/diseno.md`](diseno.md#guard-de-comandos-guard_comandospy-l48-l49-l52-l53).
+
+## El commit y el recibo
+
+Antes de un `git commit`, `guard_comandos` compara lo que entra al commit con el recibo de `/odd-ws:revisar`, con el mismo chequeo de `recibo.py --check`, y pregunta si no es lo que se revisó. Por ejemplo:
+
+```text
+guard-comandos pregunta antes de correr el comando: git commit en el repo /repos/app: lo que entra al commit no es lo que se revisó (recibo abierto de T-7-lector). Confirmar solo si es deliberado y autorizado.
+recibo NO vale para el commit (/instancia/tickets/T-7-lector/revision/2026-11-20-rapido/recibo.json): el indice no es lo revisado
+  estado: limpio; modo: rapido; bajada: no
+  repo /repos/app: fuera de lo revisado en el indice: c.txt
+saca del indice lo que no es de esta unidad; lo que si es, o ya esta commiteado desde la base, se rechequea con --write --previo /instancia/tickets/T-7-lector/revision/2026-11-20-rapido, cada uno en --archivo
+Comando: «git commit -m "feat: lector"»
+```
+
+- **Qué recibo.** De cada ticket activo, el recibo más nuevo que trae el repo del commit, si no está sellado. Entre tickets gana el más nuevo, y ante un empate, el del ticket activo. El repo sale de `-C`, `--git-dir` o `--work-tree`, o de la carpeta donde corre el commit, también después de un `cd` en el mismo comando.
+- **Calla** si no hay un recibo abierto, si lo que entra al commit no comparte ningún archivo con el recibo (un commit de otra cosa) y con `--dry-run`, `--short` o `--porcelain`, que no commitean. Un commit en la raíz de la instancia, como el de `abrir`, el de `cerrar` o el del sello, nunca se cruza con un recibo.
+- **Pregunta** si cambió lo revisado, si el índice trae otra versión de un archivo revisado o si junto con lo revisado entra algo sin revisar. Las líneas del motivo son las de `recibo.py --check`.
+- **Lo que entra.** Sin opciones, el índice. Con `-a`, `-i`, `-o` o rutas, con `--amend` y con un `git add` antes del commit en el mismo comando, el guard calcula lo que va a entrar, y el motivo habla de «lo que entra al commit» en vez del índice. Si no lo puede leer, pregunta «no se puede leer qué entra», con el porqué: `-p` o `--interactive`, una ruta con comodín, `--pathspec-from-file`, otro git que cambia el índice antes del commit (`git stash`, `git reset`), una escritura por la shell en el repo junto a un commit que toma archivos del working tree, una variable `GIT_INDEX_FILE`, `GIT_DIR` o `GIT_WORK_TREE`, o una opción que no conoce.
+- **En un repo con `agent_readonly: true`** el commit ya pregunta. El veredicto se suma a esa pregunta, que sale una sola vez.
+- **El plazo.** La comprobación corre dentro de los 8 s del guard. Si se vence, deja pasar, salvo en un repo protegido, donde la pregunta de siempre suma que no se pudo comprobar.
+- **En Codex, y en Pi sin pantalla, la pregunta es un bloqueo**, como toda pregunta del guard: corrige lo que entra al commit, o pídele al usuario que lo corra él.
+- **Lo que no ve:** un commit detrás de `xargs` o `find -exec`, un alias de git (`git ci`), lo que un script o un formateador cambia en el mismo comando antes de un `commit -a`, y un `cd` a una ruta que no se puede leer, como una variable que no está en el entorno.
 
 ## El porqué antes de editar
 
@@ -116,7 +138,7 @@ Un plugin no puede quitar un hook en un solo proyecto, así que se apaga desde l
 - **Cada nombre apaga solo su hook.** Con `verificar_capa` apagado, las reglas de la capa siguen corriendo al terminar el turno (`revisar_turno`) y al cerrar un writer (`writer_stop`).
 - **Un valor inválido no apaga ninguno:** si no es una lista, o si un nombre no es de los cinco o se repite, los cinco siguen prendidos. El ítem `config` de `/odd-ws:doctor` lo marca como FALTA y el bootstrap rechaza esa config.
 - **El doctor avisa** en el ítem `hooks-apagados` mientras haya alguno apagado, con su nombre. Para prenderlo, sácalo de la lista.
-- **Apagar `guard_comandos` es el riesgo mayor:** nada frena un force push, un `reset --hard`, un `clean -f`, un borrado recursivo fuera del scratch ni la escritura por shell de un archivo de capa, y el git de escritura en un repo con `agent_readonly: true` ya no pregunta. Apágalo solo si otra herramienta cumple ese papel, por ejemplo el sandbox de tu CLI.
+- **Apagar `guard_comandos` es el riesgo mayor:** nada frena un force push, un `reset --hard`, un `clean -f`, un borrado recursivo fuera del scratch ni la escritura por shell de un archivo de capa, el git de escritura en un repo con `agent_readonly: true` ya no pregunta y un commit ya no se compara con su recibo. Apágalo solo si otra herramienta cumple ese papel, por ejemplo el sandbox de tu CLI.
 - **El perfil `controles` no apaga ninguno.** Una instancia con `"profile": "controles"` corre los mismos cinco hooks, que no dependen de tickets, recibos ni de `/odd-ws:revisar`. Como no tiene writers, `writer_guard` y `writer_stop` quedan dormidos; ver [el perfil `controles`](uso.md#el-perfil-controles).
 
 ## En Code Mode de Claude Code

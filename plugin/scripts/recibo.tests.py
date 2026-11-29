@@ -2408,6 +2408,95 @@ def test_f5_el_rechazo_de_un_rechequeo_con_un_repo_heredado_entero_nombra_todos_
         assert codigo == 0 and error == "" and salida.endswith("; bajado de completo a rapido)\n"), (salida, error)
 
 
+def test_check_sale_byte_a_byte_como_antes_en_sus_tres_veredictos():
+    with temporal() as t:
+        repo, ticket, recibo = preparar_recibo(t, ["--estado", "limpio"])
+        r, carpeta = Path(repo).as_posix(), recibo.parent.as_posix()
+        resumen = "  estado: limpio; modo: rapido; bajada: no\n"
+        escribir(repo, {"suelto.txt": "s\n"})
+        assert correr(["--check", str(recibo)]) == (
+            0, "recibo vale: 1 repo(s), 2 archivo(s) (%s)\n%s" % (recibo.as_posix(), resumen),
+            "recibo: aviso, hay cambios fuera de lo revisado que no estan en el indice y no entran al commit salvo que los stagees: "
+            "%s: suelto.txt\n" % r)
+        escribir(repo, {"a.sql": "linea 1\nOTRA\nlinea 3\n", "c.txt": "tocado\n"})
+        _git(repo, "add", "a.sql", "c.txt")
+        escribir(repo, {"a.sql": "linea 1\nCAMBIO\nlinea 3\n"})
+        assert correr(["--check", str(recibo)]) == (
+            1, "recibo NO vale para el commit (%s): el indice no es lo revisado\n%s  repo %s: otra version en el indice: a.sql\n"
+               "  repo %s: fuera de lo revisado en el indice: c.txt\n"
+               "al commit entra el indice: stagea lo revisado tal cual (git add de esos archivos)\n"
+               "saca del indice lo que no es de esta unidad; lo que si es, o ya esta commiteado desde la base, se rechequea con "
+               "--write --previo %s, cada uno en --archivo\n" % (recibo.as_posix(), resumen, r, r, carpeta),
+            "recibo: aviso, hay cambios fuera de lo revisado que no estan en el indice y no entran al commit salvo que los stagees: "
+            "%s: suelto.txt\n" % r)
+        escribir(repo, {"nuevo.sql": "otro\n"})
+        assert correr(["--check", str(recibo)]) == (
+            1, "recibo NO vale (%s): cambio el diff revisado\n%s  repo %s: divergen nuevo.sql\n"
+               "revisa la divergencia y escribe un recibo nuevo con --write\n" % (recibo.as_posix(), resumen, r), "")
+
+
+def test_sellar_sale_byte_a_byte_como_antes_cuando_no_sella():
+    with temporal() as t:
+        repo, ticket, recibo = preparar_recibo(t, ["--estado", "limpio"])
+        r = Path(repo).as_posix()
+        assert correr(["--sellar", str(recibo)]) == (
+            1, "recibo NO se sella (%s): hay archivos revisados sin commitear\n  repo %s: a.sql, nuevo.sql\n"
+               "commitea primero lo revisado y vuelve a sellar\n" % (recibo.as_posix(), r), "")
+        escribir(repo, {"c.txt": "tocado\n"})
+        commitear(repo, {})
+        assert correr(["--sellar", str(recibo)]) == (
+            1, "recibo NO se sella (%s): HEAD trae cambios fuera de lo revisado\n  repo %s: c.txt\n"
+               "rechequea esos archivos con --write --previo %s, cada uno en --archivo, y sella el recibo del rechequeo\n"
+               % (recibo.as_posix(), r, recibo.parent.as_posix()), "")
+
+
+def test_el_plazo_corta_git_y_sin_plazo_git_corre_como_antes():
+    with temporal() as t:
+        repo, _ = repo_con_principal(t, ARCHIVOS)
+        assert M._LIMITE is None and M.git(str(repo), "rev-parse", "HEAD").returncode == 0
+        with M.plazo(time.monotonic() - 1):
+            try:
+                M.git(str(repo), "rev-parse", "HEAD")
+                raise AssertionError("con el plazo vencido, git no corre")
+            except M.SinTiempo:
+                pass
+        assert M._LIMITE is None, "el plazo no queda puesto para la siguiente llamada"
+        original, esperas = M.subprocess.run, []
+
+        def vence(*args, **kwargs):
+            esperas.append(kwargs["timeout"])
+            raise subprocess.TimeoutExpired(args[0], kwargs["timeout"])
+
+        M.subprocess.run = vence
+        try:
+            try:
+                M.git(str(repo), "status")
+                raise AssertionError("sin plazo, un timeout es un error de entorno")
+            except M.ErrorEntorno as exc:
+                assert str(exc).startswith("no se pudo correr git en %s (" % repo), exc
+            with M.plazo(time.monotonic() + 5):
+                try:
+                    M.git(str(repo), "status")
+                    raise AssertionError("con plazo, el timeout es el del plazo")
+                except M.SinTiempo:
+                    pass
+        finally:
+            M.subprocess.run = original
+        assert esperas[0] == M.TIMEOUT_GIT and 0 < esperas[1] <= 5, esperas
+
+
+def test_veredicto_devuelve_las_lineas_que_imprime_check():
+    with temporal() as t:
+        repo, ticket, recibo = preparar_recibo(t)
+        escribir(repo, {"c.txt": "tocado\n"})
+        _git(repo, "add", "a.sql", "nuevo.sql", "c.txt")
+        datos = M.cargar_recibo(str(recibo))
+        vale, lineas, avisos = M.veredicto(str(recibo), datos, M.modo_del_recibo(str(recibo), datos), limite=time.monotonic() + 60)
+        codigo, salida, _ = correr(["--check", str(recibo)])
+        assert (vale, codigo, avisos) == (False, 1, []) and salida == "".join(linea + "\n" for linea in lineas), (lineas, salida)
+        assert M._LIMITE is None
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

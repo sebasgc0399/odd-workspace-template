@@ -6,6 +6,7 @@ import os
 import posixpath
 import re
 import time
+from collections import namedtuple
 
 import config_loader
 from odd_ws import capas as convencion
@@ -166,6 +167,43 @@ MAX_RUTA = 4096
 MAX_PROFUNDIDAD_MENCION = 3
 MAX_CITA = 300
 ROTA = object()
+COMMIT = re.compile(r"(?i)\bcommit\b")
+CAMBIA_CARPETA = ("cd", "chdir", "pushd", "set-location", "sl", "push-location")
+RUTA_DEL_CD = re.compile(r"(?i)^-(path|literalpath|lp)$")
+RUTA_DEL_CD_PEGADA = re.compile(r"(?i)^-(path|literalpath|lp):(.+)$")
+ANTES_DEL_COMANDO = ("env", "command", "builtin", "exec", "nohup", "nice", "time", "sudo", "doas", "then", "do", "else")
+VARIABLE_DE_REPO = re.compile(r"(?i)(^|[\s;&|(:])GIT_(INDEX_FILE|DIR|WORK_TREE|COMMON_DIR|OBJECT_DIRECTORY)\s*=")
+COMODIN_DE_RUTA = re.compile(r"[*?\[]|^:")
+TOCAN_EL_INDICE = ("rm", "mv", "restore", "reset", "stash", "checkout", "switch", "apply", "update-index", "read-tree", "am",
+                   "cherry-pick", "revert", "merge", "rebase", "pull", "commit", "clean", "checkout-index", "sparse-checkout",
+                   "submodule")
+COMMIT_EFECTO = {"all": "a", "include": "i", "only": "o", "patch": "p", "interactive": "p", "amend": "amend", "dry-run": "ensayo",
+                 "short": "ensayo", "porcelain": "ensayo", "long": "ensayo", "null": "ensayo"}
+COMMIT_NEUTRAS = ("quiet", "verbose", "signoff", "verify", "edit", "allow-empty", "allow-empty-message", "reset-author", "branch",
+                  "status", "post-rewrite", "pathspec-file-nul", "ahead-behind", "untracked-files", "gpg-sign")
+COMMIT_CON_VALOR = ("message", "file", "reuse-message", "reedit-message", "fixup", "squash", "author", "date", "cleanup", "template",
+                    "trailer", "pathspec-from-file")
+LARGAS_DE_COMMIT = tuple(COMMIT_EFECTO) + COMMIT_NEUTRAS + COMMIT_CON_VALOR + tuple("no-" + n for n in tuple(COMMIT_EFECTO) + COMMIT_NEUTRAS)
+CORTAS_DE_COMMIT = {"a": "a", "i": "i", "o": "o", "p": "p", "q": None, "v": None, "s": None, "n": None, "e": None, "z": "ensayo",
+                    "h": "ensayo"}
+CORTAS_CON_VALOR_DE_COMMIT = "mFCct"
+CORTAS_PEGADAS_DE_COMMIT = "Su"
+ADD_EFECTO = {"all": "A", "no-ignore-removal": "A", "update": "u", "dry-run": "ensayo", "refresh": "ensayo"}
+ADD_ILEGIBLES = ("patch", "interactive", "edit", "intent-to-add", "force", "renormalize", "chmod", "pathspec-from-file",
+                 "ignore-removal", "no-all")
+LARGAS_DE_ADD = tuple(ADD_EFECTO) + ("verbose", "ignore-errors", "ignore-missing", "sparse", "pathspec-file-nul") + ADD_ILEGIBLES
+CORTAS_DE_ADD = {"A": "A", "u": "u", "n": "ensayo", "v": None}
+ILEGIBLE, NINGUNO, MODELO = "ilegible", "ninguno", "modelo"
+PISTA_DEL_RECIBO = ("Recibo: %s. Para que el guard compare el commit con el recibo, córrelo en una forma que se lea: lo que cambia el "
+                    "índice o los archivos, en un comando aparte, y sin -p ni comodines.")
+COMMIT_EN_EL_REPO = "git commit en el repo %s: %s. Confirmar solo si es deliberado y autorizado."
+ADEMAS = "Además, %s."
+SIN_PLAZO_PARA_EL_RECIBO = ("Además, no se pudo comprobar dentro del plazo si lo que entra al commit es lo que revisó un recibo "
+                            "abierto.")
+PasoDeGit = namedtuple("PasoDeGit", "carpeta propias malas sub args")
+CommitLeido = namedtuple("CommitLeido", "todo incluye solo amend rutas")
+AddLeido = namedtuple("AddLeido", "todo rastreado rutas")
+NotaDelRecibo = namedtuple("NotaDelRecibo", "repo porque detalle")
 
 _LIMITE = None
 
@@ -882,7 +920,7 @@ def _opcion_mala(sub, resto):
     return ""
 
 
-def _invocacion(tokens, desde, hasta, ambiente, prot, cwd, variable):
+def _argv_de_git(tokens, desde, hasta):
     av, k = [], desde
     while k < hasta:
         t, citado = tokens[k]
@@ -896,7 +934,11 @@ def _invocacion(tokens, desde, hasta, ambiente, prot, cwd, variable):
             if t == "":
                 continue
         av.append(t)
-    propias, mala, sub, i = [], "", "", 0
+    return av
+
+
+def _globales(av):
+    propias, malas, sub, i = [], [], "", 0
     while i < len(av):
         t = av[i]
         i += 1
@@ -908,7 +950,7 @@ def _invocacion(tokens, desde, hasta, ambiente, prot, cwd, variable):
         elif pegada:
             propias.append(("--" + pegada.group(1), pegada.group(2)))
         elif t == "-c" or t.lower() == "--config-env":
-            mala = t
+            malas.append(t)
             i += 1
         elif VERSION.search(t):
             sub = "version"
@@ -916,10 +958,17 @@ def _invocacion(tokens, desde, hasta, ambiente, prot, cwd, variable):
         elif GLOBAL_INOCUA.search(t):
             pass
         elif t.startswith("-"):
-            mala = t
+            malas.append(t)
         else:
             sub = t
             break
+    return propias, malas, sub, i
+
+
+def _invocacion(tokens, desde, hasta, ambiente, prot, cwd, variable):
+    av = _argv_de_git(tokens, desde, hasta)
+    propias, malas, sub, i = _globales(av)
+    mala = malas[-1] if malas else ""
     clave, absoluta = prot.propias(propias, cwd, variable)
     if clave is None and (absoluta or ambiente is None):
         return None
@@ -1094,6 +1143,354 @@ def _escritura_de_capa(evento, comando, cwd, protegidos):
     return None
 
 
+def _larga(nombre, nombres):
+    if nombre in nombres:
+        return nombre
+    candidatas = [n for n in nombres if n.startswith(nombre)]
+    return candidatas[0] if len(candidatas) == 1 and nombre else None
+
+
+def _leer_commit(args):
+    efectos, rutas_, k, fin = set(), [], 0, False
+    while k < len(args):
+        t = args[k]
+        k += 1
+        if fin or t == "-" or not t.startswith("-"):
+            rutas_.append(t)
+        elif t == "--":
+            fin = True
+        elif t.startswith("--"):
+            nombre, igual, _ = t[2:].partition("=")
+            elegida = _larga(nombre.lower(), LARGAS_DE_COMMIT)
+            if elegida is None:
+                return ILEGIBLE, "la opción %s, que el guard no conoce" % t
+            if elegida == "pathspec-from-file":
+                return ILEGIBLE, "--pathspec-from-file"
+            if elegida in COMMIT_CON_VALOR:
+                k += 0 if igual else 1
+            elif elegida.startswith("no-"):
+                efectos.discard(COMMIT_EFECTO.get(elegida[3:]))
+            elif elegida in COMMIT_EFECTO:
+                efectos.add(COMMIT_EFECTO[elegida])
+        else:
+            for j, c in enumerate(t[1:], 1):
+                if c in CORTAS_CON_VALOR_DE_COMMIT:
+                    k += 0 if j < len(t) - 1 else 1
+                    break
+                if c in CORTAS_PEGADAS_DE_COMMIT:
+                    break
+                if c not in CORTAS_DE_COMMIT:
+                    return ILEGIBLE, "la opción -%s, que el guard no conoce" % c
+                if CORTAS_DE_COMMIT[c]:
+                    efectos.add(CORTAS_DE_COMMIT[c])
+    modos = efectos & {"a", "i", "o", "p"}
+    if "ensayo" in efectos or len(modos) > 1 or ("a" in modos and rutas_) or ("i" in modos and not rutas_):
+        return NINGUNO, None
+    if "p" in modos:
+        return ILEGIBLE, "git commit -p o --interactive, que elige a mano qué entra"
+    if any(COMODIN_DE_RUTA.search(r) for r in rutas_):
+        return ILEGIBLE, "una ruta con comodín o con magia de pathspec"
+    return MODELO, CommitLeido("a" in modos, "i" in modos, "o" in modos or (bool(rutas_) and "i" not in modos), "amend" in efectos,
+                               rutas_)
+
+
+def _leer_add(args):
+    efectos, rutas_, fin = set(), [], False
+    for t in args:
+        if fin or t == "-" or not t.startswith("-"):
+            rutas_.append(t)
+        elif t == "--":
+            fin = True
+        elif t.startswith("--"):
+            elegida = _larga(t[2:].partition("=")[0].lower(), LARGAS_DE_ADD)
+            if elegida is None or elegida in ADD_ILEGIBLES:
+                return ILEGIBLE, "git add %s" % t
+            if elegida in ADD_EFECTO:
+                efectos.add(ADD_EFECTO[elegida])
+        else:
+            for c in t[1:]:
+                if c not in CORTAS_DE_ADD:
+                    return ILEGIBLE, "git add -%s" % c
+                if CORTAS_DE_ADD[c]:
+                    efectos.add(CORTAS_DE_ADD[c])
+    if "ensayo" in efectos or {"A", "u"} <= efectos or not (rutas_ or efectos & {"A", "u"}):
+        return NINGUNO, None
+    if any(COMODIN_DE_RUTA.search(r) for r in rutas_):
+        return ILEGIBLE, "git add con una ruta con comodín o con magia de pathspec"
+    return MODELO, AddLeido("A" in efectos, "u" in efectos, rutas_)
+
+
+def _carpeta_del_cd(resto, carpeta, variable):
+    destino, j = None, 0
+    while j < len(resto):
+        t, citado = resto[j]
+        j += 1
+        pegada = None if citado else RUTA_DEL_CD_PEGADA.match(t)
+        if pegada:
+            destino = pegada.group(2)
+        elif not citado and RUTA_DEL_CD.match(t):
+            destino = resto[j][0] if j < len(resto) else None
+        elif not citado and t.startswith("-") and t != "-":
+            continue
+        else:
+            destino = t if citado else CIERRES_GIT.sub("", t)
+        break
+    if not destino or destino == "-":
+        return None
+    return rutas.resolver(destino, carpeta, variable, logica=True)
+
+
+def _pasos_de_git(texto, cwd, variable, profundidad=0):
+    cuerpos = []
+
+    def apartar(m):
+        cuerpos.append(m.group(2))
+        return '"\x00%d\x00"' % (len(cuerpos) - 1)
+
+    def devolver(m):
+        indice = int(m.group(1))
+        return cuerpos[indice] if indice < len(cuerpos) else m.group(0)
+
+    if HERE_STRING_ABRE.search(texto):
+        texto = HERE_STRING.sub(apartar, texto)
+    pasos, carpeta = [], cwd
+    for tokens, _ in Segmentos(texto).segmentos:
+        k = 0
+        while k < len(tokens) and not tokens[k][1] and (ASIGNACION.match(tokens[k][0])
+                                                       or _palabra(tokens[k][0]).lower() in ANTES_DEL_COMANDO):
+            k += 1
+        if k >= len(tokens):
+            continue
+        t = tokens[k][0]
+        if GIT_TOKEN.search(t):
+            av = _argv_de_git(tokens, k + 1, len(tokens))
+            propias, malas, sub, i = _globales(av)
+            pasos.append(PasoDeGit(carpeta, propias, malas, sub.lower(), av[i:]))
+            continue
+        shell = SHELL.search(t)
+        if shell:
+            codigo = _codigo_del_shell(shell.group(1).lower(), tokens[k + 1:])
+            if codigo is not None and profundidad < MAX_PROFUNDIDAD_SHELL:
+                pasos += _pasos_de_git(CUERPO_APARTADO.sub(devolver, codigo), carpeta, variable, profundidad + 1)
+        elif _palabra(t).lower() in CAMBIA_CARPETA:
+            carpeta = _carpeta_del_cd(tokens[k + 1:], carpeta, variable)
+    return pasos
+
+
+def _carpeta_de_git(paso, variable):
+    carpeta, otras = paso.carpeta, []
+    for opcion, texto in paso.propias:
+        if opcion != "-C":
+            otras.append((opcion.lower(), texto))
+        elif texto:
+            carpeta = rutas.resolver(texto, carpeta, variable)
+            if carpeta is None:
+                return None, ()
+    if carpeta is None:
+        return None, ()
+    resueltas = []
+    for opcion, texto in otras:
+        ruta = rutas.resolver(texto, carpeta, variable)
+        if ruta is None:
+            return None, ()
+        resueltas.append((opcion, ruta))
+    return carpeta, tuple(resueltas)
+
+
+def _clave_de_archivo(ruta):
+    padre, nombre = os.path.split(ruta.rstrip("/\\"))
+    if not nombre:
+        return os.path.normcase(os.path.realpath(ruta))
+    return os.path.normcase(os.path.join(os.path.realpath(padre or "."), nombre))
+
+
+def _relativa(texto, carpeta, clave_top, variable):
+    ruta = rutas.resolver(texto, carpeta, variable)
+    if ruta is None:
+        return None
+    try:
+        rel = os.path.relpath(_clave_de_archivo(ruta), clave_top).replace("\\", "/")
+    except ValueError:
+        return None
+    if rel == ".":
+        return ""
+    return None if rel == ".." or rel.startswith("../") else rel
+
+
+def _arbol_de(carpeta, otras):
+    propias = dict(otras)
+    if "--work-tree" in propias:
+        return propias["--work-tree"]
+    git_dir = propias.get("--git-dir")
+    if git_dir is None:
+        return carpeta
+    return os.path.dirname(git_dir.rstrip("/\\")) if os.path.basename(git_dir.rstrip("/\\")).lower() == ".git" else None
+
+
+def _raiz_del_repo(recibo, carpeta, otras, arbol):
+    r = recibo.git(arbol, "rev-parse", "--show-toplevel")
+    if r.returncode != 0 or not recibo._texto(r):
+        return None, None
+    top = recibo._texto(r)
+    if otras:
+        dado = recibo.git(carpeta, *["%s=%s" % par for par in otras], "rev-parse", "--absolute-git-dir", "--show-toplevel")
+        propio = recibo.git(top, "rev-parse", "--absolute-git-dir", "--show-toplevel")
+        if propio.returncode != 0 or dado.returncode != 0 or recibo._texto(propio) != recibo._texto(dado):
+            return top, "--git-dir o --work-tree que no son los del repo"
+    return top, None
+
+
+def _escrito_en(recibo, comando, cwd, dialecto, clave_top):
+    import writer_guard
+
+    writer_guard._LIMITE = _LIMITE
+    try:
+        for ruta in writer_guard.escrituras(comando, cwd, dialecto):
+            if _bajo(_clave_de_archivo(ruta), clave_top):
+                return ruta
+    except writer_guard._SinTiempo:
+        raise _SinTiempo()
+    finally:
+        writer_guard._LIMITE = None
+    return None
+
+
+def _ticket_activo(raiz):
+    try:
+        with open(os.path.join(str(raiz), convencion.TICKET_ACTIVO), encoding="utf-8") as archivo:
+            partes = archivo.read().strip().split("/")
+    except (OSError, UnicodeDecodeError):
+        return None
+    return partes[1] if len(partes) == 2 and partes[0] == convencion.TICKETS else None
+
+
+def _no_se_lee(top, elegido, motivo):
+    return NotaDelRecibo(top, "no se puede leer qué entra (%s), y el repo tiene un recibo abierto de %s" % (motivo, elegido.ticket),
+                         PISTA_DEL_RECIBO % elegido.archivo.replace("\\", "/"))
+
+
+def _lo_que_sube_del_arbol(recibo, pasos, indice, clave_top, variable):
+    todas, rastreadas, rastreado = [], [], False
+    for previo in pasos[:indice]:
+        if previo.sub != "add" and previo.sub not in TOCAN_EL_INDICE:
+            continue
+        su_carpeta, _ = _carpeta_de_git(previo, variable)
+        if su_carpeta is None:
+            return None, "el mismo comando corre git %s antes del commit, en una carpeta que no se puede leer" % previo.sub
+        if not _bajo(recibo._clave_ruta(su_carpeta), clave_top):
+            continue
+        if previo.sub != "add":
+            return None, "el mismo comando corre git %s antes del commit" % previo.sub
+        tipo, leido = _leer_add(previo.args)
+        if tipo == ILEGIBLE:
+            return None, leido
+        if tipo == NINGUNO:
+            continue
+        prefijos = [_relativa(r, su_carpeta, clave_top, variable) for r in leido.rutas]
+        if None in prefijos:
+            return None, "git add de una ruta que no se puede leer o que está fuera del repo"
+        if leido.todo:
+            todas += prefijos or [""]
+        elif leido.rastreado:
+            rastreadas += prefijos
+            rastreado = rastreado or not prefijos
+        else:
+            todas += prefijos
+    return (todas, rastreadas, rastreado), None
+
+
+def _revisar_un_commit(recibo, comando, codigo, pasos, indice, abiertos, contexto):
+    cwd, variable, dialecto, instancia, activo = contexto
+    paso = pasos[indice]
+    tipo, leido = _leer_commit(paso.args)
+    carpeta, otras = _carpeta_de_git(paso, variable)
+    arbol = _arbol_de(carpeta, otras) if carpeta is not None else None
+    if tipo == NINGUNO or arbol is None or not any(_bajo(recibo._clave_ruta(arbol), a.clave) for a in abiertos):
+        return None
+    top, ajeno = _raiz_del_repo(recibo, carpeta, otras, arbol)
+    if top is None:
+        return None
+    clave_top = recibo._clave_ruta(top)
+    candidatos = [a for a in abiertos if a.clave == clave_top]
+    if _bajo(instancia, clave_top) or not candidatos:
+        return None
+    elegido = max(candidatos, key=lambda a: (a.orden, a.ticket == activo, a.ticket))
+    malas = [m for m in paso.malas if m != "-c" and m.lower() != "--config-env"]
+    motivo = (ajeno or (leido if tipo == ILEGIBLE else None) or ("la opción global %s" % malas[0] if malas else None)
+              or ("una variable GIT_INDEX_FILE, GIT_DIR o GIT_WORK_TREE" if VARIABLE_DE_REPO.search(codigo) else None))
+    if motivo:
+        return _no_se_lee(top, elegido, motivo)
+    sube, motivo = _lo_que_sube_del_arbol(recibo, pasos, indice, clave_top, variable)
+    if motivo:
+        return _no_se_lee(top, elegido, motivo)
+    todas, rastreadas, rastreado = sube
+    prefijos = [_relativa(r, carpeta, clave_top, variable) for r in leido.rutas]
+    if None in prefijos:
+        return _no_se_lee(top, elegido, "una ruta del commit que no se puede leer o que está fuera del repo")
+    solo = tuple(prefijos) if leido.solo else None
+    rastreadas += prefijos if leido.incluye else []
+    rastreado = rastreado or leido.todo
+    if rastreado or rastreadas or todas or solo:
+        escrito = _escrito_en(recibo, comando, cwd, dialecto, clave_top)
+        if escrito:
+            return _no_se_lee(top, elegido, "el mismo comando escribe %s antes del commit" % escrito.replace("\\", "/"))
+    modelo = None
+    if rastreado or rastreadas or todas or solo is not None or leido.amend:
+        modelo = recibo.Entra(rastreado, tuple(rastreadas), tuple(todas), solo, leido.amend)
+    datos = dict(elegido.datos, repos=[elegido.entrada])
+    try:
+        calculo = recibo.lo_que_entra(elegido.entrada, modelo, _LIMITE)
+        if not set(calculo.entra) & set(elegido.entrada["archivos"]):
+            return None
+        vale, lineas, _ = recibo.veredicto(elegido.archivo, datos, recibo.modo_del_recibo(elegido.archivo, elegido.datos), modelo,
+                                           _LIMITE, {0: calculo})
+    except (recibo.ErrorEntorno, recibo.ErrorUso) as error:
+        return _no_se_lee(top, elegido, str(error))
+    if vale:
+        return None
+    return NotaDelRecibo(top, "lo que entra al commit no es lo que se revisó (recibo abierto de %s)" % elegido.ticket, "\n".join(lineas))
+
+
+def _revisar_los_commits(comando, codigo, cwd, entorno, raiz, dialecto):
+    if os.name == "nt":
+        entorno = {k.upper(): v for k, v in entorno.items()}
+    variable = (lambda nombre: entorno.get(nombre.upper())) if os.name == "nt" else entorno.get
+    pasos = _pasos_de_git(codigo, cwd, variable)
+    commits = [i for i, paso in enumerate(pasos) if paso.sub == "commit"]
+    if not commits:
+        return None
+    import recibo
+    from odd_ws import entregas
+
+    tickets = [(nombre, os.path.join(str(raiz), convencion.TICKETS, nombre)) for nombre in entregas.activos(raiz)]
+    abiertos = recibo.recibos_abiertos(tickets)
+    if not abiertos:
+        return None
+    contexto = (cwd, variable, dialecto, recibo._clave_ruta(str(raiz)), _ticket_activo(raiz))
+    try:
+        with recibo.plazo(_LIMITE):
+            for indice in commits:
+                nota = _revisar_un_commit(recibo, comando, codigo, pasos, indice, abiertos, contexto)
+                if nota:
+                    return nota
+    except recibo.SinTiempo:
+        raise _SinTiempo()
+    return None
+
+
+def _entrega(comando, cwd, entorno, raiz, dialecto):
+    if not COMMIT.search(comando):
+        return None, False
+    try:
+        base = _base(comando)
+        codigo = _sin_cuerpos_de_texto(base) if "<<" in base else base
+        if not (COMMIT.search(codigo) and GIT.search(codigo)):
+            return None, False
+        return _revisar_los_commits(comando, codigo, cwd or os.getcwd(), entorno, raiz, dialecto), False
+    except _SinTiempo:
+        return None, True
+
+
 def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO):
     global _LIMITE
     protegidos, comando = None, None
@@ -1118,8 +1515,15 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO):
         capa = _escritura_de_capa(evento, comando, cwd, protegidos)
         if capa:
             return Bloquear(_mensaje_de_capa(*capa, comando))
+        nota, vencido = _entrega(comando, cwd, entorno, raiz, evento.dialecto)
         if resultado == "ask":
+            if nota:
+                motivo += "\n" + ADEMAS % nota.porque + ("\n" + nota.detalle if nota.detalle else "")
+            elif vencido:
+                motivo += "\n" + SIN_PLAZO_PARA_EL_RECIBO
             return _preguntar(motivo, comando)
+        if nota:
+            return _preguntar(COMMIT_EN_EL_REPO % (nota.repo, nota.porque) + ("\n" + nota.detalle if nota.detalle else ""), comando)
         return Permitir()
     except _SinTiempo:
         if protegidos is not None and protegidos.activa:
