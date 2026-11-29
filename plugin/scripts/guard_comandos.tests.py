@@ -743,6 +743,93 @@ def test_lo_que_no_es_un_push_forzado_sigue_igual():
             assert G.analizar(comando, None, ENTORNO, None, herramienta) == (None, None), (comando, herramienta)
 
 
+MUCHAS_GLOBALES = ("-c a.b=c ", "--no-pager ", "-c -x ", "-C d --work-tree=e ")
+
+
+def test_muchas_opciones_globales_de_git_no_cuelgan_el_guard():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        proceso = dict(os.environ, **entorno)
+        proceso.pop("PYTHONDONTWRITEBYTECODE", None)
+        for forma in MUCHAS_GLOBALES:
+            comando = "git " + forma * 200 + "status"
+            try:
+                r = subprocess.run([sys.executable, str(_RUTA), "--plazo", "8"], input=json.dumps(evento(comando, cwd=str(app))).encode(),
+                                   capture_output=True, env=proceso, cwd=str(base), timeout=6)
+            except subprocess.TimeoutExpired:
+                raise AssertionError("el guard no terminó en 6 s con %r × 200" % forma)
+            assert (r.returncode, r.stdout, r.stderr) == (0, b"", b""), (forma, r)
+            corto = "git " + forma * 2 + "status"
+            for cwd in (app, db):
+                for host in ("claude-code", "codex", "pi"):
+                    e = evento_pi(comando, cwd) if host == "pi" else evento(comando, cwd=str(cwd))
+                    inicio = time.perf_counter()
+                    salida = G.correr(e, entorno=entorno, host=host)
+                    demora = time.perf_counter() - inicio
+                    assert demora < 1, (forma, host, cwd, demora)
+                    referencia = G.correr(evento_pi(corto, cwd) if host == "pi" else evento(corto, cwd=str(cwd)), entorno=entorno, host=host)
+                    assert tipo_de_salida(salida) == tipo_de_salida(referencia), (forma, host, cwd, salida, referencia)
+
+
+def tipo_de_salida(salida):
+    codigo, texto, _ = salida
+    datos = json.loads(texto) if texto else {}
+    return codigo, datos.get("accion") or (datos.get("hookSpecificOutput") or {}).get("permissionDecision")
+
+
+PUSHES_FORZADOS_CON_GLOBALES = (
+    "git " + "-c a.b=c " * 200 + "push -uf origin x", "git -c a=b -c c=d push origin +main", "git -C -raro.dir push origin +main",
+    "git --git-dir -x.git push -uf origin main", "git -C --git-dir push origin +main", "GIT -C D PUSH ORIGIN +MAIN",
+    "git -c a=b --no-pager -C d --git-dir=e --work-tree f --namespace g push origin +F_a:F_b",
+)
+
+
+def test_un_push_forzado_con_opciones_globales_que_llevan_valor_sigue_bloqueando():
+    for comando in PUSHES_FORZADOS_CON_GLOBALES:
+        for herramienta in (None, "PowerShell"):
+            assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", PUSH_FORZADO), (comando[:60], herramienta)
+    with carpeta() as base:
+        inst = instancia(base)
+        entorno = entorno_de(inst)
+        for comando in PUSHES_FORZADOS_CON_GLOBALES[:3]:
+            assert G.correr(evento(comando, cwd=str(inst)), entorno=entorno)[0] == 2, comando[:60]
+            assert (negado_en_codex(G.correr(evento(comando, cwd=str(inst)), entorno=entorno, host="codex")) or "").startswith(
+                "guard-comandos bloqueó"), comando[:60]
+            assert G.correr(evento_pi(comando, inst), entorno=entorno, host="pi") != G.correr(evento_pi("ls", inst), entorno=entorno,
+                                                                                               host="pi"), comando[:60]
+
+
+PUSHES_ANTERIOR = re.compile(r"(?i)\bgit(?:\.exe)?(?:\s+(?:-C\s+\S+|-c\s+\S+|--git-dir\s+\S+|--work-tree\s+\S+|--namespace\s+\S+|"
+                             r"--?[\w-]+(?:=\S+)?))*\s+push\b([^;&|)}\r\n]*)")
+
+
+def test_pushes_encuentra_lo_mismo_que_la_regex_anterior_cuando_git_lee_igual():
+    import random
+
+    con_valor = ("-c", "-C", "--git-dir", "--GIT-DIR", "--work-tree", "--namespace")
+    sueltas = ("--no-pager", "-p", "-x", "--x=y", "-c=x", "-cfoo", "--git-dir=d", "---", "-a=b=c", "-uf", "--force", "-ñ")
+    valores = ("a=b", "d", "-raro.dir", "x/y", "+v", "QARG", "c:/x", "a.b=c")
+    resto = ("push", "PUSH", "push-x", "push;", "origin", "+main", "main", "+x:y", ";", "&&", "|", "git", "x)", "(git", "status")
+    azar, casos = random.Random(7), 0
+    for _ in range(4000):
+        palabras = []
+        for _ in range(azar.randint(0, 7)):
+            tipo = azar.randint(0, 2)
+            if tipo == 0:
+                palabras += [azar.choice(con_valor), azar.choice(valores)]
+            else:
+                palabras.append(azar.choice(sueltas if tipo == 1 else resto))
+        comando = azar.choice(("git", "GIT", "git.exe", "x git")) + "".join(azar.choice((" ", "  ", "\t", "\n")) + p for p in palabras)
+        anterior = [(m.span(), m.group(1)) for m in PUSHES_ANTERIOR.finditer(comando)]
+        assert [(m.span(), m.group(1)) for m in G.PUSHES.finditer(comando)] == anterior, comando
+        casos += bool(anterior)
+    assert casos > 500, casos
+    for comando in ("git -C push origin +main", "git --git-dir push -uf origin x", "git -c -C x push origin +main"):
+        assert PUSHES_ANTERIOR.search(comando), "control: %s se leía como push" % comando
+        assert G.analizar(comando, None, ENTORNO) == (None, None), "git toma la palabra siguiente como el valor: %s" % comando
+
+
 def capa_2(m, comando, cwd=None, entorno=ENTORNO):
     return G.analizar(comando, None if cwd is None else str(cwd), entorno, m.protegidos())
 
@@ -2631,6 +2718,216 @@ def test_red_un_subagente_que_commitea_y_sale_a_la_red_recibe_la_pregunta_del_re
         assert del_subagente == del_principal, del_subagente
         solo_red = _pregunta(G.correr(revisor("curl -s https://example.invalid/x", u.app), entorno=u.entorno))
         assert solo_red and "sale a la red" in solo_red, solo_red
+
+
+GH_FUERA_DE_LA_LISTA = ("fuera de la lista corta de gh de solo lectura (pr view, pr checks, pr list, pr diff, run view, run list y api "
+                        "sin campos ni método)")
+GH_POR_NOMBRE = "el repo va por su nombre de GitHub y no por una ruta, así que no se puede saber si es uno de esos"
+GH_ILEGIBLE = "no se puede leer qué gh corre"
+EN_DB = "el repo «db», que el agente solo lee (repos.db.agent_readonly en workspace.config.json)"
+EN_LA_INSTANCIA = "una instancia con repos que el agente solo lee (agent_readonly en workspace.config.json)"
+GH_LECTURAS = ("gh pr view 12", "gh pr checks 12 --watch", "gh pr list --state open", "gh pr diff 12 > x.patch", "gh run view 123 --log",
+               "gh run list", "gh api repos/o/r/pulls --jq .[].title", "gh api graphql -H 'X-Y: z' --paginate", "gh pr view -R o/r 12",
+               "gh --version", "gh", "GH_TOKEN=x gh pr list", "timeout 30 gh pr checks 1", "gh pr view 12 && gh run list",
+               'bash -c "gh pr view 1"', "gh pr view 12 2>&1 | head", "(gh pr view 1)", "{ gh run list; }")
+
+
+def gh_esperado(que, donde, porque, comando):
+    return ("guard-comandos pregunta antes de correr el comando: gh %s en %s: %s. Confirmar solo si es deliberado y autorizado."
+            % (que, donde, porque)) + cita(comando)
+
+
+def gh_en_los_tres(comando, cwd, entorno, **extra):
+    with plataforma("posix"):
+        codex = G.correr(evento(comando, cwd=str(cwd), **extra), entorno=entorno, host="codex")
+    pi = G.correr(evento_pi(comando, cwd), entorno=entorno, host="pi")
+    return G.correr(evento(comando, cwd=str(cwd), **extra), entorno=entorno), codex, pi
+
+
+def gh_pregunta(comando, cwd, entorno, **extra):
+    claude, codex, pi = gh_en_los_tres(comando, cwd, entorno, **extra)
+    motivo = _pregunta(claude)
+    assert motivo, (comando, claude)
+    assert negado_en_codex(codex) == motivo + NOTA_CODEX, (comando, codex)
+    datos = json.loads(pi[1]) if pi[0] == 0 and pi[1] else {}
+    assert datos == {"accion": "bloquear", "texto": motivo + NOTA_PI}, (comando, pi)
+    return motivo
+
+
+def gh_pasa(comando, cwd, entorno, **extra):
+    libre_pi = G.correr(evento_pi("ls", cwd), entorno=entorno, host="pi")
+    salidas = gh_en_los_tres(comando, cwd, entorno, **extra)
+    assert salidas == ((0, "", b""), (0, "", b""), libre_pi), (comando, salidas)
+
+
+def test_gh_el_principal_en_un_repo_protegido_corre_las_lecturas_de_la_lista():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        for comando in GH_LECTURAS:
+            gh_pasa(comando, db, entorno)
+        gh_pasa("cd '%s' && gh pr view 12" % fw(db), inst, entorno)
+
+
+def test_gh_el_principal_en_un_repo_protegido_pregunta_lo_que_no_es_de_la_lista():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        comando = "gh pr create --fill"
+        assert gh_pregunta(comando, db, entorno) == gh_esperado("pr create", EN_DB, GH_FUERA_DE_LA_LISTA, comando)
+        casos = (("gh pr merge 12 --squash", db, "pr merge"), ("gh pr comment 12 -b x", db, "pr comment"),
+                 ("gh pr review 12 --approve", db, "pr review"), ("gh pr checkout 12", db, "pr checkout"), ("gh pr", db, "pr"),
+                 ("gh issue list", db, "issue list"), ("gh repo view", db, "repo view"), ("gh release create v1", db, "release create"),
+                 ("gh workflow run ci.yml", db, "workflow run"), ("gh run rerun 1", db, "run rerun"), ("gh auth login", db, "auth login"),
+                 ("gh browse", db, "browse"), ("gh PR view 1", db, "PR view"), ("gh pr view 12 && gh pr merge 12", db, "pr merge"),
+                 ("gh pr view 1; gh pr close 1", db, "pr close"), ("cd '%s' && gh pr create" % fw(db), inst, "pr create"),
+                 ("bash -c 'gh pr merge 1'", db, "pr merge"), ("echo 1 | xargs gh pr close", db, "pr close"),
+                 ("{ gh pr merge 1; }", db, "pr merge"), ('"C:/Program Files/GitHub CLI/gh.exe" pr create', db, "pr create"),
+                 ("GH_TOKEN=x gh pr create", db, "pr create"), ("bash <<'EOF'\ngh pr create\nEOF", db, "pr create"))
+        for comando, cwd, que in casos:
+            esperado = gh_esperado(que, EN_DB, GH_FUERA_DE_LA_LISTA, comando)
+            assert gh_pregunta(comando, cwd, entorno) == esperado, comando
+        for comando, que in (("& gh pr create", "pr create"), ("g`h pr create", "pr create"), ("$r = gh pr merge 1", "pr merge"),
+                             ('powershell -Command "gh pr create"', "pr create")):
+            for host, herramienta in (("claude-code", "PowerShell"), ("codex", "Bash")):
+                with plataforma("nt"):
+                    salida = G.correr(evento(comando, cwd=str(db), herramienta=herramienta), entorno=entorno, host=host)
+                motivo = _pregunta(salida) if host == "claude-code" else negado_en_codex(salida)
+                assert motivo and motivo.startswith(gh_esperado(que, EN_DB, GH_FUERA_DE_LA_LISTA, comando)), (host, comando, motivo)
+    with carpeta() as base:
+        inst = instancia(base, "{ rota")
+        motivo = gh_pregunta("gh pr create", base, entorno_de(inst))
+        assert motivo.startswith("guard-comandos pregunta antes de correr el comando: gh pr create en un repo cualquiera, con la "
+                                 "configuración de la instancia rota"), motivo
+        gh_pasa("gh pr view 1", base, entorno_de(inst))
+
+
+def test_gh_api_con_campos_o_metodo_pregunta_y_sin_ellos_pasa():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        for argumentos, opcion in (("-f title=x", "-f"), ("-F n=1", "-F"), ("--field title=x", "--field"), ("--raw-field b=x", "--raw-field"),
+                                   ("-X POST", "-X"), ("--method POST", "--method"), ("--input body.json", "--input"),
+                                   ("-XPATCH", "-X"), ("--method=DELETE", "--method"), ("-ftitle=x", "-f"), ("--field=a=b", "--field"),
+                                   ("--input=-", "--input"), ("-iX PUT", "-iX"), ("-X GET", "-X")):
+            comando = "gh api repos/o/r/pulls %s" % argumentos
+            assert gh_pregunta(comando, db, entorno) == gh_esperado("api " + opcion, EN_DB, GH_FUERA_DE_LA_LISTA, comando), comando
+        for comando in ("gh api repos/o/r/pulls", "gh api user --jq .login", "gh api repos/o/r -H 'Accept: x' -i", "gh api graphql --paginate"):
+            gh_pasa(comando, db, entorno)
+
+
+def test_gh_en_una_sustitucion_o_con_comillas_ambiguas_pregunta_en_un_repo_protegido():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        for comando in ("R=$(gh pr view 1 --json title)", 'echo "$(gh pr create --fill)"', "echo `gh pr list`",
+                        "diff <(gh pr diff 1) x.patch", "$(gh pr view 1)"):
+            motivo = gh_pregunta(comando, db, entorno)
+            assert motivo == gh_esperado("(en una sustitución)", EN_DB, GH_ILEGIBLE, comando), (comando, motivo)
+        comando = 'gh pr view \\" ; gh pr create'
+        assert gh_pregunta(comando, db, entorno) == gh_esperado("(comillas escapadas o ambiguas)", EN_DB, GH_ILEGIBLE, comando)
+        for comando in ("R=$(gh pr create)", "echo `gh pr merge 1`"):
+            gh_pasa(comando, app, entorno)
+
+
+def test_gh_con_el_repo_por_nombre_pregunta_aunque_el_cwd_no_sea_protegido():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        for comando, que in (("gh pr create -R o/r --fill", "pr create con -R"), ("gh pr merge 1 --repo o/r", "pr merge con --repo"),
+                             ("gh pr merge 1 --repo=o/r", "pr merge con --repo"), ("gh pr close 1 -Ro/r", "pr close con -R"),
+                             ("gh issue create -wR o/r", "issue create con -R"), ("GH_REPO=o/r gh pr create", "pr create con GH_REPO"),
+                             ("export GH_REPO=o/r; gh pr create", "pr create con GH_REPO")):
+            for cwd in (app, db, inst):
+                motivo = gh_pregunta(comando, cwd, entorno)
+                assert motivo == gh_esperado(que, EN_LA_INSTANCIA, GH_POR_NOMBRE, comando), (comando, cwd, motivo)
+        con_variable = dict(entorno, GH_REPO="o/r")
+        comando = "gh pr create --fill"
+        assert gh_pregunta(comando, app, con_variable) == gh_esperado("pr create con GH_REPO", EN_LA_INSTANCIA, GH_POR_NOMBRE, comando)
+        for comando in ("gh pr view -R o/r 1", "gh pr list --repo=o/r", "GH_REPO=o/r gh run list"):
+            gh_pasa(comando, app, entorno)
+        gh_pasa("gh pr view 1", app, con_variable)
+
+
+def test_gh_fuera_de_un_repo_protegido_sigue_igual():
+    escrituras = ("gh pr create --fill", "gh pr merge 1", "gh api -X POST repos/o/r/issues -f title=x", "R=$(gh pr create)",
+                  "gh issue comment 1 -b x")
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        for comando in escrituras:
+            for cwd in (app, inst):
+                gh_pasa(comando, cwd, entorno)
+    with carpeta() as base:
+        inst = instancia(base)
+        for comando in escrituras + ("gh pr create -R o/r", "GH_REPO=o/r gh pr create"):
+            gh_pasa(comando, inst, entorno_de(inst))
+
+
+def test_gh_un_subagente_sigue_con_la_pregunta_de_la_red_y_un_writer_pasa():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        for comando in ("gh pr create --fill", "gh pr view 12", "gh pr create -R o/r"):
+            motivo = _pregunta(G.correr(revisor(comando, db), entorno=entorno))
+            assert motivo == red_esperada("gh sale a la red", comando), (comando, motivo)
+            negado = negado_en_codex(G.correr(revisor(comando, db), entorno=entorno, host="codex"))
+            assert negado == red_esperada("gh sale a la red", comando) + SIN_CONFIRMACION_CODEX, (comando, negado)
+            for host in ("claude-code", "codex"):
+                writer = evento(comando, cwd=str(db), agent_type="writer-sql", agent_id="w1")
+                assert G.correr(writer, entorno=entorno, host=host) == (0, "", b""), (host, comando)
+        comando = "gh pr create --fill"
+        for extra in ({"agent_type": "Explore"}, {"agent_type": "Explore", "agent_id": ""}):
+            assert gh_pregunta(comando, db, entorno, **extra) == gh_esperado("pr create", EN_DB, GH_FUERA_DE_LA_LISTA, comando), extra
+
+
+def decision_sin_cita(salida, comando):
+    codigo, _, error = salida
+    if codigo == 2:
+        return "block", error.decode("utf-8").replace(cita(comando), "")
+    return "ask", (_pregunta(salida) or negado_en_codex(salida) or "").replace(cita(comando), "")
+
+
+def test_gh_lo_que_ya_bloqueaba_o_preguntaba_conserva_su_mensaje():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        for e, _ in comandos_que_frena(inst, app, db):
+            for sufijo in (" && gh pr create --fill", " && gh pr create -R o/r"):
+                comando = e["tool_input"]["command"]
+                for host in ("claude-code", "codex"):
+                    antes = decision_sin_cita(G.correr(e, entorno=entorno, host=host), comando)
+                    con_gh = dict(e, tool_input={"command": comando + sufijo})
+                    assert decision_sin_cita(G.correr(con_gh, entorno=entorno, host=host), comando + sufijo) == antes, (host, comando)
+    with unidad() as u:
+        otro = u.base / "equipo" / "db"
+        otro.mkdir(parents=True)
+        config = json.loads((u.inst / "workspace.config.json").read_text(encoding="utf-8"))
+        config["repos"]["db"] = {"agent_readonly": True}
+        (u.inst / "workspace.config.json").write_text(json.dumps(config), encoding="utf-8")
+        local = {"repos": {"app": {"path": str(u.app)}, "db": {"path": str(otro)}}}
+        (u.inst / "workspace.local.json").write_text(json.dumps(local), encoding="utf-8")
+        u.git("add", "a.sql", "nuevo.sql")
+        u.escribir({"a.sql": "uno\nCAMBIO DESPUES\n"})
+        comando = "git commit -m x && gh pr create -R o/r"
+        motivo = u.pregunta(comando)
+        assert motivo.startswith(encabezado_de_la_entrega(u, NO_ES_LO_REVISADO)), motivo
+        assert u.pregunta("gh pr create -R o/r") == gh_esperado("pr create con -R", EN_LA_INSTANCIA, GH_POR_NOMBRE, "gh pr create -R o/r")
+
+
+def test_al_frente_lee_el_mismo_programa_que_antes():
+    casos = (("curl -s x", "curl"), ("GH_TOKEN=x gh api user", "gh"), ("timeout 30 gh api repos/o/r", "gh"), ("command -v gh", None),
+             ("gh --version", None), ("gh --version x", "gh"), ("echo curl", None), ("xargs -n 1 curl -sO", "curl"),
+             ("sudo -u root curl x", None), ("$r = irm x", "irm"), ("{ curl -s x", "curl"), ("(iwr x).Content", "iwr"),
+             ("/usr/bin/curl -s x", "curl"), ("'curl' x", "curl"), ("x 'curl'", None), ("env A=1 B=2 wget x", "wget"),
+             ("% { iwr $_ }", "iwr"), ("GH.exe pr list", "GH"), ("", None))
+    for texto, palabra in casos:
+        tokens = G.Segmentos(texto).segmentos[0][0] if texto else []
+        leido, resto = G._al_frente(tokens)
+        assert leido == palabra, (texto, leido)
+        if palabra:
+            k = next(i for i, (t, _) in enumerate(tokens) if G._es_comando(t, G.RED))
+            assert resto == tokens[k + 1:], (texto, resto)
 
 
 def main():

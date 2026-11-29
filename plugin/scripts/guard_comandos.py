@@ -27,8 +27,8 @@ GIT = re.compile(r"(?i)\bgit\b")
 PUSH = re.compile(r"(?i)\bpush\b")
 FORCE_CORTO = re.compile(r"(?i)(^|\s)-f(\s|$)")
 PARCHE_DE_CODEX = re.compile(r"(?i)(^|\s)--codex-run-as-apply-patch(?=[\s;&|)}<>]|$)")
-PUSHES = re.compile(r"(?i)\bgit(?:\.exe)?(?:\s+(?:-C\s+\S+|-c\s+\S+|--git-dir\s+\S+|--work-tree\s+\S+|--namespace\s+\S+|"
-                    r"--?[\w-]+(?:=\S+)?))*\s+push\b([^;&|)}\r\n]*)")
+PUSHES = re.compile(r"(?i)\bgit(?:\.exe)?(?:\s+(?:(?:-c|--git-dir|--work-tree|--namespace)\s+\S+|"
+                    r"(?!(?:-c|--git-dir|--work-tree|--namespace)(?!\S))-[\w-]+(?:=\S+)?))*\s+push\b([^;&|)}\r\n]*)")
 CONTINUACION = re.compile(r"[\\`]\r?\n")
 REDIRECCION = re.compile(r"(^|\s)\d?[<>]+&?\S*")
 PEGADA = re.compile(r"[<>]\S*")
@@ -114,6 +114,15 @@ MAX_PROFUNDIDAD_SHELL = 2
 RED = ("gh", "curl", "wget", "invoke-webrequest", "iwr", "invoke-restmethod", "irm")
 MENCIONA_RED = re.compile(r"(?i)(?<![\w-])(%s)(?![\w-])" % "|".join(map(re.escape, RED)))
 HOSTS_CON_SUBAGENTES = ("claude-code", "codex")
+GH_LECTURAS = {"pr": ("view", "checks", "list", "diff"), "run": ("view", "list")}
+GH_API_ESCRIBE = re.compile(r"^(?:-[A-Za-z]*[fFX]|--(?:field|raw-field|method|input)(?:=|$))")
+GH_REPO_POR_NOMBRE = re.compile(r"^(?:--repo(?:=|$)|-[A-Za-z]*R)")
+MENCIONA_GH_REPO = re.compile(r"(?i)(?<![\w-])GH_REPO(?![\w-])")
+GH_PREGUNTA = "gh %s en %s: %s. Confirmar solo si es deliberado y autorizado."
+GH_FUERA_DE_LA_LISTA = ("fuera de la lista corta de gh de solo lectura (pr view, pr checks, pr list, pr diff, run view, run list y api "
+                        "sin campos ni método)")
+GH_POR_NOMBRE = "el repo va por su nombre de GitHub y no por una ruta, así que no se puede saber si es uno de esos"
+GH_ILEGIBLE = "no se puede leer qué gh corre"
 SUSTITUYE = re.compile(r"(?:\$\(|[<>]\()\s*([^\s;|&()`'\"<>]+)")
 ENTRE_BACKTICKS = re.compile(r"`\s*([^\s;|&()`'\"<>]*)[^`]*`")
 LEE_UN_SHELL = re.compile(r"(?i)(?:^|[\s;&|(/\\])(?:bash|sh|zsh|dash|pwsh|powershell)(?:\.exe)?(?=[\s;&|)]|$)")
@@ -683,59 +692,60 @@ def _al_frente(tokens):
         t, citado = tokens[k]
         if _es_comando(t, RED):
             resto = tokens[k + 1:]
-            return None if len(resto) == 1 and VERSION.search(resto[0][0]) else _palabra(t)
+            return (None, None) if len(resto) == 1 and VERSION.search(resto[0][0]) else (_palabra(t), resto)
         if citado:
-            return None
+            return None, None
         siguiente, citado_siguiente = tokens[k + 1] if k + 1 < len(tokens) else ("", True)
         if VARIABLE_SOLA.search(t) and not citado_siguiente and ASIGNA_PS.search(siguiente):
             k += 2
             continue
         if ENVOLTORIO.match(t):
             if _palabra(t).lower() == "command" and siguiente in ("-v", "-V"):
-                return None
+                return None, None
             envuelto = True
         elif not (ABRIDORES.match(t) or ASIGNACION.match(t) or (envuelto and ARGUMENTO_DE_ENVOLTORIO.match(t))):
-            return None
+            return None, None
         k += 1
-    return None
+    return None, None
 
 
-def _de_red(texto, powershell, profundidad=0):
+def _llamadas_de_red(texto, powershell, profundidad=0):
     _vigente()
     if not MENCIONA_RED.search(texto):
-        return None
+        return
     codigo = _sin_cuerpos_de_texto(texto, LEE_UN_SHELL, TUBO_A_UN_SHELL) if "<<" in texto else texto
     vista = codigo
     if HERE_STRING_ABRE.search(vista):
         vista = HERE_STRING.sub(lambda m: '"' + HERE_STRING_COMILLAS.sub(" ", m.group(2)) + '"', vista)
-    for tokens, _ in Segmentos(vista).segmentos:
-        palabra = _al_frente(tokens)
+    segmentos = Segmentos(vista)
+    if segmentos.ambiguo:
+        yield None, vista
+    for tokens, _ in segmentos.segmentos:
+        palabra, resto = _al_frente(tokens)
         if palabra:
-            return palabra
+            yield palabra, resto
     sin_simples = SIMPLES.sub(" ", codigo)
     sustituciones = [m.group(1) for m in SUSTITUYE.finditer(sin_simples)]
     if not powershell:
         sustituciones += [m.group(1) for m in ENTRE_BACKTICKS.finditer(sin_simples)]
-    palabra = next((_palabra(t) for t in sustituciones if _es_comando(t, RED)), None)
-    if palabra:
-        return palabra
+    for t in sustituciones:
+        if _es_comando(t, RED):
+            yield _palabra(t), None
     if profundidad < MAX_PROFUNDIDAD_SHELL and NOMBRA_SHELL.search(codigo):
         for interno, dialecto in _codigo_de_shells(codigo):
-            palabra = _de_red(interno, dialecto, profundidad + 1)
-            if palabra:
-                return palabra
-    return None
+            yield from _llamadas_de_red(interno, dialecto, profundidad + 1)
 
 
-def _red(comando, powershell):
+def _llamadas(comando, powershell):
     textos = [comando]
     if powershell and "`" in comando:
         textos.append(_sin_escapes_de_powershell(comando))
     for texto in textos:
-        palabra = _de_red(texto, powershell)
-        if palabra:
-            return palabra
-    return None
+        yield from _llamadas_de_red(texto, powershell)
+
+
+def _red(comando, powershell):
+    return next((palabra for palabra, _ in _llamadas(comando, powershell) if palabra), None)
 
 
 class Protegidos:
@@ -1133,12 +1143,16 @@ def _equipo(segmentos, ambiente, profundidad, texto, clave, prot, cwd, variable,
     return None
 
 
-def _capa_2(comando, base, cwd, variable, prot, unir):
+def _compuerta(comando, base, cwd, variable, prot, unir):
     texto = comando if HEREDOC_A_SHELL.search(comando) else base
     if HERE_STRING_ABRE.search(texto):
         texto = HERE_STRING.sub(lambda m: '"' + HERE_STRING_COMILLAS.sub(" ", m.group(2)).replace("\\", "/") + '"', texto)
     vistas = _vistas(texto, unir)
-    clave = next((c for c in (prot.compuerta(base, vista, cwd, variable) for vista in vistas) if c is not None), None)
+    return texto, vistas, next((c for c in (prot.compuerta(base, vista, cwd, variable) for vista in vistas) if c is not None), None)
+
+
+def _capa_2(comando, base, cwd, variable, prot, unir):
+    texto, vistas, clave = _compuerta(comando, base, cwd, variable, prot, unir)
     if clave is not None and GIT_VARIABLE.search(base):
         return _pregunta(prot, "(con una variable GIT_* que equivale a -c o nombra un programa)", "puede ejecutar cualquier comando",
                          clave)
@@ -1223,6 +1237,56 @@ def _red_de_un_subagente(evento, comando):
     except Exception as error:
         que = _sin_lectura(comando, "el guard falló al leerlo: %s" % error)
     return None if que is None else _motivo_de_red(que, evento.agente)
+
+
+def _lectura_de_gh(av):
+    if not av:
+        return True
+    if av[0] == "api":
+        return not any(GH_API_ESCRIBE.search(t) for t in av[1:])
+    return len(av) > 1 and av[1] in GH_LECTURAS.get(av[0], ())
+
+
+def _verbo_de_gh(av):
+    if av[0] == "api":
+        return "api " + next(m.group(0).rstrip("=") for m in map(GH_API_ESCRIBE.search, av[1:]) if m)
+    return " ".join(av[:2]) if len(av) > 1 and not av[1].startswith("-") else av[0]
+
+
+def _es_gh(palabra, resto):
+    if palabra is None:
+        return any(m.group(1).lower() == "gh" for m in MENCIONA_RED.finditer(resto))
+    return palabra.lower() == "gh"
+
+
+def _gh_de_la_sesion_principal(comando, cwd, entorno, prot, dialecto):
+    powershell = dialecto in ("PowerShell", POWERSHELL)
+    llamadas = [(palabra, resto) for palabra, resto in _llamadas(comando, powershell) if _es_gh(palabra, resto)]
+    if not llamadas:
+        return None
+    if os.name == "nt":
+        entorno = {k.upper(): v for k, v in entorno.items()}
+    variable = (lambda nombre: entorno.get(nombre.upper())) if os.name == "nt" else entorno.get
+    por_nombre = "GH_REPO" if MENCIONA_GH_REPO.search(comando) or variable("GH_REPO") else None
+    clave, calculada = None, False
+    for palabra, resto in llamadas:
+        if palabra is None:
+            que, porque = "(comillas escapadas o ambiguas)", GH_ILEGIBLE
+        elif resto is None:
+            que, porque = "(en una sustitución)", GH_ILEGIBLE
+        else:
+            av = _argv_de_git(resto, 0, len(resto))
+            if _lectura_de_gh(av):
+                continue
+            que, porque = _verbo_de_gh(av), GH_FUERA_DE_LA_LISTA
+            opcion = next(("--repo" if t.startswith("--") else "-R" for t in av if GH_REPO_POR_NOMBRE.search(t)), por_nombre)
+            if opcion:
+                return GH_PREGUNTA % ("%s con %s" % (que, opcion), prot.donde(ROTA if prot.rota is not None else None), GH_POR_NOMBRE)
+        if not calculada:
+            clave, calculada = _compuerta(comando, _base(comando), cwd, variable, prot, not powershell)[2], True
+        if clave is not None:
+            return GH_PREGUNTA % (que, prot.donde(clave), porque)
+    return None
 
 
 def _sin_lectura_de_un_subagente(evento, host, comando, porque):
@@ -1633,6 +1697,10 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
             return _preguntar(motivo, comando)
         if nota:
             return _preguntar(COMMIT_EN_EL_REPO % (nota.repo, nota.porque) + ("\n" + nota.detalle if nota.detalle else ""), comando)
+        if protegidos.activa and not evento.id_agente:
+            motivo = _gh_de_la_sesion_principal(comando, cwd, entorno, protegidos, evento.dialecto)
+            if motivo:
+                return _preguntar(motivo, comando)
         if _subagente_sin_writer(evento, host):
             motivo = _red_de_un_subagente(evento, comando)
             if motivo:
