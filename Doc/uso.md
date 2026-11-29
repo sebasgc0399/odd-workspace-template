@@ -63,7 +63,7 @@ Dos cosas a tener en cuenta:
 gentle-shell es un agente de código sobre Pi que le suma subagentes. La instancia sigue siendo la misma: `.claude/` es la fuente, y Pi recibe sus propios archivos generados (`.pi/agents`).
 
 - **Declarar Pi:** `"hosts": ["claude-code", "pi"]` en `workspace.config.json`. En una instancia que ya existe, agrega `"pi"` y corre `/odd-ws:doctor` con `--arreglar pi-agentes`.
-- **Instalar:** `npm i -g gentle-pi`, y después `gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.22.0` (la versión actual), o la ruta de un clon tuyo. El paquete es la raíz del repositorio, no `plugin/`. Con la fuente git hace falta `npm` en el PATH. Por defecto, gentle-shell usa un home aislado (`~/.gentle-shell/agent`); con `gentle-shell --link install …` usa el de Pi (`~/.pi/agent`).
+- **Instalar:** `npm i -g gentle-pi`, y después `gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.23.0` (la versión actual), o la ruta de un clon tuyo. El paquete es la raíz del repositorio, no `plugin/`. Con la fuente git hace falta `npm` en el PATH. Por defecto, gentle-shell usa un home aislado (`~/.gentle-shell/agent`); con `gentle-shell --link install …` usa el de Pi (`~/.pi/agent`).
 - **Abrir en la raíz de la instancia:** gentle-shell solo lee los agentes de `<carpeta donde lo abres>/.pi/agents`.
 - **Confiar el proyecto (`/trust`):** sin confianza, Pi no carga las skills de la instancia ni los paquetes declarados en `.pi/settings.json`.
 - **Las skills se invocan con `/skill:<nombre>`,** por ejemplo `/skill:doctor`. No tienen el prefijo `odd-ws:`.
@@ -315,7 +315,7 @@ Cómo se escribe un paquete, qué revisa el doctor y por qué funciona así: [Pa
 | `.claude/agents/` | `writer-<capa>.md`, `revisor-<capa>.md`, `writer-general.md` y `revisor-diseno.md` |
 | `.claude/skills/` | `capa-<capa>/SKILL.md` (las convenciones de cada capa) y `criterios/SKILL.md` |
 | `.claude/reglas/` | `matriz.csv` (solo el encabezado), `evidencia.md`, `verificar_<capa>.py` (vacío) y `verificar_<capa>.tests.py` |
-| `.githooks/pre-commit` | Llama a `pre_commit.py` del plugin: frena un archivo de secretos stageado (`.env`, una clave o un `credentials*.json`, salvo sus variantes de ejemplo) o una clave privada pegada (también en un archivo de más de 5 MiB o binario), avisa de las rutas personales sin frenar y corre las pruebas de las reglas de cada capa (`reglas.py --test`) |
+| `.githooks/pre-commit` | Llama a `pre_commit.py` del plugin: frena un archivo de secretos stageado (`.env`, una clave o un `credentials*.json`, salvo sus variantes de ejemplo) o una clave privada pegada (también en un archivo de más de 5 MiB o binario), avisa de las rutas personales sin frenar (salvo en un archivo de más de 5 MiB o binario, donde solo busca la clave privada) y corre las pruebas de las reglas de cada capa (`reglas.py --test`) |
 | `.gitattributes` | Deja `.githooks/*` en LF, aunque Git convierta los saltos de línea (en Windows, `core.autocrlf` viene activado) |
 | `.claude/settings.json` | El `enabledPlugins` de la raíz |
 | `.gitignore`, `git init` y `core.hooksPath` | Para que el pre-commit corra desde el primer commit |

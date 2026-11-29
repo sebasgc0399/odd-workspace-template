@@ -1620,7 +1620,11 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
         capa = _escritura_de_capa(evento, comando, cwd, protegidos)
         if capa:
             return Bloquear(_mensaje_de_capa(*capa, comando))
-        nota, vencido = _entrega(comando, cwd, entorno, raiz, evento.dialecto)
+        try:
+            nota, vencido = _entrega(comando, cwd, entorno, raiz, evento.dialecto)
+        except Exception as error:
+            fallas.anotar("guard_comandos", evento, error, raiz)
+            nota, vencido = None, False
         if resultado == "ask":
             if nota:
                 motivo += "\n" + ADEMAS % nota.porque + ("\n" + nota.detalle if nota.detalle else "")

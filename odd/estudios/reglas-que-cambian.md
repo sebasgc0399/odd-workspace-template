@@ -47,14 +47,14 @@ destinos, evidencia incluida: el chequeo exige que un descarte no aparezca en ni
 
 ### Lo que muestra el proyecto de origen
 
-La matriz del proyecto del que salió el motor (fuera de este repo, `Doc/diseno.md:3`) tiene 256 filas,
-escritas en unas tres semanas. Medido sobre su historia de git:
+La matriz del proyecto del que salió el motor (fuera de este repo, `Doc/diseno.md:3`) tiene cientos de filas,
+escritas en pocas semanas. Medido sobre su historia de git:
 
-- 10 filas son `descarte`, y todas nacieron así al graduar: duplicaban otra regla o el código las
-  contradecía. Una de C# se descartó porque 141 de 174 archivos de su tipo hacían lo contrario.
-- 7 filas se editaron en su lugar, y ninguna cambió de destino. En una, la revisión de un líder cambió la
+- Unas pocas filas son `descarte`, y todas nacieron así al graduar: duplicaban otra regla o el código las
+  contradecía. Una se descartó porque la mayoría de los archivos de su tipo hacían lo contrario.
+- Unas pocas filas se editaron en su lugar, y ninguna cambió de destino. En una, la revisión de un líder cambió la
   convención: la fila conservó su ID y su `origen@hash`, que ya no respalda el texto nuevo.
-- 23 filas son `chequeo`. Otras 201 viven en prosa (skill, pasiva, revisor y criterios).
+- Una minoría son `chequeo`; la mayoría vive en prosa (skill, pasiva, revisor y criterios).
 
 Todavía no hubo una regla vigente retirada meses después: la matriz es muy joven. El caso chico ya
 existe: una convención cambió y la fila se editó sin dejar rastro.
@@ -106,7 +106,7 @@ Ninguna dice quién tiene razón. Un acierto en código reciente puede ser una r
 
 En prosa, solo leyendo. En `chequeo`, una calibración lo insinúa: si dos reglas se contradicen, casi todo
 archivo de la capa dispara una de las dos. El mejor momento es al graduar: la regla nueva está escrita, el
-usuario está presente y la capa tiene pocas filas que comparar (entre 67 y 95 por capa en el proyecto de origen).
+usuario está presente y la capa tiene pocas filas que comparar (unas decenas por capa en el proyecto de origen).
 
 ### Qué pasa con el código escrito bajo la regla vieja
 
@@ -128,8 +128,8 @@ regla vigente y el hermano que la contradice. Es la pieza que I21 resuelve con l
 | O2 | Validar el enlace en `matriz.py` | Un `descarte` con «reemplazada por X» exige que X exista y sea de la misma capa. Una cadena que vuelve a una regla parecida marca una reversión. | Bajo: un chequeo más sobre `motivo`. Las versiones anteriores lo ignoran. | Que el enlace no apunte a la nada. Hace visible el escenario B. | Vuelve sintaxis un texto libre. Enlazar con un paquete pide su matriz, que ya se carga (`matriz.py:339-349`). |
 | O3 | Columnas nuevas: `reemplaza`, o vigencia por fecha o versión | El encabezado pasa de 8 a 9 o 10 columnas. | Alto: `matriz.py` rechaza otro encabezado (`:152-154`) y los paquetes usan las mismas columnas (`capas-y-reglas.md:33`). P4 sube la mayor cuando se rompe la config, el contrato de módulos o la API (`Doc/diseno.md:30`); la matriz no está en la lista, pero romperla rompe cada instancia y cada paquete. | Un ciclo de vida explícito y consultable. | Una fecha de fin no se conoce de antemano, y vencer sin decidir es desviarse en silencio. El hook no lee la matriz: la vigencia tendría que vivir igual en el código del módulo. |
 | O4 | Detectar el origen que cambió | `memorias.py` avisa «graduada y cambiada» si la memoria es posterior al commit de su fila. Un chequeo avisa de una fila editada sin origen nuevo. | Bajo a medio. engram no da fechas (`Doc/diseno.md:970`): ahí queda parcial. | Las reglas nacidas de una memoria (`cerrar memorias`) y el caso real de la fila editada. | Cubre poco del escenario A, porque el código no es origen. Un aviso que se repite cansa si no se puede marcar visto. |
-| O5 | Recalibrar con tiempo | `reglas.py --calibrar` suma `--desde <commit>` y cuenta solo las líneas agregadas desde ahí. Una regla con aciertos en código reciente sale como «posiblemente vieja». A mano o en un ritual, no en cada `doctor`. | Medio: leer `git log` o `blame` por repo. | Las reglas de `chequeo`, con datos del código que el equipo acepta hoy. Une la calibración con D2. | Solo cubre `chequeo` (23 de 256 en el origen). Un acierto puede ser un defecto real. En un corpus grande tarda, y por eso no va en el doctor por defecto. |
-| O6 | Ritual periódico | Una lista por capa: la edad de cada regla, las señales de O4 y O5 y, si los hallazgos citaran el ID, cuántas veces se disputó. El usuario decide mantener o retirar. | Bajo en código, alto en atención. | Las reglas en prosa, que ningún script mide. | Sin señales es releer 250 filas, y se vuelve ceremonia. |
+| O5 | Recalibrar con tiempo | `reglas.py --calibrar` suma `--desde <commit>` y cuenta solo las líneas agregadas desde ahí. Una regla con aciertos en código reciente sale como «posiblemente vieja». A mano o en un ritual, no en cada `doctor`. | Medio: leer `git log` o `blame` por repo. | Las reglas de `chequeo`, con datos del código que el equipo acepta hoy. Une la calibración con D2. | Solo cubre `chequeo` (una minoría de las filas en el origen). Un acierto puede ser un defecto real. En un corpus grande tarda, y por eso no va en el doctor por defecto. |
+| O6 | Ritual periódico | Una lista por capa: la edad de cada regla, las señales de O4 y O5 y, si los hallazgos citaran el ID, cuántas veces se disputó. El usuario decide mantener o retirar. | Bajo en código, alto en atención. | Las reglas en prosa, que ningún script mide. | Sin señales es releer cientos de filas, y se vuelve ceremonia. |
 | O7 | Acotar una regla a código posterior a un commit | La fila o el módulo llevan un `desde`; antes de ese commit la regla no aplica. | Medio, y pide esquema (O3) o lógica en cada módulo. | Que la regla nueva no salte sobre código viejo. | Repite lo que ya hacen las líneas agregadas y `filtrar_preexistentes`. Su parte útil es la de calibrar, que ya está en O5. |
 
 La idea tal como quedó en el roadmap (`odd/roadmap.md:57`) es O1 más el doctor recalibrando. O1 se

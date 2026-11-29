@@ -2595,6 +2595,44 @@ def test_red_lo_que_ya_bloqueaba_o_preguntaba_en_un_subagente_sigue_con_su_mensa
                     assert antes != (0, "", b"") and G.correr(subagente, entorno=entorno, host=host) == antes, (host, principal)
 
 
+def fallas_del_guard(u):
+    return [f.get("tipo") + ": " + f.get("mensaje") for f in G.fallas.leer(u.inst) or [] if f.get("hook") == "guard_comandos"]
+
+
+def test_entrega_una_falla_interna_no_pisa_la_capa_2_y_queda_en_el_rastro():
+    original = G._revisar_los_commits
+
+    def rompe(*args, **kwargs):
+        raise RuntimeError("falla de prueba")
+
+    G._revisar_los_commits = rompe
+    try:
+        with unidad(protegido=True) as u:
+            u.git("add", "a.sql", "nuevo.sql")
+            assert u.pregunta("git commit -m x") == CAPA_2_COMMIT + cita("git commit -m x")
+            assert fallas_del_guard(u) == ["RuntimeError: falla de prueba"] * 3, fallas_del_guard(u)
+        with unidad() as u:
+            u.git("add", "a.sql", "nuevo.sql")
+            u.escribir({"a.sql": "uno\nCAMBIO DESPUES\n"})
+            u.calla("git commit -m x")
+            assert fallas_del_guard(u) == ["RuntimeError: falla de prueba"] * 3, fallas_del_guard(u)
+    finally:
+        G._revisar_los_commits = original
+
+
+def test_red_un_subagente_que_commitea_y_sale_a_la_red_recibe_la_pregunta_del_recibo():
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        u.escribir({"a.sql": "uno\nCAMBIO DESPUES\n"})
+        comando = "git commit -m x && curl -s https://example.invalid/x"
+        del_principal = _pregunta(G.correr(evento(comando, cwd=str(u.app)), entorno=u.entorno))
+        del_subagente = _pregunta(G.correr(revisor(comando, u.app), entorno=u.entorno))
+        assert del_principal.startswith(encabezado_de_la_entrega(u, NO_ES_LO_REVISADO)), del_principal
+        assert del_subagente == del_principal, del_subagente
+        solo_red = _pregunta(G.correr(revisor("curl -s https://example.invalid/x", u.app), entorno=u.entorno))
+        assert solo_red and "sale a la red" in solo_red, solo_red
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

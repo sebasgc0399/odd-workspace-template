@@ -42,11 +42,11 @@ El origen es el plan que aprobó el autor (L1). Cada Spec cita su idea del roadm
 | ID | Specs | Qué | Ruta | Estado | Commit |
 |----|-------|-----|------|--------|--------|
 | T0 | todas | Este documento, su espejo en engram y R25 en el roadmap | inline | hecha | |
-| T1 | S3 | La red de un subagente que no es writer | un writer, en paralelo con T2 (motivo: superficies disjuntas, de varios minutos cada una) | hecha (L4) | |
-| T2 | S1 | Los solapes después de un lote | un writer, en paralelo con T1 | hecha (L3) | |
-| T3 | S2 | Las herramientas que un writer de Pi no declaró | un writer, en paralelo con T1 desde que cerró T2 (superficies disjuntas con T1; comparte `pi.py` y las pruebas del doctor con T4) | hecha (L5) | |
-| T4 | S4 | El writer general | un writer, después de T3 | hecha (L6) | |
-| T5 | S5 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | pendiente | |
+| T1 | S3 | La red de un subagente que no es writer | un writer, en paralelo con T2 (motivo: superficies disjuntas, de varios minutos cada una) | hecha (L4) | `f7e59b4` |
+| T2 | S1 | Los solapes después de un lote | un writer, en paralelo con T1 | hecha (L3) | `f28ee9e` |
+| T3 | S2 | Las herramientas que un writer de Pi no declaró | un writer, en paralelo con T1 desde que cerró T2 (superficies disjuntas con T1; comparte `pi.py` y las pruebas del doctor con T4) | hecha (L5) | `40afd3c` |
+| T4 | S4 | El writer general | un writer, después de T3 | hecha (L6) | `2a6cc46` |
+| T5 | S5 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | en curso (L7) | |
 
 ## Log
 
@@ -111,3 +111,11 @@ El origen es el plan que aprobó el autor (L1). Cada Spec cita su idea del roadm
   - **El orquestador integró el texto de T4 en `Doc/diseno.md`** («Writer general»).
   - **Risk: ítems 2 y 3.** Un bloqueo nuevo de `writer_guard`, y cambian la salida del bootstrap y del doctor y la validación de la config. Lo revisa el verificador.
   - **Scratch del writer:** `%TEMP%\t4-general-rfeoz5` y `%TEMP%\dif-x-1poiyod7`. Van a la limpieza del autor.
+- **L7** (2026-11-29) T5, la versión, inline.
+  - Los commits por unidad, de a uno: T2 con el documento en `f28ee9e`, T1 en `f7e59b4`, T3 en `40afd3c` y T4 en `2a6cc46`. Antes de T4 el orquestador guardó una foto de los archivos de T1 a T3, y así cada commit lleva solo lo suyo. Un reinicio del equipo cortó el primer pre-commit de T4; el índice quedó entero y se relanzó.
+  - **La `0.22.0` publicada se integró** en `fc4f5dc`. Los conflictos fueron cinco: `guard_comandos.py` (quedan las funciones de la `0.22.0` con la firma de `decidir` de la R25 y, al final de `decidir`, primero la pregunta del recibo y después la red), sus pruebas, `Doc/hooks.md`, `Doc/diseno.md` y el roadmap, con los dos lados.
+  - **Lo que pidió el auditor de la `0.22.0`** (engram `odd-ws/auditoria-0-22-0`): W2, una falla interna de la comprobación del recibo se anota en el rastro de fallas y deja en pie la decisión de la Capa 2 (la prueba se vio en RED antes); W3, `Doc/uso.md` dice que en un archivo grande o binario el pre-commit solo busca la clave privada; W1, una línea del costo en el CHANGELOG. W4 ya estaba en `Doc/hooks.md`.
+  - **La costura entre la `0.22.0` y la R25:** una prueba nueva fija que, si un subagente commitea y sale a la red en el mismo comando, gana la pregunta del recibo.
+  - **La `0.23.0`:** el CHANGELOG, la versión en los dos `plugin.json`, en `package.json`, el README y `Doc/`, el roadmap (R25, I29, I37, I48 e I50 hechas; los estudios, decididos) y `huellas.json`, regenerada después del merge, que suma la huella nueva de la plantilla `CLAUDE.md`.
+  - **Los estudios:** el autor dijo «sí a todo» a la página de decisiones y tomó las cuatro decisiones que eran suyas (la sección «Decidido» de la página).
+  - **Sigue:** el verificador independiente sobre toda la rama, después la auditoría, el CI y la página.
