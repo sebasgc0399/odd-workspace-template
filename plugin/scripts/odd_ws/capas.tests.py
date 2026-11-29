@@ -75,6 +75,12 @@ def test_rutas_de_la_convencion():
     assert m().SENALES == ".claude/reglas/senales.py"
 
 
+def test_el_writer_general_es_un_writer_de_la_convencion_con_su_capa_reservada():
+    assert m().CAPA_GENERAL == "general"
+    assert m().WRITER_GENERAL == m().writer(m().CAPA_GENERAL) == ".claude/agents/writer-general.md"
+    assert m().es_writer("writer-%s" % m().CAPA_GENERAL)
+
+
 def test_las_rutas_son_relativas_y_con_barra():
     for ruta in (m().chequeo("x"), m().prueba("x"), m().skill("x"), m().revisor("x"), m().writer("x"), m().agente("x"), m().CRITERIOS_SKILL, m().REVISOR_DISENO,
                  m().CRITERIOS_REFS, m().EVIDENCIA, m().MATRIZ, m().PRIMER_TOQUE, m().ESTADO_WRITERS, m().SENALES):

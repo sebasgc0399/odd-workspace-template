@@ -101,11 +101,11 @@ def test_no_suma_claves_a_la_spec():
 
 def test_por_capa_salen_el_writer_el_revisor_y_la_skill_y_criterios_una_sola_vez():
     generados = archivos(*CAPAS)
-    esperadas = {capas.CRITERIOS_SKILL, capas.REVISOR_DISENO}
+    esperadas = {capas.CRITERIOS_SKILL, capas.REVISOR_DISENO, capas.WRITER_GENERAL}
     for capa in CAPAS:
         esperadas |= {capas.writer(capa), capas.revisor(capa), capas.skill(capa)}
     assert set(generados) == esperadas, sorted(set(generados) ^ esperadas)
-    assert len(generados) == 3 * len(CAPAS) + 2
+    assert len(generados) == 3 * len(CAPAS) + 3
     assert [ruta for ruta, _ in a().generar(spec_de(*CAPAS), HOY)].count(capas.CRITERIOS_SKILL) == 1
     assert [ruta for ruta, _ in a().generar(spec_de(*CAPAS), HOY)].count(capas.REVISOR_DISENO) == 1
 
@@ -122,7 +122,8 @@ def test_las_rutas_son_las_de_capas_y_van_en_orden_de_la_config():
 def test_una_capa_que_no_cumple_writer_re_no_genera_nada_y_las_demas_siguen():
     for invalida in ("SQL", "c_sharp", "-web", "", "a/b", "con espacio"):
         generados = archivos(invalida, "sql")
-        assert set(generados) == {capas.writer("sql"), capas.revisor("sql"), capas.skill("sql"), capas.CRITERIOS_SKILL, capas.REVISOR_DISENO}, (invalida, sorted(generados))
+        assert set(generados) == {capas.writer("sql"), capas.revisor("sql"), capas.skill("sql"), capas.CRITERIOS_SKILL, capas.REVISOR_DISENO,
+                                  capas.WRITER_GENERAL}, (invalida, sorted(generados))
     solo_invalidas = archivos("SQL", "c_sharp")
     assert set(solo_invalidas) == {capas.CRITERIOS_SKILL}, sorted(solo_invalidas)
 
@@ -216,7 +217,7 @@ def test_criterios_trae_los_criterios_transversales_genericos():
 
 def test_ninguna_skill_ni_agente_generado_lleva_paths_disable_hooks_ni_model():
     generados = archivos(*CAPAS)
-    assert len(generados) == 11, sorted(generados)
+    assert len(generados) == 12, sorted(generados)
     for ruta, texto in generados.items():
         for linea in frontmatter(texto)[1:]:
             assert not PROHIBIDAS.match(linea), (ruta, linea)
@@ -383,7 +384,7 @@ def test_cambiar_el_revisor_de_diseno_obliga_a_subir_su_version():
 
 def test_todo_sale_en_lf_sin_bom_con_salto_final_y_sin_marcas_sin_resolver():
     generados = archivos(*CAPAS)
-    assert len(generados) == 11, sorted(generados)
+    assert len(generados) == 12, sorted(generados)
     for ruta, texto in generados.items():
         crudo = texto.encode("utf-8")
         assert not crudo.startswith(b"\xef\xbb\xbf") and b"\r" not in crudo, ruta
@@ -396,7 +397,7 @@ def test_generar_es_pura_y_determinista_y_no_toca_la_spec():
     spec = spec_de("sql", "web")
     copia = json.loads(json.dumps(spec))
     primero = a().generar(spec, HOY)
-    assert len(primero) == 8, primero
+    assert len(primero) == 9, primero
     assert a().generar(spec, HOY) == primero
     assert spec == copia
 
@@ -407,9 +408,9 @@ def test_el_doctor_da_ok_sobre_lo_generado():
         raiz = e.instancia(capas=("sql", "web"))
         volcar(raiz, archivos("sql", "web"))
         resultados = modulo.por_id(modulo.Falso(e.base, cwd=raiz))
-        for id in ("writer-sql", "writer-web", "agentes-skills", "agentes-hooks"):
+        for id in ("writer-sql", "writer-web", "writer-general", "agentes-skills", "agentes-hooks"):
             assert resultados[id].estado == "OK", resultados[id]
-        assert "9 skills precargadas" in resultados["agentes-skills"].detalle, resultados["agentes-skills"].detalle
+        assert "10 skills precargadas" in resultados["agentes-skills"].detalle, resultados["agentes-skills"].detalle
 
 
 def test_control_positivo_el_doctor_si_marca_lo_que_no_debe_pasar():
@@ -468,7 +469,7 @@ def con_hosts(hosts, *nombres):
 
 
 def agentes_de(nombres):
-    return [n for capa in nombres for n in ("writer-%s" % capa, "revisor-%s" % capa)] + ["revisor-diseno"]
+    return [n for capa in nombres for n in ("writer-%s" % capa, "revisor-%s" % capa)] + ["writer-general", "revisor-diseno"]
 
 
 def contenidos(acciones):
@@ -549,7 +550,8 @@ def test_el_toml_lleva_su_version_y_su_huella_en_un_comentario_y_no_como_clave()
     _, por_agente = tomls("sql")
     revisor, diseno = (plantilla_writer.version(plantilla_writer.leer_plantilla(ruta))
                        for ruta in (a().PLANTILLA_REVISOR, a().PLANTILLA_REVISOR_DISENO))
-    versiones = {"writer-sql": plantilla_writer.version(), "revisor-sql": revisor, "revisor-diseno": diseno}
+    versiones = {"writer-sql": plantilla_writer.version(), "revisor-sql": revisor, "revisor-diseno": diseno,
+                 "writer-general": plantilla_writer.version_de(capas.CAPA_GENERAL)}
     assert set(por_agente) == set(versiones), sorted(por_agente)
     for nombre, texto in por_agente.items():
         cabecera = [linea for linea in texto.split("\n") if linea.startswith("#")]
@@ -608,7 +610,7 @@ def test_el_toml_deriva_del_md_con_los_bloques_y_la_description_de_la_instancia(
 
 def test_armar_da_lo_mismo_que_el_generador_de_cada_agente_y_los_nombres_salen_en_el_orden_del_bootstrap():
     assert a().nombres_de_agentes(CAPAS) == agentes_de(CAPAS)
-    assert a().nombres_de_agentes(("sql", "C_Sharp", 3)) == ["writer-sql", "revisor-sql", "revisor-diseno"]
+    assert a().nombres_de_agentes(("sql", "C_Sharp", 3)) == ["writer-sql", "revisor-sql", "writer-general", "revisor-diseno"]
     assert a().nombres_de_agentes(()) == [] and a().nombres_de_agentes(("C_Sharp",)) == []
     propio = re.sub(r"(?m)^description:.*$", 'description: "Mía"', plantilla_writer.generar("sql"), count=1)
     for host in ("claude-code", "codex", "pi"):
@@ -628,7 +630,7 @@ def test_generar_con_codex_es_pura_y_determinista():
     copia = json.loads(json.dumps(spec))
     primero = a().generar(spec, HOY)
     assert a().generar(spec, HOY) == primero and spec == copia
-    assert len(primero) == 8 + 5 + 1, [accion[0] for accion in primero]
+    assert len(primero) == 9 + 6 + 1, [accion[0] for accion in primero]
 
 
 def pi():
@@ -711,12 +713,51 @@ def test_generar_con_pi_es_pura_y_determinista():
     copia = json.loads(json.dumps(spec))
     primero = a().generar(spec, HOY)
     assert a().generar(spec, HOY) == primero and spec == copia
-    assert len(primero) == 8 + 5 + 1 + 5, [accion[0] for accion in primero]
+    assert len(primero) == 9 + 6 + 1 + 6, [accion[0] for accion in primero]
 
 
 def con_perfil(spec, perfil):
     spec["config"]["profile"] = perfil
     return spec
+
+
+def test_en_el_perfil_completo_sale_el_writer_general_una_vez_en_cada_host_y_en_controles_no():
+    general = plantilla_writer.generar(capas.CAPA_GENERAL)
+    regex_de_pi = json.loads(HOOKS_PI.read_text(encoding="utf-8"))["writer"]
+    matcher_de_codex = next(grupo["matcher"] for grupo in json.loads(HOOKS_CODEX.read_text(encoding="utf-8"))["hooks"]["SubagentStop"])
+    for perfil in (None, "completo"):
+        spec = con_hosts(["claude-code", "codex", "pi"], *CAPAS)
+        acciones = a().generar(spec if perfil is None else con_perfil(spec, perfil), HOY)
+        rutas = [accion[0] for accion in acciones]
+        generados = contenidos(acciones)
+        for ruta in (capas.WRITER_GENERAL, capas.agente_codex("writer-general"), capas.agente_pi("writer-general")):
+            assert rutas.count(ruta) == 1, (perfil, ruta, rutas)
+        assert capas.WRITER_GENERAL == capas.writer(capas.CAPA_GENERAL) and generados[capas.WRITER_GENERAL] == general
+        assert rutas.index(capas.WRITER_GENERAL) + 1 == rutas.index(capas.REVISOR_DISENO), rutas
+        assert generados[capas.agente_codex("writer-general")] == codex().toml(plantilla_writer.agente(plantilla_writer.generar(
+            capas.CAPA_GENERAL, host="codex")))
+        assert re.search(matcher_de_codex, tomllib.loads(generados[capas.agente_codex("writer-general")])["name"])
+        de_pi = generados[capas.agente_pi("writer-general")]
+        assert de_pi == pi().md(plantilla_writer.agente(plantilla_writer.generar(capas.CAPA_GENERAL, host="pi")))
+        assert nombre_en(de_pi) == "writer-general" and re.search(regex_de_pi, nombre_en(de_pi)), de_pi[:300]
+        assert "\ntools: read, find, grep, edit, write, bash\n" in de_pi.split("\n---\n", 1)[0] + "\n", de_pi[:400]
+    assert a().nombres_de_agentes(CAPAS)[-2:] == ["writer-general", "revisor-diseno"]
+    assert a().nombres_de_agentes(("C_Sharp",)) == [] and a().nombres_de_agentes(()) == []
+    for host in ("claude-code", "codex", "pi"):
+        assert a().armar("writer-general", None, host) == plantilla_writer.generar(capas.CAPA_GENERAL, host=host)
+    assert [ruta for ruta, _ in a().generar(spec_de("SQL", "c_sharp"), HOY)] == [capas.CRITERIOS_SKILL]
+    for hosts in (None, ["claude-code"], ["codex"], ["pi"], ["claude-code", "codex", "pi"]):
+        spec = con_perfil(spec_de(*CAPAS) if hosts is None else con_hosts(hosts, *CAPAS), "controles")
+        assert not [accion[0] for accion in a().generar(spec, HOY) if "writer-general" in accion[0]], hosts
+
+
+def test_una_capa_general_en_una_spec_sin_validar_no_repite_el_writer_general():
+    spec = con_hosts(["claude-code", "codex", "pi"], "general", "sql")
+    rutas = [accion[0] for accion in a().generar(spec, HOY)]
+    assert len(rutas) == len(set(rutas)), rutas
+    assert contenidos(a().generar(spec, HOY))[capas.WRITER_GENERAL] == plantilla_writer.generar(capas.CAPA_GENERAL)
+    assert capas.skill(capas.CAPA_GENERAL) not in rutas and capas.revisor(capas.CAPA_GENERAL) not in rutas, rutas
+    assert a().nombres_de_agentes(("general", "sql")) == a().nombres_de_agentes(("sql",))
 
 
 def test_en_controles_salen_solo_las_skills_de_capa_y_la_config_de_codex_en_los_tres_hosts():

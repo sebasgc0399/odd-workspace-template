@@ -2265,6 +2265,112 @@ def test_apagado_en_disabled_hooks_deja_pasar_al_writer_sin_fotos_ni_bitacora():
         assert not (raiz / ".claude").exists(), "apagado no toma fotos ni anota la bitácora"
 
 
+DE_CAPA = ((SQL, "sql"), (CS, "web"), (JAVA, "movil"), (TALLER, "sql"))
+SIN_CAPA = (fw(MOVIL / "README.md"), fw(WEB / "appsettings.json"), fw(INST / "notas.md"))
+
+
+def delega_la_edicion(ruta, capa):
+    return ("writer-guard bloqueó la edición: %s es de la capa %s, y writer-general solo escribe los archivos que no son de ninguna "
+            "capa. No lo toques: anótalo en tu bloque `## Resultado`, y el orquestador lo delega a writer-%s.\n" % (ruta, capa, capa))
+
+
+def delega_el_comando(ruta, capa, comando):
+    return ("writer-guard bloqueó el comando: escribe en %s, que es de la capa %s, y writer-general solo escribe los archivos que no "
+            "son de ninguna capa. No lo toques: anótalo en tu bloque `## Resultado`, y el orquestador lo delega a writer-%s.\n"
+            "Comando: «%s»\n" % (ruta, capa, capa, comando))
+
+
+def test_writer_general_no_edita_un_archivo_de_capa_y_dice_a_que_writer_delegarlo_sin_tomar_la_foto():
+    fallos = []
+    for ruta, capa in DE_CAPA:
+        for herramienta in ("Edit", "Write", "MultiEdit"):
+            r = correr(evento_escritura(ruta, herramienta, sesion="sg1", agente="g1", agent_type="writer-general"))
+            esperar(fallos, r == (2, "", delega_la_edicion(ruta, capa).encode("utf-8")), "%s %s: %r" % (herramienta, ruta, r))
+    relativa = os.path.relpath(SQL, str(DB))
+    r = correr(evento_escritura(relativa, sesion="sg1", agente="g1", agent_type="writer-general", cwd=str(DB)))
+    esperar(fallos, r == (2, "", delega_la_edicion(relativa, "sql").encode("utf-8")), "una ruta relativa al cwd: %r" % (r,))
+    esperar(fallos, fotos_de(INST, "sg1", "g1") == [], "un bloqueo no toma la foto: %r" % fotos_de(INST, "sg1", "g1"))
+    comprobar(fallos)
+
+
+def test_writer_general_edita_lo_que_no_es_de_ninguna_capa_y_toma_la_foto_como_cualquier_writer():
+    fallos = []
+    for ruta in SIN_CAPA:
+        for herramienta in ("Edit", "Write"):
+            r = correr(evento_escritura(ruta, herramienta, sesion="sg2", agente="g2", agent_type="writer-general"))
+            esperar(fallos, r == (0, "", b""), "%s %s: %r" % (herramienta, ruta, r))
+    claves = sorted(G.clave_foto(ruta) for ruta in SIN_CAPA)
+    esperar(fallos, [nombre.rsplit(".", 1)[0] for nombre in fotos_de(INST, "sg2", "g2")] == claves, "toma la foto de cada uno")
+    comprobar(fallos)
+
+
+def test_writer_general_no_escribe_por_shell_un_archivo_de_capa_y_dice_a_que_writer_delegarlo():
+    fallos = []
+    notas = fw(INST / "notas.md")
+    casos = [("echo x > %s" % SQL, SQL, "sql", "Bash"), ("sed -i s/a/b/ %s" % CS, CS, "web", "Bash"),
+             ("rm %s" % JAVA, JAVA, "movil", "Bash"), ("cp %s %s" % (notas, TALLER), TALLER, "sql", "Bash"),
+             ("cd %s && echo x > Current/esq.Proc_X.sql" % fw(DB), SQL, "sql", "Bash"),
+             ("Set-Content -Path %s -Value x" % bw(CS), CS, "web", "PowerShell")]
+    for comando, ruta, capa, herramienta in casos:
+        r = correr(evento_bash(comando, agent_type="writer-general", tool_name=herramienta))
+        texto = r[2].decode("utf-8") if isinstance(r[2], bytes) else ""
+        esperar(fallos, r[:2] == (2, "") and texto.startswith("writer-guard bloqueó el comando: escribe en ")
+                and texto.endswith(delega_el_comando(fw(ruta), capa, comando).split(" escribe en ", 1)[1].split(", que es", 1)[1])
+                and fw(texto.split(" escribe en ", 1)[1].split(", que es", 1)[0]).lower() == fw(ruta).lower(),
+                "%s: %r" % (comando, texto))
+    esperar(fallos, correr(evento_bash("echo x > %s" % SQL, agent_type="writer-general")) ==
+            (2, "", delega_el_comando(SQL, "sql", "echo x > %s" % SQL).encode("utf-8")), "el mensaje entero")
+    comprobar(fallos)
+
+
+def test_writer_general_por_shell_sigue_las_reglas_de_todo_writer_fuera_de_las_capas():
+    fallos = []
+    readme = fw(MOVIL / "README.md")
+    for comando in ("echo x > %s" % readme, "git commit -m x", "cd %s && git push -u origin x" % fw(DB)):
+        de_capa, general = correr(evento_bash(comando)), correr(evento_bash(comando, agent_type="writer-general"))
+        esperar(fallos, general == de_capa and general[0] == 2 and b"delega" not in general[2], "igual que un writer de capa: %s" % comando)
+    for comando in ("echo x > %s" % fw(INST / "notas.md"), "git status", "cat %s" % SQL, "python -m pytest"):
+        esperar(fallos, correr(evento_bash(comando, agent_type="writer-general")) == (0, "", b""), "pasa: %s" % comando)
+    comprobar(fallos)
+
+
+def test_writer_general_bloquea_por_shell_lo_mismo_que_un_writer_de_capa_y_solo_cambia_el_mensaje_de_un_archivo_de_capa():
+    fallos = []
+    base = fw(SCRATCH_BASE)
+    raros = ["cd %s/.\\./x && echo x > %s" % (base, fw(os.path.relpath(DB / "x", SCRATCH_BASE.parent / "x"))),
+             "cd $(pwd) && echo x > y", "echo x > $HOME/../equipo/db/z.sql", "bash -c 'echo x > %s'" % SQL]
+    for comando in GIT_BLOQUEA + GIT_PASA + SHELL_BLOQUEA + SHELL_PASA + BUILDS_PASA + raros:
+        de_capa, general = correr(evento_bash(comando)), correr(evento_bash(comando, agent_type="writer-general"))
+        esperar(fallos, general[0] == de_capa[0], "bloquea lo mismo: %s -> %r %r" % (comando, de_capa[:2], general[:2]))
+        if general != de_capa:
+            esperar(fallos, b"delega a writer-" in general[2], "solo cambia para delegar: %s -> %r" % (comando, general))
+    comprobar(fallos)
+
+
+def test_un_writer_de_capa_sigue_igual_ante_los_archivos_de_otra_capa():
+    fallos = []
+    for ruta, _ in DE_CAPA:
+        esperar(fallos, correr(evento_escritura(ruta, sesion="sg3", agente="g3")) == (0, "", b""), "edita como antes: %s" % ruta)
+        r = correr(evento_bash("echo x > %s" % ruta))
+        texto = r[2].decode("utf-8") if isinstance(r[2], bytes) else ""
+        esperar(fallos, r[0] == 2 and texto.startswith("writer-guard bloqueó el comando. redirección (>) a ") and "delega" not in texto,
+                "el shell bloquea como antes: %r" % texto)
+    comprobar(fallos)
+
+
+def test_writer_general_en_codex_un_parche_que_toca_un_archivo_de_capa_se_bloquea_entero_sin_foto_ni_bitacora():
+    notas = INST / "notas-de-codex.md"
+    texto = parche_codex("*** Update File: %s" % notas, "@@", "-x", "+y", "*** Update File: %s" % SQL, "@@", "-x", "+y")
+    salida = correr(evento_parche(texto, INST, sesion="sg4", agente="g4", agent_type="writer-general"), host="codex")
+    motivo = negado_en_codex(salida) or ""
+    assert "es de la capa sql" in motivo and "delega a writer-sql" in motivo and "notas-de-codex" not in motivo, salida
+    assert not Path(G.carpeta_fotos(str(INST), "sg4", "g4")).exists(), "un bloqueo no deja foto ni bitácora"
+    solo_notas = parche_codex("*** Update File: %s" % notas, "@@", "-x", "+y")
+    assert correr(evento_parche(solo_notas, INST, sesion="sg4", agente="g4", agent_type="writer-general"), host="codex") == (0, "", b"")
+    assert bitacora_de(INST, "sg4", "g4") == ([{"tipo": "edicion", "rutas": [os.path.abspath(str(notas))]}], 0), bitacora_de(INST, "sg4", "g4")
+    assert sorted(fotos_de(INST, "sg4", "g4")) == sorted([G.clave_foto(notas) + ".nuevo", convencion.BITACORA]), fotos_de(INST, "sg4", "g4")
+
+
 def test_disabled_hooks_invalido_o_con_otros_hooks_no_apaga_writer_guard():
     with instancia_temporal() as raiz:
         for valor in (["verificar_capa", "guard_comandos", "revisar_turno", "writer_stop"], "writer_guard", ["writer-guard"], [7],

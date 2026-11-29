@@ -510,6 +510,71 @@ def test_config_rota_da_un_solo_item_de_writers_en_falta():
         assert r["writers"].estado == "FALTA" and "layers" in r["writers"].detalle and r["writers"].arreglo is None and r["writers"].ayuda, r
 
 
+FALTA_EL_GENERAL = ("falta .claude/agents/writer-general.md: sin él, los archivos que no son de ninguna capa no se pueden "
+                    "delegar")
+
+
+def plantilla_general_sin_limites():
+    texto = re.sub(r"<!-- instancia:limites -->\n.*?<!-- /instancia:limites -->\n", "", pw().leer_plantilla(pw().RUTA_GENERAL), count=1,
+                   flags=re.S)
+    return re.sub(r"(?m)^odd-ws-plantilla: \d+$", "odd-ws-plantilla: 0", texto, count=1)
+
+
+def test_writer_general_que_falta_es_aviso_y_arreglar_lo_crea_desde_su_plantilla():
+    with Escenario() as e:
+        raiz = e.instancia(json.dumps({"plugin_root": str(e.base / "plugin-instalado")}), capas=("sql", "web"))
+        ctx = Falso(e.base, cwd=raiz)
+        r = por_id(ctx)
+        ids = [i for i in r if i.startswith("writer")]
+        assert ids == ["writer-sql", "writer-web", "writer-general"], ids
+        general = r["writer-general"]
+        assert general.estado == "AVISO" and general.detalle == FALTA_EL_GENERAL and general.arreglo is not None, general
+        codigo, salida = correr([], ctx)
+        assert codigo == 0 and "arreglo: --arreglar writer-general" in salida, salida
+        codigo, salida = correr(["--arreglar", "writer-general"], ctx)
+        assert codigo == 0 and "writer-general: OK" in salida, salida
+        assert writer_de(raiz, "general").read_bytes() == pw().generar("general").encode("utf-8")
+        assert not writer_de(raiz, "sql").exists(), "va de a un writer"
+        r = por_id(ctx)["writer-general"]
+        assert r.estado == "OK" and r.detalle == ".claude/agents/writer-general.md al día (plantilla v1)", r
+
+
+def test_writer_general_atrasado_es_aviso_y_editado_es_falta_sin_arreglo():
+    with Escenario() as e:
+        raiz = e.instancia()
+        ctx = Falso(e.base, cwd=raiz)
+        viejo = re.sub(r"(<!-- instancia:identidad -->\n).*?(<!-- /instancia:identidad -->)",
+                       lambda m: m.group(1) + "Identidad propia.\n" + m.group(2),
+                       pw().generar("general", plantilla=plantilla_general_sin_limites()), count=1, flags=re.S)
+        poner_writer(raiz, "general", viejo)
+        r = por_id(ctx)["writer-general"]
+        assert r.estado == "AVISO" and r.arreglo and r.detalle == (
+            ".claude/agents/writer-general.md está en la plantilla v0 y el plugin trae la v1"), r
+        codigo, salida = correr(["--arreglar", "writer-general"], ctx)
+        nuevo = writer_de(raiz, "general").read_text(encoding="utf-8")
+        assert codigo == 0 and "Identidad propia.\n" in nuevo and "instancia:limites" in nuevo, (salida, nuevo)
+        assert por_id(ctx)["writer-general"].estado == "OK"
+        editado = pw().generar("general").replace("Nunca reviertas", "Revierte si hace falta", 1)
+        ruta = poner_writer(raiz, "general", editado)
+        r = por_id(ctx)["writer-general"]
+        assert r.estado == "FALTA" and "fuera de los bloques" in r.detalle and r.arreglo is None and r.ayuda, r
+        assert correr(["--arreglar", "writer-general"], ctx)[0] == 2 and ruta.read_bytes() == editado.encode("utf-8")
+
+
+def test_writer_general_no_sale_en_controles_ni_con_la_config_rota_y_una_capa_general_rompe_la_config():
+    with Escenario() as e:
+        raiz = e.instancia()
+        config = json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8"))
+        (raiz / "workspace.config.json").write_text(json.dumps({**config, "profile": "controles"}), encoding="utf-8")
+        r = por_id(Falso(e.base, cwd=raiz))
+        assert [i for i in r if i.startswith("writer")] == ["writers"] and r["writers"].estado == "NO APLICA", list(r)
+    with Escenario() as e:
+        raiz = e.instancia(capas=("sql", "general"))
+        r = por_id(Falso(e.base, cwd=raiz))
+        assert [i for i in r if i.startswith("writer")] == ["writers"], list(r)
+        assert r["writers"].estado == "FALTA" and "el nombre «general» está reservado para writer-general" in r["writers"].detalle, r
+
+
 def poner(base, relativa, texto):
     ruta = base / relativa
     ruta.parent.mkdir(parents=True, exist_ok=True)
@@ -978,8 +1043,8 @@ def test_leer_version():
 NUEVOS = ("config", "instancia-hooks", "instancia-eol", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos", "hooks-fallas",
           "plantillas", "desviaciones", "carga-entera")
 CLAVE_PLUGIN = "odd-ws@odd-workspace-template"
-ANTES_EN_INSTANCIA = ["repo-hooks", "lista-negra", "plugin-root", "writer-sql", "paquetes", "agentes-skills", "agentes-hooks", "python",
-                      "git-credenciales", "claude", "marketplace", "gentle-ai", "rdd", "telemetria", "engram", "jq"]
+ANTES_EN_INSTANCIA = ["repo-hooks", "lista-negra", "plugin-root", "writer-sql", "writer-general", "paquetes", "agentes-skills", "agentes-hooks",
+                      "python", "git-credenciales", "claude", "marketplace", "gentle-ai", "rdd", "telemetria", "engram", "jq"]
 
 
 def git_en(raiz, *args):
@@ -1033,7 +1098,7 @@ PLANTILLA, MAQUINA, INSTANCIA = ENCABEZADOS = ("La plantilla (solo en un clon de
 RESUMEN = re.compile(r"\d+ FALTA, \d+ AVISO")
 DE_LA_MAQUINA = ["plugin-root", "python", "git-credenciales", "claude", "marketplace", "gentle-ai", "rdd", "telemetria", "engram", "jq"]
 DE_LA_INSTANCIA = ["config", "instancia-hooks", "instancia-eol", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos", "hooks-fallas",
-                   "plantillas", "desviaciones", "carga-entera", "writer-sql",
+                   "plantillas", "desviaciones", "carga-entera", "writer-sql", "writer-general",
                    "paquetes", "agentes-skills", "agentes-hooks"]
 
 
@@ -3867,7 +3932,7 @@ def test_paquetes_sin_lock_no_aplica_y_va_tras_los_writers():
         raiz = e.instancia(capas=("sql", "web"))
         resultados = d().diagnosticar(Falso(e.base, cwd=raiz))
         ids = [r.id for r in resultados]
-        assert ids[ids.index("writer-web") + 1] == "paquetes", ids
+        assert ids[ids.index("writer-web"):ids.index("writer-web") + 3] == ["writer-web", "writer-general", "paquetes"], ids
         r = next(r for r in resultados if r.id == "paquetes")
         assert r.estado == "NO APLICA" and ".claude/reglas/paquetes.json" in r.detalle and r.arreglo is None and r.comando is None, r
 

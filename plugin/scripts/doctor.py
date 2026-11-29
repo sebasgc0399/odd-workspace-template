@@ -585,13 +585,18 @@ def chequear_writers(ctx):
         declaradas = config_loader.capas(raiz)
     except config_loader.ConfigRota as error:
         return [resultado("writers", FALTA, f"no se pueden revisar los writers: {error}", None, AYUDA_CONFIG)]
-    return [chequear_writer(raiz, capa) for capa in declaradas]
+    import bootstrap_agentes
+
+    general = f"writer-{convencion.CAPA_GENERAL}" in bootstrap_agentes.nombres_de_agentes(declaradas)
+    return [chequear_writer(raiz, capa) for capa in [*declaradas, *([convencion.CAPA_GENERAL] if general else [])]]
 
 
 def chequear_writer(raiz, capa):
     id, ruta = f"writer-{capa}", convencion.writer(capa)
     revision = plantilla_writer.revisar(raiz, capa)
-    actual = plantilla_writer.version()
+    actual = plantilla_writer.version_de(capa)
+    sin_el = ("sin él, los archivos que no son de ninguna capa no se pueden delegar" if capa == convencion.CAPA_GENERAL
+              else f"sin writer, la capa {capa} no se puede delegar")
 
     def arreglo():
         return f"{plantilla_writer.escribir(raiz, capa)} (plantilla v{actual})"
@@ -600,7 +605,7 @@ def chequear_writer(raiz, capa):
         return resultado(id, AVISO, f"la capa «{capa}» no puede tener writer: {id} no cumple {convencion.WRITER_RE.pattern}, "
                                     "y ni el guard ni la compuerta lo reconocerían", None, AYUDA_WRITER_NOMBRE)
     if revision.codigo == "falta":
-        return resultado(id, AVISO, f"falta {ruta}: sin writer, la capa {capa} no se puede delegar", arreglo=arreglo)
+        return resultado(id, AVISO, f"falta {ruta}: {sin_el}", arreglo=arreglo)
     if revision.codigo == "ilegible":
         return resultado(id, FALTA, f"{ruta} no se puede leer como UTF-8", None, AYUDA_WRITER_ILEGIBLE)
     if revision.codigo == "ajeno":

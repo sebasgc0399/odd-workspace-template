@@ -8,6 +8,7 @@ import writer_stop
 from odd_ws import capas, hosts
 
 RUTA = Path(__file__).resolve().parents[1] / "plantillas" / "writer.md"
+RUTA_GENERAL = RUTA.with_name("writer-generico.md")
 ABRE_RE = re.compile(r"<!-- instancia:([a-z][a-z0-9-]*) -->")
 CIERRA_RE = re.compile(r"<!-- /instancia:([a-z][a-z0-9-]*) -->")
 COMENTARIO_RE = re.compile(r"<!--.*-->")
@@ -54,6 +55,14 @@ def _entero(valor):
 def version(plantilla=None):
     texto = leer_plantilla() if plantilla is None else normalizar(plantilla)
     return _entero(_meta(texto.split("\n")).get(CLAVE_VERSION))
+
+
+def ruta_de(capa):
+    return RUTA_GENERAL if capa == capas.CAPA_GENERAL else RUTA
+
+
+def version_de(capa):
+    return version(leer_plantilla(ruta_de(capa)))
 
 
 def _bloques(lineas):
@@ -116,7 +125,7 @@ def textos(host=hosts.FUENTE):
 def generar(capa, actual=None, plantilla=None, host=hosts.FUENTE):
     if not isinstance(capa, str) or not capas.es_writer("writer-%s" % capa):
         raise ValueError("writer-%s no cumple %s" % (capa, capas.WRITER_RE.pattern))
-    base = leer_plantilla() if plantilla is None else plantilla
+    base = leer_plantilla(ruta_de(capa)) if plantilla is None else plantilla
     return armar(capa, base, actual, (("{{resultado}}", writer_stop.PLANTILLA),) + textos(host))
 
 

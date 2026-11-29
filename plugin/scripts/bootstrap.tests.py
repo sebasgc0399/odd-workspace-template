@@ -1954,6 +1954,21 @@ def test_en_una_instancia_que_ya_existe_plantillas_no_cuenta_al_comparar_la_conf
             assert (raiz / "workspace.config.json").read_bytes() == previa, en_la_spec
 
 
+def test_una_capa_llamada_general_se_rechaza_porque_su_writer_seria_el_writer_general():
+    mensaje = ("la config no es válida: layers.general: el nombre «general» está reservado para writer-general, el writer de los "
+               "archivos que no son de ninguna capa; ponle otro nombre a la capa")
+    with Escenario() as e:
+        spec = e.spec()
+        spec["config"]["layers"]["general"] = {"extensions": [".md"], "repos": ["repo-a"], "rule_prefix": "GE"}
+        rechazada(e, spec, mensaje)
+        try:
+            b().validar_spec(spec)
+        except b().SpecInvalida as error:
+            assert str(error) == mensaje, str(error)
+        else:
+            raise AssertionError("validar_spec aceptó una capa general")
+
+
 def con_plantillas(spec, version):
     spec["config"]["plantillas"] = version
     return spec

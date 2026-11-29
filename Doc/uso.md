@@ -11,7 +11,7 @@ Esta guía es para quien ya instaló el plugin y lo usa en su proyecto: los conc
 | Repo de código | Donde vive el código. La instancia no lo contiene: lo referencia por su ruta en `workspace.local.json`. |
 | Capa | Un tipo de código con convenciones propias (por ejemplo `sql` o `web`): sus extensiones, sus repos y su prefijo de reglas. |
 | Paso 0 | Antes de escribir código: para cada pieza nueva, cuál es su hermano vigente (lo que ya resuelve algo parecido) y quién consume cada dato. |
-| Writer | El agente `writer-<capa>`, que escribe los cambios grandes de una capa con archivos autorizados y una compuerta al terminar. |
+| Writer | El agente `writer-<capa>`, que escribe los cambios grandes de una capa con archivos autorizados y una compuerta al terminar. `writer-general` hace lo mismo con los archivos que no son de ninguna capa, y por eso ninguna capa puede llamarse `general`. |
 | Revisores | Los agentes `revisor-<capa>` y `revisor-diseno`, que leen el diff antes del commit. |
 | Recibo | `recibo.json`: ata la revisión al diff exacto que se revisó. Si el diff cambia, el recibo deja de valer. |
 | No-negociables | Las reglas de una capa que Claude tiene que tener cargadas antes de su primera edición en esa capa (el «primer toque»). |
@@ -86,7 +86,7 @@ A tener en cuenta:
 2. **Entender antes de codear.** Si el pedido trae un «X **o** Y», fija con quien lo pide qué casos entran.
 3. **Planear con ODD:** Explorar → Implementar → Revisar, anunciando la etapa.
 4. **Paso 0 de diseño,** escrito en el ticket antes del código.
-5. **Escribir.** Un ajuste mínimo se hace en la sesión; algo más grande en una capa va al agente `writer-<capa>`.
+5. **Escribir.** Un ajuste mínimo se hace en la sesión; algo más grande en una capa va al agente `writer-<capa>`, y en un archivo que no es de ninguna capa, a `writer-general`. Si le pides a `writer-general` un archivo de una capa, el guard se lo frena y le dice a qué `writer-<capa>` va.
 6. **Revisar antes del commit** con `/odd-ws:revisar`.
 7. **Cerrar** con `/odd-ws:cerrar`: gradúa lo aprendido y deja el commit de cierre.
 
@@ -312,7 +312,7 @@ Cómo se escribe un paquete, qué revisa el doctor y por qué funciona así: [Pa
 | `workspace.local.json` | Lo de tu máquina: la ruta de cada repo y `plugin_root`. Va en `.gitignore`, y el bootstrap nunca lo commitea, aunque el `.gitignore` no lo excluya |
 | `CLAUDE.md` | El índice y la metodología de la instancia |
 | `tickets/_plantilla/` | La plantilla de cada ticket, con su `.claude/settings.json` |
-| `.claude/agents/` | `writer-<capa>.md`, `revisor-<capa>.md` y `revisor-diseno.md` |
+| `.claude/agents/` | `writer-<capa>.md`, `revisor-<capa>.md`, `writer-general.md` y `revisor-diseno.md` |
 | `.claude/skills/` | `capa-<capa>/SKILL.md` (las convenciones de cada capa) y `criterios/SKILL.md` |
 | `.claude/reglas/` | `matriz.csv` (solo el encabezado), `evidencia.md`, `verificar_<capa>.py` (vacío) y `verificar_<capa>.tests.py` |
 | `.githooks/pre-commit` | Llama a `pre_commit.py` del plugin: frena un archivo de secretos stageado (`.env`, una clave o un `credentials*.json`, salvo sus variantes de ejemplo) o una clave privada pegada, avisa de las rutas personales sin frenar y corre las pruebas de las reglas de cada capa (`reglas.py --test`) |

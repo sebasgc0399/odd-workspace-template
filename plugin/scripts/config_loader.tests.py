@@ -286,6 +286,29 @@ def test_capas_valida_el_resto_del_esquema():
                 raise AssertionError(f"debia ser rota por {palabra}")
 
 
+CAPA_RESERVADA = ("layers.general: el nombre «general» está reservado para writer-general, el writer de los archivos que no son "
+                  "de ninguna capa; ponle otro nombre a la capa")
+
+
+def test_una_capa_llamada_general_es_rota_porque_su_writer_seria_el_writer_general():
+    config = config_valida()
+    config["layers"]["general"] = {"extensions": [".md"]}
+    with Instancia(config=config) as i:
+        e = m().estado(i.raiz)
+        assert e.tipo == "rota" and e.razon == CAPA_RESERVADA, e
+        try:
+            m().capas(i.raiz)
+        except m().ConfigRota as error:
+            assert str(error) == CAPA_RESERVADA, error
+        else:
+            raise AssertionError("capas() debia dar rota con una capa general")
+    for parecida in ("General", "generales", "general-2", "x-general"):
+        config = config_valida()
+        config["layers"][parecida] = {"extensions": [".md"]}
+        with Instancia(config=config) as i:
+            assert m().estado(i.raiz).tipo == "ok" and parecida in m().capas(i.raiz), parecida
+
+
 def test_glob_el_asterisco_no_cruza_carpetas():
     c = m().coincide
     assert c("a/x.sql", "a/*.sql")

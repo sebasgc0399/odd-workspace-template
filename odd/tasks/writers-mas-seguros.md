@@ -45,7 +45,7 @@ El origen es el plan que aprobó el autor (L1). Cada Spec cita su idea del roadm
 | T1 | S3 | La red de un subagente que no es writer | un writer, en paralelo con T2 (motivo: superficies disjuntas, de varios minutos cada una) | hecha (L4) | |
 | T2 | S1 | Los solapes después de un lote | un writer, en paralelo con T1 | hecha (L3) | |
 | T3 | S2 | Las herramientas que un writer de Pi no declaró | un writer, en paralelo con T1 desde que cerró T2 (superficies disjuntas con T1; comparte `pi.py` y las pruebas del doctor con T4) | hecha (L5) | |
-| T4 | S4 | El writer general | un writer, después de T3 | en curso | |
+| T4 | S4 | El writer general | un writer, después de T3 | hecha (L6) | |
 | T5 | S5 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | pendiente | |
 
 ## Log
@@ -96,3 +96,18 @@ El origen es el plan que aprobó el autor (L1). Cada Spec cita su idea del roadm
   - **Risk: ítems 2 y 3.** Un guard nuevo que falla cerrado en el shim de Pi, y cambia la conducta de un writer de Pi y una línea del doctor. Lo revisa el verificador.
   - **Scratch del writer:** `%TEMP%\tmp.BleL12K6eu`, `%TEMP%\tmp.oCCfPkWVqe` y `%TEMP%\t3-notas` (vacía). Van a la limpieza del autor.
   - **Para los commits por unidad:** antes de lanzar T4, el orquestador guardó en su scratchpad una foto de los archivos cambiados (`r25-foto-antes-de-t4`), así el commit de T3 sale de esa foto y el de T4 del árbol.
+- **L6** (2026-11-28) T4, un writer, desde el árbol con T1 a T3. Cubrió S4.
+  - `writer-general`, con su propia plantilla `writer-generico.md` en la versión 1, así `writer.md` sigue en la v2. Sale por el mismo camino de `plantilla_writer` (el bloque de resultado, los textos de cada host, la huella y la versión), precarga solo `criterios` y tiene su texto de arranque en los tres hosts.
+  - `config_loader` y el bootstrap rechazan una capa `general`. El bootstrap lo crea en el perfil completo, justo antes de `revisor-diseno`, en los tres hosts; en `controles` no sale. El doctor suma el ítem `writer-general`, y en Pi su `.md` pasa el chequeo del shim de T3.
+  - `writer_guard` le frena un Edit, un Write, un parche de Codex o una escritura por shell sobre un archivo de una capa, con «…el orquestador lo delega a writer-<capa>»; un bloqueo no toma foto ni anota la bitácora. `writer_stop` lo trata como a cualquier writer.
+  - **Las pruebas,** cada regla vista en RED y después GREEN, en el entorno normal y con un `GIT_INDEX_FILE` ajeno: `plantilla_writer` 38/38, `bootstrap_agentes` 58/58, `bootstrap` 215/215, `bootstrap_e2e` 29/29, `config_loader` 124/124, `writer_guard` 135/135, `writer_stop` 70/70, `doctor` 254/254, `capas` 17/17, `capacidades` 37/37, los tres hosts, `registro` 8/8 y `pi.test.ts` 87/87. Diez mutantes, atrapados.
+  - **La diferencial contra `0ad6e65` y el árbol de antes de T4:** en el perfil completo, los únicos archivos nuevos son `writer-general` y sus copias de Codex y Pi; `controles`, igual. De 162 casos de `writer_guard`, 147 iguales; los 15 distintos son todos de `writer-general` sobre un archivo de capa.
+  - **Fuera de su superficie:** `bootstrap_cli.tests.py` fija la lista exacta de archivos del bootstrap y fallaba 5 pruebas. El orquestador aplicó el parche que dejó el writer (19/19), y sumó `writer-general` a la skill del doctor.
+  - **Decisiones del writer que se aceptan:**
+    - una instancia con una capa `general` queda con la config rota al actualizar, y `Doc/actualizar.md` dice cómo renombrarla;
+    - `writer-general` va justo antes de `revisor-diseno`;
+    - unas 650 líneas, más que lo previsto: unas 400 son pruebas que fijan las listas de archivos y el orden de los ítems del doctor, más la plantilla de 96 líneas; el código del producto son unas 100.
+  - **Límite conocido, de antes de T4:** en Claude Code, `hooks.json` no le manda `MultiEdit` a `writer_guard`, así que vale para todo writer. Queda como advertencia.
+  - **El orquestador integró el texto de T4 en `Doc/diseno.md`** («Writer general»).
+  - **Risk: ítems 2 y 3.** Un bloqueo nuevo de `writer_guard`, y cambian la salida del bootstrap y del doctor y la validación de la config. Lo revisa el verificador.
+  - **Scratch del writer:** `%TEMP%\t4-general-rfeoz5` y `%TEMP%\dif-x-1poiyod7`. Van a la limpieza del autor.

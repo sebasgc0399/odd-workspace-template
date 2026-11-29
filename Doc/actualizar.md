@@ -93,10 +93,13 @@ En la `0.18.0`:
 En la `0.23.0`:
 
 - **El `CLAUDE.md` de la raíz**: en «Ciclo de un ticket», el final del paso 5. Si lanzas varios writers en paralelo, al terminar el lote corres `writer_stop.py --solapes --desde <hora local del lanzamiento>`, que lista los archivos que tocó más de uno (ver [Varios writers en paralelo](uso.md#varios-writers-en-paralelo)).
+- **El `CLAUDE.md` de la raíz, una línea más en el paso 5**, debajo de la de `--solapes`: «Más que un ajuste mínimo en un archivo que no es de ninguna capa ⇒ el agente `writer-general`».
 
 ## Después de actualizar: regenerar los writers
 
 Corre `/odd-ws:doctor` (en Codex, `$doctor`). Si una versión cambia la plantilla de los writers, cada `writer-<capa>` sale en AVISO, con el motivo «está en la plantilla v1 y el plugin trae la v2» (o las versiones que toquen). Aplica su arreglo, `--arreglar writer-<capa>`. Si usas Codex, `codex-agentes` sale en FALTA porque sus TOML quedaron atrás: aplica también `--arreglar codex-agentes`. Si usas gentle-shell, lo mismo con `pi-agentes`: aplica `--arreglar pi-agentes`. Regenerar conserva la `description` y los bloques `<!-- instancia:... -->` de cada writer.
+
+Desde la `0.23.0`, en el perfil completo el doctor suma el ítem `writer-general`, el writer de los archivos que no son de ninguna capa. Al actualizar sale en AVISO («falta `.claude/agents/writer-general.md`»): aplica `--arreglar writer-general` y, si usas Codex o gentle-shell, después `--arreglar codex-agentes` o `--arreglar pi-agentes`. El nombre `general` quedó reservado para ese writer: si tu config tiene una capa `general`, deja de cargar. Renómbrala en `workspace.config.json` y mueve sus archivos al nombre nuevo (`.claude/skills/capa-general/`, `.claude/agents/writer-general.md` y `revisor-general.md`, `.claude/reglas/verificar_general.py`) antes de pedir el arreglo.
 
 Mientras un writer siga en la plantilla vieja, la compuerta de cierre le pide lo que la plantilla nueva agrega. Por ejemplo, desde la plantilla 2 un writer de la plantilla 1 cierra sin `limites:`, se come el único bloqueo de la compuerta y pasa en el segundo cierre. No se traba, pero cada cierre gasta ese aviso hasta que lo regeneres.
 

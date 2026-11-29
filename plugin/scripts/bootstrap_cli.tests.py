@@ -60,7 +60,7 @@ def archivos_esperados():
     c = capas()
     return [
         "workspace.config.json", "workspace.local.json", ".gitignore",
-        c.writer("capa-a"), c.revisor("capa-a"), c.skill("capa-a"), c.REVISOR_DISENO, c.CRITERIOS_SKILL,
+        c.writer("capa-a"), c.revisor("capa-a"), c.skill("capa-a"), c.WRITER_GENERAL, c.REVISOR_DISENO, c.CRITERIOS_SKILL,
         c.MATRIZ, c.EVIDENCIA, c.chequeo("capa-a"), c.prueba("capa-a"),
         c.INDICE, c.TICKET_PLANTILLA,
         ".githooks/pre-commit", ".gitattributes", ".claude/settings.json", c.TICKET_SETTINGS,
@@ -297,7 +297,8 @@ def test_al_importar_el_modulo_solo_se_registra_config():
 
 def archivos_de_codex():
     c = capas()
-    return [c.agente_codex("writer-capa-a"), c.agente_codex("revisor-capa-a"), c.agente_codex("revisor-diseno"), c.CODEX_CONFIG]
+    return [c.agente_codex("writer-capa-a"), c.agente_codex("revisor-capa-a"), c.agente_codex("writer-general"), c.agente_codex("revisor-diseno"),
+            c.CODEX_CONFIG]
 
 
 def test_b1_sumar_codex_a_una_instancia_existente_no_crea_toml_de_la_plantilla_y_avisa_que_los_deriva_el_doctor():
@@ -317,7 +318,7 @@ def test_b1_sumar_codex_a_una_instancia_existente_no_crea_toml_de_la_plantilla_y
         datos["hosts"] = ["claude-code", "codex"]
         config.write_text(json.dumps(datos, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         spec["config"]["hosts"] = ["claude-code", "codex"]
-        de_agentes = {c.agente_codex(n): c.agente(n) for n in ("writer-capa-a", "revisor-capa-a", "revisor-diseno")}
+        de_agentes = {c.agente_codex(n): c.agente(n) for n in ("writer-capa-a", "revisor-capa-a", "writer-general", "revisor-diseno")}
         antes = sin_git(arbol(e.raiz))
         codigo, salida, errores = cli(e, spec, e.raiz, "--ensayo")
         assert codigo == 0 and errores == "" and sin_git(arbol(e.raiz)) == antes, (codigo, errores)
@@ -326,7 +327,7 @@ def test_b1_sumar_codex_a_una_instancia_existente_no_crea_toml_de_la_plantilla_y
             assert f"no se crearía {toml}: {fuente} ya existe, así que lo deriva de ahí el doctor (doctor --arreglar codex-agentes)" in lineas, lineas
         assert f"crearía {c.CODEX_CONFIG}" in lineas, lineas
         total = len(archivos_esperados())
-        assert lineas[-1] == f"ensayo: 1 se crearían, {total} ya existen, 3 los derivaría el doctor, no se escribió nada", lineas[-1]
+        assert lineas[-1] == f"ensayo: 1 se crearían, {total} ya existen, 4 los derivaría el doctor, no se escribió nada", lineas[-1]
         codigo, salida, errores = cli(e, spec, e.raiz)
         assert codigo == 0 and errores == "", (codigo, errores)
         lineas = salida.splitlines()
@@ -334,7 +335,7 @@ def test_b1_sumar_codex_a_una_instancia_existente_no_crea_toml_de_la_plantilla_y
             assert f"no se creó {toml}: {fuente} ya existía, así que lo deriva de ahí el doctor (doctor --arreglar codex-agentes)" in lineas, lineas
             assert not (e.raiz / toml).exists(), toml
         assert f"creado {c.CODEX_CONFIG}" in lineas and (e.raiz / c.CODEX_CONFIG).is_file(), lineas
-        assert lineas[-1] == f"resumen: 1 creados, {total} ya existían, 3 los deriva el doctor", lineas[-1]
+        assert lineas[-1] == f"resumen: 1 creados, {total} ya existían, 4 los deriva el doctor", lineas[-1]
         assert md.read_bytes() == texto.encode("utf-8")
 
 

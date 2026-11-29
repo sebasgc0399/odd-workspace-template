@@ -28,12 +28,16 @@ def _fecha(hoy):
     raise ValueError("hoy debe ser una fecha o un texto AAAA-MM-DD, no %r" % (hoy,))
 
 
+def _de_capa(capa):
+    return isinstance(capa, str) and capas.es_writer("writer-%s" % capa) and capa != capas.CAPA_GENERAL
+
+
 def _capas_de(spec):
     config = spec.get("config") if isinstance(spec, dict) else None
     declaradas = config.get("layers") if isinstance(config, dict) else None
     if not isinstance(declaradas, dict):
         return []
-    return [capa for capa in declaradas if isinstance(capa, str) and capas.es_writer("writer-%s" % capa)]
+    return [capa for capa in declaradas if _de_capa(capa)]
 
 
 def _hosts_de(spec):
@@ -61,9 +65,9 @@ def generar_revisor_diseno(actual=None, host=hosts.FUENTE):
 
 
 def nombres_de_agentes(declaradas):
-    por_capa = [capa for capa in declaradas if isinstance(capa, str) and capas.es_writer("writer-%s" % capa)]
+    por_capa = [capa for capa in declaradas if _de_capa(capa)]
     nombres = [nombre for capa in por_capa for nombre in ("writer-%s" % capa, "revisor-%s" % capa)]
-    return nombres + ["revisor-diseno"] if por_capa else nombres
+    return nombres + ["writer-%s" % capas.CAPA_GENERAL, "revisor-diseno"] if por_capa else nombres
 
 
 def armar(nombre, actual=None, host=hosts.FUENTE):
@@ -100,6 +104,7 @@ def generar(spec, hoy=None):
             acciones.append((capas.revisor(capa), generar_revisor(capa)))
         acciones.append((capas.skill(capa), _sustituir(PLANTILLA_CAPA, capa, fecha)))
     if completo and por_capa:
+        acciones.append((capas.WRITER_GENERAL, plantilla_writer.generar(capas.CAPA_GENERAL)))
         acciones.append((capas.REVISOR_DISENO, generar_revisor_diseno()))
     if completo:
         acciones.append((capas.CRITERIOS_SKILL, _sustituir(PLANTILLA_CRITERIOS, "", fecha)))

@@ -1403,6 +1403,35 @@ def _mensaje(motivo, comando):
     return "writer-guard bloqueó el comando. %s Para cambiar código usa Edit o Write." % que + _cita(comando)
 
 
+def _delega(capa):
+    return ("la capa %s, y writer-general solo escribe los archivos que no son de ninguna capa. No lo toques: anótalo en tu bloque "
+            "`## Resultado`, y el orquestador lo delega a writer-%s." % (capa, capa))
+
+
+def _de_una_capa(rutas, cwd, config):
+    for ruta in rutas:
+        capa = config_loader.clasificar(_resuelta(ruta, cwd), config)
+        if capa is not None:
+            return ruta, capa[0]
+    return None
+
+
+def _edicion_de_una_capa(evento, config):
+    hallada = _de_una_capa(evento.rutas, evento.cwd, config)
+    if hallada is None:
+        return None
+    ruta, capa = hallada
+    return Bloquear("writer-guard bloqueó la edición: %s es de %s" % (ruta, _delega(capa)))
+
+
+def _comando_de_una_capa(comando, cwd, config, dialecto):
+    hallada = _de_una_capa(destinos(comando, cwd, dialecto), cwd, config)
+    if hallada is None:
+        return None
+    ruta, capa = hallada
+    return Bloquear("writer-guard bloqueó el comando: escribe en %s, que es de %s" % (ruta, _delega(capa)) + _cita(comando))
+
+
 def carpeta_fotos(raiz, sesion, agente):
     return os.path.join(raiz, convencion.ESTADO_WRITERS, sesion, agente + ".fotos")
 
@@ -1502,7 +1531,11 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, bitacora=False):
         estado = config_loader.estado(raiz)
         if estado.tipo != "ok" or config_loader.hook_apagado(estado.raiz, "writer_guard"):
             return Permitir()
+        general = evento.agente == "writer-%s" % convencion.CAPA_GENERAL
         if evento.tipo == "edicion":
+            ajena = _edicion_de_una_capa(evento, estado.config) if general else None
+            if ajena is not None:
+                return ajena
             if bitacora and evento.rutas:
                 anotar(evento, estado.config["raiz"])
             return por_ruta(evento, lambda una: _foto(una, estado.config["raiz"]))
@@ -1512,6 +1545,10 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, bitacora=False):
         cwd = evento.cwd
         decision = None
         try:
+            if general:
+                decision = _comando_de_una_capa(comando, cwd if isinstance(cwd, str) else None, estado.config, evento.dialecto)
+            if decision is not None:
+                return decision
             motivo = analizar(comando, cwd if isinstance(cwd, str) else None, Zonas(estado.config), evento.dialecto)
             decision = Bloquear(_mensaje(motivo, comando)) if motivo else Permitir()
         finally:

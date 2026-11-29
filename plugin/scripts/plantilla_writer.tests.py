@@ -30,7 +30,14 @@ GOLDEN_DEL_WRITER = {
     "capa-larga-con-guiones": "8911d572eb4190bfa75b82cdb25d225bee7f8313dbddd189b4427af58819c7f6",
 }
 DESCRIPCION_RARA = 'Capa "rara": C:\\ruta\\x, # no es comentario, ## Verification y ñ al final'
-PLANTILLAS_DE_AGENTES = ("writer.md", "revisor.md", "revisor-diseno.md")
+PLANTILLAS_DE_AGENTES = ("writer.md", "revisor.md", "revisor-diseno.md", "writer-generico.md")
+HUELLAS_DEL_GENERAL_POR_VERSION = {1: "7642e3a60eea2880644733097ef3ddf333a91cd9c17ab62ef5a44903e374e92b"}
+TEXTOS_DEL_GENERAL_POR_HOST = {
+    "claude-code": ("Edit o Write", "CENTINELA criterios", "con Read", "del transcript", "por Bash", "ya están en tu contexto"),
+    "codex": ("`apply_patch`", "con la herramienta de shell", "de la bitácora que anota el guard", "por la shell",
+              "están en la skill que leíste al arrancar"),
+    "pi": ("`edit` o `write`", "con `read`", "de la bitácora que anota el guard", "por `bash`", "están en la skill que leíste al arrancar"),
+}
 MARCADOR_DE_HOST = re.compile(r"\{\{host:[a-z][a-z0-9-]*\}\}")
 FRASES_DE_CLAUDE_CODE = ("Edit o Write", "con Read", "Read, Glob o Grep", "Tus herramientas son Read", "transcript",
                          "Tu contexto trae precargada", "el Glob o el Grep", "ya están en tu contexto", "por Bash",
@@ -489,6 +496,95 @@ def test_agente_lee_lo_que_declara_el_md_armado():
 def test_agente_sin_lo_que_el_frontmatter_no_declara():
     agente = p().agente("---\nname: otro\n---\nTexto.\n")
     assert agente == p().Agente(nombre="otro", descripcion=None, herramientas=(), skills=(), version=None, instrucciones="Texto.")
+
+
+def test_el_writer_general_sale_de_su_plantilla_en_cada_host_con_el_cierre_de_la_compuerta_y_los_textos_del_host():
+    for host, frases in TEXTOS_DEL_GENERAL_POR_HOST.items():
+        generado = p().generar(convencion.CAPA_GENERAL, host=host)
+        cabecera = frontmatter(generado).splitlines()
+        assert "name: writer-general" in cabecera and "odd-ws-plantilla: 1" in cabecera, (host, cabecera)
+        assert "odd-ws-hash: %s" % p().huella(generado) in cabecera, host
+        assert "{{" not in generado and "}}" not in generado, (host, re.findall(r"\{\{[^}]*\}\}", generado))
+        assert writer_stop.PLANTILLA in generado, host
+        assert verificar_capa.skills_del_frontmatter(generado) == ["criterios"], host
+        assert "capa-general" not in generado and "writer-<capa>" in generado, host
+        agente = p().agente(generado)
+        assert agente.nombre == "writer-general" and agente.herramientas == ("Read", "Glob", "Grep", "Edit", "Write", "Bash"), agente
+        for frase in frases:
+            assert frase in generado, (host, frase)
+        for otro, ajenas in TEXTOS_DEL_GENERAL_POR_HOST.items():
+            for frase in ajenas if otro != host else ():
+                assert frase not in generado or frase in frases, (host, otro, frase)
+    texto = (PLUGIN / "plantillas" / "writer-generico.md").read_text(encoding="utf-8")
+    assert "{{resultado}}" in texto and "estado: ok | partial | blocked" not in texto, "sin copia del cierre: una sola fuente"
+
+
+def test_el_writer_general_conserva_lo_de_la_instancia_y_su_version_es_la_de_su_plantilla():
+    generado = p().generar(convencion.CAPA_GENERAL)
+    assert bloque(generado, "limites") == "" and bloque(generado, "verificacion") == ""
+    propio = con_bloque(con_descripcion(generado, '"Mía: # propia"'), "verificacion", "- `npm run lint`\n")
+    for host in TEXTOS_DEL_GENERAL_POR_HOST:
+        derivado = p().generar(convencion.CAPA_GENERAL, propio, host=host)
+        assert bloque(derivado, "verificacion") == "- `npm run lint`\n" and descripcion(derivado)[1] == "Mía: # propia", host
+    assert p().generar(convencion.CAPA_GENERAL, p().generar(convencion.CAPA_GENERAL, propio)) == p().generar(convencion.CAPA_GENERAL, propio)
+    assert p().version_de(convencion.CAPA_GENERAL) == 1 and p().version_de("sql") == p().version() == 2
+    with Instancia() as i:
+        assert p().revisar(i.raiz, convencion.CAPA_GENERAL).codigo == "falta"
+        ruta = p().escribir(i.raiz, convencion.CAPA_GENERAL)
+        assert ruta == i.raiz / convencion.WRITER_GENERAL and ruta.read_bytes() == generado.encode("utf-8")
+        assert p().revisar(i.raiz, convencion.CAPA_GENERAL) == p().Revision("ok", 1)
+        i.poner(convencion.CAPA_GENERAL, generado.replace("Nunca reviertas", "Revierte", 1))
+        assert p().revisar(i.raiz, convencion.CAPA_GENERAL).codigo == "editado"
+        i.poner(convencion.CAPA_GENERAL, p().generar("general", plantilla=plantilla_vieja()))
+        assert p().revisar(i.raiz, convencion.CAPA_GENERAL) == p().Revision("atrasado", 0)
+        p().escribir(i.raiz, convencion.CAPA_GENERAL)
+        assert p().revisar(i.raiz, convencion.CAPA_GENERAL) == p().Revision("ok", 1)
+
+
+def test_cambiar_el_writer_general_obliga_a_subir_su_version():
+    version = p().version_de(convencion.CAPA_GENERAL)
+    huella = sha(p().generar(convencion.CAPA_GENERAL))
+    if version not in HUELLAS_DEL_GENERAL_POR_VERSION:
+        raise AssertionError("anota %d: %r en HUELLAS_DEL_GENERAL_POR_VERSION" % (version, huella))
+    assert HUELLAS_DEL_GENERAL_POR_VERSION[version] == huella, (
+        "lo generado cambió: sube odd-ws-plantilla en plugin/plantillas/writer-generico.md y anota %d: %r en "
+        "HUELLAS_DEL_GENERAL_POR_VERSION" % (version + 1, huella))
+
+
+def test_la_compuerta_de_cierre_frena_al_writer_general_como_a_un_writer_de_capa():
+    with Instancia() as i:
+        config = {"schema_version": 1, "repos": {}, "layers": {"sql": {"extensions": [".sql"]}}}
+        (i.raiz / "workspace.config.json").write_text(json.dumps(config), encoding="utf-8")
+        notas = i.raiz / "notas.md"
+        notas.write_text("x\n", encoding="utf-8")
+        trans = i.raiz / "agent.jsonl"
+        uso = {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t", "name": "Edit", "input": {"file_path": str(notas)}}]}}
+        trans.write_text(json.dumps({"type": "user", "message": {"role": "user", "content": "x"}}) + "\n" + json.dumps(uso) + "\n",
+                         encoding="utf-8")
+
+        def cierre(agente, id_agente, mensaje="Listo, sin el bloque."):
+            evento = {"hook_event_name": "SubagentStop", "session_id": "s1", "agent_id": id_agente, "agent_type": agente,
+                      "agent_transcript_path": str(trans), "last_assistant_message": mensaje, "stop_hook_active": False,
+                      "cwd": str(i.raiz)}
+            return writer_stop.correr(json.dumps(evento), raiz=str(i.raiz))
+
+        general, de_capa = cierre("writer-general", "g1"), cierre("writer-sql", "w1")
+        assert general[0] == 0 and json.loads(general[1])["decision"] == "block", general
+        assert general == de_capa, (general, de_capa)
+        assert "## Resultado" in json.loads(general[1])["reason"], general
+        estado = json.loads((i.raiz / convencion.ESTADO_WRITERS / "s1" / "g1.json").read_text(encoding="utf-8"))
+        assert estado["agent_type"] == "writer-general" and estado["archivos"] == [str(notas)], estado
+        assert cierre("revisor-general", "r1") == (0, "", b""), "un agente que no es writer no pasa por la compuerta"
+
+
+def test_los_writers_de_capa_siguen_en_la_v2_de_writer_md_byte_a_byte_en_cada_host():
+    assert p().version() == 2 and p().RUTA.name == "writer.md"
+    for capa, esperado in GOLDEN_DEL_WRITER.items():
+        assert sha(p().generar(capa)) == esperado, capa
+        for host in TEXTOS_DEL_GENERAL_POR_HOST:
+            assert "odd-ws-plantilla: 2" in frontmatter(p().generar(capa, host=host)).splitlines(), (capa, host)
+            assert "capa-%s" % capa in p().generar(capa, host=host), (capa, host)
 
 
 def main():

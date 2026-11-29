@@ -120,6 +120,11 @@ TEXTOS = {
         "y lee entero el `SKILL.md` de cada una con `read` (`.claude/skills/<skill>/SKILL.md`, desde la raíz de la\n"
         "instancia: la carpeta que tiene `workspace.config.json`). Si alguno no está en el disco, no escribes\n"
         "código: cierras con `estado: blocked` y `regla: falta la skill <skill>`."),
+    "{{host:arranque-writer-general}}": (
+        "La skill `criterios` no viene precargada en tu contexto: antes de escribir, abre y lee entero\n"
+        "`.claude/skills/criterios/SKILL.md` con `read`, desde la raíz de la instancia (la carpeta que tiene\n"
+        "`workspace.config.json`). Si no está en el disco, no escribes código: cierras con `estado: blocked` y\n"
+        "`regla: falta la skill criterios`."),
     "{{host:arranque-revisor}}": (
         "Las skills `criterios` y `capa-{{capa}}` no vienen precargadas en tu contexto: antes de revisar, abre\n"
         "y lee entero el `SKILL.md` de cada una con `read` (`.claude/skills/<skill>/SKILL.md`, desde la raíz de la\n"

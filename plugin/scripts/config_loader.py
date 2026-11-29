@@ -6,6 +6,7 @@ from collections import namedtuple
 from functools import lru_cache
 from pathlib import Path
 
+from odd_ws import capas as convencion
 from odd_ws import hosts as registro_de_hosts
 from odd_ws import rutas
 
@@ -228,6 +229,9 @@ def _capas(config, repos, molde):
     if not isinstance(capas, dict) or not capas:
         raise ConfigRota("layers debe declarar al menos una capa")
     for nombre, capa in capas.items():
+        if nombre == convencion.CAPA_GENERAL:
+            raise ConfigRota(f"layers.{nombre}: el nombre «{nombre}» está reservado para writer-{nombre}, el writer de los archivos que "
+                             "no son de ninguna capa; ponle otro nombre a la capa")
         if not isinstance(capa, dict):
             raise ConfigRota(f"layers.{nombre} debe ser un objeto")
         extensiones = capa.get("extensions")
