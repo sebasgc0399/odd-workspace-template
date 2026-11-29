@@ -1230,6 +1230,154 @@ def test_una_falla_que_se_traga_correr_queda_anotada_sin_el_payload():
         assert [anotada[k] for k in ("hook", "evento", "tipo", "mensaje")] == ["writer_stop", "SubagentStop", "RuntimeError", "se rompió"]
 
 
+def solapes(cwd, *args):
+    env = _entorno_sin_git()
+    env.pop("CLAUDE_PROJECT_DIR", None)
+    r = subprocess.run([sys.executable, str(_RUTA), "--solapes", *args], stdin=subprocess.DEVNULL, capture_output=True, env=env,
+                       cwd=str(cwd), timeout=120, text=True, encoding="utf-8")
+    return r.returncode, r.stdout, r.stderr
+
+
+def sidecar(inst, sesion, agente, archivos=(), escritos=(), momento="2026-11-28T10:00:00", writer="writer-web"):
+    datos = W._estado_parcial(FinSubagente(agente=writer, id_agente=agente, sesion=sesion), sesion, agente,
+                              [str(a) for a in archivos], False, [])
+    datos.update({"escritos_por_bash": [str(e) for e in escritos], "momento": momento})
+    W._escribir_estado(str(inst), sesion, agente, datos)
+
+
+def codigo_fuente(base, *rutas):
+    archivos = []
+    for rel in rutas:
+        archivos.append(escribir(base, rel, "x\n"))
+    return archivos
+
+
+def test_solapes_lista_el_archivo_que_tocaron_dos_writers_de_una_sesion_de_claude_code():
+    with temporal() as base:
+        repo, archivo, inst = escenario(base, nuevo_texto="a\nB\nc\nlimpio\n")
+        otro = escribir(repo, "Core/A/Otro.cs", "uno\n")
+        t1 = transcript(base, [("Edit", {"file_path": str(archivo)})], nombre="agent-1.jsonl")
+        t2 = transcript(base, [("Edit", {"file_path": str(archivo)}), ("Write", {"file_path": str(otro)})], nombre="agent-2.jsonl")
+        assert correr(evento(t1, resultado("ok"), agente="w1"), inst) == SILENCIO
+        assert correr(evento(t2, resultado("ok"), agente="w2", agent_type="writer-api"), inst) == SILENCIO
+        codigo, salida, error = solapes(inst)
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        assert "\n- %s\n" % os.path.realpath(archivo) in salida, salida
+        assert re.search(r"\n  - writer-web w1, \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\n", salida), salida
+        assert re.search(r"\n  - writer-api w2, \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\n|$)", salida), salida
+        assert "Otro.cs" not in salida, "lo que tocó uno solo no es un solape: %s" % salida
+        assert estado_escrito(inst, agente="w1")["archivos"] == [str(archivo)], "el modo --solapes no cambia los archivos de estado"
+
+
+def test_solapes_junta_writers_de_pi_de_sesiones_distintas_dentro_de_la_ventana():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        a, b = codigo_fuente(base, "repo/src/a.py", "repo/src/b.py")
+        (base / "repo" / "src" / "sub").mkdir()
+        sidecar(inst, "pi-sesion-1", "w1", [base / "repo" / "src" / "sub" / ".." / "a.py"], momento="2026-11-28T10:00:00")
+        sidecar(inst, "pi-sesion-2", "w2", escritos=[a], momento="2026-11-28T10:20:00", writer="writer-sql")
+        sidecar(inst, "pi-sesion-3", "w3", [b], momento="2026-11-28T10:10:00")
+        codigo, salida, error = solapes(inst, "--desde", "2026-11-28T09:55")
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        assert "\n- %s\n" % os.path.realpath(a) in salida and "b.py" not in salida, salida
+        assert "\n  - writer-web w1, 2026-11-28T10:00:00\n  - writer-sql w2, 2026-11-28T10:20:00" in salida, salida
+        assert "3 writers leídos desde 2026-11-28T09:55:00" in salida, salida
+
+
+def test_solapes_desde_deja_fuera_al_writer_mas_viejo():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        [a] = codigo_fuente(base, "repo/a.py")
+        sidecar(inst, "s1", "viejo", [a], momento="2026-11-28T09:00:00")
+        sidecar(inst, "s2", "nuevo", [a], momento="2026-11-28T10:00:00")
+        assert solapes(inst)[0] == 1, "control: sin --desde son un solape"
+        codigo, salida, error = solapes(inst, "--desde", "2026-11-28T09:30:00")
+        assert (codigo, error) == (0, "") and "viejo" not in salida, (codigo, salida, error)
+        assert "ningún archivo lo tocó más de un writer (1 writer leído desde 2026-11-28T09:30:00)" in salida, salida
+        assert solapes(inst, "--desde", "2026-11-28T09:00:00")[0] == 1, "--desde incluye el segundo exacto"
+
+
+def test_solapes_sesion_lee_solo_la_carpeta_de_esa_sesion():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        [a] = codigo_fuente(base, "repo/a.py")
+        sidecar(inst, "s1", "w1", [a])
+        sidecar(inst, "s2", "w2", [a])
+        sidecar(inst, "s2", "w3", [a])
+        codigo, salida, error = solapes(inst, "--sesion", "s1")
+        assert (codigo, error) == (0, "") and "(1 writer leído)" in salida, (codigo, salida, error)
+        codigo, salida, error = solapes(inst, "--sesion", "s2")
+        assert codigo == 1 and "w2" in salida and "w3" in salida and "w1" not in salida, (codigo, salida, error)
+
+
+def test_solapes_la_misma_ruta_relativa_en_dos_worktrees_no_es_un_solape():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        uno, dos = codigo_fuente(base, "wt-1/src/a.py", "wt-2/src/a.py")
+        codigo_fuente(inst, "src/a.py")
+        sidecar(inst, "s1", "w1", [uno], escritos=["src/a.py"])
+        sidecar(inst, "s1", "w2", [dos], escritos=["src/a.py"])
+        codigo, salida, error = solapes(inst)
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert "ningún archivo lo tocó más de un writer (2 writers leídos)" in salida, salida
+        assert "\nSin comparar" in salida and "- writer-web w1, 2026-11-28T10:00:00: src/a.py" in salida, salida
+
+
+def test_solapes_un_writer_con_fotos_y_sin_archivo_de_estado_sale_sin_datos():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        [a] = codigo_fuente(base, "repo/a.py")
+        sidecar(inst, "s1", "w1", [a])
+        writers = inst / convencion.ESTADO_WRITERS
+        (writers / "s1" / "w1.fotos").mkdir()
+        (writers / "s1" / "cortado.fotos").mkdir()
+        (writers / "s2" / "otro.fotos").mkdir(parents=True)
+        codigo, salida, error = solapes(inst)
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        sin_datos = salida.split("\nSin datos", 1)[1] if "\nSin datos" in salida else ""
+        assert "- s1/cortado (sin archivo de estado)" in sin_datos and "- s2/otro (sin archivo de estado)" in sin_datos, salida
+        assert "w1" not in sin_datos, "con archivo de estado no es «sin datos», aunque queden sus fotos: %s" % salida
+        codigo, salida, error = solapes(inst, "--desde", "2999-01-01")
+        assert codigo == 0 and "Sin datos" not in salida, "unas fotos de antes de --desde no salen: %s" % salida
+
+
+def test_solapes_sin_solapes_lo_dice_y_sale_con_0():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        codigo, salida, error = solapes(inst)
+        assert (codigo, salida, error) == (0, "writer_stop --solapes: ningún archivo lo tocó más de un writer (0 writers leídos).\n", "")
+        a, b = codigo_fuente(base, "repo/a.py", "repo/b.py")
+        sidecar(inst, "s1", "w1", [a])
+        sidecar(inst, "s1", "w2", [b], escritos=[b])
+        codigo, salida, error = solapes(inst)
+        assert (codigo, salida, error) == (0, "writer_stop --solapes: ningún archivo lo tocó más de un writer (2 writers leídos).\n", "")
+
+
+def test_solapes_un_desde_invalido_es_un_error_de_uso_y_sale_con_2():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        for args in (("--desde", "ayer"), ("--desde", "2026-13-01"), ("--desde",)):
+            codigo, salida, error = solapes(inst, *args)
+            assert codigo == 2 and salida == "" and "--desde" in error, (args, codigo, salida, error)
+        for args in (("--sesion", "../otra"), ("--plazo", "5"), ("--raiz", str(base))):
+            codigo, salida, error = solapes(inst, *args)
+            assert codigo == 2 and salida == "" and error, (args, codigo, salida, error)
+        codigo, salida, error = solapes(base)
+        assert codigo == 2 and salida == "" and "workspace.config.json" in error, (codigo, salida, error)
+
+
+def test_solapes_el_modo_hook_sigue_leyendo_stdin_con_su_salida_de_antes():
+    with temporal() as base:
+        repo, archivo, inst = escenario(base)
+        t = transcript(base, [("Edit", {"file_path": str(archivo)})])
+        for args in (("--plazo", "50"), ("--plazo", "50", "--host", "claude-code")):
+            r = hook(json.dumps(evento(t, "sin formato")).encode("utf-8"), inst, args)
+            razon = bloqueo(r.stdout.decode("ascii")) or ""
+            assert r.returncode == 0 and r.stderr == b"", (args, r)
+            assert razon.startswith("writer-stop: todavía no puedes cerrar.") and "T-02" in razon and razon.endswith(W.PLANTILLA), razon
+            assert estado_escrito(inst)["archivos"] == [str(archivo)], args
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

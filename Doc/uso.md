@@ -96,6 +96,19 @@ cd tickets/T-123-mi-cambio
 claude --add-dir D:/code/mi-repo
 ```
 
+### Varios writers en paralelo
+
+Al terminar un lote de writers en paralelo, `writer_stop.py --solapes` lista los archivos que tocó más de uno, para revisarlos antes del commit. Córrelo desde la raíz de la instancia, o pásala con `--raiz`:
+
+```text
+python3 "<plugin_root>/scripts/writer_stop.py" --solapes --desde 2026-11-28T14:30
+```
+
+- **Lo que lee.** Los archivos de estado que la compuerta deja por cada writer en `.claude/estado/writers/<sesión>/<agente>.json`, sin cambiarlos, de todas las sesiones: en Pi, cada writer tiene la suya. `--desde` deja solo los writers que cerraron desde esa hora local, la misma de su campo `momento`, y `--sesion <S>` lee solo la carpeta de esa sesión.
+- **Cómo compara.** Cada archivo, por su ruta real, sobre `archivos` y `escritos_por_bash`: la misma ruta relativa en dos worktrees no es un solape. Lo que un comando de shell escribió con una ruta relativa sale aparte, como «sin comparar», porque el archivo de estado no guarda la carpeta donde corrió.
+- **«Sin datos».** Un writer que dejó su carpeta de fotos sin archivo de estado (se cortó o sigue trabajando) sale así, y también un archivo de estado ilegible: revisa a mano lo que tocó.
+- **La salida.** Por cada archivo con solape, sus writers con `agent_type`, `agent_id` y `momento`; sin solapes, lo dice. Sale con 0 sin solapes, con 1 si hay alguno y con 2 por un error de uso o de entorno, como una fecha que no es ISO 8601 o una carpeta que no es una instancia.
+
 ## Skills
 
 | Comando | Cuándo | Dónde | Quién la dispara |

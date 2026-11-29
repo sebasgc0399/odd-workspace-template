@@ -2,6 +2,8 @@ import sys
 
 sys.dont_write_bytecode = True
 
+import argparse
+import datetime
 import json
 import os
 import re
@@ -9,6 +11,7 @@ import shutil
 import subprocess
 import time
 import unicodedata
+from collections import namedtuple
 
 import config_loader
 from odd_ws import calibracion
@@ -21,6 +24,7 @@ from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, correr_
 from odd_ws.eventos import FinSubagente, Permitir, Seguir
 
 EMITE = {FIN_SUBAGENTE: (Seguir,)}
+MOMENTO = "%Y-%m-%dT%H:%M:%S"
 ESTADOS = ("ok", "partial", "blocked")
 CAMPOS = ("estado", "regla", "intento", "presupuesto", "reales", "arbol", "verificacion", "limites")
 LISTAS = ("verificacion", "limites")
@@ -284,7 +288,7 @@ def _estado_parcial(evento, sesion, agente, archivos, activo, internos):
         "session_id": sesion, "agent_id": agente, "agent_type": evento.agente,
         "stop_hook_active": activo, "archivos": archivos, "escritos_por_bash": [], "numstat": [], "bloqueos": [], "avisos": [],
         "formato_ok": None, "formato_errores": [], "resultado": {}, "errores_internos": internos,
-        "momento": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "momento": time.strftime(MOMENTO),
     }
 
 
@@ -334,7 +338,7 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
         "bloqueos": [{k: v for k, v in b.items() if k != "texto"} for b in bloqueos],
         "avisos": [{k: v for k, v in a.items() if k != "texto"} for a in avisos],
         "formato_ok": not errores, "formato_errores": errores, "resultado": campos,
-        "momento": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "momento": time.strftime(MOMENTO),
     })
     _escribir_estado(raiz, sesion, agente, datos)
     if activo or etapa_rota or not (bloqueos or errores):
@@ -351,7 +355,199 @@ def correr(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
         return SILENCIO
 
 
+SOLAPES = "--solapes"
+SIN_ESTADO = "sin archivo de estado"
+ESTADO_ILEGIBLE = "archivo de estado ilegible"
+DESCRIPCION_SOLAPES = ("Con --solapes, después de un lote de writers en paralelo, lista los archivos que tocó más de uno. Lee sin cambiarlos "
+                       "los archivos de estado %s/<sesión>/<agente>.json de todas las sesiones (o solo de --sesion) y compara sus "
+                       "«archivos» y «escritos_por_bash» por su ruta real. Un writer que dejó su carpeta de fotos sin archivo de estado "
+                       "sale como «sin datos». Sin --solapes, writer_stop.py es el hook de cierre de los writers y lee el evento de "
+                       "stdin." % convencion.ESTADO_WRITERS)
+CODIGOS_SOLAPES = "Sale con 0 si ningún archivo lo tocó más de un writer, con 1 si hay solapes y con 2 por un error de uso o de entorno."
+
+Leido = namedtuple("Leido", "sesion agente tipo momento cuando rutas")
+
+
+class ErrorDeEntorno(Exception):
+    pass
+
+
+def _desde(texto):
+    valor = texto.strip()
+    if valor[-1:] in ("Z", "z"):
+        valor = valor[:-1] + "+00:00"
+    try:
+        cuando = datetime.datetime.fromisoformat(valor)
+    except ValueError:
+        raise argparse.ArgumentTypeError("no es una fecha ISO 8601 (por ejemplo, 2026-11-28T14:30): %r" % texto)
+    return cuando.astimezone().replace(tzinfo=None) if cuando.tzinfo else cuando
+
+
+def _sesion(texto):
+    if not id_valido(texto):
+        raise argparse.ArgumentTypeError("no es el id de una sesión (letras, números, _ y -): %r" % texto)
+    return texto
+
+
+def _momento(valor):
+    try:
+        return datetime.datetime.strptime(valor, MOMENTO) if isinstance(valor, str) else None
+    except ValueError:
+        return None
+
+
+def _hora_de(ruta):
+    try:
+        horas = [os.stat(ruta).st_mtime]
+        if os.path.isdir(ruta):
+            with os.scandir(ruta) as entradas:
+                horas.extend(entrada.stat().st_mtime for entrada in entradas)
+        return datetime.datetime.fromtimestamp(max(horas)).replace(microsecond=0)
+    except (OSError, ValueError, OverflowError):
+        return None
+
+
+def _en_la_ventana(cuando, desde):
+    return desde is None or cuando is None or cuando >= desde
+
+
+def _leer_estado(ruta):
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            datos = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return datos if isinstance(datos, dict) else None
+
+
+def _rutas(datos):
+    rutas = []
+    for clave in ("archivos", "escritos_por_bash"):
+        valor = datos.get(clave)
+        for ruta in valor if isinstance(valor, list) else ():
+            if isinstance(ruta, str) and ruta and ruta not in rutas:
+                rutas.append(ruta)
+    return rutas
+
+
+def _listar(carpeta):
+    try:
+        return os.listdir(carpeta)
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        raise ErrorDeEntorno("no se puede leer %s (%s)" % (carpeta, error.strerror or error))
+
+
+def leer_lote(raiz, desde=None, sesion=None):
+    base = os.path.join(raiz, convencion.ESTADO_WRITERS)
+    sesiones = [sesion] if sesion is not None else sorted(n for n in _listar(base) if id_valido(n))
+    leidos, sin_datos = [], []
+    for s in sesiones:
+        carpeta = _carpeta(raiz, s)
+        nombres = _listar(carpeta)
+        estados = {n[:-len(".json")] for n in nombres if n.endswith(".json") and id_valido(n[:-len(".json")])}
+        fotos = {n[:-len(".fotos")] for n in nombres if n.endswith(".fotos") and id_valido(n[:-len(".fotos")])}
+        for agente in sorted(estados):
+            ruta = os.path.join(carpeta, agente + ".json")
+            datos = _leer_estado(ruta)
+            cuando = _momento(datos.get("momento")) if datos else None
+            if cuando is None or not convencion.es_writer(datos.get("agent_type")):
+                if _en_la_ventana(_hora_de(ruta), desde):
+                    sin_datos.append((s, agente, ESTADO_ILEGIBLE))
+            elif _en_la_ventana(cuando, desde):
+                leidos.append(Leido(s, agente, datos["agent_type"], datos["momento"], cuando, _rutas(datos)))
+        for agente in sorted(fotos - estados):
+            if _en_la_ventana(_hora_de(os.path.join(carpeta, agente + ".fotos")), desde):
+                sin_datos.append((s, agente, SIN_ESTADO))
+    return leidos, sin_datos
+
+
+def solapes_del_lote(leidos):
+    por_archivo, sin_comparar = {}, []
+    for leido in leidos:
+        for ruta in leido.rutas:
+            try:
+                clave = config_loader.canonica(ruta) if os.path.isabs(ruta) else None
+            except (OSError, ValueError):
+                clave = None
+            if clave is None:
+                sin_comparar.append((leido, ruta))
+                continue
+            real, quienes = por_archivo.setdefault(clave, (os.path.realpath(ruta), {}))
+            quienes.setdefault((leido.sesion, leido.agente), leido)
+    solapes = [(real, sorted(quienes.values(), key=lambda l: (l.cuando, l.sesion, l.agente)))
+               for real, quienes in por_archivo.values() if len(quienes) > 1]
+    return sorted(solapes, key=lambda solape: solape[0]), sin_comparar
+
+
+def _quien(leido):
+    return "%s %s, %s" % (leido.tipo, leido.agente, leido.momento)
+
+
+def informe(leidos, sin_datos, solapes, sin_comparar, desde):
+    contados = "%d %s%s" % (len(leidos), "writer leído" if len(leidos) == 1 else "writers leídos",
+                            " desde " + desde.strftime(MOMENTO) if desde is not None else "")
+    if solapes:
+        cuantos = "1 archivo lo tocó" if len(solapes) == 1 else "%d archivos los tocó" % len(solapes)
+        lineas = ["writer_stop --solapes: %s más de un writer (%s):" % (cuantos, contados)]
+        for real, quienes in solapes:
+            lineas.append("- " + real)
+            lineas.extend("  - " + _quien(leido) for leido in quienes)
+    else:
+        lineas = ["writer_stop --solapes: ningún archivo lo tocó más de un writer (%s)." % contados]
+    if sin_comparar:
+        lineas.append("Sin comparar (ruta relativa de un comando de shell, sin la carpeta donde corrió):")
+        lineas.extend("- %s: %s" % (_quien(leido), ruta) for leido, ruta in sin_comparar)
+    if sin_datos:
+        lineas.append("Sin datos (se cortaron o siguen trabajando; revisa a mano lo que tocaron):")
+        lineas.extend("- %s/%s (%s)" % dato for dato in sin_datos)
+    return "\n".join(lineas)
+
+
+def _raiz(argumento):
+    if argumento:
+        if not os.path.isfile(os.path.join(argumento, config_loader.NOMBRE)):
+            raise ErrorDeEntorno("%s no es la raíz de una instancia: no tiene %s" % (argumento, config_loader.NOMBRE))
+        return argumento
+    raiz = raiz_de_instancia(os.environ, os.getcwd())
+    if raiz is None:
+        raise ErrorDeEntorno("no hay %s en esta carpeta ni en sus padres (pasa --raiz)" % config_loader.NOMBRE)
+    return str(raiz)
+
+
+def main_solapes(argv):
+    for flujo in (sys.stdout, sys.stderr):
+        try:
+            flujo.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    p = argparse.ArgumentParser(prog="writer_stop.py", allow_abbrev=False, description=DESCRIPCION_SOLAPES, epilog=CODIGOS_SOLAPES)
+    p.add_argument(SOLAPES, action="store_true", help="lista los archivos que tocó más de un writer")
+    p.add_argument("--desde", type=_desde, metavar="ISO", help="solo los writers que cerraron desde esa hora local, la misma de «momento» "
+                                                               "(por ejemplo, 2026-11-28T14:30)")
+    p.add_argument("--sesion", type=_sesion, metavar="S", help="solo la carpeta de esa sesión")
+    p.add_argument("--raiz", help="raíz de la instancia (por defecto, la de la sesión)")
+    try:
+        args = p.parse_args(argv)
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 2
+    try:
+        leidos, sin_datos = leer_lote(_raiz(args.raiz), args.desde, args.sesion)
+        solapes, sin_comparar = solapes_del_lote(leidos)
+        print(informe(leidos, sin_datos, solapes, sin_comparar, args.desde))
+    except ErrorDeEntorno as exc:
+        print("writer_stop --solapes: %s" % exc, file=sys.stderr)
+        return 2
+    except Exception as exc:
+        print("writer_stop --solapes: error interno (%r)" % exc, file=sys.stderr)
+        return 2
+    return 1 if solapes else 0
+
+
 def main():
+    if SOLAPES in sys.argv[1:]:
+        return main_solapes(sys.argv[1:])
     plazo, host = plazo_de(sys.argv[1:]), host_de(sys.argv[1:])
     return correr_hook(lambda crudo: correr(crudo, plazo=plazo, host=host), hook="writer_stop")
 

@@ -1,0 +1,98 @@
+# Writers más seguros: los solapes después de un lote en paralelo, las herramientas que un writer de Pi no declaró, la red de un revisor ajeno y un writer para lo que no es de ninguna capa (R25)
+
+Objetivo: que trabajar con writers en paralelo sea seguro de punta a punta: ver qué archivos tocó más de uno (I50), que en Pi un writer no use una herramienta que no declaró (I48), que un subagente que no es writer no salga a la red con la sesión del usuario sin su sí (I37), y que los archivos sin capa tengan un writer con la misma compuerta (I29).
+Rama: `feat/writers-mas-seguros`, en `D:/Project/odd-ws-wt/writers-seguros`, desde `0ad6e65` (la `0.21.0`). En paralelo con la R24 en otro worktree; antes de publicar, la rama integra la `0.22.0` publicada (L1). Entrega: un commit por unidad. Sale en la `0.23.0`; se publica con el ok del autor, el ok final del auditor y el CI en verde.
+Pruebas: `python plugin/scripts/<script>.tests.py` y `python tools/<herramienta>.tests.py` (en Linux y macOS, `python3`), y `node --test plugin/shim/*.test.ts`. El pre-commit corre todas las suites, con el `GIT_INDEX_FILE` del commit en el entorno.
+
+## Specs
+
+El origen es el plan que aprobó el autor (L1). Cada Spec cita su idea del roadmap. Lo marcado como **decisión de diseño** lo decidió el orquestador con la autonomía del loop, y queda a ratificar por el autor.
+
+- **S1** (I50). «`writer_stop.py --solapes`: después de un lote de writers en paralelo, lista los archivos que tocó más de uno.»
+  - **Lo verificado** (L2): la bitácora de un writer vive en `.fotos/` y se borra al cerrarlo; sobrevive su archivo de estado, `.claude/estado/writers/<sesion>/<agent_id>.json`, con `archivos`, `escritos_por_bash`, `agent_type` y `momento`. En Pi, cada writer tiene su propia sesión.
+  - **Decisión de diseño:**
+    - `writer_stop.py --solapes [--desde <ISO>] [--sesion <S>]` lee todos esos archivos de estado, sin cambiarlos, y el lote se define por `momento`, no por sesión;
+    - cada archivo se compara por `normcase(realpath)`, sobre `archivos` y `escritos_por_bash`;
+    - un writer que dejó `.fotos/` sin archivo de estado (se cortó) sale como «sin datos»;
+    - la indicación de correrlo va en el paso de los writers en paralelo de `plantillas/CLAUDE.md`, no en `writer.md`, para no subirle la versión a la plantilla del writer.
+- **S2** (I48). «En Pi, un writer bloquea toda herramienta que no declara su `.pi/agents/<writer>.md`.»
+  - **Lo verificado** (L2): el shim marca solo a los writers y manda a los guards solo las herramientas de `hooks.pi.json`; una herramienta que suma un overlay no llega a ningún guard.
+  - **Decisión de diseño:**
+    - el chequeo vive en el shim (`pi.ts`): al fijar la identidad de un writer, lee una sola vez `<raíz>/.pi/agents/<writer>.md` y bloquea toda herramienta fuera de su `tools:`;
+    - falla cerrado: sin el archivo, ilegible o sin `tools:`, bloquea todo;
+    - se lee una sola vez, para que un writer no pueda ampliar su lista editando su `.md`;
+    - `bash_background` y `monitor` cuentan como `bash` si el writer declaró `bash`.
+- **S3** (I37). «Un revisor que no es de odd-ws y tiene Bash no usa servicios externos (`gh`, `curl`) con la sesión del usuario sin su sí.»
+  - **Lo verificado** (L2): `guard_comandos` no distingue hoy a un revisor; la identidad solo exime a los writers. En Pi, un hijo que no es writer no tiene nombre.
+  - **Decisión de diseño:**
+    - «un revisor» es un subagente (con `agent_id`) que no es writer: un `gh`, `curl` o `wget` como primera palabra de un segmento (también dentro de un `bash -c`) pregunta, aunque no haya repos protegidos. Va después de la Capa 1;
+    - en Codex y Pi una pregunta es un bloqueo, y los docs lo dicen;
+    - Pi queda fuera de esta versión, porque el shim no nombra a esos hijos: lo dice el documento de hooks, como límite.
+- **S4** (I29). «Un writer genérico, con la misma compuerta, para los archivos que no son de ninguna capa.»
+  - **Decisión de diseño** (L2):
+    - se llama `writer-general`, que ya cabe en `WRITER_RE` y en los matchers de los hooks, sin cambiar ningún contrato;
+    - el nombre queda reservado: el bootstrap y la config rechazan una capa con ese nombre;
+    - tiene su propia plantilla, `writer-generico.md`, así `writer.md` sigue en v2 y no hay que regenerar los writers de las instancias;
+    - la compuerta es la misma `writer_stop`, y además `writer_guard` le frena un Edit o Write sobre un archivo que sí es de una capa, con «delega a writer-<capa>»;
+    - el doctor suma su ítem, y el bootstrap lo crea en el perfil completo.
+- **S5** (la versión). El CHANGELOG de la `0.23.0`, la versión en los dos `plugin.json`, en `package.json`, el README y `Doc/`, y `huellas.json`. Después, un verificador independiente y la auditoría.
+
+## Tareas
+
+| ID | Specs | Qué | Ruta | Estado | Commit |
+|----|-------|-----|------|--------|--------|
+| T0 | todas | Este documento, su espejo en engram y R25 en el roadmap | inline | hecha | |
+| T1 | S3 | La red de un subagente que no es writer | un writer, en paralelo con T2 (motivo: superficies disjuntas, de varios minutos cada una) | hecha (L4) | |
+| T2 | S1 | Los solapes después de un lote | un writer, en paralelo con T1 | hecha (L3) | |
+| T3 | S2 | Las herramientas que un writer de Pi no declaró | un writer, en paralelo con T1 desde que cerró T2 (superficies disjuntas con T1; comparte `pi.py` y las pruebas del doctor con T4) | hecha (L5) | |
+| T4 | S4 | El writer general | un writer, después de T3 | en curso | |
+| T5 | S5 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | pendiente | |
+
+## Log
+
+- **L1** (2026-11-28) El autor:
+  - aprobó el plan: «Sí, va ese orden»;
+  - dio el ok para publicar: «tienes el ok para publicar las proximas versiones»;
+  - pidió trabajar de noche: «vas a trabajar toda la noche alcanzas a sacar todas las version 0.23.0 y las de Estudio. sin version tambien»;
+  - autorizó el paralelo: «este fin de semana puedes avanzar en conjunto con worktrees hazlo, para avanzar mas rapido».
+- **L2** (2026-11-28) El mapa del explorador, sobre `0ad6e65` (engram `odd/writers-mas-seguros/mapa`). Las colisiones: T1 es independiente; T2 es el único que toca la plantilla `CLAUDE.md` (con sus huellas, su historial y `Doc/actualizar.md`); T3 y T4 comparten `hosts/pi.py` y `doctor.tests.py`, y van de a uno. T1 toca `guard_comandos.py`, que en la R24 también cambia (I1): el merge con la `0.22.0` publicada lo resuelve.
+- **L3** (2026-11-28) T2, un writer, desde `0ad6e65`, en paralelo con T1. Cubrió S1.
+  - `writer_stop.py --solapes [--desde <ISO>] [--sesion <S>] [--raiz <R>]` es un modo de línea de comandos del mismo script; sin `--solapes`, el hook de cierre lee stdin igual que antes.
+  - Lee los archivos de estado de todas las sesiones, sin cambiarlos, porque en Pi cada writer tiene su sesión; el lote se define por `momento`. Compara con `config_loader.canonica`. Una ruta relativa de `escritos_por_bash` sale aparte, «sin comparar», para no inventar solapes entre worktrees; un writer cortado o un estado ilegible sale como «sin datos». Sale con 0 sin solapes, 1 con solapes y 2 por un error de uso o de entorno.
+  - La indicación va en el paso 5 de la plantilla `CLAUDE.md`, con su nota en `Doc/actualizar.md` («En la `0.23.0`») y en `Doc/uso.md`. Las huellas se mueven al subir la versión, porque `tools/huellas.py` toma la plantilla del árbol solo si la versión no tiene etiqueta.
+  - **Las pruebas,** cada regla vista en RED y después GREEN, en el entorno normal y con un `GIT_INDEX_FILE` ajeno: `writer_stop` 70/70. Cinco mutantes, atrapados. El modo hook, contra `0ad6e65`: 20 de 20 iguales.
+  - **Descartado:** guardar la carpeta de cada comando en el archivo de estado, porque cambiaría cómo se escribe y el modo hook queda igual a propósito.
+  - **El orquestador integró el texto de T2 en `Doc/diseno.md`** («Writers: la compuerta de cierre»).
+  - **Risk: none** para el modo hook (el diferencial da igual); el modo nuevo solo lee.
+  - **Scratch del writer:** `%TEMP%\t2-solapes-KR57oY`. Va a la limpieza del autor.
+- **L4** (2026-11-28) T1, un writer, desde `0ad6e65`, en paralelo con T2 y después con T3. Cubrió S3 en Claude Code y en Codex.
+  - Un subagente que no es writer y corre `gh`, `curl`, `wget`, `Invoke-WebRequest` (`iwr`) o `Invoke-RestMethod` (`irm`) como el programa de una parte del comando recibe una pregunta, aunque no haya repos marcados. Corre al final de `decidir`, así que lo que ya bloqueaba o preguntaba sale byte a byte igual. En Codex la pregunta es un bloqueo.
+  - **Lo nuevo que se supo:** el shim de Pi manda `agentId` para cualquier hijo, writer o no, así que Pi queda fuera por el nombre del host (`HOSTS_CON_SUBAGENTES`), no por la falta del id. S3 ya lo decía como límite; cambia solo el porqué.
+  - **Las pruebas,** cada regla vista en RED y después GREEN, en el entorno normal y con un `GIT_INDEX_FILE` ajeno: `guard_comandos` 93/93, los adaptadores (`claude_code` 42/42, `codex` 48/48, `pi` 71/71), `inventario_de_red` 5/5 (con una prueba nueva: el porqué de cada excepción nombra cada verbo de red que lee) y `registro` 8/8. Siete mutantes, atrapados.
+  - **La diferencial contra `0ad6e65`:** 612 casos en los tres hosts; 574 iguales, y los 38 distintos son todos de un subagente en Claude Code o Codex ante un comando de red, que pasaron de permitir a preguntar o bloquear. En Pi, el principal, el writer y `--agent`, ninguna diferencia.
+  - **Decisiones del writer que se aceptan:**
+    - entra PowerShell (`Invoke-WebRequest`, `iwr`, `Invoke-RestMethod`, `irm`), por el mismo parser de segmentos;
+    - si el análisis vence el plazo o falla, pregunta solo si el comando nombra uno de esos programas;
+    - no pregunta por comillas ambiguas, para no frenar a un subagente que busca `"curl"`; queda como límite, igual que la evasión deliberada;
+    - no preguntan `command -v` ni el programa con un `--version` o un `--help` solo;
+    - un heredoc es código solo si lo lee un shell;
+    - si coinciden la Capa 2 y la red, gana el mensaje de la Capa 2, byte a byte.
+  - **El orquestador integró el texto de T1 en `Doc/diseno.md`** («La red de un subagente»).
+  - **Risk: ítems 2 y 3.** Una pregunta nueva del guard para los subagentes, y `decidir` suma un parámetro opcional. Lo revisa el verificador.
+  - **Scratch del writer:** `%TEMP%\odd-t1-TRew7p`. Va a la limpieza del autor.
+- **L5** (2026-11-28) T3, un writer, desde `0ad6e65`, en paralelo con T1 desde que cerró T2. Cubrió S2.
+  - En el hijo, al fijar la identidad de un writer, el shim lee una sola vez `<raíz>/.pi/agents/<writer>.md` y bloquea todo `tool_call` fuera de su `tools`, antes de los guards; `bash_background` y `monitor` cuentan como `bash` si declaró `bash`. Lee el `tools` como gentle-pi. Falla cerrado: sin instancia, sin el archivo, ilegible, sin `tools` o vacía, con un nombre que `pi.md` rechazaría o sin la regex de los writers, bloquea todo.
+  - **La herramienta para terminar:** no hay. En gentle-pi 4.8.0 el reporte de un hijo es su último mensaje; gentle-shell le suma a todo hijo que declara herramientas `subagent_parent_message`, que no hace falta para terminar, y queda bloqueada en un writer, con una prueba.
+  - **Lo nuevo que se supo:** gentle-pi también carga `.pi/subagents/<nombre>.md` después de `.pi/agents` y lo reemplaza, y los overlays también salen de `<cwd>/.pi/gentle-ai/tools.json`. Como el shim lee el `.md` que genera odd-ws y valida `pi-agentes`, ninguno de los dos le amplía la lista a un writer.
+  - **Las pruebas,** cada regla vista en RED y después GREEN: `pi.test.ts` 85/85, `nucleo` y `corredores` 23/23, y con un `GIT_INDEX_FILE` ajeno `pi` 71/71, `doctor` 251/251, `capacidades` 37/37 y `registro` 8/8. Cuatro mutantes, atrapados.
+  - **La diferencial contra `0ad6e65`:** 7 escenarios por 14 eventos, con un plugin eco y con los hooks reales de la base: 54 filas iguales (hijos que no son writer, una marca ajena, el padre, las herramientas declaradas y todo el post) y 44 distintas, todas una herramienta no declarada que ahora se bloquea.
+  - **Decisiones del writer que se aceptan:**
+    - `subagent_parent_message` queda bloqueada en un writer; si le falta algo, lo dice en su bloque de resultado;
+    - un hijo `writer-*` fuera de una instancia, o con una marca y sin la regex `writer` en `hooks.pi.json`, tiene todo bloqueado;
+    - un `.md` escrito a mano que declara `bash_background` habilita solo esa herramienta;
+    - «una sola vez» es por proceso: una continuación (`subagent_continue`) es otro proceso y lo vuelve a leer;
+    - cambia el texto de la línea `pi-agentes` del doctor (P7 y `SIN_OVERLAYS`).
+  - **El orquestador integró el texto de T3 en `Doc/diseno.md`** («Identidad del writer y compuerta de cierre en gentle-shell»).
+  - **Risk: ítems 2 y 3.** Un guard nuevo que falla cerrado en el shim de Pi, y cambia la conducta de un writer de Pi y una línea del doctor. Lo revisa el verificador.
+  - **Scratch del writer:** `%TEMP%\tmp.BleL12K6eu`, `%TEMP%\tmp.oCCfPkWVqe` y `%TEMP%\t3-notas` (vacía). Van a la limpieza del autor.
+  - **Para los commits por unidad:** antes de lanzar T4, el orquestador guardó en su scratchpad una foto de los archivos cambiados (`r25-foto-antes-de-t4`), así el commit de T3 sale de esa foto y el de T4 del árbol.

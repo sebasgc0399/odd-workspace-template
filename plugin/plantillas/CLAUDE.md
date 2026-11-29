@@ -44,7 +44,10 @@ cuyo resumen quedó en otro idioma.
    están en las skills `criterios` y `capa-<capa>`.
 5. **Escribir.** Un ajuste mínimo se hace en la sesión. Más que eso en una capa ⇒ el agente
    `writer-<capa>` (`.claude/agents/`), con el brief completo: archivos autorizados, Paso 0 y comandos de
-   verificación.
+   verificación. Si lanzas varios writers en paralelo, al terminar el lote corre
+   `python3 "<plugin_root>/scripts/writer_stop.py" --solapes --desde <hora local del lanzamiento>`
+   (`plugin_root` está en `workspace.local.json`): lista los archivos que tocó más de uno, para
+   revisarlos antes del commit.
 6. **Revisar antes del commit** con `/odd-ws:revisar`: el agente `revisor-<capa>` de cada capa tocada y
    `revisor-diseno` (el diseño entre capas, siempre) leen el diff. Lo que se aplica a un ambiente
    compartido o se muestra a un líder queda ese mismo día en la rama del ticket.
