@@ -19,6 +19,15 @@ PYTHON_PATH = "C:/py/bin/python.exe"
 PYTHON_REAL = "C:/py/core/python.exe"
 ALIAS_DE_LA_STORE = "C:/Users/u/AppData/Local/Microsoft/WindowsApps/python3.exe"
 SIN_PYTHON = "Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut.\n"
+STATUS_DE_UN_REPO = ("gentle-ai", "review", "mode", "status", "--cwd")
+
+
+def estado_del_rdd(efectivo, fuente, global_="", clon=""):
+    return json.dumps({"schema": "gentle-ai.review-mode/v1", "operation": "status", "scope": "both",
+                       "status": {"schema": "gentle-ai.rdd-mode-status/v1", "global": global_, "clone_local": clon,
+                                  "effective": efectivo, "source": fuente}}, indent=2) + "\n"
+
+
 RESPUESTAS_OK = {
     ("git", "config", "--get", "credential.helper"): (0, "manager\n"),
     ("git", "rev-parse", "--show-toplevel"): (128, "fatal: not a git repository\n"),
@@ -26,6 +35,7 @@ RESPUESTAS_OK = {
     ("claude", "--version"): (0, "2.1.295 (Claude Code)\n"),
     ("gentle-ai", "version"): (0, "gentle-ai 4.2.0\n"),
     ("gentle-ai", "review", "mode", "status"): (0, "receipt-driven development: off (decided by global)\n  global:      off\n"),
+    STATUS_DE_UN_REPO: (0, estado_del_rdd("off", "global", global_="off")),
     ("gentle-ai", "telemetry", "status"): (0, "telemetry: disabled (source: GENTLE_AI_TELEMETRY)\n"),
     ("engram", "version"): (0, "engram 3.5.1\n"),
     ("jq", "--version"): (0, "jq-1.8.2\n"),
@@ -943,6 +953,164 @@ def test_rdd_encendido_en_una_instancia_sin_repo_git_es_aviso_sin_arreglo_automa
         assert codigo == 2 and "no tiene arreglo automático" in salida and not [c for c in ctx.llamadas if c[:4] == APAGAR_RDD], salida
 
 
+def con_repos(e, raiz, *claves):
+    rutas = {clave: e.base / "repos" / clave for clave in claves}
+    for ruta in rutas.values():
+        ruta.mkdir(parents=True, exist_ok=True)
+    config_ruta, local_ruta = raiz / "workspace.config.json", raiz / "workspace.local.json"
+    config = json.loads(config_ruta.read_text(encoding="utf-8"))
+    local = json.loads(local_ruta.read_text(encoding="utf-8")) if local_ruta.is_file() else {}
+    config["repos"] = {clave: {} for clave in claves}
+    local["repos"] = {clave: {"path": str(ruta)} for clave, ruta in rutas.items()}
+    config_ruta.write_text(json.dumps(config), encoding="utf-8")
+    local_ruta.write_text(json.dumps(local), encoding="utf-8")
+    return rutas
+
+
+def status_de(ruta):
+    return (*STATUS_DE_UN_REPO, str(ruta), "--json")
+
+
+def filas_del_rdd_de_repos(ctx):
+    return {id: r for id, r in por_id(ctx).items() if id.startswith("rdd-")}
+
+
+def test_la_ayuda_de_gentle_ai_instala_la_v5():
+    with Escenario() as e:
+        ctx = Falso(e.base, respuestas={("gentle-ai",): None})
+        ayuda = por_id(ctx)["gentle-ai"].ayuda
+        assert "go install github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@latest" in ayuda and "/v4/" not in ayuda, ayuda
+        _, salida = correr([], ctx)
+        assert "gentle-ai/v5/cmd/gentle-ai@latest" in salida and "gentle-ai/v4/" not in salida, salida
+
+
+def test_el_rdd_apagado_de_cada_repo_es_ok_con_una_fila_por_repo_y_una_sola_lectura():
+    with Escenario() as e:
+        raiz = e.instancia()
+        rutas = con_repos(e, raiz, "db", "app")
+        ctx = Falso(e.base, cwd=raiz, respuestas={status_de(rutas["app"]): (0, estado_del_rdd("off", "clone_local", global_="on", clon="off"))})
+        filas = filas_del_rdd_de_repos(ctx)
+        assert list(filas) == ["rdd-db", "rdd-app"], filas
+        assert all(r.estado == "OK" and r.comando is None and r.arreglo is None and r.ayuda == "" for r in filas.values()), filas
+        assert filas["rdd-db"].detalle == "RDD off, lo decide el interruptor global", filas
+        assert filas["rdd-app"].detalle == "RDD off, lo decide el interruptor de este clon", filas
+        assert [c for c in ctx.llamadas if c[:5] == STATUS_DE_UN_REPO] == [status_de(rutas["db"]), status_de(rutas["app"])], ctx.llamadas
+
+
+def test_el_rdd_encendido_en_un_repo_es_aviso_sin_arreglo_que_dice_en_una_linea_que_revisa_alli():
+    with Escenario() as e:
+        raiz = e.instancia()
+        rutas = con_repos(e, raiz, "db", "app")
+        ctx = Falso(e.base, cwd=raiz, respuestas={status_de(rutas["db"]): (0, estado_del_rdd("on", "default"))})
+        filas = filas_del_rdd_de_repos(ctx)
+        r = filas["rdd-db"]
+        assert r.estado == "AVISO" and r.comando is None and r.arreglo is None, r
+        assert r.detalle == "RDD on, lo decide el valor por defecto: el RDD nativo revisa el código en este repo, donde vive", r.detalle
+        assert "\n" not in r.ayuda and "solo lo lee" in r.ayuda and "high" in r.ayuda and "instancia" in r.ayuda, r.ayuda
+        assert filas["rdd-app"].estado == "OK", filas
+        _, salida = correr([], ctx)
+        lineas = salida.splitlines()
+        fila = next(n for n, linea in enumerate(lineas) if linea.startswith("rdd-db "))
+        assert "AVISO" in lineas[fila] and lineas[fila + 1].strip() == f"cómo: {r.ayuda}", lineas[fila:fila + 3]
+        assert lineas[fila + 2].startswith("rdd-app "), lineas[fila:fila + 3]
+        codigo, salida = correr(["--arreglar", "rdd-db"], ctx)
+        assert codigo == 2 and "no tiene arreglo automático" in salida, salida
+        assert not [c for c in ctx.llamadas if c[0] == "gentle-ai" and {"enable", "disable"} & set(c)], ctx.llamadas
+
+
+def test_el_rdd_de_un_repo_no_disponible_o_ilegible_es_aviso_sin_arreglo_y_el_doctor_no_se_cae():
+    casos = (
+        ((1, estado_del_rdd("off", "") + "Error: the review mode could not be resolved: boom\n"),
+         "gentle-ai no pudo resolver el RDD de este repo (unavailable): Error: the review mode could not be resolved: boom"),
+        ((0, estado_del_rdd("off", "clone_local")), "gentle-ai no pudo resolver el RDD de este repo (unavailable)"),
+        ((1, estado_del_rdd("off", "global", global_="off")), "gentle-ai no pudo resolver el RDD de este repo (unavailable)"),
+        ((0, "receipt-driven development: off (decided by global)\n"),
+         "no se pudo leer el estado del RDD: receipt-driven development: off (decided by global)"),
+        ((0, json.dumps({"schema": "x", "status": "on"})), "no se pudo leer el estado del RDD: el JSON no trae status.effective en on u off"),
+        ((0, estado_del_rdd("quizas", "global", global_="off")),
+         "no se pudo leer el estado del RDD: el JSON no trae status.effective en on u off"),
+        ((0, "[1, 2]\n"), "no se pudo leer el estado del RDD: el JSON no trae status.effective en on u off"),
+        ((0, ""), "no se pudo leer el estado del RDD: (vacío)"),
+        (None, "no se pudo leer el estado del RDD: (vacío)"),
+        ((124, "se pasó del tiempo"), "no se pudo leer el estado del RDD: se pasó del tiempo"),
+    )
+    for respuesta, detalle in casos:
+        with Escenario() as e:
+            raiz = e.instancia()
+            rutas = con_repos(e, raiz, "db")
+            ctx = Falso(e.base, cwd=raiz, respuestas={status_de(rutas["db"]): respuesta})
+            r = filas_del_rdd_de_repos(ctx)["rdd-db"]
+            assert (r.estado, r.detalle, r.comando, r.arreglo) == ("AVISO", detalle, None, None), (respuesta, r)
+            assert str(rutas["db"]) in r.ayuda and "solo lo lee" in r.ayuda, r.ayuda
+            codigo, salida = correr([], ctx)
+            assert codigo in (0, 1) and "rdd-db " in salida, salida
+
+
+def test_sin_instancia_sin_repos_sin_gentle_ai_o_con_la_config_rota_no_hay_filas_del_rdd_de_repos():
+    def sin_instancia(e):
+        return Falso(e.base)
+
+    def sin_repos(e):
+        return Falso(e.base, cwd=e.instancia())
+
+    def sin_gentle_ai(e):
+        raiz = e.instancia()
+        con_repos(e, raiz, "db")
+        return Falso(e.base, cwd=raiz, respuestas={("gentle-ai",): None})
+
+    def config_rota(e):
+        return Falso(e.base, cwd=instancia_con_repos(e, {"repos": {"db": {}}}))
+
+    for armar in (sin_instancia, sin_repos, sin_gentle_ai, config_rota):
+        with Escenario() as e:
+            ctx = armar(e)
+            ids = [r.id for r in d().diagnosticar(ctx)]
+            assert not [i for i in ids if i.startswith("rdd-")], (armar.__name__, ids)
+            assert not [c for c in ctx.llamadas if c[:5] == STATUS_DE_UN_REPO], (armar.__name__, ctx.llamadas)
+
+
+def test_las_filas_del_rdd_de_repos_van_tras_rdd_y_salen_al_final_de_esta_instancia():
+    with Escenario() as e:
+        raiz = instancia_sana(e)
+        con_repos(e, raiz, "db", "app")
+        ctx = Falso(e.base, cwd=raiz)
+        ids = [r.id for r in d().diagnosticar(ctx)]
+        assert ids[ids.index("rdd") + 1:ids.index("rdd") + 3] == ["rdd-db", "rdd-app"], ids
+        grupos = grupos_del_doctor(correr([], ctx)[1])
+        assert grupos[MAQUINA] == DE_LA_MAQUINA and grupos[INSTANCIA] == DE_LA_INSTANCIA + ["rdd-db", "rdd-app"], grupos
+
+
+def test_en_controles_el_rdd_encendido_de_un_repo_es_ok_porque_es_su_revision():
+    with Escenario() as e:
+        raiz = e.instancia()
+        con_profile(raiz, "controles")
+        rutas = con_repos(e, raiz, "db")
+        ctx = Falso(e.base, cwd=raiz, respuestas={status_de(rutas["db"]): (0, estado_del_rdd("on", "default"))})
+        r = filas_del_rdd_de_repos(ctx)["rdd-db"]
+        assert (r.estado, r.comando, r.arreglo, r.ayuda) == ("OK", None, None, ""), r
+        assert r.detalle == "RDD on, lo decide el valor por defecto; en el perfil controles, el RDD nativo es la revisión de este repo", r.detalle
+
+
+def test_con_repos_el_item_rdd_y_su_lectura_global_quedan_como_estaban():
+    for respuestas in ({}, RDD_ENCENDIDO):
+        with Escenario() as e:
+            raiz = e.instancia()
+            antes = por_id(Falso(e.base, cwd=raiz, respuestas=respuestas))["rdd"]
+            con_repos(e, raiz, "db")
+            ctx = Falso(e.base, cwd=raiz, respuestas=respuestas)
+            assert por_id(ctx)["rdd"] == antes, (respuestas, antes)
+            assert ctx.llamadas.count(("gentle-ai", "review", "mode", "status")) == 1, ctx.llamadas
+
+
+def test_con_repos_los_demas_items_conservan_su_orden():
+    with Escenario() as e:
+        raiz = instancia_sana(e)
+        sin = [r.id for r in d().diagnosticar(Falso(e.base, cwd=raiz))]
+        con_repos(e, raiz, "db")
+        con = [r.id for r in d().diagnosticar(Falso(e.base, cwd=raiz))]
+        assert [i for i in con if not i.startswith("rdd-")] == sin and "rdd-db" in con, (sin, con)
+
+
 def test_telemetria_activa_es_aviso():
     with Escenario() as e:
         ctx = Falso(e.base, respuestas={("gentle-ai", "telemetry", "status"): (0, "telemetry: enabled\n")})
@@ -976,12 +1144,23 @@ def test_las_herramientas_opcionales_ausentes_no_hacen_fallar_la_salida():
 
 def test_nunca_pide_help_ni_upgrade_a_gentle_ai():
     with Escenario() as e:
-        ctx = Falso(e.base)
+        raiz = e.instancia()
+        rutas = con_repos(e, raiz, "db", "app")
+        ctx = Falso(e.base, cwd=raiz)
         correr([], ctx)
+        de_cada_repo = {status_de(ruta) for ruta in rutas.values()}
         for llamada in ctx.llamadas:
             assert "--help" not in llamada and "-h" not in llamada, llamada
             if llamada and llamada[0] == "gentle-ai":
-                assert llamada in GENTLE_DE_LECTURA, llamada
+                assert llamada in GENTLE_DE_LECTURA | de_cada_repo, llamada
+        assert de_cada_repo <= set(ctx.llamadas), ctx.llamadas
+
+
+def test_sin_repos_gentle_ai_recibe_solo_las_tres_lecturas_de_siempre():
+    with Escenario() as e:
+        for ctx in (Falso(e.base), Falso(e.base, cwd=instancia_sana(e))):
+            correr([], ctx)
+            assert {c for c in ctx.llamadas if c and c[0] == "gentle-ai"} == GENTLE_DE_LECTURA, ctx.llamadas
 
 
 def test_arreglar_un_item_sin_arreglo_automatico_muestra_la_ayuda_y_sale_dos():

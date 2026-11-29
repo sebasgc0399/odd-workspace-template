@@ -45,7 +45,7 @@ AYUDA_PYTHON3 = "Instala Python 3 (3.7 o más) y deja python3 en el PATH."
 SONDA_PYTHON = "import sys; print('Python %d.%d.%d' % sys.version_info[:3])"
 PYTHON_MINIMO = (3, 7, 0)
 AYUDA_CREDENCIALES = "Instala Git for Windows con Git Credential Manager, o corre git config --global credential.helper manager."
-AYUDA_GENTLE = "Instala o actualiza gentle-ai (en Windows: go install github.com/gentleman-programming/gentle-ai/v4/cmd/gentle-ai@latest) y corre sync con Claude Code cerrado."
+AYUDA_GENTLE = "Instala o actualiza gentle-ai (en Windows: go install github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@latest) y corre sync con Claude Code cerrado."
 AYUDA_RDD = ("D3: el RDD nativo no ve el dominio (su reviewer corre sin herramientas); la plantilla trae el propio. Se apaga solo en el clon "
              "de esta instancia, y solo si lo pides con --arreglar rdd: tus otros proyectos siguen con el RDD como estaba.")
 AYUDA_RDD_SIN_REPO = ("D3: gentle-ai apaga el RDD por clon, y esta instancia no está en un repo git, así que no hay arreglo automático. "
@@ -53,6 +53,11 @@ AYUDA_RDD_SIN_REPO = ("D3: gentle-ai apaga el RDD por clon, y esta instancia no 
 AYUDA_RDD_CONTROLES = ("En el perfil controles, odd-ws no trae revisores: la revisión es la de tu herramienta. Prende el RDD de gentle-ai "
                        "(gentle-ai review mode enable, con el mismo --scope con que se apagó) o revisa con otra herramienta. El doctor no "
                        "lo prende por ti.")
+STATUS_DEL_RDD = ["gentle-ai", "review", "mode", "status"]
+FUENTES_DEL_RDD = {"default": "el valor por defecto", "global": "el interruptor global", "clone_local": "el interruptor de este clon"}
+AYUDA_RDD_DEL_REPO = ("El interruptor es tuyo y el repo puede ser del equipo, así que el doctor solo lo lee. Apagar el RDD en la instancia "
+                      "no lo apaga aquí, y su revisión automática corre solo con riesgo high.")
+AYUDA_RDD_DEL_REPO_ILEGIBLE = "Mira qué dice gentle-ai review mode status --cwd {}: el doctor solo lo lee y no lo cambia."
 MARCA_CONTROLES = "<!-- odd-ws:perfil controles -->"
 SIN_WRITERS = (f'la instancia tiene el perfil controles ("profile": "controles" en {config_loader.NOMBRE}): no lleva writers ni '
                "revisores de odd-ws")
@@ -839,6 +844,55 @@ def rdd_en_controles(codigo, estado):
     return resultado("rdd", AVISO, detalle, None, AYUDA_RDD_CONTROLES)
 
 
+def chequear_rdd_de_repos(ctx, hay_gentle):
+    raiz = raiz_de_instancia(ctx)
+    if raiz is None or not hay_gentle:
+        return []
+    try:
+        config = config_loader.cargar(raiz)
+    except config_loader.ConfigRota:
+        return []
+    controles = config_loader.es_controles(raiz)
+    return [rdd_de_un_repo(ctx, clave, repo["path"], controles) for clave, repo in config["repos"].items()]
+
+
+def rdd_de_un_repo(ctx, clave, ruta, controles):
+    id = f"rdd-{clave}"
+    codigo, salida = ctx.ejecutar([*STATUS_DEL_RDD, "--cwd", ruta, "--json"])
+    estado, resto = leer_el_rdd(salida)
+    ilegible = AYUDA_RDD_DEL_REPO_ILEGIBLE.format(ruta)
+    if estado is None:
+        return resultado(id, AVISO, f"no se pudo leer el estado del RDD: {resto}", None, ilegible)
+    if codigo != 0 or not rdd_resuelto(estado):
+        motivo = f": {resto}" if resto else ""
+        return resultado(id, AVISO, f"gentle-ai no pudo resolver el RDD de este repo (unavailable){motivo}", None, ilegible)
+    decide = f"RDD {estado['effective']}, lo decide {FUENTES_DEL_RDD[estado['source']]}"
+    if estado["effective"] == "off":
+        return resultado(id, OK, decide)
+    if controles:
+        return resultado(id, OK, f"{decide}; en el perfil controles, el RDD nativo es la revisión de este repo")
+    return resultado(id, AVISO, f"{decide}: el RDD nativo revisa el código en este repo, donde vive", None, AYUDA_RDD_DEL_REPO)
+
+
+def leer_el_rdd(salida):
+    texto = (salida or "").lstrip()
+    try:
+        datos, fin = json.JSONDecoder().raw_decode(texto)
+    except ValueError:
+        return None, primera_linea(texto)[:80] or "(vacío)"
+    estado = datos.get("status") if isinstance(datos, dict) else None
+    if not isinstance(estado, dict) or estado.get("effective") not in ("on", "off") or not all(
+            isinstance(estado.get(clave), str) for clave in ("source", "global", "clone_local")):
+        return None, "el JSON no trae status.effective en on u off"
+    return estado, primera_linea(texto[fin:])
+
+
+def rdd_resuelto(estado):
+    if estado["source"] == "default":
+        return estado["global"] == estado["clone_local"] == "" and estado["effective"] == "on"
+    return estado["source"] in ("global", "clone_local") and estado[estado["source"]] != ""
+
+
 def chequear_telemetria(ctx, hay_gentle):
     if not hay_gentle:
         return resultado("telemetria", NO_APLICA, "gentle-ai no está instalado")
@@ -977,6 +1031,7 @@ def diagnosticar(ctx):
         *chequear_hosts(ctx, versiones),
         gentle,
         chequear_rdd(ctx, hay_gentle),
+        *chequear_rdd_de_repos(ctx, hay_gentle),
         chequear_telemetria(ctx, hay_gentle),
         engram,
         jq,
