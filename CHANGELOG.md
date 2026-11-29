@@ -2,6 +2,30 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.24.0
+
+**Los estudios decididos: el RDD de cada repo en el doctor, vigilar el PR, los moldes y el mapa, las reglas que cambian, la guía de mudanza y los documentos al día.**
+
+### Lo que cambia para ti
+
+- **El doctor te muestra el RDD de cada repo de código.** Apagar la revisión nativa de gentle-ai con el doctor cubre solo el clon de la instancia. Ahora el doctor lee, sin tocarlo, el estado del RDD de cada repo de tu config (`rdd-<repo>`) y te avisa si sigue encendido. La ayuda para instalar gentle-ai apunta a la v5.
+- **Ves el estado de tu PR al cerrar.** En `/odd-ws:cerrar`, `vigilar_pr.py` lee con `gh`, solo en GitHub y de solo lectura, el estado del PR, los conflictos, los checks y los hilos sin resolver con su ubicación, sin traer el texto de ningún comentario.
+- **En un repo de solo lectura, un `gh` que escribe pregunta.** En un repo con `agent_readonly`, la sesión principal pregunta antes de un `gh` fuera de una lista corta de lecturas; en Codex, y en Pi sin pantalla, lo bloquea.
+- **El guard ya no se cuelga con muchos `git -c` (I101).** Lee las opciones globales como git, así que cientos de `-c` se analizan en milisegundos.
+- **Moldes y mapa.** El bootstrap dice la verdad sobre `propio`: hoy solo anota la intención. La plantilla de capa trae `## Moldes` como tabla, `criterios` dice qué hacer sin hermano y quién gana si la regla y el hermano no coinciden, y `/odd-ws:abrir` trae la receta de un ticket de mapa.
+- **Retirar una regla.** Pasa a `descarte` con `reemplazada por <ID>` al comienzo del `motivo`, y `matriz.py --destinos` valida ese enlace.
+- **Mudar la instancia a otra máquina:** la guía [Doc/mudanza.md](Doc/mudanza.md).
+- **El consolidado** desglosa el destino de los hallazgos por acuerdo entre corridas y por severidad.
+- **Los documentos al día.** En Pi y en Codex, dile al bootstrap qué CLI usas, o la instancia queda solo de Claude Code. La descripción del plugin ahora dice para qué sirve.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no cambia ninguna plantilla que el doctor siga en tu instancia. La tabla de `## Moldes` y las dos líneas nuevas de `criterios` las copias a mano si las quieres, como explica «En la `0.24.0`».
+
+### Detalle técnico
+
+- **`rdd-<repo>`:** corre `gentle-ai review mode status --cwd <repo> --json` por repo. Apagado da OK; encendido, un AVISO sin arreglo (en `controles`, OK); `unavailable` o ilegible, un AVISO sin arreglo. Sin repos ni gentle-ai, no suma filas.
+- **`vigilar_pr.py`:** tres llamadas a `gh` (`pr view --json`, `pr checks --json` y `api graphql`, con la consulta por stdin y sin campos). Sale con 0, con 1 si algo pide atención o con 2 si no pudo leer; los checks pendientes no son error.
+- **`PUSHES`:** `-c`, `-C`, `--git-dir`, `--work-tree` y `--namespace` toman siempre la palabra siguiente, como en git, y cada comando tiene una sola lectura. `git -C push …` ya no cuenta como push, porque git lo lee como una carpeta.
+- **`matriz.py --destinos`:** el ID de `reemplazada por` tiene que existir en la misma matriz y capa. Una cadena de descartes que termina en una regla viva pasa; un ciclo falla.
+
 ## 0.23.0
 
 **Writers más seguros: los solapes después de un lote en paralelo, las herramientas que un writer de Pi no declaró, la red de un subagente que no es writer y un writer para lo que no es de ninguna capa.**

@@ -31,15 +31,15 @@ El origen es el alcance que aprobó el autor (L1), sacado de las respuestas que 
 
 | ID | Specs | Qué | Ruta | Estado | Commit |
 |----|-------|-----|------|--------|--------|
-| T0 | todas | Este documento, su espejo en engram y R26 en el roadmap | inline | en curso | |
-| T1 | S1 | El RDD en el doctor | writer A, en paralelo (motivo: superficies disjuntas, de varios minutos cada una) | hecha (L4) | |
-| T2 | S2 | Vigilar el PR | writer B, en paralelo | hecha (L4) | |
-| T3 | S8, S3 | El cuelgue de `git -c` y el guard de `gh` | writer C, en paralelo (un solo dueño de `guard_comandos.py`) | hecha (L4) | |
-| T4 | S5 | Las reglas que cambian | writer D, en paralelo | hecha (L4) | |
-| T5 | S4 | Moldes y mapa | writer E, en paralelo | hecha (L4) | |
-| T6 | S6, S7 | La guía de mudanza y el desglose del consolidado | un writer de documentos con T7 (motivo: el respaldo del contexto largo) | en curso | |
-| T7 | S9 | Los documentos al día | el mismo writer de documentos | en curso | |
-| T8 | S10 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | pendiente | |
+| T0 | todas | Este documento, su espejo en engram y R26 en el roadmap | inline | hecha | `6e92634` |
+| T1 | S1 | El RDD en el doctor | writer A, en paralelo (motivo: superficies disjuntas, de varios minutos cada una) | hecha (L4) | `dc1931d` |
+| T2 | S2 | Vigilar el PR | writer B, en paralelo | hecha (L4) | `14603ce` |
+| T3 | S8, S3 | El cuelgue de `git -c` y el guard de `gh` | writer C, en paralelo (un solo dueño de `guard_comandos.py`) | hecha (L4) | `6e92634` |
+| T4 | S5 | Las reglas que cambian | writer D, en paralelo | hecha (L4) | `180ae36` |
+| T5 | S4 | Moldes y mapa | writer E, en paralelo | hecha (L4) | `0564914` |
+| T6 | S6, S7 | La guía de mudanza y el desglose del consolidado | un writer de documentos con T7 (motivo: el respaldo del contexto largo) | hecha (L5) | `f499007` |
+| T7 | S9 | Los documentos al día | el mismo writer de documentos | hecha (L5) | `f499007` |
+| T8 | S10 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | en curso (L5) | |
 
 ## Log
 
@@ -89,3 +89,21 @@ El origen es el alcance que aprobó el autor (L1), sacado de las respuestas que 
     - writer C: `%TEMP%\oddws-t3-34niEZ`;
     - writer D: `%TEMP%\writerD-lJOx`;
     - writer E: `%TEMP%	mp.lmi0Q9UF0w`.
+- **L5** (2026-11-29) Los documentos, el merge y la versión.
+  - **T6 y T7, el writer de documentos:** la guía `Doc/mudanza.md`, el desglose de `destino` en `revisar/references/recibo.md`, los textos de diseño de T1 a T5, las líneas que pidió cada unidad y 17 de los 18 hallazgos de la revisión, con la frase nueva del plugin. Lo que corrigió con razón: en Pi la pregunta del guard es un bloqueo solo sin pantalla, y `autoMemoryDirectory` tiene que ser absoluto o empezar con `~/`. Sin enlaces rotos, con todas las suites tocadas en verde.
+  - **Los commits por unidad, de a uno:**
+    - el documento con T3 en `6e92634`;
+    - T1 en `dc1931d`;
+    - T2 en `14603ce`;
+    - T4 en `180ae36`;
+    - T5 en `0564914`;
+    - T6 y T7 en `f499007`.
+  - **La `0.23.0` publicada** (`b8aeebe`) se integró en `d3e687c`, con dos conflictos de los dos lados: «Quién» de `Doc/hooks.md` y la descripción de la skill del doctor. `Doc/capas-y-reglas.md` pasó a nombrar `sin-capa` como reservado.
+  - **La `0.24.0`:**
+    - el CHANGELOG;
+    - la versión en los dos `plugin.json`, en `package.json`, el README y `Doc/`;
+    - `SECURITY.md`: el `gh` de la sesión principal y `review mode status --cwd`;
+    - el roadmap: R26 e I101 hechas, y lo hecho de I21, I22, I45, I63, I78, I79, I80 e I100;
+    - `huellas.json` regenerada después del merge. Ninguna plantilla que el doctor sigue cambia.
+  - **Al roadmap, como ideas:** I104 (el rastro de W2 sin evento y la carga de `recibo` sin tickets) e I105 (los detalles de la salida de `--solapes`), que vienen del verificador y el auditor de la `0.23.0`.
+  - **Sigue:** el verificador independiente sobre toda la rama, después la auditoría, el CI y la página.
