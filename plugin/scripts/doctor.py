@@ -101,7 +101,8 @@ AYUDA_FALLAS = ("Un hook que falla deja pasar lo que le tocaba revisar, así que
                 "Si la misma falla se repite, repórtala con el hook, el evento y el error. Cuando ya las viste, --arreglar vacía el registro.")
 AYUDA_FALLAS_ILEGIBLE = "Bórralo a mano: el próximo hook que falle lo vuelve a crear."
 ULTIMAS_FALLAS = 3
-AYUDA_PLANTILLAS = (f"Fusiona a mano las editadas ANTES de correr --arreglar {plantillas_instancia.ID}: reemplaza las copias sin tocar con "
+AYUDA_PLANTILLAS = ("Fusiona las editadas con plugin/scripts/fusionar_plantillas.py --fusionar --escribir (o a mano) "
+                    f"ANTES de correr --arreglar {plantillas_instancia.ID}: reemplaza las copias sin tocar con "
                     f'la plantilla del plugin y anota su versión en "{config_loader.CLAVE_PLANTILLAS}" de {config_loader.NOMBRE}. Qué '
                     f"cambió en cada versión está en {plantillas_instancia.DONDE_LEER}, en el repo del plugin («Después de actualizar: las "
                     "plantillas de la instancia»). Después, commitea las copias.")

@@ -4,13 +4,16 @@ sys.dont_write_bytecode = True
 
 import argparse
 import codecs
+import contextlib
 import datetime
 import hashlib
 import json
 import os
 import re
 import subprocess
+import time
 import unicodedata
+from collections import namedtuple
 
 import config_loader
 import verificar_capa
@@ -49,6 +52,27 @@ TOPE_DE_LA_TANDA = 16000
 GITLINK = b"160000"
 DE_SUBMODULO_RE = re.compile(rb"^(?:(?:old|new|deleted file|new file) mode 160000|index [0-9a-f]+\.\.[0-9a-f]+ 160000)$", re.M)
 AJENO_AL_BLOQUE_RE = re.compile(rb"^(?:\* |Submodule )", re.M)
+Entra = namedtuple("Entra", "rastreado rastreadas todas solo amend")
+Calculo = namedtuple("Calculo", "entra otra fuera aviso")
+Abierto = namedtuple("Abierto", "ticket orden archivo datos entrada clave")
+TEXTOS_DEL_INDICE = {
+    "cabeza": "recibo NO vale para el commit (%s): el indice no es lo revisado",
+    "otra": "  repo %s: otra version en el indice: %s",
+    "fuera": "  repo %s: fuera de lo revisado en el indice: %s",
+    "arreglo_otra": "al commit entra el indice: stagea lo revisado tal cual (git add de esos archivos)",
+    "arreglo_fuera": "saca del indice lo que no es de esta unidad; lo que si es, o ya esta commiteado desde la base, se rechequea con "
+                     "--write --previo %s, cada uno en --archivo",
+}
+TEXTOS_DEL_COMMIT = {
+    "cabeza": "recibo NO vale para el commit (%s): lo que entra al commit no es lo revisado",
+    "otra": "  repo %s: entra al commit otra version de: %s",
+    "fuera": "  repo %s: entra al commit fuera de lo revisado: %s",
+    "arreglo_otra": "lo revisado tiene que entrar tal cual: stagea de nuevo esos archivos (git add) o pon sus rutas en el commit",
+    "arreglo_fuera": "deja fuera del commit lo que no es de esta unidad; lo que si es, o ya esta commiteado desde la base, se rechequea "
+                     "con --write --previo %s, cada uno en --archivo",
+}
+
+_LIMITE = None
 
 
 class ErrorUso(Exception):
@@ -59,6 +83,20 @@ class ErrorEntorno(Exception):
     pass
 
 
+class SinTiempo(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def plazo(limite):
+    global _LIMITE
+    previo, _LIMITE = _LIMITE, limite
+    try:
+        yield
+    finally:
+        _LIMITE = previo
+
+
 def _entorno():
     env = entorno_git()
     for clave in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF", "GIT_PAGER", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"):
@@ -67,10 +105,19 @@ def _entorno():
 
 
 def git(repo, *args, entrada=None):
+    espera = TIMEOUT_GIT
+    if _LIMITE is not None:
+        espera = min(espera, _LIMITE - time.monotonic())
+        if espera <= 0:
+            raise SinTiempo("se vencio el plazo antes de correr git en %s" % repo)
     try:
         return subprocess.run(["git", *CONFIG_FIJA, "-C", repo, *args], capture_output=True, input=entrada,
-                              timeout=TIMEOUT_GIT, env=_entorno())
-    except (OSError, subprocess.TimeoutExpired) as exc:
+                              timeout=espera, env=_entorno())
+    except subprocess.TimeoutExpired as exc:
+        if espera < TIMEOUT_GIT:
+            raise SinTiempo("se vencio el plazo corriendo git en %s" % repo)
+        raise ErrorEntorno("no se pudo correr git en %s (%s)" % (repo, exc))
+    except OSError as exc:
         raise ErrorEntorno("no se pudo correr git en %s (%s)" % (repo, exc))
 
 
@@ -889,47 +936,180 @@ def _resumen(datos, modo):
     return "  estado: %s; modo: %s; bajada: %s" % (estados, modo, texto)
 
 
-def _indice_y_working_tree(raiz):
+def _estado_del_arbol(raiz):
     r = git(raiz, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=all")
     if r.returncode != 0:
         raise ErrorEntorno("git status fallo en %s: %s" % (raiz, r.stderr.decode("utf-8", errors="replace").strip()))
-    stageados, sin_stagear = set(), set()
+    stageados, sin_stagear, sin_rastrear = set(), set(), set()
     for registro in r.stdout.split(b"\0"):
         if len(registro) < 4:
             continue
         x, y, ruta = registro[:1], registro[1:2], registro[3:].decode("utf-8", errors="replace")
         if x == b"?":
             sin_stagear.add(ruta)
+            sin_rastrear.add(ruta)
             continue
         if x not in (b" ", b"!"):
             stageados.add(ruta)
         if y != b" ":
             sin_stagear.add(ruta)
-    return stageados, sin_stagear
+    return stageados, sin_stagear, sin_rastrear
 
 
-def lo_que_entraria_al_commit(entrada):
+def _cambiados(raiz, *revisiones):
+    r = git(raiz, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", *revisiones)
+    if r.returncode != 0:
+        raise ErrorEntorno("git diff fallo en %s: %s" % (raiz, r.stderr.decode("utf-8", errors="replace")))
+    return {p for p in r.stdout.decode("utf-8", errors="replace").split("\0") if p}
+
+
+def _plegada(ruta):
+    return ruta.lower() if os.name == "nt" else ruta
+
+
+def _bajo_alguna(ruta, prefijos):
+    r = _plegada(ruta)
+    return any(p == "" or r == p or r.startswith(p + "/") for p in map(_plegada, prefijos))
+
+
+def _padre_de_head(raiz):
+    r = git(raiz, "rev-parse", "--verify", "--quiet", "HEAD^{commit}^")
+    if r.returncode != 0:
+        raise ErrorEntorno("--amend sobre un commit sin padre en %s" % raiz)
+    return _texto(r)
+
+
+def _sin_lote(rels):
+    malas = [rel for rel in rels if not _cabe_en_el_lote(rel)]
+    if malas:
+        raise ErrorEntorno("una ruta que git no puede leer en lote: %r" % malas[0])
+
+
+def _blobs_del_arbol(raiz, rels):
+    _sin_lote(rels)
+    blobs = {rel: None for rel in rels}
+    archivos = [rel for rel in rels if os.path.isfile(os.path.join(raiz, rel))]
+    if archivos:
+        r = git(raiz, "hash-object", "--stdin-paths", entrada="".join(rel + "\n" for rel in archivos).encode("utf-8"))
+        hashes = r.stdout.decode("ascii", errors="replace").split()
+        if r.returncode != 0 or len(hashes) != len(archivos):
+            raise ErrorEntorno("git hash-object fallo en %s: %s" % (raiz, r.stderr.decode("utf-8", errors="replace").strip()))
+        blobs.update(zip(archivos, hashes))
+    return blobs
+
+
+def _blobs_de(raiz, revision, rels):
+    if not rels:
+        return {}
+    _sin_lote(rels)
+    r = git(raiz, "cat-file", "--batch-check", entrada="".join("%s:%s\n" % (revision, rel) for rel in rels).encode("utf-8"))
+    lineas = r.stdout.split(b"\n")
+    if r.returncode != 0 or len(lineas) != len(rels) + 1 or lineas[-1]:
+        raise ErrorEntorno("git cat-file fallo en %s: %s" % (raiz, r.stderr.decode("utf-8", errors="replace").strip()))
+    blobs = {}
+    for rel, linea in zip(rels, lineas):
+        partes = linea.split(b" ")
+        blobs[rel] = partes[0].decode("ascii") if len(partes) == 3 and partes[1] == b"blob" and partes[2].isdigit() else None
+    return blobs
+
+
+def _lo_que_entra_modelado(entrada, modelo, stageados, sin_stagear, sin_rastrear):
+    raiz, base = entrada["ruta"], entrada["base"]
     revisados = set(entrada["archivos"])
-    stageados, sin_stagear = _indice_y_working_tree(entrada["ruta"])
-    otra = sorted(a for a in revisados if a in stageados and a in sin_stagear)
-    fuera = fuera_de_lo_revisado(entrada["ruta"], entrada["base"], None, entrada["archivos"])
-    aviso = sorted(p for p in sin_stagear if p not in revisados and p not in fuera)
-    return otra, fuera, aviso
+    solo = modelo.solo is not None
+    padre = _padre_de_head(raiz) if modelo.amend else "HEAD"
+    indice_base = _cambiados(raiz, "--cached", base)
+    indice_padre = _cambiados(raiz, "--cached", padre) if modelo.amend else stageados
+    head_base = _cambiados(raiz, base, "HEAD") if solo else set()
+    head_padre = _cambiados(raiz, padre, "HEAD") if solo and modelo.amend else set()
+
+    def rastreado(p):
+        return p not in sin_rastrear or _bajo_alguna(p, modelo.todas)
+
+    def del_working_tree(p):
+        if solo:
+            return _bajo_alguna(p, modelo.solo) and rastreado(p)
+        return ((modelo.rastreado and p not in sin_rastrear) or _bajo_alguna(p, modelo.todas)
+                or (_bajo_alguna(p, modelo.rastreadas) and rastreado(p)))
+
+    candidatos = sorted(stageados | sin_stagear | indice_base | indice_padre | head_base | head_padre)
+    sucios = [p for p in candidatos if p in sin_stagear and del_working_tree(p)]
+    contra_head = [p for p in candidatos if solo and p in sin_stagear and p in head_padre and p in revisados]
+    del_arbol = _blobs_del_arbol(raiz, sorted(set(sucios) | set(contra_head)))
+    en_base, en_padre, en_head = _blobs_de(raiz, base, sucios), _blobs_de(raiz, padre, sucios), _blobs_de(raiz, "HEAD", contra_head)
+    entra, otra, fuera = [], [], []
+    for p in candidatos:
+        if del_working_tree(p):
+            al_commit = del_arbol[p] != en_padre[p] if p in sin_stagear else p in indice_padre
+            cambia = del_arbol[p] != en_base[p] if p in sin_stagear else p in indice_base
+            otra_version = False
+        elif solo:
+            al_commit, cambia = p in head_padre, p in head_base
+            otra_version = al_commit and (del_arbol[p] != en_head[p] if p in sin_stagear else p in stageados)
+        else:
+            al_commit, cambia = p in indice_padre, p in indice_base
+            otra_version = al_commit and p in sin_stagear
+        if al_commit:
+            entra.append(p)
+        if cambia and p not in revisados:
+            fuera.append(p)
+        if otra_version and p in revisados:
+            otra.append(p)
+    return Calculo(entra, otra, fuera, [])
 
 
-def _informar_para_el_commit(archivo, resumen, otras, fueras):
-    print("recibo NO vale para el commit (%s): el indice no es lo revisado" % archivo.replace("\\", "/"))
-    print(resumen)
-    for ruta, lista in otras:
-        print("  repo %s: otra version en el indice: %s" % (ruta, ", ".join(lista)))
-    for ruta, lista in fueras:
-        print("  repo %s: fuera de lo revisado en el indice: %s" % (ruta, ", ".join(lista)))
+def lo_que_entra(entrada, modelo=None, limite=None):
+    with plazo(limite):
+        revisados = set(entrada["archivos"])
+        stageados, sin_stagear, sin_rastrear = _estado_del_arbol(entrada["ruta"])
+        if modelo is not None:
+            return _lo_que_entra_modelado(entrada, modelo, stageados, sin_stagear, sin_rastrear)
+        otra = sorted(a for a in revisados if a in stageados and a in sin_stagear)
+        fuera = fuera_de_lo_revisado(entrada["ruta"], entrada["base"], None, entrada["archivos"])
+        aviso = sorted(p for p in sin_stagear if p not in revisados and p not in fuera)
+        return Calculo(sorted(stageados), otra, fuera, aviso)
+
+
+def _lineas_para_el_commit(archivo, resumen, otras, fueras, textos):
+    lineas = [textos["cabeza"] % archivo.replace("\\", "/"), resumen]
+    lineas += [textos["otra"] % (ruta, ", ".join(lista)) for ruta, lista in otras]
+    lineas += [textos["fuera"] % (ruta, ", ".join(lista)) for ruta, lista in fueras]
     if otras:
-        print("al commit entra el indice: stagea lo revisado tal cual (git add de esos archivos)")
+        lineas.append(textos["arreglo_otra"])
     if fueras:
-        print("saca del indice lo que no es de esta unidad; lo que si es, o ya esta commiteado desde la base, se rechequea con "
-              "--write --previo %s, cada uno en --archivo" % os.path.dirname(os.path.abspath(archivo)).replace("\\", "/"))
-    return 1
+        lineas.append(textos["arreglo_fuera"] % os.path.dirname(os.path.abspath(archivo)).replace("\\", "/"))
+    return lineas
+
+
+def veredicto(archivo, datos, del_recibo, modelo=None, limite=None, calculados=None):
+    with plazo(limite):
+        malos, archivos = [], 0
+        for entrada in datos["repos"]:
+            if not os.path.isdir(entrada["ruta"]):
+                raise ErrorEntorno("el repo del recibo ya no existe: %s" % entrada["ruta"])
+            distintos = divergencias(entrada)
+            archivos += len(entrada["archivos"])
+            if distintos:
+                malos.append((entrada["ruta"], distintos))
+        resumen = _resumen(datos, del_recibo)
+        if malos:
+            lineas = ["recibo NO vale (%s): cambio el diff revisado" % archivo.replace("\\", "/"), resumen]
+            lineas += ["  repo %s: divergen %s" % (ruta, ", ".join(distintos)) for ruta, distintos in malos]
+            lineas.append("revisa la divergencia y escribe un recibo nuevo con --write")
+            return False, lineas, []
+        otras, fueras, avisos = [], [], []
+        for indice, entrada in enumerate(datos["repos"]):
+            if "sellado" in entrada:
+                continue
+            calculo = (calculados or {}).get(indice) or lo_que_entra(entrada, modelo)
+            for lista, cosas in ((otras, calculo.otra), (fueras, calculo.fuera), (avisos, calculo.aviso)):
+                if cosas:
+                    lista.append((entrada["ruta"], cosas))
+        if otras or fueras:
+            textos = TEXTOS_DEL_INDICE if modelo is None else TEXTOS_DEL_COMMIT
+            return False, _lineas_para_el_commit(archivo, resumen, otras, fueras, textos), avisos
+        lineas = ["recibo vale: %d repo(s), %d archivo(s) (%s)" % (len(datos["repos"]), archivos, archivo.replace("\\", "/")), resumen]
+        return True, lineas, avisos
 
 
 def chequear_recibo(ruta, modo=None, recibo=None):
@@ -938,38 +1118,41 @@ def chequear_recibo(ruta, modo=None, recibo=None):
     del_recibo = modo_del_recibo(archivo, datos)
     if modo and del_recibo and modo != del_recibo:
         raise ErrorUso("--modo %s contradice el recibo %s, que es de modo %s" % (modo, archivo.replace("\\", "/"), del_recibo))
-    malos, archivos = [], 0
-    for entrada in datos["repos"]:
-        if not os.path.isdir(entrada["ruta"]):
-            raise ErrorEntorno("el repo del recibo ya no existe: %s" % entrada["ruta"])
-        distintos = divergencias(entrada)
-        archivos += len(entrada["archivos"])
-        if distintos:
-            malos.append((entrada["ruta"], distintos))
-    resumen = _resumen(datos, del_recibo)
-    if malos:
-        print("recibo NO vale (%s): cambio el diff revisado" % archivo.replace("\\", "/"))
-        print(resumen)
-        for ruta, distintos in malos:
-            print("  repo %s: divergen %s" % (ruta, ", ".join(distintos)))
-        print("revisa la divergencia y escribe un recibo nuevo con --write")
-        return 1
-    otras, fueras, avisos = [], [], []
-    for entrada in datos["repos"]:
-        if "sellado" in entrada:
-            continue
-        otra, fuera, aviso = lo_que_entraria_al_commit(entrada)
-        for lista, cosas in ((otras, otra), (fueras, fuera), (avisos, aviso)):
-            if cosas:
-                lista.append((entrada["ruta"], cosas))
+    vale, lineas, avisos = veredicto(archivo, datos, del_recibo)
     if avisos:
         print("recibo: aviso, hay cambios fuera de lo revisado que no estan en el indice y no entran al commit salvo que los stagees: %s"
               % "; ".join("%s: %s" % (ruta, ", ".join(cosas)) for ruta, cosas in avisos), file=sys.stderr)
-    if otras or fueras:
-        return _informar_para_el_commit(archivo, resumen, otras, fueras)
-    print("recibo vale: %d repo(s), %d archivo(s) (%s)" % (len(datos["repos"]), archivos, archivo.replace("\\", "/")))
-    print(resumen)
-    return 0
+    for linea in lineas:
+        print(linea)
+    return 0 if vale else 1
+
+
+def recibos_abiertos(tickets):
+    abiertos = []
+    for nombre, carpeta in tickets:
+        revision = os.path.join(carpeta, "revision")
+        try:
+            hallados = _recibos_del_ticket(revision) if os.path.isdir(revision) else []
+        except OSError:
+            continue
+        por_repo = {}
+        for fecha, modo, ronda, archivo in hallados:
+            try:
+                datos = cargar_recibo(archivo)
+            except ErrorUso:
+                continue
+            orden = (fecha, MODOS.index(modo), ronda)
+            for entrada in datos["repos"]:
+                if not (isinstance(entrada["ruta"], str) and isinstance(entrada["archivos"], list)
+                        and all(isinstance(a, str) for a in entrada["archivos"])):
+                    continue
+                clave = _clave_ruta(entrada["ruta"])
+                if clave not in por_repo or orden > por_repo[clave][0]:
+                    por_repo[clave] = (orden, archivo, datos, entrada)
+        for orden, archivo, datos, entrada in por_repo.values():
+            if "sellado" not in entrada:
+                abiertos.append(Abierto(nombre, orden, archivo, datos, entrada, _clave_ruta(entrada["ruta"])))
+    return abiertos
 
 
 def sin_commitear(raiz, head, archivos):

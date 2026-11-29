@@ -25,7 +25,7 @@ Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. `/odd-ws:doctor
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.21.0
+gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.22.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
@@ -41,7 +41,7 @@ El bootstrap no pisa el `CLAUDE.md` de la raíz, la plantilla de los tickets (`t
 El ítem `plantillas` de `/odd-ws:doctor` te dice cuáles cambiaron desde la versión con que quedaron tus copias, anotada en `"plantillas"` de `workspace.config.json`:
 
 - **Sin tocar: se reemplaza.** La copia es igual a la plantilla de alguna versión publicada, así que no tiene nada tuyo. `--arreglar plantillas` la reemplaza por la de esta versión, con el nombre de tu proyecto en el `CLAUDE.md`.
-- **Editada: fusiónala a mano.** La copia tiene cambios tuyos, y el doctor no la toca. `/odd-ws:doctor` te ofrece fusionarla con `plugin/scripts/fusionar_plantillas.py`: te muestra qué cambió la plantilla desde la versión de tu copia, con el nombre de tu proyecto (`--diff <copia>`), te propone la fusión de 3 vías (`--fusionar <copia>`) y la escribe solo con tu sí (`--escribir`). Si tu cambio y el de la plantilla chocan, te muestra solo los bloques en conflicto y no escribe nada: llévalos a mano, con la lista de abajo.
+- **Editada: fusiónala con `fusionar_plantillas.py --fusionar --escribir` (o a mano); después, `--arreglar plantillas`.** La copia tiene cambios tuyos, y el doctor no la toca. `/odd-ws:doctor` te ofrece fusionarla con `plugin/scripts/fusionar_plantillas.py`: te muestra qué cambió la plantilla desde la versión de tu copia, con el nombre de tu proyecto (`--diff <copia>`), te propone la fusión de 3 vías (`--fusionar <copia>`) y la escribe solo con tu sí (`--escribir`). Si tu cambio y el de la plantilla chocan, te muestra solo los bloques en conflicto y no escribe nada: llévalos a mano, con la lista de abajo. Cuando la copia ya tiene los cambios de la plantilla (una fusión de 3 vías no le cambiaría nada), deja de salir como pendiente: si no queda otra, el doctor dice «falta anotar la versión» y `--arreglar plantillas` la anota.
 - **Primero las editadas, después el arreglo.** `--arreglar plantillas` reemplaza las sin tocar y anota la versión nueva en `"plantillas"`; desde ahí el ítem sale OK. Después, commitea las copias.
 - **Con la config rota,** con el ítem `config` en FALTA, `plantillas` sale NO APLICA y `--arreglar plantillas` no escribe nada. Arregla primero la config.
 - **Sin la clave** (una instancia creada antes de la 0.14.0), el doctor dice «sin versión anotada» y deduce la versión de las copias sin tocar. Si coinciden con más de una versión, porque la plantilla no cambió entre ellas, dice «de la X a la Y» y te manda a leer desde la más vieja.

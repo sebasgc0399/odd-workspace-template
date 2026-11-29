@@ -1,5 +1,6 @@
 import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -8,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -2112,6 +2114,319 @@ def test_cada_bloqueo_y_cada_pregunta_cita_el_comando_literal():
         assert G.correr(evento("git push --force origin main #\ud800", cwd=str(inst)), entorno=entorno)[0] == 2
 
 
+NOTA_CODEX = ("\nCodex no puede pedir confirmación desde un hook, así que este comando queda bloqueado: si hace falta, pídele al "
+              "usuario que lo corra él.")
+NOTA_PI = ("\nEsta sesión de Pi no tiene pantalla para pedir confirmación, así que este comando queda bloqueado: si hace falta, "
+           "pídele al usuario que lo corra él.")
+AISLAMIENTO_GIT = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
+CAPA_2_COMMIT = ("guard-comandos pregunta antes de correr el comando: git commit en el repo «app», que el agente solo lee "
+                 "(repos.app.agent_readonly en workspace.config.json): requiere autorización puntual. Confirmar solo si es deliberado y "
+                 "autorizado.")
+
+
+class Unidad:
+    INICIALES = {"a.sql": "uno\ndos\n", "c.txt": "ajeno\n", "otro/d.sql": "d\n"}
+
+    def __init__(self, base, protegido, con_recibo):
+        self.base = Path(os.path.realpath(base))
+        self.git_env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_") or k.upper() in AISLAMIENTO_GIT}
+        self.app = self.base / "equipo" / "app"
+        self.app.mkdir(parents=True)
+        self.git("init", "-q")
+        self.escribir(self.INICIALES)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "inicial")
+        self.inicial = self.git("rev-parse", "HEAD")
+        config = {"schema_version": 1, "repos": {"app": {"agent_readonly": True} if protegido else {}},
+                  "layers": {"doc": {"extensions": [".x"]}}}
+        self.inst = instancia(self.base, config)
+        (self.inst / "workspace.local.json").write_text(json.dumps({"repos": {"app": {"path": str(self.app)}}}), encoding="utf-8")
+        self.ticket = self.inst / "tickets" / "T-1-uno"
+        self.ticket.mkdir(parents=True)
+        (self.ticket / "CLAUDE.md").write_text("# T-1\n", encoding="utf-8")
+        self.escribir({"a.sql": "uno\nCAMBIO\n", "nuevo.sql": "nuevo\n"})
+        self.entorno = entorno_de(self.inst)
+        self.recibo = self.escribir_recibo(self.app, self.inicial, ["a.sql", "nuevo.sql"]) if con_recibo else None
+
+    def git(self, *args, cwd=None):
+        r = subprocess.run(["git", "-c", "core.autocrlf=false", *args], cwd=str(cwd or self.app), capture_output=True, text=True,
+                           encoding="utf-8", env=self.git_env, timeout=60)
+        assert r.returncode == 0, (args, r.stderr)
+        return r.stdout.strip()
+
+    def escribir(self, archivos, en=None):
+        for ruta, texto in archivos.items():
+            p = Path(en or self.app) / ruta
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(texto.encode("utf-8"))
+
+    def recibo_py(self, *argv):
+        import recibo
+
+        salida, error = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(salida), contextlib.redirect_stderr(error):
+            codigo = recibo.main(list(argv))
+        return codigo, salida.getvalue(), error.getvalue()
+
+    def escribir_recibo(self, repo, base, archivos, ticket=None, fecha="2026-11-20"):
+        ticket = ticket or self.ticket
+        argv = ["--write", "--ticket", str(ticket), "--repo", "%s#%s" % (repo, base), "--modo", "rapido", "--fecha", fecha,
+                "--estado", "limpio"] + [x for a in archivos for x in ("--archivo", str(Path(repo) / a))]
+        codigo, salida, error = self.recibo_py(*argv)
+        assert codigo == 0, (salida, error)
+        return ticket / "revision" / ("%s-rapido" % fecha) / "recibo.json"
+
+    def en_los_tres(self, comando, cwd=None, plazo=8):
+        cwd = str(cwd or self.app)
+        claude = G.correr(evento(comando, cwd=cwd), entorno=self.entorno, plazo=plazo)
+        codex = G.correr(evento(comando, cwd=cwd), entorno=self.entorno, plazo=plazo, host="codex")
+        pi = G.correr(evento_pi(comando, cwd), entorno=self.entorno, plazo=plazo, host="pi")
+        return claude, codex, pi
+
+    def calla(self, comando, cwd=None, plazo=8):
+        salidas = self.en_los_tres(comando, cwd, plazo)
+        assert salidas == ((0, "", b""),) * 3, (comando, salidas)
+
+    def pregunta(self, comando, cwd=None, plazo=8):
+        claude, codex, pi = self.en_los_tres(comando, cwd, plazo)
+        motivo = _pregunta(claude)
+        assert motivo, (comando, claude)
+        negado = negado_en_codex(codex)
+        assert negado == motivo + NOTA_CODEX, (comando, negado)
+        datos = json.loads(pi[1]) if pi[0] == 0 and pi[1] else {}
+        assert datos == {"accion": "bloquear", "texto": motivo + NOTA_PI}, (comando, pi)
+        return motivo
+
+    def pregunta_en_claude(self, comando, cwd=None):
+        return _pregunta(G.correr(evento(comando, cwd=str(cwd or self.app)), entorno=self.entorno))
+
+
+@contextlib.contextmanager
+def unidad(protegido=False, con_recibo=True):
+    with carpeta() as base:
+        (base / "gitconfig").write_text("[user]\n\tname = prueba\n\temail = prueba@example.com\n", encoding="utf-8")
+        (base / "gitconfig-sistema").write_text("", encoding="utf-8")
+        previo = {k: os.environ.get(k) for k in AISLAMIENTO_GIT}
+        os.environ.update(GIT_CONFIG_GLOBAL=str(base / "gitconfig"), GIT_CONFIG_SYSTEM=str(base / "gitconfig-sistema"),
+                          GIT_CONFIG_NOSYSTEM="1")
+        try:
+            yield Unidad(base, protegido, con_recibo)
+        finally:
+            for clave, valor in previo.items():
+                if valor is None:
+                    os.environ.pop(clave, None)
+                else:
+                    os.environ[clave] = valor
+
+
+def lineas_del_check(u):
+    codigo, salida, _ = u.recibo_py("--check", str(u.recibo))
+    return codigo, salida.rstrip("\n")
+
+
+def encabezado_de_la_entrega(u, porque):
+    return "guard-comandos pregunta antes de correr el comando: git commit en el repo %s: %s. Confirmar solo si es deliberado y autorizado." % (
+        u.git("rev-parse", "--show-toplevel"), porque)
+
+
+NO_ES_LO_REVISADO = "lo que entra al commit no es lo que se revisó (recibo abierto de T-1-uno)"
+
+
+def test_entrega_sin_un_recibo_abierto_el_commit_calla():
+    with unidad(con_recibo=False) as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql", "c.txt")
+        u.calla("git commit -m x")
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        u.git("commit", "-q", "-m", "la unidad")
+        assert u.recibo_py("--sellar", str(u.recibo))[0] == 0
+        u.escribir({"c.txt": "tocado\n", "a.sql": "uno\nOTRA\n"})
+        u.git("add", "a.sql", "c.txt")
+        u.calla("git commit -m x")
+
+
+def test_entrega_elige_el_recibo_mas_nuevo_de_cada_ticket_y_ante_un_empate_el_del_ticket_activo():
+    with unidad(con_recibo=False) as u:
+        u.escribir_recibo(u.app, u.inicial, ["a.sql"], fecha="2026-11-19")
+        u.git("add", "a.sql", "nuevo.sql")
+        u.git("commit", "-q", "-m", "la unidad")
+        segundo = u.escribir_recibo(u.app, u.inicial, ["a.sql", "nuevo.sql"])
+        assert u.recibo_py("--sellar", str(segundo))[0] == 0
+        u.escribir({"c.txt": "tocado\n", "a.sql": "uno\nOTRA\n"})
+        u.git("add", "a.sql", "c.txt")
+        assert u.pregunta_en_claude("git commit -m x") is None, "el más nuevo del ticket está sellado: el viejo sin sellar no cuenta"
+    with unidad(con_recibo=False) as u:
+        otro = u.inst / "tickets" / "T-2-dos"
+        otro.mkdir()
+        (otro / "CLAUDE.md").write_text("# T-2\n", encoding="utf-8")
+        u.escribir({"c.txt": "tocado\n"})
+        u.escribir_recibo(u.app, u.inicial, ["a.sql", "nuevo.sql"])
+        u.escribir_recibo(u.app, u.inicial, ["a.sql", "nuevo.sql", "c.txt"], ticket=otro)
+        u.git("add", "a.sql", "nuevo.sql", "c.txt")
+        activo = u.inst / ".claude" / "estado" / "ticket-activo"
+        activo.parent.mkdir(parents=True)
+        assert u.pregunta_en_claude("git commit -m x") is None, "sin ticket activo, el empate es determinista"
+        activo.write_text("tickets/T-1-uno\n", encoding="utf-8")
+        texto = u.pregunta_en_claude("git commit -m x")
+        assert texto and "(recibo abierto de T-1-uno)" in texto and "fuera de lo revisado en el indice: c.txt" in texto, texto
+        activo.write_text("tickets/T-2-dos\n", encoding="utf-8")
+        assert u.pregunta_en_claude("git commit -m x") is None, "con T-2 activo gana su recibo, que cubre c.txt"
+        activo.write_text("tickets/T-1-uno\n", encoding="utf-8")
+        u.escribir_recibo(u.app, u.inicial, ["a.sql", "nuevo.sql", "c.txt"], ticket=otro, fecha="2026-11-21")
+        assert u.pregunta_en_claude("git commit -m x") is None, "un recibo más nuevo gana aunque sea de otro ticket"
+
+
+def test_entrega_un_commit_fuera_de_la_unidad_o_un_ensayo_calla():
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "c.txt")
+        u.calla("git commit -m x")
+        u.git("add", "a.sql", "nuevo.sql")
+        u.calla("git commit --dry-run -m x")
+        u.calla("git commit --short")
+        assert u.pregunta_en_claude("git commit -z -m x") is None, "-z implica --porcelain, que no commitea"
+        assert u.pregunta_en_claude("git commit --branch -m x"), "--branch sí commitea"
+        assert u.pregunta_en_claude("git commit -m x"), "control: lo mismo sin --dry-run pregunta"
+
+
+def test_entrega_pregunta_si_lo_revisado_cambio():
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        u.escribir({"a.sql": "uno\nCAMBIO DESPUES\n"})
+        motivo = u.pregunta("git commit -m x")
+        codigo, check = lineas_del_check(u)
+        assert codigo == 1 and check.startswith("recibo NO vale (") and "divergen a.sql" in check, check
+        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + cita("git commit -m x"), motivo
+
+
+def test_entrega_pregunta_si_el_indice_trae_otra_version_de_lo_revisado():
+    with unidad() as u:
+        u.escribir({"a.sql": "uno\nOTRA VERSION\n"})
+        u.git("add", "a.sql", "nuevo.sql")
+        u.escribir({"a.sql": "uno\nCAMBIO\n"})
+        motivo = u.pregunta("git commit -m x")
+        codigo, check = lineas_del_check(u)
+        assert codigo == 1 and "otra version en el indice: a.sql" in check, check
+        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + cita("git commit -m x"), motivo
+
+
+def test_entrega_pregunta_si_junto_con_lo_revisado_entra_algo_sin_revisar():
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql", "c.txt")
+        motivo = u.pregunta("git commit -m x")
+        codigo, check = lineas_del_check(u)
+        assert codigo == 1 and "fuera de lo revisado en el indice: c.txt" in check, check
+        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + cita("git commit -m x"), motivo
+        u.pregunta("cd equipo/app && git commit -m x", cwd=u.base)
+        u.calla("git commit -m x", cwd=u.base)
+        app = fw(u.app)
+        assert u.pregunta_en_claude("git -C equipo/app commit -m x", cwd=u.base) == motivo.replace(cita("git commit -m x"), "") + cita(
+            "git -C equipo/app commit -m x")
+        assert NO_ES_LO_REVISADO in u.pregunta_en_claude("git --git-dir=%s/.git --work-tree=%s commit -m x" % (app, app), cwd=u.base)
+        texto = u.pregunta_en_claude("git --git-dir=%s/.git commit -m x" % app, cwd=u.base)
+        assert texto and "no se puede leer qué entra (--git-dir o --work-tree que no son los del repo)" in texto, texto
+        u.git("reset", "-q", "c.txt")
+        assert lineas_del_check(u)[0] == 0
+        u.calla("git commit -m x")
+
+
+def test_entrega_modela_a_las_rutas_el_add_previo_y_el_amend_o_pregunta_que_no_se_lee():
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        motivo = u.pregunta("git commit -am x")
+        assert "entra al commit fuera de lo revisado: c.txt" in motivo and "a.sql" not in motivo.split("fuera de lo revisado")[1], motivo
+        assert u.pregunta_en_claude("git commit -m x -- a.sql c.txt")
+        assert u.pregunta_en_claude("git add a.sql c.txt && git commit -m x")
+        u.git("add", "a.sql")
+        assert u.pregunta_en_claude("git commit -i -m x c.txt")
+        assert u.pregunta_en_claude("git commit -m x") is None, "solo a.sql en el índice: es lo revisado"
+        assert u.pregunta_en_claude("git commit -m x a.sql") is None
+        assert u.pregunta_en_claude("git add nuevo.sql && git commit -m x") is None
+        u.escribir({"c.txt": "ajeno\n"})
+        assert u.pregunta_en_claude("git commit -am x") is None, "c.txt volvió a su contenido: solo un cambio de stat"
+        u.escribir({"c.txt": "tocado\n"})
+        for comando, motivo in (("git commit -p", "git commit -p o --interactive"), ("git commit -m x '*.sql'", "comodín"),
+                                ("git stash pop && git commit -m x", "corre git stash antes del commit"),
+                                ("echo x >> c.txt && git commit -am x", "escribe "),
+                                ("GIT_INDEX_FILE=otro git commit -m x", "GIT_INDEX_FILE"),
+                                ("git commit --zzz -m x", "la opción --zzz")):
+            texto = u.pregunta_en_claude(comando)
+            assert texto and "no se puede leer qué entra (" in texto and motivo in texto, (comando, texto)
+        u.pregunta("git commit -p")
+        u.git("add", "nuevo.sql")
+        u.git("commit", "-q", "-m", "la unidad")
+        u.git("add", "c.txt")
+        assert u.pregunta_en_claude("git commit -m x") is None, "c.txt solo: fuera de la unidad"
+        texto = u.pregunta_en_claude("git commit --amend --no-edit")
+        assert texto and "entra al commit fuera de lo revisado: c.txt" in texto, texto
+
+
+def test_entrega_en_un_repo_protegido_suma_el_veredicto_a_la_pregunta_que_ya_hay():
+    with unidad(protegido=True) as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql", "c.txt")
+        motivo = u.pregunta("git commit -m x")
+        _, check = lineas_del_check(u)
+        assert motivo == CAPA_2_COMMIT + "\nAdemás, %s.\n%s" % (NO_ES_LO_REVISADO, check) + cita("git commit -m x"), motivo
+        assert motivo.count("guard-comandos") == 1 and motivo.count("Comando: «") == 1, motivo
+        texto = u.pregunta_en_claude("git commit -p")
+        assert texto.startswith(CAPA_2_COMMIT + "\nAdemás, no se puede leer qué entra (git commit -p"), texto
+
+
+def test_entrega_un_commit_en_la_raiz_de_la_instancia_nunca_se_cruza_con_un_recibo():
+    with unidad() as u:
+        u.git("init", "-q", cwd=u.inst)
+        u.escribir({"notas.sql": "n\n"}, en=u.inst)
+        u.git("add", "-A", cwd=u.inst)
+        u.git("commit", "-q", "-m", "instancia", cwd=u.inst)
+        de_la_instancia = u.git("rev-parse", "HEAD", cwd=u.inst)
+        u.escribir({"notas.sql": "n2\n", "otra.sql": "o\n"}, en=u.inst)
+        u.escribir_recibo(u.inst, de_la_instancia, ["notas.sql"], fecha="2026-11-21")
+        u.git("add", "notas.sql", "otra.sql", cwd=u.inst)
+        u.calla("git commit -m x", cwd=u.inst)
+        u.calla("git -C %s commit -m x" % fw(u.inst), cwd=u.app)
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql", "c.txt")
+        assert u.pregunta_en_claude("git commit -m x"), "control: el recibo del repo de código sigue preguntando"
+
+
+def test_entrega_si_se_vence_el_plazo_deja_pasar_salvo_en_un_repo_protegido():
+    import recibo
+
+    original, demoras = recibo.git, []
+
+    def hasta_el_plazo(*args, **kwargs):
+        demoras.append(recibo._LIMITE)
+        if recibo._LIMITE is not None:
+            time.sleep(max(0.0, recibo._LIMITE - time.monotonic()) + 0.05)
+        return original(*args, **kwargs)
+
+    for protegido in (False, True):
+        with unidad(protegido=protegido) as u:
+            u.escribir({"c.txt": "tocado\n"})
+            u.git("add", "a.sql", "nuevo.sql", "c.txt")
+            assert u.pregunta_en_claude("git commit -m x"), "control: sin la demora pregunta"
+            recibo.git = hasta_el_plazo
+            try:
+                if protegido:
+                    motivo = u.pregunta("git commit -m x", plazo=1.5)
+                    assert motivo == CAPA_2_COMMIT + "\n" + G.SIN_PLAZO_PARA_EL_RECIBO + cita("git commit -m x"), motivo
+                else:
+                    u.calla("git commit -m x", plazo=1.5)
+            finally:
+                recibo.git = original
+    assert len(demoras) == 6 and None not in demoras, "cada git del guard corre con el plazo del hook: %r" % demoras
+
+
+def test_entrega_un_push_o_un_commit_en_un_repo_protegido_preguntan_como_antes():
+    for con_recibo in (False, True):
+        with unidad(protegido=True, con_recibo=con_recibo) as u:
+            u.git("add", "a.sql", "nuevo.sql")
+            for comando, que in (("git commit -m x", "commit"), ("git push origin main", "push")):
+                motivo = u.pregunta(comando)
+                assert motivo == CAPA_2_COMMIT.replace("git commit", "git " + que) + cita(comando), (con_recibo, motivo)
 SIN_CONFIRMACION_CODEX = ("\nCodex no puede pedir confirmación desde un hook, así que este comando queda bloqueado: si hace falta, "
                           "pídele al usuario que lo corra él.")
 CONSEJO_DE_RED = ("Confirmar solo si ese subagente necesita ese servicio. Si no se confirma, o nadie puede confirmarlo (en Codex, o "

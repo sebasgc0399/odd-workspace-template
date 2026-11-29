@@ -22,6 +22,8 @@ FORMATO = "--format=%(refname)%00%(objectname)%00%(symref)"
 FETCH = ("-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "fetch.writeCommitGraph=false", "fetch", "--quiet", "--no-tags",
          "--no-prune", "--no-recurse-submodules", "--no-write-fetch-head", "--refmap=", "origin", "+%s*:%s*" % (RAMAS, ORIGEN))
 SIN_PROMPTS = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS": ""}
+SSH_EN_LOTE = "ssh -o BatchMode=yes"
+SSH_PROPIO = ("GIT_SSH_COMMAND", "GIT_SSH")
 DIFF = ("--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/")
 
 SIN_COMMITEAR = "sin_commitear"
@@ -163,14 +165,26 @@ def _git(arbol, limite, *args, entrada=None):
     return subprocess.run(["git", "-C", str(arbol), *args], capture_output=True, timeout=restante, env=entorno_git(), **flujo)
 
 
+def _ssh_en_lote(ruta, entorno, limite):
+    if any(variable in entorno for variable in SSH_PROPIO):
+        return {}
+    if _git(ruta, limite, "config", "--get", "core.sshCommand").returncode != 1:
+        return {}
+    return {"GIT_SSH_COMMAND": SSH_EN_LOTE}
+
+
 def _fetch(ruta):
-    restante = _hasta() - time.monotonic()
-    if restante <= 0:
+    limite = _hasta()
+    if limite - time.monotonic() <= 0:
         return True, NO_TERMINO
     entorno = entorno_git()
     entorno.update(SIN_PROMPTS)
     with tempfile.TemporaryFile() as errores:
         try:
+            entorno.update(_ssh_en_lote(ruta, entorno, limite))
+            restante = limite - time.monotonic()
+            if restante <= 0:
+                return True, NO_TERMINO
             r = subprocess.run(["git", "-C", str(ruta), *FETCH], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errores,
                                timeout=restante, env=entorno)
         except subprocess.TimeoutExpired:

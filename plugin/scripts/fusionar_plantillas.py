@@ -5,9 +5,6 @@ sys.dont_write_bytecode = True
 import argparse
 import difflib
 import os
-import subprocess
-import tempfile
-from collections import namedtuple
 from pathlib import Path
 
 import config_loader
@@ -23,10 +20,7 @@ DESCRIPCION = ("Ayuda a fusionar una copia editada de una plantilla del plugin (
 CODIGOS = "Sale con 0; con --fusionar, con la cantidad de conflictos; con 255 por un error de uso o de entorno."
 ERROR = 255
 MAXIMO_DE_CONFLICTOS = 254
-TU_COPIA = "tu copia"
 INICIO, FIN = "<<<<<<< ", ">>>>>>> "
-
-Fusion = namedtuple("Fusion", "ruta plantilla desde actual copia base nueva")
 
 
 class NoSePuede(Exception):
@@ -54,10 +48,6 @@ def _relativa(raiz, ruta):
     return camino.as_posix()
 
 
-def _version_de_la_copia(revisada, revision):
-    return max(revisada.versiones, key=plantillas.orden) if revisada.versiones else revision.base
-
-
 def preparar(raiz, plugin, ruta):
     revision = plantillas.revisar(raiz, plugin)
     if revision.rota:
@@ -70,37 +60,11 @@ def preparar(raiz, plugin, ruta):
         if ruta in rutas:
             raise NoSePuede(f"{ruta} no existe en la instancia: no hay nada que fusionar")
         raise NoSePuede(f"{ruta} no es una copia de una plantilla del plugin; las de esta instancia son {', '.join(rutas)}")
-    desde = _version_de_la_copia(revisada, revision)
-    if desde is None:
-        raise NoSePuede(f"no se sabe de qué versión del plugin es {ruta}: {config_loader.NOMBRE} no anota "
-                        f"«{config_loader.CLAVE_PLANTILLAS}» y ninguna copia coincide con una versión publicada. Fusiónala a mano con "
-                        f"{plantillas.DONDE_LEER}")
     tabla, _ = plantillas.leer_tabla(plugin)
-    if desde != revision.actual and tabla.get(revisada.plantilla, {}).get(desde) is None:
-        raise NoSePuede(f"la plantilla {revisada.plantilla} no existía en la {desde}: no hay una base para fusionar. Fusiónala a mano "
-                        f"con {plantillas.DONDE_LEER}")
-    base = plantillas.texto_de_la_version(plugin, revisada.plantilla, desde, revision.actual, tabla)
-    nueva = plantillas.texto_de_la_version(plugin, revisada.plantilla, revision.actual, revision.actual, tabla)
-    if base is None or nueva is None:
-        version = desde if base is None else revision.actual
-        raise NoSePuede(f"el plugin no trae el texto de la plantilla {revisada.plantilla} de la {version}. {plantillas.AYUDA_DEL_PLUGIN}")
     try:
-        copia = plantillas.leer_texto(Path(raiz) / ruta)
-    except (OSError, UnicodeDecodeError) as error:
-        raise NoSePuede(f"no se puede leer {ruta} como texto UTF-8 ({error})")
-    nombre = None
-    if revisada.plantilla in plantillas.INDICES:
-        nombre = revisada.nombre or plantillas.nombre_de(copia, base)
-        if nombre is None:
-            raise NoSePuede(f"la primera línea de {ruta} no es la de la plantilla («{base.split(chr(10), 1)[0]}», con el nombre de tu "
-                            f"proyecto en lugar de {plantillas.MARCA_NOMBRE}), así que no se sabe el nombre. Fusiónala a mano con "
-                            f"{plantillas.DONDE_LEER}")
-    return Fusion(ruta, revisada.plantilla, desde, revision.actual, copia, plantillas.renderizar(revisada.plantilla, base, nombre),
-                  plantillas.renderizar(revisada.plantilla, nueva, nombre))
-
-
-def _etiqueta(version):
-    return f"plantilla de la {version}"
+        return plantillas.preparar_fusion(raiz, plugin, revisada, revision.base, revision.actual, tabla)
+    except plantillas.NoSeFusiona as error:
+        raise NoSePuede(str(error))
 
 
 def diff(fusion):
@@ -110,21 +74,14 @@ def diff(fusion):
 
 
 def fusionar(fusion):
-    with tempfile.TemporaryDirectory(prefix="odd-ws-fusion-") as carpeta:
-        rutas = []
-        for nombre, texto in (("copia", fusion.copia), ("base", fusion.base), ("nueva", fusion.nueva)):
-            rutas.append(os.path.join(carpeta, nombre))
-            with open(rutas[-1], "wb") as archivo:
-                archivo.write(texto.encode("utf-8"))
-        try:
-            resultado = subprocess.run(["git", "merge-file", "-p", "-L", TU_COPIA, "-L", _etiqueta(fusion.desde),
-                                        "-L", _etiqueta(fusion.actual), *rutas], capture_output=True, stdin=subprocess.DEVNULL)
-        except OSError as error:
-            raise NoSePuede(f"no se pudo correr git merge-file ({error})")
+    try:
+        resultado = plantillas.fusion_de_3_vias(fusion)
+    except plantillas.NoSeFusiona as error:
+        raise NoSePuede(str(error))
     if not 0 <= resultado.returncode <= 127:
         raise NoSePuede("git merge-file falló: " + (resultado.stderr.decode("utf-8", "replace").strip() or f"salió con {resultado.returncode}"))
     texto = resultado.stdout.decode("utf-8")
-    bloques = _bloques(texto, _etiqueta(fusion.actual))
+    bloques = _bloques(texto, plantillas.etiqueta(fusion.actual))
     if resultado.returncode and not bloques:
         raise NoSePuede(f"git merge-file dice que hay {resultado.returncode} conflictos y no se encuentran sus marcadores")
     return texto, bloques
@@ -134,7 +91,7 @@ def _bloques(texto, final):
     bloques, actual = [], None
     for linea in texto.splitlines(keepends=True):
         limpia = linea.rstrip("\r\n")
-        if actual is None and limpia == INICIO + TU_COPIA:
+        if actual is None and limpia == INICIO + plantillas.TU_COPIA:
             actual = [linea]
         elif actual is not None:
             actual.append(linea)
@@ -182,7 +139,8 @@ def correr(args):
         reemplazar(raiz / ruta, fusionada.encode("utf-8"))
     except OSError as error:
         raise NoSePuede(f"no se pudo escribir {ruta} ({error})")
-    print(f"{ruta}: fusionada con la plantilla de la {fusion.actual}. Revisa el cambio con git diff y commitéala.")
+    print(f"{ruta}: fusionada con la plantilla de la {fusion.actual}. Revisa el cambio con git diff, commitéala y corre "
+          f"/odd-ws:doctor --arreglar {plantillas.ID}.")
     return 0
 
 

@@ -2,6 +2,28 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.22.0
+
+**La entrega cerrada: el commit vuelve a comprobar el recibo, el sello commitea lo que la poda conserva, y los seguimientos del auditor de versiones.**
+
+### Lo que cambia para ti
+
+- **El commit vuelve a comprobar el recibo (I1).** Si commiteas con un recibo abierto de `/odd-ws:revisar`, el guard compara lo que entra al commit con lo revisado, con la misma función que `recibo.py --check`. Si lo revisado cambió, si el índice trae otra versión o si junto con lo revisado entra algo sin revisar, te pregunta antes de commitear; en Codex y Pi lo bloquea. Sin recibo abierto, fuera de la unidad o en la raíz de la instancia no dice nada, y con el plazo vencido deja pasar, salvo en un repo protegido.
+- **El sello commitea lo que la poda conserva (I43).** Después de sellar el recibo, `revisar` commitea en la raíz de la instancia lo que la poda deja de la ronda: el consolidado, los reportes, el recibo, el triaje y el costo. El material de medición nunca entra al historial, así que el commit de cierre ya no se lleva los archivos de `revision/`.
+- **La auditoría de ramas no se queda esperando una clave de ssh.** El `fetch` de `auditar_ramas.py` corre con `BatchMode=yes` si no configuraste otro ssh.
+- **El pre-commit de la instancia no se come la memoria con un archivo grande.** Un archivo de más de 5 MiB o binario se lee por tramos y solo se busca una clave privada pegada, también en UTF-16, y el aviso lo dice.
+- **Una plantilla que ya fusionaste no queda pendiente.** Si a tu copia editada una fusión de 3 vías ya no le cambiaría nada, el doctor dice «falta anotar la versión» y `--arreglar plantillas` la anota. La ayuda del ítem nombra `fusionar_plantillas.py`.
+- **La poda entra a las carpetas de OneDrive.** Un marcador de OneDrive ya no cuenta como enlace, y la guarda que no deja borrar fuera de `revision/` sigue igual.
+- **Dos estudios para decidir:** vigilar el PR después de subir la rama (I100, [odd/estudios/vigilar-el-pr.md](odd/estudios/vigilar-el-pr.md)) y convivir con el RDD nativo de gentle-ai (I80 con I63, [odd/estudios/convivir-con-el-rdd.md](odd/estudios/convivir-con-el-rdd.md)). No cambian nada hasta que el autor decida.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no cambia ninguna plantilla.
+
+### Detalle técnico
+
+- **El guard ante un `git commit` (I1)** modela `-a`, `-i`, `-o`, las rutas, `--amend` y un `git add` previo en el mismo comando, y compara contenidos con `hash-object`, no nombres. Con `-p`, comodines u opciones que no puede leer, pregunta «no se puede leer qué entra». En un repo protegido suma su veredicto a la pregunta de la Capa 2.
+- **`podar_revision.py <ticket> --quedan <ronda>` (I43)** lista lo que la poda conserva de la ronda sellada y de su cadena `previo`, con la misma regla que la poda, así que las dos listas son complementos exactos. El commit del sello va como `chore(<id>): sella la revisión <carpeta>`.
+- **La poda** lee `st_reparse_tag`: es enlace si la etiqueta es de montaje o de symlink, o si tiene el bit de sustituto de nombre. Un archivo que se va y no está limpio en `HEAD` cuenta como «sin historial», esté o no en el disco.
+- **El pre-commit** saca los tamaños con `git cat-file --batch-check` y lee un blob por vez; uno grande se lee por tramos de 1 MiB con 256 KiB de solape. Con 24 MiB, el pico de memoria bajó de 53 MB a unos 9.
+
 ## 0.21.0
 
 **El rechequeo que ve la unidad y la poda al cerrar: el revisor de diseño de un rechequeo ve el diff completo, y `cerrar` deja fuera del commit el material de medición que nadie va a medir.**

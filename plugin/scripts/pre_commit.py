@@ -7,6 +7,7 @@ import codecs
 import os
 import shlex
 import subprocess
+import tempfile
 from collections import namedtuple
 from fnmatch import fnmatchcase
 
@@ -19,8 +20,14 @@ SUBMODULO = "160000"
 NOMBRES_SECRETOS = (".env", ".env.*", "*.pem", "*.key", "id_rsa", "id_ed25519", "credentials*.json")
 DE_EJEMPLO = frozenset({"example", "sample", "template"})
 CON_BOM = ((codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be"))
+TOPE_DE_TEXTO = 5 * 1024 * 1024
+MUESTRA_BINARIA = 8000
+TRAMO = 1024 * 1024
+SOLAPE = 256 * 1024
+MARCAS_DE_CLAVE = tuple(("PRIVATE KEY".encode(codificacion), codificacion) for codificacion in ("utf-8", "utf-16-le", "utf-16-be"))
 
 Stageado = namedtuple("Stageado", "ruta modo blob")
+Hallazgo = namedtuple("Hallazgo", "clave rutas")
 
 
 class GitNoRespondio(Exception):
@@ -47,20 +54,133 @@ def stageados(raiz):
     return archivos
 
 
-def contenidos(raiz, blobs):
+def tamanos(raiz, blobs):
+    lineas = git(raiz, "cat-file", "--batch-check", entrada="".join(blob + "\n" for blob in blobs).encode("ascii"))
+    lineas = lineas.decode("ascii", "replace").splitlines()
+    medidos = {}
+    for indice, blob in enumerate(blobs):
+        cabecera = lineas[indice].split() if indice < len(lineas) else []
+        if len(cabecera) != 3 or cabecera[0] != blob or not cabecera[2].isdigit():
+            raise GitNoRespondio("git cat-file no devolvió %s: %s" % (blob, " ".join(cabecera)))
+        medidos[blob] = int(cabecera[2])
+    return medidos
+
+
+class Lector:
+    def __init__(self, raiz):
+        self.errores = tempfile.TemporaryFile()
+        try:
+            self.proceso = subprocess.Popen(["git", *SIN_TOCAR_EL_INDICE, "cat-file", "--batch"], cwd=raiz, stdin=subprocess.PIPE,
+                                            stdout=subprocess.PIPE, stderr=self.errores)
+        except OSError as error:
+            self.errores.close()
+            raise GitNoRespondio("git no arrancó: %s" % (error.strerror or error)) from None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        for flujo in (self.proceso.stdin, self.proceso.stdout):
+            try:
+                flujo.close()
+            except OSError:
+                pass
+        if self.proceso.poll() is None:
+            self.proceso.kill()
+        self.proceso.wait()
+        self.errores.close()
+
+    def _falla(self, blob):
+        self.errores.seek(0)
+        lineas = self.errores.read().decode("utf-8", "replace").strip().splitlines()
+        return GitNoRespondio("git cat-file no devolvió %s: %s" % (blob, lineas[0] if lineas else "la salida se cortó"))
+
+    def pedir(self, blob, tamano):
+        try:
+            self.proceso.stdin.write((blob + "\n").encode("ascii"))
+            self.proceso.stdin.flush()
+        except OSError:
+            raise self._falla(blob) from None
+        cabecera = self.proceso.stdout.readline().decode("ascii", "replace").split()
+        if not cabecera:
+            raise self._falla(blob)
+        if len(cabecera) != 3 or cabecera[0] != blob or cabecera[2] != str(tamano):
+            raise GitNoRespondio("git cat-file no devolvió %s: %s" % (blob, " ".join(cabecera)))
+
+    def leer(self, blob, cuantos):
+        datos = self.proceso.stdout.read(cuantos)
+        if len(datos) != cuantos:
+            raise self._falla(blob)
+        return datos
+
+    def descartar(self, blob, cuantos):
+        while cuantos:
+            cuantos -= len(self.leer(blob, min(TRAMO, cuantos)))
+
+    def terminar(self, blob):
+        if self.proceso.stdout.read(1) != b"\n":
+            raise self._falla(blob)
+
+
+def es_binario(inicio):
+    muestra = inicio[:MUESTRA_BINARIA]
+    return b"\0" in muestra and not muestra.startswith(tuple(bom for bom, _ in CON_BOM))
+
+
+def _alineaciones(ventana, marca, codificacion):
+    paso = 1 if codificacion == "utf-8" else 2
+    vistas, indice = set(), ventana.find(marca)
+    while indice != -1 and len(vistas) < paso:
+        vistas.add(indice % paso)
+        indice = ventana.find(marca, indice + 1)
+    return sorted(vistas)
+
+
+def tiene_clave(ventana):
+    return any(secretos.claves_privadas(ventana[desde:].decode(codificacion, "replace"))
+               for marca, codificacion in MARCAS_DE_CLAVE for desde in _alineaciones(ventana, marca, codificacion))
+
+
+def clave_por_tramos(lector, blob, tramo, queda):
+    cola = b""
+    while True:
+        ventana = cola + tramo
+        if tiene_clave(ventana):
+            lector.descartar(blob, queda)
+            return True
+        if not queda:
+            return False
+        cola = ventana[-SOLAPE:]
+        tramo = lector.leer(blob, min(TRAMO, queda))
+        queda -= len(tramo)
+
+
+def rutas_de(contenido):
+    primeras = {}
+    for linea, fragmento in secretos.rutas_personales(contenido):
+        primeras.setdefault(fragmento, linea)
+    return [(linea, fragmento) for fragmento, linea in primeras.items()]
+
+
+def revisar_blob(lector, blob, tamano):
+    lector.pedir(blob, tamano)
+    inicio = lector.leer(blob, min(tamano, TRAMO))
+    queda = tamano - len(inicio)
+    if tamano <= TOPE_DE_TEXTO and not es_binario(inicio):
+        contenido = texto(inicio + lector.leer(blob, queda))
+        hallazgo = Hallazgo(bool(secretos.claves_privadas(contenido)), rutas_de(contenido))
+    else:
+        hallazgo = Hallazgo(clave_por_tramos(lector, blob, inicio, queda), None)
+    lector.terminar(blob)
+    return hallazgo
+
+
+def hallazgos(raiz, blobs):
     if not blobs:
         return {}
-    salida = git(raiz, "cat-file", "--batch", entrada="".join(blob + "\n" for blob in blobs).encode("ascii"))
-    datos, desde = {}, 0
-    for blob in blobs:
-        fin = salida.index(b"\n", desde)
-        cabecera = salida[desde:fin].decode("ascii", "replace").split()
-        if len(cabecera) != 3 or cabecera[0] != blob:
-            raise GitNoRespondio("git cat-file no devolvió %s: %s" % (blob, " ".join(cabecera)))
-        tamano = int(cabecera[2])
-        datos[blob] = salida[fin + 1:fin + 1 + tamano]
-        desde = fin + 1 + tamano + 1
-    return datos
+    medidos = tamanos(raiz, blobs)
+    with Lector(raiz) as lector:
+        return {blob: revisar_blob(lector, blob, medidos[blob]) for blob in blobs}
 
 
 def es_secreto(ruta):
@@ -81,17 +201,17 @@ def revisar(raiz):
     archivos = stageados(raiz)
     nombres = [archivo.ruta for archivo in archivos if es_secreto(archivo.ruta)]
     a_leer = [archivo for archivo in archivos if archivo.modo != SUBMODULO and not es_secreto(archivo.ruta)]
-    datos = contenidos(raiz, list(dict.fromkeys(archivo.blob for archivo in a_leer)))
-    claves, rutas = [], []
+    por_blob = hallazgos(raiz, list(dict.fromkeys(archivo.blob for archivo in a_leer)))
+    claves, rutas, grandes = [], [], []
     for archivo in a_leer:
-        contenido = texto(datos[archivo.blob])
-        if secretos.claves_privadas(contenido):
+        hallazgo = por_blob[archivo.blob]
+        if hallazgo.clave:
             claves.append(archivo.ruta)
-        primeras = {}
-        for linea, fragmento in secretos.rutas_personales(contenido):
-            primeras.setdefault(fragmento, linea)
-        rutas += [(archivo.ruta, linea, fragmento) for fragmento, linea in primeras.items()]
-    return nombres, claves, rutas
+        if hallazgo.rutas is None:
+            grandes.append(archivo.ruta)
+        else:
+            rutas += [(archivo.ruta, linea, fragmento) for linea, fragmento in hallazgo.rutas]
+    return nombres, claves, rutas, grandes
 
 
 def explicar_frenado(nombres, claves):
@@ -115,6 +235,11 @@ def explicar_rutas(rutas):
     return "\n".join(lineas)
 
 
+def explicar_grandes(grandes):
+    cuantos = "1 grande o binario" if len(grandes) == 1 else "%d grandes o binarios" % len(grandes)
+    return "pre-commit: %s: solo se buscó la clave privada" % cuantos
+
+
 def correr_reglas(raiz):
     sys.stdout.flush()
     sys.stderr.flush()
@@ -124,19 +249,22 @@ def correr_reglas(raiz):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="pre_commit.py", allow_abbrev=False,
                                      description="El pre-commit de la instancia: frena los archivos de secretos y las claves "
-                                     "privadas stageadas, avisa de las rutas personales y corre reglas.py --test.")
+                                     "privadas stageadas, avisa de las rutas personales y corre reglas.py --test. En un archivo de "
+                                     "más de 5 MiB o binario solo busca la clave privada, también en UTF-16.")
     parser.add_argument("--raiz", required=True, help="raíz de la instancia (la del repo que commitea)")
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
     try:
-        nombres, claves, rutas = revisar(args.raiz)
+        nombres, claves, rutas, grandes = revisar(args.raiz)
     except GitNoRespondio as error:
         print("pre-commit: no se pudo revisar lo stageado (%s); el commit no sigue." % error, file=sys.stderr)
         return 1
     if rutas:
         print(explicar_rutas(rutas), file=sys.stderr)
+    if grandes:
+        print(explicar_grandes(grandes), file=sys.stderr)
     if nombres or claves:
         print(explicar_frenado(nombres, claves), file=sys.stderr)
         return 1

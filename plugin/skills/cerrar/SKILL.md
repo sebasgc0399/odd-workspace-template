@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # /odd-ws:cerrar
 
-Ritual de cierre de un ticket: que lo aprendido no quede atrapado en su carpeta. Corre desde la raíz de la instancia (o desde dentro de la carpeta del ticket). En los comandos, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`, `<ticket>` es la carpeta del ticket y `<capa>` es una capa declarada en `workspace.config.json` con `rule_prefix`. En Windows con Codex, los comandos van con `python` en lugar de `python3`. El detalle está en `references/`, junto a este archivo: se lee solo cuando un paso lo pide, y ahí `<S>` quiere decir lo mismo.
+Ritual de cierre de un ticket: que lo aprendido no quede atrapado en su carpeta. Corre desde la raíz de la instancia (o desde dentro de la carpeta del ticket). En los comandos, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`, `<ticket>` es la carpeta del ticket y `<capa>` es una capa declarada en `workspace.config.json` con `rule_prefix`. En Windows con Codex, los comandos van con `python` en vez de `python3`. El detalle está en `references/`, junto a este archivo: se lee solo cuando un paso lo pide, y ahí `<S>` quiere decir lo mismo.
 
 **Con el argumento `memorias`** (`/odd-ws:cerrar memorias`; en Codex, `$cerrar memorias`) no se cierra ningún ticket: lee `references/memorias.md` y sigue su «Modo memorias», no los pasos 1 a 10.
 
@@ -59,7 +59,7 @@ Muestra, **antes de escribir nada**, todo lo que este cierre va a escribir, ya c
 2. **Los dos relojes** (paso 6): el valor y la fecha exactos de `Conocimiento`, y `Estado`, sin cambio o con su valor nuevo y por qué.
 3. **La entrada de la bitácora** (paso 6), con su texto y la foto de la entrega por repo, que miras antes con git de solo lectura.
 4. **Los enlaces que se arreglan** (paso 1): el de hoy y el que lo reemplaza, o que se saca. Se escriben en el paso 6, con los relojes.
-5. **La poda**: la salida del ensayo de `references/poda.md`.
+5. **La poda**: la salida del ensayo; lee `references/poda.md`.
 6. **El commit de cierre** (paso 9): los archivos del `git add` y el mensaje, marcando los que ya venían modificados: entran enteros, con los cambios que no son de este cierre.
 
 Después pide un sí explícito: sin sí, no se escribe nada. Si el usuario corrige una línea, ajusta la propuesta y vuelve a mostrarla.

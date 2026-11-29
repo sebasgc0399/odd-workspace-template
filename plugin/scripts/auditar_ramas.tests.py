@@ -491,6 +491,83 @@ def test_un_remoto_que_pide_credencial_sale_en_rojo_enseguida_sin_llamar_al_askp
         assert not marca.exists(), "el askpass del entorno no se llama"
 
 
+SSH_FALSO = ("#!/bin/sh\n"
+             "printf '%%s\\t%%s\\t%%s\\t%%s\\t%%s\\n' \"$*\" \"${GIT_SSH_COMMAND-<sin>}\" \"${GIT_TERMINAL_PROMPT-<sin>}\" "
+             "\"${GIT_ASKPASS-<sin>}\" \"${GCM_INTERACTIVE-<sin>}\" >> '%s'\n"
+             "echo 'ssh falso: sin acceso' >&2\n"
+             "exit 255\n")
+DESTINO_SSH = "-o SendEnv=GIT_PROTOCOL servidor.invalid git-upload-pack '/%s.git'"
+
+
+@contextlib.contextmanager
+def variables(valores):
+    previo = {clave: os.environ.get(clave) for clave in valores}
+    for clave, valor in valores.items():
+        if valor is None:
+            os.environ.pop(clave, None)
+        else:
+            os.environ[clave] = valor
+    try:
+        yield
+    finally:
+        for clave, valor in previo.items():
+            if valor is None:
+                os.environ.pop(clave, None)
+            else:
+                os.environ[clave] = valor
+
+
+class SshFalso:
+    def __init__(self, w):
+        self.w = w
+        self.registro = w.base / "ssh-falso.log"
+        self.programa = escribir(w.base / "ssh-falso", "ssh", SSH_FALSO % self.registro.as_posix())
+        os.chmod(str(self.programa), 0o755)
+        for nombre in REPOS:
+            git(w.repos[nombre], "remote", "set-url", "origin", "ssh://servidor.invalid/%s.git" % nombre)
+
+    def correr(self, **valores):
+        if self.registro.exists():
+            self.registro.unlink()
+        primero_en_el_path = {"GIT_EXEC_PATH": str(self.programa.parent)}
+        with variables({"GIT_SSH_COMMAND": None, "GIT_SSH": None, **primero_en_el_path, **valores}):
+            codigo, salida, error = self.w.correr()
+        lineas = self.registro.read_text(encoding="utf-8").splitlines() if self.registro.exists() else []
+        return codigo, salida, error, [linea.split("\t") for linea in lineas if "/db.git" in linea]
+
+
+def test_el_fetch_por_ssh_corre_en_modo_batch_solo_si_no_hay_otro_ssh_configurado():
+    with Instancia() as w:
+        ssh = SshFalso(w)
+        propio = "'%s' -o Propio=si" % ssh.programa.as_posix()
+        llamadas = {"GIT_SSH_COMMAND": ssh.correr(GIT_SSH_COMMAND=propio)[3], "GIT_SSH": ssh.correr(GIT_SSH=str(ssh.programa))[3]}
+        git(w.repos["db"], "config", "core.sshCommand", propio)
+        llamadas["core.sshCommand"] = ssh.correr()[3]
+        git(w.repos["db"], "config", "--unset", "core.sshCommand")
+        llamadas["nada"] = ssh.correr()[3]
+        destino = DESTINO_SSH % "db"
+        vistas = {caso: [(argv, comando) for argv, comando, *_ in lineas] for caso, lineas in llamadas.items()}
+        assert vistas == {"GIT_SSH_COMMAND": [("-o Propio=si " + destino, propio)],
+                          "GIT_SSH": [(destino, "<sin>")],
+                          "core.sshCommand": [("-o Propio=si " + destino, "<sin>")],
+                          "nada": [("-o BatchMode=yes " + destino, "ssh -o BatchMode=yes")]}, vistas
+
+
+def test_el_fetch_por_ssh_sigue_sin_prompts_con_los_mismos_argumentos_y_su_falla_sale_en_rojo():
+    with Instancia() as w:
+        ssh = SshFalso(w)
+        w.rama("db", "feat/T-7")
+        w.ticket("T-7-algo", "`feat/T-7`")
+        codigo, salida, error, llamadas = ssh.correr()
+        lineas = salida.split("\n")
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        assert lineas[0] == "T-7-algo: en db, la rama feat/T-7 queda sin juzgar, porque el fetch del repo falló.", salida
+        assert lineas[1] == ("En rojo: db, porque el fetch falló (ssh falso: sin acceso). Sus ramas no se juzgan con refs viejas: "
+                             "arregla el acceso a su remoto y vuelve a auditar."), salida
+        assert len(llamadas) == 1 and llamadas[0][0].endswith(DESTINO_SSH % "db"), llamadas
+        assert llamadas[0][2:] == ["0", "", "never"], "GIT_TERMINAL_PROMPT, GIT_ASKPASS y GCM_INTERACTIVE: %s" % llamadas
+
+
 def test_la_cli_como_proceso_sale_con_su_codigo_y_escribe_utf8_aunque_la_consola_no_lo_sea():
     with Instancia() as w:
         w.rama("web", "feat/T-7")

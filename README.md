@@ -7,7 +7,7 @@
 
 **Funciona con** Claude Code · Codex CLI · gentle-shell (Pi)
 
-**Versión actual:** `0.21.0` ([qué cambió en cada versión](CHANGELOG.md)).
+**Versión actual:** `0.22.0` ([qué cambió en cada versión](CHANGELOG.md)).
 
 [Inicio rápido](#inicio-rápido) · [Instalación](#instalación) · [Guía de uso](Doc/uso.md) · [Página del proyecto](https://sebasgc0399.github.io/odd-workspace-template/) · [La instalación en video](https://youtu.be/-92eWjnwjtw)
 
@@ -63,7 +63,7 @@ Lo mismo vale para tu stack: si el agente no cargó los no-negociables de una ca
 
 ## Qué te da
 
-- **Cada ticket tiene su carpeta,** con su objetivo, sus criterios de aceptación y su alcance. `/odd-ws:abrir` y `/odd-ws:cerrar` commitean en la instancia; con `ask_before_commit` en la config, te preguntan antes.
+- **Cada ticket tiene su carpeta,** con su objetivo, sus criterios de aceptación y su alcance. `/odd-ws:abrir`, `/odd-ws:cerrar` y el sello de `/odd-ws:revisar` commitean en la instancia; con `ask_before_commit` en la config, te preguntan antes.
 - **Los hooks revisan cada edición y cada comando.** Corren las reglas de la capa del archivo y frenan los comandos peligrosos, también cuando el agente escribe por la shell. Frenan errores y atajos, no a un agente que los esquiva a propósito: para eso está el sandbox de tu sistema. Fuera de una instancia, dejan pasar todo.
 - **Las reglas empiezan observando.** Una instancia nueva arranca sin reglas: se suman cuando cierras tickets, o las traes de otro repo con `/odd-ws:paquetes`. Una regla avisa hasta que se calibra contra tu código, y recién ahí bloquea. Si un bloqueo es un falso positivo, una disputa la vuelve aviso hasta que se arregle su chequeo. Si actualizas desde una versión anterior a la `0.12.0`, calibra tus reglas ([cómo](Doc/actualizar.md#después-de-actualizar-calibrar-las-reglas-que-bloquean)).
 - **Los cambios grandes los escriben agentes con compuerta,** y los revisores dejan un recibo atado al diff. La revisión mide cuánto cuesta y explica por qué eligió su modo.
@@ -135,7 +135,7 @@ gentle-shell es Pi con subagentes, y trabaja sobre la misma instancia: `.claude/
 
    ```text
    npm i -g gentle-pi
-   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.21.0
+   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.22.0
    ```
 
    Desde un clon: `gentle-shell install <ruta del clon>`. La ruta es la raíz del clon, no `plugin/`, porque Pi instala un repo git entero. Con la fuente git, Pi corre `npm install`, así que necesita `npm` en el `PATH`. Si abres gentle-shell con `--link`, instala con `gentle-shell --link install <fuente>`.
