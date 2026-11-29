@@ -678,7 +678,8 @@ def test_un_junction_o_symlink_de_verdad_sigue_sin_seguirse():
         assert not M._es_punto_de_reparse(str(ticket / "revision")), "una carpeta común no es enlace"
         codigo, salida, error = _en_proceso(raiz, [ticket, "--aplicar"])
         assert (codigo, error) == (0, ""), (codigo, salida, error)
-        assert salida.startswith(_linea(len(se_van(archivos)), len(archivos) - len(se_van(archivos)))), salida
+        quedan = len(archivos) - len(se_van(archivos)) + (0 if os.name == "nt" else 1)
+        assert salida.startswith(_linea(len(se_van(archivos)), quedan)), ("un symlink queda como un archivo, sin seguirse", salida)
         assert (afuera / "secreto.diff").read_text(encoding="utf-8") == "NO BORRAR\n" and enlace.exists()
 
 
