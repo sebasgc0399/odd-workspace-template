@@ -1,6 +1,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import re
 import shlex
@@ -9,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -17,6 +19,8 @@ sys.path.insert(0, str(AQUI))
 SOBRANTES = []
 SKILL_CERRAR = AQUI.parent / "skills" / "cerrar" / "SKILL.md"
 REFERENCIA = SKILL_CERRAR.parent / "references" / "poda.md"
+SKILL_REVISAR = AQUI.parent / "skills" / "revisar" / "SKILL.md"
+RECIBO_DE_REVISAR = SKILL_REVISAR.parent / "references" / "recibo.md"
 REVISORES = ("revisor-diseno", "revisor-sql")
 TICKET = "tickets/T1-algo"
 
@@ -443,6 +447,280 @@ def test_una_ruta_del_plan_que_cae_fuera_de_revision_frena_sin_borrar_nada():
         assert "fuera de revision/" in error.getvalue() and "no se borró nada" in error.getvalue(), error.getvalue()
         assert (afuera / "secreto.diff").read_text(encoding="utf-8") == "NO BORRAR\n"
         assert en_disco(ticket) == antes, "frena antes de borrar cualquier cosa"
+
+
+# ---------------------------------------------------------------- el commit del sello (--quedan)
+
+UNIDAD = "2026-11-21-completo"
+CADENA = ("2026-11-20-completo", "2026-11-20-completo-2", UNIDAD)
+
+
+def recibo(ticket, carpeta, previo=None):
+    datos = {"version": 1, "ticket": "T1-algo", "repos": []}
+    if previo is not None:
+        datos["previo"] = previo
+    escribir(ticket / "revision" / carpeta, {"recibo.json": json.dumps(datos) + "\n"})
+
+
+def caso_con_cadena(raiz):
+    inst, ticket = instancia(raiz)
+    rutas = ronda(ticket, CADENA[0]) + ronda(ticket, CADENA[1], revisores=("revisor-diseno",), unidad=True)
+    rutas += ronda(ticket, CADENA[2], revisores=("revisor-diseno", "revisor-sql"), unidad=True)
+    recibo(ticket, CADENA[1], "revision/" + CADENA[0])
+    recibo(ticket, CADENA[2], "revision/" + CADENA[1])
+    extras = {UNIDAD + "/corridas/sub/r.prompt.txt": "p\n", UNIDAD + "/notas.md": "n\n",
+              UNIDAD + "/entrada/app.diff.orig": "o\n"}
+    escribir(ticket / "revision", extras)
+    rutas += ["revision/" + r for r in extras]
+    otra = ronda(ticket, "2026-11-19-rapido")
+    escribir(ticket / "revision", {"2026-11-21-sombra/entrada/app.diff": "d\n", "2026-11-21-sombra/corridas/r.md": "m\n",
+                                   "notas/consolidado.md": "c\n", "no-reemitir.md": "n\n"})
+    return inst, ticket, sorted(rutas), otra
+
+
+def test_quedan_lista_el_complemento_de_la_poda_en_cada_ronda_de_la_cadena_previo():
+    with temporal() as raiz:
+        inst, ticket, cadena, otra = caso_con_cadena(raiz)
+        antes = foto(raiz, inst, ticket)
+        codigo, salida, error = correr(raiz, ticket, "--quedan", UNIDAD)
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        quedan = sorted(set(cadena) - set(se_van(cadena)))
+        assert salida == "".join("%s/%s\n" % (TICKET, r) for r in quedan), salida
+        listadas = {linea[len(TICKET) + 1:] for linea in salida.splitlines()}
+        assert not listadas & set(se_van(cadena)) and listadas | set(se_van(cadena)) == set(cadena), "complemento exacto"
+        assert not listadas & set(otra), "una ronda fuera de la cadena previo no entra"
+        assert foto(raiz, inst, ticket) == antes, "--quedan solo lista"
+        codigo, plan, _ = correr(raiz, ticket)
+        for carpeta in CADENA:
+            n = sum(1 for r in listadas if r.split("/")[1] == carpeta)
+            assert re.search(r"^%s: se van \d+ \(\d+ sin commitear\), quedan %d$" % (re.escape(carpeta), n), plan, re.M), (carpeta, n, plan)
+        codigo, salida, error = correr(raiz, ticket, "--quedan", CADENA[0])
+        assert codigo == 0 and salida == "".join("%s/%s\n" % (TICKET, r) for r in quedan if r.split("/")[1] == CADENA[0]), salida
+
+
+def test_despues_del_commit_del_sello_la_poda_no_saca_nada_del_historial():
+    with temporal() as raiz:
+        inst, ticket, cadena, otra = caso_con_cadena(raiz)
+        codigo, salida, error = correr(raiz, ticket, "--quedan", UNIDAD)
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        git(raiz, ticket, "add", "--", *(":/" + linea for linea in salida.splitlines()))
+        git(raiz, inst, "commit", "-q", "-m", "chore(T1): sella la revision")
+        en_head = set(git(raiz, inst, "ls-tree", "-r", "--name-only", "-z", "HEAD", "--", TICKET + "/revision").split("\0")[:-1])
+        assert en_head == {TICKET + "/" + r for r in set(cadena) - set(se_van(cadena))}, sorted(en_head)
+        codigo, plan, error = correr(raiz, ticket)
+        assert (codigo, error) == (0, ""), (codigo, plan, error)
+        van = len(se_van(cadena + otra))
+        assert "lo commiteado" not in plan and plan.endswith(
+            "lo sin commitear (%d) se borra del disco, sin historial\nsin --aplicar no se borró nada\n" % van), plan
+        codigo, salida, error = correr(raiz, ticket, "--aplicar")
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert "podados %d: %d borrados del disco, sin historial" % (van, van) in salida, salida
+        estado = git(raiz, inst, "status", "--porcelain", "-uno")
+        assert estado == "", "nada de lo commiteado sale con git rm: %r" % estado
+        assert all((inst / ruta).is_file() for ruta in en_head), "lo commiteado queda en el disco"
+        assert not any((ticket / r).exists() for r in se_van(cadena + otra))
+
+
+def test_quedan_con_un_error_de_uso_sale_con_2_y_no_lista_nada():
+    with temporal() as raiz:
+        inst, ticket, cadena, _ = caso_con_cadena(raiz)
+        revision = ticket / "revision"
+        escribir(revision, {"2026-11-22-rapido/consolidado.md": "c\n", "2026-11-23-rapido/recibo.json": "no es json\n"})
+        recibo(ticket, "2026-11-24-rapido", "../2026-11-20-completo")
+        recibo(ticket, "2026-11-25-rapido", "revision/2026-11-18-completo")
+        recibo(ticket, "2026-11-26-rapido", "revision/2026-11-27-rapido")
+        recibo(ticket, "2026-11-27-rapido", "revision/2026-11-26-rapido")
+        casos = (
+            (("--quedan", UNIDAD, "--aplicar"), "--quedan solo lista"),
+            (("--quedan", "2026-11-21-sombra"), "2026-11-21-sombra"),
+            (("--quedan", "revision/" + UNIDAD), "revision/" + UNIDAD),
+            (("--quedan", "2026-11-30-rapido"), "revision/2026-11-30-rapido"),
+            (("--quedan", "2026-11-22-rapido"), "revision/2026-11-22-rapido"),
+            (("--quedan", "2026-11-23-rapido"), "revision/2026-11-23-rapido"),
+            (("--quedan", "2026-11-24-rapido"), "../2026-11-20-completo"),
+            (("--quedan", "2026-11-25-rapido"), "revision/2026-11-18-completo"),
+            (("--quedan", "2026-11-26-rapido"), "vuelve a revision/2026-11-26-rapido"),
+        )
+        antes = foto(raiz, inst, ticket)
+        for argv, pedazo in casos:
+            codigo, salida, error = correr(raiz, ticket, *argv)
+            assert (codigo, salida) == (2, "") and error.startswith("podar_revision: ") and pedazo in error, (argv, codigo, salida, error)
+        assert foto(raiz, inst, ticket) == antes
+        codigo, salida, error = correr(raiz, raiz / "no-existe", "--quedan", UNIDAD)
+        assert (codigo, salida) == (2, "") and "no existe la carpeta del ticket" in error, error
+        fuera = raiz / "fuera" / "T2-x"
+        ronda(fuera, UNIDAD)
+        codigo, salida, error = correr(raiz, fuera, "--quedan", UNIDAD, entorno={"GIT_CEILING_DIRECTORIES": str(raiz)})
+        assert (codigo, salida) == (2, "") and error.startswith("podar_revision: %s no está en un repo git" % fuera), error
+
+
+def test_sin_quedan_el_ensayo_aplicar_y_los_errores_de_uso_dicen_lo_mismo_que_antes():
+    with temporal() as raiz:
+        inst, ticket, _, _ = caso_completo(raiz)
+        assert correr(raiz, ticket) == (0, LISTA_DEL_CASO_COMPLETO + "sin --aplicar no se borró nada\n", "")
+        codigo, salida, error = correr(raiz)
+        assert codigo == 2 and salida == "" and "the following arguments are required: ticket" in error, error
+        codigo, salida, error = correr(raiz, "--aplicar")
+        assert codigo == 2 and salida == "" and "the following arguments are required: ticket" in error, error
+        codigo, salida, error = correr(raiz, ticket, "--quedan")
+        assert codigo == 2 and salida == "" and "--quedan" in error, error
+        assert correr(raiz, ticket, "--aplicar")[:2] == (0, LISTA_DEL_CASO_COMPLETO + (
+            "podados 15: 7 con git rm, que quedan en el historial y entran en el commit de cierre, y 8 borrados del disco, "
+            "sin historial; 1 carpeta vacía quitada\n"))
+
+
+# ---------------------------------------------------------------- S5: lo stageado y borrado
+
+def test_un_archivo_stageado_y_borrado_del_disco_cuenta_sin_historial():
+    with temporal() as raiz:
+        inst, ticket = instancia(raiz)
+        commiteada = ronda(ticket, "2026-11-20-completo", revisores=("revisor-diseno",))
+        git(raiz, inst, "add", "-A")
+        git(raiz, inst, "commit", "-q", "-m", "congela")
+        cambiada = ticket / "revision/2026-11-20-completo/corridas/revisor-diseno.prompt.txt"
+        cambiada.write_bytes(b"prompt nuevo\n")
+        git(raiz, ticket, "add", "--", "revision/2026-11-20-completo/corridas/revisor-diseno.prompt.txt")
+        cambiada.unlink()
+        ronda(ticket, "2026-11-21-rapido", revisores=("revisor-diseno",))
+        git(raiz, ticket, "add", "--", "revision/2026-11-21-rapido/entrada/app.diff")
+        (ticket / "revision/2026-11-21-rapido/entrada/app.diff").unlink()
+        codigo, salida, error = correr(raiz, ticket)
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert salida.startswith("2026-11-20-completo: se van 4 (1 sin commitear), quedan 5\n"
+                                 "2026-11-21-rapido: se van 4 (4 sin commitear), quedan 5\n"), salida
+        assert "lo commiteado (3) sale con git rm y queda en el historial; lo sin commitear (5) se borra del disco" in salida, salida
+        codigo, salida, error = correr(raiz, ticket, "--aplicar")
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert "podados 8: 3 con git rm, que quedan en el historial y entran en el commit de cierre, y 5 borrados del disco, " \
+               "sin historial" in salida, salida
+        assert not set(se_van(commiteada)) & set(en_el_indice(raiz, ticket)), en_el_indice(raiz, ticket)
+        assert "revision/2026-11-21-rapido/entrada/app.diff" not in en_el_indice(raiz, ticket)
+
+
+# ---------------------------------------------------------------- S4 (d): los marcadores de OneDrive
+
+DIRECTORIO_CON_REPARSE = 0x10 | 0x400
+CLOUD = 0x9000601A
+MOUNT_POINT = 0xA0000003
+SYMLINK = 0xA000000C
+LX_SYMLINK = 0xA000001D
+
+
+class _OsCon:
+    def __init__(self, **cambios):
+        self.__dict__.update(cambios)
+
+    def __getattr__(self, nombre):
+        return getattr(os, nombre)
+
+
+def _en_proceso(raiz, argv, carpeta_falsa=None, info=None):
+    real = os.lstat
+
+    def lstat(ruta, *args, **kwargs):
+        if carpeta_falsa is not None and os.path.normcase(os.path.abspath(ruta)) == os.path.normcase(str(carpeta_falsa)):
+            return info
+        return real(ruta, *args, **kwargs)
+
+    viejo = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM")}
+    os.environ.update({k: v for k, v in _config_aislada(raiz).items() if k in viejo})
+    salida, error, original = io.StringIO(), io.StringIO(), M.os
+    M.os = _OsCon(lstat=lstat)
+    try:
+        with contextlib.redirect_stdout(salida), contextlib.redirect_stderr(error):
+            codigo = M.main([str(a) for a in argv])
+    finally:
+        M.os = original
+        for k, v in viejo.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    return codigo, salida.getvalue(), error.getvalue()
+
+
+def _marcador(etiqueta=None):
+    if etiqueta is None:
+        return types.SimpleNamespace(st_file_attributes=DIRECTORIO_CON_REPARSE)
+    return types.SimpleNamespace(st_file_attributes=DIRECTORIO_CON_REPARSE, st_reparse_tag=etiqueta)
+
+
+def _linea(van, quedan):
+    return "2026-11-20-completo: se van %d (%d sin commitear), quedan %d\n" % (van, van, quedan)
+
+
+def test_un_marcador_de_onedrive_no_es_enlace_y_un_junction_o_un_symlink_si():
+    with temporal() as raiz:
+        inst, ticket = instancia(raiz)
+        archivos = ronda(ticket, "2026-11-20-completo", revisores=("revisor-diseno",))
+        nube = ticket / "revision" / "2026-11-20-completo" / "entrada" / "nube"
+        escribir(nube, {"app.diff": "d\n", "notas.md": "n\n"})
+        van, quedan = len(se_van(archivos)), len(archivos) - len(se_van(archivos))
+        sin_la_nube, con_la_nube = _linea(van, quedan), _linea(van + 1, quedan + 1)
+        casos = (("OneDrive", _marcador(CLOUD), con_la_nube),
+                 ("junction", _marcador(MOUNT_POINT), sin_la_nube),
+                 ("symlink", _marcador(SYMLINK), sin_la_nube),
+                 ("sustituto de nombre", _marcador(LX_SYMLINK), sin_la_nube),
+                 ("Python 3.7, sin st_reparse_tag", _marcador(), sin_la_nube))
+        for nombre, info, esperada in casos:
+            codigo, salida, error = _en_proceso(raiz, [ticket], nube, info)
+            assert (codigo, error) == (0, ""), (nombre, codigo, salida, error)
+            assert salida.startswith(esperada), (nombre, salida)
+        codigo, salida, error = _en_proceso(raiz, [ticket, "--aplicar"], nube, _marcador(CLOUD))
+        assert (codigo, error) == (0, "") and salida.startswith(con_la_nube), (salida, error)
+        assert not (nube / "app.diff").exists() and (nube / "notas.md").read_text(encoding="utf-8") == "n\n"
+
+
+def test_un_junction_o_symlink_de_verdad_sigue_sin_seguirse():
+    with temporal() as raiz:
+        inst, ticket, archivos, afuera, enlace = _ronda_con_enlace_afuera(raiz)
+        assert M._es_punto_de_reparse(str(enlace)) == (os.name == "nt"), "un junction es enlace; un symlink lo ve is_symlink"
+        assert not M._es_punto_de_reparse(str(ticket / "revision")), "una carpeta común no es enlace"
+        codigo, salida, error = _en_proceso(raiz, [ticket, "--aplicar"])
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert salida.startswith(_linea(len(se_van(archivos)), len(archivos) - len(se_van(archivos)))), salida
+        assert (afuera / "secreto.diff").read_text(encoding="utf-8") == "NO BORRAR\n" and enlace.exists()
+
+
+def test_un_junction_tomado_por_un_marcador_lo_frena_la_guarda_sin_borrar_nada():
+    with temporal() as raiz:
+        inst, ticket, archivos, afuera, enlace = _ronda_con_enlace_afuera(raiz)
+        antes = en_disco(ticket)
+        codigo, salida, error = _en_proceso(raiz, [ticket, "--aplicar"], enlace, _marcador(CLOUD))
+        assert (afuera / "secreto.diff").read_text(encoding="utf-8") == "NO BORRAR\n"
+        if os.name == "nt":
+            assert codigo == 1 and "fuera de revision/" in error and "no se borró nada" in error, (codigo, salida, error)
+            assert en_disco(ticket) == antes, "frena antes de borrar cualquier cosa"
+        else:
+            assert (codigo, error) == (0, ""), "un symlink lo ve is_symlink antes que la etiqueta: %s" % error
+
+
+# ---------------------------------------------------------------- lo que dicen revisar y cerrar del sello
+
+def test_revisar_commitea_al_sellar_lo_que_lista_quedan_y_la_poda_lo_espera():
+    nucleo = SKILL_REVISAR.read_text(encoding="utf-8")
+    despues = nucleo[nucleo.index("\n## Después de la revisión"):]
+    assert "references/recibo.md" in despues and "commitea" in despues, despues
+    referencia = RECIBO_DE_REVISAR.read_text(encoding="utf-8")
+    comandos = comandos_de_poda(referencia)
+    assert comandos == [["x", "--quedan", "x"]], comandos
+    with contextlib.redirect_stderr(io.StringIO()):
+        args = M.construir_parser().parse_args(comandos[0])
+    assert args.quedan == "x" and not args.aplicar
+    commit = seccion(referencia, "## El commit del sello")
+    for pedazo in ("git add -- ':/<ruta>'", "ask_before_commit", "previo", "--no-verify", "push"):
+        assert pedazo in commit, pedazo
+    poda = seccion(REFERENCIA.read_text(encoding="utf-8"), "## El ensayo")
+    assert "--quedan" in poda and "esperado" in poda and "sin historial" in poda, poda
+
+
+def test_el_item_5_de_cerrar_dice_lee_y_la_9_1_de_revisar_nombra_cuando_no_va_el_diff_de_la_unidad():
+    propuesta = seccion(SKILL_CERRAR.read_text(encoding="utf-8"), "## 4.")
+    item = next(linea for linea in propuesta.split("\n") if linea.startswith("5. "))
+    assert "lee `references/poda.md`" in item, item
+    cierre = seccion(SKILL_REVISAR.read_text(encoding="utf-8"), "## 9.")
+    item = next(linea for linea in cierre.split("\n") if linea.startswith("1. "))
+    assert "diff de la unidad" in item and "toda la unidad" in item, item
 
 
 def main():

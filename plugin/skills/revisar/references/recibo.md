@@ -61,6 +61,7 @@ python3 "<S>/tapar.py" "<ticket>/revision/<fecha>-<modo>/entrada/*.diff" ["<tick
 - Pasa la carpeta de esta revisión. Si pasas la del ticket, toma el recibo más reciente, y a igual fecha el de modo `completo`, que puede no ser el de esta revisión; en ese caso filtra con `--modo <m>` o apunta con `--recibo <ruta>`.
 - La segunda línea dice el estado, el modo y la bajada del recibo: `estado: <estado>; modo: <modo>; bajada: no`, o `bajada: de completo a rapido (<motivo>)`.
 - **Lo que entraría al commit.** `--check` le aplica al índice el criterio de `--sellar`: lo revisado no puede estar stageado en otra versión, y el índice no puede traer, contra la base, archivos fuera del recibo (lo ya commiteado desde la base también cuenta). Los cambios del working tree fuera del recibo que no están en el índice salen como aviso por stderr: no entran al commit salvo que los stagees. Un recibo ya sellado no mira el índice, porque su commit ya pasó.
+- **El commit lo vuelve a comprobar.** Antes de un `git commit`, `guard_comandos` corre este mismo chequeo sobre lo que entra al commit (también con `-a`, rutas, `--amend` o un `git add` en el mismo comando) y pregunta si no es lo revisado; en Codex, y en Pi sin pantalla, lo bloquea. Ver «El commit y el recibo» en `Doc/hooks.md`.
 - **Exit 0:** el recibo vale: no cambió un byte de lo revisado y el índice no trae otra cosa.
 - **Exit 1, `NO vale … cambio el diff revisado`:** cambió el diff revisado y el recibo no vale. Re-revisa **la divergencia** que nombra (repo y archivos) con un rechequeo (sección 9), que pide su sí salvo que el usuario lo haya aprobado con su lote de corrección. Un recibo viejo no autoriza nada.
 - **Exit 1, `NO vale para el commit`:** lo revisado no cambió, pero el índice no es lo revisado. Lo stageado en otra versión se stagea tal cual; lo que no es de esta unidad se saca del índice; lo que sí es, o ya está commiteado desde la base, se rechequea con `--previo`, como propone el mensaje.
@@ -74,6 +75,21 @@ python3 "<S>/tapar.py" "<ticket>/revision/<fecha>-<modo>/entrada/*.diff" ["<tick
 - **Exit 1:** no sella y no toca el recibo: cambió el diff revisado, hay archivos revisados sin commitear («commitea primero lo revisado»), `HEAD` trae cambios fuera de lo revisado (por ejemplo, un commit de otra unidad), o el recibo está `pendiente`. Muestra el motivo; no lo fuerces, porque un sello sobre lo no revisado lo dejaría fuera del triaje siguiente. Con cambios fuera de lo revisado, el mensaje propone el rechequeo con `--previo` de este recibo y esos archivos en `--archivo`: su recibo cubre la unidad entera, y ese sí se sella. Con `pendiente`, reescríbelo con `con-hallazgos` o `limpio` (paso 2 de la sección 8) y sella.
 - **Exit 2:** error de uso o de entorno. Muestra el mensaje.
 
+## El commit del sello
+
+Con `--sellar` en 0, la revisión de la unidad entra al historial de la instancia, sin el material de medición que la poda de `/odd-ws:cerrar` va a borrar:
+
+```bash
+python3 "<S>/podar_revision.py" "<ticket>" --quedan "<carpeta de la unidad>"
+git add -- ':/<ruta>' [':/<ruta>' …]
+git commit -m "chore(<id>): sella la revisión <carpeta de la unidad>"
+```
+
+- `--quedan` lista, una ruta por línea y desde la raíz de la instancia, lo que la poda conserva de la ronda sellada y de cada ronda de su cadena `previo` (las anteriores de su rechequeo): `consolidado.md`, los reportes, `recibo.json` con su sello, `corridas/costo.json`, `entrada/triaje.json` y cualquier otro archivo de esas carpetas. Nunca lista el material de medición, los diffs de `entrada/` y el prompt, las lecturas y los comandos de cada revisor: así la salida de los comandos que corrieron los revisores, que puede traer lo que respondió la red (un `gh`, por ejemplo), nunca entra al historial, y queda sin commitear hasta la poda.
+- `--quedan` sale con 0 si listó, y con 2 por un error de uso o de entorno (la ronda o un recibo de su cadena no existen o no se leen, o el ticket no está en un repo git): muestra el mensaje y no commitees.
+- **`git add` explícito, nunca `-A`:** cada línea de la salida, anclada a la raíz con `:/`, que vale desde cualquier profundidad. Antes, mira `git -c status.relativePaths=false status --short`: lo stageado que no es de esa lista se saca del índice con `git reset -q -- ':/<ruta>'`, y se avisa.
+- Es un commit de la raíz de la instancia, nunca de los repos del equipo. Commitea sin volver a preguntar, como `/odd-ws:abrir` y `/odd-ws:cerrar`; solo con `"ask_before_commit": true` en `workspace.config.json`, pide el sí antes, y sin el sí la revisión queda sin commitear hasta el cierre. Nunca hagas push. Si no hay nada que commitear, porque ya se commiteó, sigue. Si el pre-commit de la instancia falla, muestra su salida y no lo saltees con `--no-verify`.
+
 ## Los scripts
 
 | Script | Para qué | Salidas |
@@ -82,3 +98,4 @@ python3 "<S>/tapar.py" "<ticket>/revision/<fecha>-<modo>/entrada/*.diff" ["<tick
 | `rescatar.py` | reporte, prompt, lecturas y costo de cada corrida desde el `.jsonl` del subagente o, con `--host pi`, desde la tarea que guarda gentle-shell; `--costo` escribe el `costo.json` de la revisión y `--ultimo-costo` imprime el último costo medido | 0 ok · 1 corrida sin reporte, o ningún costo medido con `--ultimo-costo` · 2 error |
 | `recibo.py` | `--write` escribe el recibo, con `--previo` el de un rechequeo, que hereda lo que no cambió, y con `--bajada` la bajada de un escalón que pidió el usuario; `--check` lo compara con el diff actual y con lo que entraría al commit; `--sellar` anota el commit que guarda lo revisado | 0 escrito, vale o sellado · 1 el diff cambió, el índice no es lo revisado, el recibo ya existe con otro diff, no se puede sellar o el rechequeo no puede heredar · 2 error de uso o de entorno |
 | `tapar.py` | tapa en el lugar los secretos de `entrada/*.diff` (en un rechequeo, también `entrada/unidad/*.diff`) y `consolidado.md` antes del `--check` | 0 ok · 2 error de uso o de lectura, sin escribir nada, o de escritura, con los archivos anteriores ya tapados |
+| `podar_revision.py` | con `--quedan`, lista lo que la poda de `/odd-ws:cerrar` conserva de la ronda sellada y de su cadena `previo`: lo que se commitea al sellar | 0 listó · 2 error de uso o de entorno |

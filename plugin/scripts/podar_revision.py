@@ -3,6 +3,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import argparse
+import json
 import os
 import stat
 import subprocess
@@ -20,12 +21,16 @@ SOMBRA = "-sombra"
 TANDA = 100
 TOPE_DE_LA_TANDA = 8000
 PUNTO_DE_REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+ETIQUETAS_DE_ENLACE = (getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003), getattr(stat, "IO_REPARSE_TAG_SYMLINK", 0xA000000C))
+SUSTITUTO_DE_NOMBRE = 0x20000000
+RECIBO = "recibo.json"
 NADA = "no hay material de medición que podar: no se borró nada"
 DESCRIPCION = ("Poda el material de medición de las rondas de <ticket>/revision/ (las carpetas <fecha>-<modo>[-<n>]): los diffs "
                "de entrada/ y el prompt, las lecturas y los comandos de cada revisor en corridas/. Quedan consolidado.md, los "
                "reportes, recibo.json, corridas/costo.json, entrada/triaje.json y todo lo demás; una carpeta -sombra, o una "
                "que no tiene la forma de una ronda, queda entera. Sin --aplicar solo lista, por carpeta, cuántos archivos se "
-               "van y cuántos quedan.")
+               "van y cuántos quedan. Con --quedan <ronda> lista, una ruta por línea y desde la raíz de la instancia, lo que "
+               "la poda deja de esa ronda y de cada ronda de su cadena previo: lo que se commitea al sellar.")
 CODIGOS = ("Con --aplicar, lo commiteado sale con git rm (queda en el historial y el borrado entra en el próximo commit) y lo "
            "sin commitear se borra del disco, sin historial. Sale con 0 si listó o podó; con 1 si falló un borrado; con 2 "
            "por un error de uso o de entorno.")
@@ -49,11 +54,19 @@ def se_va(relativa):
     return partes[0] == CORRIDAS and len(partes) == 2 and partes[1].endswith(DE_CADA_REVISOR)
 
 
+def _se_poda(carpeta, relativa):
+    return bool(CARPETA_RE.fullmatch(carpeta)) and se_va(relativa)
+
+
 def _es_punto_de_reparse(ruta):
     try:
-        return bool(getattr(os.lstat(ruta), "st_file_attributes", 0) & PUNTO_DE_REPARSE)
+        info = os.lstat(ruta)
     except OSError:
         return False
+    if not getattr(info, "st_file_attributes", 0) & PUNTO_DE_REPARSE:
+        return False
+    etiqueta = getattr(info, "st_reparse_tag", None)
+    return etiqueta is None or etiqueta in ETIQUETAS_DE_ENLACE or bool(etiqueta & SUSTITUTO_DE_NOMBRE)
 
 
 def _es_enlace(entrada):
@@ -112,10 +125,14 @@ def _objetos(lineas):
     return objetos
 
 
-def _estado_de_git(ticket):
+def _comprobar_repo(ticket):
     r = _git(ticket, "rev-parse", "--is-inside-work-tree")
     if r.returncode != 0 or r.stdout.strip() != b"true":
         raise ErrorDeUso("%s no está en un repo git: %s" % (ticket, _error_de(r) if r.returncode else "no tiene árbol de trabajo"))
+
+
+def _estado_de_git(ticket):
+    _comprobar_repo(ticket)
     con_head = _git(ticket, "rev-parse", "-q", "--verify", "HEAD^{commit}").returncode == 0
     en_head = {}
     if con_head:
@@ -149,13 +166,62 @@ def planear(ticket):
             sueltos += 1
             continue
         carpeta = carpetas.setdefault(partes[1], {"van": [], "quedan": 0})
-        if CARPETA_RE.fullmatch(partes[1]) and se_va(partes[2]):
+        if _se_poda(partes[1], partes[2]):
             commiteado = ruta in en_head and en_el_indice.get(ruta) == en_head[ruta]
             limpio = commiteado and (ruta not in cambiados or ruta not in en_disco)
-            carpeta["van"].append(SeVa(ruta, ruta in en_el_indice, limpio, ruta in en_disco and not limpio))
+            carpeta["van"].append(SeVa(ruta, ruta in en_el_indice, limpio, not limpio))
         else:
             carpeta["quedan"] += 1
     return carpetas, sueltos
+
+
+def _cadena_previo(revision, ronda):
+    if not CARPETA_RE.fullmatch(ronda):
+        raise ErrorDeUso("--quedan toma el nombre de una ronda de %s/ (<fecha>-<modo>[-<n>]), no %s" % (REVISION, ronda))
+    cadena, nombre = [], ronda
+    while nombre is not None:
+        if nombre in cadena:
+            raise ErrorDeUso("la cadena previo vuelve a %s/%s" % (REVISION, nombre))
+        try:
+            with open(os.path.join(revision, nombre, RECIBO), encoding="utf-8-sig") as f:
+                datos = json.load(f)
+        except (OSError, ValueError) as error:
+            raise ErrorDeUso("no se pudo leer %s/%s/%s: %s" % (REVISION, nombre, RECIBO, error))
+        if not isinstance(datos, dict):
+            raise ErrorDeUso("%s/%s/%s no tiene la forma de un recibo" % (REVISION, nombre, RECIBO))
+        cadena.append(nombre)
+        previo = datos.get("previo")
+        if previo is None:
+            nombre = None
+        elif isinstance(previo, str) and previo.startswith(REVISION + "/") and CARPETA_RE.fullmatch(previo[len(REVISION) + 1:]):
+            nombre = previo[len(REVISION) + 1:]
+        else:
+            raise ErrorDeUso("el recibo de %s/%s trae un previo que no es una ronda de este ticket: %r" % (REVISION, nombre, previo))
+    return cadena
+
+
+def quedan(ticket, ronda):
+    if not os.path.isdir(ticket):
+        raise ErrorDeUso("no existe la carpeta del ticket %s" % ticket)
+    revision = os.path.join(ticket, REVISION)
+    if not os.path.isdir(revision):
+        raise ErrorDeUso("%s no tiene revision/, así que no hay nada que commitear" % ticket)
+    _comprobar_repo(ticket)
+    r = _git(ticket, "rev-parse", "--show-prefix")
+    if r.returncode != 0:
+        raise ErrorDeUso("git rev-parse falló en %s: %s" % (ticket, _error_de(r)))
+    prefijo = os.fsdecode(r.stdout).rstrip("\n")
+    cadena = set(_cadena_previo(revision, ronda))
+    try:
+        archivos = _archivos(revision)
+    except OSError as error:
+        raise ErrorDeUso("no se pudo leer %s: %s" % (revision, error))
+    salida = []
+    for relativa in archivos:
+        partes = relativa.split("/", 1)
+        if len(partes) == 2 and partes[0] in cadena and not _se_poda(*partes):
+            salida.append("%s%s/%s" % (prefijo, REVISION, relativa))
+    return sorted(salida)
 
 
 def _plural(n):
@@ -268,6 +334,9 @@ def construir_parser():
     p = argparse.ArgumentParser(prog="podar_revision.py", allow_abbrev=False, description=DESCRIPCION, epilog=CODIGOS)
     p.add_argument("ticket", help="la carpeta del ticket, la que tiene revision/")
     p.add_argument("--aplicar", action="store_true", help="borra lo listado; sin la opción, solo lista")
+    p.add_argument("--quedan", metavar="RONDA",
+                   help="el nombre de la ronda sellada en revision/ (<fecha>-<modo>[-<n>]): lista lo que la poda deja de ella y "
+                        "de cada ronda de su cadena previo, que es lo que se commitea al sellar; no borra nada")
     return p
 
 
@@ -277,6 +346,12 @@ def main(argv=None):
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
     try:
+        if args.quedan is not None:
+            if args.aplicar:
+                raise ErrorDeUso("--quedan solo lista lo que se commitea al sellar: no va con --aplicar")
+            for ruta in quedan(args.ticket, args.quedan):
+                print(ruta)
+            return 0
         carpetas, sueltos = planear(args.ticket)
     except ErrorDeUso as exc:
         print("podar_revision: %s" % exc, file=sys.stderr)

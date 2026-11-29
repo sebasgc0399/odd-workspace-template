@@ -5,9 +5,9 @@ description: Revisar un cambio de un ticket con los revisores de la instancia, a
 
 # /odd-ws:revisar
 
-Orquesta la revisión de un cambio con los agentes de `.claude/agents/`: `revisor-diseno` (entre capas) y el `revisor-<capa>` de cada capa que toca el cambio. Los revisores solo leen: **el orquestador arma la entrada, lanza las corridas, rescata los reportes, los consolida y escribe el recibo.** Ningún revisor edita código ni commitea, y esta skill tampoco: ni `git add` ni `git commit`.
+Orquesta la revisión de un cambio con los agentes de `.claude/agents/`: `revisor-diseno` (entre capas) y el `revisor-<capa>` de cada capa que toca el cambio. Los revisores solo leen: **el orquestador arma la entrada, lanza las corridas, rescata los reportes, los consolida y escribe el recibo.** Ningún revisor edita código ni commitea, y esta skill solo commitea al sellar, en la instancia.
 
-En los comandos, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts` y `<ticket>` es la carpeta del ticket. En Windows con Codex, los comandos van con `python` en lugar de `python3`. El detalle está en `references/`, junto a este archivo: se lee solo cuando un paso lo pide, y ahí `<S>` quiere decir lo mismo.
+En los comandos, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts` y `<ticket>` es la carpeta del ticket. En Windows con Codex, los comandos van con `python` en vez de `python3`. El detalle está en `references/`, junto a este archivo: se lee solo cuando un paso lo pide, y ahí `<S>` quiere decir lo mismo.
 
 **Perfil `controles`.** Antes de nada, lee `workspace.config.json` en la raíz de la instancia: si dice `"profile": "controles"`, esta skill no aplica, porque esa instancia no tiene revisores ni recibos y la revisión es la de la herramienta del usuario (por ejemplo, el RDD de gentle-ai). Dilo en una línea y detente, sin correr nada.
 
@@ -139,8 +139,8 @@ La hace el orquestador, en prosa, con los reportes de `corridas/`, en `consolida
 
 ## 9. El cierre: una corrección y un rechequeo
 
-1. **Una sola corrección**, para que corregir no sea un bucle: el usuario elige de la consolidación qué se corrige, y eso es un lote. El mensaje que lo propone anuncia también el rechequeo y su costo, `1 + <capas>` corridas (una de `revisor-diseno`, con el diff de la unidad, y una por capa rechequeada, también en `completo`; cero en modo `0`), con el último costo medido: aprobar el lote aprueba el rechequeo.
-2. **Un rechequeo** cuando termina el lote: verifica los hallazgos anteriores y revisa lo que cambió. **Antes de armarlo, lee `references/rechequeo.md`.** Si el triaje de ahora da otra base o un modo más alto, es una revisión nueva de la unidad entera, que pide su sí; si los rechequeados tocan una capa que el lote no anunció, anuncia el costo nuevo y pide el sí. El prompt suma los hallazgos de la ronda anterior (ubicación, regla y severidad, del `consolidado.md`) y pide decir de cada uno si quedó resuelto.
+1. **Una sola corrección**, para que corregir no sea un bucle: el usuario elige de la consolidación qué se corrige, y eso es un lote. El mensaje que lo propone anuncia también el rechequeo y su costo, `1 + <capas>` corridas (una de `revisor-diseno`, con el diff de la unidad salvo si los rechequeados son toda la unidad, y una por capa rechequeada, también en `completo`; cero en modo `0`), con el último costo medido: aprobar el lote aprueba el rechequeo.
+2. **Un rechequeo** cuando termina el lote: verifica los hallazgos anteriores y revisa lo que cambió. **Antes de armarlo, lee `references/rechequeo.md`.** Si el triaje de ahora da otra base o un modo más alto, es una revisión nueva de la unidad entera, que pide su sí; si los rechequeados tocan una capa que el lote no anunció, anuncia el costo nuevo y pide el sí.
 3. **Lo que trae el rechequeo:** un `CRITICAL`, nuevo o anterior que sigue abierto, se corrige en esta unidad, como un lote nuevo con su rechequeo y esta misma regla. Lo que no es `CRITICAL` **se deriva** a otra tarea, otro ticket o el backlog: en el recibo con `--derivado "<hallazgo>=<destino>"` y en `## Seguimientos` del ticket, una línea por hallazgo (`<fecha>: <qué> → <destino>`), nunca en la tabla de Tareas. Con eso la revisión queda cerrada: el recibo del rechequeo es el de la unidad.
 
 ## Después de la revisión
@@ -152,3 +152,5 @@ python3 "<S>/recibo.py" --sellar "<ticket>/revision/<carpeta de la unidad>"
 ```
 
 Con 1 no sella: muestra el motivo y no lo fuerces, porque un sello sobre lo no revisado lo sacaría del triaje siguiente. Con `pendiente`, reescríbelo con `con-hallazgos` o `limpio` y sella; con otro motivo, lee `references/recibo.md`. Con 2, muestra el mensaje.
+
+Con 0, commitea lo que la poda conserva de la revisión: lee «El commit del sello» en `references/recibo.md`.
