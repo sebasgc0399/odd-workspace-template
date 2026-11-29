@@ -14,7 +14,7 @@ AQUI = Path(__file__).resolve().parent
 PLUGIN = AQUI.parent
 SCRIPT = AQUI / "bootstrap.py"
 CAPA = "capa-a"
-IDS_DE_INSTANCIA = ("plugin-root", "config", "instancia-hooks", "instancia-eol", "instancia-plugin", f"writer-{CAPA}", "writer-general", "agentes-skills", "agentes-hooks")
+IDS_DE_INSTANCIA = ("plugin-root", "config", "instancia-hooks", "instancia-eol", "instancia-plugin", f"writer-{CAPA}", "writer-sin-capa", "agentes-skills", "agentes-hooks")
 VARIABLES_DE_GIT_AISLADAS = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
 IDENTIDAD = ("-c", "user.name=Prueba", "-c", "user.email=prueba@example.com", "-c", "commit.gpgsign=false")
 IDENTIDAD_ENV = {"GIT_AUTHOR_NAME": "Prueba", "GIT_AUTHOR_EMAIL": "prueba@example.com",
@@ -161,7 +161,7 @@ def instancia_nueva():
 def archivos_esperados():
     return [
         "workspace.config.json", "workspace.local.json", ".gitignore",
-        f".claude/agents/writer-{CAPA}.md", f".claude/agents/revisor-{CAPA}.md", f".claude/skills/capa-{CAPA}/SKILL.md", ".claude/agents/writer-general.md",
+        f".claude/agents/writer-{CAPA}.md", f".claude/agents/revisor-{CAPA}.md", f".claude/skills/capa-{CAPA}/SKILL.md", ".claude/agents/writer-sin-capa.md",
         ".claude/agents/revisor-diseno.md", ".claude/skills/criterios/SKILL.md",
         ".claude/reglas/matriz.csv", ".claude/reglas/evidencia.md", f".claude/reglas/verificar_{CAPA}.py", f".claude/reglas/verificar_{CAPA}.tests.py",
         "CLAUDE.md", "tickets/_plantilla/CLAUDE.md",
@@ -312,7 +312,7 @@ def test_una_instancia_con_codex_declarado_suma_sus_toml_validos_y_la_segunda_co
     spec["config"]["hosts"] = ["claude-code", "codex"]
     codigo, salida, errores = caja.cli(spec)
     assert codigo == 0 and errores == "", (codigo, errores)
-    de_codex = [f".codex/agents/writer-{CAPA}.toml", f".codex/agents/revisor-{CAPA}.toml", ".codex/agents/writer-general.toml",
+    de_codex = [f".codex/agents/writer-{CAPA}.toml", f".codex/agents/revisor-{CAPA}.toml", ".codex/agents/writer-sin-capa.toml",
                 ".codex/agents/revisor-diseno.toml", ".codex/config.toml"]
     lineas = salida.splitlines()
     for ruta in archivos_esperados() + de_codex:
@@ -329,7 +329,7 @@ def test_una_instancia_con_codex_declarado_suma_sus_toml_validos_y_la_segunda_co
 
 
 def agentes_de_pi():
-    return [f".pi/agents/writer-{CAPA}.md", f".pi/agents/revisor-{CAPA}.md", ".pi/agents/writer-general.md", ".pi/agents/revisor-diseno.md"]
+    return [f".pi/agents/writer-{CAPA}.md", f".pi/agents/revisor-{CAPA}.md", ".pi/agents/writer-sin-capa.md", ".pi/agents/revisor-diseno.md"]
 
 
 def test_una_instancia_con_pi_declarado_suma_sus_agentes_de_pi_y_la_segunda_corrida_no_cambia_ningun_byte():
@@ -623,7 +623,7 @@ def test_completar_una_instancia_que_vive_en_la_raiz_de_un_repo_no_pide_confirma
 
 
 MARCA_CONTROLES = "<!-- odd-ws:perfil controles -->"
-SOLO_EN_COMPLETO = [f".claude/agents/writer-{CAPA}.md", f".claude/agents/revisor-{CAPA}.md", ".claude/agents/writer-general.md",
+SOLO_EN_COMPLETO = [f".claude/agents/writer-{CAPA}.md", f".claude/agents/revisor-{CAPA}.md", ".claude/agents/writer-sin-capa.md",
                     ".claude/agents/revisor-diseno.md",
                     ".claude/skills/criterios/SKILL.md", "tickets/_plantilla/CLAUDE.md", "tickets/_plantilla/.claude/settings.json"]
 
@@ -682,8 +682,8 @@ def test_pasar_de_controles_a_completo_completa_lo_que_falta_sin_pisar_nada_y_el
     (caja.raiz / "workspace.config.json").write_text(config, encoding="utf-8")
     doctor = caja.doctor()
     assert doctor["perfil"][0] == "AVISO" and "CLAUDE.md" in doctor["perfil"][1], doctor.get("perfil")
-    assert [id for id in doctor if id.startswith("writer")] == [f"writer-{CAPA}", "writer-general"], doctor
-    assert doctor[f"writer-{CAPA}"][0] == doctor["writer-general"][0] == "AVISO", doctor
+    assert [id for id in doctor if id.startswith("writer")] == [f"writer-{CAPA}", "writer-sin-capa"], doctor
+    assert doctor[f"writer-{CAPA}"][0] == doctor["writer-sin-capa"][0] == "AVISO", doctor
     (caja.raiz / "CLAUDE.md").unlink()
     codigo, salida, errores = caja.cli(completo)
     assert codigo == 0 and errores == "", (codigo, errores)

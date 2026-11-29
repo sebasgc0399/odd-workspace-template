@@ -75,10 +75,10 @@ def test_rutas_de_la_convencion():
     assert m().SENALES == ".claude/reglas/senales.py"
 
 
-def test_el_writer_general_es_un_writer_de_la_convencion_con_su_capa_reservada():
-    assert m().CAPA_GENERAL == "general"
-    assert m().WRITER_GENERAL == m().writer(m().CAPA_GENERAL) == ".claude/agents/writer-general.md"
-    assert m().es_writer("writer-%s" % m().CAPA_GENERAL)
+def test_el_writer_sin_capa_es_un_writer_de_la_convencion_con_su_capa_reservada():
+    assert m().CAPA_SIN_CAPA == "sin-capa"
+    assert m().WRITER_SIN_CAPA == m().writer(m().CAPA_SIN_CAPA) == ".claude/agents/writer-sin-capa.md"
+    assert m().es_writer("writer-%s" % m().CAPA_SIN_CAPA)
 
 
 def test_las_rutas_son_relativas_y_con_barra():

@@ -29,7 +29,7 @@ def _fecha(hoy):
 
 
 def _de_capa(capa):
-    return isinstance(capa, str) and capas.es_writer("writer-%s" % capa) and capa != capas.CAPA_GENERAL
+    return isinstance(capa, str) and capas.es_writer("writer-%s" % capa) and capa != capas.CAPA_SIN_CAPA
 
 
 def _capas_de(spec):
@@ -67,7 +67,7 @@ def generar_revisor_diseno(actual=None, host=hosts.FUENTE):
 def nombres_de_agentes(declaradas):
     por_capa = [capa for capa in declaradas if _de_capa(capa)]
     nombres = [nombre for capa in por_capa for nombre in ("writer-%s" % capa, "revisor-%s" % capa)]
-    return nombres + ["writer-%s" % capas.CAPA_GENERAL, "revisor-diseno"] if por_capa else nombres
+    return nombres + ["writer-%s" % capas.CAPA_SIN_CAPA, "revisor-diseno"] if por_capa else nombres
 
 
 def armar(nombre, actual=None, host=hosts.FUENTE):
@@ -104,7 +104,7 @@ def generar(spec, hoy=None):
             acciones.append((capas.revisor(capa), generar_revisor(capa)))
         acciones.append((capas.skill(capa), _sustituir(PLANTILLA_CAPA, capa, fecha)))
     if completo and por_capa:
-        acciones.append((capas.WRITER_GENERAL, plantilla_writer.generar(capas.CAPA_GENERAL)))
+        acciones.append((capas.WRITER_SIN_CAPA, plantilla_writer.generar(capas.CAPA_SIN_CAPA)))
         acciones.append((capas.REVISOR_DISENO, generar_revisor_diseno()))
     if completo:
         acciones.append((capas.CRITERIOS_SKILL, _sustituir(PLANTILLA_CRITERIOS, "", fecha)))

@@ -1404,7 +1404,7 @@ def _mensaje(motivo, comando):
 
 
 def _delega(capa):
-    return ("la capa %s, y writer-general solo escribe los archivos que no son de ninguna capa. No lo toques: anótalo en tu bloque "
+    return ("la capa %s, y writer-sin-capa solo escribe los archivos que no son de ninguna capa. No lo toques: anótalo en tu bloque "
             "`## Resultado`, y el orquestador lo delega a writer-%s." % (capa, capa))
 
 
@@ -1531,9 +1531,9 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, bitacora=False):
         estado = config_loader.estado(raiz)
         if estado.tipo != "ok" or config_loader.hook_apagado(estado.raiz, "writer_guard"):
             return Permitir()
-        general = evento.agente == "writer-%s" % convencion.CAPA_GENERAL
+        sin_capa = evento.agente == "writer-%s" % convencion.CAPA_SIN_CAPA
         if evento.tipo == "edicion":
-            ajena = _edicion_de_una_capa(evento, estado.config) if general else None
+            ajena = _edicion_de_una_capa(evento, estado.config) if sin_capa else None
             if ajena is not None:
                 return ajena
             if bitacora and evento.rutas:
@@ -1545,7 +1545,7 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, bitacora=False):
         cwd = evento.cwd
         decision = None
         try:
-            if general:
+            if sin_capa:
                 decision = _comando_de_una_capa(comando, cwd if isinstance(cwd, str) else None, estado.config, evento.dialecto)
             if decision is not None:
                 return decision

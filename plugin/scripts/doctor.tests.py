@@ -510,58 +510,58 @@ def test_config_rota_da_un_solo_item_de_writers_en_falta():
         assert r["writers"].estado == "FALTA" and "layers" in r["writers"].detalle and r["writers"].arreglo is None and r["writers"].ayuda, r
 
 
-FALTA_EL_GENERAL = ("falta .claude/agents/writer-general.md: sin él, los archivos que no son de ninguna capa no se pueden "
+FALTA_EL_SIN_CAPA = ("falta .claude/agents/writer-sin-capa.md: sin él, los archivos que no son de ninguna capa no se pueden "
                     "delegar")
 
 
-def plantilla_general_sin_limites():
-    texto = re.sub(r"<!-- instancia:limites -->\n.*?<!-- /instancia:limites -->\n", "", pw().leer_plantilla(pw().RUTA_GENERAL), count=1,
+def plantilla_sin_capa_sin_limites():
+    texto = re.sub(r"<!-- instancia:limites -->\n.*?<!-- /instancia:limites -->\n", "", pw().leer_plantilla(pw().RUTA_SIN_CAPA), count=1,
                    flags=re.S)
     return re.sub(r"(?m)^odd-ws-plantilla: \d+$", "odd-ws-plantilla: 0", texto, count=1)
 
 
-def test_writer_general_que_falta_es_aviso_y_arreglar_lo_crea_desde_su_plantilla():
+def test_writer_sin_capa_que_falta_es_aviso_y_arreglar_lo_crea_desde_su_plantilla():
     with Escenario() as e:
         raiz = e.instancia(json.dumps({"plugin_root": str(e.base / "plugin-instalado")}), capas=("sql", "web"))
         ctx = Falso(e.base, cwd=raiz)
         r = por_id(ctx)
         ids = [i for i in r if i.startswith("writer")]
-        assert ids == ["writer-sql", "writer-web", "writer-general"], ids
-        general = r["writer-general"]
-        assert general.estado == "AVISO" and general.detalle == FALTA_EL_GENERAL and general.arreglo is not None, general
+        assert ids == ["writer-sql", "writer-web", "writer-sin-capa"], ids
+        sin_capa = r["writer-sin-capa"]
+        assert sin_capa.estado == "AVISO" and sin_capa.detalle == FALTA_EL_SIN_CAPA and sin_capa.arreglo is not None, sin_capa
         codigo, salida = correr([], ctx)
-        assert codigo == 0 and "arreglo: --arreglar writer-general" in salida, salida
-        codigo, salida = correr(["--arreglar", "writer-general"], ctx)
-        assert codigo == 0 and "writer-general: OK" in salida, salida
-        assert writer_de(raiz, "general").read_bytes() == pw().generar("general").encode("utf-8")
+        assert codigo == 0 and "arreglo: --arreglar writer-sin-capa" in salida, salida
+        codigo, salida = correr(["--arreglar", "writer-sin-capa"], ctx)
+        assert codigo == 0 and "writer-sin-capa: OK" in salida, salida
+        assert writer_de(raiz, "sin-capa").read_bytes() == pw().generar("sin-capa").encode("utf-8")
         assert not writer_de(raiz, "sql").exists(), "va de a un writer"
-        r = por_id(ctx)["writer-general"]
-        assert r.estado == "OK" and r.detalle == ".claude/agents/writer-general.md al día (plantilla v1)", r
+        r = por_id(ctx)["writer-sin-capa"]
+        assert r.estado == "OK" and r.detalle == ".claude/agents/writer-sin-capa.md al día (plantilla v1)", r
 
 
-def test_writer_general_atrasado_es_aviso_y_editado_es_falta_sin_arreglo():
+def test_writer_sin_capa_atrasado_es_aviso_y_editado_es_falta_sin_arreglo():
     with Escenario() as e:
         raiz = e.instancia()
         ctx = Falso(e.base, cwd=raiz)
         viejo = re.sub(r"(<!-- instancia:identidad -->\n).*?(<!-- /instancia:identidad -->)",
                        lambda m: m.group(1) + "Identidad propia.\n" + m.group(2),
-                       pw().generar("general", plantilla=plantilla_general_sin_limites()), count=1, flags=re.S)
-        poner_writer(raiz, "general", viejo)
-        r = por_id(ctx)["writer-general"]
+                       pw().generar("sin-capa", plantilla=plantilla_sin_capa_sin_limites()), count=1, flags=re.S)
+        poner_writer(raiz, "sin-capa", viejo)
+        r = por_id(ctx)["writer-sin-capa"]
         assert r.estado == "AVISO" and r.arreglo and r.detalle == (
-            ".claude/agents/writer-general.md está en la plantilla v0 y el plugin trae la v1"), r
-        codigo, salida = correr(["--arreglar", "writer-general"], ctx)
-        nuevo = writer_de(raiz, "general").read_text(encoding="utf-8")
+            ".claude/agents/writer-sin-capa.md está en la plantilla v0 y el plugin trae la v1"), r
+        codigo, salida = correr(["--arreglar", "writer-sin-capa"], ctx)
+        nuevo = writer_de(raiz, "sin-capa").read_text(encoding="utf-8")
         assert codigo == 0 and "Identidad propia.\n" in nuevo and "instancia:limites" in nuevo, (salida, nuevo)
-        assert por_id(ctx)["writer-general"].estado == "OK"
-        editado = pw().generar("general").replace("Nunca reviertas", "Revierte si hace falta", 1)
-        ruta = poner_writer(raiz, "general", editado)
-        r = por_id(ctx)["writer-general"]
+        assert por_id(ctx)["writer-sin-capa"].estado == "OK"
+        editado = pw().generar("sin-capa").replace("Nunca reviertas", "Revierte si hace falta", 1)
+        ruta = poner_writer(raiz, "sin-capa", editado)
+        r = por_id(ctx)["writer-sin-capa"]
         assert r.estado == "FALTA" and "fuera de los bloques" in r.detalle and r.arreglo is None and r.ayuda, r
-        assert correr(["--arreglar", "writer-general"], ctx)[0] == 2 and ruta.read_bytes() == editado.encode("utf-8")
+        assert correr(["--arreglar", "writer-sin-capa"], ctx)[0] == 2 and ruta.read_bytes() == editado.encode("utf-8")
 
 
-def test_writer_general_no_sale_en_controles_ni_con_la_config_rota_y_una_capa_general_rompe_la_config():
+def test_writer_sin_capa_no_sale_en_controles_ni_con_la_config_rota_y_una_capa_sin_capa_rompe_la_config():
     with Escenario() as e:
         raiz = e.instancia()
         config = json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8"))
@@ -569,10 +569,33 @@ def test_writer_general_no_sale_en_controles_ni_con_la_config_rota_y_una_capa_ge
         r = por_id(Falso(e.base, cwd=raiz))
         assert [i for i in r if i.startswith("writer")] == ["writers"] and r["writers"].estado == "NO APLICA", list(r)
     with Escenario() as e:
-        raiz = e.instancia(capas=("sql", "general"))
+        raiz = e.instancia(capas=("sql", "sin-capa"))
         r = por_id(Falso(e.base, cwd=raiz))
         assert [i for i in r if i.startswith("writer")] == ["writers"], list(r)
-        assert r["writers"].estado == "FALTA" and "el nombre «general» está reservado para writer-general" in r["writers"].detalle, r
+        assert r["writers"].estado == "FALTA" and "el nombre «sin-capa» está reservado para writer-sin-capa" in r["writers"].detalle, r
+
+
+AYUDA_CAPA_RESERVADA = ("Renombra esa capa en workspace.config.json y mueve sus archivos al nombre nuevo, con los pasos de "
+                        "Doc/actualizar.md, en el repo del plugin («Después de actualizar: regenerar los writers»). Después, otra "
+                        "vez el doctor.")
+
+
+def test_una_capa_sin_capa_da_la_config_en_falta_con_los_pasos_de_actualizar_y_otro_error_sigue_con_la_ayuda_de_siempre():
+    with Escenario() as e:
+        raiz = e.instancia(capas=("sql", "sin-capa"))
+        ctx = Falso(e.base, cwd=raiz)
+        r = por_id(ctx)["config"]
+        assert r.estado == "FALTA" and "el nombre «sin-capa» está reservado" in r.detalle and r.arreglo is None, r
+        assert r.ayuda == AYUDA_CAPA_RESERVADA, r.ayuda
+        codigo, salida = correr([], ctx)
+        assert codigo == 1 and "cómo: " + AYUDA_CAPA_RESERVADA + "\n" in salida, salida
+    with Escenario() as e:
+        raiz = e.instancia(capas=("sql", "general"))
+        assert por_id(Falso(e.base, cwd=raiz))["config"].estado == "OK"
+    with Escenario() as e:
+        raiz = e.instancia(capas=())
+        r = por_id(Falso(e.base, cwd=raiz))["config"]
+        assert r.estado == "FALTA" and r.ayuda == d().AYUDA_RUTAS and "Doc/actualizar.md" not in r.ayuda, r
 
 
 def poner(base, relativa, texto):
@@ -1043,7 +1066,7 @@ def test_leer_version():
 NUEVOS = ("config", "instancia-hooks", "instancia-eol", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos", "hooks-fallas",
           "plantillas", "desviaciones", "carga-entera")
 CLAVE_PLUGIN = "odd-ws@odd-workspace-template"
-ANTES_EN_INSTANCIA = ["repo-hooks", "lista-negra", "plugin-root", "writer-sql", "writer-general", "paquetes", "agentes-skills", "agentes-hooks",
+ANTES_EN_INSTANCIA = ["repo-hooks", "lista-negra", "plugin-root", "writer-sql", "writer-sin-capa", "paquetes", "agentes-skills", "agentes-hooks",
                       "python", "git-credenciales", "claude", "marketplace", "gentle-ai", "rdd", "telemetria", "engram", "jq"]
 
 
@@ -1098,7 +1121,7 @@ PLANTILLA, MAQUINA, INSTANCIA = ENCABEZADOS = ("La plantilla (solo en un clon de
 RESUMEN = re.compile(r"\d+ FALTA, \d+ AVISO")
 DE_LA_MAQUINA = ["plugin-root", "python", "git-credenciales", "claude", "marketplace", "gentle-ai", "rdd", "telemetria", "engram", "jq"]
 DE_LA_INSTANCIA = ["config", "instancia-hooks", "instancia-eol", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos", "hooks-fallas",
-                   "plantillas", "desviaciones", "carga-entera", "writer-sql", "writer-general",
+                   "plantillas", "desviaciones", "carga-entera", "writer-sql", "writer-sin-capa",
                    "paquetes", "agentes-skills", "agentes-hooks"]
 
 
@@ -3962,7 +3985,7 @@ def test_paquetes_sin_lock_no_aplica_y_va_tras_los_writers():
         raiz = e.instancia(capas=("sql", "web"))
         resultados = d().diagnosticar(Falso(e.base, cwd=raiz))
         ids = [r.id for r in resultados]
-        assert ids[ids.index("writer-web"):ids.index("writer-web") + 3] == ["writer-web", "writer-general", "paquetes"], ids
+        assert ids[ids.index("writer-web"):ids.index("writer-web") + 3] == ["writer-web", "writer-sin-capa", "paquetes"], ids
         r = next(r for r in resultados if r.id == "paquetes")
         assert r.estado == "NO APLICA" and ".claude/reglas/paquetes.json" in r.detalle and r.arreglo is None and r.comando is None, r
 

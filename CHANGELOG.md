@@ -11,16 +11,16 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 - **Ves qué archivos tocó más de un writer (I50).** Después de un lote de writers en paralelo, `writer_stop.py --solapes` lista los archivos que tocó más de uno, también entre sesiones de Pi, para que los revises antes del commit. La plantilla `CLAUDE.md` lo indica en el paso de los writers en paralelo.
 - **En Pi, un writer no usa herramientas que no declaró (I48).** La extensión lee una sola vez el `tools` de su `.pi/agents/<writer>.md` y bloquea cualquier otra herramienta, también las que suma un overlay de gentle-shell. Si el archivo falta o no se puede leer, bloquea todo.
 - **Un subagente que no es writer pregunta antes de salir a la red (I37).** En Claude Code, un `gh`, `curl`, `wget`, `Invoke-WebRequest` o `Invoke-RestMethod` de un subagente que no es writer pregunta, porque usaría tu sesión; en Codex lo bloquea. Pi queda fuera por ahora.
-- **`writer-general`, para lo que no es de ninguna capa (I29).** En el perfil completo, el bootstrap crea un writer para la documentación, la configuración y los scripts, con la misma compuerta de cierre. No escribe un archivo de una capa: eso lo delega el orquestador a su `writer-<capa>`. Una capa ya no puede llamarse `general`.
+- **`writer-sin-capa`, para lo que no es de ninguna capa (I29).** En el perfil completo, el bootstrap crea un writer para la documentación, la configuración y los scripts, con la misma compuerta de cierre. No escribe un archivo de una capa: eso lo delega el orquestador a su `writer-<capa>`. Una capa ya no puede llamarse `sin-capa`.
 - **Lo que pidió el auditor de la `0.22.0`:** si la comprobación del recibo falla por dentro, ya no pisa la decisión de la Capa 2 y la falla queda en el rastro del doctor; y `Doc/uso.md` dice que en un archivo de más de 5 MiB o binario el pre-commit solo busca la clave privada.
-- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión cambia la plantilla `CLAUDE.md` (el paso de los writers): `/odd-ws:doctor` te dice si tu copia quedó vieja. Si tu instancia tiene una capa llamada `general`, renómbrala antes de actualizar, porque la config la rechaza.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión cambia la plantilla `CLAUDE.md` (el paso de los writers): `/odd-ws:doctor` te dice si tu copia quedó vieja. Si tu instancia tiene una capa llamada `sin-capa`, renómbrala antes de actualizar, porque la config la rechaza: el ítem `config` del doctor te lleva a los pasos.
 
 ### Detalle técnico
 
 - **`writer_stop.py --solapes [--desde <ISO>] [--sesion <S>] [--raiz <R>]`** lee los archivos de estado de los writers sin cambiarlos, y define el lote por la hora. Sale con 0 sin solapes, 1 con solapes y 2 ante un error.
 - **El shim de Pi** lee el `tools` como gentle-pi; `bash_background` y `monitor` cuentan como `bash`. `subagent_parent_message`, que gentle-shell suma a todo hijo con herramientas, queda bloqueada en un writer.
 - **La red de un subagente** corre al final del guard: lo que ya bloqueaba o preguntaba conserva su mensaje, también la pregunta del recibo de la `0.22.0`.
-- **`writer-general`** tiene su propia plantilla, `writer-generico.md` (versión 1), así `writer.md` sigue en la v2 y los writers de capa no se regeneran.
+- **`writer-sin-capa`** tiene su propia plantilla, `writer-generico.md` (versión 1), así `writer.md` sigue en la v2 y los writers de capa no se regeneran.
 - **El costo del guard ante un `git commit`** (I1, de la `0.22.0`): ante un `git commit`, el guard tarda unas dos décimas más aunque no haya recibo, por cargar la comprobación, y alrededor de medio segundo más con un recibo abierto en el repo.
 
 ## 0.22.0

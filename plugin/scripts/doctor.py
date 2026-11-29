@@ -77,6 +77,9 @@ AYUDA_AGENTES_HOOKS = ("Pasa esos hooks al .claude/settings.json de la instancia
                        "un agente del proyecto solo corren si la carpeta aceptó el diálogo de confianza, y nunca en una sesión -p.")
 AYUDA_RUTAS = (f"Pon en {config_loader.NOMBRE_LOCAL} la ruta de cada repo de {config_loader.NOMBRE} (repos.<repo>.path, una carpeta que "
                "exista en esta máquina) o corrige lo que diga el detalle. Después, otra vez el doctor.")
+AYUDA_CAPA_RESERVADA = (f"Renombra esa capa en {config_loader.NOMBRE} y mueve sus archivos al nombre nuevo, con los pasos de "
+                        f"{plantillas_instancia.DONDE_LEER}, en el repo del plugin («Después de actualizar: regenerar los writers»). "
+                        "Después, otra vez el doctor.")
 AYUDA_HOOKS_AJENO = ("core.hooksPath apunta a otro lado y el doctor no lo pisa: cámbialo a mano a .githooks o integra .githooks/pre-commit "
                      "a esos hooks.")
 AYUDA_HOOKS_NO_TOCAR = ("Integra .githooks/pre-commit a esos hooks (llámalo desde ellos) o configura core.hooksPath = .githooks a mano, sabiendo que lo que "
@@ -330,7 +333,8 @@ def chequear_config(raiz):
     try:
         config = config_loader.cargar(raiz)
     except config_loader.ConfigRota as error:
-        return resultado("config", FALTA, str(error), None, AYUDA_RUTAS)
+        return resultado("config", FALTA, str(error), None,
+                         AYUDA_CAPA_RESERVADA if isinstance(error, config_loader.CapaReservada) else AYUDA_RUTAS)
     for validar, ayuda in ((config_loader.prefijo_de_tickets, AYUDA_TICKETS), (config_loader.pide_aprobar_commits, AYUDA_CLAVE),
                            (config_loader.repos_propios, AYUDA_CLAVE), (config_loader.hooks_apagados, AYUDA_CLAVE),
                            (config_loader.perfil, AYUDA_CLAVE), (config_loader.sin_capa, AYUDA_CLAVE),
@@ -588,15 +592,15 @@ def chequear_writers(ctx):
         return [resultado("writers", FALTA, f"no se pueden revisar los writers: {error}", None, AYUDA_CONFIG)]
     import bootstrap_agentes
 
-    general = f"writer-{convencion.CAPA_GENERAL}" in bootstrap_agentes.nombres_de_agentes(declaradas)
-    return [chequear_writer(raiz, capa) for capa in [*declaradas, *([convencion.CAPA_GENERAL] if general else [])]]
+    con_sin_capa = f"writer-{convencion.CAPA_SIN_CAPA}" in bootstrap_agentes.nombres_de_agentes(declaradas)
+    return [chequear_writer(raiz, capa) for capa in [*declaradas, *([convencion.CAPA_SIN_CAPA] if con_sin_capa else [])]]
 
 
 def chequear_writer(raiz, capa):
     id, ruta = f"writer-{capa}", convencion.writer(capa)
     revision = plantilla_writer.revisar(raiz, capa)
     actual = plantilla_writer.version_de(capa)
-    sin_el = ("sin él, los archivos que no son de ninguna capa no se pueden delegar" if capa == convencion.CAPA_GENERAL
+    sin_el = ("sin él, los archivos que no son de ninguna capa no se pueden delegar" if capa == convencion.CAPA_SIN_CAPA
               else f"sin writer, la capa {capa} no se puede delegar")
 
     def arreglo():

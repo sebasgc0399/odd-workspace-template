@@ -60,7 +60,7 @@ def archivos_esperados():
     c = capas()
     return [
         "workspace.config.json", "workspace.local.json", ".gitignore",
-        c.writer("capa-a"), c.revisor("capa-a"), c.skill("capa-a"), c.WRITER_GENERAL, c.REVISOR_DISENO, c.CRITERIOS_SKILL,
+        c.writer("capa-a"), c.revisor("capa-a"), c.skill("capa-a"), c.WRITER_SIN_CAPA, c.REVISOR_DISENO, c.CRITERIOS_SKILL,
         c.MATRIZ, c.EVIDENCIA, c.chequeo("capa-a"), c.prueba("capa-a"),
         c.INDICE, c.TICKET_PLANTILLA,
         ".githooks/pre-commit", ".gitattributes", ".claude/settings.json", c.TICKET_SETTINGS,
@@ -297,7 +297,7 @@ def test_al_importar_el_modulo_solo_se_registra_config():
 
 def archivos_de_codex():
     c = capas()
-    return [c.agente_codex("writer-capa-a"), c.agente_codex("revisor-capa-a"), c.agente_codex("writer-general"), c.agente_codex("revisor-diseno"),
+    return [c.agente_codex("writer-capa-a"), c.agente_codex("revisor-capa-a"), c.agente_codex("writer-sin-capa"), c.agente_codex("revisor-diseno"),
             c.CODEX_CONFIG]
 
 
@@ -318,7 +318,7 @@ def test_b1_sumar_codex_a_una_instancia_existente_no_crea_toml_de_la_plantilla_y
         datos["hosts"] = ["claude-code", "codex"]
         config.write_text(json.dumps(datos, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         spec["config"]["hosts"] = ["claude-code", "codex"]
-        de_agentes = {c.agente_codex(n): c.agente(n) for n in ("writer-capa-a", "revisor-capa-a", "writer-general", "revisor-diseno")}
+        de_agentes = {c.agente_codex(n): c.agente(n) for n in ("writer-capa-a", "revisor-capa-a", "writer-sin-capa", "revisor-diseno")}
         antes = sin_git(arbol(e.raiz))
         codigo, salida, errores = cli(e, spec, e.raiz, "--ensayo")
         assert codigo == 0 and errores == "" and sin_git(arbol(e.raiz)) == antes, (codigo, errores)

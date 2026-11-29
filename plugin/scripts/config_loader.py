@@ -61,6 +61,10 @@ class ConfigRota(Exception):
     pass
 
 
+class CapaReservada(ConfigRota):
+    pass
+
+
 def inicio_de_sesion(entorno, cwd):
     return entorno.get("CLAUDE_PROJECT_DIR") or cwd
 
@@ -229,9 +233,9 @@ def _capas(config, repos, molde):
     if not isinstance(capas, dict) or not capas:
         raise ConfigRota("layers debe declarar al menos una capa")
     for nombre, capa in capas.items():
-        if nombre == convencion.CAPA_GENERAL:
-            raise ConfigRota(f"layers.{nombre}: el nombre «{nombre}» está reservado para writer-{nombre}, el writer de los archivos que "
-                             "no son de ninguna capa; ponle otro nombre a la capa")
+        if nombre == convencion.CAPA_SIN_CAPA:
+            raise CapaReservada(f"layers.{nombre}: el nombre «{nombre}» está reservado para writer-{nombre}, el writer de los archivos "
+                                "que no son de ninguna capa; ponle otro nombre a la capa")
         if not isinstance(capa, dict):
             raise ConfigRota(f"layers.{nombre} debe ser un objeto")
         extensiones = capa.get("extensions")

@@ -48,7 +48,7 @@ cuyo resumen quedó en otro idioma.
    `python3 "<plugin_root>/scripts/writer_stop.py" --solapes --desde <hora local del lanzamiento>`
    (`plugin_root` está en `workspace.local.json`): lista los archivos que tocó más de uno, para
    revisarlos antes del commit.
-   Más que un ajuste mínimo en un archivo que no es de ninguna capa ⇒ el agente `writer-general`.
+   Más que un ajuste mínimo en un archivo que no es de ninguna capa ⇒ el agente `writer-sin-capa`.
 6. **Revisar antes del commit** con `/odd-ws:revisar`: el agente `revisor-<capa>` de cada capa tocada y
    `revisor-diseno` (el diseño entre capas, siempre) leen el diff. Lo que se aplica a un ambiente
    compartido o se muestra a un líder queda ese mismo día en la rama del ticket.
