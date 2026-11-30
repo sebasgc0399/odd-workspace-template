@@ -2560,6 +2560,20 @@ def test_entrega_ve_el_commit_en_una_sustitucion_entre_comillas():
                     assert motivo == esperado + cita(comando), (comando, motivo)
 
 
+def test_entrega_una_sustitucion_entre_comillas_simples_es_texto_y_no_corre():
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        u.calla("git commit -m x")
+        for sub in ("stash", "reset", "checkout -- a.sql", "restore a.sql", "rm a.sql", "mv a.sql b.sql", "apply p.patch"):
+            u.calla("git commit -m 'docs: explain $(git %s) trick'" % sub)
+        for comando in ("git commit -m 'usa `git stash` antes'", "git commit -m '$(git stash)'\"b\"", "x='$(git stash)'; git commit -m x"):
+            u.calla(comando)
+        for comando in ('git commit -m "docs: $(git stash) trick"', "git commit -m 'a'\"$(git stash)\"", 'git commit -m "usa `git stash`"'):
+            motivo = u.pregunta(comando)
+            assert motivo.startswith(encabezado_de_la_entrega(u, "no se puede leer qué entra (el mismo comando corre git stash antes del "
+                                                                 "commit), y el repo tiene un recibo abierto de T-1-uno")), (comando, motivo)
+
+
 def test_entrega_un_git_en_una_sustitucion_dentro_de_los_argumentos_de_otro_git_no_lo_vacia():
     with unidad() as u:
         u.escribir({"a.sql": "uno\nOTRA\n"})
@@ -3271,6 +3285,14 @@ def test_gh_lo_que_ya_bloqueaba_o_preguntaba_conserva_su_mensaje():
         motivo = u.pregunta(comando)
         assert motivo.startswith(encabezado_de_la_entrega(u, NO_ES_LO_REVISADO)), motivo
         assert u.pregunta("gh pr create -R o/r") == gh_esperado("pr create con -R", EN_LA_INSTANCIA, GH_POR_NOMBRE, "gh pr create -R o/r")
+
+
+def test_segmentos_aparta_lo_que_va_entre_comillas_simples_sin_cambiar_los_tokens():
+    leidos = G.Segmentos("git commit -m 'a $(b)'\"$(c)\"d && echo 'sin cierre")
+    assert leidos.segmentos == [([("git", False), ("commit", False), ("-m", False), ("a $(b)$(c)d", True)], False),
+                                ([("echo", False), ("sin cierre", True)], False)], leidos.segmentos
+    assert leidos.fuera_de_simples == [["git", "commit", "-m", "$(c)d"], ["echo", ""]], leidos.fuera_de_simples
+    assert leidos.ambiguo and leidos.barras_sueltas == [[False] * 4, [False] * 2]
 
 
 def test_al_frente_lee_el_mismo_programa_que_antes():

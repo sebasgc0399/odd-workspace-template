@@ -252,18 +252,30 @@ def _vigente():
 
 class Segmentos:
     def __init__(self, texto):
-        self.segmentos, self.barras_sueltas = [], []
+        self.segmentos, self.barras_sueltas, self.fuera_de_simples = [], [], []
         self.ambiguo = AMBIGUO.search(texto) is not None
-        self._tokens, self._actual, self._sueltas = [], [], []
+        self._tokens, self._actual, self._sueltas, self._fueras, self._simples = [], [], [], [], []
         self._en_token = self._citado = self._tras_tubo = self._suelta = False
+        self._abre_simple = 0
         self._leer(texto)
 
     def _token(self):
         if self._en_token:
-            self._tokens.append(("".join(self._actual), self._citado))
+            texto = "".join(self._actual)
+            self._tokens.append((texto, self._citado))
             self._sueltas.append(self._suelta)
-        self._actual = []
+            self._fueras.append(self._sin_simples(texto))
+        self._actual, self._simples = [], []
         self._en_token = self._citado = self._suelta = False
+
+    def _sin_simples(self, texto):
+        if not self._simples:
+            return texto
+        partes, desde = [], 0
+        for inicio, fin in self._simples:
+            partes.append(texto[desde:inicio])
+            desde = fin
+        return "".join(partes) + texto[desde:]
 
     def _cerrar(self, tubo):
         _vigente()
@@ -271,7 +283,8 @@ class Segmentos:
         if self._tokens:
             self.segmentos.append((self._tokens, self._tras_tubo))
             self.barras_sueltas.append(self._sueltas)
-            self._tokens, self._sueltas = [], []
+            self.fuera_de_simples.append(self._fueras)
+            self._tokens, self._sueltas, self._fueras = [], [], []
             self._tras_tubo = tubo
         else:
             self._tras_tubo = self._tras_tubo or tubo
@@ -283,12 +296,15 @@ class Segmentos:
             sig = texto[i + 1] if i + 1 < n else ""
             if comilla:
                 if c == comilla:
+                    if comilla == "'":
+                        self._simples.append((self._abre_simple, len(self._actual)))
                     comilla = None
                 else:
                     self._actual.append(c)
                 i += 1
             elif c in "'\"":
                 comilla, self._en_token, self._citado = c, True, True
+                self._abre_simple = len(self._actual)
                 i += 1
             elif c in "\\`" and sig in ("\n", "\r"):
                 self._token()
@@ -324,6 +340,8 @@ class Segmentos:
                 i += 1
         if comilla:
             self.ambiguo = True
+            if comilla == "'":
+                self._simples.append((self._abre_simple, len(self._actual)))
         self._cerrar(False)
 
 
@@ -1664,14 +1682,15 @@ def _pasos_de_git(texto, cwd, variable, profundidad=0):
     if HERE_STRING_ABRE.search(texto):
         texto = HERE_STRING.sub(apartar, texto)
     pasos, carpeta = [], cwd
-    for tokens, _ in Segmentos(texto).segmentos:
+    leidos = Segmentos(texto)
+    for (tokens, _), fueras in zip(leidos.segmentos, leidos.fuera_de_simples):
         k, inicios = _inicios_de_git(tokens)
         t = tokens[k][0] if k < len(tokens) and k not in inicios else ""
         shell = SHELL.search(t) if t else None
         codigo = _codigo_del_shell(shell.group(1).lower(), tokens[k + 1:]) if shell else None
         if profundidad < MAX_PROFUNDIDAD_SHELL:
-            for u, citado in tokens:
-                if citado and u != codigo and CODIGO.search(u):
+            for (u, citado), fuera in zip(tokens, fueras):
+                if citado and u != codigo and CODIGO.search(fuera):
                     pasos += _pasos_de_git(CUERPO_APARTADO.sub(devolver, u), carpeta, variable, profundidad + 1)
         for inicio in inicios:
             av = _argv_de_git(tokens, inicio + 1, len(tokens))
