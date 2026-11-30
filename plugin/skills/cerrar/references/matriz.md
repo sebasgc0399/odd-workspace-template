@@ -1,4 +1,4 @@
-# La fila de la matriz: sus columnas, el script, la evidencia, el retiro, el sembrado y las disputas
+# La fila de la matriz: sus columnas, el script, la evidencia, los dos chequeos, el retiro, el sembrado y las disputas
 
 Detalle del paso 5 del `SKILL.md` de `/odd-ws:cerrar`, que también usa M4 del modo memorias. `<S>` es la carpeta `scripts` del plugin, como en el `SKILL.md`, y los pasos que se citan son los del `SKILL.md`.
 
@@ -49,6 +49,17 @@ Imprime el ID asignado. Después escribe la regla **en su destino, con ese ID**,
 ## La evidencia
 
 Una medición es una fila con `destino` `evidencia`: su ID tiene que aparecer **una sola vez** en `.claude/reglas/evidencia.md`, con su fuente (por ejemplo, bajo un encabezado con el ID). La evidencia de una regla que va a otro destino también se anota ahí citando su ID, salvo que la fila sea `descarte`: el chequeo exige que un descarte no aparezca en ningún destino. Una regla sin evidencia no entra a la matriz.
+
+## Los dos chequeos
+
+Después de cada fila nueva, con su regla en el destino y su evidencia, la matriz tiene que dar 0 fallas para su capa:
+
+```bash
+python3 "<S>/matriz.py" --destinos --capa <capa>
+python3 "<S>/matriz.py" --severidad --capa <capa>
+```
+
+Salen con 0 si todo cuadra, con 1 si hay `FALLA` o `ESQUEMA` (muestra el mensaje y corrige la fila o la regla) y con 2 por un error de entorno (por ejemplo, una capa sin `rule_prefix`). Un `PENDIENTE` significa que el destino todavía no existe: no es una falla, pero tampoco una regla escrita.
 
 ## Retirar una regla
 

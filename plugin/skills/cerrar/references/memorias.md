@@ -12,7 +12,7 @@ Detalle de `/odd-ws:cerrar memorias`. `<S>` es la carpeta `scripts` del plugin, 
 |---|---|
 | Reglas duras 1 a 3 | Rigen igual: nada se escribe antes del sí, solo se gradúa a lo que ya existe y los repos del equipo son de solo lectura. |
 | 1. Leer el ticket | Se salta: no hay ticket. |
-| 2. Triaje | Se reusa la clasificación de dominio o de motor. El destino es siempre una fila de la matriz: es el único lugar que guarda el origen `memoria:<slug>`, y `memorias.py` marca `graduada` solo a la memoria que una fila cita. Lo que es de dominio o de metodología no tiene fila: va con las «sin fila» de la propuesta. Lo de motor no tiene bitácora donde anotarse: va al resumen final. |
+| 2. Triaje | Se reusa la clasificación de dominio o de motor, y se suma la de M3: un comportamiento va a una fila de la matriz, un hecho queda para la búsqueda y una decisión se queda en la memoria. El destino de lo que se gradúa es siempre una fila de la matriz: es el único lugar que guarda el origen `memoria:<slug>`, y `memorias.py` marca `graduada` solo a la memoria que una fila cita. Lo que es de dominio o de metodología no tiene fila: va con las «sin fila» de la propuesta. Lo de motor no tiene bitácora donde anotarse: va al resumen final. |
 | 3. El modo sombra | Se salta: es de un ticket. |
 | 4. La propuesta y el sí | Se reusa, con la forma de M3: sin relojes ni bitácora. |
 | 5. Promover | Se reusa: la fila con el script, la regla en su destino, la evidencia y los dos chequeos de `matriz.py`. |
@@ -72,11 +72,17 @@ Lo consultas tú, no el script.
 
 ### M3. La propuesta y el sí
 
-Juzga cuáles de los candidatos suenan a regla (un criterio de revisión o una convención de una capa) y con qué destino. Muestra, **antes de escribir nada**:
+Clasifica cada candidato con la regla de los hechos, las decisiones y los comportamientos: los hechos van a la búsqueda, las decisiones a la memoria y los comportamientos a las skills. En este modo, eso elige su destino:
+
+- **Un comportamiento** de una capa (un criterio de revisión o una convención) suena a regla: va a una fila de la matriz, con destino `skill`, `pasiva`, `criterios`, `reviewer-PR` o `chequeo` (en `controles`, sin los dos de revisión: regla dura 6). Uno de metodología de trabajo no tiene fila, como dice el triaje.
+- **Un hecho** (cómo funciona algo, dónde vive) queda «sin fila»: se encuentra buscando, en el código o en los docs, y no se gradúa desde aquí.
+- **Una decisión** (qué se eligió y por qué) se queda en la memoria: va «sin fila» y queda como `vista`.
+
+Muestra, **antes de escribir nada**:
 
 1. **La cobertura de cada fuente:** la línea de la memoria en archivos (`completa`, con cuántas, el directorio y si fue `pasada` o `derivada`, o `no disponible`) y la de engram.
 2. **Los candidatos, uno por fila:** el slug (o `engram-<sync_id>`; sin `sync_id`, `engram-<id>`, con el aviso de que esa fila solo se reconoce en esta máquina); la fila exacta de la matriz con todos sus campos (el `id` que le va a tocar y `memoria:<slug>` como `origen`); el destino, con el texto exacto de la regla que va ahí; y la entrada de `.claude/reglas/evidencia.md`, con su texto exacto (salvo un `descarte`, que no lleva). Calcula ese `id` igual que el script del paso 5, sin escribir nada: el siguiente libre de `<rule_prefix>-NN` entre los de `.claude/reglas/matriz.csv` y los que ya usa `.claude/reglas/verificar_<capa>.py`, y para varios candidatos de la misma capa, los que siguen, en el orden en que se van a escribir.
-3. **Las «sin fila»:** las `nueva` y `cambiada` que no suenan a regla, las de dominio o de metodología y las de motor, cada una con su slug y el porqué en pocas palabras.
+3. **Las «sin fila»:** las `nueva` y `cambiada` que no suenan a regla (los hechos y las decisiones), las de dominio o de metodología y las de motor, cada una con su slug, su clase (hecho, decisión o comportamiento) y el porqué en pocas palabras.
 4. **El registro local:** qué slugs quedan como `vista` (lo mostrado que no se aprueba, las «sin fila» incluidas) y cuáles como `descartada` (lo que el usuario descarta explícitamente). Avisa que lo que queda `vista` o `descartada` no vuelve a proponerse mientras el `modified` de su memoria no cambie.
 5. **El commit** (M5): los archivos y el mensaje.
 

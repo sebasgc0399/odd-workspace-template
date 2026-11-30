@@ -34,7 +34,7 @@ Por cada decisión, gotcha, hallazgo y candidato del ticket, decide a dónde va:
 | Lo aprendido | Destino |
 |---|---|
 | Aplica solo a este ticket | **Se queda** en su carpeta. No se promueve. |
-| Conocimiento de dominio (cómo funciona algo del proyecto) | El doc de `knowledge.docs` que corresponde: lista su carpeta y mira qué dice de cada doc el índice de `knowledge.index` (por defecto, el `CLAUDE.md` raíz), como en `/odd-ws:abrir`. |
+| Conocimiento de dominio (cómo funciona algo del proyecto) | El doc de `knowledge.docs` que corresponde: lista su carpeta y mira qué dice de cada doc el índice de `knowledge.index` (por defecto, el `CLAUDE.md` raíz), como en `/odd-ws:abrir`. Un doc de un repo, aunque sea propio, no es destino: lee «Un doc de un repo no es un destino» en `references/entrega.md`. |
 | Metodología o convención de trabajo | El `CLAUDE.md` raíz, en su sección. Se mantiene corto (lo mide `conocimiento.py`): si crece, el detalle va a un doc y la raíz solo lo indexa. |
 | **Criterio de revisión** o convención de una capa | Una **fila de la matriz**, más la regla escrita en su destino (paso 5). |
 | Una medición (cuánto tarda, cuánto pesa, cuántos consumidores) | Una **fila de la matriz** con `destino` `evidencia`, y su ID una sola vez en `.claude/reglas/evidencia.md`, con su fuente (paso 5). |
@@ -72,14 +72,7 @@ Escribe lo aprobado en su destino, uno por uno:
 - **Una fila de la matriz**, con el script que la agrega con su ID, su regla en su destino, su evidencia en `.claude/reglas/evidencia.md` y, si bloquea, su calibración: todo como dice `references/matriz.md`. Una regla sin evidencia no entra a la matriz.
 - **Una desviación conocida:** su fila, con el script de la reference del paso 2.
 
-**Después de cada fila nueva, la matriz tiene que dar 0 fallas** para su capa:
-
-```bash
-python3 "<S>/matriz.py" --destinos --capa <capa>
-python3 "<S>/matriz.py" --severidad --capa <capa>
-```
-
-Salen con 0 si todo cuadra, con 1 si hay `FALLA` o `ESQUEMA` (muestra el mensaje y corrige la fila o la regla) y con 2 por un error de entorno (por ejemplo, una capa sin `rule_prefix`). Un `PENDIENTE` significa que el destino todavía no existe: no es una falla, pero tampoco una regla escrita.
+**Después de cada fila nueva, la matriz tiene que dar 0 fallas** para su capa, con los dos chequeos de `matriz.py` que dice «Los dos chequeos» en `references/matriz.md`.
 
 ## 6. Los dos relojes
 

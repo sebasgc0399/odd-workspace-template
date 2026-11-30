@@ -1,7 +1,7 @@
 # Cerrar y medir: el rescate que no pisa, los solapes claros, las memorias clasificadas, el puente a un repo propio y el núcleo de `cerrar` con aire (R28)
 
 Objetivo: cerrar los seguimientos chicos de la medición de `revisar` y de los writers, darle a `cerrar memorias` la regla de los hechos, las decisiones y los comportamientos, decir con claridad que un doc de un repo no es un destino de `cerrar`, y liberar bytes del núcleo de `cerrar` para la O1 de las reglas que cambian.
-Rama: `feat/cerrar-y-medir`, en `D:/Project/odd-ws-wt/cerrar-y-medir`, desde `docs/roadmap-i108` (la `0.24.0` más la fila I108). Antes de cerrarla, la rama integra la `0.25.0` publicada. Entrega: un commit por unidad. Sale en la `0.26.0`, que queda lista sin publicar hasta I71, el mapa de escenas que se arma con el video del primer ticket.
+Rama: `feat/cerrar-y-medir`, en `D:/Project/odd-ws-wt/cerrar-y-medir`, desde `docs/roadmap-i108` (la `0.24.0` más la fila I108). Antes de cerrarla, la rama integra la `0.25.0` publicada. Entrega: un commit por unidad. Sale en la `0.26.0`, que se publica después de la `0.25.0` y antes del video del primer ticket; I71, el mapa de escenas, sale de esta versión porque se arma con ese video (L3).
 Pruebas: `python plugin/scripts/<script>.tests.py` y `python tools/<herramienta>.tests.py` (en Linux y macOS, `python3`), y `node --test plugin/shim/*.test.ts`. El pre-commit corre todas las suites, con el `GIT_INDEX_FILE` del commit en el entorno.
 
 ## Specs
@@ -23,7 +23,7 @@ El origen es el plan que aprobó el autor (L1), salido del dimensionamiento del 
   - **Decisión de diseño:** una sección en `references/entrega.md` dice que un doc de un repo no es un destino de `cerrar`, y una línea corta en la fila «Conocimiento de dominio» del paso 2 del núcleo la nombra, con los bytes que libera S5. El estudio va en `odd/estudios/graduar-a-un-repo-propio.md`.
 - **S5** (liberar bytes del núcleo de `cerrar`). «O1 necesita antes liberar bytes del núcleo de `cerrar`, que está a 1 byte del tope.»
   - **Decisión de diseño:** los chequeos de `matriz.py` del paso 5 y sus códigos pasan a `references/matriz.md`, con una frase en el núcleo; libera unos 350 bytes. O1 no entra en esta versión.
-- **S6** (la versión). El CHANGELOG de la `0.26.0`, la versión en los dos `plugin.json`, en `package.json`, el README y `Doc/`, el roadmap y `huellas.json`. Después, un verificador independiente y la auditoría. No se publica hasta I71.
+- **S6** (la versión). El CHANGELOG de la `0.26.0`, la versión en los dos `plugin.json`, en `package.json`, el README y `Doc/`, el roadmap y `huellas.json`. Después, un verificador independiente y la auditoría. Se publica después de la `0.25.0`, con el ok del autor, el ok final del auditor y el CI en verde.
 
 ## Tareas
 
@@ -43,3 +43,7 @@ El origen es el plan que aprobó el autor (L1), salido del dimensionamiento del 
   - **F3 se reproduce:** `escribir_costo` conserva las `corridas` anteriores, pero mide de nuevo el `orquestador` y escribe `null` encima.
   - **El núcleo de `cerrar` no tiene un solo byte:** 13311 contra un `< 13312` estricto, y cada archivo de `references/` tiene que estar nombrado en el núcleo, así que una reference nueva cuesta bytes.
   - **Los choques:** `CHANGELOG.md`, `odd/roadmap.md`, `Doc/diseno.md` y `Doc/uso.md` los toca el orquestador al final; `plugin/skills/cerrar/**` tiene un solo dueño.
+- **L3** (2026-11-30) El verificador, las advertencias y el orden de publicación.
+  - **El verificador independiente**, sobre el árbol de trabajo contra `db45f06`: S1 a S5 pasan, sin bloqueantes, y las suites en verde.
+  - **Dos advertencias, corregidas:** el ejemplo «cuánto mide» de un hecho en M3 contradecía al núcleo, donde una medición es una fila `evidencia`, y salió; y cinco textos decían que en Pi y Codex `orquestador` siempre queda en `null` (la ayuda de `--costo`, `Doc/diseno.md` y `revisar/references/hosts.md`), y ahora dicen que se conserva la medición anterior si la había.
+  - **El autor, sobre el orden:** «Pero la idea es publicar la 0.25.0 y 0.26.0 y luego el video». La `0.26.0` se publica después de la `0.25.0`, e I71 sale de esta versión: queda para después del video, con el que se arma.

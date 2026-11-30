@@ -1,6 +1,6 @@
-# La foto de la entrega, el worktree y la entrega después del cierre
+# La foto de la entrega, el worktree, la entrega después del cierre y el doc de un repo
 
-Detalle de los pasos 6, 7 y 9 del `SKILL.md` de `/odd-ws:cerrar`. Los pasos que se citan son los del `SKILL.md`.
+Detalle de los pasos 2, 6, 7 y 9 del `SKILL.md` de `/odd-ws:cerrar`. Los pasos que se citan son los del `SKILL.md`.
 
 ## La foto de la entrega
 
@@ -29,6 +29,16 @@ El cierre gradúa cuando el conocimiento está verificado, no cuando el código 
 3. **En el `CLAUDE.md` del ticket:** `Estado` pasa a `listo`, la `Nota de estado` se vacía o dice lo que quede, y una entrada nueva de la bitácora trae la foto nueva de la entrega y lo que cambió desde el cierre.
 4. **Commitea en la raíz de la instancia**, con `git add` por ruta, sin preguntar salvo `"ask_before_commit": true`, y sin push: `git commit -m "chore(<id>): entrega"`.
 5. **Sácale la marca de ticket activo** (`ticket.py --desactivar <id>`) y, en un repo propio, desarma el worktree como en el paso 7.
+
+## Un doc de un repo no es un destino
+
+El cierre gradúa solo a la instancia (regla dura 2). Un doc que vive en un repo de código no es un destino de `cerrar`, aunque el repo sea propio (`"own": true`):
+
+- **La config no lo admite.** `knowledge.docs` y `knowledge.index` son rutas relativas a la raíz de la instancia, sin `..` ni `:`: una que sale de ella deja la config rota. Por eso `conocimiento.py` (paso 8) revisa los docs de la instancia y nunca los de un repo.
+- **El único commit del cierre es el de la instancia** (regla dura 3 y paso 9). Un cambio en un repo es parte de su entrega: va en la rama del ticket, pasa por `/odd-ws:revisar` y lo mergea quien lo autoriza.
+- **`graduado` es un recibo** (paso 6). Un doc en una rama sin mergear no lo lee nadie desde la rama principal, y nada comprueba que llegue: graduar ahí deja el `graduado` sin respaldo.
+
+Si un aprendizaje de dominio también pide un cambio en un doc del repo, en la propuesta va a su doc de `knowledge.docs`, y el cambio del repo, como un pendiente de la entrega en la bitácora, nunca como graduado. Si el ticket, un brief o un writer traen la premisa contraria, dilo en la propuesta y no la sigas.
 
 ## El PR de la rama
 
