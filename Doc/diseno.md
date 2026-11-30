@@ -654,7 +654,7 @@ Corre en `PreToolUse` de `Bash` y `PowerShell` (`--plazo 8`, timeout 10) para la
     - un comando con más de 100 destinos, porque el parser deja de juntarlos;
     - herramientas que el writer tampoco ve: `rsync`, `ln -s`, `curl -o`, `wget -O`, `Invoke-WebRequest -OutFile`, `Tee-Object -FilePath`, `tar -C`, `unzip -d`, `patch`, `awk -i inplace`, `cp --target-directory=` y `mv -t`.
 
-    Esos casos los ve la revisión al final del turno (abajo).
+    Esos casos los ve la revisión al final del turno (abajo). Cada punto de esta lista tiene su prueba en `guard_comandos.tests.py` (`test_capa_no_ve_…`), que confirma que pasa sin bloquear junto a un control que sí bloquea, así que cerrar un hueco es un cambio a propósito (I3).
 - **Fallas:** sin repos marcados, una excepción o el plazo vencido callan (la Capa 1 falla abierta). Con algún repo marcado, preguntan con el motivo (R-5: un guard que lanza sale con 1, y eso es permitir); el plazo también corta el análisis de las menciones, que crece lineal con el comando (un script en línea de 1000 líneas tarda alrededor de un segundo). **Con la config rota, excepción a P3 (L49):** la Capa 1 sigue, y la Capa 2 pregunta ante todo git que no sea de lectura, en cualquier repo, con el error de la config en el motivo; una config que revienta al leerla cuenta como rota.
 - **Code Mode de Claude Code (R20).** Con Code Mode, que es experimental, Claude escribe JavaScript que hace varias llamadas a herramientas. Según la documentación de Claude Code, cada llamada dispara `PreToolUse` con su nombre de siempre, y un comando compuesto llega unido (`cd 'app' && git push`).
   - **Lo que fijan las pruebas, con payloads:**

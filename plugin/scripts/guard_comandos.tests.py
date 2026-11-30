@@ -2079,6 +2079,55 @@ def test_capa_con_la_config_rota_no_se_puede_clasificar_y_deja_pasar():
         assert G.correr(evento("echo x > db/a.sql", cwd=str(base)), entorno=entorno_de(inst)) == (0, "", b"")
 
 
+def no_lo_ve(casos, control):
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        (repo / "db" / "existe").mkdir()
+        assert bloqueo_de_capa(por_la_shell(control[0], inst, repo, control[1])) is not None, "control: %r" % (control,)
+        frenados = [(comando, salida) for comando, herramienta in casos
+                    for salida in [por_la_shell(comando, inst, repo, herramienta)] if salida != (0, "", b"")]
+        assert not frenados, frenados
+
+
+def test_capa_no_ve_una_ruta_en_una_variable_un_io_file_con_ruta_compuesta_ni_un_script():
+    no_lo_ve([("F=db/a.sql; echo x > $F", "Bash"), ("$f = 'db/a.sql'; Set-Content $f x", "PowerShell"),
+              ("[IO.File]::WriteAllText((Join-Path $PWD 'db/a.sql'), 'x')", "PowerShell"), ("python gen.py", "Bash")],
+             ("echo x > db/a.sql", "Bash"))
+
+
+def test_capa_no_ve_las_escrituras_de_git():
+    no_lo_ve([("git checkout -- db/a.sql", "Bash"), ("git apply cambio.patch", "Bash")], ("echo x > db/a.sql", "Bash"))
+
+
+def test_capa_no_ve_xcopy_ni_robocopy_hacia_una_carpeta_ni_los_lotes_de_xargs_y_find_exec():
+    no_lo_ve([("xcopy C:/otra/p.sql db/", "PowerShell"), ("robocopy C:/otra db p.sql", "PowerShell"),
+              ("ls /otra/*.sql | xargs -I{} cp {} db/", "Bash"), ("find /otra -name '*.sql' -exec cp {} db/ \\;", "Bash")],
+             ("Copy-Item /otra/p.sql db/a.sql", "PowerShell"))
+
+
+def test_capa_no_ve_una_carpeta_destino_que_todavia_no_existe():
+    no_lo_ve([("mkdir -p db/nueva && cp /otra/p.sql db/nueva", "Bash")], ("cp /otra/p.sql db/existe", "Bash"))
+
+
+def test_capa_no_ve_la_copia_recursiva_de_una_carpeta():
+    no_lo_ve([("cp -r /otra/sql db", "Bash"), ("Copy-Item -Recurse /otra/sql db", "PowerShell")], ("cp /otra/p.sql db/", "Bash"))
+
+
+def test_capa_no_ve_un_comando_con_mas_de_100_destinos():
+    otros = " ".join("o%d.txt" % i for i in range(100))
+    no_lo_ve([("echo x | tee %s db/a.sql" % otros, "Bash")], ("echo x | tee %s db/a.sql" % otros.rsplit(" ", 1)[0], "Bash"))
+
+
+def test_capa_no_ve_las_herramientas_que_el_writer_tampoco_ve():
+    no_lo_ve([("rsync /otra/p.sql db/a.sql", "Bash"), ("ln -s /otra/p.sql db/a.sql", "Bash"),
+              ("curl -o db/a.sql https://example.invalid/a.sql", "Bash"), ("wget -O db/a.sql https://example.invalid/a.sql", "Bash"),
+              ("Invoke-WebRequest https://example.invalid/a.sql -OutFile db/a.sql", "PowerShell"),
+              ("'x' | Tee-Object -FilePath db/a.sql", "PowerShell"), ("tar -xf sql.tar -C db", "Bash"), ("unzip sql.zip -d db", "Bash"),
+              ("patch db/a.sql cambio.patch", "Bash"), ("awk -i inplace '{print}' db/a.sql", "Bash"),
+              ("cp --target-directory=db /otra/p.sql", "Bash"), ("mv -t db /otra/p.sql", "Bash")],
+             ("cp /otra/p.sql db/a.sql", "Bash"))
+
+
 def instancia_con_todo(base):
     app, db = base / "app", base / "equipo" / "db"
     (app / "db").mkdir(parents=True)
