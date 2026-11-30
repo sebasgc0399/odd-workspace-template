@@ -34,11 +34,11 @@ El origen es el plan que aprobó el autor (L1), salido del dimensionamiento del 
 
 | ID | Specs | Qué | Ruta | Estado | Commit |
 |----|-------|-----|------|--------|--------|
-| T0 | todas | Este documento, su espejo en engram y R27 en el roadmap | inline | pendiente | |
-| T1 | S1, S2, S3 | El recibo: el rastro con nombre, la carga perezosa con su pin, la pista de la salida y los envoltorios | writer de la `0.25.0`, en paralelo con el de la `0.26.0` (motivo: superficies disjuntas en worktrees distintos, de varios minutos cada una; un solo dueño de `guard_comandos.py`) | pendiente | |
-| T2 | S4, S5 | El `gh` que lee bien | el mismo writer, después de T1 | pendiente | |
-| T3 | S6 | Los huecos de la capa fijados | el mismo writer, después de T2 | pendiente | |
-| T4 | S7 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | pendiente | |
+| T0 | todas | Este documento, su espejo en engram y R27 en el roadmap | inline | hecha | `58f2fc9` |
+| T1 | S1, S2, S3 | El recibo: el rastro con nombre, la carga perezosa con su pin, la pista de la salida y los envoltorios | writer de la `0.25.0`, en paralelo con el de la `0.26.0` (motivo: superficies disjuntas en worktrees distintos, de varios minutos cada una; un solo dueño de `guard_comandos.py`) | hecha (L4, L5) | `58f2fc9` y las correcciones en `fd9f0ff` y `ab0ddb1` |
+| T2 | S4, S5 | El `gh` que lee bien | el mismo writer, después de T1 | hecha (L4, L5) | `52c8f13` y la corrección en `fd9f0ff` |
+| T3 | S6 | Los huecos de la capa fijados | el mismo writer, después de T2 | hecha | `d4c62c1` |
+| T4 | S7 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | en curso (L5) | |
 
 ## Log
 
@@ -55,3 +55,14 @@ El origen es el plan que aprobó el autor (L1), salido del dimensionamiento del 
   - **B3 (S3, sin cumplir):** una sustitución entre comillas (`x="$(git commit -m x)"`) sigue escondiendo el commit, y `Doc/hooks.md` decía que se ve.
   - Las advertencias (lo que tampoco ve la base, el mensaje nuevo del `-R` delante de una escritura, lo que pasa a no preguntar como pide S4) van al CHANGELOG o quedan anotadas; no cambian el alcance.
   - Va un lote de corrección con los tres, sus sondas como pruebas, y una recomprobación limitada a ellos.
+- **L5** (2026-11-30) La corrección, los commits y la versión.
+  - **El lote de corrección** del writer cerró B1 (cada git conserva sus argumentos hasta el final del segmento), B2 (las formas de PowerShell de `GH_REPO`) y B3 (un token entre comillas con `$(` se lee como código), cada uno con su prueba en rojo primero. Su diferencial: en los 27.143 casos que ya corrían, nada cambió.
+  - **La recomprobación del verificador**, limitada a los tres: B1, B2 y B3 cerrados en los tres hosts, los controles iguales que antes y `guard_comandos.tests.py` en 139/139. Confirmó además, en la base y en el cambio, que una asignación entre comillas delante de `gh` (`GH_REPO="o/r" gh pr create`, `GH_TOKEN="x" gh api …`) esconde el `gh` del guard y de la regla de red: va a «Lo que no ve» y a I109.
+  - **B4, nuevo y causado por el lote (queda para el autor):** como el tokenizador no guarda qué comilla era, leer como código un token entre comillas también lee las simples. Con un recibo abierto y lo staged igual a lo revisado, `git commit -m 'docs: explain $(git stash) trick'` pasaba en la base y ahora pregunta en Claude, se niega en Codex y se bloquea en Pi, con «no se puede leer qué entra (el mismo comando corre git stash antes del commit)», aunque bash no expande las comillas simples. Falla cerrado, no deja pasar nada. Por los límites de corrección, un hallazgo nuevo no gana otro lote sin el autor.
+  - **La decisión del autor (2026-11-30):** el orquestador recomendó primero publicar con B4 documentado; el autor preguntó «Seguro que que esta recomendacion es la mejor solucion?». Revisada, no lo era: B4 es una regresión que su propia regla de publicación no deja pasar, y el arreglo es chico, porque el tokenizador ya sabe qué comilla abre. Ante la propuesta de un lote más, el autor: «Si».
+  - **La recomprobación de B4:** cerrado en los tres hosts (`git commit -m 'docs: explain $(git stash) trick'` pasa como en la base, y con comillas dobles sigue preguntando), B1 a B3 siguen cerrados, la Capa 2 con comillas simples queda igual que en la base y `guard_comandos.tests.py` da 141/141. Dos advertencias que la base también tiene, a «Lo que no ve» y a I110: un apóstrofo dentro de las comillas dobles vuelve a esconder la sustitución (`"it's $(git commit -m x)"`), y una sustitución seguida de más palabras (`echo $(git commit -m x) done`) pasa.
+  - **Los commits:** T1 en `58f2fc9`, T2 en `52c8f13`, T3 en `d4c62c1`, la primera corrección en `fd9f0ff` y la de B4 en `ab0ddb1`.
+  - **La `0.25.0`:** el CHANGELOG, la versión en los dos `plugin.json`, en `package.json`, el README y `Doc/`, el roadmap (R27, I3, I103, I104, I106 e I107 hechas, y la pista de I102) y `huellas.json`. Ninguna plantilla que el doctor sigue cambia.
+  - **Al roadmap, como ideas:** I109 (una asignación entre comillas delante de `gh` lo esconde del guard y de la regla de red; ya estaba en la base) e I110 (lo que el chequeo del recibo todavía no ve, y lo que mira de más).
+  - **El segundo lote (B4):** `Segmentos` anota en una lista paralela qué partes de cada token iban entre comillas simples, sin cambiar la forma de los tokens que leen las otras capas, y el chequeo del recibo lee como código solo lo que va entre comillas dobles o sin comillas. La Capa 2 queda igual.
+  - **Sigue:** la recomprobación de B4, la auditoría sobre la punta, el CI en los 3 sistemas y la página.

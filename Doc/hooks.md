@@ -53,7 +53,7 @@ Comando: «git commit -m "feat: lector"»
 - **Si la comprobación falla por dentro,** la falla queda en el rastro que muestra el doctor y el guard decide como si no hubiera recibo: en un repo protegido sale la pregunta de siempre.
 - **En Codex, y en Pi sin pantalla, la pregunta es un bloqueo**, como toda pregunta del guard: corrige lo que entra al commit, o pídele al usuario que lo corra él.
 - **Un recibo sin sellar sigue abierto.** Si una unidad revisada se commiteó a mano, sin `recibo.py --sellar`, su recibo sigue abierto, y un commit nuevo que toque lo revisado pregunta (en Codex y Pi, bloquea). Si lo revisado volvió a cambiar, `--sellar` ya no lo sella. Por eso la última línea del mensaje nombra la salida: una ronda nueva de `/odd-ws:revisar` sobre lo que cambió, cuyo recibo es más nuevo y pasa a ser el que cuenta. Para no llegar ahí, sella la unidad justo después de commitearla.
-- **Lo que no ve:** un commit detrás de `xargs`, `find -exec` o `if`, un alias de git (`git ci`), lo que un script o un formateador cambia en el mismo comando antes de un `commit -a`, y un `cd` a una ruta que no se puede leer, como una variable que no está en el entorno. Tampoco se cruza con un recibo cuando la instancia vive dentro del repo de código, en una subcarpeta.
+- **Lo que no ve:** un commit detrás de `xargs`, `find -exec`, `if`, `env -i` o un `powershell` sin `-Command`, una sustitución seguida de más palabras (`echo $(git commit -m x) done`) o con un apóstrofo dentro de las comillas dobles (`"it's $(git commit -m x)"`), un alias de git (`git ci`), lo que un script o un formateador cambia en el mismo comando antes de un `commit -a`, y un `cd` a una ruta que no se puede leer, como una variable que no está en el entorno. Tampoco se cruza con un recibo cuando la instancia vive dentro del repo de código, en una subcarpeta.
 
 ## La red de un subagente
 
@@ -69,7 +69,7 @@ Comando: «gh pr view 12»
 - **Quién:** todo subagente que no es writer, el que llega con `agent_id`: un revisor ajeno a odd-ws, un `Explore` y también los revisores de odd-ws (`revisor-<capa>` y `revisor-diseno`), que en Codex leen con la shell. Con `curl`, `wget`, `Invoke-WebRequest` e `Invoke-RestMethod`, el agente principal, también el que se abre con `--agent`, y los writers siguen igual. Con `gh` en una instancia con repos `agent_readonly`, el agente principal pregunta por otra regla (ver [El `gh` de la sesión principal en un repo de solo lectura](#el-gh-de-la-sesión-principal-en-un-repo-de-solo-lectura)). El git, `git fetch` incluido, sigue siendo de la pregunta por los repos de solo lectura, y lo que ya bloqueaba o preguntaba lo sigue haciendo con su mensaje.
 - **Si no se puede leer:** si el análisis no termina dentro del plazo o el guard falla por dentro, un subagente pregunta igual, siempre que el comando nombre uno de esos programas.
 - **En cada CLI:** Claude Code pregunta. Un subagente en segundo plano no tiene a quién preguntarle, y Claude Code puede negarlo sin mostrarte nada: por eso el mensaje le pide que siga sin eso y se lo cuente al agente principal. En Codex se bloquea, con la línea de siempre (ver [En Codex](#en-codex)). En Pi no corre (ver [En Pi](#en-pi)).
-- **Lo que no ve:** otros programas que salen a la red (`ssh`, `scp`, `nc`, `npm`, `pip`, `Start-BitsTransfer`), un script o un `python -c` que la usa por dentro, un comando guardado en una variable, un alias, una función, una palabra partida con comillas (`c''url`), un envoltorio con una opción que lleva valor (`sudo -u root curl`), un `cmd /c`, un `wsl`, un `find -exec` o un `coproc` delante del programa, y un tercer shell anidado. Como el resto de los guards, frena el atajo de un subagente, no a uno que lo esquiva a propósito.
+- **Lo que no ve:** otros programas que salen a la red (`ssh`, `scp`, `nc`, `npm`, `pip`, `Start-BitsTransfer`), un script o un `python -c` que la usa por dentro, un comando guardado en una variable, un alias, una función, una palabra partida con comillas (`c''url`), una asignación entre comillas delante del programa (`GH_TOKEN="x" gh api …`), un envoltorio con una opción que lleva valor (`sudo -u root curl`), un `cmd /c`, un `wsl`, un `find -exec` o un `coproc` delante del programa, y un tercer shell anidado. Como el resto de los guards, frena el atajo de un subagente, no a uno que lo esquiva a propósito.
 
 ## El `gh` de la sesión principal en un repo de solo lectura
 
@@ -87,6 +87,7 @@ Comando: «gh pr merge 12 --squash»
 - **Lo que no ve:**
   - un repo nombrado en un argumento, una URL o el endpoint de `gh api`, fuera de un repo protegido (`gh repo edit o/r`);
   - un `gh` en una sustitución fuera de un repo protegido;
+  - una asignación entre comillas delante del `gh` (`GH_REPO="o/r" gh pr create`), aun en un repo protegido;
   - una carpeta que llega en una variable que el comando no define (`cd $D; gh pr create`, con `D` de antes), o que solo nombra el texto del propio `gh`;
   - un alias y una función;
   - los hijos de gentle-shell en Pi, que llegan como subagentes.
