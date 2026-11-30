@@ -2543,6 +2543,39 @@ def test_entrega_ve_el_commit_detras_de_un_envoltorio_o_en_una_sustitucion():
                 comando), (comando, motivo)
 
 
+def test_entrega_ve_el_commit_en_una_sustitucion_entre_comillas():
+    for protegido in (False, True):
+        with unidad(protegido=protegido) as u:
+            u.escribir({"c.txt": "tocado\n"})
+            u.git("add", "a.sql", "nuevo.sql", "c.txt")
+            _, check = lineas_del_check(u)
+            for comando in ('x="$(git commit -m x)"', 'echo "$(git commit -m x)"', 'echo "`git commit -m x`"'):
+                motivo = u.pregunta(comando)
+                if protegido:
+                    veredicto = "\nAdemás, %s.\n%s\n%s" % (NO_ES_LO_REVISADO, check, PISTA_DEL_RECIBO_ABIERTO) + cita(comando)
+                    assert motivo.endswith(veredicto) and motivo.count("guard-comandos") == 1, (comando, motivo)
+                    assert "`" in comando or motivo == CAPA_2_COMMIT + veredicto, (comando, motivo)
+                else:
+                    esperado = encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + "\n" + PISTA_DEL_RECIBO_ABIERTO
+                    assert motivo == esperado + cita(comando), (comando, motivo)
+
+
+def test_entrega_un_git_en_una_sustitucion_dentro_de_los_argumentos_de_otro_git_no_lo_vacia():
+    with unidad() as u:
+        u.escribir({"a.sql": "uno\nOTRA\n"})
+        for comando, porque in (("git add $(git diff --name-only) && git commit -m x", "git add --name-only"),
+                                ("git add $(git ls-files -m) && git commit -m x", "git add -m"),
+                                ("git add `git diff --name-only` && git commit -m x", "git add --name-only"),
+                                ("git commit -m x $(git diff --name-only)", "la opción --name-only, que el guard no conoce"),
+                                ("git commit -m x -- $(git diff --name-only)", "una ruta del commit que no se puede leer o que está fuera del repo"),
+                                ("git commit -m x $(git ls-files -m)", "una ruta del commit que no se puede leer o que está fuera del repo"),
+                                ("git commit -o $(git diff --name-only) -m x", "la opción --name-only, que el guard no conoce")):
+            motivo = u.pregunta(comando)
+            assert motivo.startswith(encabezado_de_la_entrega(u, "no se puede leer qué entra (%s), y el repo tiene un recibo abierto de "
+                                                                 "T-1-uno" % porque)), (comando, motivo)
+        assert NO_ES_LO_REVISADO in u.pregunta("git add a.sql && git commit -m x"), "control"
+
+
 def test_entrega_lo_que_ya_leia_el_chequeo_del_recibo_sigue_igual():
     with unidad() as u:
         u.escribir({"c.txt": "tocado\n"})
@@ -3078,6 +3111,25 @@ def test_gh_el_texto_de_un_argumento_no_cuenta_como_repo_por_nombre():
                              ("gh api repos/$GH_REPO/issues -f title=x", "api -f con GH_REPO"),
                              ("$env:GH_REPO = 'o/r'; gh pr create", "pr create con GH_REPO")):
             assert gh_pregunta(comando, app, entorno) == gh_esperado(que, EN_LA_INSTANCIA, GH_POR_NOMBRE, comando), comando
+
+
+def test_gh_el_repo_por_nombre_de_powershell_sigue_contando():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        for comando, que in (("Set-Item env:GH_REPO o/r; gh pr merge 1 --squash", "pr merge"),
+                             ("Set-Item -Path Env:GH_REPO -Value o/r; gh pr merge 1", "pr merge"),
+                             ("Set-Item -Path 'Env:\\GH_REPO' -Value o/r; gh pr merge 1", "pr merge"),
+                             ("[Environment]::SetEnvironmentVariable('GH_REPO','o/r'); gh pr create --fill", "pr create"),
+                             ('[System.Environment]::SetEnvironmentVariable( "GH_REPO", "o/r" ); gh pr create --fill', "pr create"),
+                             ("${env:GH_REPO} = 'o/r'; gh pr create --fill", "pr create"),
+                             ("New-Item -Path env:GH_REPO -Value o/r; gh pr create --fill", "pr create")):
+            esperado = gh_esperado(que + " con GH_REPO", EN_LA_INSTANCIA, GH_POR_NOMBRE, comando)
+            assert gh_pregunta(comando, app, entorno) == esperado, comando
+            assert _pregunta(G.correr(evento(comando, cwd=str(app), herramienta="PowerShell"), entorno=entorno)) == esperado, comando
+        for comando in ('gh pr create -t "Set-Item env:GH_REPO x" --fill', "gh pr create -b 'SetEnvironmentVariable(GH_REPO)' --fill",
+                        "gh issue create -F - <<'EOF'\n$env:GH_REPO = 'o/r'\nEOF"):
+            gh_pasa(comando, app, entorno)
 
 
 GH_RUTAS_EN_EL_TEXTO = ('gh issue create -t "Bug in / page" -b x', 'gh pr create -t x -b "cd .. && make"',

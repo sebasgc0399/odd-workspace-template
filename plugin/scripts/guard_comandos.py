@@ -118,7 +118,8 @@ HOSTS_CON_SUBAGENTES = ("claude-code", "codex")
 GH_LECTURAS = {"pr": ("view", "checks", "list", "diff"), "run": ("view", "list")}
 GH_API_ESCRIBE = re.compile(r"^(?:-[A-Za-z]*[fFX]|--(?:field|raw-field|method|input)(?:=|$))")
 GH_REPO_POR_NOMBRE = re.compile(r"^(?:--repo(?:=|$)|-[A-Za-z]*R)")
-NOMBRA_GH_REPO = re.compile(r"(?i)(?:\$env:|\$\{?|%)GH_REPO(?![\w-])|(?<![\w$:%-])GH_REPO=")
+NOMBRA_GH_REPO = re.compile(r"(?i)(?<![\w-])env:[\\/]?GH_REPO(?![\w-])|(?:\$\{?|%)GH_REPO(?![\w-])|(?<![\w$:%-])GH_REPO=")
+NOMBRA_GH_REPO_CITADO = re.compile(r"""(?i)SetEnvironmentVariable\s*\(\s*['"]GH_REPO['"]|['"]env:[\\/]?GH_REPO['"]""")
 ENTRE_COMILLAS = re.compile(r"'[^']*'|\"[^\"]*\"")
 GH_CON_TEXTO = ("-t", "--title", "-b", "--body", "-F", "--body-file")
 GH_PREGUNTA = "gh %s en %s: %s. Confirmar solo si es deliberado y autorizado."
@@ -1292,7 +1293,7 @@ def _sin_valores_de_texto(av):
 
 def _nombra_gh_repo(texto, profundidad=0):
     codigo = _sin_cuerpos_de_texto(texto, LEE_UN_SHELL, TUBO_A_UN_SHELL) if "<<" in texto else texto
-    if NOMBRA_GH_REPO.search(ENTRE_COMILLAS.sub(" ", codigo)):
+    if NOMBRA_GH_REPO.search(ENTRE_COMILLAS.sub(" ", codigo)) or NOMBRA_GH_REPO_CITADO.search(codigo):
         return True
     return profundidad < MAX_PROFUNDIDAD_SHELL and NOMBRA_SHELL.search(codigo) is not None and any(
         _nombra_gh_repo(interno, profundidad + 1) for interno, _ in _codigo_de_shells(codigo))
@@ -1665,19 +1666,21 @@ def _pasos_de_git(texto, cwd, variable, profundidad=0):
     pasos, carpeta = [], cwd
     for tokens, _ in Segmentos(texto).segmentos:
         k, inicios = _inicios_de_git(tokens)
-        for i, inicio in enumerate(inicios):
-            av = _argv_de_git(tokens, inicio + 1, inicios[i + 1] if i + 1 < len(inicios) else len(tokens))
+        t = tokens[k][0] if k < len(tokens) and k not in inicios else ""
+        shell = SHELL.search(t) if t else None
+        codigo = _codigo_del_shell(shell.group(1).lower(), tokens[k + 1:]) if shell else None
+        if profundidad < MAX_PROFUNDIDAD_SHELL:
+            for u, citado in tokens:
+                if citado and u != codigo and CODIGO.search(u):
+                    pasos += _pasos_de_git(CUERPO_APARTADO.sub(devolver, u), carpeta, variable, profundidad + 1)
+        for inicio in inicios:
+            av = _argv_de_git(tokens, inicio + 1, len(tokens))
             propias, malas, sub, a = _globales(av)
             pasos.append(PasoDeGit(carpeta, propias, malas, sub.lower(), av[a:]))
-        if k >= len(tokens) or k in inicios:
-            continue
-        t = tokens[k][0]
-        shell = SHELL.search(t)
         if shell:
-            codigo = _codigo_del_shell(shell.group(1).lower(), tokens[k + 1:])
             if codigo is not None and profundidad < MAX_PROFUNDIDAD_SHELL:
                 pasos += _pasos_de_git(CUERPO_APARTADO.sub(devolver, codigo), carpeta, variable, profundidad + 1)
-        elif _palabra(t).lower() in CAMBIA_CARPETA:
+        elif t and _palabra(t).lower() in CAMBIA_CARPETA:
             carpeta = _carpeta_del_cd(tokens[k + 1:], carpeta, variable)
     return pasos
 
