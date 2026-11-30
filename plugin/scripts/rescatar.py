@@ -452,17 +452,19 @@ def revision_del_destino(destino):
     return revision if CARPETA_RE.fullmatch(revision.name) and revision.parent.name == "revision" else None
 
 
-def _corridas_previas(ruta, avisos):
+def _costo_previo(ruta, avisos):
     if not ruta.exists():
-        return []
+        return [], None
     try:
-        corridas = json.loads(ruta.read_text(encoding="utf-8"))["corridas"]
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+        corridas = datos["corridas"]
         if isinstance(corridas, list) and all(isinstance(c, dict) and isinstance(c.get("agente"), str) for c in corridas):
-            return corridas
+            orquestador = datos.get("orquestador")
+            return corridas, orquestador if isinstance(orquestador, dict) else None
     except (OSError, ValueError, KeyError, TypeError):
         pass
     avisos.append("%s no se pudo leer; se reescribe con las corridas de este rescate" % ruta)
-    return []
+    return [], None
 
 
 def _motivos(entrada, avisos):
@@ -492,28 +494,28 @@ def transcript_principal(sub):
     return sesion.parent / (sesion.name + ".jsonl")
 
 
-def _sin_orquestador(avisos, motivo):
-    avisos.append("%s; orquestador queda en null" % motivo)
+def _sin_orquestador(faltas, motivo):
+    faltas.append(motivo)
 
 
-def costo_del_orquestador(sub, agentes, avisos):
+def costo_del_orquestador(sub, agentes, faltas):
     ruta = transcript_principal(sub)
     leidos = leer(ruta)
     if leidos is None:
-        return _sin_orquestador(avisos, "no hay transcript de la sesion principal en %s" % ruta)
+        return _sin_orquestador(faltas, "no hay transcript de la sesion principal en %s" % ruta)
     registros = leidos[0]
     lanzados = lanzamientos(registros)
     primero = min((lanzados[a] for a in agentes if a in lanzados), default=None)
     if primero is None:
-        return _sin_orquestador(avisos, "no se encontro el lanzamiento de ninguna corrida en %s" % ruta)
+        return _sin_orquestador(faltas, "no se encontro el lanzamiento de ninguna corrida en %s" % ruta)
     llamadas = list(comandos(registros))
     triajes = [i for i, c in llamadas if i < primero and TRIAJE_RE.search(c)]
     if not triajes:
-        return _sin_orquestador(avisos, "no hay un triaje.py antes del primer lanzamiento de las corridas en %s" % ruta)
+        return _sin_orquestador(faltas, "no hay un triaje.py antes del primer lanzamiento de las corridas en %s" % ruta)
     recibos = [i for i, c in llamadas if i > primero and RECIBO_RE.search(c) and ESCRIBIR_RE.search(c)]
     medida = costo(registros[triajes[-1]:recibos[0] + 1 if recibos else None])
     if medida is None:
-        return _sin_orquestador(avisos, "el tramo de %s no tiene datos de uso" % ruta)
+        return _sin_orquestador(faltas, "el tramo de %s no tiene datos de uso" % ruta)
     medida["contexto_dejado"] = medida["contexto_final"] - medida["contexto_inicial"]
     return medida
 
@@ -524,13 +526,18 @@ def escribir_costo(destino, costos, sub, agentes, host=CLAUDE_CODE):
     entrada = revision / "entrada"
     ruta = destino / COSTO
     avisos = []
-    por_agente = {c["agente"]: c for c in _corridas_previas(ruta, avisos)}
+    corridas_previas, orquestador_previo = _costo_previo(ruta, avisos)
+    por_agente = {c["agente"]: c for c in corridas_previas}
     for c in costos:
         por_agente[c["agente"]] = c
     datos = {"modo": CARPETA_RE.fullmatch(revision.name).group(2), "motivos": _motivos(entrada, avisos),
              "corridas": list(por_agente.values()), "lineas_diff": _lineas_de_la_entrada(entrada, avisos)}
-    datos["orquestador"] = (costo_del_orquestador(sub, agentes, avisos) if host == CLAUDE_CODE
-                            else _sin_orquestador(avisos, "el costo del orquestador solo se mide en Claude Code"))
+    faltas = []
+    medido = (costo_del_orquestador(sub, agentes, faltas) if host == CLAUDE_CODE
+              else _sin_orquestador(faltas, "el costo del orquestador solo se mide en Claude Code"))
+    datos["orquestador"] = orquestador_previo if medido is None else medido
+    queda = "queda en null" if datos["orquestador"] is None else "se queda con la medicion anterior"
+    avisos += ["%s; orquestador %s" % (falta, queda) for falta in faltas]
     datos["en_serie"] = en_serie([c.get("costo") for c in datos["corridas"]])
     destino.mkdir(parents=True, exist_ok=True)
     ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")

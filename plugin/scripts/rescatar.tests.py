@@ -881,6 +881,40 @@ def test_cli_costo_sin_ancla_deja_al_orquestador_en_null_y_lo_avisa():
             assert leer_json(rev / "corridas" / "costo.json")["orquestador"] is None
 
 
+def test_cli_costo_un_rescate_posterior_sin_tramo_conserva_el_orquestador_medido():
+    with Temporal() as base:
+        rev = revision(base)
+        sub = sesion_con_principal(base, principal())
+        assert rescate_con_costo(base, sub, rev, "c1=a1", "c2=a2")[::2] == (0, "")
+        agente(base / "otra", "a3", medida())
+        codigo, salida, error = rescate_con_costo(base, base / "otra", rev, "c3=a3")
+        assert codigo == 0, (codigo, salida, error)
+        assert error == ("aviso costo: no hay transcript de la sesion principal en %s; orquestador se queda con la medicion "
+                         "anterior\n" % (base / "otra.jsonl")), repr(error)
+        costo = leer_json(rev / "corridas" / "costo.json")
+        assert costo["orquestador"] == ORQUESTADOR, costo["orquestador"]
+        assert [c["agente"] for c in costo["corridas"]] == ["a1", "a2", "a3"], costo["corridas"]
+
+
+def test_cli_costo_un_rescate_posterior_con_tramo_reemplaza_al_orquestador_y_el_null_previo_sigue_en_null():
+    with Temporal() as base:
+        rev = revision(base)
+        principal_ = base / "proyecto" / "sesion-1.jsonl"
+        sub = sesion_con_principal(base, None)
+        for _ in range(2):
+            codigo, salida, error = rescate_con_costo(base, sub, rev, "c1=a1", "c2=a2")
+            assert (codigo, error) == (0, SIN_PRINCIPAL % principal_), (codigo, salida, error)
+            assert leer_json(rev / "corridas" / "costo.json")["orquestador"] is None
+        sesion_con_principal(base, principal())
+        assert rescate_con_costo(base, sub, rev, "c1=a1", "c2=a2")[::2] == (0, "")
+        assert leer_json(rev / "corridas" / "costo.json")["orquestador"] == ORQUESTADOR
+        sesion_con_principal(base, principal(recibo=True))
+        assert rescate_con_costo(base, sub, rev, "c1=a1", "c2=a2")[::2] == (0, "")
+        assert leer_json(rev / "corridas" / "costo.json")["orquestador"] == dict(
+            ORQUESTADOR, turnos=5, contexto_final=21002, salida=1330, cache_escrita=8000, cache_leida=88100,
+            fin="2026-11-18T10:20:00.000Z", pausa_mayor=898.0, contexto_dejado=4998)
+
+
 def test_cli_costo_dice_si_las_corridas_de_la_ronda_corrieron_en_serie():
     with Temporal() as base:
         casos = (((("a1", "10"), ("a2", "10")), ("c1=a1", "c2=a2"), False),
