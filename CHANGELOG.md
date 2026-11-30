@@ -8,7 +8,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 ### Lo que cambia para ti
 
-- **El commit ya no se esconde del recibo.** Con un recibo abierto, `cmd /c`, `eval`, `wsl`, un `powershell -Command` sin comillas, un grupo `{ …; }` o una sustitución, también entre comillas, ya no esconden el `git commit` del chequeo del recibo.
+- **El commit ya no se esconde del recibo.** Con un recibo abierto, `cmd /c`, `eval`, `wsl`, un `powershell -Command` sin comillas, un grupo `{ …; }` o una sustitución sin comillas ya no esconden el `git commit` del chequeo del recibo. Una sustitución entre comillas todavía lo esconde, y lo dice «Lo que no ve» de `Doc/hooks.md`.
 - **Un commit sin tickets no paga el chequeo.** El guard carga la comprobación del recibo solo cuando hay tickets activos.
 - **El aviso del recibo abierto te dice cómo salir.** Si commiteaste la unidad a mano sin `--sellar`, una ronda nueva de `/odd-ws:revisar` deja un recibo más nuevo, que es el que cuenta.
 - **El `gh` de un repo de solo lectura pregunta cuando debe.** `gh -R o/r pr view 1` ya no pregunta como una escritura, ni un título o un cuerpo que nombra `GH_REPO` o empieza con `-R`. Y un `cd` a una carpeta que el mismo comando arma con una variable, un `for` o una sustitución ya no esconde el repo protegido.
@@ -18,7 +18,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 - **El rastro:** la falla interna del chequeo del recibo se anota con el evento del hook (`PreToolUse`, o `tool_call` en Pi), y no con `null`.
 - **El pin de latencia:** una prueba corre el guard como proceso y fija que `git commit -m x` tarde menos de 5 s, con y sin recibo abierto; otra, con `-X importtime`, fija que sin tickets no se carga `recibo`.
-- **Los pasos de git del chequeo del recibo:** cada git conserva sus argumentos hasta el final del segmento, y el git de una sustitución es un paso más. Un `$(` o una comilla invertida entre comillas dobles se lee como código; entre comillas simples no, porque bash no lo corre. Para eso el tokenizador anota qué partes de cada token iban entre comillas simples.
+- **Los pasos de git del chequeo del recibo:** cada git conserva sus argumentos hasta el final del segmento, y el git de una sustitución es un paso más. Lo que va entre comillas no se lee como código: imitar las comillas y los escapes de bash y de PowerShell frenaba commits legítimos, como un mensaje que nombra `\$(git stash)`, así que una sustitución entre comillas queda en «Lo que no ve». En un repo protegido, la Capa 2 sigue preguntando.
 - **`GH_REPO`:** cuenta como asignación o expansión sin comillas, también en las formas de PowerShell (`$env:`, `Set-Item env:`, `New-Item -Path env:`, `[Environment]::SetEnvironmentVariable('GH_REPO', …)`). El valor de `-t`, `-b` o `-F` no se lee como `-R`. Un `-R` delante de una escritura ahora se nombra con el subcomando: «gh pr create con -R».
 - **La carpeta del `gh`:** cuando una carpeta del comando no se pudo leer, el guard mira los otros pasos con el mismo ayudante de la Capa 2. El texto de un argumento del `gh` sigue sin contar.
 - **I3:** siete pruebas `test_capa_no_ve_…`, una por punto de «No ve» de las escrituras de capa, cada una con un control que sí bloquea.

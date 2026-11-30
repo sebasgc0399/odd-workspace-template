@@ -2543,21 +2543,17 @@ def test_entrega_ve_el_commit_detras_de_un_envoltorio_o_en_una_sustitucion():
                 comando), (comando, motivo)
 
 
-def test_entrega_ve_el_commit_en_una_sustitucion_entre_comillas():
+def test_entrega_no_ve_el_commit_en_una_sustitucion_entre_comillas_y_la_capa_2_si():
     for protegido in (False, True):
         with unidad(protegido=protegido) as u:
             u.escribir({"c.txt": "tocado\n"})
             u.git("add", "a.sql", "nuevo.sql", "c.txt")
-            _, check = lineas_del_check(u)
-            for comando in ('x="$(git commit -m x)"', 'echo "$(git commit -m x)"', 'echo "`git commit -m x`"'):
-                motivo = u.pregunta(comando)
+            assert NO_ES_LO_REVISADO in u.pregunta("x=$(git commit -m x)"), "control: sin comillas sí la ve"
+            for comando in ('x="$(git commit -m x)"', 'echo "$(git commit -m x)"'):
                 if protegido:
-                    veredicto = "\nAdemás, %s.\n%s\n%s" % (NO_ES_LO_REVISADO, check, PISTA_DEL_RECIBO_ABIERTO) + cita(comando)
-                    assert motivo.endswith(veredicto) and motivo.count("guard-comandos") == 1, (comando, motivo)
-                    assert "`" in comando or motivo == CAPA_2_COMMIT + veredicto, (comando, motivo)
+                    assert u.pregunta(comando) == CAPA_2_COMMIT + cita(comando), comando
                 else:
-                    esperado = encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + "\n" + PISTA_DEL_RECIBO_ABIERTO
-                    assert motivo == esperado + cita(comando), (comando, motivo)
+                    u.calla(comando)
 
 
 def test_entrega_una_sustitucion_entre_comillas_simples_es_texto_y_no_corre():
@@ -2568,10 +2564,28 @@ def test_entrega_una_sustitucion_entre_comillas_simples_es_texto_y_no_corre():
             u.calla("git commit -m 'docs: explain $(git %s) trick'" % sub)
         for comando in ("git commit -m 'usa `git stash` antes'", "git commit -m '$(git stash)'\"b\"", "x='$(git stash)'; git commit -m x"):
             u.calla(comando)
-        for comando in ('git commit -m "docs: $(git stash) trick"', "git commit -m 'a'\"$(git stash)\"", 'git commit -m "usa `git stash`"'):
-            motivo = u.pregunta(comando)
-            assert motivo.startswith(encabezado_de_la_entrega(u, "no se puede leer qué entra (el mismo comando corre git stash antes del "
-                                                                 "commit), y el repo tiene un recibo abierto de T-1-uno")), (comando, motivo)
+
+
+B5_BASH = ('git commit -m "docs: explain \\$(git stash) trick"', 'git commit -m "docs: mention \\`git reset --hard\\` in the guide"',
+           'git commit -m "docs: run \\`git add -p\\` first"', 'git commit -m "docs" -m "see \\`git checkout -- a.sql\\`"',
+           'echo "\\$(git stash)" && git commit -m x', 'git commit -m "$(date +%F): "\'explain $(git stash) trick\'',
+           "git commit -m 'explain $(git stash) trick '\"$(date +%F)\"", 'git commit -m "docs: $(git stash) trick"',
+           "git commit -m 'a'\"$(git stash)\"", 'git commit -m "usa `git stash`"')
+B5_POWERSHELL = ('git commit -m "docs: explain `git stash` trick"', 'git commit -m "docs: explain `$(git stash) trick"')
+
+
+def test_entrega_no_lee_como_codigo_lo_que_va_entre_comillas_y_pasa_como_antes():
+    for indice in (("a.sql", "nuevo.sql"), ("c.txt",)):
+        with unidad() as u:
+            u.escribir({"c.txt": "tocado\n"})
+            u.git("add", *indice)
+            u.calla("git commit -m x")
+            for comando in B5_BASH + B5_POWERSHELL:
+                u.calla(comando)
+            for comando in B5_POWERSHELL:
+                salida = G.correr(evento(comando, cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno)
+                assert salida == (0, "", b""), (indice, comando, salida)
+            assert u.pregunta_en_claude("echo $(git stash) && git commit -m x"), "control: sin comillas, el stash sí cuenta"
 
 
 def test_entrega_un_git_en_una_sustitucion_dentro_de_los_argumentos_de_otro_git_no_lo_vacia():
@@ -3285,14 +3299,6 @@ def test_gh_lo_que_ya_bloqueaba_o_preguntaba_conserva_su_mensaje():
         motivo = u.pregunta(comando)
         assert motivo.startswith(encabezado_de_la_entrega(u, NO_ES_LO_REVISADO)), motivo
         assert u.pregunta("gh pr create -R o/r") == gh_esperado("pr create con -R", EN_LA_INSTANCIA, GH_POR_NOMBRE, "gh pr create -R o/r")
-
-
-def test_segmentos_aparta_lo_que_va_entre_comillas_simples_sin_cambiar_los_tokens():
-    leidos = G.Segmentos("git commit -m 'a $(b)'\"$(c)\"d && echo 'sin cierre")
-    assert leidos.segmentos == [([("git", False), ("commit", False), ("-m", False), ("a $(b)$(c)d", True)], False),
-                                ([("echo", False), ("sin cierre", True)], False)], leidos.segmentos
-    assert leidos.fuera_de_simples == [["git", "commit", "-m", "$(c)d"], ["echo", ""]], leidos.fuera_de_simples
-    assert leidos.ambiguo and leidos.barras_sueltas == [[False] * 4, [False] * 2]
 
 
 def test_al_frente_lee_el_mismo_programa_que_antes():
