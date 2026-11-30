@@ -224,6 +224,8 @@ CORTAS_DE_ADD = {"A": "A", "u": "u", "n": "ensayo", "v": None}
 ILEGIBLE, NINGUNO, MODELO = "ilegible", "ninguno", "modelo"
 PISTA_DEL_RECIBO = ("Recibo: %s. Para que el guard compare el commit con el recibo, córrelo en una forma que se lea: lo que cambia el "
                     "índice o los archivos, en un comando aparte, y sin -p ni comodines.")
+PISTA_DEL_RECIBO_ABIERTO = ("Si esa unidad ya se commiteó a mano sin recibo.py --sellar, su recibo sigue abierto: sale con una ronda nueva "
+                            "de /odd-ws:revisar sobre lo que cambió desde ese commit, cuyo recibo pasa a ser el que cuenta.")
 COMMIT_EN_EL_REPO = "git commit en el repo %s: %s. Confirmar solo si es deliberado y autorizado."
 ADEMAS = "Además, %s."
 SIN_PLAZO_PARA_EL_RECIBO = ("Además, no se pudo comprobar dentro del plazo si lo que entra al commit es lo que revisó un recibo "
@@ -1535,6 +1537,56 @@ def _carpeta_del_cd(resto, carpeta, variable):
     return rutas.resolver(destino, carpeta, variable, logica=True)
 
 
+def _tras_el_envoltorio(nombre, tokens, j):
+    if nombre == "eval":
+        return j
+    while j < len(tokens) and not tokens[j][1]:
+        t = tokens[j][0]
+        if nombre == "cmd":
+            if CMD_C.match(t):
+                return j + 1
+            if not (t[:1] == "/" and t[1:]):
+                return None
+            j += 1
+        elif nombre in ("pwsh", "powershell"):
+            if OPCION_SIN_CODIGO_PS.match(t):
+                return None
+            if OPCION_COMMAND.match(t):
+                return j + 1
+            if not (t[:1] == "-" and t[1:]):
+                return None
+            j += 2 if OPCION_CON_VALOR_PS.match(t) else 1
+        elif nombre == "wsl":
+            if not (t[:1] == "-" and t[1:]):
+                return j
+            j += 2 if OPCION_CON_VALOR_WSL.match(t) else 1
+        else:
+            return None
+    return None
+
+
+def _inicios_de_git(tokens):
+    k = 0
+    while k < len(tokens):
+        t, citado = tokens[k]
+        if citado or (GIT_TOKEN.search(t) and ABRE_GIT.search(t)):
+            break
+        if ABRIDORES.match(t) or ASIGNACION.match(t) or _palabra(t).lower() in ANTES_DEL_COMANDO:
+            k += 1
+            continue
+        shell = SHELL.search(t)
+        j = _tras_el_envoltorio(shell.group(1).lower(), tokens, k + 1) if shell else None
+        if j is None or j >= len(tokens) or tokens[j][1]:
+            break
+        k = j
+    inicios, abierto = [], False
+    for j, (t, citado) in enumerate(tokens):
+        if GIT_TOKEN.search(t) and (j == k or (not citado and (abierto or ABRE_GIT.search(t)))):
+            inicios.append(j)
+        abierto = not citado and ABRE_AL_FINAL.search(t) is not None
+    return k, inicios
+
+
 def _pasos_de_git(texto, cwd, variable, profundidad=0):
     cuerpos = []
 
@@ -1550,18 +1602,14 @@ def _pasos_de_git(texto, cwd, variable, profundidad=0):
         texto = HERE_STRING.sub(apartar, texto)
     pasos, carpeta = [], cwd
     for tokens, _ in Segmentos(texto).segmentos:
-        k = 0
-        while k < len(tokens) and not tokens[k][1] and (ASIGNACION.match(tokens[k][0])
-                                                       or _palabra(tokens[k][0]).lower() in ANTES_DEL_COMANDO):
-            k += 1
-        if k >= len(tokens):
+        k, inicios = _inicios_de_git(tokens)
+        for i, inicio in enumerate(inicios):
+            av = _argv_de_git(tokens, inicio + 1, inicios[i + 1] if i + 1 < len(inicios) else len(tokens))
+            propias, malas, sub, a = _globales(av)
+            pasos.append(PasoDeGit(carpeta, propias, malas, sub.lower(), av[a:]))
+        if k >= len(tokens) or k in inicios:
             continue
         t = tokens[k][0]
-        if GIT_TOKEN.search(t):
-            av = _argv_de_git(tokens, k + 1, len(tokens))
-            propias, malas, sub, i = _globales(av)
-            pasos.append(PasoDeGit(carpeta, propias, malas, sub.lower(), av[i:]))
-            continue
         shell = SHELL.search(t)
         if shell:
             codigo = _codigo_del_shell(shell.group(1).lower(), tokens[k + 1:])
@@ -1743,7 +1791,8 @@ def _revisar_un_commit(recibo, comando, codigo, pasos, indice, abiertos, context
         return _no_se_lee(top, elegido, str(error))
     if vale:
         return None
-    return NotaDelRecibo(top, "lo que entra al commit no es lo que se revisó (recibo abierto de %s)" % elegido.ticket, "\n".join(lineas))
+    return NotaDelRecibo(top, "lo que entra al commit no es lo que se revisó (recibo abierto de %s)" % elegido.ticket,
+                         "\n".join(lineas + [PISTA_DEL_RECIBO_ABIERTO]))
 
 
 def _revisar_los_commits(comando, codigo, cwd, entorno, raiz, dialecto):
@@ -1754,10 +1803,13 @@ def _revisar_los_commits(comando, codigo, cwd, entorno, raiz, dialecto):
     commits = [i for i, paso in enumerate(pasos) if paso.sub == "commit"]
     if not commits:
         return None
-    import recibo
     from odd_ws import entregas
 
     tickets = [(nombre, os.path.join(str(raiz), convencion.TICKETS, nombre)) for nombre in entregas.activos(raiz)]
+    if not tickets:
+        return None
+    import recibo
+
     abiertos = recibo.recibos_abiertos(tickets)
     if not abiertos:
         return None
@@ -1786,7 +1838,7 @@ def _entrega(comando, cwd, entorno, raiz, dialecto):
         return None, True
 
 
-def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
+def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO, crudo=None):
     global _LIMITE
     protegidos, comando = None, None
     try:
@@ -1813,7 +1865,7 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
         try:
             nota, vencido = _entrega(comando, cwd, entorno, raiz, evento.dialecto)
         except Exception as error:
-            fallas.anotar("guard_comandos", evento, error, raiz)
+            fallas.anotar("guard_comandos", evento if crudo is None else crudo, error, raiz)
             nota, vencido = None, False
         if resultado == "ask":
             if nota:
@@ -1848,7 +1900,7 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
 
 def correr(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
     try:
-        return hosts.atender(host, evento, lambda leido: decidir(leido, entorno, plazo, host), pre_por_defecto=True)
+        return hosts.atender(host, evento, lambda leido: decidir(leido, entorno, plazo, host, crudo=evento), pre_por_defecto=True)
     except (Exception, SystemExit) as error:
         fallas.anotar("guard_comandos", evento, error, entorno=entorno)
         return SILENCIO

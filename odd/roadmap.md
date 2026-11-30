@@ -36,6 +36,7 @@ Actualizado: 2026-11-29, con la `0.24.0`, las ideas I1 a I108, R3 a demanda R17 
 | R24 | La entrega cerrada: el commit vuelve a comprobar el recibo (I1), el sello commitea lo que la poda conserva (I43), el estudio de vigilar el PR (I100) y los seguimientos del auditor | Versión prevista: `0.22.0` ([la-entrega-cerrada](tasks/la-entrega-cerrada.md)) | hecha (`0.22.0`) |
 | R25 | Writers más seguros: los solapes después de un lote en paralelo (I50), las herramientas que un writer de Pi no declaró (I48), la red de un subagente que no es writer (I37) y un writer para lo que no es de ninguna capa (I29) | Versión prevista: `0.23.0` ([writers-mas-seguros](tasks/writers-mas-seguros.md)) | hecha (`0.23.0`) |
 | R26 | Los estudios decididos: el RDD honesto (I63, I80), vigilar el PR (I100), los moldes y el mapa (I21, I78, I79), las reglas que cambian (I22), la mudanza (I45), el desglose del consolidado, el cuelgue de `git -c` (I101) y los documentos al día | Versión prevista: `0.24.0` ([estudios-decididos](tasks/estudios-decididos.md)) | hecha (`0.24.0`) |
+| R27 | Los guards sin sorpresas: el rastro con nombre y la carga perezosa del recibo (I104), la salida del recibo abierto (I102), los envoltorios del commit (I103), el `gh` que lee bien (I106, I107) y los huecos de la capa por shell fijados (I3) | Versión prevista: `0.25.0` ([guards-sin-sorpresas](tasks/guards-sin-sorpresas.md)) | en curso |
 
 ## Esperando
 

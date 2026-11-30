@@ -2403,7 +2403,8 @@ def test_entrega_pregunta_si_lo_revisado_cambio():
         motivo = u.pregunta("git commit -m x")
         codigo, check = lineas_del_check(u)
         assert codigo == 1 and check.startswith("recibo NO vale (") and "divergen a.sql" in check, check
-        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + cita("git commit -m x"), motivo
+        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + "\n" + PISTA_DEL_RECIBO_ABIERTO + cita(
+            "git commit -m x"), motivo
 
 
 def test_entrega_pregunta_si_el_indice_trae_otra_version_de_lo_revisado():
@@ -2414,7 +2415,8 @@ def test_entrega_pregunta_si_el_indice_trae_otra_version_de_lo_revisado():
         motivo = u.pregunta("git commit -m x")
         codigo, check = lineas_del_check(u)
         assert codigo == 1 and "otra version en el indice: a.sql" in check, check
-        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + cita("git commit -m x"), motivo
+        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + "\n" + PISTA_DEL_RECIBO_ABIERTO + cita(
+            "git commit -m x"), motivo
 
 
 def test_entrega_pregunta_si_junto_con_lo_revisado_entra_algo_sin_revisar():
@@ -2424,7 +2426,8 @@ def test_entrega_pregunta_si_junto_con_lo_revisado_entra_algo_sin_revisar():
         motivo = u.pregunta("git commit -m x")
         codigo, check = lineas_del_check(u)
         assert codigo == 1 and "fuera de lo revisado en el indice: c.txt" in check, check
-        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + cita("git commit -m x"), motivo
+        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + "\n" + PISTA_DEL_RECIBO_ABIERTO + cita(
+            "git commit -m x"), motivo
         u.pregunta("cd equipo/app && git commit -m x", cwd=u.base)
         u.calla("git commit -m x", cwd=u.base)
         app = fw(u.app)
@@ -2469,13 +2472,72 @@ def test_entrega_modela_a_las_rutas_el_add_previo_y_el_amend_o_pregunta_que_no_s
         assert texto and "entra al commit fuera de lo revisado: c.txt" in texto, texto
 
 
+def test_entrega_ve_el_commit_detras_de_un_envoltorio_o_en_una_sustitucion():
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql", "c.txt")
+        _, check = lineas_del_check(u)
+        for comando in ("cmd /c git commit -m x",
+                        "cmd /d /c git commit -m x",
+                        "eval git commit -m x",
+                        "wsl git commit -m x",
+                        "wsl -d Ubuntu git commit -m x",
+                        "powershell -Command git commit -m x",
+                        "pwsh -NoProfile -c git commit -m x",
+                        "{ git commit -m x; }",
+                        "echo $(git commit -m x)",
+                        "echo $( git commit -m x )",
+                        "echo `git commit -m x`",
+                        "x=$(git commit -m x)"):
+            motivo = u.pregunta(comando)
+            assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + "\n" + PISTA_DEL_RECIBO_ABIERTO + cita(
+                comando), (comando, motivo)
+
+
+def test_entrega_lo_que_ya_leia_el_chequeo_del_recibo_sigue_igual():
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql", "c.txt")
+        for comando in ('cmd /c "git commit -m x"', "bash -c 'git commit -m x'", 'eval "git commit -m x"',
+                        'powershell -Command "git commit -m x"', "sudo git commit -m x", 'git commit -m "$(echo x)"', "(git commit -m x)",
+                        "cd . && git commit -m x"):
+            assert NO_ES_LO_REVISADO in (u.pregunta_en_claude(comando) or ""), comando
+        for comando in ("echo git commit -m x", "cmd /c echo git commit -m x", "eval echo git commit -m x",
+                        "powershell -File git commit -m x", "cd .. && git commit -m x"):
+            assert u.pregunta_en_claude(comando) is None, comando
+
+
+PISTA_DEL_RECIBO_ABIERTO = ("Si esa unidad ya se commiteó a mano sin recibo.py --sellar, su recibo sigue abierto: sale con una ronda nueva "
+                            "de /odd-ws:revisar sobre lo que cambió desde ese commit, cuyo recibo pasa a ser el que cuenta.")
+
+
+def test_entrega_el_recibo_que_quedo_abierto_tras_un_commit_a_mano_nombra_su_salida():
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        u.git("commit", "-q", "-m", "la unidad, sin sellar")
+        u.escribir({"a.sql": "uno\nCAMBIO\nOTRA VUELTA\n"})
+        u.git("add", "a.sql")
+        motivo = u.pregunta("git commit -m x")
+        _, check = lineas_del_check(u)
+        assert "divergen a.sql" in check, check
+        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + "\n" + PISTA_DEL_RECIBO_ABIERTO + cita(
+            "git commit -m x"), motivo
+        assert u.recibo_py("--sellar", str(u.recibo))[0] == 1, "con lo revisado cambiado, --sellar no es la salida"
+        codigo, salida, error = u.recibo_py("--write", "--ticket", str(u.ticket), "--repo", str(u.app), "--modo", "rapido",
+                                            "--fecha", "2026-11-21", "--estado", "limpio", "--previo", str(u.recibo),
+                                            "--archivo", str(u.app / "a.sql"))
+        assert codigo == 0, (salida, error)
+        u.calla("git commit -m x")
+
+
 def test_entrega_en_un_repo_protegido_suma_el_veredicto_a_la_pregunta_que_ya_hay():
     with unidad(protegido=True) as u:
         u.escribir({"c.txt": "tocado\n"})
         u.git("add", "a.sql", "nuevo.sql", "c.txt")
         motivo = u.pregunta("git commit -m x")
         _, check = lineas_del_check(u)
-        assert motivo == CAPA_2_COMMIT + "\nAdemás, %s.\n%s" % (NO_ES_LO_REVISADO, check) + cita("git commit -m x"), motivo
+        assert motivo == CAPA_2_COMMIT + "\nAdemás, %s.\n%s\n%s" % (NO_ES_LO_REVISADO, check, PISTA_DEL_RECIBO_ABIERTO) + cita(
+            "git commit -m x"), motivo
         assert motivo.count("guard-comandos") == 1 and motivo.count("Comando: «") == 1, motivo
         texto = u.pregunta_en_claude("git commit -p")
         assert texto.startswith(CAPA_2_COMMIT + "\nAdemás, no se puede leer qué entra (git commit -p"), texto
@@ -2702,7 +2764,11 @@ def test_red_lo_que_ya_bloqueaba_o_preguntaba_en_un_subagente_sigue_con_su_mensa
 
 
 def fallas_del_guard(u):
-    return [f.get("tipo") + ": " + f.get("mensaje") for f in G.fallas.leer(u.inst) or [] if f.get("hook") == "guard_comandos"]
+    return [(f.get("evento"), f.get("tipo") + ": " + f.get("mensaje")) for f in G.fallas.leer(u.inst) or []
+            if f.get("hook") == "guard_comandos"]
+
+
+FALLAS_EN_LOS_TRES = [("PreToolUse", "RuntimeError: falla de prueba")] * 2 + [("tool_call", "RuntimeError: falla de prueba")]
 
 
 def test_entrega_una_falla_interna_no_pisa_la_capa_2_y_queda_en_el_rastro():
@@ -2716,14 +2782,65 @@ def test_entrega_una_falla_interna_no_pisa_la_capa_2_y_queda_en_el_rastro():
         with unidad(protegido=True) as u:
             u.git("add", "a.sql", "nuevo.sql")
             assert u.pregunta("git commit -m x") == CAPA_2_COMMIT + cita("git commit -m x")
-            assert fallas_del_guard(u) == ["RuntimeError: falla de prueba"] * 3, fallas_del_guard(u)
+            assert fallas_del_guard(u) == FALLAS_EN_LOS_TRES, fallas_del_guard(u)
         with unidad() as u:
             u.git("add", "a.sql", "nuevo.sql")
             u.escribir({"a.sql": "uno\nCAMBIO DESPUES\n"})
             u.calla("git commit -m x")
-            assert fallas_del_guard(u) == ["RuntimeError: falla de prueba"] * 3, fallas_del_guard(u)
+            assert fallas_del_guard(u) == FALLAS_EN_LOS_TRES, fallas_del_guard(u)
+            G.decidir(G.hosts.adaptador("claude-code").leer(evento("git commit -m x", cwd=str(u.app)), True), entorno=u.entorno)
+            assert fallas_del_guard(u)[-1] == (None, "RuntimeError: falla de prueba"), "sin el payload crudo, como antes"
     finally:
         G._revisar_los_commits = original
+
+
+def proceso_del_hook(u, *previos):
+    proceso = {k: v for k, v in dict(u.git_env, **u.entorno).items() if k != "PYTHONDONTWRITEBYTECODE"}
+    datos = json.dumps(evento("git commit -m x", cwd=str(u.app))).encode("utf-8")
+    inicio = time.monotonic()
+    r = subprocess.run([sys.executable, *previos, str(_RUTA), "--plazo", "8"], input=datos, capture_output=True, env=proceso,
+                       cwd=str(u.base), timeout=10)
+    return r, time.monotonic() - inicio
+
+
+def test_entrega_el_hook_como_proceso_responde_un_commit_sin_recibo_o_con_uno_abierto_dentro_del_tope():
+    for con_recibo in (False, True):
+        with unidad(con_recibo=con_recibo) as u:
+            u.git("add", "a.sql", "nuevo.sql")
+            r, segundos = proceso_del_hook(u)
+            assert (r.returncode, r.stdout, r.stderr) == (0, b"", b""), (con_recibo, r)
+            assert segundos < 5, "git commit -m x tardó %.2f s en el hook (con recibo: %s)" % (segundos, con_recibo)
+            u.escribir({"c.txt": "tocado\n"})
+            u.git("add", "c.txt")
+            r, segundos = proceso_del_hook(u)
+            decision = json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] if r.stdout else None
+            assert (r.returncode, decision) == (0, "ask" if con_recibo else None), (con_recibo, r)
+            assert segundos < 5, "con c.txt fuera de lo revisado tardó %.2f s (con recibo: %s)" % (segundos, con_recibo)
+
+
+class _SinTickets:
+    def __init__(self, base):
+        self.base = Path(base)
+        self.inst = self.app = instancia(self.base)
+        self.git_env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_") or k.upper() in AISLAMIENTO_GIT}
+        self.entorno = entorno_de(self.inst)
+
+
+def modulos_cargados(r):
+    return {linea.rsplit("|", 1)[-1].strip() for linea in r.stderr.decode("utf-8", "replace").splitlines()
+            if linea.startswith("import time:")}
+
+
+def test_entrega_un_commit_sin_tickets_activos_no_carga_recibo():
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        r, _ = proceso_del_hook(u, "-X", "importtime")
+        assert r.returncode == 0 and "recibo" in modulos_cargados(r), "control: con un ticket activo, recibo se carga"
+    with carpeta() as base:
+        r, _ = proceso_del_hook(_SinTickets(base), "-X", "importtime")
+        cargados = modulos_cargados(r)
+        assert r.returncode == 0 and r.stdout == b"" and "odd_ws.entregas" in cargados, (r.returncode, sorted(cargados))
+        assert "recibo" not in cargados, "sin tickets activos, el commit no paga la carga de recibo"
 
 
 def test_red_un_subagente_que_commitea_y_sale_a_la_red_recibe_la_pregunta_del_recibo():
