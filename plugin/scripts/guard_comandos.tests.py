@@ -2079,6 +2079,55 @@ def test_capa_con_la_config_rota_no_se_puede_clasificar_y_deja_pasar():
         assert G.correr(evento("echo x > db/a.sql", cwd=str(base)), entorno=entorno_de(inst)) == (0, "", b"")
 
 
+def no_lo_ve(casos, control):
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        (repo / "db" / "existe").mkdir()
+        assert bloqueo_de_capa(por_la_shell(control[0], inst, repo, control[1])) is not None, "control: %r" % (control,)
+        frenados = [(comando, salida) for comando, herramienta in casos
+                    for salida in [por_la_shell(comando, inst, repo, herramienta)] if salida != (0, "", b"")]
+        assert not frenados, frenados
+
+
+def test_capa_no_ve_una_ruta_en_una_variable_un_io_file_con_ruta_compuesta_ni_un_script():
+    no_lo_ve([("F=db/a.sql; echo x > $F", "Bash"), ("$f = 'db/a.sql'; Set-Content $f x", "PowerShell"),
+              ("[IO.File]::WriteAllText((Join-Path $PWD 'db/a.sql'), 'x')", "PowerShell"), ("python gen.py", "Bash")],
+             ("echo x > db/a.sql", "Bash"))
+
+
+def test_capa_no_ve_las_escrituras_de_git():
+    no_lo_ve([("git checkout -- db/a.sql", "Bash"), ("git apply cambio.patch", "Bash")], ("echo x > db/a.sql", "Bash"))
+
+
+def test_capa_no_ve_xcopy_ni_robocopy_hacia_una_carpeta_ni_los_lotes_de_xargs_y_find_exec():
+    no_lo_ve([("xcopy C:/otra/p.sql db/", "PowerShell"), ("robocopy C:/otra db p.sql", "PowerShell"),
+              ("ls /otra/*.sql | xargs -I{} cp {} db/", "Bash"), ("find /otra -name '*.sql' -exec cp {} db/ \\;", "Bash")],
+             ("Copy-Item /otra/p.sql db/a.sql", "PowerShell"))
+
+
+def test_capa_no_ve_una_carpeta_destino_que_todavia_no_existe():
+    no_lo_ve([("mkdir -p db/nueva && cp /otra/p.sql db/nueva", "Bash")], ("cp /otra/p.sql db/existe", "Bash"))
+
+
+def test_capa_no_ve_la_copia_recursiva_de_una_carpeta():
+    no_lo_ve([("cp -r /otra/sql db", "Bash"), ("Copy-Item -Recurse /otra/sql db", "PowerShell")], ("cp /otra/p.sql db/", "Bash"))
+
+
+def test_capa_no_ve_un_comando_con_mas_de_100_destinos():
+    otros = " ".join("o%d.txt" % i for i in range(100))
+    no_lo_ve([("echo x | tee %s db/a.sql" % otros, "Bash")], ("echo x | tee %s db/a.sql" % otros.rsplit(" ", 1)[0], "Bash"))
+
+
+def test_capa_no_ve_las_herramientas_que_el_writer_tampoco_ve():
+    no_lo_ve([("rsync /otra/p.sql db/a.sql", "Bash"), ("ln -s /otra/p.sql db/a.sql", "Bash"),
+              ("curl -o db/a.sql https://example.invalid/a.sql", "Bash"), ("wget -O db/a.sql https://example.invalid/a.sql", "Bash"),
+              ("Invoke-WebRequest https://example.invalid/a.sql -OutFile db/a.sql", "PowerShell"),
+              ("'x' | Tee-Object -FilePath db/a.sql", "PowerShell"), ("tar -xf sql.tar -C db", "Bash"), ("unzip sql.zip -d db", "Bash"),
+              ("patch db/a.sql cambio.patch", "Bash"), ("awk -i inplace '{print}' db/a.sql", "Bash"),
+              ("cp --target-directory=db /otra/p.sql", "Bash"), ("mv -t db /otra/p.sql", "Bash")],
+             ("cp /otra/p.sql db/a.sql", "Bash"))
+
+
 def instancia_con_todo(base):
     app, db = base / "app", base / "equipo" / "db"
     (app / "db").mkdir(parents=True)
@@ -2403,7 +2452,8 @@ def test_entrega_pregunta_si_lo_revisado_cambio():
         motivo = u.pregunta("git commit -m x")
         codigo, check = lineas_del_check(u)
         assert codigo == 1 and check.startswith("recibo NO vale (") and "divergen a.sql" in check, check
-        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + cita("git commit -m x"), motivo
+        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + "\n" + PISTA_DEL_RECIBO_ABIERTO + cita(
+            "git commit -m x"), motivo
 
 
 def test_entrega_pregunta_si_el_indice_trae_otra_version_de_lo_revisado():
@@ -2414,7 +2464,8 @@ def test_entrega_pregunta_si_el_indice_trae_otra_version_de_lo_revisado():
         motivo = u.pregunta("git commit -m x")
         codigo, check = lineas_del_check(u)
         assert codigo == 1 and "otra version en el indice: a.sql" in check, check
-        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + cita("git commit -m x"), motivo
+        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + "\n" + PISTA_DEL_RECIBO_ABIERTO + cita(
+            "git commit -m x"), motivo
 
 
 def test_entrega_pregunta_si_junto_con_lo_revisado_entra_algo_sin_revisar():
@@ -2424,7 +2475,8 @@ def test_entrega_pregunta_si_junto_con_lo_revisado_entra_algo_sin_revisar():
         motivo = u.pregunta("git commit -m x")
         codigo, check = lineas_del_check(u)
         assert codigo == 1 and "fuera de lo revisado en el indice: c.txt" in check, check
-        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + cita("git commit -m x"), motivo
+        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + "\n" + PISTA_DEL_RECIBO_ABIERTO + cita(
+            "git commit -m x"), motivo
         u.pregunta("cd equipo/app && git commit -m x", cwd=u.base)
         u.calla("git commit -m x", cwd=u.base)
         app = fw(u.app)
@@ -2469,13 +2521,133 @@ def test_entrega_modela_a_las_rutas_el_add_previo_y_el_amend_o_pregunta_que_no_s
         assert texto and "entra al commit fuera de lo revisado: c.txt" in texto, texto
 
 
+def test_entrega_ve_el_commit_detras_de_un_envoltorio_o_en_una_sustitucion():
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql", "c.txt")
+        _, check = lineas_del_check(u)
+        for comando in ("cmd /c git commit -m x",
+                        "cmd /d /c git commit -m x",
+                        "eval git commit -m x",
+                        "wsl git commit -m x",
+                        "wsl -d Ubuntu git commit -m x",
+                        "powershell -Command git commit -m x",
+                        "pwsh -NoProfile -c git commit -m x",
+                        "{ git commit -m x; }",
+                        "echo $(git commit -m x)",
+                        "echo $( git commit -m x )",
+                        "echo `git commit -m x`",
+                        "x=$(git commit -m x)"):
+            motivo = u.pregunta(comando)
+            assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + "\n" + PISTA_DEL_RECIBO_ABIERTO + cita(
+                comando), (comando, motivo)
+
+
+def test_entrega_no_ve_el_commit_en_una_sustitucion_entre_comillas_y_la_capa_2_si():
+    for protegido in (False, True):
+        with unidad(protegido=protegido) as u:
+            u.escribir({"c.txt": "tocado\n"})
+            u.git("add", "a.sql", "nuevo.sql", "c.txt")
+            assert NO_ES_LO_REVISADO in u.pregunta("x=$(git commit -m x)"), "control: sin comillas sí la ve"
+            for comando in ('x="$(git commit -m x)"', 'echo "$(git commit -m x)"'):
+                if protegido:
+                    assert u.pregunta(comando) == CAPA_2_COMMIT + cita(comando), comando
+                else:
+                    u.calla(comando)
+
+
+def test_entrega_una_sustitucion_entre_comillas_simples_es_texto_y_no_corre():
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        u.calla("git commit -m x")
+        for sub in ("stash", "reset", "checkout -- a.sql", "restore a.sql", "rm a.sql", "mv a.sql b.sql", "apply p.patch"):
+            u.calla("git commit -m 'docs: explain $(git %s) trick'" % sub)
+        for comando in ("git commit -m 'usa `git stash` antes'", "git commit -m '$(git stash)'\"b\"", "x='$(git stash)'; git commit -m x"):
+            u.calla(comando)
+
+
+B5_BASH = ('git commit -m "docs: explain \\$(git stash) trick"', 'git commit -m "docs: mention \\`git reset --hard\\` in the guide"',
+           'git commit -m "docs: run \\`git add -p\\` first"', 'git commit -m "docs" -m "see \\`git checkout -- a.sql\\`"',
+           'echo "\\$(git stash)" && git commit -m x', 'git commit -m "$(date +%F): "\'explain $(git stash) trick\'',
+           "git commit -m 'explain $(git stash) trick '\"$(date +%F)\"", 'git commit -m "docs: $(git stash) trick"',
+           "git commit -m 'a'\"$(git stash)\"", 'git commit -m "usa `git stash`"')
+B5_POWERSHELL = ('git commit -m "docs: explain `git stash` trick"', 'git commit -m "docs: explain `$(git stash) trick"')
+
+
+def test_entrega_no_lee_como_codigo_lo_que_va_entre_comillas_y_pasa_como_antes():
+    for indice in (("a.sql", "nuevo.sql"), ("c.txt",)):
+        with unidad() as u:
+            u.escribir({"c.txt": "tocado\n"})
+            u.git("add", *indice)
+            u.calla("git commit -m x")
+            for comando in B5_BASH + B5_POWERSHELL:
+                u.calla(comando)
+            for comando in B5_POWERSHELL:
+                salida = G.correr(evento(comando, cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno)
+                assert salida == (0, "", b""), (indice, comando, salida)
+            assert u.pregunta_en_claude("echo $(git stash) && git commit -m x"), "control: sin comillas, el stash sí cuenta"
+
+
+def test_entrega_un_git_en_una_sustitucion_dentro_de_los_argumentos_de_otro_git_no_lo_vacia():
+    with unidad() as u:
+        u.escribir({"a.sql": "uno\nOTRA\n"})
+        for comando, porque in (("git add $(git diff --name-only) && git commit -m x", "git add --name-only"),
+                                ("git add $(git ls-files -m) && git commit -m x", "git add -m"),
+                                ("git add `git diff --name-only` && git commit -m x", "git add --name-only"),
+                                ("git commit -m x $(git diff --name-only)", "la opción --name-only, que el guard no conoce"),
+                                ("git commit -m x -- $(git diff --name-only)", "una ruta del commit que no se puede leer o que está fuera del repo"),
+                                ("git commit -m x $(git ls-files -m)", "una ruta del commit que no se puede leer o que está fuera del repo"),
+                                ("git commit -o $(git diff --name-only) -m x", "la opción --name-only, que el guard no conoce")):
+            motivo = u.pregunta(comando)
+            assert motivo.startswith(encabezado_de_la_entrega(u, "no se puede leer qué entra (%s), y el repo tiene un recibo abierto de "
+                                                                 "T-1-uno" % porque)), (comando, motivo)
+        assert NO_ES_LO_REVISADO in u.pregunta("git add a.sql && git commit -m x"), "control"
+
+
+def test_entrega_lo_que_ya_leia_el_chequeo_del_recibo_sigue_igual():
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql", "c.txt")
+        for comando in ('cmd /c "git commit -m x"', "bash -c 'git commit -m x'", 'eval "git commit -m x"',
+                        'powershell -Command "git commit -m x"', "sudo git commit -m x", 'git commit -m "$(echo x)"', "(git commit -m x)",
+                        "cd . && git commit -m x"):
+            assert NO_ES_LO_REVISADO in (u.pregunta_en_claude(comando) or ""), comando
+        for comando in ("echo git commit -m x", "cmd /c echo git commit -m x", "eval echo git commit -m x",
+                        "powershell -File git commit -m x", "cd .. && git commit -m x"):
+            assert u.pregunta_en_claude(comando) is None, comando
+
+
+PISTA_DEL_RECIBO_ABIERTO = ("Si esa unidad ya se commiteó a mano sin recibo.py --sellar, su recibo sigue abierto: sale con una ronda nueva "
+                            "de /odd-ws:revisar sobre lo que cambió desde ese commit, cuyo recibo pasa a ser el que cuenta.")
+
+
+def test_entrega_el_recibo_que_quedo_abierto_tras_un_commit_a_mano_nombra_su_salida():
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        u.git("commit", "-q", "-m", "la unidad, sin sellar")
+        u.escribir({"a.sql": "uno\nCAMBIO\nOTRA VUELTA\n"})
+        u.git("add", "a.sql")
+        motivo = u.pregunta("git commit -m x")
+        _, check = lineas_del_check(u)
+        assert "divergen a.sql" in check, check
+        assert motivo == encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n" + check + "\n" + PISTA_DEL_RECIBO_ABIERTO + cita(
+            "git commit -m x"), motivo
+        assert u.recibo_py("--sellar", str(u.recibo))[0] == 1, "con lo revisado cambiado, --sellar no es la salida"
+        codigo, salida, error = u.recibo_py("--write", "--ticket", str(u.ticket), "--repo", str(u.app), "--modo", "rapido",
+                                            "--fecha", "2026-11-21", "--estado", "limpio", "--previo", str(u.recibo),
+                                            "--archivo", str(u.app / "a.sql"))
+        assert codigo == 0, (salida, error)
+        u.calla("git commit -m x")
+
+
 def test_entrega_en_un_repo_protegido_suma_el_veredicto_a_la_pregunta_que_ya_hay():
     with unidad(protegido=True) as u:
         u.escribir({"c.txt": "tocado\n"})
         u.git("add", "a.sql", "nuevo.sql", "c.txt")
         motivo = u.pregunta("git commit -m x")
         _, check = lineas_del_check(u)
-        assert motivo == CAPA_2_COMMIT + "\nAdemás, %s.\n%s" % (NO_ES_LO_REVISADO, check) + cita("git commit -m x"), motivo
+        assert motivo == CAPA_2_COMMIT + "\nAdemás, %s.\n%s\n%s" % (NO_ES_LO_REVISADO, check, PISTA_DEL_RECIBO_ABIERTO) + cita(
+            "git commit -m x"), motivo
         assert motivo.count("guard-comandos") == 1 and motivo.count("Comando: «") == 1, motivo
         texto = u.pregunta_en_claude("git commit -p")
         assert texto.startswith(CAPA_2_COMMIT + "\nAdemás, no se puede leer qué entra (git commit -p"), texto
@@ -2702,7 +2874,11 @@ def test_red_lo_que_ya_bloqueaba_o_preguntaba_en_un_subagente_sigue_con_su_mensa
 
 
 def fallas_del_guard(u):
-    return [f.get("tipo") + ": " + f.get("mensaje") for f in G.fallas.leer(u.inst) or [] if f.get("hook") == "guard_comandos"]
+    return [(f.get("evento"), f.get("tipo") + ": " + f.get("mensaje")) for f in G.fallas.leer(u.inst) or []
+            if f.get("hook") == "guard_comandos"]
+
+
+FALLAS_EN_LOS_TRES = [("PreToolUse", "RuntimeError: falla de prueba")] * 2 + [("tool_call", "RuntimeError: falla de prueba")]
 
 
 def test_entrega_una_falla_interna_no_pisa_la_capa_2_y_queda_en_el_rastro():
@@ -2716,14 +2892,65 @@ def test_entrega_una_falla_interna_no_pisa_la_capa_2_y_queda_en_el_rastro():
         with unidad(protegido=True) as u:
             u.git("add", "a.sql", "nuevo.sql")
             assert u.pregunta("git commit -m x") == CAPA_2_COMMIT + cita("git commit -m x")
-            assert fallas_del_guard(u) == ["RuntimeError: falla de prueba"] * 3, fallas_del_guard(u)
+            assert fallas_del_guard(u) == FALLAS_EN_LOS_TRES, fallas_del_guard(u)
         with unidad() as u:
             u.git("add", "a.sql", "nuevo.sql")
             u.escribir({"a.sql": "uno\nCAMBIO DESPUES\n"})
             u.calla("git commit -m x")
-            assert fallas_del_guard(u) == ["RuntimeError: falla de prueba"] * 3, fallas_del_guard(u)
+            assert fallas_del_guard(u) == FALLAS_EN_LOS_TRES, fallas_del_guard(u)
+            G.decidir(G.hosts.adaptador("claude-code").leer(evento("git commit -m x", cwd=str(u.app)), True), entorno=u.entorno)
+            assert fallas_del_guard(u)[-1] == (None, "RuntimeError: falla de prueba"), "sin el payload crudo, como antes"
     finally:
         G._revisar_los_commits = original
+
+
+def proceso_del_hook(u, *previos):
+    proceso = {k: v for k, v in dict(u.git_env, **u.entorno).items() if k != "PYTHONDONTWRITEBYTECODE"}
+    datos = json.dumps(evento("git commit -m x", cwd=str(u.app))).encode("utf-8")
+    inicio = time.monotonic()
+    r = subprocess.run([sys.executable, *previos, str(_RUTA), "--plazo", "8"], input=datos, capture_output=True, env=proceso,
+                       cwd=str(u.base), timeout=10)
+    return r, time.monotonic() - inicio
+
+
+def test_entrega_el_hook_como_proceso_responde_un_commit_sin_recibo_o_con_uno_abierto_dentro_del_tope():
+    for con_recibo in (False, True):
+        with unidad(con_recibo=con_recibo) as u:
+            u.git("add", "a.sql", "nuevo.sql")
+            r, segundos = proceso_del_hook(u)
+            assert (r.returncode, r.stdout, r.stderr) == (0, b"", b""), (con_recibo, r)
+            assert segundos < 5, "git commit -m x tardó %.2f s en el hook (con recibo: %s)" % (segundos, con_recibo)
+            u.escribir({"c.txt": "tocado\n"})
+            u.git("add", "c.txt")
+            r, segundos = proceso_del_hook(u)
+            decision = json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] if r.stdout else None
+            assert (r.returncode, decision) == (0, "ask" if con_recibo else None), (con_recibo, r)
+            assert segundos < 5, "con c.txt fuera de lo revisado tardó %.2f s (con recibo: %s)" % (segundos, con_recibo)
+
+
+class _SinTickets:
+    def __init__(self, base):
+        self.base = Path(base)
+        self.inst = self.app = instancia(self.base)
+        self.git_env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_") or k.upper() in AISLAMIENTO_GIT}
+        self.entorno = entorno_de(self.inst)
+
+
+def modulos_cargados(r):
+    return {linea.rsplit("|", 1)[-1].strip() for linea in r.stderr.decode("utf-8", "replace").splitlines()
+            if linea.startswith("import time:")}
+
+
+def test_entrega_un_commit_sin_tickets_activos_no_carga_recibo():
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        r, _ = proceso_del_hook(u, "-X", "importtime")
+        assert r.returncode == 0 and "recibo" in modulos_cargados(r), "control: con un ticket activo, recibo se carga"
+    with carpeta() as base:
+        r, _ = proceso_del_hook(_SinTickets(base), "-X", "importtime")
+        cargados = modulos_cargados(r)
+        assert r.returncode == 0 and r.stdout == b"" and "odd_ws.entregas" in cargados, (r.returncode, sorted(cargados))
+        assert "recibo" not in cargados, "sin tickets activos, el commit no paga la carga de recibo"
 
 
 def test_red_un_subagente_que_commitea_y_sale_a_la_red_recibe_la_pregunta_del_recibo():
@@ -2883,6 +3110,56 @@ def test_gh_fuera_de_un_repo_protegido_sigue_igual():
             gh_pasa(comando, inst, entorno_de(inst))
 
 
+def test_gh_un_repo_delante_del_subcomando_se_aparta_y_sigue_contando_para_la_pregunta():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        for comando in ("gh -R o/r pr view 1", "gh -Ro/r pr view 1", "gh --repo o/r pr checks 1", "gh --repo=o/r run list",
+                        "gh -R o/r api repos/o/r/pulls"):
+            gh_pasa(comando, app, entorno)
+            gh_pasa(comando, db, entorno)
+        for comando, que in (("gh -R o/r pr create --fill", "pr create con -R"), ("gh --repo=o/r pr merge 1", "pr merge con --repo"),
+                             ("gh -Ro/r issue create -t x", "issue create con -R"), ("gh --repo o/r api -X POST x", "api -X con --repo")):
+            for cwd in (app, db):
+                assert gh_pregunta(comando, cwd, entorno) == gh_esperado(que, EN_LA_INSTANCIA, GH_POR_NOMBRE, comando), (comando, cwd)
+
+
+def test_gh_el_texto_de_un_argumento_no_cuenta_como_repo_por_nombre():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        for comando in ('gh pr create -t "-Release notes" --fill', "gh pr create --title -Rx -b y", 'gh pr comment 1 -b "-R o/r"',
+                        "gh pr create --body-file -Rnotas.md --fill", 'gh pr create -t "usa GH_REPO" --fill',
+                        "gh pr create -b 'GH_REPO=o/r no aplica' --fill", "gh issue create -F - <<'EOF'\nGH_REPO=o/r\nEOF",
+                        "gh pr create -t \"it's\" -b 'say \"GH_REPO\"' --fill"):
+            gh_pasa(comando, app, entorno)
+        for comando, que in (('export GH_REPO="o/r"; gh pr create', "pr create con GH_REPO"), ("gh pr merge 1 -m -R o/r", "pr merge con -R"),
+                             ("gh pr create -t x -R o/r", "pr create con -R"), ("gh pr create -t x -Ro/r", "pr create con -R"),
+                             ("bash -c 'GH_REPO=o/r gh pr create'", "pr create con GH_REPO"),
+                             ("gh api repos/$GH_REPO/issues -f title=x", "api -f con GH_REPO"),
+                             ("$env:GH_REPO = 'o/r'; gh pr create", "pr create con GH_REPO")):
+            assert gh_pregunta(comando, app, entorno) == gh_esperado(que, EN_LA_INSTANCIA, GH_POR_NOMBRE, comando), comando
+
+
+def test_gh_el_repo_por_nombre_de_powershell_sigue_contando():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        for comando, que in (("Set-Item env:GH_REPO o/r; gh pr merge 1 --squash", "pr merge"),
+                             ("Set-Item -Path Env:GH_REPO -Value o/r; gh pr merge 1", "pr merge"),
+                             ("Set-Item -Path 'Env:\\GH_REPO' -Value o/r; gh pr merge 1", "pr merge"),
+                             ("[Environment]::SetEnvironmentVariable('GH_REPO','o/r'); gh pr create --fill", "pr create"),
+                             ('[System.Environment]::SetEnvironmentVariable( "GH_REPO", "o/r" ); gh pr create --fill', "pr create"),
+                             ("${env:GH_REPO} = 'o/r'; gh pr create --fill", "pr create"),
+                             ("New-Item -Path env:GH_REPO -Value o/r; gh pr create --fill", "pr create")):
+            esperado = gh_esperado(que + " con GH_REPO", EN_LA_INSTANCIA, GH_POR_NOMBRE, comando)
+            assert gh_pregunta(comando, app, entorno) == esperado, comando
+            assert _pregunta(G.correr(evento(comando, cwd=str(app), herramienta="PowerShell"), entorno=entorno)) == esperado, comando
+        for comando in ('gh pr create -t "Set-Item env:GH_REPO x" --fill', "gh pr create -b 'SetEnvironmentVariable(GH_REPO)' --fill",
+                        "gh issue create -F - <<'EOF'\n$env:GH_REPO = 'o/r'\nEOF"):
+            gh_pasa(comando, app, entorno)
+
+
 GH_RUTAS_EN_EL_TEXTO = ('gh issue create -t "Bug in / page" -b x', 'gh pr create -t x -b "cd .. && make"',
                         'gh pr comment 1 -b "Fixes the / route"', 'gh pr create -t x -b "config lives in ~"', 'echo \\" gh')
 
@@ -2951,6 +3228,26 @@ def test_gh_pregunta_si_el_cwd_o_un_paso_del_comando_lo_lleva_a_un_repo_protegid
         entorno = entorno_de(m.inst)
         for comando, cwd in (("gh pr create --fill", m.worktree), ("cd '%s' && gh pr create --fill" % fw(m.worktree), m.inst)):
             assert gh_pregunta(comando, cwd, entorno) == gh_esperado("pr create", EN_DB, GH_FUERA_DE_LA_LISTA, comando), (comando, cwd)
+
+
+def test_gh_una_carpeta_que_el_comando_arma_se_ve_por_lo_que_nombran_sus_otros_pasos():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst, HOME=str(base), USERPROFILE=str(base))
+        for comando in ("D=../equipo/db; cd $D; gh pr create --fill", "for d in ../equipo/db; do cd $d && gh pr create --fill; done",
+                        "cd $(dirname ../equipo/db/x) && gh pr create --fill", 'D="%s"; cd "$D" && gh pr create --fill' % fw(db),
+                        "bash -c 'D=../equipo/db; cd $D; gh pr create --fill'"):
+            assert gh_pregunta(comando, app, entorno) == gh_esperado("pr create", EN_DB, GH_FUERA_DE_LA_LISTA, comando), comando
+        for comando in ("cd $SIN_VALOR && gh pr create --fill", 'cd $SIN_VALOR && gh pr create -t "Bug in / page" -b x',
+                        "cd $SIN_VALOR && gh pr create -b 'ver ../equipo/db'", "D=../otro; cd $D; gh pr create --fill",
+                        "D=../equipo/db; cd $D; gh pr view 1", "bash -c 'cd $SIN_VALOR && gh pr create -t \"Bug in / page\"'"):
+            gh_pasa(comando, app, entorno)
+        comando = "$D = '../equipo/db'; Set-Location $D; gh pr create --fill"
+        for host, herramienta in (("claude-code", "PowerShell"), ("codex", "Bash")):
+            with plataforma("nt"):
+                salida = G.correr(evento(comando, cwd=str(app), herramienta=herramienta), entorno=entorno, host=host)
+            motivo = _pregunta(salida) if host == "claude-code" else negado_en_codex(salida)
+            assert motivo and motivo.startswith(gh_esperado("pr create", EN_DB, GH_FUERA_DE_LA_LISTA, comando)), (host, motivo)
 
 
 def test_gh_un_subagente_sigue_con_la_pregunta_de_la_red_y_un_writer_pasa():
