@@ -3000,6 +3000,37 @@ def test_gh_fuera_de_un_repo_protegido_sigue_igual():
             gh_pasa(comando, inst, entorno_de(inst))
 
 
+def test_gh_un_repo_delante_del_subcomando_se_aparta_y_sigue_contando_para_la_pregunta():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        for comando in ("gh -R o/r pr view 1", "gh -Ro/r pr view 1", "gh --repo o/r pr checks 1", "gh --repo=o/r run list",
+                        "gh -R o/r api repos/o/r/pulls"):
+            gh_pasa(comando, app, entorno)
+            gh_pasa(comando, db, entorno)
+        for comando, que in (("gh -R o/r pr create --fill", "pr create con -R"), ("gh --repo=o/r pr merge 1", "pr merge con --repo"),
+                             ("gh -Ro/r issue create -t x", "issue create con -R"), ("gh --repo o/r api -X POST x", "api -X con --repo")):
+            for cwd in (app, db):
+                assert gh_pregunta(comando, cwd, entorno) == gh_esperado(que, EN_LA_INSTANCIA, GH_POR_NOMBRE, comando), (comando, cwd)
+
+
+def test_gh_el_texto_de_un_argumento_no_cuenta_como_repo_por_nombre():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        for comando in ('gh pr create -t "-Release notes" --fill', "gh pr create --title -Rx -b y", 'gh pr comment 1 -b "-R o/r"',
+                        "gh pr create --body-file -Rnotas.md --fill", 'gh pr create -t "usa GH_REPO" --fill',
+                        "gh pr create -b 'GH_REPO=o/r no aplica' --fill", "gh issue create -F - <<'EOF'\nGH_REPO=o/r\nEOF",
+                        "gh pr create -t \"it's\" -b 'say \"GH_REPO\"' --fill"):
+            gh_pasa(comando, app, entorno)
+        for comando, que in (('export GH_REPO="o/r"; gh pr create', "pr create con GH_REPO"), ("gh pr merge 1 -m -R o/r", "pr merge con -R"),
+                             ("gh pr create -t x -R o/r", "pr create con -R"), ("gh pr create -t x -Ro/r", "pr create con -R"),
+                             ("bash -c 'GH_REPO=o/r gh pr create'", "pr create con GH_REPO"),
+                             ("gh api repos/$GH_REPO/issues -f title=x", "api -f con GH_REPO"),
+                             ("$env:GH_REPO = 'o/r'; gh pr create", "pr create con GH_REPO")):
+            assert gh_pregunta(comando, app, entorno) == gh_esperado(que, EN_LA_INSTANCIA, GH_POR_NOMBRE, comando), comando
+
+
 GH_RUTAS_EN_EL_TEXTO = ('gh issue create -t "Bug in / page" -b x', 'gh pr create -t x -b "cd .. && make"',
                         'gh pr comment 1 -b "Fixes the / route"', 'gh pr create -t x -b "config lives in ~"', 'echo \\" gh')
 
@@ -3068,6 +3099,26 @@ def test_gh_pregunta_si_el_cwd_o_un_paso_del_comando_lo_lleva_a_un_repo_protegid
         entorno = entorno_de(m.inst)
         for comando, cwd in (("gh pr create --fill", m.worktree), ("cd '%s' && gh pr create --fill" % fw(m.worktree), m.inst)):
             assert gh_pregunta(comando, cwd, entorno) == gh_esperado("pr create", EN_DB, GH_FUERA_DE_LA_LISTA, comando), (comando, cwd)
+
+
+def test_gh_una_carpeta_que_el_comando_arma_se_ve_por_lo_que_nombran_sus_otros_pasos():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst, HOME=str(base), USERPROFILE=str(base))
+        for comando in ("D=../equipo/db; cd $D; gh pr create --fill", "for d in ../equipo/db; do cd $d && gh pr create --fill; done",
+                        "cd $(dirname ../equipo/db/x) && gh pr create --fill", 'D="%s"; cd "$D" && gh pr create --fill' % fw(db),
+                        "bash -c 'D=../equipo/db; cd $D; gh pr create --fill'"):
+            assert gh_pregunta(comando, app, entorno) == gh_esperado("pr create", EN_DB, GH_FUERA_DE_LA_LISTA, comando), comando
+        for comando in ("cd $SIN_VALOR && gh pr create --fill", 'cd $SIN_VALOR && gh pr create -t "Bug in / page" -b x',
+                        "cd $SIN_VALOR && gh pr create -b 'ver ../equipo/db'", "D=../otro; cd $D; gh pr create --fill",
+                        "D=../equipo/db; cd $D; gh pr view 1", "bash -c 'cd $SIN_VALOR && gh pr create -t \"Bug in / page\"'"):
+            gh_pasa(comando, app, entorno)
+        comando = "$D = '../equipo/db'; Set-Location $D; gh pr create --fill"
+        for host, herramienta in (("claude-code", "PowerShell"), ("codex", "Bash")):
+            with plataforma("nt"):
+                salida = G.correr(evento(comando, cwd=str(app), herramienta=herramienta), entorno=entorno, host=host)
+            motivo = _pregunta(salida) if host == "claude-code" else negado_en_codex(salida)
+            assert motivo and motivo.startswith(gh_esperado("pr create", EN_DB, GH_FUERA_DE_LA_LISTA, comando)), (host, motivo)
 
 
 def test_gh_un_subagente_sigue_con_la_pregunta_de_la_red_y_un_writer_pasa():

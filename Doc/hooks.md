@@ -81,13 +81,13 @@ Comando: «gh pr merge 12 --squash»
 ```
 
 - **Lo que pasa sin preguntar:** `gh pr view`, `pr checks`, `pr list` y `pr diff`, `gh run view` y `run list`, y `gh api` sin `-f`, `-F`, `--field`, `--raw-field`, `-X`, `--method` ni `--input`. También `gh --version` y `gh` solo.
-- **Cuándo pregunta lo demás:** cuando el `gh` corre en un repo protegido, por la carpeta donde corre o porque el mismo comando entra antes (`cd`, `pushd`, `git -C`, `GIT_DIR`). Una ruta escrita en el texto de un argumento, como el título o el cuerpo de un PR, no cuenta, igual que en un `git commit -m`. Con `-R`, `--repo` o `GH_REPO` pregunta aunque no lo esté, porque ahí el repo va por su nombre de GitHub y no se puede saber si es uno de esos. Un `$(gh …)`, unos backticks o un `gh` con comillas escapadas no se pueden leer, y en un repo protegido preguntan.
+- **Cuándo pregunta lo demás:** cuando el `gh` corre en un repo protegido, por la carpeta donde corre o porque el mismo comando entra antes (`cd`, `pushd`, `git -C`, `GIT_DIR`). Si el comando arma esa carpeta con una variable, un `for` o una sustitución (`D=../db; cd $D; gh pr create`), cuenta también una ruta que nombran sus otros pasos, fuera del `gh`. Una ruta escrita en el texto de un argumento del `gh`, como el título o el cuerpo de un PR, no cuenta, igual que en un `git commit -m`. Con `-R` o `--repo`, antes o después del subcomando, o con `GH_REPO` asignado o leído fuera de comillas, pregunta aunque no lo esté, porque ahí el repo va por su nombre de GitHub y no se puede saber si es uno de esos. Una lectura de la lista con `-R` delante (`gh -R o/r pr view 1`) pasa, y el valor de `-t`, `-b` o `-F` (como un título que empieza con `-R`) no cuenta como `-R`. Un `$(gh …)`, unos backticks o un `gh` con comillas escapadas no se pueden leer, y en un repo protegido preguntan.
 - **Quién:** solo la sesión principal. Un subagente que no es writer sigue con la pregunta de la red (arriba), y un writer pasa. Sin repos `agent_readonly`, todo `gh` pasa como antes, salvo con la configuración de la instancia rota (por ejemplo, un repo sin su ruta en `workspace.local.json`): entonces la sesión principal pregunta ante un `gh` que escribe, como la Capa 2 ante un git de escritura.
 - **En cada CLI:** Claude Code pregunta. En Codex, y en Pi sin pantalla, la pregunta es un bloqueo (ver [En Codex](#en-codex)).
 - **Lo que no ve:**
   - un repo nombrado en un argumento, una URL o el endpoint de `gh api`, fuera de un repo protegido (`gh repo edit o/r`);
   - un `gh` en una sustitución fuera de un repo protegido;
-  - una carpeta que el mismo comando arma con una variable, un `for` o una sustitución (`D=../db; cd $D; gh pr create`): ahí el `gh` pasa sin preguntar, aunque la pregunta del git sí lo ve;
+  - una carpeta que llega en una variable que el comando no define (`cd $D; gh pr create`, con `D` de antes), o que solo nombra el texto del propio `gh`;
   - un alias y una función;
   - los hijos de gentle-shell en Pi, que llegan como subagentes.
 
