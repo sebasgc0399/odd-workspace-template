@@ -85,6 +85,7 @@ Comando: «gh pr merge 12 --squash»
 - **Lo que no ve:**
   - un repo nombrado en un argumento, una URL o el endpoint de `gh api`, fuera de un repo protegido (`gh repo edit o/r`);
   - un `gh` en una sustitución fuera de un repo protegido;
+  - una carpeta que el mismo comando arma con una variable, un `for` o una sustitución (`D=../db; cd $D; gh pr create`): ahí el `gh` pasa sin preguntar, aunque la pregunta del git sí lo ve;
   - un alias y una función;
   - los hijos de gentle-shell en Pi, que llegan como subagentes.
 

@@ -133,3 +133,8 @@ El origen es el alcance que aprobó el autor (L1), sacado de las respuestas que 
     - verificador: `%TEMP%\tmp.rLU6lW8H0T`;
     - auditor: `%TEMP%\audit-024.Ojgp`;
     - writer de B1: `%TEMP%\oddws-b1-jvYu`.
+- **L7** (2026-11-29) El rechequeo de la tanda, sobre `2f1e770`.
+  - **El verificador:** B1 corregido. Las órdenes del bloqueante salen como en la `0.23.0`, la regla sigue preguntando en el repo protegido, tras un `cd` o un `git -C` hacia él, con `-R`, `--repo` o `GH_REPO`, con la configuración rota y con `$(gh …)` adentro; las únicas diferencias contra `d3c1b67` son las buscadas.
+  - **La auditoría:** ok final sobre `2f1e770`, con el CI en verde. Su W6, que no condiciona el ok: desde el arreglo de B1, una carpeta que el mismo comando arma con una variable, un `for` o una sustitución (`D=../db; cd $D; gh pr create`) ya no se ve, y el `gh` pasa; la pregunta del git de la Capa 2 sí lo ve, así que «como el git de la Capa 2» del commit y de L6 no es exacto. No empeora nada frente a la `0.23.0`, donde ningún `gh` preguntaba.
+  - El orquestador le planteó al autor publicar ya (A) o sumar antes la línea en los documentos (B), recomendando A. El autor: «b».
+  - **Lo que entra:** la línea en «Lo que no ve» del `gh` de `Doc/hooks.md`, y la idea I107 en el roadmap para resolver esas carpetas en el código.
