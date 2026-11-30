@@ -87,7 +87,7 @@ Comando: «gh pr merge 12 --squash»
 - **Lo que no ve:**
   - un repo nombrado en un argumento, una URL o el endpoint de `gh api`, fuera de un repo protegido (`gh repo edit o/r`);
   - un `gh` en una sustitución fuera de un repo protegido;
-  - una asignación entre comillas delante del `gh` (`GH_REPO="o/r" gh pr create`), aun en un repo protegido;
+  - una asignación entre comillas, delante del `gh` (`GH_REPO="o/r" gh pr create`, aun en un repo protegido) o entera (`export "GH_REPO=o/r"; gh pr create`, fuera de un repo protegido);
   - una carpeta que llega en una variable que el comando no define (`cd $D; gh pr create`, con `D` de antes), o que solo nombra el texto del propio `gh`;
   - un alias y una función;
   - los hijos de gentle-shell en Pi, que llegan como subagentes.

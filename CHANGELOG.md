@@ -2,6 +2,25 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.26.0
+
+**Cerrar y medir: el rescate que no pisa la medición del orquestador, los solapes que dicen lo que miden, las memorias clasificadas, un doc de un repo que no es destino de `cerrar` y el núcleo de `cerrar` con lugar para crecer.**
+
+### Lo que cambia para ti
+
+- **Un rescate posterior no borra la medición del orquestador.** Si la carpeta de una revisión ya tenía medido el costo del orquestador, un rescate que no puede medirlo (desde otra sesión, o desde Pi o Codex) lo conserva y te lo avisa, en vez de dejarlo en `null`.
+- **`writer_stop.py --solapes` dice lo que mide.** `--desde` se corta al segundo, así que la cabecera y la ventana coinciden; un mismo writer en dos sesiones sale con la sesión delante (`s1/w1`); una `--sesion` sin carpeta te avisa; y «sin datos» sale con código 1, como un solape. Si un script tuyo leía ese código, revisa este cambio.
+- **`/odd-ws:cerrar memorias` clasifica antes de elegir destino.** Un comportamiento va a una fila de la matriz, un hecho queda para la búsqueda y una decisión se queda en la memoria.
+- **Un doc de un repo no es un destino de `cerrar`.** `cerrar` gradúa solo a la instancia, y ahora lo dice en el paso 2 y en su referencia de entrega. El estudio para graduar a un repo propio está en `odd/estudios/graduar-a-un-repo-propio.md`.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no cambia ninguna plantilla que el doctor siga en tu instancia.
+
+### Detalle técnico
+
+- **`rescatar.py --costo`:** conserva el `orquestador` anterior de `costo.json` cuando la medición nueva da `null`; un valor nuevo que no es `null` sigue ganando.
+- **`--solapes`:** sale con 1 si hay solapes o «sin datos», y con 0 si no; antes salía con 0 aunque hubiera «sin datos». El aviso de una `--sesion` sin carpeta va por stderr y no cambia el código.
+- **El núcleo de `cerrar`:** los chequeos de `matriz.py` del paso 5 y sus códigos pasan a «Los dos chequeos» de `references/matriz.md`, y el núcleo queda en 13120 bytes, contra un tope de 13312.
+- **`Doc/hooks.md`:** «Lo que no ve» del `gh` suma la asignación entera entre comillas (`export "GH_REPO=o/r"; gh pr create`), que pasa fuera de un repo protegido desde la `0.25.0`.
+
 ## 0.25.0
 
 **Los guards sin sorpresas: el chequeo del recibo ve los envoltorios del commit y no cobra sin tickets, el `gh` de un repo de solo lectura pregunta cuando debe, y cada hueco de la capa por shell queda fijado con una prueba.**

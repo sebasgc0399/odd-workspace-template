@@ -23,17 +23,17 @@ El origen es el plan que aprobó el autor (L1), salido del dimensionamiento del 
   - **Decisión de diseño:** una sección en `references/entrega.md` dice que un doc de un repo no es un destino de `cerrar`, y una línea corta en la fila «Conocimiento de dominio» del paso 2 del núcleo la nombra, con los bytes que libera S5. El estudio va en `odd/estudios/graduar-a-un-repo-propio.md`.
 - **S5** (liberar bytes del núcleo de `cerrar`). «O1 necesita antes liberar bytes del núcleo de `cerrar`, que está a 1 byte del tope.»
   - **Decisión de diseño:** los chequeos de `matriz.py` del paso 5 y sus códigos pasan a `references/matriz.md`, con una frase en el núcleo; libera unos 350 bytes. O1 no entra en esta versión.
-- **S6** (la versión). El CHANGELOG de la `0.26.0`, la versión en los dos `plugin.json`, en `package.json`, el README y `Doc/`, el roadmap y `huellas.json`. Después, un verificador independiente y la auditoría. Se publica después de la `0.25.0`, con el ok del autor, el ok final del auditor y el CI en verde.
+- **S6** (la versión). El CHANGELOG de la `0.26.0`, la versión en los dos `plugin.json`, en `package.json`, el README y `Doc/`, el roadmap y `huellas.json`. Con la integración de la `0.25.0`, la línea de W1 en «Lo que no ve» de `Doc/hooks.md` y la fila de I109 ampliada (L4). Después, un verificador independiente y la auditoría. Se publica después de la `0.25.0`, con el ok del autor, el ok final del auditor y el CI en verde.
 
 ## Tareas
 
 | ID | Specs | Qué | Ruta | Estado | Commit |
 |----|-------|-----|------|--------|--------|
-| T0 | todas | Este documento, su espejo en engram y R28 en el roadmap | inline | pendiente | |
-| T1 | S1 | El rescate que no pisa | writer de la `0.26.0` (motivo: respaldo del contexto largo, el orquestador lleva la `0.25.0` en paralelo) | pendiente | |
-| T2 | S2 | Los solapes claros | el mismo writer, después de T1 | pendiente | |
-| T3 | S5, S4, S3 | El núcleo de `cerrar` con aire, el puente y las memorias, en ese orden | el mismo writer, después de T2 (un solo dueño de `plugin/skills/cerrar/**`) | pendiente | |
-| T4 | S6 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | pendiente | |
+| T0 | todas | Este documento, su espejo en engram y R28 en el roadmap | inline | hecha | `6d4ca17` |
+| T1 | S1 | El rescate que no pisa | writer de la `0.26.0` (motivo: respaldo del contexto largo, el orquestador lleva la `0.25.0` en paralelo) | hecha (L3) | `6d4ca17` y el texto en `d17795b` |
+| T2 | S2 | Los solapes claros | el mismo writer, después de T1 | hecha | `04eaa0b` |
+| T3 | S5, S4, S3 | El núcleo de `cerrar` con aire, el puente y las memorias, en ese orden | el mismo writer, después de T2 (un solo dueño de `plugin/skills/cerrar/**`) | hecha (L3) | `b5a5c89` |
+| T4 | S6 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | en curso (L5) | |
 
 ## Log
 
@@ -47,3 +47,12 @@ El origen es el plan que aprobó el autor (L1), salido del dimensionamiento del 
   - **El verificador independiente**, sobre el árbol de trabajo contra `db45f06`: S1 a S5 pasan, sin bloqueantes, y las suites en verde.
   - **Dos advertencias, corregidas:** el ejemplo «cuánto mide» de un hecho en M3 contradecía al núcleo, donde una medición es una fila `evidencia`, y salió; y cinco textos decían que en Pi y Codex `orquestador` siempre queda en `null` (la ayuda de `--costo`, `Doc/diseno.md` y `revisar/references/hosts.md`), y ahora dicen que se conserva la medición anterior si la había.
   - **El autor, sobre el orden:** «Pero la idea es publicar la 0.25.0 y 0.26.0 y luego el video». La `0.26.0` se publica después de la `0.25.0`, e I71 sale de esta versión: queda para después del video, con el que se arma.
+- **L4** (2026-11-30) La W1 del auditor de la `0.25.0`: `export "GH_REPO=o/r"; gh pr create` preguntaba en la `0.24.0` y en la `0.25.0` pasa fuera de un repo protegido, porque `GH_REPO` cuenta solo sin comillas (S4 de la R27).
+  - El orquestador recomendó ratificarla sin tocar la `0.25.0`: su CHANGELOG ya dice la regla, es la misma clase que I109 (las asignaciones entre comillas), el caso es raro y el guard de `gh` es temporal, y documentarlo en la `0.25.0` costaba otro commit y otra auditoría.
+  - El autor: «Vale».
+  - **Lo que entra en la `0.26.0`:** la línea en «Lo que no ve» del `gh` de `Doc/hooks.md`, y la fila de I109 ampliada para cubrir los dos casos de asignación entre comillas.
+- **L5** (2026-11-30) Los commits, la integración y la versión.
+  - **Los commits por unidad, de a uno:** el documento con T1 en `6d4ca17`, T2 en `04eaa0b`, T3 en `b5a5c89` (con el ejemplo «cuánto mide» ya fuera) y las advertencias del verificador en `d17795b`.
+  - **La `0.25.0` publicada** (`f8161b1`) se integró en `0707c76`, con un solo conflicto: las filas R27 y R28 del roadmap, que quedaron las dos.
+  - **La `0.26.0`:** el CHANGELOG, la versión en los dos `plugin.json`, en `package.json`, el README y `Doc/`, el roadmap (R28, I105 e I6 solo texto hechas, el parche y el estudio de I38, el lugar para O1 de I22, I71 para después del video, e I109 e I110 ampliadas con la W1 y la advertencia del auditor de la `0.25.0`), la primera mitad de F3 hecha en `costo-de-revisar`, la línea de W1 en «Lo que no ve» de `Doc/hooks.md` y `huellas.json` regenerada después del merge. Ninguna plantilla que el doctor sigue cambia.
+  - **Sigue:** la auditoría sobre la punta, el CI en los 3 sistemas y la página.

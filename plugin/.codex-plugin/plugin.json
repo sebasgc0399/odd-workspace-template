@@ -1,6 +1,6 @@
 {
   "name": "odd-ws",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "description": "Que tu agente no vuelva a cometer el mismo error: lo que le corriges se vuelve un chequeo que corre solo",
   "hooks": "./hooks/hooks.codex.json",
   "interface": { "displayName": "ODD Workspace" }
