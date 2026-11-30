@@ -702,8 +702,8 @@ def _parser():
     parser.add_argument("--costo", action="store_true",
                         help="escribe tambien costo.json en --destino, que tiene que ser %s: el modo de la carpeta, "
                              "los motivos de entrada/triaje.json, el costo de cada corrida, las lineas de entrada/*.diff, "
-                             "el costo del orquestador desde el ultimo triaje.py, leido de <sesion>.jsonl (en Pi y en Codex "
-                             "queda en null), y si las corridas corrieron en serie" % DESTINO_DE_COSTO)
+                             "el costo del orquestador desde el ultimo triaje.py, leido de <sesion>.jsonl (en Pi y en Codex no se "
+                             "mide: queda en null, o con la medicion anterior si costo.json ya tenia una), y si las corridas corrieron en serie" % DESTINO_DE_COSTO)
     parser.add_argument("--ultimo-costo", metavar="TICKET",
                         help="imprime en una linea el ultimo costo medido del ticket o, si no tiene, de la instancia; "
                              "sale con 1 si no hay ninguno")
