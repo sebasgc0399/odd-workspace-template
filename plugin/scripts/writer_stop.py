@@ -363,7 +363,10 @@ DESCRIPCION_SOLAPES = ("Con --solapes, después de un lote de writers en paralel
                        "«archivos» y «escritos_por_bash» por su ruta real. Un writer que dejó su carpeta de fotos sin archivo de estado "
                        "sale como «sin datos». Sin --solapes, writer_stop.py es el hook de cierre de los writers y lee el evento de "
                        "stdin." % convencion.ESTADO_WRITERS)
-CODIGOS_SOLAPES = "Sale con 0 si ningún archivo lo tocó más de un writer, con 1 si hay solapes y con 2 por un error de uso o de entorno."
+CODIGOS_SOLAPES = ("Sale con 0 si ningún archivo lo tocó más de un writer y ninguno sale «sin datos», con 1 si hay solapes o algún "
+                   "«sin datos», y con 2 por un error de uso o de entorno.")
+SESION_SIN_CARPETA = ("writer_stop --solapes: aviso: no hay carpeta %s/%s: el id no es el de una sesión de esta instancia, o esa "
+                      "sesión no tuvo writers.")
 
 Leido = namedtuple("Leido", "sesion agente tipo momento cuando rutas")
 
@@ -380,7 +383,8 @@ def _desde(texto):
         cuando = datetime.datetime.fromisoformat(valor)
     except ValueError:
         raise argparse.ArgumentTypeError("no es una fecha ISO 8601 (por ejemplo, 2026-11-28T14:30): %r" % texto)
-    return cuando.astimezone().replace(tzinfo=None) if cuando.tzinfo else cuando
+    local = cuando.astimezone().replace(tzinfo=None) if cuando.tzinfo else cuando
+    return local.replace(microsecond=0)
 
 
 def _sesion(texto):
@@ -481,24 +485,33 @@ def solapes_del_lote(leidos):
     return sorted(solapes, key=lambda solape: solape[0]), sin_comparar
 
 
-def _quien(leido):
-    return "%s %s, %s" % (leido.tipo, leido.agente, leido.momento)
+def _ids_repetidos(leidos, sin_datos):
+    sesiones = {}
+    for sesion, agente in [(l.sesion, l.agente) for l in leidos] + [(s, a) for s, a, _ in sin_datos]:
+        sesiones.setdefault(agente, set()).add(sesion)
+    return {agente for agente, vistas in sesiones.items() if len(vistas) > 1}
+
+
+def _quien(leido, repetidos):
+    agente = "%s/%s" % (leido.sesion, leido.agente) if leido.agente in repetidos else leido.agente
+    return "%s %s, %s" % (leido.tipo, agente, leido.momento)
 
 
 def informe(leidos, sin_datos, solapes, sin_comparar, desde):
     contados = "%d %s%s" % (len(leidos), "writer leído" if len(leidos) == 1 else "writers leídos",
                             " desde " + desde.strftime(MOMENTO) if desde is not None else "")
+    repetidos = _ids_repetidos(leidos, sin_datos)
     if solapes:
         cuantos = "1 archivo lo tocó" if len(solapes) == 1 else "%d archivos los tocó" % len(solapes)
         lineas = ["writer_stop --solapes: %s más de un writer (%s):" % (cuantos, contados)]
         for real, quienes in solapes:
             lineas.append("- " + real)
-            lineas.extend("  - " + _quien(leido) for leido in quienes)
+            lineas.extend("  - " + _quien(leido, repetidos) for leido in quienes)
     else:
         lineas = ["writer_stop --solapes: ningún archivo lo tocó más de un writer (%s)." % contados]
     if sin_comparar:
         lineas.append("Sin comparar (ruta relativa de un comando de shell, sin la carpeta donde corrió):")
-        lineas.extend("- %s: %s" % (_quien(leido), ruta) for leido, ruta in sin_comparar)
+        lineas.extend("- %s: %s" % (_quien(leido, repetidos), ruta) for leido, ruta in sin_comparar)
     if sin_datos:
         lineas.append("Sin datos (se cortaron o siguen trabajando; revisa a mano lo que tocaron):")
         lineas.extend("- %s/%s (%s)" % dato for dato in sin_datos)
@@ -524,8 +537,8 @@ def main_solapes(argv):
             pass
     p = argparse.ArgumentParser(prog="writer_stop.py", allow_abbrev=False, description=DESCRIPCION_SOLAPES, epilog=CODIGOS_SOLAPES)
     p.add_argument(SOLAPES, action="store_true", help="lista los archivos que tocó más de un writer")
-    p.add_argument("--desde", type=_desde, metavar="ISO", help="solo los writers que cerraron desde esa hora local, la misma de «momento» "
-                                                               "(por ejemplo, 2026-11-28T14:30)")
+    p.add_argument("--desde", type=_desde, metavar="ISO", help="solo los writers que cerraron desde esa hora local, la misma de «momento», "
+                                                               "al segundo (por ejemplo, 2026-11-28T14:30)")
     p.add_argument("--sesion", type=_sesion, metavar="S", help="solo la carpeta de esa sesión")
     p.add_argument("--raiz", help="raíz de la instancia (por defecto, la de la sesión)")
     try:
@@ -533,16 +546,19 @@ def main_solapes(argv):
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
     try:
-        leidos, sin_datos = leer_lote(_raiz(args.raiz), args.desde, args.sesion)
+        raiz = _raiz(args.raiz)
+        leidos, sin_datos = leer_lote(raiz, args.desde, args.sesion)
         solapes, sin_comparar = solapes_del_lote(leidos)
         print(informe(leidos, sin_datos, solapes, sin_comparar, args.desde))
+        if args.sesion is not None and not os.path.isdir(_carpeta(raiz, args.sesion)):
+            print(SESION_SIN_CARPETA % (convencion.ESTADO_WRITERS, args.sesion), file=sys.stderr)
     except ErrorDeEntorno as exc:
         print("writer_stop --solapes: %s" % exc, file=sys.stderr)
         return 2
     except Exception as exc:
         print("writer_stop --solapes: error interno (%r)" % exc, file=sys.stderr)
         return 2
-    return 1 if solapes else 0
+    return 1 if solapes or sin_datos else 0
 
 
 def main():

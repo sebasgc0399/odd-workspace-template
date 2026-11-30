@@ -1333,7 +1333,7 @@ def test_solapes_un_writer_con_fotos_y_sin_archivo_de_estado_sale_sin_datos():
         (writers / "s1" / "cortado.fotos").mkdir()
         (writers / "s2" / "otro.fotos").mkdir(parents=True)
         codigo, salida, error = solapes(inst)
-        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
         sin_datos = salida.split("\nSin datos", 1)[1] if "\nSin datos" in salida else ""
         assert "- s1/cortado (sin archivo de estado)" in sin_datos and "- s2/otro (sin archivo de estado)" in sin_datos, salida
         assert "w1" not in sin_datos, "con archivo de estado no es «sin datos», aunque queden sus fotos: %s" % salida
@@ -1364,6 +1364,60 @@ def test_solapes_un_desde_invalido_es_un_error_de_uso_y_sale_con_2():
             assert codigo == 2 and salida == "" and error, (args, codigo, salida, error)
         codigo, salida, error = solapes(base)
         assert codigo == 2 and salida == "" and "workspace.config.json" in error, (codigo, salida, error)
+
+
+def test_solapes_desde_con_fraccion_de_segundo_se_corta_al_segundo_en_la_ventana_y_en_la_cabecera():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        [a] = codigo_fuente(base, "repo/a.py")
+        sidecar(inst, "s1", "w1", [a], momento="2026-11-28T10:00:00")
+        sidecar(inst, "s1", "w2", [a], momento="2026-11-28T10:00:05")
+        codigo, salida, error = solapes(inst, "--desde", "2026-11-28T10:00:00.750")
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        assert "(2 writers leídos desde 2026-11-28T10:00:00):" in salida, salida
+        assert "\n  - writer-web w1, 2026-11-28T10:00:00\n  - writer-web w2, 2026-11-28T10:00:05" in salida, salida
+
+
+def test_solapes_el_mismo_id_en_dos_sesiones_sale_con_su_sesion_y_el_id_unico_sin_ella():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        [a] = codigo_fuente(base, "repo/a.py")
+        sidecar(inst, "s1", "w1", [a], momento="2026-11-28T10:00:00")
+        sidecar(inst, "s2", "w1", [a], momento="2026-11-28T10:05:00", writer="writer-sql")
+        sidecar(inst, "s2", "w2", escritos=["src/a.py"], momento="2026-11-28T10:06:00")
+        sidecar(inst, "s2", "w3", escritos=["src/b.py"], momento="2026-11-28T10:07:00")
+        (inst / convencion.ESTADO_WRITERS / "s3" / "w3.fotos").mkdir(parents=True)
+        codigo, salida, error = solapes(inst)
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        assert "\n  - writer-web s1/w1, 2026-11-28T10:00:00\n  - writer-sql s2/w1, 2026-11-28T10:05:00\n" in salida, salida
+        assert "\n- writer-web w2, 2026-11-28T10:06:00: src/a.py\n" in salida, "un id de una sola sesión sale como antes: %s" % salida
+        assert "\n- writer-web s2/w3, 2026-11-28T10:07:00: src/b.py\n" in salida, "un id que también sale «sin datos»: %s" % salida
+        assert salida.endswith("\n- s3/w3 (sin archivo de estado)\n"), salida
+
+
+def test_solapes_una_sesion_sin_carpeta_lo_avisa_sin_ser_un_error():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        [a] = codigo_fuente(base, "repo/a.py")
+        sidecar(inst, "s1", "w1", [a])
+        codigo, salida, error = solapes(inst, "--sesion", "s9")
+        assert (codigo, salida) == (0, "writer_stop --solapes: ningún archivo lo tocó más de un writer (0 writers leídos).\n"), (
+            codigo, salida, error)
+        assert error == ("writer_stop --solapes: aviso: no hay carpeta .claude/estado/writers/s9: el id no es el de una sesión de "
+                         "esta instancia, o esa sesión no tuvo writers.\n"), repr(error)
+
+
+def test_solapes_sin_datos_sale_con_1_aunque_no_haya_solapes():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        [a] = codigo_fuente(base, "repo/a.py")
+        sidecar(inst, "s1", "w1", [a])
+        (inst / convencion.ESTADO_WRITERS / "s1" / "roto.json").write_text("{", encoding="utf-8")
+        codigo, salida, error = solapes(inst)
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        assert salida == ("writer_stop --solapes: ningún archivo lo tocó más de un writer (1 writer leído).\n"
+                          "Sin datos (se cortaron o siguen trabajando; revisa a mano lo que tocaron):\n"
+                          "- s1/roto (archivo de estado ilegible)\n"), salida
 
 
 def test_solapes_el_modo_hook_sigue_leyendo_stdin_con_su_salida_de_antes():
