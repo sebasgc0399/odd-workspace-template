@@ -19,14 +19,17 @@ El origen es la revisión externa del 2026-12-01 ([linea-base-y-ancla](../estudi
 
 | ID | Specs | Qué | Ruta | Estado | Commit |
 |----|-------|-----|------|--------|--------|
-| T0 | todas | Este documento, su espejo en engram y R29 a R32 en el roadmap | inline | en curso | |
-| T1 | S1 | La política de huecos del guard | inline | pendiente | |
-| T2 | S4 | El porqué de lo que no es chequeo | inline | pendiente | |
+| T0 | todas | Este documento, su espejo en engram y R29 a R32 en el roadmap | inline | hecha | `57ceb47` |
+| T1 | S1 | La política de huecos del guard | inline | hecha (L2) | el commit de T1, T2 y T5 |
+| T2 | S4 | El porqué de lo que no es chequeo | inline | hecha (L3) | el commit de T1, T2 y T5 |
 | T3 | S2 | La regla que declara su ayudante | inline; verificador delegado (alto riesgo: la calibración) | pendiente | |
 | T4 | S3 | El contador de disparos | inline | pendiente | |
-| T5 | S5 | El diagnóstico de las filas `skill` | investigación delegada (lee el legado de la instancia, solo lectura) | en curso | |
+| T5 | S5 | El diagnóstico de las filas `skill` | investigación delegada (lee el legado de la instancia, solo lectura) | hecha (L4) | el commit de T1, T2 y T5 |
 | T6 | S6 | El CHANGELOG, la versión, el verificador y la auditoría | docs inline; verificador delegado | pendiente | |
 
 ## Log
 
 - **L1** (2026-12-03) El autor aprobó el orden R29 a R32 y la publicación en loop: «Si me parece bien  que publique cada versión sola cuando el Auditor dé el ok y el CI esté verde / Tienes tambien mi ok para publicar / asi que yo me ire a mi casa asi que te dejare con libertad».
+- **L2** (2026-12-03) T1: la política va como un punto debajo del modelo de amenaza del guard de comandos, en `Doc/diseno.md`, con las tres condiciones de la fila y el costo de cerrar (B4 y B5 de la `0.25.0`). R30 la aplica a I109 e I110. Ruta de los commits: el pre-commit tarda unos 40 minutos en Windows, así que T1, T2 y T5, que son chicas y no tocan nada de alto riesgo, van en un commit. I112 va solo, como pide la fila.
+- **L3** (2026-12-03) T2, **decisión de diseño:** el prefijo `(a)` a `(e)` se lee como `reemplazada por`: solo al comienzo del `motivo`, sin distinguir mayúsculas, y seguido de un espacio, un signo o el final (`(d)escartada` no cuenta). `--destinos` da una `FALLA` si la marca está en una fila `chequeo`, que es una contradicción, igual que `reemplazada por` en una fila que no es `descarte`. No se exige en las otras filas: las matrices que ya existen no la tienen, y exigirla rompería todas las instancias. RED: `test_el_porque_de_lo_que_no_es_chequeo_en_una_fila_chequeo_falla` falló (salía 0); la prueba de lo que no cambia pasaba antes y pasa después. `matriz.tests.py` 74/74 y `memorias.tests.py` 43/43.
+- **L4** (2026-12-03) T5: el diagnóstico lo hizo un trabajador delegado, de solo lectura sobre los tres repos de la instancia. El detalle queda en la instancia y el agregado en §9 de `linea-base-y-ancla.md`. Domina (a) más (e) (18 de 30), pero (c) son 8 de las 10 filas deterministas. Revisión del orquestador: los 30 casos del archivo privado suman 11, 2, 8, 2 y 7, y el control positivo de una fila (c) se repitió y encontró la misma línea. Lo que sigue (I116 e I117, I121 o I120) pasa a «Esperando» con la decisión del autor, y R30 sigue en la cola.

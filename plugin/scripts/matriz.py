@@ -25,6 +25,7 @@ SEVERIDADES = ("CRITICAL", "WARNING", "SUGGESTION")
 RE_MEMORIA = re.compile(r"memoria:([\w.\-]+)")
 RE_RANGO = re.compile(r"([^@:\\\s]+)(?:@([0-9a-f]{7,40}))?:([0-9]+)-([0-9]+)")
 RE_REEMPLAZO = re.compile(r"\s*reemplazada\s+por\b\s*([^\s,;.:()]*)", re.IGNORECASE)
+RE_PORQUE = re.compile(r"\s*\(([a-e])\)(?![^\s,;.:])", re.IGNORECASE)
 RE_FORMA_ID = re.compile(r"[A-Z][A-Z0-9]*-[0-9]{2,}")
 
 
@@ -301,6 +302,17 @@ def reemplazo_de(motivo):
     return None if m is None else m.group(1)
 
 
+def porque_de(motivo):
+    m = RE_PORQUE.match(motivo)
+    return None if m is None else m.group(1).lower()
+
+
+def verificar_porques(filas, capa):
+    return ["FALLA %s: el motivo empieza con '(%s)', el porque de una fila que no es chequeo, pero su destino es chequeo"
+            % (f["id"], porque_de(f["motivo"])) for f in filas
+            if f["capa"] == capa and f["destino"] == "chequeo" and porque_de(f["motivo"]) is not None]
+
+
 def verificar_reemplazos(filas, capa):
     por_id = {f["id"]: f for f in filas}
     fallas = []
@@ -372,7 +384,7 @@ def _reportar(filas, errores, archivos, capa, modo, paquete=None, prefijo=""):
         verificar = verificar_destinos if modo == "destinos" else verificar_severidad
         fallas, pendientes = verificar(filas, capa, archivos(), paquete)
         if modo == "destinos":
-            fallas += verificar_reemplazos(filas, capa)
+            fallas += verificar_reemplazos(filas, capa) + verificar_porques(filas, capa)
     filas = [f for f in filas if f["capa"] == capa]
     for n, msg in errores:
         print("%sESQUEMA fila %d: %s" % (prefijo, n, msg))

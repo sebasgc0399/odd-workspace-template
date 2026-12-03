@@ -849,6 +849,24 @@ def test_reemplazo_por_una_regla_viva_de_la_misma_capa_pasa():
         assert resultado == (0, ["RESUMEN destinos: filas=2 esquema=0 fallas=0 pendientes=0"], ""), (motivo, resultado)
 
 
+def test_el_porque_de_lo_que_no_es_chequeo_en_una_fila_chequeo_falla():
+    for motivo, letra in (("(d) podria ser chequeo", "d"), ("  (B): sin AST es caro", "b")):
+        codigo, ls, err = correr_matriz([fila("SQL-01", destino="chequeo", motivo=motivo)], {H_SQL: "SQL-01\n"})
+        assert (codigo, err) == (1, ""), (motivo, codigo, err)
+        assert ls == ["FALLA SQL-01: el motivo empieza con '(%s)', el porque de una fila que no es chequeo, "
+                      "pero su destino es chequeo" % letra,
+                      "RESUMEN destinos: filas=1 esquema=0 fallas=1 pendientes=0"], (motivo, ls)
+
+
+def test_el_porque_de_lo_que_no_es_chequeo_pasa_fuera_de_una_fila_chequeo_o_lejos_del_comienzo():
+    casos = [("skill", "(%s) molde del caso de uso" % letra, {P_SQL: "SQL-01\n"}) for letra in "abcde"]
+    casos += [("chequeo", motivo, {H_SQL: "SQL-01\n"})
+              for motivo in ("ver la nota (d) del ticket", "(f) no es una categoria", "(d)escartada la otra forma")]
+    for destino, motivo, archivos in casos:
+        resultado = correr_matriz([fila("SQL-01", destino=destino, motivo=motivo)], archivos)
+        assert resultado == (0, ["RESUMEN destinos: filas=1 esquema=0 fallas=0 pendientes=0"], ""), (destino, motivo, resultado)
+
+
 def test_reemplazo_por_un_id_que_no_esta_en_la_matriz_falla():
     for objetivo in ("SQL-09", "ALF-01"):
         codigo, ls, err = correr_matriz([fila("SQL-01", motivo="reemplazada por %s" % objetivo)])

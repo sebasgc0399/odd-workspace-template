@@ -135,6 +135,32 @@ el filtro a una vista vieja cambia lo que devuelve y puede romper a sus consumid
 
 ## 8. Lo que decide el autor
 
-- El orden de R29 (I111 a I115), que salió de la revisión.
-- Si se construyen I116 e I117, que depende del diagnóstico.
+- El orden de R29 (I111 a I115), que salió de la revisión. Lo aprobó el 2026-12-03, con R30 a R32 detrás.
+- Si se construyen I116 e I117, que depende del diagnóstico (§9).
 - El nombre del repo y un README en inglés (I123).
+
+## 9. El resultado del diagnóstico (2026-12-03)
+
+Treinta filas `skill` de la instancia, con la semilla `20261203`: las filas ordenadas por `id` y `random.Random(20261203).sample(filas, 30)`. Se midieron contra el commit vigente de los tres repos de la instancia, solo con lecturas de git. El detalle fila por fila, con cada comando, queda en la instancia.
+
+| Categoría | Filas | % | IC 95 % (Wilson) |
+|---|---|---|---|
+| (a) | 11 | 37 | 22 a 55 |
+| (b) | 2 | 7 | 2 a 21 |
+| (c) | 8 | 27 | 14 a 44 |
+| (d) | 2 | 7 | 2 a 21 |
+| (e) | 7 | 23 | 12 a 41 |
+| sin medir | 0 | | |
+
+- **Domina (a) más (e):** 18 de 30, el 60 % (de 42 a 75 %). Por la tabla de §3, lo que cambia es cómo lo cuenta la presentación (I120).
+- **Pero (c) no es marginal.** De las 10 filas deterministas, 8 tienen casos que no cumplen en el legado: convertir una fila `skill` en `chequeo` casi siempre va a pedir la línea base. Dos de esas 8 son reglas de posición en el diff, como «lo nuevo va al final»: sus casos están en la historia de altas y no en el código de hoy, así que `--calibrar`, que pasa todo como nuevo, las dejaría sin aciertos en vez de frenarlas. Sin ellas, (c) baja a 6, el 20 %.
+- **El margen:** con treinta filas, unos 18 puntos al 95 %. (a) sola y (c) no se separan.
+- **Los controles positivos:** los 10 pasaron. Dos primeros intentos fallaron y se corrigieron antes de contar. Un `git grep` sin `-i` no veía un identificador de T-SQL escrito con otras mayúsculas. Y un incidente de origen que nunca se commiteó se reemplazó por una mutación en memoria de un hermano real que cumple. Un regex demasiado ancho daba 19 falsos positivos, y se acotó antes de contar.
+- **Ejemplos, en genérico:**
+  - (a): partir un view-model que comparten dos pantallas cuando dejan de depender entre sí, o quitar de una consulta un filtro que el flujo ya garantiza.
+  - (b): la forma de cada acción de un controlador HTTP en C#, que pide los límites del método, o el orden de las llamadas sobre un objeto en Java, que pide el tipo del receptor.
+  - (c): las comprobaciones de existencia con `EXISTS (SELECT TOP(1) 1 …)` en T-SQL (19 archivos no cumplen), un conjunto fijo de códigos de error (32) y las propiedades de los modelos en camelCase en C# (51).
+  - (d): la variable de resultado declarada sin valor inicial en T-SQL (0 de 79), y las vistas declaradas con su tipo concreto en Android (0 de 369).
+  - (e): notas para el revisor sobre lo que no debe reportar, un molde para registrar dependencias y cómo renombrar una clave de configuración ya desplegada.
+
+**Lo que sigue lo decide el autor (§8).** Leída al pie de la letra, la tabla de §3 sube I120. El peso de (c) entre las deterministas dice otra cosa: si algún día se gradúan filas `skill` a `chequeo`, la línea base (I116, I117) va a hacer falta. Las dos filas (d) son los candidatos directos a chequeo.
