@@ -44,8 +44,8 @@ AYUDA_PYTHON_WINDOWS = ("Instala Python con el Python install manager de python.
 SUFIJO_WINDOWS = " (commandWindows)"
 AYUDA_PYTHON3 = "Instala Python 3 (3.7 o más) y deja python3 en el PATH."
 SONDA_PYTHON = "import sys; print('Python %d.%d.%d' % sys.version_info[:3])"
-SONDA_SCRIPTDOM = ("import sys; sys.path.insert(0, sys.argv[1]); from odd_ws import tsql; "
-                   "m = tsql.estado_del_helper(); print('ok' if m is None else m)")
+SONDA_SCRIPTDOM = ("import sys; sys.stdout.reconfigure(encoding='utf-8'); sys.path.insert(0, sys.argv[1]); "
+                   "from odd_ws import tsql; m = tsql.estado_del_helper(); print('ok' if m is None else m)")
 AYUDA_SCRIPTDOM = ("ScriptDom corre en Windows, con Windows PowerShell y la DLL que instalan SQL Server Management Studio 22 o "
                    "Visual Studio con sus herramientas de SQL. Fuera de Windows, las reglas que lo piden no revisan nada.")
 PYTHON_MINIMO = (3, 7, 0)

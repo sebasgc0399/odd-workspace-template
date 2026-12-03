@@ -680,6 +680,21 @@ def test_scriptdom_ok_si_corre_y_falta_si_una_regla_lo_pide_y_no_corre():
         assert r.estado == "FALTA" and "la sonda no arrancó" in r.detalle, r
 
 
+def test_la_sonda_de_scriptdom_trae_el_motivo_con_sus_tildes_sin_pythonutf8():
+    with Escenario() as e:
+        copia = e.base / "scripts" / "odd_ws"
+        shutil.copytree(Path(d().__file__).resolve().parent / "odd_ws", copia, ignore=shutil.ignore_patterns("__pycache__"))
+        (copia / "scriptdom.ps1").write_text("exit 4\n", encoding="utf-8")
+        previo = {clave: os.environ.pop(clave, None) for clave in ("PYTHONUTF8", "PYTHONIOENCODING")}
+        try:
+            codigo, salida = d().Contexto(e.base).ejecutar([sys.executable, "-c", d().SONDA_SCRIPTDOM, str(copia.parent)])
+        finally:
+            os.environ.update({clave: valor for clave, valor in previo.items() if valor is not None})
+        linea = salida.splitlines()[0] if salida else ""
+        assert codigo == 0 and linea in ("el helper salió con 4 y sin resultado",
+                                         "no hay Windows PowerShell (powershell.exe), y ScriptDom corre con él"), (codigo, salida)
+
+
 def test_scriptdom_avisa_si_el_registro_de_calibracion_esta_roto():
     with Escenario() as e:
         raiz = e.instancia()
