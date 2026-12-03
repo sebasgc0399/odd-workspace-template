@@ -84,6 +84,49 @@ def test_un_bloqueo_con_un_id_que_no_es_texto_avisa_con_su_motivo_y_no_calla_el_
         assert resultado["modo"] == "aviso" and resultado[m().CLAVE]["motivo"] == m().ID_INVALIDO, (nombre, resultado)
 
 
+def registro_valido(regla):
+    return {"version": 1, "capas": {"sql": {"SQL-01": regla}}}
+
+
+def test_el_registro_acepta_el_ayudante_que_declara_una_regla_y_sin_el_sigue_igual():
+    assert m().validar(registro_valido(entrada())).capas["sql"]["SQL-01"] == entrada()
+    con = dict(entrada(), requiere=["scriptdom"])
+    assert m().validar(registro_valido(con)).capas["sql"]["SQL-01"]["requiere"] == ["scriptdom"]
+
+
+def test_el_registro_rechaza_un_ayudante_que_no_conoce_o_mal_escrito():
+    for valor in ("scriptdom", [], ["otro"], ["scriptdom", "scriptdom"], [1], None):
+        try:
+            m().validar(registro_valido(dict(entrada(), requiere=valor)))
+        except m().RegistroRoto as error:
+            assert "capas.sql.SQL-01.requiere" in str(error), (valor, error)
+        else:
+            raise AssertionError("aceptó requiere=%r" % (valor,))
+
+
+def test_requeridos_lee_el_ayudante_de_cada_regla_y_rechaza_uno_mal_escrito():
+    modulo = types.SimpleNamespace(REGLAS=(types.SimpleNamespace(id="SQL-01", requiere=("scriptdom",)),
+                                           types.SimpleNamespace(id="SQL-02", requiere=()),
+                                           types.SimpleNamespace(id="SQL-03")))
+    assert m().requeridos(modulo) == {"SQL-01": ("scriptdom",)}
+    for valor in ("scriptdom", ("otro",), ("scriptdom", "scriptdom"), [None]):
+        malo = types.SimpleNamespace(REGLAS=(types.SimpleNamespace(id="SQL-01", requiere=valor),))
+        try:
+            m().requeridos(malo)
+        except ValueError as error:
+            assert "SQL-01" in str(error) and "requiere" in str(error), (valor, error)
+        else:
+            raise AssertionError("aceptó requiere=%r" % (valor,))
+
+
+def test_que_requieren_junta_las_reglas_de_las_capas_y_de_los_paquetes():
+    con = dict(entrada(), requiere=["scriptdom"])
+    calibradas = m().Calibradas({"sql": {"SQL-02": con, "SQL-01": entrada()}, "web": {"WEB-01": con}},
+                                {"sql": {"alfa": {"ALF-01": con, "ALF-02": entrada()}}})
+    assert m().que_requieren(calibradas, "scriptdom") == ["ALF-01", "SQL-02", "WEB-01"]
+    assert m().que_requieren(m().Calibradas({}, {}), "scriptdom") == []
+
+
 def test_la_ruta_del_registro_es_relativa_y_versionable():
     assert m().RUTA == ".claude/registro/calibracion.json"
     assert not m().RUTA.startswith("/") and "\\" not in m().RUTA and ":" not in m().RUTA

@@ -638,6 +638,58 @@ def test_fuera_de_una_instancia_no_hay_items_de_agentes():
         assert not [i for i in ids if i.startswith("agentes")], ids
 
 
+def poner_calibracion(raiz, reglas):
+    entrada = {"huella": "sha256:" + "a" * 64, "atrapa_su_sembrado": True, "aciertos": 0, "aciertos_en_bloqueo": 0,
+               "archivos_del_corpus": 1, "corpus": {"repo": None, "commit": None, "ruta": "db"}, "fecha": "2026-12-03"}
+    capas = {"sql": {id_: dict(entrada, **({"requiere": requiere} if requiere else {})) for id_, requiere in reglas.items()}}
+    poner(raiz, ".claude/registro/calibracion.json", json.dumps({"version": 1, "capas": capas}))
+
+
+def sonda_scriptdom(ctx):
+    return [args for args in ctx.llamadas if args[1:3] == ("-c", d().SONDA_SCRIPTDOM)]
+
+
+def test_scriptdom_no_aplica_si_ninguna_regla_calibrada_lo_pide_y_no_lo_prueba():
+    with Escenario() as e:
+        raiz = e.instancia()
+        ctx = Falso(e.base, cwd=raiz)
+        r = por_id(ctx)["scriptdom"]
+        assert r.estado == "NO APLICA" and "ninguna regla" in r.detalle, r
+        poner_calibracion(raiz, {"SQL-01": None})
+        assert por_id(ctx)["scriptdom"].estado == "NO APLICA"
+        assert sonda_scriptdom(ctx) == [], ctx.llamadas
+    with Escenario() as e:
+        assert "scriptdom" not in por_id(Falso(e.base)), "fuera de una instancia no sale"
+
+
+def test_scriptdom_ok_si_corre_y_falta_si_una_regla_lo_pide_y_no_corre():
+    with Escenario() as e:
+        raiz = e.instancia()
+        poner_calibracion(raiz, {"SQL-01": ["scriptdom"], "SQL-02": None, "SQL-03": ["scriptdom"]})
+        clave = (PYTHON_REAL, "-c", d().SONDA_SCRIPTDOM)
+        ctx = Falso(e.base, cwd=raiz, respuestas={clave: (0, "ok\n")})
+        r = por_id(ctx)["scriptdom"]
+        assert r.estado == "OK" and "SQL-01, SQL-03" in r.detalle, r
+        assert sonda_scriptdom(ctx)[0][3] == str(Path(d().__file__).resolve().parent), sonda_scriptdom(ctx)
+        ctx = Falso(e.base, cwd=raiz, respuestas={clave: (0, "sin_dll: no se encontro ScriptDom\n")})
+        r = por_id(ctx)["scriptdom"]
+        assert r.estado == "FALTA" and "SQL-01, SQL-03" in r.detalle and "sin_dll: no se encontro ScriptDom" in r.detalle, r
+        assert r.ayuda == d().AYUDA_SCRIPTDOM, r
+        ctx = Falso(e.base, cwd=raiz)
+        r = por_id(ctx)["scriptdom"]
+        assert r.estado == "FALTA" and "la sonda no arrancó" in r.detalle, r
+
+
+def test_scriptdom_avisa_si_el_registro_de_calibracion_esta_roto():
+    with Escenario() as e:
+        raiz = e.instancia()
+        poner(raiz, ".claude/registro/calibracion.json", "{no es json")
+        ctx = Falso(e.base, cwd=raiz)
+        r = por_id(ctx)["scriptdom"]
+        assert r.estado == "AVISO" and ".claude/registro/calibracion.json" in r.detalle, r
+        assert sonda_scriptdom(ctx) == [], ctx.llamadas
+
+
 def test_instancia_sin_agentes_los_items_de_agentes_no_aplican():
     with Escenario() as e:
         raiz = e.instancia()
@@ -1245,7 +1297,7 @@ def test_leer_version():
 NUEVOS = ("config", "instancia-hooks", "instancia-eol", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos", "hooks-fallas",
           "plantillas", "desviaciones", "carga-entera")
 CLAVE_PLUGIN = "odd-ws@odd-workspace-template"
-ANTES_EN_INSTANCIA = ["repo-hooks", "lista-negra", "plugin-root", "writer-sql", "writer-sin-capa", "paquetes", "agentes-skills", "agentes-hooks",
+ANTES_EN_INSTANCIA = ["repo-hooks", "lista-negra", "plugin-root", "writer-sql", "writer-sin-capa", "paquetes", "scriptdom", "agentes-skills", "agentes-hooks",
                       "python", "git-credenciales", "claude", "marketplace", "gentle-ai", "rdd", "telemetria", "engram", "jq"]
 
 
@@ -1301,7 +1353,7 @@ RESUMEN = re.compile(r"\d+ FALTA, \d+ AVISO")
 DE_LA_MAQUINA = ["plugin-root", "python", "git-credenciales", "claude", "marketplace", "gentle-ai", "rdd", "telemetria", "engram", "jq"]
 DE_LA_INSTANCIA = ["config", "instancia-hooks", "instancia-eol", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos", "hooks-fallas",
                    "plantillas", "desviaciones", "carga-entera", "writer-sql", "writer-sin-capa",
-                   "paquetes", "agentes-skills", "agentes-hooks"]
+                   "paquetes", "scriptdom", "agentes-skills", "agentes-hooks"]
 
 
 def grupos_del_doctor(salida):

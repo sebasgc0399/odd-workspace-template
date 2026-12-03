@@ -31,7 +31,7 @@ Se desarrolla en Windows, y las suites corren también en Linux y macOS (ver [D�
 | Python 3.7 o más, invocable como `python3` | Todos los hooks y scripts del plugin; el doctor necesita 3.11 o más para leer la config de Codex | Sí |
 | Git | Los repos y los worktrees. En Windows, Git for Windows: su `sh` corre los hooks de git | Sí |
 | Un `credential.helper` de git | Empujar a GitHub (en Windows, Git Credential Manager) | Solo para empujar |
-| PowerShell | El análisis AST de la biblioteca T-SQL (ScriptDom). Sin él, esos chequeos no encuentran nada | Solo con una capa SQL |
+| PowerShell | El análisis AST de la biblioteca T-SQL (ScriptDom). Sin él, esos chequeos no encuentran nada, y el doctor lo marca en `scriptdom` si una regla calibrada lo pide | Solo con una capa SQL |
 | gentle-ai ≥ 4.2.0, engram ≥ 3.5.0 y jq | El entorno del mantenedor. Ningún hook los necesita: el doctor los consulta, lee el RDD de cada repo de la config sin tocarlo y, con tu sí, apaga la revisión nativa de gentle-ai (`rdd`) solo en el clon de la instancia | No |
 
 > **`python3` en Windows.** Lo crean el Python install manager de python.org y la Microsoft Store. El instalador clásico, winget y choco no lo crean, y entonces `python3` cae en el alias de la Store, que no corre: los hooks no arrancan. `/odd-ws:doctor` lo marca como FALTA en el ítem `python`, con el arreglo. En Windows, los hooks de Codex y los de Pi lanzan `python`, así que con `codex` o `pi` declarado el doctor revisa también ese. Si en Windows usas solo Codex o Pi, los comandos de esta guía y de las skills van con `python` en lugar de `python3`.

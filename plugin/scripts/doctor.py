@@ -13,6 +13,7 @@ from pathlib import Path
 import config_loader
 import plantilla_writer
 import verificar_capa
+from odd_ws import calibracion
 from odd_ws import capas as convencion
 from odd_ws import desviaciones
 from odd_ws import entregas
@@ -43,6 +44,10 @@ AYUDA_PYTHON_WINDOWS = ("Instala Python con el Python install manager de python.
 SUFIJO_WINDOWS = " (commandWindows)"
 AYUDA_PYTHON3 = "Instala Python 3 (3.7 o más) y deja python3 en el PATH."
 SONDA_PYTHON = "import sys; print('Python %d.%d.%d' % sys.version_info[:3])"
+SONDA_SCRIPTDOM = ("import sys; sys.path.insert(0, sys.argv[1]); from odd_ws import tsql; "
+                   "m = tsql.estado_del_helper(); print('ok' if m is None else m)")
+AYUDA_SCRIPTDOM = ("ScriptDom corre en Windows, con Windows PowerShell y la DLL que instalan SQL Server Management Studio 22 o "
+                   "Visual Studio con sus herramientas de SQL. Fuera de Windows, las reglas que lo piden no revisan nada.")
 PYTHON_MINIMO = (3, 7, 0)
 AYUDA_CREDENCIALES = "Instala Git for Windows con Git Credential Manager, o corre git config --global credential.helper manager."
 AYUDA_GENTLE = "Instala o actualiza gentle-ai (en Windows: go install github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@latest) y corre sync con Claude Code cerrado."
@@ -657,6 +662,28 @@ def chequear_paquetes_de(raiz):
     return resultado(id, OK, f"{cuantos} en {paquetes.LOCK}, cada uno con su carpeta, su huella y un prefijo propio")
 
 
+def chequear_scriptdom(ctx):
+    raiz = raiz_de_instancia(ctx)
+    return [] if raiz is None else [chequear_scriptdom_de(ctx, raiz)]
+
+
+def chequear_scriptdom_de(ctx, raiz):
+    id = "scriptdom"
+    try:
+        reglas = calibracion.que_requieren(calibracion.cargar(raiz), "scriptdom")
+    except calibracion.RegistroRoto as error:
+        return resultado(id, AVISO, f"no se sabe qué reglas lo piden: {calibracion.RUTA}: {error}")
+    if not reglas:
+        return resultado(id, NO_APLICA, "ninguna regla calibrada lo pide (requiere=(\"scriptdom\",) en REGLAS)")
+    codigo, salida = ctx.ejecutar([ctx.ejecutable, "-c", SONDA_SCRIPTDOM, str(Path(__file__).resolve().parent)])
+    linea, lista = primera_linea(salida), ", ".join(reglas)
+    if codigo == 0 and linea == "ok":
+        return resultado(id, OK, f"corre, y lo piden {lista}")
+    motivo = "la sonda no arrancó" if codigo is None else linea or f"la sonda salió con {codigo}"
+    return resultado(id, FALTA, f"{lista} lo piden y aquí no corre ({motivo}): en esta máquina esas reglas no revisan nada",
+                     None, AYUDA_SCRIPTDOM)
+
+
 def leer_texto(ruta):
     try:
         return ruta.read_text(encoding="utf-8-sig")
@@ -1029,6 +1056,7 @@ def diagnosticar(ctx):
         *chequear_carga_entera(ctx),
         *chequear_writers(ctx),
         *chequear_paquetes(ctx),
+        *chequear_scriptdom(ctx),
         *chequear_agentes(ctx, versiones),
         chequear_python(ctx),
         chequear_credenciales(ctx),

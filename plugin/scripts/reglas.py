@@ -233,9 +233,13 @@ def _calibrar_paquete(raiz, paquete, capa, carpeta, archivos, detalle, extension
     except FALLAS_DE_UN_PAQUETE as exc:
         return None, ["no se pudo cargar %s: %s: %s" % (relativa, type(exc).__name__, exc)]
     sembrados = calibracion.sembrados(fresco)
+    try:
+        requeridos = calibracion.requeridos(fresco)
+    except FALLAS_DE_UN_PAQUETE as exc:
+        return None, ["REGLAS: %s" % exc]
     atrapa = {id_: sembrados.get(id_) is not None
               and _atrapa(fresco, id_, sembrados[id_], capa, carpeta, extension, errores, FALLAS_DE_UN_PAQUETE) for id_ in ids}
-    return (paquete.nombre, paquete.huella, ids, sembrados, atrapa, por_regla), errores
+    return (paquete.nombre, paquete.huella, ids, sembrados, atrapa, por_regla, requeridos), errores
 
 
 def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guardado, detalle):
@@ -251,11 +255,15 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
         except Exception as exc:
             return _no_se_guarda(["no se pudo cargar %s: %s: %s" % (ruta_modulo, type(exc).__name__, exc)])
         sembrados = calibracion.sembrados(modulo)
+        try:
+            requeridos = calibracion.requeridos(modulo)
+        except Exception as exc:
+            return _no_se_guarda(["REGLAS: %s" % exc])
         atrapa = {id_: sembrados.get(id_) is not None
                   and _atrapa(modulo, id_, sembrados[id_], capa, carpeta, guardado.extension, errores) for id_ in ids}
         if errores:
             return _no_se_guarda(errores)
-        calibradas.append((None, calibracion.huella_del_archivo(ruta_modulo), ids, sembrados, atrapa, por_regla))
+        calibradas.append((None, calibracion.huella_del_archivo(ruta_modulo), ids, sembrados, atrapa, por_regla, requeridos))
     for paquete in guardado.paquetes:
         calibrada, propios = _calibrar_paquete(guardado.raiz, paquete, capa, carpeta, archivos, detalle, guardado.extension)
         errores += ["paquete %s: %s" % (paquete.nombre, error) for error in propios]
@@ -268,9 +276,10 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
     capas.pop(capa, None)
     de_paquetes[capa] = {}
     veredictos = []
-    for nombre, huella, ids_, sembrados, atrapa, por_regla_ in calibradas:
+    for nombre, huella, ids_, sembrados, atrapa, por_regla_, requeridos in calibradas:
         reglas = {id_: dict(comun, huella=huella, atrapa_su_sembrado=atrapa[id_], aciertos=len(por_regla_[id_]),
-                            aciertos_en_bloqueo=sum(1 for acierto in por_regla_[id_] if acierto[3] == "bloqueo")) for id_ in ids_}
+                            aciertos_en_bloqueo=sum(1 for acierto in por_regla_[id_] if acierto[3] == "bloqueo"),
+                            **({"requiere": list(requeridos[id_])} if id_ in requeridos else {})) for id_ in ids_}
         if nombre is None:
             capas[capa] = reglas
         else:

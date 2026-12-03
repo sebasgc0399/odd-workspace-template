@@ -392,6 +392,34 @@ def test_analizar_un_helper_vencido_no_se_relanza_para_el_mismo_contenido():
         assert len(espia.llamadas) == 2, len(espia.llamadas)
 
 
+def test_estado_del_helper_es_none_si_el_helper_corre():
+    with helper_falso(Espia()) as espia:
+        assert m().estado_del_helper() is None
+        assert len(espia.llamadas) == 1 and len(espia.llamadas[0]["rutas"]) == 1, espia.llamadas
+        assert not espia.llamadas[0]["tmp"].exists(), "la carpeta temporal se borra"
+
+
+def test_estado_del_helper_dice_por_que_no_corre_y_no_lo_deja_roto():
+    casos = {
+        "sin dll": (Espia(codigo=3, crudo=b'{"ok":false,"error":"sin_dll","detalle":"no se encontro ScriptDom"}'),
+                    "sin_dll: no se encontro ScriptDom"),
+        "sin salida": (Espia(codigo=4, sin_salida=True), "el helper salió con 4 y sin resultado"),
+        "vencido": (Espia(excepcion=subprocess.TimeoutExpired("x", 1)), "el helper no respondió en 20 s"),
+        "no arranca": (Espia(excepcion=OSError("no arranca")), "el helper no arrancó: no arranca"),
+    }
+    with temporal() as raiz:
+        for nombre, (espia, esperado) in casos.items():
+            with helper_falso(espia):
+                assert m().estado_del_helper() == esperado, nombre
+                sano = Espia()
+                m().subprocess.run = sano
+                assert m().analizar(ctx_de(raiz, "a.sql", "SELECT 1\n"))[1] is None, nombre
+    with helper_falso(Espia()) as espia:
+        m().shutil.which = lambda nombre: None
+        assert m().estado_del_helper() == "no hay Windows PowerShell (powershell.exe), y ScriptDom corre con él"
+        assert espia.llamadas == []
+
+
 def test_analizar_con_el_helper_ausente_es_sin_helper():
     with temporal() as raiz, helper_falso(Espia()) as espia:
         previo = m().RUTA_HELPER

@@ -152,6 +152,43 @@ def _entrada_valida(entrada):
     return entrada if isinstance(entrada, dict) and "error" not in entrada else None
 
 
+def _comando(ps, lista, salida):
+    return [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(RUTA_HELPER), "-Lista", lista, "-Salida", salida]
+
+
+def estado_del_helper(timeout=TOPE_HELPER):
+    if not RUTA_HELPER.exists():
+        return "falta %s junto a tsql.py" % RUTA_HELPER.name
+    ps = shutil.which("powershell.exe") or shutil.which("powershell")
+    if not ps:
+        return "no hay Windows PowerShell (powershell.exe), y ScriptDom corre con él"
+    tmp = None
+    try:
+        tmp = tempfile.mkdtemp(prefix="tsql-scriptdom-")
+        sql, lista, salida = (os.path.join(tmp, nombre) for nombre in ("sonda.sql", "lista.txt", "salida.json"))
+        with open(sql, "wb") as f:
+            f.write(b"SELECT 1;\n")
+        with open(lista, "wb") as f:
+            f.write(sql.encode("utf-8"))
+        r = subprocess.run(_comando(ps, lista, salida), capture_output=True, timeout=timeout, env=entorno_git())
+        if not os.path.exists(salida):
+            return "el helper salió con %d y sin resultado" % r.returncode
+        with open(salida, "rb") as f:
+            datos = json.loads(f.read().decode("utf-8"))
+        if r.returncode == 0 and datos.get("ok"):
+            return None
+        return "%s: %s" % (datos.get("error") or "el helper falló", datos.get("detalle") or "sin detalle")
+    except subprocess.TimeoutExpired:
+        return "el helper no respondió en %d s" % timeout
+    except OSError as exc:
+        return "el helper no arrancó: %s" % exc
+    except (subprocess.SubprocessError, ValueError, AttributeError) as exc:
+        return "el helper devolvió algo que no se lee: %s" % exc
+    finally:
+        if tmp is not None:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 def _correr_helper(rutas, timeout):
     global INVOCACIONES_HELPER
     if _ESTADO["roto"] or not RUTA_HELPER.exists() or not rutas:
@@ -167,10 +204,7 @@ def _correr_helper(rutas, timeout):
         with open(lista, "wb") as f:
             f.write("\n".join(rutas).encode("utf-8"))
         INVOCACIONES_HELPER += 1
-        r = subprocess.run(
-            [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(RUTA_HELPER),
-             "-Lista", lista, "-Salida", salida],
-            capture_output=True, timeout=timeout, env=entorno_git())
+        r = subprocess.run(_comando(ps, lista, salida), capture_output=True, timeout=timeout, env=entorno_git())
         if r.returncode != 0 or not os.path.exists(salida):
             _ESTADO["roto"] = True
             return None, SIN_HELPER

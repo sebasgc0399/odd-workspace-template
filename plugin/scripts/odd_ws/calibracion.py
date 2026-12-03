@@ -18,6 +18,8 @@ CLAVE = "aviso_por"
 CLAVES_DEL_REGISTRO = ("version", "capas")
 OPCIONALES_DEL_REGISTRO = ("paquetes",)
 CLAVES_DE_UNA_REGLA = ("huella", "atrapa_su_sembrado", "aciertos", "aciertos_en_bloqueo", "archivos_del_corpus", "corpus", "fecha")
+OPCIONALES_DE_UNA_REGLA = ("requiere",)
+AYUDANTES = ("scriptdom",)
 CLAVES_DEL_CORPUS = ("repo", "commit", "ruta")
 CLAVES_DEL_SEMBRADO = ("ruta", "texto")
 FALLAS_DEL_MODULO = (Exception, SystemExit)
@@ -86,6 +88,31 @@ def sembrados(modulo):
         return {}
 
 
+def _ayudantes(valor, tipos):
+    return (isinstance(valor, tipos) and bool(valor) and all(isinstance(a, str) and a in AYUDANTES for a in valor)
+            and len(set(valor)) == len(valor))
+
+
+def requeridos(modulo):
+    encontrados = {}
+    for regla in getattr(modulo, "REGLAS", None) or ():
+        id_, valor = getattr(regla, "id", None), getattr(regla, "requiere", None)
+        if valor is None or (isinstance(valor, (tuple, list)) and not valor):
+            continue
+        if not _ayudantes(valor, (tuple, list)):
+            raise ValueError(f"{id_}.requiere debe ser una tupla sin repetidos de {', '.join(AYUDANTES)}, "
+                             f"como requiere=(\"scriptdom\",); vino {valor!r}")
+        encontrados[id_] = tuple(valor)
+    return encontrados
+
+
+def que_requieren(calibradas, ayudante):
+    reglas = [regla for de_la_capa in calibradas.capas.values() for regla in de_la_capa.items()]
+    reglas += [regla for de_la_capa in calibradas.paquetes.values() for del_paquete in de_la_capa.values()
+               for regla in del_paquete.items()]
+    return sorted({id_ for id_, datos in reglas if ayudante in datos.get("requiere", ())})
+
+
 def fuente_del_modulo(capa, modulo, ruta):
     try:
         actual = huella_del_archivo(ruta)
@@ -131,7 +158,9 @@ def _corpus(corpus, donde):
 
 
 def _regla(datos, donde):
-    _claves(datos, CLAVES_DE_UNA_REGLA, donde)
+    _claves(datos, CLAVES_DE_UNA_REGLA, donde, OPCIONALES_DE_UNA_REGLA)
+    if "requiere" in datos and not _ayudantes(datos["requiere"], list):
+        raise RegistroRoto(f"{donde}.requiere debe ser una lista sin repetidos de {', '.join(AYUDANTES)}")
     if not isinstance(datos["huella"], str) or not HUELLA_RE.fullmatch(datos["huella"]):
         raise RegistroRoto(f"{donde}.huella debe ser sha256:<64 hexadecimales en minúsculas>")
     if not isinstance(datos["atrapa_su_sembrado"], bool):
@@ -209,6 +238,7 @@ def registro(raiz):
 def _ordenada(regla):
     ordenada = {clave: regla[clave] for clave in CLAVES_DE_UNA_REGLA}
     ordenada["corpus"] = {clave: regla["corpus"][clave] for clave in CLAVES_DEL_CORPUS}
+    ordenada.update({clave: regla[clave] for clave in OPCIONALES_DE_UNA_REGLA if clave in regla})
     return ordenada
 
 

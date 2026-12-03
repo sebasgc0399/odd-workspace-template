@@ -710,6 +710,38 @@ def test_guardar_escribe_la_calibracion_de_cada_regla_con_su_forma():
         assert str(raiz) not in (Path(raiz) / REGISTRO).read_text(encoding="utf-8"), "nunca una ruta absoluta"
 
 
+def modulo_con_ayudante(requiere):
+    return MODULO_CON_SEMBRADO.replace(
+        'Regla = collections.namedtuple("Regla", "id sembrado")\r\n'
+        'REGLAS = [Regla("SQL-01", "SELECT MAL;"), Regla("SQL-02", "SELECT NADIE_LO_VE;"), Regla("SQL-03", None)]\r\n',
+        'import types\r\n'
+        'REGLAS = [types.SimpleNamespace(id="SQL-01", sembrado="SELECT MAL;", requiere=%s),\r\n'
+        '          types.SimpleNamespace(id="SQL-02", sembrado="SELECT NADIE_LO_VE;", requiere=()),\r\n'
+        '          types.SimpleNamespace(id="SQL-03", sembrado=None)]\r\n' % requiere)
+
+
+def test_guardar_guarda_el_ayudante_que_declara_cada_regla_y_solo_ese():
+    with temporal() as raiz:
+        instancia(raiz, modulo=modulo_con_ayudante('("scriptdom",)'))
+        (Path(raiz) / "db").mkdir()
+        codigo, out, err = calibrar(raiz, "--guardar")
+        assert codigo == 0, (codigo, out, err)
+        reglas = registro(raiz)["capas"]["sql"]
+        assert reglas["SQL-01"]["requiere"] == ["scriptdom"], reglas
+        assert "requiere" not in reglas["SQL-02"] and "requiere" not in reglas["SQL-03"], reglas
+        assert M.calibracion.que_requieren(M.calibracion.cargar(raiz), "scriptdom") == ["SQL-01"]
+
+
+def test_guardar_no_escribe_con_un_ayudante_mal_escrito_y_sale_1():
+    for requiere in ('"scriptdom"', '("otro",)', '("scriptdom", "scriptdom")'):
+        with temporal() as raiz:
+            instancia(raiz, modulo=modulo_con_ayudante(requiere))
+            (Path(raiz) / "db").mkdir()
+            codigo, out, err = calibrar(raiz, "--guardar")
+            assert codigo == 1 and not (Path(raiz) / ".claude" / "registro").exists(), (requiere, codigo, out, err)
+            assert "SQL-01" in err and "requiere" in err and "no se guarda la calibracion" in err, (requiere, err)
+
+
 def test_guardar_con_corpus_limpio_o_vacio_deja_bloquear_a_la_regla_que_atrapa_su_sembrado():
     with temporal() as raiz:
         instancia(raiz, modulo=MODULO_CON_SEMBRADO)
