@@ -8,6 +8,7 @@ import sys
 from collections import namedtuple
 
 from odd_ws import capas as convencion
+from odd_ws import desviaciones
 from odd_ws.paquetes import HUELLA_RE, NOMBRE_RE
 
 RUTA = convencion.CALIBRACION
@@ -22,6 +23,7 @@ OPCIONALES_DE_UNA_REGLA = ("requiere",)
 AYUDANTES = ("scriptdom",)
 CLAVES_DEL_CORPUS = ("repo", "commit", "ruta")
 CLAVES_DEL_SEMBRADO = ("ruta", "texto")
+CLAVES_DE_LA_UBICACION = ("ubicacion",)
 FALLAS_DEL_MODULO = (Exception, SystemExit)
 CONTADORES = ("aciertos", "aciertos_en_bloqueo", "archivos_del_corpus")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
@@ -66,13 +68,30 @@ def _ruta_del_sembrado(valor):
     return _ruta_relativa(valor) and all(parte.strip() not in ("", ".", "..") for parte in valor.split("/"))
 
 
-def _sembrado(sembrado):
+def _ubicacion_del_sembrado(valor):
+    if not isinstance(valor, str):
+        return False
+    partes, _ = desviaciones.ubicacion_en_un_repo(valor)
+    return partes is not None and _ruta_del_sembrado(partes["ruta"])
+
+
+def _un_sembrado(sembrado):
     if _texto(sembrado):
         return sembrado
-    if (isinstance(sembrado, dict) and set(sembrado) == set(CLAVES_DEL_SEMBRADO) and _ruta_del_sembrado(sembrado["ruta"])
-            and _texto(sembrado["texto"])):
+    if not isinstance(sembrado, dict):
+        return None
+    if set(sembrado) == set(CLAVES_DEL_SEMBRADO) and _ruta_del_sembrado(sembrado["ruta"]) and _texto(sembrado["texto"]):
         return {"ruta": sembrado["ruta"], "texto": sembrado["texto"]}
+    if set(sembrado) == set(CLAVES_DE_LA_UBICACION) and _ubicacion_del_sembrado(sembrado["ubicacion"]):
+        return {"ubicacion": sembrado["ubicacion"]}
     return None
+
+
+def _sembrado(sembrado):
+    if isinstance(sembrado, (list, tuple)):
+        varios = [_un_sembrado(uno) for uno in sembrado]
+        return varios if varios and None not in varios else None
+    return _un_sembrado(sembrado)
 
 
 def sembrados(modulo):

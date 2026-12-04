@@ -42,14 +42,8 @@ def _repo_ajeno(repo, repos):
     return "el repo '%s' no está en %s (%s)" % (repo, config_loader.NOMBRE, cuales)
 
 
-def _ubicacion(texto, repos):
-    if ":" not in texto:
-        if RUTA_RE.fullmatch(texto) is None:
-            return None, FORMA % texto
-        if texto.startswith("/") or ".." in texto.split("/"):
-            return None, "ubicacion '%s': la ruta de un archivo de la instancia va relativa a su raíz, sin '..'" % texto
-        return {"repo": None, "ruta": texto, "hash": None, "ini": None, "fin": None}, None
-    repo, resto = texto.split(":", 1)
+def ubicacion_en_un_repo(texto):
+    repo, _, resto = texto.partition(":")
     if not repo or matriz.RE_RANGO.fullmatch(resto) is None:
         return None, FORMA % texto
     try:
@@ -60,9 +54,20 @@ def _ubicacion(texto, repos):
         return None, FORMA % texto
     if origen["hash"] is None:
         return None, "ubicacion '%s' sin @hash: el código de un repo va fijado a un commit (<repo>:<ruta>@<hash>:<ini>-<fin>)" % texto
-    if repo not in repos:
-        return None, _repo_ajeno(repo, repos)
     return {"repo": repo, "ruta": origen["ruta"], "hash": origen["hash"], "ini": origen["ini"], "fin": origen["fin"]}, None
+
+
+def ubicacion(texto, repos):
+    if ":" not in texto:
+        if RUTA_RE.fullmatch(texto) is None:
+            return None, FORMA % texto
+        if texto.startswith("/") or ".." in texto.split("/"):
+            return None, "ubicacion '%s': la ruta de un archivo de la instancia va relativa a su raíz, sin '..'" % texto
+        return {"repo": None, "ruta": texto, "hash": None, "ini": None, "fin": None}, None
+    partes, defecto = ubicacion_en_un_repo(texto)
+    if partes is not None and partes["repo"] not in repos:
+        return None, _repo_ajeno(partes["repo"], repos)
+    return partes, defecto
 
 
 def _fila(n, registro, repos, vistos):
@@ -80,7 +85,7 @@ def _fila(n, registro, repos, vistos):
         else:
             vistos[fila["id"]] = n
     if fila["ubicacion"]:
-        partes, defecto = _ubicacion(fila["ubicacion"], repos)
+        partes, defecto = ubicacion(fila["ubicacion"], repos)
         if defecto:
             defectos.append(defecto)
     if fila["fecha"] and not _fecha_valida(fila["fecha"]):

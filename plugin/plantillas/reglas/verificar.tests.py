@@ -3,10 +3,12 @@ import sys
 sys.dont_write_bytecode = True
 
 import importlib.util
+import re
 from pathlib import Path
 
 MODOS = ("aviso", "bloqueo")
 MUESTRAS = ("", "una línea\n", "línea ñ\notra línea\n\n", "x" * 5000 + "\n")
+RANGO_EN_UN_COMMIT = re.compile(r"([^@:\\\s]+)@([0-9a-f]{7,40}):([0-9]+)-([0-9]+)")
 
 ARCHIVO = Path(__file__).with_name(Path(__file__).name.replace(".tests.py", ".py"))
 especificacion = importlib.util.spec_from_file_location("verificar_de_la_capa", ARCHIVO)
@@ -61,23 +63,41 @@ def ruta_valida(ruta):
             and all(parte.strip() not in ("", ".", "..") for parte in ruta.split("/")))
 
 
-def test_cada_sembrado_es_un_texto_o_una_ruta_con_su_texto_y_su_regla_lo_atrapa():
+def ubicacion_valida(ubicacion):
+    if not isinstance(ubicacion, str):
+        return False
+    repo, _, resto = ubicacion.partition(":")
+    rango = RANGO_EN_UN_COMMIT.fullmatch(resto)
+    return bool(repo) and rango is not None and ruta_valida(rango.group(1)) and 1 <= int(rango.group(3)) <= int(rango.group(4))
+
+
+def test_cada_sembrado_es_un_texto_una_ruta_con_su_texto_o_una_ubicacion_y_su_regla_atrapa_los_textos():
     for regla in M.REGLAS:
         sembrado = getattr(regla, "sembrado", None)
         if sembrado is None:
             continue
-        relativa = None
-        if isinstance(sembrado, dict):
-            assert set(sembrado) == {"ruta", "texto"}, f"el sembrado de {regla.id} lleva solo ruta y texto: {sorted(sembrado, key=str)}"
-            relativa, sembrado = sembrado["ruta"], sembrado["texto"]
-            assert ruta_valida(relativa), f"la ruta del sembrado de {regla.id} debe ser relativa, con /, sin . ni ..: {relativa!r}"
-            assert isinstance(sembrado, str) and sembrado.strip(), f"el texto del sembrado de {regla.id} debe ser un texto no vacío"
-        else:
-            assert isinstance(sembrado, str) and sembrado.strip(), \
-                f'el sembrado de {regla.id} debe ser un texto no vacío o {{"ruta": ..., "texto": ...}}'
-        vistos = [h.get("id") for h in hallazgos_de(sembrado, relativa)]
-        assert regla.id in vistos, f"{regla.id} no atrapa su sembrado {sembrado!r}" + (f" en {relativa}" if relativa else "") \
-            + ": sin eso no puede bloquear"
+        varios = sembrado if isinstance(sembrado, (list, tuple)) else [sembrado]
+        assert varios, f"la lista de sembrados de {regla.id} está vacía"
+        for sembrado in varios:
+            relativa = None
+            if isinstance(sembrado, dict) and set(sembrado) == {"ubicacion"}:
+                assert ubicacion_valida(sembrado["ubicacion"]), \
+                    f"la ubicacion del sembrado de {regla.id} debe ser <repo>:<ruta>@<hash>:<ini>-<fin>, con un hash de 7 a 40 " \
+                    f"hexadecimales en minúsculas y 1 <= ini <= fin: {sembrado['ubicacion']!r}"
+                continue
+            if isinstance(sembrado, dict):
+                assert set(sembrado) == {"ruta", "texto"}, \
+                    f"el sembrado de {regla.id} lleva solo ruta y texto, o solo ubicacion: {sorted(sembrado, key=str)}"
+                relativa, sembrado = sembrado["ruta"], sembrado["texto"]
+                assert ruta_valida(relativa), f"la ruta del sembrado de {regla.id} debe ser relativa, con /, sin . ni ..: {relativa!r}"
+                assert isinstance(sembrado, str) and sembrado.strip(), f"el texto del sembrado de {regla.id} debe ser un texto no vacío"
+            else:
+                assert isinstance(sembrado, str) and sembrado.strip(), \
+                    f'el sembrado de {regla.id} debe ser un texto no vacío, {{"ruta": ..., "texto": ...}}, {{"ubicacion": ...}} ' \
+                    'o una lista de ellos'
+            vistos = [h.get("id") for h in hallazgos_de(sembrado, relativa)]
+            assert regla.id in vistos, f"{regla.id} no atrapa su sembrado {sembrado!r}" + (f" en {relativa}" if relativa else "") \
+                + ": sin eso no puede bloquear"
 
 
 def main():

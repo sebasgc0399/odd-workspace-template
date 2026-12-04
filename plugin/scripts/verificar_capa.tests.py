@@ -583,6 +583,27 @@ def test_una_regla_sin_sembrado_o_un_modulo_sin_REGLAS_no_bloquea_aunque_el_regi
                                       % CORREGIR % comando(w.web)), lineas
 
 
+def test_una_regla_cuyo_sembrado_es_una_ubicacion_bien_formada_bloquea_sin_que_el_hook_mire_su_repo_ni_git():
+    ajena = '{"ubicacion": "otro:src/x.cs@%s:1-2"}' % ("f" * 40)
+    casos = ((ajena, None), ('[%s, "x = MALO BLOQ;"]' % ajena, None),
+             ('{"ubicacion": "otro:src/x.cs:1-2"}', " (aviso: sin calibrar; para que bloquee, declarar su `sembrado` en REGLAS, %s)"))
+    for sembrado, aviso in casos:
+        fuente = STUB_MALO.replace('sembrado="x = MALO BLOQ;"', "sembrado=" + sembrado)
+        with Mundo() as w:
+            w.modulo("web", fuente)
+            huella = "sha256:" + __import__("hashlib").sha256(fuente.encode("utf-8")).hexdigest()
+            regla = {"huella": huella, "atrapa_su_sembrado": True, "aciertos": 0, "aciertos_en_bloqueo": 0, "archivos_del_corpus": 0,
+                     "corpus": {"repo": None, "commit": None, "ruta": "x"}, "fecha": "2026-11-20"}
+            escribir(w.raiz, ".claude/registro/calibracion.json", json.dumps({"version": 1, "capas": {"web": {"T-02": regla}}}))
+            ruta = escribir(w.web, "Core/N.cs", "b // MALO BLOQ\n")
+            resultado = w.correr(evento(ruta))
+            if aviso is None:
+                assert resultado[0] == 2 and "[T-02 CRITICAL] linea 1 en «MALO»:" in resultado[2].decode("utf-8"), (sembrado, resultado)
+            else:
+                lineas = contexto_de(resultado)
+                assert lineas[1].endswith(aviso % CORREGIR % comando(w.web)), (sembrado, lineas)
+
+
 def test_el_registro_roto_no_deja_bloquear_y_el_aviso_lo_dice():
     with Mundo() as w:
         w.modulo("web", STUB_MALO)

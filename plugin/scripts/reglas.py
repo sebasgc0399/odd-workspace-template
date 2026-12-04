@@ -14,8 +14,10 @@ from pathlib import Path
 import config_loader
 from odd_ws import calibracion
 from odd_ws import capas as convencion
+from odd_ws import desviaciones
 from odd_ws import disparos
 from odd_ws import paquetes
+from odd_ws import porque
 from odd_ws.comun import cargar_por_ruta, decodificar, entorno_git, lineas, raiz_de_instancia
 from verificar_capa import es_hallazgo
 
@@ -152,6 +154,42 @@ def _atrapa(modulo, id_, sembrado, capa, carpeta, extension, errores, fallas=Exc
     return not invalidos and any(h["id"] == id_ for h in hallazgos)
 
 
+def _incidente(raiz, ubicacion, vistas):
+    try:
+        repos = config_loader.cargar(raiz)["repos"]
+    except config_loader.ConfigRota as exc:
+        return None, "%s roto: %s" % (config_loader.NOMBRE, exc)
+    partes, defecto = desviaciones.ubicacion(ubicacion, repos)
+    if defecto:
+        return None, defecto
+    leidas = porque.lineas_de_la_desviacion(repos[partes["repo"]]["path"], partes, porque.hasta(TOPE_DE_GIT),
+                                            vistas.setdefault(partes["repo"], {}))
+    if leidas is None:
+        return None, "git no pudo leer %s en %s en el repo %s" % (partes["ruta"], partes["hash"], partes["repo"])
+    if len(leidas) < partes["fin"] - partes["ini"] + 1:
+        return None, "%s no llega a la línea %d en %s" % (partes["ruta"], partes["fin"], partes["hash"])
+    return {"ruta": partes["ruta"], "texto": "".join(linea + "\n" for linea in leidas)}, None
+
+
+def _nombre_del_sembrado(n, sembrado):
+    if isinstance(sembrado, str):
+        return "el %d (texto)" % n
+    return "el %d (%s)" % (n, sembrado["ubicacion"] if "ubicacion" in sembrado else sembrado["ruta"])
+
+
+def _sin_atrapar(raiz, modulo, id_, sembrado, capa, carpeta, extension, errores, fallas=Exception):
+    faltan, vistas = [], {}
+    for n, uno in enumerate(sembrado if isinstance(sembrado, list) else [sembrado], 1):
+        resuelto = uno
+        if isinstance(uno, dict) and "ubicacion" in uno:
+            resuelto, motivo = _incidente(raiz, uno["ubicacion"], vistas)
+            if motivo:
+                errores.append("sembrado de %s: ubicacion '%s': %s" % (id_, uno["ubicacion"], motivo))
+        if resuelto is None or not _atrapa(modulo, id_, resuelto, capa, carpeta, extension, errores, fallas):
+            faltan.append(_nombre_del_sembrado(n, uno))
+    return faltan
+
+
 def _disputas(raiz):
     try:
         return calibracion.disputas(raiz)
@@ -159,10 +197,12 @@ def _disputas(raiz):
         return None
 
 
-def _veredicto(id_, calibrada, sembrado, abiertas):
+def _veredicto(id_, calibrada, sembrado, abiertas, faltan):
     if sembrado is None:
         return "solo avisa: sin sembrado"
     if not calibrada["atrapa_su_sembrado"]:
+        if isinstance(sembrado, list) and len(sembrado) > 1:
+            return "solo avisa: no atrapa %d de sus %d sembrados: %s" % (len(faltan), len(sembrado), ", ".join(faltan))
         return "solo avisa: no atrapa su sembrado"
     if calibrada["aciertos_en_bloqueo"]:
         return "solo avisa: %d aciertos en bloqueo en el corpus" % calibrada["aciertos_en_bloqueo"]
@@ -238,9 +278,9 @@ def _calibrar_paquete(raiz, paquete, capa, carpeta, archivos, detalle, extension
         requeridos = calibracion.requeridos(fresco)
     except FALLAS_DE_UN_PAQUETE as exc:
         return None, ["REGLAS: %s" % exc]
-    atrapa = {id_: sembrados.get(id_) is not None
-              and _atrapa(fresco, id_, sembrados[id_], capa, carpeta, extension, errores, FALLAS_DE_UN_PAQUETE) for id_ in ids}
-    return (paquete.nombre, paquete.huella, ids, sembrados, atrapa, por_regla, requeridos), errores
+    faltan = {id_: _sin_atrapar(raiz, fresco, id_, sembrados[id_], capa, carpeta, extension, errores, FALLAS_DE_UN_PAQUETE)
+              for id_ in ids if sembrados.get(id_) is not None}
+    return (paquete.nombre, paquete.huella, ids, sembrados, faltan, por_regla, requeridos), errores
 
 
 def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guardado, detalle):
@@ -260,11 +300,11 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
             requeridos = calibracion.requeridos(modulo)
         except Exception as exc:
             return _no_se_guarda(["REGLAS: %s" % exc])
-        atrapa = {id_: sembrados.get(id_) is not None
-                  and _atrapa(modulo, id_, sembrados[id_], capa, carpeta, guardado.extension, errores) for id_ in ids}
+        faltan = {id_: _sin_atrapar(guardado.raiz, modulo, id_, sembrados[id_], capa, carpeta, guardado.extension, errores)
+                  for id_ in ids if sembrados.get(id_) is not None}
         if errores:
             return _no_se_guarda(errores)
-        calibradas.append((None, calibracion.huella_del_archivo(ruta_modulo), ids, sembrados, atrapa, por_regla, requeridos))
+        calibradas.append((None, calibracion.huella_del_archivo(ruta_modulo), ids, sembrados, faltan, por_regla, requeridos))
     for paquete in guardado.paquetes:
         calibrada, propios = _calibrar_paquete(guardado.raiz, paquete, capa, carpeta, archivos, detalle, guardado.extension)
         errores += ["paquete %s: %s" % (paquete.nombre, error) for error in propios]
@@ -277,20 +317,20 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
     capas.pop(capa, None)
     de_paquetes[capa] = {}
     veredictos = []
-    for nombre, huella, ids_, sembrados, atrapa, por_regla_, requeridos in calibradas:
-        reglas = {id_: dict(comun, huella=huella, atrapa_su_sembrado=atrapa[id_], aciertos=len(por_regla_[id_]),
+    for nombre, huella, ids_, sembrados, faltan, por_regla_, requeridos in calibradas:
+        reglas = {id_: dict(comun, huella=huella, atrapa_su_sembrado=id_ in faltan and not faltan[id_], aciertos=len(por_regla_[id_]),
                             aciertos_en_bloqueo=sum(1 for acierto in por_regla_[id_] if acierto[3] == "bloqueo"),
                             **({"requiere": list(requeridos[id_])} if id_ in requeridos else {})) for id_ in ids_}
         if nombre is None:
             capas[capa] = reglas
         else:
             de_paquetes[capa][nombre] = reglas
-        veredictos += [(id_, reglas[id_], sembrados.get(id_)) for id_ in ids_]
+        veredictos += [(id_, reglas[id_], sembrados.get(id_), faltan.get(id_)) for id_ in ids_]
     calibracion.escribir(guardado.raiz, capas, de_paquetes)
     print("calibracion guardada en %s" % calibracion.RUTA)
     abiertas = _disputas(guardado.raiz)
-    for id_, calibrada, sembrado in veredictos:
-        print("%s %s" % (id_, _veredicto(id_, calibrada, sembrado, abiertas)))
+    for id_, calibrada, sembrado, faltan in veredictos:
+        print("%s %s" % (id_, _veredicto(id_, calibrada, sembrado, abiertas, faltan)))
     return 0
 
 

@@ -101,6 +101,10 @@ En la `0.24.0`:
   - en cada `.claude/skills/capa-<capa>/SKILL.md`, la sección `## Moldes`, con su texto y su tabla, desde `plugin/plantillas/capa.md`, sin tocar el bloque `no-negociables`;
   - en `.claude/skills/criterios/SKILL.md`, las dos líneas nuevas del Paso 0, desde `plugin/plantillas/criterios.md`: la de «Sin hermano» y la de una regla vigente que no coincide con el hermano.
 
+En la `0.29.0`:
+
+- **La prueba de las reglas de cada capa**: cópiala encima desde `plugin/plantillas/reglas/verificar.tests.py`. Ahora acepta el `sembrado` con la ubicación del incidente, de la que comprueba la forma, y la lista de sembrados (ver [Las formas del `sembrado`](capas-y-reglas.md#cuándo-bloquea-una-regla)). Hasta que la copies, tu suite da en rojo cada regla que use una de esas formas.
+
 ## Después de actualizar: regenerar los writers
 
 Corre `/odd-ws:doctor` (en Codex, `$doctor`; en Pi, `/skill:doctor`). Si una versión cambia la plantilla de los writers, cada `writer-<capa>` sale en AVISO, con el motivo «está en la plantilla v1 y el plugin trae la v2» (o las versiones que toquen). Aplica su arreglo, `--arreglar writer-<capa>`. Si usas Codex, `codex-agentes` sale en FALTA porque sus TOML quedaron atrás: aplica también `--arreglar codex-agentes`. Si usas gentle-shell, lo mismo con `pi-agentes`: aplica `--arreglar pi-agentes`. Regenerar conserva la `description` y los bloques `<!-- instancia:... -->` de cada writer.
@@ -119,7 +123,7 @@ Si actualizas desde una versión anterior a la `0.12.0`, este paso es para ti. D
    types.SimpleNamespace(id="EJ-02", sembrado={"ruta": "Migrations/0001_alta.sql", "texto": "DROP TABLE t;"})
    ```
 
-   Un `sembrado` con otra forma es lo mismo que no tenerlo (ver [Las dos formas del `sembrado`](capas-y-reglas.md#cuándo-bloquea-una-regla)). Si el módulo no declara `REGLAS`, declárala; sin ella no se puede calibrar. Una regla de un paquete no se edita en la instancia: su `sembrado` lo declara el autor del paquete, en su repo, con una etiqueta nueva que traes con `/odd-ws:paquetes` (`actualizar`).
+   Si el defecto ya pasó en un commit, el `sembrado` puede ser la ubicación de esas líneas, `{"ubicacion": "<repo>:<ruta>@<hash>:<ini>-<fin>"}`, que la calibración lee de git, y puede ser una lista de sembrados, que la regla tiene que atrapar todos. Un `sembrado` con otra forma es lo mismo que no tenerlo (ver [Las formas del `sembrado`](capas-y-reglas.md#cuándo-bloquea-una-regla)). Si el módulo no declara `REGLAS`, declárala; sin ella no se puede calibrar. Una regla de un paquete no se edita en la instancia: su `sembrado` lo declara el autor del paquete, en su repo, con una etiqueta nueva que traes con `/odd-ws:paquetes` (`actualizar`).
 2. **Calibra la capa.** Corre, con una carpeta de código real de la capa (o una vacía, si todavía no hay código):
 
    ```text

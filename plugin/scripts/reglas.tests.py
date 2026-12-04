@@ -1081,10 +1081,111 @@ def test_guardar_un_sembrado_con_ruta_invalido_es_lo_mismo_que_no_tenerlo():
             assert registro(raiz)["capas"]["sql"]["SQL-01"]["atrapa_su_sembrado"] is False, sembrado
 
 
+INCIDENTE = "SELECT 1\nSELECT MAL\nSELECT 2\n"
+
+
+@contextlib.contextmanager
+def repo_con_incidente():
+    with temporal() as raiz, git_aislado(raiz):
+        repo = Path(raiz) / "equipo" / "db"
+        escribir(repo, {"src/sp/pedidos.sql": INCIDENTE})
+        git_de_prueba(repo, "init", "-q")
+        git_de_prueba(repo, "add", "-A")
+        git_de_prueba(repo, "commit", "-q", "-m", "el incidente")
+        cabeza = git_de_prueba(repo, "rev-parse", "HEAD")
+        escribir(repo, {"src/sp/pedidos.sql": "SELECT 1\nSELECT 2\n"})
+        yield raiz, repo, cabeza
+
+
+def instancia_con_el_repo(raiz, repo, modulo):
+    escribir(raiz, {"workspace.config.json": json.dumps({"schema_version": 1, "repos": {"db": {}},
+                                                         "layers": {"sql": {"extensions": [".sql"], "repos": ["db"]}}}),
+                    "workspace.local.json": json.dumps({"repos": {"db": {"path": str(repo)}}}), MODULO_RUTA: modulo})
+
+
+def con_sembrado(sembrado):
+    return MODULO_CON_SEMBRADO.replace('Regla("SQL-01", "SELECT MAL;")', 'Regla("SQL-01", %r)' % (sembrado,))
+
+
+def calibrar_el_repo(raiz, repo):
+    return correr(["--calibrar", "sql", str(repo / "src" / "sp"), "--raiz", str(raiz), "--guardar"])
+
+
+def test_guardar_un_sembrado_con_la_ubicacion_del_incidente_le_pasa_a_la_regla_esas_lineas_leidas_de_git():
+    with repo_con_incidente() as (raiz, repo, cabeza):
+        ubicacion = "db:src/sp/pedidos.sql@%s:2-3" % cabeza[:7]
+        instancia_con_el_repo(raiz, repo, MODULO.replace('REGLAS = [Regla("SQL-01", _mal)', 'REGLAS = [Regla("SQL-01", _mal, %r)'
+                                                         % {"ubicacion": ubicacion}).replace('"id funcion"', '"id funcion sembrado", defaults=(None,)'))
+        codigo, out, err = calibrar_el_repo(raiz, repo)
+        assert codigo == 0 and err == "" and "SQL-01 puede bloquear" in out.splitlines(), (codigo, out, err)
+        assert registro(raiz)["capas"]["sql"]["SQL-01"]["atrapa_su_sembrado"] is True, registro(raiz)
+        ctx = [e["ctx"] for e in traza(raiz) if e["evento"] == "verificar"][-1]
+        assert ctx["ruta"] == os.path.join(os.path.abspath(repo / "src" / "sp"), "src", "sp", "pedidos.sql"), ctx["ruta"]
+        assert {k: ctx[k] for k in ("relativa", "relativa_repo", "origen", "capa", "texto", "es_nuevo", "agregadas", "limite")} == {
+            "relativa": "src/sp/pedidos.sql", "relativa_repo": "src/sp/pedidos.sql", "origen": "repo", "capa": "sql",
+            "texto": "SELECT MAL\nSELECT 2\n", "es_nuevo": True, "agregadas": [[1, "SELECT MAL"], [2, "SELECT 2"]], "limite": None}, ctx
+
+
+def test_guardar_un_sembrado_con_una_ubicacion_que_la_regla_no_atrapa_no_la_deja_bloquear():
+    with repo_con_incidente() as (raiz, repo, cabeza):
+        instancia_con_el_repo(raiz, repo, con_sembrado({"ubicacion": "db:src/sp/pedidos.sql@%s:3-3" % cabeza}))
+        codigo, out, err = calibrar_el_repo(raiz, repo)
+        assert codigo == 0 and err == "", (codigo, out, err)
+        assert out.splitlines()[-3:] == ["SQL-01 solo avisa: no atrapa su sembrado", "SQL-02 solo avisa: no atrapa su sembrado",
+                                         "SQL-03 solo avisa: sin sembrado"], out
+        assert registro(raiz)["capas"]["sql"]["SQL-01"]["atrapa_su_sembrado"] is False, registro(raiz)
+
+
+def test_guardar_una_lista_de_sembrados_atrapa_solo_si_la_regla_los_atrapa_todos_y_nombra_los_que_no():
+    with repo_con_incidente() as (raiz, repo, cabeza):
+        incidente, al_lado = ("db:src/sp/pedidos.sql@%s:%s" % (cabeza, rango) for rango in ("2-2", "3-3"))
+        casos = (
+            (["SELECT MAL;", {"ruta": "Migrations/0001.sql", "texto": "SELECT MAL;"}, {"ubicacion": incidente}], True, "SQL-01 puede bloquear"),
+            (["SELECT MAL;", {"ubicacion": incidente}, {"ubicacion": al_lado}], False,
+             "SQL-01 solo avisa: no atrapa 1 de sus 3 sembrados: el 3 (%s)" % al_lado),
+            (["SELECT 1;", {"ruta": "Migrations/0001.sql", "texto": "SELECT 1;"}, {"ubicacion": incidente}], False,
+             "SQL-01 solo avisa: no atrapa 2 de sus 3 sembrados: el 1 (texto), el 2 (Migrations/0001.sql)"),
+            ([{"ubicacion": al_lado}], False, "SQL-01 solo avisa: no atrapa su sembrado"),
+        )
+        for sembrado, atrapa, veredicto in casos:
+            instancia_con_el_repo(raiz, repo, con_sembrado(sembrado))
+            codigo, out, err = calibrar_el_repo(raiz, repo)
+            assert codigo == 0 and err == "", (sembrado, codigo, out, err)
+            assert veredicto in out.splitlines(), (sembrado, out)
+            assert registro(raiz)["capas"]["sql"]["SQL-01"]["atrapa_su_sembrado"] is atrapa, (sembrado, registro(raiz))
+
+
+def test_guardar_con_la_ubicacion_en_un_repo_no_declarado_o_un_blob_ilegible_da_error_y_no_escribe():
+    with repo_con_incidente() as (raiz, repo, cabeza):
+        instancia_con_el_repo(raiz, repo, MODULO_CON_SEMBRADO)
+        codigo, out, err = calibrar_el_repo(raiz, repo)
+        assert codigo == 0, (codigo, out, err)
+        previo = (Path(raiz) / REGISTRO).read_bytes()
+        casos = {
+            "otro:src/sp/pedidos.sql@%s:2-2" % cabeza: "el repo 'otro' no está en workspace.config.json (repos: db)",
+            "db:src/sp/pedidos.sql@1234567:2-2": "git no pudo leer src/sp/pedidos.sql en 1234567 en el repo db",
+            "db:src/sp/otro.sql@%s:2-2" % cabeza: "git no pudo leer src/sp/otro.sql en %s en el repo db" % cabeza,
+            "db:src/sp/pedidos.sql@%s:3-9" % cabeza: "src/sp/pedidos.sql no llega a la línea 9 en %s" % cabeza,
+        }
+        for ubicacion, motivo in casos.items():
+            instancia_con_el_repo(raiz, repo, con_sembrado({"ubicacion": ubicacion}))
+            codigo, out, err = calibrar_el_repo(raiz, repo)
+            assert codigo == 1 and (Path(raiz) / REGISTRO).read_bytes() == previo, (ubicacion, codigo, out, err)
+            assert "reglas: sembrado de SQL-01: ubicacion '%s': %s" % (ubicacion, motivo) in err.splitlines(), (ubicacion, err)
+            assert err.splitlines()[-1] == "reglas: hubo errores, asi que no se guarda la calibracion", (ubicacion, err)
+        instancia_con_el_repo(raiz, repo, MODULO_CON_SEMBRADO)
+        ajena = "otro:src/a.sql@%s:1-1" % cabeza
+        paquete_con_reglas(raiz, "alfa", "sql", "ALF", sembrado={"ubicacion": ajena})
+        codigo, out, err = calibrar_el_repo(raiz, repo)
+        assert codigo == 1 and (Path(raiz) / REGISTRO).read_bytes() == previo, (codigo, out, err)
+        assert ("reglas: paquete alfa: sembrado de ALF-01: ubicacion '%s': el repo 'otro' no está en workspace.config.json (repos: db)"
+                % ajena) in err.splitlines(), err
+
+
 PLANTILLA_DE_LA_SUITE = AQUI.parent / "plantillas" / "reglas" / "verificar.tests.py"
 
 
-def test_la_suite_de_la_plantilla_acepta_los_dos_sembrados_y_comprueba_que_la_regla_los_atrapa():
+def test_la_suite_de_la_plantilla_acepta_las_tres_formas_y_la_lista_y_comprueba_que_la_regla_atrapa_sus_textos():
     casos = {
         "los dos atrapan": ({"migracion": "DROP en Migrations", "vista": SEMBRADOS_CON_RUTA["vista"]}, 0, None),
         "solo rutas": (SEMBRADOS_CON_RUTA, 0, None),
@@ -1097,6 +1198,20 @@ def test_la_suite_de_la_plantilla_acepta_los_dos_sembrados_y_comprueba_que_la_re
                         "el texto del sembrado de SQL-01"),
         "clave de mas": ({"migracion": dict(SEMBRADOS_CON_RUTA["migracion"], otra=1), "vista": SEMBRADOS_CON_RUTA["vista"]}, 1,
                          "el sembrado de SQL-01 lleva solo ruta y texto"),
+        "ubicacion": ({"migracion": {"ubicacion": "db:Migrations/0001.sql@abc1234:1-2"}, "vista": SEMBRADOS_CON_RUTA["vista"]}, 0, None),
+        "ubicacion vacia": ({"migracion": {"ubicacion": " "}, "vista": SEMBRADOS_CON_RUTA["vista"]}, 1, "la ubicacion del sembrado de SQL-01"),
+        "ubicacion con texto": ({"migracion": {"ubicacion": "db:a.sql@abc1234:1-2", "texto": "x"}, "vista": SEMBRADOS_CON_RUTA["vista"]}, 1,
+                                "el sembrado de SQL-01 lleva solo ruta y texto, o solo ubicacion"),
+        "lista": ({"migracion": ["DROP en Migrations", SEMBRADOS_CON_RUTA["migracion"], {"ubicacion": "db:Migrations/0001.sql@abc1234:1-2"}],
+                   "vista": (SEMBRADOS_CON_RUTA["vista"],)}, 0, None),
+        "lista con uno que no atrapa": ({"migracion": ["DROP en Migrations", "DROP TABLE t;"], "vista": SEMBRADOS_CON_RUTA["vista"]}, 1,
+                                        "SQL-01 no atrapa su sembrado 'DROP TABLE t;'"),
+        "lista vacia": ({"migracion": [], "vista": SEMBRADOS_CON_RUTA["vista"]}, 1, "la lista de sembrados de SQL-01 está vacía"),
+        "ubicacion sin hash": ({"migracion": {"ubicacion": "db:Migrations/0001.sql:1-2"}, "vista": SEMBRADOS_CON_RUTA["vista"]}, 1,
+                               "la ubicacion del sembrado de SQL-01 debe ser <repo>:<ruta>@<hash>:<ini>-<fin>"),
+        "ubicacion mal formada en una lista": ({"migracion": ["DROP en Migrations", {"ubicacion": "no es una ubicacion"}],
+                                                "vista": SEMBRADOS_CON_RUTA["vista"]}, 1,
+                                               "la ubicacion del sembrado de SQL-01 debe ser <repo>:<ruta>@<hash>:<ini>-<fin>"),
     }
     suite = PLANTILLA_DE_LA_SUITE.read_text(encoding="utf-8")
     for que, (sembrados, esperado, motivo) in casos.items():
@@ -1112,6 +1227,47 @@ def test_la_suite_de_la_plantilla_acepta_los_dos_sembrados_y_comprueba_que_la_re
                 assert not fallas and out.splitlines()[-1].endswith("pruebas en verde"), (que, out)
             else:
                 assert len(fallas) == 1 and fallas[0].startswith("FALLA test_cada_sembrado_") and motivo in fallas[0], (que, out)
+
+
+UBICACIONES_DE_PARIDAD = {
+    "válida": "db:src/sp/pedidos.sql@abc1234:3-5",
+    "válida con hash de 40": "db:src/sp/pedidos.sql@%s:1-1" % ("a" * 40),
+    "válida con un repo con espacio": "otro repo:src/a.sql@abc1234:1-1",
+    "sin hash": "db:src/a.sql:3-5",
+    "hash de 6": "db:src/a.sql@abc123:1-2",
+    "hash de 41": "db:src/a.sql@%s:1-2" % ("a" * 41),
+    "hash en mayúsculas": "db:src/a.sql@ABC1234:1-2",
+    "ini 0": "db:src/a.sql@abc1234:0-2",
+    "ini mayor que fin": "db:src/a.sql@abc1234:5-3",
+    "ruta absoluta": "db:/src/a.sql@abc1234:1-2",
+    ".. en la ruta": "db:src/../a.sql@abc1234:1-2",
+    ". en la ruta": "db:./a.sql@abc1234:1-2",
+    "barras dobles": "db:src//a.sql@abc1234:1-2",
+    "dos puntos de más en la ruta": "db:src/a:b.sql@abc1234:1-2",
+    "repo vacío": ":src/a.sql@abc1234:1-2",
+    "sin rango": "db:src/a.sql@abc1234",
+    "un archivo de la instancia": "docs/a.md",
+    "una memoria": "db:memoria:pedidos",
+    "texto cualquiera": "no es una ubicacion",
+    "vacía": "",
+    "salto de línea al final": "db:src/a.sql@abc1234:1-2\n",
+    "espacio en la ruta": "db:src/a b.sql@abc1234:1-2",
+}
+
+
+def test_la_suite_de_la_plantilla_acepta_las_mismas_ubicaciones_que_el_hook():
+    import types
+    spec = importlib.util.spec_from_file_location("plantilla_de_la_suite", PLANTILLA_DE_LA_SUITE)
+    plantilla = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plantilla)
+    aceptadas = []
+    for que, ubicacion in UBICACIONES_DE_PARIDAD.items():
+        modulo = types.SimpleNamespace(REGLAS=[types.SimpleNamespace(id="X-01", sembrado={"ubicacion": ubicacion})])
+        del_hook = M.calibracion.sembrados(modulo)["X-01"] is not None
+        assert plantilla.ubicacion_valida(ubicacion) is del_hook, (que, ubicacion, del_hook)
+        if del_hook:
+            aceptadas.append(que)
+    assert aceptadas == ["válida", "válida con hash de 40", "válida con un repo con espacio"], aceptadas
 
 
 def test_correr_a_mano_la_suite_copiada_de_la_plantilla_no_deja_pycache():

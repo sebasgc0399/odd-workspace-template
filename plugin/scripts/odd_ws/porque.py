@@ -152,7 +152,7 @@ def desviaciones_del_archivo(raiz, repo, rel):
     return [fila for fila in desviaciones.cargar(raiz)[0] if fila["repo"] == repo and os.path.normcase(fila["ruta"]) == clave]
 
 
-def _lineas_de_la_desviacion(arbol, fila, limite, vistas):
+def lineas_de_la_desviacion(arbol, fila, limite, vistas):
     clave = (fila["hash"], fila["ruta"])
     if clave not in vistas:
         try:
@@ -186,7 +186,7 @@ def pausa(raiz, repo, arbol, ruta, fragmentos, limite):
         return None
     halladas, vistas = [], {}
     for fila in filas:
-        rango = rango_de_la_desviacion(texto, _lineas_de_la_desviacion(arbol, fila, limite, vistas) or [], fila["ini"])
+        rango = rango_de_la_desviacion(texto, lineas_de_la_desviacion(arbol, fila, limite, vistas) or [], fila["ini"])
         if rango is not None and any(se_tocan(rango, tocado) for tocado in tocados):
             halladas.append((fila, rango))
     return texto_de_la_pausa(rel, halladas) if halladas else None

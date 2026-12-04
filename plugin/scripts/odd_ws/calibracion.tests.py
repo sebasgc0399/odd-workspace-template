@@ -337,6 +337,103 @@ def test_un_sembrado_con_ruta_invalido_es_lo_mismo_que_no_tenerlo():
         assert resultado == sin_sembrado and resultado["modo"] == "aviso", (que, resultado)
 
 
+UBICACION = "db:src/sp/pedidos.sql@abc1234:3-5"
+
+
+@contextlib.contextmanager
+def sin_procesos():
+    import subprocess
+    lanzados, previo = [], subprocess.Popen
+
+    def anotar(*args, **kwargs):
+        lanzados.append(args)
+        raise OSError("el hook no lanza procesos para leer un sembrado")
+
+    subprocess.Popen = anotar
+    try:
+        yield lanzados
+    finally:
+        subprocess.Popen = previo
+
+
+def test_un_sembrado_puede_ser_la_ubicacion_del_incidente_y_en_el_hook_se_valida_solo_su_forma_sin_git():
+    Regla = lambda **kw: types.SimpleNamespace(**kw)
+    declarado = {"ubicacion": UBICACION}
+    de_otro_repo = {"ubicacion": "otro:src/a.sql@%s:1-1" % ("f" * 40)}
+    modulo = types.SimpleNamespace(REGLAS=(Regla(id="SQL-01", sembrado=declarado), Regla(id="SQL-02", sembrado=de_otro_repo)))
+    registro = registro_con({"sql": {"SQL-01": entrada(), "SQL-02": entrada()}})
+    with temporal() as raiz, sin_procesos() as lanzados:
+        ruta = Path(raiz) / "verificar_sql.py"
+        ruta.write_text("x", encoding="utf-8")
+        f = m().fuente_del_modulo("sql", modulo, str(ruta))
+        resultados = [efectivo(hallazgo(id_=id_), registro, m().Fuente("sql", HUELLA, f.sembrados)) for id_ in ("SQL-01", "SQL-02")]
+    assert lanzados == [], lanzados
+    assert f.sembrados == {"SQL-01": declarado, "SQL-02": de_otro_repo}, f.sembrados
+    assert f.sembrados["SQL-01"] is not declarado, "una copia: el módulo no la cambia después"
+    for resultado in resultados:
+        assert resultado["modo"] == "bloqueo" and m().sufijo(resultado) == "", resultado
+
+
+UBICACIONES_MAL_FORMADAS = {
+    "sin @hash": {"ubicacion": "db:src/sp/pedidos.sql:3-5"},
+    "sin repo": {"ubicacion": ":src/sp/pedidos.sql@abc1234:3-5"},
+    "sin rango": {"ubicacion": "db:src/sp/pedidos.sql@abc1234"},
+    "rango al revés": {"ubicacion": "db:src/sp/pedidos.sql@abc1234:5-3"},
+    "desde la línea 0": {"ubicacion": "db:src/sp/pedidos.sql@abc1234:0-3"},
+    "ruta absoluta": {"ubicacion": "db:/src/sp/pedidos.sql@abc1234:3-5"},
+    "ruta que sube": {"ubicacion": "db:../pedidos.sql@abc1234:3-5"},
+    "ruta con punto": {"ubicacion": "db:./pedidos.sql@abc1234:3-5"},
+    "ruta con barras dobles": {"ubicacion": "db:src//pedidos.sql@abc1234:3-5"},
+    "hash corto": {"ubicacion": "db:src/sp/pedidos.sql@abc12:3-5"},
+    "hash en mayúsculas": {"ubicacion": "db:src/sp/pedidos.sql@ABC1234:3-5"},
+    "un archivo de la instancia": {"ubicacion": "docs/pedidos.md"},
+    "una memoria": {"ubicacion": "db:memoria:pedidos"},
+    "vacía": {"ubicacion": ""},
+    "que no es texto": {"ubicacion": 3},
+    "con ruta y texto": {"ubicacion": UBICACION, "ruta": "a.sql", "texto": "x"},
+    "clave de más": {"ubicacion": UBICACION, "extension": ".sql"},
+}
+
+
+def test_una_ubicacion_mal_formada_es_lo_mismo_que_no_tener_sembrado():
+    Regla = lambda **kw: types.SimpleNamespace(**kw)
+    registro = registro_con({"sql": {"SQL-01": entrada()}})
+    sin_sembrado = efectivo(hallazgo(), registro, fuente(sembrados={"SQL-01": None}))
+    for que, sembrado in UBICACIONES_MAL_FORMADAS.items():
+        modulo = types.SimpleNamespace(REGLAS=(Regla(id="SQL-01", sembrado=sembrado), Regla(id="SQL-02", sembrado="y")))
+        with sin_procesos() as lanzados:
+            encontrados = m().sembrados(modulo)
+        assert lanzados == [] and encontrados == {"SQL-01": None, "SQL-02": "y"}, (que, encontrados)
+        resultado = efectivo(hallazgo(), registro, m().Fuente("sql", HUELLA, encontrados))
+        assert resultado == sin_sembrado and resultado["modo"] == "aviso", (que, resultado)
+
+
+def test_un_sembrado_puede_ser_una_lista_de_sembrados_de_las_tres_formas():
+    Regla = lambda **kw: types.SimpleNamespace(**kw)
+    varios = ["SELECT MAL", {"ruta": "Migrations/0001_alta.sql", "texto": "DROP TABLE t;"}, {"ubicacion": UBICACION}]
+    modulo = types.SimpleNamespace(REGLAS=(Regla(id="SQL-01", sembrado=varios), Regla(id="SQL-02", sembrado=tuple(varios)),
+                                           Regla(id="SQL-03", sembrado=[{"ubicacion": UBICACION}])))
+    encontrados = m().sembrados(modulo)
+    assert encontrados == {"SQL-01": varios, "SQL-02": varios, "SQL-03": [{"ubicacion": UBICACION}]}, encontrados
+    assert encontrados["SQL-01"] is not varios and encontrados["SQL-01"][1] is not varios[1], "una copia: el módulo no la cambia después"
+    resultado = efectivo(hallazgo(), registro_con({"sql": {"SQL-01": entrada()}}), fuente(sembrados=encontrados))
+    assert resultado["modo"] == "bloqueo" and m().sufijo(resultado) == "", resultado
+
+
+def test_una_lista_vacia_o_con_un_sembrado_invalido_es_lo_mismo_que_no_tener_sembrado():
+    Regla = lambda **kw: types.SimpleNamespace(**kw)
+    registro = registro_con({"sql": {"SQL-01": entrada()}})
+    sin_sembrado = efectivo(hallazgo(), registro, fuente(sembrados={"SQL-01": None}))
+    invalidas = {"vacía": [], "con un texto vacío": ["SELECT MAL", " "], "con una ruta inválida": ["x", SEMBRADOS_INVALIDOS["ruta que sube"]],
+                 "con una ubicación mal formada": ["x", UBICACIONES_MAL_FORMADAS["sin @hash"]], "anidada": [["x"]], "con un None": ["x", None]}
+    for que, sembrado in invalidas.items():
+        modulo = types.SimpleNamespace(REGLAS=(Regla(id="SQL-01", sembrado=sembrado), Regla(id="SQL-02", sembrado="y")))
+        encontrados = m().sembrados(modulo)
+        assert encontrados == {"SQL-01": None, "SQL-02": "y"}, (que, encontrados)
+        resultado = efectivo(hallazgo(), registro, m().Fuente("sql", HUELLA, encontrados))
+        assert resultado == sin_sembrado, (que, resultado)
+
+
 def test_un_REGLAS_que_sale_con_SystemExit_al_leerse_deja_sin_sembrados_y_no_corta_al_que_llama():
     class SaleAlRecorrer:
         def __iter__(self):
