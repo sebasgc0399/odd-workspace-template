@@ -1447,6 +1447,73 @@ def test_incidente_cada_ubicacion_la_valida_el_parser_de_desviaciones_y_la_que_n
         assert out.splitlines() == bloque("db:src/sp/pedidos.sql@%s:1-1" % cabeza, [(1, "SELECT MAL")], (1,)), out
 
 
+def test_incidente_con_diff_renames_false_un_rename_con_edicion_da_el_bloque_de_la_edicion_y_no_el_archivo_entero():
+    viejas = ["SELECT %d" % n for n in range(1, 11)]
+    viejas[4] = "SELECT MAL"
+    with repo_declarado({"src/sp/viejo.sql": texto_de(viejas)}) as (raiz, repo):
+        cabeza = git_de_prueba(repo, "rev-parse", "HEAD")
+        git_de_prueba(repo, "config", "diff.renames", "false")
+        git_de_prueba(repo, "mv", "src/sp/viejo.sql", "src/sp/nuevo.sql")
+        escribir(repo, {"src/sp/nuevo.sql": texto_de(viejas[:4] + ["SELECT 5"] + viejas[5:])})
+        codigo, out, err = incidente(raiz)
+        assert codigo == 0 and err == "", (codigo, out, err)
+        assert out.splitlines() == bloque("db:src/sp/viejo.sql@%s:2-8" % cabeza, list(enumerate(viejas, 1))[1:8], (5,)), out
+
+
+def test_incidente_con_diff_renames_copies_una_copia_nueva_no_agrega_un_bloque_falso_sobre_su_origen():
+    viejas = ["SELECT %d" % n for n in range(1, 11)]
+    viejas[1] = "SELECT MAL"
+    with repo_declarado({"src/sp/pedidos.sql": texto_de(viejas)}) as (raiz, repo):
+        cabeza = git_de_prueba(repo, "rev-parse", "HEAD")
+        git_de_prueba(repo, "config", "diff.renames", "copies")
+        escribir(repo, {"src/sp/pedidos.sql": texto_de(viejas[:1] + ["SELECT 2"] + viejas[2:]),
+                        "src/sp/copia.sql": texto_de(viejas[:8] + ["SELECT NUEVE"] + viejas[9:])})
+        git_de_prueba(repo, "add", "src/sp/copia.sql")
+        codigo, out, err = incidente(raiz)
+        assert codigo == 0 and err == "", (codigo, out, err)
+        assert out.splitlines() == bloque("db:src/sp/pedidos.sql@%s:1-5" % cabeza, list(enumerate(viejas, 1))[0:5], (2,)), out
+
+
+def test_incidente_con_diff_interHunkContext_dos_cambios_lejanos_siguen_en_dos_bloques():
+    viejas = ["SELECT %d" % n for n in range(1, 11)]
+    viejas[0], viejas[9] = "SELECT MAL", "SELECT OTRO_MAL"
+    with repo_declarado({"src/sp/pedidos.sql": texto_de(viejas)}) as (raiz, repo):
+        cabeza = git_de_prueba(repo, "rev-parse", "HEAD")
+        git_de_prueba(repo, "config", "diff.interHunkContext", "20")
+        escribir(repo, {"src/sp/pedidos.sql": texto_de(["SELECT 1"] + viejas[1:9] + ["SELECT 10"])})
+        codigo, out, err = incidente(raiz)
+        assert codigo == 0 and err == "", (codigo, out, err)
+        numeradas = list(enumerate(viejas, 1))
+        assert out.splitlines() == (bloque("db:src/sp/pedidos.sql@%s:1-4" % cabeza, numeradas[0:4], (1,))
+                                    + bloque("db:src/sp/pedidos.sql@%s:7-10" % cabeza, numeradas[6:10], (10,))), out
+
+
+def test_incidente_una_ruta_con_enie_o_tilde_da_su_ubicacion_y_no_se_omite():
+    viejas = ["SELECT 1", "SELECT MAL", "SELECT 2"]
+    with repo_declarado({"src/año.sql": texto_de(viejas)}) as (raiz, repo):
+        cabeza = git_de_prueba(repo, "rev-parse", "HEAD")
+        escribir(repo, {"src/año.sql": texto_de(["SELECT 1", "SELECT BIEN", "SELECT 2"])})
+        codigo, out, err = incidente(raiz)
+        assert codigo == 0 and err == "", (codigo, out, err)
+        assert out.splitlines() == bloque("db:src/año.sql@%s:1-3" % cabeza, list(enumerate(viejas, 1)), (2,)), out
+
+
+def test_incidente_con_prefijos_o_un_diff_externo_en_la_config_da_la_salida_de_siempre():
+    viejas = ["SELECT 1", "SELECT MAL", "SELECT 2"]
+    with repo_declarado({"src/sp/pedidos.sql": texto_de(viejas)}) as (raiz, repo):
+        cabeza = git_de_prueba(repo, "rev-parse", "HEAD")
+        escribir(repo, {"src/sp/pedidos.sql": texto_de(["SELECT 1", "SELECT BIEN", "SELECT 2"])})
+        esperado = bloque("db:src/sp/pedidos.sql@%s:1-3" % cabeza, list(enumerate(viejas, 1)), (2,))
+        for hostil in ({"diff.noprefix": "true", "diff.mnemonicPrefix": "true", "diff.external": "echo basura"},
+                       {"diff.mnemonicPrefix": "true", "diff.external": "echo basura"}):
+            for clave, valor in hostil.items():
+                git_de_prueba(repo, "config", clave, valor)
+            codigo, out, err = incidente(raiz)
+            assert codigo == 0 and err == "" and out.splitlines() == esperado, (hostil, codigo, out, err)
+            for clave in hostil:
+                git_de_prueba(repo, "config", "--unset", clave)
+
+
 def test_incidente_errores_de_uso_y_de_entorno_salen_con_2_sin_nada_en_stdout():
     with repo_declarado({"src/sp/pedidos.sql": "SELECT 1\n"}) as (raiz, repo):
         r = str(raiz)

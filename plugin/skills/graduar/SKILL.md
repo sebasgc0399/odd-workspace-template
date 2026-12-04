@@ -35,7 +35,7 @@ python3 "<S>/reglas.py" --incidente <repo> --commit <commit>
 ```
 
 - **Sale con 0:** por cada bloque del diff, una línea con su ubicación, `<repo>:<ruta>@<hash>:<ini>-<fin>`, y debajo sus líneas viejas, numeradas, con `-` en las que la corrección quitó. Un bloque que solo agrega líneas trae igual su contexto. Un aviso «se omite un bloque» en stderr es un bloque que no se puede escribir como ubicación: muéstralo, y ese no puede ser el sembrado.
-- **Sale con 1:** no hay líneas viejas que atar, y el mensaje dice por qué. Si dice que pases `--commit`, pide el commit y corre otra vez. Si no, sigue en «Sin incidente».
+- **Sale con 1:** no hay líneas viejas que atar, y el mensaje dice por qué. También pasa si todo el diff es de una ruta con espacio o de un archivo que git trata como binario, como un SQL en UTF-16: la corrección existe, pero no da líneas reales que atar. Si dice que pases `--commit`, pide el commit y corre otra vez. Si no, sigue en «Sin incidente».
 - **Sale con 2:** un error de uso o de entorno (un repo que la config no declara, un commit que no existe, git que no corre). Muestra el mensaje y detente.
 
 Muestra la salida tal cual y pregúntale al usuario **cuál de los bloques tiene el error**, por su ubicación. Pueden ser varios, si es el mismo error repetido; los que son otros cambios no entran. Antes de seguir, confirma con él que esas líneas tienen el error: git muestra lo que había en el commit, y si el error del agente nunca llegó a uno (lo escribió y se corrigió antes de commitear), las líneas son anteriores y no lo tienen. En ese caso, sigue en «Sin incidente».

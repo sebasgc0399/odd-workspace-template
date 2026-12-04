@@ -549,8 +549,9 @@ def incidente(raiz, repo, commit):
     except SinIncidente as exc:
         print("reglas: %s" % exc, file=sys.stderr)
         return 1
-    r = _git_del_repo(arbol, repo, "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
-                      "--ignore-submodules", "-U3", "--src-prefix=a/", "--dst-prefix=b/", *revisiones, "--")
+    r = _git_del_repo(arbol, repo, "-c", "core.quotePath=false", "-c", "diff.renames=true", "diff", "--no-color", "--no-ext-diff",
+                      "--no-textconv", "--ignore-submodules", "-U3", "--inter-hunk-context=0", "--src-prefix=a/",
+                      "--dst-prefix=b/", *revisiones, "--")
     if r.returncode != 0:
         raise ErrorEntorno("git no pudo leer el repo %s: %s" % (repo, _error_de_git(r)))
     secciones = _secciones(r.stdout.decode("utf-8", errors="replace"))
