@@ -2,6 +2,22 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.28.0
+
+**Los guards y las pruebas chicas: las pruebas ya no dejan carpetas en `%TEMP%` en Windows, una asignación entre comillas ya no esconde el `gh` y el chequeo del recibo ve más formas de un commit.**
+
+### Lo que cambia para ti
+
+- **El `gh` con una asignación entre comillas delante pregunta como debe.** `GH_REPO="o/r" gh pr create`, `GH_TOKEN="x" gh api …` y `export "GH_REPO=o/r"; gh pr create` ya no pasan callados: el guard de `gh` los trata como a la asignación sin comillas, y la regla de red de un subagente ve el programa.
+- **El chequeo del recibo ve más commits.** Lo ve detrás de `if`, `elif`, `while` y `until`, de `env -i` o `nice -n 5`, de `$r = git commit` en PowerShell y de un `powershell` con el código suelto. En una sustitución, los argumentos del commit terminan donde ella cierra (`echo $(git commit -m x) done` ya no lee `done` como una ruta del commit), y un `cd` que corre en otro proceso (`powershell cd ..`, `env -i cd ..`) no mueve la carpeta del commit que sigue. Lo que todavía no ve está en [Doc/hooks.md](Doc/hooks.md).
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no cambia ninguna plantilla que el doctor siga en tu instancia.
+
+### Detalle técnico
+
+- **Las pruebas en Windows (I108):** las suites borran sus carpetas temporales con `rmtree(..., onexc=)`, que quita el solo lectura que git deja en sus objetos, y si algo sobra lo anotan como `TEMPORALES SIN BORRAR` y fallan. `tools/temporales_de_las_pruebas.tests.py` falla si una suite vuelve a `ignore_errors=True`.
+- **I109:** `_al_frente` sigue tras un token entre comillas que es una asignación, y `_exporta_gh_repo_entre_comillas` cuenta un `GH_REPO=` asignado entero entre comillas detrás de `export`, `set`, `declare`, `typeset`, `local`, `readonly` o `env` al frente de su parte del comando.
+- **I110:** `_fin_de_los_argumentos` termina los argumentos de un git que abre `$(` o un backtick donde la sustitución cierra; un grupo (`{ …; }`, `( … )`), un token entre comillas, un `)` escapado y los de un par de backticks no cierran nada. `_inicios_de_git` marca los envoltorios que corren en otro proceso (`env`, `sudo`, `doas`, `nohup`, `nice` o un shell que no es `eval`), y su `cd` no mueve la carpeta. Una función con un commit pregunta al definirla y la Capa 2 lee como código lo que va entre comillas simples: preguntan de más y no dejan pasar nada, así que quedan anotadas en «Lo que mira de más», según la política de I111.
+
 ## 0.27.0
 
 **Medir antes de construir: la regla que calla sin ScriptDom lo dice, cada regla cuenta lo que hace después de graduarse, lo que no se gradúa como chequeo anota por qué y el guard de comandos tiene una política para sus huecos.**
