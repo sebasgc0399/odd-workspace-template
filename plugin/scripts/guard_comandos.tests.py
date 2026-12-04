@@ -2648,7 +2648,11 @@ def test_entrega_un_parentesis_escapado_o_un_backtick_que_cierra_no_cortan_los_a
         motivo = _pregunta(G.correr(evento("Write-Output $(git commit -m x`) -a)", cwd=str(u.app), herramienta="PowerShell"),
                                     entorno=u.entorno))
         assert motivo and NO_ES_LO_REVISADO in motivo, motivo
-        u.calla("echo $(git commit -m `date`) -a")
+        with plataforma("posix"):
+            u.calla("echo $(git commit -m `date`) -a")
+        with plataforma("nt"):
+            codex = G.correr(evento("echo $(git commit -m `date`) -a", cwd=str(u.app)), entorno=u.entorno, host="codex")
+        assert NO_ES_LO_REVISADO in (negado_en_codex(codex) or ""), "en PowerShell `) no cierra el $(: %r" % (codex,)
 
 
 def no_se_lee_en_la_entrega(u, porque):
@@ -2744,6 +2748,138 @@ def test_entrega_lo_que_ya_leia_el_chequeo_del_recibo_sigue_igual():
         for comando in ("echo git commit -m x", "cmd /c echo git commit -m x", "eval echo git commit -m x",
                         "powershell -File git commit -m x", "cd .. && git commit -m x"):
             assert u.pregunta_en_claude(comando) is None, comando
+
+
+ESCAPE_ILEGIBLE = "unas comillas sin cerrar o un escape que el guard no sabe leer"
+
+
+def en_claude(u, comando, herramienta="Bash"):
+    return G.correr(evento(comando, cwd=str(u.app), herramienta=herramienta), entorno=u.entorno)
+
+
+def entra_c_txt(u, comando, herramienta="Bash"):
+    motivo = _pregunta(en_claude(u, comando, herramienta))
+    assert motivo and motivo.startswith(encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n"), (comando, motivo)
+    assert "entra al commit fuera de lo revisado: c.txt" in motivo and motivo.endswith(cita(comando)), (comando, motivo)
+
+
+def lee_el_shell(comandos, herramienta="Bash"):
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql")
+        for comando in comandos:
+            entra_c_txt(u, comando, herramienta)
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        for comando in comandos:
+            assert en_claude(u, comando, herramienta) == (0, "", b""), "se lee bien, no pregunta por las dudas: %s" % comando
+
+
+def test_entrega_en_bash_una_comilla_simple_escapada_con_barra_no_esconde_el_menos_a():
+    lee_el_shell((r"git commit -m 'it'\''s' -a", r"git commit -m it\'s -a"))
+
+
+def test_entrega_en_bash_una_comilla_escapada_dentro_de_dolar_comilla_no_esconde_el_menos_a():
+    lee_el_shell((r"git commit -m $'it\'s' -a",))
+
+
+def test_entrega_en_bash_una_comilla_doble_escapada_dentro_de_dobles_no_esconde_el_menos_a():
+    lee_el_shell((r'git commit -m "mide 5\" de ancho" -a',))
+
+
+def test_entrega_en_bash_un_espacio_escapado_no_parte_el_mensaje():
+    lee_el_shell((r"git commit -m arregla\ el\ cupo -a",))
+
+
+def test_entrega_en_bash_una_continuacion_dentro_de_una_palabra_la_une():
+    lee_el_shell(("git commit -m x --\\\nall",))
+
+
+def test_entrega_un_segundo_commit_tras_una_comilla_escapada_pregunta():
+    for primero, herramienta in ((r"git commit -m 'it'\''s'", "Bash"), ('git commit -m "a`"b"', "PowerShell")):
+        with unidad() as u:
+            u.git("add", "a.sql", "nuevo.sql")
+            assert en_claude(u, primero, herramienta) == (0, "", b""), "control: el primero solo commitea lo revisado"
+            comando = primero + "; git commit -a -m y"
+            motivo = _pregunta(en_claude(u, comando, herramienta))
+            assert motivo and motivo.startswith(no_se_lee_en_la_entrega(u, "el mismo comando corre git commit antes del commit")), (
+                comando, motivo)
+
+
+def test_entrega_en_powershell_una_comilla_escapada_con_backtick_no_esconde_el_menos_a():
+    lee_el_shell(('git commit -m "a`"b" -a', "git commit -m 'it''s' -a"), "PowerShell")
+
+
+def test_entrega_en_powershell_la_barra_no_escapa_y_un_punto_y_coma_tras_ella_separa():
+    lee_el_shell((r"echo x\; git commit -a -m y",), "PowerShell")
+
+
+def test_entrega_unas_comillas_sin_cerrar_o_un_escape_que_no_lee_preguntan_que_no_se_lee():
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        assert en_claude(u, "git commit -m x") == (0, "", b""), "control"
+        for comando, herramienta in (("git commit -m 'x", "Bash"), (r"git commit -m $'a\x41'", "Bash"),
+                                     ("echo \"${x:-\"it's\"}\"; git commit -a -m y", "Bash"), ("echo `\ngit commit -a -m y\n`", "Bash"),
+                                     ('git commit -m "x`u{41}"', "PowerShell"), ("git commit -m 'x", "PowerShell")):
+            motivo = _pregunta(en_claude(u, comando, herramienta))
+            assert motivo and motivo.startswith(no_se_lee_en_la_entrega(u, ESCAPE_ILEGIBLE)), (comando, motivo)
+
+
+def test_entrega_una_continuacion_entre_palabras_y_lo_que_ya_preguntaba_siguen_igual():
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql")
+        entra_c_txt(u, "git commit -m x \\\n -a")
+        entra_c_txt(u, "git commit -m x `\n -a", "PowerShell")
+        entra_c_txt(u, "git commit -m x\\\n-a")
+        entra_c_txt(u, "git commit -m x`\n-a", "PowerShell")
+
+
+@contextlib.contextmanager
+def en_el_estado(estado):
+    with unidad() as u:
+        if estado != "B":
+            u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql", *(("c.txt",) if estado == "A" else ()))
+        yield u
+
+
+def test_entrega_un_escape_que_no_lee_cuenta_solo_en_su_parte_del_comando():
+    casos = ((r"git log --format=$'%h\x09%s' --grep=commit", "Bash", "ABC"), (r"git status; echo $'\x41' commit", "Bash", "ABC"),
+             (r"git commit -m x; printf $'\x41'", "Bash", "BC"), ('Write-Host "`u{2713} commit"; git status', "PowerShell", "ABC"),
+             ('git commit -m x; Write-Host "`u{2713}"', "PowerShell", "BC"))
+    for estado in "ABC":
+        with en_el_estado(estado) as u:
+            for comando, herramienta, callados in casos:
+                salida = en_claude(u, comando, herramienta)
+                if estado in callados:
+                    assert salida == (0, "", b""), (estado, comando, salida)
+                else:
+                    assert NO_ES_LO_REVISADO in (_pregunta(salida) or ""), "control: c.txt en el índice (%s)" % comando
+
+
+def test_entrega_un_escape_en_la_carpeta_del_commit_o_antes_de_el_se_lee():
+    casos = ((r"cd ..; git -C ap\p commit -a -m x", "Bash"), ("Set-Location ..; Set-Location ap`p; git commit -a -m x", "PowerShell"),
+             (r"echo it\'s; git add c.txt; git commit -m x", "Bash"))
+    with en_el_estado("C") as u:
+        for comando, herramienta in casos:
+            entra_c_txt(u, comando, herramienta)
+    with en_el_estado("B") as u:
+        for comando, herramienta in casos:
+            assert en_claude(u, comando, herramienta) == (0, "", b""), comando
+
+
+def test_entrega_codex_en_windows_lee_powershell_y_una_comilla_interna_no_parte_el_argumento():
+    comando = 'git commit -m "a`"b" -a'
+    for estado in "CB":
+        with en_el_estado(estado) as u:
+            with plataforma("nt"):
+                codex = G.correr(evento(comando, cwd=str(u.app)), entorno=u.entorno, host="codex")
+            if estado == "C":
+                assert "entra al commit fuera de lo revisado: c.txt" in (negado_en_codex(codex) or ""), codex
+                assert en_claude(u, "git commit -m 'x\" -a'", "PowerShell") == (0, "", b""), "PowerShell 5.1 le pasa `x -a` entero"
+            else:
+                assert codex == (0, "", b""), codex
 
 
 PISTA_DEL_RECIBO_ABIERTO = ("Si esa unidad ya se commiteó a mano sin recibo.py --sellar, su recibo sigue abierto: sale con una ronda nueva "

@@ -15,7 +15,7 @@ from odd_ws import hosts, rutas
 from odd_ws.capacidades import PRE
 from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, carpeta_scratch, correr_hook, host_de, plazo_de,
                           raiz_de_instancia)
-from odd_ws.eventos import POWERSHELL, Bloquear, Herramienta, Permitir, Preguntar
+from odd_ws.eventos import POSIX, POWERSHELL, Bloquear, Herramienta, Permitir, Preguntar
 
 EMITE = {PRE: (Bloquear, Preguntar)}
 HEREDOC_ABRE = re.compile(r"(?s)^(.*?)<<-?\s*['\"]?\w+['\"]?\r?\n")
@@ -195,6 +195,14 @@ DOS_PUNTOS = re.compile(r"(^|/)\.\.(/|$)")
 SIMPLES_PS = "'" + "".join(map(chr, (0x2018, 0x2019, 0x201A, 0x201B)))
 DOBLES_PS = '"' + "".join(map(chr, (0x201C, 0x201D, 0x201E)))
 QUEDA_ESCAPADO_PS = "0abfnrtv \t\r\n;|&(){}<>,$@`" + SIMPLES_PS + DOBLES_PS
+ESCAPES_ANSI_C = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "\\": "\\",
+                  "'": "'", '"': '"', "?": "?"}
+ESCAPES_PS = {"0": "\0", "a": "\a", "b": "\b", "e": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
+ESCAPE_NUMERICO = "01234567xuUc"
+SE_ESCAPA_EN_DOBLES = '"\\$`'
+ESCAPADO_SUELTO = re.compile(r"^[A-Za-z_./-]$")
+FIN_DE_PALABRA = " \t\r\n;|&"
+ESCAPE_ILEGIBLE = "unas comillas sin cerrar o un escape que el guard no sabe leer"
 MAX_RUTA = 4096
 MAX_PROFUNDIDAD_MENCION = 3
 MAX_CITA = 300
@@ -243,7 +251,7 @@ SIN_PLAZO_PARA_EL_RECIBO = ("Además, no se pudo comprobar dentro del plazo si l
 RUTA_DEL_COMMIT_ILEGIBLE = "una ruta del commit que no se puede leer o que está fuera del repo"
 RUTA_DEL_ADD_ILEGIBLE = "git add de una ruta que no se puede leer o que está fuera del repo"
 TRAS_UNA_SUSTITUCION = "lo que sigue a una sustitución anidada, que puede no dar ninguna palabra o dar varias"
-PasoDeGit = namedtuple("PasoDeGit", "carpeta propias malas sub args")
+PasoDeGit = namedtuple("PasoDeGit", "carpeta propias malas sub args ilegible")
 CommitLeido = namedtuple("CommitLeido", "todo incluye solo amend rutas")
 AddLeido = namedtuple("AddLeido", "todo rastreado rutas")
 NotaDelRecibo = namedtuple("NotaDelRecibo", "repo porque detalle")
@@ -259,25 +267,60 @@ class PalabraOpaca(str):
     pass
 
 
+class Palabra(str):
+    def __new__(cls, texto, valor, escape):
+        palabra = str.__new__(cls, texto)
+        palabra.valor, palabra.escape = valor, escape
+        return palabra
+
+
+def _sin_escapes(texto, escape):
+    if escape == "`":
+        return re.sub(r"`(.)", lambda m: ESCAPES_PS.get(m.group(1), m.group(1)), texto, flags=re.DOTALL)
+    return re.sub(r"\\(.)", r"\1", texto, flags=re.DOTALL)
+
+
+def _valor(t, citado, limpiar):
+    if citado:
+        return getattr(t, "valor", t)
+    limpio = limpiar(t)
+    if not isinstance(t, Palabra):
+        return limpio
+    return t.valor if limpio == t else _sin_escapes(limpio, t.escape)
+
+
 def _vigente():
     if _LIMITE is not None and time.monotonic() > _LIMITE:
         raise _SinTiempo()
 
 
 class Segmentos:
-    def __init__(self, texto):
-        self.segmentos, self.barras_sueltas = [], []
+    def __init__(self, texto, dialecto=None):
+        self.segmentos, self.barras_sueltas, self.ilegibles = [], [], []
         self.ambiguo = AMBIGUO.search(texto) is not None
-        self._tokens, self._actual, self._sueltas = [], [], []
+        self.sin_cerrar = self.trago = self._ilegible = False
+        self._tokens, self._actual, self._valor, self._sueltas = [], [], [], []
         self._en_token = self._citado = self._tras_tubo = self._suelta = False
-        self._leer(texto)
+        self._escape = None if dialecto is None else "`" if dialecto == POWERSHELL else "\\"
+        if self._escape is None:
+            self._leer(texto)
+        else:
+            self._leer_con_escapes(texto)
 
     def _token(self):
         if self._en_token:
-            self._tokens.append(("".join(self._actual), self._citado))
+            texto = "".join(self._actual)
+            if self._escape is not None:
+                texto = Palabra(texto, "".join(self._valor), self._escape)
+            self._tokens.append((texto, self._citado))
             self._sueltas.append(self._suelta)
-        self._actual = []
+        self._actual, self._valor = [], []
         self._en_token = self._citado = self._suelta = False
+
+    def _poner(self, texto, valor=None):
+        self._actual.append(texto)
+        self._valor.append(texto if valor is None else valor)
+        self._en_token = True
 
     def _cerrar(self, tubo):
         _vigente()
@@ -285,6 +328,8 @@ class Segmentos:
         if self._tokens:
             self.segmentos.append((self._tokens, self._tras_tubo))
             self.barras_sueltas.append(self._sueltas)
+            self.ilegibles.append(self._ilegible)
+            self._ilegible = False
             self._tokens, self._sueltas = [], []
             self._tras_tubo = tubo
         else:
@@ -313,32 +358,126 @@ class Segmentos:
                 self._actual += [c, sig]
                 self._en_token = True
                 i += 2
-            elif c in " \t":
-                self._token()
-                i += 1
-            elif c in ";\n\r":
-                self._cerrar(False)
-                i += 1
-            elif c == "|":
-                self._cerrar(sig != "|")
-                i += 2 if sig == "|" else 1
-            elif c == "&":
-                previo = texto[i - 1] if i > 0 else ""
-                if previo == ">" or sig == ">":
-                    self._actual.append(c)
-                    self._en_token = True
-                    i += 1
-                else:
-                    self._cerrar(False)
-                    i += 2 if sig == "&" else 1
+            elif c in FIN_DE_PALABRA:
+                i = self._separar(texto, i)
             else:
                 self._actual.append(c)
                 self._en_token = True
                 self._suelta = self._suelta or c == "\\"
                 i += 1
         if comilla:
-            self.ambiguo = True
+            self.ambiguo = self.sin_cerrar = True
         self._cerrar(False)
+
+    def _separar(self, texto, i):
+        c, sig = texto[i], texto[i + 1:i + 2]
+        if c in " \t":
+            self._token()
+            return i + 1
+        if c in ";\n\r":
+            self._cerrar(False)
+            return i + 1
+        if c == "|":
+            self._cerrar(sig != "|")
+            return i + 2 if sig == "|" else i + 1
+        if texto[i - 1:i] == ">" or sig == ">":
+            self._poner(c)
+            return i + 1
+        self._cerrar(False)
+        return i + 2 if sig == "&" else i + 1
+
+    def _leer_con_escapes(self, texto):
+        powershell = self._escape == "`"
+        simples, dobles = (SIMPLES_PS, DOBLES_PS) if powershell else ("'", '"')
+        comilla, i, n = None, 0, len(texto)
+        while i < n:
+            c = texto[i]
+            sig = texto[i + 1] if i + 1 < n else ""
+            if comilla == "'":
+                if c not in simples:
+                    self._poner(c)
+                elif powershell and sig and sig in simples:
+                    self._poner(sig)
+                    i += 1
+                else:
+                    comilla = None
+                i += 1
+            elif comilla == "$'":
+                if c == "\\" and sig:
+                    self._ilegible = self._ilegible or sig in ESCAPE_NUMERICO
+                    self._poner(ESCAPES_ANSI_C.get(sig, c + sig))
+                    i += 2
+                    continue
+                if c == "'":
+                    comilla = None
+                else:
+                    self._poner(c)
+                i += 1
+            elif comilla == '"':
+                if c == self._escape and sig:
+                    i = self._escapado_entre_dobles(texto, i)
+                elif c in dobles and powershell and sig and sig in dobles:
+                    self._poner(sig)
+                    i += 2
+                elif c in dobles:
+                    comilla, i = None, i + 1
+                else:
+                    self._poner(c)
+                    i += 1
+            elif c == self._escape and sig:
+                i = self._escapado(texto, i)
+            elif not powershell and c == "`" and sig and sig in "\r\n;|&":
+                self.trago = self.trago or sig in "\r\n"
+                self._ilegible = self._ilegible or self.trago
+                if sig in "\r\n":
+                    self._token()
+                    i += 3 if texto.startswith("\r\n", i + 1) else 2
+                else:
+                    self._poner(c + sig)
+                    i += 2
+            elif not powershell and c == "$" and sig and sig in "'\"":
+                comilla, self._en_token, self._citado = "$'" if sig == "'" else '"', True, True
+                i += 2
+            elif c in simples or c in dobles:
+                comilla, self._en_token, self._citado = "'" if c in simples else '"', True, True
+                i += 1
+            elif c in FIN_DE_PALABRA:
+                i = self._separar(texto, i)
+            else:
+                self._poner(c)
+                i += 1
+        if comilla:
+            self.ambiguo = self.sin_cerrar = True
+        self._cerrar(False)
+
+    def _escapado(self, texto, i):
+        c, sig = texto[i], texto[i + 1]
+        if sig in "\r\n":
+            fin = i + 3 if texto.startswith("\r\n", i + 1) else i + 2
+            if c == "`":
+                self._token()
+            return fin
+        valor = sig
+        if c == "`":
+            self._ilegible = self._ilegible or (sig == "u" and texto.startswith("{", i + 2))
+            valor = ESCAPES_PS.get(sig, sig)
+        suelto = valor == sig and ESCAPADO_SUELTO.match(sig)
+        self._poner(sig if suelto else c + sig, valor)
+        return i + 2
+
+    def _escapado_entre_dobles(self, texto, i):
+        sig = texto[i + 1]
+        if self._escape == "`":
+            self._ilegible = self._ilegible or (sig == "u" and texto.startswith("{", i + 2))
+            self._poner(ESCAPES_PS.get(sig, sig))
+            return i + 2
+        if sig in SE_ESCAPA_EN_DOBLES:
+            self._poner(sig)
+            return i + 2
+        if sig in "\r\n":
+            return i + 3 if texto.startswith("\r\n", i + 1) else i + 2
+        self._poner("\\")
+        return i + 1
 
 
 def _palabra(token):
@@ -1039,10 +1178,10 @@ def _argv_de_git(tokens, desde, hasta):
                 if REDIRIGE_GIT_SOLA.search(t):
                     k += 1
                 continue
-            t = CIERRES_GIT.sub("", TRAS_REDIRECCION.sub("", t))
+            t = _valor(t, False, lambda x: CIERRES_GIT.sub("", TRAS_REDIRECCION.sub("", x)))
             if t == "":
                 continue
-        av.append(t)
+        av.append(getattr(t, "valor", t))
     return av
 
 
@@ -1622,10 +1761,10 @@ def _destino_del_cd(resto):
         if pegada:
             return pegada.group(2)
         if not citado and RUTA_DEL_CD.match(t):
-            return resto[j][0] if j < len(resto) else None
+            return _valor(resto[j][0], resto[j][1], lambda x: x) if j < len(resto) else None
         if not citado and t.startswith("-") and t != "-":
             continue
-        return t if citado else CIERRES_GIT.sub("", t)
+        return _valor(t, citado, lambda x: CIERRES_GIT.sub("", x))
     return None
 
 
@@ -1741,7 +1880,13 @@ def _anidadas_opacas(tokens):
     return salida
 
 
-def _pasos_de_git(texto, cwd, variable, profundidad=0):
+def _dialecto_del_shell(nombre, dialecto):
+    if dialecto is None or nombre == "cmd":
+        return None
+    return POWERSHELL if nombre in SHELLS_DE_POWERSHELL else POSIX
+
+
+def _pasos_de_git(texto, cwd, variable, profundidad=0, dialecto=None):
     cuerpos = []
 
     def apartar(m):
@@ -1754,25 +1899,34 @@ def _pasos_de_git(texto, cwd, variable, profundidad=0):
 
     if HERE_STRING_ABRE.search(texto):
         texto = HERE_STRING.sub(apartar, texto)
+    segmentos = Segmentos(texto, dialecto)
+    sin_cerrar = dialecto is not None and segmentos.sin_cerrar and Segmentos(texto).sin_cerrar
+    ilegibles = segmentos.ilegibles[:-1] + [sin_cerrar or segmentos.ilegibles[-1]] if segmentos.ilegibles else []
     pasos, carpeta = [], cwd
-    for tokens, _ in Segmentos(texto).segmentos:
+    for (tokens, _), ilegible in zip(segmentos.segmentos, ilegibles):
+        ilegible = ESCAPE_ILEGIBLE if ilegible else None
         k, inicios, aparte = _inicios_de_git(tokens)
         for inicio in inicios:
             fin, entre_backticks = _fin_de_los_argumentos(tokens, inicio)
             suyos = _anidadas_opacas(tokens[inicio + 1:fin]) if entre_backticks else tokens[inicio + 1:fin]
             av = _argv_de_git(suyos, 0, len(suyos))
             propias, malas, sub, a = _globales(av)
-            pasos.append(PasoDeGit(carpeta, propias, malas, sub.lower(), av[a:]))
+            pasos.append(PasoDeGit(carpeta, propias, malas, sub.lower(), av[a:], ilegible))
         if k >= len(tokens) or k in inicios:
             continue
         t = tokens[k][0]
         shell = SHELL.search(t)
         if shell:
-            codigo = _codigo_del_shell(shell.group(1).lower(), tokens[k + 1:])
+            nombre = shell.group(1).lower()
+            codigo = _codigo_del_shell(nombre, tokens[k + 1:])
             if codigo is not None and profundidad < MAX_PROFUNDIDAD_SHELL:
-                pasos += _pasos_de_git(CUERPO_APARTADO.sub(devolver, codigo), carpeta, variable, profundidad + 1)
+                codigo = CUERPO_APARTADO.sub(devolver, getattr(codigo, "valor", codigo))
+                internos = _pasos_de_git(codigo, carpeta, variable, profundidad + 1, _dialecto_del_shell(nombre, dialecto))
+                pasos += [paso._replace(ilegible=paso.ilegible or ilegible) for paso in internos]
         elif _palabra(t).lower() in CAMBIA_CARPETA and not aparte:
             carpeta = _carpeta_del_cd(tokens[k + 1:], carpeta, variable)
+    if (sin_cerrar or segmentos.trago) and COMMIT.search(texto) and not any(paso.sub == "commit" and paso.ilegible for paso in pasos):
+        pasos.append(PasoDeGit(carpeta, [], [], "commit", [], ESCAPE_ILEGIBLE))
     return pasos
 
 
@@ -1873,6 +2027,8 @@ def _lo_que_sube_del_arbol(recibo, pasos, indice, clave_top, variable):
     for previo in pasos[:indice]:
         if previo.sub != "add" and previo.sub not in TOCAN_EL_INDICE:
             continue
+        if previo.ilegible:
+            return None, previo.ilegible
         su_carpeta, _ = _carpeta_de_git(previo, variable)
         if su_carpeta is None:
             return None, "el mismo comando corre git %s antes del commit, en una carpeta que no se puede leer" % previo.sub
@@ -1901,7 +2057,7 @@ def _lo_que_sube_del_arbol(recibo, pasos, indice, clave_top, variable):
 def _revisar_un_commit(recibo, comando, codigo, pasos, indice, abiertos, contexto):
     cwd, variable, dialecto, instancia, activo = contexto
     paso = pasos[indice]
-    tipo, leido = _leer_commit(paso.args)
+    tipo, leido = (ILEGIBLE, paso.ilegible) if paso.ilegible else _leer_commit(paso.args)
     carpeta, otras = _carpeta_de_git(paso, variable)
     arbol = _arbol_de(carpeta, otras) if carpeta is not None else None
     if tipo == NINGUNO or arbol is None or not any(_bajo(recibo._clave_ruta(arbol), a.clave) for a in abiertos):
@@ -1951,12 +2107,24 @@ def _revisar_un_commit(recibo, comando, codigo, pasos, indice, abiertos, context
                          "\n".join(lineas + [PISTA_DEL_RECIBO_ABIERTO]))
 
 
+def _firma(pasos):
+    return tuple((paso.carpeta, tuple(paso.propias), tuple(paso.malas), paso.sub,
+                  tuple((isinstance(a, PalabraOpaca), a) for a in paso.args), paso.ilegible) for paso in pasos)
+
+
 def _revisar_los_commits(comando, codigo, cwd, entorno, raiz, dialecto):
     if os.name == "nt":
         entorno = {k.upper(): v for k, v in entorno.items()}
     variable = (lambda nombre: entorno.get(nombre.upper())) if os.name == "nt" else entorno.get
-    pasos = _pasos_de_git(codigo, cwd, variable)
-    commits = [i for i, paso in enumerate(pasos) if paso.sub == "commit"]
+    lecturas = (_pasos_de_git(codigo, cwd, variable),
+                _pasos_de_git(codigo, cwd, variable, dialecto=POWERSHELL if dialecto == POWERSHELL else POSIX))
+    vistos, commits = set(), []
+    for pasos in lecturas:
+        for indice in [i for i, paso in enumerate(pasos) if paso.sub == "commit"]:
+            firma = _firma(pasos[:indice + 1])
+            if firma not in vistos:
+                vistos.add(firma)
+                commits.append((pasos, indice))
     if not commits:
         return None
     from odd_ws import entregas
@@ -1972,7 +2140,7 @@ def _revisar_los_commits(comando, codigo, cwd, entorno, raiz, dialecto):
     contexto = (cwd, variable, dialecto, recibo._clave_ruta(str(raiz)), _ticket_activo(raiz))
     try:
         with recibo.plazo(_LIMITE):
-            for indice in commits:
+            for pasos, indice in commits:
                 nota = _revisar_un_commit(recibo, comando, codigo, pasos, indice, abiertos, contexto)
                 if nota:
                     return nota
