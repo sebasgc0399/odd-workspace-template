@@ -1,7 +1,7 @@
 {
   "name": "odd-ws",
   "displayName": "ODD Workspace",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "description": "Que tu agente no vuelva a cometer el mismo error: lo que le corriges se vuelve un chequeo que corre solo",
   "author": { "name": "Sebastián Gutiérrez Clavijo" }
 }

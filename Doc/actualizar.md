@@ -25,7 +25,7 @@ Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. `/odd-ws:doctor
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.26.0
+gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.27.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
@@ -130,3 +130,5 @@ Si actualizas desde una versión anterior a la `0.12.0`, este paso es para ti. D
 3. **Commitea `.claude/registro/`**, junto con el módulo si le sumaste `sembrado`.
 
 Cada cambio posterior del módulo deja vieja la calibración de su capa, y `actualizar` un paquete a otra etiqueta deja vieja la del paquete, así que se repiten los pasos 2 y 3. Si una regla calibrada bloquea algo que está bien, ábrele una disputa (`.claude/registro/disputas/<ID>.md`, ver [Las disputas](capas-y-reglas.md#las-disputas)): vuelve a avisar hasta que se arregle su chequeo. La prueba de la suite que comprueba los `sembrado` llega solo a las instancias nuevas: en una que ya existe, cópiala de `plugin/plantillas/reglas/verificar.tests.py`.
+
+**Desde la `0.27.0`, una regla que usa ScriptDom lo declara** con `requiere=("scriptdom",)` en su objeto de `REGLAS` (ver [Lo que la regla necesita para correr](capas-y-reglas.md#cuándo-bloquea-una-regla)), y se recalibra con el paso 2. Antes de declararlo, actualiza el plugin en todas las máquinas que usan la instancia: una versión anterior a la `0.27.0` lee como roto un `calibracion.json` con `requiere`, y ahí ninguna regla bloquea.

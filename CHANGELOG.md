@@ -2,6 +2,25 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.27.0
+
+**Medir antes de construir: la regla que calla sin ScriptDom lo dice, cada regla cuenta lo que hace después de graduarse, lo que no se gradúa como chequeo anota por qué y el guard de comandos tiene una política para sus huecos.**
+
+### Lo que cambia para ti
+
+- **Una regla que necesita ScriptDom lo declara.** Con `requiere=("scriptdom",)` en su objeto de `REGLAS`, la calibración lo guarda y el ítem nuevo `scriptdom` de `/odd-ws:doctor` te dice si en tu máquina corre: NO APLICA si ninguna regla calibrada lo pide, OK si corre y FALTA, con las reglas y el motivo, si no. Antes, sin PowerShell o sin la DLL, esa regla no encontraba nada y nadie lo notaba.
+- **Cada regla cuenta lo que hace.** El hook anota en `.claude/medicion/disparos.jsonl` cada vez que una regla bloquea o avisa, y si la edición siguiente del mismo archivo ya no la dispara, la cuenta como corregida. `reglas.py --disparos` lo resume por regla, con las disputas que se abrieron. La carpeta trae su propio `.gitignore`, así que no se commitea y no tienes que tocar el de tu instancia.
+- **Lo que no se gradúa como chequeo dice por qué.** Una fila nueva que no va a `chequeo` ni a `descarte` empieza su `motivo` con `(a)` a `(e)`: no es determinista, sin AST es caro, el legado no la deja calibrar, queda pendiente o es conocimiento para escribir. `matriz.py --destinos` falla si una fila `chequeo` lleva ese prefijo. Si una fila tuya con destino `chequeo` tiene un motivo que empieza así, cámbialo.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no cambia ninguna plantilla que el doctor siga en tu instancia. Si declaras `requiere` y calibras, un plugin anterior a la `0.27.0` lee ese `calibracion.json` como roto: actualiza el plugin en todas las máquinas de la instancia antes de declararlo.
+
+### Detalle técnico
+
+- **El registro de calibración:** `requiere` es una clave opcional de cada regla (`OPCIONALES_DE_UNA_REGLA`), que se escribe solo si la regla la declara; un ayudante que no conoce, repetido o fuera de una lista es un registro roto. `--guardar` no escribe nada con un `requiere` mal escrito en `REGLAS` y sale con 1.
+- **`tsql.estado_del_helper()`:** prueba el helper con un `SELECT 1;` en una carpeta temporal y devuelve el motivo si no corre, sin dejarlo roto para el resto del proceso.
+- **El contador:** una línea por regla y por lo que hizo (`bloqueo`, `aviso` con su motivo, `corregido`), con la clave `<sesión>/<agente>` de los writers. Al pasar de 10 MiB, el archivo pasa a `disparos.1.jsonl`. Una falla al anotar no cambia lo que decide el hook y queda en `fallas-de-hooks.jsonl`.
+- **El guard de comandos (I111):** un hueco conocido se cierra solo si apareció en uso real, si cerrarlo es barato o si lo que deja pasar es irreversible; si no, queda anotado en lo que no ve. Está en el modelo de amenaza de `Doc/diseno.md`.
+- **El diagnóstico de las filas `skill` (I115):** el agregado de 30 filas clasificadas está en `odd/estudios/linea-base-y-ancla.md`; lo que sigue lo decide el autor.
+
 ## 0.26.0
 
 **Cerrar y medir: el rescate que no pisa la medición del orquestador, los solapes que dicen lo que miden, las memorias clasificadas, un doc de un repo que no es destino de `cerrar` y el núcleo de `cerrar` con lugar para crecer.**
