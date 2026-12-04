@@ -3472,6 +3472,20 @@ def test_un_commit_entre_dos_ediciones_no_cuenta_como_corregido_lo_que_sigue_en_
             assert eventos == [("T-02", evento_esperado)], (calibrada, eventos)
 
 
+def test_tras_un_commit_se_guarda_la_revision_nueva_aunque_se_repitan_los_mismos_ids():
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        ruta = escribir(w.web, "Core/N.cs", "a // MALO\n")
+        w.correr(evento(ruta))
+        commitear(w.web, "la unidad con el hallazgo adentro")
+        escribir(w.web, "Core/N.cs", "a // MALO\nb // MALO\n")
+        w.correr(evento(ruta))
+        escribir(w.web, "Core/N.cs", "a // MALO\n")
+        w.correr(evento(ruta))
+        eventos = [(l["id"], l["evento"]) for l in disparos_anotados(w)]
+        assert eventos == [("T-02", "aviso"), ("T-02", "aviso"), ("T-02", "corregido")], eventos
+
+
 def test_una_corrida_que_no_pudo_mirar_todo_no_cuenta_como_corregido_y_guarda_lo_de_antes():
     from odd_ws import tsql
     with Mundo() as w:
@@ -3488,6 +3502,33 @@ def test_una_corrida_que_no_pudo_mirar_todo_no_cuenta_como_corregido_y_guarda_lo
         assert [l["evento"] for l in disparos_anotados(w)] == ["aviso"], disparos_anotados(w)
         w.correr(evento(ruta))
         assert [l["evento"] for l in disparos_anotados(w)] == ["aviso", "corregido"], disparos_anotados(w)
+
+
+def test_los_errores_de_verificar_archivo_dejan_la_corrida_incompleta_y_no_cuentan_como_corregido():
+    revienta = "def verificar(ctx):\n    raise RuntimeError('boom')\n"
+    mal_formado = "def verificar(ctx):\n    return [{'id': 'X'}]\n"
+    casos = (("el módulo de la capa falla", lambda w: w.modulo("web", revienta), "ALF-01"),
+             ("el módulo de la capa da un hallazgo mal formado", lambda w: w.modulo("web", mal_formado), "ALF-01"),
+             ("el paquete falla", lambda w: poner_paquete(w, "alfa", "ALF", revienta), "T-02"),
+             ("el paquete da un hallazgo mal formado", lambda w: poner_paquete(w, "alfa", "ALF", mal_formado), "T-02"))
+    for caso, romper, queda in casos:
+        with git_aislado(), Mundo() as w:
+            w.modulo("web", STUB_MALO)
+            poner_paquete(w, "alfa", "ALF")
+            ruta = archivo_con_malo(w, "a // MALO\n")
+            w.correr(evento(ruta))
+            romper(w)
+            linea = {"ALF-01": "[ALF-01] linea 1: regla del paquete alfa en verificar_capa_paquete_alfa" + sin_calibrar(w),
+                     "T-02": "[T-02 CRITICAL] linea 1 en «MALO»: está mal → así, molde: x/y.cs"}[queda]
+            assert contexto_de(w.correr(evento(ruta)))[1:] == [linea], caso
+            eventos = [(l["id"], l["evento"]) for l in disparos_anotados(w)]
+            assert eventos == [("ALF-01", "aviso"), ("T-02", "aviso"), (queda, "aviso")], (caso, eventos)
+            w.modulo("web", STUB_MALO)
+            poner_paquete(w, "alfa", "ALF")
+            escribir(w.web, "Core/N.cs", "a\n")
+            w.correr(evento(ruta))
+            eventos = [(l["id"], l["evento"]) for l in disparos_anotados(w)][3:]
+            assert eventos == [("ALF-01", "corregido"), ("T-02", "corregido")], (caso, eventos)
 
 
 def test_la_carpeta_de_disparos_de_una_sesion_vieja_se_poda_al_abrir_una_nueva():

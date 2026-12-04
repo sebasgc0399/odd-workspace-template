@@ -2623,12 +2623,13 @@ def test_entrega_los_argumentos_solo_se_cortan_al_cerrar_una_sustitucion_de_verd
         for comando in ('{ git commit -m "fix (x)" -a; }', '( git commit -m "fix (x)" -a )', '(git commit -m "fix (x)" -a)',
                         "{ git commit -m 'fix (x)' -a -q; }", 'echo $(git commit -m "fix (x)" -a)',
                         'out=$(git commit -m "feat: x (#12)" -a)', 'out=$(git commit -m "$(cat msg)" -a)',
-                        'echo $(git commit -m "fix (x)" -a -q)', "echo $(git commit -m `date` -a)"):
+                        'echo $(git commit -m "fix (x)" -a -q)', "echo $(git commit -m `date` -a)", "echo $(git commit -m`date)` -a)"):
             assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
         for comando in ('if ($?) { git commit -m "fix (x)" -a }', 'foreach ($f in @("a")) { git commit -m "x (y)" -a }',
                         'Write-Output $(git commit -m "fix (x)" -a)', "Write-Output $(git commit -m first`nsecond -a)"):
             motivo = _pregunta(G.correr(evento(comando, cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno))
             assert motivo and NO_ES_LO_REVISADO in motivo, (comando, motivo)
+        u.calla("echo $(git) commit -m x -a")
     with unidad() as u:
         u.git("add", "a.sql", "nuevo.sql")
         for comando in ("{ git commit -m x -a; }", "git commit -m \"$(printf 'x (y)')\" -a", 'if true; then git commit -m "fix (x)" -a; fi'):
@@ -2647,7 +2648,18 @@ def test_entrega_un_parentesis_escapado_o_un_backtick_que_cierra_no_cortan_los_a
         motivo = _pregunta(G.correr(evento("Write-Output $(git commit -m x`) -a)", cwd=str(u.app), herramienta="PowerShell"),
                                     entorno=u.entorno))
         assert motivo and NO_ES_LO_REVISADO in motivo, motivo
-        u.calla("echo $(git commit -m `date`) c.txt")
+        u.calla("echo $(git commit -m `date`) -a")
+
+
+def test_entrega_un_backtick_escapado_dentro_de_otro_no_cierra_la_sustitucion():
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql")
+        for comando in ("echo `git commit -m \\`date\\` -a`", "out=`git commit -m \\`date\\` -a`",
+                        "echo `git commit -m \\`date\\` a.sql c.txt`"):
+            assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
+        for comando in ("echo `git commit -m \\`date\\``", "echo `git commit -m \\`date\\`` -a", "echo `git commit -m x\\\\` -a"):
+            u.calla(comando)
 
 
 def test_entrega_un_cd_que_corre_en_otro_proceso_no_mueve_la_carpeta_del_commit():
@@ -3237,7 +3249,8 @@ def test_gh_una_asignacion_entre_comillas_no_esconde_el_gh_ni_el_repo_por_nombre
             for cwd in (app, db, inst):
                 motivo = gh_pregunta(comando, cwd, entorno)
                 assert motivo == gh_esperado("pr create con GH_REPO", EN_LA_INSTANCIA, GH_POR_NOMBRE, comando), (comando, cwd, motivo)
-        for comando in ('echo "GH_REPO=o/r"; gh pr create --fill', 'gh pr create -b "GH_REPO=o/r" --fill'):
+        for comando in ('echo "GH_REPO=o/r"; gh pr create --fill', 'gh pr create -b "GH_REPO=o/r" --fill',
+                        'env DEBUG=1 gh pr create -b "GH_REPO=o/r" --fill'):
             gh_pasa(comando, app, entorno)
 
 

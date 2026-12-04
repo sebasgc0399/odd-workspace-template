@@ -208,6 +208,7 @@ ANTES_DEL_COMANDO = ("env", "command", "builtin", "exec", "nohup", "nice", "time
 CORREN_APARTE = ("env", "sudo", "doas", "nohup", "nice")
 BACKTICKS_CERRADOS = re.compile(r"`[^`]*`")
 ESCAPADO = re.compile(r"[\\`].")
+ESCAPADO_CON_BARRA = re.compile(r"\\.")
 GIT_CON_SUS_BORDES = re.compile(r"(?i)^(.*[({`])?[$!@&<>]*(?:[^\\/]*[\\/])*git(?:\.exe)?([)}`;]*)$")
 VARIABLE_DE_REPO = re.compile(r"(?i)(^|[\s;&|(:])GIT_(INDEX_FILE|DIR|WORK_TREE|COMMON_DIR|OBJECT_DIRECTORY)\s*=")
 COMODIN_DE_RUTA = re.compile(r"[*?\[]|^:")
@@ -1692,7 +1693,7 @@ def _fin_de_los_argumentos(tokens, inicio):
         if "`" in cierra:
             return inicio + 1
         for k in range(inicio + 1, len(tokens)):
-            if not tokens[k][1] and "`" in tokens[k][0]:
+            if not tokens[k][1] and "`" in ESCAPADO_CON_BARRA.sub("", tokens[k][0]):
                 return k + 1
         return len(tokens)
     if not antes.endswith("$("):
