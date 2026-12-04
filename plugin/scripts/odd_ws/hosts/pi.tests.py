@@ -7,6 +7,7 @@ import os
 import posixpath
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -42,6 +43,23 @@ ITEM_DE_GENTLE_PI = re.compile("^%s*-%s+(%s*)\\Z" % (CLASE_DE_ESPACIOS_DE_JS, CL
 PAR_DE_GENTLE_PI = re.compile("^([A-Za-z0-9_-]+):%s*(%s*)\\Z" % (CLASE_DE_ESPACIOS_DE_JS, PUNTO_DE_JS))
 NIVELES_DE_GENTLE_PI = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
 MODOS_DE_GENTLE_PI = ("task", "background")
+
+
+SOBRANTES = []
+
+
+def _quitar(func, ruta, _exc):
+    try:
+        os.chmod(ruta, stat.S_IWRITE)
+        func(ruta)
+    except Exception:
+        pass
+
+
+def _borrar(carpeta):
+    shutil.rmtree(carpeta, onexc=_quitar)
+    if Path(carpeta).exists():
+        SOBRANTES.append(str(carpeta))
 
 
 def m():
@@ -601,13 +619,39 @@ def test_un_host_conocido_atiende_un_payload_de_pi_por_el_registro():
     assert hosts.atender("pi", crudo, lambda evento: ev().Permitir()) == SILENCIO
 
 
+def test_temporal_borra_su_carpeta_aunque_git_deje_objetos_de_solo_lectura():
+    with temporal() as base:
+        objeto = base / ".git" / "objects" / "ab" / "cdef"
+        objeto.parent.mkdir(parents=True)
+        objeto.write_bytes(b"x")
+        os.chmod(objeto, stat.S_IREAD)
+    assert not base.exists(), base
+    assert str(base) not in SOBRANTES, SOBRANTES
+
+
+def test_temporal_anota_la_carpeta_que_no_pudo_borrar():
+    original = shutil.rmtree
+    shutil.rmtree = lambda *_args, **_kwargs: None
+    try:
+        with temporal() as base:
+            pass
+    finally:
+        shutil.rmtree = original
+    try:
+        assert base.exists() and str(base) in SOBRANTES, SOBRANTES
+    finally:
+        if str(base) in SOBRANTES:
+            SOBRANTES.remove(str(base))
+        shutil.rmtree(base)
+
+
 @contextlib.contextmanager
 def temporal():
     base = Path(tempfile.mkdtemp(prefix="pi-test-"))
     try:
         yield base
     finally:
-        shutil.rmtree(base, ignore_errors=True)
+        _borrar(base)
 
 
 def test_los_archivos_y_los_comandos_del_writer_salen_de_la_bitacora():
@@ -1498,6 +1542,9 @@ def main():
         except Exception as error:
             fallas += 1
             print(f"ERROR {nombre}: {type(error).__name__}: {error}")
+    if SOBRANTES:
+        fallas += 1
+        print("TEMPORALES SIN BORRAR: %s" % ", ".join(SOBRANTES))
     print(f"{len(pruebas) - fallas}/{len(pruebas)} pruebas en verde")
     return 1 if fallas else 0
 

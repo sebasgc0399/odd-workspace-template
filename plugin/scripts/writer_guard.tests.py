@@ -1431,7 +1431,7 @@ def test_s9_main_como_hook_real_con_edit():
         assert (r.returncode, r.stdout, r.stderr) == (0, b"", b""), r
         assert real.is_dir() and (real / (G.clave_foto(archivo) + ".foto")).read_bytes() == b"x\n", "la foto cae bajo el estado de la instancia"
     finally:
-        shutil.rmtree(real.parent, ignore_errors=True)
+        _borrar(real.parent)
 
 
 def test_b_una_sesion_nueva_poda_las_viejas_y_deja_la_actual():

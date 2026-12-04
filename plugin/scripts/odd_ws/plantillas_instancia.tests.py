@@ -7,12 +7,30 @@ import importlib
 import json
 import os
 import shutil
+import stat
 import tempfile
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI.parent))
 PLUGIN = AQUI.parent.parent
+
+
+SOBRANTES = []
+
+
+def _quitar(func, ruta, _exc):
+    try:
+        os.chmod(ruta, stat.S_IWRITE)
+        func(ruta)
+    except Exception:
+        pass
+
+
+def _borrar(carpeta):
+    shutil.rmtree(carpeta, onexc=_quitar)
+    if Path(carpeta).exists():
+        SOBRANTES.append(str(carpeta))
 
 
 def m():
@@ -52,7 +70,7 @@ class Instancia:
         return self.raiz
 
     def __exit__(self, *_):
-        shutil.rmtree(self.raiz, ignore_errors=True)
+        _borrar(self.raiz)
 
 
 def test_cada_copia_es_la_ruta_y_el_contenido_que_escribe_el_bootstrap():
@@ -188,7 +206,7 @@ def test_una_copia_que_es_un_enlace_cuenta_como_editada_y_no_se_reemplaza():
             m().reemplazar(raiz, PLUGIN)
             assert (afuera / "pre-commit").read_bytes() == original
         finally:
-            shutil.rmtree(afuera, ignore_errors=True)
+            _borrar(afuera)
 
 
 def test_la_huella_no_ve_el_bom_ni_los_crlf_y_solo_el_claude_md_raiz_completo_renderiza_tickets():
@@ -238,6 +256,9 @@ def main():
         except Exception as error:
             fallas += 1
             print(f"ERROR {nombre}: {type(error).__name__}: {error}")
+    if SOBRANTES:
+        fallas += 1
+        print("TEMPORALES SIN BORRAR: %s" % ", ".join(SOBRANTES))
     print(f"{len(pruebas) - fallas}/{len(pruebas)} pruebas en verde")
     return 1 if fallas else 0
 

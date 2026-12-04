@@ -1,6 +1,8 @@
 import importlib
 import json
+import os
 import shutil
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -9,6 +11,23 @@ AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI.parent))
 
 LOCAL = "workspace.local.json"
+
+
+SOBRANTES = []
+
+
+def _quitar(func, ruta, _exc):
+    try:
+        os.chmod(ruta, stat.S_IWRITE)
+        func(ruta)
+    except Exception:
+        pass
+
+
+def _borrar(carpeta):
+    shutil.rmtree(carpeta, onexc=_quitar)
+    if Path(carpeta).exists():
+        SOBRANTES.append(str(carpeta))
 
 
 def m():
@@ -40,7 +59,7 @@ class Cache:
         return (self.raiz / LOCAL).read_bytes()
 
     def __exit__(self, *_):
-        shutil.rmtree(self.base, ignore_errors=True)
+        _borrar(self.base)
 
 
 REPOS = {"mi-proyecto": {"path": "C:/repos/mi-proyecto"}}
@@ -142,6 +161,9 @@ def main():
         except Exception as error:
             fallas += 1
             print(f"ERROR {nombre}: {type(error).__name__}: {error}")
+    if SOBRANTES:
+        fallas += 1
+        print("TEMPORALES SIN BORRAR: %s" % ", ".join(SOBRANTES))
     print(f"{len(pruebas) - fallas}/{len(pruebas)} pruebas en verde")
     return 1 if fallas else 0
 

@@ -1,6 +1,8 @@
 import ast
+import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -22,6 +24,23 @@ EXCEPCIONES = {
                                         "que no es writer; no corre ninguno",
     "plugin/scripts/writer_guard.py": "lee push y pull como datos, para bloquear el git de escritura de un writer; no corre ninguno",
 }
+
+
+SOBRANTES = []
+
+
+def _quitar(func, ruta, _exc):
+    try:
+        os.chmod(ruta, stat.S_IWRITE)
+        func(ruta)
+    except Exception:
+        pass
+
+
+def _borrar(carpeta):
+    shutil.rmtree(carpeta, onexc=_quitar)
+    if Path(carpeta).exists():
+        SOBRANTES.append(str(carpeta))
 
 
 def fuentes(raiz):
@@ -112,7 +131,7 @@ def test_detecta_lo_sembrado_y_no_lo_que_no_sale_a_la_red():
             "tools/envoltorio.py:1: fetch",
         ], faltan
     finally:
-        shutil.rmtree(base, ignore_errors=True)
+        _borrar(base)
 
 
 def test_el_codigo_que_puede_salir_a_la_red_esta_en_el_inventario_de_security_md():
@@ -168,6 +187,9 @@ def main():
         except Exception as error:
             fallas += 1
             print(f"ERROR {nombre}: {type(error).__name__}: {error}")
+    if SOBRANTES:
+        fallas += 1
+        print("TEMPORALES SIN BORRAR: %s" % ", ".join(SOBRANTES))
     print(f"{len(pruebas) - fallas}/{len(pruebas)} pruebas en verde")
     return 1 if fallas else 0
 

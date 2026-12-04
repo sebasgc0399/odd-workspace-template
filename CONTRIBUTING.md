@@ -33,6 +33,8 @@ for suite in $(git ls-files -- '*.tests.py'); do python3 "$suite"; done
 node --test plugin/shim/*.test.ts
 ```
 
+Una suite borra sus carpetas temporales con `rmtree(..., onexc=)`, que quita el solo lectura que git deja en Windows, y anota lo que no pudo borrar, como `_borrar` de `writer_guard.tests.py`: si algo sobra, la suite sale en rojo con `TEMPORALES SIN BORRAR`. Un `rmtree(..., ignore_errors=True)` en una suite hace fallar `tools/temporales_de_las_pruebas.tests.py`, porque en Windows ese borrado falla callado.
+
 ## Una entrega
 
 1. Sube `version` en `plugin/.claude-plugin/plugin.json`, en `plugin/.codex-plugin/plugin.json` y en el `package.json` de la raíz (las tres tienen que coincidir: lo exige un test), escribe sus notas en una sección `## <versión>` de `CHANGELOG.md` y commitea las dos cosas juntas.

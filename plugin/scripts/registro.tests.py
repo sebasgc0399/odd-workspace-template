@@ -1,5 +1,7 @@
+import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import unicodedata
@@ -52,6 +54,23 @@ CON_TILDE = re.compile(r"[áéíóú]")
 CLITICOS = ("los", "las", "lo", "la", "le", "me", "nos")
 IMPERATIVOS = frozenset(forma for forma in VOSEO if forma[-1] in "áéí")
 TILDE = str.maketrans("aei", "áéí")
+
+
+SOBRANTES = []
+
+
+def _quitar(func, ruta, _exc):
+    try:
+        os.chmod(ruta, stat.S_IWRITE)
+        func(ruta)
+    except Exception:
+        pass
+
+
+def _borrar(carpeta):
+    shutil.rmtree(carpeta, onexc=_quitar)
+    if Path(carpeta).exists():
+        SOBRANTES.append(str(carpeta))
 
 
 def _por_su_terminacion(forma):
@@ -160,7 +179,7 @@ def test_el_barrido_no_alcanza_el_historial_de_las_plantillas_porque_son_textos_
         assert "plugin/plantillas/CLAUDE.md" in relativas, "control positivo"
         assert not [r for r in relativas if r.startswith("plugin/plantillas/historial/")], relativas
     finally:
-        shutil.rmtree(raiz, ignore_errors=True)
+        _borrar(raiz)
 
 
 def test_el_texto_del_producto_esta_en_tuteo():
@@ -183,6 +202,9 @@ def main():
         except Exception as error:
             fallas += 1
             print(f"ERROR {nombre}: {type(error).__name__}: {error}")
+    if SOBRANTES:
+        fallas += 1
+        print("TEMPORALES SIN BORRAR: %s" % ", ".join(SOBRANTES))
     print(f"{len(pruebas) - fallas}/{len(pruebas)} pruebas en verde")
     return 1 if fallas else 0
 

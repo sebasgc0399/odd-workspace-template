@@ -1520,7 +1520,9 @@ def plugin_actualizado(raiz):
         yield local, datos, vieja, vigente
     finally:
         M.raiz_del_plugin.vigente = original
-        shutil.rmtree(base, ignore_errors=True)
+        shutil.rmtree(base, onexc=_quitar)
+        if Path(base).exists():
+            SOBRANTES.append(str(base))
 
 
 def test_al_iniciar_la_sesion_plugin_root_sigue_a_la_version_vigente_y_lo_dice():

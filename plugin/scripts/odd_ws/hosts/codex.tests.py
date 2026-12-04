@@ -3,6 +3,7 @@ import importlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,23 @@ SIN_CONFIRMACION = ("Codex no puede pedir confirmación desde un hook, así que 
                     "pídele al usuario que lo corra él.")
 SIN_CONFIRMACION_DE_EDICION = ("Codex no puede pedir confirmación desde un hook, así que esta edición queda bloqueada: si hace falta, "
                                "pídele al usuario que la haga él.")
+
+
+SOBRANTES = []
+
+
+def _quitar(func, ruta, _exc):
+    try:
+        os.chmod(ruta, stat.S_IWRITE)
+        func(ruta)
+    except Exception:
+        pass
+
+
+def _borrar(carpeta):
+    shutil.rmtree(carpeta, onexc=_quitar)
+    if Path(carpeta).exists():
+        SOBRANTES.append(str(carpeta))
 
 
 def m():
@@ -402,7 +420,7 @@ def temporal():
     try:
         yield base
     finally:
-        shutil.rmtree(base, ignore_errors=True)
+        _borrar(base)
 
 
 def test_el_writer_de_codex_sale_de_la_bitacora_y_no_del_transcript():
@@ -792,6 +810,9 @@ def main():
         except Exception as error:
             fallas += 1
             print(f"ERROR {nombre}: {type(error).__name__}: {error}")
+    if SOBRANTES:
+        fallas += 1
+        print("TEMPORALES SIN BORRAR: %s" % ", ".join(SOBRANTES))
     print(f"{len(pruebas) - fallas}/{len(pruebas)} pruebas en verde")
     return 1 if fallas else 0
 
