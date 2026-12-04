@@ -3434,6 +3434,77 @@ def test_lo_que_la_edicion_siguiente_del_mismo_archivo_ya_no_dispara_cuenta_como
                             ("s1/principal", "Core/N.cs", "corregido")], anotados
 
 
+def test_un_commit_entre_dos_ediciones_no_cuenta_como_corregido_lo_que_sigue_en_el_archivo():
+    for linea, calibrada, evento_esperado in (("a // MALO\n", False, "aviso"), ("a // MALO BLOQ\n", True, "bloqueo")):
+        with Mundo() as w:
+            w.modulo("web", STUB_MALO)
+            if calibrada:
+                w.calibrar("web")
+            ruta = escribir(w.web, "Core/N.cs", linea + "z\n")
+            w.correr(evento(ruta))
+            commitear(w.web, "la unidad con el hallazgo adentro")
+            escribir(w.web, "Core/N.cs", linea + "z2\n")
+            w.correr(evento(ruta))
+            eventos = [(l["id"], l["evento"]) for l in disparos_anotados(w)]
+            assert eventos == [("T-02", evento_esperado)], (calibrada, eventos)
+
+
+def test_una_corrida_que_no_pudo_mirar_todo_no_cuenta_como_corregido_y_guarda_lo_de_antes():
+    from odd_ws import tsql
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        ruta = escribir(w.web, "Core/N.cs", "a // MALO\n")
+        w.correr(evento(ruta))
+        escribir(w.web, "Core/N.cs", "a\n")
+        original = tsql.callo
+        tsql.callo = lambda: True
+        try:
+            w.correr(evento(ruta))
+        finally:
+            tsql.callo = original
+        assert [l["evento"] for l in disparos_anotados(w)] == ["aviso"], disparos_anotados(w)
+        w.correr(evento(ruta))
+        assert [l["evento"] for l in disparos_anotados(w)] == ["aviso", "corregido"], disparos_anotados(w)
+
+
+def test_la_carpeta_de_disparos_de_una_sesion_vieja_se_poda_al_abrir_una_nueva():
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        estado = w.raiz / ".claude" / "estado" / "disparos"
+        vieja, reciente = estado / "s-vieja" / "principal", estado / "s-reciente" / "principal"
+        for carpeta in (vieja, reciente):
+            carpeta.mkdir(parents=True)
+            (carpeta / "x.json").write_text('{"revision": "", "ids": ["T-02"]}', encoding="utf-8")
+        hace = time.time() - 8 * 86400
+        os.utime(vieja.parent, (hace, hace))
+        ruta = escribir(w.web, "Core/N.cs", "a // MALO\n")
+        w.correr(evento(ruta))
+        assert not vieja.parent.exists() and reciente.parent.exists() and (estado / "s1").is_dir(), sorted(os.listdir(estado))
+
+
+def test_si_no_se_puede_rotar_el_contador_la_linea_igual_se_anota():
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        ruta = escribir(w.web, "Core/N.cs", "a // MALO\n")
+        w.correr(evento(ruta))
+        original_tope, original_replace = M.disparos.TOPE_BYTES, M.disparos.os.replace
+
+        def ocupado(origen, destino):
+            if os.path.basename(origen) == "disparos.jsonl":
+                raise PermissionError(13, "otro proceso tiene abierto el archivo")
+            return original_replace(origen, destino)
+
+        M.disparos.TOPE_BYTES, M.disparos.os.replace = 1, ocupado
+        try:
+            otra = escribir(w.web, "Core/O.cs", "a // MALO\n")
+            w.correr(evento(otra))
+        finally:
+            M.disparos.TOPE_BYTES, M.disparos.os.replace = original_tope, original_replace
+        assert [l["ruta"] for l in disparos_anotados(w)] == ["Core/N.cs", "Core/O.cs"], disparos_anotados(w)
+        assert not (w.raiz / ".claude/medicion/disparos.1.jsonl").exists()
+        assert not (w.raiz / ".claude/estado/fallas-de-hooks.jsonl").exists()
+
+
 def test_una_edicion_sin_hallazgos_no_crea_la_carpeta_de_medicion():
     with Mundo() as w:
         w.modulo("web", STUB_MALO)
@@ -3482,6 +3553,8 @@ def test_reglas_disparos_resume_cada_regla_con_sus_corregidos_y_sus_disputas():
         w.correr(evento(ruta))
         escribir(w.raiz, ".claude/registro/disputas/T-02.md", DISPUTA % "T-02")
         commitear(w.raiz, "disputa")
+        escribir(w.raiz, ".claude/registro/disputas/T-02.md", DISPUTA % "T-02" + "\nOtro argumento.\n")
+        commitear(w.raiz, "la disputa suma un argumento")
         escribir(w.web, "Core/N.cs", "b // MALO BLOQ\n")
         assert w.correr(evento(ruta))[0] == 0
         resumen = disparos_de(w.raiz)

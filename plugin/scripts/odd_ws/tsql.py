@@ -40,6 +40,7 @@ _ERE_DEF = ("(CREATE|ALTER)[[:space:]]+(OR[[:space:]]+ALTER[[:space:]]+)?(PROC|P
             "[[:space:]]+(\\[?[A-Za-z0-9_]+\\]?[[:space:]]*\\.[[:space:]]*)?\\[?%s\\]?([^A-Za-z0-9_]|$)")
 
 _CACHE = {}
+_CALLADOS = set()
 _ESTADO = {"roto": False}
 
 
@@ -141,6 +142,7 @@ def argumentos(texto, inicio):
 
 def limpiar_cache():
     _CACHE.clear()
+    _CALLADOS.clear()
     _ESTADO["roto"] = False
 
 
@@ -229,6 +231,17 @@ def _resultado(entrada):
 
 
 def analizar(ctx):
+    analisis, motivo = _analizar(ctx)
+    if motivo is not None:
+        _CALLADOS.add(motivo)
+    return analisis, motivo
+
+
+def callo():
+    return bool(_CALLADOS)
+
+
+def _analizar(ctx):
     clave = _huella(ctx)
     if clave in _CACHE:
         return _CACHE[clave]

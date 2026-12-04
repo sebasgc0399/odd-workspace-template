@@ -420,6 +420,23 @@ def test_estado_del_helper_dice_por_que_no_corre_y_no_lo_deja_roto():
         assert espia.llamadas == []
 
 
+def test_callo_dice_si_el_helper_dejo_algo_sin_mirar_en_este_proceso():
+    with temporal() as raiz, helper_falso(Espia()):
+        assert m().callo() is False
+        assert m().analizar(ctx_de(raiz, "a.sql", "SELECT 1\n", limite=time.monotonic() - 1)) == (None, "sin_tiempo")
+        assert m().callo() is True
+        m().limpiar_cache()
+        assert m().callo() is False
+        previo = m().RUTA_HELPER
+        m().RUTA_HELPER = Path(raiz) / "no-existe" / "scriptdom.ps1"
+        try:
+            assert m().analizar(ctx_de(raiz, "b.sql", "SELECT 2\n")) == (None, "sin_helper")
+        finally:
+            m().RUTA_HELPER = previo
+        assert m().callo() is True
+    assert m().callo() is False
+
+
 def test_analizar_con_el_helper_ausente_es_sin_helper():
     with temporal() as raiz, helper_falso(Espia()) as espia:
         previo = m().RUTA_HELPER

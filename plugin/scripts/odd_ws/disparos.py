@@ -50,14 +50,16 @@ def leer_ultimos(archivo):
         with open(archivo, "rb") as entrada:
             datos = json.loads(decodificar(entrada.read()))
     except (OSError, ValueError):
-        return []
-    return sorted({id_ for id_ in datos if isinstance(id_, str) and id_}) if isinstance(datos, list) else []
+        return None, []
+    if not isinstance(datos, dict) or not isinstance(datos.get("revision"), str) or not isinstance(datos.get("ids"), list):
+        return None, []
+    return datos["revision"], sorted({id_ for id_ in datos["ids"] if isinstance(id_, str) and id_})
 
 
-def guardar_ultimos(archivo, ids):
+def guardar_ultimos(archivo, revision, ids):
     if ids:
         os.makedirs(os.path.dirname(archivo), exist_ok=True)
-        archivos.reemplazar(archivo, json.dumps(ids, ensure_ascii=True).encode("ascii"))
+        archivos.reemplazar(archivo, json.dumps({"revision": revision, "ids": ids}, ensure_ascii=True).encode("ascii"))
     else:
         try:
             os.remove(archivo)
@@ -83,7 +85,7 @@ def agregar(raiz, nuevas):
     try:
         if os.path.getsize(ruta) >= TOPE_BYTES:
             os.replace(ruta, _ruta(raiz, convencion.DISPAROS_ANTERIORES))
-    except FileNotFoundError:
+    except OSError:
         pass
     datos = b"".join((json.dumps(linea, ensure_ascii=True) + "\n").encode("ascii") for linea in nuevas)
     descriptor = os.open(ruta, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o644)

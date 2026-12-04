@@ -413,28 +413,46 @@ def _edicion_verificable(evento):
     return evento.tipo == "edicion" and evento.herramienta != "MultiEdit"
 
 
-def _medir(evento, config, resultado):
+def _revision_de(ruta):
+    r = _git(os.path.dirname(os.path.abspath(ruta)), "rev-parse", "--verify", "--quiet", "HEAD")
+    return r.stdout.decode("ascii", errors="replace").strip() if r.returncode == 0 else ""
+
+
+def _completa(errores):
+    tsql = sys.modules.get("odd_ws.tsql")
+    return not errores and not (tsql is not None and tsql.callo())
+
+
+def _medir(evento, config, resultado, completa):
     clave = _clave(evento)
     info = config_loader.clasificar(evento.rutas[0], config)
     if clave is None or info is None:
         return
     base = os.path.join(config["raiz"], *convencion.ULTIMOS_DISPAROS.split("/"))
     archivo = os.path.join(base, clave[0], clave[1], clave_foto(evento.rutas[0]) + ".json")
-    previos = disparos.leer_ultimos(archivo)
-    nuevas, actuales = disparos.lineas(clave, info[0], info[1], resultado[0], resultado[1], previos)
+    revision_previa, previos = disparos.leer_ultimos(archivo)
+    if not resultado[1] and not previos:
+        return
+    revision = _revision_de(evento.rutas[0])
+    misma_base = revision == revision_previa
+    nuevas, actuales = disparos.lineas(clave, info[0], info[1], resultado[0], resultado[1], previos if misma_base and completa else [])
     disparos.agregar(config["raiz"], nuevas)
-    if actuales == previos:
+    if misma_base and not completa:
+        actuales = sorted(set(actuales) | set(previos))
+    if misma_base and actuales == previos:
         return
     nueva_sesion = not os.path.isdir(os.path.join(base, clave[0]))
-    disparos.guardar_ultimos(archivo, actuales)
+    disparos.guardar_ultimos(archivo, revision, actuales)
     if nueva_sesion:
         _podar(base, clave[0])
 
 
 def _verificar_ruta(evento, config):
-    resultado = verificar_archivo(evento.rutas[0], config, _LIMITE, aislar_la_capa=True)
+    errores = []
+    resultado = verificar_archivo(evento.rutas[0], config, _LIMITE, aislar_la_capa=True, errores=errores)
     if resultado is not None:
-        _aislada(lambda una: _medir(una, config, resultado), evento, _al_fallar(evento, config))
+        completa = _completa(errores)
+        _aislada(lambda una: _medir(una, config, resultado, completa), evento, _al_fallar(evento, config))
     if resultado is None or not resultado[1]:
         return Permitir()
     return _salida(*resultado)
