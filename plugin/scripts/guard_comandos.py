@@ -121,6 +121,7 @@ GH_REPO_POR_NOMBRE = re.compile(r"^(?:--repo(?:=|$)|-[A-Za-z]*R)")
 NOMBRA_GH_REPO = re.compile(r"(?i)(?<![\w-])env:[\\/]?GH_REPO(?![\w-])|(?:\$\{?|%)GH_REPO(?![\w-])|(?<![\w$:%-])GH_REPO=")
 NOMBRA_GH_REPO_CITADO = re.compile(r"""(?i)SetEnvironmentVariable\s*\(\s*['"]GH_REPO['"]|['"]env:[\\/]?GH_REPO['"]""")
 ENTRE_COMILLAS = re.compile(r"'[^']*'|\"[^\"]*\"")
+GH_REPO_ASIGNADO = re.compile(r"(?i)^GH_REPO=")
 GH_CON_TEXTO = ("-t", "--title", "-b", "--body", "-F", "--body-file")
 GH_PREGUNTA = "gh %s en %s: %s. Confirmar solo si es deliberado y autorizado."
 GH_FUERA_DE_LA_LISTA = ("fuera de la lista corta de gh de solo lectura (pr view, pr checks, pr list, pr diff, run view, run list y api "
@@ -202,7 +203,12 @@ COMMIT = re.compile(r"(?i)\bcommit\b")
 CAMBIA_CARPETA = ("cd", "chdir", "pushd", "set-location", "sl", "push-location")
 RUTA_DEL_CD = re.compile(r"(?i)^-(path|literalpath|lp)$")
 RUTA_DEL_CD_PEGADA = re.compile(r"(?i)^-(path|literalpath|lp):(.+)$")
-ANTES_DEL_COMANDO = ("env", "command", "builtin", "exec", "nohup", "nice", "time", "sudo", "doas", "then", "do", "else")
+ANTES_DEL_COMANDO = ("env", "command", "builtin", "exec", "nohup", "nice", "time", "sudo", "doas", "if", "elif", "then", "while",
+                     "until", "do", "else")
+CORREN_APARTE = ("env", "sudo", "doas", "nohup", "nice")
+BACKTICKS_CERRADOS = re.compile(r"`[^`]*`")
+ESCAPADO = re.compile(r"[\\`].")
+GIT_CON_SUS_BORDES = re.compile(r"(?i)^(.*[({`])?[$!@&<>]*(?:[^\\/]*[\\/])*git(?:\.exe)?([)}`;]*)$")
 VARIABLE_DE_REPO = re.compile(r"(?i)(^|[\s;&|(:])GIT_(INDEX_FILE|DIR|WORK_TREE|COMMON_DIR|OBJECT_DIRECTORY)\s*=")
 COMODIN_DE_RUTA = re.compile(r"[*?\[]|^:")
 TOCAN_EL_INDICE = ("rm", "mv", "restore", "reset", "stash", "checkout", "switch", "apply", "update-index", "read-tree", "am",
@@ -708,7 +714,7 @@ def _al_frente(tokens):
         if _es_comando(t, RED):
             resto = tokens[k + 1:]
             return (None, None) if len(resto) == 1 and VERSION.search(resto[0][0]) else (_palabra(t), resto)
-        if citado:
+        if citado and not ASIGNACION.match(t):
             return None, None
         siguiente, citado_siguiente = tokens[k + 1] if k + 1 < len(tokens) else ("", True)
         if VARIABLE_SOLA.search(t) and not citado_siguiente and ASIGNA_PS.search(siguiente):
@@ -1291,9 +1297,23 @@ def _sin_valores_de_texto(av):
         valor = not valor and t in GH_CON_TEXTO
 
 
+def _exporta_gh_repo_entre_comillas(codigo):
+    for tokens, _ in Segmentos(codigo).segmentos:
+        if not tokens or _palabra(tokens[0][0]).lower() not in DEJAN_EL_COMANDO + ("env",):
+            continue
+        for t, citado in tokens[1:]:
+            if citado and GH_REPO_ASIGNADO.match(t):
+                return True
+            if not (t[:1] == "-" or "=" in t):
+                break
+    return False
+
+
 def _nombra_gh_repo(texto, profundidad=0):
     codigo = _sin_cuerpos_de_texto(texto, LEE_UN_SHELL, TUBO_A_UN_SHELL) if "<<" in texto else texto
     if NOMBRA_GH_REPO.search(ENTRE_COMILLAS.sub(" ", codigo)) or NOMBRA_GH_REPO_CITADO.search(codigo):
+        return True
+    if _exporta_gh_repo_entre_comillas(codigo):
         return True
     return profundidad < MAX_PROFUNDIDAD_SHELL and NOMBRA_SHELL.search(codigo) is not None and any(
         _nombra_gh_repo(interno, profundidad + 1) for interno, _ in _codigo_de_shells(codigo))
@@ -1617,7 +1637,7 @@ def _tras_el_envoltorio(nombre, tokens, j):
             if OPCION_COMMAND.match(t):
                 return j + 1
             if not (t[:1] == "-" and t[1:]):
-                return None
+                return j if nombre == "powershell" and t[:1] != "-" else None
             j += 2 if OPCION_CON_VALOR_PS.match(t) else 1
         elif nombre == "wsl":
             if not (t[:1] == "-" and t[1:]):
@@ -1629,25 +1649,62 @@ def _tras_el_envoltorio(nombre, tokens, j):
 
 
 def _inicios_de_git(tokens):
-    k = 0
+    k, envuelto, aparte = 0, False, False
     while k < len(tokens):
         t, citado = tokens[k]
         if citado or (GIT_TOKEN.search(t) and ABRE_GIT.search(t)):
             break
-        if ABRIDORES.match(t) or ASIGNACION.match(t) or _palabra(t).lower() in ANTES_DEL_COMANDO:
+        siguiente, citado_siguiente = tokens[k + 1] if k + 1 < len(tokens) else ("", True)
+        if VARIABLE_SOLA.search(t) and not citado_siguiente and ASIGNA_PS.search(siguiente):
+            k += 2
+            continue
+        palabra = _palabra(t).lower()
+        if palabra == "command" and siguiente in ("-v", "-V"):
+            break
+        opcion = envuelto and ARGUMENTO_DE_ENVOLTORIO.match(t) and not CARPETA_DE_ENV.match(t)
+        if ABRIDORES.match(t) or ASIGNACION.match(t) or palabra in ANTES_DEL_COMANDO or opcion:
+            envuelto = envuelto or palabra in ANTES_DEL_COMANDO
+            aparte = aparte or palabra in CORREN_APARTE
             k += 1
             continue
         shell = SHELL.search(t)
         j = _tras_el_envoltorio(shell.group(1).lower(), tokens, k + 1) if shell else None
         if j is None or j >= len(tokens) or tokens[j][1]:
             break
+        aparte = aparte or shell.group(1).lower() != "eval"
         k = j
     inicios, abierto = [], False
     for j, (t, citado) in enumerate(tokens):
         if GIT_TOKEN.search(t) and (j == k or (not citado and (abierto or ABRE_GIT.search(t)))):
             inicios.append(j)
         abierto = not citado and ABRE_AL_FINAL.search(t) is not None
-    return k, inicios
+    return k, inicios, aparte
+
+
+def _fin_de_los_argumentos(tokens, inicio):
+    bordes = GIT_CON_SUS_BORDES.match(tokens[inicio][0])
+    antes, cierra = bordes.group(1) or "", bordes.group(2)
+    if not antes and inicio and not tokens[inicio - 1][1]:
+        previo = tokens[inicio - 1][0]
+        if previo.endswith("$(") or (previo.endswith("`") and previo.count("`") % 2):
+            antes = previo
+    if antes.endswith("`"):
+        if "`" in cierra:
+            return inicio + 1
+        for k in range(inicio + 1, len(tokens)):
+            if not tokens[k][1] and "`" in tokens[k][0]:
+                return k + 1
+        return len(tokens)
+    if not antes.endswith("$("):
+        return len(tokens)
+    hondura, k = 1 - cierra.count(")"), inicio + 1
+    while hondura > 0 and k < len(tokens):
+        t, citado = tokens[k]
+        if not citado:
+            t = ESCAPADO.sub("", BACKTICKS_CERRADOS.sub("", t))
+            hondura += t.count("(") - t.count(")")
+        k += 1
+    return k
 
 
 def _pasos_de_git(texto, cwd, variable, profundidad=0):
@@ -1665,9 +1722,9 @@ def _pasos_de_git(texto, cwd, variable, profundidad=0):
         texto = HERE_STRING.sub(apartar, texto)
     pasos, carpeta = [], cwd
     for tokens, _ in Segmentos(texto).segmentos:
-        k, inicios = _inicios_de_git(tokens)
+        k, inicios, aparte = _inicios_de_git(tokens)
         for inicio in inicios:
-            av = _argv_de_git(tokens, inicio + 1, len(tokens))
+            av = _argv_de_git(tokens, inicio + 1, _fin_de_los_argumentos(tokens, inicio))
             propias, malas, sub, a = _globales(av)
             pasos.append(PasoDeGit(carpeta, propias, malas, sub.lower(), av[a:]))
         if k >= len(tokens) or k in inicios:
@@ -1678,7 +1735,7 @@ def _pasos_de_git(texto, cwd, variable, profundidad=0):
             codigo = _codigo_del_shell(shell.group(1).lower(), tokens[k + 1:])
             if codigo is not None and profundidad < MAX_PROFUNDIDAD_SHELL:
                 pasos += _pasos_de_git(CUERPO_APARTADO.sub(devolver, codigo), carpeta, variable, profundidad + 1)
-        elif _palabra(t).lower() in CAMBIA_CARPETA:
+        elif _palabra(t).lower() in CAMBIA_CARPETA and not aparte:
             carpeta = _carpeta_del_cd(tokens[k + 1:], carpeta, variable)
     return pasos
 

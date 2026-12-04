@@ -2588,6 +2588,81 @@ def test_entrega_no_lee_como_codigo_lo_que_va_entre_comillas_y_pasa_como_antes()
             assert u.pregunta_en_claude("echo $(git stash) && git commit -m x"), "control: sin comillas, el stash sí cuenta"
 
 
+def test_entrega_ve_el_commit_tras_un_if_un_envoltorio_con_opciones_un_powershell_suelto_y_una_asignacion():
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql", "c.txt")
+        for comando in ("powershell git commit -m x", "powershell -NoProfile git commit -m x", "env -i git commit -m x",
+                        "nice -n 5 git commit -m x", "if git commit -m x; then :; fi", "while git commit -m x; do :; done",
+                        "until git commit -m x; do :; done", "if false; then :; elif git commit -m x; then :; fi"):
+            assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
+        for comando in ("$r = git commit -m x", "$r += git commit -m x"):
+            motivo = _pregunta(G.correr(evento(comando, cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno))
+            assert NO_ES_LO_REVISADO in motivo, (comando, motivo)
+        for comando in ("pwsh git commit -m x", "command -v git commit"):
+            u.calla(comando)
+
+
+def test_entrega_una_sustitucion_seguida_de_mas_palabras_no_alarga_los_argumentos_del_commit():
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql", "c.txt")
+        for comando in ("echo $(git commit -m x) done", "echo `git commit -m x` done", 'echo $(git commit -m "x y" ) done',
+                        "echo $( git commit -m x ) done", "r=$(git commit -m x) && echo listo"):
+            assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        for comando in ("echo $(git commit -m x) done", "echo `git commit -m x` done"):
+            u.calla(comando)
+
+
+def test_entrega_los_argumentos_solo_se_cortan_al_cerrar_una_sustitucion_de_verdad():
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql")
+        for comando in ('{ git commit -m "fix (x)" -a; }', '( git commit -m "fix (x)" -a )', '(git commit -m "fix (x)" -a)',
+                        "{ git commit -m 'fix (x)' -a -q; }", 'echo $(git commit -m "fix (x)" -a)',
+                        'out=$(git commit -m "feat: x (#12)" -a)', 'out=$(git commit -m "$(cat msg)" -a)',
+                        'echo $(git commit -m "fix (x)" -a -q)', "echo $(git commit -m `date` -a)"):
+            assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
+        for comando in ('if ($?) { git commit -m "fix (x)" -a }', 'foreach ($f in @("a")) { git commit -m "x (y)" -a }',
+                        'Write-Output $(git commit -m "fix (x)" -a)', "Write-Output $(git commit -m first`nsecond -a)"):
+            motivo = _pregunta(G.correr(evento(comando, cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno))
+            assert motivo and NO_ES_LO_REVISADO in motivo, (comando, motivo)
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        for comando in ("{ git commit -m x -a; }", "git commit -m \"$(printf 'x (y)')\" -a", 'if true; then git commit -m "fix (x)" -a; fi'):
+            u.calla(comando)
+        salida = G.correr(evento("$(git commit -m x -a)", cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno)
+        assert salida == (0, "", b""), salida
+
+
+def test_entrega_un_parentesis_escapado_o_un_backtick_que_cierra_no_cortan_los_argumentos():
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql")
+        for comando in ("out=$(git commit -m :\\) -a)", "echo $(git commit -m x\\) -a)",
+                        "x=`date` git commit -m `whoami` -a", "X=`date` git commit -F `mktemp` -a"):
+            assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
+        motivo = _pregunta(G.correr(evento("Write-Output $(git commit -m x`) -a)", cwd=str(u.app), herramienta="PowerShell"),
+                                    entorno=u.entorno))
+        assert motivo and NO_ES_LO_REVISADO in motivo, motivo
+        u.calla("echo $(git commit -m `date`) c.txt")
+
+
+def test_entrega_un_cd_que_corre_en_otro_proceso_no_mueve_la_carpeta_del_commit():
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql", "c.txt")
+        for comando in ("powershell cd ..; git commit -m x", "powershell Set-Location ..; git commit -m x", "env -i cd ..; git commit -m x"):
+            assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
+        motivo = _pregunta(G.correr(evento("powershell cd ..; git commit -m x", cwd=str(u.app), herramienta="PowerShell"),
+                                    entorno=u.entorno))
+        assert motivo and NO_ES_LO_REVISADO in motivo, motivo
+        for comando in ("cd ..; git commit -m x", "env --chdir=.. git commit -m x"):
+            u.calla(comando)
+
+
 def test_entrega_un_git_en_una_sustitucion_dentro_de_los_argumentos_de_otro_git_no_lo_vacia():
     with unidad() as u:
         u.escribir({"a.sql": "uno\nOTRA\n"})
@@ -2819,6 +2894,18 @@ def test_red_cuenta_el_programa_al_frente_de_cada_segmento_tambien_dentro_de_un_
             for comando, palabra in casos:
                 motivo = _pregunta(G.correr(revisor(comando, inst, herramienta), entorno=entorno))
                 assert motivo == red_esperada("%s sale a la red" % palabra, comando), (herramienta, comando, motivo)
+
+
+def test_red_una_asignacion_entre_comillas_delante_del_programa_no_lo_esconde():
+    with carpeta() as base:
+        inst = instancia(base)
+        entorno = entorno_de(inst)
+        for comando, palabra in (('GH_TOKEN="x" gh api user', "gh"), ("GH_TOKEN='x' gh api user", "gh"), ('A="b c" curl -s x', "curl"),
+                                 ('env "A=b" curl -s x', "curl")):
+            motivo = _pregunta(G.correr(revisor(comando, inst), entorno=entorno))
+            assert motivo == red_esperada("%s sale a la red" % palabra, comando), (comando, motivo)
+        for comando in ("echo 'A=b' curl", 'echo "A=b c"; ls'):
+            assert G.correr(revisor(comando, inst), entorno=entorno) == (0, "", b""), comando
 
 
 def test_red_pi_sigue_igual_aunque_el_hijo_traiga_agent_id():
@@ -3139,6 +3226,19 @@ def test_gh_el_texto_de_un_argumento_no_cuenta_como_repo_por_nombre():
                              ("gh api repos/$GH_REPO/issues -f title=x", "api -f con GH_REPO"),
                              ("$env:GH_REPO = 'o/r'; gh pr create", "pr create con GH_REPO")):
             assert gh_pregunta(comando, app, entorno) == gh_esperado(que, EN_LA_INSTANCIA, GH_POR_NOMBRE, comando), comando
+
+
+def test_gh_una_asignacion_entre_comillas_no_esconde_el_gh_ni_el_repo_por_nombre():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        for comando in ('GH_REPO="o/r" gh pr create --fill', "GH_REPO='o/r' gh pr create --fill", 'export "GH_REPO=o/r"; gh pr create',
+                        "declare -x 'GH_REPO=o/r'; gh pr create", 'env "GH_REPO=o/r" gh pr create'):
+            for cwd in (app, db, inst):
+                motivo = gh_pregunta(comando, cwd, entorno)
+                assert motivo == gh_esperado("pr create con GH_REPO", EN_LA_INSTANCIA, GH_POR_NOMBRE, comando), (comando, cwd, motivo)
+        for comando in ('echo "GH_REPO=o/r"; gh pr create --fill', 'gh pr create -b "GH_REPO=o/r" --fill'):
+            gh_pasa(comando, app, entorno)
 
 
 def test_gh_el_repo_por_nombre_de_powershell_sigue_contando():
