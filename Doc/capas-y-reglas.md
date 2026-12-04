@@ -77,6 +77,16 @@ Una disputa dice que un bloqueo está mal y que su chequeo hay que arreglarlo. M
 - **Una carpeta de disputas ilegible** (por ejemplo, un archivo con ese nombre en vez de una carpeta) no deja bloquear a ninguna regla: todo llega como aviso, con el motivo `disputas ilegibles`.
 - Un archivo que no termina en `.md` no es una disputa. El ID se compara sin distinguir mayúsculas.
 
+### Los disparos de cada regla
+
+Calibrar dice si una regla puede bloquear; no dice qué hace después. Para eso, cada vez que el hook revisa una edición y una regla salta, lo anota en `.claude/medicion/disparos.jsonl`, en la raíz de la instancia:
+
+- **Qué anota.** Una línea por regla y por lo que hizo: `bloqueo` o `aviso`, con cuántos hallazgos (`n`) y, si el aviso es de una regla que no puede bloquear, su motivo (`sin calibrar`, `disputada`…). Cada línea lleva el momento, la capa, el repo, la ruta del archivo y la clave de quien editó, `<sesión>/<agente>` (`principal` para la sesión principal), porque los subagentes comparten la sesión.
+- **Corregido.** Si la edición siguiente del mismo archivo, por la misma clave, ya no dispara una regla que antes disparó, se anota `corregido`. Lo que otra clave toca no cuenta.
+- **No se commitea.** La carpeta trae su propio `.gitignore`, con `*`, así que queda fuera de git sin tocar el de la instancia. Es una medición de tu máquina, no una decisión: va aparte de `.claude/registro/`. Tampoco se poda con `.claude/estado/`. Al pasar de 10 MiB, el archivo pasa a `disparos.1.jsonl`, que se pisa: quedan los últimos 10 a 20 MiB.
+- **El resumen.** `reglas.py --disparos` da una línea por regla: `<capa> <ID> bloqueos=N avisos=N (<motivo> N, …) corregidos=N disputas=N`. Las disputas son las veces que se agregó `.claude/registro/disputas/<ID>.md` en la historia de git de la instancia, y `(abierta)` dice que hoy hay una. Sin git, sale `disputas=?`.
+- **Si no se puede anotar,** el hook decide igual, y la falla queda en `.claude/estado/fallas-de-hooks.jsonl`, que el doctor muestra en `hooks-fallas`.
+
 ## Paquetes de reglas
 
 Un paquete trae las reglas de una capa desde otro repo git, fijadas a una etiqueta: por ejemplo, las de Go o las de SQL que comparten varias instancias. Se copia a la instancia y se commitea con ella, así que corre sin red y llega a cada dev con `git pull`. No es un submódulo.

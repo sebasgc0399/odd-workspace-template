@@ -13,6 +13,7 @@ from dataclasses import replace
 
 import config_loader
 from odd_ws import calibracion
+from odd_ws import disparos
 from odd_ws import capas as convencion
 from odd_ws import enlaces
 from odd_ws import entregas
@@ -23,8 +24,8 @@ from odd_ws import plantillas_instancia
 from odd_ws import porque
 from odd_ws import raiz_del_plugin
 from odd_ws.capacidades import INICIO, POST, PRE
-from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, _aislada, cargar_por_ruta, combinar, correr_hook, decodificar,
-                          entorno_git, host_de, id_valido, lineas, plazo_de, por_ruta, raiz_de_instancia)
+from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, _aislada, cargar_por_ruta, clave_foto, combinar, correr_hook,
+                          decodificar, entorno_git, host_de, id_valido, lineas, plazo_de, por_ruta, raiz_de_instancia)
 from odd_ws.eventos import Bloquear, Contexto, Herramienta, InicioSesion, Permitir, Preguntar
 
 EMITE = {PRE: (Bloquear, Preguntar), POST: (Bloquear, Contexto), INICIO: (Contexto,)}
@@ -412,8 +413,28 @@ def _edicion_verificable(evento):
     return evento.tipo == "edicion" and evento.herramienta != "MultiEdit"
 
 
+def _medir(evento, config, resultado):
+    clave = _clave(evento)
+    info = config_loader.clasificar(evento.rutas[0], config)
+    if clave is None or info is None:
+        return
+    base = os.path.join(config["raiz"], *convencion.ULTIMOS_DISPAROS.split("/"))
+    archivo = os.path.join(base, clave[0], clave[1], clave_foto(evento.rutas[0]) + ".json")
+    previos = disparos.leer_ultimos(archivo)
+    nuevas, actuales = disparos.lineas(clave, info[0], info[1], resultado[0], resultado[1], previos)
+    disparos.agregar(config["raiz"], nuevas)
+    if actuales == previos:
+        return
+    nueva_sesion = not os.path.isdir(os.path.join(base, clave[0]))
+    disparos.guardar_ultimos(archivo, actuales)
+    if nueva_sesion:
+        _podar(base, clave[0])
+
+
 def _verificar_ruta(evento, config):
     resultado = verificar_archivo(evento.rutas[0], config, _LIMITE, aislar_la_capa=True)
+    if resultado is not None:
+        _aislada(lambda una: _medir(una, config, resultado), evento, _al_fallar(evento, config))
     if resultado is None or not resultado[1]:
         return Permitir()
     return _salida(*resultado)

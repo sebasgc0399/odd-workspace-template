@@ -325,7 +325,7 @@ Cómo se escribe un paquete, qué revisa el doctor y por qué funciona así: [Pa
 | `.codex/` | Solo si `hosts` declara `codex`: un `agents/<agente>.toml` por agente, derivado de su `.md` en `.claude/agents` (que es donde se edita), y `config.toml` para que Codex lea los `CLAUDE.md`. Codex los carga solo si el proyecto tiene su confianza. En una instancia que ya existía, el TOML de un agente que ya tenía su `.md` no lo crea el bootstrap: lo genera el doctor (`--arreglar codex-agentes`) |
 | `.pi/agents/` | Solo si `hosts` declara `pi`: un `<agente>.md` por agente, derivado de su `.md` en `.claude/agents`, que es donde se edita. gentle-shell lo lee solo si lo abres en la raíz de la instancia. En una instancia que ya existía, el de un agente que ya tenía su `.md` lo genera el doctor (`--arreglar pi-agentes`) |
 
-No los genera: la carpeta de docs de `knowledge`, el estado de ejecución (`.claude/estado/`, ignorado por git) ni las carpetas `revision/` de cada ticket.
+No los genera: la carpeta de docs de `knowledge`, el estado de ejecución (`.claude/estado/`, ignorado por git), los disparos de cada regla (`.claude/medicion/`, que se ignora con su propio `.gitignore` y se resume con `reglas.py --disparos`) ni las carpetas `revision/` de cada ticket.
 
 Las reglas de cada capa se escriben después, en la instancia: ver [Capas y reglas propias](capas-y-reglas.md).
 

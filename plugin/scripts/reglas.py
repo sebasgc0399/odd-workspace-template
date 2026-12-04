@@ -14,6 +14,7 @@ from pathlib import Path
 import config_loader
 from odd_ws import calibracion
 from odd_ws import capas as convencion
+from odd_ws import disparos
 from odd_ws import paquetes
 from odd_ws.comun import cargar_por_ruta, decodificar, entorno_git, lineas, raiz_de_instancia
 from verificar_capa import es_hallazgo
@@ -409,7 +410,7 @@ def correr_todas(raiz, capas, lock=None):
 
 def construir_parser():
     p = argparse.ArgumentParser(prog="reglas.py", allow_abbrev=False,
-                                description="Corridas sueltas del modulo de una capa de la instancia: su suite y su calibracion.")
+                                description="Corridas sueltas del modulo de una capa de la instancia: su suite, su calibracion y sus disparos.")
     modo = p.add_mutually_exclusive_group(required=True)
     modo.add_argument("--test", nargs="?", const=TODAS, metavar="CAPA",
                       help="corre %s como __main__ y sale con su codigo; sin CAPA, la suite de cada capa que tenga una. "
@@ -420,6 +421,10 @@ def construir_parser():
     modo.add_argument("--calibrar", nargs=2, metavar=("CAPA", "CARPETA"),
                       help="pasa los archivos de la capa bajo CARPETA por %s como nuevos y cuenta los aciertos por regla"
                       % convencion.chequeo("<capa>"))
+    modo.add_argument("--disparos", action="store_true",
+                      help="resume %s: por cada regla, cuantas veces bloqueo, aviso (con el motivo) y quedo corregida en la "
+                      "edicion siguiente del mismo archivo, y cuantas disputas se abrieron en la historia de git de %s"
+                      % (convencion.DISPAROS, calibracion.DISPUTAS))
     p.add_argument("--detalle", action="store_true",
                    help="con --calibrar: <relativa>:<linea> <fragmento> por acierto (hasta %d por regla)" % TOPE_DETALLE)
     p.add_argument("--guardar", action="store_true",
@@ -460,6 +465,9 @@ def main(argv=None):
         raiz = args.raiz or raiz_de_instancia(os.environ, os.getcwd())
         if raiz is None:
             raise ErrorEntorno("no hay %s en la carpeta de la sesion ni en sus padres (pasa --raiz)" % config_loader.NOMBRE)
+        if args.disparos:
+            print("\n".join(disparos.resumen(raiz)))
+            return 0
         if capa is TODAS:
             declaradas = _declaradas(raiz)
             capas = list(declaradas)

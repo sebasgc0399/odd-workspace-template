@@ -801,7 +801,10 @@ def test_git_corre_con_timeout_corto_y_sin_variables_de_repo():
         assert git(trampa, "rev-list", "--all") == ""
 
 
-def test_no_escribe_nada_en_disco():
+LO_QUE_ESCRIBE_EL_HOOK = tuple(os.path.join("inst", *carpeta.split("/")) + os.sep for carpeta in (".claude/medicion", ".claude/estado/disparos"))
+
+
+def test_no_escribe_nada_en_disco_salvo_sus_disparos():
     with Mundo() as w:
         w.modulo("web", STUB_MALO)
         w.modulo("sql", STUB_MALO)
@@ -813,7 +816,10 @@ def test_no_escribe_nada_en_disco():
         antes = foto(w.base)
         for ruta in (a, n, t):
             w.correr(evento(ruta))
-        assert foto(w.base) == antes, set(foto(w.base)) ^ set(antes)
+        despues = foto(w.base)
+        fuera = [f for f in despues if not f[0].startswith(LO_QUE_ESCRIBE_EL_HOOK)]
+        assert fuera == antes, set(fuera) ^ set(antes)
+        assert [f[0] for f in despues if f[0].startswith(LO_QUE_ESCRIBE_EL_HOOK[0])], despues
 
 
 def test_git_diff_no_reescribe_la_cache_de_stat_del_indice():
@@ -3361,6 +3367,131 @@ def test_porque_el_porque_es_el_primer_parrafo_o_su_primera_vineta_en_una_linea_
             texto = contexto(w.correr(editar(archivo, viejo))[1])
             assert texto is not None and texto.split("\n")[1:] == ["2026-06-0%d %s: %s" % (n, hash_[:7], porque)], (viejo, texto)
             assert "no entra" not in texto and "-by" not in texto.lower(), texto
+
+
+DISPAROS = ".claude/medicion/disparos.jsonl"
+
+
+def disparos_anotados(w, relativa=DISPAROS):
+    ruta = w.raiz / relativa
+    return [json.loads(l) for l in ruta.read_text(encoding="utf-8").splitlines()] if ruta.exists() else []
+
+
+def sin_momento(anotados):
+    return [{k: v for k, v in linea.items() if k != "momento"} for linea in anotados]
+
+
+def disparos_de(raiz):
+    import reglas
+    salida, error = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(salida), contextlib.redirect_stderr(error):
+        codigo = reglas.main(["--disparos", "--raiz", str(raiz)])
+    assert codigo == 0 and error.getvalue() == "", (codigo, salida.getvalue(), error.getvalue())
+    return salida.getvalue().splitlines()
+
+
+def test_cada_disparo_queda_anotado_con_su_clave_lo_que_hizo_y_fuera_de_git():
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        ruta = escribir(w.web, "Core/N.cs", "a // MALO\nb // MALO BLOQ\nc // MALO BLOQ\n")
+        assert w.correr(evento(ruta))[0] == 2
+        otra = escribir(w.web, "Core/O.cs", "a // MALO BLOQ\n")
+        assert w.correr(evento(otra, agent_id="a1", agent_type="writer-web"))[0] == 2
+        base = {"capa": "web", "repo": "web", "id": "T-02"}
+        assert sin_momento(disparos_anotados(w)) == [
+            dict(base, clave="s1/principal", ruta="Core/N.cs", evento="aviso", n=1),
+            dict(base, clave="s1/principal", ruta="Core/N.cs", evento="bloqueo", n=2),
+            dict(base, clave="s1/a1", ruta="Core/O.cs", evento="bloqueo", n=1)], disparos_anotados(w)
+        assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", l["momento"]) for l in disparos_anotados(w))
+        assert (w.raiz / ".claude/medicion/.gitignore").read_bytes() == b"*\n"
+        estado = git(w.raiz, "status", "--porcelain", "--untracked-files=all")
+        assert ".claude/medicion" not in estado, estado
+
+
+def test_un_aviso_de_una_regla_que_no_bloquea_se_anota_con_su_motivo():
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        ruta = escribir(w.web, "Core/N.cs", "b // MALO BLOQ\n")
+        assert w.correr(evento(ruta))[0] == 0
+        assert sin_momento(disparos_anotados(w)) == [{"clave": "s1/principal", "capa": "web", "repo": "web", "ruta": "Core/N.cs",
+                                                     "id": "T-02", "evento": "aviso", "n": 1, "motivo": "sin calibrar"}]
+
+
+def test_lo_que_la_edicion_siguiente_del_mismo_archivo_ya_no_dispara_cuenta_como_corregido():
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        ruta = escribir(w.web, "Core/N.cs", "a // MALO\n")
+        otra = escribir(w.web, "Core/O.cs", "a // MALO\n")
+        w.correr(evento(ruta))
+        w.correr(evento(otra))
+        escribir(w.web, "Core/N.cs", "a\n")
+        w.correr(evento(ruta, agent_id="a1", agent_type="writer-web"))
+        w.correr(evento(ruta))
+        w.correr(evento(ruta))
+        anotados = [(l["clave"], l["ruta"], l["evento"]) for l in disparos_anotados(w)]
+        assert anotados == [("s1/principal", "Core/N.cs", "aviso"), ("s1/principal", "Core/O.cs", "aviso"),
+                            ("s1/principal", "Core/N.cs", "corregido")], anotados
+
+
+def test_una_edicion_sin_hallazgos_no_crea_la_carpeta_de_medicion():
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        ruta = escribir(w.web, "Core/N.cs", "a\n")
+        codigo, out, err = w.correr(evento(ruta))
+        assert codigo == 0 and not out and not err, (codigo, out, err)
+        assert not (w.raiz / ".claude/medicion").exists()
+        assert not (w.raiz / ".claude/estado/disparos").exists()
+
+
+def test_si_no_se_puede_anotar_el_hook_decide_igual_y_lo_deja_como_falla():
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        escribir(w.raiz, ".claude/medicion", "no soy una carpeta\n")
+        ruta = escribir(w.web, "Core/N.cs", "b // MALO BLOQ\n")
+        codigo, _, err = w.correr(evento(ruta))
+        assert codigo == 2 and "[T-02 CRITICAL] linea 1" in err.decode("utf-8"), (codigo, err)
+        fallas = (w.raiz / ".claude/estado/fallas-de-hooks.jsonl").read_text(encoding="utf-8").splitlines()
+        assert [json.loads(l)["hook"] for l in fallas] == ["verificar_capa"], fallas
+
+
+def test_al_llegar_al_tope_el_archivo_pasa_a_disparos_1_y_el_resumen_lee_los_dos():
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        tope = M.disparos.TOPE_BYTES
+        M.disparos.TOPE_BYTES = 1
+        try:
+            for nombre in ("N", "O", "P"):
+                w.correr(evento(escribir(w.web, "Core/%s.cs" % nombre, "a // MALO\n")))
+        finally:
+            M.disparos.TOPE_BYTES = tope
+        assert [l["ruta"] for l in disparos_anotados(w, ".claude/medicion/disparos.1.jsonl")] == ["Core/O.cs"]
+        assert [l["ruta"] for l in disparos_anotados(w)] == ["Core/P.cs"]
+        assert disparos_de(w.raiz)[1:] == ["web T-02 bloqueos=0 avisos=2 corregidos=0 disputas=0"]
+
+
+def test_reglas_disparos_resume_cada_regla_con_sus_corregidos_y_sus_disputas():
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        assert disparos_de(w.raiz) == ["sin disparos anotados en .claude/medicion/disparos.jsonl"]
+        w.calibrar("web")
+        ruta = escribir(w.web, "Core/N.cs", "b // MALO BLOQ\nc // MALO BLOQ\n")
+        w.correr(evento(ruta))
+        escribir(w.web, "Core/N.cs", "b\n")
+        w.correr(evento(ruta))
+        escribir(w.raiz, ".claude/registro/disputas/T-02.md", DISPUTA % "T-02")
+        commitear(w.raiz, "disputa")
+        escribir(w.web, "Core/N.cs", "b // MALO BLOQ\n")
+        assert w.correr(evento(ruta))[0] == 0
+        resumen = disparos_de(w.raiz)
+        assert re.fullmatch(r"disparos de cada regla desde \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d \(\.claude/medicion/disparos\.jsonl\):",
+                            resumen[0]), resumen
+        assert resumen[1:] == ["web T-02 bloqueos=2 avisos=1 (disputada 1) corregidos=1 disputas=1 (abierta)"], resumen
+        fuera = w.base / "fuera-de-git"
+        shutil.copytree(w.raiz / ".claude/medicion", fuera / ".claude/medicion")
+        assert disparos_de(fuera)[1:] == ["web T-02 bloqueos=2 avisos=1 (disputada 1) corregidos=1 disputas=?",
+                                          "disputas=?: no se pudo leer la historia de git de .claude/registro/disputas"]
 
 
 def main():
