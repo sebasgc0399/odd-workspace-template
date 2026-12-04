@@ -2,6 +2,25 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.30.0
+
+**La fricción de cada regla: al cerrar ves qué reglas piden más rondas de rechequeo, y el guard vuelve a preguntar por un commit escondido con backticks escapados.**
+
+### Lo que cambia para ti
+
+- **`reglas.py --friccion`.** Al cerrar, `/odd-ws:cerrar` te muestra en el paso de la poda, por cada regla de la matriz, cuántos hallazgos tuvo en las revisiones rescatadas y cuántas rondas de rechequeo causó. Señala las que causaron 2 o más, porque su texto puede ser ambiguo o a su molde le falta un ejemplo, y los revisores cuyos rechequeos cuestan más que su primera revisión. Si existe el contador de disparos de la `0.27.0`, lo ves junto a cada regla. También lo puedes correr a mano, con tickets o sin ellos (recorre los activos y los archivados); no escribe nada.
+- **El guard pregunta por un commit escondido con backticks escapados.** En bash, ``echo `git commit -m \`date\` -a` `` es un commit con `-a`, y la `0.28.0` lo dejaba pasar callado. Ahora pregunta, y también cuando lo que entra al commit depende de lo que da una sustitución anidada: como ruta del commit o con argumentos detrás.
+- **`reglas.py --incidente` no depende de tu config de git.** Con `diff.renames=false`, `diff.renames=copies` o `diff.interHunkContext`, los bloques que te mostraba `/odd-ws:graduar` cambiaban; ahora salen siempre igual.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no cambia ninguna plantilla de la instancia.
+
+### Detalle técnico
+
+- **I46:** `odd_ws.friccion` lee los reportes rescatados de cada ronda y su `recibo.json`; una regla causa un rechequeo por cada ronda con un hallazgo suyo que una ronda posterior nombra como su previo (`podar_revision.cadena_previo`, ahora pública). Dentro de una ronda, cada revisor cuenta un hallazgo una vez por regla y `ruta:línea`, la clave con que el consolidado ya une las tres corridas de diseño de `completo`. El costo sale de `rescatar.medida_del_costo` (antes `_medida`) y los disparos, de `disparos.cuentas`. Un ciclo de previos, un previo a una carpeta `-sombra` o un recibo vacío descartan la ronda y la salida es 1; un error de uso, 2. `friccion` se importa dentro de su función, para no sumar tiempo a cada `reglas.py`.
+- **S5, el guard:** tras un backtick que abre, `_fin_de_los_argumentos` busca el que cierra sin contar los escapados con barra (`ESCAPADO_CON_BARRA`; el patrón de PowerShell también toma el backtick como escape y se comería el que cierra en ``x`)``). `_anidadas_opacas` une lo que va entre dos backticks escapados en una `PalabraOpaca`: `_leer_commit` la lee solo como último argumento y valor de una opción; como ruta (también en `_leer_add`) o con algo detrás, el commit no se lee y el guard pregunta, porque la sustitución puede no dar ninguna palabra o dar varias. Contra la versión anterior, en tres estados del índice, ningún comando pasa de preguntar a callar. `git commit -m $(date +%F) -a` sigue sin verse, como dice «Lo que no ve» de `Doc/hooks.md`.
+- **Las pruebas que dejaron los auditores:** tras un commit se guarda la revisión nueva aunque se repitan los IDs (N8); los `errores` de `verificar_archivo` dejan la corrida incompleta (N5); los mutantes G6, G12 y G13 del guard quedan fijados. `tools/temporales_de_las_pruebas.tests.py` lee las suites con `ast` (la llamada partida en varias líneas, el `rmtree` posicional, `TemporaryDirectory(ignore_cleanup_errors=True)`), falla con una línea fuera de un checkout y lista las suites sin las variables de repo de git que hereda el pre-commit.
+- **`--incidente`:** el diff corre con `-c diff.renames=true --inter-hunk-context=0`; las pruebas fijan también una ruta con letras acentuadas y una config con prefijos o un diff externo. La skill `graduar` y el diseño dicen que una ruta con espacio o un archivo que git trata como binario no tiene líneas que atar.
+- **I54** pasa a «Esperando»: su condición pide una medición del costo del orquestador que todavía no hay.
+
 ## 0.29.0
 
 **Graduar sin ticket: una corrección de la sesión se vuelve regla con `/odd-ws:graduar`, también en el perfil `controles`, y su sembrado es el incidente real, leído de git.**
