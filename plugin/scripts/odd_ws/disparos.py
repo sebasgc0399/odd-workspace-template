@@ -137,7 +137,11 @@ def _n(linea):
     return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 1
 
 
-def resumen(raiz):
+def existe(raiz):
+    return any(os.path.isfile(_ruta(raiz, relativa)) for relativa in (convencion.DISPAROS_ANTERIORES, convencion.DISPAROS))
+
+
+def cuentas(raiz):
     por_regla = collections.defaultdict(lambda: {"bloqueo": 0, "aviso": 0, "corregido": 0, "motivos": collections.Counter()})
     desde = None
     for linea in leer(raiz):
@@ -147,6 +151,11 @@ def resumen(raiz):
         if linea["evento"] == "aviso" and isinstance(motivo, str) and motivo:
             cuenta["motivos"][motivo] += _n(linea)
         desde = linea["momento"] if desde is None else min(desde, linea["momento"])
+    return por_regla, desde
+
+
+def resumen(raiz):
+    por_regla, desde = cuentas(raiz)
     if not por_regla:
         return ["sin disparos anotados en %s" % convencion.DISPAROS]
     historia = disputas_de_la_historia(raiz)

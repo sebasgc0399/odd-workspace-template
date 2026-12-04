@@ -589,19 +589,27 @@ def _por_corrida(medidas):
     return _en_tokens(promedio)
 
 
-def _medida(ruta, avisos):
+def tokens(medida):
+    if _es_entero(medida.get("tokens_total")):
+        return medida["tokens_total"]
+    partes = [medida[campo] for campo in ("salida", "cache_escrita", "cache_leida") if _es_entero(medida.get(campo))]
+    return sum(partes) if partes else None
+
+
+def medida_del_costo(ruta, avisos):
     try:
         datos = json.loads(ruta.read_text(encoding="utf-8"))
         corridas = [c for c in datos["corridas"] if isinstance(c, dict)]
     except (OSError, ValueError, KeyError, TypeError):
         avisos.append("se ignora %s (no es un costo.json legible)" % ruta)
         return None
-    medidas = [c["costo"] for c in corridas if _con_datos_de_uso(c.get("costo"))]
+    con_uso = [c for c in corridas if _con_datos_de_uso(c.get("costo"))]
+    medidas = [c["costo"] for c in con_uso]
     if not medidas:
         return None
     fines = [m["fin"] for m in medidas if isinstance(m.get("fin"), str)]
     lineas = datos.get("lineas_diff")
-    return {"medidas": medidas, "total": len(corridas), "fin": max(fines) if fines else "",
+    return {"medidas": medidas, "con_uso": con_uso, "total": len(corridas), "fin": max(fines) if fines else "",
             "lineas": lineas if _es_entero(lineas) else None, "en_serie": datos.get("en_serie") is True}
 
 
@@ -612,7 +620,7 @@ def _mas_nueva(carpeta, patron, avisos, excluir=None):
         m = CARPETA_RE.fullmatch(revision.name)
         if not m or revision.parent.name != "revision" or (excluir is not None and excluir in ruta.parents):
             continue
-        medida = _medida(ruta, avisos)
+        medida = medida_del_costo(ruta, avisos)
         if medida is not None:
             orden = (m.group(1), medida["fin"], MODOS.index(m.group(2)), int(m.group(3) or 1), ruta.as_posix())
             candidatas.append((orden, m.group(2), revision, medida))

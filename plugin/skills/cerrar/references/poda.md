@@ -4,6 +4,18 @@ Detalle de los pasos 4 y 9 del `SKILL.md` de `/odd-ws:cerrar`. `<S>` es la carpe
 
 Cada ronda de `/odd-ws:revisar` deja en `<ticket>/revision/<fecha>-<modo>[-<n>]/` el material con el que se mide a los revisores: los diffs de `entrada/` y el prompt, las lecturas y los comandos de cada revisor. Solo lo lee la medición (`/odd-ws:eval-reviewers` y `auditar_lecturas.py`), y los casos que se miden ya viven aparte, en `<fecha>-sombra/`. Sin la poda, el commit de cierre se lo lleva entero: en un ticket real fueron 146 archivos de `revision/`.
 
+## La fricción de cada regla (paso 4)
+
+Si el ticket tiene `revision/`, antes del ensayo de la poda corre el conteo de la fricción, que tampoco escribe nada (desde la raíz de la instancia, o con `--raiz`):
+
+```bash
+python3 "<S>/reglas.py" --friccion "<ticket>"
+```
+
+- **Lo que cuenta:** por cada regla de la matriz, los hallazgos que la citan en los reportes de `corridas/` y los rechequeos que causó, uno por cada ronda con un hallazgo suyo que otra ronda nombra como su `previo` en el `recibo.json`. Dentro de una ronda, un hallazgo es su regla en su `ruta:línea` y cuenta una vez por revisor: el mismo en las tres corridas de diseño de un `completo` suma uno, y otro en otra línea, o el que ve otro revisor, suma aparte. Una regla con 2 rechequeos o más sale `(señalada)`: su texto puede ser ambiguo o a su molde le falta un ejemplo. Un ID que no está en la matriz va aparte, como «fuera de la matriz», y `sin ID` también; una carpeta `-sombra` no cuenta. Con el contador de disparos en la máquina (`.claude/medicion/disparos.jsonl`), suma los disparos de cada regla.
+- **El costo por revisor:** los tokens de `corridas/costo.json` en la primera revisión y en los rechequeos. Un revisor sale `(señalado)` si sus rechequeos cuestan más que su primera revisión.
+- **La salida** va tal cual a la propuesta, en el ítem de la poda. Sale con 0, también sin revisiones (lo dice en una línea); con 1 si alguna ronda no se pudo leer: las demás se cuentan, y lo que falló, que va a stderr, se muestra con la salida; con 2 por un error de uso o de entorno: muestra el mensaje y sigue el cierre sin la fricción, diciéndolo.
+
 ## El ensayo (paso 4)
 
 Si el ticket tiene `revision/`, corre el ensayo, que no escribe nada:

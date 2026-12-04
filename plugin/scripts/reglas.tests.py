@@ -1498,6 +1498,251 @@ def test_los_comandos_de_reglas_py_que_da_graduar_los_acepta_su_parser():
                 raise AssertionError("el parser rechaza %r (%s)" % (comando, exc.code))
 
 
+CAPAS_CON_PREFIJO = {"sql": {"extensions": [".sql"], "rule_prefix": "SQL"}, "docs": {"extensions": [".md"]}}
+MATRIZ_RUTA = ".claude/reglas/matriz.csv"
+ENCABEZADO_DE_LA_MATRIZ = "id,origen,tipo,destino,severidad,numeros,resumen,motivo\n"
+DISPAROS_RUTA = ".claude/medicion/disparos.jsonl"
+POR_RECHEQUEOS = "señalada: pidió 2 rechequeos o más, así que su texto puede ser ambiguo o a su molde le falta un ejemplo"
+POR_COSTO = "señalado: sus rechequeos cuestan más que su primera revisión, así que hay una regla o un molde que aclarar"
+REFERENCIA_DE_LA_PODA = AQUI.parent / "skills" / "cerrar" / "references" / "poda.md"
+
+
+def matriz_con(*ids):
+    return ENCABEZADO_DE_LA_MATRIZ + "".join("%s,a.md@abc1234:1-2,CE,criterios,,,regla %s,porque\n" % (id_, id_) for id_ in ids)
+
+
+def instancia_de_friccion(raiz, matriz=None):
+    instancia(raiz, modulo=None, capas=CAPAS_CON_PREFIJO)
+    escribir(raiz, {MATRIZ_RUTA: matriz if matriz is not None else matriz_con("SQL-01", "SQL-02", "SQL-03", "SQL-04")})
+
+
+def ticket(raiz, relativa):
+    escribir(raiz, {"%s/CLAUDE.md" % relativa: "# ticket\n"})
+    return relativa
+
+
+def medido(salida, escrita, leida):
+    return {"turnos": 2, "contexto_inicial": 40003, "contexto_final": 45002, "salida": salida, "cache_escrita": escrita,
+            "cache_leida": leida, "inicio": "2026-11-18T08:00:00.000Z", "fin": "2026-11-18T08:10:00.000Z", "pausa_mayor": 1.0}
+
+
+def ronda(raiz, ticket_, carpeta, previo=None, reportes=None, costo=None, recibo=None):
+    datos = {"version": 1, "fecha": carpeta[:10], "ticket": ticket_.rsplit("/", 1)[-1], "repos": []}
+    if previo is not None:
+        datos["previo"] = "revision/" + previo
+    base = "%s/revision/%s/" % (ticket_, carpeta)
+    archivos = {base + "recibo.json": recibo if recibo is not None else json.dumps(datos, indent=1) + "\n",
+                base + "consolidado.md": "# Consolidado\n\n[CRITICAL] SQL-03 db/a.sql:1 — el consolidado no cuenta\n",
+                base + "entrada/triaje.json": "{}\n"}
+    for nombre, renglones in (reportes or {}).items():
+        archivos[base + "corridas/%s.md" % nombre] = "# Reporte\n\n%s\n\nVEREDICTO: 0 CRITICAL, 0 WARNING, 0 SUGGESTION\n" % "\n".join(renglones)
+        archivos[base + "corridas/%s.prompt.txt" % nombre] = "[CRITICAL] SQL-03 db/a.sql:1 — el prompt no cuenta\n"
+    if costo is not None:
+        archivos[base + "corridas/costo.json"] = costo if isinstance(costo, str) else json.dumps({
+            "modo": carpeta.split("-")[3], "motivos": [], "lineas_diff": 40, "orquestador": None, "en_serie": False,
+            "corridas": [{"corrida": nombre, "agente": "a%d" % n, "estado": "ok", "agentType": tipo, "model": "opus", "costo": medida}
+                         for n, (nombre, tipo, medida) in enumerate(costo)]}, indent=1)
+    escribir(raiz, archivos)
+
+
+def caso_de_friccion(raiz):
+    instancia_de_friccion(raiz)
+    t1 = ticket(raiz, "tickets/T1-a")
+    ronda(raiz, t1, "2026-11-18-completo",
+          reportes={"revisor-diseno-r1": ["[WARNING] SQL-01 db/a.sql:3 — usa SELECT * — lista las columnas",
+                                          "[SUGGESTION] sin ID db/a.sql:9 — el nombre no dice su propósito — renómbralo"],
+                    "revisor-sql-r1": ["[CRITICAL] SQL-01 db/a.sql:5 — x — y", "[WARNING] SQL-02 db/a.sql:7 — x — y",
+                                       "[WARNING] SQL-99 db/a.sql:8 — una regla que no está en la matriz — y"]},
+          costo=[("revisor-diseno-r1", "revisor-diseno", {"turnos": 3, "tokens_total": 100000, "costo_usd": 0.5}),
+                 ("revisor-sql-r1", "revisor-sql", medido(400, 5000, 4600))])
+    ronda(raiz, t1, "2026-11-18-completo-2", previo="2026-11-18-completo",
+          reportes={"revisor-sql-r1": ["[WARNING] SQL-01 db/a.sql:5 — sigue igual — y"]},
+          costo=[("revisor-sql-r1", "revisor-sql", medido(500, 6000, 5500))])
+    ronda(raiz, t1, "2026-11-19-completo", previo="2026-11-18-completo-2",
+          reportes={"revisor-sql-r1": ["[SUGGESTION] SQL-02 db/a.sql:11 — x — y"]},
+          costo=[("revisor-sql-r1", "revisor-sql", medido(100, 0, 900))])
+    escribir(raiz, {
+        "tickets/T1-a/revision/2026-11-20-sombra/recibo.json": json.dumps({"previo": "revision/2026-11-19-completo"}) + "\n",
+        "tickets/T1-a/revision/2026-11-20-sombra/corridas/revisor-sql-r1.md": "[CRITICAL] SQL-02 db/a.sql:1 — x — y\n" * 3,
+        "tickets/T1-a/revision/notas/corridas/revisor-sql-r1.md": "[CRITICAL] SQL-02 db/a.sql:1 — x — y\n"})
+    t2 = ticket(raiz, "tickets/T2-b")
+    ronda(raiz, t2, "2026-11-21-rapido", reportes={"revisor-sql-r1": ["[WARNING] SQL-04 db/b.sql:%d — x — y" % n for n in range(5)]})
+    t0 = ticket(raiz, "tickets/archivo/2025/T0-z")
+    ronda(raiz, t0, "2026-11-10-rapido",
+          reportes={"revisor-diseno-r1": ["[WARNING] SQL-02 db/c.sql:1 — x — y", "- [WARNING] `SQL-02` db/c.sql:2 — x — y"]})
+    ronda(raiz, t0, "2026-11-11-rapido", previo="2026-11-10-rapido", reportes={"revisor-diseno-r1": ["Sin hallazgos."]})
+    escribir(raiz, {"tickets/_plantilla/CLAUDE.md": "# plantilla\n",
+                    "tickets/_plantilla/revision/2026-11-01-rapido/recibo.json": "{}\n",
+                    "tickets/_plantilla/revision/2026-11-01-rapido/corridas/r.md": "[CRITICAL] SQL-03 db/a.sql:1 — x — y\n"})
+
+
+def friccion(raiz, *tickets):
+    return correr(["--friccion", *map(str, tickets), "--raiz", str(raiz)])
+
+
+def con_disparos(raiz):
+    base = {"momento": "2026-11-18T10:00:00", "clave": "s1/principal", "repo": "db", "ruta": "a.sql"}
+    lineas_ = [dict(base, capa="sql", id="SQL-01", evento="bloqueo", n=2), dict(base, capa="sql", id="SQL-01", evento="corregido"),
+               dict(base, capa="docs", id="SQL-01", evento="aviso", n=1),
+               dict(base, capa="sql", id="SQL-02", evento="aviso", n=1, motivo="sin calibrar")]
+    escribir(raiz, {DISPAROS_RUTA: "".join(json.dumps(l) + "\n" for l in lineas_) + "no es json\n"})
+
+
+def test_friccion_sin_tickets_recorre_los_de_la_instancia_con_los_archivados_y_no_escribe_nada():
+    with temporal() as raiz:
+        caso_de_friccion(raiz)
+        antes = instantanea(raiz)
+        codigo, out, err = friccion(raiz)
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert out.splitlines() == [
+            "fricción de 3 ticket(s): 6 ronda(s), 3 rechequeo(s)",
+            "SQL-02 rechequeos=2 hallazgos=4 (señalada)",
+            "SQL-01 rechequeos=2 hallazgos=3 (señalada)",
+            "SQL-04 rechequeos=0 hallazgos=5",
+            "fuera de la matriz: SQL-99 rechequeos=1 hallazgos=1",
+            "sin ID: rechequeos=1 hallazgos=1",
+            POR_RECHEQUEOS,
+            "tokens por revisor, de la primera revisión y de los rechequeos:",
+            "revisor-diseno primera=100 000 rechequeos=0",
+            "revisor-sql primera=10 000 rechequeos=13 000 (señalado)",
+            POR_COSTO], out
+        assert instantanea(raiz) == antes, "--friccion no escribe nada"
+
+
+def test_friccion_muestra_los_disparos_de_cada_regla_solo_si_existe_el_contador():
+    with temporal() as raiz:
+        caso_de_friccion(raiz)
+        con_disparos(raiz)
+        antes = instantanea(raiz)
+        codigo, out, err = friccion(raiz)
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert out.splitlines()[1:6] == [
+            "SQL-02 rechequeos=2 hallazgos=4 disparos: bloqueos=0 avisos=1 corregidos=0 (señalada)",
+            "SQL-01 rechequeos=2 hallazgos=3 disparos: bloqueos=2 avisos=1 corregidos=1 (señalada)",
+            "SQL-04 rechequeos=0 hallazgos=5 disparos: bloqueos=0 avisos=0 corregidos=0",
+            "fuera de la matriz: SQL-99 rechequeos=1 hallazgos=1",
+            "sin ID: rechequeos=1 hallazgos=1"], out
+        assert instantanea(raiz) == antes, "--friccion no escribe en el contador"
+        (Path(raiz) / DISPAROS_RUTA).unlink()
+        codigo, out, err = friccion(raiz)
+        assert (codigo, err) == (0, "") and "disparos" not in out, (codigo, out, err)
+
+
+def test_friccion_con_tickets_lee_solo_esos_y_suma_sus_rechequeos():
+    with temporal() as raiz:
+        caso_de_friccion(raiz)
+        codigo, out, err = friccion(raiz, Path(raiz) / "tickets" / "T1-a")
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert out.splitlines() == [
+            "fricción de 1 ticket(s): 3 ronda(s), 2 rechequeo(s)",
+            "SQL-01 rechequeos=2 hallazgos=3 (señalada)",
+            "SQL-02 rechequeos=1 hallazgos=2",
+            "fuera de la matriz: SQL-99 rechequeos=1 hallazgos=1",
+            "sin ID: rechequeos=1 hallazgos=1",
+            POR_RECHEQUEOS,
+            "tokens por revisor, de la primera revisión y de los rechequeos:",
+            "revisor-diseno primera=100 000 rechequeos=0",
+            "revisor-sql primera=10 000 rechequeos=13 000 (señalado)",
+            POR_COSTO], out
+        codigo, out, err = friccion(raiz, Path(raiz) / "tickets" / "T2-b", Path(raiz) / "tickets" / "archivo" / "2025" / "T0-z")
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert out.splitlines() == [
+            "fricción de 2 ticket(s): 3 ronda(s), 1 rechequeo(s)",
+            "SQL-02 rechequeos=1 hallazgos=2",
+            "SQL-04 rechequeos=0 hallazgos=5",
+            "sin costo medido en sus rondas"], out
+
+
+def test_friccion_sin_revisiones_sale_con_0_y_lo_dice_en_una_linea():
+    with temporal() as raiz:
+        instancia_de_friccion(raiz)
+        assert friccion(raiz) == (0, "sin revisiones en 0 ticket(s): no hay fricción que contar\n", "")
+        ticket(raiz, "tickets/T1-a")
+        escribir(raiz, {"tickets/T1-a/revision/2026-11-20-sombra/corridas/r.md": "[CRITICAL] SQL-01 db/a.sql:1 — x — y\n"})
+        assert friccion(raiz) == (0, "sin revisiones en 1 ticket(s): no hay fricción que contar\n", "")
+        assert friccion(raiz, Path(raiz) / "tickets" / "T1-a") == (0, "sin revisiones en 1 ticket(s): no hay fricción que contar\n", "")
+        ronda(raiz, "tickets/T1-a", "2026-11-21-rapido", reportes={"revisor-sql-r1": ["Sin hallazgos."]})
+        assert friccion(raiz) == (0, "fricción de 1 ticket(s): 1 ronda(s), 0 rechequeo(s)\nsin hallazgos en sus reportes\n"
+                                     "sin costo medido en sus rondas\n", "")
+
+
+def test_friccion_cuenta_lo_que_pudo_leer_y_sale_con_1_si_alguna_ronda_no_se_pudo_leer():
+    with temporal() as raiz:
+        instancia_de_friccion(raiz)
+        t1 = ticket(raiz, "tickets/T1-a")
+        ronda(raiz, t1, "2026-11-18-completo", reportes={"revisor-sql-r1": ["[WARNING] SQL-01 db/a.sql:1 — x — y"]}, costo="{roto")
+        ronda(raiz, t1, "2026-11-18-completo-2", previo="2026-11-18-completo",
+              reportes={"revisor-sql-r1": ["[WARNING] SQL-01 db/a.sql:1 — x — y"]})
+        ronda(raiz, t1, "2026-11-19-completo", recibo="no es json\n", reportes={"revisor-sql-r1": ["[CRITICAL] SQL-02 db/a.sql:1 — x — y"]})
+        ronda(raiz, t1, "2026-11-20-completo", previo="2026-11-19-completo",
+              reportes={"revisor-sql-r1": ["[CRITICAL] SQL-02 db/a.sql:1 — x — y"]})
+        antes = instantanea(raiz)
+        codigo, out, err = friccion(raiz)
+        assert codigo == 1, (codigo, out, err)
+        assert out.splitlines() == ["fricción de 1 ticket(s): 2 ronda(s), 1 rechequeo(s)", "SQL-01 rechequeos=1 hallazgos=2",
+                                    "sin costo medido en sus rondas"], out
+        errores = err.splitlines()
+        costo = Path(raiz) / "tickets" / "T1-a" / "revision" / "2026-11-18-completo" / "corridas" / "costo.json"
+        assert errores[0] == ("reglas: el costo de tickets/T1-a/revision/2026-11-18-completo no se cuenta: se ignora %s "
+                              "(no es un costo.json legible)" % costo), errores
+        assert errores[1].startswith("reglas: tickets/T1-a/revision/2026-11-19-completo no se cuenta: no se pudo leer "
+                                     "revision/2026-11-19-completo/recibo.json: "), errores
+        assert errores[2].startswith("reglas: tickets/T1-a/revision/2026-11-20-completo no se cuenta: no se pudo leer "
+                                     "revision/2026-11-19-completo/recibo.json: "), errores
+        assert len(errores) == 3, errores
+        assert instantanea(raiz) == antes
+
+
+def test_friccion_avisa_de_una_fila_mala_de_la_matriz_y_su_id_va_fuera_de_la_matriz():
+    with temporal() as raiz:
+        instancia_de_friccion(raiz, matriz_con("SQL-01") + "SQL-05,a.md@abc1234:1-2,XX,criterios,,,regla,porque\n")
+        ronda(raiz, ticket(raiz, "tickets/T1-a"), "2026-11-18-rapido",
+              reportes={"revisor-sql-r1": ["[WARNING] SQL-05 db/a.sql:1 — x — y", "[WARNING] SQL-01 db/a.sql:2 — x — y"]})
+        codigo, out, err = friccion(raiz)
+        assert codigo == 0, (codigo, out, err)
+        assert out.splitlines() == ["fricción de 1 ticket(s): 1 ronda(s), 0 rechequeo(s)", "SQL-01 rechequeos=0 hallazgos=1",
+                                    "fuera de la matriz: SQL-05 rechequeos=0 hallazgos=1", "sin costo medido en sus rondas"], out
+        assert err == "reglas: aviso, matriz fila 3: tipo 'XX' no es CE|CC|PR|CR|MT|META (no cuenta como regla)\n", err
+
+
+def test_friccion_sale_con_2_ante_un_error_de_uso_o_de_entorno():
+    with temporal() as raiz:
+        instancia_de_friccion(raiz)
+        nada = Path(raiz) / "tickets" / "nada"
+        assert friccion(raiz, nada) == (2, "", "reglas: no existe la carpeta del ticket %s\n" % nada)
+        for extra in (["--disparos"], ["--detalle"], ["--test"], ["--incidente", "db"]):
+            codigo, out, err = correr(["--friccion", *extra, "--raiz", str(raiz)])
+            assert codigo == 2 and out == "" and err, (extra, codigo, out, err)
+        escribir(raiz, {MATRIZ_RUTA: "id,otra\n"})
+        assert friccion(raiz) == (2, "", "reglas: la matriz %s es ilegible: encabezado distinto de %s\n"
+                                  % (MATRIZ_RUTA, ENCABEZADO_DE_LA_MATRIZ.strip())), friccion(raiz)
+        (Path(raiz) / MATRIZ_RUTA).unlink()
+        codigo, out, err = friccion(raiz)
+        assert codigo == 2 and out == "" and err.startswith("reglas: no se puede leer la matriz %s (" % MATRIZ_RUTA), (codigo, out, err)
+        sin_config = Path(raiz) / "sin-config"
+        sin_config.mkdir()
+        assert friccion(sin_config) == (2, "", "reglas: no hay workspace.config.json en %s\n" % sin_config)
+
+
+def test_la_ayuda_documenta_la_friccion():
+    codigo, out, err = correr(["--help"])
+    assert codigo == 0, (codigo, err)
+    for pedazo in ("--friccion", "TICKET", "rechequeo", "costo.json", "disparos", "sin ID", "fuera de la matriz",
+                   "con %d rechequeos o mas" % M.SENALAR_DESDE):
+        assert pedazo in " ".join(out.split()), pedazo
+
+
+def test_la_poda_de_cerrar_corre_la_friccion_antes_de_podar_y_su_parser_la_acepta():
+    texto = REFERENCIA_DE_LA_PODA.read_text(encoding="utf-8")
+    comandos = [linea.split('reglas.py"', 1)[1].split("`")[0].split() for linea in texto.split("\n") if 'reglas.py"' in linea]
+    assert comandos == [["--friccion", '"<ticket>"']], comandos
+    assert "${CLAUDE_PLUGIN_ROOT}" not in texto and 'python3 "<S>/reglas.py" --friccion "<ticket>"' in texto
+    assert texto.index("reglas.py") < texto.index('podar_revision.py" "<ticket>" --aplicar'), "la fricción va antes de podar"
+    with contextlib.redirect_stderr(io.StringIO()):
+        args = M.construir_parser().parse_args(["--friccion", "tickets/T1-a"])
+    assert args.friccion == ["tickets/T1-a"]
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

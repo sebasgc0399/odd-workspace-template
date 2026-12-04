@@ -175,7 +175,7 @@ def planear(ticket):
     return carpetas, sueltos
 
 
-def _cadena_previo(revision, ronda):
+def cadena_previo(revision, ronda):
     if not CARPETA_RE.fullmatch(ronda):
         raise ErrorDeUso("--quedan toma el nombre de una ronda de %s/ (<fecha>-<modo>[-<n>]), no %s" % (REVISION, ronda))
     cadena, nombre = [], ronda
@@ -211,7 +211,7 @@ def quedan(ticket, ronda):
     if r.returncode != 0:
         raise ErrorDeUso("git rev-parse falló en %s: %s" % (ticket, _error_de(r)))
     prefijo = os.fsdecode(r.stdout).rstrip("\n")
-    cadena = set(_cadena_previo(revision, ronda))
+    cadena = set(cadena_previo(revision, ronda))
     try:
         archivos = _archivos(revision)
     except OSError as error:

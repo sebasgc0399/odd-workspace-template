@@ -702,6 +702,15 @@ def medido(fin, turnos=2, final=45002, salida=400, escrita=45000, leida=40000):
             "cache_leida": leida, "inicio": "2026-11-18T08:00:00.000Z", "fin": fin, "pausa_mayor": 1.0}
 
 
+def test_los_tokens_de_una_corrida_son_su_total_o_la_salida_mas_las_caches():
+    tokens = m().tokens
+    assert tokens({"tokens_total": 1200, "salida": 1, "cache_escrita": 2, "cache_leida": 3}) == 1200
+    assert tokens(medido("2026-11-18T08:30:00.000Z")) == 400 + 45000 + 40000
+    assert tokens({"salida": 10, "cache_escrita": None, "cache_leida": 5, "tokens_total": None}) == 15
+    assert tokens({"tokens_total": True, "salida": 3}) == 3
+    assert tokens({"turnos": 2, "contexto_final": 9, "costo_usd": 0.1}) is None
+
+
 def test_cli_ultimo_costo_cita_la_revision_mas_nueva_del_ticket():
     with Temporal() as base:
         ticket = base / "inst" / "tickets" / "T1-a"

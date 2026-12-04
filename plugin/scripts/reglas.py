@@ -27,6 +27,7 @@ TOPE_DETALLE = 20
 TODAS = object()
 TOPE_DE_UNA_SUITE_DE_PAQUETE = 300
 TOPE_DE_GIT = 10
+SENALAR_DESDE = 2
 SEMBRADO = "sembrado"
 FALLAS_DE_UN_PAQUETE = (Exception, SystemExit)
 Guardado = namedtuple("Guardado", ("raiz", "extension", "previas", "paquetes"))
@@ -583,9 +584,30 @@ def incidente(raiz, repo, commit):
     return 0
 
 
+def contar_friccion(raiz, tickets):
+    from odd_ws import friccion
+
+    declaradas = _declaradas(raiz)
+    for ticket in tickets:
+        if not os.path.isdir(ticket):
+            raise ErrorEntorno("no existe la carpeta del ticket %s" % ticket)
+    try:
+        ids, avisos = friccion.ids_de_la_matriz(raiz, declaradas)
+    except friccion.ErrorDeEntorno as exc:
+        raise ErrorEntorno(str(exc))
+    contada = friccion.contar([(ticket, ticket) for ticket in tickets] if tickets else friccion.tickets_de_la_instancia(raiz))
+    for aviso in avisos:
+        print("reglas: aviso, %s" % aviso, file=sys.stderr)
+    print("\n".join(friccion.lineas(contada, ids, friccion.disparos_por_id(raiz), SENALAR_DESDE)))
+    for falla in contada.fallas:
+        print("reglas: %s" % falla, file=sys.stderr)
+    return 1 if contada.fallas else 0
+
+
 def construir_parser():
     p = argparse.ArgumentParser(prog="reglas.py", allow_abbrev=False,
-                                description="Corridas sueltas del modulo de una capa de la instancia: su suite, su calibracion y sus disparos.")
+                                description="Corridas sueltas del modulo de una capa de la instancia: su suite, su calibracion y sus "
+                                            "disparos, y la friccion de cada regla en las revisiones de los tickets.")
     modo = p.add_mutually_exclusive_group(required=True)
     modo.add_argument("--test", nargs="?", const=TODAS, metavar="CAPA",
                       help="corre %s como __main__ y sale con su codigo; sin CAPA, la suite de cada capa que tenga una. "
@@ -606,6 +628,17 @@ def construir_parser():
                       "correccion quito. Sin --commit, el diff es lo sin commitear contra HEAD, y el hash, el de HEAD. Sale con 1 "
                       "si no hay lineas viejas que atar: sin cambios, solo archivos nuevos o un incidente que nunca llego a un commit"
                       % config_loader.NOMBRE)
+    modo.add_argument("--friccion", nargs="*", metavar="TICKET",
+                      help="cuenta, sin escribir nada, los hallazgos de cada regla de %s en los reportes que rescato /odd-ws:revisar "
+                      "(revision/<ronda>/corridas/<nombre>.md, cada linea [SEVERIDAD] <ID | sin ID> ruta:linea) y los rechequeos "
+                      "que causo: uno por cada ronda con un hallazgo suyo que otra ronda nombra como previo en su recibo.json. "
+                      "Una ronda -sombra no cuenta. Un ID que no esta en la matriz va aparte, como fuera de la matriz, y sin ID "
+                      "tambien. Marca las reglas con %d rechequeos o mas, ordenadas por rechequeos y hallazgos; con %s, suma los "
+                      "disparos de cada una. Por revisor, suma los tokens de corridas/costo.json de la primera revision y de los "
+                      "rechequeos, y lo marca si los rechequeos cuestan mas. Sin TICKET, lee los tickets de la instancia, "
+                      "archivados incluidos. Sale con 0 aunque no haya revisiones, con 1 si alguna ronda no se pudo leer (las "
+                      "demas se cuentan y lo que fallo va a stderr) y con 2 por un error de uso o de entorno"
+                      % (convencion.MATRIZ, SENALAR_DESDE, convencion.DISPAROS))
     p.add_argument("--commit", metavar="COMMIT",
                    help="con --incidente: la correccion es ese commit, que se compara con su padre, y el hash es el del padre")
     p.add_argument("--detalle", action="store_true",
@@ -655,6 +688,8 @@ def main(argv=None):
             return 0
         if args.incidente is not None:
             return incidente(raiz, args.incidente, args.commit)
+        if args.friccion is not None:
+            return contar_friccion(raiz, args.friccion)
         if capa is TODAS:
             declaradas = _declaradas(raiz)
             capas = list(declaradas)
