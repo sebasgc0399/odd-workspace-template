@@ -27,7 +27,7 @@ Cada spec cita su fila del roadmap. Lo marcado como **decisión de diseño** sal
 | T0 | todas | Este documento y su espejo en engram | inline; mapa delegado (L2) | hecha | el commit de T1 |
 | T1 | S1 | El sembrado atado al incidente y varios por regla | writer delegado (respaldo de contexto del orquestador); verificador delegado (lo pide el roadmap) | hecha (L3, L4) | el commit `feat(reglas): el sembrado atado al incidente…` |
 | T2 | S2 | `/odd-ws:graduar` | writer delegado (respaldo de contexto); depende de T1 | hecha (L5) | el commit `feat(graduar): …` |
-| T3 | S3 | El CHANGELOG, la versión, la auditoría | docs inline | pendiente | |
+| T3 | S3 | El CHANGELOG, la versión, la auditoría | docs inline | versión commiteada; auditoría y CI pendientes (L6) | el commit `chore(release): 0.29.0` |
 
 ## Log
 
@@ -61,3 +61,4 @@ Cada spec cita su fila del roadmap. Lo marcado como **decisión de diseño** sal
   - Diferencial contra `6dc92d9`: `--calibrar`, `--calibrar --detalle`, `--calibrar --guardar` (con `calibracion.json` idéntico byte a byte), `--disparos` y `--test` dan la misma salida y el mismo código. Solo cambian, a propósito, los errores de uso: la línea de uso lista `--incidente` y `--commit`, y `--commit` con `--calibrar` dice «--commit solo va con --incidente» (código 2 en los dos casos).
   - Temporales del writer, sin borrar: `%TEMP%/tmp.xSXwebfn6Q` (diferencial), `%TEMP%/tmp.5ETDEiNFJ3` (mutación) y `%TEMP%/r31t2-{bootstrap,doctor,resto}.log`.
   - Siguiente: T3 (la versión), después de que salga la `0.28.0` y la rama se rebase sobre ella.
+- **L6** (2026-12-04) La `0.28.0` salió (main en `8a03052`) y R31 se rebasa sobre ella. T3 sube la versión a la `0.29.0` en `package.json` y en los dos `plugin.json`, cambia la versión y la etiqueta de instalación en `README.md`, `Doc/uso.md` y `Doc/actualizar.md`, escribe la sección del CHANGELOG, marca R31, I118 e I119 como hechas en el roadmap, suma a R32 lo que el auditor de la `0.28.0` dejó para el guard (el backtick escapado y la prueba de los temporales) y regenera `huellas.json`, que anota las tres plantillas que cambian. Siguiente: el pre-commit, el push de la rama, la auditoría y el CI.

@@ -2,6 +2,21 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.29.0
+
+**Graduar sin ticket: una corrección de la sesión se vuelve regla con `/odd-ws:graduar`, también en el perfil `controles`, y su sembrado es el incidente real, leído de git.**
+
+### Lo que cambia para ti
+
+- **`/odd-ws:graduar`.** Le corregiste algo al agente y no quieres que lo repita: escribes `/odd-ws:graduar` (en Codex, `$graduar`; en Pi, `/skill:graduar`) y la corrección se vuelve una fila de la matriz y su regla, sin abrir ni cerrar un ticket. Corre en el perfil `completo` y en `controles`. Te muestra de git las líneas que había antes de corregir, eliges el bloque que tiene el error y te propone la fila, la regla, la evidencia y el commit; nada se escribe antes de tu sí. Si el error nunca llegó a un commit, no hay líneas reales que atar y te deriva a `/odd-ws:cerrar`, como hasta ahora.
+- **El sembrado puede ser el incidente real.** Además del texto, el `sembrado` de una regla que bloquea acepta `{"ubicacion": "<repo>:<ruta>@<hash>:<ini>-<fin>"}`, la forma de `desviaciones.csv`: la calibración lee esas líneas de git y se las pasa a la regla, así que la regla se prueba contra lo que pasó y no contra un texto escrito para ella. Una regla puede tener varios sembrados en una lista: solo cuenta como que los atrapa si los atrapa todos, y el veredicto nombra los que no.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión cambia tres plantillas que el doctor sigue: el `CLAUDE.md` de la raíz, el reducido de `controles` y la prueba de las reglas de cada capa (`/odd-ws:doctor` te dice si tu copia quedó vieja). Hasta que copies la prueba nueva, tu suite da en rojo cada regla que use la ubicación o una lista de sembrados. Los pasos están en «En la `0.29.0`».
+
+### Detalle técnico
+
+- **I118:** `reglas._incidente` lee de git solo las líneas `ini` a `fin` en ese commit y se las pasa a la regla como un archivo nuevo en su ruta. En el hook, `calibracion._sembrado` mira solo la forma, sin git: una lista vacía o con un sembrado mal formado cuenta como sin sembrado, y una tupla cuenta como lista. El repo declarado y el blob se exigen al calibrar, y si fallan no se escribe nada. La plantilla `reglas/verificar.tests.py` valida la misma forma con un chequeo propio, porque corre sin `odd_ws`, y una prueba de paridad la ata a `calibracion.sembrados`. Se vuelven públicas `desviaciones.ubicacion`, `desviaciones.ubicacion_en_un_repo` y `porque.lineas_de_la_desviacion`. Un paquete lleva sembrados de texto: uno con ubicación hace fallar la calibración en la instancia que lo importa, sin escribir nada.
+- **I119:** `reglas.py --incidente <repo> [--commit <c>]` compara la corrección sin commitear contra `HEAD`, o la commiteada contra su padre, y por cada bloque imprime la ubicación del lado viejo (con 3 líneas de contexto) y sus líneas numeradas. Sale con 1 si no hay líneas viejas que atar y con 2 ante un error de uso o de entorno, como un repo que la config no declara. Lee la carpeta del repo que declara la config, no sus worktrees. La skill `graduar` la invoca solo el usuario, sigue `cerrar/references/matriz.md` sin copiarlo, y el núcleo de `cerrar` baja de 13120 a 13113 bytes. `bootstrap_textos.tests.py` exige que los rituales del `CLAUDE.md` sean las skills con `disable-model-invocation`.
+
 ## 0.28.0
 
 **Los guards y las pruebas chicas: las pruebas ya no dejan carpetas en `%TEMP%` en Windows, una asignación entre comillas ya no esconde el `gh` y el chequeo del recibo ve más formas de un commit.**
