@@ -2651,14 +2651,56 @@ def test_entrega_un_parentesis_escapado_o_un_backtick_que_cierra_no_cortan_los_a
         u.calla("echo $(git commit -m `date`) -a")
 
 
+def no_se_lee_en_la_entrega(u, porque):
+    return encabezado_de_la_entrega(u, "no se puede leer qué entra (%s), y el repo tiene un recibo abierto de T-1-uno" % porque)
+
+
+TRAS_UNA_SUSTITUCION = "lo que sigue a una sustitución anidada, que puede no dar ninguna palabra o dar varias"
+RUTA_DEL_COMMIT_ILEGIBLE = "una ruta del commit que no se puede leer o que está fuera del repo"
+RUTA_DEL_ADD_ILEGIBLE = "git add de una ruta que no se puede leer o que está fuera del repo"
+
+
 def test_entrega_un_backtick_escapado_dentro_de_otro_no_cierra_la_sustitucion():
     with unidad() as u:
         u.escribir({"c.txt": "tocado\n"})
         u.git("add", "a.sql", "nuevo.sql")
-        for comando in ("echo `git commit -m \\`date\\` -a`", "out=`git commit -m \\`date\\` -a`",
-                        "echo `git commit -m \\`date\\` a.sql c.txt`"):
-            assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
-        for comando in ("echo `git commit -m \\`date\\``", "echo `git commit -m \\`date\\`` -a", "echo `git commit -m x\\\\` -a"):
+        for comando in ("echo `git commit -m \\`date\\` -a`", "out=`git commit -m \\`date\\` -a`"):
+            motivo = u.pregunta(comando)
+            assert motivo.startswith(no_se_lee_en_la_entrega(u, TRAS_UNA_SUSTITUCION)), (comando, motivo)
+        assert NO_ES_LO_REVISADO in u.pregunta("echo `git commit a.sql c.txt -m \\`date\\``")
+        for comando in ("echo `git commit -m \\`date\\``", "echo `git commit -m \\`date\\`` -a", "echo `git commit -m x\\\\` -a",
+                        "echo `git commit -m x`>out -a", "echo $(echo `git commit -m x`) -a"):
+            u.calla(comando)
+
+
+def test_entrega_lo_que_va_entre_backticks_escapados_es_una_palabra_que_no_se_lee():
+    b1 = ("out=`git commit -m \\`date +%F\\` -a`", "echo `git commit -m \\`cat msg\\` -a`", "echo `git commit -m \\`date +%F\\``")
+    for archivos, agregar in (({"c.txt": "tocado\n", "msg": "fix\n"}, ("a.sql", "nuevo.sql", "c.txt")),
+                              ({"a.sql": "uno\nOTRO\n", "msg": "fix\n"}, ("a.sql", "nuevo.sql"))):
+        with unidad() as u:
+            u.escribir(archivos)
+            u.git("add", *agregar)
+            for comando in b1[:2]:
+                motivo = u.pregunta(comando)
+                assert motivo.startswith(no_se_lee_en_la_entrega(u, TRAS_UNA_SUSTITUCION)), (comando, motivo)
+            assert NO_ES_LO_REVISADO in u.pregunta(b1[2])
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql")
+        for comando, porque in (("echo `git commit -m x \\`cat lista\\``", RUTA_DEL_COMMIT_ILEGIBLE),
+                                ("echo `git commit -a -m x \\`cat lista\\``", RUTA_DEL_COMMIT_ILEGIBLE),
+                                ("echo `git commit -a -m x \\`date\\``", RUTA_DEL_COMMIT_ILEGIBLE),
+                                ("echo `git commit -m \\`date +%F\\` a.sql`", TRAS_UNA_SUSTITUCION),
+                                ("echo `git commit -m\\`date +%F\\` a.sql`", TRAS_UNA_SUSTITUCION),
+                                ("echo `git commit -m \\`true\\` -- a.sql`", TRAS_UNA_SUSTITUCION),
+                                ("echo `git commit -m \\`date\\` a.sql c.txt`", TRAS_UNA_SUSTITUCION),
+                                ("echo `git commit -m \\`true\\` --dry-run`", TRAS_UNA_SUSTITUCION),
+                                ("echo `git commit a.sql -m \\`true\\` -a`", TRAS_UNA_SUSTITUCION),
+                                ("echo `git add \\`git ls-files -m\\`` && git commit -m x", RUTA_DEL_ADD_ILEGIBLE),
+                                ("echo `git add c\\`echo .txt\\`` && git commit -m x", RUTA_DEL_ADD_ILEGIBLE)):
+            motivo = u.pregunta(comando)
+            assert motivo.startswith(no_se_lee_en_la_entrega(u, porque)), (comando, motivo)
+        for comando in ("echo `git commit a.sql -m \\`date +%F\\``", "echo `git commit -m \\`cat msg\\`` c.txt"):
             u.calla(comando)
 
 

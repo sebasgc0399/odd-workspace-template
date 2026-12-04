@@ -240,6 +240,9 @@ COMMIT_EN_EL_REPO = "git commit en el repo %s: %s. Confirmar solo si es delibera
 ADEMAS = "Además, %s."
 SIN_PLAZO_PARA_EL_RECIBO = ("Además, no se pudo comprobar dentro del plazo si lo que entra al commit es lo que revisó un recibo "
                             "abierto.")
+RUTA_DEL_COMMIT_ILEGIBLE = "una ruta del commit que no se puede leer o que está fuera del repo"
+RUTA_DEL_ADD_ILEGIBLE = "git add de una ruta que no se puede leer o que está fuera del repo"
+TRAS_UNA_SUSTITUCION = "lo que sigue a una sustitución anidada, que puede no dar ninguna palabra o dar varias"
 PasoDeGit = namedtuple("PasoDeGit", "carpeta propias malas sub args")
 CommitLeido = namedtuple("CommitLeido", "todo incluye solo amend rutas")
 AddLeido = namedtuple("AddLeido", "todo rastreado rutas")
@@ -249,6 +252,10 @@ _LIMITE = None
 
 
 class _SinTiempo(Exception):
+    pass
+
+
+class PalabraOpaca(str):
     pass
 
 
@@ -1529,12 +1536,14 @@ def _larga(nombre, nombres):
 
 
 def _leer_commit(args):
-    efectos, rutas_, k, fin = set(), [], 0, False
+    efectos, rutas_, k, fin, sin_leer = set(), [], 0, False, False
+    opaca = next((i for i, t in enumerate(args) if isinstance(t, PalabraOpaca)), len(args))
     while k < len(args):
         t = args[k]
         k += 1
         if fin or t == "-" or not t.startswith("-"):
             rutas_.append(t)
+            sin_leer = sin_leer or isinstance(t, PalabraOpaca)
         elif t == "--":
             fin = True
         elif t.startswith("--"):
@@ -1561,6 +1570,10 @@ def _leer_commit(args):
                     return ILEGIBLE, "la opción -%s, que el guard no conoce" % c
                 if CORTAS_DE_COMMIT[c]:
                     efectos.add(CORTAS_DE_COMMIT[c])
+    if sin_leer:
+        return ILEGIBLE, RUTA_DEL_COMMIT_ILEGIBLE
+    if opaca < len(args) - 1:
+        return ILEGIBLE, TRAS_UNA_SUSTITUCION
     modos = efectos & {"a", "i", "o", "p"}
     if "ensayo" in efectos or len(modos) > 1 or ("a" in modos and rutas_) or ("i" in modos and not rutas_):
         return NINGUNO, None
@@ -1593,6 +1606,8 @@ def _leer_add(args):
                     efectos.add(CORTAS_DE_ADD[c])
     if "ensayo" in efectos or {"A", "u"} <= efectos or not (rutas_ or efectos & {"A", "u"}):
         return NINGUNO, None
+    if any(isinstance(r, PalabraOpaca) for r in rutas_):
+        return ILEGIBLE, RUTA_DEL_ADD_ILEGIBLE
     if any(COMODIN_DE_RUTA.search(r) for r in rutas_):
         return ILEGIBLE, "git add con una ruta con comodín o con magia de pathspec"
     return MODELO, AddLeido("A" in efectos, "u" in efectos, rutas_)
@@ -1691,13 +1706,13 @@ def _fin_de_los_argumentos(tokens, inicio):
             antes = previo
     if antes.endswith("`"):
         if "`" in cierra:
-            return inicio + 1
+            return inicio + 1, True
         for k in range(inicio + 1, len(tokens)):
             if not tokens[k][1] and "`" in ESCAPADO_CON_BARRA.sub("", tokens[k][0]):
-                return k + 1
-        return len(tokens)
+                return k + 1, True
+        return len(tokens), True
     if not antes.endswith("$("):
-        return len(tokens)
+        return len(tokens), False
     hondura, k = 1 - cierra.count(")"), inicio + 1
     while hondura > 0 and k < len(tokens):
         t, citado = tokens[k]
@@ -1705,7 +1720,25 @@ def _fin_de_los_argumentos(tokens, inicio):
             t = ESCAPADO.sub("", BACKTICKS_CERRADOS.sub("", t))
             hondura += t.count("(") - t.count(")")
         k += 1
-    return k
+    return k, False
+
+
+def _anidadas_opacas(tokens):
+    salida, abierta = [], None
+    for t, citado in tokens:
+        marcas = 0 if citado else sum(m.group() == "\\`" for m in ESCAPADO_CON_BARRA.finditer(t))
+        if abierta is not None:
+            abierta.append(t)
+            if marcas % 2:
+                salida.append((PalabraOpaca(" ".join(abierta)), True))
+                abierta = None
+        elif marcas % 2:
+            abierta = [t]
+        else:
+            salida.append((PalabraOpaca(t), True) if marcas else (t, citado))
+    if abierta is not None:
+        salida.append((PalabraOpaca(" ".join(abierta)), True))
+    return salida
 
 
 def _pasos_de_git(texto, cwd, variable, profundidad=0):
@@ -1725,7 +1758,9 @@ def _pasos_de_git(texto, cwd, variable, profundidad=0):
     for tokens, _ in Segmentos(texto).segmentos:
         k, inicios, aparte = _inicios_de_git(tokens)
         for inicio in inicios:
-            av = _argv_de_git(tokens, inicio + 1, _fin_de_los_argumentos(tokens, inicio))
+            fin, entre_backticks = _fin_de_los_argumentos(tokens, inicio)
+            suyos = _anidadas_opacas(tokens[inicio + 1:fin]) if entre_backticks else tokens[inicio + 1:fin]
+            av = _argv_de_git(suyos, 0, len(suyos))
             propias, malas, sub, a = _globales(av)
             pasos.append(PasoDeGit(carpeta, propias, malas, sub.lower(), av[a:]))
         if k >= len(tokens) or k in inicios:
@@ -1852,7 +1887,7 @@ def _lo_que_sube_del_arbol(recibo, pasos, indice, clave_top, variable):
             continue
         prefijos = [_relativa(r, su_carpeta, clave_top, variable) for r in leido.rutas]
         if None in prefijos:
-            return None, "git add de una ruta que no se puede leer o que está fuera del repo"
+            return None, RUTA_DEL_ADD_ILEGIBLE
         if leido.todo:
             todas += prefijos or [""]
         elif leido.rastreado:
@@ -1890,7 +1925,7 @@ def _revisar_un_commit(recibo, comando, codigo, pasos, indice, abiertos, context
     todas, rastreadas, rastreado = sube
     prefijos = [_relativa(r, carpeta, clave_top, variable) for r in leido.rutas]
     if None in prefijos:
-        return _no_se_lee(top, elegido, "una ruta del commit que no se puede leer o que está fuera del repo")
+        return _no_se_lee(top, elegido, RUTA_DEL_COMMIT_ILEGIBLE)
     solo = tuple(prefijos) if leido.solo else None
     rastreadas += prefijos if leido.incluye else []
     rastreado = rastreado or leido.todo
