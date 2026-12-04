@@ -104,6 +104,7 @@ En la `0.24.0`:
 En la `0.29.0`:
 
 - **La prueba de las reglas de cada capa**: cópiala encima desde `plugin/plantillas/reglas/verificar.tests.py`. Ahora acepta el `sembrado` con la ubicación del incidente, de la que comprueba la forma, y la lista de sembrados (ver [Las formas del `sembrado`](capas-y-reglas.md#cuándo-bloquea-una-regla)). Hasta que la copies, tu suite da en rojo cada regla que use una de esas formas.
+- **El `CLAUDE.md` de la raíz**: en «Skills del plugin», `graduar` entra en la lista de los rituales que escribe el usuario, y al final de la lista va la línea de `/odd-ws:graduar`, desde `plugin/plantillas/CLAUDE.md`. Con el perfil `controles`, el `CLAUDE.md` reducido cambia en «Cómo nacen las reglas»: son tres caminos, y el primero es `/odd-ws:graduar`, desde `plugin/plantillas/CLAUDE.controles.md`.
 
 ## Después de actualizar: regenerar los writers
 

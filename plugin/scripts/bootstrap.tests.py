@@ -2742,7 +2742,7 @@ def test_el_cierre_del_bootstrap_es_un_texto_fijo_por_perfil_y_lo_variable_va_an
     completo, controles = fijos["### Con `completo`"], fijos["### Con `controles`"]
     for pedazo in ("/odd-ws:abrir", "vacía, y es lo normal", "`/odd-ws:cerrar`", "/odd-ws:cerrar memorias", "/odd-ws:paquetes", "reglas escritas"):
         assert pedazo in completo, (pedazo, completo)
-    for pedazo in ("no hay tickets", "vacía, y es lo normal", "/odd-ws:cerrar memorias", "/odd-ws:paquetes", "RDD"):
+    for pedazo in ("no hay tickets", "vacía, y es lo normal", "/odd-ws:cerrar memorias", "/odd-ws:graduar", "/odd-ws:paquetes", "RDD"):
         assert pedazo in controles, (pedazo, controles)
     assert "/odd-ws:abrir" not in controles, controles
     for pedazo in ("tal cual", "una línea aparte", "antes del texto fijo", "solo cuando", "`claude`", "paso 2"):

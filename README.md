@@ -65,7 +65,7 @@ Lo mismo vale para tu stack: si el agente no cargó los no-negociables de una ca
 
 - **Cada ticket tiene su carpeta,** con su objetivo, sus criterios de aceptación y su alcance. `/odd-ws:abrir`, `/odd-ws:cerrar` y el sello de `/odd-ws:revisar` commitean en la instancia; con `ask_before_commit` en la config, te preguntan antes.
 - **Los hooks revisan cada edición y cada comando.** Corren las reglas de la capa del archivo y frenan los comandos peligrosos, también cuando el agente escribe por la shell. Frenan errores y atajos, no a un agente que los esquiva a propósito: para eso está el sandbox de tu sistema. Fuera de una instancia, dejan pasar todo.
-- **Las reglas empiezan observando.** Una instancia nueva arranca sin reglas: se suman cuando cierras tickets, o las traes de otro repo con `/odd-ws:paquetes`. Una regla avisa hasta que se calibra contra tu código, y recién ahí bloquea. Si un bloqueo es un falso positivo, una disputa la vuelve aviso hasta que se arregle su chequeo.
+- **Las reglas empiezan observando.** Una instancia nueva arranca sin reglas: se suman cuando cierras tickets o conviertes en regla una corrección con `/odd-ws:graduar`, o las traes de otro repo con `/odd-ws:paquetes`. Una regla avisa hasta que se calibra contra tu código, y recién ahí bloquea. Si un bloqueo es un falso positivo, una disputa la vuelve aviso hasta que se arregle su chequeo.
 - **Los cambios grandes los escriben agentes con compuerta,** y los revisores dejan un recibo atado al diff. La revisión mide cuánto cuesta y explica por qué eligió su modo.
 - **Lo aprendido en un ticket sube** a reglas y docs verificables.
 - **Puedes apagar un hook puntual** con `disabled_hooks` en la config, sin desinstalar el plugin ([Hooks](Doc/hooks.md)).
@@ -154,6 +154,7 @@ Antes de lanzar un writer, lee [Usarlo desde gentle-shell](Doc/uso.md#usarlo-des
 | `/odd-ws:abrir` | Empezar un ticket |
 | `/odd-ws:revisar` | Revisar un cambio antes del commit |
 | `/odd-ws:cerrar` | Cerrar un ticket y graduar lo aprendido; con `memorias`, las del proyecto |
+| `/odd-ws:graduar` | Convertir en regla una corrección de la sesión, sin ticket |
 | `/odd-ws:paquetes` | Traer, listar, cambiar de etiqueta o sacar las reglas de otro repo |
 | `/odd-ws:enlaces` | Revisar, abrir y copiar los enlaces de un ticket o de cualquier `.md` |
 | `/odd-ws:conocimiento` | Revisar la salud de los docs del proyecto (con la clave `knowledge` en la config) |

@@ -1298,6 +1298,206 @@ def test_guardar_un_paquete_cuyo_REGLAS_sale_con_SystemExit_es_un_error_y_no_cor
         assert "reglas: paquete alfa: REGLAS: SystemExit: 3" in err.splitlines() and "no se guarda la calibracion" in err, err
 
 
+def texto_de(renglones):
+    return "".join(renglon + "\n" for renglon in renglones)
+
+
+@contextlib.contextmanager
+def repo_declarado(archivos=None):
+    with temporal() as raiz, git_aislado(raiz):
+        repo = Path(raiz) / "equipo" / "db"
+        repo.mkdir(parents=True)
+        git_de_prueba(repo, "init", "-q")
+        if archivos:
+            escribir(repo, archivos)
+            git_de_prueba(repo, "add", "-A")
+            git_de_prueba(repo, "commit", "-q", "-m", "el incidente")
+        instancia_con_el_repo(raiz, repo, MODULO)
+        yield raiz, repo
+
+
+def incidente(raiz, *extra):
+    return correr(["--incidente", "db", "--raiz", str(raiz), *extra])
+
+
+def bloque(ubicacion, numeradas, quitadas=()):
+    ancho = len(str(max(n for n, _ in numeradas)))
+    return [ubicacion] + ["  %*d %s %s" % (ancho, n, "-" if n in quitadas else " ", texto) for n, texto in numeradas]
+
+
+def test_incidente_sin_commitear_da_el_lado_viejo_de_cada_bloque_contra_HEAD_y_las_lineas_que_lee_la_calibracion():
+    viejas = ["SELECT %d" % n for n in range(1, 13)]
+    viejas[1], viejas[10] = "SELECT MAL", "SELECT OTRO_MAL"
+    with repo_declarado({"src/sp/pedidos.sql": texto_de(viejas), "src/sp/viejo.sql": "SELECT VIEJO\n"}) as (raiz, repo):
+        cabeza = git_de_prueba(repo, "rev-parse", "HEAD")
+        nuevas = list(viejas)
+        nuevas[1], nuevas[10] = "SELECT 2", "SELECT 11"
+        escribir(repo, {"src/sp/pedidos.sql": texto_de(nuevas), "src/sp/clientes.sql": "SELECT NUEVO\n"})
+        (repo / "src" / "sp" / "viejo.sql").unlink()
+        git_de_prueba(repo, "add", "src/sp/clientes.sql")
+        estado, antes = git_de_prueba(repo, "status", "--porcelain"), instantanea(raiz)
+        codigo, out, err = incidente(raiz)
+        assert codigo == 0 and err == "", (codigo, out, err)
+        numeradas = list(enumerate(viejas, 1))
+        assert out.splitlines() == (bloque("db:src/sp/pedidos.sql@%s:1-5" % cabeza, numeradas[0:5], (2,))
+                                    + bloque("db:src/sp/pedidos.sql@%s:8-12" % cabeza, numeradas[7:12], (11,))
+                                    + bloque("db:src/sp/viejo.sql@%s:1-1" % cabeza, [(1, "SELECT VIEJO")], (1,))), out
+        assert git_de_prueba(repo, "status", "--porcelain") == estado and instantanea(raiz) == antes
+        arbol = M.config_loader.cargar(raiz)["repos"]["db"]["path"]
+        for ubicacion in [linea for linea in out.splitlines() if not linea.startswith(" ")]:
+            partes, defecto = M.desviaciones.ubicacion_en_un_repo(ubicacion)
+            assert defecto is None and len(partes["hash"]) == 40, (ubicacion, defecto)
+            leidas = M.porque.lineas_de_la_desviacion(arbol, partes, M.porque.hasta(10), {})
+            esperadas = (viejas if partes["ruta"] == "src/sp/pedidos.sql" else ["SELECT VIEJO"])[partes["ini"] - 1:partes["fin"]]
+            assert leidas == esperadas, (ubicacion, leidas)
+
+
+def test_incidente_la_ubicacion_que_imprime_sirve_tal_cual_de_sembrado_y_la_regla_calibra_contra_el_incidente_real():
+    with repo_declarado({"src/sp/pedidos.sql": "SELECT 1\nSELECT MAL\nSELECT 2\n"}) as (raiz, repo):
+        escribir(repo, {"src/sp/pedidos.sql": "SELECT 1\nSELECT BIEN\nSELECT 2\n"})
+        codigo, out, err = incidente(raiz)
+        assert codigo == 0 and err == "", (codigo, out, err)
+        ubicacion = out.splitlines()[0]
+        instancia_con_el_repo(raiz, repo, con_sembrado({"ubicacion": ubicacion}))
+        codigo, out, err = calibrar_el_repo(raiz, repo)
+        assert codigo == 0 and err == "" and "SQL-01 puede bloquear" in out.splitlines(), (codigo, out, err)
+
+
+def test_incidente_con_commit_compara_con_su_padre_y_fija_el_hash_del_padre():
+    viejas = ["SELECT %d" % n for n in range(1, 13)]
+    viejas[1] = "SELECT MAL"
+    with repo_declarado({"src/sp/pedidos.sql": texto_de(viejas)}) as (raiz, repo):
+        padre = git_de_prueba(repo, "rev-parse", "HEAD")
+        nuevas = list(viejas)
+        nuevas[1] = "SELECT 2"
+        escribir(repo, {"src/sp/pedidos.sql": texto_de(nuevas)})
+        git_de_prueba(repo, "commit", "-q", "-am", "la correccion")
+        correccion = git_de_prueba(repo, "rev-parse", "HEAD")
+        escribir(repo, {"src/sp/pedidos.sql": texto_de(nuevas[:11] + ["SELECT AJENO"]), "src/sp/clientes.sql": "SELECT 1\n"})
+        esperado = bloque("db:src/sp/pedidos.sql@%s:1-5" % padre, list(enumerate(viejas, 1))[0:5], (2,))
+        for commit in (correccion, correccion[:7]):
+            codigo, out, err = incidente(raiz, "--commit", commit)
+            assert codigo == 0 and err == "" and out.splitlines() == esperado, (commit, codigo, out, err)
+
+
+def test_incidente_un_bloque_que_solo_agrega_lineas_igual_da_las_viejas_de_su_contexto():
+    viejas = ["SELECT %d" % n for n in range(1, 7)]
+    with repo_declarado({"src/sp/pedidos.sql": texto_de(viejas)}) as (raiz, repo):
+        cabeza = git_de_prueba(repo, "rev-parse", "HEAD")
+        escribir(repo, {"src/sp/pedidos.sql": texto_de(viejas[:3] + ["WHERE activo = 1"] + viejas[3:])})
+        codigo, out, err = incidente(raiz)
+        assert codigo == 0 and err == "", (codigo, out, err)
+        assert out.splitlines() == bloque("db:src/sp/pedidos.sql@%s:1-6" % cabeza, list(enumerate(viejas, 1))), out
+
+
+def test_incidente_una_linea_quitada_que_parece_un_encabezado_del_diff_no_corta_el_bloque():
+    viejas = ["SELECT 1", "-- a/otro.sql", "SELECT 3", "SELECT 4"]
+    with repo_declarado({"src/sp/pedidos.sql": texto_de(viejas)}) as (raiz, repo):
+        cabeza = git_de_prueba(repo, "rev-parse", "HEAD")
+        escribir(repo, {"src/sp/pedidos.sql": texto_de(["SELECT 1", "SELECT 3", "SELECT 4"])})
+        codigo, out, err = incidente(raiz)
+        assert codigo == 0 and err == "", (codigo, out, err)
+        assert out.splitlines() == bloque("db:src/sp/pedidos.sql@%s:1-4" % cabeza, list(enumerate(viejas, 1)), (2,)), out
+
+
+def test_incidente_sin_lado_viejo_en_un_commit_sale_con_1_y_dice_por_que():
+    nunca = "el incidente nunca llegó a un commit, así que no hay líneas reales que atar"
+    with repo_declarado({"src/sp/pedidos.sql": "SELECT 1\n"}) as (raiz, repo):
+        primero = git_de_prueba(repo, "rev-parse", "HEAD")
+        codigo, out, err = incidente(raiz)
+        assert (codigo, out) == (1, "") and err == ("reglas: no hay cambios contra HEAD en el repo db: si la corrección ya está "
+                                                     "commiteada, pasa --commit <commit>\n"), (codigo, out, err)
+        escribir(repo, {"src/sp/clientes.sql": "SELECT 1\n"})
+        git_de_prueba(repo, "add", "src/sp/clientes.sql")
+        codigo, out, err = incidente(raiz)
+        assert (codigo, out) == (1, "") and err == "reglas: la corrección solo crea archivos: %s\n" % nunca, (codigo, out, err)
+        git_de_prueba(repo, "commit", "-q", "-m", "solo un archivo nuevo")
+        codigo, out, err = incidente(raiz, "--commit", "HEAD")
+        assert (codigo, out) == (1, "") and err == "reglas: la corrección solo crea archivos: %s\n" % nunca, (codigo, out, err)
+        codigo, out, err = incidente(raiz, "--commit", primero[:7])
+        assert (codigo, out) == (1, "") and err == "reglas: el commit %s no tiene padre: %s\n" % (primero, nunca), (codigo, out, err)
+        git_de_prueba(repo, "commit", "-q", "--allow-empty", "-m", "vacio")
+        vacio = git_de_prueba(repo, "rev-parse", "HEAD")
+        codigo, out, err = incidente(raiz, "--commit", "HEAD")
+        assert (codigo, out) == (1, "") and err == "reglas: el commit %s no cambia nada en el repo db\n" % vacio, (codigo, out, err)
+    with repo_declarado({"src/sp/pedidos.sql": ""}) as (raiz, repo):
+        escribir(repo, {"src/sp/pedidos.sql": "SELECT 1\n"})
+        codigo, out, err = incidente(raiz)
+        assert (codigo, out) == (1, "") and err == ("reglas: el diff de la corrección no tiene líneas viejas de texto (un archivo "
+                                                     "vacío, un binario o solo permisos): no hay líneas reales que atar\n"), (codigo, err)
+    with repo_declarado() as (raiz, repo):
+        escribir(repo, {"src/sp/pedidos.sql": "SELECT 1\n"})
+        codigo, out, err = incidente(raiz)
+        assert (codigo, out) == (1, "") and err == "reglas: el repo db no tiene commits: %s\n" % nunca, (codigo, out, err)
+
+
+def test_incidente_cada_ubicacion_la_valida_el_parser_de_desviaciones_y_la_que_no_cabe_se_omite():
+    with repo_declarado({"src/sp/con espacio.sql": "SELECT MAL\n", "src/sp/pedidos.sql": "SELECT MAL\n"}) as (raiz, repo):
+        cabeza = git_de_prueba(repo, "rev-parse", "HEAD")
+        escribir(repo, {"src/sp/con espacio.sql": "SELECT 1\n"})
+        rechazo = M.desviaciones.ubicacion("db:src/sp/con espacio.sql@%s:1-1" % cabeza, {"db": {}})[1]
+        assert rechazo, "control positivo: el parser rechaza una ruta con espacio"
+        omitido = "reglas: aviso, se omite un bloque de src/sp/con espacio.sql: %s" % rechazo
+        codigo, out, err = incidente(raiz)
+        assert (codigo, out) == (1, "") and err.splitlines() == [
+            omitido, "reglas: ningún bloque del diff da una ubicación que la calibración pueda leer"], (codigo, out, err)
+        escribir(repo, {"src/sp/pedidos.sql": "SELECT 1\n"})
+        codigo, out, err = incidente(raiz)
+        assert codigo == 0 and err.splitlines() == [omitido], (codigo, out, err)
+        assert out.splitlines() == bloque("db:src/sp/pedidos.sql@%s:1-1" % cabeza, [(1, "SELECT MAL")], (1,)), out
+
+
+def test_incidente_errores_de_uso_y_de_entorno_salen_con_2_sin_nada_en_stdout():
+    with repo_declarado({"src/sp/pedidos.sql": "SELECT 1\n"}) as (raiz, repo):
+        r = str(raiz)
+        casos = [
+            (["--incidente", "otro", "--raiz", r], "reglas: el repo otro no esta declarado en workspace.config.json (repos: db)"),
+            (["--incidente", "db", "--commit", "no-existe", "--raiz", r], "reglas: el commit no-existe no existe en el repo db"),
+            (["--calibrar", "sql", str(repo), "--commit", "HEAD", "--raiz", r], "--commit solo va con --incidente"),
+            (["--incidente", "db", "--detalle", "--raiz", r], "--detalle solo va con --calibrar"),
+            (["--incidente", "db", "--guardar", "--raiz", r], "--guardar solo va con --calibrar"),
+            (["--incidente", "db", "--test", "sql", "--raiz", r], "not allowed with argument"),
+            (["--incidente"], "expected one argument"),
+        ]
+        for argv, mensaje in casos:
+            codigo, out, err = correr(argv)
+            assert codigo == 2 and out == "" and mensaje in err, (argv, codigo, out, err)
+    with temporal() as raiz:
+        codigo, out, err = correr(["--incidente", "db", "--raiz", str(raiz)])
+        assert codigo == 2 and out == "" and "workspace.config.json" in err, ("sin instancia", codigo, err)
+        carpeta = Path(raiz) / "equipo" / "db"
+        carpeta.mkdir(parents=True)
+        instancia_con_el_repo(raiz, carpeta, MODULO)
+        with git_aislado(raiz):
+            codigo, out, err = correr(["--incidente", "db", "--raiz", str(raiz)])
+        assert codigo == 2 and out == "" and err.startswith("reglas: git no pudo leer el repo db"), ("sin git", codigo, err)
+
+
+def test_la_ayuda_documenta_el_incidente():
+    codigo, out, err = correr(["--help"])
+    assert codigo == 0, (codigo, err)
+    for pedazo in ("--incidente", "--commit", "HEAD", "padre"):
+        assert pedazo in out, pedazo
+
+
+SKILL_GRADUAR = AQUI.parent / "skills" / "graduar" / "SKILL.md"
+
+
+def test_los_comandos_de_reglas_py_que_da_graduar_los_acepta_su_parser():
+    texto = SKILL_GRADUAR.read_text(encoding="utf-8")
+    comandos = [linea.split('reglas.py"', 1)[1].split("`")[0].split() for linea in texto.split("\n") if 'reglas.py"' in linea]
+    assert any("--incidente" in comando for comando in comandos), comandos
+    sustitutos = {"<repo>": "db", "<commit>": "abc1234", "<capa>": "sql", "<carpeta>": "src"}
+    for comando in comandos:
+        argv = [sustitutos.get(pieza, pieza) for pieza in comando if pieza not in ("[", "]")]
+        assert all(not pieza.startswith("<") for pieza in argv), comando
+        with contextlib.redirect_stderr(io.StringIO()):
+            try:
+                M.construir_parser().parse_args(argv)
+            except SystemExit as exc:
+                raise AssertionError("el parser rechaza %r (%s)" % (comando, exc.code))
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

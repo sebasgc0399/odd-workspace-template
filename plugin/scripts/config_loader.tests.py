@@ -1447,7 +1447,7 @@ def test_las_skills_que_no_aplican_en_controles_lo_dicen_antes_de_su_primer_paso
     cerrar = next(linea for linea in (SKILLS / "cerrar" / "SKILL.md").read_text(encoding="utf-8").split("\n")
                   if linea.startswith(GUARDA_DE_CONTROLES))
     assert "memorias" in cerrar and "/odd-ws:cerrar memorias" in cerrar, cerrar
-    for nombre in ("bootstrap", "doctor", "conocimiento", "enlaces", "paquetes"):
+    for nombre in ("bootstrap", "doctor", "conocimiento", "enlaces", "paquetes", "graduar"):
         texto = (SKILLS / nombre / "SKILL.md").read_text(encoding="utf-8")
         assert GUARDA_DE_CONTROLES not in texto, nombre
 

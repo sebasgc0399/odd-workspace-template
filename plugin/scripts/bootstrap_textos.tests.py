@@ -226,9 +226,21 @@ def test_la_raiz_dice_una_sola_cosa_sobre_lo_que_vuelve_tras_compactar():
 def test_la_raiz_dice_que_los_rituales_los_escribe_el_usuario():
     texto = textos()["CLAUDE.md"]
     seccion = " ".join(texto.split("## Skills del plugin")[1].split())
-    for ritual in ("`abrir`", "`cerrar`", "`bootstrap`", "`conocimiento`", "`paquetes`"):
+    for ritual in ("`abrir`", "`cerrar`", "`bootstrap`", "`conocimiento`", "`paquetes`", "`graduar`"):
         assert ritual in seccion.split("- `/odd-ws:")[0], (ritual, seccion)
     assert "los escribe el usuario" in seccion and "la línea exacta" in seccion, seccion
+
+
+def test_los_rituales_de_la_raiz_son_las_skills_que_solo_invoca_el_usuario_y_cada_skill_esta_en_la_lista():
+    doctor = importlib.import_module("doctor")
+    skills = AQUI.parent / "skills"
+    solo_el_usuario = {carpeta.name for carpeta in skills.iterdir() if (carpeta / "SKILL.md").is_file() and doctor.declara(
+        doctor.frontmatter((carpeta / "SKILL.md").read_text(encoding="utf-8")), doctor.SIN_INVOCACION)}
+    seccion = textos()["CLAUDE.md"].split("## Skills del plugin")[1].split("\n## ")[0]
+    rituales = set(re.findall(r"`([a-z-]+)`", seccion.split("\n- `/odd-ws:")[0]))
+    assert "graduar" in solo_el_usuario and rituales == solo_el_usuario, (rituales, solo_el_usuario)
+    listadas = set(re.findall(r"^- `/odd-ws:([a-z-]+)`", seccion, re.M))
+    assert listadas == {carpeta.name for carpeta in skills.iterdir() if (carpeta / "SKILL.md").is_file()}, listadas
 
 
 def test_la_raiz_dice_quien_commitea_en_la_instancia_y_que_hace_el_agente_en_un_repo_propio():
@@ -383,7 +395,7 @@ def test_en_controles_sale_solo_el_indice_reducido_con_su_marca_y_sin_la_plantil
 def test_el_indice_reducido_dice_que_controla_como_nacen_las_reglas_y_que_no_aplica():
     texto = dict(t().generar(spec_de_controles()))["CLAUDE.md"]
     for pedazo in ("guard_comandos", "verificar_capa", "revisar_turno", "pre-commit", "/odd-ws:doctor", "capa-<capa>",
-                   "/odd-ws:cerrar memorias", ".claude/reglas/matriz.csv", "evidencia.md", "/odd-ws:abrir", "/odd-ws:revisar",
+                   "/odd-ws:cerrar memorias", "/odd-ws:graduar", ".claude/reglas/matriz.csv", "evidencia.md", "/odd-ws:abrir", "/odd-ws:revisar",
                    "/odd-ws:eval-reviewers", "no aplican", "gentle-ai", '"profile": "controles"', "/odd-ws:bootstrap"):
         assert pedazo in texto, pedazo
     for ajeno in ("writer-<capa>", "tickets/", "odd/tasks", "http://", "https://", "C:\\", "C:/"):

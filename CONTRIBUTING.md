@@ -81,7 +81,7 @@ La sección `## <versión>` es lo que lee la comunidad en el release, así que v
 | `.claude-plugin/marketplace.json` | El catálogo: un solo plugin, `odd-ws` |
 | `plugin/.claude-plugin/plugin.json` | El nombre y la versión del plugin. `plugin/.codex-plugin/plugin.json` es el de Codex, con la misma versión |
 | `package.json` | El paquete de Pi, que gentle-shell instala desde git: apunta al shim y a las skills, y lleva la misma versión |
-| `plugin/skills/` | Las 9 skills |
+| `plugin/skills/` | Las 10 skills |
 | `plugin/hooks/` | Los hooks del plugin en cada CLI: `hooks.json` (Claude Code), `hooks.codex.json` y `hooks.pi.json` |
 | `plugin/shim/` | El shim de Pi en TypeScript (`pi.ts` y `nucleo.ts`), que lleva los eventos de Pi a los hooks de Python, con sus `*.test.ts` |
 | `plugin/scripts/` | Los scripts de las skills y los hooks, cada uno con su `*.tests.py`. `odd_ws/` es la biblioteca que importan los hooks y las reglas de la instancia |

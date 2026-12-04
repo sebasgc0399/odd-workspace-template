@@ -227,7 +227,7 @@ El cierre va al final de la respuesta, después del doctor, y es un texto fijo s
 - **Si alguno de los repos ya tiene código,** que un ticket de mapa vaya antes del primer cambio real, después de la siembra si la hay: un explorador propone el molde vigente de cada tipo de pieza de la capa, tú lo confirmas fila por fila y queda en la tabla `## Moldes` de su skill. `/odd-ws:abrir` trae la receta.
 ```
 
-La siembra pasa por un ticket porque la matriz cita la bitácora del ticket: un archivo de un repo de código no se puede citar directo como origen.
+La siembra pasa por un ticket porque la matriz cita la bitácora del ticket: de un repo de código, el único origen directo es el incidente de una corrección, el que da `/odd-ws:graduar`.
 
 ### Con `controles`
 
@@ -237,7 +237,7 @@ No hay `/odd-ws:abrir` ni cierre de tickets: no los propongas.
 **Lo que sigue**
 
 - **En `controles` no hay tickets.** La revisión sigue siendo la de tu herramienta: el doctor avisa si su RDD está apagado.
-- **La matriz empieza vacía, y es lo normal.** Las reglas nacen con dos atajos: `/odd-ws:cerrar memorias` pasa a la matriz las reglas que ya están en las memorias del proyecto (las de la instancia y las de cada repo), y `/odd-ws:paquetes` trae las reglas de una capa desde otro repo git.
+- **La matriz empieza vacía, y es lo normal.** Las reglas nacen con tres atajos: `/odd-ws:graduar` convierte en regla una corrección de la sesión, `/odd-ws:cerrar memorias` pasa a la matriz las reglas que ya están en las memorias del proyecto (las de la instancia y las de cada repo), y `/odd-ws:paquetes` trae las reglas de una capa desde otro repo git.
 ```
 
 ## Reglas

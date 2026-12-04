@@ -27,8 +27,10 @@ Un hook se apaga por instancia con `"disabled_hooks"` en `workspace.config.json`
 
 Una regla de capa se gana con origen y evidencia: entra como fila a `.claude/reglas/matriz.csv`, con su
 evidencia en `.claude/reglas/evidencia.md`, y se cumple en su chequeo (`verificar_<capa>.py`) o en los
-no-negociables de `capa-<capa>`. Aquí no hay tickets que cerrar, así que nacen por dos caminos:
+no-negociables de `capa-<capa>`. Aquí no hay tickets que cerrar, así que nacen por tres caminos:
 
+- **`/odd-ws:graduar`** convierte en regla una corrección de la sesión: el incidente sale del diff de la
+  corrección, leído de git.
 - **`/odd-ws:cerrar memorias`** lee las memorias del proyecto (las de la instancia y las de cada repo) y
   propone cuáles graduar a la matriz.
 - **`/odd-ws:paquetes`** trae las reglas de una capa desde otro repo git, fijadas a una etiqueta.

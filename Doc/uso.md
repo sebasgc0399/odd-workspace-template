@@ -120,6 +120,7 @@ python3 "<plugin_root>/scripts/writer_stop.py" --solapes --desde 2026-11-28T14:3
 | `/odd-ws:enlaces` | Para revisar, abrir, copiar o depurar los enlaces de un ticket o de cualquier `.md` | La instancia, o cualquier carpeta con la ruta de un `.md` | Tú o Claude |
 | `/odd-ws:revisar` | Antes de cada commit, o antes de mostrarle un cambio a un líder | La carpeta del ticket | Tú o Claude, con tu sí cuando cuesta corridas |
 | `/odd-ws:cerrar` | Al terminar un ticket, o con `memorias` para graduar las memorias del proyecto | La instancia: su raíz o el ticket | Solo tú |
+| `/odd-ws:graduar` | Cuando le corriges algo al agente y quieres que no lo repita, sin ticket | La raíz de la instancia | Solo tú |
 | `/odd-ws:conocimiento` | Para revisar la salud de los docs del proyecto | La raíz de la instancia | Solo tú |
 | `/odd-ws:eval-reviewers` | Para medir un revisor contra la revisión real de un líder | La instancia | Tú o Claude |
 | `/odd-ws:paquetes` | Para traer las reglas de una capa desde otro repo git, cambiarlas de etiqueta, sacarlas o verlas | La raíz de la instancia | Solo tú |
@@ -146,7 +147,7 @@ En Codex, cada skill se invoca con `$` (por ejemplo `$doctor`) o desde `/skills`
 - **Los repos tuyos.** La última fila de «Lo que decides» propone cada repo como del equipo. Si uno es tuyo, dilo en tu respuesta: con `"own": true`, `/odd-ws:abrir` hace el `fetch` y crea el worktree del ticket por ti.
 - **Hace el primer commit.** Con los archivos que creó, con el hook ya marcado como ejecutable, y nunca hace push. `workspace.local.json` nunca entra, porque tiene las rutas de tu máquina. También suma lo que ya estaba sin trackear y es de la instancia: el `.claude/settings.json` igual al que escribe el bootstrap (el que deja `claude plugin install --scope project`) y el `.code-workspace` de la raíz con rutas relativas. Lo que no entra lo dice con su motivo (`no entró al commit …`), por ejemplo un `settings.json` con otro contenido o un `.code-workspace` con una ruta absoluta: si es tuyo, lo commiteas tú. Si prefieres aprobar cada commit, pon `"ask_before_commit": true` en `workspace.config.json`: entonces no commitea y te dice qué hacer.
 - **Muestra la aplicación y el doctor tal cual.** Con tu sí, te muestra las líneas de la aplicación tal cual, menos las de cada archivo, y después la salida entera del doctor, como `/odd-ws:doctor`: en un bloque de código, con un comentario de una línea por cada FALTA y cada AVISO. No las resume con sus palabras, así que la respuesta sale igual de una corrida a otra.
-- **Termina con «Lo que sigue»,** un texto fijo según el perfil. En `completo`: abrir tu primer ticket con `/odd-ws:abrir`. La matriz arranca vacía y se llena al cerrar tickets; para no arrancar de cero, `/odd-ws:cerrar memorias` y `/odd-ws:paquetes`. Si alguno de tus repos ya tiene reglas escritas (su `CLAUDE.md`, sus gotchas, sus docs), que el primer ticket sea sembrarlas: leerlas, anotarlas en la bitácora con su archivo y su commit, y graduarlas con `/odd-ws:cerrar`. Si alguno ya tiene código, un ticket de mapa va antes del primer cambio real, después de la siembra si la hay: un explorador propone el molde vigente de cada tipo de pieza, tú lo confirmas fila por fila y el resultado queda en la tabla `## Moldes` de la skill de la capa. `/odd-ws:abrir` trae la receta. En `controles` no hay tickets: la revisión sigue siendo la de tu herramienta, y las reglas nacen con `/odd-ws:cerrar memorias` y `/odd-ws:paquetes`.
+- **Termina con «Lo que sigue»,** un texto fijo según el perfil. En `completo`: abrir tu primer ticket con `/odd-ws:abrir`. La matriz arranca vacía y se llena al cerrar tickets; para no arrancar de cero, `/odd-ws:cerrar memorias` y `/odd-ws:paquetes`. Si alguno de tus repos ya tiene reglas escritas (su `CLAUDE.md`, sus gotchas, sus docs), que el primer ticket sea sembrarlas: leerlas, anotarlas en la bitácora con su archivo y su commit, y graduarlas con `/odd-ws:cerrar`. Si alguno ya tiene código, un ticket de mapa va antes del primer cambio real, después de la siembra si la hay: un explorador propone el molde vigente de cada tipo de pieza, tú lo confirmas fila por fila y el resultado queda en la tabla `## Moldes` de la skill de la capa. `/odd-ws:abrir` trae la receta. En `controles` no hay tickets: la revisión sigue siendo la de tu herramienta, y las reglas nacen con `/odd-ws:graduar`, `/odd-ws:cerrar memorias` y `/odd-ws:paquetes`.
 
 Lo que deja en la instancia está en [Qué genera el bootstrap](#qué-genera-el-bootstrap).
 
@@ -280,6 +281,16 @@ El registro vive fuera del repo, en tu máquina, con una entrada por memoria baj
 
 **Para olvidar una entrada,** bórrala a mano de `memorias`, y el archivo tiene que seguir siendo un JSON con esa forma: si no, `memorias.py` sale con 2 y no lo pisa. Borrar el archivo entero olvida todo. La entrada de una memoria que ya no existe sigue contando en la línea `REGISTRO` hasta que la borres.
 
+### `/odd-ws:graduar`
+
+Convierte en regla una corrección de la sesión, sin abrir ni cerrar un ticket, en los dos perfiles. El porqué está en [Graduar sin ticket](diseno.md#graduar-sin-ticket-graduar), dentro de `Doc/diseno.md`.
+
+- **El incidente sale de git, no del agente.** Es el lado viejo del diff de la corrección: si está sin commitear, contra `HEAD`; si ya está commiteada, contra el padre de su commit. `reglas.py --incidente <repo>` (con `--commit <commit>` en el segundo caso) da la ubicación de cada bloque, `<repo>:<ruta>@<hash>:<ini>-<fin>` con 3 líneas de contexto, y debajo sus líneas, con `-` en las que la corrección quitó.
+- **Tú eliges el bloque** que tiene el error. Si las líneas que muestra git no lo tienen, porque el error del agente se corrigió antes de llegar a un commit, no hay incidente que atar.
+- **La ubicación es el sembrado y el origen.** Si la regla es un chequeo que bloquea, su `sembrado` es esa ubicación, así que la calibración le pasa las líneas reales del incidente (ver [Las formas del `sembrado`](capas-y-reglas.md#cuándo-bloquea-una-regla)). El `origen` de la fila es la misma ubicación sin el repo, y la evidencia la cita entera.
+- **La fila, la regla, la evidencia y la calibración** se arman como en `/odd-ws:cerrar`, con la propuesta antes y tu sí. Al final commitea en la instancia, sin push.
+- **Sin incidente,** no gradúa: te deriva a `/odd-ws:cerrar`, donde la regla nace con un sembrado de texto. Con un ticket activo, va a sus «Candidatos a graduar»; sin ticket, y siempre en `controles`, por `/odd-ws:cerrar memorias`, si la corrección quedó en una memoria.
+
 ### `/odd-ws:conocimiento`
 
 - **Solo lee.** Su salida es un triaje para ti: no edita docs por su cuenta.
@@ -340,7 +351,7 @@ Si ya trabajas con gentle-ai completo, con su orquestación y su RDD, puedes ins
 - **Lo que genera:** la config y `.gitignore`; la matriz, la evidencia y el chequeo y la prueba de cada capa; la skill `capa-<capa>` de cada capa, de donde los hooks leen los no-negociables; el pre-commit, `.gitattributes`, `.claude/settings.json`, `git init` y `core.hooksPath`; y `.codex/config.toml`, si declaras Codex. El `CLAUDE.md` es uno reducido, de unas 45 líneas.
 - **Lo que no genera:** los writers, los revisores, `revisor-diseno` ni `criterios`, ni sus derivados de Codex y Pi, ni `tickets/_plantilla/`.
 - **Los hooks son los mismos** y ninguno se apaga por el perfil (ver [Hooks](hooks.md#apagar-un-hook)).
-- **Las skills que no aplican** (`/odd-ws:abrir`, `/odd-ws:cerrar` en su modo normal, `/odd-ws:revisar` y `/odd-ws:eval-reviewers`) lo dicen y no corren. Las reglas nacen con `/odd-ws:cerrar memorias`, que sí corre, y con `/odd-ws:paquetes`.
+- **Las skills que no aplican** (`/odd-ws:abrir`, `/odd-ws:cerrar` en su modo normal, `/odd-ws:revisar` y `/odd-ws:eval-reviewers`) lo dicen y no corren. Las reglas nacen con `/odd-ws:graduar` y `/odd-ws:cerrar memorias`, que sí corren, y con `/odd-ws:paquetes`.
 - **La revisión es la de tu herramienta.** El doctor no te propone apagar el RDD de gentle-ai: encendido es OK, y apagado es AVISO, porque la instancia queda sin revisión. `writers` sale en NO APLICA.
 - **Sin la clave** el perfil es `completo`, y una instancia que ya existía no cambia. Un valor que no sea `completo` ni `controles` lo rechaza el bootstrap, y el doctor lo marca como FALTA en el ítem `config`.
 - **Pasar a completo:** quita `"profile": "controles"`, borra el `CLAUDE.md` reducido si no lo editaste y corre `/odd-ws:bootstrap`, que completa lo que falta sin pisar nada. Si no lo borras, el bootstrap no lo reemplaza, y el doctor te avisa en el ítem `perfil`.

@@ -5,6 +5,7 @@ sys.dont_write_bytecode = True
 import argparse
 import datetime
 import os
+import re
 import runpy
 import subprocess
 import traceback
@@ -37,6 +38,8 @@ ARRANQUE_DE_UNA_SUITE = ("import runpy, sys\n"
                          "sys.path.insert(0, sys.argv[1])\n"
                          "sys.argv = sys.argv[2:]\n"
                          "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+BLOQUE_DEL_DIFF = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+NUNCA_LLEGO = "el incidente nunca llegó a un commit, así que no hay líneas reales que atar"
 
 
 class ErrorEntorno(Exception):
@@ -448,6 +451,138 @@ def correr_todas(raiz, capas, lock=None):
     return 1 if rojas else 0
 
 
+class SinIncidente(Exception):
+    pass
+
+
+def _git_del_repo(arbol, repo, *args):
+    try:
+        return subprocess.run(["git", "-C", arbol, *args], capture_output=True, timeout=TOPE_DE_GIT, env=entorno_git())
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ErrorEntorno("git no pudo leer el repo %s: %s" % (repo, exc))
+
+
+def _error_de_git(r):
+    return r.stderr.decode("utf-8", errors="replace").strip() or "git salio con %d" % r.returncode
+
+
+def _commit_del_repo(arbol, repo, referencia):
+    if referencia.startswith("-"):
+        return None
+    r = _git_del_repo(arbol, repo, "rev-parse", "--verify", "--quiet", referencia + "^{commit}")
+    if r.returncode == 0:
+        return r.stdout.decode("ascii", errors="replace").strip()
+    if r.returncode != 1:
+        raise ErrorEntorno("git no pudo leer el repo %s: %s" % (repo, _error_de_git(r)))
+    return None
+
+
+def _revisiones(arbol, repo, commit):
+    if commit is None:
+        cabeza = _commit_del_repo(arbol, repo, "HEAD")
+        if cabeza is None:
+            raise SinIncidente("el repo %s no tiene commits: %s" % (repo, NUNCA_LLEGO))
+        return [cabeza]
+    corregido = _commit_del_repo(arbol, repo, commit)
+    if corregido is None:
+        raise ErrorEntorno("el commit %s no existe en el repo %s" % (commit, repo))
+    padre = _commit_del_repo(arbol, repo, corregido + "^")
+    if padre is None:
+        raise SinIncidente("el commit %s no tiene padre: %s" % (corregido, NUNCA_LLEGO))
+    return [padre, corregido]
+
+
+def _ruta_vieja(encabezado):
+    ruta = encabezado.rstrip("\t")
+    if ruta == "/dev/null":
+        return None
+    return ruta[2:] if ruta.startswith("a/") else ruta
+
+
+def _secciones(diff):
+    renglones, secciones, i = diff.split("\n"), [], 0
+    while i < len(renglones):
+        renglon = renglones[i]
+        i += 1
+        if renglon.startswith("diff --git "):
+            secciones.append({"ruta": None, "nuevo": False, "bloques": []})
+            continue
+        if not secciones:
+            continue
+        if renglon.startswith("--- "):
+            secciones[-1]["ruta"] = _ruta_vieja(renglon[4:])
+            secciones[-1]["nuevo"] = secciones[-1]["ruta"] is None
+            continue
+        encontrado = BLOQUE_DEL_DIFF.match(renglon)
+        if encontrado is None:
+            continue
+        ini = int(encontrado.group(1))
+        viejas = int(encontrado.group(2)) if encontrado.group(2) is not None else 1
+        nuevas = int(encontrado.group(4)) if encontrado.group(4) is not None else 1
+        n, faltan_viejas, faltan_nuevas, quitadas = ini, viejas, nuevas, set()
+        while (faltan_viejas > 0 or faltan_nuevas > 0) and i < len(renglones):
+            marca = renglones[i][:1]
+            i += 1
+            if marca == "-":
+                quitadas.add(n)
+                n, faltan_viejas = n + 1, faltan_viejas - 1
+            elif marca == "+":
+                faltan_nuevas -= 1
+            elif marca != "\\":
+                n, faltan_viejas, faltan_nuevas = n + 1, faltan_viejas - 1, faltan_nuevas - 1
+        if secciones[-1]["ruta"] is not None and viejas > 0:
+            secciones[-1]["bloques"].append((ini, ini + viejas - 1, quitadas))
+    return secciones
+
+
+def incidente(raiz, repo, commit):
+    try:
+        repos = config_loader.cargar(raiz)["repos"]
+    except config_loader.ConfigRota as exc:
+        raise ErrorEntorno("%s roto: %s" % (config_loader.NOMBRE, exc))
+    if repo not in repos:
+        raise ErrorEntorno("el repo %s no esta declarado en %s (repos: %s)" % (repo, config_loader.NOMBRE, ", ".join(repos) or "ninguno"))
+    arbol = repos[repo]["path"]
+    try:
+        revisiones = _revisiones(arbol, repo, commit)
+    except SinIncidente as exc:
+        print("reglas: %s" % exc, file=sys.stderr)
+        return 1
+    r = _git_del_repo(arbol, repo, "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
+                      "--ignore-submodules", "-U3", "--src-prefix=a/", "--dst-prefix=b/", *revisiones, "--")
+    if r.returncode != 0:
+        raise ErrorEntorno("git no pudo leer el repo %s: %s" % (repo, _error_de_git(r)))
+    secciones = _secciones(r.stdout.decode("utf-8", errors="replace"))
+    if not secciones:
+        print("reglas: %s" % ("no hay cambios contra HEAD en el repo %s: si la corrección ya está commiteada, pasa --commit <commit>"
+                              % repo if commit is None else "el commit %s no cambia nada en el repo %s" % (revisiones[-1], repo)),
+              file=sys.stderr)
+        return 1
+    if not any(seccion["bloques"] for seccion in secciones):
+        print("reglas: %s" % ("la corrección solo crea archivos: %s" % NUNCA_LLEGO if all(s["nuevo"] for s in secciones) else
+                              "el diff de la corrección no tiene líneas viejas de texto (un archivo vacío, un binario o solo "
+                              "permisos): no hay líneas reales que atar"), file=sys.stderr)
+        return 1
+    base, vistas, limite, salida = revisiones[0], {}, porque.hasta(TOPE_DE_GIT), []
+    for seccion in secciones:
+        for ini, fin, quitadas in seccion["bloques"]:
+            ubicacion = "%s:%s@%s:%d-%d" % (repo, seccion["ruta"], base, ini, fin)
+            partes, defecto = desviaciones.ubicacion(ubicacion, repos)
+            leidas = None if defecto else porque.lineas_de_la_desviacion(arbol, partes, limite, vistas)
+            if not defecto and (leidas is None or len(leidas) < fin - ini + 1):
+                defecto = "git no pudo leer %s en %s" % (seccion["ruta"], base)
+            if defecto:
+                print("reglas: aviso, se omite un bloque de %s: %s" % (seccion["ruta"], defecto), file=sys.stderr)
+                continue
+            salida.append(ubicacion)
+            salida += ["  %*d %s %s" % (len(str(fin)), n, "-" if n in quitadas else " ", texto) for n, texto in enumerate(leidas, ini)]
+    if not salida:
+        print("reglas: ningún bloque del diff da una ubicación que la calibración pueda leer", file=sys.stderr)
+        return 1
+    print("\n".join(salida))
+    return 0
+
+
 def construir_parser():
     p = argparse.ArgumentParser(prog="reglas.py", allow_abbrev=False,
                                 description="Corridas sueltas del modulo de una capa de la instancia: su suite, su calibracion y sus disparos.")
@@ -465,6 +600,14 @@ def construir_parser():
                       help="resume %s: por cada regla, cuantas veces bloqueo, aviso (con el motivo) y quedo corregida en la "
                       "edicion siguiente del mismo archivo, y cuantas disputas se abrieron en la historia de git de %s"
                       % (convencion.DISPAROS, calibracion.DISPUTAS))
+    modo.add_argument("--incidente", metavar="REPO",
+                      help="por cada bloque del diff de una correccion en REPO, un repo de %s, imprime la ubicacion de su lado "
+                      "viejo, <repo>:<ruta>@<hash>:<ini>-<fin> con 3 lineas de contexto, y debajo esas lineas, con - las que la "
+                      "correccion quito. Sin --commit, el diff es lo sin commitear contra HEAD, y el hash, el de HEAD. Sale con 1 "
+                      "si no hay lineas viejas que atar: sin cambios, solo archivos nuevos o un incidente que nunca llego a un commit"
+                      % config_loader.NOMBRE)
+    p.add_argument("--commit", metavar="COMMIT",
+                   help="con --incidente: la correccion es ese commit, que se compara con su padre, y el hash es el del padre")
     p.add_argument("--detalle", action="store_true",
                    help="con --calibrar: <relativa>:<linea> <fragmento> por acierto (hasta %d por regla)" % TOPE_DETALLE)
     p.add_argument("--guardar", action="store_true",
@@ -498,6 +641,8 @@ def main(argv=None):
             parser.error("--detalle solo va con --calibrar")
         if args.guardar and not args.calibrar:
             parser.error("--guardar solo va con --calibrar")
+        if args.commit is not None and args.incidente is None:
+            parser.error("--commit solo va con --incidente")
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
     capa = args.calibrar[0] if args.calibrar else args.test
@@ -508,6 +653,8 @@ def main(argv=None):
         if args.disparos:
             print("\n".join(disparos.resumen(raiz)))
             return 0
+        if args.incidente is not None:
+            return incidente(raiz, args.incidente, args.commit)
         if capa is TODAS:
             declaradas = _declaradas(raiz)
             capas = list(declaradas)

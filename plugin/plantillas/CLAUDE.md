@@ -143,8 +143,8 @@ Su ODD sigue siendo el método (tamaño de la tarea, test-first, cuándo delegar
 
 ## Skills del plugin
 
-Los rituales (`abrir`, `cerrar`, `bootstrap`, `conocimiento` y `paquetes`) los escribe el usuario en el chat: el
-agente no puede lanzarlos, así que no ofrece hacerlo y termina con la línea exacta que hay que escribir.
+Los rituales (`abrir`, `cerrar`, `graduar`, `bootstrap`, `conocimiento` y `paquetes`) los escribe el usuario en el
+chat: el agente no puede lanzarlos, así que no ofrece hacerlo y termina con la línea exacta que hay que escribir.
 
 - `/odd-ws:doctor` — chequeo de la máquina y de la instancia (OK / FALTA / AVISO); arregla de a un ítem,
   con autorización.
@@ -160,3 +160,5 @@ agente no puede lanzarlos, así que no ofrece hacerlo y termina con la línea ex
   abre o copia el que elige el usuario, nunca uno por su cuenta.
 - `/odd-ws:revisar` — revisión antes del commit: triaje, revisores por capa y recibo atado al diff.
 - `/odd-ws:cerrar` — cierra un ticket: triaje de aprendizajes, graduación y commit de cierre.
+- `/odd-ws:graduar` — convierte en regla una corrección de la sesión, sin ticket: el incidente sale del diff de
+  la corrección, leído de git.

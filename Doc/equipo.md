@@ -53,7 +53,7 @@ Cada dev hace esto una vez por clon, y también tú en la máquina nueva si te m
 
 ## Graduar una regla
 
-Gradúa quien cierra el ticket, con `/odd-ws:cerrar`, o quien corre `/odd-ws:cerrar memorias`. La skill escribe la fila de la matriz, la regla en su destino y su evidencia, y deja un commit en la rama en la que estás. No empuja: el push y el pull request son tuyos.
+Gradúa quien cierra el ticket, con `/odd-ws:cerrar`, o quien corre `/odd-ws:cerrar memorias` o `/odd-ws:graduar`. La skill escribe la fila de la matriz, la regla en su destino y su evidencia, y deja un commit en la rama en la que estás. No empuja: el push y el pull request son tuyos.
 
 **Gradúa desde un `main` al día.** El ID de la regla nueva es el siguiente libre de la matriz de tu rama. Si dos devs gradúan a la vez, los dos sacan el mismo ID, y el segundo pull request choca en `matriz.csv`, en `.claude/skills/capa-<capa>/SKILL.md` y en `evidencia.md`.
 
