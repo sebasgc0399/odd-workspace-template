@@ -2649,7 +2649,8 @@ def test_entrega_un_parentesis_escapado_o_un_backtick_que_cierra_no_cortan_los_a
                                     entorno=u.entorno))
         assert motivo and NO_ES_LO_REVISADO in motivo, motivo
         with plataforma("posix"):
-            u.calla("echo $(git commit -m `date`) -a")
+            motivo = u.pregunta("echo $(git commit -m `date`) -a")
+        assert motivo.startswith(no_se_lee_en_la_entrega(u, SUSTITUCION_SIN_COMILLAS)), "en Bash el -a es de echo: %r" % motivo
         with plataforma("nt"):
             codex = G.correr(evento("echo $(git commit -m `date`) -a", cwd=str(u.app)), entorno=u.entorno, host="codex")
         assert NO_ES_LO_REVISADO in (negado_en_codex(codex) or ""), "en PowerShell `) no cierra el $(: %r" % (codex,)
@@ -2672,8 +2673,9 @@ def test_entrega_un_backtick_escapado_dentro_de_otro_no_cierra_la_sustitucion():
             motivo = u.pregunta(comando)
             assert motivo.startswith(no_se_lee_en_la_entrega(u, TRAS_UNA_SUSTITUCION)), (comando, motivo)
         assert NO_ES_LO_REVISADO in u.pregunta("echo `git commit a.sql c.txt -m \\`date\\``")
-        for comando in ("echo `git commit -m \\`date\\``", "echo `git commit -m \\`date\\`` -a", "echo `git commit -m x\\\\` -a",
-                        "echo `git commit -m x`>out -a", "echo $(echo `git commit -m x`) -a"):
+        for comando in ("echo `git commit -m \\`date\\``", "echo `git commit -m \\`date\\`` -a"):
+            no_se_lee_la_sustitucion(u, comando)
+        for comando in ("echo `git commit -m x\\\\` -a", "echo `git commit -m x`>out -a", "echo $(echo `git commit -m x`) -a"):
             u.calla(comando)
 
 
@@ -2705,7 +2707,7 @@ def test_entrega_lo_que_va_entre_backticks_escapados_es_una_palabra_que_no_se_le
             motivo = u.pregunta(comando)
             assert motivo.startswith(no_se_lee_en_la_entrega(u, porque)), (comando, motivo)
         for comando in ("echo `git commit a.sql -m \\`date +%F\\``", "echo `git commit -m \\`cat msg\\`` c.txt"):
-            u.calla(comando)
+            no_se_lee_la_sustitucion(u, comando)
 
 
 def test_entrega_un_cd_que_corre_en_otro_proceso_no_mueve_la_carpeta_del_commit():
@@ -2880,6 +2882,174 @@ def test_entrega_codex_en_windows_lee_powershell_y_una_comilla_interna_no_parte_
                 assert en_claude(u, "git commit -m 'x\" -a'", "PowerShell") == (0, "", b""), "PowerShell 5.1 le pasa `x -a` entero"
             else:
                 assert codex == (0, "", b""), codex
+
+
+SUSTITUCION_SIN_COMILLAS = "una sustitución sin comillas, que puede no dar ninguna palabra o dar varias"
+
+
+def no_se_lee_la_sustitucion(u, comando, herramienta="Bash"):
+    motivo = _pregunta(en_claude(u, comando, herramienta))
+    assert motivo and motivo.startswith(no_se_lee_en_la_entrega(u, SUSTITUCION_SIN_COMILLAS)), (comando, motivo)
+
+
+def test_entrega_una_sustitucion_sin_comillas_seguida_de_mas_argumentos_no_se_lee():
+    casos = (("git commit -m $(date +%F) -a", "Bash"), ("git commit -m `date +%F` -a", "Bash"),
+             ("git commit --message=$(date +%F) -a", "Bash"), ("git commit -m $(Get-Date -Format yyyy) -a", "PowerShell"))
+    for estado in "ABC":
+        with en_el_estado(estado) as u:
+            for comando, herramienta in casos:
+                no_se_lee_la_sustitucion(u, comando, herramienta)
+            if estado == "B":
+                no_se_lee_la_sustitucion(u, "git commit -m $(echo) -a")
+            else:
+                entra_c_txt(u, "git commit -m $(echo) -a")
+
+
+def test_entrega_una_sustitucion_en_la_carpeta_de_git_se_lee_como_la_carpeta_del_comando():
+    casos = ("echo `git -C \\`pwd\\` commit -a`", "git -C $(pwd) commit -a -m x", "git -C `pwd` commit -a -m x")
+    with en_el_estado("C") as u:
+        for comando in casos:
+            entra_c_txt(u, comando)
+    with en_el_estado("B") as u:
+        for comando in casos:
+            no_se_lee_la_sustitucion(u, comando)
+
+
+def test_entrega_una_sustitucion_al_final_de_los_argumentos_tampoco_se_lee_porque_puede_dar_varias_palabras():
+    casos = ("echo `git commit -m \\`echo x -a\\``", "git commit -m $(echo x -a)", "git commit -m `echo x -a`")
+    for estado in "BC":
+        with en_el_estado(estado) as u:
+            for comando in casos:
+                no_se_lee_la_sustitucion(u, comando)
+    with en_el_estado("A") as u:
+        for comando in casos:
+            assert NO_ES_LO_REVISADO in (_pregunta(en_claude(u, comando)) or ""), comando
+
+
+def test_entrega_una_sustitucion_entre_comillas_sigue_siendo_una_palabra_que_se_lee():
+    casos = (("git commit -m \"$(cat <<'EOF'\nfix: x\nEOF\n)\"", "Bash"), ('git commit -m "$(date +%F)"', "Bash"),
+             ("git commit -m '$(echo x -a)'", "Bash"), ('git commit -m "$(Get-Date)"', "PowerShell"))
+    for estado in "BC":
+        with en_el_estado(estado) as u:
+            for comando, herramienta in casos:
+                assert en_claude(u, comando, herramienta) == (0, "", b""), (estado, comando)
+    with en_el_estado("C") as u:
+        entra_c_txt(u, 'git commit -m "$(date +%F)" -a')
+        entra_c_txt(u, "git commit -a -m \"$(cat <<'EOF'\nfix: x\nEOF\n)\"")
+
+
+def test_entrega_lo_que_cierra_la_sustitucion_del_git_no_abre_otra():
+    casos = ("echo `echo $(git commit -m x -a)`", "(git commit -m x -a)", "echo $(echo `git commit -m x -a`)")
+    with en_el_estado("C") as u:
+        for comando in casos:
+            entra_c_txt(u, comando)
+    with en_el_estado("B") as u:
+        for comando in casos:
+            assert en_claude(u, comando) == (0, "", b""), comando
+
+
+def en_codex(u, comando, sistema):
+    with plataforma(sistema):
+        return negado_en_codex(G.correr(evento(comando, cwd=str(u.app)), entorno=u.entorno, host="codex")) or ""
+
+
+def pregunta_por_c_txt(u, motivo, comando):
+    assert motivo and motivo.startswith(encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n"), (comando, motivo)
+    assert "fuera de lo revisado" in motivo and ": c.txt" in motivo, (comando, motivo)
+
+
+OPACA_EN_OTRA_GLOBAL = (r"cd .. && git -C app -c user.name=$(whoami) commit -m arregla\ el\ cupo -a",
+                        r"cd .. && git -C app -c user.name=$(whoami) commit -m it\'s -a",
+                        r"cd .. && git -C app -c user.name=$(whoami) commit -m 'it'\''s' -a",
+                        r"cd .. && git -C app -c user.name=`whoami` commit -m it\'s -a",
+                        r"cd .. && echo `git -C app -c x=\`whoami\` commit -m it\'s -a`")
+
+
+def test_entrega_una_opcion_global_opaca_no_le_quita_al_commit_su_carpeta():
+    for estado in "AC":
+        with en_el_estado(estado) as u:
+            for comando in OPACA_EN_OTRA_GLOBAL:
+                pregunta_por_c_txt(u, _pregunta(en_claude(u, comando)), comando)
+                pregunta_por_c_txt(u, en_codex(u, comando, "posix"), comando)
+            comando = 'cd ..; git -C app -c x=$(Get-Date) commit -m "a`"b" -a'
+            pregunta_por_c_txt(u, _pregunta(en_claude(u, comando, "PowerShell")), comando)
+            pregunta_por_c_txt(u, en_codex(u, comando, "nt"), comando)
+    for estado in "BC":
+        with en_el_estado(estado) as u:
+            for comando in OPACA_EN_OTRA_GLOBAL[1:3]:
+                negado = en_codex(u, comando, "nt")
+                assert negado.startswith(no_se_lee_en_la_entrega(u, ESCAPE_ILEGIBLE)), (estado, comando, negado)
+    for estado in "ABC":
+        with en_el_estado(estado) as u:
+            no_se_lee_la_sustitucion(u, "cd .. && git -C app -c user.name=$(whoami) commit -m $(date +%F) -a")
+
+
+def test_entrega_un_backtick_que_cierra_una_sustitucion_de_otro_segmento_no_abre_otra():
+    with en_el_estado("A") as u:
+        motivo = _pregunta(en_claude(u, r"echo `echo it\'s; git commit`"))
+        assert motivo and motivo.startswith(encabezado_de_la_entrega(u, NO_ES_LO_REVISADO) + "\n"), motivo
+        entra_c_txt(u, r"echo `echo it\'s; git commit -a`")
+    with en_el_estado("C") as u:
+        entra_c_txt(u, r"echo `true; git commit -m it\'s -a`")
+        entra_c_txt(u, r"echo `echo it\'s; git commit -a`")
+
+
+def test_entrega_una_falla_en_la_lectura_del_shell_no_calla_lo_que_pregunta_la_de_antes():
+    original = G._sustituciones
+
+    def rota(tokens, base):
+        raise IndexError("falla forzada en la lectura del shell")
+
+    G._sustituciones = rota
+    try:
+        with en_el_estado("C") as u:
+            entra_c_txt(u, "git commit -m x -a")
+        with en_el_estado("B") as u:
+            assert en_claude(u, "git commit -m x -a") == (0, "", b"")
+            assert fallas_del_guard(u) == [("PreToolUse", "IndexError: falla forzada en la lectura del shell")], fallas_del_guard(u)
+    finally:
+        G._sustituciones = original
+
+
+def test_entrega_un_ensayo_con_una_sustitucion_al_final_calla():
+    for estado in "ABC":
+        with en_el_estado(estado) as u:
+            for comando in ("git commit --dry-run -m $(date)", "git commit --short -m `date`", "git -c x=$(whoami) commit --dry-run -a -m x"):
+                assert en_claude(u, comando) == (0, "", b""), (estado, comando)
+    with en_el_estado("B") as u:
+        no_se_lee_la_sustitucion(u, "git commit -i -m $(echo x c.txt)")
+
+
+def test_entrega_en_powershell_una_ruta_con_barra_invertida_es_la_misma_ruta():
+    with en_el_estado("C") as u:
+        for comando in (r"git commit -m x a.sql .\c.txt", r"git commit -m x a.sql ..\app\c.txt", r"git commit -m x -i .\c.txt"):
+            entra_c_txt(u, comando, "PowerShell")
+            with plataforma("nt"):
+                codex = G.correr(evento(comando, cwd=str(u.app)), entorno=u.entorno, host="codex")
+            assert "entra al commit fuera de lo revisado: c.txt" in (negado_en_codex(codex) or ""), (comando, codex)
+        for comando in (r"git commit -m x .\c.txt", "git commit -m x c.txt"):
+            assert en_claude(u, comando, "PowerShell") == (0, "", b""), "solo c.txt no comparte archivos con el recibo: %s" % comando
+
+
+def test_entrega_un_backtick_escapado_entre_comillas_no_abre_una_sustitucion_anidada():
+    lee_el_shell(("echo `git commit -m 'a\\`b' -a`",))
+
+
+def test_entrega_una_barra_que_no_escapa_un_backtick_no_abre_una_sustitucion_anidada():
+    lee_el_shell(("echo `git commit -m it\\'s -a`", "echo `git commit -m \\\\x -a`"))
+
+
+def test_entrega_una_sustitucion_anidada_que_no_cierra_sigue_sin_leerse():
+    with en_el_estado("C") as u:
+        no_se_lee_la_sustitucion(u, r"echo `git commit -m x\\\` a.sql c.txt`")
+
+
+def test_entrega_una_sustitucion_anidada_en_unos_backticks_que_siguen_tras_un_punto_y_coma_no_se_lee():
+    comando = "x=`git commit -m \\`echo y\\` -a; echo fin`"
+    for estado in "BC":
+        with en_el_estado(estado) as u:
+            motivo = _pregunta(en_claude(u, comando))
+            assert motivo and motivo.startswith(no_se_lee_en_la_entrega(u, TRAS_UNA_SUSTITUCION)), (estado, motivo)
 
 
 PISTA_DEL_RECIBO_ABIERTO = ("Si esa unidad ya se commiteó a mano sin recibo.py --sellar, su recibo sigue abierto: sale con una ronda nueva "

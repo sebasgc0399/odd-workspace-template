@@ -251,7 +251,9 @@ SIN_PLAZO_PARA_EL_RECIBO = ("Además, no se pudo comprobar dentro del plazo si l
 RUTA_DEL_COMMIT_ILEGIBLE = "una ruta del commit que no se puede leer o que está fuera del repo"
 RUTA_DEL_ADD_ILEGIBLE = "git add de una ruta que no se puede leer o que está fuera del repo"
 TRAS_UNA_SUSTITUCION = "lo que sigue a una sustitución anidada, que puede no dar ninguna palabra o dar varias"
-PasoDeGit = namedtuple("PasoDeGit", "carpeta propias malas sub args ilegible")
+SUSTITUCION_SIN_COMILLAS = "una sustitución sin comillas, que puede no dar ninguna palabra o dar varias"
+INCLUYE_SIN_RUTAS = "-i sin rutas"
+PasoDeGit = namedtuple("PasoDeGit", "carpeta propias malas sub args ilegible incierto")
 CommitLeido = namedtuple("CommitLeido", "todo incluye solo amend rutas")
 AddLeido = namedtuple("AddLeido", "todo rastreado rutas")
 NotaDelRecibo = namedtuple("NotaDelRecibo", "repo porque detalle")
@@ -267,10 +269,14 @@ class PalabraOpaca(str):
     pass
 
 
+class Sustitucion(PalabraOpaca):
+    pass
+
+
 class Palabra(str):
-    def __new__(cls, texto, valor, escape):
+    def __new__(cls, texto, valor, escape, alturas=(0, ())):
         palabra = str.__new__(cls, texto)
-        palabra.valor, palabra.escape = valor, escape
+        palabra.valor, palabra.escape, palabra.alturas = valor, escape, alturas
         return palabra
 
 
@@ -299,7 +305,8 @@ class Segmentos:
         self.segmentos, self.barras_sueltas, self.ilegibles = [], [], []
         self.ambiguo = AMBIGUO.search(texto) is not None
         self.sin_cerrar = self.trago = self._ilegible = False
-        self._tokens, self._actual, self._valor, self._sueltas = [], [], [], []
+        self._tokens, self._actual, self._valor, self._sueltas, self._alturas, self._pila = [], [], [], [], [], []
+        self._altura = 0
         self._en_token = self._citado = self._tras_tubo = self._suelta = False
         self._escape = None if dialecto is None else "`" if dialecto == POWERSHELL else "\\"
         if self._escape is None:
@@ -311,10 +318,10 @@ class Segmentos:
         if self._en_token:
             texto = "".join(self._actual)
             if self._escape is not None:
-                texto = Palabra(texto, "".join(self._valor), self._escape)
+                texto = Palabra(texto, "".join(self._valor), self._escape, (self._altura, tuple(self._alturas)))
             self._tokens.append((texto, self._citado))
             self._sueltas.append(self._suelta)
-        self._actual, self._valor = [], []
+        self._actual, self._valor, self._alturas, self._altura = [], [], [], len(self._pila)
         self._en_token = self._citado = self._suelta = False
 
     def _poner(self, texto, valor=None):
@@ -429,6 +436,7 @@ class Segmentos:
             elif not powershell and c == "`" and sig and sig in "\r\n;|&":
                 self.trago = self.trago or sig in "\r\n"
                 self._ilegible = self._ilegible or self.trago
+                self._marcar(c)
                 if sig in "\r\n":
                     self._token()
                     i += 3 if texto.startswith("\r\n", i + 1) else 2
@@ -444,11 +452,32 @@ class Segmentos:
             elif c in FIN_DE_PALABRA:
                 i = self._separar(texto, i)
             else:
-                self._poner(c)
-                i += 1
+                i = self._suelto(texto, i, powershell)
         if comilla:
             self.ambiguo = self.sin_cerrar = True
         self._cerrar(False)
+
+    def _suelto(self, texto, i, powershell):
+        c, sig = texto[i], texto[i + 1:i + 2]
+        if sig == "(" and (c == "$" or (powershell and c == "@")):
+            self._poner(c + sig)
+            self._marcar("A")
+            return i + 2
+        if c in "()" or (c == "`" and not powershell):
+            self._marcar("A" if powershell and c == "(" else c)
+        self._poner(c)
+        return i + 1
+
+    def _marcar(self, c):
+        pila = self._pila
+        if c == ")":
+            if pila[-1:] == ["("]:
+                pila.pop()
+        elif c == "`" and "`" in pila:
+            del pila[len(pila) - 1 - pila[::-1].index("`"):]
+        elif c != "(" or pila:
+            pila.append("`" if c == "`" else "(")
+        self._alturas.append(len(pila))
 
     def _escapado(self, texto, i):
         c, sig = texto[i], texto[i + 1]
@@ -1196,7 +1225,7 @@ def _globales(av):
                 propias.append((t, av[i]))
             i += 1
         elif pegada:
-            propias.append(("--" + pegada.group(1), pegada.group(2)))
+            propias.append(("--" + pegada.group(1), PalabraOpaca(pegada.group(2)) if isinstance(t, PalabraOpaca) else pegada.group(2)))
         elif t == "-c" or t.lower() == "--config-env":
             malas.append(t)
             i += 1
@@ -1712,10 +1741,12 @@ def _leer_commit(args):
     if sin_leer:
         return ILEGIBLE, RUTA_DEL_COMMIT_ILEGIBLE
     if opaca < len(args) - 1:
-        return ILEGIBLE, TRAS_UNA_SUSTITUCION
+        return ILEGIBLE, SUSTITUCION_SIN_COMILLAS if isinstance(args[opaca], Sustitucion) else TRAS_UNA_SUSTITUCION
     modos = efectos & {"a", "i", "o", "p"}
-    if "ensayo" in efectos or len(modos) > 1 or ("a" in modos and rutas_) or ("i" in modos and not rutas_):
+    if "ensayo" in efectos or len(modos) > 1 or ("a" in modos and rutas_):
         return NINGUNO, None
+    if "i" in modos and not rutas_:
+        return NINGUNO, INCLUYE_SIN_RUTAS
     if "p" in modos:
         return ILEGIBLE, "git commit -p o --interactive, que elige a mano qué entra"
     if any(COMODIN_DE_RUTA.search(r) for r in rutas_):
@@ -1880,6 +1911,27 @@ def _anidadas_opacas(tokens):
     return salida
 
 
+def _sustituciones(tokens, base):
+    salida, abierta, altura = [], None, base
+    for t, citado in tokens:
+        altura, alturas = getattr(t, "alturas", (altura, ()))
+        dentro = altura > base
+        for h in alturas:
+            if h < base:
+                break
+            dentro, altura = dentro or h > base, h
+        if abierta is None and not dentro:
+            salida.append((t, citado))
+            continue
+        abierta = (abierta or []) + [t]
+        if altura <= base:
+            salida.append((Sustitucion(" ".join(abierta)), True))
+            abierta = None
+    if abierta is not None:
+        salida.append((Sustitucion(" ".join(abierta)), True))
+    return salida
+
+
 def _dialecto_del_shell(nombre, dialecto):
     if dialecto is None or nombre == "cmd":
         return None
@@ -1909,9 +1961,16 @@ def _pasos_de_git(texto, cwd, variable, profundidad=0, dialecto=None):
         for inicio in inicios:
             fin, entre_backticks = _fin_de_los_argumentos(tokens, inicio)
             suyos = _anidadas_opacas(tokens[inicio + 1:fin]) if entre_backticks else tokens[inicio + 1:fin]
+            if dialecto is not None:
+                inicial, alturas = getattr(tokens[inicio][0], "alturas", (0, ()))
+                suyos = _sustituciones(suyos, alturas[-1] if alturas else inicial)
             av = _argv_de_git(suyos, 0, len(suyos))
             propias, malas, sub, a = _globales(av)
-            pasos.append(PasoDeGit(carpeta, propias, malas, sub.lower(), av[a:], ilegible))
+            incierto = None
+            if dialecto is not None and any(isinstance(t, PalabraOpaca) for t in av):
+                incierto = SUSTITUCION_SIN_COMILLAS
+                propias = [(opcion, texto) for opcion, texto in propias if not isinstance(texto, PalabraOpaca)]
+            pasos.append(PasoDeGit(carpeta, propias, malas, sub.lower(), av[a:], ilegible, incierto))
         if k >= len(tokens) or k in inicios:
             continue
         t = tokens[k][0]
@@ -1926,7 +1985,7 @@ def _pasos_de_git(texto, cwd, variable, profundidad=0, dialecto=None):
         elif _palabra(t).lower() in CAMBIA_CARPETA and not aparte:
             carpeta = _carpeta_del_cd(tokens[k + 1:], carpeta, variable)
     if (sin_cerrar or segmentos.trago) and COMMIT.search(texto) and not any(paso.sub == "commit" and paso.ilegible for paso in pasos):
-        pasos.append(PasoDeGit(carpeta, [], [], "commit", [], ESCAPE_ILEGIBLE))
+        pasos.append(PasoDeGit(carpeta, [], [], "commit", [], ESCAPE_ILEGIBLE, None))
     return pasos
 
 
@@ -2109,15 +2168,27 @@ def _revisar_un_commit(recibo, comando, codigo, pasos, indice, abiertos, context
 
 def _firma(pasos):
     return tuple((paso.carpeta, tuple(paso.propias), tuple(paso.malas), paso.sub,
-                  tuple((isinstance(a, PalabraOpaca), a) for a in paso.args), paso.ilegible) for paso in pasos)
+                  tuple((isinstance(a, PalabraOpaca), a) for a in paso.args), paso.ilegible, paso.incierto) for paso in pasos)
 
 
 def _revisar_los_commits(comando, codigo, cwd, entorno, raiz, dialecto):
     if os.name == "nt":
         entorno = {k.upper(): v for k, v in entorno.items()}
     variable = (lambda nombre: entorno.get(nombre.upper())) if os.name == "nt" else entorno.get
-    lecturas = (_pasos_de_git(codigo, cwd, variable),
-                _pasos_de_git(codigo, cwd, variable, dialecto=POWERSHELL if dialecto == POWERSHELL else POSIX))
+    lecturas, falla = [_pasos_de_git(codigo, cwd, variable)], None
+    try:
+        lecturas.append(_pasos_de_git(codigo, cwd, variable, dialecto=POWERSHELL if dialecto == POWERSHELL else POSIX))
+    except _SinTiempo:
+        raise
+    except Exception as error:
+        falla = error
+    nota = _primera_nota(comando, codigo, cwd, variable, raiz, dialecto, lecturas)
+    if nota is None and falla is not None:
+        raise falla
+    return nota
+
+
+def _primera_nota(comando, codigo, cwd, variable, raiz, dialecto, lecturas):
     vistos, commits = set(), []
     for pasos in lecturas:
         for indice in [i for i, paso in enumerate(pasos) if paso.sub == "commit"]:
@@ -2142,6 +2213,9 @@ def _revisar_los_commits(comando, codigo, cwd, entorno, raiz, dialecto):
         with recibo.plazo(_LIMITE):
             for pasos, indice in commits:
                 nota = _revisar_un_commit(recibo, comando, codigo, pasos, indice, abiertos, contexto)
+                if nota is None and pasos[indice].incierto and _leer_commit(pasos[indice].args) != (NINGUNO, None):
+                    sin_leer = pasos[:indice] + [pasos[indice]._replace(ilegible=pasos[indice].incierto)]
+                    nota = _revisar_un_commit(recibo, comando, codigo, sin_leer, indice, abiertos, contexto)
                 if nota:
                     return nota
     except recibo.SinTiempo:
