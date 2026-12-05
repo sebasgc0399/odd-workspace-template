@@ -2,6 +2,25 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.31.0
+
+**El guard del commit ya no deja pasar callado un commit con `-a` escondido detrás de las comillas y los escapes de cada shell o de una sustitución sin comillas, y `reglas.py --friccion` cuenta bien sus bordes.**
+
+### Lo que cambia para ti
+
+- **Las comillas y los escapes de cada shell.** En bash, `git commit -m 'it'\''s' -a`, `-m it\'s -a`, `-m $'it\'s' -a`, `-m "mide 5\" de ancho" -a` y `-m arregla\ el\ cupo -a`, y en PowerShell ``-m "a`"b" -a``, pasaban callados con archivos sin revisar en el árbol. Ahora el guard lee el comando también con los escapes del shell que lo corre, y si una parte no se puede leer, pregunta.
+- **Una sustitución sin comillas como valor de una opción.** `git commit -m $(date +%F) -a` pasaba callado. Una sustitución sin comillas puede no dar ninguna palabra o dar varias, y lo que entra al commit cambia según cuántas dé: ahora el guard pregunta. También pregunta cuando la sustitución da una sola palabra, como `-m $(date +%F)` sin `-a`; está en «Lo que mira de más» de [Doc/hooks.md](Doc/hooks.md).
+- **`reglas.py --friccion`.** Un recibo roto en una ronda vieja ya no descarta las rondas que cuelgan de ella; una carpeta que no es un ticket de la instancia es un error de uso (salida 2), también `tickets/_plantilla` y un ticket de otra instancia; un ticket repetido cuenta una vez. Un ticket relativo se resuelve desde la carpeta actual, como en `--calibrar CARPETA`.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no cambia ninguna plantilla de la instancia.
+
+### Detalle técnico
+
+- **El guard lee dos veces (S1).** El chequeo del commit lee cada comando como antes y con los escapes del shell que lo corre (`evento.dialecto`; sin dialecto, Bash), y gana la lectura más estricta. Lo que no se puede leer (unas comillas sin cerrar, un escape que el guard no sabe leer) pregunta «no se puede leer qué entra», y la marca cuenta solo en su segmento (`Segmentos.ilegibles`). Codex en Windows informa `powershell`, así que ahí un comando con sintaxis solo de Bash puede preguntar o bloquear.
+- **La sustitución sin comillas (S2).** En la lectura con el dialecto, cada sustitución sin comillas entre los argumentos de git es una palabra opaca, con una sola pila de sustituciones abiertas para todo el comando; un commit con una de esas palabras que iba a callar pregunta. Solo el valor opaco de `-C`, `--git-dir` o `--work-tree` sale de la carpeta. `--dry-run` sigue callando, y si la lectura nueva revienta, se revisan los commits de la vieja. Tres pruebas de la `0.30.0` pasan de callar a preguntar a propósito: fijaban que una palabra opaca como último valor de una opción callaba.
+- **Lo verificado.** Contra la `0.30.0`, en los estados A, B y C del índice y con Claude, Codex en POSIX y Codex en Windows, ningún comando pasa de preguntar a callar: más de 1.100 comandos por estado entre los corpus del writer y del verificador, y fuzz de decenas de miles de comandos al azar sin excepciones. Lo que sigue sin verse está en «Lo que no ve» de `Doc/hooks.md`.
+- **`--friccion` (S3).** `friccion.tickets_dados` valida cada ticket contra los de la instancia y quita los repetidos; cuando `podar_revision.cadena_previo` revienta, `_previo_propio` lee el recibo de cada ronda, y la ronda cuenta si su previo es una ronda del ticket fuera de un ciclo. `cadena_previo` no cambia: la poda la comparte.
+- **Los mutantes del Auditor de la `0.30.0`.** G7, G8, G10, G11, F2, F3, F15, F20, S3 y R6 mueren; G8 y G10 no eran equivalentes. R6: `--incidente` con un `textconv` en los atributos da la salida de siempre.
+
 ## 0.30.0
 
 **La fricción de cada regla: al cerrar ves qué reglas piden más rondas de rechequeo, y el guard vuelve a preguntar por un commit escondido con backticks escapados.**

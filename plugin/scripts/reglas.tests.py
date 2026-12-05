@@ -1514,6 +1514,19 @@ def test_incidente_con_prefijos_o_un_diff_externo_en_la_config_da_la_salida_de_s
                 git_de_prueba(repo, "config", "--unset", clave)
 
 
+def test_incidente_con_un_textconv_en_los_atributos_da_la_salida_de_siempre():
+    viejas = ["SELECT 1", "SELECT MAL", "SELECT 2"]
+    with repo_declarado({"src/sp/pedidos.sql": texto_de(viejas)}) as (raiz, repo):
+        cabeza = git_de_prueba(repo, "rev-parse", "HEAD")
+        escribir(repo, {"src/sp/pedidos.sql": texto_de(["SELECT 1", "SELECT BIEN", "SELECT 2"])})
+        Path(repo, ".git", "info").mkdir(parents=True, exist_ok=True)
+        Path(repo, ".git", "info", "attributes").write_text("*.sql diff=basura\n", encoding="utf-8")
+        git_de_prueba(repo, "config", "diff.basura.textconv", "echo basura")
+        codigo, out, err = incidente(raiz)
+        esperado = bloque("db:src/sp/pedidos.sql@%s:1-3" % cabeza, list(enumerate(viejas, 1)), (2,))
+        assert codigo == 0 and err == "" and out.splitlines() == esperado, (codigo, out, err)
+
+
 def test_incidente_errores_de_uso_y_de_entorno_salen_con_2_sin_nada_en_stdout():
     with repo_declarado({"src/sp/pedidos.sql": "SELECT 1\n"}) as (raiz, repo):
         r = str(raiz)
