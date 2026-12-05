@@ -11,6 +11,46 @@
 
 [Inicio rápido](#inicio-rápido) · [Instalación](#instalación) · [Guía de uso](Doc/uso.md) · [Página del proyecto](https://sebasgc0399.github.io/odd-workspace-template/) · [La instalación en video](https://youtu.be/-92eWjnwjtw)
 
+## La corrección se vuelve chequeo
+
+Le corriges algo al agente y, en la sesión siguiente, lo repite, porque la corrección quedó en el chat. `odd-ws` sigue el principio *Mecanismo > Memoria*. Cuando cierras el ticket, esa corrección se vuelve un chequeo en tu repo, y corre solo en el próximo.
+
+```mermaid
+flowchart LR
+    A["El agente comete<br/>un error"] --> B["Lo corriges<br/>en el ticket"]
+    B --> C["/odd-ws:cerrar<br/>lo gradúa"]
+    C --> D["Un chequeo, una skill<br/>o un revisor"]
+    D --> E["Corre solo en<br/>el próximo ticket"]
+```
+
+![Ejemplo del ciclo de odd-ws. El agente escribe una vista sin el filtro WHERE activo = 1, el usuario lo corrige en el ticket, /odd-ws:cerrar lo vuelve la regla SQL-01 y en el próximo ticket el chequeo la marca solo como SQL-01 CRITICAL. En el chat es un consejo; en tu repo, es un chequeo.](Doc/img/odd-ws-portada.gif)
+
+*Un ejemplo del ciclo, armado con un ticket de prueba. No es una grabación.*
+
+Una instancia nueva arranca sin reglas. Se suman cuando cierras tickets, cuando conviertes en regla una corrección de la sesión con `/odd-ws:graduar` o cuando las traes de otro repo con `/odd-ws:paquetes`.
+
+Cuatro palabras que vas a ver en todo el proyecto:
+
+| Palabra | Qué es |
+|---|---|
+| Instancia | Una carpeta aparte, al lado de tus repos, con su propio git: tickets, reglas y agentes. Apunta a tus repos por su ruta |
+| Ticket | La carpeta de una tarea, con su objetivo, sus criterios de aceptación y su alcance |
+| Capa | Una tecnología de tu proyecto (SQL, C#, Android…) con sus reglas |
+| Regla | Una corrección convertida en chequeo. Avisa hasta que se calibra contra tu código; después bloquea |
+
+## La calibración decide qué bloquea
+
+Un chequeo que nunca dijo que sí no prueba nada cuando dice que no. Por eso una regla que pide bloquear empieza avisando, y bloquea recién cuando pasa dos pruebas contra tu código.
+
+- **El sembrado es el control positivo.** La regla declara el defecto que tiene que atrapar, mejor si son las líneas del incidente real, leídas de git. Si no lo atrapa, solo avisa.
+- **El corpus es el control negativo.** La regla pasa sobre una carpeta de tu código real y tiene que dar 0 aciertos en bloqueo, para que un bloqueo no sea ruido. Si salta ahí, solo avisa.
+
+`/odd-ws:cerrar` y `/odd-ws:graduar` corren la calibración después de escribir la regla y te muestran si ya puede bloquear o por qué solo avisa. El resultado queda en `.claude/registro/calibracion.json`, que se commitea con la instancia.
+
+Una regla calibrada vuelve a avisar en dos casos. Si su chequeo cambia, hasta que la recalibres. Si un bloqueo fue un falso positivo, una disputa la vuelve aviso hasta que se arregle su chequeo.
+
+Las condiciones exactas están en [Cuándo bloquea una regla](Doc/capas-y-reglas.md#cuándo-bloquea-una-regla), y el porqué, en corto, en [Por qué odd-ws funciona así](Doc/porque.md).
+
 ## Inicio rápido
 
 Con Claude Code, en tres pasos:
@@ -25,32 +65,15 @@ Con Claude Code, en tres pasos:
 2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Te muestra la propuesta completa y solo escribe después de tu sí.
 3. **Abre tu primer ticket con `/odd-ws:abrir`.** El bootstrap termina con el doctor; vuelve a correrlo (`/odd-ws:doctor`) si quedó una FALTA.
 
-¿Usas Codex o gentle-shell? Sigue su guía: [Codex CLI](#con-codex-cli) o [gentle-shell (Pi)](#con-gentle-shell-pi).
+¿Usas Codex o gentle-shell? Sigue la guía de [Codex CLI](#con-codex-cli) o la de [gentle-shell (Pi)](#con-gentle-shell-pi).
 
-![Ejemplo del ciclo de odd-ws. El agente escribe una vista sin el filtro WHERE activo = 1, el usuario lo corrige en el ticket, /odd-ws:cerrar lo vuelve la regla SQL-01 y en el próximo ticket el chequeo la marca solo como SQL-01 CRITICAL. En el chat es un consejo; en tu repo, es un chequeo.](Doc/img/odd-ws-portada.gif)
+## Qué te da
 
-*Un ejemplo del ciclo, armado con un ticket de prueba: no es una grabación.*
-
-## Cómo funciona
-
-Le corriges algo al agente y, en la sesión siguiente, lo repite: la corrección quedó en el chat. `odd-ws` sigue el principio *Mecanismo > Memoria*: cuando cierras el ticket, esa corrección se vuelve un chequeo en tu repo, y corre solo en el próximo.
-
-```mermaid
-flowchart LR
-    A["El agente comete<br/>un error"] --> B["Lo corriges<br/>en el ticket"]
-    B --> C["/odd-ws:cerrar<br/>lo gradúa"]
-    C --> D["Un chequeo, una skill<br/>o un revisor"]
-    D --> E["Corre solo en<br/>el próximo ticket"]
-```
-
-Cuatro palabras que vas a ver en todo el proyecto:
-
-| Palabra | Qué es |
-|---|---|
-| Instancia | Una carpeta aparte, al lado de tus repos, con su propio git: tickets, reglas y agentes. Apunta a tus repos por su ruta |
-| Ticket | La carpeta de una tarea, con su objetivo, sus criterios de aceptación y su alcance |
-| Capa | Una tecnología de tu proyecto (SQL, C#, Android…) con sus reglas |
-| Regla | Una corrección convertida en chequeo. Avisa hasta que se calibra contra tu código; después bloquea |
+- **Cada ticket tiene su carpeta,** con su objetivo, sus criterios de aceptación y su alcance. `/odd-ws:abrir`, `/odd-ws:cerrar` y el sello de `/odd-ws:revisar` commitean en la instancia; con `ask_before_commit` en la config, te preguntan antes.
+- **Los hooks revisan cada edición y cada comando.** Corren las reglas de la capa del archivo y frenan los comandos peligrosos, también cuando el agente escribe por la shell. Frenan errores y atajos, no a un agente que los esquiva a propósito (para eso está el sandbox de tu sistema). Fuera de una instancia, dejan pasar todo.
+- **Los cambios grandes los escriben agentes con compuerta,** y los revisores dejan un recibo atado al diff. La revisión mide cuánto cuesta y explica por qué eligió su modo.
+- **Lo aprendido en un ticket sube** a reglas y docs verificables.
+- **Puedes apagar un hook puntual** con `disabled_hooks` en la config, sin desinstalar el plugin ([Hooks](Doc/hooks.md)).
 
 ### Así se ve un bloqueo
 
@@ -59,16 +82,7 @@ Tu agente intenta `git push --force origin main`. El hook de comandos lo frena a
 > guard-comandos bloqueó el comando: git push forzado (no lo corras tú: un lease sin `ref:sha` lo satisface cualquier `fetch`; para forzar con seguridad, el usuario mira `git log <remoto>/<rama>` y corre `git push --force-with-lease=<rama>:<sha que esperas> <remoto> <rama>`). Si la operación es deliberada, que la corra el usuario a mano.<br>
 > Comando: «git push --force origin main»
 
-Lo mismo vale para tu stack: si el agente no cargó los no-negociables de una capa, su primera edición ahí se bloquea y los recibe, y después de cada edición corren las reglas de la capa. El detalle está en [Hooks](Doc/hooks.md).
-
-## Qué te da
-
-- **Cada ticket tiene su carpeta,** con su objetivo, sus criterios de aceptación y su alcance. `/odd-ws:abrir`, `/odd-ws:cerrar` y el sello de `/odd-ws:revisar` commitean en la instancia; con `ask_before_commit` en la config, te preguntan antes.
-- **Los hooks revisan cada edición y cada comando.** Corren las reglas de la capa del archivo y frenan los comandos peligrosos, también cuando el agente escribe por la shell. Frenan errores y atajos, no a un agente que los esquiva a propósito: para eso está el sandbox de tu sistema. Fuera de una instancia, dejan pasar todo.
-- **Las reglas empiezan observando.** Una instancia nueva arranca sin reglas: se suman cuando cierras tickets o conviertes en regla una corrección con `/odd-ws:graduar`, o las traes de otro repo con `/odd-ws:paquetes`. Una regla avisa hasta que se calibra contra tu código, y recién ahí bloquea. Si un bloqueo es un falso positivo, una disputa la vuelve aviso hasta que se arregle su chequeo.
-- **Los cambios grandes los escriben agentes con compuerta,** y los revisores dejan un recibo atado al diff. La revisión mide cuánto cuesta y explica por qué eligió su modo.
-- **Lo aprendido en un ticket sube** a reglas y docs verificables.
-- **Puedes apagar un hook puntual** con `disabled_hooks` en la config, sin desinstalar el plugin ([Hooks](Doc/hooks.md)).
+Este guard viene con el plugin y frena desde el primer día, sin calibrarse. En tu stack pasa algo parecido. Si el agente no cargó los no-negociables de una capa, su primera edición ahí se bloquea y los recibe, y después de cada edición corren las reglas de la capa. El detalle está en [Hooks](Doc/hooks.md).
 
 ## Por dónde empezar
 
@@ -199,6 +213,7 @@ El CI (`.github/workflows/pruebas.yml`) corre todas las suites en Ubuntu, Window
 | Si quieres… | Lee |
 |---|---|
 | Conocer los conceptos, el ciclo de un ticket y cada skill | [Doc/uso.md](Doc/uso.md) |
+| Entender en corto por qué odd-ws funciona así, con sus principios y la calibración | [Doc/porque.md](Doc/porque.md) |
 | Entender por qué el agente frenó una edición o un comando | [Doc/hooks.md](Doc/hooks.md) |
 | Escribir reglas para tu stack, o traerlas de otro repo como paquete | [Doc/capas-y-reglas.md](Doc/capas-y-reglas.md) |
 | Compartir una instancia con tu equipo | [Doc/equipo.md](Doc/equipo.md) |
@@ -207,7 +222,7 @@ El CI (`.github/workflows/pruebas.yml`) corre todas las suites en Ubuntu, Window
 | Saber qué puede salir de tu máquina | [SECURITY.md](SECURITY.md) |
 | Saber qué cambió en cada versión | [CHANGELOG.md](CHANGELOG.md) |
 | Modificar la plantilla misma | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| Conocer el porqué de cada decisión | [Doc/diseno.md](Doc/diseno.md) |
+| Leer la especificación de cada pieza, con el porqué de cada decisión | [Doc/diseno.md](Doc/diseno.md) |
 
 ## Licencia
 
