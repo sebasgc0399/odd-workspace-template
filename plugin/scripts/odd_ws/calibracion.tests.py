@@ -744,6 +744,50 @@ def test_aplicar_lleva_las_capas_de_la_config_hasta_el_comando():
         assert m().sufijo(h).endswith(comando(entre_comillas(repos["db"]["path"])) + ")"), m().sufijo(h)
 
 
+def test_la_forma_por_regla_vale_solo_si_cada_regla_trae_su_funcion_y_ningun_id_se_repite():
+    def regla(id_, verificar=None):
+        return types.SimpleNamespace(id=id_, verificar=verificar) if verificar is not None else types.SimpleNamespace(id=id_)
+
+    def una(ctx):
+        return []
+
+    def otra(ctx):
+        return []
+
+    assert m().funciones_por_regla(types.SimpleNamespace(REGLAS=(regla("A-01", una), regla("A-02", otra)))) == [("A-01", una), ("A-02", otra)]
+    vieja = {
+        "sin REGLAS": types.SimpleNamespace(),
+        "REGLAS vacío": types.SimpleNamespace(REGLAS=()),
+        "una regla sin función": types.SimpleNamespace(REGLAS=(regla("A-01", una), regla("A-02"))),
+        "una función que no se llama": types.SimpleNamespace(REGLAS=(regla("A-01", una), regla("A-02", "otra"))),
+        "un id repetido": types.SimpleNamespace(REGLAS=(regla("A-01", una), regla("A-01", otra))),
+        "un id que no es texto": types.SimpleNamespace(REGLAS=(regla(1, una),)),
+        "un REGLAS que no se recorre": types.SimpleNamespace(REGLAS=5),
+    }
+    for que, modulo in vieja.items():
+        assert m().funciones_por_regla(modulo) is None, que
+
+
+def test_cada_regla_corre_con_su_propia_copia_del_ctx_y_devuelve_una_lista_o_una_tupla():
+    ctx = {"agregadas": [(1, "a DOS")], "hunks": [{"agregadas": [(1, "a DOS")], "quitadas": []}], "texto": "a DOS\n"}
+    intacto = json.loads(json.dumps(ctx))
+
+    def vacia(copia):
+        copia["agregadas"].clear()
+        copia["hunks"][0]["agregadas"] = []
+        return []
+
+    assert m().correr_regla(vacia, ctx) == [] and json.loads(json.dumps(ctx)) == intacto, ctx
+    assert m().correr_regla(lambda copia: ({"id": "X"},), ctx) == [{"id": "X"}], "una tupla vale"
+    for que, salida in (("un generador", (h for h in [])), ("un texto vacío", ""), ("None", None), ("un dict", {})):
+        try:
+            m().correr_regla(lambda copia: salida, ctx)
+        except TypeError as error:
+            assert str(error) == "devolvió %s y no una lista ni una tupla" % type(salida).__name__, (que, error)
+        else:
+            raise AssertionError("correr_regla acepta %s" % que)
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

@@ -2634,6 +2634,88 @@ def test_sin_lock_un_modulo_de_la_capa_que_revienta_sigue_subiendo_a_quien_llama
         assert M.verificar_archivo(ruta, w.config()) is None, "un lock sin paquetes de la capa es lo mismo que no tenerlo"
 
 
+STUB_POR_REGLA = '''import types
+
+
+def _con(ctx, marca, id_):
+    return [{"id": id_, "modo": "bloqueo", "severidad": "", "linea": n, "fragmento": marca, "mensaje": "regla " + id_}
+            for n, t in ctx["agregadas"] if marca in t]
+
+
+def t_20(ctx):
+    return _con(ctx, "UNO", "T-20")
+
+
+def t_21(ctx):
+    return _con(ctx, "DOS", "T-21")
+
+
+REGLAS = (
+    types.SimpleNamespace(id="T-20", sembrado="x = UNO;", verificar=t_20),
+    types.SimpleNamespace(id="T-21", sembrado="x = DOS;", verificar=t_21),
+)
+
+
+def verificar(ctx):
+    return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]
+'''
+UNO_Y_DOS = "a // UNO\nb // DOS\n"
+REVIENTA_T_20 = ('def t_20(ctx):\n', 'def t_20(ctx):\n    raise RuntimeError("boom")\n')
+
+
+def vieja(carpeta):
+    return " (aviso: calibración vieja; para que bloquee, %s)" % CORREGIR % comando(carpeta)
+
+
+def test_en_la_forma_por_regla_una_regla_que_revienta_no_calla_a_sus_hermanas():
+    capa = ".claude/reglas/verificar_web.py"
+    casos = (("revienta", REVIENTA_T_20, "%s falló en la regla T-20 (RuntimeError: boom)" % capa),
+             ("sale con sys.exit", ('def t_20(ctx):\n', 'def t_20(ctx):\n    raise SystemExit(3)\n'),
+              "%s falló en la regla T-20 (SystemExit: 3)" % capa),
+             ("devuelve un hallazgo de otra regla", ('return _con(ctx, "UNO", "T-20")', 'return _con(ctx, "UNO", "T-21")'),
+              "%s devolvió un hallazgo mal formado en la regla T-20" % capa),
+             ("devuelve None", ('return _con(ctx, "UNO", "T-20")', 'return None'),
+              "%s falló en la regla T-20 (TypeError: devolvió NoneType y no una lista ni una tupla)" % capa),
+             ("devuelve un generador", ('return _con(ctx, "UNO", "T-20")', 'return (h for h in _con(ctx, "UNO", "T-20"))'),
+              "%s falló en la regla T-20 (TypeError: devolvió generator y no una lista ni una tupla)" % capa))
+    for que, cambio, error in casos:
+        with git_aislado(), Mundo() as w:
+            w.modulo("web", STUB_POR_REGLA.replace(*cambio))
+            ruta = archivo_con_malo(w, UNO_Y_DOS)
+            errores = []
+            relativa, hallazgos = M.verificar_archivo(ruta, w.config(), errores=errores)
+            assert [h["id"] for h in hallazgos] == ["T-21"] and errores == [error], (que, hallazgos, errores)
+            lineas = contexto_de(w.correr(evento(ruta)))
+            assert lineas[1:] == ["[T-21] linea 2 en «DOS»: regla T-21" + sin_calibrar(w)], (que, lineas)
+
+
+def test_en_la_forma_por_regla_lo_que_una_regla_le_hace_a_su_ctx_no_lo_ve_otra_y_una_tupla_vale():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_POR_REGLA.replace('def t_20(ctx):\n', 'def t_20(ctx):\n    ctx["agregadas"] = []\n    ctx["hunks"] = []\n').replace(
+            'return _con(ctx, "DOS", "T-21")', 'return tuple(_con(ctx, "DOS", "T-21"))'))
+        ruta = archivo_con_malo(w, UNO_Y_DOS)
+        errores = []
+        relativa, hallazgos = M.verificar_archivo(ruta, w.config(), errores=errores)
+        assert [h["id"] for h in hallazgos] == ["T-21"] and errores == [], (hallazgos, errores)
+        lineas = contexto_de(w.correr(evento(ruta)))
+        assert lineas[1:] == ["[T-21] linea 2 en «DOS»: regla T-21" + sin_calibrar(w)], lineas
+
+
+def test_en_la_forma_por_regla_editar_una_sola_regla_deja_vieja_la_calibracion_de_toda_la_capa_como_antes():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_POR_REGLA)
+        salida = w.calibrar("web")
+        assert {"T-20 puede bloquear", "T-21 puede bloquear"} <= set(salida.splitlines()), salida
+        assert sorted(os.listdir(w.raiz / ".claude" / "registro")) == ["calibracion.json"], "el registro no suma archivos"
+        ruta = archivo_con_malo(w, UNO_Y_DOS)
+        codigo, _, err = w.correr(evento(ruta))
+        assert codigo == 2 and problemas_de(err)[1:] == ["[T-20] linea 1 en «UNO»: regla T-20", "[T-21] linea 2 en «DOS»: regla T-21"], err
+        w.modulo("web", STUB_POR_REGLA.replace('return _con(ctx, "DOS", "T-21")', 'return _con(ctx, "DOS", "T-21")[:1]'))
+        lineas = contexto_de(w.correr(evento(ruta)))
+        assert lineas[1:] == ["[T-20] linea 1 en «UNO»: regla T-20" + vieja(w.web),
+                              "[T-21] linea 2 en «DOS»: regla T-21" + vieja(w.web)], lineas
+
+
 REGLA_DE_PAQUETE = "- **%s-01** Regla del paquete %s."
 
 

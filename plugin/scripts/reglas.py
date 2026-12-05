@@ -41,6 +41,7 @@ ARRANQUE_DE_UNA_SUITE = ("import runpy, sys\n"
                          "runpy.run_path(sys.argv[0], run_name='__main__')\n")
 BLOQUE_DEL_DIFF = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 NUNCA_LLEGO = "el incidente nunca llegó a un commit, así que no hay líneas reales que atar"
+FALLO_AL_CALIBRAR = "solo avisa: falló al calibrar y no se guardó"
 
 
 class ErrorEntorno(Exception):
@@ -144,15 +145,19 @@ def _corpus(raiz, carpeta):
     return {"repo": clave, "commit": _commit(real), "ruta": Path(os.path.relpath(real, os.path.realpath(arbol))).as_posix()}
 
 
-def _atrapa(modulo, id_, sembrado, capa, carpeta, extension, errores, fallas=Exception):
+def _de_la_regla(id_):
+    return lambda h: es_hallazgo(h) and h["id"] == id_
+
+
+def _atrapa(verificar, id_, sembrado, capa, carpeta, extension, errores, fallas=Exception, valido=es_hallazgo):
     relativa, texto = (SEMBRADO + extension, sembrado) if isinstance(sembrado, str) else (sembrado["ruta"], sembrado["texto"])
     ctx = _ctx(os.path.join(os.path.abspath(carpeta), *relativa.split("/")), relativa, texto.encode("utf-8"), capa)
     try:
-        hallazgos = list(modulo.verificar(ctx))
+        hallazgos = list(verificar(ctx))
     except fallas as exc:
         errores.append("sembrado de %s: %s: %s" % (id_, type(exc).__name__, exc))
         return False
-    invalidos = [h for h in hallazgos if not es_hallazgo(h)]
+    invalidos = [h for h in hallazgos if not valido(h)]
     for h in invalidos:
         errores.append("sembrado de %s: hallazgo invalido %r" % (id_, h))
     return not invalidos and any(h["id"] == id_ for h in hallazgos)
@@ -181,7 +186,7 @@ def _nombre_del_sembrado(n, sembrado):
     return "el %d (%s)" % (n, sembrado["ubicacion"] if "ubicacion" in sembrado else sembrado["ruta"])
 
 
-def _sin_atrapar(raiz, modulo, id_, sembrado, capa, carpeta, extension, errores, fallas=Exception):
+def _sin_atrapar(raiz, verificar, id_, sembrado, capa, carpeta, extension, errores, fallas=Exception, valido=es_hallazgo):
     faltan, vistas = [], {}
     for n, uno in enumerate(sembrado if isinstance(sembrado, list) else [sembrado], 1):
         resuelto = uno
@@ -189,7 +194,7 @@ def _sin_atrapar(raiz, modulo, id_, sembrado, capa, carpeta, extension, errores,
             resuelto, motivo = _incidente(raiz, uno["ubicacion"], vistas)
             if motivo:
                 errores.append("sembrado de %s: ubicacion '%s': %s" % (id_, uno["ubicacion"], motivo))
-        if resuelto is None or not _atrapa(modulo, id_, resuelto, capa, carpeta, extension, errores, fallas):
+        if resuelto is None or not _atrapa(verificar, id_, resuelto, capa, carpeta, extension, errores, fallas, valido):
             faltan.append(_nombre_del_sembrado(n, uno))
     return faltan
 
@@ -222,6 +227,20 @@ def _no_se_guarda(errores):
         print("reglas: %s" % error, file=sys.stderr)
     print("reglas: hubo errores, asi que no se guarda la calibracion", file=sys.stderr)
     return 1
+
+
+def _por_cada_regla(funciones, ctx, por_regla, caidas):
+    for id_, verificar in funciones:
+        try:
+            hallazgos = calibracion.correr_regla(verificar, ctx)
+        except calibracion.FALLAS_DEL_MODULO as exc:
+            caidas.setdefault(id_, []).append("%s: %s: %s" % (ctx["relativa"], type(exc).__name__, exc))
+            continue
+        for h in hallazgos:
+            if _de_la_regla(id_)(h):
+                por_regla.setdefault(id_, []).append((ctx["relativa"], h.get("linea"), h.get("fragmento"), h.get("modo")))
+            else:
+                caidas.setdefault(id_, []).append("%s: hallazgo invalido %r" % (ctx["relativa"], h))
 
 
 def _mostrar(por_regla, detalle):
@@ -282,12 +301,38 @@ def _calibrar_paquete(raiz, paquete, capa, carpeta, archivos, detalle, extension
         requeridos = calibracion.requeridos(fresco)
     except FALLAS_DE_UN_PAQUETE as exc:
         return None, ["REGLAS: %s" % exc]
-    faltan = {id_: _sin_atrapar(raiz, fresco, id_, sembrados[id_], capa, carpeta, extension, errores, FALLAS_DE_UN_PAQUETE)
+    faltan = {id_: _sin_atrapar(raiz, lambda ctx: fresco.verificar(ctx), id_, sembrados[id_], capa, carpeta, extension, errores,
+                                FALLAS_DE_UN_PAQUETE)
               for id_ in ids if sembrados.get(id_) is not None}
     return (paquete.nombre, paquete.huella, ids, sembrados, faltan, por_regla, requeridos), errores
 
 
-def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guardado, detalle):
+def _anotar_caidas(id_, errores):
+    for error in errores:
+        print("reglas: %s: %s" % (id_, error), file=sys.stderr)
+
+
+def _sembrados_de_la_capa(guardado, modulo, ids, sembrados, capa, carpeta, errores, caidas):
+    funciones = dict(calibracion.funciones_por_regla(modulo) or ())
+    faltan = {}
+    for id_ in ids:
+        if sembrados.get(id_) is None or id_ in caidas:
+            continue
+        if id_ not in funciones:
+            faltan[id_] = _sin_atrapar(guardado.raiz, lambda ctx: modulo.verificar(ctx), id_, sembrados[id_], capa, carpeta,
+                                       guardado.extension, errores)
+            continue
+        propios = []
+        faltan[id_] = _sin_atrapar(guardado.raiz, lambda ctx, funcion=funciones[id_]: calibracion.correr_regla(funcion, ctx), id_,
+                                   sembrados[id_], capa, carpeta, guardado.extension, propios, calibracion.FALLAS_DEL_MODULO, _de_la_regla(id_))
+        if propios:
+            caidas[id_] = propios
+            _anotar_caidas(id_, propios)
+    return faltan
+
+
+def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guardado, detalle, caidas=None):
+    caidas = {} if caidas is None else caidas
     if errores:
         return _no_se_guarda([])
     calibradas = []
@@ -304,8 +349,7 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
             requeridos = calibracion.requeridos(modulo)
         except Exception as exc:
             return _no_se_guarda(["REGLAS: %s" % exc])
-        faltan = {id_: _sin_atrapar(guardado.raiz, modulo, id_, sembrados[id_], capa, carpeta, guardado.extension, errores)
-                  for id_ in ids if sembrados.get(id_) is not None}
+        faltan = _sembrados_de_la_capa(guardado, modulo, ids, sembrados, capa, carpeta, errores, caidas)
         if errores:
             return _no_se_guarda(errores)
         calibradas.append((None, calibracion.huella_del_archivo(ruta_modulo), ids, sembrados, faltan, por_regla, requeridos))
@@ -322,20 +366,21 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
     de_paquetes[capa] = {}
     veredictos = []
     for nombre, huella, ids_, sembrados, faltan, por_regla_, requeridos in calibradas:
+        fallidas = caidas if nombre is None else {}
         reglas = {id_: dict(comun, huella=huella, atrapa_su_sembrado=id_ in faltan and not faltan[id_], aciertos=len(por_regla_[id_]),
                             aciertos_en_bloqueo=sum(1 for acierto in por_regla_[id_] if acierto[3] == "bloqueo"),
-                            **({"requiere": list(requeridos[id_])} if id_ in requeridos else {})) for id_ in ids_}
+                            **({"requiere": list(requeridos[id_])} if id_ in requeridos else {})) for id_ in ids_ if id_ not in fallidas}
         if nombre is None:
             capas[capa] = reglas
         else:
             de_paquetes[capa][nombre] = reglas
-        veredictos += [(id_, reglas[id_], sembrados.get(id_), faltan.get(id_)) for id_ in ids_]
+        veredictos += [(id_, reglas.get(id_), sembrados.get(id_), faltan.get(id_)) for id_ in ids_]
     calibracion.escribir(guardado.raiz, capas, de_paquetes)
     print("calibracion guardada en %s" % calibracion.RUTA)
     abiertas = _disputas(guardado.raiz)
     for id_, calibrada, sembrado, faltan in veredictos:
-        print("%s %s" % (id_, _veredicto(id_, calibrada, sembrado, abiertas, faltan)))
-    return 0
+        print("%s %s" % (id_, FALLO_AL_CALIBRAR if calibrada is None else _veredicto(id_, calibrada, sembrado, abiertas, faltan)))
+    return 1 if caidas else 0
 
 
 def calibrar(ruta_modulo, capa, carpeta, extensiones, detalle, guardado=None):
@@ -356,8 +401,12 @@ def calibrar(ruta_modulo, capa, carpeta, extensiones, detalle, guardado=None):
         except Exception as exc:
             errores.append("precalcular: %s: %s" % (type(exc).__name__, exc))
     ids = _ids(modulo, errores)
-    por_regla = {id_: [] for id_ in ids or []}
+    funciones = calibracion.funciones_por_regla(modulo)
+    por_regla, caidas = {id_: [] for id_ in ids or []}, {}
     for ctx in ctxs:
+        if funciones is not None:
+            _por_cada_regla(funciones, ctx, por_regla, caidas)
+            continue
         try:
             hallazgos = modulo.verificar(ctx)
         except Exception as exc:
@@ -374,9 +423,11 @@ def calibrar(ruta_modulo, capa, carpeta, extensiones, detalle, guardado=None):
               file=sys.stderr)
     for error in errores:
         print("reglas: %s" % error, file=sys.stderr)
+    for id_, propios in caidas.items():
+        _anotar_caidas(id_, propios)
     if guardado is None:
-        return 1 if errores else 0
-    return guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guardado, detalle)
+        return 1 if errores or caidas else 0
+    return guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guardado, detalle, caidas)
 
 
 def correr_suite(suite):
@@ -651,7 +702,9 @@ def construir_parser():
                    help="con --calibrar: guarda en %s, por cada regla de REGLAS, la huella del modulo, si atrapa su sembrado, "
                    "los aciertos y el corpus. Calibra tambien cada paquete de la capa en %s, aparte y con la huella de su lock; "
                    "una capa sin modulo propio calibra solo sus paquetes. Una regla bloquea solo con esa calibracion al dia y sin "
-                   "disputa abierta en %s. No guarda si hubo errores (sale con 1) ni si el modulo no declara REGLAS (sale con 2)"
+                   "disputa abierta en %s. No guarda si hubo errores (sale con 1) ni si el modulo no declara REGLAS (sale con 2). "
+                   "Si cada regla de REGLAS trae su funcion en verificar, la que revienta o da un hallazgo invalido no frena a las "
+                   "demas: se guardan las otras y sale con 1"
                    % (calibracion.RUTA, paquetes.LOCK, calibracion.DISPUTAS))
     p.add_argument("--raiz", help="raiz de la instancia (por defecto, la de la sesion)")
     return p

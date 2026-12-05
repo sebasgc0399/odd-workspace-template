@@ -841,6 +841,90 @@ def test_la_ayuda_documenta_guardar():
     assert codigo == 0 and "--guardar" in out and "calibracion.json" in out, (codigo, out)
 
 
+POR_REGLA = r'''import types
+
+
+def _con(ctx, marca, id_):
+    if "BOOM" + id_ in ctx["texto"]:
+        raise ValueError("explota " + id_)
+    return [{"id": id_, "modo": "bloqueo", "severidad": "", "linea": n, "fragmento": marca, "mensaje": "m"}
+            for n, t in ctx["agregadas"] if marca in t]
+
+
+def sql_01(ctx):
+    return _con(ctx, "UNO", "SQL-01")
+
+
+def sql_02(ctx):
+    return _con(ctx, "DOS", "SQL-02")
+
+
+REGLAS = (
+    types.SimpleNamespace(id="SQL-01", sembrado="UNO", verificar=sql_01),
+    types.SimpleNamespace(id="SQL-02", sembrado="DOS", verificar=sql_02),
+)
+
+
+def verificar(ctx):
+    return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]
+'''
+SIN_REPO = "reglas: aviso, %s no esta en ningun repo declarado: el corpus queda registrado solo por su nombre (db)"
+
+
+def test_guardar_en_la_forma_por_regla_escribe_el_registro_de_siempre_con_la_huella_del_modulo_y_nada_mas():
+    with temporal() as raiz:
+        instancia(raiz, modulo=POR_REGLA)
+        escribir(raiz, {"db/a.sql": "SELECT 1\n"})
+        codigo, out, err = calibrar(raiz, "--guardar")
+        assert codigo == 0 and err.splitlines() == [SIN_REPO % (Path(raiz) / "db")], (codigo, out, err)
+        assert out.splitlines() == ["SQL-01 archivos=0 aciertos=0", "SQL-02 archivos=0 aciertos=0", "calibracion guardada en %s" % REGISTRO,
+                                    "SQL-01 puede bloquear", "SQL-02 puede bloquear"], out
+        datos = registro(raiz)
+        assert M.calibracion.validar(datos) and list(datos) == ["version", "capas"] and datos["version"] == 1, datos
+        assert all(list(regla) == list(M.calibracion.CLAVES_DE_UNA_REGLA) and regla["huella"] == huella_de(POR_REGLA)
+                   for regla in datos["capas"]["sql"].values()), datos
+        assert sorted(os.listdir(Path(raiz) / ".claude" / "registro")) == ["calibracion.json"], "el registro no suma archivos"
+
+
+def test_calibrar_en_la_forma_por_regla_cada_regla_ve_su_ctx_y_un_generador_falla_como_en_el_hook():
+    with temporal() as raiz:
+        instancia(raiz, modulo=POR_REGLA.replace("def sql_01(ctx):\n", 'def sql_01(ctx):\n    ctx["agregadas"] = []\n'))
+        escribir(raiz, {"db/a.sql": "x DOS\n"})
+        assert calibrar(raiz) == (0, "SQL-01 archivos=0 aciertos=0\nSQL-02 archivos=1 aciertos=1\n", ""), \
+            "lo que sql_01 le hace a su ctx no lo ve sql_02"
+    with temporal() as raiz:
+        instancia(raiz, modulo=POR_REGLA.replace('return _con(ctx, "DOS", "SQL-02")', 'return (h for h in _con(ctx, "DOS", "SQL-02"))'))
+        escribir(raiz, {"db/a.sql": "x DOS\n"})
+        codigo, out, err = calibrar(raiz)
+        assert codigo == 1 and err.splitlines() == ["reglas: SQL-02: a.sql: TypeError: devolvió generator y no una lista ni una tupla"], \
+            (codigo, out, err)
+        codigo, out, err = calibrar(raiz, "--guardar")
+        assert codigo == 1 and out.splitlines()[-1] == "SQL-02 solo avisa: falló al calibrar y no se guardó", (codigo, out, err)
+
+
+def test_una_regla_que_revienta_al_calibrar_no_frena_a_las_demas_se_guardan_ellas_y_se_nombra_la_que_fallo():
+    casos = (("en el corpus", POR_REGLA, "reglas: SQL-02: b.sql: ValueError: explota SQL-02"),
+             ("en su sembrado", POR_REGLA.replace('sembrado="DOS"', 'sembrado="BOOMSQL-02"'),
+              "reglas: SQL-02: sembrado de SQL-02: ValueError: explota SQL-02"))
+    for que, modulo, error in casos:
+        with temporal() as raiz:
+            instancia(raiz, modulo=modulo)
+            escribir(raiz, {"db/a.sql": "SELECT 1\n", "db/b.sql": "BOOMSQL-02\n" if que == "en el corpus" else "SELECT 2\n"})
+            codigo, out, err = calibrar(raiz, "--guardar")
+            assert codigo == 1, (que, codigo, out, err)
+            assert error in err.splitlines() and "no se guarda la calibracion" not in err, (que, err)
+            assert out.splitlines()[-3:] == ["calibracion guardada en %s" % REGISTRO, "SQL-01 puede bloquear",
+                                             "SQL-02 solo avisa: falló al calibrar y no se guardó"], (que, out)
+            assert list(registro(raiz)["capas"]["sql"]) == ["SQL-01"], (que, registro(raiz))
+    with temporal() as raiz:
+        instancia(raiz, modulo=POR_REGLA)
+        escribir(raiz, {"db/b.sql": "BOOMSQL-02\n"})
+        codigo, out, err = calibrar(raiz)
+        assert codigo == 1 and out.splitlines() == ["SQL-01 archivos=0 aciertos=0", "SQL-02 archivos=0 aciertos=0"], (codigo, out, err)
+        assert err.splitlines() == ["reglas: SQL-02: b.sql: ValueError: explota SQL-02"], err
+        assert not (Path(raiz) / ".claude" / "registro").exists()
+
+
 MODULO_DE_PAQUETE = ('import types\n'
                      '\n'
                      'REGLA = types.SimpleNamespace(id="%(id)s", sembrado=%(sembrado)r)\n'

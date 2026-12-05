@@ -223,11 +223,14 @@ def _chequear(archivos, config, limite):
     verificar = _verificar_capa()
     bloqueos, avisos, internos = [], [], []
     for ruta in archivos:
+        errores = []
         try:
-            r = verificar.verificar_archivo(ruta, config, limite)
+            r = verificar.verificar_archivo(ruta, config, limite, errores=errores)
         except (Exception, SystemExit) as exc:
             internos.append("%s: %r" % (ruta, exc))
             continue
+        finally:
+            internos.extend("%s: %s" % (ruta, error) for error in errores)
         if r is None:
             continue
         relativa, hallazgos = r

@@ -2,8 +2,8 @@
 
 La plantilla trae una sola biblioteca de reglas, la de T-SQL (`odd_ws.tsql`). Para cualquier otro stack, las reglas de cada capa se escriben en la instancia, o se traen de otro repo como un [paquete de reglas](#paquetes-de-reglas).
 
-- **El módulo.** Cada capa tiene su `.claude/reglas/verificar_<capa>.py`. El bootstrap lo deja vacío: `REGLAS = ()` y `verificar(ctx)` devuelve `[]`. Su `verificar_<capa>.tests.py` valida el contrato.
-- **El contrato.** `verificar(ctx)` recibe el archivo editado (`ruta`, `texto`, `agregadas`, `hunks`, `es_nuevo`, entre otros). Devuelve una lista de hallazgos `{id, modo, severidad, linea, fragmento, mensaje}`, con `modo` en `bloqueo` o `aviso`. El detalle está en [Contrato de los módulos de capa](diseno.md#contrato-de-los-módulos-de-capa-p1), en `Doc/diseno.md`.
+- **El módulo.** Cada capa tiene su `.claude/reglas/verificar_<capa>.py`. El bootstrap lo deja vacío: `REGLAS = ()` y un `verificar(ctx)` que junta lo que devuelve la función de cada regla, así que devuelve `[]`. Su `verificar_<capa>.tests.py` valida el contrato.
+- **El contrato.** `verificar(ctx)` recibe el archivo editado (`ruta`, `texto`, `agregadas`, `hunks`, `es_nuevo`, entre otros). Devuelve una lista de hallazgos `{id, modo, severidad, linea, fragmento, mensaje}`, con `modo` en `bloqueo` o `aviso`. Cada regla puede traer su propia función, con el mismo contrato: es [la regla aislada](#la-regla-aislada). El detalle está en [Contrato de los módulos de capa](diseno.md#contrato-de-los-módulos-de-capa-p1), en `Doc/diseno.md`.
 - **Correrlas sin Claude.** `reglas.py` está en `scripts/` del plugin; su ruta queda en `plugin_root` de `workspace.local.json`.
 
   ```text
@@ -57,16 +57,44 @@ Una regla sin `sembrado`, o un módulo sin `REGLAS`, no puede bloquear. La suite
 - Reemplaza entera la calibración de esa capa y conserva la de las otras.
 - Calibra también, con el mismo corpus, cada paquete de la capa que el hook carga. Cada uno queda aparte, bajo `paquetes.<capa>.<nombre>`, con la huella de su lock, así que la entrada de un paquete no se confunde con la de la capa. La salida muestra cada paquete tras una línea `== <capa>/<paquete>: <ruta de su verificar.py>`.
 - Una capa sin módulo propio, pero con paquetes, calibra solo sus paquetes.
-- No escribe si hubo errores (sale con 1) ni si el módulo no declara `REGLAS` (sale con 2). Un paquete que no carga, revienta o devuelve un hallazgo inválido es un error. También lo es un paquete cuya carpeta no coincide con la huella de su lock: lo copiado cambió desde que se importó, y se reimporta antes de calibrar.
+- No escribe si hubo errores (sale con 1) ni si el módulo no declara `REGLAS` (sale con 2). Un paquete que no carga, revienta o devuelve un hallazgo inválido es un error. En la [forma por regla](#la-regla-aislada), una regla que falla, en el corpus o con su sembrado, no frena a las demás: se guardan las otras, su línea dice `solo avisa: falló al calibrar y no se guardó`, el error va a stderr con su ID delante y sale con 1. También lo es un paquete cuya carpeta no coincide con la huella de su lock: lo copiado cambió desde que se importó, y se reimporta antes de calibrar.
 - Un paquete sin `REGLAS` no se calibra: lo dice, y sus reglas solo avisan.
 - Con el lock de los paquetes roto, `--guardar` sale con 2 sin escribir.
 - Un corpus vacío vale, con `archivos_del_corpus: 0`: un proyecto `propio` sin código todavía también puede bloquear.
 - Una carpeta fuera de los repos declarados queda registrada solo por su nombre, con un aviso.
 - Sin `--guardar`, `--calibrar` no escribe nada, no corre los paquetes y su salida no cambia.
 
-**La huella.** Es el sha256 del módulo con CRLF pasado a LF, como la de los paquetes. Cualquier otro cambio en el archivo del módulo, aunque sea en otra regla, deja vieja la calibración de toda la capa. La huella no ve los archivos que el módulo importa: si una regla vive en un helper, recalibra cuando cambie. Para un paquete cuenta la huella de su lock: `actualizar` a otra etiqueta la cambia y deja vieja su calibración. El hook no relee la carpeta del paquete: una edición a mano de lo copiado la ve el doctor, no la calibración.
+**La huella.** Es el sha256 del módulo con CRLF pasado a LF, como la de los paquetes. Cualquier otro cambio en el archivo del módulo, aunque sea en otra regla, deja vieja la calibración de toda la capa, también en la forma por regla. La huella no ve los archivos que el módulo importa: si una regla vive en un helper, recalibra cuando cambie. Para un paquete cuenta la huella de su lock: `actualizar` a otra etiqueta la cambia y deja vieja su calibración. El hook no relee la carpeta del paquete: una edición a mano de lo copiado la ve el doctor, no la calibración.
 
 **Cuando no bloquea.** El hallazgo llega como aviso, con el motivo y lo que hay que correr: `disputada`, `disputas ilegibles`, `sin calibrar`, `calibración vieja`, `no pasó la calibración` o `registro de calibración roto` (un `calibracion.json` ilegible o con otra forma: ninguna regla bloquea hasta arreglarlo o borrarlo). Lo que hay que correr es un comando que se copia y se corre tal cual desde la raíz de la instancia, en Windows (cmd o PowerShell), Linux o macOS: el Python por su nombre (en Windows, `python` o, si no está en el PATH, `python3`; en Linux y macOS, `python3`; sin ninguno en el PATH, la ruta del Python que corre el hook, entre comillas), la ruta absoluta del `reglas.py` del plugin entre comillas, `--calibrar`, la capa, la carpeta entre comillas y `--guardar`. La carpeta sale de una regla de la capa que ya se calibró y, si no hay ninguna, de la ruta del primer repo de la capa; solo sin ninguna de las dos queda `<carpeta>`, para que pongas una. **Antes de correrlo, corrige los hallazgos de la regla**, como dice el aviso: la calibración recorre la carpeta tal como está, con los archivos sin commitear, así que el defecto que el hook acaba de marcar contaría como un acierto en bloqueo y la regla seguiría avisando (`solo avisa: 1 aciertos en bloqueo en el corpus`). Si ya calibraste así, el aviso pide corregir esos hallazgos, o arreglar la regla si son falsos positivos, y volver a calibrar. Un hallazgo sin `modo` válido también llega como aviso, con el motivo `modo inválido`, y uno que pide bloqueo sin un `id` de texto, con el motivo `id inválido`. Si la regla es de un paquete y le falta el `sembrado` o no pasa la calibración, el aviso dice que se arregla en el repo del paquete, con una etiqueta nueva.
+
+### La regla aislada
+
+En la forma vieja, el módulo es `REGLAS` y un solo `verificar(ctx)`: una regla que revienta calla a todas. En la forma por regla, cada regla trae su función en `verificar`, con el mismo contrato que el `verificar(ctx)` del módulo:
+
+```python
+import types
+
+
+def ej_01(ctx):
+    return [{"id": "EJ-01", "modo": "bloqueo", "severidad": "", "linea": n, "fragmento": "SELECT *", "mensaje": "sin SELECT *"}
+            for n, t in ctx["agregadas"] if "SELECT *" in t]
+
+
+REGLAS = (
+    types.SimpleNamespace(id="EJ-01", sembrado="SELECT * FROM t", verificar=ej_01),
+)
+
+
+def verificar(ctx):
+    return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]
+```
+
+- **Cuándo vale.** Cuando todas las reglas de `REGLAS` traen una función en `verificar` y ningún ID se repite. Si no, el módulo sigue en la forma vieja y corre su `verificar(ctx)`, como siempre.
+- **Una regla que revienta no calla a sus hermanas.** El hook corre cada función por separado, con su propia copia del `ctx`: lo que una regla le cambia no lo ve otra. Cada función devuelve una lista o una tupla de hallazgos suyos. Si revienta, sale con `sys.exit`, devuelve otra cosa (un generador, un texto, `None`) o un hallazgo que no es suyo (inválido, o con el ID de otra regla), se calla solo esa regla y las demás deciden igual. La falla queda anotada como la de un paquete: el triaje la muestra en `sin_chequear` y la compuerta del writer en sus errores internos. `--calibrar` acepta y rechaza lo mismo, y con `--guardar` guarda las demás.
+- **El `verificar(ctx)` del módulo** lo corre un plugin anterior, que no conoce la forma por regla; este plugin no lo llama. La plantilla lo trae armado, y la suite comprueba que junta lo de cada regla, en el orden de `REGLAS`.
+- **La calibración sigue siendo de la capa.** La huella es la del módulo, como en la forma vieja: editar una sola regla deja vieja la calibración de toda la capa, y `calibracion.json` guarda lo mismo de siempre. Que editar una regla descalibre solo esa queda pendiente (I124, en el roadmap).
+- **Los paquetes** corren como siempre: su `verificar(ctx)` entero, con la huella de su lock.
 
 ### Las disputas
 

@@ -1,3 +1,4 @@
+import copy
 import functools
 import hashlib
 import json
@@ -130,6 +131,24 @@ def que_requieren(calibradas, ayudante):
     reglas += [regla for de_la_capa in calibradas.paquetes.values() for del_paquete in de_la_capa.values()
                for regla in del_paquete.items()]
     return sorted({id_ for id_, datos in reglas if ayudante in datos.get("requiere", ())})
+
+
+def funciones_por_regla(modulo):
+    try:
+        funciones = [(getattr(regla, "id", None), getattr(regla, "verificar", None)) for regla in getattr(modulo, "REGLAS", None) or ()]
+    except FALLAS_DEL_MODULO:
+        return None
+    ids = [id_ for id_, _ in funciones]
+    if not funciones or len(set(ids)) != len(ids) or not all(isinstance(id_, str) and id_ and callable(f) for id_, f in funciones):
+        return None
+    return funciones
+
+
+def correr_regla(funcion, ctx):
+    encontrados = funcion(copy.deepcopy(ctx))
+    if not isinstance(encontrados, (list, tuple)):
+        raise TypeError("devolvió %s y no una lista ni una tupla" % type(encontrados).__name__)
+    return list(encontrados)
 
 
 def fuente_del_modulo(capa, modulo, ruta):

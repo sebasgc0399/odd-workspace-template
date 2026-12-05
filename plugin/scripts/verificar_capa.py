@@ -346,9 +346,23 @@ def _validos(encontrados, valido):
     return hallazgos if len(hallazgos) == len(encontrados) else None
 
 
-def _hallazgos_de_la_capa(archivo_modulo, capa, ctx):
+def _hallazgos_de_la_capa(archivo_modulo, capa, ctx, errores=None):
     modulo = cargar_por_ruta(archivo_modulo, "verificar_capa_modulo_%s" % capa)
-    return modulo, _validos(modulo.verificar(ctx), es_hallazgo)
+    funciones = calibracion.funciones_por_regla(modulo)
+    if funciones is None:
+        return modulo, _validos(modulo.verificar(ctx), es_hallazgo)
+    hallazgos = []
+    for id_, funcion in funciones:
+        try:
+            propios = _validos(calibracion.correr_regla(funcion, ctx), lambda h: es_hallazgo(h) and h["id"] == id_)
+        except (Exception, SystemExit) as exc:
+            _anotar(errores, "%s falló en la regla %s (%s: %s)" % (convencion.chequeo(capa), id_, type(exc).__name__, exc))
+            continue
+        if propios is None:
+            _anotar(errores, "%s devolvió un hallazgo mal formado en la regla %s" % (convencion.chequeo(capa), id_))
+            continue
+        hallazgos += propios
+    return modulo, hallazgos
 
 
 def _hallazgos_del_paquete(paquete, ctx, raiz, errores=None):
@@ -382,7 +396,7 @@ def _verificar_archivo(ruta, config, aislar_la_capa, contra, errores=None, previ
         return None
     mal_formado = "%s devolvió un hallazgo mal formado" % convencion.chequeo(capa)
     if not de_paquetes:
-        modulo, hallazgos = _hallazgos_de_la_capa(archivo_modulo, capa, ctx)
+        modulo, hallazgos = _hallazgos_de_la_capa(archivo_modulo, capa, ctx, errores)
         if hallazgos is None:
             _anotar(errores, mal_formado)
             return None
@@ -392,7 +406,7 @@ def _verificar_archivo(ruta, config, aislar_la_capa, contra, errores=None, previ
         modulo, hallazgos = None, []
         if propio:
             try:
-                modulo, hallazgos = _hallazgos_de_la_capa(archivo_modulo, capa, ctx)
+                modulo, hallazgos = _hallazgos_de_la_capa(archivo_modulo, capa, ctx, errores)
             except (Exception, SystemExit) as exc:
                 if not aislar_la_capa:
                     raise
