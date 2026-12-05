@@ -1849,6 +1849,29 @@ def test_friccion_un_ticket_repetido_cuenta_una_vez_aunque_se_escriba_distinto()
         assert friccion(raiz, t2, t0, t2) == friccion(raiz, t2, t0)
 
 
+def test_friccion_un_ticket_con_otras_mayusculas_cuenta_una_vez_tambien_con_el_realpath_de_python_3_7():
+    with temporal() as raiz:
+        caso_de_friccion(raiz)
+        t1, variante = Path(raiz) / "tickets" / "T1-a", Path(raiz) / "TICKETS" / "t1-A"
+        if not variante.is_dir():
+            print("      (el sistema de archivos distingue mayúsculas: prueba omitida)")
+            return
+        if os.name != "nt":
+            print("      (fuera de Windows normcase no pliega mayúsculas; en macOS la variante sale con 2, «no es un ticket de la "
+                  "instancia»: prueba omitida)")
+            return
+        esperado = friccion(raiz, t1)
+        assert esperado[0] == 0 and esperado[1].startswith("fricción de 1 ticket(s): 3 ronda(s), 2 rechequeo(s)"), esperado
+        realpath = os.path.realpath
+        for cual, resolver in (("el de este python", realpath), ("el de python 3.7 en Windows, que es abspath", os.path.abspath)):
+            os.path.realpath = resolver
+            try:
+                assert friccion(raiz, variante) == esperado, (cual, friccion(raiz, variante))
+                assert friccion(raiz, t1, variante) == esperado, (cual, friccion(raiz, t1, variante))
+            finally:
+                os.path.realpath = realpath
+
+
 def test_friccion_sin_primera_revision_medida_o_con_rechequeos_que_cuestan_lo_mismo_el_revisor_no_se_senala():
     with temporal() as raiz:
         instancia_de_friccion(raiz)

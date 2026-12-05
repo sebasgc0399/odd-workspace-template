@@ -2816,6 +2816,11 @@ def test_entrega_en_powershell_la_barra_no_escapa_y_un_punto_y_coma_tras_ella_se
     lee_el_shell((r"echo x\; git commit -a -m y",), "PowerShell")
 
 
+def test_entrega_un_powershell_llamado_desde_bash_lee_su_comando_como_powershell():
+    lee_el_shell((r"powershell -Command 'echo x\; git commit -a -m y'", r"pwsh -c 'echo x\; git commit -a -m y'",
+                  r'powershell "echo x\; git commit -a -m y"'))
+
+
 def test_entrega_unas_comillas_sin_cerrar_o_un_escape_que_no_lee_preguntan_que_no_se_lee():
     with unidad() as u:
         u.git("add", "a.sql", "nuevo.sql")
@@ -2869,6 +2874,17 @@ def test_entrega_un_escape_en_la_carpeta_del_commit_o_antes_de_el_se_lee():
     with en_el_estado("B") as u:
         for comando, herramienta in casos:
             assert en_claude(u, comando, herramienta) == (0, "", b""), comando
+
+
+def test_entrega_un_escape_que_no_lee_en_el_git_add_previo_pregunta_que_no_se_lee():
+    comando = 'git add "`u{63}.txt"; git commit -m x'
+    for estado in "BC":
+        with en_el_estado(estado) as u:
+            if estado == "B":
+                assert en_claude(u, 'git add "c.txt"; git commit -m x', "PowerShell") == (0, "", b""), "control: sin el escape, el add se lee"
+            motivo = _pregunta(en_claude(u, comando, "PowerShell"))
+            assert motivo and motivo.startswith(no_se_lee_en_la_entrega(u, ESCAPE_ILEGIBLE)), (estado, motivo)
+            assert motivo.endswith(cita(comando)), (estado, motivo)
 
 
 def test_entrega_codex_en_windows_lee_powershell_y_una_comilla_interna_no_parte_el_argumento():
