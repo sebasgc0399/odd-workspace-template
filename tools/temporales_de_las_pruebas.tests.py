@@ -22,35 +22,48 @@ def suites(raiz):
     return [raiz / linea for linea in r.stdout.splitlines() if linea]
 
 
+FIRMAS = {"rmtree": (("path", "ignore_errors", "onerror"), ("onexc", "dir_fd"), "ignore_errors"),
+          "TemporaryDirectory": (("suffix", "prefix", "dir", "ignore_cleanup_errors"), ("delete",), "ignore_cleanup_errors")}
+
+
 def _llamadas(fuente, nombre):
-    for nodo in ast.walk(ast.parse(fuente)):
+    arbol = ast.parse(fuente)
+    nombres = {nombre} | {alias.asname for nodo in ast.walk(arbol) if isinstance(nodo, ast.ImportFrom)
+                          for alias in nodo.names if alias.name == nombre and alias.asname}
+    for nodo in ast.walk(arbol):
         if isinstance(nodo, ast.Call):
             funcion = nodo.func
-            if (funcion.id if isinstance(funcion, ast.Name) else getattr(funcion, "attr", None)) == nombre:
+            if (isinstance(funcion, ast.Name) and funcion.id in nombres) or (isinstance(funcion, ast.Attribute) and funcion.attr == nombre):
                 yield nodo
 
 
-def _argumento(llamada, nombre, posicion=None):
-    for palabra in llamada.keywords:
-        if palabra.arg == nombre:
-            return palabra.value
-    return llamada.args[posicion] if posicion is not None and posicion < len(llamada.args) else None
-
-
 def _puede_ser_verdadero(valor):
-    return valor is not None and not (isinstance(valor, ast.Constant) and not valor.value)
+    return not (isinstance(valor, ast.Constant) and not valor.value)
+
+
+def _puede_callar(llamada, firma):
+    posicionales, por_nombre, opcion = firma
+    nombres = [palabra.arg for palabra in llamada.keywords]
+    sueltos = [argumento for argumento in llamada.args if not isinstance(argumento, ast.Starred)]
+    if len(sueltos) > len(posicionales) or any(n is not None and n not in posicionales + por_nombre for n in nombres):
+        return True
+    if opcion in nombres:
+        return _puede_ser_verdadero(llamada.keywords[nombres.index(opcion)].value)
+    posicion = posicionales.index(opcion)
+    if any(isinstance(argumento, ast.Starred) for argumento in llamada.args[:posicion + 1]):
+        return True
+    if posicion < len(llamada.args):
+        return _puede_ser_verdadero(llamada.args[posicion])
+    return None in nombres
 
 
 def lineas_que_callan(fuente):
-    callan = [llamada.lineno for llamada in _llamadas(fuente, "rmtree")
-              if _puede_ser_verdadero(_argumento(llamada, "ignore_errors", 1))]
-    callan += [llamada.lineno for llamada in _llamadas(fuente, "TemporaryDirectory")
-               if _puede_ser_verdadero(_argumento(llamada, "ignore_cleanup_errors"))]
-    return sorted(set(callan))
+    return sorted({llamada.lineno for nombre, firma in FIRMAS.items()
+                   for llamada in _llamadas(fuente, nombre) if _puede_callar(llamada, firma)})
 
 
 def borra_con_onexc(fuente):
-    return any(_argumento(llamada, "onexc") is not None for llamada in _llamadas(fuente, "rmtree"))
+    return any(palabra.arg == "onexc" for llamada in _llamadas(fuente, "rmtree") for palabra in llamada.keywords)
 
 
 def test_ninguna_suite_borra_sus_temporales_callando_el_error():
@@ -60,8 +73,8 @@ def test_ninguna_suite_borra_sus_temporales_callando_el_error():
     callan = ["%s:%d" % (ruta.relative_to(RAIZ).as_posix(), numero)
               for ruta in halladas
               for numero in lineas_que_callan(ruta.read_text(encoding="utf-8"))]
-    assert not callan, ("borran con ignore_errors o ignore_cleanup_errors, y en Windows el borrado falla callado: %s"
-                        % ", ".join(callan))
+    assert not callan, ("borran con ignore_errors o ignore_cleanup_errors, que en Windows hacen fallar callado el borrado, "
+                        "o con argumentos que esta prueba no puede leer: %s" % ", ".join(callan))
 
 
 def test_ve_el_borrado_que_calla_partido_en_lineas_posicional_y_en_un_temporal():
@@ -82,6 +95,53 @@ def test_ve_el_borrado_que_calla_partido_en_lineas_posicional_y_en_un_temporal()
         assert lineas_que_callan(fuente) == [], (forma, lineas_que_callan(fuente))
     assert borra_con_onexc("shutil.rmtree(\n    base,\n    onexc=_quitar,\n)\n"), "partido en varias líneas"
     assert not borra_con_onexc('print("rmtree(base, onexc=x)")\n'), "el texto de un mensaje"
+
+
+def _revisar(callan, limpias):
+    errores = ["%s: marca %r y debía marcar %r" % (forma, lineas_que_callan(fuente), lineas)
+               for forma, fuente, lineas in callan if lineas_que_callan(fuente) != lineas]
+    errores += ["%s: marca %r y no debía marcar nada" % (forma, lineas_que_callan(fuente))
+                for forma, fuente in limpias if lineas_que_callan(fuente)]
+    assert not errores, "; ".join(errores)
+
+
+def test_el_cuarto_posicional_de_rmtree_no_es_onexc_y_el_de_un_temporal_es_ignore_cleanup_errors():
+    _revisar((("un manejador en la cuarta posición de rmtree", "shutil.rmtree(ruta, False, None, _quitar)\n", [1]),
+              ("un argumento que rmtree no tiene", "shutil.rmtree(ruta, callar=True)\n", [1]),
+              ("ignore_cleanup_errors en la cuarta posición", 'tempfile.TemporaryDirectory(None, "x-", None, True)\n', [1]),
+              ("la cuarta posición de un temporal sin poder leerla", 'tempfile.TemporaryDirectory(None, "x-", None, callar)\n', [1]),
+              ("un quinto posicional en un temporal", 'tempfile.TemporaryDirectory(None, "x-", None, False, True)\n', [1])),
+             (("el manejador en la tercera posición, la de onerror", "shutil.rmtree(ruta, False, _quitar)\n"),
+              ("la cuarta posición de un temporal en falso", 'tempfile.TemporaryDirectory(None, "x-", None, False)\n'),
+              ("un temporal con delete por nombre", 'tempfile.TemporaryDirectory(prefix="x-", delete=False)\n')))
+    assert not borra_con_onexc("shutil.rmtree(ruta, False, None, _quitar)\n"), "onexc solo entra por nombre"
+
+
+def test_lo_que_entra_por_kwargs_o_args_se_marca_si_puede_callar():
+    _revisar((("rmtree con **kwargs", "shutil.rmtree(ruta, **opciones)\n", [1]),
+              ("rmtree con onexc y **kwargs", "shutil.rmtree(ruta, onexc=_quitar, **opciones)\n", [1]),
+              ("rmtree con *args", "shutil.rmtree(*argumentos)\n", [1]),
+              ("rmtree con *args antes de ignore_errors", "shutil.rmtree(ruta, *resto)\n", [1]),
+              ("un temporal con **kwargs", "tempfile.TemporaryDirectory(**opciones)\n", [1]),
+              ("un temporal con *args", "tempfile.TemporaryDirectory(*argumentos)\n", [1])),
+             (("**kwargs con ignore_errors en falso por nombre", "shutil.rmtree(ruta, ignore_errors=False, **opciones)\n"),
+              ("**kwargs con ignore_errors en falso en su posición", "shutil.rmtree(ruta, False, **opciones)\n"),
+              ("*args después de ignore_errors en falso", "shutil.rmtree(ruta, False, *resto)\n"),
+              ("un temporal con **kwargs e ignore_cleanup_errors en falso",
+               'tempfile.TemporaryDirectory(prefix="x-", ignore_cleanup_errors=False, **opciones)\n')))
+
+
+def test_ve_un_rmtree_o_un_temporal_importados_con_otro_nombre():
+    _revisar((("rmtree importado con otro nombre", "from shutil import rmtree as borrar_arbol\nborrar_arbol(ruta, True)\n", [2]),
+              ("partido en varias líneas", "from shutil import rmtree as borrar_arbol\nborrar_arbol(\n    ruta,\n    ignore_errors=True,\n)\n", [2]),
+              ("importado dentro de una función",
+               "def limpiar(ruta):\n    from shutil import rmtree as borrar_arbol\n    borrar_arbol(ruta, True)\n", [3]),
+              ("un temporal importado con otro nombre",
+               "from tempfile import TemporaryDirectory as Temporal\nwith Temporal(ignore_cleanup_errors=True) as t:\n    pass\n", [2])),
+             (("importado con otro nombre y onexc", "from shutil import rmtree as borrar_arbol\nborrar_arbol(ruta, onexc=_quitar)\n"),
+              ("importado con otro nombre en falso", "from shutil import rmtree as borrar_arbol\nborrar_arbol(ruta, False)\n")))
+    assert borra_con_onexc("from shutil import rmtree as borrar_arbol\nborrar_arbol(ruta, onexc=_quitar)\n"), \
+        "el control positivo ve el onexc de un rmtree importado con otro nombre"
 
 
 @contextlib.contextmanager

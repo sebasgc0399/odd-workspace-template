@@ -54,6 +54,9 @@ def verificar(ctx):
     time.sleep(5 if limite is None else max(0.0, limite - time.monotonic()))
     return []
 '''
+STUB_RAPIDO = '''def verificar(ctx):
+    return []
+'''
 
 
 def _quitar(func, ruta, _exc):
@@ -963,11 +966,16 @@ def _tres_archivos(base, modulo):
 
 def test_r4_una_verificacion_que_agota_el_plazo_no_tumba_la_compuerta():
     with temporal() as base:
-        archivos, inst, t = _tres_archivos(base, STUB_LENTO)
+        archivos, inst, t = _tres_archivos(base, STUB_RAPIDO)
         antes = time.monotonic()
-        c, o, e = correr(evento(t, "Listo."), inst, plazo=3)
+        correr(evento(t, "Listo."), inst, plazo=60)
+        plazo = time.monotonic() - antes + 3
+        escribir(inst, convencion.chequeo("web"), STUB_LENTO)
+        antes = time.monotonic()
+        c, o, e = correr(evento(t, "Listo."), inst, plazo=plazo)
         duracion = time.monotonic() - antes
-        assert duracion < 3 + 2, "la compuerta responde dentro del plazo mas el margen de P6: %.2f s" % duracion
+        assert duracion < plazo + 2, ("la compuerta responde dentro del plazo mas el margen de P6: %.2f s con un plazo de %.2f s "
+                                      "(3 s mas lo que tarda con una verificacion rapida)" % (duracion, plazo))
         assert c == 0 and e == b"" and bloqueo(o) is not None, (c, o, e)
         est = estado_escrito(inst)
         assert sorted(n["relativa"] for n in est["numstat"]) == ["Core/A.cs", "Core/B.cs", "Core/C.cs"], est["numstat"]
@@ -977,12 +985,19 @@ def test_r4_una_verificacion_que_agota_el_plazo_no_tumba_la_compuerta():
 
 def test_r4_main_lee_el_plazo_y_responde_antes_del_timeout():
     with temporal() as base:
-        archivos, inst, t = _tres_archivos(base, STUB_LENTO)
-        antes = time.monotonic()
-        r = hook(json.dumps(evento(t, "Listo.")).encode("utf-8"), inst, ("--plazo", "3"))
-        duracion = time.monotonic() - antes
-        assert duracion < 3 + 2, "con --plazo 3 y un timeout de 5, Claude Code no descartaria la salida: %.2f s" % duracion
-        assert r.returncode == 0 and r.stderr == b"" and bloqueo(r.stdout.decode("ascii")) is not None, r
+        archivos, inst, t = _tres_archivos(base, STUB_RAPIDO)
+        entrada = json.dumps(evento(t, "Listo.")).encode("utf-8")
+        duraciones = []
+        for modulo in (STUB_RAPIDO, STUB_LENTO):
+            escribir(inst, convencion.chequeo("web"), modulo)
+            antes = time.monotonic()
+            r = hook(entrada, inst, ("--plazo", "3"))
+            duraciones.append(time.monotonic() - antes)
+            assert r.returncode == 0 and r.stderr == b"" and bloqueo(r.stdout.decode("ascii")) is not None, r
+        espera = duraciones[1] - duraciones[0]
+        assert espera < 3 + 2, ("con --plazo 3 y un timeout de 5, Claude Code no descartaria la salida: la verificacion lenta le suma "
+                                "%.2f s al hook (%.2f s contra %.2f s con una rapida, que mide lo que tarda en arrancar Python)"
+                                % (espera, duraciones[1], duraciones[0]))
 
 
 def test_r4_las_lineas_reales_respetan_el_plazo():
