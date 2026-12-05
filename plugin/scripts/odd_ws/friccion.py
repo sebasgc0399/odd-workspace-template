@@ -1,4 +1,5 @@
 import collections
+import json
 import os
 import re
 from pathlib import Path
@@ -22,6 +23,9 @@ REPORTES = "*.md"
 SIN_REVISIONES = "sin revisiones en %d ticket(s): no hay fricción que contar"
 POR_RECHEQUEOS = "señalada: pidió %d rechequeos o más, así que su texto puede ser ambiguo o a su molde le falta un ejemplo"
 POR_COSTO = "señalado: sus rechequeos cuestan más que su primera revisión, así que hay una regla o un molde que aclarar"
+NO_ES_UN_TICKET = "%%s no es un ticket de la instancia (una carpeta de %s/ con su %s, que no sea %s)" % (
+    capas.TICKETS, capas.INDICE, os.path.basename(capas.TICKET_PLANTILLA_DIR))
+ROTO = object()
 
 Friccion = collections.namedtuple("Friccion", "tickets rondas rechequeos citas revisores fallas")
 
@@ -91,6 +95,23 @@ def tickets_de_la_instancia(raiz):
             for relativa in relativas]
 
 
+def _carpeta(ruta):
+    return os.path.normcase(os.path.realpath(ruta))
+
+
+def tickets_dados(raiz, tickets):
+    de_la_instancia = {_carpeta(ruta) for _, ruta in tickets_de_la_instancia(raiz)}
+    elegidos, vistas = [], set()
+    for ticket in tickets:
+        carpeta = _carpeta(ticket)
+        if carpeta not in de_la_instancia:
+            raise ErrorDeEntorno(NO_ES_UN_TICKET % ticket)
+        if carpeta not in vistas:
+            vistas.add(carpeta)
+            elegidos.append((ticket, ticket))
+    return elegidos
+
+
 def disparos_por_id(raiz):
     if not disparos.existe(raiz):
         return None
@@ -102,12 +123,45 @@ def disparos_por_id(raiz):
     return por_id
 
 
-def _ronda(revision, nombre, donde, fallas):
+def _previo_propio(revision, nombre):
+    try:
+        with open(os.path.join(revision, nombre, podar_revision.RECIBO), encoding="utf-8-sig") as f:
+            datos = json.load(f)
+    except (OSError, ValueError):
+        return ROTO
+    previo = datos.get("previo") if isinstance(datos, dict) else ROTO
+    if previo is None:
+        return None
+    prefijo = podar_revision.REVISION + "/"
+    if isinstance(previo, str) and previo.startswith(prefijo) and CARPETA_RE.fullmatch(previo[len(prefijo):]):
+        return previo[len(prefijo):]
+    return ROTO
+
+
+def _en_un_ciclo(nombre, propios):
+    vistas, actual = set(), propios[nombre]
+    while actual in propios and actual not in vistas:
+        if actual == nombre:
+            return True
+        vistas.add(actual)
+        actual = propios[actual]
+    return False
+
+
+def _previo(revision, nombre, nombres, propios, donde, fallas):
     try:
         cadena = podar_revision.cadena_previo(revision, nombre)
     except podar_revision.ErrorDeUso as exc:
+        if not propios:
+            propios.update((n, _previo_propio(revision, n)) for n in nombres)
+        if propios[nombre] in propios and not _en_un_ciclo(nombre, propios):
+            return propios[nombre]
         fallas.append("%s no se cuenta: %s" % (donde, exc))
-        return None
+        return ROTO
+    return cadena[1] if len(cadena) > 1 else None
+
+
+def _ronda(revision, nombre, previo, donde, fallas):
     corridas = Path(revision) / nombre / podar_revision.CORRIDAS
     por_revisor = {}
     for reporte in sorted(r for r in corridas.glob(REPORTES) if r.is_file()):
@@ -121,7 +175,7 @@ def _ronda(revision, nombre, donde, fallas):
     costo, avisos = corridas / rescatar.COSTO, []
     medida = rescatar.medida_del_costo(costo, avisos) if costo.is_file() else None
     fallas += ["el costo de %s no se cuenta: %s" % (donde, aviso) for aviso in avisos]
-    return {"previo": cadena[1] if len(cadena) > 1 else None, "citados": citados, "costo": medida}
+    return {"previo": previo, "citados": citados, "costo": medida}
 
 
 def _rondas_del_ticket(donde, ruta, fallas):
@@ -133,8 +187,13 @@ def _rondas_del_ticket(donde, ruta, fallas):
     except OSError as exc:
         fallas.append("%s/%s no se pudo leer: %s" % (donde, podar_revision.REVISION, exc))
         return {}
-    leidas = {nombre: _ronda(revision, nombre, "%s/%s/%s" % (donde, podar_revision.REVISION, nombre), fallas) for nombre in nombres}
-    return {nombre: leida for nombre, leida in leidas.items() if leida is not None}
+    leidas, propios = {}, {}
+    for nombre in nombres:
+        lugar = "%s/%s/%s" % (donde, podar_revision.REVISION, nombre)
+        previo = _previo(revision, nombre, nombres, propios, lugar, fallas)
+        if previo is not ROTO:
+            leidas[nombre] = _ronda(revision, nombre, previo, lugar, fallas)
+    return leidas
 
 
 def contar(tickets):

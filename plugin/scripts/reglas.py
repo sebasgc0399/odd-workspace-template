@@ -593,10 +593,11 @@ def contar_friccion(raiz, tickets):
         if not os.path.isdir(ticket):
             raise ErrorEntorno("no existe la carpeta del ticket %s" % ticket)
     try:
+        elegidos = friccion.tickets_dados(raiz, tickets) if tickets else friccion.tickets_de_la_instancia(raiz)
         ids, avisos = friccion.ids_de_la_matriz(raiz, declaradas)
     except friccion.ErrorDeEntorno as exc:
         raise ErrorEntorno(str(exc))
-    contada = friccion.contar([(ticket, ticket) for ticket in tickets] if tickets else friccion.tickets_de_la_instancia(raiz))
+    contada = friccion.contar(elegidos)
     for aviso in avisos:
         print("reglas: aviso, %s" % aviso, file=sys.stderr)
     print("\n".join(friccion.lineas(contada, ids, friccion.disparos_por_id(raiz), SENALAR_DESDE)))
@@ -636,9 +637,11 @@ def construir_parser():
                       "Una ronda -sombra no cuenta. Un ID que no esta en la matriz va aparte, como fuera de la matriz, y sin ID "
                       "tambien. Marca las reglas con %d rechequeos o mas, ordenadas por rechequeos y hallazgos; con %s, suma los "
                       "disparos de cada una. Por revisor, suma los tokens de corridas/costo.json de la primera revision y de los "
-                      "rechequeos, y lo marca si los rechequeos cuestan mas. Sin TICKET, lee los tickets de la instancia, "
-                      "archivados incluidos. Sale con 0 aunque no haya revisiones, con 1 si alguna ronda no se pudo leer (las "
-                      "demas se cuentan y lo que fallo va a stderr) y con 2 por un error de uso o de entorno"
+                      "rechequeos, y lo marca si los rechequeos cuestan mas. Cada TICKET es la carpeta de un ticket de la "
+                      "instancia, relativa a la carpeta actual y no a --raiz; uno repetido cuenta una vez. Sin TICKET, lee los "
+                      "tickets de la instancia, archivados incluidos. Sale con 0 aunque no haya revisiones, con 1 si alguna ronda "
+                      "no se pudo leer (las demas se cuentan, tambien las que la rechequean, y lo que fallo va a stderr) y con 2 "
+                      "por un error de uso o de entorno, como una carpeta que no es un ticket"
                       % (convencion.MATRIZ, SENALAR_DESDE, convencion.DISPAROS))
     p.add_argument("--commit", metavar="COMMIT",
                    help="con --incidente: la correccion es ese commit, que se compara con su padre, y el hash es el del padre")

@@ -235,6 +235,73 @@ def test_un_hallazgo_es_su_regla_en_su_ruta_y_linea_por_revisor_dentro_de_la_ron
                                       SIN_COSTO], []))
 
 
+def test_sin_id_es_la_palabra_id_y_no_el_comienzo_de_otra():
+    texto = "\n".join([
+        "[WARNING] sin identificar la regla db/a.sql:7 — x — y",
+        "[WARNING] sin id-de-regla db/a.sql:8 — x — y",
+        "[WARNING] sin id_regla db/a.sql:9 — x — y",
+    ])
+    assert m().hallazgos(texto) == [(None, "sin identificar la regla db/a.sql:7"), (None, "sin id-de-regla db/a.sql:8"),
+                                    (None, "sin id_regla db/a.sql:9")], m().hallazgos(texto)
+
+
+def test_un_cerco_de_otro_tipo_no_cierra_el_bloque_de_codigo():
+    texto = "\n".join([
+        "```text",
+        "~~~",
+        "[CRITICAL] SQL-09 db/a.sql:1 — dentro del bloque de backticks",
+        "```",
+        "~~~markdown",
+        "```",
+        "[CRITICAL] SQL-08 db/a.sql:2 — dentro del bloque de virgulillas",
+        "~~~",
+        "[CRITICAL] SQL-06 db/a.sql:3 — este sí",
+    ])
+    assert m().hallazgos(texto) == [("SQL-06", "db/a.sql:3")], m().hallazgos(texto)
+
+
+def test_un_recibo_roto_o_ausente_solo_descarta_su_ronda_y_no_las_que_la_rechequean():
+    with temporal() as raiz:
+        instancia(raiz)
+        descartada = {"revisor-sql-r1": ["[CRITICAL] SQL-03 db/a.sql:1 — x — y"]}
+        escribir(raiz, {TICKET + "/revision/2026-11-18-completo/corridas/revisor-sql-r1.md": "[CRITICAL] SQL-03 db/a.sql:1 — x — y\n"})
+        ronda(raiz, "2026-11-18-completo-2", previo="2026-11-18-completo", reportes={"revisor-sql-r1": ["[WARNING] SQL-01 db/a.sql:1 — x — y"]})
+        ronda(raiz, "2026-11-19-completo", previo="2026-11-18-completo-2", reportes={"revisor-sql-r1": ["[WARNING] SQL-02 db/a.sql:2 — x — y"]})
+        ronda(raiz, "2026-11-20-rapido", recibo="no es json\n", reportes=descartada)
+        ronda(raiz, "2026-11-21-rapido", previo="2026-11-20-rapido", reportes={"revisor-sql-r1": ["[WARNING] SQL-02 db/a.sql:4 — x — y"]})
+        codigo, salida, error = friccion(raiz)
+        assert (codigo, salida) == (1, ["fricción de 1 ticket(s): 3 ronda(s), 3 rechequeo(s)",
+                                        "SQL-01 rechequeos=1 hallazgos=1",
+                                        "SQL-02 rechequeos=0 hallazgos=2",
+                                        SIN_COSTO]), (codigo, salida, error)
+        assert len(error) == 2, error
+        assert error[0].startswith("reglas: tickets/T1-a/revision/2026-11-18-completo no se cuenta: no se pudo leer "
+                                   "revision/2026-11-18-completo/recibo.json: "), error
+        assert error[1].startswith("reglas: tickets/T1-a/revision/2026-11-20-rapido no se cuenta: no se pudo leer "
+                                   "revision/2026-11-20-rapido/recibo.json: "), error
+
+
+def test_la_ronda_que_rechequea_un_ciclo_cuenta_y_la_que_nombra_un_previo_que_no_existe_no():
+    with temporal() as raiz:
+        instancia(raiz)
+        descartada = {"revisor-sql-r1": ["[CRITICAL] SQL-03 db/a.sql:1 — x — y"]}
+        ronda(raiz, "2026-11-18-rapido", previo="2026-11-18-rapido-2", reportes=descartada)
+        ronda(raiz, "2026-11-18-rapido-2", previo="2026-11-18-rapido", reportes=descartada)
+        ronda(raiz, "2026-11-19-rapido", previo="2026-11-18-rapido", reportes={"revisor-sql-r1": ["[WARNING] SQL-01 db/a.sql:1 — x — y"]})
+        ronda(raiz, "2026-11-20-rapido", previo="2026-11-01-rapido", reportes=descartada)
+        ronda(raiz, "2026-11-21-rapido", previo="2026-11-19-rapido", reportes={"revisor-sql-r1": ["[WARNING] SQL-02 db/a.sql:2 — x — y"]})
+        codigo, salida, error = friccion(raiz)
+        assert (codigo, salida) == (1, ["fricción de 1 ticket(s): 2 ronda(s), 2 rechequeo(s)",
+                                        "SQL-01 rechequeos=1 hallazgos=1",
+                                        "SQL-02 rechequeos=0 hallazgos=1",
+                                        SIN_COSTO]), (codigo, salida, error)
+        assert error[:2] == [
+            "reglas: tickets/T1-a/revision/2026-11-18-rapido no se cuenta: la cadena previo vuelve a revision/2026-11-18-rapido",
+            "reglas: tickets/T1-a/revision/2026-11-18-rapido-2 no se cuenta: la cadena previo vuelve a revision/2026-11-18-rapido-2"], error
+        assert len(error) == 3 and error[2].startswith("reglas: tickets/T1-a/revision/2026-11-20-rapido no se cuenta: no se pudo leer "
+                                                       "revision/2026-11-01-rapido/recibo.json: "), error
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

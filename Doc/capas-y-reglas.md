@@ -102,8 +102,8 @@ Los disparos dicen qué hace una regla en el hook; la fricción, cuánto trabajo
 - **Qué cuenta.** Por cada regla de la matriz, los hallazgos que la citan (`[SEVERIDAD] <ID> ruta:línea — …`) y los rechequeos que causó: uno por cada ronda con un hallazgo suyo que otra ronda rechequea, es decir, que la nombra como `previo` en su recibo. Da una línea por regla, `<ID> rechequeos=N hallazgos=N`, ordenadas por rechequeos y después por hallazgos, con `disparos: bloqueos=N avisos=N corregidos=N` si tu máquina tiene el contador. Una regla con 2 rechequeos o más sale `(señalada)`: su texto puede ser ambiguo o a su molde le falta un ejemplo.
 - **Lo que no es una regla.** Un ID que no está en la matriz sale como `fuera de la matriz`, y los hallazgos `sin ID`, o sin ningún ID, en su propia línea. Una carpeta `-sombra` no cuenta.
 - **El costo.** Por revisor, los tokens de la primera revisión y los de los rechequeos, de `corridas/costo.json`: `<revisor> primera=N rechequeos=N`, con `(señalado)` si los rechequeos cuestan más.
-- **Qué tickets.** Los que le pases o, sin ninguno, todos los de `tickets/`, archivados incluidos. `/odd-ws:cerrar` lo corre con el ticket que cierra, antes de la poda.
-- **Las salidas.** 0, también sin revisiones; 1 si alguna ronda no se pudo leer (las demás se cuentan y lo que falló va a stderr); 2 por un error de uso o de entorno.
+- **Qué tickets.** Los que le pases o, sin ninguno, todos los de `tickets/`, archivados incluidos. Cada uno es la carpeta de un ticket de la instancia; una ruta relativa se resuelve desde la carpeta actual, como la carpeta de `--calibrar`, y no desde `--raiz`. Un ticket repetido, también escrito de otra forma, cuenta una vez. `/odd-ws:cerrar` lo corre con el ticket que cierra, antes de la poda.
+- **Las salidas.** 0, también sin revisiones; 1 si alguna ronda no se pudo leer (las demás se cuentan y lo que falló va a stderr): un `recibo.json` roto o ausente deja fuera solo su ronda, no las que la rechequean; 2 por un error de uso o de entorno, como una carpeta que no es un ticket de la instancia.
 
 ## Paquetes de reglas
 
