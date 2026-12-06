@@ -2,6 +2,30 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.32.0
+
+**La línea base: una regla nueva puede bloquear lo nuevo sin obligarte a arreglar lo que ya estaba, y una regla que revienta ya no calla a las demás.**
+
+### Lo que cambia para ti
+
+- **El código viejo ya no frena una regla nueva.** Cuando calibras una regla, `/odd-ws:graduar` y `/odd-ws:cerrar` te muestran los aciertos que ya existen agrupados por fragmento. Si dices que sí, esos grupos quedan aceptados como legado, y la regla bloquea solo lo que aparezca después: una cuarta aparición igual a tres aceptadas ya es nueva. El legado solo puede bajar: lo que arreglas sale de la lista y no vuelve. Un grupo muy grande se marca como señal de que la regla es demasiado amplia, para acotarla antes de aceptarlo. Para confirmar legado, el corpus tiene que estar commiteado.
+- **Una regla con todo su legado aceptado pasa la calibración,** y en el hook y al terminar el turno un acierto aceptado no bloquea ni aparece. El hook cuenta en el archivo entero, así que una aparición de más bloquea aunque no hayas tocado las viejas. Cambiar solo espacios o fines de línea no vuelve nueva una línea aceptada, y un archivo renombrado con `git mv` conserva lo que tenía aceptado.
+- **El doctor muestra la deuda de cada regla:** cuántos aciertos aceptados tiene y en cuántos archivos, y te avisa si la línea base quedó de otra calibración.
+- **Una regla que revienta ya no calla a sus hermanas,** si el módulo de la capa declara cada regla con su función. Editar una regla sigue descalibrando toda la capa, como antes.
+- **`reglas.py --friccion` cuenta las reglas de un paquete** como suyas, con el nombre del paquete al lado, en vez de dejarlas «fuera de la matriz».
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión cambia la prueba de las reglas de cada capa (`/odd-ws:doctor` te dice si tu copia quedó vieja): tu copia vieja sigue pasando, y la nueva además prueba por separado la función de cada regla cuando el módulo las declara así. Un compañero con un plugin anterior no se ve afectado por la línea base: su plugin la ignora y se comporta como hoy.
+
+### Detalle técnico
+
+- **La línea base (I116):** `.claude/registro/linea-base.json`, versión 1, con rutas relativas a la raíz de git (`"rutas_relativas_a": "git-toplevel"`). Por capa y regla guarda el corpus (repo, commit y ruta), `ignora_mayusculas`, la huella de la entrada de `calibracion.json` con que se calculó y las entradas `{ruta, fragmento, conteo}`. El fragmento se normaliza en espacios y fines de línea, y en mayúsculas solo si la regla lo pide. `reglas.py --calibrar … --guardar --legado ID=GRUPO[,GRUPO…]` confirma grupos; el id del grupo son los 12 primeros hex del sha256 del fragmento normalizado. Los dos archivos se arman y validan antes de escribir, y la línea base va primero. `calibracion.json` no cambia de forma y guarda los aciertos crudos, así que un plugin anterior se comporta igual con el archivo nuevo que sin él.
+- **La línea base al decidir:** `_motivo` resta los aciertos confirmados de una línea base vigente (`calibracion.linea_vigente`: la huella de su entrada, el mismo `repo` y `commit` del corpus, y no más confirmados que aciertos en bloqueo); sin línea base, su texto no cambia. En el hook, `verificar_capa` aplica el cupo después de `filtrar_preexistentes` y solo a las reglas de la capa: agrupa por regla y fragmento normalizado con la misma función que la calibración, cuenta la regla en el archivo entero y resuelve los renombres con `git diff -M` desde el commit del corpus, dentro del plazo de git del hook; si no termina a tiempo, no hay cupo. El triaje y la compuerta del writer deciden por la misma función, y el doctor usa la misma vigencia. El fin del turno compara contra la foto del inicio: el exceso de un grupo es su cuenta en el archivo entero menos el mayor entre el cupo y la cuenta al empezar el turno, y se informan copias que agregó el turno. Una ruta guardada con un carácter de control vuelve ilegible la línea base en vez de callar el hook.
+- **Lo verificado.** Sin línea base, el hook, el fin del turno, el triaje, la compuerta del writer y `reglas.py` dan las mismas salidas que antes en más de 140 comparaciones (solo cambia `--help`), y el plugin de la `0.31.0` decide igual con `linea-base.json` o sin él.
+- **La regla aislada (I117, una parte):** cada entrada de `REGLAS` puede traer su `verificar`; en esa forma cada regla corre con su propia copia del `ctx` (`calibracion.correr_regla`), una que revienta queda anotada y sus hermanas siguen, y al calibrar se guardan las que pasaron. La huella por regla queda pendiente (I124): leyendo el código no se puede probar que una regla no afecta a otra.
+- **`writer_stop`** anota en su estado la falla de una regla, un hallazgo mal formado, la falla de un paquete o un diff que no se pudo armar; sus decisiones no cambian.
+- **Lo que dejó el Auditor de la `0.31.0`:** pruebas que matan H7, H13 y K7, y la nota de que en Windows PowerShell 5.1 ``-m "a`"b" -a`` llega a git como un solo argumento.
+- **Las pruebas que fallaban con carga** (las r4 de `writer_stop` y la s19 de `writer_guard`) miden ahora contra una corrida rápida del mismo hook. **El chequeo de temporales** ve tres formas más (un cuarto argumento posicional, `*args`/`**kwargs`, un `rmtree` importado con otro nombre), un `rmtree` pasado por referencia y un `onexc` que no hace nada.
+- **`CONTRIBUTING.md`** suma «Dependencias»: solo la biblioteca estándar de Python, los módulos `node:` y `git`; un programa externo entra solo como ayudante opcional.
+
 ## 0.31.0
 
 **El guard del commit ya no deja pasar callado un commit con `-a` escondido detrás de las comillas y los escapes de cada shell o de una sustitución sin comillas, y `reglas.py --friccion` cuenta bien sus bordes.**
