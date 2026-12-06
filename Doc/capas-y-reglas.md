@@ -100,7 +100,8 @@ Calibrar dice si una regla puede bloquear; no dice qué hace después. Para eso,
 Los disparos dicen qué hace una regla en el hook; la fricción, cuánto trabajo da en las revisiones. `reglas.py --friccion [<ticket> ...]` lo cuenta con los reportes que `/odd-ws:revisar` rescata en cada ronda, sin escribir nada:
 
 - **Qué cuenta.** Por cada regla de la matriz, los hallazgos que la citan (`[SEVERIDAD] <ID> ruta:línea — …`) y los rechequeos que causó: uno por cada ronda con un hallazgo suyo que otra ronda rechequea, es decir, que la nombra como `previo` en su recibo. Da una línea por regla, `<ID> rechequeos=N hallazgos=N`, ordenadas por rechequeos y después por hallazgos, con `disparos: bloqueos=N avisos=N corregidos=N` si tu máquina tiene el contador. Una regla con 2 rechequeos o más sale `(señalada)`: su texto puede ser ambiguo o a su molde le falta un ejemplo.
-- **Lo que no es una regla.** Un ID que no está en la matriz sale como `fuera de la matriz`, y los hallazgos `sin ID`, o sin ningún ID, en su propia línea. Una carpeta `-sombra` no cuenta.
+- **Las reglas de un paquete.** La regla de un paquete instalado en una capa declarada cuenta igual que una de la matriz, con `(paquete <nombre>)` tras su ID: su ID está en la `matriz.csv` del paquete. Si esa matriz o el lock de paquetes no se pueden leer, lo avisa en stderr, los IDs de esos paquetes van fuera de la matriz y la salida no cambia.
+- **Lo que no es una regla.** Un ID que no está en la matriz ni en la de un paquete sale como `fuera de la matriz`, y los hallazgos `sin ID`, o sin ningún ID, en su propia línea. Una carpeta `-sombra` no cuenta.
 - **El costo.** Por revisor, los tokens de la primera revisión y los de los rechequeos, de `corridas/costo.json`: `<revisor> primera=N rechequeos=N`, con `(señalado)` si los rechequeos cuestan más.
 - **Qué tickets.** Los que le pases o, sin ninguno, todos los de `tickets/`, archivados incluidos. Cada uno es la carpeta de un ticket de la instancia; una ruta relativa se resuelve desde la carpeta actual, como la carpeta de `--calibrar`, y no desde `--raiz`. Un ticket repetido, también escrito de otra forma, cuenta una vez. `/odd-ws:cerrar` lo corre con el ticket que cierra, antes de la poda.
 - **Las salidas.** 0, también sin revisiones; 1 si alguna ronda no se pudo leer (las demás se cuentan y lo que falló va a stderr): un `recibo.json` roto o ausente deja fuera solo su ronda, no las que la rechequean; 2 por un error de uso o de entorno, como una carpeta que no es un ticket de la instancia.
@@ -228,6 +229,7 @@ python3 "<plugin_root>/scripts/paquetes.py" listar
 - **`actualizar` deja vieja su calibración,** porque cambia la huella del lock: después de leer el código nuevo, se recalibra la capa.
 - **El primer toque** suma el `no-negociables.md` de cada paquete al bloque de la capa, con la línea `Del paquete <nombre> (fuente: <ruta>):` encima.
 - **`reglas.py --test`** corre también la suite de cada paquete, en su propio proceso; el pre-commit de la instancia la incluye.
+- **`reglas.py --friccion`** cuenta las reglas de la `matriz.csv` de cada paquete como las de la matriz de la instancia, con `(paquete <nombre>)` tras el ID.
 - **`matriz.py --capa <capa>`** valida la matriz de la instancia y después la de cada paquete de la capa contra sus propios archivos, con líneas que empiezan con `paquete <nombre>:`. La numeración de `/odd-ws:cerrar` sigue siendo solo la de la instancia.
 
 ### Qué revisa el doctor

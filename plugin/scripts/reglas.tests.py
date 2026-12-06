@@ -1904,7 +1904,8 @@ def test_la_ayuda_documenta_la_friccion():
     assert codigo == 0, (codigo, err)
     for pedazo in ("--friccion", "TICKET", "rechequeo", "costo.json", "disparos", "sin ID", "fuera de la matriz",
                    "con %d rechequeos o mas" % M.SENALAR_DESDE, "relativa a la carpeta actual y no a --raiz",
-                   "uno repetido cuenta una vez", "una carpeta que no es un ticket"):
+                   "uno repetido cuenta una vez", "una carpeta que no es un ticket",
+                   "La regla de un paquete de %s, de una capa declarada, sale con (paquete <nombre>)" % M.paquetes.LOCK):
         assert pedazo in " ".join(out.split()), pedazo
 
 

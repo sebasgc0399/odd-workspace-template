@@ -585,6 +585,13 @@ def incidente(raiz, repo, commit):
     return 0
 
 
+def _lock_de_la_friccion(raiz, declaradas):
+    try:
+        return _lock(raiz, declaradas), []
+    except ErrorEntorno as exc:
+        return {}, ["%s: no se leen los paquetes, así que los IDs de sus reglas van fuera de la matriz" % exc]
+
+
 def contar_friccion(raiz, tickets):
     from odd_ws import friccion
 
@@ -594,7 +601,9 @@ def contar_friccion(raiz, tickets):
             raise ErrorEntorno("no existe la carpeta del ticket %s" % ticket)
     try:
         elegidos = friccion.tickets_dados(raiz, tickets) if tickets else friccion.tickets_de_la_instancia(raiz)
-        ids, avisos = friccion.ids_de_la_matriz(raiz, declaradas)
+        lock, sin_paquetes = _lock_de_la_friccion(raiz, declaradas)
+        ids, avisos = friccion.ids_de_la_matriz(raiz, declaradas, lock)
+        avisos = sin_paquetes + avisos
     except friccion.ErrorDeEntorno as exc:
         raise ErrorEntorno(str(exc))
     contada = friccion.contar(elegidos)
@@ -634,15 +643,16 @@ def construir_parser():
                       help="cuenta, sin escribir nada, los hallazgos de cada regla de %s en los reportes que rescato /odd-ws:revisar "
                       "(revision/<ronda>/corridas/<nombre>.md, cada linea [SEVERIDAD] <ID | sin ID> ruta:linea) y los rechequeos "
                       "que causo: uno por cada ronda con un hallazgo suyo que otra ronda nombra como previo en su recibo.json. "
-                      "Una ronda -sombra no cuenta. Un ID que no esta en la matriz va aparte, como fuera de la matriz, y sin ID "
-                      "tambien. Marca las reglas con %d rechequeos o mas, ordenadas por rechequeos y hallazgos; con %s, suma los "
+                      "Una ronda -sombra no cuenta. La regla de un paquete de %s, de una capa declarada, sale con (paquete "
+                      "<nombre>): su ID esta en la matriz.csv del paquete. Un ID que no esta en ninguna matriz va aparte, como "
+                      "fuera de la matriz, y sin ID tambien. Marca las reglas con %d rechequeos o mas, ordenadas por rechequeos y hallazgos; con %s, suma los "
                       "disparos de cada una. Por revisor, suma los tokens de corridas/costo.json de la primera revision y de los "
                       "rechequeos, y lo marca si los rechequeos cuestan mas. Cada TICKET es la carpeta de un ticket de la "
                       "instancia, relativa a la carpeta actual y no a --raiz; uno repetido cuenta una vez. Sin TICKET, lee los "
                       "tickets de la instancia, archivados incluidos. Sale con 0 aunque no haya revisiones, con 1 si alguna ronda "
                       "no se pudo leer (las demas se cuentan, tambien las que la rechequean, y lo que fallo va a stderr) y con 2 "
                       "por un error de uso o de entorno, como una carpeta que no es un ticket"
-                      % (convencion.MATRIZ, SENALAR_DESDE, convencion.DISPAROS))
+                      % (convencion.MATRIZ, paquetes.LOCK, SENALAR_DESDE, convencion.DISPAROS))
     p.add_argument("--commit", metavar="COMMIT",
                    help="con --incidente: la correccion es ese commit, que se compara con su padre, y el hash es el del padre")
     p.add_argument("--detalle", action="store_true",

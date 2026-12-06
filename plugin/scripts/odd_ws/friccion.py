@@ -7,7 +7,7 @@ from pathlib import Path
 import matriz
 import podar_revision
 import rescatar
-from odd_ws import auditoria_de_ramas, capas, disparos, entregas
+from odd_ws import auditoria_de_ramas, capas, disparos, entregas, paquetes
 from odd_ws.comun import decodificar
 from recibo import CARPETA_RE
 
@@ -74,19 +74,35 @@ def revisor(corrida):
     return str(corrida.get("agente"))
 
 
-def ids_de_la_matriz(raiz, declaradas):
-    prefijos = {datos["rule_prefix"]: nombre for nombre, datos in declaradas.items() if "rule_prefix" in datos}
+def _filas(raiz, relativa, prefijos, destinos=matriz.DESTINOS):
     try:
-        texto = (Path(raiz) / capas.MATRIZ).read_bytes().decode("utf-8")
+        texto = (Path(raiz) / relativa).read_bytes().decode("utf-8")
     except OSError as exc:
-        raise ErrorDeEntorno("no se puede leer la matriz %s (%s)" % (capas.MATRIZ, exc.strerror or exc))
+        raise ErrorDeEntorno("no se puede leer la matriz %s (%s)" % (relativa, exc.strerror or exc))
     except UnicodeDecodeError:
-        raise ErrorDeEntorno("la matriz %s no es UTF-8 válido" % capas.MATRIZ)
-    filas, errores = matriz.cargar_matriz(texto, prefijos)
+        raise ErrorDeEntorno("la matriz %s no es UTF-8 válido" % relativa)
+    filas, errores = matriz.cargar_matriz(texto, prefijos, destinos)
     ilegible = [mensaje for n, mensaje in errores if n == 1]
     if ilegible:
-        raise ErrorDeEntorno("la matriz %s es ilegible: %s" % (capas.MATRIZ, "; ".join(ilegible)))
-    return {fila["id"] for fila in filas}, ["matriz fila %d: %s (no cuenta como regla)" % error for error in errores]
+        raise ErrorDeEntorno("la matriz %s es ilegible: %s" % (relativa, "; ".join(ilegible)))
+    return filas, ["matriz fila %d: %s (no cuenta como regla)" % error for error in errores]
+
+
+def ids_de_la_matriz(raiz, declaradas, lock):
+    prefijos = {datos["rule_prefix"]: nombre for nombre, datos in declaradas.items() if "rule_prefix" in datos}
+    filas, avisos = _filas(raiz, capas.MATRIZ, prefijos)
+    reglas = dict.fromkeys(fila["id"] for fila in filas)
+    de_las_capas = [paquete for capa in declaradas for paquete in paquetes.de_la_capa(lock, capa)]
+    for paquete in de_las_capas:
+        relativa = "%s/%s" % (paquetes.carpeta(paquete.nombre), paquetes.MATRIZ)
+        try:
+            filas, errores = _filas(raiz, relativa, {paquete.prefijo: paquete.capa}, matriz.DESTINOS_DE_PAQUETE)
+        except ErrorDeEntorno as exc:
+            avisos.append("paquete %s: %s: sus IDs van fuera de la matriz" % (paquete.nombre, exc))
+            continue
+        reglas.update((fila["id"], paquete.nombre) for fila in filas)
+        avisos += ["paquete %s: %s" % (paquete.nombre, error) for error in errores]
+    return reglas, avisos
 
 
 def tickets_de_la_instancia(raiz):
@@ -228,7 +244,8 @@ def _en_miles(n):
 def _reglas(friccion, ids, por_id, senalar_desde):
     salida, senaladas = [], False
     for clave, (hallados, rechequeos) in sorted(((c, v) for c, v in friccion.citas.items() if c in ids), key=_orden):
-        linea = "%s rechequeos=%d hallazgos=%d" % (clave, rechequeos, hallados)
+        de_un_paquete = "" if ids[clave] is None else " (paquete %s)" % ids[clave]
+        linea = "%s%s rechequeos=%d hallazgos=%d" % (clave, de_un_paquete, rechequeos, hallados)
         if por_id is not None:
             cuenta = por_id.get(clave, {})
             linea += " disparos: bloqueos=%d avisos=%d corregidos=%d" % tuple(cuenta.get(evento, 0) for evento in disparos.EVENTOS)
