@@ -56,12 +56,18 @@ Después pide un sí explícito. Si el usuario corrige una línea, ajusta la pro
 
 Escribe lo aprobado como dice `matriz.md`: la fila con su script, la regla en su destino, la evidencia, los dos chequeos de `matriz.py` con 0 fallas y, si es un chequeo que bloquea, su calibración. Muestra la línea de la regla que da la calibración: `puede bloquear`, o `solo avisa:` con el porqué. Si dice que no atrapa su sembrado, la regla no atrapa el incidente real: dilo, y corrige la regla con el sí del usuario o déjala anotada como pendiente.
 
+Si dice `aciertos en bloqueo en el corpus` y son código viejo que no se toca, el legado se confirma como dice «Su legado» en `matriz.md`: muestra los grupos que vienen debajo de la línea, propón acotar la regla antes de aceptar uno con `conteo alto` y pregunta qué grupos se aceptan. Es un sí aparte, por grupo. Se confirma sobre el corpus commiteado: si el repo de la corrección es el del corpus y ella sigue sin commitear, `--legado` lo rechaza y nombra los archivos; en un repo del equipo el commit lo hace el usuario. Con él, corre con los ids de grupo que dio la calibración (varios, separados por coma; otra regla, con otro `--legado`):
+
+```bash
+python3 "<S>/reglas.py" --calibrar <capa> <carpeta> --guardar --legado <ID>=<grupo>
+```
+
 ## 5. El commit
 
 En la raíz de la instancia, nunca en un repo del equipo:
 
 1. Muestra el estado: `git -c status.relativePaths=false status --short`.
-2. `git add` explícito, nunca `-A`, solo de lo que esta skill tocó, anclado con `:/`: `git add -- ':/<ruta>' ':/<ruta>' …`. Son la matriz, el destino, `evidencia.md` y, si calibraste, `.claude/registro/calibracion.json`.
+2. `git add` explícito, nunca `-A`, solo de lo que esta skill tocó, anclado con `:/`: `git add -- ':/<ruta>' ':/<ruta>' …`. Son la matriz, el destino, `evidencia.md` y, si calibraste, `.claude/registro/calibracion.json` y, si existe, `.claude/registro/linea-base.json`: calibrar la recalcula aunque no confirmes legado.
 3. Commitea sin volver a preguntar, salvo con `"ask_before_commit": true` en `workspace.config.json`, con el mensaje `chore(reglas): gradúa una corrección`. Nunca hagas push. Si el pre-commit de la instancia falla, muestra su salida y no lo saltees con `--no-verify`.
 
 ## Sin incidente
@@ -75,4 +81,4 @@ Termina con la línea exacta que el usuario tiene que escribir: no la lanzas tú
 
 ## Qué decir al final
 
-Lo graduado (ID, destino y la ubicación del incidente), la línea de la calibración si hubo, el hash del commit y lo pendiente; o, sin incidente, por qué y la línea que deriva a `cerrar`.
+Lo graduado (ID, destino y la ubicación del incidente), la línea de la calibración si hubo, los grupos que se aceptaron como legado, el hash del commit y lo pendiente; o, sin incidente, por qué y la línea que deriva a `cerrar`.

@@ -77,7 +77,7 @@ En Windows con Codex, los comandos van con `python` en lugar de `python3`. En Co
    git commit -m "chore(reglas): importa el paquete <nombre> en <etiqueta>"
    ```
 
-   Si calibraste en el paso 2, suma `':/.claude/registro/calibracion.json'` al `git add`.
+   Si calibraste en el paso 2, suma `':/.claude/registro/calibracion.json'` al `git add`, y también `':/.claude/registro/linea-base.json'` si existe: calibrar la recalcula aunque no confirmes legado.
 
    Para `actualizar`, el mensaje es `chore(reglas): lleva el paquete <nombre> a <etiqueta>`. El pre-commit corre `reglas.py --test`, que también corre la suite del paquete, en su propio proceso. Si queda en rojo, el commit no pasa: muestra la salida y no lo saltees con `--no-verify`.
 

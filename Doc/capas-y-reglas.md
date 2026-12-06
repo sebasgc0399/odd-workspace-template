@@ -8,7 +8,7 @@ La plantilla trae una sola biblioteca de reglas, la de T-SQL (`odd_ws.tsql`). Pa
 
   ```text
   python3 "<plugin_root>/scripts/reglas.py" --test [CAPA]
-  python3 "<plugin_root>/scripts/reglas.py" --calibrar CAPA CARPETA [--detalle] [--guardar]
+  python3 "<plugin_root>/scripts/reglas.py" --calibrar CAPA CARPETA [--detalle] [--guardar [--legado ID=GRUPO[,GRUPO...]]]
   ```
 
   `--test` corre las pruebas de las reglas. `--calibrar` pasa las reglas sobre una carpeta de código real y cuenta cuántas veces salta cada una; con `--guardar`, además escribe la calibración que deja bloquear (abajo). Las dos aceptan `--raiz <instancia>`.
@@ -62,6 +62,7 @@ Una regla sin `sembrado`, o un módulo sin `REGLAS`, no puede bloquear. La suite
 - Con el lock de los paquetes roto, `--guardar` sale con 2 sin escribir.
 - Un corpus vacío vale, con `archivos_del_corpus: 0`: un proyecto `propio` sin código todavía también puede bloquear.
 - Una carpeta fuera de los repos declarados queda registrada solo por su nombre, con un aviso.
+- Debajo de la línea de cada regla del módulo van sus grupos de aciertos en bloqueo, y si existe `.claude/registro/linea-base.json`, lo recalcula: ver [La línea base](#la-línea-base).
 - Sin `--guardar`, `--calibrar` no escribe nada, no corre los paquetes y su salida no cambia.
 
 **La huella.** Es el sha256 del módulo con CRLF pasado a LF, como la de los paquetes. Cualquier otro cambio en el archivo del módulo, aunque sea en otra regla, deja vieja la calibración de toda la capa, también en la forma por regla. La huella no ve los archivos que el módulo importa: si una regla vive en un helper, recalibra cuando cambie. Para un paquete cuenta la huella de su lock: `actualizar` a otra etiqueta la cambia y deja vieja su calibración. El hook no relee la carpeta del paquete: una edición a mano de lo copiado la ve el doctor, no la calibración.
@@ -95,6 +96,31 @@ def verificar(ctx):
 - **El `verificar(ctx)` del módulo** lo corre un plugin anterior, que no conoce la forma por regla; este plugin no lo llama. La plantilla lo trae armado, y la suite comprueba que junta lo de cada regla, en el orden de `REGLAS`.
 - **La calibración sigue siendo de la capa.** La huella es la del módulo, como en la forma vieja: editar una sola regla deja vieja la calibración de toda la capa, y `calibracion.json` guarda lo mismo de siempre. Que editar una regla descalibre solo esa queda pendiente (I124, en el roadmap).
 - **Los paquetes** corren como siempre: su `verificar(ctx)` entero, con la huella de su lock.
+
+### La línea base
+
+Una regla nueva casi siempre encuentra su defecto en código viejo que no se puede tocar, y con un solo acierto en bloqueo en el corpus no pasa la calibración. La línea base confirma esos aciertos, para que la regla bloquee solo lo nuevo. No es la línea base del taller (`workshop_baseline` en la config), que compara una copia sin trackear con su original en `origin/HEAD`: esta guarda los aciertos de una regla que el usuario aceptó como legado.
+
+- **Los grupos.** Con `--guardar`, debajo de la línea de cada regla del módulo, un grupo por fragmento distinto de sus aciertos en bloqueo, con su id, sus aciertos, sus archivos y cuántos ya están confirmados. Una cita larga se corta, pero el id es el del fragmento entero:
+
+  ```text
+  SQL-01 solo avisa: 15 aciertos en bloqueo en el corpus
+    grupo d4c2691c053d aciertos=12 archivos=9 confirmados=0 conteo alto (10 o más: antes de confirmarlo, propón acotar la regla): «WITH (NOLOCK)»
+    grupo 9e43d568486a aciertos=3 archivos=2 confirmados=0: «SELECT *»
+  ```
+
+  El fragmento se normaliza: los espacios y los fines de línea quedan en un espacio, y las mayúsculas cuentan, salvo que la regla traiga `ignora_mayusculas=True` en su objeto de `REGLAS`. Dos líneas cuentan lo que no entra: `sin fragmento aciertos=N`, los aciertos sin fragmento, y `sin guardar aciertos=N`, los de una ruta o un fragmento que el archivo no puede guardar (una ruta con `:` o `\`, o un nombre o un texto que no es UTF-8). Esos siguen contando como nuevos.
+- **Confirmar.** Con el sí del usuario, `--guardar --legado <ID>=<grupo>[,<grupo>…]` guarda cada grupo confirmado en `.claude/registro/linea-base.json`: por regla, la calibración a la que queda atada, el corpus (`repo`, `commit` y `ruta`), si ignora las mayúsculas y una entrada por archivo, con su ruta, el fragmento normalizado y cuántas veces aparece. Las rutas son desde la raíz de git (`git rev-parse --show-toplevel`), como las ve el hook, aunque el repo declarado sea una carpeta de un monorepo. Se confirma por grupo, nunca acierto por acierto. `/odd-ws:graduar` y `/odd-ws:cerrar` muestran los grupos y lo preguntan.
+- **Sobre lo commiteado.** La línea base guarda el commit del corpus, así que `--legado` sale con 2 si el corpus tiene cambios sin commitear en archivos de la capa (nuevos, editados o borrados) y los nombra: se commitean o se descartan, y se vuelve a correr. Sin `--legado`, `--guardar` calibra igual sobre la carpeta tal como está.
+- **Un conteo alto,** de 10 aciertos o más en un grupo, es señal de que la regla es demasiado amplia: antes de aceptar ese legado, se propone acotarla.
+- **Un conteo, no un conjunto.** Si un archivo tiene tres apariciones confirmadas, una cuarta igual es nueva.
+- **Solo baja.** Cada `--guardar` recalcula la línea base de la capa, con o sin `--legado`: un conteo baja a lo que queda en el corpus, y una entrada que deja de aparecer se borra y no vuelve sin confirmarse otra vez. Una regla que falla al calibrar conserva la suya.
+- **Sigue al último corpus.** La línea base es la del corpus de la última calibración de la capa: si el corpus es de otro repo, una carpeta más angosta deja archivos fuera o la regla cambia `ignora_mayusculas`, lo que queda fuera sale, y la salida lo cuenta en una línea: `N entradas salen porque el corpus cambió`.
+- **Atada a su calibración.** Cada regla guarda la huella de su entrada en `calibracion.json`. La línea base se escribe primero y la calibración después: si algo falla entre las dos, o si un plugin anterior recalibra, la huella ya no coincide y esa línea base no vale. Cada `--guardar` lee la línea base justo antes de escribirla y toca solo su capa, así que no deshace lo que otro `--guardar` hizo en otra capa mientras tanto.
+- **Lo que no entra.** Las reglas de un paquete no tienen línea base. `--legado` sale con 2 sin escribir nada con un corpus fuera de los repos declarados o de git, con cambios sin commitear, una regla o un grupo que no están en este corpus, una regla que falló al calibrar o un `linea-base.json` que no se puede leer.
+- **Se lee tolerante.** Un `linea-base.json` que falta, roto o de otra versión es lo mismo que no tener línea base: sin `--legado`, `--guardar` no lo toca y lo avisa. Sin `--legado` y sin el archivo, no se crea.
+- **Todavía no decide.** Por ahora la línea base solo se guarda: `calibracion.json` guarda los mismos aciertos en bloqueo que antes y una regla con aciertos en el corpus sigue avisando. Un plugin anterior no lee el archivo.
+- **Se commitea** con la instancia, junto a `calibracion.json`.
 
 ### Las disputas
 

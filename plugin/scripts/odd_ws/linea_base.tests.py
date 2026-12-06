@@ -1,0 +1,262 @@
+import contextlib
+import importlib
+import json
+import os
+import shutil
+import stat
+import sys
+import tempfile
+import types
+from collections import Counter
+from pathlib import Path
+
+AQUI = Path(__file__).resolve().parent
+sys.path.insert(0, str(AQUI.parent))
+SOBRANTES = []
+
+CORPUS = {"repo": "db", "commit": "0" * 40, "ruta": "src/sp"}
+CALIBRADA = "sha256:" + "c" * 64
+RUTA = ".claude/registro/linea-base.json"
+
+
+def m():
+    return importlib.import_module("odd_ws.linea_base")
+
+
+def _quitar(func, ruta, _exc):
+    try:
+        os.chmod(ruta, stat.S_IWRITE)
+        func(ruta)
+    except Exception:
+        pass
+
+
+@contextlib.contextmanager
+def temporal():
+    raiz = Path(tempfile.mkdtemp(prefix="linea-base-test-"))
+    try:
+        yield raiz
+    finally:
+        shutil.rmtree(raiz, onexc=_quitar)
+        if raiz.exists():
+            SOBRANTES.append(str(raiz))
+
+
+def regla(*entradas, corpus=CORPUS, ignora=False, calibrada=CALIBRADA):
+    return {"calibracion": calibrada, "corpus": dict(corpus), "ignora_mayusculas": ignora,
+            "entradas": [{"ruta": ruta, "fragmento": fragmento, "conteo": conteo} for ruta, fragmento, conteo in entradas]}
+
+
+def poner(raiz, contenido):
+    ruta = Path(raiz) / RUTA
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_bytes(contenido if isinstance(contenido, bytes) else contenido.encode("utf-8"))
+
+
+def test_la_clave_es_regla_ruta_y_fragmento_normalizado_con_un_conteo():
+    conteo, sin_fragmento, sin_guardar = m().contar([("src/a.sql", "SELECT *", "bloqueo"), ("src/a.sql", "SELECT  *", "bloqueo"),
+                                        ("src/b.sql", "SELECT *", "bloqueo"), ("src/a.sql", "SELECT *", "aviso"),
+                                        ("src/a.sql", None, "bloqueo"), ("src/a.sql", " \t", "bloqueo"),
+                                        ("src/a.sql", 7, "bloqueo")], False)
+    assert conteo == Counter({("src/a.sql", "SELECT *"): 2, ("src/b.sql", "SELECT *"): 1}), conteo
+    assert (sin_fragmento, sin_guardar) == (3, 0), "un acierto en bloqueo sin fragmento no tiene clave: %d" % sin_fragmento
+    nueva, _ = m().recalcular(None, CORPUS, conteo, False, {m().grupo("SELECT *")}, CALIBRADA)
+    assert nueva == regla(("src/a.sql", "SELECT *", 2), ("src/b.sql", "SELECT *", 1)), nueva
+    with temporal() as raiz:
+        m().escribir(raiz, {"sql": {"SQL-01": nueva}})
+        assert m().leer(raiz) == {"sql": {"SQL-01": nueva}}, "la regla es la clave de su entrada, y la ruta y el fragmento, de cada conteo"
+
+
+def test_normaliza_espacios_y_fines_de_linea_y_las_mayusculas_solo_si_la_regla_lo_pide():
+    assert m().normalizar("  SELECT \t*\r\nFROM\r t\n") == "SELECT * FROM t"
+    assert m().normalizar("SELECT *\r\nFROM T", True) == "select * from t"
+    assert m().normalizar("Select *") != m().normalizar("SELECT *"), "sin pedirlo, las mayúsculas cuentan"
+    assert m().normalizar(None) == "" and m().normalizar(3) == ""
+    modulo = types.SimpleNamespace(REGLAS=(types.SimpleNamespace(id="A", ignora_mayusculas=True), types.SimpleNamespace(id="B"),
+                                           types.SimpleNamespace(id="C", ignora_mayusculas="si"), types.SimpleNamespace(id=None)))
+    assert m().ignoran_mayusculas(modulo) == {"A": True, "B": False, "C": False}, m().ignoran_mayusculas(modulo)
+    assert m().ignoran_mayusculas(types.SimpleNamespace()) == {} and m().ignoran_mayusculas(types.SimpleNamespace(REGLAS=5)) == {}
+    aciertos = [("a.sql", "MAL", "bloqueo"), ("a.sql", "mal", "bloqueo"), ("a.sql", "Mal\r\n", "bloqueo")]
+    assert m().contar(aciertos, True)[0] == Counter({("a.sql", "mal"): 3})
+    assert m().contar(aciertos, False)[0] == Counter({("a.sql", "MAL"): 1, ("a.sql", "mal"): 1, ("a.sql", "Mal"): 1})
+
+
+def test_un_conteo_y_no_un_conjunto_una_cuarta_aparicion_igual_es_nueva():
+    previa = regla(("src/sp/a.sql", "X", 3))
+    conteo = Counter({("src/sp/a.sql", "X"): 4})
+    nueva, _ = m().recalcular(previa, CORPUS, conteo, False, set(), CALIBRADA)
+    assert nueva == regla(("src/sp/a.sql", "X", 3)), "la cuarta no entra sola: %r" % (nueva,)
+    [grupo] = m().grupos(conteo, nueva)
+    assert (grupo.fragmento, grupo.aciertos, grupo.archivos, grupo.confirmados) == ("X", 4, 1, 3), grupo
+
+
+def test_solo_baja_una_entrada_que_deja_de_aparecer_se_borra_y_no_vuelve_sin_confirmarse():
+    previa = regla(("src/sp/a.sql", "X", 3), ("src/sp/b.sql", "X", 2))
+    bajada, salen = m().recalcular(previa, CORPUS, Counter({("src/sp/a.sql", "X"): 1}), False, set(), CALIBRADA)
+    assert (bajada, salen) == (regla(("src/sp/a.sql", "X", 1)), 0), "dejar de aparecer no es un cambio de corpus: %r" % (bajada,)
+    vuelta, _ = m().recalcular(bajada, CORPUS, Counter({("src/sp/a.sql", "X"): 3, ("src/sp/b.sql", "X"): 2}), False, set(), CALIBRADA)
+    assert vuelta == regla(("src/sp/a.sql", "X", 1)), "lo borrado no vuelve sin confirmarse: %r" % (vuelta,)
+    assert m().recalcular(vuelta, CORPUS, Counter(), False, set(), CALIBRADA)[0] is None, "sin aciertos, la regla sale de la línea base"
+    otra, _ = m().recalcular(previa, CORPUS, Counter({("src/sp/c.sql", "X"): 1}), False, set(), CALIBRADA)
+    assert otra is None, "un archivo nuevo con el mismo fragmento no hereda el cupo de otro"
+    confirmada, _ = m().recalcular(vuelta, CORPUS, Counter({("src/sp/a.sql", "X"): 3, ("src/sp/b.sql", "X"): 2}), False, {m().grupo("X")},
+                                   CALIBRADA)
+    assert confirmada == regla(("src/sp/a.sql", "X", 3), ("src/sp/b.sql", "X", 2)), "confirmado otra vez, vuelve entero"
+
+
+def test_la_linea_base_sigue_al_ultimo_corpus_y_cuenta_lo_que_sale_porque_cambio():
+    previa = regla(("src/sp/a.sql", "X", 3), ("src/otra/b.sql", "X", 1))
+    conteo = Counter({("src/sp/a.sql", "X"): 3, ("src/otra/b.sql", "X"): 1})
+    assert m().recalcular(previa, dict(CORPUS, repo="web"), conteo, False, set(), CALIBRADA) == (None, 2), "otro repo"
+    assert m().recalcular(previa, CORPUS, conteo, True, set(), CALIBRADA) == (None, 2), "las claves se normalizaron de otra forma"
+    assert m().recalcular(previa, None, conteo, False, set(), CALIBRADA) == (None, 2), "un corpus que no se puede anclar a git"
+    assert m().recalcular(previa, CORPUS, conteo, False, set(), CALIBRADA) == (regla(("src/sp/a.sql", "X", 3)), 1), \
+        "una carpeta más angosta deja fuera lo que no cubre"
+    raiz_del_repo = dict(CORPUS, commit="1" * 40, ruta=".")
+    assert m().recalcular(previa, raiz_del_repo, conteo, False, set(), "sha256:" + "d" * 64) == \
+        (regla(("src/otra/b.sql", "X", 1), ("src/sp/a.sql", "X", 3), corpus=raiz_del_repo, calibrada="sha256:" + "d" * 64), 0), \
+        "en el mismo repo, una carpeta que la cubre la conserva, con el corpus y la calibración de esta corrida"
+
+
+def test_una_ruta_o_un_fragmento_que_no_se_pueden_guardar_quedan_fuera_y_se_cuentan():
+    aciertos = [("src/x:y.sql", "MAL", "bloqueo"), ("src/a" + chr(92) + "b.sql", "MAL", "bloqueo"), ("src/caf" + chr(0xdce9) + ".sql", "MAL", "bloqueo"),
+                ("src/a.sql", "ok " + chr(0xdcff), "bloqueo"), ("src/a.sql", "MAL", "bloqueo")]
+    assert m().contar(aciertos, False) == (Counter({("src/a.sql", "MAL"): 1}), 0, 4)
+    with temporal() as raiz:
+        for mala in (regla(("src/a.sql", "ok " + chr(0xdcff), 1)), regla(("src/caf" + chr(0xdce9) + ".sql", "MAL", 1)),
+                     regla(("src/x:y.sql", "MAL", 1))):
+            try:
+                m().serializar({"sql": {"SQL-01": mala}})
+            except m().Ilegible:
+                pass
+            else:
+                raise AssertionError("serializar acepta %r" % (mala,))
+        assert not (Path(raiz) / RUTA).exists()
+
+
+def test_se_confirma_por_grupo_cada_fragmento_distinto_en_todos_sus_archivos():
+    conteo = Counter({("src/sp/a.sql", "X"): 2, ("src/sp/b.sql", "X"): 1, ("src/sp/a.sql", "Y"): 1})
+    assert m().grupo("X") != m().grupo("Y") and len(m().grupo("X")) == 12 and m().GRUPO_RE.fullmatch(m().grupo("X"))
+    nueva, _ = m().recalcular(None, CORPUS, conteo, False, {m().grupo("X")}, CALIBRADA)
+    assert nueva == regla(("src/sp/a.sql", "X", 2), ("src/sp/b.sql", "X", 1)), nueva
+    grupos = m().grupos(conteo, nueva)
+    assert [(g.id, g.fragmento, g.aciertos, g.archivos, g.confirmados) for g in grupos] == \
+        [(m().grupo("X"), "X", 3, 2, 3), (m().grupo("Y"), "Y", 1, 1, 0)], grupos
+    assert m().recalcular(None, CORPUS, conteo, False, set(), CALIBRADA)[0] is None, "sin confirmar, nada entra"
+
+
+def test_un_grupo_con_conteo_alto_se_marca_como_candidato_a_acotar_la_regla():
+    alto = m().CONTEO_ALTO
+    assert isinstance(alto, int) and alto > 1
+    conteo = Counter({("a.sql", "X"): alto - 1, ("b.sql", "Y"): alto - 2, ("c.sql", "Y"): 2})
+    grupos = {g.fragmento: g for g in m().grupos(conteo, None)}
+    assert (grupos["Y"].aciertos, grupos["Y"].alto) == (alto, True), grupos
+    assert (grupos["X"].aciertos, grupos["X"].alto) == (alto - 1, False), grupos
+
+
+def test_se_lee_tolerante_ausente_roto_o_de_otra_version_es_sin_linea_base():
+    buena = {"version": 1, "rutas_relativas_a": "git-toplevel", "capas": {"sql": {"SQL-01": regla(("src/a.sql", "X", 1))}}}
+
+    def con(cambio):
+        datos = json.loads(json.dumps(buena))
+        cambio(datos)
+        return json.dumps(datos)
+
+    def entrada_de(datos):
+        return datos["capas"]["sql"]["SQL-01"]["entradas"][0]
+
+    with temporal() as raiz:
+        assert m().leer(raiz) == {} and m().cargar(raiz) == {}, "sin el archivo, sin línea base"
+        poner(raiz, json.dumps(buena))
+        assert m().cargar(raiz) == buena["capas"], "control: la buena se lee"
+        malas = {
+            "JSON roto": "{roto",
+            "no es UTF-8": b"\xff\xfe\x00{",
+            "una lista": "[]",
+            "otra version": con(lambda d: d.update(version=2)),
+            "version true": con(lambda d: d.update(version=True)),
+            "sin version": con(lambda d: d.pop("version")),
+            "otro anclaje de las rutas": con(lambda d: d.update(rutas_relativas_a="repo")),
+            "sin anclaje de las rutas": con(lambda d: d.pop("rutas_relativas_a")),
+            "sin su calibración": con(lambda d: d["capas"]["sql"]["SQL-01"].pop("calibracion")),
+            "una calibración que no es una huella": con(lambda d: d["capas"]["sql"]["SQL-01"].update(calibracion="2026-12-05")),
+            "un fragmento con un sustituto suelto": con(lambda d: entrada_de(d).update(fragmento="X " + chr(0xdcff))),
+            "una ruta con dos puntos": con(lambda d: entrada_de(d).update(ruta="src/x:y.sql")),
+            "una clave de más": con(lambda d: d.update(extra=1)),
+            "capas no es un objeto": con(lambda d: d.update(capas=[])),
+            "una regla no es un objeto": con(lambda d: d["capas"]["sql"].update({"SQL-01": []})),
+            "una regla sin entradas": con(lambda d: d["capas"]["sql"]["SQL-01"].pop("entradas")),
+            "entradas vacías": con(lambda d: d["capas"]["sql"]["SQL-01"].update(entradas=[])),
+            "ignora_mayusculas no es booleano": con(lambda d: d["capas"]["sql"]["SQL-01"].update(ignora_mayusculas="no")),
+            "un corpus sin repo": con(lambda d: d["capas"]["sql"]["SQL-01"]["corpus"].update(repo=None)),
+            "un commit que no es un hash": con(lambda d: d["capas"]["sql"]["SQL-01"]["corpus"].update(commit="HEAD")),
+            "un conteo en 0": con(lambda d: entrada_de(d).update(conteo=0)),
+            "un conteo booleano": con(lambda d: entrada_de(d).update(conteo=True)),
+            "una ruta absoluta": con(lambda d: entrada_de(d).update(ruta="/src/a.sql")),
+            "una ruta con unidad": con(lambda d: entrada_de(d).update(ruta="C:/src/a.sql")),
+            "una ruta con ..": con(lambda d: entrada_de(d).update(ruta="src/../a.sql")),
+            "un fragmento vacío": con(lambda d: entrada_de(d).update(fragmento="")),
+            "un fragmento sin normalizar": con(lambda d: entrada_de(d).update(fragmento="X  Y")),
+            "una entrada repetida": con(lambda d: d["capas"]["sql"]["SQL-01"]["entradas"].append(dict(entrada_de(d)))),
+            "una entrada con otra clave": con(lambda d: entrada_de(d).update(linea=3)),
+        }
+        for que, contenido in malas.items():
+            poner(raiz, contenido)
+            assert m().cargar(raiz) == {}, que
+            try:
+                m().leer(raiz)
+            except m().Ilegible:
+                pass
+            else:
+                raise AssertionError("leer acepta %s" % que)
+        os.remove(Path(raiz) / RUTA)
+        (Path(raiz) / RUTA).mkdir()
+        assert m().cargar(raiz) == {}, "una carpeta en su lugar"
+
+
+def test_escribir_es_atomico_ordenado_y_lo_escrito_se_vuelve_a_leer():
+    with temporal() as raiz:
+        capas = {"sql": {"SQL-02": regla(("src/b.sql", "Y", 1)), "SQL-01": regla(("src/a.sql", "X", 2))}, "docs": {}}
+        m().escribir(raiz, capas)
+        crudo = (Path(raiz) / RUTA).read_bytes()
+        assert not crudo.startswith(b"\xef\xbb\xbf") and b"\r\n" not in crudo and crudo.endswith(b"}\n"), crudo[:40]
+        datos = json.loads(crudo.decode("utf-8"))
+        assert list(datos) == ["version", "rutas_relativas_a", "capas"] and datos["version"] == 1, datos
+        assert datos["rutas_relativas_a"] == "git-toplevel", "las rutas son las de git rev-parse --show-toplevel, como en el hook"
+        assert list(datos["capas"]) == ["sql"] and list(datos["capas"]["sql"]) == ["SQL-01", "SQL-02"], "capas vacías fuera, ids en orden"
+        assert list(datos["capas"]["sql"]["SQL-01"]) == ["calibracion", "corpus", "ignora_mayusculas", "entradas"], datos
+        assert m().leer(raiz) == {"sql": {"SQL-01": capas["sql"]["SQL-01"], "SQL-02": capas["sql"]["SQL-02"]}}
+        assert sorted(os.listdir(Path(raiz) / ".claude" / "registro")) == ["linea-base.json"], "sin temporales"
+        try:
+            m().escribir(raiz, {"sql": {"SQL-01": regla(("/abs.sql", "X", 1))}})
+        except m().Ilegible:
+            pass
+        else:
+            raise AssertionError("escribir valida lo que escribe")
+        assert json.loads((Path(raiz) / RUTA).read_text(encoding="utf-8")) == datos, "lo inválido no pisa el archivo"
+
+
+def main():
+    for flujo in (sys.stdout, sys.stderr):
+        flujo.reconfigure(encoding="utf-8", errors="replace")
+    pruebas = [(nombre, funcion) for nombre, funcion in globals().items() if nombre.startswith("test_") and callable(funcion)]
+    fallas = 0
+    for nombre, prueba in pruebas:
+        try:
+            prueba()
+            print(f"ok    {nombre}")
+        except AssertionError as error:
+            fallas += 1
+            print(f"FALLA {nombre}: {error}")
+        except Exception as error:
+            fallas += 1
+            print(f"ERROR {nombre}: {type(error).__name__}: {error}")
+    if SOBRANTES:
+        fallas += 1
+        print("TEMPORALES SIN BORRAR: %s" % ", ".join(SOBRANTES))
+    print(f"{len(pruebas) - fallas}/{len(pruebas)} pruebas en verde")
+    return 1 if fallas else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

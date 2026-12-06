@@ -284,23 +284,34 @@ def _ordenadas(reglas):
     return {id_: _ordenada(reglas[id_]) for id_ in sorted(reglas)}
 
 
-def escribir(raiz, capas, de_paquetes=None):
+def serializar(capas, de_paquetes=None):
     datos = {"version": VERSION, "capas": {capa: _ordenadas(capas[capa]) for capa in sorted(capas)}}
     de_paquetes = {capa: {nombre: _ordenadas(de_la_capa[nombre]) for nombre in sorted(de_la_capa)}
                    for capa, de_la_capa in sorted((de_paquetes or {}).items()) if de_la_capa}
     if de_paquetes:
         datos["paquetes"] = de_paquetes
     validar(datos)
-    ruta = os.path.join(str(raiz), RUTA)
+    return (json.dumps(datos, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def escribir(raiz, capas, de_paquetes=None):
+    escribir_bytes(os.path.join(str(raiz), RUTA), serializar(capas, de_paquetes))
+
+
+def escribir_bytes(ruta, crudo):
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
     temporal = ruta + ".nuevo"
     try:
         with open(temporal, "wb") as f:
-            f.write((json.dumps(datos, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            f.write(crudo)
         os.replace(temporal, ruta)
     finally:
-        if os.path.lexists(temporal):
+        if os.path.lexists(temporal) and not os.path.isdir(temporal):
             os.remove(temporal)
+
+
+def huella_de_la_regla(regla):
+    return huella(json.dumps(regla, sort_keys=True, separators=(",", ":")).encode("ascii"))
 
 
 def _entre_comillas(ruta):
