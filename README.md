@@ -43,7 +43,7 @@ Cuatro palabras que vas a ver en todo el proyecto:
 Un chequeo que nunca dijo que sí no prueba nada cuando dice que no. Por eso una regla que pide bloquear empieza avisando, y bloquea recién cuando pasa dos pruebas contra tu código.
 
 - **El sembrado es el control positivo.** La regla declara el defecto que tiene que atrapar, mejor si son las líneas del incidente real, leídas de git. Si no lo atrapa, solo avisa.
-- **El corpus es el control negativo.** La regla pasa sobre una carpeta de tu código real y tiene que dar 0 aciertos en bloqueo, para que un bloqueo no sea ruido. Si salta ahí, solo avisa.
+- **El corpus es el control negativo.** La regla pasa sobre una carpeta de tu código real y tiene que dar 0 aciertos en bloqueo, para que un bloqueo no sea ruido. Si salta ahí, solo avisa. Si salta en código viejo que no puedes tocar, aceptas esos aciertos como legado (la línea base), y la regla bloquea solo lo nuevo.
 
 `/odd-ws:cerrar` y `/odd-ws:graduar` corren la calibración después de escribir la regla y te muestran si ya puede bloquear o por qué solo avisa. El resultado queda en `.claude/registro/calibracion.json`, que se commitea con la instancia.
 

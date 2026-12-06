@@ -24,7 +24,7 @@ El detalle de cada una está en las secciones [3](diseno.md#3-forma-plugin--inst
 Es el principio 4 aplicado a cada regla. Una regla que pide bloquear empieza avisando, y bloquea recién cuando pasa dos pruebas contra tu código.
 
 - **El sembrado es el control positivo.** La regla declara el defecto que tiene que atrapar. Puede ser un texto, pero ese texto lo escribe el mismo modelo que escribe la regla, así que la regla puede atraparlo por construcción. Por eso lo mejor es la ubicación del incidente real en git (`<repo>:<ruta>@<hash>:<ini>-<fin>`), que `/odd-ws:graduar` saca del diff de la corrección. Si la regla no atrapa su sembrado, solo avisa.
-- **El corpus es el control negativo.** La calibración pasa la regla sobre una carpeta de tu código real, y la regla tiene que dar 0 aciertos en bloqueo. Si salta ahí, solo avisa. Un proyecto sin código todavía calibra con una carpeta vacía.
+- **El corpus es el control negativo.** La calibración pasa la regla sobre una carpeta de tu código real, y la regla tiene que dar 0 aciertos en bloqueo. Si salta ahí, solo avisa. Un proyecto sin código todavía calibra con una carpeta vacía. Los aciertos en código viejo que no se puede tocar se aceptan como legado, por grupo y con tu sí: quedan en la línea base, `.claude/registro/linea-base.json`, y no cuentan. La regla bloquea solo lo nuevo, y una copia de más de un acierto aceptado también es nueva.
 
 Con las dos pruebas, un bloqueo dice algo. El sembrado prueba que la regla sabe decir que sí, y el corpus, que no lo dice de más.
 
@@ -32,11 +32,11 @@ Con las dos pruebas, un bloqueo dice algo. El sembrado prueba que la regla sabe 
 python3 "<plugin_root>/scripts/reglas.py" --calibrar <capa> <carpeta> --guardar
 ```
 
-`/odd-ws:cerrar` y `/odd-ws:graduar` la corren por ti después de escribir la regla. El resultado queda en `.claude/registro/calibracion.json`, con la huella del código de la regla, y se commitea con la instancia.
+`/odd-ws:cerrar` y `/odd-ws:graduar` la corren por ti después de escribir la regla. El resultado queda en `.claude/registro/calibracion.json`, con la huella del módulo de reglas de la capa, y se commitea con la instancia.
 
 Una regla calibrada vuelve a avisar en dos casos.
 
-- **Su chequeo cambió.** La huella ya no es la calibrada, y la regla avisa hasta que la recalibres.
+- **Su chequeo cambió.** La huella ya no es la calibrada, y la regla avisa hasta que la recalibres. La huella es la del módulo entero, así que editar una regla descalibra todas las de su capa.
 - **Hay una disputa abierta.** Si un bloqueo fue un falso positivo, la disputa es un archivo en `.claude/registro/disputas/` que escribes tú, o el agente con tu sí. Ningún script abre una disputa solo. Mientras exista, la regla avisa, y se borra en el commit que arregla su chequeo.
 
 Las condiciones exactas, las formas del sembrado y el motivo de cada aviso están en [Cuándo bloquea una regla](capas-y-reglas.md#cuándo-bloquea-una-regla).

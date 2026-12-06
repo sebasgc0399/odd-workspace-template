@@ -66,7 +66,7 @@ Una suite borra sus carpetas temporales con `rmtree(..., onexc=)`, que quita el 
 
 La sección `## <versión>` es lo que lee la comunidad en el release, así que va en dos partes:
 
-- **Arriba, `### Lo que cambia para ti`:** qué nota distinto quien usa el plugin, en qué CLI o sistema, y si tiene que hacer algo en su instancia. Sin nombres de scripts internos ni detalles de implementación.
+- **Arriba, `### Lo que cambia para ti`:** qué nota distinto quien usa el plugin, en qué CLI o sistema, y si tiene que hacer algo en su instancia. Se escribe para alguien que usa odd-ws y no conoce sus tripas: cada punto dice qué ve o qué hace esa persona (un comando, un aviso, un bloqueo, un paso al actualizar), con las palabras que ve en su pantalla. Sin nombres de scripts internos, funciones, archivos del plugin ni detalles de implementación; si un punto solo se entiende sabiendo cómo está hecho, va abajo. El auditor de la versión lo revisa con esa vara antes de publicar.
 - **Abajo, `### Detalle técnico`:** los scripts, las causas y los casos borde, para quien mantiene el plugin.
 - **Dentro de la sección, solo encabezados `###`.** `tools/notas.py` toma todo lo que hay hasta el siguiente `## `, así que un `##` la cortaría. Pruébalo antes de etiquetar: `python3 tools/notas.py <versión>` imprime el cuerpo que va a publicar el release.
 
