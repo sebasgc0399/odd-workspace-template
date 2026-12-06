@@ -94,7 +94,7 @@ La sección `## <versión>` es lo que lee la comunidad en el release, así que v
 | `.githooks/` | Los hooks de git del repo |
 | `.github/workflows/release.yml` | Publica el release de cada etiqueta `odd-ws--v*` |
 | `CHANGELOG.md` | Las notas de cada versión, una sección `## <versión>` por entrega |
-| `README.md` y `Doc/` | La portada y la referencia de uso: `uso.md`, `equipo.md`, `hooks.md`, `capas-y-reglas.md` y `actualizar.md`. `diseno.md` guarda el porqué |
+| `README.md` y `Doc/` | La portada y la referencia de uso: `uso.md`, `equipo.md`, `hooks.md`, `capas-y-reglas.md` y `actualizar.md`. `porque.md` cuenta el porqué en corto y `diseno.md` es la especificación de cada pieza |
 | `Doc/img/` | Las imágenes del README y de las redes: el banner (`odd-ws-banner.png`, con su fuente `banner.html` y el comando para renderizarlo), el GIF del ciclo y la tarjeta, que también es la imagen social del repo |
 | `odd/` | La bitácora del proyecto: `roadmap.md`, `tasks/` (una por feature) y `estudios/` |
 | La rama `gh-pages` | La página del proyecto: un `index.html` estático, con sus fuentes y su favicon en `assets/`. Se commitea antes de empujar `main` (ver «Una entrega») |

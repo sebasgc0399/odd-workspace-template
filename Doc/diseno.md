@@ -1,6 +1,8 @@
 # Diseño de odd-workspace-template
 
 > Decisiones tomadas entre el 2026-10-22 y el 2026-10-24. El motor se extrae de un proyecto de trabajo anterior (el «proyecto de origen»). El cuaderno de diseño con la evidencia de ese proyecto vive **fuera** de este repo: aquí solo quedan las decisiones y su porqué, sin dominio de ningún empleador.
+>
+> Este documento es la especificación de cada pieza. Si buscas el porqué en corto, con los principios y cómo se calibra una regla, lee [Por qué odd-ws funciona así](porque.md).
 
 ## 1. Objetivo
 
