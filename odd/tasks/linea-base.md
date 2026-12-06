@@ -25,7 +25,7 @@ Fuera de R34 (D1): las reglas de ausencia (`ancla`, `compara="hallazgos"`), que 
 | T2 | S3 | La línea base al calibrar: fragmentos normalizados con conteo, confirmados por grupo, solo baja | delegada; verificador independiente (riesgo 1) | hecha (L12) | el commit `feat(reglas): la linea base guarda el legado confirmado por grupo al calibrar` |
 | T3 | S4 | La línea base en el hook y al terminar el turno, con los renombres | delegada (sesión headless con el MCP de Gentle Graph); verificador independiente (cambia decisiones de bloqueo) | hecha (L15) | el commit `feat(reglas): la linea base deja pasar el legado confirmado y bloquea uno mas` |
 | T4 | S5 | La deuda en el doctor | delegada; ajuste inline (L13) | hecha (L16) | el commit `feat(doctor): el item linea-base muestra la deuda confirmada por regla` |
-| T5 | S6 | Los avisos de la `0.31.0` (desde `fix/seguimientos-031`), el CHANGELOG y la versión | inline | versión commiteada; auditoría y CI pendientes (L17) | el commit `chore(release): 0.32.0` |
+| T5 | S6 | Los avisos de la `0.31.0` (desde `fix/seguimientos-031`), el CHANGELOG y la versión | inline | hecha: publicada en la `0.32.0` (L19) | el commit `chore(release): 0.32.0` |
 
 ## Log
 

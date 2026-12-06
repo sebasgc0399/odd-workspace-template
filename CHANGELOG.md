@@ -2,6 +2,23 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.33.0
+
+**La presentación: el README empieza por la idea central y por la calibración, el porqué tiene su propio documento, y una falla de git ya no borra el legado que aceptaste.**
+
+### Lo que cambia para ti
+
+- **El README empieza por lo que importa.** Primero la idea central, que una corrección se vuelve un chequeo, y después cómo decide la calibración qué puede bloquear: la regla tiene que atrapar el defecto que declara y no saltar en tu código real. La instalación, las skills y los requisitos siguen donde estaban.
+- **El porqué, en un documento corto.** [Doc/porque.md](Doc/porque.md) cuenta los principios de odd-ws y cómo se calibra una regla, sin la especificación completa.
+- **Si git no puede leer tu corpus, el legado que aceptaste ya no se pierde.** Antes, si git fallaba al calibrar (un repo roto, un git que no responde a tiempo o que no está instalado), guardar la calibración borraba los aciertos que habías aceptado como legado y decía que el corpus había cambiado. Ahora no guarda nada, sale con error y te dice que git no pudo leer el corpus: lo vuelves a correr cuando git funcione.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no cambia ninguna plantilla que el doctor siga en tu instancia.
+
+### Detalle técnico
+
+- **La presentación (I120).** El README abre con «La corrección se vuelve chequeo» y «La calibración decide qué bloquea» (el sembrado como control positivo, el corpus como negativo y, desde la `0.32.0`, el legado aceptado en la línea base); «Así se ve un bloqueo» baja a «Qué te da», y Instalación, Las skills, Junto a gentle-ai y engram y Dónde funciona no cambian. `Doc/porque.md` es nuevo: los principios D1, D2, D3 y D6 y el modelo de calibración, con la huella del módulo de la capa. `Doc/diseno.md` dice arriba que es la especificación y enlaza el porqué.
+- **La pauta de las notas.** «Cómo se escriben las notas», en `CONTRIBUTING.md`, dice para quién se escribe «Lo que cambia para ti»: alguien que usa odd-ws y no conoce sus tripas, con las palabras que ve en su pantalla. Lo que solo se entiende sabiendo cómo está hecho va a este detalle técnico, y el auditor de la versión lo revisa con esa vara.
+- **Una falla de git al leer el corpus.** `reglas._anclaje` devuelve `GitSinLeer` cuando `git status` falla o no termina en `TOPE_DE_GIT` segundos, cuando falta git, o cuando `git rev-parse` falla con un `.git` en la carpeta del corpus o encima. Si la capa tiene línea base o se pasa `--legado`, `--guardar` sale con 1 sin escribir `calibracion.json` ni `linea-base.json`. Sin `.git` encima, el corpus sigue fuera de git, como antes. Contra la `0.32.0`, con git funcionando, 22 escenarios dan lo mismo salvo `--help`.
+
 ## 0.32.0
 
 **La línea base: una regla nueva puede bloquear lo nuevo sin obligarte a arreglar lo que ya estaba, y una regla que revienta ya no calla a las demás.**
