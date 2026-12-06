@@ -2803,6 +2803,24 @@ def test_linea_base_otro_fragmento_u_otra_mayuscula_bloquean_y_cambiar_los_fines
         bloquea(w, otro, "[T-30] linea 1 en «x // MALO»: regla T-30")
 
 
+def test_linea_base_en_una_regla_que_ignora_mayusculas_una_copia_de_mas_con_otras_mayusculas_bloquea():
+    with git_aislado(), Mundo() as w:
+        ruta = con_legado(w)
+        escribir(w.web, "Core/Legado.cs", LEGADO_CS + "z // ojo\n")
+        bloquea(w, ruta, "[T-31] linea 5 en «z // ojo»: regla T-31")
+
+
+def test_linea_base_en_una_capa_con_dos_repos_el_cupo_es_solo_del_repo_del_corpus():
+    with git_aislado(), Mundo(db={"README.md": "x\n"}) as w:
+        config = json.loads((w.raiz / "workspace.config.json").read_text(encoding="utf-8"))
+        config["layers"]["web"]["repos"] = ["web", "db"]
+        escribir(w.raiz, "workspace.config.json", json.dumps(config))
+        con_legado(w)
+        otra = escribir(w.db, "Core/Legado.cs", LEGADO_CS)
+        bloquea(w, otra, "[T-30] linea 1 en «x // MALO»: regla T-30", "[T-30] linea 3 en «x // MALO»: regla T-30",
+                "[T-31] linea 4 en «z // OJO»: regla T-31")
+
+
 def test_linea_base_de_otra_calibracion_no_vale_y_la_regla_vuelve_a_no_pasar():
     with git_aislado(), Mundo() as w:
         ruta = con_legado(w)

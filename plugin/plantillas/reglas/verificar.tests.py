@@ -77,12 +77,27 @@ def test_verificar_es_determinista():
         assert hallazgos_de(texto) == hallazgos_de(texto)
 
 
+def textos_de_los_sembrados():
+    textos = []
+    for regla in getattr(M, "REGLAS", None) or ():
+        sembrado = getattr(regla, "sembrado", None)
+        for uno in sembrado if isinstance(sembrado, (list, tuple)) else [sembrado]:
+            if isinstance(uno, str) and uno.strip():
+                textos.append((uno, None))
+            elif isinstance(uno, dict) and set(uno) == {"ruta", "texto"} and isinstance(uno["texto"], str) and ruta_valida(uno["ruta"]):
+                textos.append((uno["texto"], uno["ruta"]))
+    return textos
+
+
 def test_en_la_forma_por_regla_verificar_junta_lo_de_cada_regla_en_el_orden_de_REGLAS():
     if por_regla() is None:
         return
-    for texto in MUESTRAS:
-        assert M.verificar(ctx_de(texto)) == hallazgos_de(texto), \
-            "verificar(ctx) junta lo que devuelve la función de cada regla, en el orden de REGLAS: así lo corre un plugin anterior"
+    sembrados = textos_de_los_sembrados()
+    juntos = "\n".join(texto for texto, _ in sembrados)
+    for texto, relativa in [(texto, None) for texto in MUESTRAS] + sembrados + ([(juntos, None)] if juntos else []):
+        assert M.verificar(ctx_de(texto, relativa)) == hallazgos_de(texto, relativa), \
+            f"verificar(ctx) junta lo que devuelve la función de cada regla, en el orden de REGLAS, y con {texto!r}" \
+            + (f" en {relativa}" if relativa else "") + " no da lo mismo: así lo corre un plugin anterior"
 
 
 def ruta_valida(ruta):
