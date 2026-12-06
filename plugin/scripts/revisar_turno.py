@@ -14,8 +14,8 @@ from odd_ws import capas as convencion
 from odd_ws import fallas
 from odd_ws import hosts
 from odd_ws.capacidades import FIN_TURNO
-from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, clave_foto, correr_hook, decodificar, host_de, id_valido,
-                          plazo_de, raiz_de_instancia)
+from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, clave_foto, correr_hook, host_de, id_valido, plazo_de,
+                          raiz_de_instancia)
 from odd_ws.eventos import FinTurno, InicioTurno, Permitir, Seguir
 
 EMITE = {FIN_TURNO: (Seguir,)}
@@ -202,25 +202,15 @@ def _inicio(evento, raiz, limite):
     _sacar_foto(config["raiz"], evento.sesion, evento.turno, [ruta for ruta, _ in candidatos], cabezas)
 
 
-def _del_turno(hallazgos, anterior, ruta, verificar):
-    actual = _leer(ruta)
-    if actual is None:
-        return []
-    hunks = verificar._hunks_contra(decodificar(anterior), decodificar(actual))
-    nuevas = {n for hunk in hunks for n, _ in hunk["agregadas"]}
-    propios = [h for h in hallazgos if h.get("linea") is None or h.get("linea") in nuevas]
-    return verificar.filtrar_preexistentes(propios, hunks)
-
-
 def _chequear(archivos, config, limite):
     verificar, describir = _verificar_capa(), _cierre()._describir
     bloqueos, avisos = [], []
     for ruta, anterior, viejo in archivos:
         try:
-            resultado = verificar.verificar_archivo(ruta, config, limite, aislar_la_capa=True, contra=viejo)
+            resultado = verificar.verificar_archivo(ruta, config, limite, aislar_la_capa=True, contra=viejo, antes=anterior)
             if resultado is None:
                 continue
-            hallazgos = resultado[1] if anterior is None else _del_turno(resultado[1], anterior, ruta, verificar)
+            hallazgos = resultado[1]
         except (Exception, SystemExit):
             continue
         for h in hallazgos:

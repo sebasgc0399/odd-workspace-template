@@ -2,13 +2,13 @@
 
 La plantilla trae una sola biblioteca de reglas, la de T-SQL (`odd_ws.tsql`). Para cualquier otro stack, las reglas de cada capa se escriben en la instancia, o se traen de otro repo como un [paquete de reglas](#paquetes-de-reglas).
 
-- **El módulo.** Cada capa tiene su `.claude/reglas/verificar_<capa>.py`. El bootstrap lo deja vacío: `REGLAS = ()` y `verificar(ctx)` devuelve `[]`. Su `verificar_<capa>.tests.py` valida el contrato.
-- **El contrato.** `verificar(ctx)` recibe el archivo editado (`ruta`, `texto`, `agregadas`, `hunks`, `es_nuevo`, entre otros). Devuelve una lista de hallazgos `{id, modo, severidad, linea, fragmento, mensaje}`, con `modo` en `bloqueo` o `aviso`. El detalle está en [Contrato de los módulos de capa](diseno.md#contrato-de-los-módulos-de-capa-p1), en `Doc/diseno.md`.
+- **El módulo.** Cada capa tiene su `.claude/reglas/verificar_<capa>.py`. El bootstrap lo deja vacío: `REGLAS = ()` y un `verificar(ctx)` que junta lo que devuelve la función de cada regla, así que devuelve `[]`. Su `verificar_<capa>.tests.py` valida el contrato.
+- **El contrato.** `verificar(ctx)` recibe el archivo editado (`ruta`, `texto`, `agregadas`, `hunks`, `es_nuevo`, entre otros). Devuelve una lista de hallazgos `{id, modo, severidad, linea, fragmento, mensaje}`, con `modo` en `bloqueo` o `aviso`. Cada regla puede traer su propia función, con el mismo contrato: es [la regla aislada](#la-regla-aislada). El detalle está en [Contrato de los módulos de capa](diseno.md#contrato-de-los-módulos-de-capa-p1), en `Doc/diseno.md`.
 - **Correrlas sin Claude.** `reglas.py` está en `scripts/` del plugin; su ruta queda en `plugin_root` de `workspace.local.json`.
 
   ```text
   python3 "<plugin_root>/scripts/reglas.py" --test [CAPA]
-  python3 "<plugin_root>/scripts/reglas.py" --calibrar CAPA CARPETA [--detalle] [--guardar]
+  python3 "<plugin_root>/scripts/reglas.py" --calibrar CAPA CARPETA [--detalle] [--guardar [--legado ID=GRUPO[,GRUPO...]]]
   ```
 
   `--test` corre las pruebas de las reglas. `--calibrar` pasa las reglas sobre una carpeta de código real y cuenta cuántas veces salta cada una; con `--guardar`, además escribe la calibración que deja bloquear (abajo). Las dos aceptan `--raiz <instancia>`.
@@ -25,9 +25,10 @@ Una regla empieza observando: el `modo` que pide el módulo es un techo, no una 
 
 1. el módulo pide `bloqueo` (una regla de estilo puede avisar para siempre);
 2. la regla declara su defecto sembrado: un atributo `sembrado` en su objeto de `REGLAS`, con el defecto que la regla tiene que atrapar (un texto, una ruta con su texto, la ubicación del incidente en git o una lista de ellos);
-3. la calibración guardada atrapó ese sembrado y dio 0 aciertos en bloqueo en el corpus;
+3. la calibración guardada atrapó ese sembrado y dio 0 aciertos en bloqueo en el corpus, o todos los que dio están confirmados en su [línea base](#la-línea-base);
 4. el módulo no cambió desde la calibración (para un paquete, la huella de su lock no cambió);
-5. no hay una [disputa](#las-disputas) abierta para su ID.
+5. no hay una [disputa](#las-disputas) abierta para su ID;
+6. no es un acierto confirmado en la línea base.
 
 ```python
 import types
@@ -57,16 +58,73 @@ Una regla sin `sembrado`, o un módulo sin `REGLAS`, no puede bloquear. La suite
 - Reemplaza entera la calibración de esa capa y conserva la de las otras.
 - Calibra también, con el mismo corpus, cada paquete de la capa que el hook carga. Cada uno queda aparte, bajo `paquetes.<capa>.<nombre>`, con la huella de su lock, así que la entrada de un paquete no se confunde con la de la capa. La salida muestra cada paquete tras una línea `== <capa>/<paquete>: <ruta de su verificar.py>`.
 - Una capa sin módulo propio, pero con paquetes, calibra solo sus paquetes.
-- No escribe si hubo errores (sale con 1) ni si el módulo no declara `REGLAS` (sale con 2). Un paquete que no carga, revienta o devuelve un hallazgo inválido es un error. También lo es un paquete cuya carpeta no coincide con la huella de su lock: lo copiado cambió desde que se importó, y se reimporta antes de calibrar.
+- No escribe si hubo errores (sale con 1) ni si el módulo no declara `REGLAS` (sale con 2). Un paquete que no carga, revienta o devuelve un hallazgo inválido es un error. En la [forma por regla](#la-regla-aislada), una regla que falla, en el corpus o con su sembrado, no frena a las demás: se guardan las otras, su línea dice `solo avisa: falló al calibrar y no se guardó`, el error va a stderr con su ID delante y sale con 1. También lo es un paquete cuya carpeta no coincide con la huella de su lock: lo copiado cambió desde que se importó, y se reimporta antes de calibrar.
 - Un paquete sin `REGLAS` no se calibra: lo dice, y sus reglas solo avisan.
 - Con el lock de los paquetes roto, `--guardar` sale con 2 sin escribir.
 - Un corpus vacío vale, con `archivos_del_corpus: 0`: un proyecto `propio` sin código todavía también puede bloquear.
 - Una carpeta fuera de los repos declarados queda registrada solo por su nombre, con un aviso.
+- Debajo de la línea de cada regla del módulo van sus grupos de aciertos en bloqueo, y si existe `.claude/registro/linea-base.json`, lo recalcula: ver [La línea base](#la-línea-base).
 - Sin `--guardar`, `--calibrar` no escribe nada, no corre los paquetes y su salida no cambia.
 
-**La huella.** Es el sha256 del módulo con CRLF pasado a LF, como la de los paquetes. Cualquier otro cambio en el archivo del módulo, aunque sea en otra regla, deja vieja la calibración de toda la capa. La huella no ve los archivos que el módulo importa: si una regla vive en un helper, recalibra cuando cambie. Para un paquete cuenta la huella de su lock: `actualizar` a otra etiqueta la cambia y deja vieja su calibración. El hook no relee la carpeta del paquete: una edición a mano de lo copiado la ve el doctor, no la calibración.
+**La huella.** Es el sha256 del módulo con CRLF pasado a LF, como la de los paquetes. Cualquier otro cambio en el archivo del módulo, aunque sea en otra regla, deja vieja la calibración de toda la capa, también en la forma por regla. La huella no ve los archivos que el módulo importa: si una regla vive en un helper, recalibra cuando cambie. Para un paquete cuenta la huella de su lock: `actualizar` a otra etiqueta la cambia y deja vieja su calibración. El hook no relee la carpeta del paquete: una edición a mano de lo copiado la ve el doctor, no la calibración.
 
 **Cuando no bloquea.** El hallazgo llega como aviso, con el motivo y lo que hay que correr: `disputada`, `disputas ilegibles`, `sin calibrar`, `calibración vieja`, `no pasó la calibración` o `registro de calibración roto` (un `calibracion.json` ilegible o con otra forma: ninguna regla bloquea hasta arreglarlo o borrarlo). Lo que hay que correr es un comando que se copia y se corre tal cual desde la raíz de la instancia, en Windows (cmd o PowerShell), Linux o macOS: el Python por su nombre (en Windows, `python` o, si no está en el PATH, `python3`; en Linux y macOS, `python3`; sin ninguno en el PATH, la ruta del Python que corre el hook, entre comillas), la ruta absoluta del `reglas.py` del plugin entre comillas, `--calibrar`, la capa, la carpeta entre comillas y `--guardar`. La carpeta sale de una regla de la capa que ya se calibró y, si no hay ninguna, de la ruta del primer repo de la capa; solo sin ninguna de las dos queda `<carpeta>`, para que pongas una. **Antes de correrlo, corrige los hallazgos de la regla**, como dice el aviso: la calibración recorre la carpeta tal como está, con los archivos sin commitear, así que el defecto que el hook acaba de marcar contaría como un acierto en bloqueo y la regla seguiría avisando (`solo avisa: 1 aciertos en bloqueo en el corpus`). Si ya calibraste así, el aviso pide corregir esos hallazgos, o arreglar la regla si son falsos positivos, y volver a calibrar. Un hallazgo sin `modo` válido también llega como aviso, con el motivo `modo inválido`, y uno que pide bloqueo sin un `id` de texto, con el motivo `id inválido`. Si la regla es de un paquete y le falta el `sembrado` o no pasa la calibración, el aviso dice que se arregla en el repo del paquete, con una etiqueta nueva.
+
+### La regla aislada
+
+En la forma vieja, el módulo es `REGLAS` y un solo `verificar(ctx)`: una regla que revienta calla a todas. En la forma por regla, cada regla trae su función en `verificar`, con el mismo contrato que el `verificar(ctx)` del módulo:
+
+```python
+import types
+
+
+def ej_01(ctx):
+    return [{"id": "EJ-01", "modo": "bloqueo", "severidad": "", "linea": n, "fragmento": "SELECT *", "mensaje": "sin SELECT *"}
+            for n, t in ctx["agregadas"] if "SELECT *" in t]
+
+
+REGLAS = (
+    types.SimpleNamespace(id="EJ-01", sembrado="SELECT * FROM t", verificar=ej_01),
+)
+
+
+def verificar(ctx):
+    return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]
+```
+
+- **Cuándo vale.** Cuando todas las reglas de `REGLAS` traen una función en `verificar` y ningún ID se repite. Si no, el módulo sigue en la forma vieja y corre su `verificar(ctx)`, como siempre.
+- **Una regla que revienta no calla a sus hermanas.** El hook corre cada función por separado, con su propia copia del `ctx`: lo que una regla le cambia no lo ve otra. Cada función devuelve una lista o una tupla de hallazgos suyos. Si revienta, sale con `sys.exit`, devuelve otra cosa (un generador, un texto, `None`) o un hallazgo que no es suyo (inválido, o con el ID de otra regla), se calla solo esa regla y las demás deciden igual. La falla queda anotada como la de un paquete: el triaje la muestra en `sin_chequear` y la compuerta del writer en sus errores internos. `--calibrar` acepta y rechaza lo mismo, y con `--guardar` guarda las demás.
+- **El `verificar(ctx)` del módulo** lo corre un plugin anterior, que no conoce la forma por regla; este plugin no lo llama. La plantilla lo trae armado, y la suite comprueba que junta lo de cada regla, en el orden de `REGLAS`.
+- **La calibración sigue siendo de la capa.** La huella es la del módulo, como en la forma vieja: editar una sola regla deja vieja la calibración de toda la capa, y `calibracion.json` guarda lo mismo de siempre. Que editar una regla descalibre solo esa queda pendiente (I124, en el roadmap).
+- **Los paquetes** corren como siempre: su `verificar(ctx)` entero, con la huella de su lock.
+
+### La línea base
+
+Una regla nueva casi siempre encuentra su defecto en código viejo que no se puede tocar, y con un solo acierto en bloqueo en el corpus no pasa la calibración. La línea base confirma esos aciertos, para que la regla bloquee solo lo nuevo. No es la línea base del taller (`workshop_baseline` en la config), que compara una copia sin trackear con su original en `origin/HEAD`: esta guarda los aciertos de una regla que el usuario aceptó como legado.
+
+- **Los grupos.** Con `--guardar`, debajo de la línea de cada regla del módulo, un grupo por fragmento distinto de sus aciertos en bloqueo, con su id, sus aciertos, sus archivos y cuántos ya están confirmados. Una cita larga se corta, pero el id es el del fragmento entero:
+
+  ```text
+  SQL-01 solo avisa: 15 aciertos en bloqueo en el corpus
+    grupo d4c2691c053d aciertos=12 archivos=9 confirmados=0 conteo alto (10 o más: antes de confirmarlo, propón acotar la regla): «WITH (NOLOCK)»
+    grupo 9e43d568486a aciertos=3 archivos=2 confirmados=0: «SELECT *»
+  ```
+
+  El fragmento se normaliza: los espacios y los fines de línea quedan en un espacio, y las mayúsculas cuentan, salvo que la regla traiga `ignora_mayusculas=True` en su objeto de `REGLAS`. Dos líneas cuentan lo que no entra: `sin fragmento aciertos=N`, los aciertos sin fragmento, y `sin guardar aciertos=N`, los de una ruta o un fragmento que el archivo no puede guardar (una ruta con `:` o `\`, o un nombre o un texto que no es UTF-8). Esos siguen contando como nuevos.
+- **Confirmar.** Con el sí del usuario, `--guardar --legado <ID>=<grupo>[,<grupo>…]` guarda cada grupo confirmado en `.claude/registro/linea-base.json`: por regla, la calibración a la que queda atada, el corpus (`repo`, `commit` y `ruta`), si ignora las mayúsculas y una entrada por archivo, con su ruta, el fragmento normalizado y cuántas veces aparece. Las rutas son desde la raíz de git (`git rev-parse --show-toplevel`), como las ve el hook, aunque el repo declarado sea una carpeta de un monorepo. Se confirma por grupo, nunca acierto por acierto. `/odd-ws:graduar` y `/odd-ws:cerrar` muestran los grupos y lo preguntan.
+- **Sobre lo commiteado.** La línea base guarda el commit del corpus, así que `--legado` sale con 2 si el corpus tiene cambios sin commitear en archivos de la capa (nuevos, editados o borrados) y los nombra: se commitean o se descartan, y se vuelve a correr. Sin `--legado`, `--guardar` calibra igual sobre la carpeta tal como está.
+- **Un conteo alto,** de 10 aciertos o más en un grupo, es señal de que la regla es demasiado amplia: antes de aceptar ese legado, se propone acotarla.
+- **Un conteo, no un conjunto.** Si un archivo tiene tres apariciones confirmadas, una cuarta igual es nueva.
+- **Solo baja.** Cada `--guardar` recalcula la línea base de la capa, con o sin `--legado`: un conteo baja a lo que queda en el corpus, y una entrada que deja de aparecer se borra y no vuelve sin confirmarse otra vez. Una regla que falla al calibrar conserva la suya.
+- **Sigue al último corpus.** La línea base es la del corpus de la última calibración de la capa: si el corpus es de otro repo, una carpeta más angosta deja archivos fuera o la regla cambia `ignora_mayusculas`, lo que queda fuera sale, y la salida lo cuenta en una línea: `N entradas salen porque el corpus cambió`.
+- **Atada a su calibración.** Cada regla guarda la huella de su entrada en `calibracion.json`. La línea base se escribe primero y la calibración después: si algo falla entre las dos, o si un plugin anterior recalibra y la entrada cambia (otro día, otro corpus u otros aciertos), la huella ya no coincide, esa línea base no vale y la regla vuelve a avisar. Cada `--guardar` lee la línea base justo antes de escribirla y toca solo su capa, así que no deshace lo que otro `--guardar` hizo en otra capa mientras tanto.
+- **Lo que no entra.** Las reglas de un paquete no tienen línea base. `--legado` sale con 2 sin escribir nada con un corpus fuera de los repos declarados o de git, con cambios sin commitear, una regla o un grupo que no están en este corpus, una regla que falló al calibrar o un `linea-base.json` que no se puede leer.
+- **Se lee tolerante.** Un `linea-base.json` que falta, roto o de otra versión (también con una ruta con un carácter de control) es lo mismo que no tener línea base: sin `--legado`, `--guardar` no lo toca y lo avisa. Sin `--legado` y sin el archivo, no se crea.
+- **La regla pasa con su legado confirmado.** Una regla cuyos aciertos en bloqueo del corpus están todos confirmados pasa la calibración: su línea dice `puede bloquear lo nuevo (N aciertos en bloqueo confirmados en la línea base)`. Con uno sin confirmar sigue avisando, y la línea dice cuántos faltan: `solo avisa: 1 aciertos en bloqueo sin confirmar en el corpus (3 confirmados en la línea base)`. `calibracion.json` guarda los mismos aciertos crudos que antes: un plugin anterior no lee `linea-base.json` y decide igual con el archivo o sin él.
+- **El hook y el fin del turno.** Un acierto confirmado no bloquea ni se informa: la misma regla, la misma ruta y el mismo fragmento normalizado, hasta su conteo en el archivo entero. Uno más de los confirmados bloquea, aunque el legado no se haya tocado: el hook cuenta las apariciones de la regla en todo el archivo, no solo en lo agregado. Lo mismo vale para el triaje y la compuerta del writer. Cambiar solo los espacios o los fines de línea de una línea confirmada no la vuelve nueva; cambiar sus mayúsculas, sí, salvo que la regla las ignore. El mismo fragmento en otro archivo es nuevo. Al terminar el turno, un archivo que ya estaba modificado al empezar compara el conteo de hoy con el de su foto: hace seguir solo si el turno lo subió por encima de su cupo (y de lo que ya había en la foto), y nombra las copias que agregó el turno. Mover una copia confirmada, cambiar sus espacios o volver a ponerla dentro del cupo no hace seguir.
+- **Los renombres.** Un archivo renombrado con `git mv` después del commit del corpus conserva su cupo: la ruta vieja sale de `git diff -M` desde ese commit, aunque el renombre siga sin commitear. Un archivo movido sin git (sin el renombre en el índice) cuenta entero como nuevo. Si `git diff -M` no termina a tiempo o falla, el archivo no tiene cupo y sus aciertos bloquean como sin línea base.
+- **En el doctor.** El ítem `linea-base` de `/odd-ws:doctor` muestra la deuda por regla: cuántos aciertos confirmados tiene cada una y en cuántos archivos, con «conteo alto» desde 10, porque una deuda así es señal de acotar la regla. Es informativo: sale en OK y nunca en FALTA, y sin `linea-base.json` da NO APLICA. Las reglas cuya línea base el hook no usa (de otra calibración, de otro corpus o con más confirmados que aciertos en bloqueo) salen aparte, en AVISO, con «línea base de otra calibración: recalibra»: un `--calibrar … --guardar` sin `--legado` y con el mismo corpus la vuelve a atar sin reconfirmar el legado. Un `linea-base.json` o un `calibracion.json` que no se pueden leer también son AVISO.
+- **Se commitea** con la instancia, junto a `calibracion.json`.
 
 ### Las disputas
 

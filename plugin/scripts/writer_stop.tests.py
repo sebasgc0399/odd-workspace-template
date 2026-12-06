@@ -474,6 +474,56 @@ def test_bloquea_una_vez_con_todo_junto_y_las_lineas_reales():
         assert [(n["relativa"], n["agregadas"], n["quitadas"]) for n in est["numstat"]] == [("Core/A/B.cs", 2, 1)], est["numstat"]
 
 
+STUB_POR_REGLA = '''import types
+
+
+def _con(ctx, marca, id_):
+    return [{"id": id_, "modo": "bloqueo", "severidad": "", "linea": n, "fragmento": marca, "mensaje": "regla " + id_}
+            for n, t in ctx["agregadas"] if marca in t]
+
+
+def t_20(ctx):
+    raise RuntimeError("boom")
+
+
+def t_21(ctx):
+    return _con(ctx, "DOS", "T-21")
+
+
+REGLAS = (
+    types.SimpleNamespace(id="T-20", sembrado="x = UNO;", verificar=t_20),
+    types.SimpleNamespace(id="T-21", sembrado="x = DOS;", verificar=t_21),
+)
+
+
+def verificar(ctx):
+    return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]
+'''
+STUB_MAL_FORMADO = "def verificar(ctx):\n    return [{'id': 'T-02', 'modo': 'aviso'}]\n"
+
+
+def test_la_falla_de_una_regla_de_la_forma_por_regla_queda_en_errores_internos_y_su_hermana_sigue():
+    with temporal() as base:
+        repo, archivo, inst = escenario(base, nuevo_texto="a // UNO\nb // DOS\n", modulo=STUB_POR_REGLA)
+        t = transcript(base, [("Edit", {"file_path": str(archivo)})])
+        assert correr(evento(t, resultado("ok")), inst) == SILENCIO, "sin calibrar, T-21 solo avisa"
+        est = estado_escrito(inst)
+        assert [a["id"] for a in est["avisos"]] == ["T-21"] and est["bloqueos"] == [], est
+        assert est["errores_internos"] == ["%s: .claude/reglas/verificar_web.py falló en la regla T-20 (RuntimeError: boom)" % archivo], \
+            est["errores_internos"]
+
+
+def test_un_hallazgo_mal_formado_de_la_forma_vieja_queda_en_errores_internos_sin_cambiar_la_decision():
+    with temporal() as base:
+        repo, archivo, inst = escenario(base, modulo=STUB_MAL_FORMADO)
+        t = transcript(base, [("Edit", {"file_path": str(archivo)})])
+        assert correr(evento(t, resultado("ok")), inst) == SILENCIO
+        est = estado_escrito(inst)
+        assert est["avisos"] == [] and est["bloqueos"] == [], est
+        assert est["errores_internos"] == ["%s: .claude/reglas/verificar_web.py devolvió un hallazgo mal formado" % archivo], \
+            est["errores_internos"]
+
+
 def test_un_bloqueo_sin_calibrar_no_frena_y_queda_en_los_avisos_con_el_motivo():
     with temporal() as base:
         repo, archivo, inst = escenario(base, calibrada=False)

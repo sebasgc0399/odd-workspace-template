@@ -2634,6 +2634,258 @@ def test_sin_lock_un_modulo_de_la_capa_que_revienta_sigue_subiendo_a_quien_llama
         assert M.verificar_archivo(ruta, w.config()) is None, "un lock sin paquetes de la capa es lo mismo que no tenerlo"
 
 
+STUB_POR_REGLA = '''import types
+
+
+def _con(ctx, marca, id_):
+    return [{"id": id_, "modo": "bloqueo", "severidad": "", "linea": n, "fragmento": marca, "mensaje": "regla " + id_}
+            for n, t in ctx["agregadas"] if marca in t]
+
+
+def t_20(ctx):
+    return _con(ctx, "UNO", "T-20")
+
+
+def t_21(ctx):
+    return _con(ctx, "DOS", "T-21")
+
+
+REGLAS = (
+    types.SimpleNamespace(id="T-20", sembrado="x = UNO;", verificar=t_20),
+    types.SimpleNamespace(id="T-21", sembrado="x = DOS;", verificar=t_21),
+)
+
+
+def verificar(ctx):
+    return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]
+'''
+UNO_Y_DOS = "a // UNO\nb // DOS\n"
+REVIENTA_T_20 = ('def t_20(ctx):\n', 'def t_20(ctx):\n    raise RuntimeError("boom")\n')
+
+
+def vieja(carpeta):
+    return " (aviso: calibración vieja; para que bloquee, %s)" % CORREGIR % comando(carpeta)
+
+
+def test_en_la_forma_por_regla_una_regla_que_revienta_no_calla_a_sus_hermanas():
+    capa = ".claude/reglas/verificar_web.py"
+    casos = (("revienta", REVIENTA_T_20, "%s falló en la regla T-20 (RuntimeError: boom)" % capa),
+             ("sale con sys.exit", ('def t_20(ctx):\n', 'def t_20(ctx):\n    raise SystemExit(3)\n'),
+              "%s falló en la regla T-20 (SystemExit: 3)" % capa),
+             ("devuelve un hallazgo de otra regla", ('return _con(ctx, "UNO", "T-20")', 'return _con(ctx, "UNO", "T-21")'),
+              "%s devolvió un hallazgo mal formado en la regla T-20" % capa),
+             ("devuelve None", ('return _con(ctx, "UNO", "T-20")', 'return None'),
+              "%s falló en la regla T-20 (TypeError: devolvió NoneType y no una lista ni una tupla)" % capa),
+             ("devuelve un generador", ('return _con(ctx, "UNO", "T-20")', 'return (h for h in _con(ctx, "UNO", "T-20"))'),
+              "%s falló en la regla T-20 (TypeError: devolvió generator y no una lista ni una tupla)" % capa))
+    for que, cambio, error in casos:
+        with git_aislado(), Mundo() as w:
+            w.modulo("web", STUB_POR_REGLA.replace(*cambio))
+            ruta = archivo_con_malo(w, UNO_Y_DOS)
+            errores = []
+            relativa, hallazgos = M.verificar_archivo(ruta, w.config(), errores=errores)
+            assert [h["id"] for h in hallazgos] == ["T-21"] and errores == [error], (que, hallazgos, errores)
+            lineas = contexto_de(w.correr(evento(ruta)))
+            assert lineas[1:] == ["[T-21] linea 2 en «DOS»: regla T-21" + sin_calibrar(w)], (que, lineas)
+
+
+def test_en_la_forma_por_regla_lo_que_una_regla_le_hace_a_su_ctx_no_lo_ve_otra_y_una_tupla_vale():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_POR_REGLA.replace('def t_20(ctx):\n', 'def t_20(ctx):\n    ctx["agregadas"] = []\n    ctx["hunks"] = []\n').replace(
+            'return _con(ctx, "DOS", "T-21")', 'return tuple(_con(ctx, "DOS", "T-21"))'))
+        ruta = archivo_con_malo(w, UNO_Y_DOS)
+        errores = []
+        relativa, hallazgos = M.verificar_archivo(ruta, w.config(), errores=errores)
+        assert [h["id"] for h in hallazgos] == ["T-21"] and errores == [], (hallazgos, errores)
+        lineas = contexto_de(w.correr(evento(ruta)))
+        assert lineas[1:] == ["[T-21] linea 2 en «DOS»: regla T-21" + sin_calibrar(w)], lineas
+
+
+def test_en_la_forma_por_regla_editar_una_sola_regla_deja_vieja_la_calibracion_de_toda_la_capa_como_antes():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_POR_REGLA)
+        salida = w.calibrar("web")
+        assert {"T-20 puede bloquear", "T-21 puede bloquear"} <= set(salida.splitlines()), salida
+        assert sorted(os.listdir(w.raiz / ".claude" / "registro")) == ["calibracion.json"], "el registro no suma archivos"
+        ruta = archivo_con_malo(w, UNO_Y_DOS)
+        codigo, _, err = w.correr(evento(ruta))
+        assert codigo == 2 and problemas_de(err)[1:] == ["[T-20] linea 1 en «UNO»: regla T-20", "[T-21] linea 2 en «DOS»: regla T-21"], err
+        w.modulo("web", STUB_POR_REGLA.replace('return _con(ctx, "DOS", "T-21")', 'return _con(ctx, "DOS", "T-21")[:1]'))
+        lineas = contexto_de(w.correr(evento(ruta)))
+        assert lineas[1:] == ["[T-20] linea 1 en «UNO»: regla T-20" + vieja(w.web),
+                              "[T-21] linea 2 en «DOS»: regla T-21" + vieja(w.web)], lineas
+
+
+STUB_LEGADO = '''import types
+
+
+def _con(ctx, id_, marca):
+    return [{"id": id_, "modo": "bloqueo", "severidad": "", "linea": n, "fragmento": t.strip(), "mensaje": "regla " + id_}
+            for n, t in ctx["agregadas"] if marca in t.upper()]
+
+
+def t_30(ctx):
+    return _con(ctx, "T-30", "MALO")
+
+
+def t_31(ctx):
+    return _con(ctx, "T-31", "OJO")
+
+
+REGLAS = (
+    types.SimpleNamespace(id="T-30", sembrado="x = MALO;", verificar=t_30),
+    types.SimpleNamespace(id="T-31", sembrado="x = OJO;", verificar=t_31, ignora_mayusculas=True),
+)
+
+
+def verificar(ctx):
+    return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]
+'''
+STUB_LEGADO_FORMA_VIEJA = (STUB_LEGADO.replace(", verificar=t_30", "").replace(", verificar=t_31", "")
+                           .replace("for regla in REGLAS for hallazgo in regla.verificar(ctx)", "for hallazgo in t_30(ctx) + t_31(ctx)"))
+LEGADO_CS = "x // MALO\ny\nx // MALO\nz // OJO\n"
+FECHA_FIJA = {"GIT_AUTHOR_DATE": "2026-12-01T10:00:00+00:00", "GIT_COMMITTER_DATE": "2026-12-01T10:00:00+00:00"}
+
+
+def commitear_fechado(repo, mensaje="c"):
+    git(repo, "add", "-A")
+    r = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false",
+                        "commit", "-q", "-m", mensaje], cwd=str(repo), capture_output=True, text=True, encoding="utf-8",
+                       env=dict(_entorno_sin_git(), **FECHA_FIJA))
+    assert r.returncode == 0, r.stderr
+
+
+def con_legado(w, fuente=STUB_LEGADO):
+    import reglas
+    from odd_ws import linea_base
+    w.modulo("web", fuente)
+    ruta = escribir(w.web, "Core/Legado.cs", LEGADO_CS)
+    commitear_fechado(w.web, "legado")
+    salida, error = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(salida), contextlib.redirect_stderr(error):
+        codigo = reglas.main(["--calibrar", "web", str(w.web / "Core"), "--guardar", "--raiz", str(w.raiz),
+                              "--legado", "T-30=" + linea_base.grupo("x // MALO"), "--legado", "T-31=" + linea_base.grupo("z // ojo")])
+    assert codigo == 0 and "línea base guardada en .claude/registro/linea-base.json" in salida.getvalue(), (codigo, salida.getvalue(),
+                                                                                                          error.getvalue())
+    return ruta
+
+
+def bloquea(w, ruta, *problemas):
+    codigo, out, err = w.correr(evento(ruta))
+    assert (codigo, out) == (2, ""), (codigo, out, err)
+    lineas = problemas_de(err)
+    assert re.fullmatch(r"verificar-capa: \S+ tiene %d problema\(s\): corregir y reintentar\." % len(problemas), lineas[0]), lineas
+    assert lineas[1:] == list(problemas), lineas
+
+
+def test_linea_base_un_acierto_confirmado_no_bloquea_ni_se_informa_y_uno_mas_de_los_confirmados_si():
+    for forma, fuente in (("por regla", STUB_LEGADO), ("vieja", STUB_LEGADO_FORMA_VIEJA)):
+        with git_aislado(), Mundo() as w:
+            ruta = con_legado(w, fuente)
+            escribir(w.web, "Core/Legado.cs", "x  // MALO\ny\nx // MALO\nz // OJO\n")
+            assert w.correr(evento(ruta)) == (0, "", b""), "%s: un confirmado que solo cambió sus espacios no se informa" % forma
+            escribir(w.web, "Core/Legado.cs", "x  // MALO\ny\nx // MALO\nz // OJO\nx // MALO\n")
+            bloquea(w, ruta, "[T-30] linea 5 en «x // MALO»: regla T-30")
+
+
+def test_linea_base_otro_fragmento_u_otra_mayuscula_bloquean_y_cambiar_los_fines_de_linea_no():
+    with git_aislado(), Mundo() as w:
+        ruta = con_legado(w)
+        escribir(w.web, "Core/Legado.cs", LEGADO_CS + "w // MALO\n")
+        bloquea(w, ruta, "[T-30] linea 5 en «w // MALO»: regla T-30")
+        escribir(w.web, "Core/Legado.cs", "x // malo\ny\nx // MALO\nz // ojo\n")
+        bloquea(w, ruta, "[T-30] linea 1 en «x // malo»: regla T-30")
+        escribir(w.web, "Core/Legado.cs", "x // MALO\ny\nx // MALO\nz //  Ojo\n")
+        assert w.correr(evento(ruta)) == (0, "", b""), "T-31 pide ignorar las mayúsculas"
+        escribir(w.web, "Core/Legado.cs", LEGADO_CS.replace("\n", "\r\n"))
+        assert w.correr(evento(ruta)) == (0, "", b""), "solo cambiaron los fines de línea"
+        otro = escribir(w.web, "Core/Otro.cs", "x // MALO\n")
+        bloquea(w, otro, "[T-30] linea 1 en «x // MALO»: regla T-30")
+
+
+def test_linea_base_de_otra_calibracion_no_vale_y_la_regla_vuelve_a_no_pasar():
+    with git_aislado(), Mundo() as w:
+        ruta = con_legado(w)
+        escribir(w.web, "Core/Legado.cs", LEGADO_CS + "x // MALO\n")
+        bloquea(w, ruta, "[T-30] linea 5 en «x // MALO»: regla T-30")
+        registro = w.raiz / ".claude" / "registro" / "calibracion.json"
+        datos = json.loads(registro.read_text(encoding="utf-8"))
+        datos["capas"]["web"]["T-30"]["fecha"] = "2000-01-01"
+        registro.write_text(json.dumps(datos), encoding="utf-8")
+        lineas = contexto_de(w.correr(evento(ruta)))
+        no_paso = (" (aviso: no pasó la calibración; 2 aciertos en bloqueo en el corpus: para que bloquee, corregir esos hallazgos, o "
+                   "arreglar la regla si son falsos positivos, y después correr %s)" % comando(w.web / "Core"))
+        assert lineas[1:] == ["[T-30] linea 5 en «x // MALO»: regla T-30" + no_paso], lineas
+
+
+def test_linea_base_un_archivo_renombrado_con_git_mv_conserva_su_cupo_y_uno_movido_sin_git_no():
+    with git_aislado(), Mundo() as w:
+        con_legado(w)
+        git(w.web, "mv", "Core/Legado.cs", "Core/Renombrado.cs")
+        nuevo = w.web / "Core" / "Renombrado.cs"
+        assert w.correr(evento(nuevo)) == (0, "", b""), "renombrado en el índice: se ve entero y todo es legado"
+        escribir(w.web, "Core/Renombrado.cs", LEGADO_CS + "x // MALO\n")
+        bloquea(w, nuevo, "[T-30] linea 5 en «x // MALO»: regla T-30")
+        escribir(w.web, "Core/Renombrado.cs", LEGADO_CS)
+        commitear_fechado(w.web, "renombre")
+        escribir(w.web, "Core/Renombrado.cs", "x  // MALO\ny\nx // MALO\nz // OJO\n")
+        assert w.correr(evento(nuevo)) == (0, "", b""), "renombrado y commiteado: el cupo sigue"
+    with git_aislado(), Mundo() as w:
+        con_legado(w)
+        os.rename(w.web / "Core" / "Legado.cs", w.web / "Core" / "Movido.cs")
+        bloquea(w, w.web / "Core" / "Movido.cs", "[T-30] linea 1 en «x // MALO»: regla T-30", "[T-30] linea 3 en «x // MALO»: regla T-30",
+                "[T-31] linea 4 en «z // OJO»: regla T-31")
+
+
+def test_linea_base_si_el_renombre_no_se_resuelve_a_tiempo_falla_cerrado_sin_reventar():
+    for falla in (subprocess.TimeoutExpired(["git"], M.TIMEOUT_GIT), ValueError("embedded null byte")):
+        with git_aislado(), Mundo() as w:
+            con_legado(w)
+            git(w.web, "mv", "Core/Legado.cs", "Core/Renombrado.cs")
+            original, renombres = M.subprocess.run, []
+
+            def sin_renombre(args, *a, **k):
+                if "-M" in args:
+                    renombres.append(args)
+                    raise falla
+                return original(args, *a, **k)
+
+            with subprocess_falso(sin_renombre):
+                bloquea(w, w.web / "Core" / "Renombrado.cs", "[T-30] linea 1 en «x // MALO»: regla T-30",
+                        "[T-30] linea 3 en «x // MALO»: regla T-30", "[T-31] linea 4 en «z // OJO»: regla T-31")
+            assert len(renombres) == 1, (falla, renombres)
+
+
+def test_linea_base_con_una_ruta_guardada_con_un_caracter_de_control_no_se_lee_y_el_hook_no_calla():
+    with git_aislado(), Mundo() as w:
+        con_legado(w)
+        registro = w.raiz / ".claude" / "registro" / "linea-base.json"
+        datos = json.loads(registro.read_text(encoding="utf-8"))
+        datos["capas"]["web"]["T-30"]["entradas"] = [{"ruta": "Core/Gone\u0000.cs", "fragmento": "x // MALO", "conteo": 1},
+                                                    {"ruta": "Core/Legado.cs", "fragmento": "x // MALO", "conteo": 1}]
+        registro.write_text(json.dumps(datos), encoding="utf-8")
+        otro = escribir(w.web, "Core/Otro.cs", "x // MALO\n")
+        lineas = contexto_de(w.correr(evento(otro)))
+        no_paso = (" (aviso: no pasó la calibración; 2 aciertos en bloqueo en el corpus: para que bloquee, corregir esos hallazgos, o "
+                   "arreglar la regla si son falsos positivos, y después correr %s)" % comando(w.web / "Core"))
+        assert lineas[1:] == ["[T-30] linea 1 en «x // MALO»: regla T-30" + no_paso], lineas
+        assert not (w.raiz / FALLAS).exists(), "el hook no revienta"
+
+
+def test_linea_base_un_acierto_en_un_archivo_sin_legado_no_busca_renombres():
+    with git_aislado(), Mundo() as w:
+        con_legado(w)
+        original, llamadas = M.subprocess.run, []
+
+        def anota(args, *a, **k):
+            llamadas.append(list(args))
+            return original(args, *a, **k)
+
+        with subprocess_falso(anota):
+            bloquea(w, escribir(w.web, "Core/Otro.cs", "a\nx // MALO\n"), "[T-30] linea 2 en «x // MALO»: regla T-30")
+        assert llamadas and not [a for a in llamadas if "-M" in a], llamadas
+
+
 REGLA_DE_PAQUETE = "- **%s-01** Regla del paquete %s."
 
 

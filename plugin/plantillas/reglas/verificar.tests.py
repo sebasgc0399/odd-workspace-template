@@ -26,9 +26,28 @@ def ctx_de(texto, relativa=None):
     }
 
 
-def hallazgos_de(texto, relativa=None):
-    encontrados = M.verificar(ctx_de(texto, relativa))
-    assert isinstance(encontrados, list), f"verificar(ctx) debe devolver una lista, no {type(encontrados).__name__}"
+def por_regla():
+    funciones = [(getattr(regla, "id", None), getattr(regla, "verificar", None)) for regla in getattr(M, "REGLAS", None) or ()]
+    ids = [id_ for id_, _ in funciones]
+    if not funciones or len(set(ids)) != len(ids) or not all(isinstance(id_, str) and id_ and callable(f) for id_, f in funciones):
+        return None
+    return funciones
+
+
+def hallazgos_de(texto, relativa=None, solo=None):
+    funciones = por_regla()
+    if funciones is None:
+        encontrados = M.verificar(ctx_de(texto, relativa))
+        assert isinstance(encontrados, list), f"verificar(ctx) debe devolver una lista, no {type(encontrados).__name__}"
+        return encontrados
+    encontrados = []
+    for id_, funcion in funciones:
+        if solo not in (None, id_):
+            continue
+        propios = funcion(ctx_de(texto, relativa))
+        assert isinstance(propios, (list, tuple)), f"la función de {id_} debe devolver una lista o una tupla, no {type(propios).__name__}"
+        assert all(isinstance(h, dict) and h.get("id") == id_ for h in propios), f"la función de {id_} devuelve solo hallazgos de {id_}: {propios!r}"
+        encontrados += list(propios)
     return encontrados
 
 
@@ -56,6 +75,14 @@ def test_cada_hallazgo_cumple_el_contrato():
 def test_verificar_es_determinista():
     for texto in MUESTRAS:
         assert hallazgos_de(texto) == hallazgos_de(texto)
+
+
+def test_en_la_forma_por_regla_verificar_junta_lo_de_cada_regla_en_el_orden_de_REGLAS():
+    if por_regla() is None:
+        return
+    for texto in MUESTRAS:
+        assert M.verificar(ctx_de(texto)) == hallazgos_de(texto), \
+            "verificar(ctx) junta lo que devuelve la función de cada regla, en el orden de REGLAS: así lo corre un plugin anterior"
 
 
 def ruta_valida(ruta):
@@ -95,7 +122,7 @@ def test_cada_sembrado_es_un_texto_una_ruta_con_su_texto_o_una_ubicacion_y_su_re
                 assert isinstance(sembrado, str) and sembrado.strip(), \
                     f'el sembrado de {regla.id} debe ser un texto no vacío, {{"ruta": ..., "texto": ...}}, {{"ubicacion": ...}} ' \
                     'o una lista de ellos'
-            vistos = [h.get("id") for h in hallazgos_de(sembrado, relativa)]
+            vistos = [h.get("id") for h in hallazgos_de(sembrado, relativa, regla.id)]
             assert regla.id in vistos, f"{regla.id} no atrapa su sembrado {sembrado!r}" + (f" en {relativa}" if relativa else "") \
                 + ": sin eso no puede bloquear"
 

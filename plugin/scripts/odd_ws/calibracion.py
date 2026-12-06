@@ -1,3 +1,4 @@
+import copy
 import functools
 import hashlib
 import json
@@ -43,7 +44,8 @@ DISPUTADA = "disputada"
 DISPUTAS_ILEGIBLES = "disputas ilegibles"
 
 Fuente = namedtuple("Fuente", ("capa", "huella", "sembrados", "paquete"), defaults=(None,))
-Registro = namedtuple("Registro", ("capas", "roto", "paquetes", "disputas", "disputas_ilegibles"), defaults=({}, frozenset(), False))
+Registro = namedtuple("Registro", ("capas", "roto", "paquetes", "disputas", "disputas_ilegibles", "linea_base"),
+                      defaults=({}, frozenset(), False, {}))
 Calibradas = namedtuple("Calibradas", ("capas", "paquetes"))
 
 
@@ -130,6 +132,24 @@ def que_requieren(calibradas, ayudante):
     reglas += [regla for de_la_capa in calibradas.paquetes.values() for del_paquete in de_la_capa.values()
                for regla in del_paquete.items()]
     return sorted({id_ for id_, datos in reglas if ayudante in datos.get("requiere", ())})
+
+
+def funciones_por_regla(modulo):
+    try:
+        funciones = [(getattr(regla, "id", None), getattr(regla, "verificar", None)) for regla in getattr(modulo, "REGLAS", None) or ()]
+    except FALLAS_DEL_MODULO:
+        return None
+    ids = [id_ for id_, _ in funciones]
+    if not funciones or len(set(ids)) != len(ids) or not all(isinstance(id_, str) and id_ and callable(f) for id_, f in funciones):
+        return None
+    return funciones
+
+
+def correr_regla(funcion, ctx):
+    encontrados = funcion(copy.deepcopy(ctx))
+    if not isinstance(encontrados, (list, tuple)):
+        raise TypeError("devolvió %s y no una lista ni una tupla" % type(encontrados).__name__)
+    return list(encontrados)
 
 
 def fuente_del_modulo(capa, modulo, ruta):
@@ -243,6 +263,7 @@ def disputas(raiz):
 
 
 def registro(raiz):
+    from odd_ws import linea_base
     try:
         abiertas, ilegibles = disputas(raiz), False
     except OSError:
@@ -251,7 +272,23 @@ def registro(raiz):
         guardadas = cargar(raiz)
     except RegistroRoto as error:
         return Registro({}, str(error), {}, abiertas, ilegibles)
-    return Registro(guardadas.capas, None, guardadas.paquetes, abiertas, ilegibles)
+    return Registro(guardadas.capas, None, guardadas.paquetes, abiertas, ilegibles, linea_base.cargar(raiz))
+
+
+def linea_vigente(regla, calibrada):
+    if regla is None or calibrada is None or regla["calibracion"] != huella_de_la_regla(calibrada):
+        return None
+    if any(regla["corpus"][clave] != calibrada["corpus"][clave] for clave in ("repo", "commit")):
+        return None
+    return regla if confirmados(regla) <= calibrada["aciertos_en_bloqueo"] else None
+
+
+def confirmados(regla):
+    return sum(entrada["conteo"] for entrada in regla["entradas"]) if regla else 0
+
+
+def de_la_linea_base(actual, capa, id_):
+    return linea_vigente((actual.linea_base.get(capa) or {}).get(id_), (actual.capas.get(capa) or {}).get(id_))
 
 
 def _ordenada(regla):
@@ -265,23 +302,34 @@ def _ordenadas(reglas):
     return {id_: _ordenada(reglas[id_]) for id_ in sorted(reglas)}
 
 
-def escribir(raiz, capas, de_paquetes=None):
+def serializar(capas, de_paquetes=None):
     datos = {"version": VERSION, "capas": {capa: _ordenadas(capas[capa]) for capa in sorted(capas)}}
     de_paquetes = {capa: {nombre: _ordenadas(de_la_capa[nombre]) for nombre in sorted(de_la_capa)}
                    for capa, de_la_capa in sorted((de_paquetes or {}).items()) if de_la_capa}
     if de_paquetes:
         datos["paquetes"] = de_paquetes
     validar(datos)
-    ruta = os.path.join(str(raiz), RUTA)
+    return (json.dumps(datos, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def escribir(raiz, capas, de_paquetes=None):
+    escribir_bytes(os.path.join(str(raiz), RUTA), serializar(capas, de_paquetes))
+
+
+def escribir_bytes(ruta, crudo):
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
     temporal = ruta + ".nuevo"
     try:
         with open(temporal, "wb") as f:
-            f.write((json.dumps(datos, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            f.write(crudo)
         os.replace(temporal, ruta)
     finally:
-        if os.path.lexists(temporal):
+        if os.path.lexists(temporal) and not os.path.isdir(temporal):
             os.remove(temporal)
+
+
+def huella_de_la_regla(regla):
+    return huella(json.dumps(regla, sort_keys=True, separators=(",", ":")).encode("ascii"))
 
 
 def _entre_comillas(ruta):
@@ -347,9 +395,13 @@ def _motivo(id_, fuente, actual, repos, capas):
         return _aviso(VIEJA, "para que bloquee, %s" % corregir)
     if not calibrada["atrapa_su_sembrado"]:
         return _aviso(NO_PASO, "no atrapa su sembrado: para que bloquee, arreglar la regla%s y correr %s" % (donde, comando))
-    if calibrada["aciertos_en_bloqueo"]:
-        return _aviso(NO_PASO, "%d aciertos en bloqueo en el corpus: para que bloquee, corregir esos hallazgos, o arreglar la regla%s si "
-                      "son falsos positivos, y después correr %s" % (calibrada["aciertos_en_bloqueo"], donde, comando))
+    legado = confirmados(de_la_linea_base(actual, fuente.capa, id_)) if fuente.paquete is None else 0
+    if calibrada["aciertos_en_bloqueo"] > legado:
+        cuantos = ("%d aciertos en bloqueo sin confirmar en el corpus (%d confirmados en la línea base)"
+                   % (calibrada["aciertos_en_bloqueo"] - legado, legado) if legado else
+                   "%d aciertos en bloqueo en el corpus" % calibrada["aciertos_en_bloqueo"])
+        return _aviso(NO_PASO, "%s: para que bloquee, corregir esos hallazgos, o arreglar la regla%s si son falsos positivos, y después "
+                      "correr %s" % (cuantos, donde, comando))
     return None
 
 
@@ -369,9 +421,13 @@ def modo_efectivo(hallazgo, fuente, actual, repos, capas=None):
     return propio if motivo is None else dict(propio, modo="aviso", **{CLAVE: motivo})
 
 
-def aplicar(grupos, raiz, repos, capas=None):
+def registro_de(grupos, raiz):
     pide_bloqueo = any(fuente is not None and h.get("modo") == "bloqueo" for fuente, hallazgos in grupos for h in hallazgos)
-    actual = registro(raiz) if pide_bloqueo else Registro({}, None)
+    return registro(raiz) if pide_bloqueo else Registro({}, None)
+
+
+def aplicar(grupos, raiz, repos, capas=None, actual=None):
+    actual = registro_de(grupos, raiz) if actual is None else actual
     return [modo_efectivo(h, fuente, actual, repos, capas) for fuente, hallazgos in grupos for h in hallazgos]
 
 

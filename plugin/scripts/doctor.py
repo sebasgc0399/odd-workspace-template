@@ -19,6 +19,7 @@ from odd_ws import desviaciones
 from odd_ws import entregas
 from odd_ws import fallas
 from odd_ws import hosts as registro_de_hosts
+from odd_ws import linea_base
 from odd_ws import paquetes
 from odd_ws import plantillas_instancia
 from odd_ws import raiz_del_plugin
@@ -48,6 +49,11 @@ SONDA_SCRIPTDOM = ("import sys; sys.stdout.reconfigure(encoding='utf-8'); sys.pa
                    "from odd_ws import tsql; m = tsql.estado_del_helper(); print('ok' if m is None else m)")
 AYUDA_SCRIPTDOM = ("ScriptDom corre en Windows, con Windows PowerShell y la DLL que instalan SQL Server Management Studio 22 o "
                    "Visual Studio con sus herramientas de SQL. Fuera de Windows, las reglas que lo piden no revisan nada.")
+AYUDA_LINEA_BASE_ILEGIBLE = ("Mientras no se pueda leer, es como no tener línea base, y --guardar sin --legado no lo toca. Arréglalo a mano "
+                             "(es JSON en UTF-8) o bórralo y vuelve a confirmar el legado con /odd-ws:graduar o /odd-ws:cerrar.")
+AYUDA_LINEA_BASE_OTRA = ("Esa línea base no vale hasta que recalibres su capa con reglas.py --calibrar <capa> <carpeta> --guardar, sin "
+                         "--legado: con el mismo corpus, la vuelve a atar a la calibración sin reconfirmar el legado. Después, commitea "
+                         ".claude/registro/.")
 PYTHON_MINIMO = (3, 7, 0)
 AYUDA_CREDENCIALES = "Instala Git for Windows con Git Credential Manager, o corre git config --global credential.helper manager."
 AYUDA_GENTLE = "Instala o actualiza gentle-ai (en Windows: go install github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@latest) y corre sync con Claude Code cerrado."
@@ -684,6 +690,46 @@ def chequear_scriptdom_de(ctx, raiz):
                      None, AYUDA_SCRIPTDOM)
 
 
+def chequear_linea_base(ctx):
+    raiz = raiz_de_instancia(ctx)
+    return [] if raiz is None else [chequear_linea_base_de(raiz)]
+
+
+def deuda_de(id_, capa, regla):
+    aciertos, archivos = sum(e["conteo"] for e in regla["entradas"]), len({e["ruta"] for e in regla["entradas"]})
+    alto = f", conteo alto ({linea_base.CONTEO_ALTO} o más: propón acotar la regla)" if aciertos >= linea_base.CONTEO_ALTO else ""
+    return f"{id_} ({capa}) {aciertos} acierto{'' if aciertos == 1 else 's'} en {archivos} archivo{'' if archivos == 1 else 's'}{alto}"
+
+
+def chequear_linea_base_de(raiz):
+    id = "linea-base"
+    if not os.path.lexists(os.path.join(str(raiz), linea_base.RUTA)):
+        return resultado(id, NO_APLICA, f"ninguna regla tiene línea base (no hay {linea_base.RUTA})")
+    try:
+        capas = linea_base.leer(raiz)
+    except linea_base.Ilegible as error:
+        return resultado(id, AVISO, f"{linea_base.RUTA}: {error}", None, AYUDA_LINEA_BASE_ILEGIBLE)
+    try:
+        calibradas = calibracion.cargar(raiz).capas
+    except calibracion.RegistroRoto as error:
+        return resultado(id, AVISO, f"no se sabe qué línea base vale: {calibracion.RUTA}: {error}")
+    vigentes, otras = [], []
+    for capa in sorted(capas):
+        for id_ in sorted(capas[capa]):
+            regla, actual = capas[capa][id_], (calibradas.get(capa) or {}).get(id_)
+            if calibracion.linea_vigente(regla, actual) is not None:
+                vigentes.append(deuda_de(id_, capa, regla))
+            else:
+                otras.append(f"{id_} ({capa})")
+    if not (vigentes or otras):
+        return resultado(id, OK, f"{linea_base.RUTA} no confirma ningún acierto: no hay deuda")
+    deuda = (f"deuda confirmada en {linea_base.RUTA}: {'; '.join(vigentes)}" if vigentes
+             else f"ninguna regla con deuda vigente en {linea_base.RUTA}")
+    if not otras:
+        return resultado(id, OK, deuda)
+    return resultado(id, AVISO, f"{deuda}; línea base de otra calibración: recalibra {', '.join(otras)}", None, AYUDA_LINEA_BASE_OTRA)
+
+
 def leer_texto(ruta):
     try:
         return ruta.read_text(encoding="utf-8-sig")
@@ -1057,6 +1103,7 @@ def diagnosticar(ctx):
         *chequear_writers(ctx),
         *chequear_paquetes(ctx),
         *chequear_scriptdom(ctx),
+        *chequear_linea_base(ctx),
         *chequear_agentes(ctx, versiones),
         chequear_python(ctx),
         chequear_credenciales(ctx),

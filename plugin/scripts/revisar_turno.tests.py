@@ -468,6 +468,100 @@ def test_una_linea_mala_nueva_en_un_archivo_limpio_se_mide_contra_head():
         assert nombra(texto, a) and "línea 3" in texto and "línea 2" not in texto, texto
 
 
+STUB_LEGADO = '''import types
+
+
+def t_40(ctx):
+    return [{"id": "T-40", "modo": "bloqueo", "severidad": "", "linea": n, "fragmento": t.strip(), "mensaje": "legado"}
+            for n, t in ctx["agregadas"] if "MALO" in t]
+
+
+REGLAS = (types.SimpleNamespace(id="T-40", sembrado="x MALO", verificar=t_40),)
+
+
+def verificar(ctx):
+    return t_40(ctx)
+'''
+
+
+@contextlib.contextmanager
+def fechas_fijas():
+    fijas = {"GIT_AUTHOR_DATE": "2026-12-01T10:00:00+00:00", "GIT_COMMITTER_DATE": "2026-12-01T10:00:00+00:00"}
+    previo = {clave: os.environ.get(clave) for clave in fijas}
+    os.environ.update(fijas)
+    try:
+        yield
+    finally:
+        for clave, valor in previo.items():
+            if valor is None:
+                os.environ.pop(clave, None)
+            else:
+                os.environ[clave] = valor
+
+
+def con_legado(base, texto):
+    import reglas
+    from odd_ws import linea_base
+    repo, inst = escenario(base, {"db/a.sql": texto, "README.md": "hola\n"}, modulo=STUB_LEGADO)
+    salida, error = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(salida), contextlib.redirect_stderr(error):
+        codigo = reglas.main(["--calibrar", "sql", str(repo / "db"), "--guardar", "--raiz", str(inst),
+                              "--legado", "T-40=" + linea_base.grupo("x MALO")])
+    assert codigo == 0, (codigo, salida.getvalue(), error.getvalue())
+    return repo, inst, repo / "db" / "a.sql"
+
+
+def test_al_terminar_el_turno_un_acierto_confirmado_no_hace_seguir_y_uno_mas_de_los_confirmados_si():
+    with temporal() as base, fechas_fijas():
+        repo, inst, a = con_legado(base, "x MALO\nuno\nx MALO\n")
+        assert inicio(inst) == Permitir()
+        escribir(repo, "db/a.sql", "x  MALO\nuno\nx MALO\n")
+        assert fin(inst) == Permitir(), "un confirmado que solo cambió sus espacios no hace seguir"
+        assert inicio(inst) == Permitir()
+        agregar(a, "x MALO\n")
+        texto = motivo(fin(inst))
+        assert nombra(texto, a) and "línea 4 en «x MALO»: legado" in texto and "línea 1" not in texto, texto
+
+
+def test_al_terminar_el_turno_la_copia_de_mas_del_turno_hace_seguir_aunque_el_hook_descuente_otra():
+    with temporal() as base, fechas_fijas():
+        repo, inst, a = con_legado(base, "x MALO\nuno\nx MALO\ndos\n")
+        escribir(repo, "db/a.sql", "x MALO\nuno\ndos\n")
+        git(repo, "commit", "-qam", "quita una copia del legado")
+        escribir(repo, "db/a.sql", "x MALO\nuno\ndos\ntres\nx MALO\n")
+        assert inicio(inst) == Permitir()
+        escribir(repo, "db/a.sql", "x MALO\nuno\ncuatro\nx MALO\ndos\ntres\nx MALO\n")
+        texto = motivo(fin(inst))
+        assert texto.count("[T-40]") == 1 and nombra(texto, a) and "línea 4 en «x MALO»: legado" in texto, texto
+
+
+def test_al_terminar_el_turno_la_copia_de_mas_que_git_empareja_con_el_legado_tambien_hace_seguir():
+    with temporal() as base, fechas_fijas():
+        repo, inst, a = con_legado(base, "x MALO\nuno\ndos\nx MALO\ntres\ncuatro\n")
+        escribir(repo, "db/a.sql", "x MALO\nuno\ndos\ntres\ncuatro\ncinco\nx MALO\n")
+        assert inicio(inst) == Permitir()
+        escribir(repo, "db/a.sql", "x MALO\nx MALO\ndos\ntres\ncuatro\ncinco\nx MALO\n")
+        texto = motivo(fin(inst))
+        assert texto.count("[T-40]") == 1 and nombra(texto, a) and "línea 2 en «x MALO»: legado" in texto, texto
+
+
+def test_al_terminar_el_turno_mover_un_confirmado_cambiar_sus_espacios_o_quedar_en_el_cupo_no_hace_seguir():
+    with temporal() as base, fechas_fijas():
+        repo, inst, a = con_legado(base, "x MALO\nuno\nx MALO\ndos\n")
+        escribir(repo, "db/a.sql", "x MALO\nuno\nx MALO\ndos\ntres\n")
+        for paso, texto in (("mueve una copia", "uno\nx MALO\ndos\ntres\nx MALO\n"),
+                            ("cambia sus espacios", "uno\nx  MALO\ndos\ntres\nx\tMALO\n"),
+                            ("quita una", "uno\ndos\ntres\nx\tMALO\n"),
+                            ("la vuelve a poner en otra línea, dentro del cupo", "uno\ndos\nx MALO\ntres\nx\tMALO\n")):
+            assert inicio(inst) == Permitir(), paso
+            escribir(repo, "db/a.sql", texto)
+            assert fin(inst) == Permitir(), paso
+        assert inicio(inst) == Permitir()
+        escribir(repo, "db/a.sql", "x MALO\nuno\ndos\nx MALO\ntres\nx\tMALO\n")
+        texto = motivo(fin(inst))
+        assert texto.count("[T-40]") == 1 and "línea 1 en «x MALO»: legado" in texto, texto
+
+
 def test_continuado_deja_pasar_y_borra_la_foto():
     with temporal() as base:
         repo, inst = escenario(base)

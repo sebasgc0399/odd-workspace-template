@@ -19,6 +19,7 @@ from odd_ws import enlaces
 from odd_ws import entregas
 from odd_ws import fallas
 from odd_ws import hosts
+from odd_ws import linea_base
 from odd_ws import paquetes
 from odd_ws import plantillas_instancia
 from odd_ws import porque
@@ -30,6 +31,7 @@ from odd_ws.eventos import Bloquear, Contexto, Herramienta, InicioSesion, Permit
 
 EMITE = {PRE: (Bloquear, Preguntar), POST: (Bloquear, Contexto), INICIO: (Contexto,)}
 TIMEOUT_GIT = 5
+TOPE_DE_RUTAS_DEL_RENOMBRE = 16000
 TOPE_BYTES = 2000000
 DIAS_PODA = 7
 REMOTO_HEAD = "refs/remotes/origin/HEAD"
@@ -315,12 +317,12 @@ def es_hallazgo(h):
     return isinstance(h, dict) and bool(h.get("id")) and bool(h.get("mensaje"))
 
 
-def verificar_archivo(ruta, config, limite=None, aislar_la_capa=False, contra=None, errores=None, previo=None):
+def verificar_archivo(ruta, config, limite=None, aislar_la_capa=False, contra=None, errores=None, previo=None, antes=None):
     global _LIMITE
     anterior = _LIMITE
     _LIMITE = limite
     try:
-        return _verificar_archivo(ruta, config, aislar_la_capa, contra, errores, previo)
+        return _verificar_archivo(ruta, config, aislar_la_capa, contra, errores, previo, antes)
     finally:
         _LIMITE = anterior
 
@@ -346,9 +348,23 @@ def _validos(encontrados, valido):
     return hallazgos if len(hallazgos) == len(encontrados) else None
 
 
-def _hallazgos_de_la_capa(archivo_modulo, capa, ctx):
+def _hallazgos_de_la_capa(archivo_modulo, capa, ctx, errores=None):
     modulo = cargar_por_ruta(archivo_modulo, "verificar_capa_modulo_%s" % capa)
-    return modulo, _validos(modulo.verificar(ctx), es_hallazgo)
+    funciones = calibracion.funciones_por_regla(modulo)
+    if funciones is None:
+        return modulo, _validos(modulo.verificar(ctx), es_hallazgo)
+    hallazgos = []
+    for id_, funcion in funciones:
+        try:
+            propios = _validos(calibracion.correr_regla(funcion, ctx), lambda h: es_hallazgo(h) and h["id"] == id_)
+        except (Exception, SystemExit) as exc:
+            _anotar(errores, "%s falló en la regla %s (%s: %s)" % (convencion.chequeo(capa), id_, type(exc).__name__, exc))
+            continue
+        if propios is None:
+            _anotar(errores, "%s devolvió un hallazgo mal formado en la regla %s" % (convencion.chequeo(capa), id_))
+            continue
+        hallazgos += propios
+    return modulo, hallazgos
 
 
 def _hallazgos_del_paquete(paquete, ctx, raiz, errores=None):
@@ -366,7 +382,7 @@ def _hallazgos_del_paquete(paquete, ctx, raiz, errores=None):
     return calibracion.fuente_del_paquete(paquete, modulo), hallazgos
 
 
-def _verificar_archivo(ruta, config, aislar_la_capa, contra, errores=None, previo=None):
+def _verificar_archivo(ruta, config, aislar_la_capa, contra, errores=None, previo=None, antes=None):
     info = config_loader.clasificar(ruta, config)
     if info is None:
         return None
@@ -382,7 +398,7 @@ def _verificar_archivo(ruta, config, aislar_la_capa, contra, errores=None, previ
         return None
     mal_formado = "%s devolvió un hallazgo mal formado" % convencion.chequeo(capa)
     if not de_paquetes:
-        modulo, hallazgos = _hallazgos_de_la_capa(archivo_modulo, capa, ctx)
+        modulo, hallazgos = _hallazgos_de_la_capa(archivo_modulo, capa, ctx, errores)
         if hallazgos is None:
             _anotar(errores, mal_formado)
             return None
@@ -392,7 +408,7 @@ def _verificar_archivo(ruta, config, aislar_la_capa, contra, errores=None, previ
         modulo, hallazgos = None, []
         if propio:
             try:
-                modulo, hallazgos = _hallazgos_de_la_capa(archivo_modulo, capa, ctx)
+                modulo, hallazgos = _hallazgos_de_la_capa(archivo_modulo, capa, ctx, errores)
             except (Exception, SystemExit) as exc:
                 if not aislar_la_capa:
                     raise
@@ -405,8 +421,108 @@ def _verificar_archivo(ruta, config, aislar_la_capa, contra, errores=None, previ
                 _anotar(errores, "se acabó el tiempo antes del paquete %s" % paquete.nombre)
                 break
             grupos.append(_hallazgos_del_paquete(paquete, copy.deepcopy(intacto), config["raiz"], errores))
-    hallazgos = calibracion.aplicar(grupos, config["raiz"], config["repos"], config["layers"])
-    return ctx["relativa"], filtrar_preexistentes(hallazgos, ctx["hunks"])
+    actual = calibracion.registro_de(grupos, config["raiz"])
+    de_la_capa = calibracion.aplicar(grupos[:1], config["raiz"], config["repos"], config["layers"], actual)
+    hallazgos = de_la_capa + calibracion.aplicar(grupos[1:], config["raiz"], config["repos"], config["layers"], actual)
+    hallazgos = filtrar_preexistentes(hallazgos, ctx["hunks"])
+    if antes is None:
+        return ctx["relativa"], _sin_el_legado(hallazgos, de_la_capa, actual, ctx, capa, origen, modulo)
+    hallazgos, exceso = _del_turno(hallazgos, de_la_capa, actual, ctx, capa, origen, modulo, antes)
+    return ctx["relativa"], hallazgos + calibracion.aplicar([(grupos[0][0], exceso)], config["raiz"], config["repos"], config["layers"],
+                                                            actual)
+
+
+def _con_linea_base(de_la_capa, actual, ctx, capa, repo):
+    if not actual.linea_base.get(capa) or ctx["origen"] != "repo":
+        return None
+    propios = {id(h) for h in de_la_capa}
+
+    def de_la_regla(h):
+        regla = calibracion.de_la_linea_base(actual, capa, h["id"]) if id(h) in propios else None
+        return regla if regla is not None and regla["corpus"]["repo"] == repo else None
+
+    return de_la_regla
+
+
+def _modificada(hunks):
+    modificadas = {n for hunk in hunks if hunk["quitadas"] for n, _ in hunk["agregadas"]}
+    return lambda h: not isinstance(h.get("linea"), int) or h["linea"] in modificadas
+
+
+def _sin_el_legado(hallazgos, de_la_capa, actual, ctx, capa, repo, modulo):
+    de_la_regla = _con_linea_base(de_la_capa, actual, ctx, capa, repo)
+    if de_la_regla is None:
+        return hallazgos
+    return linea_base.descontar(hallazgos, de_la_regla, _en_el_corpus(ctx), None if ctx["es_nuevo"] else _recontar(ctx, modulo),
+                                _modificada(ctx["hunks"]))
+
+
+def _del_turno(hallazgos, de_la_capa, actual, ctx, capa, repo, modulo, antes):
+    previo = decodificar(antes)
+    hunks = _hunks_contra(previo, ctx["texto"])
+    nuevas = {n for hunk in hunks for n, _ in hunk["agregadas"]}
+    de_la_regla, exceso = _con_linea_base(de_la_capa, actual, ctx, capa, repo), []
+    if de_la_regla is not None:
+        hallazgos, exceso = linea_base.exceso_del_turno(
+            hallazgos, de_la_regla, _en_el_corpus(ctx), _recontar(ctx, modulo), _recontar(dict(ctx, bytes=antes, texto=previo), modulo),
+            lambda h: h.get("linea") is None or (isinstance(h.get("linea"), int) and h["linea"] in nuevas), _modificada(hunks))
+    propios = [h for h in hallazgos if h.get("linea") is None or h.get("linea") in nuevas]
+    return filtrar_preexistentes(propios, hunks), exceso
+
+
+def _en_el_corpus(ctx):
+    vistas = {}
+
+    def ruta(regla):
+        guardadas = linea_base.rutas(regla)
+        if ctx["relativa"] in guardadas:
+            return ctx["relativa"]
+        raiz = os.path.realpath(ctx["ruta"])
+        for _ in ctx["relativa"].split("/"):
+            raiz = os.path.dirname(raiz)
+        faltan = tuple(sorted(r for r in guardadas if not os.path.lexists(os.path.join(raiz, *r.split("/")))))
+        clave = (regla["corpus"]["commit"], faltan)
+        if clave not in vistas:
+            vistas[clave] = _renombrado_desde(raiz, ctx["relativa"], *clave) if faltan and clave[0] else None
+        return vistas[clave]
+
+    return ruta
+
+
+def _renombrado_desde(raiz, relativa, commit, faltan):
+    rutas = (relativa,) + faltan
+    try:
+        r = _git(raiz, "diff", "-M", "--name-status", "-z", "--no-color", "--diff-filter=R", commit, "--",
+                 *(rutas if sum(len(ruta) + 1 for ruta in rutas) <= TOPE_DE_RUTAS_DEL_RENOMBRE else ()), literal=True)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    vieja = linea_base.renombres(r.stdout).get(relativa) if r.returncode == 0 else None
+    return vieja if vieja in faltan else None
+
+
+def _recontar(ctx, modulo):
+    vistos = {}
+
+    def recontar(id_):
+        if id_ not in vistos:
+            vistos[id_] = None if modulo is None or _sin_tiempo() else _en_el_archivo_entero(ctx, modulo, id_)
+        return vistos[id_]
+
+    return recontar
+
+
+def _en_el_archivo_entero(ctx, modulo, id_):
+    agregadas = lineas(ctx["texto"])
+    entero = dict(ctx, es_nuevo=True, agregadas=agregadas, hunks=[{"agregadas": agregadas, "quitadas": []}] if agregadas else [])
+    try:
+        funciones = dict(calibracion.funciones_por_regla(modulo) or ())
+        if funciones:
+            encontrados = calibracion.correr_regla(funciones[id_], entero) if id_ in funciones else []
+        else:
+            encontrados = list(modulo.verificar(copy.deepcopy(entero)))
+    except (Exception, SystemExit):
+        return None
+    return [h for h in encontrados if es_hallazgo(h) and h["id"] == id_ and h.get("modo") == "bloqueo"]
 
 
 def _edicion_verificable(evento):

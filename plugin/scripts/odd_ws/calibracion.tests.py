@@ -465,6 +465,61 @@ def test_una_calibracion_que_no_atrapa_su_sembrado_o_con_aciertos_en_bloqueo_no_
     assert con_avisos["modo"] == "bloqueo", "los aciertos en aviso no le quitan el bloqueo"
 
 
+def linea_base_de(calibrada, *entradas, corpus=CORPUS, id_="SQL-01"):
+    return {"sql": {id_: {"calibracion": m().huella_de_la_regla(calibrada), "corpus": dict(corpus), "ignora_mayusculas": False,
+                          "entradas": [{"ruta": ruta, "fragmento": fragmento, "conteo": n} for ruta, fragmento, n in entradas]}}}
+
+
+NO_PASO_CON_LEGADO = (" (aviso: no pasó la calibración; %d aciertos en bloqueo sin confirmar en el corpus (%d confirmados en la línea "
+                      "base): para que bloquee, corregir esos hallazgos, o arreglar la regla si son falsos positivos, y después correr %s)")
+NO_PASO_SIN_LEGADO = (" (aviso: no pasó la calibración; %d aciertos en bloqueo en el corpus: para que bloquee, corregir esos hallazgos, "
+                      "o arreglar la regla si son falsos positivos, y después correr %s)")
+
+
+def test_con_todos_sus_aciertos_en_bloqueo_confirmados_en_su_linea_base_la_regla_pasa_y_con_uno_sin_confirmar_no():
+    calibrada = entrada(aciertos=5, en_bloqueo=3)
+    capas = {"sql": {"SQL-01": calibrada}}
+    todos = linea_base_de(calibrada, ("src/sp/a.sql", "SELECT MAL", 2), ("src/sp/b.sql", "SELECT MAL", 1))
+    resultado = efectivo(hallazgo(), m().Registro(capas, None, linea_base=todos))
+    assert resultado["modo"] == "bloqueo" and m().sufijo(resultado) == "", resultado
+    falta_uno = linea_base_de(calibrada, ("src/sp/a.sql", "SELECT MAL", 2))
+    resultado = efectivo(hallazgo(), m().Registro(capas, None, linea_base=falta_uno))
+    assert resultado["modo"] == "aviso" and m().sufijo(resultado) == NO_PASO_CON_LEGADO % (1, 2, comando()), m().sufijo(resultado)
+    assert m().sufijo(efectivo(hallazgo(), registro_con(capas))) == NO_PASO_SIN_LEGADO % (3, comando()), "sin línea base, como antes"
+
+
+def test_una_linea_base_de_otra_calibracion_o_que_confirma_de_mas_no_vale_y_un_paquete_no_la_usa():
+    calibrada = entrada(aciertos=3, en_bloqueo=3)
+    capas = {"sql": {"SQL-01": calibrada}}
+    otras = {"otra calibración": linea_base_de(entrada(aciertos=3, en_bloqueo=3, fecha="2026-11-21"), ("src/sp/a.sql", "SELECT MAL", 3)),
+             "otro commit del corpus": linea_base_de(calibrada, ("src/sp/a.sql", "SELECT MAL", 3), corpus=dict(CORPUS, commit="1" * 40)),
+             "otro repo del corpus": linea_base_de(calibrada, ("src/sp/a.sql", "SELECT MAL", 3), corpus=dict(CORPUS, repo="web")),
+             "confirma más de los que hay": linea_base_de(calibrada, ("src/sp/a.sql", "SELECT MAL", 4)),
+             "de otra regla": linea_base_de(calibrada, ("src/sp/a.sql", "SELECT MAL", 3), id_="SQL-02")}
+    for que, lineas in otras.items():
+        resultado = efectivo(hallazgo(), m().Registro(capas, None, linea_base=lineas))
+        assert m().sufijo(resultado) == NO_PASO_SIN_LEGADO % (3, comando()), (que, m().sufijo(resultado))
+    del_paquete = m().Registro(capas, None, {"sql": {"alfa": {"ALF-01": calibrada}}},
+                               linea_base=linea_base_de(calibrada, ("src/sp/a.sql", "SELECT MAL", 3), id_="ALF-01"))
+    resultado = efectivo(hallazgo(id_="ALF-01"), del_paquete, fuente_de_paquete())
+    assert resultado["modo"] == "aviso" and "; 3 aciertos en bloqueo en el corpus:" in m().sufijo(resultado), "los paquetes no tienen línea base"
+
+
+def test_el_registro_lee_la_linea_base_de_la_raiz_y_una_ilegible_es_lo_mismo_que_no_tenerla():
+    from odd_ws import linea_base
+    calibrada = entrada(aciertos=1, en_bloqueo=1)
+    with temporal() as raiz:
+        m().escribir(raiz, {"sql": {"SQL-01": calibrada}})
+        assert m().registro(raiz).linea_base == {}
+        lineas = linea_base_de(calibrada, ("src/sp/a.sql", "SELECT MAL", 1))
+        linea_base.escribir(raiz, lineas)
+        actual = m().registro(raiz)
+        assert actual.linea_base == lineas and efectivo(hallazgo(), actual)["modo"] == "bloqueo", actual
+        (raiz / linea_base.RUTA).write_text("{roto", encoding="utf-8")
+        actual = m().registro(raiz)
+        assert actual.linea_base == {} and actual.roto is None and efectivo(hallazgo(), actual)["modo"] == "aviso", actual
+
+
 def test_un_aviso_pedido_queda_igual_sin_mirar_el_registro():
     h = hallazgo(modo="aviso")
     for registro in (registro_con({}), m().Registro({}, "no se puede leer")):
@@ -742,6 +797,50 @@ def test_aplicar_lleva_las_capas_de_la_config_hasta_el_comando():
     assert [h["modo"] for h in resultado] == ["aviso", "aviso"], resultado
     for h in resultado:
         assert m().sufijo(h).endswith(comando(entre_comillas(repos["db"]["path"])) + ")"), m().sufijo(h)
+
+
+def test_la_forma_por_regla_vale_solo_si_cada_regla_trae_su_funcion_y_ningun_id_se_repite():
+    def regla(id_, verificar=None):
+        return types.SimpleNamespace(id=id_, verificar=verificar) if verificar is not None else types.SimpleNamespace(id=id_)
+
+    def una(ctx):
+        return []
+
+    def otra(ctx):
+        return []
+
+    assert m().funciones_por_regla(types.SimpleNamespace(REGLAS=(regla("A-01", una), regla("A-02", otra)))) == [("A-01", una), ("A-02", otra)]
+    vieja = {
+        "sin REGLAS": types.SimpleNamespace(),
+        "REGLAS vacío": types.SimpleNamespace(REGLAS=()),
+        "una regla sin función": types.SimpleNamespace(REGLAS=(regla("A-01", una), regla("A-02"))),
+        "una función que no se llama": types.SimpleNamespace(REGLAS=(regla("A-01", una), regla("A-02", "otra"))),
+        "un id repetido": types.SimpleNamespace(REGLAS=(regla("A-01", una), regla("A-01", otra))),
+        "un id que no es texto": types.SimpleNamespace(REGLAS=(regla(1, una),)),
+        "un REGLAS que no se recorre": types.SimpleNamespace(REGLAS=5),
+    }
+    for que, modulo in vieja.items():
+        assert m().funciones_por_regla(modulo) is None, que
+
+
+def test_cada_regla_corre_con_su_propia_copia_del_ctx_y_devuelve_una_lista_o_una_tupla():
+    ctx = {"agregadas": [(1, "a DOS")], "hunks": [{"agregadas": [(1, "a DOS")], "quitadas": []}], "texto": "a DOS\n"}
+    intacto = json.loads(json.dumps(ctx))
+
+    def vacia(copia):
+        copia["agregadas"].clear()
+        copia["hunks"][0]["agregadas"] = []
+        return []
+
+    assert m().correr_regla(vacia, ctx) == [] and json.loads(json.dumps(ctx)) == intacto, ctx
+    assert m().correr_regla(lambda copia: ({"id": "X"},), ctx) == [{"id": "X"}], "una tupla vale"
+    for que, salida in (("un generador", (h for h in [])), ("un texto vacío", ""), ("None", None), ("un dict", {})):
+        try:
+            m().correr_regla(lambda copia: salida, ctx)
+        except TypeError as error:
+            assert str(error) == "devolvió %s y no una lista ni una tupla" % type(salida).__name__, (que, error)
+        else:
+            raise AssertionError("correr_regla acepta %s" % que)
 
 
 def main():

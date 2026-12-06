@@ -692,6 +692,7 @@ def test_guardar_escribe_la_calibracion_de_cada_regla_con_su_forma():
         assert out.splitlines() == ["SQL-01 archivos=1 aciertos=2", "SQL-02 archivos=0 aciertos=0", "SQL-03 archivos=1 aciertos=1",
                                     "calibracion guardada en %s" % REGISTRO,
                                     "SQL-01 solo avisa: 2 aciertos en bloqueo en el corpus",
+                                    "  grupo %s aciertos=2 archivos=1 confirmados=0: «MAL»" % grupo("MAL"),
                                     "SQL-02 solo avisa: no atrapa su sembrado",
                                     "SQL-03 solo avisa: sin sembrado"], out
         assert err.splitlines() == ["reglas: aviso, %s no esta en ningun repo declarado: el corpus queda registrado solo por "
@@ -841,6 +842,90 @@ def test_la_ayuda_documenta_guardar():
     assert codigo == 0 and "--guardar" in out and "calibracion.json" in out, (codigo, out)
 
 
+POR_REGLA = r'''import types
+
+
+def _con(ctx, marca, id_):
+    if "BOOM" + id_ in ctx["texto"]:
+        raise ValueError("explota " + id_)
+    return [{"id": id_, "modo": "bloqueo", "severidad": "", "linea": n, "fragmento": marca, "mensaje": "m"}
+            for n, t in ctx["agregadas"] if marca in t]
+
+
+def sql_01(ctx):
+    return _con(ctx, "UNO", "SQL-01")
+
+
+def sql_02(ctx):
+    return _con(ctx, "DOS", "SQL-02")
+
+
+REGLAS = (
+    types.SimpleNamespace(id="SQL-01", sembrado="UNO", verificar=sql_01),
+    types.SimpleNamespace(id="SQL-02", sembrado="DOS", verificar=sql_02),
+)
+
+
+def verificar(ctx):
+    return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]
+'''
+SIN_REPO = "reglas: aviso, %s no esta en ningun repo declarado: el corpus queda registrado solo por su nombre (db)"
+
+
+def test_guardar_en_la_forma_por_regla_escribe_el_registro_de_siempre_con_la_huella_del_modulo_y_nada_mas():
+    with temporal() as raiz:
+        instancia(raiz, modulo=POR_REGLA)
+        escribir(raiz, {"db/a.sql": "SELECT 1\n"})
+        codigo, out, err = calibrar(raiz, "--guardar")
+        assert codigo == 0 and err.splitlines() == [SIN_REPO % (Path(raiz) / "db")], (codigo, out, err)
+        assert out.splitlines() == ["SQL-01 archivos=0 aciertos=0", "SQL-02 archivos=0 aciertos=0", "calibracion guardada en %s" % REGISTRO,
+                                    "SQL-01 puede bloquear", "SQL-02 puede bloquear"], out
+        datos = registro(raiz)
+        assert M.calibracion.validar(datos) and list(datos) == ["version", "capas"] and datos["version"] == 1, datos
+        assert all(list(regla) == list(M.calibracion.CLAVES_DE_UNA_REGLA) and regla["huella"] == huella_de(POR_REGLA)
+                   for regla in datos["capas"]["sql"].values()), datos
+        assert sorted(os.listdir(Path(raiz) / ".claude" / "registro")) == ["calibracion.json"], "el registro no suma archivos"
+
+
+def test_calibrar_en_la_forma_por_regla_cada_regla_ve_su_ctx_y_un_generador_falla_como_en_el_hook():
+    with temporal() as raiz:
+        instancia(raiz, modulo=POR_REGLA.replace("def sql_01(ctx):\n", 'def sql_01(ctx):\n    ctx["agregadas"] = []\n'))
+        escribir(raiz, {"db/a.sql": "x DOS\n"})
+        assert calibrar(raiz) == (0, "SQL-01 archivos=0 aciertos=0\nSQL-02 archivos=1 aciertos=1\n", ""), \
+            "lo que sql_01 le hace a su ctx no lo ve sql_02"
+    with temporal() as raiz:
+        instancia(raiz, modulo=POR_REGLA.replace('return _con(ctx, "DOS", "SQL-02")', 'return (h for h in _con(ctx, "DOS", "SQL-02"))'))
+        escribir(raiz, {"db/a.sql": "x DOS\n"})
+        codigo, out, err = calibrar(raiz)
+        assert codigo == 1 and err.splitlines() == ["reglas: SQL-02: a.sql: TypeError: devolvió generator y no una lista ni una tupla"], \
+            (codigo, out, err)
+        codigo, out, err = calibrar(raiz, "--guardar")
+        assert codigo == 1 and out.splitlines()[-1] == "SQL-02 solo avisa: falló al calibrar y no se guardó", (codigo, out, err)
+
+
+def test_una_regla_que_revienta_al_calibrar_no_frena_a_las_demas_se_guardan_ellas_y_se_nombra_la_que_fallo():
+    casos = (("en el corpus", POR_REGLA, "reglas: SQL-02: b.sql: ValueError: explota SQL-02"),
+             ("en su sembrado", POR_REGLA.replace('sembrado="DOS"', 'sembrado="BOOMSQL-02"'),
+              "reglas: SQL-02: sembrado de SQL-02: ValueError: explota SQL-02"))
+    for que, modulo, error in casos:
+        with temporal() as raiz:
+            instancia(raiz, modulo=modulo)
+            escribir(raiz, {"db/a.sql": "SELECT 1\n", "db/b.sql": "BOOMSQL-02\n" if que == "en el corpus" else "SELECT 2\n"})
+            codigo, out, err = calibrar(raiz, "--guardar")
+            assert codigo == 1, (que, codigo, out, err)
+            assert error in err.splitlines() and "no se guarda la calibracion" not in err, (que, err)
+            assert out.splitlines()[-3:] == ["calibracion guardada en %s" % REGISTRO, "SQL-01 puede bloquear",
+                                             "SQL-02 solo avisa: falló al calibrar y no se guardó"], (que, out)
+            assert list(registro(raiz)["capas"]["sql"]) == ["SQL-01"], (que, registro(raiz))
+    with temporal() as raiz:
+        instancia(raiz, modulo=POR_REGLA)
+        escribir(raiz, {"db/b.sql": "BOOMSQL-02\n"})
+        codigo, out, err = calibrar(raiz)
+        assert codigo == 1 and out.splitlines() == ["SQL-01 archivos=0 aciertos=0", "SQL-02 archivos=0 aciertos=0"], (codigo, out, err)
+        assert err.splitlines() == ["reglas: SQL-02: b.sql: ValueError: explota SQL-02"], err
+        assert not (Path(raiz) / ".claude" / "registro").exists()
+
+
 MODULO_DE_PAQUETE = ('import types\n'
                      '\n'
                      'REGLA = types.SimpleNamespace(id="%(id)s", sembrado=%(sembrado)r)\n'
@@ -881,6 +966,7 @@ def test_guardar_calibra_tambien_los_paquetes_de_la_capa_aparte_de_la_capa():
                                     "== sql/zeta: .claude/reglas/paquetes/zeta/verificar.py", "ZET-01 archivos=1 aciertos=1", "  b.sql:2 MALO",
                                     "calibracion guardada en %s" % REGISTRO,
                                     "SQL-01 solo avisa: 2 aciertos en bloqueo en el corpus",
+                                    "  grupo %s aciertos=2 archivos=1 confirmados=0: «MAL»" % grupo("MAL"),
                                     "SQL-02 solo avisa: no atrapa su sembrado",
                                     "SQL-03 solo avisa: sin sembrado",
                                     "ALF-01 solo avisa: 1 aciertos en bloqueo en el corpus",
@@ -1567,7 +1653,7 @@ def test_los_comandos_de_reglas_py_que_da_graduar_los_acepta_su_parser():
     texto = SKILL_GRADUAR.read_text(encoding="utf-8")
     comandos = [linea.split('reglas.py"', 1)[1].split("`")[0].split() for linea in texto.split("\n") if 'reglas.py"' in linea]
     assert any("--incidente" in comando for comando in comandos), comandos
-    sustitutos = {"<repo>": "db", "<commit>": "abc1234", "<capa>": "sql", "<carpeta>": "src"}
+    sustitutos = {"<repo>": "db", "<commit>": "abc1234", "<capa>": "sql", "<carpeta>": "src", "<ID>=<grupo>": "SQL-01=3f2a9c1b0d4e"}
     for comando in comandos:
         argv = [sustitutos.get(pieza, pieza) for pieza in comando if pieza not in ("[", "]")]
         assert all(not pieza.startswith("<") for pieza in argv), comando
@@ -1918,6 +2004,418 @@ def test_la_poda_de_cerrar_corre_la_friccion_antes_de_podar_y_su_parser_la_acept
     with contextlib.redirect_stderr(io.StringIO()):
         args = M.construir_parser().parse_args(["--friccion", "tickets/T1-a"])
     assert args.friccion == ["tickets/T1-a"]
+
+
+LINEA_BASE = ".claude/registro/linea-base.json"
+LEGADO = r'''import types
+
+
+def _con(ctx, id_, marca):
+    if "BOOM" + id_ in ctx["texto"]:
+        raise ValueError("explota " + id_)
+    return [{"id": id_, "modo": "bloqueo", "severidad": "", "linea": n, "fragmento": t.strip(), "mensaje": "m"}
+            for n, t in ctx["agregadas"] if marca in t.upper()]
+
+
+def sql_01(ctx):
+    return _con(ctx, "SQL-01", "MAL")
+
+
+def sql_02(ctx):
+    return _con(ctx, "SQL-02", "OJO")
+
+
+REGLAS = (
+    types.SimpleNamespace(id="SQL-01", sembrado="SELECT MAL", verificar=sql_01),
+    types.SimpleNamespace(id="SQL-02", sembrado="x OJO", verificar=sql_02, ignora_mayusculas=True),
+)
+
+
+def verificar(ctx):
+    return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]
+'''
+
+
+def grupo(fragmento):
+    from odd_ws import linea_base
+    return linea_base.grupo(fragmento)
+
+
+@contextlib.contextmanager
+def repo_con_legado(archivos):
+    with temporal() as raiz, git_aislado(raiz):
+        repo = Path(raiz) / "equipo" / "db"
+        escribir(repo, archivos)
+        git_de_prueba(repo, "init", "-q")
+        git_de_prueba(repo, "add", "-A")
+        git_de_prueba(repo, "commit", "-q", "-m", "legado")
+        instancia_con_el_repo(raiz, repo, LEGADO)
+        yield raiz, repo, git_de_prueba(repo, "rev-parse", "HEAD")
+
+
+def calibrar_legado(raiz, repo, *extra):
+    return correr(["--calibrar", "sql", str(repo / "src" / "sp"), "--raiz", str(raiz), "--guardar", *extra])
+
+
+def linea_base(raiz):
+    return json.loads((Path(raiz) / LINEA_BASE).read_text(encoding="utf-8"))
+
+
+def entradas(raiz, id_):
+    return [(e["ruta"], e["fragmento"], e["conteo"]) for e in linea_base(raiz)["capas"]["sql"][id_]["entradas"]]
+
+
+def sin_fecha(datos):
+    return {id_: {k: v for k, v in regla.items() if k != "fecha"} for id_, regla in datos["capas"]["sql"].items()}
+
+
+def test_guardar_muestra_los_grupos_y_con_legado_guarda_la_linea_base_con_la_ruta_del_repo_y_el_commit_del_corpus():
+    archivos = {"src/sp/a.sql": "SELECT MAL\nSELECT  MAL\nSELECT PEOR MAL\nx ojo\n", "src/sp/b.sql": "SELECT MAL\r\nx OJO\r\n",
+                "src/c.sql": "SELECT MAL\n"}
+    with repo_con_legado(archivos) as (raiz, repo, cabeza):
+        g_mal, g_peor, g_ojo = grupo("SELECT MAL"), grupo("SELECT PEOR MAL"), grupo("x ojo")
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert out.splitlines() == ["SQL-01 archivos=2 aciertos=4", "SQL-02 archivos=2 aciertos=2", "calibracion guardada en %s" % REGISTRO,
+                                    "SQL-01 solo avisa: 4 aciertos en bloqueo en el corpus",
+                                    "  grupo %s aciertos=3 archivos=2 confirmados=0: «SELECT MAL»" % g_mal,
+                                    "  grupo %s aciertos=1 archivos=1 confirmados=0: «SELECT PEOR MAL»" % g_peor,
+                                    "SQL-02 solo avisa: 2 aciertos en bloqueo en el corpus",
+                                    "  grupo %s aciertos=2 archivos=2 confirmados=0: «x ojo»" % g_ojo], out
+        assert not (Path(raiz) / LINEA_BASE).exists(), "sin --legado ni línea base previa, no se crea"
+        calibrada = registro(raiz)
+        codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + g_mal, "--legado", "SQL-02=" + g_ojo)
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert out.splitlines()[2:] == ["calibracion guardada en %s" % REGISTRO, "línea base guardada en %s" % LINEA_BASE,
+                                        "SQL-01 solo avisa: 1 aciertos en bloqueo sin confirmar en el corpus (3 confirmados en la "
+                                        "línea base)",
+                                        "  grupo %s aciertos=3 archivos=2 confirmados=3: «SELECT MAL»" % g_mal,
+                                        "  grupo %s aciertos=1 archivos=1 confirmados=0: «SELECT PEOR MAL»" % g_peor,
+                                        "SQL-02 puede bloquear lo nuevo (2 aciertos en bloqueo confirmados en la línea base)",
+                                        "  grupo %s aciertos=2 archivos=2 confirmados=2: «x ojo»" % g_ojo], out
+        corpus = {"repo": "db", "commit": cabeza, "ruta": "src/sp"}
+        atada = {id_: M.calibracion.huella_de_la_regla(regla) for id_, regla in registro(raiz)["capas"]["sql"].items()}
+        assert linea_base(raiz) == {"version": 1, "rutas_relativas_a": "git-toplevel", "capas": {"sql": {
+            "SQL-01": {"calibracion": atada["SQL-01"], "corpus": corpus, "ignora_mayusculas": False,
+                       "entradas": [{"ruta": "src/sp/a.sql", "fragmento": "SELECT MAL", "conteo": 2},
+                                    {"ruta": "src/sp/b.sql", "fragmento": "SELECT MAL", "conteo": 1}]},
+            "SQL-02": {"calibracion": atada["SQL-02"], "corpus": corpus, "ignora_mayusculas": True,
+                       "entradas": [{"ruta": "src/sp/a.sql", "fragmento": "x ojo", "conteo": 1},
+                                    {"ruta": "src/sp/b.sql", "fragmento": "x ojo", "conteo": 1}]}}}}, linea_base(raiz)
+        assert sin_fecha(registro(raiz)) == sin_fecha(calibrada), "calibracion.json guarda los aciertos en bloqueo crudos, como antes"
+
+
+@contextlib.contextmanager
+def fechas_fijas():
+    fijas = {"GIT_AUTHOR_DATE": "2026-12-01T10:00:00+00:00", "GIT_COMMITTER_DATE": "2026-12-01T10:00:00+00:00"}
+    previo = {clave: os.environ.get(clave) for clave in fijas}
+    os.environ.update(fijas)
+    try:
+        yield
+    finally:
+        for clave, valor in previo.items():
+            if valor is None:
+                os.environ.pop(clave, None)
+            else:
+                os.environ[clave] = valor
+
+
+def test_con_todo_su_legado_confirmado_la_regla_puede_bloquear_lo_nuevo_y_con_parte_dice_cuantos_faltan():
+    with fechas_fijas(), repo_con_legado({"src/sp/a.sql": "SELECT MAL\nSELECT MAL\nSELECT PEOR MAL\nx ojo\n"}) as (raiz, repo, _):
+        codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"), "--legado", "SQL-02=" + grupo("x ojo"))
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        parte = "SQL-01 solo avisa: 1 aciertos en bloqueo sin confirmar en el corpus (2 confirmados en la línea base)"
+        todo = "SQL-02 puede bloquear lo nuevo (1 aciertos en bloqueo confirmados en la línea base)"
+        assert parte in out.splitlines() and todo in out.splitlines(), out
+        codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT PEOR MAL"))
+        assert codigo == 0 and "SQL-01 puede bloquear lo nuevo (3 aciertos en bloqueo confirmados en la línea base)" in out.splitlines(), out
+        assert todo in out.splitlines(), "recalibrar sin volver a confirmar conserva lo confirmado: %s" % out
+        escribir(repo, {"src/sp/a.sql": "SELECT MAL\nSELECT MAL\nSELECT PEOR MAL\nx ojo\nSELECT MAL\n"})
+        git_de_prueba(repo, "commit", "-q", "-am", "uno más")
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 0 and "SQL-01 solo avisa: 1 aciertos en bloqueo sin confirmar en el corpus (3 confirmados en la línea base)" \
+            in out.splitlines(), "uno más de los confirmados no entra solo: %s" % out
+
+
+def test_recalibrar_solo_baja_y_lo_que_deja_de_aparecer_no_vuelve_sin_confirmarse():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\nSELECT MAL\n", "src/sp/b.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        g = grupo("SELECT MAL")
+        assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + g)[0] == 0
+        assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 2), ("src/sp/b.sql", "SELECT MAL", 1)]
+        escribir(repo, {"src/sp/a.sql": "SELECT MAL\n"})
+        os.remove(repo / "src" / "sp" / "b.sql")
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 0 and "línea base guardada en %s" % LINEA_BASE in out.splitlines(), (codigo, out, err)
+        assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1)], linea_base(raiz)
+        escribir(repo, {"src/sp/a.sql": "SELECT MAL\nSELECT MAL\n", "src/sp/b.sql": "SELECT MAL\n"})
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1)], "lo borrado no vuelve sin confirmarse"
+        assert "  grupo %s aciertos=3 archivos=2 confirmados=1: «SELECT MAL»" % g in out.splitlines(), out
+        escribir(repo, {"src/sp/a.sql": "SELECT 1\n", "src/sp/b.sql": "SELECT 2\n"})
+        assert calibrar_legado(raiz, repo)[0] == 0
+        assert linea_base(raiz) == {"version": 1, "rutas_relativas_a": "git-toplevel", "capas": {}}, linea_base(raiz)
+
+
+def test_un_grupo_con_conteo_alto_se_marca_para_proponer_acotar_la_regla_antes_de_confirmarlo():
+    from odd_ws import linea_base as lb
+    alto = lb.CONTEO_ALTO
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n" * alto, "src/sp/b.sql": "SELECT PEOR MAL\n" * (alto - 1)}) as (raiz, repo, _):
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 0, (codigo, out, err)
+        assert out.splitlines()[4:6] == [
+            "  grupo %s aciertos=%d archivos=1 confirmados=0 conteo alto (%d o más: antes de confirmarlo, propón acotar la regla): "
+            "«SELECT MAL»" % (grupo("SELECT MAL"), alto, alto),
+            "  grupo %s aciertos=%d archivos=1 confirmados=0: «SELECT PEOR MAL»" % (grupo("SELECT PEOR MAL"), alto - 1)], out
+
+
+def test_un_acierto_sin_fragmento_no_tiene_grupo_y_una_regla_que_falla_al_calibrar_conserva_su_linea_base():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\nx OJO\nx ojo\n"}) as (raiz, repo, _):
+        escribir(raiz, {MODULO_RUTA: LEGADO.replace('"fragmento": t.strip()', '"fragmento": None if id_ == "SQL-02" else t.strip()')})
+        codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
+        assert codigo == 0, (codigo, out, err)
+        assert out.splitlines()[-2:] == ["SQL-02 solo avisa: 2 aciertos en bloqueo en el corpus",
+                                         "  sin fragmento aciertos=2: no entran en la línea base"], out
+        antes = linea_base(raiz)
+        escribir(repo, {"src/sp/b.sql": "BOOMSQL-01\n"})
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 1 and "SQL-01 solo avisa: falló al calibrar y no se guardó" in out.splitlines(), (codigo, out, err)
+        assert linea_base(raiz) == antes, "la regla que falla al calibrar conserva su línea base sin tocar"
+
+
+def test_una_ruta_o_un_fragmento_que_la_linea_base_no_puede_guardar_quedan_fuera_y_nada_revienta():
+    with repo_con_legado({"src/sp/ok.sql": "SELECT MAL\nSELECT MAL\n"}) as (raiz, repo, _):
+        carpeta, g = repo / "src" / "sp", grupo("SELECT MAL")
+        assert calibrar_legado(raiz, repo)[0] == 0
+        antes = registro(raiz)
+        por_regla = {"SQL-01": [("ok.sql", 1, "SELECT MAL", "bloqueo"), ("ok.sql", 2, "SELECT MAL", "bloqueo"),
+                                ("x:y.sql", 1, "SELECT MAL", "bloqueo"), ("a" + chr(92) + "b.sql", 1, "SELECT MAL", "bloqueo"),
+                                ("caf" + chr(0xdce9) + ".sql", 1, "SELECT MAL", "bloqueo"), ("ok.sql", 3, "MAL " + chr(0xdcff), "bloqueo")],
+                     "SQL-02": []}
+        guardado = M.Guardado(str(raiz), ".sql", {".sql"}, M._previas(str(raiz)), [], {"SQL-01": {g}})
+        salida, error = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(salida), contextlib.redirect_stderr(error):
+            codigo = M.guardar(str(Path(raiz) / MODULO_RUTA), "sql", str(carpeta), ["SQL-01", "SQL-02"], por_regla,
+                               [str(carpeta / "ok.sql")], [], guardado, False)
+        out, err = salida.getvalue(), error.getvalue()
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert out.splitlines()[-3:] == ["  grupo %s aciertos=2 archivos=1 confirmados=2: «SELECT MAL»" % g,
+                                         "  sin guardar aciertos=4: su ruta o su fragmento no se pueden guardar en la línea base",
+                                         "SQL-02 puede bloquear"], out
+        assert entradas(raiz, "SQL-01") == [("src/sp/ok.sql", "SELECT MAL", 2)], linea_base(raiz)
+        assert registro(raiz)["capas"]["sql"]["SQL-01"]["aciertos_en_bloqueo"] == 6 != antes["capas"]["sql"]["SQL-01"]["aciertos_en_bloqueo"]
+
+
+def test_en_posix_un_nombre_con_dos_puntos_barra_invertida_o_bytes_que_no_son_utf8_no_revienta_el_legado():
+    if os.name == "nt":
+        return
+    with repo_con_legado({"src/sp/ok.sql": "SELECT MAL\n", "src/sp/x:y.sql": "SELECT MAL\n", "src/sp/a" + chr(92) + "b.sql": "SELECT MAL\n"}) \
+            as (raiz, repo, _):
+        with open(os.path.join(os.fsencode(str(repo / "src" / "sp")), b"caf\xe9.sql"), "wb") as f:
+            f.write(b"SELECT MAL\n")
+        git_de_prueba(repo, "add", "-A")
+        git_de_prueba(repo, "commit", "-q", "-m", "nombres raros")
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 0 and "  sin guardar aciertos=3: su ruta o su fragmento no se pueden guardar en la línea base" in out.splitlines(), \
+            (codigo, out, err)
+        escribir(repo, {"src/sp/ok.sql": "SELECT MAL\nSELECT MAL\n"})
+        git_de_prueba(repo, "commit", "-qam", "otra")
+        codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
+        assert codigo == 0 and "error interno" not in err, (codigo, out, err)
+        assert entradas(raiz, "SQL-01") == [("src/sp/ok.sql", "SELECT MAL", 2)], linea_base(raiz)
+        assert registro(raiz)["capas"]["sql"]["SQL-01"]["aciertos_en_bloqueo"] == 5, registro(raiz)
+
+
+def test_en_un_monorepo_la_ruta_se_guarda_desde_la_raiz_de_git_como_la_ve_el_hook():
+    import verificar_capa
+    with temporal() as raiz, git_aislado(raiz):
+        mono = Path(raiz) / "equipo" / "mono"
+        repo = mono / "db"
+        escribir(repo, {"src/sp/a.sql": "SELECT MAL\n"})
+        git_de_prueba(mono, "init", "-q")
+        git_de_prueba(mono, "add", "-A")
+        git_de_prueba(mono, "commit", "-q", "-m", "mono")
+        instancia_con_el_repo(raiz, repo, LEGADO)
+        codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
+        assert codigo == 0, (codigo, out, err)
+        regla = linea_base(raiz)["capas"]["sql"]["SQL-01"]
+        assert regla["corpus"]["ruta"] == "db/src/sp" and entradas(raiz, "SQL-01") == [("db/src/sp/a.sql", "SELECT MAL", 1)], regla
+        assert verificar_capa._relativa_en_git(str(repo / "src" / "sp" / "a.sql"), str(mono)) == "db/src/sp/a.sql"
+        git_de_prueba(mono, "cat-file", "-e", "%s:db/src/sp/a.sql" % regla["corpus"]["commit"])
+        assert registro(raiz)["capas"]["sql"]["SQL-01"]["corpus"]["ruta"] == "src/sp", "calibracion.json no cambia de anclaje"
+
+
+def test_la_linea_base_queda_atada_a_su_calibracion_y_se_escribe_antes_que_ella():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\nSELECT MAL\n"}) as (raiz, repo, _):
+        assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        huella = M.calibracion.huella_de_la_regla
+        assert linea_base(raiz)["capas"]["sql"]["SQL-01"]["calibracion"] == huella(registro(raiz)["capas"]["sql"]["SQL-01"])
+        escribir(repo, {"src/sp/a.sql": "SELECT MAL\n"})
+        calibracion_antes = (Path(raiz) / REGISTRO).read_bytes()
+        (Path(raiz) / (REGISTRO + ".nuevo")).mkdir()
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 1 and "no se pudo escribir" in err and (Path(raiz) / REGISTRO).read_bytes() == calibracion_antes, (codigo, out, err)
+        assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1)], "la línea base va primero"
+        assert linea_base(raiz)["capas"]["sql"]["SQL-01"]["calibracion"] != huella(registro(raiz)["capas"]["sql"]["SQL-01"]), \
+            "queda atada a una calibración que no existe, así que no vale"
+        (Path(raiz) / (REGISTRO + ".nuevo")).rmdir()
+        (Path(raiz) / (LINEA_BASE + ".nuevo")).mkdir()
+        base_antes = (Path(raiz) / LINEA_BASE).read_bytes()
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 1 and (Path(raiz) / REGISTRO).read_bytes() == calibracion_antes, (codigo, out, err)
+        assert (Path(raiz) / LINEA_BASE).read_bytes() == base_antes, "si falla la línea base, no se escribe nada"
+        (Path(raiz) / (LINEA_BASE + ".nuevo")).rmdir()
+        assert calibrar_legado(raiz, repo)[0] == 0
+        assert linea_base(raiz)["capas"]["sql"]["SQL-01"]["calibracion"] == huella(registro(raiz)["capas"]["sql"]["SQL-01"])
+
+
+PISA_LA_OTRA_CAPA = r"""
+
+
+def precalcular(ctxs):
+    import json
+    from pathlib import Path
+    ruta = Path(__file__).resolve().parent.parent / "registro" / "linea-base.json"
+    datos = json.loads(ruta.read_text(encoding="utf-8"))
+    datos["capas"].pop("docs")
+    ruta.write_text(json.dumps(datos), encoding="utf-8")
+"""
+
+
+def test_se_lee_tarde_y_solo_se_toca_la_propia_capa():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n", "doc/a.md": "SELECT MAL\nSELECT MAL\n"}) as (raiz, repo, _):
+        escribir(raiz, {"workspace.config.json": json.dumps({"schema_version": 1, "repos": {"db": {}}, "layers": {
+            "sql": {"extensions": [".sql"], "repos": ["db"]}, "docs": {"extensions": [".md"], "repos": ["db"]}}}),
+            ".claude/reglas/verificar_docs.py": LEGADO})
+        legado = ("--legado", "SQL-01=" + grupo("SELECT MAL"))
+        assert calibrar_legado(raiz, repo, *legado)[0] == 0
+        assert correr(["--calibrar", "docs", str(repo / "doc"), "--raiz", str(raiz), "--guardar", *legado])[0] == 0
+        assert sorted(linea_base(raiz)["capas"]) == ["docs", "sql"]
+        escribir(raiz, {MODULO_RUTA: LEGADO + PISA_LA_OTRA_CAPA})
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 0, (codigo, out, err)
+        assert sorted(linea_base(raiz)["capas"]) == ["sql"], "lo que otro --guardar quitó durante esta corrida no vuelve"
+
+
+def test_un_fragmento_con_un_sustituto_suelto_no_revienta_guardar():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\nx OJO\n"}) as (raiz, repo, _):
+        escribir(raiz, {MODULO_RUTA: LEGADO.replace('"fragmento": t.strip()',
+                                                    '"fragmento": t.strip() + (chr(0xdcff) if id_ == "SQL-02" else "")')})
+        for extra in ((), ("--legado", "SQL-01=" + grupo("SELECT MAL"))):
+            codigo, out, err = calibrar_legado(raiz, repo, *extra)
+            assert codigo == 0 and err == "", (extra, codigo, out, err)
+            assert out.splitlines()[-2:] == ["SQL-02 solo avisa: 1 aciertos en bloqueo en el corpus",
+                                             "  sin guardar aciertos=1: su ruta o su fragmento no se pueden guardar en la línea base"], out
+        assert sorted(linea_base(raiz)["capas"]["sql"]) == ["SQL-01"], linea_base(raiz)
+
+
+def test_lo_que_sale_porque_el_corpus_cambio_se_cuenta_en_una_linea():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n", "src/sp/sub/b.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        sub = ["--calibrar", "sql", str(repo / "src" / "sp" / "sub"), "--raiz", str(raiz), "--guardar"]
+        codigo, out, err = correr(sub)
+        assert codigo == 0 and "1 entradas salen porque el corpus cambió" in out.splitlines(), (codigo, out, err)
+        assert entradas(raiz, "SQL-01") == [("src/sp/sub/b.sql", "SELECT MAL", 1)], linea_base(raiz)
+        codigo, out, err = correr(sub)
+        assert codigo == 0 and "salen porque" not in out, "con el mismo corpus, nada sale por eso"
+        escribir(raiz, {MODULO_RUTA: LEGADO.replace('verificar=sql_01)', 'verificar=sql_01, ignora_mayusculas=True)')})
+        codigo, out, err = correr(sub)
+        assert codigo == 0 and "1 entradas salen porque el corpus cambió" in out.splitlines() and linea_base(raiz)["capas"] == {}, \
+            (codigo, out, linea_base(raiz))
+
+
+def test_la_cita_del_grupo_se_corta_y_guardado_no_trae_valores_por_defecto():
+    from verificar_capa import LARGO_DE_LA_CITA
+    largo = "SELECT MAL " + "x" * 2 * LARGO_DE_LA_CITA
+    with repo_con_legado({"src/sp/a.sql": largo + "\n"}) as (raiz, repo, _):
+        codigo, out, err = calibrar_legado(raiz, repo)
+        linea = [l for l in out.splitlines() if l.startswith("  grupo ")][0]
+        cita = linea.split(": «", 1)[1]
+        assert cita == largo[:LARGO_DE_LA_CITA - 1] + "…»" and grupo(largo) in linea, linea
+    assert M.Guardado._field_defaults == {}, "sin valores por defecto, quien construya un Guardado decide cada campo"
+
+
+def test_el_legado_se_confirma_solo_sobre_el_corpus_commiteado():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        legado = ("--legado", "SQL-01=" + grupo("SELECT MAL"))
+        escribir(repo, {"src/sp/a.sql": "SELECT MAL\nSELECT MAL\n", "src/sp/nuevo.sql": "SELECT MAL\n", "src/sp/notas.txt": "x\n"})
+        codigo, out, err = calibrar_legado(raiz, repo, *legado)
+        assert codigo == 2 and "cambios sin commitear" in err and "src/sp/a.sql" in err and "src/sp/nuevo.sql" in err, (codigo, out, err)
+        assert "notas.txt" not in err and not (Path(raiz) / ".claude" / "registro").exists(), err
+        assert calibrar_legado(raiz, repo)[0] == 0, "sin --legado, calibra igual"
+        git_de_prueba(repo, "add", "--", "src/sp/a.sql", "src/sp/nuevo.sql")
+        git_de_prueba(repo, "commit", "-q", "-m", "legado commiteado")
+        codigo, out, err = calibrar_legado(raiz, repo, *legado)
+        assert codigo == 0, "un archivo de otra extensión sin commitear no cuenta: %r" % ((codigo, out, err),)
+        assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 2), ("src/sp/nuevo.sql", "SELECT MAL", 1)]
+
+
+def test_legado_mal_pedido_sale_con_2_sin_escribir_nada():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\nBOOMSQL-02\n"}) as (raiz, repo, _):
+        g = grupo("SELECT MAL")
+        base = ["--calibrar", "sql", str(repo / "src" / "sp"), "--raiz", str(raiz)]
+        de_uso = ((["--legado", "SQL-01=" + g], "--legado solo va con --guardar"),
+                  (["--guardar", "--legado", "SQL-01"], "--legado"),
+                  (["--guardar", "--legado", "SQL-01=xyz"], "--legado"),
+                  (["--guardar", "--legado", "=" + g], "--legado"),
+                  (["--guardar", "--legado", "SQL-01=%s," % g], "--legado"))
+        for extra, mensaje in de_uso:
+            codigo, out, err = correr(base + extra)
+            assert codigo == 2 and out == "" and mensaje in err, (extra, codigo, out, err)
+        malos = (("SQL-09=" + g, "SQL-09 no es una regla de REGLAS de la capa sql"),
+                 ("SQL-01=" + "0" * 12, "SQL-01 no tiene el grupo 000000000000 en este corpus"),
+                 ("SQL-02=" + g, "SQL-02 falló al calibrar"))
+        for legado, mensaje in malos:
+            codigo, out, err = calibrar_legado(raiz, repo, "--legado", legado)
+            assert codigo == 2 and mensaje in err and "no se guarda" in err, (legado, codigo, out, err)
+            assert not (Path(raiz) / ".claude" / "registro").exists(), legado
+    with temporal() as raiz:
+        instancia(raiz, modulo=LEGADO)
+        escribir(raiz, {"db/a.sql": "SELECT MAL\n"})
+        codigo, out, err = calibrar(raiz, "--guardar", "--legado", "SQL-01=" + grupo("SELECT MAL"))
+        assert codigo == 2 and "la línea base guarda rutas relativas al repo" in err and not (Path(raiz) / ".claude" / "registro").exists(), (codigo, out, err)
+
+
+def test_una_linea_base_ilegible_no_se_toca_y_confirmar_sobre_ella_es_un_error_de_entorno():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        escribir(raiz, {LINEA_BASE: '{"version": 2, "capas": {}}'})
+        codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
+        assert codigo == 2 and out == "" and LINEA_BASE in err and not (Path(raiz) / REGISTRO).exists(), (codigo, out, err)
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 0 and (Path(raiz) / REGISTRO).exists() and "línea base guardada" not in out, (codigo, out, err)
+        assert err.splitlines() == ["reglas: aviso, %s no se puede leer (version 2 no es la que entiende este plugin (1)): no se toca, "
+                                    "y no hay línea base hasta arreglarlo o borrarlo" % LINEA_BASE], err
+        assert (Path(raiz) / LINEA_BASE).read_text(encoding="utf-8") == '{"version": 2, "capas": {}}'
+
+
+def test_las_reglas_de_un_paquete_no_tienen_linea_base():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MALO\n"}) as (raiz, repo, _):
+        paquete_con_reglas(raiz, "alfa", "sql", "ALF")
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 0 and out.splitlines()[-1] == "ALF-01 solo avisa: 1 aciertos en bloqueo en el corpus", (codigo, out, err)
+        assert "«MALO»" not in out, out
+        codigo, out, err = calibrar_legado(raiz, repo, "--legado", "ALF-01=" + grupo("MALO"))
+        assert codigo == 2 and "ALF-01 es de un paquete" in err and not (Path(raiz) / LINEA_BASE).exists(), (codigo, out, err)
+
+
+def test_con_su_legado_confirmado_la_regla_pasa_la_calibracion_y_sin_la_linea_base_vuelve_a_no_pasar():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        ruta = str(Path(raiz) / MODULO_RUTA)
+        fuente = M.calibracion.fuente_del_modulo("sql", M.cargar_por_ruta(ruta, "reglas_linea_base_prueba"), ruta)
+        hallazgo = {"id": "SQL-01", "modo": "bloqueo", "severidad": "", "linea": 1, "fragmento": "SELECT MAL", "mensaje": "m"}
+        assert M.calibracion.aplicar([(fuente, [hallazgo])], raiz, {}) == [hallazgo], "todo su legado está confirmado: la regla pasa"
+        os.remove(Path(raiz) / LINEA_BASE)
+        sin = M.calibracion.aplicar([(fuente, [hallazgo])], raiz, {})
+        assert sin[0]["modo"] == "aviso" and sin[0]["aviso_por"]["motivo"] == "no pasó la calibración", sin
+
+
+def test_la_ayuda_documenta_legado():
+    from odd_ws import linea_base as lb
+    [accion] = [a for a in M.construir_parser()._actions if "--legado" in a.option_strings]
+    assert lb.RUTA in accion.help and "solo baja" in accion.help.lower() and str(lb.CONTEO_ALTO) in accion.help, accion.help
+    assert "Por ahora" not in accion.help and "bloquean uno mas" in accion.help and "git mv" in accion.help, accion.help
+    [guardar] = [a for a in M.construir_parser()._actions if "--guardar" in a.option_strings]
+    assert "grupo" in guardar.help and lb.RUTA in guardar.help, guardar.help
 
 
 def main():

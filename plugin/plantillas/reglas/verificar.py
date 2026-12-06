@@ -2,4 +2,4 @@ REGLAS = ()
 
 
 def verificar(ctx):
-    return []
+    return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]
