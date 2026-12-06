@@ -2323,6 +2323,70 @@ def test_lo_que_sale_porque_el_corpus_cambio_se_cuenta_en_una_linea():
             (codigo, out, linea_base(raiz))
 
 
+def test_si_git_no_puede_leer_el_corpus_guardar_no_toca_la_linea_base_ni_la_calibracion():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        legado = ("--legado", "SQL-01=" + grupo("SELECT MAL"))
+        assert calibrar_legado(raiz, repo, *legado)[0] == 0
+        registro = Path(raiz) / ".claude" / "registro"
+        antes = {p.name: p.read_bytes() for p in registro.iterdir()}
+        (repo / ".git" / "index").write_bytes(b"no es un indice")
+        for extra in ((), legado):
+            codigo, out, err = calibrar_legado(raiz, repo, *extra)
+            assert codigo == 1 and "salen porque" not in out, (extra, codigo, out, err)
+            assert "git no pudo leer el estado del corpus" in err, (extra, err)
+            assert {p.name: p.read_bytes() for p in registro.iterdir()} == antes, extra
+
+
+def test_un_git_que_no_termina_que_falta_o_con_el_repo_roto_tampoco_borra_la_linea_base():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        registro = Path(raiz) / ".claude" / "registro"
+        antes = {p.name: p.read_bytes() for p in registro.iterdir()}
+        original = M._git_del_corpus
+
+        def sin_terminar(real, *args):
+            if args[0] == "status":
+                raise subprocess.TimeoutExpired(["git"], M.TOPE_DE_GIT)
+            return original(real, *args)
+
+        def sin_git(real, *args):
+            raise FileNotFoundError(2, "no se encuentra git")
+
+        for falsa, motivo in ((sin_terminar, "(no terminó en %d s)" % M.TOPE_DE_GIT), (sin_git, "(FileNotFoundError: ")):
+            M._git_del_corpus = falsa
+            try:
+                codigo, out, err = calibrar_legado(raiz, repo)
+            finally:
+                M._git_del_corpus = original
+            assert codigo == 1 and "git no pudo leer el estado del corpus " + motivo in err, (motivo, codigo, out, err)
+            assert {p.name: p.read_bytes() for p in registro.iterdir()} == antes, motivo
+        (repo / ".git" / "HEAD").write_bytes(b"no es una referencia\n")
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 1 and "git no pudo leer el estado del corpus (" in err, (codigo, out, err)
+        assert {p.name: p.read_bytes() for p in registro.iterdir()} == antes
+
+
+def test_una_falla_de_git_no_frena_guardar_en_una_capa_sin_linea_base_ni_toca_la_de_otra():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n", "doc/a.md": "SELECT MAL\n"}) as (raiz, repo, _):
+        escribir(raiz, {"workspace.config.json": json.dumps({"schema_version": 1, "repos": {"db": {}}, "layers": {
+            "sql": {"extensions": [".sql"], "repos": ["db"]}, "docs": {"extensions": [".md"], "repos": ["db"]}}}),
+            ".claude/reglas/verificar_docs.py": LEGADO})
+        assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        antes = linea_base(raiz)
+        (repo / ".git" / "index").write_bytes(b"no es un indice")
+        codigo, out, err = correr(["--calibrar", "docs", str(repo / "doc"), "--raiz", str(raiz), "--guardar"])
+        assert codigo == 0 and "calibracion guardada en" in out, (codigo, out, err)
+        assert linea_base(raiz) == antes
+
+
+def test_sin_linea_base_una_falla_de_git_en_el_corpus_no_frena_guardar():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        (repo / ".git" / "index").write_bytes(b"no es un indice")
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 0 and "calibracion guardada en" in out, (codigo, out, err)
+        assert not (Path(raiz) / LINEA_BASE).exists()
+
+
 def test_la_cita_del_grupo_se_corta_y_guardado_no_trae_valores_por_defecto():
     from verificar_capa import LARGO_DE_LA_CITA
     largo = "SELECT MAL " + "x" * 2 * LARGO_DE_LA_CITA

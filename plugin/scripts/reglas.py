@@ -34,6 +34,7 @@ FALLAS_DE_UN_PAQUETE = (Exception, SystemExit)
 Guardado = namedtuple("Guardado", ("raiz", "extension", "extensiones", "previas", "paquetes", "legado"))
 Leida = namedtuple("Leida", ("capas", "existe", "motivo"))
 Anclaje = namedtuple("Anclaje", ("prefijo", "sucios"))
+GitSinLeer = namedtuple("GitSinLeer", ("motivo",))
 Nueva = namedtuple("Nueva", ("capas", "capa", "salen", "aviso"))
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 ARRANQUE_DE_UNA_SUITE = ("import runpy, sys\n"
@@ -350,17 +351,28 @@ def _git_del_corpus(real, *args):
     return subprocess.run(["git", "-C", real, *args], capture_output=True, timeout=TOPE_DE_GIT, env=entorno_git())
 
 
+def _sin_leer(respuesta, comando):
+    escritas = [linea.strip() for linea in respuesta.stderr.decode("utf-8", errors="replace").splitlines() if linea.strip()]
+    return GitSinLeer(escritas[-1] if escritas else "git %s salió con %d" % (comando, respuesta.returncode))
+
+
 def _anclaje(carpeta, extensiones):
     real = os.path.realpath(carpeta)
     try:
         r = _git_del_corpus(real, "rev-parse", "--show-toplevel")
         if r.returncode != 0:
-            return None
+            return _sin_leer(r, "rev-parse") if any(os.path.lexists(p / ".git") for p in (Path(real), *Path(real).parents)) else None
         prefijo = os.path.relpath(real, os.path.realpath(r.stdout.decode("utf-8", errors="replace").strip())).replace("\\", "/")
         s = _git_del_corpus(real, "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames", "--", ".")
-    except (OSError, subprocess.SubprocessError, ValueError):
+    except subprocess.TimeoutExpired:
+        return GitSinLeer("no terminó en %d s" % TOPE_DE_GIT)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return GitSinLeer("%s: %s" % (type(exc).__name__, exc))
+    except ValueError:
         return None
-    if s.returncode != 0 or prefijo == ".." or prefijo.startswith("../") or not linea_base.ruta_guardable(prefijo):
+    if s.returncode != 0:
+        return _sin_leer(s, "status")
+    if prefijo == ".." or prefijo.startswith("../") or not linea_base.ruta_guardable(prefijo):
         return None
     sucios = [ruta for ruta in (registro[3:].decode("utf-8", errors="surrogateescape") for registro in s.stdout.split(b"\0"))
               if ruta and os.path.splitext(ruta)[1].lower() in extensiones and not set(ruta.split("/")) & set(IGNORADAS)]
@@ -476,6 +488,12 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
     corpus, del_modulo = comun["corpus"], ids if ruta_modulo is not None else []
     leida = _leer_linea_base(guardado.raiz)
     anclaje = _anclaje(carpeta, guardado.extensiones) if corpus["repo"] is not None and (guardado.legado or leida.existe) else None
+    if isinstance(anclaje, GitSinLeer):
+        if guardado.legado or leida.capas.get(capa):
+            print("reglas: git no pudo leer el estado del corpus (%s): la línea base de la capa %s depende de él, así que no se "
+                  "guarda nada; vuelve a correr cuando git funcione en %s" % (anclaje.motivo, capa, carpeta), file=sys.stderr)
+            return 1
+        anclaje = None
     conteos = _conteos(del_modulo, por_regla, anclaje.prefijo if anclaje is not None else ".", ignoran)
     invalido = _legado_invalido(guardado.legado, capa, del_modulo, caidas, corpus, anclaje, leida, conteos,
                                 {id_ for calibrada in calibradas if calibrada[0] is not None for id_ in calibrada[2]})
@@ -862,7 +880,8 @@ def construir_parser():
                    "mayusculas, si la regla trae ignora_mayusculas=True), con su id, sus aciertos, sus archivos, cuantos ya "
                    "confirmo --legado y, con %d o mas, la marca de conteo alto; aparte, los aciertos sin fragmento y los de una "
                    "ruta o un fragmento que no se pueden guardar. Si %s existe, lo recalcula aunque no se pase --legado: solo "
-                   "baja, y sigue al corpus de esta calibracion"
+                   "baja, y sigue al corpus de esta calibracion; si git no puede leer el estado del corpus y la capa tiene linea "
+                   "base o se pasa --legado, no escribe nada y sale con 1"
                    % (calibracion.RUTA, paquetes.LOCK, calibracion.DISPUTAS, linea_base.CONTEO_ALTO, linea_base.RUTA))
     p.add_argument("--legado", action="append", metavar="ID=GRUPO[,GRUPO...]",
                    help="con --guardar: confirma como legado esos grupos de la regla ID del modulo de la capa, con el id que da "
@@ -873,7 +892,8 @@ def construir_parser():
                    "aciertos o mas sugiere una regla demasiado amplia: antes de confirmarlo, se propone acotarla. Necesita un corpus "
                    "commiteado dentro de un repo declarado y de git, y las reglas de un paquete no tienen linea base. Cambios sin "
                    "commitear en el corpus, una regla o un grupo que no estan en este corpus, una regla que fallo o un %s ilegible "
-                   "salen con 2 sin escribir nada. Una regla con todos sus aciertos en bloqueo del corpus confirmados puede bloquear "
+                   "salen con 2 sin escribir nada, y un git que no puede leer el estado del corpus (un indice roto, un plazo "
+                   "vencido, git que falta), con 1. Una regla con todos sus aciertos en bloqueo del corpus confirmados puede bloquear "
                    "lo nuevo: el hook, el fin del turno, el triaje y la compuerta del writer no informan un acierto confirmado (la "
                    "misma regla, la misma ruta, o la que "
                    "le dio git mv desde el commit del corpus, y el mismo fragmento normalizado) hasta su conteo en el archivo entero, "

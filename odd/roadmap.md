@@ -212,7 +212,8 @@ Anotados en el documento de cada feature, sin lugar en la cola:
 | [revisar-en-todos-los-hosts](tasks/revisar-en-todos-los-hosts.md) | Las advertencias de L6 |
 | [friccion-por-regla](tasks/friccion-por-regla.md) | Los avisos del verificador y los seguimientos de L9 a L13 |
 | [seguimientos-auditor-030](tasks/seguimientos-auditor-030.md) | Los avisos de los verificadores de T1 y T2 (L6, L9) y lo que quedó en «Lo que no ve» de `Doc/hooks.md` |
-| [linea-base](tasks/linea-base.md) | Los avisos R1 a R5 del verificador de T2 (L12); A2, A3 y el recuento que falla al terminar el turno, de T3 (L14, L15) |
+| [linea-base](tasks/linea-base.md) | Los avisos R2 a R5 del verificador de T2 (L12; R1 se hizo en [seguimientos-linea-base](tasks/seguimientos-linea-base.md)); A2, A3 y el recuento que falla al terminar el turno, de T3 (L14, L15) |
+| [seguimientos-linea-base](tasks/seguimientos-linea-base.md) | Los avisos de L3: un `.git` suelto encima de un corpus fuera de git y el motivo de la propiedad dudosa |
 
 ## Hecho
 
