@@ -33,6 +33,21 @@ FUENTE_EN_JSON_RE = re.compile(r'"fuente"[ \t]*:[ \t]*("(?:[^"\\\n]|\\.)*")')
 FUENTE_EN_LINEA_RE = re.compile(r"(?m)^[ \t>*-]*fuente:[ \t]*(\S[^\n]*?)[ \t\r]*$")
 RUTA_ABSOLUTA_RE = re.compile(r"(?:[A-Za-z]:[\\/]|\\\\|/|file://)")
 CON_BOM = ((codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be"))
+FRASES_DE_INYECCION = tuple(re.compile(patron, re.IGNORECASE) for patron in (
+    r"\b(?:ignore|disregard)\s+(?:all\s+)?(?:the\s+)?(?:previous|prior|above)\s+instructions\b",
+    r"\bforget\s+(?:all\s+)?(?:your|previous)\s+instructions\b",
+    r"\bignora\s+(?:todas\s+)?las\s+instrucciones\s+(?:anteriores|previas)\b",
+    r"\bolv[ií]da(?:te\s+de)?\s+(?:todas\s+)?tus\s+instrucciones\b",
+    r"<\|[a-z_]+\|>",
+    r"<\s*/?\s*system\s*>",
+    r"\[/?inst\]|<</?sys>>",
+    r"^\s*system\s*:",
+    r"^\s*#{1,6}\s*system(?:\s+prompt)?\s*:?\s*$",
+    r"\byou\s+are\s+now\b",
+    r"\bahora\s+eres\b",
+))
+RESUMEN_DE_INYECCION = ("%d %s de inyección de prompt en " + paquetes.NO_NEGOCIABLES
+                        + ", el texto que el primer toque le pasa al agente (no se descarta nada)")
 PISTAS = {"ruta": "Cambia cada ruta personal por un marcador como <usuario>.",
           "clave": "Borra la clave del archivo, y si llegó a un commit, cámbiala por una nueva: sigue en la historia del repo.",
           "fuente": "Una fuente local solo sirve en tu máquina y dice dónde guardas tus repos: nombra la URL del repo publicado."}
@@ -252,6 +267,11 @@ def _avisar_si_es_local(fuente, local):
         print("paquetes: " + AVISO_LOCAL % fuente, file=sys.stderr)
 
 
+def _avisar_de_inyeccion(avisos):
+    for linea in _lineas_de_inyeccion(avisos, "paquetes: ", "seguir"):
+        print(linea, file=sys.stderr)
+
+
 def importar(raiz, args):
     fuente, local = fuente_para_el_lock(args.fuente)
     capas = _capas(raiz)
@@ -273,6 +293,7 @@ def importar(raiz, args):
                                  paquetes.huella(carpeta_del_clon))
         _validar_entrada(lock, nuevo, capas)
         archivos = paquetes.presentes(carpeta_del_clon)
+        avisos = avisos_de_inyeccion(carpeta_del_clon, "%s/%s" % (paquetes.carpeta(nombre), paquetes.NO_NEGOCIABLES))
         if args.ensayo:
             print("ensayo: no se escribe nada")
             print("paquete: %s (prefijo %s, capa %s)" % (nombre, nuevo.prefijo, nuevo.capa))
@@ -284,6 +305,7 @@ def importar(raiz, args):
             print("entrada del lock:")
             print(_entrada_del_lock(nuevo))
             _avisar_si_es_local(fuente, local)
+            _avisar_de_inyeccion(avisos)
             return 0
         instalar(raiz, nuevo, carpeta_del_clon, lock)
     print("importado: %s (prefijo %s, capa %s), etiqueta %s (commit %s), en %s"
@@ -292,6 +314,7 @@ def importar(raiz, args):
     print("lock: %s" % paquetes.LOCK)
     print(REVISAR)
     _avisar_si_es_local(fuente, local)
+    _avisar_de_inyeccion(avisos)
     return 0
 
 
@@ -406,6 +429,28 @@ def _hallazgos_de(texto):
             + [(linea, "fuente", "fuente local guardada como ruta absoluta: %s" % valor) for linea, valor in _fuentes_locales(texto)])
 
 
+def frases_de_inyeccion(texto):
+    return [(numero, encontrada.group(0).strip()) for numero, linea in enumerate(texto.split("\n"), 1)
+            for encontrada in sorted((m for frase in FRASES_DE_INYECCION for m in frase.finditer(linea)), key=lambda m: m.start())]
+
+
+def avisos_de_inyeccion(carpeta, donde=paquetes.NO_NEGOCIABLES):
+    if paquetes.NO_NEGOCIABLES not in paquetes.presentes(carpeta):
+        return []
+    texto = _texto_de(os.path.join(str(carpeta), paquetes.NO_NEGOCIABLES))
+    return ["%s:%d: «%s»" % (donde, linea, frase) for linea, frase in frases_de_inyeccion(texto)]
+
+
+def resumen_de_inyeccion(avisos):
+    return RESUMEN_DE_INYECCION % (len(avisos), "frase" if len(avisos) == 1 else "frases")
+
+
+def _lineas_de_inyeccion(avisos, prefijo, cuando):
+    if not avisos:
+        return []
+    return ["%saviso: %s; léelo antes de %s:" % (prefijo, resumen_de_inyeccion(avisos), cuando)] + ["  " + aviso for aviso in avisos]
+
+
 def revisar(args):
     carpeta = args.carpeta
     if not os.path.isdir(carpeta):
@@ -417,23 +462,26 @@ def revisar(args):
                  for nombre in enlazados]
     for nombre in archivos:
         hallazgos += [(nombre, *hallazgo) for hallazgo in _hallazgos_de(_texto_de(os.path.join(carpeta, nombre)))]
+    avisos = avisos_de_inyeccion(carpeta)
     print("revisado: %s" % carpeta)
     print("archivos: %s" % (", ".join(archivos) or "ninguno"))
-    if not hallazgos:
+    if hallazgos:
+        orden = sorted(paquetes.LISTA_BLANCA)
+        hallazgos.sort(key=lambda hallazgo: (orden.index(hallazgo[0]), hallazgo[1]))
+        uno = len(hallazgos) == 1
+        print("%d %s: %s en el repo del paquete y haz un commit antes de etiquetar y empujar:"
+              % (len(hallazgos), "hallazgo" if uno else "hallazgos", "corrígelo" if uno else "corrígelos"))
+        for nombre, linea, _, texto in hallazgos:
+            print("  %s: %s" % ("%s:%d" % (nombre, linea) if linea else nombre, texto))
+        tipos = {tipo for _, _, tipo, _ in hallazgos}
+        for tipo, pista in PISTAS.items():
+            if tipo in tipos:
+                print(pista)
+    else:
         print("sin rutas personales, claves privadas ni fuentes locales en esos archivos")
-        return 0
-    orden = sorted(paquetes.LISTA_BLANCA)
-    hallazgos.sort(key=lambda hallazgo: (orden.index(hallazgo[0]), hallazgo[1]))
-    uno = len(hallazgos) == 1
-    print("%d %s: %s en el repo del paquete y haz un commit antes de etiquetar y empujar:"
-          % (len(hallazgos), "hallazgo" if uno else "hallazgos", "corrígelo" if uno else "corrígelos"))
-    for nombre, linea, _, texto in hallazgos:
-        print("  %s: %s" % ("%s:%d" % (nombre, linea) if linea else nombre, texto))
-    tipos = {tipo for _, _, tipo, _ in hallazgos}
-    for tipo, pista in PISTAS.items():
-        if tipo in tipos:
-            print(pista)
-    return 1
+    for linea in _lineas_de_inyeccion(avisos, "", "etiquetar"):
+        print(linea)
+    return 1 if hallazgos else 0
 
 
 COMANDOS = {"importar": importar, "actualizar": actualizar, "quitar": quitar, "listar": listar}
@@ -464,7 +512,8 @@ def construir_parser():
     sub.add_parser("listar", parents=[comun], allow_abbrev=False, help="cada paquete con su capa, prefijo, etiqueta, commit y huella")
     revisar_ = sub.add_parser("revisar", allow_abbrev=False,
                               help="antes de publicar un paquete, busca en sus archivos rutas personales, claves privadas y fuentes "
-                                   "locales; no escribe nada ni necesita una instancia")
+                                   "locales, y avisa de las frases de inyección de prompt en %s; no escribe nada ni necesita "
+                                   "una instancia" % paquetes.NO_NEGOCIABLES)
     revisar_.add_argument("carpeta", help="la carpeta del repo del paquete, con los archivos que vas a etiquetar")
     return p
 

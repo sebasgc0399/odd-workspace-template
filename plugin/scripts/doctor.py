@@ -11,6 +11,7 @@ from collections import namedtuple
 from pathlib import Path
 
 import config_loader
+import paquetes as importador_de_paquetes
 import plantilla_writer
 import verificar_capa
 from odd_ws import calibracion
@@ -104,6 +105,9 @@ AYUDA_PRE_COMMIT = "Falta .githooks/pre-commit: genéralo con /odd-ws:bootstrap,
 AYUDA_SETTINGS = "Arréglalo a mano: tiene que ser un objeto JSON en UTF-8. Después, otra vez el doctor."
 AYUDA_PAQUETES = ("Lo copiado de un paquete no se edita a mano: el cambio va en el repo del paquete y se reimporta con /odd-ws:paquetes, "
                   "que reescribe su carpeta y el lock (o lo quita). El doctor no toca ninguno de los dos.")
+AYUDA_INYECCION = ("Lee esas líneas: el primer toque se las pasa al agente como cita, con el paquete, su etiqueta y su fuente, y no se descarta "
+                   "nada. Si no son reglas del paquete, el arreglo va al repo del paquete, con una etiqueta nueva, y se trae con "
+                   "/odd-ws:paquetes. El doctor no toca nada.")
 COPIA_DE_EMERGENCIA = raiz_del_plugin.COPIA_DE_EMERGENCIA
 SETTINGS = ".claude/settings.json"
 PLUGIN = "odd-ws"
@@ -662,8 +666,13 @@ def chequear_paquetes_de(raiz):
     except config_loader.ConfigRota as error:
         return resultado(id, FALTA, f"no se pueden revisar los paquetes: {error}", None, AYUDA_CONFIG)
     problemas = paquetes.problemas(raiz, lock, capas)
+    avisos = [aviso for nombre in sorted(lock) for aviso in importador_de_paquetes.avisos_de_inyeccion(
+        os.path.join(str(raiz), paquetes.carpeta(nombre)), f"{paquetes.carpeta(nombre)}/{paquetes.NO_NEGOCIABLES}")]
+    inyeccion = [f"{importador_de_paquetes.resumen_de_inyeccion(avisos)}: {'; '.join(avisos)}"] if avisos else []
     if problemas:
-        return resultado(id, FALTA, "; ".join(problemas), None, AYUDA_PAQUETES)
+        return resultado(id, FALTA, "; ".join(problemas + inyeccion), None, AYUDA_PAQUETES)
+    if inyeccion:
+        return resultado(id, AVISO, inyeccion[0], None, AYUDA_INYECCION)
     cuantos = f"{len(lock)} paquete{'' if len(lock) == 1 else 's'}"
     return resultado(id, OK, f"{cuantos} en {paquetes.LOCK}, cada uno con su carpeta, su huella y un prefijo propio")
 
