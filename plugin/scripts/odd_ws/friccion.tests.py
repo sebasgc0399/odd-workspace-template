@@ -302,6 +302,90 @@ def test_la_ronda_que_rechequea_un_ciclo_cuenta_y_la_que_nombra_un_previo_que_no
                                                        "revision/2026-11-01-rapido/recibo.json: "), error
 
 
+LOCK = ".claude/reglas/paquetes.json"
+POR_RECHEQUEOS = "señalada: pidió 2 rechequeos o más, así que su texto puede ser ambiguo o a su molde le falta un ejemplo"
+
+
+def matriz_de_paquete(*ids):
+    return MATRIZ.splitlines(True)[0] + "".join("%s,a.md@abc1234:1-2,CE,pasiva,,,regla %s,porque\n" % (id_, id_) for id_ in ids)
+
+
+def paquete(raiz, nombre, capa, prefijo, matriz=None):
+    lock = Path(raiz) / LOCK
+    datos = json.loads(lock.read_text(encoding="utf-8")) if lock.is_file() else {"version": 1, "paquetes": {}}
+    datos["paquetes"][nombre] = {"capa": capa, "prefijo": prefijo, "fuente": "https://example.com/%s.git" % nombre,
+                                 "etiqueta": "v1.0.0", "commit": "b" * 40, "huella": "sha256:" + "0" * 64}
+    archivos = {LOCK: json.dumps(datos)}
+    if matriz is not None:
+        archivos[".claude/reglas/paquetes/%s/matriz.csv" % nombre] = matriz
+    escribir(raiz, archivos)
+
+
+def test_el_id_de_una_regla_de_un_paquete_instalado_es_su_regla_y_no_va_fuera_de_la_matriz():
+    with temporal() as raiz:
+        instancia(raiz)
+        paquete(raiz, "alfa", "sql", "ALF", matriz_de_paquete("ALF-01", "ALF-02"))
+        paquete(raiz, "de-rust", "rust", "RUS", matriz_de_paquete("RUS-01"))
+        ronda(raiz, "2026-11-18-completo", reportes={"revisor-sql-r1": [
+            "[WARNING] ALF-01 db/a.sql:1 — x — y",
+            "[WARNING] ALF-09 db/a.sql:2 — no está en la matriz del paquete — y",
+            "[WARNING] RUS-01 db/a.sql:3 — de un paquete de una capa que la config no declara — y",
+            "[WARNING] SQL-01 db/a.sql:4 — x — y"]})
+        ronda(raiz, "2026-11-18-completo-2", previo="2026-11-18-completo",
+              reportes={"revisor-sql-r1": ["[WARNING] ALF-01 db/a.sql:1 — sigue — y"]})
+        ronda(raiz, "2026-11-19-completo", previo="2026-11-18-completo-2", reportes={"revisor-sql-r1": ["Sin hallazgos."]})
+        comprobar(raiz, (0, ["fricción de 1 ticket(s): 3 ronda(s), 2 rechequeo(s)",
+                             "ALF-01 (paquete alfa) rechequeos=2 hallazgos=2 (señalada)",
+                             "SQL-01 rechequeos=1 hallazgos=1",
+                             "fuera de la matriz: ALF-09 rechequeos=1 hallazgos=1",
+                             "fuera de la matriz: RUS-01 rechequeos=1 hallazgos=1",
+                             POR_RECHEQUEOS,
+                             SIN_COSTO], []))
+
+
+def test_un_paquete_con_su_matriz_ilegible_o_una_fila_mala_avisa_y_sus_ids_van_fuera_de_la_matriz():
+    with temporal() as raiz:
+        instancia(raiz)
+        paquete(raiz, "alfa", "sql", "ALF", matriz_de_paquete("ALF-01") + "ALF-02,a.md@abc1234:1-2,CE,criterios,,,regla,porque\n")
+        paquete(raiz, "beta", "sql", "BET")
+        ronda(raiz, "2026-11-18-rapido", reportes={"revisor-sql-r1": [
+            "[WARNING] ALF-01 db/a.sql:1 — x — y", "[WARNING] ALF-02 db/a.sql:2 — x — y", "[WARNING] BET-01 db/a.sql:3 — x — y"]})
+        codigo, salida, error = friccion(raiz)
+        assert (codigo, salida) == (0, ["fricción de 1 ticket(s): 1 ronda(s), 0 rechequeo(s)",
+                                        "ALF-01 (paquete alfa) rechequeos=0 hallazgos=1",
+                                        "fuera de la matriz: ALF-02 rechequeos=0 hallazgos=1",
+                                        "fuera de la matriz: BET-01 rechequeos=0 hallazgos=1",
+                                        SIN_COSTO]), (codigo, salida, error)
+        assert len(error) == 2, error
+        assert error[0] == ("reglas: aviso, paquete alfa: matriz fila 3: destino 'criterios' no es chequeo|pasiva|evidencia|descarte "
+                            "(no cuenta como regla)"), error
+        assert error[1].startswith("reglas: aviso, paquete beta: no se puede leer la matriz .claude/reglas/paquetes/beta/matriz.csv (")
+        assert error[1].endswith("): sus IDs van fuera de la matriz"), error
+
+
+def test_un_lock_roto_avisa_que_no_se_leen_los_paquetes_y_sale_con_el_mismo_codigo_que_sin_lock():
+    choque = {"version": 1, "paquetes": {"alfa": {"capa": "sql", "prefijo": "SQL", "fuente": "https://example.com/alfa.git",
+                                                  "etiqueta": "v1.0.0", "commit": "b" * 40, "huella": "sha256:" + "0" * 64}}}
+    with temporal() as raiz:
+        instancia(raiz)
+        ronda(raiz, "2026-11-18-rapido", reportes={"revisor-sql-r1": ["[WARNING] ALF-01 db/a.sql:1 — x — y",
+                                                                       "[WARNING] SQL-01 db/a.sql:2 — x — y"]})
+        for esperado in (0, 1):
+            if esperado == 1:
+                ronda(raiz, "2026-11-19-rapido", recibo="no es json\n", reportes={"revisor-sql-r1": ["[WARNING] SQL-02 db/a.sql:3 — x — y"]})
+            if (raiz / LOCK).exists():
+                (raiz / LOCK).unlink()
+            codigo, salida, error = friccion(raiz)
+            assert codigo == esperado and "fuera de la matriz: ALF-01 rechequeos=0 hallazgos=1" in salida, (codigo, salida, error)
+            for lock in ("{roto", json.dumps({"version": 9, "paquetes": {}}), json.dumps(choque)):
+                escribir(raiz, {LOCK: lock})
+                con_lock = friccion(raiz)
+                assert con_lock[:2] == (codigo, salida), (lock, con_lock, codigo, salida)
+                assert con_lock[2][1:] == error, (lock, con_lock[2], error)
+                assert con_lock[2][0].startswith("reglas: aviso, %s roto: " % LOCK), con_lock[2]
+                assert con_lock[2][0].endswith(": no se leen los paquetes, así que los IDs de sus reglas van fuera de la matriz"), con_lock[2]
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")
