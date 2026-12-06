@@ -560,6 +560,11 @@ def _minimos(casos, n=15):
     return [min(lista) for lista in tiempos]
 
 
+def _importados(ruta, entrada):
+    r = subprocess.run([sys.executable, "-X", "importtime", str(ruta)], input=entrada, capture_output=True)
+    return {linea.rsplit("|", 1)[-1].strip() for linea in r.stderr.decode("utf-8", "replace").splitlines() if linea.startswith("import time:")}
+
+
 def test_s19_main_como_hook_real_sin_writer_es_noop_y_barato():
     fallos = []
     sin = {k: v for k, v in evento_bash("git commit -m x").items() if k != "agent_type"}
@@ -568,9 +573,19 @@ def test_s19_main_como_hook_real_sin_writer_es_noop_y_barato():
         r = _hook(e)
         esperar(fallos, (r.returncode, r.stdout, r.stderr) == (0, b"", b""), "no-op con %r: %r" % (e.get("agent_type"), r))
     esperar(fallos, _hook(dict(sin, agent_type="writer-web")).returncode == 2, "con un writer bloquea")
-    pelado, noop = _minimos([([sys.executable, "-c", "pass"], b""), ([sys.executable, str(_RUTA)], json.dumps(sin).encode("utf-8"))])
-    print("      latencia mínima no-op: %.1f ms; python pelado: %.1f ms" % (noop * 1000, pelado * 1000))
-    esperar(fallos, noop < pelado * 1.5 + 0.015, "el no-op queda cerca del arranque pelado: %.1f ms contra %.1f ms" % (noop * 1000, pelado * 1000))
+    entrada = json.dumps(sin).encode("utf-8")
+    d = Path(tempfile.mkdtemp(prefix="guarda-s19-"))
+    try:
+        rapido = d / "writer_guard.py"
+        rapido.write_bytes(b"import sys\nsys.exit(0)\n" + _RUTA.read_bytes())
+        de_mas = _importados(_RUTA, entrada) - _importados(rapido, entrada)
+        referencia, noop = _minimos([([sys.executable, str(rapido)], entrada), ([sys.executable, str(_RUTA)], entrada)])
+    finally:
+        _borrar(d)
+    esperar(fallos, not de_mas, "el no-op no importa nada antes del prefiltro: %s" % sorted(de_mas))
+    print("      latencia mínima no-op: %.1f ms; el mismo hook saliendo en su primera línea: %.1f ms" % (noop * 1000, referencia * 1000))
+    esperar(fallos, noop < referencia * 1.5, "el no-op cuesta casi lo mismo que el hook saliendo en su primera línea, que mide el arranque de "
+            "Python y la compilación del archivo: %.1f ms contra %.1f ms" % (noop * 1000, referencia * 1000))
     comprobar(fallos)
 
 
