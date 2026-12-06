@@ -23,6 +23,10 @@ Los tres corren Python con el primero que arranca de `python3`, `python` y `py` 
 
 El chequeo de marcadores (`plugin/scripts/odd_ws/marcadores.py`) frena el commit si un mismo archivo agrega una línea de apertura (`<<<<<<<`) y una de cierre (`>>>>>>>`) de un conflicto, y nombra cada archivo y línea. Un `=======` suelto pasa, porque es un subrayado de Markdown, y los errores de espacios nunca frenan. Si un archivo trae esas líneas a propósito, sácalo del chequeo en `.gitattributes` con un tamaño de marcador que no use (`<ruta> conflict-marker-size=32`). Si git falla, avisa y deja pasar el commit. `git rebase --continue` no corre el pre-commit, así que al resolver un conflicto en un rebase, corre `git commit` antes de seguir: así el chequeo pasa por lo que resolviste. El detalle, con el caso del merge, está en `Doc/diseno.md` (§8).
 
+## Dependencias
+
+odd-ws corre con la biblioteca estándar de Python, los módulos `node:` de Node y `git`. No se agrega ningún paquete de PyPI ni de npm: el `package.json` de la raíz no declara dependencias y no hay `requirements.txt`. Un programa externo entra solo como ayudante opcional, como ScriptDom para T-SQL, y si falta, la regla que lo necesita lo dice en vez de pasar callada (ver «Lo que la regla necesita para correr» en [Doc/capas-y-reglas.md](Doc/capas-y-reglas.md)).
+
 ## Las pruebas
 
 No hay pytest: cada `*.tests.py` es un script que se corre solo. Las suites del shim de Pi son `*.test.ts` y corren con `node --test`, sin flags. `.github/workflows/pruebas.yml` corre todas en Ubuntu, Windows y macOS, con Python 3.12 (los tests usan `shutil.rmtree(onexc=)` y `os.path.isjunction`) y Node 24.
@@ -33,7 +37,7 @@ for suite in $(git ls-files -- '*.tests.py'); do python3 "$suite"; done
 node --test plugin/shim/*.test.ts
 ```
 
-Una suite borra sus carpetas temporales con `rmtree(..., onexc=)`, que quita el solo lectura que git deja en Windows, y anota lo que no pudo borrar, como `_borrar` de `writer_guard.tests.py`: si algo sobra, la suite sale en rojo con `TEMPORALES SIN BORRAR`. Un `rmtree(..., ignore_errors=True)` en una suite hace fallar `tools/temporales_de_las_pruebas.tests.py`, porque en Windows ese borrado falla callado.
+Una suite borra sus carpetas temporales con `rmtree(..., onexc=)`, que quita el solo lectura que git deja en Windows, y anota lo que no pudo borrar, como `_borrar` de `writer_guard.tests.py`: si algo sobra, la suite sale en rojo con `TEMPORALES SIN BORRAR`. Un `rmtree(..., ignore_errors=True)` en una suite hace fallar `tools/temporales_de_las_pruebas.tests.py`, porque en Windows ese borrado falla callado. También falla con lo que la prueba no puede leer: `*args` o `**kwargs` que pueden traer esa opción, o más argumentos de los que acepta la firma (`onexc` va siempre por nombre), y ve un `rmtree` o un `TemporaryDirectory` importados con otro nombre. Marca además un `onexc` u `onerror` que no hace nada: una `lambda` sin llamadas o un `def` que solo tiene `pass`. Un `rmtree` pasado por referencia lo lee en un nombre que lo guarda (`borrar = shutil.rmtree`) y en `addCleanup`, `callback` o `register`, con los argumentos que les siguen; en cualquier otra parte, como un `functools.partial`, un atributo o `Thread(target=...)`, lo marca porque no puede saber con qué lo llaman.
 
 ## Una entrega
 
