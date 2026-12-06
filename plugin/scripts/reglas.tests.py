@@ -2387,6 +2387,43 @@ def test_una_falla_de_git_no_frena_guardar_en_una_capa_sin_linea_base_ni_toca_la
         assert linea_base(raiz) == antes
 
 
+def test_un_corpus_de_un_repo_declarado_sin_git_sigue_fuera_de_git():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        (repo / ".git").rename(repo / "no-es-git")
+        codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
+        assert codigo == 2 and "el corpus no está en un repo de git" in err, (codigo, out, err)
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 0 and "1 entradas salen porque el corpus cambió" in out.splitlines(), (codigo, out, err)
+
+
+def test_con_el_git_roto_en_la_carpeta_del_corpus_o_como_archivo_tampoco_borra_la_linea_base():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        en_la_raiz = ["--calibrar", "sql", str(repo), "--raiz", str(raiz), "--guardar"]
+        assert correr(en_la_raiz + ["--legado", "SQL-01=" + grupo("SELECT MAL")])[0] == 0
+        registro = Path(raiz) / ".claude" / "registro"
+        antes = {p.name: p.read_bytes() for p in registro.iterdir()}
+        (repo / ".git" / "HEAD").write_bytes(b"no es una referencia\n")
+        codigo, out, err = correr(en_la_raiz)
+        assert codigo == 1 and "git no pudo leer el estado del corpus (" in err, (codigo, out, err)
+        assert {p.name: p.read_bytes() for p in registro.iterdir()} == antes
+        (repo / ".git").rename(repo / "git-movido")
+        (repo / ".git").write_text("gitdir: " + str(repo / "no-existe") + "\n", encoding="utf-8")
+        codigo, out, err = correr(en_la_raiz)
+        assert codigo == 1 and "git no pudo leer el estado del corpus (" in err, (codigo, out, err)
+        assert {p.name: p.read_bytes() for p in registro.iterdir()} == antes
+
+
+def test_legado_sin_linea_base_con_git_roto_sale_con_1_sin_escribir():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        registro = Path(raiz) / ".claude" / "registro"
+        antes = {p.name: p.read_bytes() for p in registro.iterdir()} if registro.is_dir() else {}
+        (repo / ".git" / "index").write_bytes(b"no es un indice")
+        codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
+        assert codigo == 1 and "git no pudo leer el estado del corpus (" in err, (codigo, out, err)
+        assert ({p.name: p.read_bytes() for p in registro.iterdir()} if registro.is_dir() else {}) == antes
+
+
 def test_sin_linea_base_una_falla_de_git_en_el_corpus_no_frena_guardar():
     with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
         (repo / ".git" / "index").write_bytes(b"no es un indice")

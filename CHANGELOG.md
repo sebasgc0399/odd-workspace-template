@@ -8,9 +8,9 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 ### Lo que cambia para ti
 
-- **El README empieza por lo que importa.** Primero la idea central, que una corrección se vuelve un chequeo, y después cómo decide la calibración qué puede bloquear: la regla tiene que atrapar el defecto que declara y no saltar en tu código real. La instalación, las skills y los requisitos siguen donde estaban.
+- **El README empieza por lo que importa.** Primero la idea central, que una corrección se vuelve un chequeo, y después cómo decide la calibración qué puede bloquear: la regla tiene que atrapar el defecto que declara y no saltar en tu código real. La instalación, las skills y los requisitos siguen iguales.
 - **El porqué, en un documento corto.** [Doc/porque.md](Doc/porque.md) cuenta los principios de odd-ws y cómo se calibra una regla, sin la especificación completa.
-- **Si git no puede leer tu corpus, el legado que aceptaste ya no se pierde.** Antes, si git fallaba al calibrar (un repo roto, un git que no responde a tiempo o que no está instalado), guardar la calibración borraba los aciertos que habías aceptado como legado y decía que el corpus había cambiado. Ahora no guarda nada, sale con error y te dice que git no pudo leer el corpus: lo vuelves a correr cuando git funcione.
+- **Si git no puede leer tu corpus, el legado que aceptaste ya no se pierde.** Antes, si git fallaba al calibrar (un repo roto, un git que no responde a tiempo o que no está instalado), guardar la calibración borraba los aciertos que habías aceptado como legado y decía que el corpus había cambiado. Ahora no guarda nada, sale con error y te dice «git no pudo leer el estado del corpus»: lo vuelves a correr cuando git funcione.
 - **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no cambia ninguna plantilla que el doctor siga en tu instancia.
 
 ### Detalle técnico

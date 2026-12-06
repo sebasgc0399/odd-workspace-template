@@ -8,7 +8,7 @@ Este documento cuenta en corto por qué odd-ws funciona así, con sus principios
 2. **Motor sin reglas.** El plugin trae los mecanismos, no las reglas del proyecto del que nació. Cada regla salió de un incidente, y una regla que viaja sin su incidente es culto al cargo. En tu proyecto, cada regla se gana con su origen y su evidencia.
 3. **Nada del dominio de un empleador entra al repo.** No depende del cuidado de nadie. Lo frena un chequeo determinista, el [barrido de confidencialidad](diseno.md#8-barrido-de-confidencialidad).
 4. **Un negativo no es evidencia** hasta probar que el instrumento sabe decir que sí. Un chequeo que nunca encontró nada puede estar ciego. Por eso toda regla que bloquea tiene un control positivo, y de ahí sale la [calibración](#cómo-se-calibra-una-regla).
-5. **El contrato no se rompe nunca; el molde es configurable.** Lo que tu instancia consume del plugin (la config, el contrato de los módulos de capa y la API de `odd_ws`) está versionado, y una versión mayor llega solo después de migrar las instancias. Lo que cambia de un proyecto a otro es el molde, de dónde salen los ejemplos que el agente imita.
+5. **El contrato no se rompe nunca; el molde es configurable.** Lo que tu instancia consume del plugin (la config, el contrato de los módulos de capa y la API de `odd_ws`) está versionado, y romperlo sube la versión mayor. Lo que cambia de un proyecto a otro es el molde, de dónde salen los ejemplos que el agente imita.
 
 ## Las decisiones de fondo
 
@@ -34,9 +34,10 @@ python3 "<plugin_root>/scripts/reglas.py" --calibrar <capa> <carpeta> --guardar
 
 `/odd-ws:cerrar` y `/odd-ws:graduar` la corren por ti después de escribir la regla. El resultado queda en `.claude/registro/calibracion.json`, con la huella del módulo de reglas de la capa, y se commitea con la instancia.
 
-Una regla calibrada vuelve a avisar en dos casos.
+Una regla calibrada vuelve a avisar en tres casos.
 
 - **Su chequeo cambió.** La huella ya no es la calibrada, y la regla avisa hasta que la recalibres. La huella es la del módulo entero, así que editar una regla descalibra todas las de su capa.
 - **Hay una disputa abierta.** Si un bloqueo fue un falso positivo, la disputa es un archivo en `.claude/registro/disputas/` que escribes tú, o el agente con tu sí. Ningún script abre una disputa solo. Mientras exista, la regla avisa, y se borra en el commit que arregla su chequeo.
+- **Su legado dejó de valer.** Si la regla pasó gracias a su línea base y `linea-base.json` se borra, se rompe (un conflicto de merge, por ejemplo) o queda de otra calibración (un plugin anterior que recalibra con otro resultado), sus aciertos viejos vuelven a contar y la regla avisa hasta que la recalibres; si el archivo se perdió, también hay que volver a confirmar el legado.
 
 Las condiciones exactas, las formas del sembrado y el motivo de cada aviso están en [Cuándo bloquea una regla](capas-y-reglas.md#cuándo-bloquea-una-regla).
