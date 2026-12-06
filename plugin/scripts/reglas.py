@@ -31,9 +31,9 @@ TOPE_DE_GIT = 10
 SENALAR_DESDE = 2
 SEMBRADO = "sembrado"
 FALLAS_DE_UN_PAQUETE = (Exception, SystemExit)
-Guardado = namedtuple("Guardado", ("raiz", "extension", "extensiones", "previas", "paquetes", "legado"))
+Guardado = namedtuple("Guardado", ("raiz", "extension", "extensiones", "paquetes", "legado"))
 Leida = namedtuple("Leida", ("capas", "existe", "motivo"))
-Anclaje = namedtuple("Anclaje", ("prefijo", "sucios"))
+Anclaje = namedtuple("Anclaje", ("prefijo", "sucios", "ignorados"))
 GitSinLeer = namedtuple("GitSinLeer", ("motivo",))
 Nueva = namedtuple("Nueva", ("capas", "capa", "salen", "aviso"))
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
@@ -353,7 +353,9 @@ def _git_del_corpus(real, *args):
 
 def _sin_leer(respuesta, comando):
     escritas = [linea.strip() for linea in respuesta.stderr.decode("utf-8", errors="replace").splitlines() if linea.strip()]
-    return GitSinLeer(escritas[-1] if escritas else "git %s salió con %d" % (comando, respuesta.returncode))
+    if not escritas:
+        return GitSinLeer("git %s salió con %d" % (comando, respuesta.returncode))
+    return GitSinLeer(next((linea for linea in escritas if linea.startswith(("fatal:", "error:"))), escritas[-1]))
 
 
 def _anclaje(carpeta, extensiones):
@@ -363,7 +365,7 @@ def _anclaje(carpeta, extensiones):
         if r.returncode != 0:
             return _sin_leer(r, "rev-parse") if any(os.path.lexists(p / ".git") for p in (Path(real), *Path(real).parents)) else None
         prefijo = os.path.relpath(real, os.path.realpath(r.stdout.decode("utf-8", errors="replace").strip())).replace("\\", "/")
-        s = _git_del_corpus(real, "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames", "--", ".")
+        s = _git_del_corpus(real, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching", "--no-renames", "--", ".")
     except subprocess.TimeoutExpired:
         return GitSinLeer("no terminó en %d s" % TOPE_DE_GIT)
     except (OSError, subprocess.SubprocessError) as exc:
@@ -374,18 +376,40 @@ def _anclaje(carpeta, extensiones):
         return _sin_leer(s, "status")
     if prefijo == ".." or prefijo.startswith("../") or not linea_base.ruta_guardable(prefijo):
         return None
-    sucios = [ruta for ruta in (registro[3:].decode("utf-8", errors="surrogateescape") for registro in s.stdout.split(b"\0"))
-              if ruta and os.path.splitext(ruta)[1].lower() in extensiones and not set(ruta.split("/")) & set(IGNORADAS)]
-    return Anclaje(prefijo, sorted(sucios))
+    registros = [(registro[:2], registro[3:].decode("utf-8", errors="surrogateescape")) for registro in s.stdout.split(b"\0")]
+    sucios = [ruta for estado, ruta in registros
+              if ruta and estado != b"!!" and os.path.splitext(ruta)[1].lower() in extensiones and not set(ruta.split("/")) & set(IGNORADAS)]
+    return Anclaje(prefijo, sorted(sucios), frozenset(ruta for estado, ruta in registros if ruta and estado == b"!!"))
 
 
 def _en_git(prefijo, relativa):
     return relativa if prefijo == "." else "%s/%s" % (prefijo, relativa)
 
 
-def _conteos(ids, por_regla, prefijo, ignoran):
-    return {id_: linea_base.contar(((_en_git(prefijo, a[0]), a[2], a[3]) for a in por_regla.get(id_, [])), ignoran.get(id_, False))
-            + (ignoran.get(id_, False),) for id_ in ids}
+def _ignorada(ruta, ignorados):
+    partes = ruta.split("/")
+    return ruta in ignorados or any("/".join(partes[:n]) + "/" in ignorados for n in range(1, len(partes)))
+
+
+def _enlazados(carpeta, relativas):
+    real = os.path.realpath(carpeta)
+    return {relativa for relativa in relativas if linea_base.ruta_guardable(relativa)
+            and os.path.realpath(os.path.join(carpeta, *relativa.split("/"))) != os.path.join(real, *relativa.split("/"))}
+
+
+def _conteos(ids, por_regla, anclaje, ignoran, enlazados):
+    prefijo, ignorados = (".", frozenset()) if anclaje is None else (anclaje.prefijo, anclaje.ignorados)
+    conteos = {}
+    for id_ in ids:
+        en_git, ignorados_por_git = [], 0
+        for relativa, _, fragmento, modo in por_regla.get(id_, []):
+            ruta = _en_git(prefijo, relativa)
+            if not _ignorada(ruta, ignorados):
+                en_git.append((None if relativa in enlazados else ruta, fragmento, modo))
+            elif modo == "bloqueo":
+                ignorados_por_git += 1
+        conteos[id_] = linea_base.contar(en_git, ignoran.get(id_, False)) + (ignoran.get(id_, False), ignorados_por_git)
+    return conteos
 
 
 def _legado_invalido(legado, capa, ids, caidas, corpus, anclaje, leida, conteos, de_paquetes):
@@ -429,7 +453,7 @@ def _linea_base_nueva(guardado, capa, ids, caidas, corpus, anclaje, conteos, lei
             if id_ in de_la_capa:
                 nueva[id_] = de_la_capa[id_]
             continue
-        conteo, _, _, ignora = conteos[id_]
+        conteo, _, _, ignora, _ = conteos[id_]
         regla, fuera = linea_base.recalcular(de_la_capa.get(id_), del_corpus, conteo, ignora, guardado.legado.get(id_, set()),
                                              calibracion.huella_de_la_regla(calibradas[id_]))
         salen += fuera
@@ -443,7 +467,7 @@ def _cita(fragmento):
 
 
 def _mostrar_grupos(contado, regla):
-    conteo, sin_fragmento, sin_guardar, _ = contado
+    conteo, sin_fragmento, sin_guardar, _, ignorados = contado
     for g in linea_base.grupos(conteo, regla):
         alto = " conteo alto (%d o más: antes de confirmarlo, propón acotar la regla)" % linea_base.CONTEO_ALTO if g.alto else ""
         print("  grupo %s aciertos=%d archivos=%d confirmados=%d%s: «%s»"
@@ -452,6 +476,8 @@ def _mostrar_grupos(contado, regla):
         print("  sin fragmento aciertos=%d: no entran en la línea base" % sin_fragmento)
     if sin_guardar:
         print("  sin guardar aciertos=%d: su ruta o su fragmento no se pueden guardar en la línea base" % sin_guardar)
+    if ignorados:
+        print("  ignorados por git aciertos=%d: git ignora su archivo, así que no entran en la línea base" % ignorados)
 
 
 def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guardado, detalle, caidas=None):
@@ -486,22 +512,28 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
         return _no_se_guarda(errores)
     comun = {"archivos_del_corpus": len(archivos), "corpus": _corpus(guardado.raiz, carpeta), "fecha": datetime.date.today().isoformat()}
     corpus, del_modulo = comun["corpus"], ids if ruta_modulo is not None else []
+    anclaje = _anclaje(carpeta, guardado.extensiones) if corpus["repo"] is not None else None
+    enlazados = _enlazados(carpeta, {acierto[0] for id_ in del_modulo for acierto in por_regla.get(id_, [])})
     leida = _leer_linea_base(guardado.raiz)
-    anclaje = _anclaje(carpeta, guardado.extensiones) if corpus["repo"] is not None and (guardado.legado or leida.existe) else None
     if isinstance(anclaje, GitSinLeer):
         if guardado.legado or leida.capas.get(capa):
             print("reglas: git no pudo leer el estado del corpus (%s): la línea base de la capa %s depende de él, así que no se "
                   "guarda nada; vuelve a correr cuando git funcione en %s" % (anclaje.motivo, capa, carpeta), file=sys.stderr)
             return 1
         anclaje = None
-    conteos = _conteos(del_modulo, por_regla, anclaje.prefijo if anclaje is not None else ".", ignoran)
+    conteos = _conteos(del_modulo, por_regla, anclaje, ignoran, enlazados)
     invalido = _legado_invalido(guardado.legado, capa, del_modulo, caidas, corpus, anclaje, leida, conteos,
                                 {id_ for calibrada in calibradas if calibrada[0] is not None for id_ in calibrada[2]})
     if invalido:
         print("reglas: --legado: %s" % invalido, file=sys.stderr)
         print("reglas: el legado no se puede confirmar, asi que no se guarda la calibracion", file=sys.stderr)
         return 2
-    capas, de_paquetes = dict(guardado.previas.capas), dict(guardado.previas.paquetes)
+    try:
+        previas = _previas(guardado.raiz)
+    except ErrorEntorno as exc:
+        print("reglas: %s" % exc, file=sys.stderr)
+        return 2
+    capas, de_paquetes = dict(previas.capas), dict(previas.paquetes)
     capas.pop(capa, None)
     de_paquetes[capa] = {}
     veredictos = []
@@ -878,8 +910,9 @@ def construir_parser():
                    "demas: se guardan las otras y sale con 1. Debajo de la linea de cada regla del modulo, sus grupos: uno por "
                    "fragmento distinto de sus aciertos en bloqueo, con los espacios y los fines de linea normalizados (y las "
                    "mayusculas, si la regla trae ignora_mayusculas=True), con su id, sus aciertos, sus archivos, cuantos ya "
-                   "confirmo --legado y, con %d o mas, la marca de conteo alto; aparte, los aciertos sin fragmento y los de una "
-                   "ruta o un fragmento que no se pueden guardar. Si %s existe, lo recalcula aunque no se pase --legado: solo "
+                   "confirmo --legado y, con %d o mas, la marca de conteo alto; aparte, los aciertos sin fragmento, los de una "
+                   "ruta o un fragmento que no se pueden guardar (tambien un enlace simbolico) y los de un archivo que git ignora. "
+                   "Si %s existe, lo recalcula aunque no se pase --legado: solo "
                    "baja, y sigue al corpus de esta calibracion; si git no puede leer el estado del corpus y la capa tiene linea "
                    "base o se pasa --legado, no escribe nada y sale con 1"
                    % (calibracion.RUTA, paquetes.LOCK, calibracion.DISPUTAS, linea_base.CONTEO_ALTO, linea_base.RUTA))
@@ -981,8 +1014,8 @@ def main(argv=None):
                 modulo = None if sin_modulo else _existente(raiz, convencion.chequeo(capa), "modulo", capa)
                 guardado = None
                 if args.guardar:
-                    guardado = Guardado(raiz, datos["extensions"][0].lower(), {e.lower() for e in datos["extensions"]}, _previas(raiz),
-                                        activos, legado)
+                    _previas(raiz)
+                    guardado = Guardado(raiz, datos["extensions"][0].lower(), {e.lower() for e in datos["extensions"]}, activos, legado)
                     _comprobar_linea_base(raiz, legado)
     except ErrorEntorno as exc:
         print("reglas: %s" % exc, file=sys.stderr)
