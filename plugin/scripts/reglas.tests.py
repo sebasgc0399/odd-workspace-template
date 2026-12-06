@@ -1,4 +1,5 @@
 import contextlib
+import errno
 import importlib.util
 import io
 import json
@@ -2210,19 +2211,26 @@ def test_en_posix_un_nombre_con_dos_puntos_barra_invertida_o_bytes_que_no_son_ut
         return
     with repo_con_legado({"src/sp/ok.sql": "SELECT MAL\n", "src/sp/x:y.sql": "SELECT MAL\n", "src/sp/a" + chr(92) + "b.sql": "SELECT MAL\n"}) \
             as (raiz, repo, _):
-        with open(os.path.join(os.fsencode(str(repo / "src" / "sp")), b"caf\xe9.sql"), "wb") as f:
-            f.write(b"SELECT MAL\n")
-        git_de_prueba(repo, "add", "-A")
-        git_de_prueba(repo, "commit", "-q", "-m", "nombres raros")
+        raros = 3
+        try:
+            with open(os.path.join(os.fsencode(str(repo / "src" / "sp")), b"caf\xe9.sql"), "wb") as f:
+                f.write(b"SELECT MAL\n")
+        except OSError as exc:
+            if exc.errno != errno.EILSEQ:
+                raise
+            raros = 2
+        if raros == 3:
+            git_de_prueba(repo, "add", "-A")
+            git_de_prueba(repo, "commit", "-q", "-m", "nombres raros")
         codigo, out, err = calibrar_legado(raiz, repo)
-        assert codigo == 0 and "  sin guardar aciertos=3: su ruta o su fragmento no se pueden guardar en la línea base" in out.splitlines(), \
-            (codigo, out, err)
+        assert codigo == 0 and "  sin guardar aciertos=%d: su ruta o su fragmento no se pueden guardar en la línea base" % raros \
+            in out.splitlines(), (codigo, out, err)
         escribir(repo, {"src/sp/ok.sql": "SELECT MAL\nSELECT MAL\n"})
         git_de_prueba(repo, "commit", "-qam", "otra")
         codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
         assert codigo == 0 and "error interno" not in err, (codigo, out, err)
         assert entradas(raiz, "SQL-01") == [("src/sp/ok.sql", "SELECT MAL", 2)], linea_base(raiz)
-        assert registro(raiz)["capas"]["sql"]["SQL-01"]["aciertos_en_bloqueo"] == 5, registro(raiz)
+        assert registro(raiz)["capas"]["sql"]["SQL-01"]["aciertos_en_bloqueo"] == raros + 2, registro(raiz)
 
 
 def test_en_un_monorepo_la_ruta_se_guarda_desde_la_raiz_de_git_como_la_ve_el_hook():
