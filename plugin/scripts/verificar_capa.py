@@ -58,6 +58,8 @@ NOMBRE_DE_LA_FASE = {"pre": "PreToolUse", "post": "PostToolUse"}
 PATHSPECS_DEL_ENTORNO = ("GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
 REINTENTO_QUE_PASA = "el reintento pasa"
 REINTENTO_FRENADO = "el reintento se frena en la pausa"
+SIN_LA_LINEA_BASE = "la línea base no se aplicó a "
+ERRORES_DE_GIT = ("fatal:", "error:")
 
 _LIMITE = None
 _HOST = HOST_POR_DEFECTO
@@ -301,7 +303,7 @@ def _formatear(h):
     return "%s %s%s: %s%s" % (etiqueta, donde, cita_del_fragmento(h), h["mensaje"], calibracion.sufijo(h))
 
 
-def _salida(relativa, hallazgos):
+def _salida(relativa, hallazgos, sin_la_linea_base=()):
     bloqueos = [h for h in hallazgos if h.get("modo") == "bloqueo"]
     avisos = [h for h in hallazgos if h.get("modo") != "bloqueo"]
     if bloqueos:
@@ -309,7 +311,7 @@ def _salida(relativa, hallazgos):
     else:
         encabezado = ("verificar-capa (aviso): %s tiene %d aviso(s); el cambio ya quedó escrito: "
                       "corregirlo si es propio (no hace falta reintentar)." % (relativa, len(hallazgos)))
-    texto = "\n".join([encabezado] + [_formatear(h) for h in bloqueos + avisos])
+    texto = "\n".join([encabezado] + [_formatear(h) for h in bloqueos + avisos] + list(sin_la_linea_base))
     return Bloquear(texto) if bloqueos else Contexto(texto)
 
 
@@ -426,8 +428,8 @@ def _verificar_archivo(ruta, config, aislar_la_capa, contra, errores=None, previ
     hallazgos = de_la_capa + calibracion.aplicar(grupos[1:], config["raiz"], config["repos"], config["layers"], actual)
     hallazgos = filtrar_preexistentes(hallazgos, ctx["hunks"])
     if antes is None:
-        return ctx["relativa"], _sin_el_legado(hallazgos, de_la_capa, actual, ctx, capa, origen, modulo)
-    hallazgos, exceso = _del_turno(hallazgos, de_la_capa, actual, ctx, capa, origen, modulo, antes)
+        return ctx["relativa"], _sin_el_legado(hallazgos, de_la_capa, actual, ctx, capa, origen, modulo, errores)
+    hallazgos, exceso = _del_turno(hallazgos, de_la_capa, actual, ctx, capa, origen, modulo, antes, errores)
     return ctx["relativa"], hallazgos + calibracion.aplicar([(grupos[0][0], exceso)], config["raiz"], config["repos"], config["layers"],
                                                             actual)
 
@@ -449,28 +451,29 @@ def _modificada(hunks):
     return lambda h: not isinstance(h.get("linea"), int) or h["linea"] in modificadas
 
 
-def _sin_el_legado(hallazgos, de_la_capa, actual, ctx, capa, repo, modulo):
+def _sin_el_legado(hallazgos, de_la_capa, actual, ctx, capa, repo, modulo, errores):
     de_la_regla = _con_linea_base(de_la_capa, actual, ctx, capa, repo)
     if de_la_regla is None:
         return hallazgos
-    return linea_base.descontar(hallazgos, de_la_regla, _en_el_corpus(ctx), None if ctx["es_nuevo"] else _recontar(ctx, modulo),
+    return linea_base.descontar(hallazgos, de_la_regla, _en_el_corpus(ctx, errores), None if ctx["es_nuevo"] else _recontar(ctx, modulo),
                                 _modificada(ctx["hunks"]))
 
 
-def _del_turno(hallazgos, de_la_capa, actual, ctx, capa, repo, modulo, antes):
+def _del_turno(hallazgos, de_la_capa, actual, ctx, capa, repo, modulo, antes, errores):
     previo = decodificar(antes)
     hunks = _hunks_contra(previo, ctx["texto"])
     nuevas = {n for hunk in hunks for n, _ in hunk["agregadas"]}
     de_la_regla, exceso = _con_linea_base(de_la_capa, actual, ctx, capa, repo), []
     if de_la_regla is not None:
         hallazgos, exceso = linea_base.exceso_del_turno(
-            hallazgos, de_la_regla, _en_el_corpus(ctx), _recontar(ctx, modulo), _recontar(dict(ctx, bytes=antes, texto=previo), modulo),
+            hallazgos, de_la_regla, _en_el_corpus(ctx, errores), _recontar(ctx, modulo),
+            _recontar(dict(ctx, bytes=antes, texto=previo), modulo),
             lambda h: h.get("linea") is None or (isinstance(h.get("linea"), int) and h["linea"] in nuevas), _modificada(hunks))
     propios = [h for h in hallazgos if h.get("linea") is None or h.get("linea") in nuevas]
     return filtrar_preexistentes(propios, hunks), exceso
 
 
-def _en_el_corpus(ctx):
+def _en_el_corpus(ctx, errores):
     vistas = {}
 
     def ruta(regla):
@@ -480,49 +483,77 @@ def _en_el_corpus(ctx):
         raiz = os.path.realpath(ctx["ruta"])
         for _ in ctx["relativa"].split("/"):
             raiz = os.path.dirname(raiz)
-        faltan = tuple(sorted(r for r in guardadas if not os.path.lexists(os.path.join(raiz, *r.split("/")))))
+        faltan = tuple(sorted(r for r in guardadas if _ya_no_esta(raiz, r, ctx["relativa"])))
         clave = (regla["corpus"]["commit"], faltan)
         if clave not in vistas:
-            vistas[clave] = _renombrado_desde(raiz, ctx["relativa"], *clave) if faltan and clave[0] else None
+            vistas[clave] = _renombrado_desde(raiz, ctx["relativa"], *clave, errores) if faltan and clave[0] else None
         return vistas[clave]
 
     return ruta
 
 
-def _renombrado_desde(raiz, relativa, commit, faltan):
+def _ya_no_esta(raiz, guardada, relativa):
+    return guardada.casefold() == relativa.casefold() or not os.path.lexists(os.path.join(raiz, *guardada.split("/")))
+
+
+def _renombrado_desde(raiz, relativa, commit, faltan, errores):
     rutas = (relativa,) + faltan
     try:
         r = _git(raiz, "diff", "-M", "--name-status", "-z", "--no-color", "--diff-filter=R", commit, "--",
                  *(rutas if sum(len(ruta) + 1 for ruta in rutas) <= TOPE_DE_RUTAS_DEL_RENOMBRE else ()), literal=True)
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        _sin_aplicar(errores, relativa, _motivo_sin_renombre(error))
         return None
-    vieja = linea_base.renombres(r.stdout).get(relativa) if r.returncode == 0 else None
+    if r.returncode != 0:
+        linea = _linea_de_error(r.stderr)
+        _sin_aplicar(errores, relativa, "git diff -M salió con %d%s" % (r.returncode, ": " + linea if linea else ""))
+        return None
+    vieja = linea_base.renombres(r.stdout).get(relativa)
     return vieja if vieja in faltan else None
 
 
+def _motivo_sin_renombre(error):
+    if isinstance(error, subprocess.TimeoutExpired):
+        return "git diff -M no terminó a tiempo"
+    if isinstance(error, OSError):
+        return "git no arrancó: %s" % (error.strerror or error)
+    return "git diff -M falló (%s: %s)" % (type(error).__name__, error)
+
+
+def _linea_de_error(stderr):
+    escritas = [linea.strip() for linea in stderr.decode("utf-8", errors="replace").splitlines() if linea.strip()]
+    return next((linea for linea in escritas if linea.startswith(ERRORES_DE_GIT)), escritas[-1] if escritas else "")
+
+
+def _sin_aplicar(errores, relativa, motivo):
+    linea = "%s%s: %s" % (SIN_LA_LINEA_BASE, relativa, motivo)
+    if errores is not None and linea not in errores:
+        errores.append(linea)
+
+
 def _recontar(ctx, modulo):
+    funciones = dict(calibracion.funciones_por_regla(modulo) or ()) if modulo is not None else {}
     vistos = {}
 
     def recontar(id_):
-        if id_ not in vistos:
-            vistos[id_] = None if modulo is None or _sin_tiempo() else _en_el_archivo_entero(ctx, modulo, id_)
-        return vistos[id_]
+        clave = id_ if funciones else None
+        if clave not in vistos:
+            vistos[clave] = None if modulo is None or _sin_tiempo() else _en_el_archivo_entero(ctx, modulo, funciones, id_)
+        encontrados = vistos[clave]
+        return None if encontrados is None else [h for h in encontrados if es_hallazgo(h) and h["id"] == id_ and h.get("modo") == "bloqueo"]
 
     return recontar
 
 
-def _en_el_archivo_entero(ctx, modulo, id_):
+def _en_el_archivo_entero(ctx, modulo, funciones, id_):
     agregadas = lineas(ctx["texto"])
     entero = dict(ctx, es_nuevo=True, agregadas=agregadas, hunks=[{"agregadas": agregadas, "quitadas": []}] if agregadas else [])
     try:
-        funciones = dict(calibracion.funciones_por_regla(modulo) or ())
         if funciones:
-            encontrados = calibracion.correr_regla(funciones[id_], entero) if id_ in funciones else []
-        else:
-            encontrados = list(modulo.verificar(copy.deepcopy(entero)))
+            return calibracion.correr_regla(funciones[id_], entero) if id_ in funciones else []
+        return list(modulo.verificar(copy.deepcopy(entero)))
     except (Exception, SystemExit):
         return None
-    return [h for h in encontrados if es_hallazgo(h) and h["id"] == id_ and h.get("modo") == "bloqueo"]
 
 
 def _edicion_verificable(evento):
@@ -571,7 +602,7 @@ def _verificar_ruta(evento, config):
         _aislada(lambda una: _medir(una, config, resultado, completa), evento, _al_fallar(evento, config))
     if resultado is None or not resultado[1]:
         return Permitir()
-    return _salida(*resultado)
+    return _salida(*resultado, [error for error in errores if error.startswith(SIN_LA_LINEA_BASE)])
 
 
 def _al_fallar(evento, config):

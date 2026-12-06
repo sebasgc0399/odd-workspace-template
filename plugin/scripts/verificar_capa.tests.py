@@ -2855,8 +2855,26 @@ def test_linea_base_un_archivo_renombrado_con_git_mv_conserva_su_cupo_y_uno_movi
                 "[T-31] linea 4 en «z // OJO»: regla T-31")
 
 
-def test_linea_base_si_el_renombre_no_se_resuelve_a_tiempo_falla_cerrado_sin_reventar():
-    for falla in (subprocess.TimeoutExpired(["git"], M.TIMEOUT_GIT), ValueError("embedded null byte")):
+def test_linea_base_un_git_mv_que_solo_cambia_mayusculas_conserva_su_cupo():
+    with git_aislado(), Mundo() as w:
+        con_legado(w)
+        git(w.web, "mv", "Core/Legado.cs", "Core/legado.cs")
+        nuevo = w.web / "Core" / "legado.cs"
+        assert w.correr(evento(nuevo)) == (0, "", b""), "renombrado en el índice solo en sus mayúsculas: todo es legado"
+        escribir(w.web, "Core/legado.cs", LEGADO_CS + "x // MALO\n")
+        bloquea(w, nuevo, "[T-30] linea 5 en «x // MALO»: regla T-30")
+
+
+LEGADO_SIN_RENOMBRE = ("verificar-capa: Core/Renombrado.cs tiene 3 problema(s): corregir y reintentar.",
+                       "[T-30] linea 1 en «x // MALO»: regla T-30", "[T-30] linea 3 en «x // MALO»: regla T-30",
+                       "[T-31] linea 4 en «z // OJO»: regla T-31")
+
+
+def test_linea_base_si_el_renombre_no_se_resuelve_falla_cerrado_y_el_bloqueo_dice_por_que():
+    casos = ((subprocess.TimeoutExpired(["git"], M.TIMEOUT_GIT), "git diff -M no terminó a tiempo"),
+             (ValueError("embedded null byte"), "git diff -M falló (ValueError: embedded null byte)"),
+             (FileNotFoundError(2, "No such file or directory"), "git no arrancó: No such file or directory"))
+    for falla, motivo in casos:
         with git_aislado(), Mundo() as w:
             con_legado(w)
             git(w.web, "mv", "Core/Legado.cs", "Core/Renombrado.cs")
@@ -2869,9 +2887,89 @@ def test_linea_base_si_el_renombre_no_se_resuelve_a_tiempo_falla_cerrado_sin_rev
                 return original(args, *a, **k)
 
             with subprocess_falso(sin_renombre):
-                bloquea(w, w.web / "Core" / "Renombrado.cs", "[T-30] linea 1 en «x // MALO»: regla T-30",
-                        "[T-30] linea 3 en «x // MALO»: regla T-30", "[T-31] linea 4 en «z // OJO»: regla T-31")
+                codigo, out, err = w.correr(evento(w.web / "Core" / "Renombrado.cs"))
+            assert (codigo, out) == (2, ""), (falla, codigo, out, err)
+            assert problemas_de(err) == list(LEGADO_SIN_RENOMBRE) + ["la línea base no se aplicó a Core/Renombrado.cs: " + motivo], err
             assert len(renombres) == 1, (falla, renombres)
+
+
+def test_linea_base_si_git_diff_m_sale_con_error_el_bloqueo_dice_su_primera_linea_de_error():
+    with git_aislado(), Mundo() as w:
+        con_legado(w)
+        commit = git(w.web, "rev-parse", "HEAD")
+        escribir(w.web, "README.md", "otro\n")
+        commitear_fechado(w.web, "despues del corpus")
+        objeto = w.web / ".git" / "objects" / commit[:2] / commit[2:]
+        os.chmod(objeto, stat.S_IWRITE)
+        os.remove(objeto)
+        git(w.web, "mv", "Core/Legado.cs", "Core/Renombrado.cs")
+        codigo, out, err = w.correr(evento(w.web / "Core" / "Renombrado.cs"))
+        assert (codigo, out) == (2, ""), (codigo, out, err)
+        assert problemas_de(err) == list(LEGADO_SIN_RENOMBRE) + [
+            "la línea base no se aplicó a Core/Renombrado.cs: git diff -M salió con 128: fatal: bad object " + commit], err
+
+
+def test_linea_base_dos_busquedas_de_renombre_fallidas_del_mismo_archivo_dan_una_sola_linea():
+    with git_aislado(), Mundo() as w:
+        escribir(w.web, "Core/Otro.cs", "z // OJO\n")
+        con_legado(w)
+        git(w.web, "rm", "-q", "Core/Otro.cs")
+        git(w.web, "mv", "Core/Legado.cs", "Core/Renombrado.cs")
+        original, renombres = M.subprocess.run, []
+
+        def sin_renombre(args, *a, **k):
+            if "-M" in args:
+                renombres.append(args)
+                raise subprocess.TimeoutExpired(args, M.TIMEOUT_GIT)
+            return original(args, *a, **k)
+
+        with subprocess_falso(sin_renombre):
+            codigo, out, err = w.correr(evento(w.web / "Core" / "Renombrado.cs"))
+        assert (codigo, out) == (2, ""), (codigo, out, err)
+        assert problemas_de(err) == list(LEGADO_SIN_RENOMBRE) + [
+            "la línea base no se aplicó a Core/Renombrado.cs: git diff -M no terminó a tiempo"], err
+        assert len(renombres) == 2, "T-30 y T-31 guardan rutas distintas: %r" % renombres
+
+
+def test_linea_base_una_busqueda_de_renombre_fallida_deja_la_corrida_incompleta_y_no_cuenta_como_corregido():
+    with git_aislado(), Mundo() as w:
+        con_legado(w)
+        git(w.web, "mv", "Core/Legado.cs", "Core/Renombrado.cs")
+        ruta = escribir(w.web, "Core/Renombrado.cs", LEGADO_CS + "z // ojo\n")
+        bloquea(w, ruta, "[T-31] linea 5 en «z // ojo»: regla T-31")
+        escribir(w.web, "Core/Renombrado.cs", "x // MALO\ny\nx // MALO\n")
+        original = M.subprocess.run
+
+        def sin_renombre(args, *a, **k):
+            if "-M" in args:
+                raise subprocess.TimeoutExpired(args, M.TIMEOUT_GIT)
+            return original(args, *a, **k)
+
+        with subprocess_falso(sin_renombre):
+            assert w.correr(evento(ruta))[0] == 2
+        eventos = [(l["id"], l["evento"]) for l in disparos_anotados(w)]
+        assert eventos == [("T-31", "bloqueo"), ("T-30", "bloqueo")], eventos
+
+
+def test_linea_base_el_motivo_de_git_diff_m_es_su_primera_linea_fatal_o_error_y_si_no_hay_la_ultima():
+    casos = ((b"warning: uno\nerror: dos\nfatal: tres\nhint: cuatro\n", ": error: dos"), (b"aviso uno\n\naviso dos\n\n", ": aviso dos"),
+             (b"\n \n", ""))
+    for stderr, motivo in casos:
+        with git_aislado(), Mundo() as w:
+            con_legado(w)
+            git(w.web, "mv", "Core/Legado.cs", "Core/Renombrado.cs")
+            original = M.subprocess.run
+
+            def falla_el_renombre(args, *a, **k):
+                if "-M" in args:
+                    return subprocess.CompletedProcess(args, 3, b"", stderr)
+                return original(args, *a, **k)
+
+            with subprocess_falso(falla_el_renombre):
+                codigo, out, err = w.correr(evento(w.web / "Core" / "Renombrado.cs"))
+            assert (codigo, out) == (2, ""), (stderr, codigo, out, err)
+            assert problemas_de(err) == list(LEGADO_SIN_RENOMBRE) + [
+                "la línea base no se aplicó a Core/Renombrado.cs: git diff -M salió con 3" + motivo], err
 
 
 def test_linea_base_con_una_ruta_guardada_con_un_caracter_de_control_no_se_lee_y_el_hook_no_calla():
@@ -2902,6 +3000,56 @@ def test_linea_base_un_acierto_en_un_archivo_sin_legado_no_busca_renombres():
         with subprocess_falso(anota):
             bloquea(w, escribir(w.web, "Core/Otro.cs", "a\nx // MALO\n"), "[T-30] linea 2 en «x // MALO»: regla T-30")
         assert llamadas and not [a for a in llamadas if "-M" in a], llamadas
+
+
+def que_cuenta(fuente, contador):
+    anotar = "def _cuenta(que):\n    with open(%r, \"a\") as f:\n        f.write(que + \"\\n\")\n\n\n" % str(contador)
+    for funcion in ("t_30", "t_31", "verificar"):
+        fuente = fuente.replace("def %s(ctx):\n" % funcion, "def %s(ctx):\n    _cuenta(%r)\n" % (funcion, funcion))
+    return anotar + fuente
+
+
+def llamadas_de(contador):
+    return contador.read_text(encoding="utf-8").splitlines() if contador.exists() else []
+
+
+LEGADO_CON_ESPACIOS = "x  // MALO\ny\nx // MALO\nz //  OJO\n"
+
+
+def test_linea_base_en_la_forma_vieja_el_recuento_corre_el_modulo_una_vez_por_archivo():
+    with git_aislado(), Mundo() as w:
+        contador = w.base / "llamadas.txt"
+        ruta = con_legado(w, que_cuenta(STUB_LEGADO_FORMA_VIEJA, contador))
+        escribir(w.web, "Core/Legado.cs", LEGADO_CON_ESPACIOS)
+        antes = len(llamadas_de(contador))
+        assert w.correr(evento(ruta)) == (0, "", b""), "los dos confirmados solo cambiaron sus espacios"
+        assert [l for l in llamadas_de(contador)[antes:] if l == "verificar"] == ["verificar", "verificar"], llamadas_de(contador)[antes:]
+        escribir(w.web, "Core/Legado.cs", LEGADO_CON_ESPACIOS + "x // MALO\nz // ojo\n")
+        bloquea(w, ruta, "[T-30] linea 5 en «x // MALO»: regla T-30", "[T-31] linea 6 en «z // ojo»: regla T-31")
+
+
+def test_linea_base_en_la_forma_por_regla_el_recuento_sigue_corriendo_cada_regla_con_cupo():
+    with git_aislado(), Mundo() as w:
+        contador = w.base / "llamadas.txt"
+        ruta = con_legado(w, que_cuenta(STUB_LEGADO, contador))
+        escribir(w.web, "Core/Legado.cs", LEGADO_CON_ESPACIOS)
+        antes = len(llamadas_de(contador))
+        assert w.correr(evento(ruta)) == (0, "", b""), "los dos confirmados solo cambiaron sus espacios"
+        assert sorted(llamadas_de(contador)[antes:]) == ["t_30", "t_30", "t_31", "t_31"], llamadas_de(contador)[antes:]
+
+
+def test_linea_base_sin_tiempo_para_el_recuento_falla_cerrado_en_las_dos_formas():
+    for forma, fuente in (("por regla", STUB_LEGADO), ("vieja", STUB_LEGADO_FORMA_VIEJA)):
+        with git_aislado(), Mundo() as w:
+            ruta = con_legado(w, fuente)
+            escribir(w.web, "Core/Legado.cs", LEGADO_CON_ESPACIOS)
+            assert w.correr(evento(ruta)) == (0, "", b""), forma
+            original = M._sin_tiempo
+            M._sin_tiempo = lambda: True
+            try:
+                bloquea(w, ruta, "[T-30] linea 1 en «x // MALO»: regla T-30", "[T-31] linea 4 en «z // OJO»: regla T-31")
+            finally:
+                M._sin_tiempo = original
 
 
 REGLA_DE_PAQUETE = "- **%s-01** Regla del paquete %s."

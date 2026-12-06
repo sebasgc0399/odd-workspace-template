@@ -499,14 +499,14 @@ def fechas_fijas():
                 os.environ[clave] = valor
 
 
-def con_legado(base, texto):
+def con_legado(base, texto, modulo=STUB_LEGADO, legados=(("T-40", "x MALO"),)):
     import reglas
     from odd_ws import linea_base
-    repo, inst = escenario(base, {"db/a.sql": texto, "README.md": "hola\n"}, modulo=STUB_LEGADO)
+    repo, inst = escenario(base, {"db/a.sql": texto, "README.md": "hola\n"}, modulo=modulo)
+    confirmados = [opcion for id_, fragmento in legados for opcion in ("--legado", "%s=%s" % (id_, linea_base.grupo(fragmento)))]
     salida, error = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(salida), contextlib.redirect_stderr(error):
-        codigo = reglas.main(["--calibrar", "sql", str(repo / "db"), "--guardar", "--raiz", str(inst),
-                              "--legado", "T-40=" + linea_base.grupo("x MALO")])
+        codigo = reglas.main(["--calibrar", "sql", str(repo / "db"), "--guardar", "--raiz", str(inst), *confirmados])
     assert codigo == 0, (codigo, salida.getvalue(), error.getvalue())
     return repo, inst, repo / "db" / "a.sql"
 
@@ -560,6 +560,46 @@ def test_al_terminar_el_turno_mover_un_confirmado_cambiar_sus_espacios_o_quedar_
         escribir(repo, "db/a.sql", "x MALO\nuno\ndos\nx MALO\ntres\nx\tMALO\n")
         texto = motivo(fin(inst))
         assert texto.count("[T-40]") == 1 and "línea 1 en «x MALO»: legado" in texto, texto
+
+
+def stub_legado_forma_vieja(contador):
+    return '''import types
+
+
+def _con(ctx, id_, marca):
+    return [{"id": id_, "modo": "bloqueo", "severidad": "", "linea": n, "fragmento": t.strip(), "mensaje": "legado"}
+            for n, t in ctx["agregadas"] if marca in t]
+
+
+REGLAS = (types.SimpleNamespace(id="T-40", sembrado="x MALO"), types.SimpleNamespace(id="T-41", sembrado="z OJO"))
+
+
+def verificar(ctx):
+    with open(%r, "a") as f:
+        f.write("verificar\\n")
+    return _con(ctx, "T-40", "MALO") + _con(ctx, "T-41", "OJO")
+''' % str(contador)
+
+
+def test_al_terminar_el_turno_en_la_forma_vieja_el_recuento_corre_el_modulo_una_vez_por_version_del_archivo():
+    with temporal() as base, fechas_fijas():
+        contador = Path(base) / "llamadas.txt"
+        repo, inst, a = con_legado(base, "x MALO\nuno\nx MALO\nz OJO\n", stub_legado_forma_vieja(contador),
+                                   (("T-40", "x MALO"), ("T-41", "z OJO")))
+        escribir(repo, "db/a.sql", "x MALO\nuno\nx MALO\nz OJO\ndos\n")
+        assert inicio(inst) == Permitir()
+        escribir(repo, "db/a.sql", "x  MALO\nuno\nx MALO\nz  OJO\ndos\n")
+        antes = len(contador.read_text(encoding="utf-8").splitlines())
+        assert fin(inst) == Permitir(), "los dos confirmados solo cambiaron sus espacios"
+        corridas = len(contador.read_text(encoding="utf-8").splitlines()) - antes
+        assert corridas == 3, "una corrida y un recuento por versión, no %d" % corridas
+        assert inicio(inst) == Permitir()
+        agregar(a, "z OJO\n")
+        antes = len(contador.read_text(encoding="utf-8").splitlines())
+        texto = motivo(fin(inst))
+        corridas = len(contador.read_text(encoding="utf-8").splitlines()) - antes
+        assert corridas == 3, "una corrida y un recuento por versión, no %d" % corridas
+        assert texto.count("[T-4") == 1 and nombra(texto, a) and "línea 6 en «z OJO»: legado" in texto, texto
 
 
 def test_continuado_deja_pasar_y_borra_la_foto():

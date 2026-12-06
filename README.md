@@ -47,7 +47,7 @@ Un chequeo que nunca dijo que sí no prueba nada cuando dice que no. Por eso una
 
 `/odd-ws:cerrar` y `/odd-ws:graduar` corren la calibración después de escribir la regla y te muestran si ya puede bloquear o por qué solo avisa. El resultado queda en `.claude/registro/calibracion.json`, que se commitea con la instancia.
 
-Una regla calibrada vuelve a avisar en tres casos. Si cambia su módulo, hasta que la recalibres. Si un bloqueo fue un falso positivo, una disputa la vuelve aviso hasta que se arregle su chequeo. Y si pasó gracias a su legado aceptado y la línea base deja de valer, hasta que la recalibres.
+Una regla calibrada vuelve a avisar en tres casos. Si cambia su módulo, hasta que la recalibres. Si un bloqueo fue un falso positivo, una disputa la vuelve aviso hasta que se arregle su chequeo. Y si pasó gracias a su legado aceptado y la línea base deja de valer, hasta que la recalibres o vuelvas a confirmar su legado; si `linea-base.json` se rompió, primero arréglalo, o bórralo y vuelve a confirmar el legado.
 
 Las condiciones exactas están en [Cuándo bloquea una regla](Doc/capas-y-reglas.md#cuándo-bloquea-una-regla), y el porqué, en corto, en [Por qué odd-ws funciona así](Doc/porque.md).
 

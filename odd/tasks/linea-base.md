@@ -33,7 +33,7 @@ Fuera de R34 (D1): las reglas de ausencia (`ancla`, `compara="hallazgos"`), que 
 - **L2** (2026-12-05) Decisiones que el mapa dejó abiertas. Las toma el orquestador, porque el autor pidió velocidad y no respondió la primera; quedan a su revisión:
   - **D1:** las reglas de ausencia no entran en R34. Los ejemplos del diagnóstico (§9) son reglas de presencia.
   - **D2:** el legado se confirma con una opción de `reglas.py` que el agente corre después del «sí» del usuario en `graduar` o `cerrar`; un grupo con muchas apariciones se muestra como candidato a acotar la regla antes de aceptarlo.
-  - **D3:** un acierto confirmado no bloquea ni se informa en el hook; la deuda la muestra el doctor.
+  - **D3:** un acierto confirmado no bloquea ni se informa en el hook; la deuda la muestra el doctor. Excepciones (S8 y S10 de [seguimientos-linea-base](seguimientos-linea-base.md)): si el recuento del archivo entero o la búsqueda del renombre fallan, el grupo o el archivo quedan sin cupo y pueden informar copias confirmadas; fallan cerrado.
   - **D4:** el doctor muestra un conteo por regla, informativo; la deuda nunca es FALTA.
   - **D5:** `calibracion.json` no cambia de versión ni de claves, porque su validador rechaza claves desconocidas y un plugin anterior dejaría de bloquear todas las reglas. Lo nuevo va en archivos nuevos de `.claude/registro/`.
   - **D6:** la migración es perezosa: mientras la huella del módulo coincida, la calibración vale para cada regla; el próximo `--guardar` escribe las huellas por regla.
