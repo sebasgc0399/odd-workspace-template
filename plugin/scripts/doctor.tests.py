@@ -546,7 +546,7 @@ def test_writer_sin_capa_que_falta_es_aviso_y_arreglar_lo_crea_desde_su_plantill
         assert writer_de(raiz, "sin-capa").read_bytes() == pw().generar("sin-capa").encode("utf-8")
         assert not writer_de(raiz, "sql").exists(), "va de a un writer"
         r = por_id(ctx)["writer-sin-capa"]
-        assert r.estado == "OK" and r.detalle == ".claude/agents/writer-sin-capa.md al día (plantilla v1)", r
+        assert r.estado == "OK" and r.detalle == ".claude/agents/writer-sin-capa.md al día (plantilla v2)", r
 
 
 def test_writer_sin_capa_atrasado_es_aviso_y_editado_es_falta_sin_arreglo():
@@ -559,7 +559,7 @@ def test_writer_sin_capa_atrasado_es_aviso_y_editado_es_falta_sin_arreglo():
         poner_writer(raiz, "sin-capa", viejo)
         r = por_id(ctx)["writer-sin-capa"]
         assert r.estado == "AVISO" and r.arreglo and r.detalle == (
-            ".claude/agents/writer-sin-capa.md está en la plantilla v0 y el plugin trae la v1"), r
+            ".claude/agents/writer-sin-capa.md está en la plantilla v0 y el plugin trae la v2"), r
         codigo, salida = correr(["--arreglar", "writer-sin-capa"], ctx)
         nuevo = writer_de(raiz, "sin-capa").read_text(encoding="utf-8")
         assert codigo == 0 and "Identidad propia.\n" in nuevo and "instancia:limites" in nuevo, (salida, nuevo)

@@ -5,7 +5,7 @@ tools: Read, Glob, Grep, Edit, Write, Bash
 skills:
   - criterios
   - capa-{{capa}}
-odd-ws-plantilla: 2
+odd-ws-plantilla: 3
 odd-ws-hash: {{hash}}
 ---
 <!-- Lo genera odd-ws desde su plantilla de writer (/odd-ws:doctor --arreglar writer-{{capa}}). Son de la instancia la description, en una sola línea, y lo que va dentro de los bloques instancia: regenerar los conserva. El resto es del plugin; si se edita, el doctor lo marca y no lo regenera. El guard y la compuerta de cierre del writer los cablea el plugin, no este frontmatter. -->
@@ -82,6 +82,9 @@ compuerta):
 - `arbol`: `sucio (archivos y hunks)` si dejaste cambios, `sin cambios` si no tocaste nada. Nunca
   revertiste.
 - `verificacion`: una línea `- <comando>: <resultado>` por cada comando que corriste.
+  Una prueba nueva cuenta solo si la viste fallar sin tu cambio: di cómo, por ejemplo
+  `- <prueba> sin el cambio: falla con <la línea del fallo>; con el cambio: pasa`. Una que nunca viste fallar
+  puede pasar sin probar nada; si no pudiste verla fallar, va en `limites`.
 - `limites`: una línea `- <…>` por cada cosa que tu verificación no demuestra.
   Una suite verde demuestra los casos que ejecuta. Nada más.
   Por ejemplo: un caso que ningún test cubre, otro sistema operativo, una integración que no corriste

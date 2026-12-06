@@ -36,9 +36,9 @@ PROHIBIDAS = re.compile(r"(?:paths|disable-model-invocation|hooks|model)\s*:")
 HUELLAS_DEL_REVISOR = {1: "ab73f19f2dae734c3fae2bb0d1d5a1904c89cfed513d9f7344819ed120c9e0dc"}
 HUELLAS_DEL_REVISOR_DE_DISENO = {1: "3fbcd9c42c77035b069dd112c707748c7c3ab43792afc7f14e7353d49de3aeac"}
 GOLDEN_DEL_WRITER = {
-    "sql": "55d3a5f47e08053847a4e88625cfd718940ba52abac82185f195b86e64d678ed",
-    "web": "cfe86003599599932287a84ce2627a7d7ab05a9643a8e2fc961410ab19989a51",
-    "movil": "16e319336b9fa1a22f11947eec8e7617639c5384940ab1dfe63e0e22380acdc3",
+    "sql": "4eb4629e67ce5363303d6510760ca7ec0b796cea22eee6a0437094be45d398c2",
+    "web": "de7535c8c2f32872e06edabe0e5e625981963cbda9bb4714bb5d24e47328ef37",
+    "movil": "90a1058a365273a7203e6e9a4c19a5c8398e3d6ca5f0b32851dbafac27d069c4",
 }
 
 

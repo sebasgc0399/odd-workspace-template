@@ -106,7 +106,7 @@ El origen es el pedido del autor (L1). Lo marcado como **decisión de diseño** 
   - **El banner** (`Doc/img/odd-ws-banner.png`, 1600×500, 94 KB):
     - Lleva el nombre y la frase, con «el mismo error» en azul subrayado, y a la derecha la línea `FROM proveedores;` en un óvalo rojo y el chequeo `[SQL-01 CRITICAL]` de `verificar-capa`, en el estilo de la tarjeta.
     - Su fuente está en `Doc/img/banner.html`, con el comando de render en un comentario. Se renderizó con Chrome headless, y llevó tres vueltas hasta que los trazos rodearon y subrayaron sin tachar.
-    - Es el título del README (`# ![alt](banner)`), así que el nombre no aparece dos veces. El `alt` dice todo su texto.
+    - Es el título del README (un `#` seguido de la imagen del banner), así que el nombre no aparece dos veces. El `alt` dice todo su texto.
   - **El README:**
     - El orden: el banner, los badges, el one-liner, «Funciona con» en texto (S4), «Versión actual:», los accesos, el inicio rápido de 3 pasos, el GIF, «Cómo funciona» desde el problema con el glosario de 4 palabras, el bloqueo, «Qué te da», «Por dónde empezar», «Instalación», las skills, gentle-ai y engram, «Dónde funciona» y la documentación.
     - El mensaje del bloqueo va en una cita, que corta la línea.
