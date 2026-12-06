@@ -705,6 +705,144 @@ def test_scriptdom_avisa_si_el_registro_de_calibracion_esta_roto():
         assert sonda_scriptdom(ctx) == [], ctx.llamadas
 
 
+LINEA_BASE = ".claude/registro/linea-base.json"
+
+
+def de_su_calibracion(raiz, id_, capa="sql"):
+    calibradas = json.loads((raiz / ".claude/registro/calibracion.json").read_text(encoding="utf-8"))["capas"]
+    return d().calibracion.huella_de_la_regla(calibradas[capa][id_])
+
+
+def calibrar_con_corpus(raiz, ids, aciertos_en_bloqueo=50):
+    entrada = {"huella": "sha256:" + "a" * 64, "atrapa_su_sembrado": True, "aciertos": aciertos_en_bloqueo,
+               "aciertos_en_bloqueo": aciertos_en_bloqueo, "archivos_del_corpus": 1,
+               "corpus": {"repo": "db", "commit": "c" * 40, "ruta": "."}, "fecha": "2026-12-03"}
+    poner(raiz, ".claude/registro/calibracion.json", json.dumps({"version": 1, "capas": {"sql": {id_: dict(entrada) for id_ in ids}}}))
+
+
+def regla_de_la_linea_base(huella, *entradas):
+    return {"calibracion": huella, "corpus": {"repo": "db", "commit": "c" * 40, "ruta": "."}, "ignora_mayusculas": False,
+            "entradas": [{"ruta": ruta, "fragmento": fragmento, "conteo": conteo} for ruta, fragmento, conteo in entradas]}
+
+
+def poner_linea_base(raiz, capas):
+    poner(raiz, LINEA_BASE, json.dumps({"version": 1, "rutas_relativas_a": "git-toplevel", "capas": capas}))
+
+
+def linea_base_de(raiz):
+    return por_id(Falso(raiz.parent, cwd=raiz))["linea-base"]
+
+
+def test_linea_base_no_aplica_sin_el_archivo_y_no_sale_fuera_de_una_instancia():
+    with Escenario() as e:
+        raiz = e.instancia()
+        poner_calibracion(raiz, {"SQL-01": None})
+        r = linea_base_de(raiz)
+        assert r.estado == "NO APLICA" and r.detalle == f"ninguna regla tiene línea base (no hay {LINEA_BASE})", r
+        assert "linea-base" not in por_id(Falso(e.base)), "fuera de una instancia no sale"
+
+
+def test_la_deuda_de_una_linea_base_vigente_sale_por_regla_en_ok():
+    with Escenario() as e:
+        raiz = e.instancia()
+        calibrar_con_corpus(raiz, ("SQL-01", "SQL-02"))
+        poner_linea_base(raiz, {"sql": {
+            "SQL-02": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-02"), ("db/c.sql", "WITH (NOLOCK)", 1)),
+            "SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "SELECT *", 2), ("db/b.sql", "SELECT *", 1)),
+        }})
+        r = linea_base_de(raiz)
+        assert r.estado == "OK" and r.detalle == (f"deuda confirmada en {LINEA_BASE}: SQL-01 (sql) 3 aciertos en 2 archivos; "
+                                                  "SQL-02 (sql) 1 acierto en 1 archivo"), r
+
+
+def test_la_linea_base_de_otra_calibracion_se_nombra_aparte_y_es_aviso():
+    with Escenario() as e:
+        raiz = e.instancia()
+        calibrar_con_corpus(raiz, ("SQL-01", "SQL-02"))
+        poner_linea_base(raiz, {"sql": {
+            "SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "SELECT *", 1)),
+            "SQL-02": regla_de_la_linea_base("sha256:" + "b" * 64, ("db/a.sql", "WITH (NOLOCK)", 4)),
+            "SQL-03": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "GOTO", 2)),
+        }})
+        r = linea_base_de(raiz)
+        assert r.estado == "AVISO" and r.detalle == (f"deuda confirmada en {LINEA_BASE}: SQL-01 (sql) 1 acierto en 1 archivo; "
+                                                     "línea base de otra calibración: recalibra SQL-02 (sql), SQL-03 (sql)"), r
+        assert r.ayuda == d().AYUDA_LINEA_BASE_OTRA and r.arreglo is None and r.comando is None, r
+        poner_linea_base(raiz, {"sql": {"SQL-02": regla_de_la_linea_base("sha256:" + "b" * 64, ("db/a.sql", "WITH (NOLOCK)", 4))}})
+        r = linea_base_de(raiz)
+        assert r.estado == "AVISO" and r.detalle == (f"ninguna regla con deuda vigente en {LINEA_BASE}; "
+                                                     "línea base de otra calibración: recalibra SQL-02 (sql)"), r
+
+
+def test_la_linea_base_que_el_hook_ignora_tambien_es_de_otra_calibracion():
+    with Escenario() as e:
+        raiz = e.instancia()
+        calibrar_con_corpus(raiz, ("SQL-01", "SQL-02", "SQL-03", "SQL-04"), aciertos_en_bloqueo=2)
+        otro_commit = regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-02"), ("db/a.sql", "GOTO", 1))
+        otro_commit["corpus"]["commit"] = "d" * 40
+        otro_repo = regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-03"), ("db/a.sql", "GOTO", 1))
+        otro_repo["corpus"]["repo"] = "web"
+        poner_linea_base(raiz, {"sql": {
+            "SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "SELECT *", 2)),
+            "SQL-02": otro_commit,
+            "SQL-03": otro_repo,
+            "SQL-04": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-04"), ("db/a.sql", "WITH (NOLOCK)", 3)),
+        }})
+        r = linea_base_de(raiz)
+        assert r.estado == "AVISO" and r.detalle == (f"deuda confirmada en {LINEA_BASE}: SQL-01 (sql) 2 aciertos en 1 archivo; "
+                                                     "línea base de otra calibración: recalibra SQL-02 (sql), SQL-03 (sql), SQL-04 (sql)"), r
+
+
+def test_una_linea_base_ilegible_es_aviso_con_el_motivo():
+    with Escenario() as e:
+        raiz = e.instancia()
+        calibrar_con_corpus(raiz, ("SQL-01",))
+        poner(raiz, LINEA_BASE, "{no es json")
+        r = linea_base_de(raiz)
+        assert r.estado == "AVISO" and r.detalle.startswith(f"{LINEA_BASE}: no se puede leer como JSON"), r
+        assert r.ayuda == d().AYUDA_LINEA_BASE_ILEGIBLE, r
+        poner(raiz, LINEA_BASE, json.dumps({"version": 2, "rutas_relativas_a": "git-toplevel", "capas": {}}))
+        r = linea_base_de(raiz)
+        assert r.estado == "AVISO" and r.detalle == f"{LINEA_BASE}: version 2 no es la que entiende este plugin (1)", r
+
+
+def test_con_la_calibracion_rota_no_se_sabe_que_linea_base_vale_y_es_aviso():
+    with Escenario() as e:
+        raiz = e.instancia()
+        calibrar_con_corpus(raiz, ("SQL-01",))
+        poner_linea_base(raiz, {"sql": {"SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "GOTO", 1))}})
+        poner(raiz, ".claude/registro/calibracion.json", "{no es json")
+        r = linea_base_de(raiz)
+        assert r.estado == "AVISO" and r.detalle.startswith("no se sabe qué línea base vale: .claude/registro/calibracion.json: "), r
+
+
+def test_una_deuda_alta_propone_acotar_la_regla_y_nunca_es_falta():
+    with Escenario() as e:
+        raiz = e.instancia()
+        alto = importlib.import_module("odd_ws.linea_base").CONTEO_ALTO
+        calibrar_con_corpus(raiz, ("SQL-01", "SQL-02"))
+        poner_linea_base(raiz, {"sql": {
+            "SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "SELECT *", alto - 3), ("db/b.sql", "GOTO", 3)),
+            "SQL-02": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-02"), ("db/a.sql", "WITH (NOLOCK)", alto - 1)),
+        }})
+        r = linea_base_de(raiz)
+        assert r.estado == "OK" and r.detalle == (f"deuda confirmada en {LINEA_BASE}: SQL-01 (sql) {alto} aciertos en 2 archivos, "
+                                                  f"conteo alto ({alto} o más: propón acotar la regla); "
+                                                  f"SQL-02 (sql) {alto - 1} aciertos en 1 archivo"), r
+
+
+def test_una_capa_sin_entradas_en_la_linea_base_no_se_lista():
+    with Escenario() as e:
+        raiz = e.instancia(capas=("sql", "ts"))
+        calibrar_con_corpus(raiz, ("SQL-01",))
+        poner_linea_base(raiz, {"ts": {}, "sql": {"SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "GOTO", 1))}})
+        r = linea_base_de(raiz)
+        assert r.estado == "OK" and r.detalle == f"deuda confirmada en {LINEA_BASE}: SQL-01 (sql) 1 acierto en 1 archivo", r
+        poner_linea_base(raiz, {"ts": {}})
+        r = linea_base_de(raiz)
+        assert r.estado == "OK" and r.detalle == f"{LINEA_BASE} no confirma ningún acierto: no hay deuda", r
+
+
 def test_instancia_sin_agentes_los_items_de_agentes_no_aplican():
     with Escenario() as e:
         raiz = e.instancia()
@@ -1312,8 +1450,8 @@ def test_leer_version():
 NUEVOS = ("config", "instancia-hooks", "instancia-eol", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos", "hooks-fallas",
           "plantillas", "desviaciones", "carga-entera")
 CLAVE_PLUGIN = "odd-ws@odd-workspace-template"
-ANTES_EN_INSTANCIA = ["repo-hooks", "lista-negra", "plugin-root", "writer-sql", "writer-sin-capa", "paquetes", "scriptdom", "agentes-skills", "agentes-hooks",
-                      "python", "git-credenciales", "claude", "marketplace", "gentle-ai", "rdd", "telemetria", "engram", "jq"]
+ANTES_EN_INSTANCIA = ["repo-hooks", "lista-negra", "plugin-root", "writer-sql", "writer-sin-capa", "paquetes", "scriptdom", "linea-base", "agentes-skills",
+                      "agentes-hooks", "python", "git-credenciales", "claude", "marketplace", "gentle-ai", "rdd", "telemetria", "engram", "jq"]
 
 
 def git_en(raiz, *args):
@@ -1368,7 +1506,7 @@ RESUMEN = re.compile(r"\d+ FALTA, \d+ AVISO")
 DE_LA_MAQUINA = ["plugin-root", "python", "git-credenciales", "claude", "marketplace", "gentle-ai", "rdd", "telemetria", "engram", "jq"]
 DE_LA_INSTANCIA = ["config", "instancia-hooks", "instancia-eol", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos", "hooks-fallas",
                    "plantillas", "desviaciones", "carga-entera", "writer-sql", "writer-sin-capa",
-                   "paquetes", "scriptdom", "agentes-skills", "agentes-hooks"]
+                   "paquetes", "scriptdom", "linea-base", "agentes-skills", "agentes-hooks"]
 
 
 def grupos_del_doctor(salida):
