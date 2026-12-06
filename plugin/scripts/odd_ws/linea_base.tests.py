@@ -134,6 +134,27 @@ def test_una_ruta_o_un_fragmento_que_no_se_pueden_guardar_quedan_fuera_y_se_cuen
         assert not (Path(raiz) / RUTA).exists()
 
 
+def test_una_ruta_con_un_caracter_de_control_no_se_guarda_y_un_archivo_que_la_trae_no_se_lee():
+    controles = ("src/a" + chr(0) + ".sql", "src/a" + chr(9) + "b.sql", "src/a" + chr(10) + ".sql", "src/a" + chr(0x7f) + ".sql",
+                 "src/a" + chr(0x85) + ".sql")
+    assert m().contar([(ruta, "MAL", "bloqueo") for ruta in controles + ("src/a.sql",)], False) == \
+        (Counter({("src/a.sql", "MAL"): 1}), 0, len(controles))
+    buena = {"version": 1, "rutas_relativas_a": "git-toplevel", "capas": {"sql": {"SQL-01": regla(("src/a.sql", "X", 1))}}}
+    with temporal() as raiz:
+        for ruta in controles:
+            for donde, cambio in (("entrada", lambda d: d["entradas"][0].update(ruta=ruta)), ("corpus", lambda d: d["corpus"].update(ruta=ruta))):
+                datos = json.loads(json.dumps(buena))
+                cambio(datos["capas"]["sql"]["SQL-01"])
+                poner(raiz, json.dumps(datos))
+                assert m().cargar(raiz) == {}, (donde, ruta)
+                try:
+                    m().serializar(datos["capas"])
+                except m().Ilegible:
+                    pass
+                else:
+                    raise AssertionError("serializar acepta la ruta %r en %s" % (ruta, donde))
+
+
 def test_se_confirma_por_grupo_cada_fragmento_distinto_en_todos_sus_archivos():
     conteo = Counter({("src/sp/a.sql", "X"): 2, ("src/sp/b.sql", "X"): 1, ("src/sp/a.sql", "Y"): 1})
     assert m().grupo("X") != m().grupo("Y") and len(m().grupo("X")) == 12 and m().GRUPO_RE.fullmatch(m().grupo("X"))
@@ -234,6 +255,66 @@ def test_escribir_es_atomico_ordenado_y_lo_escrito_se_vuelve_a_leer():
         else:
             raise AssertionError("escribir valida lo que escribe")
         assert json.loads((Path(raiz) / RUTA).read_text(encoding="utf-8")) == datos, "lo inválido no pisa el archivo"
+
+
+def acierto(linea, fragmento, id_="SQL-01", modo="bloqueo"):
+    return {"id": id_, "modo": modo, "severidad": "", "linea": linea, "fragmento": fragmento, "mensaje": "m"}
+
+
+def test_descontar_quita_los_confirmados_hasta_su_conteo_en_el_archivo_entero_y_uno_mas_queda():
+    base = regla(("src/sp/a.sql", "SELECT MAL", 2), ("src/sp/b.sql", "SELECT MAL", 5))
+    de_la_regla, en_a, ninguna = (lambda h: base if h["id"] == "SQL-01" else None), (lambda r: "src/sp/a.sql"), (lambda h: False)
+    vistos = [acierto(1, "SELECT MAL"), acierto(2, "SELECT  MAL"), acierto(3, "SELECT MAL")]
+    assert m().descontar(vistos, de_la_regla, en_a, None, ninguna) == [vistos[2]], "el archivo entero a la vista: dos de tres son legado"
+    tres = lambda id_: [acierto(1, "SELECT MAL"), acierto(2, "SELECT\tMAL"), acierto(3, "SELECT MAL")]
+    assert m().descontar([vistos[2]], de_la_regla, en_a, tres, ninguna) == [vistos[2]], "uno más de los confirmados, aunque el legado no se vea"
+    dos = lambda id_: [acierto(1, "SELECT MAL"), acierto(2, "SELECT  MAL")]
+    assert m().descontar([vistos[1]], de_la_regla, en_a, dos, ninguna) == [], "solo cambió el espacio"
+    otros = [acierto(4, "SELECT PEOR"), acierto(5, "SELECT MAL", modo="aviso"), acierto(6, "SELECT MAL", id_="SQL-09"),
+             acierto(7, None), acierto(8, " ")]
+    assert m().descontar(otros, de_la_regla, en_a, lambda id_: [acierto(1, "SELECT MAL")], ninguna) == otros
+    assert m().descontar([vistos[1]], de_la_regla, en_a, lambda id_: None, ninguna) == [vistos[1]], "sin poder contar, no hay cupo"
+    assert m().descontar([vistos[1]], de_la_regla, lambda r: None, None, ninguna) == [vistos[1]], "sin su ruta en el corpus, no hay cupo"
+    nuevo, editado = acierto(1, "SELECT MAL"), acierto(9, "SELECT  MAL")
+    assert m().descontar([nuevo, editado], de_la_regla, en_a, tres, lambda h: h is editado) == [nuevo], \
+        "el cupo lo gasta primero el acierto de una línea modificada"
+
+
+def test_descontar_pliega_las_mayusculas_solo_si_la_linea_base_de_la_regla_lo_pide():
+    def quedan(base, fragmento):
+        return m().descontar([acierto(1, fragmento)], lambda h: base, lambda r: "src/sp/a.sql", None, lambda h: False)
+    assert quedan(regla(("src/sp/a.sql", "x ojo", 1), ignora=True), "X  Ojo") == [], "la regla pide ignorar las mayúsculas"
+    assert quedan(regla(("src/sp/a.sql", "x OJO", 1)), "x  OJO") == [], "los espacios se normalizan siempre"
+    assert quedan(regla(("src/sp/a.sql", "x OJO", 1)), "x ojo") == [acierto(1, "x ojo")], "sin pedirlo, otra mayúscula es otro fragmento"
+
+
+def test_exceso_del_turno_compara_el_conteo_de_hoy_con_el_de_la_foto_y_nombra_las_copias_del_turno():
+    base = regla(("src/sp/a.sql", "SELECT MAL", 2))
+    de_la_regla, en_a, ninguna = (lambda h: base if h["id"] == "SQL-01" else None), (lambda r: "src/sp/a.sql"), (lambda h: False)
+    hoy = [acierto(1, "SELECT MAL"), acierto(4, "SELECT  MAL"), acierto(8, "SELECT MAL")]
+    visto, otro = acierto(8, "SELECT MAL"), acierto(9, "SELECT PEOR")
+
+    def exceso(previos, ahora=hoy, ruta=en_a):
+        return m().exceso_del_turno([visto, otro], de_la_regla, ruta, lambda id_: ahora, lambda id_: previos, lambda h: h["linea"] == 4,
+                                    ninguna)
+
+    assert exceso(hoy[:2]) == ([otro], [hoy[1]]), "de 2 a 3 con cupo 2: sobra la copia del turno, aunque la vista contra HEAD sea otra"
+    assert exceso(hoy[:1]) == ([otro], [hoy[1]]), "de 1 a 3 con cupo 2: sobra una"
+    assert exceso(hoy) == ([otro], []), "la foto ya tenía 3: el turno no subió el conteo"
+    assert exceso(hoy[:1], ahora=hoy[:2]) == ([otro], []), "el turno lo subió, pero dentro del cupo"
+    assert exceso(None) == ([visto, otro], []) and exceso(hoy[:2], ahora=None) == ([visto, otro], []), "sin poder contar, no hay cupo"
+    assert exceso(hoy[:2], ruta=lambda r: None) == ([visto, otro], []), "sin su ruta en el corpus, no hay cupo"
+    agregadas = [acierto(1, "SELECT MAL"), acierto(3, "SELECT MAL"), acierto(5, "SELECT MAL"), acierto(7, "SELECT MAL")]
+    resto, sobran = m().exceso_del_turno([visto], de_la_regla, en_a, lambda id_: agregadas, lambda id_: agregadas[:2],
+                                         lambda h: h["linea"] in (3, 5, 7), lambda h: h["linea"] == 7)
+    assert (resto, sobran) == ([], agregadas[1:3]), "sobran dos: primero las agregadas, después la de una línea modificada"
+
+
+def test_renombres_lee_la_salida_de_git_diff_con_z():
+    crudo = b"R100\0src/sp/a.sql\0src/sp/b.sql\0R087\0src/x.sql\0src/y \xc3\xb1.sql\0"
+    assert m().renombres(crudo) == {"src/sp/b.sql": "src/sp/a.sql", "src/y ñ.sql": "src/x.sql"}, m().renombres(crudo)
+    assert m().renombres(b"") == {} and m().renombres(b"M\0src/a.sql\0D\0src/b.sql\0") == {}
+    assert m().renombres(b"C100\0src/a.sql\0src/c.sql\0R100\0src/b.sql\0src/d.sql\0") == {"src/d.sql": "src/b.sql"}, "una copia no es un renombre"
 
 
 def main():

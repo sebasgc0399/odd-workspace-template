@@ -210,20 +210,24 @@ def _disputas(raiz):
         return None
 
 
-def _veredicto(id_, calibrada, sembrado, abiertas, faltan):
+def _veredicto(id_, calibrada, sembrado, abiertas, faltan, de_la_linea_base=None):
     if sembrado is None:
         return "solo avisa: sin sembrado"
     if not calibrada["atrapa_su_sembrado"]:
         if isinstance(sembrado, list) and len(sembrado) > 1:
             return "solo avisa: no atrapa %d de sus %d sembrados: %s" % (len(faltan), len(sembrado), ", ".join(faltan))
         return "solo avisa: no atrapa su sembrado"
-    if calibrada["aciertos_en_bloqueo"]:
+    legado = calibracion.confirmados(calibracion.linea_vigente(de_la_linea_base, calibrada))
+    if calibrada["aciertos_en_bloqueo"] > legado:
+        if legado:
+            return ("solo avisa: %d aciertos en bloqueo sin confirmar en el corpus (%d confirmados en la línea base)"
+                    % (calibrada["aciertos_en_bloqueo"] - legado, legado))
         return "solo avisa: %d aciertos en bloqueo en el corpus" % calibrada["aciertos_en_bloqueo"]
     if abiertas is None:
         return "solo avisa: %s no se puede leer" % calibracion.DISPUTAS
     if str(id_).upper() in abiertas:
         return "solo avisa: disputada (%s/%s.md)" % (calibracion.DISPUTAS, id_)
-    return "puede bloquear"
+    return "puede bloquear lo nuevo (%d aciertos en bloqueo confirmados en la línea base)" % legado if legado else "puede bloquear"
 
 
 def _no_se_guarda(errores):
@@ -514,7 +518,9 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
         print(base.aviso, file=sys.stderr)
     abiertas = _disputas(guardado.raiz)
     for id_, calibrada, sembrado, faltan, nombre in veredictos:
-        print("%s %s" % (id_, FALLO_AL_CALIBRAR if calibrada is None else _veredicto(id_, calibrada, sembrado, abiertas, faltan)))
+        de_la_linea_base = base.capa.get(id_) if nombre is None else None
+        print("%s %s" % (id_, FALLO_AL_CALIBRAR if calibrada is None else
+                         _veredicto(id_, calibrada, sembrado, abiertas, faltan, de_la_linea_base)))
         if nombre is None and calibrada is not None:
             _mostrar_grupos(conteos[id_], base.capa.get(id_))
     return 1 if caidas else 0
@@ -857,8 +863,13 @@ def construir_parser():
                    "aciertos o mas sugiere una regla demasiado amplia: antes de confirmarlo, se propone acotarla. Necesita un corpus "
                    "commiteado dentro de un repo declarado y de git, y las reglas de un paquete no tienen linea base. Cambios sin "
                    "commitear en el corpus, una regla o un grupo que no estan en este corpus, una regla que fallo o un %s ilegible "
-                   "salen con 2 sin escribir nada. Por ahora la linea base solo se guarda: no cambia que regla puede bloquear"
-                   % (linea_base.RUTA, linea_base.CONTEO_ALTO, linea_base.RUTA))
+                   "salen con 2 sin escribir nada. Una regla con todos sus aciertos en bloqueo del corpus confirmados puede bloquear "
+                   "lo nuevo: el hook, el fin del turno, el triaje y la compuerta del writer no informan un acierto confirmado (la "
+                   "misma regla, la misma ruta, o la que "
+                   "le dio git mv desde el commit del corpus, y el mismo fragmento normalizado) hasta su conteo en el archivo entero, "
+                   "y bloquean uno mas. Si la entrada de la regla en %s cambia sin pasar por este --guardar (otro plugin, otra "
+                   "mano), su linea base no vale y la regla vuelve a solo avisar"
+                   % (linea_base.RUTA, linea_base.CONTEO_ALTO, linea_base.RUTA, calibracion.RUTA))
     p.add_argument("--raiz", help="raiz de la instancia (por defecto, la de la sesion)")
     return p
 

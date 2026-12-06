@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import re
+import unicodedata
 from collections import Counter, namedtuple
 
 from odd_ws import calibracion
@@ -41,7 +42,7 @@ def _en_utf8(texto):
 
 
 def ruta_guardable(ruta):
-    return calibracion._ruta_relativa(ruta) and _en_utf8(ruta)
+    return calibracion._ruta_relativa(ruta) and _en_utf8(ruta) and not any(unicodedata.category(c) == "Cc" for c in ruta)
 
 
 def grupo(fragmento):
@@ -111,6 +112,73 @@ def grupos(conteo, regla):
             for fragmento, (n, archivos, confirmados) in sorted(por_fragmento.items(), key=lambda par: (-par[1][0], par[0]))]
 
 
+def rutas(regla):
+    return {entrada["ruta"] for entrada in regla["entradas"]}
+
+
+def renombres(crudo):
+    partes, nuevas, i = crudo.decode("utf-8", errors="surrogateescape").split("\0"), {}, 0
+    while i < len(partes):
+        estado = partes[i]
+        if estado[:1] in ("R", "C") and i + 2 < len(partes):
+            if estado[:1] == "R":
+                nuevas[partes[i + 2]] = partes[i + 1]
+            i += 3
+        else:
+            i += 2
+    return nuevas
+
+
+def _orden(hallazgo, modificada):
+    linea = hallazgo.get("linea")
+    return (not modificada(hallazgo), linea if isinstance(linea, int) else 0)
+
+
+def _con_cupo(hallazgos, de_la_regla, ruta_en_el_corpus):
+    por_fragmento = {}
+    for i, h in enumerate(hallazgos):
+        regla = de_la_regla(h) if h.get("modo") == "bloqueo" else None
+        fragmento = normalizar(h.get("fragmento"), regla["ignora_mayusculas"]) if regla is not None else ""
+        if fragmento:
+            por_fragmento.setdefault((h["id"], fragmento), (regla, []))[1].append(i)
+    for (id_, fragmento), (regla, indices) in por_fragmento.items():
+        ruta = ruta_en_el_corpus(regla)
+        cupo = _aceptadas(regla).get((ruta, fragmento), 0) if ruta is not None else 0
+        if cupo:
+            yield id_, fragmento, regla, cupo, indices
+
+
+def _iguales(encontrados, fragmento, regla):
+    return [h for h in encontrados if normalizar(h.get("fragmento"), regla["ignora_mayusculas"]) == fragmento]
+
+
+def descontar(hallazgos, de_la_regla, ruta_en_el_corpus, recontar, modificada):
+    quitados = set()
+    for id_, fragmento, regla, cupo, indices in _con_cupo(hallazgos, de_la_regla, ruta_en_el_corpus):
+        crudos = None if recontar is None else recontar(id_)
+        if recontar is not None and crudos is None:
+            continue
+        vistos = len(indices)
+        sin_ver = 0 if crudos is None else max(0, len(_iguales(crudos, fragmento, regla)) - vistos)
+        gasta = min(vistos, max(0, cupo - sin_ver))
+        quitados.update(sorted(indices, key=lambda n: _orden(hallazgos[n], modificada))[:gasta])
+    return [h for i, h in enumerate(hallazgos) if i not in quitados]
+
+
+def exceso_del_turno(hallazgos, de_la_regla, ruta_en_el_corpus, ahora, antes, del_turno, modificada):
+    quitados, exceso = set(), []
+    for id_, fragmento, regla, cupo, indices in _con_cupo(hallazgos, de_la_regla, ruta_en_el_corpus):
+        crudos, previos = ahora(id_), antes(id_)
+        if crudos is None or previos is None:
+            continue
+        iguales = _iguales(crudos, fragmento, regla)
+        sobran = len(iguales) - max(cupo, len(_iguales(previos, fragmento, regla)))
+        quitados.update(indices)
+        if sobran > 0:
+            exceso += sorted((h for h in iguales if del_turno(h)), key=lambda h: _orden(h, modificada))[-sobran:]
+    return [h for i, h in enumerate(hallazgos) if i not in quitados], exceso
+
+
 def _claves(datos, claves, donde):
     if not isinstance(datos, dict) or set(datos) != set(claves):
         raise Ilegible("%s debe ser un objeto con %s" % (donde, ", ".join(claves)))
@@ -135,7 +203,7 @@ def _regla(regla, donde):
         aqui = "%s.entradas[%d]" % (donde, n)
         _claves(entrada, CLAVES_DE_UNA_ENTRADA, aqui)
         if not ruta_guardable(entrada["ruta"]):
-            raise Ilegible("%s.ruta debe ser una ruta relativa a la raíz de git, con /, sin .., : ni \\" % aqui)
+            raise Ilegible("%s.ruta debe ser una ruta relativa a la raíz de git, con /, sin .., :, \\ ni caracteres de control" % aqui)
         fragmento = entrada["fragmento"]
         if (not isinstance(fragmento, str) or not fragmento or normalizar(fragmento, regla["ignora_mayusculas"]) != fragmento
                 or not _en_utf8(fragmento)):

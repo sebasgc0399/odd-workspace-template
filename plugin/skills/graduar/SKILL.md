@@ -62,6 +62,8 @@ Si dice `aciertos en bloqueo en el corpus` y son código viejo que no se toca, e
 python3 "<S>/reglas.py" --calibrar <capa> <carpeta> --guardar --legado <ID>=<grupo>
 ```
 
+Muestra la línea nueva de la regla. Con todo su legado confirmado dice `puede bloquear lo nuevo (N aciertos en bloqueo confirmados en la línea base)`: lo confirmado no bloquea ni se informa, y uno más igual en el mismo archivo sí. Si dice `sin confirmar`, quedan aciertos que no se aceptaron y la regla sigue avisando: dilo.
+
 ## 5. El commit
 
 En la raíz de la instancia, nunca en un repo del equipo:

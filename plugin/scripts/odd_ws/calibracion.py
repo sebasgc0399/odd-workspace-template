@@ -44,7 +44,8 @@ DISPUTADA = "disputada"
 DISPUTAS_ILEGIBLES = "disputas ilegibles"
 
 Fuente = namedtuple("Fuente", ("capa", "huella", "sembrados", "paquete"), defaults=(None,))
-Registro = namedtuple("Registro", ("capas", "roto", "paquetes", "disputas", "disputas_ilegibles"), defaults=({}, frozenset(), False))
+Registro = namedtuple("Registro", ("capas", "roto", "paquetes", "disputas", "disputas_ilegibles", "linea_base"),
+                      defaults=({}, frozenset(), False, {}))
 Calibradas = namedtuple("Calibradas", ("capas", "paquetes"))
 
 
@@ -262,6 +263,7 @@ def disputas(raiz):
 
 
 def registro(raiz):
+    from odd_ws import linea_base
     try:
         abiertas, ilegibles = disputas(raiz), False
     except OSError:
@@ -270,7 +272,23 @@ def registro(raiz):
         guardadas = cargar(raiz)
     except RegistroRoto as error:
         return Registro({}, str(error), {}, abiertas, ilegibles)
-    return Registro(guardadas.capas, None, guardadas.paquetes, abiertas, ilegibles)
+    return Registro(guardadas.capas, None, guardadas.paquetes, abiertas, ilegibles, linea_base.cargar(raiz))
+
+
+def linea_vigente(regla, calibrada):
+    if regla is None or calibrada is None or regla["calibracion"] != huella_de_la_regla(calibrada):
+        return None
+    if any(regla["corpus"][clave] != calibrada["corpus"][clave] for clave in ("repo", "commit")):
+        return None
+    return regla if confirmados(regla) <= calibrada["aciertos_en_bloqueo"] else None
+
+
+def confirmados(regla):
+    return sum(entrada["conteo"] for entrada in regla["entradas"]) if regla else 0
+
+
+def de_la_linea_base(actual, capa, id_):
+    return linea_vigente((actual.linea_base.get(capa) or {}).get(id_), (actual.capas.get(capa) or {}).get(id_))
 
 
 def _ordenada(regla):
@@ -377,9 +395,13 @@ def _motivo(id_, fuente, actual, repos, capas):
         return _aviso(VIEJA, "para que bloquee, %s" % corregir)
     if not calibrada["atrapa_su_sembrado"]:
         return _aviso(NO_PASO, "no atrapa su sembrado: para que bloquee, arreglar la regla%s y correr %s" % (donde, comando))
-    if calibrada["aciertos_en_bloqueo"]:
-        return _aviso(NO_PASO, "%d aciertos en bloqueo en el corpus: para que bloquee, corregir esos hallazgos, o arreglar la regla%s si "
-                      "son falsos positivos, y después correr %s" % (calibrada["aciertos_en_bloqueo"], donde, comando))
+    legado = confirmados(de_la_linea_base(actual, fuente.capa, id_)) if fuente.paquete is None else 0
+    if calibrada["aciertos_en_bloqueo"] > legado:
+        cuantos = ("%d aciertos en bloqueo sin confirmar en el corpus (%d confirmados en la línea base)"
+                   % (calibrada["aciertos_en_bloqueo"] - legado, legado) if legado else
+                   "%d aciertos en bloqueo en el corpus" % calibrada["aciertos_en_bloqueo"])
+        return _aviso(NO_PASO, "%s: para que bloquee, corregir esos hallazgos, o arreglar la regla%s si son falsos positivos, y después "
+                      "correr %s" % (cuantos, donde, comando))
     return None
 
 
@@ -399,9 +421,13 @@ def modo_efectivo(hallazgo, fuente, actual, repos, capas=None):
     return propio if motivo is None else dict(propio, modo="aviso", **{CLAVE: motivo})
 
 
-def aplicar(grupos, raiz, repos, capas=None):
+def registro_de(grupos, raiz):
     pide_bloqueo = any(fuente is not None and h.get("modo") == "bloqueo" for fuente, hallazgos in grupos for h in hallazgos)
-    actual = registro(raiz) if pide_bloqueo else Registro({}, None)
+    return registro(raiz) if pide_bloqueo else Registro({}, None)
+
+
+def aplicar(grupos, raiz, repos, capas=None, actual=None):
+    actual = registro_de(grupos, raiz) if actual is None else actual
     return [modo_efectivo(h, fuente, actual, repos, capas) for fuente, hallazgos in grupos for h in hallazgos]
 
 
