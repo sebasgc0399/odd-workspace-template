@@ -164,7 +164,8 @@ def test_calibrar_una_linea_por_regla_en_el_orden_de_REGLAS_con_el_formato_del_o
         })
         antes = instantanea(Path(raiz) / "db")
         codigo, out, err = calibrar(raiz)
-        assert codigo == 0 and err == "", (codigo, err)
+        assert codigo == 0 and len(err.splitlines()) == 1 and err.startswith("reglas: aviso, git no pudo leer el corpus ("), \
+            "un .git que no es un repo cuenta como git que no puede leer el corpus: %r" % ((codigo, err),)
         assert out.splitlines() == ["SQL-01 archivos=2 aciertos=2", "SQL-02 archivos=0 aciertos=0",
                                     "SQL-03 archivos=0 aciertos=0"], out
         assert instantanea(Path(raiz) / "db") == antes
@@ -2196,7 +2197,7 @@ def test_una_ruta_o_un_fragmento_que_la_linea_base_no_puede_guardar_quedan_fuera
         salida, error = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(salida), contextlib.redirect_stderr(error):
             codigo = M.guardar(str(Path(raiz) / MODULO_RUTA), "sql", str(carpeta), ["SQL-01", "SQL-02"], por_regla,
-                               [str(carpeta / "ok.sql")], [], guardado, False)
+                               [str(carpeta / "ok.sql")], [], guardado, False, M._anclaje(str(carpeta), {".sql"}, True))
         out, err = salida.getvalue(), error.getvalue()
         assert (codigo, err) == (0, ""), (codigo, out, err)
         assert out.splitlines()[-3:] == ["  grupo %s aciertos=2 archivos=1 confirmados=2: «SELECT MAL»" % g,
@@ -2527,10 +2528,16 @@ def test_la_ayuda_documenta_legado():
     assert "grupo" in guardar.help and lb.RUTA in guardar.help, guardar.help
 
 
-IGNORADOS_POR_GIT = "  ignorados por git aciertos=%d: git ignora su archivo, así que no entran en la línea base"
+FUERA_POR_GIT = "%d archivos quedan fuera del corpus porque un .gitignore los ignora"
+FUERA_POR_ENLACE = "%d archivos quedan fuera del corpus porque son un enlace o están dentro de uno"
+AVISO_SIN_GIT = "reglas: aviso, git no pudo leer el corpus (%s): los archivos que un .gitignore ignora quedan dentro del corpus"
 
 
-def test_los_aciertos_de_un_archivo_que_git_ignora_no_entran_a_la_linea_base_y_se_cuentan_aparte():
+def calibrar_sin_guardar(raiz, repo):
+    return correr(["--calibrar", "sql", str(repo / "src" / "sp"), "--raiz", str(raiz)])
+
+
+def test_un_archivo_que_un_gitignore_ignora_queda_fuera_del_corpus_y_uno_trackeado_en_su_carpeta_entra():
     with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n", "src/sp/gen/forzado.sql": "SELECT MAL\n"}) as (raiz, repo, _):
         escribir(repo, {".gitignore": "gen/\nobj/\nignorado.sql\n", "src/sp/gen/b.sql": "SELECT MAL\n",
                         "src/sp/obj/hondo/c.sql": "SELECT MAL\n", "src/sp/ignorado.sql": "SELECT MAL\n"})
@@ -2539,17 +2546,194 @@ def test_los_aciertos_de_un_archivo_que_git_ignora_no_entran_a_la_linea_base_y_s
         g = grupo("SELECT MAL")
         codigo, out, err = calibrar_legado(raiz, repo)
         assert (codigo, err) == (0, ""), (codigo, out, err)
-        assert out.splitlines()[:6] == ["SQL-01 archivos=5 aciertos=5", "SQL-02 archivos=0 aciertos=0",
-                                        "calibracion guardada en %s" % REGISTRO, "SQL-01 solo avisa: 5 aciertos en bloqueo en el corpus",
-                                        "  grupo %s aciertos=2 archivos=2 confirmados=0: «SELECT MAL»" % g, IGNORADOS_POR_GIT % 3], out
+        assert out.splitlines()[:6] == [FUERA_POR_GIT % 3, "SQL-01 archivos=2 aciertos=2", "SQL-02 archivos=0 aciertos=0",
+                                        "calibracion guardada en %s" % REGISTRO, "SQL-01 solo avisa: 2 aciertos en bloqueo en el corpus",
+                                        "  grupo %s aciertos=2 archivos=2 confirmados=0: «SELECT MAL»" % g], out
         codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + g)
         assert (codigo, err) == (0, ""), (codigo, out, err)
-        assert out.splitlines()[4:7] == ["SQL-01 solo avisa: 3 aciertos en bloqueo sin confirmar en el corpus (2 confirmados en la "
-                                         "línea base)", "  grupo %s aciertos=2 archivos=2 confirmados=2: «SELECT MAL»" % g,
-                                         IGNORADOS_POR_GIT % 3], out
+        assert out.splitlines()[5:7] == ["SQL-01 puede bloquear lo nuevo (2 aciertos en bloqueo confirmados en la línea base)",
+                                         "  grupo %s aciertos=2 archivos=2 confirmados=2: «SELECT MAL»" % g], out
         assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1), ("src/sp/gen/forzado.sql", "SELECT MAL", 1)], \
             "un archivo trackeado en una carpeta ignorada sí entra: %r" % linea_base(raiz)
-        assert registro(raiz)["capas"]["sql"]["SQL-01"]["aciertos_en_bloqueo"] == 5, "calibracion.json cuenta los ignorados, como antes"
+        calibrada = registro(raiz)["capas"]["sql"]["SQL-01"]
+        assert (calibrada["aciertos_en_bloqueo"], calibrada["archivos_del_corpus"]) == (2, 2), "calibracion.json no cuenta lo ignorado"
+
+
+def test_sin_guardar_lo_que_un_gitignore_ignora_tambien_queda_fuera_y_un_archivo_sin_trackear_que_no_se_ignora_sigue():
+    with repo_con_legado({"src/sp/a.sql": "SELECT 1\n", "src/sp/gen/forzado.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        escribir(repo, {".gitignore": "gen/\nobj/\n", "src/sp/gen/b.sql": "SELECT MAL\n", "src/sp/obj/hondo/c.sql": "SELECT MAL\n",
+                        "src/sp/obj/d.sql": "SELECT MAL\n", "src/sp/nuevo.sql": "SELECT MAL\n"})
+        assert calibrar_sin_guardar(raiz, repo) == (0, "%s\nSQL-01 archivos=2 aciertos=2\nSQL-02 archivos=0 aciertos=0\n" % (FUERA_POR_GIT % 3),
+                                                    ""), calibrar_sin_guardar(raiz, repo)
+        assert not (Path(raiz) / ".claude" / "registro").exists()
+
+
+def test_una_carpeta_generada_que_se_ignora_no_deja_a_la_regla_en_solo_avisa():
+    with repo_con_legado({"src/sp/a.sql": "SELECT 1\n", ".gitignore": "obj/\n"}) as (raiz, repo, _):
+        escribir(repo, {"src/sp/obj/gen.sql": "SELECT MAL\nSELECT MAL\n", "src/sp/obj/hondo/otro.sql": "SELECT MAL\n"})
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert (codigo, err) == (0, "") and out.splitlines()[0] == FUERA_POR_GIT % 2, (codigo, out, err)
+        assert "SQL-01 puede bloquear" in out.splitlines(), out
+        calibrada = registro(raiz)["capas"]["sql"]["SQL-01"]
+        assert (calibrada["aciertos"], calibrada["aciertos_en_bloqueo"], calibrada["archivos_del_corpus"]) == (0, 0, 1), calibrada
+
+
+@contextlib.contextmanager
+def fecha_fija(dia):
+    import datetime
+    import types
+    previo = M.datetime
+    M.datetime = types.SimpleNamespace(date=types.SimpleNamespace(today=lambda: datetime.date(*dia)))
+    try:
+        yield
+    finally:
+        M.datetime = previo
+
+
+def test_el_mismo_commit_calibra_byte_a_byte_igual_con_y_sin_la_carpeta_generada():
+    with fecha_fija((2026, 12, 1)), repo_con_legado({"src/sp/a.sql": "SELECT MAL\n", "src/sp/b.sql": "SELECT 1\n",
+                                                     ".gitignore": "build/\n*.generado.sql\n"}) as (raiz, repo, _):
+        escribir(repo, {"src/sp/build/x.sql": "SELECT MAL\n", "src/sp/build/y/z.sql": "SELECT MAL\nx OJO\n",
+                        "src/sp/c.generado.sql": "x OJO\n"})
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert (codigo, err) == (0, "") and out.splitlines()[0] == FUERA_POR_GIT % 3, (codigo, out, err)
+        con_lo_generado = (Path(raiz) / REGISTRO).read_bytes()
+        shutil.rmtree(str(repo / "src" / "sp" / "build"))
+        os.remove(str(repo / "src" / "sp" / "c.generado.sql"))
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert (codigo, err) == (0, "") and FUERA_POR_GIT % 3 not in out, (codigo, out, err)
+        assert (Path(raiz) / REGISTRO).read_bytes() == con_lo_generado, "otra máquina, sin lo generado, calibra lo mismo"
+
+
+def test_lo_que_ignoran_info_exclude_o_el_excludesfile_del_usuario_sigue_en_el_corpus_y_cuenta_como_sin_commitear():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        globales = Path(raiz) / "ignorados-globales"
+        globales.write_text("global.sql\n", encoding="utf-8")
+        (Path(raiz) / "gitconfig-vacio").write_text("[core]\n\texcludesFile = %s\n" % globales.as_posix(), encoding="utf-8")
+        (repo / ".git" / "info").mkdir(exist_ok=True)
+        (repo / ".git" / "info" / "exclude").write_text("excluido.sql\n", encoding="utf-8")
+        escribir(repo, {"src/sp/excluido.sql": "SELECT MAL\n", "src/sp/global.sql": "SELECT MAL\n"})
+        for ruta in ("src/sp/excluido.sql", "src/sp/global.sql"):
+            git_de_prueba(repo, "check-ignore", "-q", ruta)
+        assert calibrar_sin_guardar(raiz, repo) == (0, "SQL-01 archivos=3 aciertos=3\nSQL-02 archivos=0 aciertos=0\n", ""), \
+            "solo los .gitignore del repo sacan un archivo del corpus: %r" % (calibrar_sin_guardar(raiz, repo),)
+        codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
+        assert codigo == 2 and "cambios sin commitear" in err and "src/sp/excluido.sql" in err and "src/sp/global.sql" in err, \
+            (codigo, out, err)
+        assert not (Path(raiz) / LINEA_BASE).exists()
+
+
+def test_legado_rechaza_un_cambio_que_esta_en_el_indice_aunque_el_arbol_coincida_con_el_indice_o_con_head():
+    for restaurar in (False, True):
+        with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+            escribir(repo, {"src/sp/a.sql": "SELECT MAL\nSELECT MAL\n"})
+            git_de_prueba(repo, "add", "src/sp/a.sql")
+            if restaurar:
+                escribir(repo, {"src/sp/a.sql": "SELECT MAL\n"})
+            codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
+            assert codigo == 2 and "cambios sin commitear (src/sp/a.sql)" in err, (restaurar, codigo, out, err)
+            assert not (Path(raiz) / ".claude" / "registro").exists(), restaurar
+
+
+def test_una_carpeta_ignorada_grande_sale_de_git_en_una_entrada_y_no_vence_su_plazo():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n", ".gitignore": "obj/\n"}) as (raiz, repo, _):
+        assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        escribir(repo, {"src/sp/obj/hondo/g%03d.sql" % n: "SELECT MAL\n" for n in range(300)})
+        original, listados = M._git_del_corpus, []
+
+        def lento_si_lista_mucho(real, *args):
+            r = original(real, *args)
+            if args[0] == "ls-files":
+                listados.append(r.stdout.count(b"\0"))
+                if listados[-1] > 50:
+                    raise subprocess.TimeoutExpired(["git", *args], M.TOPE_DE_GIT)
+            return r
+
+        M._git_del_corpus = lento_si_lista_mucho
+        try:
+            codigo, out, err = calibrar_legado(raiz, repo)
+        finally:
+            M._git_del_corpus = original
+        assert (codigo, err) == (0, "") and listados, (codigo, out, err, listados)
+        assert out.splitlines()[0] == FUERA_POR_GIT % 300, out
+        assert "SQL-01 puede bloquear lo nuevo (1 aciertos en bloqueo confirmados en la línea base)" in out.splitlines(), out
+
+
+def test_si_git_no_puede_leer_el_corpus_sin_guardar_o_sin_linea_base_calibra_con_todo_y_lo_dice_en_una_linea():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n", ".gitignore": "obj/\n"}) as (raiz, repo, _):
+        escribir(repo, {"src/sp/obj/gen.sql": "SELECT MAL\n"})
+        original = M._git_del_corpus
+        registro_ = Path(raiz) / ".claude" / "registro"
+
+        def lento(real, *args):
+            if args[0] == "ls-files":
+                raise subprocess.TimeoutExpired(["git", *args], M.TOPE_DE_GIT)
+            return original(real, *args)
+
+        def sin_git(real, *args):
+            raise FileNotFoundError(2, "no se encuentra git")
+
+        indice = (repo / ".git" / "index").read_bytes()
+
+        def roto(real, *args):
+            (repo / ".git" / "index").write_bytes(b"no es un indice")
+            try:
+                return original(real, *args)
+            finally:
+                (repo / ".git" / "index").write_bytes(indice)
+
+        casos = ((lento, "no terminó en %d s" % M.TOPE_DE_GIT), (sin_git, "FileNotFoundError: [Errno 2] no se encuentra git"), (roto, None))
+        todo = "SQL-01 archivos=2 aciertos=2\nSQL-02 archivos=0 aciertos=0\n"
+        for con_linea_base in (False, True):
+            if con_linea_base:
+                assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+            for falsa, motivo in casos:
+                antes = instantanea(registro_) if registro_.is_dir() else []
+                M._git_del_corpus = falsa
+                try:
+                    sin = calibrar_sin_guardar(raiz, repo)
+                    con = calibrar_legado(raiz, repo)
+                finally:
+                    M._git_del_corpus = original
+                for codigo, out, err in (sin, con):
+                    lineas = err.splitlines()
+                    aviso = [l for l in lineas if l.startswith("reglas: aviso, git no pudo leer el corpus (")]
+                    if motivo is not None:
+                        assert all(l == AVISO_SIN_GIT % motivo for l in aviso), (motivo, err)
+                    assert all(l.endswith("): los archivos que un .gitignore ignora quedan dentro del corpus") for l in aviso), err
+                codigo, out, err = sin
+                assert (codigo, out) == (0, todo) and len(err.splitlines()) == 1 and err.startswith("reglas: aviso, git no pudo "), \
+                    (con_linea_base, motivo, sin)
+                codigo, out, err = con
+                if con_linea_base:
+                    assert codigo == 1 and "aviso, git no pudo leer el corpus" not in err and "git no pudo leer el estado del corpus (" in err, \
+                        (motivo, con)
+                    assert instantanea(registro_) == antes, motivo
+                else:
+                    assert codigo == 0 and out.startswith(todo) and err.startswith("reglas: aviso, git no pudo leer el corpus ("), (motivo, con)
+                    assert registro(raiz)["capas"]["sql"]["SQL-01"]["archivos_del_corpus"] == 2, registro(raiz)
+                    shutil.rmtree(str(registro_))
+
+
+def test_fuera_de_git_el_corpus_es_el_de_antes_y_no_se_llama_a_git():
+    with temporal() as raiz:
+        instancia(raiz, modulo=LEGADO)
+        escribir(raiz, {"db/.gitignore": "obj/\n", "db/a.sql": "SELECT MAL\n", "db/obj/b.sql": "SELECT MAL\n"})
+        original, llamadas = M._git_del_corpus, []
+
+        def anotada(real, *args):
+            llamadas.append(args)
+            raise FileNotFoundError(2, "no se encuentra git")
+
+        M._git_del_corpus = anotada
+        try:
+            sin = calibrar(raiz)
+            con = calibrar(raiz, "--guardar")
+        finally:
+            M._git_del_corpus = original
+        assert sin == (0, "SQL-01 archivos=2 aciertos=2\nSQL-02 archivos=0 aciertos=0\n", "") and not llamadas, (sin, llamadas)
+        assert con[0] == 0 and con[1].startswith(sin[1]) and "aviso, git" not in con[2] and not llamadas, (con, llamadas)
+        assert registro(raiz)["capas"]["sql"]["SQL-01"]["archivos_del_corpus"] == 2
 
 
 def test_otro_guardar_que_termina_mientras_git_lee_el_corpus_conserva_su_calibracion_y_su_linea_base():
@@ -2592,7 +2776,9 @@ def test_sin_linea_base_guardar_no_cambia_con_git_roto_y_conserva_las_otras_capa
         sano = calibrar_legado(raiz, repo)
         calibrada = (Path(raiz) / REGISTRO).read_bytes()
         (repo / ".git" / "index").write_bytes(b"no es un indice")
-        assert calibrar_legado(raiz, repo) == sano and sano[0] == 0 and sano[2] == "", sano
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert (codigo, out) == sano[:2] and sano[0] == 0 and sano[2] == "", (sano, codigo, out, err)
+        assert len(err.splitlines()) == 1 and err.startswith("reglas: aviso, git no pudo leer el corpus ("), err
         assert (Path(raiz) / REGISTRO).read_bytes() == calibrada and not (Path(raiz) / LINEA_BASE).exists()
         assert (registro(raiz)["capas"]["docs"], registro(raiz)["paquetes"]) == (de_docs["capas"]["docs"], de_docs["paquetes"]), \
             registro(raiz)
@@ -2618,30 +2804,33 @@ def test_si_calibracion_json_se_rompe_mientras_git_lee_el_corpus_sale_con_2_sin_
         assert (Path(raiz) / REGISTRO).read_text(encoding="utf-8") == "{roto" and (Path(raiz) / LINEA_BASE).read_bytes() == base
 
 
-def test_los_aciertos_de_un_enlace_simbolico_van_a_sin_guardar():
+def test_un_enlace_queda_fuera_del_corpus_y_su_archivo_real_cuenta_una_vez():
     with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        g, enlaces = grupo("SELECT MAL"), 0
         try:
             os.symlink("a.sql", str(repo / "src" / "sp" / "enlace.sql"))
+            enlaces = 1
         except (OSError, NotImplementedError):
-            return
-        git_de_prueba(repo, "add", "-A")
-        git_de_prueba(repo, "commit", "-q", "-m", "enlace")
-        g = grupo("SELECT MAL")
-        sin_guardar = "  sin guardar aciertos=%d: su ruta o su fragmento no se pueden guardar en la línea base"
-        codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + g)
-        assert (codigo, err) == (0, ""), (codigo, out, err)
-        assert out.splitlines()[4:7] == ["SQL-01 solo avisa: 1 aciertos en bloqueo sin confirmar en el corpus (1 confirmados en la "
-                                         "línea base)", "  grupo %s aciertos=1 archivos=1 confirmados=1: «SELECT MAL»" % g,
-                                         sin_guardar % 1], out
-        assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1)], linea_base(raiz)
-        if os.name != "nt":
-            return
-        escribir(raiz, {"afuera/e.sql": "SELECT MAL\n"})
-        subprocess.run(["cmd", "/c", "mklink", "/J", str(repo / "src" / "sp" / "junta"), str(Path(raiz) / "afuera")],
-                       capture_output=True, check=True)
+            pass
+        if enlaces:
+            git_de_prueba(repo, "add", "-A")
+            git_de_prueba(repo, "commit", "-q", "-m", "enlace")
+        assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + g)[0] == 0
+        if os.name == "nt":
+            escribir(raiz, {"afuera/e.sql": "SELECT MAL\n"})
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(repo / "src" / "sp" / "junta"), str(Path(raiz) / "afuera")],
+                           capture_output=True, check=True)
+            enlaces += 1
+        assert enlaces, "en este sistema no se puede crear ningún enlace: la prueba no mide nada"
         codigo, out, err = calibrar_legado(raiz, repo)
-        assert codigo == 0 and out.splitlines()[-3:-1] == ["  grupo %s aciertos=1 archivos=1 confirmados=1: «SELECT MAL»" % g,
-                                                           sin_guardar % 2], (codigo, out, err)
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert out.splitlines() == [FUERA_POR_ENLACE % enlaces, "SQL-01 archivos=1 aciertos=1", "SQL-02 archivos=0 aciertos=0",
+                                    "calibracion guardada en %s" % REGISTRO, "línea base guardada en %s" % LINEA_BASE,
+                                    "SQL-01 puede bloquear lo nuevo (1 aciertos en bloqueo confirmados en la línea base)",
+                                    "  grupo %s aciertos=1 archivos=1 confirmados=1: «SELECT MAL»" % g, "SQL-02 puede bloquear"], out
+        assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1)], linea_base(raiz)
+        calibrada = registro(raiz)["capas"]["sql"]["SQL-01"]
+        assert (calibrada["aciertos_en_bloqueo"], calibrada["archivos_del_corpus"]) == (1, 1), calibrada
 
 
 def test_el_motivo_de_git_es_su_primera_linea_fatal_o_error_y_si_no_hay_ninguna_la_ultima():

@@ -33,8 +33,9 @@ SEMBRADO = "sembrado"
 FALLAS_DE_UN_PAQUETE = (Exception, SystemExit)
 Guardado = namedtuple("Guardado", ("raiz", "extension", "extensiones", "paquetes", "legado"))
 Leida = namedtuple("Leida", ("capas", "existe", "motivo"))
-Anclaje = namedtuple("Anclaje", ("prefijo", "sucios", "ignorados"))
+Anclaje = namedtuple("Anclaje", ("prefijo", "sucios", "ignorados", "ruta_en_git"))
 GitSinLeer = namedtuple("GitSinLeer", ("motivo",))
+Recorrido = namedtuple("Recorrido", ("archivos", "ignorados", "enlaces"))
 Nueva = namedtuple("Nueva", ("capas", "capa", "salen", "aviso"))
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 ARRANQUE_DE_UNA_SUITE = ("import runpy, sys\n"
@@ -84,12 +85,25 @@ def _existente(raiz, relativa, que, capa):
     return ruta
 
 
-def archivos_de(carpeta, extensiones):
-    res = []
+def archivos_de(carpeta, extensiones, anclaje=None):
+    real = os.path.realpath(carpeta)
+    res, ignorados, enlaces = [], 0, 0
     for actual, subcarpetas, archivos in os.walk(carpeta):
         subcarpetas[:] = sorted(d for d in subcarpetas if d not in IGNORADAS)
-        res += [os.path.join(actual, a) for a in sorted(archivos) if os.path.splitext(a)[1].lower() in extensiones]
-    return res
+        relativa = os.path.relpath(actual, carpeta)
+        partes = [] if relativa == os.curdir else relativa.split(os.sep)
+        en_su_lugar = os.path.realpath(actual) == os.path.join(real, *partes)
+        for a in sorted(archivos):
+            if os.path.splitext(a)[1].lower() not in extensiones:
+                continue
+            ruta = os.path.join(actual, a)
+            if anclaje is not None and _ignorada(_en_git(anclaje.ruta_en_git, "/".join(partes + [a])), anclaje.ignorados):
+                ignorados += 1
+            elif not en_su_lugar or os.path.islink(ruta):
+                enlaces += 1
+            else:
+                res.append(ruta)
+    return Recorrido(res, ignorados, enlaces)
 
 
 def _ctx(ruta, relativa, crudo, capa):
@@ -358,28 +372,46 @@ def _sin_leer(respuesta, comando):
     return GitSinLeer(next((linea for linea in escritas if linea.startswith(("fatal:", "error:"))), escritas[-1]))
 
 
-def _anclaje(carpeta, extensiones):
-    real = os.path.realpath(carpeta)
+def _rutas_de_git(crudo):
+    return [ruta.decode("utf-8", errors="surrogateescape") for ruta in crudo.split(b"\0") if ruta]
+
+
+def _prefijo(real, raiz_git):
     try:
-        r = _git_del_corpus(real, "rev-parse", "--show-toplevel")
+        prefijo = os.path.relpath(real, os.path.realpath(raiz_git)).replace("\\", "/")
+    except ValueError:
+        return None
+    return None if prefijo == ".." or prefijo.startswith("../") or not linea_base.ruta_guardable(prefijo) else prefijo
+
+
+def _anclaje(carpeta, extensiones, con_sucios):
+    real = os.path.realpath(carpeta)
+    if not any(os.path.lexists(p / ".git") for p in (Path(real), *Path(real).parents)):
+        return None
+    try:
+        r = _git_del_corpus(real, "rev-parse", "--show-toplevel", "--show-prefix")
         if r.returncode != 0:
-            return _sin_leer(r, "rev-parse") if any(os.path.lexists(p / ".git") for p in (Path(real), *Path(real).parents)) else None
-        prefijo = os.path.relpath(real, os.path.realpath(r.stdout.decode("utf-8", errors="replace").strip())).replace("\\", "/")
-        s = _git_del_corpus(real, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching", "--no-renames", "--", ".")
+            return _sin_leer(r, "rev-parse")
+        raiz_git, ruta_en_git = (r.stdout.decode("utf-8", errors="surrogateescape").split("\n") + [""])[:2]
+        respuestas = [("ls-files", _git_del_corpus(raiz_git, "ls-files", "-z", "--others", "--ignored", "--exclude-per-directory=.gitignore",
+                                                   "--directory"))]
+        if con_sucios:
+            respuestas += [("status", _git_del_corpus(real, "status", "--porcelain", "-z", "--untracked-files=no", "--no-renames", "--", ".")),
+                           ("ls-files", _git_del_corpus(real, "ls-files", "-z", "--full-name", "--others", "--exclude-per-directory=.gitignore",
+                                                        "--", "."))]
     except subprocess.TimeoutExpired:
         return GitSinLeer("no terminó en %d s" % TOPE_DE_GIT)
     except (OSError, subprocess.SubprocessError) as exc:
         return GitSinLeer("%s: %s" % (type(exc).__name__, exc))
-    except ValueError:
-        return None
-    if s.returncode != 0:
-        return _sin_leer(s, "status")
-    if prefijo == ".." or prefijo.startswith("../") or not linea_base.ruta_guardable(prefijo):
-        return None
-    registros = [(registro[:2], registro[3:].decode("utf-8", errors="surrogateescape")) for registro in s.stdout.split(b"\0")]
-    sucios = [ruta for estado, ruta in registros
-              if ruta and estado != b"!!" and os.path.splitext(ruta)[1].lower() in extensiones and not set(ruta.split("/")) & set(IGNORADAS)]
-    return Anclaje(prefijo, sorted(sucios), frozenset(ruta for estado, ruta in registros if ruta and estado == b"!!"))
+    for comando, respuesta in respuestas:
+        if respuesta.returncode != 0:
+            return _sin_leer(respuesta, comando)
+    sucios = []
+    if con_sucios:
+        cambiados = [ruta[3:] for ruta in _rutas_de_git(respuestas[1][1].stdout)] + _rutas_de_git(respuestas[2][1].stdout)
+        sucios = sorted(ruta for ruta in cambiados
+                        if os.path.splitext(ruta)[1].lower() in extensiones and not set(ruta.split("/")) & set(IGNORADAS))
+    return Anclaje(_prefijo(real, raiz_git), sucios, frozenset(_rutas_de_git(respuestas[0][1].stdout)), ruta_en_git.rstrip("/") or ".")
 
 
 def _en_git(prefijo, relativa):
@@ -391,25 +423,10 @@ def _ignorada(ruta, ignorados):
     return ruta in ignorados or any("/".join(partes[:n]) + "/" in ignorados for n in range(1, len(partes)))
 
 
-def _enlazados(carpeta, relativas):
-    real = os.path.realpath(carpeta)
-    return {relativa for relativa in relativas if linea_base.ruta_guardable(relativa)
-            and os.path.realpath(os.path.join(carpeta, *relativa.split("/"))) != os.path.join(real, *relativa.split("/"))}
-
-
-def _conteos(ids, por_regla, anclaje, ignoran, enlazados):
-    prefijo, ignorados = (".", frozenset()) if anclaje is None else (anclaje.prefijo, anclaje.ignorados)
-    conteos = {}
-    for id_ in ids:
-        en_git, ignorados_por_git = [], 0
-        for relativa, _, fragmento, modo in por_regla.get(id_, []):
-            ruta = _en_git(prefijo, relativa)
-            if not _ignorada(ruta, ignorados):
-                en_git.append((None if relativa in enlazados else ruta, fragmento, modo))
-            elif modo == "bloqueo":
-                ignorados_por_git += 1
-        conteos[id_] = linea_base.contar(en_git, ignoran.get(id_, False)) + (ignoran.get(id_, False), ignorados_por_git)
-    return conteos
+def _conteos(ids, por_regla, anclaje, ignoran):
+    prefijo = "." if anclaje is None else anclaje.prefijo
+    return {id_: linea_base.contar([(_en_git(prefijo, relativa), fragmento, modo) for relativa, _, fragmento, modo in por_regla.get(id_, [])],
+                                   ignoran.get(id_, False)) + (ignoran.get(id_, False),) for id_ in ids}
 
 
 def _legado_invalido(legado, capa, ids, caidas, corpus, anclaje, leida, conteos, de_paquetes):
@@ -453,7 +470,7 @@ def _linea_base_nueva(guardado, capa, ids, caidas, corpus, anclaje, conteos, lei
             if id_ in de_la_capa:
                 nueva[id_] = de_la_capa[id_]
             continue
-        conteo, _, _, ignora, _ = conteos[id_]
+        conteo, _, _, ignora = conteos[id_]
         regla, fuera = linea_base.recalcular(de_la_capa.get(id_), del_corpus, conteo, ignora, guardado.legado.get(id_, set()),
                                              calibracion.huella_de_la_regla(calibradas[id_]))
         salen += fuera
@@ -467,7 +484,7 @@ def _cita(fragmento):
 
 
 def _mostrar_grupos(contado, regla):
-    conteo, sin_fragmento, sin_guardar, _, ignorados = contado
+    conteo, sin_fragmento, sin_guardar, _ = contado
     for g in linea_base.grupos(conteo, regla):
         alto = " conteo alto (%d o más: antes de confirmarlo, propón acotar la regla)" % linea_base.CONTEO_ALTO if g.alto else ""
         print("  grupo %s aciertos=%d archivos=%d confirmados=%d%s: «%s»"
@@ -476,11 +493,14 @@ def _mostrar_grupos(contado, regla):
         print("  sin fragmento aciertos=%d: no entran en la línea base" % sin_fragmento)
     if sin_guardar:
         print("  sin guardar aciertos=%d: su ruta o su fragmento no se pueden guardar en la línea base" % sin_guardar)
-    if ignorados:
-        print("  ignorados por git aciertos=%d: git ignora su archivo, así que no entran en la línea base" % ignorados)
 
 
-def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guardado, detalle, caidas=None):
+def _avisar_que_git_no_leyo(anclaje):
+    print("reglas: aviso, git no pudo leer el corpus (%s): los archivos que un .gitignore ignora quedan dentro del corpus" % anclaje.motivo,
+          file=sys.stderr)
+
+
+def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guardado, detalle, anclaje, caidas=None):
     caidas = {} if caidas is None else caidas
     if errores:
         return _no_se_guarda([])
@@ -512,16 +532,15 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
         return _no_se_guarda(errores)
     comun = {"archivos_del_corpus": len(archivos), "corpus": _corpus(guardado.raiz, carpeta), "fecha": datetime.date.today().isoformat()}
     corpus, del_modulo = comun["corpus"], ids if ruta_modulo is not None else []
-    anclaje = _anclaje(carpeta, guardado.extensiones) if corpus["repo"] is not None else None
-    enlazados = _enlazados(carpeta, {acierto[0] for id_ in del_modulo for acierto in por_regla.get(id_, [])})
     leida = _leer_linea_base(guardado.raiz)
     if isinstance(anclaje, GitSinLeer):
-        if guardado.legado or leida.capas.get(capa):
+        if corpus["repo"] is not None and (guardado.legado or leida.capas.get(capa)):
             print("reglas: git no pudo leer el estado del corpus (%s): la línea base de la capa %s depende de él, así que no se "
                   "guarda nada; vuelve a correr cuando git funcione en %s" % (anclaje.motivo, capa, carpeta), file=sys.stderr)
             return 1
-        anclaje = None
-    conteos = _conteos(del_modulo, por_regla, anclaje, ignoran, enlazados)
+        _avisar_que_git_no_leyo(anclaje)
+    anclaje = anclaje if corpus["repo"] is not None and isinstance(anclaje, Anclaje) and anclaje.prefijo is not None else None
+    conteos = _conteos(del_modulo, por_regla, anclaje, ignoran)
     invalido = _legado_invalido(guardado.legado, capa, del_modulo, caidas, corpus, anclaje, leida, conteos,
                                 {id_ for calibrada in calibradas if calibrada[0] is not None for id_ in calibrada[2]})
     if invalido:
@@ -576,16 +595,28 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
     return 1 if caidas else 0
 
 
+def _el_corpus(carpeta, extensiones, guardado):
+    anclaje = _anclaje(carpeta, extensiones, guardado is not None)
+    if guardado is None and isinstance(anclaje, GitSinLeer):
+        _avisar_que_git_no_leyo(anclaje)
+    recorrido = archivos_de(carpeta, extensiones, anclaje if isinstance(anclaje, Anclaje) else None)
+    for fuera, motivo in ((recorrido.ignorados, "un .gitignore los ignora"), (recorrido.enlaces, "son un enlace o están dentro de uno")):
+        if fuera:
+            print("%d archivos quedan fuera del corpus porque %s" % (fuera, motivo))
+    return anclaje, recorrido.archivos
+
+
 def calibrar(ruta_modulo, capa, carpeta, extensiones, detalle, guardado=None):
     if ruta_modulo is None:
-        return guardar(None, capa, carpeta, None, {}, archivos_de(carpeta, extensiones), [], guardado, detalle)
+        anclaje, archivos = _el_corpus(carpeta, extensiones, guardado)
+        return guardar(None, capa, carpeta, None, {}, archivos, [], guardado, detalle, anclaje)
     try:
         modulo = cargar_por_ruta(ruta_modulo, "reglas_modulo_%s" % capa)
     except Exception as exc:
         print("reglas: no se pudo cargar %s: %s: %s" % (ruta_modulo, type(exc).__name__, exc), file=sys.stderr)
         return 1
     errores = []
-    archivos = archivos_de(carpeta, extensiones)
+    anclaje, archivos = _el_corpus(carpeta, extensiones, guardado)
     ctxs = [ctx_de(carpeta, ruta, capa) for ruta in archivos]
     precalcular = getattr(modulo, "precalcular", None)
     if callable(precalcular):
@@ -620,7 +651,7 @@ def calibrar(ruta_modulo, capa, carpeta, extensiones, detalle, guardado=None):
         _anotar_caidas(id_, propios)
     if guardado is None:
         return 1 if errores or caidas else 0
-    return guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guardado, detalle, caidas)
+    return guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guardado, detalle, anclaje, caidas)
 
 
 def correr_suite(suite):
@@ -871,7 +902,12 @@ def construir_parser():
                       % (convencion.prueba("<capa>"), paquetes.LOCK, "%s/%s" % (paquetes.carpeta("<paquete>"), paquetes.SUITE),
                          TOPE_DE_UNA_SUITE_DE_PAQUETE))
     modo.add_argument("--calibrar", nargs=2, metavar=("CAPA", "CARPETA"),
-                      help="pasa los archivos de la capa bajo CARPETA por %s como nuevos y cuenta los aciertos por regla"
+                      help="pasa los archivos de la capa bajo CARPETA por %s como nuevos y cuenta los aciertos por regla. "
+                      "Deja fuera .git, node_modules, los enlaces (y lo que esta dentro de uno) y, si CARPETA esta en un repo de "
+                      "git, lo que ignora un .gitignore del repo (no .git/info/exclude ni el core.excludesFile del usuario: el "
+                      "mismo commit calibra igual en otra maquina); un archivo trackeado dentro de una carpeta ignorada sigue "
+                      "adentro. Dice en una linea cuantos archivos quedaron fuera por cada motivo. Si git no puede leer el "
+                      "corpus, lo ignorado queda adentro y lo avisa por stderr"
                       % convencion.chequeo("<capa>"))
     modo.add_argument("--disparos", action="store_true",
                       help="resume %s: por cada regla, cuantas veces bloqueo, aviso (con el motivo) y quedo corregida en la "
@@ -910,8 +946,8 @@ def construir_parser():
                    "demas: se guardan las otras y sale con 1. Debajo de la linea de cada regla del modulo, sus grupos: uno por "
                    "fragmento distinto de sus aciertos en bloqueo, con los espacios y los fines de linea normalizados (y las "
                    "mayusculas, si la regla trae ignora_mayusculas=True), con su id, sus aciertos, sus archivos, cuantos ya "
-                   "confirmo --legado y, con %d o mas, la marca de conteo alto; aparte, los aciertos sin fragmento, los de una "
-                   "ruta o un fragmento que no se pueden guardar (tambien un enlace simbolico) y los de un archivo que git ignora. "
+                   "confirmo --legado y, con %d o mas, la marca de conteo alto; aparte, los aciertos sin fragmento y los de una "
+                   "ruta o un fragmento que no se pueden guardar. "
                    "Si %s existe, lo recalcula aunque no se pase --legado: solo "
                    "baja, y sigue al corpus de esta calibracion; si git no puede leer el estado del corpus y la capa tiene linea "
                    "base o se pasa --legado, no escribe nada y sale con 1"
@@ -924,7 +960,9 @@ def construir_parser():
                    "borra, y no vuelve sin confirmarse otra vez; lo que el corpus nuevo no cubre sale y se cuenta. Un grupo con %d "
                    "aciertos o mas sugiere una regla demasiado amplia: antes de confirmarlo, se propone acotarla. Necesita un corpus "
                    "commiteado dentro de un repo declarado y de git, y las reglas de un paquete no tienen linea base. Cambios sin "
-                   "commitear en el corpus, una regla o un grupo que no estan en este corpus, una regla que fallo o un %s ilegible "
+                   "commitear en el corpus (tambien uno que solo esta en el indice, o un archivo sin trackear que solo ignoran "
+                   ".git/info/exclude o el core.excludesFile del usuario), una regla o un grupo que no estan en este corpus, una "
+                   "regla que fallo o un %s ilegible "
                    "salen con 2 sin escribir nada, y un git que no puede leer el estado del corpus (un indice roto, un plazo "
                    "vencido, git que falta), con 1. Una regla con todos sus aciertos en bloqueo del corpus confirmados puede bloquear "
                    "lo nuevo: el hook, el fin del turno, el triaje y la compuerta del writer no informan un acierto confirmado (la "
