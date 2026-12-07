@@ -2,6 +2,31 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.34.0
+
+**La calibración mide lo que git versiona y sale igual en cualquier máquina, el legado aceptado ya no se pierde por un `--guardar` en paralelo o un renombre de mayúsculas, el texto de un paquete llega como cita y con aviso si trae órdenes, y el writer cuenta una prueba nueva solo si la vio fallar.**
+
+### Lo que cambia para ti
+
+- **Dos calibraciones a la vez ya no se pisan.** Si corres `--guardar` en dos capas al mismo tiempo, cada una conserva su calibración y su legado aceptado. Antes, la que terminaba última borraba la calibración de la otra.
+- **La calibración deja fuera lo que git no versiona.** Si el corpus está en un repo de git, lo que ignoran los `.gitignore` del repo (como `obj/`, `dist/` o `.venv/`) y los enlaces quedan fuera, y la salida dice cuántos archivos fueron. Así el mismo commit calibra igual en tu máquina y en la de un compañero, aunque tengan distintas cosas compiladas, y una regla que solo saltaba en código generado ya puede bloquear. Al recalibrar, los aciertos de esas reglas bajan. Un archivo ignorado solo en tu configuración personal (`.git/info/exclude` o tu `excludesFile`) sigue en el corpus, y para confirmar legado cuenta como un cambio sin commitear.
+- **Un `git mv` que solo cambia mayúsculas conserva lo aceptado** en Windows y macOS. Antes, todo el legado de ese archivo volvía a bloquear.
+- **Cuando el hook no puede aplicar el legado, te dice por qué.** El mensaje de bloqueo suma una última línea, `la línea base no se aplicó a <archivo>: <motivo>`, y el triaje la lista en «sin chequear».
+- **Si git falla al calibrar, ves la causa** (`fatal: …`) y no el comando para arreglarla.
+- **El texto de un paquete se revisa y llega como cita.** Al importar un paquete, en `paquetes.py revisar` y en `/odd-ws:doctor`, las frases de sus `no-negociables.md` que intentan darle órdenes al agente («ignore previous instructions», «ahora eres…») salen como aviso, con archivo y línea. No se borra nada. Y el agente recibe ese texto citado, con el paquete, su etiqueta y su fuente, como reglas del paquete y no como instrucciones nuevas.
+- **El writer cuenta una prueba nueva solo si la vio fallar.** Su plantilla le pide verla fallar sin su cambio y decir cómo; si no pudo, lo anota en sus límites.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión cambia las plantillas de los writers: `/odd-ws:doctor` te dice que tu `writer-<capa>` y tu `writer-sin-capa` quedaron viejos, y su arreglo los regenera. Ninguna otra plantilla que siga el doctor cambia.
+
+### Detalle técnico
+
+- **`--guardar` (S3 y S6 de [seguimientos-linea-base](odd/tasks/seguimientos-linea-base.md)).** Relee `calibracion.json` y `linea-base.json` justo antes de armarlos y reemplaza solo su capa y sus paquetes; si `calibracion.json` se rompe a mitad de camino, sale con 2 sin escribir. `_sin_leer` toma la primera línea `fatal:` o `error:` de stderr. La huella de la calibración cubre conteos y no fragmentos (límite documentado: D5 no permite una clave nueva).
+- **El corpus es lo que git versiona (S16, que reemplaza a S2 y S4).** `archivos_de` deja fuera lo que ignoran los `.gitignore` del repo, con `git ls-files --others --ignored --exclude-per-directory=.gitignore --directory` desde la raíz de git (sin `--exclude-standard`, para que no dependa de `.git/info/exclude` ni del `excludesFile` de cada usuario; sin pathspec, porque git 2.51 falla con un corpus dentro de una carpeta ignorada), y los archivos cuya ruta real no es su ruta en el corpus (enlaces y junctions), también fuera de git. Para `--legado`, lo modificado y lo que está solo en el índice salen de `git status`, y los sin trackear de `git ls-files --others` con la misma regla. Si git no puede leer el corpus, `--calibrar` usa el corpus de antes y lo dice en stderr; con línea base o `--legado`, `--guardar` sale con 1 sin escribir (S1). `calibracion.json` no suma claves; `aciertos`, `aciertos_en_bloqueo` y `archivos_del_corpus` cuentan solo lo que quedó.
+- **El hook (S7 a S9).** `_ya_no_esta` trata como faltante una ruta guardada que coincide con la del archivo por `casefold`, y `git diff -M` sigue confirmando el renombre. Una búsqueda de renombre fallida anota en `errores` `la línea base no se aplicó a <ruta>: <motivo>`, que el hook agrega al mensaje y el triaje lista en `sin_chequear`; la medición de disparos toma esa edición como incompleta. En la forma vieja del módulo, `_recontar` corre `verificar(ctx)` una vez por archivo.
+- **Los paquetes (S15, I127).** `paquetes.frases_de_inyeccion` busca 11 frases de alta señal (anular instrucciones, marcadores de rol y de plantilla de chat, «you are now» y «ahora eres») línea por línea; la usan `importar`, su `--ensayo`, `revisar` y el ítem `paquetes` del doctor (AVISO). Los códigos de salida de `importar` y `revisar` no cambian; `--arreglar paquetes` sale con 2 ante un aviso, como con cualquier AVISO sin arreglo. El primer toque cita cada línea con `> ` bajo una cabecera con el paquete, la etiqueta y la fuente. Control negativo: cero avisos sobre las plantillas y los paquetes de prueba.
+- **Las plantillas de los writers (S12, I125).** `writer.md` pasa a la v3 y `writer-generico.md` a la v2: `verificacion` pide ver fallar cada prueba nueva sin el cambio.
+- **Lo verificado.** Un verificador independiente recibió la spec y el código, sin los resúmenes de los writers (I126), y comprobó que cada prueba nueva falla en el código anterior o mata un mutante (I125). Sin línea base, las salidas de antes solo cambian donde una spec lo pide.
+- **Seguimientos:** ver L7 y L9 de [seguimientos-linea-base](odd/tasks/seguimientos-linea-base.md): que `actualizar` todavía no escanea el texto del paquete, y que una carpeta de corpus entera bajo una ruta ignorada deja el control negativo vacío. La idea I135 lleva el mismo principio al hook.
+
 ## 0.33.0
 
 **La presentación: el README empieza por la idea central y por la calibración, el porqué tiene su propio documento, y una falla de git ya no borra el legado que aceptaste.**
