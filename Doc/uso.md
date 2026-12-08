@@ -14,7 +14,7 @@ Esta guía es para quien ya instaló el plugin y lo usa en su proyecto: los conc
 | Writer | El agente `writer-<capa>`, que escribe los cambios grandes de una capa con archivos autorizados y una compuerta al terminar. `writer-sin-capa` hace lo mismo con los archivos que no son de ninguna capa, y por eso ninguna capa puede llamarse `sin-capa`. |
 | Revisores | Los agentes `revisor-<capa>` y `revisor-diseno`, que leen el diff antes del commit. |
 | Recibo | `recibo.json`: ata la revisión al diff exacto que se revisó. Si el diff cambia, el recibo deja de valer. |
-| No-negociables | Las reglas de una capa que Claude tiene que tener cargadas antes de su primera edición en esa capa (el «primer toque»). |
+| No-negociables | Las reglas de una capa que Claude tiene que tener cargadas antes de su primera edición en esa capa (el «primer toque», que también le lista los chequeos de la capa). |
 | Matriz de reglas | `.claude/reglas/matriz.csv`: cada convención aprendida, con su origen y su destino (un chequeo, una skill, un revisor…). |
 | Graduar | Subir lo aprendido en un ticket a la capa durable: los docs del proyecto, el `CLAUDE.md` de la raíz o la matriz. Lo hace `/odd-ws:cerrar`. |
 
@@ -63,7 +63,7 @@ Dos cosas a tener en cuenta:
 gentle-shell es un agente de código sobre Pi que le suma subagentes. La instancia sigue siendo la misma: `.claude/` es la fuente, y Pi recibe sus propios archivos generados (`.pi/agents`).
 
 - **Declarar Pi:** `"hosts": ["claude-code", "pi"]` en `workspace.config.json`. En una instancia que ya existe, agrega `"pi"` y corre `/odd-ws:doctor` con `--arreglar pi-agentes`.
-- **Instalar:** `npm i -g gentle-pi`, y después `gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.34.0` (la versión actual), o la ruta de un clon tuyo. El paquete es la raíz del repositorio, no `plugin/`. Con la fuente git hace falta `npm` en el PATH. Por defecto, gentle-shell usa un home aislado (`~/.gentle-shell/agent`); con `gentle-shell --link install …` usa el de Pi (`~/.pi/agent`).
+- **Instalar:** `npm i -g gentle-pi`, y después `gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.35.0` (la versión actual), o la ruta de un clon tuyo. El paquete es la raíz del repositorio, no `plugin/`. Con la fuente git hace falta `npm` en el PATH. Por defecto, gentle-shell usa un home aislado (`~/.gentle-shell/agent`); con `gentle-shell --link install …` usa el de Pi (`~/.pi/agent`).
 - **Abrir en la raíz de la instancia:** gentle-shell solo lee los agentes de `<carpeta donde lo abres>/.pi/agents`.
 - **Confiar el proyecto (`/trust`):** sin confianza, Pi no carga las skills de la instancia ni los paquetes declarados en `.pi/settings.json`.
 - **Las skills se invocan con `/skill:<nombre>`,** por ejemplo `/skill:doctor`. No tienen el prefijo `odd-ws:`.
@@ -106,7 +106,7 @@ python3 "<plugin_root>/scripts/writer_stop.py" --solapes --desde 2026-11-28T14:3
 ```
 
 - **Lo que lee.** Los archivos de estado que la compuerta deja por cada writer en `.claude/estado/writers/<sesión>/<agente>.json`, sin cambiarlos, de todas las sesiones: en Pi, cada writer tiene la suya. `--desde` deja solo los writers que cerraron desde esa hora local, la misma de su campo `momento`, al segundo: una fracción se descarta. `--sesion <S>` lee solo la carpeta de esa sesión; si no existe, lo avisa por stderr, porque un id mal escrito y una sesión que no tuvo writers se ven igual.
-- **Cómo compara.** Cada archivo, por su ruta real, sobre `archivos` y `escritos_por_bash`: la misma ruta relativa en dos worktrees no es un solape. Lo que un comando de shell escribió con una ruta relativa sale aparte, como «sin comparar», porque el archivo de estado no guarda la carpeta donde corrió.
+- **Cómo compara.** Cada archivo, por su ruta real, sobre `archivos` y `escritos_por_bash`: la misma ruta relativa en dos worktrees no es un solape. Lo que un comando de shell escribió con una ruta relativa sale aparte, como «sin comparar», porque el archivo de estado no guarda la carpeta donde corrió. Con un `workspace.config.json` legible, solo cuentan los archivos de un repo de la config, de uno de sus worktrees o de la raíz de la instancia: un auxiliar en un scratchpad no es un solape.
 - **«Sin datos».** Un writer que dejó su carpeta de fotos sin archivo de estado (se cortó o sigue trabajando) sale así, y también un archivo de estado ilegible: revisa a mano lo que tocó.
 - **La salida.** Por cada archivo con solape, sus writers con `agent_type`, `agent_id` y `momento`; sin solapes, lo dice. Si el mismo `agent_id` sale en más de una sesión, va con su sesión delante, como en «sin datos» (`s1/w1`). Sale con 0 sin solapes ni «sin datos», con 1 si hay alguno de los dos y con 2 por un error de uso o de entorno, como una fecha que no es ISO 8601 o una carpeta que no es una instancia.
 
@@ -246,7 +246,7 @@ Lo que deja en la instancia está en [Qué genera el bootstrap](#qué-genera-el-
 
 `/odd-ws:cerrar memorias` (en Codex, `$cerrar memorias`) no cierra ningún ticket: gradúa a la matriz las reglas que ya están en las memorias del proyecto. Reusa la propuesta con tu sí, la fila de la matriz con sus chequeos y el commit; salta lo que es de un ticket (los relojes, la bitácora, el modo sombra y el worktree). El porqué está en [Memorias](diseno.md#memorias-memoriaspy-y-cerrar-memorias), dentro de `Doc/diseno.md`.
 
-- **Las fuentes.** La memoria en archivos de Claude Code, que lee `memorias.py`, y engram, si tu sesión lo tiene. Si `memorias.py` no encuentra el directorio, el modo te dice qué ruta probó y se detiene: nunca te dice «no hay memorias».
+- **Las fuentes.** La memoria en archivos de Claude Code, que lee `memorias.py`, y engram, si tu sesión lo tiene. Si la carpeta de memoria del proyecto no existe, todavía no tiene memorias: `memorias.py` sale con 0 y la cobertura dice `sin carpeta`. Si no puede leerla, o la que pasaste con `--memorias` no existe, el modo te dice qué ruta probó y se detiene: nunca te dice «no hay memorias».
 - **Las memorias de tus repos.** Lo que guardaste trabajando dentro de un repo vive en el proyecto de ese repo, no en el de la instancia. El modo las lee también, repo por repo (`memorias.py --repo <nombre>` y su proyecto en engram), y lo que gradúa de ahí queda en la matriz con el origen `memoria:<repo>.<slug>`.
 - **Qué te propone.** De las memorias `feedback` (y las `project`, si las pides), las que están `nueva` o `cambiada` y suenan a regla. Por cada una ves su slug, la fila exacta de la matriz, con `memoria:<slug>` como origen, y el texto que va a su destino. Las `user` y las `reference` nunca entran.
 - **Cómo elige el destino.** Cada memoria es un comportamiento, un hecho o una decisión: los comportamientos van a las skills, los hechos a la búsqueda y las decisiones a la memoria. Un comportamiento de una capa va a una fila de la matriz (`skill`, `pasiva`, `criterios`, `reviewer-PR` o `chequeo`); un hecho queda «sin fila», porque se encuentra buscando; y una decisión se queda en la memoria, registrada como vista.
@@ -257,7 +257,7 @@ Lo que deja en la instancia está en [Qué genera el bootstrap](#qué-genera-el-
 
 #### `memorias.py` y el registro local
 
-`memorias.py` lista las memorias con su estado. Del que más pesa al que menos: `graduada` (una fila de la matriz la cita), `ilegible`, `cambiada`, `descartada`, `vista` y `nueva`. Sale con 0, o con 2 y la ruta que probó.
+`memorias.py` lista las memorias con su estado. Del que más pesa al que menos: `graduada` (una fila de la matriz la cita), `ilegible`, `cambiada`, `descartada`, `vista` y `nueva`. Sale con 0 (también sin carpeta de memoria, con la cobertura `sin carpeta`), o con 2 y la ruta que probó.
 
 | Opción | Qué hace |
 |---|---|

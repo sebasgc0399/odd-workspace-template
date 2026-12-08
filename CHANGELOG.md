@@ -2,6 +2,40 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.35.0
+
+**odd-ws dice lo que hace: el primer toque nombra las reglas que carga y los chequeos de la capa, la calibración ya no anuncia un bloqueo que el hook no va a hacer, `--legado` deja de frenarse por archivos que ninguna regla calibra, y se corrigió una docena de textos que llevaban a error.**
+
+### Lo que cambia para ti
+
+- **El primer toque dice qué carga.** La primera vez que el agente toca una capa en una sesión, el aviso nombra las reglas que carga («no negociables de capa-sql cargados: SQL-01») y lista los chequeos de la capa con su ID y una línea, para que el agente los conozca antes de escribir. El primer `Write` o `Edit` se sigue frenando una vez, pero el texto ya no se lee como un error: es la carga de antes de escribir, y el reintento pasa. Los chequeos de un paquete también salen, con su ID y su severidad. Un writer que precarga la skill de la capa recibe solo lo que su skill no trae, los paquetes y los chequeos. Una capa con chequeos y sin no negociables ahora también tiene primer toque.
+- **La calibración no promete de más.** Un chequeo que pasa la calibración pero cuyo sembrado no pide bloqueo sale como «puede bloquear si un acierto pide bloqueo; su sembrado no pide bloqueo», y no como un «puede bloquear» a secas. Si el corpus queda vacío porque todo lo ignora un `.gitignore` o son enlaces, `--guardar` no guarda y te dice por qué. Antes guardaba, y todas las reglas salían como «puede bloquear».
+- **`--legado` ya no se frena por lo que nadie calibra.** Un archivo sin trackear frena el legado solo si una regla lo atrapó en `bloqueo`. Los sin trackear que ninguna regla mira, los enlaces y las junctions ya no lo frenan. Un cambio sin commitear en un archivo trackeado lo sigue frenando, como antes.
+- **Textos que llevaban a error, corregidos:**
+  - el ejemplo de `writer_stop.py --solapes --desde`, que ahora pide la fecha y la hora en ISO, como `2026-11-28T14:30`;
+  - el `--quedan` de `podar_revision.py`, que toma el nombre de la ronda y no la carpeta;
+  - el comando de memorias de cada repo en el cierre, que va sin `--memorias`;
+  - «reglas `TS-01`…» del bootstrap, que ahora dice que la capa arranca sin reglas;
+  - el freno del guard cuando se escribe en una capa por la shell, que ya no dice «chequeo»;
+  - la plantilla de la instancia: dentro de un ticket, una corrección se gradúa al cerrarlo, con `/odd-ws:cerrar`, y `/odd-ws:graduar` queda para una corrección fuera de todo ticket.
+- **`--solapes` ya no cuenta los auxiliares de un scratchpad.** Solo cuenta los archivos de un repo de la config, de uno de sus worktrees o de la raíz de la instancia.
+- **Un repo sin memorias no es una falla.** Si la carpeta de memoria del proyecto no existe, `memorias.py` sale con 0 y la cobertura dice `sin carpeta`.
+- **El writer declara su presupuesto antes de editar.** Su plantilla lo pide en orden: primero el presupuesto, después la edición.
+- **Preguntar en modo bypass.** Un estudio comprobó que, con `bypassPermissions`, la pregunta de un guard no se aprueba sola. [Doc/hooks.md](Doc/hooks.md) lo explica.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión cambia las plantillas de los writers y la del `CLAUDE.md` de la instancia. `/odd-ws:doctor` te dice que tu `writer-<capa>` y tu `writer-sin-capa` quedaron viejos, y su arreglo los regenera.
+
+### Detalle técnico
+
+- **El primer toque (S1, I146).** `verificar_capa.py` nombra los IDs del bloque que usan el `rule_prefix` de la capa o el prefijo de un paquete cargable, y lista las filas `chequeo` de la capa (con resumen) y de la `matriz.csv` de cada paquete cargable (solo ID y severidad), leídas con `matriz.cargar_matriz`; un ID del bloque se nombra solo si su matriz legible lo tiene con un destino que no es `chequeo` ni `descarte`; cada lista dice que corre después de cada edición solo si existe su verificador; los `descarte`, las filas inválidas y las de otra capa quedan fuera, y una matriz que falta o no se lee no da lista. `writer-<capa>` no recibe la línea que lo manda a delegar en sí mismo. El freno, la marca por sesión, agente y capa, y el reintento no cambian. Los tres hosts pasan el texto tal cual.
+- **La calibración (S3, S14).** El modo se elige acierto por acierto, así que el sembrado no prueba que una regla nunca bloquee: si ningún acierto del sembrado pide bloqueo, el veredicto lo aclara en vez de callarlo. Con el corpus vacío por exclusiones, `--guardar` sale con 2 sin escribir, con o sin `--legado`; una carpeta de verdad vacía sigue guardando.
+- **El freno del legado (S10, S15).** `_sin_commitear` frena por todo cambio trackeado de la capa, como antes, y por los sin trackear con un acierto en `bloqueo` de esta calibración. Las rutas se comparan con NFC y `casefold`, así que una diferencia de escritura solo puede sumar un freno, nunca quitarlo.
+- **Las plantillas de los writers.** `writer.md` pasa a la v4 y `writer-generico.md` a la v3: el presupuesto de corrección se declara antes de la primera edición.
+- **Las pruebas bajo carga (S16, S17).** Las pruebas que dependían del reloj ahora le dan un plazo largo a lo que no tiene que vencer y uno corto solo a lo que se prueba que vence.
+- **Seguimientos:** ver [promesa-y-vista](odd/tasks/promesa-y-vista.md):
+  - marcar en `writer_stop.py` un presupuesto declarado tarde, que necesita que los hosts expongan el texto en orden;
+  - el plazo de 5 s con que el triaje busca la contraparte, que va en R39;
+  - un repo git anidado dentro del corpus, que nunca frena `--legado`.
+
 ## 0.34.0
 
 **La calibración deja fuera lo generado que ignora un `.gitignore`, así que ya no depende de lo que cada uno tenga compilado; el legado aceptado aguanta mejor un `--guardar` en paralelo y ya no se pierde por un renombre de mayúsculas; el texto de un paquete llega como cita y con aviso si trae órdenes, y el writer cuenta una prueba nueva solo si la vio fallar.**
