@@ -3305,7 +3305,7 @@ def test_una_matriz_con_crlf_y_un_resumen_de_varias_lineas_lista_cada_chequeo_en
     with git_aislado(), Toque() as w:
         con_prefijos(w, sql="SQL", web="WEB")
         con_matriz(w, MATRIZ_CON_CHEQUEOS.replace("\n", "\r\n"))
-        assert "\r\ncomo el SP" in (w.raiz / ".claude" / "reglas" / "matriz.csv").read_text(encoding="utf-8", newline="")
+        assert "\r\ncomo el SP" in (w.raiz / ".claude" / "reglas" / "matriz.csv").read_bytes().decode("utf-8")
         cargado = "no negociables de capa-sql cargados: SQL-01. Chequeos cargados: SQL-02, SQL-03."
         salida = w.correr(a_escribir(w.sql))
         assert bloqueo_de_claude(salida) == de_la_edicion("sql", cargado, "Write") + "\n" + REGLA % "SQL" + "\n\n" + LISTA_DE_CHEQUEOS_SQL, salida
