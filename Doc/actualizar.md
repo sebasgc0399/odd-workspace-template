@@ -110,6 +110,10 @@ En la `0.35.0`:
 
 - **El `CLAUDE.md` de la raíz**, desde `plugin/plantillas/CLAUDE.md`: el ejemplo de `writer_stop.py --solapes --desde` pide la fecha y la hora en ISO (por ejemplo, `2026-11-28T14:30`), y dos lugares aclaran que, dentro de un ticket, una corrección se gradúa al cerrarlo con `/odd-ws:cerrar`, y que `/odd-ws:graduar` es para una corrección fuera de todo ticket: el paso 7 del ciclo y la línea de `/odd-ws:graduar` en «Skills del plugin». El doctor detecta la copia vieja y te ofrece fusionarla.
 
+En la `0.36.0`:
+
+- **La plantilla de los tickets**, desde `plugin/plantillas/ticket.md`: la línea «Worktree y rama» termina con `` `base: <base>` ``, la rama de la que sale el ticket, que `/odd-ws:abrir` anota y `quitado.py --ticket` usa. Los tickets que ya existen siguen andando: sin esa parte, `quitado.py` usa la base de `origin/HEAD` y lo dice.
+
 ## Después de actualizar: regenerar los writers
 
 Corre `/odd-ws:doctor` (en Codex, `$doctor`; en Pi, `/skill:doctor`). Si una versión cambia la plantilla de los writers, cada `writer-<capa>` sale en AVISO, con el motivo «está en la plantilla v1 y el plugin trae la v2» (o las versiones que toquen). Aplica su arreglo, `--arreglar writer-<capa>`. Si usas Codex, `codex-agentes` sale en FALTA porque sus TOML quedaron atrás: aplica también `--arreglar codex-agentes`. Si usas gentle-shell, lo mismo con `pi-agentes`: aplica `--arreglar pi-agentes`. Regenerar conserva la `description` y los bloques `<!-- instancia:... -->` de cada writer.
