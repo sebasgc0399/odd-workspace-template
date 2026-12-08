@@ -1313,7 +1313,7 @@ def sidecar(inst, sesion, agente, archivos=(), escritos=(), momento="2026-11-28T
 def codigo_fuente(base, *rutas):
     archivos = []
     for rel in rutas:
-        archivos.append(escribir(base, rel, "x\n"))
+        archivos.append(escribir(Path(base) / "equipo" / "web", rel, "x\n"))
     return archivos
 
 
@@ -1338,8 +1338,8 @@ def test_solapes_junta_writers_de_pi_de_sesiones_distintas_dentro_de_la_ventana(
     with temporal() as base:
         inst = instancia(base, modulo=None)
         a, b = codigo_fuente(base, "repo/src/a.py", "repo/src/b.py")
-        (base / "repo" / "src" / "sub").mkdir()
-        sidecar(inst, "pi-sesion-1", "w1", [base / "repo" / "src" / "sub" / ".." / "a.py"], momento="2026-11-28T10:00:00")
+        (a.parent / "sub").mkdir()
+        sidecar(inst, "pi-sesion-1", "w1", [a.parent / "sub" / ".." / "a.py"], momento="2026-11-28T10:00:00")
         sidecar(inst, "pi-sesion-2", "w2", escritos=[a], momento="2026-11-28T10:20:00", writer="writer-sql")
         sidecar(inst, "pi-sesion-3", "w3", [b], momento="2026-11-28T10:10:00")
         codigo, salida, error = solapes(inst, "--desde", "2026-11-28T09:55")
@@ -1379,7 +1379,7 @@ def test_solapes_la_misma_ruta_relativa_en_dos_worktrees_no_es_un_solape():
     with temporal() as base:
         inst = instancia(base, modulo=None)
         uno, dos = codigo_fuente(base, "wt-1/src/a.py", "wt-2/src/a.py")
-        codigo_fuente(inst, "src/a.py")
+        escribir(inst, "src/a.py", "x\n")
         sidecar(inst, "s1", "w1", [uno], escritos=["src/a.py"])
         sidecar(inst, "s1", "w2", [dos], escritos=["src/a.py"])
         codigo, salida, error = solapes(inst)
@@ -1483,6 +1483,66 @@ def test_solapes_sin_datos_sale_con_1_aunque_no_haya_solapes():
         assert salida == ("writer_stop --solapes: ningún archivo lo tocó más de un writer (1 writer leído).\n"
                           "Sin datos (se cortaron o siguen trabajando; revisa a mano lo que tocaron):\n"
                           "- s1/roto (archivo de estado ilegible)\n"), salida
+
+
+def test_solapes_no_cuenta_lo_que_los_writers_escribieron_fuera_de_los_repos_y_de_la_instancia():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        [propio] = codigo_fuente(base, "src/a.py")
+        auxiliares = [escribir(base, "scratchpad/" + nombre, "x\n") for nombre in ("ayuda.py", "salida.txt")]
+        sidecar(inst, "s1", "w1", [propio, *auxiliares])
+        sidecar(inst, "s1", "w2", [auxiliares[0]], escritos=[auxiliares[1]])
+        codigo, salida, error = solapes(inst)
+        assert (codigo, salida, error) == (0, "writer_stop --solapes: ningún archivo lo tocó más de un writer (2 writers leídos).\n",
+                                           ""), (codigo, salida, error)
+        sidecar(inst, "s1", "w3", escritos=[propio])
+        codigo, salida, error = solapes(inst)
+        assert (codigo, error) == (1, "") and "\n- %s\n" % os.path.realpath(propio) in salida, (codigo, salida, error)
+        assert "scratchpad" not in salida, salida
+
+
+def test_solapes_cuenta_los_worktrees_de_un_repo_y_la_raiz_de_la_instancia():
+    with temporal() as base:
+        repo = repo_web(base, {"src/a.py": "x\n"})
+        arbol = base / "equipo" / "web-wt"
+        git(repo, "worktree", "add", "-q", "-b", "otra", str(arbol))
+        inst = instancia(base, modulo=None)
+        en_el_arbol = arbol / "src" / "a.py"
+        taller = escribir(inst, "tickets/T1/SQL/b.sql", "x\n")
+        sidecar(inst, "s1", "w1", [en_el_arbol, taller])
+        sidecar(inst, "s1", "w2", [en_el_arbol], escritos=[taller])
+        codigo, salida, error = solapes(inst)
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        for archivo in (en_el_arbol, taller):
+            assert "\n- %s\n" % os.path.realpath(archivo) in salida, (archivo, salida)
+
+
+def test_solapes_con_la_config_rota_compara_todo_como_antes():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        auxiliar = escribir(base, "scratchpad/ayuda.py", "x\n")
+        sidecar(inst, "s1", "w1", [auxiliar])
+        sidecar(inst, "s1", "w2", [auxiliar])
+        shutil.rmtree(base / "equipo")
+        codigo, salida, error = solapes(inst)
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        assert salida == ("writer_stop --solapes: 1 archivo lo tocó más de un writer (2 writers leídos):\n- %s\n"
+                          "  - writer-web w1, 2026-11-28T10:00:00\n  - writer-web w2, 2026-11-28T10:00:00\n"
+                          % os.path.realpath(auxiliar)), salida
+
+
+def test_la_plantilla_del_indice_da_un_desde_que_acepta_el_parser_de_solapes():
+    texto = " ".join((PLUGIN / "plantillas" / "CLAUDE.md").read_text(encoding="utf-8").split())
+    assert "--solapes --desde <" in texto, "la plantilla no da el comando de --solapes"
+    ejemplos = re.findall(r"--desde ([^\s`<>]+)", texto)
+    assert ejemplos, "la plantilla no da un ejemplo de --desde: %r" % re.findall(r"--desde [^`]*", texto)
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        for ejemplo in ejemplos:
+            assert solapes(inst, "--desde", ejemplo) == (0, "writer_stop --solapes: ningún archivo lo tocó más de un writer "
+                                                            "(0 writers leídos desde %s:00).\n" % ejemplo, ""), ejemplo
+        codigo, salida, error = solapes(inst, "--desde", "14:30")
+        assert codigo == 2 and salida == "" and "ISO 8601" in error, "control: la hora sola no vale: %r" % error
 
 
 def test_solapes_el_modo_hook_sigue_leyendo_stdin_con_su_salida_de_antes():

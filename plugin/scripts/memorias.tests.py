@@ -193,8 +193,9 @@ def test_la_cobertura_dice_derivada_cuando_el_directorio_sale_de_claude_config_d
         codigo, salida, error = correr("--raiz", str(raiz), entorno={"CLAUDE_CONFIG_DIR": str(config)})
         assert codigo == 0, (codigo, salida, error)
         assert lineas(salida)[-1] == "COBERTURA claude-code: completa (2, %s, derivada)" % carpeta, salida
-        codigo, _, error = correr("--raiz", str(raiz), entorno={"CLAUDE_CONFIG_DIR": str(base / "otra-config")})
-        assert codigo == 2 and str(base / "otra-config") in error and "--memorias" in error, (codigo, error)
+        archivo = escribir(base / "con-archivo" / "projects" / nombre / "memory", "no es una carpeta")
+        codigo, _, error = correr("--raiz", str(raiz), entorno={"CLAUDE_CONFIG_DIR": str(base / "con-archivo")})
+        assert codigo == 2 and str(archivo) in error and "no es un directorio" in error and "--memorias" in error, (codigo, error)
 
 
 def test_sin_instancia_sale_con_2():
@@ -800,6 +801,20 @@ def test_los_comandos_de_memorias_py_que_da_la_skill_los_acepta_su_parser():
     assert mutada != texto and problemas_de_los_comandos(mutada), "control positivo: una opción que no existe se detecta"
 
 
+def test_el_aviso_del_cierre_da_entero_el_comando_de_los_repos_y_sin_memorias():
+    seccion = seccion_de(SKILL_CERRAR.read_text(encoding="utf-8"), "## 10.")
+    parser = M.construir_parser()
+    comandos = []
+    for codigo in CODIGO_RE.findall(seccion):
+        if "memorias.py" in codigo:
+            tokens = shlex.split(codigo)
+            argv = tokens[next(i for i, token in enumerate(tokens) if token.endswith("memorias.py")) + 1:]
+            with contextlib.redirect_stderr(io.StringIO()):
+                comandos.append(parser.parse_args([SUSTITUTOS.get(token, token) for token in argv]))
+    assert [(args.memorias, args.repo) for args in comandos] == [(SUSTITUTOS["<dir>"], None), (None, SUSTITUTOS["<repo>"])], comandos
+    assert "sin carpeta" in seccion, "el cierre no dice qué hacer con un proyecto sin memorias"
+
+
 def test_las_claves_del_json_que_nombra_la_skill_existen_en_la_salida_real():
     texto = texto_de_cerrar()
     with temporal() as base:
@@ -953,6 +968,39 @@ def test_repo_desconocido_o_junto_a_memorias_sale_con_dos():
         assert codigo == 2 and "web" in error and "app" in error and salida == "", (codigo, error)
         codigo, _, error = correr("--raiz", str(raiz), "--repo", "app", "--memorias", str(base))
         assert codigo == 2 and "--repo" in error, error
+
+
+def test_un_repo_sin_carpeta_de_memoria_sale_con_0_y_su_cobertura_dice_sin_carpeta():
+    with temporal() as base:
+        raiz, repo = instancia_con_repo(base)
+        config = base / "config"
+        memorias_del_proyecto(config, raiz, {"de-la-instancia.md": memoria()})
+        carpeta = config / "projects" / cc().nombre_de_proyecto(cc().raiz_del_proyecto(repo)) / "memory"
+        entorno = {"CLAUDE_CONFIG_DIR": str(config)}
+        codigo, salida, error = correr("--raiz", str(raiz), "--repo", "app", entorno=entorno)
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert lineas(salida) == ["ESTADO  TIPO  MEMORIA  DESCRIPCION", "(ninguna memoria de tipo feedback)",
+                                  "EXCLUIDAS project=0 user=0 reference=0 otros=0",
+                                  "COBERTURA claude-code: sin carpeta (0, %s, derivada)" % carpeta], salida
+        datos = json_de("--raiz", str(raiz), "--repo", "app", entorno=entorno)
+        assert datos["memorias"] == [] and datos["avisos"] == [], datos
+        cobertura = {clave: datos["cobertura"][clave] for clave in ("estado", "total", "directorio", "origen", "repo")}
+        assert cobertura == {"estado": "sin carpeta", "total": 0, "directorio": str(carpeta), "origen": "derivada", "repo": "app"}, datos
+        assert not carpeta.exists(), "mirar no crea la carpeta"
+
+
+def test_sin_carpeta_de_memoria_registrar_y_una_carpeta_pasada_que_no_existe_siguen_saliendo_con_2():
+    with temporal() as base:
+        raiz, repo = instancia_con_repo(base)
+        config = base / "config"
+        entorno = {"CLAUDE_CONFIG_DIR": str(config), "HOME": str(base / "casa"), "USERPROFILE": str(base / "casa")}
+        codigo, salida, error = correr("--raiz", str(raiz), "--repo", "app", "--registrar", "a", "--como", "vista", entorno=entorno)
+        assert codigo == 2 and salida == "" and error.startswith("memorias: el directorio de memoria "), (codigo, salida, error)
+        assert "no existe (derivado de " in error and "pasa --memorias <dir>" in error, error
+        assert not (base / "casa").exists(), "no registró nada"
+        falta = base / "no-existe"
+        codigo, salida, error = correr("--raiz", str(raiz), "--memorias", str(falta))
+        assert codigo == 2 and salida == "" and str(falta) in error and "no existe" in error, (codigo, salida, error)
 
 
 def test_el_nucleo_de_cerrar_manda_una_medicion_a_una_fila_de_la_matriz_y_abre_matriz_md():

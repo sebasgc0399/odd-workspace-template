@@ -39,6 +39,7 @@ python3 "<S>/memorias.py" --json --memorias "<dir>"
 - **`--memorias`** lleva la ruta de la memoria persistente que la sesión ya conoce (Claude Code la anuncia en el system prompt). Si no la conoces, saca la opción y el script la deriva: `cobertura.origen` sale `derivada`.
 - **En Codex,** `--host codex` en lugar de `--memorias`. Sale con 0 y `cobertura.estado` `no disponible`: dilo en una línea («memoria en archivos: no disponible en Codex») y sigue con engram (M2).
 - **Si sale con 2,** muestra el motivo, que va por stderr, y frena el modo. Nunca digas «no hay memorias»: el script no pudo mirar.
+- **Con `cobertura.estado` `sin carpeta`,** sale con 0 y sin memorias: el directorio derivado no existe porque ese proyecto todavía no guardó ninguna. No es una falla: dilo en una línea («memoria en archivos: sin carpeta, 0 memorias») y sigue. Una carpeta pasada con `--memorias` que no existe sí sale con 2.
 - **Por defecto entran solo las `feedback`.** Las `project` se cuentan en `excluidas.project`, y entran solo si el usuario las pide, con `--con-project`.
 - **Los repos de la config también tienen memorias.** Lo que se guardó trabajando dentro de un repo vive en el proyecto de ese repo, no en el de la instancia. Corre también, por cada repo de `workspace.config.json`:
 
@@ -80,7 +81,7 @@ Clasifica cada candidato con la regla de los hechos, las decisiones y los compor
 
 Muestra, **antes de escribir nada**:
 
-1. **La cobertura de cada fuente:** la línea de la memoria en archivos (`completa`, con cuántas, el directorio y si fue `pasada` o `derivada`, o `no disponible`) y la de engram.
+1. **La cobertura de cada fuente:** la línea de la memoria en archivos (`completa` o `sin carpeta`, con cuántas, el directorio y si fue `pasada` o `derivada`, o `no disponible`) y la de engram.
 2. **Los candidatos, uno por fila:** el slug (o `engram-<sync_id>`; sin `sync_id`, `engram-<id>`, con el aviso de que esa fila solo se reconoce en esta máquina); la fila exacta de la matriz con todos sus campos (el `id` que le va a tocar y `memoria:<slug>` como `origen`); el destino, con el texto exacto de la regla que va ahí; y la entrada de `.claude/reglas/evidencia.md`, con su texto exacto (salvo un `descarte`, que no lleva). Calcula ese `id` igual que el script del paso 5, sin escribir nada: el siguiente libre de `<rule_prefix>-NN` entre los de `.claude/reglas/matriz.csv` y los que ya usa `.claude/reglas/verificar_<capa>.py`, y para varios candidatos de la misma capa, los que siguen, en el orden en que se van a escribir.
 3. **Las «sin fila»:** las `nueva` y `cambiada` que no suenan a regla (los hechos y las decisiones), las de dominio o de metodología y las de motor, cada una con su slug, su clase (hecho, decisión o comportamiento) y el porqué en pocas palabras.
 4. **El registro local:** qué slugs quedan como `vista` (lo mostrado que no se aprueba, las «sin fila» incluidas) y cuáles como `descartada` (lo que el usuario descarta explícitamente). Avisa que lo que queda `vista` o `descartada` no vuelve a proponerse mientras el `modified` de su memoria no cambie.

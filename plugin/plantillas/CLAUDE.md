@@ -44,17 +44,21 @@ cuyo resumen quedó en otro idioma.
    están en las skills `criterios` y `capa-<capa>`.
 5. **Escribir.** Un ajuste mínimo se hace en la sesión. Más que eso en una capa ⇒ el agente
    `writer-<capa>` (`.claude/agents/`), con el brief completo: archivos autorizados, Paso 0 y comandos de
-   verificación. Si lanzas varios writers en paralelo, al terminar el lote corre
-   `python3 "<plugin_root>/scripts/writer_stop.py" --solapes --desde <hora local del lanzamiento>`
-   (`plugin_root` está en `workspace.local.json`): lista los archivos que tocó más de uno, para
-   revisarlos antes del commit.
+   verificación. Si lanzas varios writers en paralelo, anota la fecha y la hora local del lanzamiento y,
+   al terminar el lote, corre
+   `python3 "<plugin_root>/scripts/writer_stop.py" --solapes --desde <fecha y hora del lanzamiento>`, con
+   la fecha completa en ISO 8601 (por ejemplo, `--desde 2026-11-28T14:30`; la hora sola no vale).
+   `plugin_root` está en `workspace.local.json`. Lista los archivos que tocó más de uno, para revisarlos
+   antes del commit.
    Más que un ajuste mínimo en un archivo que no es de ninguna capa ⇒ el agente `writer-sin-capa`.
 6. **Revisar antes del commit** con `/odd-ws:revisar`: el agente `revisor-<capa>` de cada capa tocada y
    `revisor-diseno` (el diseño entre capas, siempre) leen el diff. Lo que se aplica a un ambiente
    compartido o se muestra a un líder queda ese mismo día en la rama del ticket.
 7. **Cerrar** con `/odd-ws:cerrar`. Triaje de aprendizajes: lo verificado y general sube a la capa durable
    (los docs del proyecto o este archivo); lo de un solo ticket se queda en su carpeta. Los
-   candidatos a graduar se anotan en el ticket apenas aparecen, no al final.
+   candidatos a graduar se anotan en el ticket apenas aparecen, no al final. Dentro de un ticket, una
+   corrección se gradúa al cerrarlo, con `/odd-ws:cerrar`; `/odd-ws:graduar` es para una corrección fuera
+   de todo ticket.
 
 ## Repos del equipo (leer sin pisar el working tree)
 
@@ -160,5 +164,6 @@ chat: el agente no puede lanzarlos, así que no ofrece hacerlo y termina con la 
   abre o copia el que elige el usuario, nunca uno por su cuenta.
 - `/odd-ws:revisar` — revisión antes del commit: triaje, revisores por capa y recibo atado al diff.
 - `/odd-ws:cerrar` — cierra un ticket: triaje de aprendizajes, graduación y commit de cierre.
-- `/odd-ws:graduar` — convierte en regla una corrección de la sesión, sin ticket: el incidente sale del diff de
-  la corrección, leído de git.
+- `/odd-ws:graduar` — convierte en regla una corrección de la sesión hecha fuera de todo ticket: el incidente
+  sale del diff de la corrección, leído de git. Dentro de un ticket, la corrección se gradúa al cerrarlo, con
+  `/odd-ws:cerrar`.

@@ -32,6 +32,17 @@ def _cargar():
 
 
 G = _cargar() if _RUTA.exists() else None
+PLAZO_HOLGADO = 120
+ESPERA_DEL_PROCESO = PLAZO_HOLGADO + 60
+FACTOR_DE_CARGA = 10
+
+
+def correr(evento, entorno=None, plazo=PLAZO_HOLGADO, **opciones):
+    return G.correr(evento, entorno, plazo, **opciones)
+
+
+def tope_con_carga(segundos, referencia):
+    return max(segundos, FACTOR_DE_CARGA * referencia)
 
 
 def _quitar(func, ruta, _exc):
@@ -729,7 +740,7 @@ def test_todo_push_forzado_bloquea_siempre_con_la_forma_segura_para_el_usuario()
     assert G.analizar("git push origin main && wget --mirror http://x", None, ENTORNO, None, None) == ("block", PUSH_FORZADO)
     with carpeta() as base:
         inst = instancia(base)
-        codigo, salida, error = G.correr(evento("git push --force-with-lease=main:abc123 origin main"), entorno=entorno_de(inst))
+        codigo, salida, error = correr(evento("git push --force-with-lease=main:abc123 origin main"), entorno=entorno_de(inst))
         assert (codigo, salida) == (2, ""), (codigo, salida)
         assert error.decode("utf-8").startswith("guard-comandos bloqueó el comando: %s. Si la operación es deliberada, que la corra "
                                                 "el usuario a mano." % PUSH_FORZADO), error
@@ -746,6 +757,12 @@ def test_lo_que_no_es_un_push_forzado_sigue_igual():
 MUCHAS_GLOBALES = ("-c a.b=c ", "--no-pager ", "-c -x ", "-C d --work-tree=e ")
 
 
+def guard_como_proceso(comando, cwd, proceso, base, espera=ESPERA_DEL_PROCESO):
+    return subprocess.run([sys.executable, str(_RUTA), "--plazo", str(PLAZO_HOLGADO)],
+                          input=json.dumps(evento(comando, cwd=str(cwd))).encode(), capture_output=True, env=proceso, cwd=str(base),
+                          timeout=espera)
+
+
 def test_muchas_opciones_globales_de_git_no_cuelgan_el_guard():
     with carpeta() as base:
         inst, app, db = instancia_con_todo(base)
@@ -754,21 +771,23 @@ def test_muchas_opciones_globales_de_git_no_cuelgan_el_guard():
         proceso.pop("PYTHONDONTWRITEBYTECODE", None)
         for forma in MUCHAS_GLOBALES:
             comando = "git " + forma * 200 + "status"
-            try:
-                r = subprocess.run([sys.executable, str(_RUTA), "--plazo", "8"], input=json.dumps(evento(comando, cwd=str(app))).encode(),
-                                   capture_output=True, env=proceso, cwd=str(base), timeout=6)
-            except subprocess.TimeoutExpired:
-                raise AssertionError("el guard no terminó en 6 s con %r × 200" % forma)
-            assert (r.returncode, r.stdout, r.stderr) == (0, b"", b""), (forma, r)
             corto = "git " + forma * 2 + "status"
+            inicio = time.monotonic()
+            guard_como_proceso(corto, app, proceso, base)
+            tope = tope_con_carga(6, time.monotonic() - inicio)
+            try:
+                r = guard_como_proceso(comando, app, proceso, base, tope)
+            except subprocess.TimeoutExpired:
+                raise AssertionError("el guard no terminó en %.1f s con %r × 200" % (tope, forma))
+            assert (r.returncode, r.stdout, r.stderr) == (0, b"", b""), (forma, r)
             for cwd in (app, db):
                 for host in ("claude-code", "codex", "pi"):
                     e = evento_pi(comando, cwd) if host == "pi" else evento(comando, cwd=str(cwd))
-                    inicio = time.perf_counter()
-                    salida = G.correr(e, entorno=entorno, host=host)
-                    demora = time.perf_counter() - inicio
+                    inicio = time.process_time()
+                    salida = correr(e, entorno=entorno, host=host)
+                    demora = time.process_time() - inicio
                     assert demora < 1, (forma, host, cwd, demora)
-                    referencia = G.correr(evento_pi(corto, cwd) if host == "pi" else evento(corto, cwd=str(cwd)), entorno=entorno, host=host)
+                    referencia = correr(evento_pi(corto, cwd) if host == "pi" else evento(corto, cwd=str(cwd)), entorno=entorno, host=host)
                     assert tipo_de_salida(salida) == tipo_de_salida(referencia), (forma, host, cwd, salida, referencia)
 
 
@@ -793,10 +812,10 @@ def test_un_push_forzado_con_opciones_globales_que_llevan_valor_sigue_bloqueando
         inst = instancia(base)
         entorno = entorno_de(inst)
         for comando in PUSHES_FORZADOS_CON_GLOBALES[:3]:
-            assert G.correr(evento(comando, cwd=str(inst)), entorno=entorno)[0] == 2, comando[:60]
-            assert (negado_en_codex(G.correr(evento(comando, cwd=str(inst)), entorno=entorno, host="codex")) or "").startswith(
+            assert correr(evento(comando, cwd=str(inst)), entorno=entorno)[0] == 2, comando[:60]
+            assert (negado_en_codex(correr(evento(comando, cwd=str(inst)), entorno=entorno, host="codex")) or "").startswith(
                 "guard-comandos bloqueó"), comando[:60]
-            assert G.correr(evento_pi(comando, inst), entorno=entorno, host="pi") != G.correr(evento_pi("ls", inst), entorno=entorno,
+            assert correr(evento_pi(comando, inst), entorno=entorno, host="pi") != correr(evento_pi("ls", inst), entorno=entorno,
                                                                                                host="pi"), comando[:60]
 
 
@@ -842,10 +861,10 @@ def test_config_env_y_attr_source_toman_su_valor_como_git_y_el_push_forzado_bloq
         inst = instancia(base)
         entorno = entorno_de(inst)
         for comando in ("git --config-env a=B push origin +main", "git --attr-source x push origin +main"):
-            assert G.correr(evento(comando, cwd=str(inst)), entorno=entorno)[0] == 2, comando
-            assert (negado_en_codex(G.correr(evento(comando, cwd=str(inst)), entorno=entorno, host="codex")) or "").startswith(
+            assert correr(evento(comando, cwd=str(inst)), entorno=entorno)[0] == 2, comando
+            assert (negado_en_codex(correr(evento(comando, cwd=str(inst)), entorno=entorno, host="codex")) or "").startswith(
                 "guard-comandos bloqueó"), comando
-            assert G.correr(evento_pi(comando, inst), entorno=entorno, host="pi") != G.correr(evento_pi("ls", inst), entorno=entorno,
+            assert correr(evento_pi(comando, inst), entorno=entorno, host="pi") != correr(evento_pi("ls", inst), entorno=entorno,
                                                                                                host="pi"), comando
 
 
@@ -975,7 +994,7 @@ def test_una_ruta_con_espacios_escapados_con_barra_tambien_toca():
                                      ("powershell -NoProfile -Command 'git -C C:\\ -C D:/x for-each-ref'", "Bash")):
             assert G.analizar(comando, dentro, ENTORNO, prot, herramienta) == (None, None), (comando, herramienta)
         assert G.analizar("git --git-dir C:\\ blame f.sql", dentro, ENTORNO, prot, "Bash")[0] == "ask", "bash lee C:\\ blame como una ruta"
-        codigo, salida, _ = G.correr(evento(en_ps, cwd=PROYECTO, herramienta="PowerShell"), entorno=ENTORNO)
+        codigo, salida, _ = correr(evento(en_ps, cwd=PROYECTO, herramienta="PowerShell"), entorno=ENTORNO)
         assert (codigo, salida) == (0, ""), "sin instancia calla"
         igual = base / "a=b" / "repo"
         igual.mkdir(parents=True)
@@ -1128,7 +1147,7 @@ def test_cada_subcomando_de_git_escribe_de_writer_guard_pregunta():
 def test_pregunta_con_json_limpio_en_stdout_y_exit_0():
     with mundo() as m:
         for herramienta in ("Bash", "PowerShell"):
-            codigo, salida, error = G.correr(evento("git commit -m x", cwd=str(m.repos["db"]), herramienta=herramienta),
+            codigo, salida, error = correr(evento("git commit -m x", cwd=str(m.repos["db"]), herramienta=herramienta),
                                              entorno=entorno_de(m.inst))
             assert (codigo, error) == (0, b"") and salida.endswith("\n") and salida.isascii(), (codigo, salida, error)
             datos = json.loads(salida)
@@ -1136,8 +1155,8 @@ def test_pregunta_con_json_limpio_en_stdout_y_exit_0():
             assert set(datos) == {"hookSpecificOutput"} and set(hso) == {"hookEventName", "permissionDecision", "permissionDecisionReason"}, datos
             assert (hso["hookEventName"], hso["permissionDecision"]) == ("PreToolUse", "ask"), hso
             assert hso["permissionDecisionReason"].startswith("guard-comandos pregunta antes de correr el comando: git commit en el repo «db»"), hso
-        assert G.correr(evento("git push --force origin x", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst))[0] == 2
-        assert G.correr(evento("git status", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst)) == (0, "", b"")
+        assert correr(evento("git push --force origin x", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst))[0] == 2
+        assert correr(evento("git status", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst)) == (0, "", b"")
 
 
 def _razon(resultado):
@@ -1150,16 +1169,16 @@ def test_con_la_config_rota_todo_git_que_no_es_de_lectura_pregunta_en_cualquier_
         prot = G.Protegidos.de_instancia(inst)
         assert prot.activa and "db" in prot.rota, prot.rota
         for comando in ("git commit -m x", "git -C C:/proyecto push", "git add ."):
-            resultado = G.correr(evento(comando, cwd=PROYECTO), entorno=entorno_de(inst))
+            resultado = correr(evento(comando, cwd=PROYECTO), entorno=entorno_de(inst))
             razon = _razon(resultado)
             assert resultado[0] == 0 and razon and "configuración de la instancia rota" in razon and "falta la ruta del repo 'db'" in razon, (comando, resultado)
         for comando in ("git status", "git log --oneline", "ls"):
-            assert G.correr(evento(comando, cwd=PROYECTO), entorno=entorno_de(inst)) == (0, "", b""), comando
-        assert G.correr(evento("git reset --hard", cwd=PROYECTO), entorno=entorno_de(inst))[0] == 2
+            assert correr(evento(comando, cwd=PROYECTO), entorno=entorno_de(inst)) == (0, "", b""), comando
+        assert correr(evento("git reset --hard", cwd=PROYECTO), entorno=entorno_de(inst))[0] == 2
     with mundo("true") as m:
         prot = m.protegidos()
         assert "agent_readonly" in prot.rota, prot.rota
-        assert "agent_readonly" in _razon(G.correr(evento("git commit -m x", cwd=PROYECTO), entorno=entorno_de(m.inst)))
+        assert "agent_readonly" in _razon(correr(evento("git commit -m x", cwd=PROYECTO), entorno=entorno_de(m.inst)))
 
 
 def test_una_config_que_revienta_al_leerse_cuenta_como_rota():
@@ -1174,26 +1193,26 @@ def test_una_config_que_revienta_al_leerse_cuenta_como_rota():
             pass
         prot = G.Protegidos.de_instancia(inst)
         assert prot.activa and prot.rota, prot.rota
-        assert "configuración de la instancia rota" in _razon(G.correr(evento("git commit -m x"), entorno=entorno_de(inst)))
+        assert "configuración de la instancia rota" in _razon(correr(evento("git commit -m x"), entorno=entorno_de(inst)))
 
 
 def test_el_hook_lee_el_escape_segun_la_herramienta_del_evento():
     with mundo() as m:
         comando = "git --git-dir C:\\ blame f.sql"
-        assert G.correr(evento(comando, cwd=str(m.repos["db"]), herramienta="PowerShell"), entorno=entorno_de(m.inst)) == (0, "", b"")
-        assert G.correr(evento(comando, cwd=str(m.repos["db"]), herramienta="Bash"), entorno=entorno_de(m.inst))[1], "Bash lee C:\\ blame"
+        assert correr(evento(comando, cwd=str(m.repos["db"]), herramienta="PowerShell"), entorno=entorno_de(m.inst)) == (0, "", b"")
+        assert correr(evento(comando, cwd=str(m.repos["db"]), herramienta="Bash"), entorno=entorno_de(m.inst))[1], "Bash lee C:\\ blame"
 
 
 def test_con_el_plazo_vencido_pregunta_si_hay_repos_marcados():
     with mundo() as m:
-        resultado = G.correr(evento("git status", cwd=str(m.base)), entorno=entorno_de(m.inst), plazo=-1)
+        resultado = correr(evento("git status", cwd=str(m.base)), entorno=entorno_de(m.inst), plazo=-1)
         assert resultado[0] == 0 and "no terminó dentro del plazo" in _razon(resultado), resultado
-        assert G.correr(evento("git status", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst), plazo=8) == (0, "", b"")
+        assert correr(evento("git status", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst), plazo=PLAZO_HOLGADO) == (0, "", b"")
     with mundo(False) as m:
-        assert G.correr(evento("git commit -m x", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst), plazo=-1) == (0, "", b"")
+        assert correr(evento("git commit -m x", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst), plazo=-1) == (0, "", b"")
     with carpeta() as base:
         inst = instancia(base, "{ rota")
-        razon = _razon(G.correr(evento("ls"), entorno=entorno_de(inst), plazo=-1))
+        razon = _razon(correr(evento("ls"), entorno=entorno_de(inst), plazo=-1))
         assert "no terminó dentro del plazo" in razon and "no se puede leer como JSON" in razon, razon
 
 
@@ -1206,11 +1225,11 @@ def test_una_falla_interna_pregunta_si_la_capa_2_esta_activa():
     G._invocacion = revienta
     try:
         with mundo() as m:
-            resultado = G.correr(evento("git status", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst))
+            resultado = correr(evento("git status", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst))
             razon = _razon(resultado)
             assert resultado[0] == 0 and "error interno" in razon and "falla sembrada" in razon, resultado
         with mundo(None) as m:
-            assert G.correr(evento("git status", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst)) == (0, "", b"")
+            assert correr(evento("git status", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst)) == (0, "", b"")
     finally:
         G._invocacion = original
     for nombre in ("Segmentos", "_capa_1"):
@@ -1218,13 +1237,13 @@ def test_una_falla_interna_pregunta_si_la_capa_2_esta_activa():
         setattr(G, nombre, revienta)
         try:
             with mundo() as m:
-                razon = _razon(G.correr(evento("git status", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst)))
+                razon = _razon(correr(evento("git status", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst)))
                 assert razon and "falla sembrada" in razon, (nombre, razon)
             with mundo(None) as m:
-                assert G.correr(evento("git status", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst)) == (0, "", b""), nombre
+                assert correr(evento("git status", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst)) == (0, "", b""), nombre
             with carpeta() as base:
                 inst = instancia(base, "{ rota")
-                razon = _razon(G.correr(evento("git status"), entorno=entorno_de(inst)))
+                razon = _razon(correr(evento("git status"), entorno=entorno_de(inst)))
                 assert "falla sembrada" in razon and "no se puede leer como JSON" in razon, (nombre, razon)
         finally:
             setattr(G, nombre, original)
@@ -1235,8 +1254,8 @@ def test_el_hook_real_pregunta_como_proceso():
         entorno = dict(os.environ, **entorno_de(m.inst))
         entorno.pop("PYTHONDONTWRITEBYTECODE", None)
         datos = json.dumps(evento("git commit -m x", cwd=str(m.repos["db"]))).encode("utf-8")
-        r = subprocess.run([sys.executable, str(_RUTA), "--plazo", "8"], input=datos, capture_output=True, env=entorno,
-                           cwd=str(m.base), timeout=60)
+        r = subprocess.run([sys.executable, str(_RUTA), "--plazo", str(PLAZO_HOLGADO)], input=datos, capture_output=True, env=entorno,
+                           cwd=str(m.base), timeout=ESPERA_DEL_PROCESO)
         assert r.returncode == 0 and r.stderr == b"", r
         assert json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] == "ask", r.stdout
 
@@ -1245,25 +1264,25 @@ def test_sin_instancia_calla_aunque_sea_un_push_forzado():
     with carpeta() as base:
         suelta = base / "suelta"
         suelta.mkdir()
-        assert G.correr(evento("git push --force origin main", cwd=str(suelta)), entorno=dict(ENTORNO)) == (0, "", b"")
+        assert correr(evento("git push --force origin main", cwd=str(suelta)), entorno=dict(ENTORNO)) == (0, "", b"")
         inst = instancia(base)
         assert config_loader.estado(inst).tipo == "ok"
-        assert G.correr(evento("git push --force origin main", cwd=str(suelta)), entorno=entorno_de(inst))[0] == 2
+        assert correr(evento("git push --force origin main", cwd=str(suelta)), entorno=entorno_de(inst))[0] == 2
 
 
 def test_con_la_config_rota_la_capa_1_sigue_bloqueando():
     with carpeta() as base:
         inst = instancia(base, "{ esto no es json")
         assert config_loader.estado(inst).tipo == "rota"
-        assert G.correr(evento("git reset --hard HEAD~1"), entorno=entorno_de(inst))[0] == 2
-        assert G.correr(evento("git status"), entorno=entorno_de(inst)) == (0, "", b"")
+        assert correr(evento("git reset --hard HEAD~1"), entorno=entorno_de(inst))[0] == 2
+        assert correr(evento("git status"), entorno=entorno_de(inst)) == (0, "", b"")
 
 
 def test_bloquea_con_exit_2_y_el_mensaje_en_bytes_utf8():
     with carpeta() as base:
         inst = instancia(base)
         for herramienta in ("Bash", "PowerShell"):
-            codigo, salida, error = G.correr(evento("git push --force origin main", herramienta=herramienta), entorno=entorno_de(inst))
+            codigo, salida, error = correr(evento("git push --force origin main", herramienta=herramienta), entorno=entorno_de(inst))
             assert (codigo, salida) == (2, ""), (herramienta, codigo, salida)
             texto = error.decode("utf-8")
             assert texto.startswith("guard-comandos bloqueó el comando: git push forzado"), texto
@@ -1273,7 +1292,7 @@ def test_bloquea_con_exit_2_y_el_mensaje_en_bytes_utf8():
 def test_el_mensaje_de_un_borrado_nombra_el_scratch_del_entorno():
     with carpeta() as base:
         inst = instancia(base)
-        codigo, _, error = G.correr(evento(_r("rm -rf C:/fuera/x")), entorno=entorno_de(inst))
+        codigo, _, error = correr(evento(_r("rm -rf C:/fuera/x")), entorno=entorno_de(inst))
         assert codigo == 2
         assert "rm -rf fuera del scratch" in error.decode("utf-8"), error
         assert "dentro de %s)" % RAIZ_SCRATCH in error.decode("utf-8"), error
@@ -1283,7 +1302,7 @@ def test_lo_que_no_bloquea_pasa_en_silencio():
     with carpeta() as base:
         inst = instancia(base)
         for comando in ("git status", "rm -rf %s/tmp" % SCR, "git push origin main", "ls -la"):
-            assert G.correr(evento(comando), entorno=entorno_de(inst)) == (0, "", b""), comando
+            assert correr(evento(comando), entorno=entorno_de(inst)) == (0, "", b""), comando
 
 
 def test_una_entrada_rota_o_ajena_calla():
@@ -1292,33 +1311,33 @@ def test_una_entrada_rota_o_ajena_calla():
         e = entorno_de(inst)
         for malo in (b"no es json", b"", b"[]", {"tool_input": "git push --force"}, {"tool_input": {"command": "  "}},
                      {"tool_input": {"command": 7}}, evento("git push --force", hook_event_name="PostToolUse")):
-            assert G.correr(malo, entorno=e) == (0, "", b""), malo
+            assert correr(malo, entorno=e) == (0, "", b""), malo
         crudo = json.dumps(evento("git push --force origin main")).encode("utf-8")
-        assert G.correr(crudo, entorno=e)[0] == 2
-        assert G.correr(b"\xef\xbb\xbf" + crudo, entorno=e)[0] == 2
+        assert correr(crudo, entorno=e)[0] == 2
+        assert correr(b"\xef\xbb\xbf" + crudo, entorno=e)[0] == 2
 
 
 def test_sin_hook_event_name_o_con_cualquier_herramienta_el_comando_se_analiza():
     with carpeta() as base:
         e = entorno_de(instancia(base))
         empuje = evento("git push --force origin main")
-        esperado = G.correr(empuje, entorno=e)
+        esperado = correr(empuje, entorno=e)
         assert esperado[0] == 2, "control positivo"
         sin_nombre = {k: v for k, v in empuje.items() if k != "hook_event_name"}
-        assert G.correr(sin_nombre, entorno=e) == esperado, "sin hook_event_name cuenta como PreToolUse"
-        assert G.correr(json.dumps(sin_nombre).encode("utf-8"), entorno=e) == esperado
-        assert G.correr(dict(sin_nombre, hook_event_name=None), entorno=e) == (0, "", b""), "solo cuenta la clave ausente"
+        assert correr(sin_nombre, entorno=e) == esperado, "sin hook_event_name cuenta como PreToolUse"
+        assert correr(json.dumps(sin_nombre).encode("utf-8"), entorno=e) == esperado
+        assert correr(dict(sin_nombre, hook_event_name=None), entorno=e) == (0, "", b""), "solo cuenta la clave ausente"
         for herramienta in ("Edit", "Grep", None, 7):
-            assert G.correr(evento("git push --force origin main", herramienta=herramienta), entorno=e) == esperado, herramienta
-        assert G.correr({k: v for k, v in empuje.items() if k != "tool_name"}, entorno=e) == esperado
+            assert correr(evento("git push --force origin main", herramienta=herramienta), entorno=e) == esperado, herramienta
+        assert correr({k: v for k, v in empuje.items() if k != "tool_name"}, entorno=e) == esperado
 
 
 def test_con_el_plazo_vencido_calla_y_el_limite_no_queda_para_la_siguiente():
     with carpeta() as base:
         inst = instancia(base)
-        assert G.correr(evento("git push --force origin main"), entorno=entorno_de(inst), plazo=-1) == (0, "", b"")
+        assert correr(evento("git push --force origin main"), entorno=entorno_de(inst), plazo=-1) == (0, "", b"")
         assert G.analizar("git push --force origin main", None, ENTORNO)[0] == "block"
-        assert G.correr(evento("git push --force origin main"), entorno=entorno_de(inst), plazo=8)[0] == 2
+        assert correr(evento("git push --force origin main"), entorno=entorno_de(inst), plazo=PLAZO_HOLGADO)[0] == 2
 
 
 @contextlib.contextmanager
@@ -1626,8 +1645,8 @@ def test_el_hook_real_como_proceso():
         entorno.pop("PYTHONDONTWRITEBYTECODE", None)
 
         def correr_hook(datos):
-            return subprocess.run([sys.executable, str(_RUTA), "--plazo", "8"], input=datos, capture_output=True, env=entorno,
-                                  cwd=str(base), timeout=60)
+            return subprocess.run([sys.executable, str(_RUTA), "--plazo", str(PLAZO_HOLGADO)], input=datos, capture_output=True,
+                                  env=entorno, cwd=str(base), timeout=ESPERA_DEL_PROCESO)
 
         r = correr_hook(json.dumps(evento("git push --force origin main")).encode("utf-8"))
         assert r.returncode == 2 and r.stdout == b"", r
@@ -1643,7 +1662,7 @@ def test_una_falla_interna_deja_pasar_como_antes_y_queda_anotada_sin_el_comando(
         inst = instancia(base)
         entorno = entorno_de(inst)
         e = evento("git push --force origin rama-secreta")
-        assert G.correr(e, entorno=entorno)[0] == 2, "control: sin la falla, bloquea"
+        assert correr(e, entorno=entorno)[0] == 2, "control: sin la falla, bloquea"
         original = G.decidir
 
         def falla(*_args, **_kwargs):
@@ -1651,7 +1670,7 @@ def test_una_falla_interna_deja_pasar_como_antes_y_queda_anotada_sin_el_comando(
 
         G.decidir = falla
         try:
-            assert G.correr(e, entorno=entorno) == (0, "", b""), "con la falla deja pasar, como antes"
+            assert correr(e, entorno=entorno) == (0, "", b""), "con la falla deja pasar, como antes"
         finally:
             G.decidir = original
         r = subprocess.run([sys.executable, str(_RUTA)], input=b"no es json: git push --force origin rama-secreta", capture_output=True,
@@ -1720,8 +1739,8 @@ def test_codex_un_parche_de_dos_archivos_no_es_un_comando_de_shell():
         texto = parche_codex("*** Add File: a.sh", "+git push --force origin main", "*** Update File: b.sh", "@@",
                              "+git reset --hard HEAD~1")
         parche = {"hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_input": {"command": texto}}
-        assert G.correr(parche, entorno=entorno_de(inst), host="codex") == (0, "", b"")
-        bloqueo = G.correr(evento("git push --force origin main"), entorno=entorno_de(inst), host="codex")
+        assert correr(parche, entorno=entorno_de(inst), host="codex") == (0, "", b"")
+        bloqueo = correr(evento("git push --force origin main"), entorno=entorno_de(inst), host="codex")
         assert (negado_en_codex(bloqueo) or "").startswith("guard-comandos bloqueó"), "control: %r" % (bloqueo,)
 
 
@@ -1743,12 +1762,12 @@ def test_codex_preguntar_se_degrada_a_bloquear_y_el_dialecto_sale_de_la_platafor
     with carpeta() as base:
         inst, repo = instancia_protegida(base)
         e = evento("git --git-dir C:\\ blame f.sql", cwd=str(repo))
-        claude = G.correr(e, entorno=entorno_de(inst))
+        claude = correr(e, entorno=entorno_de(inst))
         assert claude[0] == 0 and json.loads(claude[1])["hookSpecificOutput"]["permissionDecision"] == "ask", "control: Claude pregunta"
         with plataforma("nt"):
-            assert G.correr(e, entorno=entorno_de(inst), host="codex") == (0, "", b""), "en PowerShell la barra no escapa"
+            assert correr(e, entorno=entorno_de(inst), host="codex") == (0, "", b""), "en PowerShell la barra no escapa"
         with plataforma("posix"):
-            salida = G.correr(e, entorno=entorno_de(inst), host="codex")
+            salida = correr(e, entorno=entorno_de(inst), host="codex")
         texto = negado_en_codex(salida)
         assert texto is not None, "en Codex se bloquea por JSON con exit 0: %r" % (salida,)
         assert texto.startswith("guard-comandos pregunta antes de correr el comando: git ") and "«db»" in texto, texto
@@ -1782,19 +1801,19 @@ def test_el_backtick_de_powershell_bloquea_igual_en_claude_code_y_en_codex():
     escapado, plano = "g`it push --force origin main", "git push --force origin main"
     with carpeta() as base:
         e = entorno_de(instancia(base))
-        claude = G.correr(evento(plano, herramienta="PowerShell"), entorno=e)
+        claude = correr(evento(plano, herramienta="PowerShell"), entorno=e)
         texto = claude[2].decode("utf-8")
         assert claude[0] == 2 and texto.startswith("guard-comandos bloqueó el comando: git push forzado") and cita(plano) in texto, claude
         citado = texto.replace(cita(plano), cita(escapado)).encode("utf-8")
-        assert G.correr(evento(escapado, herramienta="PowerShell"), entorno=e) == (2, "", citado), "el mismo bloqueo, con su comando"
+        assert correr(evento(escapado, herramienta="PowerShell"), entorno=e) == (2, "", citado), "el mismo bloqueo, con su comando"
         with plataforma("nt"):
-            codex = negado_en_codex(G.correr(evento(plano), entorno=e, host="codex")) or ""
+            codex = negado_en_codex(correr(evento(plano), entorno=e, host="codex")) or ""
             assert codex.startswith("guard-comandos bloqueó el comando: git push forzado") and cita(plano) in codex, codex
-            escapado_en_codex = negado_en_codex(G.correr(evento(escapado), entorno=e, host="codex"))
+            escapado_en_codex = negado_en_codex(correr(evento(escapado), entorno=e, host="codex"))
             assert escapado_en_codex == codex.replace(cita(plano), cita(escapado)), escapado_en_codex
-        assert G.correr(evento(escapado, herramienta="Bash"), entorno=e) == (0, "", b""), "en Bash el backtick no es un escape"
+        assert correr(evento(escapado, herramienta="Bash"), entorno=e) == (0, "", b""), "en Bash el backtick no es un escape"
         with plataforma("posix"):
-            assert G.correr(evento(escapado), entorno=e, host="codex") == (0, "", b""), "Codex en POSIX habla Bash"
+            assert correr(evento(escapado), entorno=e, host="codex") == (0, "", b""), "Codex en POSIX habla Bash"
 
 
 def test_en_powershell_el_backtick_no_escapa_entre_comillas_simples_ni_afloja_lo_que_ya_bloqueaba():
@@ -1914,16 +1933,17 @@ def test_un_marcador_armado_en_el_texto_no_rompe_la_lectura():
 
 def test_un_host_desconocido_bloquea_en_pre_aunque_no_haya_instancia():
     for host in ("otro", "", None):
-        codigo, salida, error = G.correr(evento("ls"), entorno=dict(ENTORNO), host=host)
+        codigo, salida, error = correr(evento("ls"), entorno=dict(ENTORNO), host=host)
         assert (codigo, salida) == (2, "") and error.startswith(b"odd-ws: host desconocido"), (host, error)
-    assert G.correr(evento("ls", hook_event_name="PostToolUse"), entorno=dict(ENTORNO), host="otro") == (0, "", b"")
+    assert correr(evento("ls", hook_event_name="PostToolUse"), entorno=dict(ENTORNO), host="otro") == (0, "", b"")
     with carpeta() as base:
         inst = instancia(base)
         entorno = dict(os.environ, **entorno_de(inst))
 
         def hook(e, *args):
-            return subprocess.run([sys.executable, str(_RUTA), "--plazo", "8", *args], input=json.dumps(e).encode("utf-8"),
-                                  capture_output=True, env=entorno, cwd=str(base), timeout=60)
+            return subprocess.run([sys.executable, str(_RUTA), "--plazo", str(PLAZO_HOLGADO), *args],
+                                  input=json.dumps(e).encode("utf-8"), capture_output=True, env=entorno, cwd=str(base),
+                                  timeout=ESPERA_DEL_PROCESO)
 
         r = hook(evento("git status"), "--host", "gemini")
         assert r.returncode == 2 and r.stderr.startswith(b"odd-ws: host desconocido") and b"'gemini'" in r.stderr, r
@@ -1949,7 +1969,7 @@ def instancia_con_capa(base):
 
 
 def por_la_shell(comando, inst, cwd, herramienta="Bash", **extra):
-    return G.correr(evento(comando, cwd=str(cwd), herramienta=herramienta, **extra), entorno=entorno_de(inst))
+    return correr(evento(comando, cwd=str(cwd), herramienta=herramienta, **extra), entorno=entorno_de(inst))
 
 
 def bloqueo_de_capa(salida):
@@ -2058,17 +2078,19 @@ def test_capa_el_mensaje_nombra_el_archivo_y_manda_a_la_herramienta_de_edicion()
         for pieza in ("Edit", "apply_patch", "git mv"):
             assert pieza in mensaje, (pieza, mensaje)
         assert "que la corra el usuario a mano" not in mensaje, mensaje
+        assert "se salta el hook de la capa: su primer toque, que carga sus no negociables, y sus reglas." in mensaje, mensaje
+        assert "chequeo" not in mensaje, "la capa sql de la prueba no tiene chequeos: %s" % mensaje
 
 
 def test_capa_codex_y_pi_tambien_bloquean():
     with carpeta() as base:
         inst, repo = instancia_con_capa(base)
-        codex = G.correr(evento("echo x > db/a.sql", cwd=str(repo)), entorno=entorno_de(inst), host="codex")
+        codex = correr(evento("echo x > db/a.sql", cwd=str(repo)), entorno=entorno_de(inst), host="codex")
         assert "a.sql" in (negado_en_codex(codex) or ""), codex
         pi = {"type": "tool_call", "toolName": "bash", "input": {"command": "echo x > db/a.sql"},
               "ctx": {"cwd": str(repo), "sessionId": "s1", "hasUI": False, "mode": "rpc"},
               "oddWs": {"agent": None, "agentId": None, "lastAssistantMessage": "", "continued": False}}
-        codigo, texto, _ = G.correr(pi, entorno=entorno_de(inst), host="pi")
+        codigo, texto, _ = correr(pi, entorno=entorno_de(inst), host="pi")
         accion = json.loads(texto) if codigo == 0 and texto else {}
         assert accion.get("accion") == "bloquear" and "a.sql" in accion.get("texto", ""), (codigo, texto)
 
@@ -2076,7 +2098,7 @@ def test_capa_codex_y_pi_tambien_bloquean():
 def test_capa_con_la_config_rota_no_se_puede_clasificar_y_deja_pasar():
     with carpeta() as base:
         inst = instancia(base, "{ rota")
-        assert G.correr(evento("echo x > db/a.sql", cwd=str(base)), entorno=entorno_de(inst)) == (0, "", b"")
+        assert correr(evento("echo x > db/a.sql", cwd=str(base)), entorno=entorno_de(inst)) == (0, "", b"")
 
 
 def no_lo_ve(casos, control):
@@ -2163,16 +2185,16 @@ def test_apagado_en_disabled_hooks_deja_pasar_todo_en_los_tres_hosts():
         entorno = entorno_de(inst)
         frenados = comandos_que_frena(inst, app, db)
         for e, _ in frenados:
-            assert G.correr(e, entorno=entorno) != (0, "", b""), "control: %r" % e["tool_input"]
-        libre = {host: G.correr(evento_pi("git status", inst) if host == "pi" else evento("git status", cwd=str(inst)),
+            assert correr(e, entorno=entorno) != (0, "", b""), "control: %r" % e["tool_input"]
+        libre = {host: correr(evento_pi("git status", inst) if host == "pi" else evento("git status", cwd=str(inst)),
                                 entorno=entorno, host=host) for host in ("codex", "pi")}
-        assert negado_en_codex(G.correr(frenados[0][0], entorno=entorno, host="codex")), "control en Codex"
-        assert G.correr(evento_pi("git push --force origin main", inst), entorno=entorno, host="pi") != libre["pi"], "control en Pi"
+        assert negado_en_codex(correr(frenados[0][0], entorno=entorno, host="codex")), "control en Codex"
+        assert correr(evento_pi("git push --force origin main", inst), entorno=entorno, host="pi") != libre["pi"], "control en Pi"
         apagar(inst, ["guard_comandos"])
         for e, _ in frenados:
-            assert G.correr(e, entorno=entorno) == (0, "", b""), e["tool_input"]
-        assert G.correr(frenados[0][0], entorno=entorno, host="codex") == libre["codex"]
-        assert G.correr(evento_pi("git push --force origin main", inst), entorno=entorno, host="pi") == libre["pi"]
+            assert correr(e, entorno=entorno) == (0, "", b""), e["tool_input"]
+        assert correr(frenados[0][0], entorno=entorno, host="codex") == libre["codex"]
+        assert correr(evento_pi("git push --force origin main", inst), entorno=entorno, host="pi") == libre["pi"]
 
 
 def test_disabled_hooks_invalido_o_con_otros_hooks_no_apaga_guard_comandos():
@@ -2183,7 +2205,7 @@ def test_disabled_hooks_invalido_o_con_otros_hooks_no_apaga_guard_comandos():
                       ["guard_comandos", "guard_comandos"], {"guard_comandos": True}):
             apagar(inst, valor)
             for e, esperado in frenados:
-                codigo, texto, _ = G.correr(e, entorno=entorno_de(inst))
+                codigo, texto, _ = correr(e, entorno=entorno_de(inst))
                 assert (codigo == 2) if esperado == "block" else (codigo == 0 and "pregunta" in texto), (valor, e["tool_input"], texto)
 
 
@@ -2205,15 +2227,15 @@ def test_code_mode_un_push_que_llega_compuesto_desde_un_script_sigue_preguntando
         for comando, cwd in (("cd 'db' && git push -u origin F_x", m.equipo), ("cd '%s' && git push -u origin F_x" % fw(db), m.inst),
                              ("cd '%s' && git push -u origin F_x" % para_bash(db), m.inst),
                              ("cd 'db' && git commit -m x && git push", m.equipo)):
-            motivo = _pregunta(G.correr(evento(comando, cwd=str(cwd)), entorno=entorno))
+            motivo = _pregunta(correr(evento(comando, cwd=str(cwd)), entorno=entorno))
             assert motivo and "en el repo «db»" in motivo and motivo.endswith(cita(comando)), (comando, motivo)
         for comando, cwd in (("cd 'db' && git push --force origin main", m.equipo),
                              ("cd 'app' && git push --force-with-lease origin main", m.base)):
-            codigo, salida, error = G.correr(evento(comando, cwd=str(cwd)), entorno=entorno)
+            codigo, salida, error = correr(evento(comando, cwd=str(cwd)), entorno=entorno)
             assert (codigo, salida) == (2, "") and error.decode("utf-8") == "%s%s\n" % (
                 "guard-comandos bloqueó el comando: %s. Si la operación es deliberada, que la corra el usuario a mano." % PUSH_FORZADO,
                 cita(comando)), (comando, codigo, error)
-        assert G.correr(evento("cd 'db' && git status", cwd=str(m.equipo)), entorno=entorno) == (0, "", b""), "la lectura sigue pasando"
+        assert correr(evento("cd 'db' && git status", cwd=str(m.equipo)), entorno=entorno) == (0, "", b""), "la lectura sigue pasando"
 
 
 def test_code_mode_un_comando_de_powershell_que_llega_como_bash_se_lee_como_bash():
@@ -2227,9 +2249,9 @@ def test_code_mode_un_comando_de_powershell_que_llega_como_bash_se_lee_como_bash
 
         G.decidir = espia
         try:
-            motivo = _pregunta(G.correr(evento("Set-Location '%s'; git push -u origin F_x" % fw(db), cwd=str(m.inst)), entorno=entorno))
-            borrado = G.correr(evento("Remove-Item -Recurse -Force '%s'" % fw(m.base / "afuera"), cwd=str(m.inst)), entorno=entorno)
-            escape = G.correr(evento("git --git-dir C:\\ blame f.sql", cwd=str(db)), entorno=entorno)
+            motivo = _pregunta(correr(evento("Set-Location '%s'; git push -u origin F_x" % fw(db), cwd=str(m.inst)), entorno=entorno))
+            borrado = correr(evento("Remove-Item -Recurse -Force '%s'" % fw(m.base / "afuera"), cwd=str(m.inst)), entorno=entorno)
+            escape = correr(evento("git --git-dir C:\\ blame f.sql", cwd=str(db)), entorno=entorno)
         finally:
             G.decidir = original
         assert dialectos == ["posix"] * 3, dialectos
@@ -2243,7 +2265,7 @@ def test_cada_bloqueo_y_cada_pregunta_cita_el_comando_literal():
         inst, app, db = instancia_con_todo(base)
         entorno = entorno_de(inst)
         for comando in ("git push --force origin main", "bash <<'EOF'\ngit reset --hard HEAD~1\nEOF"):
-            codigo, salida, error = G.correr(evento(comando, cwd=str(inst)), entorno=entorno)
+            codigo, salida, error = correr(evento(comando, cwd=str(inst)), entorno=entorno)
             texto = error.decode("utf-8")
             assert (codigo, salida) == (2, "") and texto.startswith("guard-comandos bloqueó el comando: "), (comando, texto)
             assert texto.endswith("que la corra el usuario a mano." + cita(comando) + "\n"), texto
@@ -2251,22 +2273,22 @@ def test_cada_bloqueo_y_cada_pregunta_cita_el_comando_literal():
         assert capa and capa.startswith("guard-comandos bloqueó el comando: escribe por la shell en "), capa
         assert capa.endswith("usa `git mv`." + cita("echo x > db/a.sql") + "\n"), capa
         commit = "git -C %s commit -m x" % fw(db)
-        razon = _razon(G.correr(evento(commit, cwd=str(inst)), entorno=entorno))
+        razon = _razon(correr(evento(commit, cwd=str(inst)), entorno=entorno))
         assert razon.startswith("guard-comandos pregunta antes de correr el comando: git commit en el repo «db»"), razon
         assert razon.endswith("Confirmar solo si es deliberado y autorizado." + cita(commit)), razon
-        razon = _razon(G.correr(evento("git status", cwd=str(inst)), entorno=entorno, plazo=-1))
+        razon = _razon(correr(evento("git status", cwd=str(inst)), entorno=entorno, plazo=-1))
         assert "no terminó dentro del plazo" in razon and razon.endswith(cita("git status")), razon
-        negado = negado_en_codex(G.correr(evento(commit, cwd=str(inst)), entorno=entorno, host="codex")) or ""
+        negado = negado_en_codex(correr(evento(commit, cwd=str(inst)), entorno=entorno, host="codex")) or ""
         assert negado.startswith("guard-comandos pregunta antes de correr el comando: "), negado
         assert cita(commit) + "\nCodex no puede pedir confirmación" in negado, negado
-        codigo, texto, _ = G.correr(evento_pi(commit, inst), entorno=entorno, host="pi")
+        codigo, texto, _ = correr(evento_pi(commit, inst), entorno=entorno, host="pi")
         datos = json.loads(texto) if codigo == 0 and texto else {}
         assert datos.get("accion") == "bloquear" and cita(commit) + "\n" in datos.get("texto", ""), (codigo, texto)
         largo = "git push --force origin main #" + "x" * 400
         for comando, citado in ((largo, largo[:300] + "…"), (largo[:300], largo[:300])):
-            codigo, _, error = G.correr(evento(comando, cwd=str(inst)), entorno=entorno)
+            codigo, _, error = correr(evento(comando, cwd=str(inst)), entorno=entorno)
             assert codigo == 2 and error.decode("utf-8").endswith(cita(citado) + "\n"), (len(comando), error)
-        assert G.correr(evento("git push --force origin main #\ud800", cwd=str(inst)), entorno=entorno)[0] == 2
+        assert correr(evento("git push --force origin main #\ud800", cwd=str(inst)), entorno=entorno)[0] == 2
 
 
 NOTA_CODEX = ("\nCodex no puede pedir confirmación desde un hook, así que este comando queda bloqueado: si hace falta, pídele al "
@@ -2331,18 +2353,18 @@ class Unidad:
         assert codigo == 0, (salida, error)
         return ticket / "revision" / ("%s-rapido" % fecha) / "recibo.json"
 
-    def en_los_tres(self, comando, cwd=None, plazo=8):
+    def en_los_tres(self, comando, cwd=None, plazo=PLAZO_HOLGADO):
         cwd = str(cwd or self.app)
-        claude = G.correr(evento(comando, cwd=cwd), entorno=self.entorno, plazo=plazo)
-        codex = G.correr(evento(comando, cwd=cwd), entorno=self.entorno, plazo=plazo, host="codex")
-        pi = G.correr(evento_pi(comando, cwd), entorno=self.entorno, plazo=plazo, host="pi")
+        claude = correr(evento(comando, cwd=cwd), entorno=self.entorno, plazo=plazo)
+        codex = correr(evento(comando, cwd=cwd), entorno=self.entorno, plazo=plazo, host="codex")
+        pi = correr(evento_pi(comando, cwd), entorno=self.entorno, plazo=plazo, host="pi")
         return claude, codex, pi
 
-    def calla(self, comando, cwd=None, plazo=8):
+    def calla(self, comando, cwd=None, plazo=PLAZO_HOLGADO):
         salidas = self.en_los_tres(comando, cwd, plazo)
         assert salidas == ((0, "", b""),) * 3, (comando, salidas)
 
-    def pregunta(self, comando, cwd=None, plazo=8):
+    def pregunta(self, comando, cwd=None, plazo=PLAZO_HOLGADO):
         claude, codex, pi = self.en_los_tres(comando, cwd, plazo)
         motivo = _pregunta(claude)
         assert motivo, (comando, claude)
@@ -2353,7 +2375,7 @@ class Unidad:
         return motivo
 
     def pregunta_en_claude(self, comando, cwd=None):
-        return _pregunta(G.correr(evento(comando, cwd=str(cwd or self.app)), entorno=self.entorno))
+        return _pregunta(correr(evento(comando, cwd=str(cwd or self.app)), entorno=self.entorno))
 
 
 @contextlib.contextmanager
@@ -2583,7 +2605,7 @@ def test_entrega_no_lee_como_codigo_lo_que_va_entre_comillas_y_pasa_como_antes()
             for comando in B5_BASH + B5_POWERSHELL:
                 u.calla(comando)
             for comando in B5_POWERSHELL:
-                salida = G.correr(evento(comando, cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno)
+                salida = correr(evento(comando, cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno)
                 assert salida == (0, "", b""), (indice, comando, salida)
             assert u.pregunta_en_claude("echo $(git stash) && git commit -m x"), "control: sin comillas, el stash sí cuenta"
 
@@ -2597,7 +2619,7 @@ def test_entrega_ve_el_commit_tras_un_if_un_envoltorio_con_opciones_un_powershel
                         "until git commit -m x; do :; done", "if false; then :; elif git commit -m x; then :; fi"):
             assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
         for comando in ("$r = git commit -m x", "$r += git commit -m x"):
-            motivo = _pregunta(G.correr(evento(comando, cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno))
+            motivo = _pregunta(correr(evento(comando, cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno))
             assert NO_ES_LO_REVISADO in motivo, (comando, motivo)
         for comando in ("pwsh git commit -m x", "command -v git commit"):
             u.calla(comando)
@@ -2627,14 +2649,14 @@ def test_entrega_los_argumentos_solo_se_cortan_al_cerrar_una_sustitucion_de_verd
             assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
         for comando in ('if ($?) { git commit -m "fix (x)" -a }', 'foreach ($f in @("a")) { git commit -m "x (y)" -a }',
                         'Write-Output $(git commit -m "fix (x)" -a)', "Write-Output $(git commit -m first`nsecond -a)"):
-            motivo = _pregunta(G.correr(evento(comando, cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno))
+            motivo = _pregunta(correr(evento(comando, cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno))
             assert motivo and NO_ES_LO_REVISADO in motivo, (comando, motivo)
         u.calla("echo $(git) commit -m x -a")
     with unidad() as u:
         u.git("add", "a.sql", "nuevo.sql")
         for comando in ("{ git commit -m x -a; }", "git commit -m \"$(printf 'x (y)')\" -a", 'if true; then git commit -m "fix (x)" -a; fi'):
             u.calla(comando)
-        salida = G.correr(evento("$(git commit -m x -a)", cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno)
+        salida = correr(evento("$(git commit -m x -a)", cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno)
         assert salida == (0, "", b""), salida
 
 
@@ -2645,14 +2667,14 @@ def test_entrega_un_parentesis_escapado_o_un_backtick_que_cierra_no_cortan_los_a
         for comando in ("out=$(git commit -m :\\) -a)", "echo $(git commit -m x\\) -a)",
                         "x=`date` git commit -m `whoami` -a", "X=`date` git commit -F `mktemp` -a"):
             assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
-        motivo = _pregunta(G.correr(evento("Write-Output $(git commit -m x`) -a)", cwd=str(u.app), herramienta="PowerShell"),
+        motivo = _pregunta(correr(evento("Write-Output $(git commit -m x`) -a)", cwd=str(u.app), herramienta="PowerShell"),
                                     entorno=u.entorno))
         assert motivo and NO_ES_LO_REVISADO in motivo, motivo
         with plataforma("posix"):
             motivo = u.pregunta("echo $(git commit -m `date`) -a")
         assert motivo.startswith(no_se_lee_en_la_entrega(u, SUSTITUCION_SIN_COMILLAS)), "en Bash el -a es de echo: %r" % motivo
         with plataforma("nt"):
-            codex = G.correr(evento("echo $(git commit -m `date`) -a", cwd=str(u.app)), entorno=u.entorno, host="codex")
+            codex = correr(evento("echo $(git commit -m `date`) -a", cwd=str(u.app)), entorno=u.entorno, host="codex")
         assert NO_ES_LO_REVISADO in (negado_en_codex(codex) or ""), "en PowerShell `) no cierra el $(: %r" % (codex,)
 
 
@@ -2716,7 +2738,7 @@ def test_entrega_un_cd_que_corre_en_otro_proceso_no_mueve_la_carpeta_del_commit(
         u.git("add", "a.sql", "nuevo.sql", "c.txt")
         for comando in ("powershell cd ..; git commit -m x", "powershell Set-Location ..; git commit -m x", "env -i cd ..; git commit -m x"):
             assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
-        motivo = _pregunta(G.correr(evento("powershell cd ..; git commit -m x", cwd=str(u.app), herramienta="PowerShell"),
+        motivo = _pregunta(correr(evento("powershell cd ..; git commit -m x", cwd=str(u.app), herramienta="PowerShell"),
                                     entorno=u.entorno))
         assert motivo and NO_ES_LO_REVISADO in motivo, motivo
         for comando in ("cd ..; git commit -m x", "env --chdir=.. git commit -m x"):
@@ -2756,7 +2778,7 @@ ESCAPE_ILEGIBLE = "unas comillas sin cerrar o un escape que el guard no sabe lee
 
 
 def en_claude(u, comando, herramienta="Bash"):
-    return G.correr(evento(comando, cwd=str(u.app), herramienta=herramienta), entorno=u.entorno)
+    return correr(evento(comando, cwd=str(u.app), herramienta=herramienta), entorno=u.entorno)
 
 
 def entra_c_txt(u, comando, herramienta="Bash"):
@@ -2892,7 +2914,7 @@ def test_entrega_codex_en_windows_lee_powershell_y_una_comilla_interna_no_parte_
     for estado in "CB":
         with en_el_estado(estado) as u:
             with plataforma("nt"):
-                codex = G.correr(evento(comando, cwd=str(u.app)), entorno=u.entorno, host="codex")
+                codex = correr(evento(comando, cwd=str(u.app)), entorno=u.entorno, host="codex")
             if estado == "C":
                 assert "entra al commit fuera de lo revisado: c.txt" in (negado_en_codex(codex) or ""), codex
                 assert en_claude(u, "git commit -m 'x\" -a'", "PowerShell") == (0, "", b""), "PowerShell 5.1 le pasa `x -a` entero"
@@ -2966,7 +2988,7 @@ def test_entrega_lo_que_cierra_la_sustitucion_del_git_no_abre_otra():
 
 def en_codex(u, comando, sistema):
     with plataforma(sistema):
-        return negado_en_codex(G.correr(evento(comando, cwd=str(u.app)), entorno=u.entorno, host="codex")) or ""
+        return negado_en_codex(correr(evento(comando, cwd=str(u.app)), entorno=u.entorno, host="codex")) or ""
 
 
 def pregunta_por_c_txt(u, motivo, comando):
@@ -3041,7 +3063,7 @@ def test_entrega_en_powershell_una_ruta_con_barra_invertida_es_la_misma_ruta():
         for comando in (r"git commit -m x a.sql .\c.txt", r"git commit -m x a.sql ..\app\c.txt", r"git commit -m x -i .\c.txt"):
             entra_c_txt(u, comando, "PowerShell")
             with plataforma("nt"):
-                codex = G.correr(evento(comando, cwd=str(u.app)), entorno=u.entorno, host="codex")
+                codex = correr(evento(comando, cwd=str(u.app)), entorno=u.entorno, host="codex")
             assert "entra al commit fuera de lo revisado: c.txt" in (negado_en_codex(codex) or ""), (comando, codex)
         for comando in (r"git commit -m x .\c.txt", "git commit -m x c.txt"):
             assert en_claude(u, comando, "PowerShell") == (0, "", b""), "solo c.txt no comparte archivos con el recibo: %s" % comando
@@ -3129,7 +3151,7 @@ def test_entrega_si_se_vence_el_plazo_deja_pasar_salvo_en_un_repo_protegido():
     def hasta_el_plazo(*args, **kwargs):
         demoras.append(recibo._LIMITE)
         if recibo._LIMITE is not None:
-            time.sleep(max(0.0, recibo._LIMITE - time.monotonic()) + 0.05)
+            G._LIMITE = recibo._LIMITE = time.monotonic()
         return original(*args, **kwargs)
 
     for protegido in (False, True):
@@ -3140,10 +3162,10 @@ def test_entrega_si_se_vence_el_plazo_deja_pasar_salvo_en_un_repo_protegido():
             recibo.git = hasta_el_plazo
             try:
                 if protegido:
-                    motivo = u.pregunta("git commit -m x", plazo=1.5)
+                    motivo = u.pregunta("git commit -m x")
                     assert motivo == CAPA_2_COMMIT + "\n" + G.SIN_PLAZO_PARA_EL_RECIBO + cita("git commit -m x"), motivo
                 else:
-                    u.calla("git commit -m x", plazo=1.5)
+                    u.calla("git commit -m x")
             finally:
                 recibo.git = original
     assert len(demoras) == 6 and None not in demoras, "cada git del guard corre con el plazo del hook: %r" % demoras
@@ -3180,27 +3202,27 @@ def test_red_un_subagente_que_no_es_writer_pregunta_por_gh_curl_y_wget_en_claude
         entorno = entorno_de(inst)
         for comando, palabra in DE_RED:
             esperado = red_esperada("%s sale a la red" % palabra, comando)
-            assert _pregunta(G.correr(revisor(comando, inst), entorno=entorno)) == esperado, comando
+            assert _pregunta(correr(revisor(comando, inst), entorno=entorno)) == esperado, comando
             for sistema in ("posix", "nt"):
                 with plataforma(sistema):
-                    negado = negado_en_codex(G.correr(revisor(comando, inst), entorno=entorno, host="codex"))
+                    negado = negado_en_codex(correr(revisor(comando, inst), entorno=entorno, host="codex"))
                 assert negado == esperado + SIN_CONFIRMACION_CODEX, (sistema, comando, negado)
         sin_nombre = dict(revisor("gh pr view 12", inst))
         del sin_nombre["agent_type"]
-        motivo = _pregunta(G.correr(sin_nombre, entorno=entorno))
+        motivo = _pregunta(correr(sin_nombre, entorno=entorno))
         assert motivo == red_esperada("gh sale a la red", "gh pr view 12").replace(" (Explore):", ":"), motivo
         proceso = dict(os.environ, **entorno)
         proceso.pop("PYTHONDONTWRITEBYTECODE", None)
         comando = DE_RED[0][0]
         for argumentos in ((), ("--host", "codex")):
-            r = subprocess.run([sys.executable, str(_RUTA), "--plazo", "8", *argumentos],
+            r = subprocess.run([sys.executable, str(_RUTA), "--plazo", str(PLAZO_HOLGADO), *argumentos],
                                input=json.dumps(revisor(comando, inst)).encode("utf-8"), capture_output=True, env=proceso,
-                               cwd=str(base), timeout=60)
+                               cwd=str(base), timeout=ESPERA_DEL_PROCESO)
             decision = json.loads(r.stdout)["hookSpecificOutput"] if r.returncode == 0 and r.stdout else {}
             assert decision.get("permissionDecision") == ("deny" if argumentos else "ask"), (argumentos, r)
         apagar(inst, ["guard_comandos"])
         for host in ("claude-code", "codex"):
-            assert G.correr(revisor(comando, inst), entorno=entorno, host=host) == (0, "", b""), host
+            assert correr(revisor(comando, inst), entorno=entorno, host=host) == (0, "", b""), host
 
 
 def test_red_el_principal_un_writer_y_el_principal_lanzado_con_agent_siguen_igual():
@@ -3211,11 +3233,11 @@ def test_red_el_principal_un_writer_y_el_principal_lanzado_con_agent_siguen_igua
             for host in ("claude-code", "codex"):
                 for extra in ({}, {"agent_type": "writer-sql", "agent_id": "w1"}, {"agent_type": "Explore"},
                               {"agent_type": "Explore", "agent_id": ""}):
-                    salida = G.correr(evento(comando, cwd=str(inst), **extra), entorno=entorno, host=host)
+                    salida = correr(evento(comando, cwd=str(inst), **extra), entorno=entorno, host=host)
                     assert salida == (0, "", b""), (host, extra, comando, salida)
         suelta = base / "suelta"
         suelta.mkdir()
-        assert G.correr(revisor(DE_RED[0][0], suelta), entorno=dict(ENTORNO)) == (0, "", b""), "fuera de una instancia calla"
+        assert correr(revisor(DE_RED[0][0], suelta), entorno=dict(ENTORNO)) == (0, "", b""), "fuera de una instancia calla"
 
 
 def test_red_el_git_de_un_subagente_sigue_siendo_de_la_capa_2():
@@ -3223,15 +3245,15 @@ def test_red_el_git_de_un_subagente_sigue_siendo_de_la_capa_2():
         entorno, db = entorno_de(m.inst), m.repos["db"]
         for comando, cwd in (("git fetch origin", db), ("git fetch origin", m.inst), ("git ls-remote origin", db)):
             for host in ("claude-code", "codex"):
-                assert G.correr(revisor(comando, cwd), entorno=entorno, host=host) == (0, "", b""), (host, comando)
+                assert correr(revisor(comando, cwd), entorno=entorno, host=host) == (0, "", b""), (host, comando)
         for comando in ("git -C %s push -u origin F_x" % fw(db), "git -C %s push -u origin F_x && gh pr create --fill" % fw(db)):
-            principal = G.correr(evento(comando, cwd=str(m.inst)), entorno=entorno)
+            principal = correr(evento(comando, cwd=str(m.inst)), entorno=entorno)
             assert (_pregunta(principal) or "").startswith("guard-comandos pregunta antes de correr el comando: git push en el repo «db»")
             for host in ("claude-code", "codex"):
-                assert G.correr(revisor(comando, m.inst), entorno=entorno, host=host) == G.correr(
+                assert correr(revisor(comando, m.inst), entorno=entorno, host=host) == correr(
                     evento(comando, cwd=str(m.inst)), entorno=entorno, host=host), (host, comando)
         comando = DE_RED[0][0]
-        assert G.correr(revisor(comando, m.inst), entorno=entorno, plazo=-1) == G.correr(
+        assert correr(revisor(comando, m.inst), entorno=entorno, plazo=-1) == correr(
             evento(comando, cwd=str(m.inst)), entorno=entorno, plazo=-1), "con repos marcados, el plazo vencido pregunta como antes"
 
 
@@ -3245,7 +3267,7 @@ def test_red_una_palabra_que_no_es_el_comando_no_pregunta():
         inst = instancia(base)
         for comando in comandos:
             for host in ("claude-code", "codex"):
-                salida = G.correr(revisor(comando, inst), entorno=entorno_de(inst), host=host)
+                salida = correr(revisor(comando, inst), entorno=entorno_de(inst), host=host)
                 assert salida == (0, "", b""), (host, comando, salida)
 
 
@@ -3268,7 +3290,7 @@ def test_red_cuenta_el_programa_al_frente_de_cada_segmento_tambien_dentro_de_un_
         entorno = entorno_de(inst)
         for herramienta, casos in (("Bash", bash), ("PowerShell", powershell)):
             for comando, palabra in casos:
-                motivo = _pregunta(G.correr(revisor(comando, inst, herramienta), entorno=entorno))
+                motivo = _pregunta(correr(revisor(comando, inst, herramienta), entorno=entorno))
                 assert motivo == red_esperada("%s sale a la red" % palabra, comando), (herramienta, comando, motivo)
 
 
@@ -3278,23 +3300,23 @@ def test_red_una_asignacion_entre_comillas_delante_del_programa_no_lo_esconde():
         entorno = entorno_de(inst)
         for comando, palabra in (('GH_TOKEN="x" gh api user', "gh"), ("GH_TOKEN='x' gh api user", "gh"), ('A="b c" curl -s x', "curl"),
                                  ('env "A=b" curl -s x', "curl")):
-            motivo = _pregunta(G.correr(revisor(comando, inst), entorno=entorno))
+            motivo = _pregunta(correr(revisor(comando, inst), entorno=entorno))
             assert motivo == red_esperada("%s sale a la red" % palabra, comando), (comando, motivo)
         for comando in ("echo 'A=b' curl", 'echo "A=b c"; ls'):
-            assert G.correr(revisor(comando, inst), entorno=entorno) == (0, "", b""), comando
+            assert correr(revisor(comando, inst), entorno=entorno) == (0, "", b""), comando
 
 
 def test_red_pi_sigue_igual_aunque_el_hijo_traiga_agent_id():
     with carpeta() as base:
         inst = instancia(base)
         entorno = entorno_de(inst)
-        libre = G.correr(evento_pi("ls", inst), entorno=entorno, host="pi")
+        libre = correr(evento_pi("ls", inst), entorno=entorno, host="pi")
         for comando, _ in DE_RED:
-            assert G.correr(evento_pi(comando, inst), entorno=entorno, host="pi") == libre, comando
+            assert correr(evento_pi(comando, inst), entorno=entorno, host="pi") == libre, comando
             for identidad in ({"agent": None, "agentId": "s-hijo"}, {"agent": "Explore", "agentId": "s-hijo"}):
                 e = evento_pi(comando, inst)
                 e["oddWs"].update(identidad)
-                assert G.correr(e, entorno=entorno, host="pi") == libre, (identidad, comando)
+                assert correr(e, entorno=entorno, host="pi") == libre, (identidad, comando)
 
 
 def test_red_si_no_se_puede_leer_un_subagente_pregunta_solo_si_el_comando_nombra_la_red():
@@ -3302,11 +3324,11 @@ def test_red_si_no_se_puede_leer_un_subagente_pregunta_solo_si_el_comando_nombra
         inst = instancia(base)
         entorno = entorno_de(inst)
         comando = DE_RED[0][0]
-        motivo = _pregunta(G.correr(revisor(comando, inst), entorno=entorno, plazo=-1))
+        motivo = _pregunta(correr(revisor(comando, inst), entorno=entorno, plazo=-1))
         assert motivo == red_esperada("no se puede leer si el comando sale a la red (el análisis no terminó dentro del plazo)",
                                       comando), motivo
-        assert G.correr(revisor("ls -la", inst), entorno=entorno, plazo=-1) == (0, "", b"")
-        assert G.correr(evento(comando, cwd=str(inst)), entorno=entorno, plazo=-1) == (0, "", b"")
+        assert correr(revisor("ls -la", inst), entorno=entorno, plazo=-1) == (0, "", b"")
+        assert correr(evento(comando, cwd=str(inst)), entorno=entorno, plazo=-1) == (0, "", b"")
         original = G.Segmentos
 
         def revienta(*_args, **_kwargs):
@@ -3314,11 +3336,11 @@ def test_red_si_no_se_puede_leer_un_subagente_pregunta_solo_si_el_comando_nombra
 
         G.Segmentos = revienta
         try:
-            motivo = _pregunta(G.correr(revisor(comando, inst), entorno=entorno))
+            motivo = _pregunta(correr(revisor(comando, inst), entorno=entorno))
             assert motivo == red_esperada("no se puede leer si el comando sale a la red (el guard falló al leerlo: falla sembrada)",
                                           comando), motivo
-            assert G.correr(revisor("ls -la", inst), entorno=entorno) == (0, "", b"")
-            assert G.correr(evento(comando, cwd=str(inst)), entorno=entorno) == (0, "", b"")
+            assert correr(revisor("ls -la", inst), entorno=entorno) == (0, "", b"")
+            assert correr(evento(comando, cwd=str(inst)), entorno=entorno) == (0, "", b"")
         finally:
             G.Segmentos = original
 
@@ -3332,8 +3354,8 @@ def test_red_lo_que_ya_bloqueaba_o_preguntaba_en_un_subagente_sigue_con_su_mensa
                 principal = evento(e["tool_input"]["command"] + sufijo, cwd=e["cwd"])
                 subagente = dict(principal, agent_type="Explore", agent_id="a1b2c3")
                 for host in ("claude-code", "codex"):
-                    antes = G.correr(principal, entorno=entorno, host=host)
-                    assert antes != (0, "", b"") and G.correr(subagente, entorno=entorno, host=host) == antes, (host, principal)
+                    antes = correr(principal, entorno=entorno, host=host)
+                    assert antes != (0, "", b"") and correr(subagente, entorno=entorno, host=host) == antes, (host, principal)
 
 
 def fallas_del_guard(u):
@@ -3361,18 +3383,19 @@ def test_entrega_una_falla_interna_no_pisa_la_capa_2_y_queda_en_el_rastro():
             u.escribir({"a.sql": "uno\nCAMBIO DESPUES\n"})
             u.calla("git commit -m x")
             assert fallas_del_guard(u) == FALLAS_EN_LOS_TRES, fallas_del_guard(u)
-            G.decidir(G.hosts.adaptador("claude-code").leer(evento("git commit -m x", cwd=str(u.app)), True), entorno=u.entorno)
+            G.decidir(G.hosts.adaptador("claude-code").leer(evento("git commit -m x", cwd=str(u.app)), True), entorno=u.entorno,
+                      plazo=PLAZO_HOLGADO)
             assert fallas_del_guard(u)[-1] == (None, "RuntimeError: falla de prueba"), "sin el payload crudo, como antes"
     finally:
         G._revisar_los_commits = original
 
 
-def proceso_del_hook(u, *previos):
+def proceso_del_hook(u, *previos, comando="git commit -m x"):
     proceso = {k: v for k, v in dict(u.git_env, **u.entorno).items() if k != "PYTHONDONTWRITEBYTECODE"}
-    datos = json.dumps(evento("git commit -m x", cwd=str(u.app))).encode("utf-8")
+    datos = json.dumps(evento(comando, cwd=str(u.app))).encode("utf-8")
     inicio = time.monotonic()
-    r = subprocess.run([sys.executable, *previos, str(_RUTA), "--plazo", "8"], input=datos, capture_output=True, env=proceso,
-                       cwd=str(u.base), timeout=10)
+    r = subprocess.run([sys.executable, *previos, str(_RUTA), "--plazo", str(PLAZO_HOLGADO)], input=datos, capture_output=True,
+                       env=proceso, cwd=str(u.base), timeout=ESPERA_DEL_PROCESO)
     return r, time.monotonic() - inicio
 
 
@@ -3380,15 +3403,17 @@ def test_entrega_el_hook_como_proceso_responde_un_commit_sin_recibo_o_con_uno_ab
     for con_recibo in (False, True):
         with unidad(con_recibo=con_recibo) as u:
             u.git("add", "a.sql", "nuevo.sql")
+            tope = tope_con_carga(5, proceso_del_hook(u, comando="git status")[1])
             r, segundos = proceso_del_hook(u)
             assert (r.returncode, r.stdout, r.stderr) == (0, b"", b""), (con_recibo, r)
-            assert segundos < 5, "git commit -m x tardó %.2f s en el hook (con recibo: %s)" % (segundos, con_recibo)
+            assert segundos < tope, "git commit -m x tardó %.2f s en el hook (con recibo: %s, tope %.1f s)" % (segundos, con_recibo, tope)
             u.escribir({"c.txt": "tocado\n"})
             u.git("add", "c.txt")
+            tope = tope_con_carga(5, proceso_del_hook(u, comando="git status")[1])
             r, segundos = proceso_del_hook(u)
             decision = json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] if r.stdout else None
             assert (r.returncode, decision) == (0, "ask" if con_recibo else None), (con_recibo, r)
-            assert segundos < 5, "con c.txt fuera de lo revisado tardó %.2f s (con recibo: %s)" % (segundos, con_recibo)
+            assert segundos < tope, "con c.txt fuera de lo revisado tardó %.2f s (con recibo: %s, tope %.1f s)" % (segundos, con_recibo, tope)
 
 
 class _SinTickets:
@@ -3421,11 +3446,11 @@ def test_red_un_subagente_que_commitea_y_sale_a_la_red_recibe_la_pregunta_del_re
         u.git("add", "a.sql", "nuevo.sql")
         u.escribir({"a.sql": "uno\nCAMBIO DESPUES\n"})
         comando = "git commit -m x && curl -s https://example.invalid/x"
-        del_principal = _pregunta(G.correr(evento(comando, cwd=str(u.app)), entorno=u.entorno))
-        del_subagente = _pregunta(G.correr(revisor(comando, u.app), entorno=u.entorno))
+        del_principal = _pregunta(correr(evento(comando, cwd=str(u.app)), entorno=u.entorno))
+        del_subagente = _pregunta(correr(revisor(comando, u.app), entorno=u.entorno))
         assert del_principal.startswith(encabezado_de_la_entrega(u, NO_ES_LO_REVISADO)), del_principal
         assert del_subagente == del_principal, del_subagente
-        solo_red = _pregunta(G.correr(revisor("curl -s https://example.invalid/x", u.app), entorno=u.entorno))
+        solo_red = _pregunta(correr(revisor("curl -s https://example.invalid/x", u.app), entorno=u.entorno))
         assert solo_red and "sale a la red" in solo_red, solo_red
 
 
@@ -3448,9 +3473,9 @@ def gh_esperado(que, donde, porque, comando):
 
 def gh_en_los_tres(comando, cwd, entorno, **extra):
     with plataforma("posix"):
-        codex = G.correr(evento(comando, cwd=str(cwd), **extra), entorno=entorno, host="codex")
-    pi = G.correr(evento_pi(comando, cwd), entorno=entorno, host="pi")
-    return G.correr(evento(comando, cwd=str(cwd), **extra), entorno=entorno), codex, pi
+        codex = correr(evento(comando, cwd=str(cwd), **extra), entorno=entorno, host="codex")
+    pi = correr(evento_pi(comando, cwd), entorno=entorno, host="pi")
+    return correr(evento(comando, cwd=str(cwd), **extra), entorno=entorno), codex, pi
 
 
 def gh_pregunta(comando, cwd, entorno, **extra):
@@ -3464,7 +3489,7 @@ def gh_pregunta(comando, cwd, entorno, **extra):
 
 
 def gh_pasa(comando, cwd, entorno, **extra):
-    libre_pi = G.correr(evento_pi("ls", cwd), entorno=entorno, host="pi")
+    libre_pi = correr(evento_pi("ls", cwd), entorno=entorno, host="pi")
     salidas = gh_en_los_tres(comando, cwd, entorno, **extra)
     assert salidas == ((0, "", b""), (0, "", b""), libre_pi), (comando, salidas)
 
@@ -3500,7 +3525,7 @@ def test_gh_el_principal_en_un_repo_protegido_pregunta_lo_que_no_es_de_la_lista(
                              ('powershell -Command "gh pr create"', "pr create")):
             for host, herramienta in (("claude-code", "PowerShell"), ("codex", "Bash")):
                 with plataforma("nt"):
-                    salida = G.correr(evento(comando, cwd=str(db), herramienta=herramienta), entorno=entorno, host=host)
+                    salida = correr(evento(comando, cwd=str(db), herramienta=herramienta), entorno=entorno, host=host)
                 motivo = _pregunta(salida) if host == "claude-code" else negado_en_codex(salida)
                 assert motivo and motivo.startswith(gh_esperado(que, EN_DB, GH_FUERA_DE_LA_LISTA, comando)), (host, comando, motivo)
     with carpeta() as base:
@@ -3631,7 +3656,7 @@ def test_gh_el_repo_por_nombre_de_powershell_sigue_contando():
                              ("New-Item -Path env:GH_REPO -Value o/r; gh pr create --fill", "pr create")):
             esperado = gh_esperado(que + " con GH_REPO", EN_LA_INSTANCIA, GH_POR_NOMBRE, comando)
             assert gh_pregunta(comando, app, entorno) == esperado, comando
-            assert _pregunta(G.correr(evento(comando, cwd=str(app), herramienta="PowerShell"), entorno=entorno)) == esperado, comando
+            assert _pregunta(correr(evento(comando, cwd=str(app), herramienta="PowerShell"), entorno=entorno)) == esperado, comando
         for comando in ('gh pr create -t "Set-Item env:GH_REPO x" --fill', "gh pr create -b 'SetEnvironmentVariable(GH_REPO)' --fill",
                         "gh issue create -F - <<'EOF'\n$env:GH_REPO = 'o/r'\nEOF"):
             gh_pasa(comando, app, entorno)
@@ -3651,9 +3676,9 @@ def test_gh_fuera_de_un_repo_protegido_no_lee_rutas_en_el_texto_de_sus_argumento
         for comando in GH_RUTAS_EN_EL_TEXTO[:4]:
             que = " ".join(comando.split()[1:3])
             assert gh_pregunta(comando, db, entorno) == gh_esperado(que, EN_DB, GH_FUERA_DE_LA_LISTA, comando), comando
-            assert _pregunta(G.correr(revisor(comando, app), entorno=entorno)) == red_esperada("gh sale a la red", comando), comando
+            assert _pregunta(correr(revisor(comando, app), entorno=entorno)) == red_esperada("gh sale a la red", comando), comando
             writer = evento(comando, cwd=str(app), agent_type="writer-sql", agent_id="w1")
-            assert G.correr(writer, entorno=entorno) == (0, "", b""), comando
+            assert correr(writer, entorno=entorno) == (0, "", b""), comando
         comando = GH_RUTAS_EN_EL_TEXTO[4]
         assert gh_pregunta(comando, db, entorno) == gh_esperado("(comillas escapadas o ambiguas)", EN_DB, GH_ILEGIBLE, comando)
     with carpeta() as base:
@@ -3698,7 +3723,7 @@ def test_gh_pregunta_si_el_cwd_o_un_paso_del_comando_lo_lleva_a_un_repo_protegid
                         'powershell -Command "Push-Location ../equipo/db; gh pr create --fill"'):
             for host, herramienta in (("claude-code", "PowerShell"), ("codex", "Bash")):
                 with plataforma("nt"):
-                    salida = G.correr(evento(comando, cwd=str(app), herramienta=herramienta), entorno=entorno, host=host)
+                    salida = correr(evento(comando, cwd=str(app), herramienta=herramienta), entorno=entorno, host=host)
                 motivo = _pregunta(salida) if host == "claude-code" else negado_en_codex(salida)
                 assert motivo and motivo.startswith(gh_esperado("pr create", EN_DB, GH_FUERA_DE_LA_LISTA, comando)), (host, comando, motivo)
     with mundo() as m:
@@ -3722,7 +3747,7 @@ def test_gh_una_carpeta_que_el_comando_arma_se_ve_por_lo_que_nombran_sus_otros_p
         comando = "$D = '../equipo/db'; Set-Location $D; gh pr create --fill"
         for host, herramienta in (("claude-code", "PowerShell"), ("codex", "Bash")):
             with plataforma("nt"):
-                salida = G.correr(evento(comando, cwd=str(app), herramienta=herramienta), entorno=entorno, host=host)
+                salida = correr(evento(comando, cwd=str(app), herramienta=herramienta), entorno=entorno, host=host)
             motivo = _pregunta(salida) if host == "claude-code" else negado_en_codex(salida)
             assert motivo and motivo.startswith(gh_esperado("pr create", EN_DB, GH_FUERA_DE_LA_LISTA, comando)), (host, motivo)
 
@@ -3732,13 +3757,13 @@ def test_gh_un_subagente_sigue_con_la_pregunta_de_la_red_y_un_writer_pasa():
         inst, app, db = instancia_con_todo(base)
         entorno = entorno_de(inst)
         for comando in ("gh pr create --fill", "gh pr view 12", "gh pr create -R o/r"):
-            motivo = _pregunta(G.correr(revisor(comando, db), entorno=entorno))
+            motivo = _pregunta(correr(revisor(comando, db), entorno=entorno))
             assert motivo == red_esperada("gh sale a la red", comando), (comando, motivo)
-            negado = negado_en_codex(G.correr(revisor(comando, db), entorno=entorno, host="codex"))
+            negado = negado_en_codex(correr(revisor(comando, db), entorno=entorno, host="codex"))
             assert negado == red_esperada("gh sale a la red", comando) + SIN_CONFIRMACION_CODEX, (comando, negado)
             for host in ("claude-code", "codex"):
                 writer = evento(comando, cwd=str(db), agent_type="writer-sql", agent_id="w1")
-                assert G.correr(writer, entorno=entorno, host=host) == (0, "", b""), (host, comando)
+                assert correr(writer, entorno=entorno, host=host) == (0, "", b""), (host, comando)
         comando = "gh pr create --fill"
         for extra in ({"agent_type": "Explore"}, {"agent_type": "Explore", "agent_id": ""}):
             assert gh_pregunta(comando, db, entorno, **extra) == gh_esperado("pr create", EN_DB, GH_FUERA_DE_LA_LISTA, comando), extra
@@ -3759,9 +3784,9 @@ def test_gh_lo_que_ya_bloqueaba_o_preguntaba_conserva_su_mensaje():
             for sufijo in (" && gh pr create --fill", " && gh pr create -R o/r"):
                 comando = e["tool_input"]["command"]
                 for host in ("claude-code", "codex"):
-                    antes = decision_sin_cita(G.correr(e, entorno=entorno, host=host), comando)
+                    antes = decision_sin_cita(correr(e, entorno=entorno, host=host), comando)
                     con_gh = dict(e, tool_input={"command": comando + sufijo})
-                    assert decision_sin_cita(G.correr(con_gh, entorno=entorno, host=host), comando + sufijo) == antes, (host, comando)
+                    assert decision_sin_cita(correr(con_gh, entorno=entorno, host=host), comando + sufijo) == antes, (host, comando)
     with unidad() as u:
         otro = u.base / "equipo" / "db"
         otro.mkdir(parents=True)

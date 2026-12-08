@@ -87,11 +87,12 @@ python3 "<S>/tapar.py" "<ticket>/revision/<fecha>-<modo>/entrada/*.diff" ["<tick
 Con `--sellar` en 0, la revisión de la unidad entra al historial de la instancia, sin el material de medición que la poda de `/odd-ws:cerrar` va a borrar:
 
 ```bash
-python3 "<S>/podar_revision.py" "<ticket>" --quedan "<carpeta de la unidad>"
+python3 "<S>/podar_revision.py" "<ticket>" --quedan "<ronda>"
 git add -- ':/<ruta>' [':/<ruta>' …]
-git commit -m "chore(<id>): sella la revisión <carpeta de la unidad>"
+git commit -m "chore(<id>): sella la revisión <ronda>"
 ```
 
+- `<ronda>` es el nombre de la ronda sellada, `<fecha>-<modo>[-<n>]`: la última carpeta de la ruta que pasaste a `--sellar`, sin el resto. `--quedan` no toma una ruta.
 - `--quedan` lista, una ruta por línea y desde la raíz de la instancia, lo que la poda conserva de la ronda sellada y de cada ronda de su cadena `previo` (las anteriores de su rechequeo): `consolidado.md`, los reportes, `recibo.json` con su sello, `corridas/costo.json`, `entrada/triaje.json` y cualquier otro archivo de esas carpetas. Nunca lista el material de medición, los diffs de `entrada/` y el prompt, las lecturas y los comandos de cada revisor: así la salida de los comandos que corrieron los revisores, que puede traer lo que respondió la red (un `gh`, por ejemplo), nunca entra al historial, y queda sin commitear hasta la poda.
 - `--quedan` sale con 0 si listó, y con 2 por un error de uso o de entorno (la ronda o un recibo de su cadena no existen o no se leen, o el ticket no está en un repo git): muestra el mensaje y no commitees.
 - **`git add` explícito, nunca `-A`:** cada línea de la salida, anclada a la raíz con `:/`, que vale desde cualquier profundidad. Antes, mira `git -c status.relativePaths=false status --short`: lo stageado que no es de esa lista se saca del índice con `git reset -q -- ':/<ruta>'`, y se avisa.

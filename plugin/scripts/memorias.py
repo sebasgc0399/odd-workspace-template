@@ -34,6 +34,7 @@ VERSION_DEL_REGISTRO = 1
 CAMPOS_DEL_REGISTRO = ("slug", "modified", "estado", "fecha")
 FORMA_DEL_REGISTRO = '{"version": 1, "memorias": {"<slug>@<modified>": {"slug", "modified", "estado", "fecha"}}}'
 HOST_POR_DEFECTO = "claude-code"
+SIN_CARPETA = "sin carpeta"
 WINDOWS = os.name == "nt"
 CLAVE_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?")
 BLOQUE_RE = re.compile(r"[|>][+-]?")
@@ -285,7 +286,8 @@ def estado_de(memoria, entrada):
 
 
 def analizar(directorio, citas, avisos_de_la_matriz, tipos, host, registradas=None, repo=None):
-    archivos = enumerar(directorio.ruta)
+    sin_carpeta = not directorio.ruta.exists()
+    archivos = [] if sin_carpeta else enumerar(directorio.ruta)
     memorias, excluidas = [], {OPCIONAL: 0, **{tipo: 0 for tipo in NUNCA}, OTROS: 0}
     for archivo in archivos:
         registro = leer_memoria(directorio.ruta, archivo)
@@ -296,10 +298,11 @@ def analizar(directorio, citas, avisos_de_la_matriz, tipos, host, registradas=No
         registro["filas"] = list(citas.get(registro["slug"], []))
         registro["estado"] = estado_de(registro, (registradas or {}).get(registro["slug"]))
         memorias.append(registro)
-    cobertura = {"estado": "completa", "total": len(archivos), "directorio": str(directorio.ruta), "origen": directorio.origen,
-                 "fuente": directorio.fuente, "detalle": directorio.detalle, **({"repo": repo} if repo else {})}
+    cobertura = {"estado": SIN_CARPETA if sin_carpeta else "completa", "total": len(archivos), "directorio": str(directorio.ruta),
+                 "origen": directorio.origen, "fuente": directorio.fuente, "detalle": directorio.detalle, **({"repo": repo} if repo else {})}
+    indice = [] if sin_carpeta else revisar_indice(directorio.ruta, archivos, {registro["archivo"] for registro in memorias})
     return {"host": host, "cobertura": cobertura, "tipos": list(tipos), "memorias": memorias, "excluidas": excluidas,
-            "avisos": revisar_indice(directorio.ruta, archivos, {registro["archivo"] for registro in memorias}) + avisos_de_la_matriz}
+            "avisos": indice + avisos_de_la_matriz}
 
 
 def no_disponible(host, nota, tipos, repo=None):
@@ -366,7 +369,7 @@ def _raiz(args, entorno):
 def _directorio(elegido, args, entorno, raiz):
     pasado = os.path.abspath(args.memorias) if args.memorias else None
     directorio = elegido.directorio_de_memorias(entorno, _home(entorno), raiz, WINDOWS, pasado)
-    if not directorio.ruta.is_dir():
+    if not directorio.ruta.is_dir() and (pasado or args.registrar or directorio.ruta.exists()):
         problema = "no es un directorio" if directorio.ruta.exists() else "no existe"
         de_donde = "pasado por --memorias" if pasado else "derivado de %s%s" % (
             directorio.fuente, ", %s" % directorio.detalle if directorio.detalle else "")

@@ -363,7 +363,10 @@ SIN_ESTADO = "sin archivo de estado"
 ESTADO_ILEGIBLE = "archivo de estado ilegible"
 DESCRIPCION_SOLAPES = ("Con --solapes, después de un lote de writers en paralelo, lista los archivos que tocó más de uno. Lee sin cambiarlos "
                        "los archivos de estado %s/<sesión>/<agente>.json de todas las sesiones (o solo de --sesion) y compara sus "
-                       "«archivos» y «escritos_por_bash» por su ruta real. Un writer que dejó su carpeta de fotos sin archivo de estado "
+                       "«archivos» y «escritos_por_bash» por su ruta real. Solo cuentan los que están en un repo de la config, en "
+                       "uno de sus worktrees o en la raíz de la instancia: un auxiliar en un scratchpad no es un solape. Con la config "
+                       "rota no se saben los repos, y cuentan todos. Un "
+                       "writer que dejó su carpeta de fotos sin archivo de estado "
                        "sale como «sin datos». Sin --solapes, writer_stop.py es el hook de cierre de los writers y lee el evento de "
                        "stdin." % convencion.ESTADO_WRITERS)
 CODIGOS_SOLAPES = ("Sale con 0 si ningún archivo lo tocó más de un writer y ninguno sale «sin datos», con 1 si hay solapes o algún "
@@ -470,7 +473,17 @@ def leer_lote(raiz, desde=None, sesion=None):
     return leidos, sin_datos
 
 
-def solapes_del_lote(leidos):
+def _de_la_instancia(ruta, clave, config):
+    if config_loader.repo_de(ruta, config) is not None:
+        return True
+    raiz = config_loader.canonica(config["raiz"])
+    try:
+        return os.path.commonpath([clave, raiz]) == raiz
+    except ValueError:
+        return False
+
+
+def solapes_del_lote(leidos, config):
     por_archivo, sin_comparar = {}, []
     for leido in leidos:
         for ruta in leido.rutas:
@@ -480,6 +493,8 @@ def solapes_del_lote(leidos):
                 clave = None
             if clave is None:
                 sin_comparar.append((leido, ruta))
+                continue
+            if config is not None and not _de_la_instancia(ruta, clave, config):
                 continue
             real, quienes = por_archivo.setdefault(clave, (os.path.realpath(ruta), {}))
             quienes.setdefault((leido.sesion, leido.agente), leido)
@@ -532,6 +547,13 @@ def _raiz(argumento):
     return str(raiz)
 
 
+def _config(raiz):
+    try:
+        return config_loader.cargar(raiz)
+    except config_loader.ConfigRota:
+        return None
+
+
 def main_solapes(argv):
     for flujo in (sys.stdout, sys.stderr):
         try:
@@ -550,8 +572,9 @@ def main_solapes(argv):
         return exc.code if isinstance(exc.code, int) else 2
     try:
         raiz = _raiz(args.raiz)
+        config = _config(raiz)
         leidos, sin_datos = leer_lote(raiz, args.desde, args.sesion)
-        solapes, sin_comparar = solapes_del_lote(leidos)
+        solapes, sin_comparar = solapes_del_lote(leidos, config)
         print(informe(leidos, sin_datos, solapes, sin_comparar, args.desde))
         if args.sesion is not None and not os.path.isdir(_carpeta(raiz, args.sesion)):
             print(SESION_SIN_CARPETA % (convencion.ESTADO_WRITERS, args.sesion), file=sys.stderr)

@@ -103,7 +103,7 @@ Un solo commit, **en la raíz de la instancia y nunca en los repos del equipo**,
 
 ## 10. Las memorias sin triar
 
-Un aviso de una línea, que no tría ni frena el cierre: corre `python3 "<S>/memorias.py" --json --memorias "<dir>"` como en M1 del modo memorias, sin abrir su reference, con la memoria persistente que la sesión ya conoce (si no la conoces, sin la opción; en Codex, `--host codex` en su lugar), y otra vez por cada repo de `workspace.config.json`, con `--repo <repo>`. Cuenta las memorias en `nueva` y `cambiada` y avisa «N memorias sin triar (<origen>): `/odd-ws:cerrar memorias`», con el `cobertura.origen` del JSON (`pasada` o `derivada`); por ejemplo, «0 memorias sin triar (derivada): `/odd-ws:cerrar memorias`». Si el script sale con 2, o la cobertura sale `no disponible` (Codex), dilo en esa línea, con el motivo, y sigue.
+Un aviso de una línea, que no tría ni frena el cierre: corre `python3 "<S>/memorias.py" --json --memorias "<dir>"` como en M1 del modo memorias, sin abrir su reference, con la memoria persistente que la sesión ya conoce (si no la conoces, sin la opción; en Codex, `--host codex` en su lugar), y por cada repo de `workspace.config.json`, `python3 "<S>/memorias.py" --json --repo <repo>` (en Codex, con `--host codex`), sin `--memorias`: no va con `--repo`. Cuenta las memorias en `nueva` y `cambiada` y avisa «N memorias sin triar (<origen>): `/odd-ws:cerrar memorias`», con el `cobertura.origen` del JSON (`pasada` o `derivada`); por ejemplo, «0 memorias sin triar (derivada): `/odd-ws:cerrar memorias`». La cobertura `sin carpeta` es un proyecto sin memorias: cuenta 0. Si el script sale con 2, o la cobertura sale `no disponible` (Codex), dilo en esa línea, con el motivo, y sigue.
 
 ## Qué decir al final
 

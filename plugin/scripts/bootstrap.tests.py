@@ -2609,6 +2609,16 @@ def test_lo_detectado_es_una_tabla_con_encabezados_fijos_y_sus_filas_en_un_orden
         assert f"`{extension}`" in detectado, extension
 
 
+def test_la_propuesta_dice_que_cada_capa_arranca_sin_reglas_y_como_se_van_a_llamar():
+    detectado, esqueleto = parte_de_arriba()
+    capa = next(fila for fila in tabla_de_lo_detectado(esqueleto)[2:] if fila[0] == "Capa")
+    assert "sin reglas todavía" in capa[1] and "`<PREFIJO>-01`, `<PREFIJO>-02`" in capa[1], capa
+    assert "reglas `<PREFIJO>-01`" not in capa[1], capa
+    vineta = next(l for l in detectado.split("\n") if l.startswith("  - el `rule_prefix`"))
+    assert "arranca sin reglas" in vineta and "`<PREFIJO>-01`, `<PREFIJO>-02`" in vineta, vineta
+    assert "(`TS-01`, `TS-02`…)" not in vineta, vineta
+
+
 def test_el_molde_no_promete_que_propio_cambie_la_revision_y_se_sigue_proponiendo_repo():
     detectado, esqueleto = parte_de_arriba()
     molde = next(fila for fila in tabla_de_lo_detectado(esqueleto)[2:] if fila[0] == "Molde")

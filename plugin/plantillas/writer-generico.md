@@ -4,7 +4,7 @@ description: "Escribir o modificar archivos que no son de ninguna capa (document
 tools: Read, Glob, Grep, Edit, Write, Bash
 skills:
   - criterios
-odd-ws-plantilla: 2
+odd-ws-plantilla: 3
 odd-ws-hash: {{hash}}
 ---
 <!-- Lo genera odd-ws desde su plantilla de writer sin capa (/odd-ws:doctor --arreglar writer-sin-capa). Son de la instancia la description, en una sola línea, y lo que va dentro de los bloques instancia: regenerar los conserva. El resto es del plugin; si se edita, el doctor lo marca y no lo regenera. El guard y la compuerta de cierre del writer los cablea el plugin, no este frontmatter. -->
@@ -61,10 +61,15 @@ de rama.
 ## Tu única corrección
 
 Si, ya en *Revisando*, `## Verification`, un bloqueo de la compuerta de cierre o un hallazgo bloqueante te
-obliga a volver a tocar, haces **una sola corrección**. Antes de editar, declara en una línea los archivos
-que vas a tocar y un techo de líneas. Si no alcanza, no hay segundo intento: cierras con `estado: blocked`,
-el árbol como quedó, y la regla que te frenó. La compuerta de cierre mide el techo contra las líneas reales
-de git.
+obliga a volver a tocar, haces **una sola corrección**, en este orden:
+
+1. **Primero declaras el presupuesto**, en tu mensaje y antes del primer {{host:edicion}} de la corrección:
+   una línea con los archivos que vas a tocar y un techo de líneas. Declararlo después de editar, o recién
+   en el cierre, no vale.
+2. **Después editas**, dentro de lo declarado.
+
+Si no alcanza, no hay segundo intento: cierras con `estado: blocked`, el árbol como quedó, y la regla que
+te frenó. La compuerta de cierre mide el techo contra las líneas reales de git.
 
 ## Cómo cierras: la compuerta de cierre
 
@@ -78,7 +83,8 @@ compuerta):
 - `estado`: `ok` (todo hecho y verificado), `partial` (algo quedó sin hacer o sin verificar) o `blocked`
   (te frenó una regla o te faltó algo para empezar).
 - `regla`: el chequeo o la regla que te frenó; `ninguna` si `ok`. `intento`: qué hiciste en tu única
-  corrección; `ninguno` si no hubo. `presupuesto`: los archivos y el techo de líneas que declaraste.
+  corrección; `ninguno` si no hubo. `presupuesto`: la línea que declaraste antes de editar, con los archivos
+  y el techo de líneas.
 - `reales`: déjalo como está; lo completa la compuerta con git, contando cada archivo contra su foto del
   primer toque (un archivo que escribiste {{host:por-shell}} cae a HEAD y lo marca).
 - `arbol`: `sucio (archivos y hunks)` si dejaste cambios, `sin cambios` si no tocaste nada. Nunca

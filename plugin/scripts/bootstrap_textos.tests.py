@@ -231,6 +231,16 @@ def test_la_raiz_dice_que_los_rituales_los_escribe_el_usuario():
     assert "los escribe el usuario" in seccion and "la línea exacta" in seccion, seccion
 
 
+def test_la_raiz_dice_que_en_un_ticket_se_gradua_al_cerrar_y_graduar_es_fuera_de_todo_ticket():
+    texto = textos()["CLAUDE.md"]
+    cerrar = " ".join(texto.split("7. **Cerrar**")[1].split("\n## ")[0].split())
+    assert "Dentro de un ticket, una corrección se gradúa al cerrarlo, con `/odd-ws:cerrar`" in cerrar, cerrar
+    assert "`/odd-ws:graduar` es para una corrección fuera de todo ticket" in cerrar, cerrar
+    seccion = " ".join(texto.split("## Skills del plugin")[1].split("\n## ")[0].split())
+    graduar = seccion.split("- `/odd-ws:graduar`")[1].split("- `/odd-ws:")[0]
+    assert "fuera de todo ticket" in graduar and "`/odd-ws:cerrar`" in graduar and "sin ticket" not in graduar, graduar
+
+
 def test_los_rituales_de_la_raiz_son_las_skills_que_solo_invoca_el_usuario_y_cada_skill_esta_en_la_lista():
     doctor = importlib.import_module("doctor")
     skills = AQUI.parent / "skills"

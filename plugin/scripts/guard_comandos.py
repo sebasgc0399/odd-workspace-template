@@ -1400,9 +1400,10 @@ def _preguntar(motivo, comando):
 
 
 def _mensaje_de_capa(ruta, capa, comando):
-    return ("guard-comandos bloqueó el comando: escribe por la shell en %s, un archivo de la capa %s, y así se salta el chequeo "
-            "de la capa, con sus no-negociables y sus reglas. Escríbelo con la herramienta de edición: Edit o Write en Claude "
-            "Code, apply_patch en Codex, edit o write en Pi. Para mover o renombrar un archivo que ya está en git, usa `git mv`."
+    return ("guard-comandos bloqueó el comando: escribe por la shell en %s, un archivo de la capa %s, y así se salta el hook de "
+            "la capa: su primer toque, que carga sus no negociables, y sus reglas. Escríbelo con la herramienta de edición: Edit o "
+            "Write en Claude Code, apply_patch en Codex, edit o write en Pi. Para mover o renombrar un archivo que ya está en git, usa "
+            "`git mv`."
             % (ruta, capa) + _cita(comando))
 
 

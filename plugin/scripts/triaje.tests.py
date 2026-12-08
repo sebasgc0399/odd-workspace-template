@@ -175,6 +175,8 @@ class Mundo:
                   "layers": {"sql": sql, "web": {"extensions": [".cs"], "repos": ["web"]}}}
         escribir(self.raiz, {"workspace.config.json": json.dumps(config),
                              "workspace.local.json": json.dumps({"repos": {"db": {"path": str(self.db)}, "web": {"path": str(self.web)}}})})
+        self.plazo_de_git = M.verificar_capa.TIMEOUT_GIT
+        M.verificar_capa.TIMEOUT_GIT = M.recibo.TIMEOUT_GIT
         return self
 
     def analizar(self, repos=None, taller=(), clones=None):
@@ -188,6 +190,7 @@ class Mundo:
         return self.raiz / rel
 
     def __exit__(self, *_):
+        M.verificar_capa.TIMEOUT_GIT = self.plazo_de_git
         shutil.rmtree(self.base, onexc=_quitar)
         if self.base.exists():
             SOBRANTES.append(str(self.base))
