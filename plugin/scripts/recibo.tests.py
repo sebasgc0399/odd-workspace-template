@@ -88,6 +88,9 @@ def _git(cwd, *args):
 def escribir(raiz, archivos):
     for ruta, texto in archivos.items():
         p = Path(raiz) / ruta
+        if texto is None:
+            p.unlink()
+            continue
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(texto.encode("utf-8") if isinstance(texto, str) else texto)
 
@@ -2495,6 +2498,217 @@ def test_veredicto_devuelve_las_lineas_que_imprime_check():
         codigo, salida, _ = correr(["--check", str(recibo)])
         assert (vale, codigo, avisos) == (False, 1, []) and salida == "".join(linea + "\n" for linea in lineas), (lineas, salida)
         assert M._LIMITE is None
+
+
+OTRO_TICKET = {"c.txt": "lo cambio otro ticket\n", "otro.txt": "archivo nuevo de otro ticket\n"}
+
+
+def avanzar_origin(t, repo, archivos=OTRO_TICKET, desde="refs/remotes/origin/main"):
+    arriba = Path(t) / "arriba"
+    _git(t, "clone", "-q", "--no-checkout", str(repo), str(arriba))
+    _git(arriba, "checkout", "-q", "-B", "arriba", _git(repo, "rev-parse", desde))
+    commitear(arriba, archivos, "otro ticket")
+    _git(repo, "fetch", "-q", str(arriba), "+HEAD:refs/remotes/origin/main")
+    shutil.rmtree(arriba, onexc=_quitar)
+    return _git(repo, "rev-parse", "refs/remotes/origin/main")
+
+
+def adelantar_la_rama(t, repo, archivos=OTRO_TICKET):
+    nueva = avanzar_origin(t, repo, archivos)
+    _git(repo, "merge", "-q", "--ff-only", nueva)
+    return nueva
+
+
+def base_movida(repo, de, a, rutas):
+    verbo, rechequeo = ("está", "rechequea") if len(rutas) == 1 else ("están", "rechequean")
+    return "  repo %s: %s ya %s así en origin/HEAD (la base se movió de %s a %s); no se %s\n" % (
+        Path(repo).as_posix(), ", ".join(rutas), verbo, de[:10], a[:10], rechequeo)
+
+
+def test_p12_check_despues_de_un_fast_forward_no_cuenta_lo_que_trajo_la_base_y_lo_nombra():
+    with git_aislado(), temporal() as t:
+        repo, ticket, recibo = preparar_recibo(t, ["--estado", "limpio"])
+        base = json.loads(recibo.read_text(encoding="utf-8"))["repos"][0]["base"]
+        crudo = recibo.read_bytes()
+        nueva = adelantar_la_rama(t, repo)
+        _git(repo, "add", "a.sql", "nuevo.sql")
+        codigo, salida, error = correr(["--check", str(recibo)])
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert salida == ("recibo vale: 1 repo(s), 2 archivo(s) (%s)\n  estado: limpio; modo: rapido; bajada: no\n" % recibo.as_posix()
+                          + base_movida(repo, base, nueva, ["c.txt", "otro.txt"])), salida
+        assert "--previo" not in salida and recibo.read_bytes() == crudo, salida
+
+
+def test_p12_lo_que_cambio_la_base_y_tambien_la_unidad_sigue_fuera_de_lo_revisado():
+    with git_aislado(), temporal() as t:
+        repo, ticket, recibo = preparar_recibo(t, ["--estado", "limpio"])
+        base = json.loads(recibo.read_text(encoding="utf-8"))["repos"][0]["base"]
+        crudo = recibo.read_bytes()
+        nueva = adelantar_la_rama(t, repo)
+        escribir(repo, {"c.txt": "lo cambio otro ticket\ny esta unidad\n"})
+        _git(repo, "add", "a.sql", "nuevo.sql", "c.txt")
+        codigo, salida, error = correr(["--check", str(recibo)])
+        texto = salida.replace("\\", "/")
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        assert "  repo %s: fuera de lo revisado en el indice: c.txt\n" % Path(repo).as_posix() in texto, texto
+        assert base_movida(repo, base, nueva, ["otro.txt"]) in texto, texto
+        assert texto.endswith("se rechequea con --write --previo %s, cada uno en --archivo\n" % recibo.parent.as_posix()), texto
+        assert recibo.read_bytes() == crudo
+
+
+def test_p12_sin_origin_head_o_sin_la_base_vieja_como_ancestro_el_check_sale_como_antes():
+    esperado = ("recibo NO vale para el commit (%s): el indice no es lo revisado\n  estado: limpio; modo: rapido; bajada: no\n"
+                "  repo %s: fuera de lo revisado en el indice: c.txt, otro.txt\n"
+                "saca del indice lo que no es de esta unidad; lo que si es, o ya esta commiteado desde la base, se rechequea con "
+                "--write --previo %s, cada uno en --archivo\n")
+    with git_aislado(), temporal() as t:
+        repo, ticket, recibo = preparar_recibo(t, ["--estado", "limpio"])
+        adelantar_la_rama(t, repo)
+        _git(repo, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        codigo, salida, error = correr(["--check", str(recibo)])
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        assert salida.replace("\\", "/") == esperado % (recibo.as_posix(), Path(repo).as_posix(), recibo.parent.as_posix()), salida
+    with git_aislado(), temporal() as t:
+        repo, base = repo_con_principal(t, ARCHIVOS)
+        propia = commitear(repo, {"b.cs": "class B { int x; }\n"}, "commit propio de la rama")
+        escribir(repo, {"a.sql": "linea 1\nCAMBIO\nlinea 3\n", "nuevo.sql": "n\n"})
+        ticket = Path(t) / "T-10-q"
+        ticket.mkdir()
+        assert correr(args_write(ticket, ["%s#%s" % (repo, propia)], [repo / "a.sql", repo / "nuevo.sql"],
+                                 ["--fecha", "2026-10-21", "--estado", "limpio"]))[0] == 0
+        recibo = ticket / "revision" / "2026-10-21-rapido" / "recibo.json"
+        nueva = avanzar_origin(t, repo)
+        _git(repo, "merge", "-q", "--no-ff", "-m", "trae origin", nueva)
+        assert _git(repo, "merge-base", "refs/remotes/origin/HEAD", "HEAD") == nueva
+        codigo, salida, error = correr(["--check", str(recibo)])
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        assert salida.replace("\\", "/") == esperado % (recibo.as_posix(), Path(repo).as_posix(), recibo.parent.as_posix()), (
+            "la base vieja no es ancestro de la nueva: sale como antes", salida)
+
+
+def test_p12_con_origin_reescrito_o_sin_las_refs_de_origin_el_check_sale_como_antes():
+    esperado = ("recibo NO vale para el commit (%s): el indice no es lo revisado\n  estado: limpio; modo: rapido; bajada: no\n"
+                "  repo %s: fuera de lo revisado en el indice: %s\n"
+                "saca del indice lo que no es de esta unidad; lo que si es, o ya esta commiteado desde la base, se rechequea con "
+                "--write --previo %s, cada uno en --archivo\n")
+    with git_aislado(), temporal() as t:
+        repo, ticket, recibo = preparar_recibo(t, ["--estado", "limpio"])
+        base = json.loads(recibo.read_text(encoding="utf-8"))["repos"][0]["base"]
+        arriba = Path(t) / "arriba"
+        _git(t, "clone", "-q", "--no-checkout", str(repo), str(arriba))
+        _git(arriba, "checkout", "-q", "-B", "arriba", base)
+        escribir(arriba, {"c.txt": "reescrito\n"})
+        _git(arriba, "add", "-A")
+        _git(arriba, "commit", "-q", "--amend", "-m", "inicial reescrito")
+        _git(repo, "fetch", "-q", str(arriba), "+HEAD:refs/remotes/origin/main")
+        _git(repo, "reset", "-q", "--keep", "refs/remotes/origin/main")
+        assert _git(repo, "merge-base", "refs/remotes/origin/HEAD", "HEAD") != base
+        codigo, salida, error = correr(["--check", str(recibo)])
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        assert salida.replace("\\", "/") == esperado % (recibo.as_posix(), Path(repo).as_posix(), "c.txt", recibo.parent.as_posix()), (
+            "origin reescrito: la base vieja no es ancestro de la nueva", salida)
+    with git_aislado(), temporal() as t:
+        repo, ticket, recibo = preparar_recibo(t, ["--estado", "limpio"])
+        adelantar_la_rama(t, repo)
+        _git(repo, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        _git(repo, "update-ref", "-d", "refs/remotes/origin/main")
+        assert _git(repo, "for-each-ref", "refs/remotes") == ""
+        codigo, salida, error = correr(["--check", str(recibo)])
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        assert salida.replace("\\", "/") == esperado % (recibo.as_posix(), Path(repo).as_posix(), "c.txt, otro.txt",
+                                                        recibo.parent.as_posix()), ("sin refs de origin", salida)
+
+
+def test_p12_lo_que_borro_o_renombro_arriba_no_cuenta_y_lo_que_borra_o_mueve_la_unidad_si():
+    with git_aislado(), temporal() as t:
+        repo, ticket, recibo = preparar_recibo(t, ["--estado", "limpio"])
+        base = json.loads(recibo.read_text(encoding="utf-8"))["repos"][0]["base"]
+        nueva = adelantar_la_rama(t, repo, {"b.cs": None, "b2.cs": "class B {}\n"})
+        movida = base_movida(repo, base, nueva, ["b.cs", "b2.cs"])
+        codigo, salida, error = correr(["--check", str(recibo)])
+        assert (codigo, error) == (0, "") and salida.replace("\\", "/").endswith("\n" + movida), (codigo, salida, error)
+        _git(repo, "rm", "-q", "c.txt")
+        codigo, salida, error = correr(["--check", str(recibo)])
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        assert "  repo %s: fuera de lo revisado en el indice: c.txt\n%s" % (Path(repo).as_posix(), movida) in salida.replace("\\", "/"), salida
+        _git(repo, "reset", "-q", "--", "c.txt")
+        entrada = json.loads(recibo.read_text(encoding="utf-8"))["repos"][0]
+        calculo = M.lo_que_entra(entrada, M.Entra(True, (), (), None, False))
+        assert calculo.fuera == ["c.txt"] and calculo.movidos.rutas == ["b.cs", "b2.cs"], calculo
+        _git(repo, "checkout", "-q", "--", "c.txt")
+        _git(repo, "mv", "c.txt", "c3.txt")
+        codigo, salida, error = correr(["--check", str(recibo)])
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        assert "  repo %s: fuera de lo revisado en el indice: c.txt, c3.txt\n%s" % (Path(repo).as_posix(), movida) in salida.replace(
+            "\\", "/"), salida
+
+
+def test_p12_una_sola_ruta_movida_va_en_singular():
+    with git_aislado(), temporal() as t:
+        repo, ticket, recibo = preparar_recibo(t, ["--estado", "limpio"])
+        base = json.loads(recibo.read_text(encoding="utf-8"))["repos"][0]["base"]
+        nueva = adelantar_la_rama(t, repo, {"c.txt": "lo cambio otro ticket\n"})
+        codigo, salida, error = correr(["--check", str(recibo)])
+        linea = "  repo %s: c.txt ya está así en origin/HEAD (la base se movió de %s a %s); no se rechequea\n" % (
+            Path(repo).as_posix(), base[:10], nueva[:10])
+        assert (codigo, error) == (0, "") and salida.replace("\\", "/").endswith("\n" + linea), (codigo, salida, error)
+
+
+def test_p12_sellar_despues_de_un_fast_forward_sella_y_nombra_lo_que_trajo_la_base():
+    with git_aislado(), temporal() as t:
+        repo, ticket, recibo = preparar_recibo(t, ["--estado", "limpio"])
+        base = json.loads(recibo.read_text(encoding="utf-8"))["repos"][0]["base"]
+        nueva = adelantar_la_rama(t, repo)
+        head = commitear(repo, {}, "la unidad")
+        codigo, salida, error = correr(["--sellar", str(recibo)])
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert salida.replace("\\", "/") == ("recibo sellado: %s (%s en 1 repo(s))\n" % (recibo.as_posix(), head[:10])
+                                             + base_movida(repo, base, nueva, ["c.txt", "otro.txt"])), salida
+        datos = json.loads(recibo.read_text(encoding="utf-8"))
+        assert datos["repos"][0]["sellado"] == head and datos["repos"][0]["base"] == base, datos
+
+
+def test_p12_sellar_no_sella_lo_que_cambio_la_base_y_tambien_la_unidad_ni_sin_origin_head():
+    with git_aislado(), temporal() as t:
+        repo, ticket, recibo = preparar_recibo(t, ["--estado", "limpio"])
+        base = json.loads(recibo.read_text(encoding="utf-8"))["repos"][0]["base"]
+        nueva = adelantar_la_rama(t, repo)
+        commitear(repo, {"c.txt": "lo cambio otro ticket\ny esta unidad\n"}, "la unidad")
+        crudo = recibo.read_bytes()
+        codigo, salida, error = correr(["--sellar", str(recibo)])
+        texto = salida.replace("\\", "/")
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        assert texto == ("recibo NO se sella (%s): HEAD trae cambios fuera de lo revisado\n  repo %s: c.txt\n" % (
+            recibo.as_posix(), Path(repo).as_posix()) + base_movida(repo, base, nueva, ["otro.txt"])
+            + "rechequea esos archivos con --write --previo %s, cada uno en --archivo, y sella el recibo del rechequeo\n"
+            % recibo.parent.as_posix()), texto
+        assert recibo.read_bytes() == crudo
+        _git(repo, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        codigo, salida, _ = correr(["--sellar", str(recibo)])
+        assert codigo == 1 and salida.replace("\\", "/") == (
+            "recibo NO se sella (%s): HEAD trae cambios fuera de lo revisado\n  repo %s: c.txt, otro.txt\n" % (
+                recibo.as_posix(), Path(repo).as_posix())
+            + "rechequea esos archivos con --write --previo %s, cada uno en --archivo, y sella el recibo del rechequeo\n"
+            % recibo.parent.as_posix()), salida
+        assert recibo.read_bytes() == crudo
+
+
+def test_p12_lo_que_entra_al_commit_modelado_tampoco_cuenta_lo_que_trajo_la_base():
+    with git_aislado(), temporal() as t:
+        repo, ticket, recibo = preparar_recibo(t, ["--estado", "limpio"])
+        base = json.loads(recibo.read_text(encoding="utf-8"))["repos"][0]["base"]
+        nueva = adelantar_la_rama(t, repo)
+        entrada = json.loads(recibo.read_text(encoding="utf-8"))["repos"][0]
+        modelos = {"-am": M.Entra(True, (), (), None, False), "-- a.sql": M.Entra(False, (), (), ("a.sql",), False),
+                   "add -A": M.Entra(False, (), ("",), None, False)}
+        for nombre, modelo in modelos.items():
+            calculo = M.lo_que_entra(entrada, modelo)
+            assert calculo.fuera == [] and calculo.movidos == M.Movidos(base, nueva, ["c.txt", "otro.txt"]), (nombre, calculo)
+        escribir(repo, {"c.txt": "lo cambio otro ticket\ny esta unidad\n"})
+        for nombre, modelo in modelos.items():
+            calculo = M.lo_que_entra(entrada, modelo)
+            esperado = (["c.txt"], ["otro.txt"]) if nombre != "-- a.sql" else ([], ["c.txt", "otro.txt"])
+            assert (calculo.fuera, calculo.movidos.rutas) == esperado, (nombre, calculo)
 
 
 def main():

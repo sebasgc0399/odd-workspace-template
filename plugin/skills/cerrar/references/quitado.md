@@ -7,18 +7,19 @@ El porqué de las líneas que se editan sale de su blame, y el blame no ve el c�
 ## El script
 
 ```bash
-python3 "<S>/quitado.py" --repo <ruta>
-python3 "<S>/quitado.py" --repo <ruta>#<base>
+python3 "<S>/quitado.py" --ticket <ticket> --repo <ruta>
+python3 "<S>/quitado.py" --ticket <ticket> --repo <ruta>#<base>
 ```
 
+- **`--ticket`** es la carpeta del ticket, `<ticket>` como en el `SKILL.md`. Va siempre: de su «Worktree y rama» sale la base.
 - **`--repo`** se repite, uno por repo que tocó el ticket: la ruta de su worktree si lo usó (lo dice «Worktree y rama»), o la del repo, con la rama del ticket en la copia de trabajo. Cuenta lo commiteado y lo que todavía no, contra la base; un archivo sin trackear no cuenta.
-- **La base** es el merge-base con la rama de `origin/HEAD`, o la que va después de `#`. No es la base sellada de una revisión, que escondería lo que el ticket quitó antes de esa revisión.
+- **La base** es la que va después de `#`, si la hay. Si no, es el merge-base con la base que el ticket declara en «Worktree y rama», `base: <base>` entre backticks, como la anota `/odd-ws:abrir`. Si el ticket no la declara, no existe en ese repo o declara varias que existen, es el merge-base con la rama de `origin/HEAD`, y la salida lo dice en el paréntesis de la base: muéstraselo al usuario, porque esa base puede contar como del ticket commits que no son suyos. No es la base sellada de una revisión, que escondería lo que el ticket quitó antes de esa revisión.
 - **Lo que lista**, por repo:
   - los archivos borrados, sin los renombres: un archivo que se movió no se quitó;
   - las dependencias que estaban en la base de un manifiesto y ya no están: `package.json` (`dependencies` y `devDependencies`), `requirements*.txt`, `pyproject.toml` (`dependencies` y `optional-dependencies` de `[project]`), `go.mod` (sus `require`), `*.csproj` (`PackageReference`), `build.gradle` y `build.gradle.kts` (las declaraciones como `implementation`, `api` o `testImplementation`) y `Cargo.toml` (`[dependencies]` y `[dev-dependencies]`). Cada una sale con la línea que la declaraba en la base. Subir la versión, o pasarla de una sección a otra, no es quitarla. Un manifiesto borrado sale como archivo, sin sus dependencias;
   - un **aviso** por cada manifiesto que no pudo leer (un JSON roto, o un TOML con un Python anterior a la 3.11): ese manifiesto no se revisó, no está limpio.
 - **Un diff vacío** sale en una línea. Si el ticket tocó ese repo y ya se mergeó, el merge-base es su propia punta: vuelve a correrlo con `#<base>`, la de antes del ticket (el padre de su primer commit, o la que anota su bitácora). Si no la sabes, pregúntala; no la adivines.
-- **Sale con 0** si corrió, con ítems o sin ellos, y con 2 por un error de uso o de entorno (un repo o una base que no existen, un repo sin `origin/HEAD` y sin `#<base>`): muestra el mensaje y sigue el cierre sin este paso, diciéndolo.
+- **Sale con 0** si corrió, con ítems o sin ellos, y con 2 por un error de uso o de entorno (un repo, una base o la carpeta del ticket que no existen, un repo sin `origin/HEAD` ni otra base): muestra el mensaje y sigue el cierre sin este paso, diciéndolo.
 - **Es de solo lectura:** no escribe, no stagea ni commitea nada, así que también vale en un repo del equipo.
 
 ## La pregunta

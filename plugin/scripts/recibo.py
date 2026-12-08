@@ -53,7 +53,10 @@ GITLINK = b"160000"
 DE_SUBMODULO_RE = re.compile(rb"^(?:(?:old|new|deleted file|new file) mode 160000|index [0-9a-f]+\.\.[0-9a-f]+ 160000)$", re.M)
 AJENO_AL_BLOQUE_RE = re.compile(rb"^(?:\* |Submodule )", re.M)
 Entra = namedtuple("Entra", "rastreado rastreadas todas solo amend")
-Calculo = namedtuple("Calculo", "entra otra fuera aviso")
+Calculo = namedtuple("Calculo", "entra otra fuera aviso movidos", defaults=(None,))
+Movidos = namedtuple("Movidos", "de a rutas")
+BASE_MOVIDA = "  repo %s: %s ya está así en origin/HEAD (la base se movió de %s a %s); no se rechequea"
+BASE_MOVIDA_VARIOS = "  repo %s: %s ya están así en origin/HEAD (la base se movió de %s a %s); no se rechequean"
 Abierto = namedtuple("Abierto", "ticket orden archivo datos entrada clave")
 TEXTOS_DEL_INDICE = {
     "cabeza": "recibo NO vale para el commit (%s): el indice no es lo revisado",
@@ -1013,6 +1016,46 @@ def _blobs_de(raiz, revision, rels):
     return blobs
 
 
+def base_que_se_movio(raiz, base):
+    try:
+        nueva = resolver_base(raiz)
+    except ErrorEntorno:
+        return None
+    if nueva == base or not _es_ancestro(raiz, base, nueva):
+        return None
+    return nueva
+
+
+def _iguales_desde(raiz, rutas, *revisiones):
+    distintos = _cambiados(raiz, *revisiones) if rutas else set()
+    return {p for p in rutas if p not in distintos}
+
+
+def _distintos_en_el_arbol(raiz, revision, rels):
+    distintos = set()
+    for tanda in _tandas(rels):
+        distintos |= _cambiados(raiz, revision, "--", *tanda)
+    return distintos
+
+
+def _movidos(raiz, base, fuera, iguales_a_la_nueva, padre=None):
+    nueva = base_que_se_movio(raiz, base) if fuera else None
+    if nueva and padre is not None and not _es_ancestro(raiz, nueva, padre):
+        nueva = None
+    iguales = iguales_a_la_nueva(nueva) if nueva else set()
+    rutas = [p for p in fuera if p in iguales]
+    return Movidos(base, nueva, rutas) if rutas else None
+
+
+def _sin_los_movidos(fuera, movidos):
+    return [p for p in fuera if p not in movidos.rutas] if movidos else fuera
+
+
+def linea_de_la_base_movida(ruta, movidos):
+    texto = BASE_MOVIDA if len(movidos.rutas) == 1 else BASE_MOVIDA_VARIOS
+    return texto % (ruta, ", ".join(movidos.rutas), movidos.de[:10], movidos.a[:10])
+
+
 def _lo_que_entra_modelado(entrada, modelo, stageados, sin_stagear, sin_rastrear):
     raiz, base = entrada["ruta"], entrada["base"]
     revisados = set(entrada["archivos"])
@@ -1055,7 +1098,18 @@ def _lo_que_entra_modelado(entrada, modelo, stageados, sin_stagear, sin_rastrear
             fuera.append(p)
         if otra_version and p in revisados:
             otra.append(p)
-    return Calculo(entra, otra, fuera, [])
+
+    def iguales_a_la_nueva(nueva):
+        del_arbol_ahora = [p for p in fuera if del_working_tree(p) and p in sin_stagear]
+        de_head = [p for p in fuera if solo and not del_working_tree(p)]
+        del_indice = [p for p in fuera if p not in del_arbol_ahora and p not in de_head]
+        en_la_nueva = _blobs_de(raiz, nueva, del_arbol_ahora)
+        con_otro_modo = _distintos_en_el_arbol(raiz, nueva, del_arbol_ahora)
+        return ({p for p in del_arbol_ahora if del_arbol[p] is not None and del_arbol[p] == en_la_nueva[p] and p not in con_otro_modo}
+                | _iguales_desde(raiz, de_head, nueva, "HEAD") | _iguales_desde(raiz, del_indice, "--cached", nueva))
+
+    movidos = _movidos(raiz, base, fuera, iguales_a_la_nueva, padre if modelo.amend else None)
+    return Calculo(entra, otra, _sin_los_movidos(fuera, movidos), [], movidos)
 
 
 def lo_que_entra(entrada, modelo=None, limite=None):
@@ -1065,15 +1119,19 @@ def lo_que_entra(entrada, modelo=None, limite=None):
         if modelo is not None:
             return _lo_que_entra_modelado(entrada, modelo, stageados, sin_stagear, sin_rastrear)
         otra = sorted(a for a in revisados if a in stageados and a in sin_stagear)
-        fuera = fuera_de_lo_revisado(entrada["ruta"], entrada["base"], None, entrada["archivos"])
+        raiz, base = entrada["ruta"], entrada["base"]
+        fuera = fuera_de_lo_revisado(raiz, base, None, entrada["archivos"])
+        movidos = _movidos(raiz, base, fuera, lambda nueva: _iguales_desde(raiz, fuera, "--cached", nueva))
+        fuera = _sin_los_movidos(fuera, movidos)
         aviso = sorted(p for p in sin_stagear if p not in revisados and p not in fuera)
-        return Calculo(sorted(stageados), otra, fuera, aviso)
+        return Calculo(sorted(stageados), otra, fuera, aviso, movidos)
 
 
-def _lineas_para_el_commit(archivo, resumen, otras, fueras, textos):
+def _lineas_para_el_commit(archivo, resumen, otras, fueras, textos, movidas=()):
     lineas = [textos["cabeza"] % archivo.replace("\\", "/"), resumen]
     lineas += [textos["otra"] % (ruta, ", ".join(lista)) for ruta, lista in otras]
     lineas += [textos["fuera"] % (ruta, ", ".join(lista)) for ruta, lista in fueras]
+    lineas += list(movidas)
     if otras:
         lineas.append(textos["arreglo_otra"])
     if fueras:
@@ -1097,7 +1155,7 @@ def veredicto(archivo, datos, del_recibo, modelo=None, limite=None, calculados=N
             lineas += ["  repo %s: divergen %s" % (ruta, ", ".join(distintos)) for ruta, distintos in malos]
             lineas.append("revisa la divergencia y escribe un recibo nuevo con --write")
             return False, lineas, []
-        otras, fueras, avisos = [], [], []
+        otras, fueras, avisos, movidas = [], [], [], []
         for indice, entrada in enumerate(datos["repos"]):
             if "sellado" in entrada:
                 continue
@@ -1105,11 +1163,13 @@ def veredicto(archivo, datos, del_recibo, modelo=None, limite=None, calculados=N
             for lista, cosas in ((otras, calculo.otra), (fueras, calculo.fuera), (avisos, calculo.aviso)):
                 if cosas:
                     lista.append((entrada["ruta"], cosas))
+            if calculo.movidos:
+                movidas.append(linea_de_la_base_movida(entrada["ruta"], calculo.movidos))
         if otras or fueras:
             textos = TEXTOS_DEL_INDICE if modelo is None else TEXTOS_DEL_COMMIT
-            return False, _lineas_para_el_commit(archivo, resumen, otras, fueras, textos), avisos
+            return False, _lineas_para_el_commit(archivo, resumen, otras, fueras, textos, movidas), avisos
         lineas = ["recibo vale: %d repo(s), %d archivo(s) (%s)" % (len(datos["repos"]), archivos, archivo.replace("\\", "/")), resumen]
-        return True, lineas, avisos
+        return True, lineas + movidas, avisos
 
 
 def chequear_recibo(ruta, modo=None, recibo=None):
@@ -1168,10 +1228,12 @@ def fuera_de_lo_revisado(raiz, base, head, archivos):
     return sorted(p for p in r.stdout.decode("utf-8", errors="replace").split("\0") if p and p not in revisados)
 
 
-def _informar_sin_sello(archivo, motivo, malos, arreglo):
+def _informar_sin_sello(archivo, motivo, malos, arreglo, movidas=()):
     print("recibo NO se sella (%s): %s" % (archivo.replace("\\", "/"), motivo))
     for ruta, archivos in malos:
         print("  repo %s: %s" % (ruta, ", ".join(archivos)))
+    for linea in movidas:
+        print(linea)
     print(arreglo)
     return 1
 
@@ -1191,12 +1253,20 @@ def sellar_recibo(ruta):
     if sucios:
         return _informar_sin_sello(archivo, "hay archivos revisados sin commitear", sucios,
                                    "commitea primero lo revisado y vuelve a sellar")
-    ajenos = [(e["ruta"], f) for e, head in zip(datos["repos"], heads)
-              for f in [fuera_de_lo_revisado(e["ruta"], e["base"], head, e["archivos"])] if f]
+    ajenos, movidas = [], []
+    for e, head in zip(datos["repos"], heads):
+        raiz, base = e["ruta"], e["base"]
+        fuera = fuera_de_lo_revisado(raiz, base, head, e["archivos"])
+        movidos = _movidos(raiz, base, fuera, lambda nueva: _iguales_desde(raiz, fuera, nueva, head))
+        if movidos:
+            movidas.append(linea_de_la_base_movida(raiz, movidos))
+        fuera = _sin_los_movidos(fuera, movidos)
+        if fuera:
+            ajenos.append((raiz, fuera))
     if ajenos:
         return _informar_sin_sello(archivo, "HEAD trae cambios fuera de lo revisado", ajenos,
                                    "rechequea esos archivos con --write --previo %s, cada uno en --archivo, y sella el recibo del rechequeo"
-                                   % os.path.dirname(os.path.abspath(archivo)).replace("\\", "/"))
+                                   % os.path.dirname(os.path.abspath(archivo)).replace("\\", "/"), movidas)
     pendientes = [(e["ruta"], ["estado pendiente"]) for e in datos["repos"] if e.get("estado") == "pendiente"]
     if pendientes:
         return _informar_sin_sello(archivo, "el recibo esta pendiente", pendientes,
@@ -1206,6 +1276,8 @@ def sellar_recibo(ruta):
         entrada["sellado"] = head
     _guardar(archivo, datos)
     print("recibo sellado: %s (%s en %d repo(s))" % (archivo.replace("\\", "/"), ", ".join(h[:10] for h in heads), len(heads)))
+    for linea in movidas:
+        print(linea)
     return 0
 
 

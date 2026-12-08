@@ -32,7 +32,7 @@
 ## Contexto técnico
 
 - Repos y capas afectados: <…>
-- Worktree y rama: <ruta del worktree y rama, o «árbol principal»>
+- Worktree y rama: <ruta del worktree y rama, o «árbol principal»>, `base: <base>`
 - Dependencias o bloqueos: <…>
 - Paso 0 de diseño: <hermano vigente y consumidor de cada dato nuevo, antes de escribir código>
 

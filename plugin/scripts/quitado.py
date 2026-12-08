@@ -9,6 +9,7 @@ import os
 import re
 
 import recibo
+from odd_ws import capas, entregas
 from triaje import decodificar
 
 SIN_TOMLLIB = "requiere Python 3.11 o más para leer TOML"
@@ -33,6 +34,11 @@ SECCIONES_DE_CARGO = ("dependencies", "dev-dependencies")
 VACIO = ("el diff desde la base está vacío: si el ticket ya se mergeó, el merge-base es su propia punta; "
          "pasa la base de antes del ticket con --repo RUTA#BASE")
 VACIO_EXPLICITA = "el diff desde la base explícita está vacío"
+PREFIJO_DE_LA_BASE = "base:"
+SIN_BASE_DECLARADA = "el ticket no declara su base (`base: <base>` en «Worktree y rama»)"
+BASE_QUE_NO_EXISTE = "la base que declara el ticket (%s) no existe en este repo"
+VARIAS_BASES = "el ticket declara varias bases que existen en este repo (%s): pasa la de este repo con --repo RUTA#BASE"
+SIN_MERGE_BASE = "no hay merge-base entre %s, la base que declara el ticket, y HEAD"
 
 
 class ErrorEntorno(Exception):
@@ -306,9 +312,56 @@ def dependencias_quitadas(top, base, antes, ahora, lector):
             for clave, (nombre, linea) in previas.items() if clave not in actuales]
 
 
-def quitado_del_repo(ruta, base_arg):
+def bases_del_ticket(carpeta):
+    if not os.path.isdir(carpeta):
+        raise recibo.ErrorUso("la carpeta del ticket no existe: %s" % carpeta)
+    try:
+        with open(os.path.join(carpeta, capas.INDICE), encoding="utf-8-sig", errors="replace") as archivo:
+            texto = archivo.read()
+    except OSError as exc:
+        raise recibo.ErrorUso("no se pudo leer el %s del ticket %s (%s)" % (capas.INDICE, carpeta, exc.strerror or exc))
+    bases = []
+    for fragmento in entregas.fragmentos(texto):
+        if fragmento.casefold().startswith(PREFIJO_DE_LA_BASE):
+            base = fragmento[len(PREFIJO_DE_LA_BASE):].strip()
+            if base and base not in bases:
+                bases.append(base)
+    return bases
+
+
+def _base_del_ticket(top, declaradas):
+    if not declaradas:
+        return None, None, SIN_BASE_DECLARADA
+    existentes = {}
+    for declarada in declaradas:
+        r = recibo.git(top, "rev-parse", "--verify", "--quiet", declarada + "^{commit}") if not declarada.startswith("-") else None
+        if r is not None and r.returncode == 0:
+            existentes.setdefault(recibo._texto(r), declarada)
+    if not existentes:
+        return None, None, BASE_QUE_NO_EXISTE % ", ".join(declaradas)
+    if len(existentes) > 1:
+        return None, None, VARIAS_BASES % ", ".join(existentes.values())
+    commit, declarada = next(iter(existentes.items()))
+    r = recibo.git(top, "merge-base", commit, "HEAD")
+    if r.returncode != 0:
+        return None, None, SIN_MERGE_BASE % declarada
+    return recibo._texto(r), declarada, None
+
+
+def quitado_del_repo(ruta, base_arg, declaradas=None):
     top = recibo.raiz_del_repo(ruta)
-    base, origen, _ = recibo.elegir_base(top, base_arg, None)
+    base = del_ticket = motivo = None
+    if base_arg is None and declaradas is not None:
+        base, del_ticket, motivo = _base_del_ticket(top, declaradas)
+    if del_ticket is None:
+        try:
+            base, origen, _ = recibo.elegir_base(top, base_arg, None)
+        except recibo.ErrorEntorno as exc:
+            if motivo is None:
+                raise
+            raise recibo.ErrorEntorno("%s; la base del ticket tampoco sirve: %s" % (exc, motivo))
+    else:
+        origen = "ticket"
     entradas = cambios(top, base)
     vacio = not any(cambia_de_verdad(top, base, estado, ahora) for estado, _, ahora in entradas)
     archivos, dependencias, avisos = [], [], []
@@ -324,14 +377,25 @@ def quitado_del_repo(ruta, base_arg):
         except NoSePuedeLeer as exc:
             avisos.append("%s: no se pudo leer (%s)" % (ahora, exc))
     dependencias.sort(key=lambda d: (d["manifiesto"], d["nombre"].lower()))
-    return {"ruta": top, "base": base, "base_origen": origen, "vacio": vacio, "archivos": sorted(archivos),
-            "dependencias": dependencias, "avisos": avisos}
+    salida = {"ruta": top, "base": base, "base_origen": origen}
+    if declaradas is not None:
+        salida.update(base_ticket=del_ticket, base_motivo=motivo)
+    salida.update(vacio=vacio, archivos=sorted(archivos), dependencias=dependencias, avisos=avisos)
+    return salida
+
+
+def _origen(r):
+    if r["base_origen"] == "explicita":
+        return "explícita"
+    if r["base_origen"] == "ticket":
+        return "merge-base con %s, la base del ticket" % r["base_ticket"]
+    return "merge-base con origin/HEAD" + ("; %s" % r["base_motivo"] if r.get("base_motivo") else "")
 
 
 def formatear(repos):
     salida = ["quitado: lo que el diff de cada repo quitó desde su base"]
     for r in repos:
-        origen = "explícita" if r["base_origen"] == "explicita" else "merge-base con origin/HEAD"
+        origen = _origen(r)
         if r["vacio"]:
             resumen = VACIO_EXPLICITA if r["base_origen"] == "explicita" else VACIO
         elif r["archivos"] or r["dependencias"]:
@@ -350,7 +414,11 @@ def construir_parser():
     p = argparse.ArgumentParser(prog="quitado.py",
                                 description="Lista lo que el diff del ticket quitó: archivos borrados y dependencias que salieron de un manifiesto.")
     p.add_argument("--repo", action="append", default=[], metavar="RUTA[#BASE]",
-                   help="repo o worktree del ticket; base por defecto: el merge-base con la rama de origin/HEAD")
+                   help="repo o worktree del ticket; base por defecto: el merge-base con la base que declara el --ticket, "
+                        "o con la rama de origin/HEAD")
+    p.add_argument("--ticket", metavar="CARPETA",
+                   help="carpeta del ticket: un --repo sin #BASE parte del merge-base con la base que declara su «Worktree y rama» "
+                        "(`base: <base>`); si no la declara, del merge-base con origin/HEAD, y la salida lo dice")
     p.add_argument("--json", action="store_true")
     return p
 
@@ -361,7 +429,8 @@ def main(argv=None):
         print("quitado: falta --repo", file=sys.stderr)
         return 2
     try:
-        repos = [quitado_del_repo(*recibo._partir_repo(t)) for t in args.repo]
+        declaradas = bases_del_ticket(args.ticket) if args.ticket is not None else None
+        repos = [quitado_del_repo(*recibo._partir_repo(t), declaradas) for t in args.repo]
     except (ErrorEntorno, recibo.ErrorUso, recibo.ErrorEntorno) as exc:
         print("quitado: %s" % exc, file=sys.stderr)
         return 2

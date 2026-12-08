@@ -43,7 +43,7 @@ Por cada decisión, gotcha, hallazgo y candidato del ticket, decide a dónde va:
 
 **Cada aprendizaje se clasifica además como de dominio o de motor.** De dominio es lo del proyecto; **de motor**, lo que habla del propio plugin `odd-ws` (un script, una skill o la plantilla), que no se gradúa a ningún destino de la instancia: se anota en la última entrada de la bitácora como `→ motor: <hallazgo>`, sin buzón, y queda para quien mantiene el plugin.
 
-**Lo que el ticket quitó** puede volver sin que nadie lo decida: corre `python3 "<S>/quitado.py" --repo <ruta>` con cada repo del ticket (o su worktree). Sin nada quitado, sigue sin decirlo. Con algo, un diff vacío o un error, lee `references/quitado.md`: por cada ítem preguntas si puede volver, y lo que no, va a la propuesta como una fila `chequeo`.
+**Lo que el ticket quitó** puede volver sin que nadie lo decida: corre `python3 "<S>/quitado.py" --ticket <ticket> --repo <ruta>` con cada repo del ticket (o su worktree). Sin nada quitado, sigue sin decirlo. Con algo, un diff vacío o un error, lee `references/quitado.md`: por cada ítem preguntas si puede volver, y lo que no, va a la propuesta como una fila `chequeo`.
 
 Los ítems de la **sección «Candidatos a graduar»** ya vienen marcados como generales y con su destino: promuévelos ahí o descártalos con razón. Al graduar, la sección **queda vacía**, para que la apertura de un ticket hermano no vuelva a ver lo ya promovido.
 

@@ -109,7 +109,7 @@ La ruta de `<repo>` sale de `workspace.local.json` (`repos.<repo>.path`). Propó
 
 **Si la raíz tiene un `.code-workspace`** (el usuario trabaja desde VS Code), suma el worktree como carpeta, después de la raíz, con Edit y sin tocar el resto, y avisa que VS Code lo toma al recargar la ventana. Así la sesión de la raíz puede editarlo sin pedir permiso.
 
-La respuesta va a «Contexto técnico», en `Worktree y rama:`: la ruta y la rama, o «árbol principal» y la rama.
+La respuesta va a «Contexto técnico», en `Worktree y rama:`: la ruta y la rama, o «árbol principal» y la rama, y la `<base>` entre backticks con su prefijo, `base: <base>` (por ejemplo, `base: origin/main`). `/odd-ws:cerrar` la lee con `quitado.py --ticket`, para no contar como del ticket los commits de su base. Con varios repos, una línea por repo, cada una con su base.
 
 ## 7. El Paso 0 de diseño
 

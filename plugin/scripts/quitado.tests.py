@@ -556,6 +556,116 @@ def test_la_forma_del_json():
         assert segundo["vacio"] is True and segundo["archivos"] == segundo["dependencias"] == segundo["avisos"] == [], segundo
 
 
+# ---------------------------------------------------------------- la base que declara el ticket
+
+PLANTILLA_DEL_TICKET = AQUI.parent / "plantillas" / "ticket.md"
+SKILL_ABRIR = AQUI.parent / "skills" / "abrir" / "SKILL.md"
+CLAVES_CON_TICKET = CLAVES_DEL_REPO | {"base_ticket", "base_motivo"}
+
+
+def repo_sobre_otra_rama(raiz):
+    repo, base = repo_con_base(raiz, {"a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n"})
+    git(raiz, repo, "checkout", "-q", "-b", "integracion")
+    integracion = commitear(raiz, repo, borrar=["c.txt"], mensaje="otro ticket")
+    git(raiz, repo, "checkout", "-q", "-B", "ticket", "integracion")
+    commitear(raiz, repo, borrar=["b.txt"], mensaje="el ticket")
+    return repo, base, integracion
+
+
+def ticket_con(raiz, worktree_y_rama, nombre="T-9-quita"):
+    carpeta = raiz / nombre
+    carpeta.mkdir()
+    (carpeta / "CLAUDE.md").write_text("# T-9\n\n## Contexto técnico\n\n- Repos y capas afectados: app\n- **Worktree y rama:** %s\n"
+                                       "- Dependencias o bloqueos: `base: no-cuenta` es de otro campo\n" % worktree_y_rama,
+                                       encoding="utf-8")
+    return carpeta
+
+
+def test_p13_con_ticket_la_base_es_el_merge_base_con_la_que_declara_su_worktree_y_rama():
+    with temporal() as raiz:
+        repo, base, integracion = repo_sobre_otra_rama(raiz)
+        ticket = ticket_con(raiz, "`%s`, rama `ticket`, `base: integracion`" % repo.as_posix())
+        r = unico(json_de(raiz, "--ticket", str(ticket), "--repo", str(repo)))
+        assert list(r) == ["ruta", "base", "base_origen", "base_ticket", "base_motivo", "vacio", "archivos", "dependencias", "avisos"], r
+        assert (r["base"], r["base_origen"], r["base_ticket"], r["base_motivo"]) == (integracion, "ticket", "integracion", None), r
+        assert r["archivos"] == ["b.txt"] and r["vacio"] is False, "c.txt lo quitó otro ticket, antes de la base: %s" % r
+        codigo, salida, error = correr(raiz, "--ticket", str(ticket), "--repo", str(repo))
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert salida == ("quitado: lo que el diff de cada repo quitó desde su base\nrepo %s (base %s, merge-base con integracion, "
+                          "la base del ticket): 1 archivo(s) y 0 dependencia(s) quitados\n  archivo b.txt\n" % (repo.as_posix(), integracion[:10])), salida
+        git(raiz, repo, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        assert unico(json_de(raiz, "--ticket", str(ticket), "--repo", str(repo)))["base"] == integracion, "la base del ticket no pide origin/HEAD"
+
+
+def test_p13_sin_ticket_quitado_sale_como_antes():
+    with temporal() as raiz:
+        repo, base, _ = repo_sobre_otra_rama(raiz)
+        r = unico(json_de(raiz, "--repo", str(repo)))
+        assert set(r) == CLAVES_DEL_REPO and r["base"] == base and r["base_origen"] == "merge-base", r
+        assert r["archivos"] == ["b.txt", "c.txt"], r
+        codigo, salida, error = correr(raiz, "--repo", str(repo))
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert salida == ("quitado: lo que el diff de cada repo quitó desde su base\nrepo %s (base %s, merge-base con origin/HEAD): "
+                          "2 archivo(s) y 0 dependencia(s) quitados\n  archivo b.txt\n  archivo c.txt\n" % (repo.as_posix(), base[:10])), salida
+
+
+def test_p13_sin_una_base_del_ticket_que_sirva_cae_en_origin_head_y_lo_dice():
+    casos = [("`{repo}`, rama `ticket`", M.SIN_BASE_DECLARADA),
+             ("`{repo}`, rama `ticket`, `base: no-existe`", M.BASE_QUE_NO_EXISTE % "no-existe"),
+             ("`{repo}`, rama `ticket`, `base: integracion` y `base: main`", M.VARIAS_BASES % "integracion, main"),
+             ("`{repo}`, rama `ticket`, `base: --output=x`", M.BASE_QUE_NO_EXISTE % "--output=x")]
+    with temporal() as raiz:
+        repo, base, _ = repo_sobre_otra_rama(raiz)
+        for i, (linea, motivo) in enumerate(casos):
+            ticket = ticket_con(raiz, linea.format(repo=repo.as_posix()), nombre="T-%d-quita" % i)
+            r = unico(json_de(raiz, "--ticket", str(ticket), "--repo", str(repo)))
+            assert set(r) == CLAVES_CON_TICKET and r["archivos"] == ["b.txt", "c.txt"], (linea, r)
+            assert (r["base"], r["base_origen"], r["base_ticket"], r["base_motivo"]) == (base, "merge-base", None, motivo), (linea, r)
+            codigo, salida, error = correr(raiz, "--ticket", str(ticket), "--repo", str(repo))
+            assert (codigo, error) == (0, "") and "repo %s (base %s, merge-base con origin/HEAD; %s): 2 archivo(s)" % (
+                repo.as_posix(), base[:10], motivo) in salida, (linea, salida, error)
+        assert not (repo / "x").exists()
+
+
+def test_p13_la_base_explicita_gana_a_la_del_ticket_y_un_ticket_que_no_existe_sale_con_dos():
+    with temporal() as raiz:
+        repo, base, _ = repo_sobre_otra_rama(raiz)
+        ticket = ticket_con(raiz, "`%s`, `base: integracion`" % repo.as_posix())
+        r = unico(json_de(raiz, "--ticket", str(ticket), "--repo", "%s#%s" % (repo, base[:12])))
+        assert (r["base"], r["base_origen"], r["base_ticket"], r["base_motivo"]) == (base, "explicita", None, None), r
+        for carpeta, texto in ((raiz / "no-existe", "la carpeta del ticket no existe"), (raiz, "no se pudo leer el CLAUDE.md del ticket")):
+            codigo, salida, error = correr(raiz, "--ticket", str(carpeta), "--repo", str(repo))
+            assert codigo == 2 and salida == "" and texto in error, (carpeta, codigo, salida, error)
+
+
+def test_p13_sin_origin_head_y_sin_una_base_del_ticket_que_sirva_sale_con_dos_y_dice_las_dos_cosas():
+    with temporal() as raiz:
+        repo, _, _ = repo_sobre_otra_rama(raiz)
+        git(raiz, repo, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        _, _, sin_ticket = correr(raiz, "--repo", str(repo))
+        for i, (linea, motivo) in enumerate((("`%s`, rama `ticket`" % repo.as_posix(), M.SIN_BASE_DECLARADA),
+                                             ("`%s`, `base: no-existe`" % repo.as_posix(), M.BASE_QUE_NO_EXISTE % "no-existe"))):
+            ticket = ticket_con(raiz, linea, nombre="T-%d-sin-origin" % i)
+            codigo, salida, error = correr(raiz, "--ticket", str(ticket), "--repo", str(repo))
+            assert (codigo, salida) == (2, ""), (linea, codigo, salida, error)
+            assert error == sin_ticket.rstrip("\n") + "; la base del ticket tampoco sirve: %s\n" % motivo, (linea, error, sin_ticket)
+
+
+def test_p13_la_plantilla_y_abrir_anotan_la_base_como_la_lee_quitado_y_entregas_no_la_toma_por_una_rama():
+    from odd_ws import entregas
+
+    plantilla = PLANTILLA_DEL_TICKET.read_text(encoding="utf-8")
+    declaradas = [f for f in entregas.fragmentos(plantilla) if f.startswith(M.PREFIJO_DE_LA_BASE)]
+    assert len(declaradas) == 1, entregas.fragmentos(plantilla)
+    abrir = SKILL_ABRIR.read_text(encoding="utf-8").split("## 6. El worktree")[1].split("## 7.")[0]
+    assert "`base: <base>`" in abrir and "quitado.py --ticket" in abrir, abrir
+    with temporal() as raiz:
+        repo, _, _ = repo_sobre_otra_rama(raiz)
+        revisor = entregas._Revisor({"repos": {"app": {"path": str(repo)}}, "raiz": str(raiz)}, __import__("time").monotonic() + 60)
+        assert [e.rama for e in revisor.entregas(["integracion"])] == ["integracion"], "control positivo: una rama sola sí cuenta"
+        assert revisor.entregas(["base: integracion"]) == [], "la base del ticket no es una entrega del ticket"
+
+
 # ---------------------------------------------------------------- los errores y el entorno
 
 def test_un_repo_malo_sale_con_dos():
@@ -633,8 +743,18 @@ def test_cerrar_lo_corre_con_opciones_que_el_parser_acepta():
     assert "references/quitado.md" in nucleo and comandos_de_quitado(nucleo), "el núcleo de cerrar no corre quitado.py ni abre su reference"
     texto = nucleo + "\n" + referencia
     assert problemas_de_los_comandos(texto) == [], problemas_de_los_comandos(texto)
-    mutado = texto.replace('quitado.py" --repo', 'quitado.py" --repos', 1)
-    assert mutado != texto and problemas_de_los_comandos(mutado), "control positivo: una opción que no existe se detecta"
+    for nombre, parte in (("SKILL.md", nucleo), ("references/quitado.md", referencia)):
+        for buena, mala in (('quitado.py" --ticket <ticket> --repo <ruta>', 'quitado.py" --tickets <ticket> --repo <ruta>'),
+                            ('quitado.py" --ticket <ticket> --repo <ruta>', 'quitado.py" --ticket <ticket> --repos <ruta>')):
+            mutado = parte.replace(buena, mala, 1)
+            assert mutado != parte, ("control positivo sin la forma que muta", nombre, buena)
+            assert problemas_de_los_comandos(mutado), ("control positivo: una opción que no existe se detecta", nombre, mala)
+
+
+def test_p13_cerrar_corre_quitado_con_el_ticket_en_el_nucleo_y_en_la_referencia():
+    for archivo in (SKILL_CERRAR, REFERENCIA):
+        comandos = comandos_de_quitado(archivo.read_text(encoding="utf-8"))
+        assert comandos and all(argv[:2] == ["--ticket", "x"] for argv in comandos), (archivo.name, comandos)
 
 
 def main():
