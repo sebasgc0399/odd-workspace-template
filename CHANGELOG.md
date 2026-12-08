@@ -2,6 +2,31 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.36.0
+
+**Un writer ya no queda trabado por un chequeo que no puede arreglar, la revisión rápida se ofrece cuando lo único que la subió a completa son límites del instrumento, y el recibo deja de pedir que revises lo que trajo un fast-forward de otro ticket.**
+
+### Lo que cambia para ti
+
+- **Un writer frenado por un renombre sabe qué hacer.** Si el chequeo que lo frena se arregla renombrando o moviendo un archivo, algo que su guard no le deja hacer, el mensaje se lo dice: no reintenta, cierra `partial` y nombra el renombre (de → a), para que lo hagas tú o el orquestador. Antes volvía a chocar con el mismo bloqueo en cada edición.
+- **La revisión rápida se ofrece cuando corresponde.** Si `/odd-ws:revisar` propone una revisión completa solo por límites del instrumento (una señal que no se puede medir en ese lenguaje, o un archivo sin capa), el triaje lo calcula y te ofrece bajarla a rápida junto con la pregunta de si el cambio va a un líder. Antes la oferta dependía de que el agente hiciera esa pregunta, y en uso real no la hizo: cada cambio en una capa sin conteo de consumidores costó una revisión completa.
+- **Un fast-forward ya no ensucia el recibo.** Si tu rama se pone al día con la base y el recibo es de antes, los archivos que ya están igual en la base nueva no cuentan como «fuera de lo revisado»: la salida los nombra con «ya está así en origin/HEAD (la base se movió…)» y no te pide rechequearlos. Un archivo que cambiaste tú sigue contando, aunque la base también lo haya cambiado; y un `--amend` sobre el commit de la base sigue preguntando.
+- **`quitado.py` parte de la base del ticket.** `/odd-ws:abrir` anota la base en «Worktree y rama» (`` `base: <ref>` ``), y el cierre corre `quitado.py --ticket`, así que ya no lista como quitado lo que hicieron otros commits de la base. Sin base anotada, usa la de `origin/HEAD` y lo dice.
+- **El scratch del writer se puede borrar.** Su plantilla le dice dónde ponerlo: bajo la carpeta `claude` del temp del sistema, donde el guard deja borrarlo. Antes lo dejaba en `%TEMP%` y te tocaba borrarlo a mano.
+- **Menos ruido al editar archivos nuevos.** El porqué de después de editar ya no dice «sin historia» en cada archivo que todavía no está en `HEAD`.
+- **El triaje no se cae en una máquina cargada.** Las búsquedas de git que hace a través del hook usan su propio plazo, 120 s, y no los 5 s del hook.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión cambia las plantillas de los writers (`writer.md` v5, `writer-generico.md` v4) y la del ticket: `/odd-ws:doctor` te dice que tu `writer-<capa>` y tu `writer-sin-capa` quedaron viejos, y su arreglo los regenera.
+
+### Detalle técnico
+
+- **El renombre (S1, I149).** `writer_guard` sigue bloqueando `git mv` y `mv` al writer: no tiene una superficie por writer contra la cual medir un renombre, y `git mv` no sirve con un archivo sin trackear, que fue el caso real. `verificar_capa._salida` suma `RENOMBRE_DEL_WRITER` al final de un bloqueo cuando el agente es un writer, y `writer_stop._razon` lo repite.
+- **La bajada (S2, I151).** Clave `bajada` en `triaje.json` (`rapido` o `null`, después de `sin_capa`) y la línea `bajada:` en la salida; la compuerta sigue en `recibo.py` (`--va-a-lider no`).
+- **La base que se movió (S3, P12).** `recibo.base_que_se_movio` toma el merge-base con `origin/HEAD` cuando la base del recibo es su ancestro, y saca de «fuera» lo que ya está igual que esa base: en `--check` y la compuerta compara el índice o el worktree (blob y `git diff`, que ve el modo), en `--sellar` compara `HEAD`. Bajo `--amend` vale solo si esa base es ancestro del padre. Sin `origin/HEAD` o sin esa ascendencia, sale como antes.
+- **La base del ticket (S4, P13).** `quitado.py --ticket <carpeta>` lee el fragmento `base: <ref>` de «Worktree y rama» con `entregas.fragmentos`; el prefijo hace que `entregas` y `auditar_ramas` no lo tomen por una rama de entrega.
+- **El plazo del triaje (S7).** `_con_el_plazo_del_triaje` pone 120 s en `verificar_capa.TIMEOUT_GIT` solo durante sus llamadas y lo devuelve al salir.
+- **Lo verificado.** Un verificador independiente revisó la compuerta del commit con repos de verdad: encontró dos bloqueos (un `--amend` sobre el commit de la base y un cambio de modo en el worktree) y el rechequeo los dio por cerrados.
+- **Seguimientos:** ver [writers-y-revision](odd/tasks/writers-y-revision.md): el arreglo del fast-forward no cubre una base sellada ni una rama sobre otra que no es la de `origin/HEAD`, y un archivo con el stat viejo en el índice queda fuera aunque su contenido sea igual (el lado seguro).
+
 ## 0.35.0
 
 **odd-ws dice lo que hace: el primer toque nombra las reglas que carga y los chequeos de la capa, la calibración ya no anuncia un bloqueo que el hook no va a hacer, `--legado` deja de frenarse por archivos que ninguna regla calibra, y se corrigió una docena de textos que llevaban a error.**
