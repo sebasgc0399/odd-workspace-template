@@ -19,11 +19,9 @@ LARGO_DEL_PORQUE = 200
 LARGO_DEL_HASH = 7
 SIN_COMMIT = "0" * 40
 NO_SE_PUDO = "no se pudo chequear el porqué de estas líneas"
-SIN_HISTORIA = "sin historia"
 ENCABEZADO = ("porqué de lo que reemplazaste en %s (git blame en HEAD, de lo más nuevo a lo más viejo; si un porqué choca con "
               "tu cambio, reconsidéralo):")
 FALLA = "porqué de lo que reemplazaste en %s: " + NO_SE_PUDO + " (%s)."
-SIN_HISTORIA_EN = "porqué de lo que reemplazaste en %s: " + SIN_HISTORIA + " (no está en HEAD), así que git no tiene un porqué que mostrar."
 PAUSA = ("porqué antes de editar: esta edición de %s toca una desviación conocida, código que parece un error y es a propósito "
          "(%s):")
 DESVIACION = "- %s, anotada el %s, hoy en las líneas %d-%d (%s): %s. Porqué: %s"
@@ -295,7 +293,7 @@ def _porque(arbol, rel, fragmentos, limite, en_disco):
             return None
         existe = _git(arbol, limite, "rev-parse", "-q", "--verify", "HEAD:" + rel)
         if existe.returncode == 1:
-            return SIN_HISTORIA_EN % rel if any(fragmento is not None for fragmento in fragmentos) else None
+            return None
         raise FallaDeGit("git no pudo leer HEAD:%s" % rel)
     en_head = decodificar(r.stdout)
     rangos = con_tope(unir([rango for fragmento in fragmentos for rango in rangos_del_texto(en_head, fragmento)]))

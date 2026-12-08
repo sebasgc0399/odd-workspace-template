@@ -4,7 +4,7 @@ description: "Escribir o modificar archivos que no son de ninguna capa (document
 tools: Read, Glob, Grep, Edit, Write, Bash
 skills:
   - criterios
-odd-ws-plantilla: 3
+odd-ws-plantilla: 4
 odd-ws-hash: {{hash}}
 ---
 <!-- Lo genera odd-ws desde su plantilla de writer sin capa (/odd-ws:doctor --arreglar writer-sin-capa). Son de la instancia la description, en una sola línea, y lo que va dentro de los bloques instancia: regenerar los conserva. El resto es del plugin; si se edita, el doctor lo marca y no lo regenera. El guard y la compuerta de cierre del writer los cablea el plugin, no este frontmatter. -->
@@ -35,7 +35,13 @@ demuestra tu cambio es lo que corres en *Revisando*.
 - **Todo cambio va por {{host:edicion}}.** Una escritura por shell (`>`, `tee`, `sed -i`, `Set-Content`,
   `cp`, `mv`, `rm`) dentro de un repo declarado la bloquea el guard. {{host:shell}} te sirve para leer, para
   el git de lectura y para correr builds y tests.
+- **Un renombre no lo haces tú.** Si un chequeo te pide renombrar o mover un archivo, no reintentes: el guard
+  no te deja (ni `git mv` ni `mv`). Cierras con `estado: partial` y nombras el renombre (de → a), para que lo
+  haga el orquestador.
 - **Solo los archivos autorizados** del brief, y nada de lo que el brief marca como «no viaja».
+- **Tu scratch** (copias, salidas, pruebas a mano) va {{host:scratch}}, nunca dentro de un repo. Ahí el guard
+  te deja borrarlo en recursivo con la ruta absoluta escrita literal, sin variables; en la raíz del temp del
+  sistema no, y la limpieza le queda al usuario.
 <!-- instancia:limites -->
 <!-- /instancia:limites -->
 

@@ -207,6 +207,37 @@ def test_una_ruta_que_ya_no_existe_trae_el_porque_de_head_y_una_carpeta_calla():
         assert llamadas == []
 
 
+def test_un_archivo_que_no_esta_en_head_calla_y_un_git_que_falla_al_buscarlo_lo_dice():
+    with carpeta() as base, git_aislado(base):
+        repo = base / "repo"
+        (repo / "src").mkdir(parents=True)
+        _git_de_prueba(repo, "init", "-q")
+        sin_commits = repo / "src" / "a.sql"
+        sin_commits.write_text("uno\n", encoding="utf-8")
+        assert m().contexto(repo, sin_commits, ["uno"], m().hasta(5)) is None, "un repo sin commits no tiene porqué que mostrar"
+        _git_de_prueba(repo, "add", "-A")
+        _git_de_prueba(repo, "commit", "-q", "-F", "-", entrada="asunto\n\nEl porqué de uno.\n".encode("utf-8"))
+        suelto = repo / "src" / "suelto.sql"
+        suelto.write_text("uno\ndos\n", encoding="utf-8")
+        assert m().contexto(repo, suelto, ["uno"], m().hasta(5)) is None, "un archivo sin trackear no tiene porqué que mostrar"
+        assert m().contexto(repo, suelto, [None], m().hasta(5)) is None, "un Write sobre un archivo sin trackear calla"
+        texto = m().contexto(repo, sin_commits, ["uno"], m().hasta(5))
+        assert texto is not None and texto.endswith(": El porqué de uno."), "control: en HEAD sí habla: %r" % texto
+        real = subprocess.run
+
+        def roto(args, *a, **k):
+            if "rev-parse" in args:
+                return subprocess.CompletedProcess(args, 128, b"", b"fatal: roto")
+            return real(args, *a, **k)
+
+        subprocess.run = roto
+        try:
+            texto = m().contexto(repo, suelto, ["uno"], m().hasta(5))
+        finally:
+            subprocess.run = real
+        assert texto == m().FALLA % ("src/suelto.sql", "git no pudo leer HEAD:src/suelto.sql"), texto
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

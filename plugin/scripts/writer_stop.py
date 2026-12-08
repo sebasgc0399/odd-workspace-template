@@ -252,6 +252,7 @@ def _razon(bloqueos, errores, numstat):
     if bloqueos:
         partes.append("Chequeos de capa en bloqueo (corrígelos con Edit o Write; es tu única corrección):")
         partes += ["- " + b["texto"] for b in bloqueos]
+        partes.append(_verificar_capa().RENOMBRE_DEL_WRITER)
     if errores:
         partes.append("Formato del cierre:")
         partes += ["- " + e for e in errores]

@@ -474,6 +474,30 @@ def test_bloquea_una_vez_con_todo_junto_y_las_lineas_reales():
         assert [(n["relativa"], n["agregadas"], n["quitadas"]) for n in est["numstat"]] == [("Core/A/B.cs", 2, 1)], est["numstat"]
 
 
+RENOMBRE_DEL_WRITER = ("Si el arreglo es renombrar o mover un archivo, no reintentes: el guard de los writers no te deja (ni `git mv` "
+                       "ni `mv`). Cierra con `estado: partial` y nombra el renombre (de → a), para que lo haga el orquestador.")
+
+
+def test_con_bloqueos_la_razon_dice_que_un_renombre_no_se_reintenta_y_sin_bloqueos_no():
+    with temporal() as base:
+        repo, archivo, inst = escenario(base)
+        t = transcript(base, [("Edit", {"file_path": str(archivo)})])
+        c, o, e = correr(evento(t, resultado("ok", arbol="sin cambios", verificacion="- python -m unittest")), inst)
+        razon = bloqueo(o)
+        assert c == 0 and e == b"" and razon is not None, (c, o, e)
+        lineas = razon.split("\n")
+        i = lineas.index("Chequeos de capa en bloqueo (corrígelos con Edit o Write; es tu única corrección):")
+        assert lineas[i + 1].startswith("- [T-02") and "Core/A/B.cs" in lineas[i + 1], lineas
+        assert lineas[i + 2] == RENOMBRE_DEL_WRITER and razon.count("renombr") == 2, lineas
+        assert lineas[i + 3] == "Formato del cierre:", lineas
+    with temporal() as base:
+        inst = instancia(base)
+        t = transcript(base, [("Read", {"file_path": "C:/x/a.cs"})])
+        razon = bloqueo(correr(evento(t, "Listo."), inst)[1])
+        assert razon is not None and razon.startswith("writer-stop: todavía no puedes cerrar."), razon
+        assert "Chequeos de capa en bloqueo" not in razon and "renombr" not in razon, razon
+
+
 STUB_POR_REGLA = '''import types
 
 

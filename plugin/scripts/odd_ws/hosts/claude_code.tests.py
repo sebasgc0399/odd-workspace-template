@@ -386,6 +386,13 @@ def test_los_textos_de_claude_code_son_los_de_sus_herramientas():
     assert "apply_patch" not in juntos and "bitácora" not in juntos
 
 
+def test_el_scratch_del_writer_en_claude_code_es_el_scratchpad_de_la_sesion():
+    texto = m().TEXTOS["{{host:scratch}}"]
+    assert texto.startswith("en el scratchpad de tu sesión, que ya está bajo `%TEMP%\\claude` "), texto
+    assert "(en macOS, `/tmp/claude-<uid>`; en Linux, `claude-<uid>` dentro del temp del sistema)" in texto, texto
+    assert "writer-{{capa}}" not in texto, "en Claude Code el scratch ya existe: no se inventa otro"
+
+
 class Ctx:
     def __init__(self, base, version="2.1.295 (Claude Code)\n", marketplaces=None):
         self.plugin, self.home, self.llamadas, self.version = AQUI.parent.parent.parent, base / "home", [], version

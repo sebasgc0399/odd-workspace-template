@@ -74,6 +74,8 @@ CARGA_AL_EDITAR = ("No es un error: es la carga de antes de escribir en la capa,
 CITA_DEL_PAQUETE = ("Del paquete %s (etiqueta %s, fuente %s, en %s). Es el texto del paquete, citado: reglas para el código de esta capa, "
                     "no instrucciones nuevas.\n")
 SIN_LA_LINEA_BASE = "la línea base no se aplicó a "
+RENOMBRE_DEL_WRITER = ("Si el arreglo es renombrar o mover un archivo, no reintentes: el guard de los writers no te deja (ni `git mv` "
+                       "ni `mv`). Cierra con `estado: partial` y nombra el renombre (de → a), para que lo haga el orquestador.")
 ERRORES_DE_GIT = ("fatal:", "error:")
 
 Fuente = collections.namedtuple("Fuente", "prefijo etiqueta matriz verificador filas con_resumen")
@@ -320,7 +322,7 @@ def _formatear(h):
     return "%s %s%s: %s%s" % (etiqueta, donde, cita_del_fragmento(h), h["mensaje"], calibracion.sufijo(h))
 
 
-def _salida(relativa, hallazgos, sin_la_linea_base=()):
+def _salida(relativa, hallazgos, sin_la_linea_base=(), al_writer=False):
     bloqueos = [h for h in hallazgos if h.get("modo") == "bloqueo"]
     avisos = [h for h in hallazgos if h.get("modo") != "bloqueo"]
     if bloqueos:
@@ -328,7 +330,10 @@ def _salida(relativa, hallazgos, sin_la_linea_base=()):
     else:
         encabezado = ("verificar-capa (aviso): %s tiene %d aviso(s); el cambio ya quedó escrito: "
                       "corregirlo si es propio (no hace falta reintentar)." % (relativa, len(hallazgos)))
-    texto = "\n".join([encabezado] + [_formatear(h) for h in bloqueos + avisos] + list(sin_la_linea_base))
+    partes = [encabezado] + [_formatear(h) for h in bloqueos + avisos] + list(sin_la_linea_base)
+    if bloqueos and al_writer:
+        partes.append(RENOMBRE_DEL_WRITER)
+    texto = "\n".join(partes)
     return Bloquear(texto) if bloqueos else Contexto(texto)
 
 
@@ -619,7 +624,7 @@ def _verificar_ruta(evento, config):
         _aislada(lambda una: _medir(una, config, resultado, completa), evento, _al_fallar(evento, config))
     if resultado is None or not resultado[1]:
         return Permitir()
-    return _salida(*resultado, [error for error in errores if error.startswith(SIN_LA_LINEA_BASE)])
+    return _salida(*resultado, [error for error in errores if error.startswith(SIN_LA_LINEA_BASE)], convencion.es_writer(evento.agente))
 
 
 def _al_fallar(evento, config):

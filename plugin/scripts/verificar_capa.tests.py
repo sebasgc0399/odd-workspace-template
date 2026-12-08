@@ -477,6 +477,38 @@ def test_salida_con_bloqueo_exit_2_stderr_en_bytes_utf8():
         assert len(lineas) == 3, lineas
 
 
+RENOMBRE_DEL_WRITER = ("Si el arreglo es renombrar o mover un archivo, no reintentes: el guard de los writers no te deja (ni `git mv` "
+                       "ni `mv`). Cierra con `estado: partial` y nombra el renombre (de → a), para que lo haga el orquestador.")
+
+
+def test_al_bloquear_a_un_writer_el_aviso_le_dice_que_un_renombre_no_se_reintenta_y_a_los_demas_no():
+    with git_aislado(), Mundo() as w:
+        escribir(w.web, "Core/Base.cs", "x\n")
+        commitear(w.web)
+        ruta = escribir(w.web, "Core/N.cs", "a // MALO\nb // MALO BLOQ\nc\n")
+        aviso = escribir(w.web, "Core/S.cs", "a // MALO\n")
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        ajeno = w.correr(evento(ruta))
+        assert ajeno[0] == 2 and ajeno[1] == "" and len(ajeno[2].decode("utf-8").rstrip("\n").split("\n")) == 3, ajeno
+        assert "renombr".encode("utf-8") not in ajeno[2], ajeno
+        for tipo in ("Explore", "general-purpose", "writer", "odd-ws:writer-web", "revisor-web", "Writer-web", ""):
+            assert w.correr(evento(ruta, agent_id="a1", agent_type=tipo)) == ajeno, tipo
+        for tipo in ("writer-web", "writer-sql", "writer-sin-capa"):
+            codigo, out, err = w.correr(evento(ruta, agent_id="a2", agent_type=tipo))
+            lineas = err.decode("utf-8").rstrip("\n").split("\n")
+            assert (codigo, out) == (2, ""), (tipo, codigo, out)
+            assert lineas[:-1] == ajeno[2].decode("utf-8").rstrip("\n").split("\n"), (tipo, lineas)
+            assert lineas[-1] == RENOMBRE_DEL_WRITER, (tipo, lineas[-1])
+        con_aviso = w.correr(evento(aviso, agent_id="a3", agent_type="writer-web"))
+        assert con_aviso == w.correr(evento(aviso)), "un aviso no bloquea: el writer no reintenta nada y no hace falta decirlo"
+        assert con_aviso[0] == 0 and "renombr" not in contexto(con_aviso[1]), con_aviso
+        codex_ = M.correr(codex(parche_codex("*** Update File: Core/N.cs", "@@", "+b // MALO BLOQ"), "PostToolUse", cwd=w.web,
+                                agent_type="writer-web", agent_id="a4"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
+        motivo = bloqueado_en_codex(codex_)
+        assert motivo is not None and motivo.endswith("\n" + RENOMBRE_DEL_WRITER), codex_
+
+
 def test_la_cita_del_fragmento_va_en_una_linea_y_corta_lo_largo():
     assert M.cita_del_fragmento({"fragmento": None}) == ""
     assert M.cita_del_fragmento({}) == ""
@@ -3738,18 +3770,18 @@ def test_porque_un_timeout_o_un_error_de_git_dice_que_no_se_pudo_chequear():
         assert texto is not None and "no se pudo chequear el porqué de estas líneas" in texto, "sin plazo: %s" % texto
 
 
-def test_porque_un_archivo_sin_trackear_no_tiene_historia_y_uno_nuevo_calla():
+def test_porque_un_archivo_que_no_esta_en_head_calla_con_edit_y_con_write():
     with Porque() as w:
         suelto = escribir(w.db, "src/suelto.sql", "uno\ndos\n")
-        texto = contexto(w.correr(editar(suelto, "uno"))[1])
-        assert texto is not None and "sin historia" in texto and "src/suelto.sql" in texto, texto
-        assert "no se pudo chequear" not in texto, texto
+        assert w.correr(editar(suelto, "uno")) == (0, "", b""), "un archivo sin trackear no tiene porqué que mostrar"
         assert w.correr(evento(suelto, "Write")) == (0, "", b""), "un Write que crea el archivo calla"
         assert w.correr(evento(w.db / "src" / "no-existe.sql", "Write")) == (0, "", b"")
         assert w.correr(editar(w.db / "src" / "no-existe.sql", "uno")) == (0, "", b"")
+        texto = contexto(w.correr(editar(w.ventas, "redondeo 05"))[1])
+        assert texto is not None and texto.startswith("porqué de lo que reemplazaste en src/ventas.sql"), "control: en HEAD sí habla"
     with Mundo() as w:
         sin_commits = escribir(w.db, "src/a.sql", "uno\n")
-        assert "sin historia" in contexto(w.correr(editar(sin_commits, "uno"))[1]), "un repo sin commits tampoco tiene historia"
+        assert w.correr(editar(sin_commits, "uno")) == (0, "", b""), "un repo sin commits tampoco tiene porqué que mostrar"
 
 
 def test_porque_al_editar_prende_la_pausa_y_el_contexto_por_separado():
@@ -3778,13 +3810,15 @@ def test_porque_una_falla_del_subchequeo_no_borra_el_primer_toque_ni_los_hallazg
     with Mundo() as w:
         w.modulo("web", STUB_MALO)
         w.calibrar("web")
+        escribir(w.web, "Core/A.cs", "int a;\n")
+        commitear_con_fecha(w.web, "a\n\nEl porqué de a.\n", "2026-01-10T10:00:00+00:00")
         ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")
         esperado = w.correr(evento(ruta))
-        assert esperado[0] == 2 and "sin historia".encode("utf-8") not in esperado[2], esperado
+        assert esperado[0] == 2 and "El porqué de a.".encode("utf-8") not in esperado[2], esperado
         with que_falle(M.porque, "contexto"):
             assert w.correr(editar(ruta, "int a;")) == esperado
         codigo, _, err = w.correr(editar(ruta, "int a;"))
-        assert codigo == 2 and err.startswith(esperado[2].rstrip(b"\n")) and b"sin historia" in err, err
+        assert codigo == 2 and err.startswith(esperado[2].rstrip(b"\n")) and "El porqué de a.".encode("utf-8") in err, err
 
 
 def anotada_de(raiz):

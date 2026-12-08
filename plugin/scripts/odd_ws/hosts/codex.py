@@ -77,6 +77,8 @@ TEXTOS = {
     "{{host:shell}}": "La herramienta de shell (en Windows corre PowerShell)",
     "{{host:por-shell}}": "por la shell",
     "{{host:origen-de-archivos}}": "de la bitácora que anota el guard",
+    "{{host:scratch}}": ("en una carpeta nueva bajo `%TEMP%\\claude` (en macOS, `/tmp/claude-<uid>`; en Linux, `claude-<uid>` dentro "
+                         "del temp del sistema), por ejemplo `%TEMP%\\claude\\writer-{{capa}}-<fecha y hora>`"),
     "{{host:solo-lees}}": ("No tienes herramienta de lectura: lees con la herramienta de shell (en Windows corre PowerShell),\n"
                            "  solo con comandos que no escriben. No usas `apply_patch`, no escribes y no cambias el árbol de git."),
     "{{host:leida-con}}": "leída con la herramienta de shell",

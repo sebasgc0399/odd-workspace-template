@@ -86,6 +86,8 @@ TEXTOS = {
     "{{host:shell}}": "Bash",
     "{{host:por-shell}}": "por Bash",
     "{{host:origen-de-archivos}}": "del transcript",
+    "{{host:scratch}}": ("en el scratchpad de tu sesión, que ya está bajo `%TEMP%\\claude` (en macOS, `/tmp/claude-<uid>`; en Linux, "
+                         "`claude-<uid>` dentro del temp del sistema)"),
     "{{host:solo-lees}}": ("Tus herramientas son Read, Glob y Grep: no editas, no escribes, no corres comandos y no\n"
                            "  cambias el árbol de git."),
     "{{host:leida-con}}": "leída con Read, Glob o Grep",

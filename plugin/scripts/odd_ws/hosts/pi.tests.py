@@ -980,6 +980,12 @@ def test_los_textos_de_pi_describen_su_realidad():
     assert set(m().TEXTOS) == set(importlib.import_module("odd_ws.hosts.codex").TEXTOS)
 
 
+def test_el_scratch_del_writer_en_pi_es_el_mismo_de_codex():
+    texto = m().TEXTOS["{{host:scratch}}"]
+    assert texto == importlib.import_module("odd_ws.hosts.codex").TEXTOS["{{host:scratch}}"], texto
+    assert "`%TEMP%\\claude\\writer-{{capa}}-<fecha y hora>`" in texto and "scratchpad" not in texto, texto
+
+
 def test_la_memoria_de_claude_code_no_esta_disponible_en_pi_y_su_nota_lo_dice():
     estado, nota = m().MEMORIAS
     assert estado == cap().NO_DISPONIBLE, m().MEMORIAS

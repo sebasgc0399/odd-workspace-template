@@ -706,6 +706,12 @@ def test_los_textos_de_codex_describen_su_realidad():
     assert "`Bash`" not in m().HERRAMIENTAS and "herramienta de shell" in m().HERRAMIENTAS, m().HERRAMIENTAS
 
 
+def test_el_scratch_del_writer_en_codex_es_una_carpeta_explicita_bajo_el_scratch_de_claude():
+    texto = m().TEXTOS["{{host:scratch}}"]
+    assert texto == ("en una carpeta nueva bajo `%TEMP%\\claude` (en macOS, `/tmp/claude-<uid>`; en Linux, `claude-<uid>` dentro "
+                     "del temp del sistema), por ejemplo `%TEMP%\\claude\\writer-{{capa}}-<fecha y hora>`"), texto
+
+
 def test_el_manifiesto_ya_no_deja_p7_ni_p10_para_despues():
     for clave, cita in (("P7", "developer_instructions"), ("P10", "project_doc_fallback_filenames")):
         estado, nota = m().MANIFIESTO[clave]

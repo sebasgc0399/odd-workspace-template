@@ -22,20 +22,22 @@ BLOQUES = ("identidad", "limites", "verificacion")
 HUELLAS_POR_VERSION = {1: "e20a7bdca2eba9d355a04ebd6faca3758fad17b686b3477933c5be7fc89a8eb3",
                        2: "8ce9f66810aeed120833901f5c31152bfa95df7d217796046c9cf7604d3843b7",
                        3: "340a2a02ff75c692831b81641591f9854168700666985ad728a370fff7975dba",
-                       4: "5e14ec65c7227d301f4da5269e5d8a2797a6c16529ae67bda53fe490db0fbcf0"}
+                       4: "5e14ec65c7227d301f4da5269e5d8a2797a6c16529ae67bda53fe490db0fbcf0",
+                       5: "83b0d8e0f0695dae07a6059e128ef05a1baf76d9728b26577fea25d14b5895d1"}
 GOLDEN_DEL_WRITER = {
-    "sql": "0d62937343248113f1cd5afb5d19fe343f2ff227357dd0f0c83407259d0e012b",
-    "web": "076a294e09cc0ad064032d65b4f2dd55be0c601905af671fa40e0013de87202f",
-    "movil": "fddebf8ea16d6b750cf4422dce9f3aea6918e7f2aa6d520cbdd450cc23a09492",
-    "a": "ac28c11f2a286a961e62b5fa64d2268a8d31e413994ea46c5297cf84195bcb49",
-    "x-y-1": "2e3e0e99e874c5a8d0b04e1549ce9e95d10618a8f6fbc4b0a3b0c5cc95cc9457",
-    "capa-larga-con-guiones": "c4efe13c36ad57bbc0803c2463e9c5e4f7e93e7edf350cfc791ecd5ef5d310f7",
+    "sql": "cc3f515b379c1e4672caa14938cf5e7338ad39c7fc2309554b578e5bbfb1d815",
+    "web": "d9bcea13be40ce629faf07e7e783a9736e17013c1f02f28766d172f36e59c21f",
+    "movil": "732508436b55ca4b780fca825757d4004230deb3857b18357abb38269ad80894",
+    "a": "79a67605307b449e670b241fb2bc971b26da80a4305eb5dcd545b9f3c1d81a7e",
+    "x-y-1": "c8a1947ab265de8175179ed54a403ca8d572234fd6b878d0cea2201dd508511e",
+    "capa-larga-con-guiones": "5cf9708a7aa016f2d9047975457edd8db9f98b0bb958c647aa56ad18db7089dd",
 }
 DESCRIPCION_RARA = 'Capa "rara": C:\\ruta\\x, # no es comentario, ## Verification y ñ al final'
 PLANTILLAS_DE_AGENTES = ("writer.md", "revisor.md", "revisor-diseno.md", "writer-generico.md")
 HUELLAS_DEL_SIN_CAPA_POR_VERSION = {1: "02c9b52cb28129a90557ef7e4d71c9fbb95dce0d2c93343d62cbb84b8e270216",
                                     2: "5308dc9aceb7829dee0df4c068cdd017a9066dd6ae6b79f81587ca7955ca51e1",
-                                    3: "799c22a89694e4300ea62bc002bb4c8c514aef61ab93c2e3fecf72e6065687e7"}
+                                    3: "799c22a89694e4300ea62bc002bb4c8c514aef61ab93c2e3fecf72e6065687e7",
+                                    4: "d30f565b0ba334e0229aa0c307b33ecfdea1479e7cd902a814b584510c023673"}
 TEXTOS_DEL_SIN_CAPA_POR_HOST = {
     "claude-code": ("Edit o Write", "CENTINELA criterios", "con Read", "del transcript", "por Bash", "ya están en tu contexto"),
     "codex": ("`apply_patch`", "con la herramienta de shell", "de la bitácora que anota el guard", "por la shell",
@@ -506,7 +508,7 @@ def test_el_writer_sin_capa_sale_de_su_plantilla_en_cada_host_con_el_cierre_de_l
     for host, frases in TEXTOS_DEL_SIN_CAPA_POR_HOST.items():
         generado = p().generar(convencion.CAPA_SIN_CAPA, host=host)
         cabecera = frontmatter(generado).splitlines()
-        assert "name: writer-sin-capa" in cabecera and "odd-ws-plantilla: 3" in cabecera, (host, cabecera)
+        assert "name: writer-sin-capa" in cabecera and "odd-ws-plantilla: 4" in cabecera, (host, cabecera)
         assert "odd-ws-hash: %s" % p().huella(generado) in cabecera, host
         assert "{{" not in generado and "}}" not in generado, (host, re.findall(r"\{\{[^}]*\}\}", generado))
         assert writer_stop.PLANTILLA in generado, host
@@ -531,18 +533,18 @@ def test_el_writer_sin_capa_conserva_lo_de_la_instancia_y_su_version_es_la_de_su
         derivado = p().generar(convencion.CAPA_SIN_CAPA, propio, host=host)
         assert bloque(derivado, "verificacion") == "- `npm run lint`\n" and descripcion(derivado)[1] == "Mía: # propia", host
     assert p().generar(convencion.CAPA_SIN_CAPA, p().generar(convencion.CAPA_SIN_CAPA, propio)) == p().generar(convencion.CAPA_SIN_CAPA, propio)
-    assert p().version_de(convencion.CAPA_SIN_CAPA) == 3 and p().version_de("sql") == p().version() == 4
+    assert p().version_de(convencion.CAPA_SIN_CAPA) == 4 and p().version_de("sql") == p().version() == 5
     with Instancia() as i:
         assert p().revisar(i.raiz, convencion.CAPA_SIN_CAPA).codigo == "falta"
         ruta = p().escribir(i.raiz, convencion.CAPA_SIN_CAPA)
         assert ruta == i.raiz / convencion.WRITER_SIN_CAPA and ruta.read_bytes() == generado.encode("utf-8")
-        assert p().revisar(i.raiz, convencion.CAPA_SIN_CAPA) == p().Revision("ok", 3)
+        assert p().revisar(i.raiz, convencion.CAPA_SIN_CAPA) == p().Revision("ok", 4)
         i.poner(convencion.CAPA_SIN_CAPA, generado.replace("Nunca reviertas", "Revierte", 1))
         assert p().revisar(i.raiz, convencion.CAPA_SIN_CAPA).codigo == "editado"
         i.poner(convencion.CAPA_SIN_CAPA, p().generar(convencion.CAPA_SIN_CAPA, plantilla=plantilla_vieja()))
         assert p().revisar(i.raiz, convencion.CAPA_SIN_CAPA) == p().Revision("atrasado", 0)
         p().escribir(i.raiz, convencion.CAPA_SIN_CAPA)
-        assert p().revisar(i.raiz, convencion.CAPA_SIN_CAPA) == p().Revision("ok", 3)
+        assert p().revisar(i.raiz, convencion.CAPA_SIN_CAPA) == p().Revision("ok", 4)
 
 
 def test_la_unica_correccion_pide_el_presupuesto_antes_de_editar_en_cada_writer_y_cada_host():
@@ -555,6 +557,58 @@ def test_la_unica_correccion_pide_el_presupuesto_antes_de_editar_en_cada_writer_
             assert "antes del primer" in seccion and "recién en el cierre, no vale" in seccion, (capa, host, seccion)
             cierre = " ".join(generado.split("## Cómo cierras", 1)[1].split())
             assert "`presupuesto`: la línea que declaraste antes de editar" in cierre, (capa, host)
+
+
+RENOMBRE_EN_LOS_LIMITES = ("- **Un renombre no lo haces tú.** Si un chequeo te pide renombrar o mover un archivo, no reintentes: el guard "
+                           "no te deja (ni `git mv` ni `mv`). Cierras con `estado: partial` y nombras el renombre (de → a), para que "
+                           "lo haga el orquestador.")
+SCRATCH_EN_LOS_LIMITES = ("- **Tu scratch** (copias, salidas, pruebas a mano) va %s, nunca dentro de un repo. Ahí el guard te deja "
+                          "borrarlo en recursivo con la ruta absoluta escrita literal, sin variables; en la raíz del temp del sistema "
+                          "no, y la limpieza le queda al usuario.")
+SCRATCH_POR_HOST = {
+    "claude-code": ("en el scratchpad de tu sesión, que ya está bajo `%TEMP%\\claude` (en macOS, `/tmp/claude-<uid>`; en Linux, "
+                    "`claude-<uid>` dentro del temp del sistema)"),
+    "codex": ("en una carpeta nueva bajo `%TEMP%\\claude` (en macOS, `/tmp/claude-<uid>`; en Linux, `claude-<uid>` dentro del temp "
+              "del sistema), por ejemplo `%TEMP%\\claude\\writer-{capa}-<fecha y hora>`"),
+}
+SCRATCH_POR_HOST["pi"] = SCRATCH_POR_HOST["codex"]
+
+
+def test_tus_limites_dicen_que_un_renombre_no_se_reintenta_y_donde_va_el_scratch_en_cada_writer_y_cada_host():
+    for capa in ("sql", "x-y-1", convencion.CAPA_SIN_CAPA):
+        for host in TEXTOS_DEL_SIN_CAPA_POR_HOST:
+            generado = p().generar(capa, host=host)
+            limites = generado.split("## Tus límites\n", 1)[1].split("\n<!-- instancia:limites -->", 1)[0]
+            vinetas = [" ".join(v.split()) for v in ("\n" + limites).split("\n- ")[1:]]
+            renombre, scratch = RENOMBRE_EN_LOS_LIMITES[2:], (SCRATCH_EN_LOS_LIMITES % SCRATCH_POR_HOST[host].format(capa=capa))[2:]
+            assert renombre in vinetas and scratch in vinetas, (capa, host, vinetas)
+            assert vinetas[-1] == scratch, "el scratch cierra los límites del plugin, antes de los de la instancia: %r" % vinetas
+
+
+def test_la_carpeta_de_ejemplo_del_scratch_es_donde_el_guard_deja_borrar_y_la_raiz_del_temp_no():
+    import guard_comandos
+    from odd_ws import comun
+    for host in ("codex", "pi"):
+        texto = importlib.import_module("odd_ws.hosts." + host).TEXTOS["{{host:scratch}}"]
+        assert "por ejemplo `%TEMP%\\claude\\writer-{{capa}}-<fecha y hora>`" in texto, (host, texto)
+    ejemplo = re.search(r"por ejemplo `([^`]+)`", texto).group(1).replace("{{capa}}", "sql")
+    if os.name == "nt":
+        temp = "C:\\Users\\beto\\AppData\\Local\\Temp"
+        entorno = {"TEMP": temp, "SYSTEMROOT": "C:\\Windows"}
+        carpeta = ejemplo.replace("%TEMP%", temp).replace("<fecha y hora>", "20261208-0130")
+        raiz_del_temp = temp + "\\writer-sql-20261208-0130"
+    else:
+        temp = "/datos/beto/tmp"
+        entorno = {"TMPDIR": temp}
+        scratch = comun.carpeta_scratch(entorno)
+        carpeta = scratch + "/writer-sql-20261208-0130"
+        raiz_del_temp = temp + "/writer-sql-20261208-0130"
+    assert os.path.dirname(carpeta.replace("\\", "/")) == comun.carpeta_scratch(entorno).replace("\\", "/"), (carpeta, entorno)
+    for comando, herramienta in (("rm -rf %s", "Bash"), ("Remove-Item -Recurse -Force %s", "PowerShell")):
+        assert guard_comandos.analizar(comando % carpeta.replace("\\", "/"), None, entorno, herramienta=herramienta)[0] is None, comando
+        assert guard_comandos.analizar(comando % raiz_del_temp.replace("\\", "/"), None, entorno, herramienta=herramienta)[0] == "block"
+        variable = "$TMPDIR/claude/x" if os.name != "nt" else "$env:TEMP/claude/x"
+        assert guard_comandos.analizar(comando % variable, None, entorno, herramienta=herramienta)[0] == "block", "sin variables"
 
 
 def test_cambiar_el_writer_sin_capa_obliga_a_subir_su_version():
@@ -594,12 +648,12 @@ def test_la_compuerta_de_cierre_frena_al_writer_sin_capa_como_a_un_writer_de_cap
         assert cierre("revisor-sin-capa", "r1") == (0, "", b""), "un agente que no es writer no pasa por la compuerta"
 
 
-def test_los_writers_de_capa_siguen_en_la_v4_de_writer_md_byte_a_byte_en_cada_host():
-    assert p().version() == 4 and p().RUTA.name == "writer.md"
+def test_los_writers_de_capa_siguen_en_la_v5_de_writer_md_byte_a_byte_en_cada_host():
+    assert p().version() == 5 and p().RUTA.name == "writer.md"
     for capa, esperado in GOLDEN_DEL_WRITER.items():
         assert sha(p().generar(capa)) == esperado, capa
         for host in TEXTOS_DEL_SIN_CAPA_POR_HOST:
-            assert "odd-ws-plantilla: 4" in frontmatter(p().generar(capa, host=host)).splitlines(), (capa, host)
+            assert "odd-ws-plantilla: 5" in frontmatter(p().generar(capa, host=host)).splitlines(), (capa, host)
             assert "capa-%s" % capa in p().generar(capa, host=host), (capa, host)
 
 

@@ -140,6 +140,8 @@ TEXTOS = {
     "{{host:shell}}": "`bash` (en Windows corre Git Bash)",
     "{{host:por-shell}}": "por `bash`",
     "{{host:origen-de-archivos}}": "de la bitácora que anota el guard",
+    "{{host:scratch}}": ("en una carpeta nueva bajo `%TEMP%\\claude` (en macOS, `/tmp/claude-<uid>`; en Linux, `claude-<uid>` dentro "
+                         "del temp del sistema), por ejemplo `%TEMP%\\claude\\writer-{{capa}}-<fecha y hora>`"),
     "{{host:solo-lees}}": ("Tus herramientas son `read`, `grep` y `find`: no editas, no escribes, no corres comandos y no\n"
                            "  cambias el árbol de git."),
     "{{host:leida-con}}": "leída con `read`, `grep` o `find`",
