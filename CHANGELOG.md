@@ -8,18 +8,18 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 ### Lo que cambia para ti
 
-- **El primer toque dice qué carga.** La primera vez que el agente toca una capa en una sesión, el aviso nombra las reglas que carga («no negociables de capa-sql cargados: SQL-01») y lista los chequeos de la capa con su ID y una línea, para que el agente los conozca antes de escribir. El primer `Write` o `Edit` se sigue frenando una vez, pero el texto ya no se lee como un error: es la carga de antes de escribir, y el reintento pasa. Los chequeos de un paquete también salen, con su ID y su severidad. Un writer que precarga la skill de la capa recibe solo lo que su skill no trae, los paquetes y los chequeos. Una capa con chequeos y sin no negociables ahora también tiene primer toque.
+- **El primer toque dice qué carga.** La primera vez que el agente toca una capa en una sesión, el aviso nombra las reglas que carga («no negociables de capa-sql cargados: SQL-01») y lista los chequeos de la capa con su ID y una línea, para que el agente los conozca antes de escribir. El primer `Write` o `Edit` se sigue frenando una vez, pero el texto ya no se lee como un error: es la carga de antes de escribir, y el reintento pasa. Los chequeos de un paquete también salen, con su ID y su severidad. Un writer que precarga la skill de la capa recibe solo lo que su skill no trae, los paquetes y los chequeos; en una capa con chequeos, ese primer freno del writer es nuevo, aunque la capa no tenga paquetes. Una capa con chequeos y sin no negociables ahora también tiene primer toque.
 - **La calibración no promete de más.** Un chequeo que pasa la calibración pero cuyo sembrado no pide bloqueo sale como «puede bloquear si un acierto pide bloqueo; su sembrado no pide bloqueo», y no como un «puede bloquear» a secas. Si el corpus queda vacío porque todo lo ignora un `.gitignore` o son enlaces, `--guardar` no guarda y te dice por qué. Antes guardaba, y todas las reglas salían como «puede bloquear».
 - **`--legado` ya no se frena por lo que nadie calibra.** Un archivo sin trackear frena el legado solo si una regla lo atrapó en `bloqueo`. Los sin trackear que ninguna regla mira, los enlaces y las junctions ya no lo frenan. Un cambio sin commitear en un archivo trackeado lo sigue frenando, como antes.
-- **Textos que llevaban a error, corregidos:**
-  - el ejemplo de `writer_stop.py --solapes --desde`, que ahora pide la fecha y la hora en ISO, como `2026-11-28T14:30`;
-  - el `--quedan` de `podar_revision.py`, que toma el nombre de la ronda y no la carpeta;
-  - el comando de memorias de cada repo en el cierre, que va sin `--memorias`;
-  - «reglas `TS-01`…» del bootstrap, que ahora dice que la capa arranca sin reglas;
-  - el freno del guard cuando se escribe en una capa por la shell, que ya no dice «chequeo»;
-  - la plantilla de la instancia: dentro de un ticket, una corrección se gradúa al cerrarlo, con `/odd-ws:cerrar`, y `/odd-ws:graduar` queda para una corrección fuera de todo ticket.
-- **`--solapes` ya no cuenta los auxiliares de un scratchpad.** Solo cuenta los archivos de un repo de la config, de uno de sus worktrees o de la raíz de la instancia.
-- **Un repo sin memorias no es una falla.** Si la carpeta de memoria del proyecto no existe, `memorias.py` sale con 0 y la cobertura dice `sin carpeta`.
+- **Instrucciones que llevaban al agente a error, corregidas:**
+  - al revisar los solapes de varios writers en paralelo, el agente ya no falla por un ejemplo de hora mal escrito: la instrucción pide la fecha y la hora completas;
+  - al sellar una revisión, el agente ya no se confunde de carpeta: la instrucción nombra la ronda;
+  - al cerrar, el agente ya no corre mal la búsqueda de memorias de cada repo;
+  - la propuesta del bootstrap ya no hace creer que la capa arranca con reglas: dice que arranca sin reglas y cómo se van a llamar;
+  - cuando el agente escribe en una capa por la terminal, el freno del guard ya no le habla de un «chequeo» que la capa quizá no tiene;
+  - la plantilla de la instancia aclara que, dentro de un ticket, una corrección se gradúa al cerrarlo con `/odd-ws:cerrar`, y que `/odd-ws:graduar` es para una corrección fuera de todo ticket.
+- **Los solapes entre writers ya no cuentan su scratch.** Si dos writers en paralelo usan los mismos archivos auxiliares fuera de tus repos, ya no te los reporta como un solape.
+- **Un repo sin memorias no es una falla.** Si un repo todavía no tiene memorias, el cierre ya no lo muestra como una falla: dice «sin carpeta».
 - **El writer declara su presupuesto antes de editar.** Su plantilla lo pide en orden: primero el presupuesto, después la edición.
 - **Preguntar en modo bypass.** Un estudio comprobó que, con `bypassPermissions`, la pregunta de un guard no se aprueba sola. [Doc/hooks.md](Doc/hooks.md) lo explica.
 - **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión cambia las plantillas de los writers y la del `CLAUDE.md` de la instancia. `/odd-ws:doctor` te dice que tu `writer-<capa>` y tu `writer-sin-capa` quedaron viejos, y su arreglo los regenera.

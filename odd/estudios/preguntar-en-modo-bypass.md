@@ -126,6 +126,6 @@ Los casos que importan a la seguridad son el 1, el 3, el 4 y el 5. En esos, el t
 
 ## El paso siguiente
 
-1. El autor decide B, C y si D entra al roadmap.
-2. Con B: una línea en `Doc/hooks.md` («En cada CLI» y la de «La red de un subagente»), en la versión que el autor elija.
+1. B ya entró en la `0.35.0`: `Doc/hooks.md` explica, en «Qué frenan y qué no», que la pregunta de un guard también sale en modo bypass. El autor decide C y si D entra al roadmap.
+2. Lo que queda de B: la línea en «En cada CLI» y en la de «La red de un subagente», si el autor la quiere también ahí.
 3. Con C: la receta de la sección 3 pasa a la lista del Auditor, con las corridas A, C y H.

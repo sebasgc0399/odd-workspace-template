@@ -106,6 +106,10 @@ En la `0.29.0`:
 - **La prueba de las reglas de cada capa**: cópiala encima desde `plugin/plantillas/reglas/verificar.tests.py`. Ahora acepta el `sembrado` con la ubicación del incidente, de la que comprueba la forma, y la lista de sembrados (ver [Las formas del `sembrado`](capas-y-reglas.md#cuándo-bloquea-una-regla)). Hasta que la copies, tu suite da en rojo cada regla que use una de esas formas.
 - **El `CLAUDE.md` de la raíz**: en «Skills del plugin», `graduar` entra en la lista de los rituales que escribe el usuario, y al final de la lista va la línea de `/odd-ws:graduar`, desde `plugin/plantillas/CLAUDE.md`. Con el perfil `controles`, el `CLAUDE.md` reducido cambia en «Cómo nacen las reglas»: son tres caminos, y el primero es `/odd-ws:graduar`, desde `plugin/plantillas/CLAUDE.controles.md`.
 
+En la `0.35.0`:
+
+- **El `CLAUDE.md` de la raíz**, desde `plugin/plantillas/CLAUDE.md`: el ejemplo de `writer_stop.py --solapes --desde` pide la fecha y la hora en ISO (por ejemplo, `2026-11-28T14:30`), y dos lugares aclaran que, dentro de un ticket, una corrección se gradúa al cerrarlo con `/odd-ws:cerrar`, y que `/odd-ws:graduar` es para una corrección fuera de todo ticket: el paso 7 del ciclo y la línea de `/odd-ws:graduar` en «Skills del plugin». El doctor detecta la copia vieja y te ofrece fusionarla.
+
 ## Después de actualizar: regenerar los writers
 
 Corre `/odd-ws:doctor` (en Codex, `$doctor`; en Pi, `/skill:doctor`). Si una versión cambia la plantilla de los writers, cada `writer-<capa>` sale en AVISO, con el motivo «está en la plantilla v1 y el plugin trae la v2» (o las versiones que toquen). Aplica su arreglo, `--arreglar writer-<capa>`. Si usas Codex, `codex-agentes` sale en FALTA porque sus TOML quedaron atrás: aplica también `--arreglar codex-agentes`. Si usas gentle-shell, lo mismo con `pi-agentes`: aplica `--arreglar pi-agentes`. Regenerar conserva la `description` y los bloques `<!-- instancia:... -->` de cada writer.
