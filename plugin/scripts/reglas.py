@@ -9,6 +9,7 @@ import re
 import runpy
 import subprocess
 import traceback
+import unicodedata
 from collections import namedtuple
 from pathlib import Path
 
@@ -33,7 +34,7 @@ SEMBRADO = "sembrado"
 FALLAS_DE_UN_PAQUETE = (Exception, SystemExit)
 Guardado = namedtuple("Guardado", ("raiz", "extension", "extensiones", "paquetes", "legado"))
 Leida = namedtuple("Leida", ("capas", "existe", "motivo"))
-Anclaje = namedtuple("Anclaje", ("prefijo", "sucios", "ignorados", "ruta_en_git"))
+Anclaje = namedtuple("Anclaje", ("prefijo", "sucios", "ignorados", "ruta_en_git", "sin_trackear"))
 GitSinLeer = namedtuple("GitSinLeer", ("motivo",))
 Recorrido = namedtuple("Recorrido", ("archivos", "ignorados", "enlaces"))
 Nueva = namedtuple("Nueva", ("capas", "capa", "salen", "aviso"))
@@ -48,6 +49,10 @@ ARRANQUE_DE_UNA_SUITE = ("import runpy, sys\n"
 BLOQUE_DEL_DIFF = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 NUNCA_LLEGO = "el incidente nunca llegó a un commit, así que no hay líneas reales que atar"
 FALLO_AL_CALIBRAR = "solo avisa: falló al calibrar y no se guardó"
+SI_UN_ACIERTO_PIDE = "puede bloquear si un acierto pide bloqueo; su sembrado no pide bloqueo"
+CORPUS_VACIO = ("reglas: el corpus quedó vacío: sus %d archivos de la capa quedan fuera (los ignora un .gitignore o son un enlace), "
+                "así que ninguna regla se calibró contra código y no se guarda la calibración; calibra la carpeta donde está el código "
+                "de la capa, o una carpeta vacía si el proyecto todavía no tiene código")
 
 
 class ErrorEntorno(Exception):
@@ -168,7 +173,7 @@ def _de_la_regla(id_):
     return lambda h: es_hallazgo(h) and h["id"] == id_
 
 
-def _atrapa(verificar, id_, sembrado, capa, carpeta, extension, errores, fallas=Exception, valido=es_hallazgo):
+def _atrapa(verificar, id_, sembrado, capa, carpeta, extension, errores, fallas=Exception, valido=es_hallazgo, piden=None):
     relativa, texto = (SEMBRADO + extension, sembrado) if isinstance(sembrado, str) else (sembrado["ruta"], sembrado["texto"])
     ctx = _ctx(os.path.join(os.path.abspath(carpeta), *relativa.split("/")), relativa, texto.encode("utf-8"), capa)
     try:
@@ -179,7 +184,12 @@ def _atrapa(verificar, id_, sembrado, capa, carpeta, extension, errores, fallas=
     invalidos = [h for h in hallazgos if not valido(h)]
     for h in invalidos:
         errores.append("sembrado de %s: hallazgo invalido %r" % (id_, h))
-    return not invalidos and any(h["id"] == id_ for h in hallazgos)
+    if invalidos:
+        return False
+    propios = [h for h in hallazgos if h["id"] == id_]
+    if piden is not None:
+        piden.extend(h.get("modo") == "bloqueo" for h in propios)
+    return bool(propios)
 
 
 def _incidente(raiz, ubicacion, vistas):
@@ -205,7 +215,7 @@ def _nombre_del_sembrado(n, sembrado):
     return "el %d (%s)" % (n, sembrado["ubicacion"] if "ubicacion" in sembrado else sembrado["ruta"])
 
 
-def _sin_atrapar(raiz, verificar, id_, sembrado, capa, carpeta, extension, errores, fallas=Exception, valido=es_hallazgo):
+def _sin_atrapar(raiz, verificar, id_, sembrado, capa, carpeta, extension, errores, fallas=Exception, valido=es_hallazgo, piden=None):
     faltan, vistas = [], {}
     for n, uno in enumerate(sembrado if isinstance(sembrado, list) else [sembrado], 1):
         resuelto = uno
@@ -213,7 +223,7 @@ def _sin_atrapar(raiz, verificar, id_, sembrado, capa, carpeta, extension, error
             resuelto, motivo = _incidente(raiz, uno["ubicacion"], vistas)
             if motivo:
                 errores.append("sembrado de %s: ubicacion '%s': %s" % (id_, uno["ubicacion"], motivo))
-        if resuelto is None or not _atrapa(verificar, id_, resuelto, capa, carpeta, extension, errores, fallas, valido):
+        if resuelto is None or not _atrapa(verificar, id_, resuelto, capa, carpeta, extension, errores, fallas, valido, piden):
             faltan.append(_nombre_del_sembrado(n, uno))
     return faltan
 
@@ -225,7 +235,7 @@ def _disputas(raiz):
         return None
 
 
-def _veredicto(id_, calibrada, sembrado, abiertas, faltan, de_la_linea_base=None):
+def _veredicto(id_, calibrada, sembrado, abiertas, faltan, pide_bloqueo, de_la_linea_base=None):
     if sembrado is None:
         return "solo avisa: sin sembrado"
     if not calibrada["atrapa_su_sembrado"]:
@@ -242,7 +252,9 @@ def _veredicto(id_, calibrada, sembrado, abiertas, faltan, de_la_linea_base=None
         return "solo avisa: %s no se puede leer" % calibracion.DISPUTAS
     if str(id_).upper() in abiertas:
         return "solo avisa: disputada (%s/%s.md)" % (calibracion.DISPUTAS, id_)
-    return "puede bloquear lo nuevo (%d aciertos en bloqueo confirmados en la línea base)" % legado if legado else "puede bloquear"
+    if legado:
+        return "puede bloquear lo nuevo (%d aciertos en bloqueo confirmados en la línea base)" % legado
+    return "puede bloquear" if pide_bloqueo else SI_UN_ACIERTO_PIDE
 
 
 def _no_se_guarda(errores):
@@ -324,10 +336,11 @@ def _calibrar_paquete(raiz, paquete, capa, carpeta, archivos, detalle, extension
         requeridos = calibracion.requeridos(fresco)
     except FALLAS_DE_UN_PAQUETE as exc:
         return None, ["REGLAS: %s" % exc]
+    piden = {id_: [] for id_ in ids if sembrados.get(id_) is not None}
     faltan = {id_: _sin_atrapar(raiz, lambda ctx: fresco.verificar(ctx), id_, sembrados[id_], capa, carpeta, extension, errores,
-                                FALLAS_DE_UN_PAQUETE)
-              for id_ in ids if sembrados.get(id_) is not None}
-    return (paquete.nombre, paquete.huella, ids, sembrados, faltan, por_regla, requeridos), errores
+                                FALLAS_DE_UN_PAQUETE, piden=piden[id_])
+              for id_ in piden}
+    return (paquete.nombre, paquete.huella, ids, sembrados, faltan, por_regla, requeridos, piden), errores
 
 
 def _anotar_caidas(id_, errores):
@@ -337,21 +350,23 @@ def _anotar_caidas(id_, errores):
 
 def _sembrados_de_la_capa(guardado, modulo, ids, sembrados, capa, carpeta, errores, caidas):
     funciones = dict(calibracion.funciones_por_regla(modulo) or ())
-    faltan = {}
+    faltan, piden = {}, {}
     for id_ in ids:
         if sembrados.get(id_) is None or id_ in caidas:
             continue
+        piden[id_] = []
         if id_ not in funciones:
             faltan[id_] = _sin_atrapar(guardado.raiz, lambda ctx: modulo.verificar(ctx), id_, sembrados[id_], capa, carpeta,
-                                       guardado.extension, errores)
+                                       guardado.extension, errores, piden=piden[id_])
             continue
         propios = []
         faltan[id_] = _sin_atrapar(guardado.raiz, lambda ctx, funcion=funciones[id_]: calibracion.correr_regla(funcion, ctx), id_,
-                                   sembrados[id_], capa, carpeta, guardado.extension, propios, calibracion.FALLAS_DEL_MODULO, _de_la_regla(id_))
+                                   sembrados[id_], capa, carpeta, guardado.extension, propios, calibracion.FALLAS_DEL_MODULO, _de_la_regla(id_),
+                                   piden[id_])
         if propios:
             caidas[id_] = propios
             _anotar_caidas(id_, propios)
-    return faltan
+    return faltan, piden
 
 
 def _leer_linea_base(raiz):
@@ -406,12 +421,26 @@ def _anclaje(carpeta, extensiones, con_sucios):
     for comando, respuesta in respuestas:
         if respuesta.returncode != 0:
             return _sin_leer(respuesta, comando)
-    sucios = []
+    sucios, sin_trackear = [], []
     if con_sucios:
-        cambiados = [ruta[3:] for ruta in _rutas_de_git(respuestas[1][1].stdout)] + _rutas_de_git(respuestas[2][1].stdout)
-        sucios = sorted(ruta for ruta in cambiados
-                        if os.path.splitext(ruta)[1].lower() in extensiones and not set(ruta.split("/")) & set(IGNORADAS))
-    return Anclaje(_prefijo(real, raiz_git), sucios, frozenset(_rutas_de_git(respuestas[0][1].stdout)), ruta_en_git.rstrip("/") or ".")
+        sucios = _de_la_capa([ruta[3:] for ruta in _rutas_de_git(respuestas[1][1].stdout)], extensiones)
+        sin_trackear = _de_la_capa(_rutas_de_git(respuestas[2][1].stdout), extensiones)
+    return Anclaje(_prefijo(real, raiz_git), sucios, frozenset(_rutas_de_git(respuestas[0][1].stdout)), ruta_en_git.rstrip("/") or ".",
+                   sin_trackear)
+
+
+def _de_la_capa(rutas, extensiones):
+    return sorted(ruta for ruta in rutas if os.path.splitext(ruta)[1].lower() in extensiones and not set(ruta.split("/")) & set(IGNORADAS))
+
+
+def _clave_de_ruta(ruta):
+    return unicodedata.normalize("NFC", ruta).casefold()
+
+
+def _sin_commitear(anclaje, por_regla):
+    alimentan = {_clave_de_ruta(_en_git(anclaje.prefijo, relativa))
+                 for aciertos in por_regla.values() for relativa, _, _, modo in aciertos if modo == "bloqueo"}
+    return sorted(anclaje.sucios + [ruta for ruta in anclaje.sin_trackear if _clave_de_ruta(ruta) in alimentan])
 
 
 def _en_git(prefijo, relativa):
@@ -429,7 +458,7 @@ def _conteos(ids, por_regla, anclaje, ignoran):
                                    ignoran.get(id_, False)) + (ignoran.get(id_, False),) for id_ in ids}
 
 
-def _legado_invalido(legado, capa, ids, caidas, corpus, anclaje, leida, conteos, de_paquetes):
+def _legado_invalido(legado, capa, ids, caidas, corpus, anclaje, leida, conteos, de_paquetes, por_regla):
     if not legado:
         return None
     if corpus["repo"] is None:
@@ -438,10 +467,11 @@ def _legado_invalido(legado, capa, ids, caidas, corpus, anclaje, leida, conteos,
     if anclaje is None:
         return ("el corpus no está en un repo de git o su ruta no se puede guardar: la línea base guarda las rutas desde la raíz de git "
                 "(git rev-parse --show-toplevel), como el hook")
-    if anclaje.sucios:
+    sucios = _sin_commitear(anclaje, por_regla)
+    if sucios:
         return ("el corpus tiene cambios sin commitear (%s%s): la línea base guarda el commit del corpus, así que el legado se confirma "
                 "sobre lo commiteado; commitea o descarta esos cambios y vuelve a correr"
-                % (", ".join(anclaje.sucios[:3]), " y %d más" % (len(anclaje.sucios) - 3) if len(anclaje.sucios) > 3 else ""))
+                % (", ".join(sucios[:3]), " y %d más" % (len(sucios) - 3) if len(sucios) > 3 else ""))
     if leida.motivo is not None:
         return "%s no se puede leer: %s (arregla o borra el archivo antes de confirmar el legado)" % (linea_base.RUTA, leida.motivo)
     for id_ in sorted(legado):
@@ -518,11 +548,11 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
             requeridos = calibracion.requeridos(modulo)
         except Exception as exc:
             return _no_se_guarda(["REGLAS: %s" % exc])
-        faltan = _sembrados_de_la_capa(guardado, modulo, ids, sembrados, capa, carpeta, errores, caidas)
+        faltan, piden = _sembrados_de_la_capa(guardado, modulo, ids, sembrados, capa, carpeta, errores, caidas)
         if errores:
             return _no_se_guarda(errores)
         ignoran = linea_base.ignoran_mayusculas(modulo)
-        calibradas.append((None, calibracion.huella_del_archivo(ruta_modulo), ids, sembrados, faltan, por_regla, requeridos))
+        calibradas.append((None, calibracion.huella_del_archivo(ruta_modulo), ids, sembrados, faltan, por_regla, requeridos, piden))
     for paquete in guardado.paquetes:
         calibrada, propios = _calibrar_paquete(guardado.raiz, paquete, capa, carpeta, archivos, detalle, guardado.extension)
         errores += ["paquete %s: %s" % (paquete.nombre, error) for error in propios]
@@ -542,7 +572,7 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
     anclaje = anclaje if corpus["repo"] is not None and isinstance(anclaje, Anclaje) and anclaje.prefijo is not None else None
     conteos = _conteos(del_modulo, por_regla, anclaje, ignoran)
     invalido = _legado_invalido(guardado.legado, capa, del_modulo, caidas, corpus, anclaje, leida, conteos,
-                                {id_ for calibrada in calibradas if calibrada[0] is not None for id_ in calibrada[2]})
+                                {id_ for calibrada in calibradas if calibrada[0] is not None for id_ in calibrada[2]}, por_regla)
     if invalido:
         print("reglas: --legado: %s" % invalido, file=sys.stderr)
         print("reglas: el legado no se puede confirmar, asi que no se guarda la calibracion", file=sys.stderr)
@@ -556,7 +586,7 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
     capas.pop(capa, None)
     de_paquetes[capa] = {}
     veredictos = []
-    for nombre, huella, ids_, sembrados, faltan, por_regla_, requeridos in calibradas:
+    for nombre, huella, ids_, sembrados, faltan, por_regla_, requeridos, piden in calibradas:
         fallidas = caidas if nombre is None else {}
         reglas = {id_: dict(comun, huella=huella, atrapa_su_sembrado=id_ in faltan and not faltan[id_], aciertos=len(por_regla_[id_]),
                             aciertos_en_bloqueo=sum(1 for acierto in por_regla_[id_] if acierto[3] == "bloqueo"),
@@ -565,7 +595,7 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
             capas[capa] = reglas
         else:
             de_paquetes[capa][nombre] = reglas
-        veredictos += [(id_, reglas.get(id_), sembrados.get(id_), faltan.get(id_), nombre) for id_ in ids_]
+        veredictos += [(id_, reglas.get(id_), sembrados.get(id_), faltan.get(id_), nombre, any(piden.get(id_, ()))) for id_ in ids_]
     base = _linea_base_nueva(guardado, capa, del_modulo, caidas, corpus, anclaje, conteos, leida, capas.get(capa, {}))
     try:
         crudos = [] if base.capas is None else [(linea_base.RUTA, linea_base.serializar(base.capas))]
@@ -586,10 +616,10 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
     if base.aviso is not None:
         print(base.aviso, file=sys.stderr)
     abiertas = _disputas(guardado.raiz)
-    for id_, calibrada, sembrado, faltan, nombre in veredictos:
+    for id_, calibrada, sembrado, faltan, nombre, pide_bloqueo in veredictos:
         de_la_linea_base = base.capa.get(id_) if nombre is None else None
         print("%s %s" % (id_, FALLO_AL_CALIBRAR if calibrada is None else
-                         _veredicto(id_, calibrada, sembrado, abiertas, faltan, de_la_linea_base)))
+                         _veredicto(id_, calibrada, sembrado, abiertas, faltan, pide_bloqueo, de_la_linea_base)))
         if nombre is None and calibrada is not None:
             _mostrar_grupos(conteos[id_], base.capa.get(id_))
     return 1 if caidas else 0
@@ -603,20 +633,33 @@ def _el_corpus(carpeta, extensiones, guardado):
     for fuera, motivo in ((recorrido.ignorados, "un .gitignore los ignora"), (recorrido.enlaces, "son un enlace o están dentro de uno")):
         if fuera:
             print("%d archivos quedan fuera del corpus porque %s" % (fuera, motivo))
-    return anclaje, recorrido.archivos
+    return anclaje, recorrido
+
+
+def _vacio_por_lo_que_quedo_fuera(recorrido, guardado):
+    fuera = recorrido.ignorados + recorrido.enlaces
+    if guardado is None or recorrido.archivos or not fuera:
+        return False
+    print(CORPUS_VACIO % fuera, file=sys.stderr)
+    return True
 
 
 def calibrar(ruta_modulo, capa, carpeta, extensiones, detalle, guardado=None):
     if ruta_modulo is None:
-        anclaje, archivos = _el_corpus(carpeta, extensiones, guardado)
-        return guardar(None, capa, carpeta, None, {}, archivos, [], guardado, detalle, anclaje)
+        anclaje, recorrido = _el_corpus(carpeta, extensiones, guardado)
+        if _vacio_por_lo_que_quedo_fuera(recorrido, guardado):
+            return 2
+        return guardar(None, capa, carpeta, None, {}, recorrido.archivos, [], guardado, detalle, anclaje)
     try:
         modulo = cargar_por_ruta(ruta_modulo, "reglas_modulo_%s" % capa)
     except Exception as exc:
         print("reglas: no se pudo cargar %s: %s: %s" % (ruta_modulo, type(exc).__name__, exc), file=sys.stderr)
         return 1
     errores = []
-    anclaje, archivos = _el_corpus(carpeta, extensiones, guardado)
+    anclaje, recorrido = _el_corpus(carpeta, extensiones, guardado)
+    if _vacio_por_lo_que_quedo_fuera(recorrido, guardado):
+        return 2
+    archivos = recorrido.archivos
     ctxs = [ctx_de(carpeta, ruta, capa) for ruta in archivos]
     precalcular = getattr(modulo, "precalcular", None)
     if callable(precalcular):
@@ -941,7 +984,11 @@ def construir_parser():
                    help="con --calibrar: guarda en %s, por cada regla de REGLAS, la huella del modulo, si atrapa su sembrado, "
                    "los aciertos y el corpus. Calibra tambien cada paquete de la capa en %s, aparte y con la huella de su lock; "
                    "una capa sin modulo propio calibra solo sus paquetes. Una regla bloquea solo con esa calibracion al dia y sin "
-                   "disputa abierta en %s. No guarda si hubo errores (sale con 1) ni si el modulo no declara REGLAS (sale con 2). "
+                   "disputa abierta en %s. El modo lo elige el modulo en cada hallazgo y el hook bloquea solo los que piden "
+                   "bloqueo: si ningun hallazgo del sembrado lo pide, la linea de la regla dice que puede bloquear si un acierto "
+                   "pide bloqueo. No guarda si hubo errores (sale con 1), si el modulo no declara REGLAS ni si todos "
+                   "los archivos de la capa bajo CARPETA quedan fuera porque un .gitignore los ignora o son un enlace (sale con 2: "
+                   "ninguna regla se calibraria contra codigo). "
                    "Si cada regla de REGLAS trae su funcion en verificar, la que revienta o da un hallazgo invalido no frena a las "
                    "demas: se guardan las otras y sale con 1. Debajo de la linea de cada regla del modulo, sus grupos: uno por "
                    "fragmento distinto de sus aciertos en bloqueo, con los espacios y los fines de linea normalizados (y las "
@@ -960,8 +1007,10 @@ def construir_parser():
                    "borra, y no vuelve sin confirmarse otra vez; lo que el corpus nuevo no cubre sale y se cuenta. Un grupo con %d "
                    "aciertos o mas sugiere una regla demasiado amplia: antes de confirmarlo, se propone acotarla. Necesita un corpus "
                    "commiteado dentro de un repo declarado y de git, y las reglas de un paquete no tienen linea base. Cambios sin "
-                   "commitear en el corpus (tambien uno que solo esta en el indice, o un archivo sin trackear que solo ignoran "
-                   ".git/info/exclude o el core.excludesFile del usuario), una regla o un grupo que no estan en este corpus, una "
+                   "commitear que alimentan la linea base (un archivo trackeado de la capa bajo CARPETA que cambio, tambien solo en "
+                   "el indice, o un archivo sin trackear del corpus en el que una regla del modulo pide bloqueo, aunque solo lo "
+                   "ignoren .git/info/exclude o el core.excludesFile del usuario; no cuentan uno que ninguna regla marca, uno que "
+                   "ignora un .gitignore ni un enlace), una regla o un grupo que no estan en este corpus, una "
                    "regla que fallo o un %s ilegible "
                    "salen con 2 sin escribir nada, y un git que no puede leer el estado del corpus (un indice roto, un plazo "
                    "vencido, git que falta), con 1. Una regla con todos sus aciertos en bloqueo del corpus confirmados puede bloquear "
