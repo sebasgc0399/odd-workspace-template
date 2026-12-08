@@ -175,8 +175,6 @@ class Mundo:
                   "layers": {"sql": sql, "web": {"extensions": [".cs"], "repos": ["web"]}}}
         escribir(self.raiz, {"workspace.config.json": json.dumps(config),
                              "workspace.local.json": json.dumps({"repos": {"db": {"path": str(self.db)}, "web": {"path": str(self.web)}}})})
-        self.plazo_de_git = M.verificar_capa.TIMEOUT_GIT
-        M.verificar_capa.TIMEOUT_GIT = M.recibo.TIMEOUT_GIT
         return self
 
     def analizar(self, repos=None, taller=(), clones=None):
@@ -190,7 +188,6 @@ class Mundo:
         return self.raiz / rel
 
     def __exit__(self, *_):
-        M.verificar_capa.TIMEOUT_GIT = self.plazo_de_git
         shutil.rmtree(self.base, onexc=_quitar)
         if self.base.exists():
             SOBRANTES.append(str(self.base))
@@ -727,6 +724,10 @@ def test_un_repo_fuera_del_config_no_tiene_capa():
         assert r["repos"][0]["archivos"][0]["capa"] is None and nivel(r, "capas") == "positiva"
 
 
+BAJADA = ("bajada: ¿el cambio va a un líder? Si no va, puedes bajarlo a rapido dejando el motivo: "
+          "lo que lo subió a completo son límites del instrumento, no un riesgo real")
+
+
 def aviso_de_cobertura(detalle_, cuenta, sin_capa=()):
     import config_loader
     return {"id": "capas-cobertura", "detalle": detalle_, "ayuda": config_loader.ayuda_de_cobertura(cuenta, sin_capa)}
@@ -778,12 +779,13 @@ def test_el_aviso_de_cobertura_sale_en_el_texto_despues_de_los_motivos_y_en_el_j
         args = ["--repo", str(w.web), "--raiz", str(w.raiz)]
         codigo, salida, error = correr(args)
         assert codigo == 0 and error == "", error
-        assert salida.splitlines()[:6] == [
+        assert salida.splitlines()[:7] == [
             "triaje — modo: COMPLETO",
             "  señal consumidores: invalida",
             "  señal capas: positiva",
             "aviso capas-cobertura: extensiones sin capa en el cambio: .json (1)",
             "  cómo: " + config_loader.ayuda_de_cobertura({".json": 1}),
+            BAJADA,
             "instancia: %s" % w.raiz,
         ], salida
         assert salida.count("capas-cobertura") == 1, salida
@@ -792,6 +794,7 @@ def test_el_aviso_de_cobertura_sale_en_el_texto_despues_de_los_motivos_y_en_el_j
         datos = json.loads(salida)
         assert datos["sin_capa"]["aviso"] == aviso_de_cobertura("extensiones sin capa en el cambio: .json (1)", {".json": 1}), datos["sin_capa"]
         assert datos["modo"] == "completo" and datos["motivos"] == ["señal consumidores: invalida", "señal capas: positiva"]
+        assert datos["bajada"] == "rapido" and M.recibo.riesgos_reales(datos) == [], datos["bajada"]
 
 
 def test_sin_archivos_sin_capa_el_texto_y_el_json_salen_como_antes():
@@ -806,9 +809,47 @@ def test_sin_archivos_sin_capa_el_texto_y_el_json_salen_como_antes():
         assert "capas-cobertura" not in salida and "cómo:" not in salida, salida
         codigo, salida, error = correr(args + ["--json"])
         datos = json.loads(salida)
-        assert list(datos) == ["raiz", "origin_head", "repos", "taller", "senales", "modo", "motivos", "sin_capa", "no_detectable",
-                               "chequeos"], list(datos)
-        assert datos["sin_capa"] is None
+        assert list(datos) == ["raiz", "origin_head", "repos", "taller", "senales", "modo", "motivos", "sin_capa", "bajada",
+                               "no_detectable", "chequeos"], list(datos)
+        assert datos["sin_capa"] is None and datos["bajada"] is None
+
+
+def triado_por_la_cli(w, repos):
+    args = ["--raiz", str(w.raiz)] + [x for repo in repos for x in ("--repo", str(repo))]
+    codigo, texto, error = correr(args)
+    assert (codigo, error) == (0, ""), (codigo, error)
+    codigo, salida, error = correr(args + ["--json"])
+    assert (codigo, error) == (0, ""), (codigo, error)
+    return texto.splitlines(), json.loads(salida)
+
+
+def test_s2_el_triaje_ofrece_la_bajada_cuando_lo_que_subio_a_completo_son_limites_del_instrumento():
+    with Mundo() as w:
+        escribir(w.web, {CS_SVC: "class Servicio { int y; }\n"})
+        lineas_, datos = triado_por_la_cli(w, [w.web])
+        assert lineas_[:4] == ["triaje — modo: COMPLETO", "  señal consumidores: invalida", BAJADA, "instancia: %s" % w.raiz], lineas_
+        assert lineas_.count(BAJADA) == 1, lineas_
+        assert (datos["modo"], datos["motivos"], datos["bajada"]) == ("completo", ["señal consumidores: invalida"], "rapido"), datos
+        assert M.recibo.riesgos_reales(datos) == [], "la compuerta del recibo ve lo mismo que el triaje"
+
+
+def test_s2_un_completo_con_riesgo_real_no_ofrece_la_bajada_ni_un_rapido():
+    casos = [
+        ("dinero", {SQL_ALFA: ALFA.replace("SELECT 1", "SELECT @Total")}, {}, "db", ["dinero"]),
+        ("dos capas", {SQL_ALFA: ALFA.replace("SELECT 1", "SELECT 3")}, {CS_SVC: "class Servicio { int y; }\n"}, "db web", ["capas"]),
+        ("dos capas y un sin capa", {SQL_ALFA: ALFA.replace("SELECT 1", "SELECT 3")},
+         {CS_SVC: "class Servicio { int y; }\n", "appsettings.json": "{}\n"}, "db web", ["capas"]),
+        ("rapido", {SQL_ALFA: ALFA.replace("SELECT 1", "SELECT 3")}, {}, "db", []),
+    ]
+    for nombre, en_db, en_web, repos, reales in casos:
+        with Mundo() as w:
+            escribir(w.db, en_db)
+            escribir(w.web, en_web)
+            lineas_, datos = triado_por_la_cli(w, [getattr(w, r) for r in repos.split()])
+            assert datos["modo"] == ("rapido" if nombre == "rapido" else "completo"), (nombre, datos["motivos"])
+            assert M.recibo.riesgos_reales(datos) == reales, (nombre, datos["senales"])
+            assert datos["bajada"] is None and not any(l.startswith("bajada") for l in lineas_), (nombre, datos["bajada"], lineas_)
+            assert lineas_[1 + len(datos["motivos"])].startswith(("instancia: ", "aviso ")), (nombre, lineas_)
 
 
 def con_sin_capa(w, valor):
@@ -830,11 +871,12 @@ def test_sin_capa_de_la_config_saca_sus_extensiones_del_aviso_y_salen_con_su_not
         assert r["sin_capa"] == {"archivos": ["res/icono.PNG", "res/logo.png"], "unico_motivo_de_capas": True, "aviso": None}, r["sin_capa"]
         codigo, salida, error = correr(["--repo", str(w.web), "--raiz", str(w.raiz)])
         assert codigo == 0 and error == "", error
-        assert salida.splitlines()[:5] == [
+        assert salida.splitlines()[:6] == [
             "triaje — modo: COMPLETO",
             "  señal consumidores: invalida",
             "  señal capas: positiva",
             "capas-cobertura: sin capa y esperados en el cambio: .png (2); un cambio en ellos lleva /odd-ws:revisar a modo completo",
+            BAJADA,
             "instancia: %s" % w.raiz,
         ], salida
         assert "aviso capas-cobertura" not in salida and "cómo:" not in salida, salida
@@ -1722,6 +1764,45 @@ def test_el_triaje_lleva_al_lote_las_rutas_con_comodines_y_cada_una_con_sus_line
             assert sorted((h["ruta"], h["linea"]) for h in ch["hallazgos"]) == sorted([("Data/a.cs", 1), (otra, 2)]), ch
             cuentas.append(len([a for a in lanzados if "--check" not in a and "--name-only" not in a]))
     assert cuentas[0] == cuentas[1], "las rutas con comodines van archivo por archivo: %s" % cuentas
+
+
+def test_s7_el_triaje_corre_los_git_de_verificar_capa_con_su_plazo_y_el_hook_conserva_el_suyo():
+    with Mundo() as w:
+        instancia_versionada(w)
+        con_chequeo(w, "sql", calibrar=False)
+        escribir(w.db, {SQL_ALFA: ALFA.replace("SELECT 1", "SELECT 1 -- MALO")})
+        ruta = w.taller("esq.Proc_Alfa.sql", ALFA.replace("SELECT 1", "SELECT 2 -- MALO"))
+        argv = ["--raiz", str(w.raiz), "--repo", str(w.db), "--taller", str(ruta), "--json"]
+        del_hook = M.verificar_capa.TIMEOUT_GIT
+        llamadas, original = [], M.subprocess.run
+
+        def espia(args, *a, **k):
+            llamadas.append((list(args), k.get("timeout")))
+            if vencer and "ls-tree" in args:
+                raise subprocess.TimeoutExpired(args, k.get("timeout"))
+            return original(args, *a, **k)
+
+        M.subprocess.run = espia
+        try:
+            vencer = False
+            codigo, salida, error = correr(argv)
+            despues = M.verificar_capa.TIMEOUT_GIT
+            vencer = True
+            codigo_vencido, salida_vencida, error_vencido = correr(argv)
+        finally:
+            M.subprocess.run = original
+        assert (codigo, error) == (0, ""), (codigo, error)
+        datos = json.loads(salida)
+        assert datos["taller"][0]["contraparte"] and datos["chequeos"]["archivos"] == 2, datos["chequeos"]
+        de_verificar_capa = [(a, t) for a, t in llamadas if a[1:2] == ["-C"]]
+        hechos = {x for a, _ in de_verificar_capa for x in a if x in ("ls-tree", "show", "rev-parse", "--error-unmatch", "diff")}
+        assert hechos == {"ls-tree", "show", "rev-parse", "--error-unmatch", "diff"}, "control positivo: %s" % de_verificar_capa
+        plazos = {t for _, t in llamadas if t is not None}
+        assert plazos == {M.recibo.TIMEOUT_GIT}, "cada git del triaje lleva su plazo: %s" % [
+            (t, a[1:6]) for a, t in llamadas if t not in (None, M.recibo.TIMEOUT_GIT)]
+        assert del_hook < M.recibo.TIMEOUT_GIT and despues == del_hook == M.verificar_capa.TIMEOUT_GIT, (del_hook, despues)
+        assert (codigo_vencido, salida_vencida) == (2, "") and "no se pudo buscar la contraparte" in error_vencido, error_vencido
+        assert M.verificar_capa.TIMEOUT_GIT == del_hook, "un git vencido no deja el plazo del triaje puesto para el hook"
 
 
 VARIADO_BINARIO = b"\x00\x01CREATE PROCEDURE esq.Proc_Datos\x00"

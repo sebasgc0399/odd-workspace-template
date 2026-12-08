@@ -51,7 +51,7 @@ En los comandos, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts` y `<ticket>` es la car
 5. **Anuncia, antes de lanzar nada,** el modo y las señales que lo decidieron (o «va a un líder»), las capas tocadas, de la columna `[capa]` (un archivo `sin capa` lo lee el de diseño, y se avisa), y el costo en corridas, sin inventar cifras: `0` son 0; `rapido`, `1 + <capas tocadas>`; `completo`, `3 + <capas tocadas>`. Salvo en modo `0`, cita tal cual la línea de `python3 "<S>/rescatar.py" --ultimo-costo "<ticket>"`, sin multiplicarla ni ajustarla a este diff; si sale con 1, anuncia solo las corridas.
 6. **Espera el sí explícito del usuario:** sin él no se lanza ni se escribe nada, salvo en modo `0` (sección 5) o en un rechequeo aprobado con su lote de corrección. Si el triaje termina con «corregir antes de lanzar», propón corregir primero; lanzar sin corregir pide un sí aparte: lee `references/chequeos.md`.
 
-**La bajada**, de `completo` a `rapido`, la pide el usuario con su motivo, y su pedido es el sí de `rapido`; nunca si el cambio va a un líder (si no lo respondió, pregúntaselo antes). Si el modo es `completo` y no va a un líder, lee «La bajada» en `references/recibo.md` antes de anunciar: cuándo cabe ofrecerla, en una línea y sin recomendarla.
+**La bajada**, de `completo` a `rapido`, la pide el usuario con su motivo, y su pedido es el sí de `rapido`; nunca si el cambio va a un líder. Si el triaje la ofrece (la línea `bajada:`, o `bajada` en `--json`), junta en una línea la pregunta del paso 3 y la oferta, sin recomendarla; antes, lee «La bajada» en `references/recibo.md`.
 
 ## 3. La entrada de los revisores
 

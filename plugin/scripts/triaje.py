@@ -4,6 +4,7 @@ sys.dont_write_bytecode = True
 
 import argparse
 import codecs
+import contextlib
 import json
 import os
 import re
@@ -31,6 +32,8 @@ COTA = "solo en los repos declarados en workspace.config.json"
 ARBOL_VACIO = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 CORREGIR_ANTES = "corregir antes de lanzar"
 CHEQUEOS_LIMPIOS = "chequeos: sin hallazgos ni marcadores de conflicto (%d archivo(s) con chequeos de capa)"
+BAJADA = ("bajada: ¿el cambio va a un líder? Si no va, puedes bajarlo a %s dejando el motivo: "
+          "lo que lo subió a completo son límites del instrumento, no un riesgo real")
 CAMPOS_MARCADOR = ("id", "patron", "ejemplo", "fuente", "ancla", "descripcion")
 SIN_HALLAZGOS = {
     "efecto": "sin marcadores de efecto en el archivo entero (base y actual)",
@@ -68,6 +71,15 @@ def _git_ok(repo, *args):
     if r.returncode != 0:
         raise ErrorEntorno("git %s falló en %s: %s" % (args[0], repo, r.stderr.decode("utf-8", errors="replace").strip()))
     return r
+
+
+@contextlib.contextmanager
+def _con_el_plazo_del_triaje():
+    del_hook, verificar_capa.TIMEOUT_GIT = verificar_capa.TIMEOUT_GIT, recibo.TIMEOUT_GIT
+    try:
+        yield
+    finally:
+        verificar_capa.TIMEOUT_GIT = del_hook
 
 
 def decodificar(crudo):
@@ -351,8 +363,9 @@ def _contra_la_linea_base(c, config, ruta):
     linea_base = config["layers"][c["capa"]].get("workshop_baseline") if c["origen"] == "taller" else None
     if linea_base:
         try:
-            contraparte = verificar_capa._contraparte(c["abs"], linea_base, config)
-            texto = verificar_capa._contenido(contraparte) if contraparte else None
+            with _con_el_plazo_del_triaje():
+                contraparte = verificar_capa._contraparte(c["abs"], linea_base, config)
+                texto = verificar_capa._contenido(contraparte) if contraparte else None
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ErrorEntorno("no se pudo buscar la contraparte de %s (%s)" % (ruta, exc))
         if texto is not None:
@@ -489,7 +502,8 @@ def _ruta_del_chequeo(repo, c):
 def _chequear_la_capa(c, contra, config, previo=None):
     errores = []
     try:
-        resultado = verificar_capa.verificar_archivo(c["abs"], config, contra=contra, errores=errores, previo=previo)
+        with _con_el_plazo_del_triaje():
+            resultado = verificar_capa.verificar_archivo(c["abs"], config, contra=contra, errores=errores, previo=previo)
     except (Exception, SystemExit) as exc:
         return None, ["el chequeo falló (%s: %s)" % (type(exc).__name__, exc)]
     return resultado, errores
@@ -608,15 +622,18 @@ def analizar(repos, taller=(), raiz=None, clones=None, ticket=None):
     modo, motivos = recibo.modo_de_las_senales(senales, bool(todos), bool(activos))
     no_detectable = [n.format(cota=instancia["cota"], marcadores=len(instancia["marcadores"]), senales=convencion.SENALES,
                               nombres=instancia["nombres"]) for n in NO_DETECTABLE] + instancia["no_detectable"]
-    return {
+    salida = {
         "raiz": raiz,
         "origin_head": clones_.hashes(),
         "repos": [_repo_de_salida(r, ticket is not None) for r in recolectados],
         "taller": [{"ruta": Path(c["abs"]).as_posix(), "capa": c["capa"], "origen": c["origen"], "contraparte": c["contraparte"]}
                    for c in del_taller],
-        "senales": senales, "modo": modo, "motivos": motivos, "sin_capa": _sin_capa(activos, reconocidas),
+        "senales": senales, "modo": modo, "motivos": motivos, "sin_capa": _sin_capa(activos, reconocidas), "bajada": None,
         "no_detectable": no_detectable, "chequeos": chequear(recolectados, del_taller, config),
     }
+    if modo == "completo" and not recibo.riesgos_reales(salida):
+        salida["bajada"] = "rapido"
+    return salida
 
 
 def _capas_y_sin_capa(activos):
@@ -717,6 +734,8 @@ def formatear(r):
             salida.append("%s: sin capa y esperados en el cambio: %s; %s" % (config_loader.ID_COBERTURA,
                                                                              config_loader.lista_de_extensiones(cuenta),
                                                                              config_loader.NOTA_ESPERADOS))
+    if r["bajada"]:
+        salida.append(BAJADA % r["bajada"])
     salida.append("instancia: %s" % r["raiz"])
     salida.append("origin/HEAD usado (sin fetch; si está viejo, hazlo antes):")
     for clon, h in r["origin_head"].items():
