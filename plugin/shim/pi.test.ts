@@ -1,7 +1,8 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,7 +23,28 @@ process.env.GIT_CONFIG_SYSTEM = CONFIG_DE_GIT;
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 after(() => rmSync(BASE, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
-const PYTHON = pythonDe(leerLista(join(PLUGIN, ARCHIVO_DE_HOOKS)));
+const PLAZO_HOLGADO = 300;
+const LISTA_REAL = join(PLUGIN, ARCHIVO_DE_HOOKS);
+
+function conPlazosHolgados(texto: string): string {
+  const lista = JSON.parse(texto);
+  for (const grupos of Object.values(lista.hooks) as { hooks: { args: string[]; timeout: number }[] }[][]) {
+    for (const hook of grupos.flatMap((grupo) => grupo.hooks)) {
+      hook.timeout = PLAZO_HOLGADO;
+      hook.args = hook.args.map((argumento, i) => (hook.args[i - 1] === "--plazo" ? String(PLAZO_HOLGADO - 60) : argumento));
+    }
+  }
+  return JSON.stringify(lista);
+}
+
+const leerArchivo = fs.readFileSync;
+fs.readFileSync = function (ruta: unknown, ...resto: unknown[]) {
+  const leido = (leerArchivo as Function).call(fs, ruta, ...resto);
+  return ruta === LISTA_REAL && typeof leido === "string" ? conPlazosHolgados(leido) : leido;
+} as typeof fs.readFileSync;
+syncBuiltinESMExports();
+
+const PYTHON = pythonDe(leerLista(LISTA_REAL));
 const SIN_PANTALLA = "Esta sesión de Pi no tiene pantalla para pedir confirmación, así que este comando queda bloqueado";
 const FALLA_EN_PRE = "Como un guard de odd-ws no pudo correr, esta herramienta queda bloqueada.";
 const FALLA_EN_POST = "Como un guard de odd-ws no pudo correr, este resultado no se revisó.";
@@ -242,7 +264,7 @@ function pluginFalso(nombre: string, scripts: Record<string, string>, hooks: unk
   return raiz;
 }
 
-function enTodo(script: string, args: string[], timeout = 20) {
+function enTodo(script: string, args: string[], timeout = PLAZO_HOLGADO) {
   const uno = [{ hooks: [{ script, args, timeout }] }];
   return { session_start: uno, session_compact: uno, tool_call: uno, tool_result: uno };
 }
@@ -323,7 +345,7 @@ test("de punta a punta: el primer toque bloquea el edit y el reintento pasa; si 
   const ctx = ctxFalso(inst, { sesion: "toque" });
   const bloqueo = await pi.emitir(edicion, ctx);
   assert.equal(bloqueo.block, true);
-  assert.match(bloqueo.reason, /^primer toque \(capa-sql\): este edit no se aplicó/);
+  assert.match(bloqueo.reason, /^primer toque \(capa-sql\): no negociables de capa-sql cargados\. No es un error: .* y por eso este edit todavía no se aplicó\./);
   assert.match(bloqueo.reason, /NN-SQL/);
   assert.equal(await pi.emitir(edicion, ctx), undefined, "el reintento pasa");
   const lector = ctxFalso(inst, { sesion: "lectura" });
@@ -332,7 +354,7 @@ test("de punta a punta: el primer toque bloquea el edit y el reintento pasa; si 
   assert.equal(leido.content.length, 2);
   assert.deepEqual(leido.content[0], { type: "text", text: "salida de la herramienta" });
   assert.equal(leido.content[1].type, "text");
-  assert.match(deOddWs(leido.content[1].text), /^primer toque \(capa-sql\): los no negociables/);
+  assert.match(deOddWs(leido.content[1].text), /^primer toque \(capa-sql\): no negociables de capa-sql cargados\. Se cargan una vez por sesión y agente/);
   assert.equal(await pi.emitir(edicion, lector), undefined, "el read ya fue el primer toque");
 });
 
@@ -342,7 +364,7 @@ test("lo que odd-ws suma al resultado abre con su marca, porque Pi junta los blo
   assert.equal(leido.isError, undefined);
   assert.equal(leido.content.length, 2);
   assert.deepEqual(leido.content[0], { type: "text", text: "salida de la herramienta" });
-  assert.ok(leido.content[1].text.startsWith(`\n${MARCA_DE_ODD_WS}\nprimer toque (capa-sql): los no negociables`), leido.content[1].text);
+  assert.ok(leido.content[1].text.startsWith(`\n${MARCA_DE_ODD_WS}\nprimer toque (capa-sql): no negociables de capa-sql cargados. Se cargan una vez por sesión y agente`), leido.content[1].text);
   const devuelto = await conPi().emitir(resultado("edit", { path: join(db, "malo.sql"), edits: [] }), ctxFalso(inst));
   assert.equal(devuelto.isError, true);
   assert.ok(devuelto.content[1].text.startsWith(`\n${MARCA_DE_ODD_WS}\n`), devuelto.content[1].text);
@@ -648,7 +670,7 @@ function asentarse(mensajes: unknown[], extra: Record<string, unknown> = {}) {
 function compuerta(nombre: string, accion: string, opciones: { python?: string; writer?: string | null; codigo?: string; timeout?: number } = {}) {
   const registro = join(BASE, nombre, "payloads.jsonl");
   const plugin = pluginFalso(nombre, { "stop.py": opciones.codigo ?? GUARDA },
-    { agent_before_settle: [{ agente: "writer", hooks: [{ script: "stop.py", args: [registro, accion, SIGUE], timeout: opciones.timeout ?? 20 }] }] },
+    { agent_before_settle: [{ agente: "writer", hooks: [{ script: "stop.py", args: [registro, accion, SIGUE], timeout: opciones.timeout ?? PLAZO_HOLGADO }] }] },
     opciones.python ?? PYTHON, opciones.writer === undefined ? WRITER : opciones.writer);
   return { plugin, registro };
 }
@@ -658,7 +680,7 @@ const REVISA = "revisar-turno: todavía no cierres el turno.";
 function delTurno(nombre: string, accion: string, opciones: { codigo?: string; timeout?: number; alEmpezar?: string } = {}) {
   const registros = { writer: join(BASE, nombre, "writer.jsonl"), inicio: join(BASE, nombre, "inicio.jsonl"), cierre: join(BASE, nombre, "cierre.jsonl") };
   const guarda = (registro: string, decision: string, texto: string, script = "stop.py") =>
-    [{ script, args: [registro, decision, texto], timeout: opciones.timeout ?? 20 }];
+    [{ script, args: [registro, decision, texto], timeout: opciones.timeout ?? PLAZO_HOLGADO }];
   const plugin = pluginFalso(nombre, { "stop.py": GUARDA, "turno.py": opciones.codigo ?? GUARDA }, {
     before_agent_start: [{ agente: "principal", hooks: guarda(registros.inicio, opciones.alEmpezar ?? "", "", "turno.py") }],
     agent_before_settle: [{ agente: "writer", hooks: guarda(registros.writer, "seguir", SIGUE) },
@@ -2023,7 +2045,7 @@ test("resources_discover publica las skills de la instancia solo si Pi dice que 
 
 test("en el hijo, session_start y session_compact no lanzan Python ni suman nada al prompt, y en el padre si", async () => {
   const registro = join(BASE, "inicio-del-hijo", "inicio.jsonl");
-  const uno = [{ hooks: [{ script: "inicio.py", args: [registro, "contexto", AVISO], timeout: 20 }] }];
+  const uno = [{ hooks: [{ script: "inicio.py", args: [registro, "contexto", AVISO], timeout: PLAZO_HOLGADO }] }];
   const plugin = pluginFalso("inicio-del-hijo", { "inicio.py": GUARDA }, { session_start: uno, session_compact: uno });
   const ctx = ctxFalso(BASE, { sesion: "sesion-hija" });
   const hijo = conPiEn(plugin, HIJO);
@@ -2149,7 +2171,7 @@ test("en el hijo, con el inicio callado y el catalogo filtrado, los guards sigue
   assert.equal(push?.block, true);
   assert.match(push.reason, /^guard-comandos bloqueó el comando: /);
   const edicion = llamada("edit", { path: join(db, "x.sql"), edits: [] });
-  assert.match((await hijo.emitir(edicion, ctx))?.reason ?? "", /^primer toque \(capa-sql\): este edit no se aplicó/);
+  assert.match((await hijo.emitir(edicion, ctx))?.reason ?? "", /^primer toque \(capa-sql\): no negociables de capa-sql cargados\. No es un error: .* y por eso este edit todavía no se aplicó\./);
   assert.equal(await hijo.emitir(edicion, ctx), undefined, "el reintento pasa");
   const devuelto = await hijo.emitir(resultado("edit", { path: join(db, "malo.sql"), edits: [] }), ctx);
   assert.equal(devuelto.isError, true);

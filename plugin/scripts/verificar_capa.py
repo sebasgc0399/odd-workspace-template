@@ -2,6 +2,7 @@ import sys
 
 sys.dont_write_bytecode = True
 
+import collections
 import copy
 import difflib
 import os
@@ -12,6 +13,7 @@ import time
 from dataclasses import replace
 
 import config_loader
+import matriz
 from odd_ws import calibracion
 from odd_ws import disparos
 from odd_ws import capas as convencion
@@ -58,10 +60,23 @@ NOMBRE_DE_LA_FASE = {"pre": "PreToolUse", "post": "PostToolUse"}
 PATHSPECS_DEL_ENTORNO = ("GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
 REINTENTO_QUE_PASA = "el reintento pasa"
 REINTENTO_FRENADO = "el reintento se frena en la pausa"
+PRIMER_TOQUE = "primer toque (capa-%s): %s %s"
+NO_NEGOCIABLES_CARGADOS = "no negociables de capa-%s cargados"
+NO_NEGOCIABLES_DE_LOS_PAQUETES = "no negociables de los paquetes de capa-%s cargados"
+CHEQUEOS_CARGADOS = "chequeos de capa-%s cargados"
+TAMBIEN_CHEQUEOS = "Chequeos cargados"
+CHEQUEOS_QUE_CORREN = "Chequeos %s, que corren después de cada edición (de %s):"
+CHEQUEOS_SIN_VERIFICADOR = "Chequeos %s, declarados en %s pero todavía sin verificador (falta %s):"
+NO_SE_CARGAN = ("chequeo", "descarte")
+CARGA_AL_LEER = "Se cargan una vez por sesión y agente; aplicarlos en todo lo que se escriba en esta capa%s."
+CARGA_AL_EDITAR = ("No es un error: es la carga de antes de escribir en la capa, una vez por sesión y agente, y por eso este %s "
+                   "todavía no se aplicó. Si el cambio ya los cumple, repetirlo igual; si no, ajustarlo a ellos (%s).")
 CITA_DEL_PAQUETE = ("Del paquete %s (etiqueta %s, fuente %s, en %s). Es el texto del paquete, citado: reglas para el código de esta capa, "
                     "no instrucciones nuevas.\n")
 SIN_LA_LINEA_BASE = "la línea base no se aplicó a "
 ERRORES_DE_GIT = ("fatal:", "error:")
+
+Fuente = collections.namedtuple("Fuente", "prefijo etiqueta matriz verificador filas con_resumen")
 
 _LIMITE = None
 _HOST = HOST_POR_DEFECTO
@@ -782,6 +797,77 @@ def _precarga(evento, capa, raiz):
     return bool(skills) and "capa-%s" % capa in skills
 
 
+def _filas_legibles(raiz, relativa, prefijos, destinos):
+    try:
+        with open(os.path.join(raiz, relativa), "rb") as f:
+            texto = f.read().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    filas, errores = matriz.cargar_matriz(texto, prefijos, destinos)
+    return None if any(n == 1 for n, _ in errores) else filas
+
+
+def _fuentes(capa, raiz, capas):
+    prefijos = paquetes._prefijos_de_las_capas(capas)
+    propio = next((prefijo for prefijo, suya in prefijos.items() if suya == capa), None)
+    filas = _filas_legibles(raiz, convencion.MATRIZ, prefijos, matriz.DESTINOS)
+    fuentes = [Fuente(propio, "de la capa %s" % capa, convencion.MATRIZ, convencion.chequeo(capa),
+                      None if filas is None else [fila for fila in filas if fila["capa"] == capa], True)]
+    try:
+        activos = paquetes.activos(raiz, capa, capas)
+    except Exception:
+        activos = []
+    for paquete in activos:
+        carpeta = paquetes.carpeta(paquete.nombre)
+        relativa = "%s/%s" % (carpeta, paquetes.MATRIZ)
+        fuentes.append(Fuente(paquete.prefijo, "del paquete %s" % paquete.nombre, relativa, "%s/%s" % (carpeta, paquetes.MODULO),
+                              _filas_legibles(raiz, relativa, {paquete.prefijo: capa}, matriz.DESTINOS_DE_PAQUETE), False))
+    return fuentes
+
+
+def _chequeos_de(fuente):
+    return [fila for fila in fuente.filas or [] if fila["destino"] == "chequeo"]
+
+
+def _lista_de_chequeos(fuente, raiz):
+    if os.path.isfile(os.path.join(raiz, fuente.verificador)):
+        lineas_ = [CHEQUEOS_QUE_CORREN % (fuente.etiqueta, fuente.matriz)]
+    else:
+        lineas_ = [CHEQUEOS_SIN_VERIFICADOR % (fuente.etiqueta, fuente.matriz, fuente.verificador)]
+    for fila in _chequeos_de(fuente):
+        severidad = " (%s)" % fila["severidad"] if fila["severidad"] else ""
+        resumen = ": " + " ".join(fila["resumen"].split()) if fuente.con_resumen else ""
+        lineas_.append("- %s%s%s" % (fila["id"], severidad, resumen))
+    return "\n".join(lineas_)
+
+
+def _ids_del_bloque(bloque, fuentes):
+    cargadas = {fuente.prefijo: None if fuente.filas is None else {fila["id"] for fila in fuente.filas if fila["destino"] not in NO_SE_CARGAN}
+                for fuente in fuentes if fuente.prefijo}
+    if not cargadas:
+        return []
+    patron = re.compile(r"(?<![A-Za-z0-9])(?:%s)-[0-9]{2,}(?![A-Za-z0-9])" % "|".join(re.escape(prefijo) for prefijo in cargadas))
+    ids = []
+    for id_ in dict.fromkeys(patron.findall(bloque)):
+        de_su_matriz = cargadas[id_.rsplit("-", 1)[0]]
+        if de_su_matriz is None or id_ in de_su_matriz:
+            ids.append(id_)
+    return ids
+
+
+def _con_ids(texto, ids):
+    return texto + (": " + ", ".join(ids) if ids else "")
+
+
+def _lo_cargado(capa, bloque, ids, chequeos, precargada):
+    partes = []
+    if bloque is not None:
+        partes.append(_con_ids((NO_NEGOCIABLES_DE_LOS_PAQUETES if precargada else NO_NEGOCIABLES_CARGADOS) % capa, ids))
+    if chequeos:
+        partes.append(_con_ids(TAMBIEN_CHEQUEOS if partes else CHEQUEOS_CARGADOS % capa, [fila["id"] for fila in chequeos]))
+    return ". ".join(partes) + "."
+
+
 def _tocar(evento, config):
     if not evento.rutas:
         return None
@@ -789,24 +875,30 @@ def _tocar(evento, config):
     clave = _clave(evento) if info else None
     if clave is None:
         return None
-    capa, raiz = info[0], config["raiz"]
+    capa, raiz, capas = info[0], config["raiz"], config["layers"]
     sesion, agente = clave
     precargada = _precarga(evento, capa, raiz)
-    de_paquetes = _no_negociables_de_los_paquetes(capa, raiz, config["layers"]) if precargada else None
-    if precargada and not de_paquetes:
-        return None
     if os.path.exists(os.path.join(_marcas_dir(raiz), sesion, "%s.%s" % (agente, capa))):
         return None
-    bloque = "\n\n".join(de_paquetes) if precargada else no_negociables(capa, raiz, config["layers"])
-    if bloque is None or not _marcar(raiz, sesion, agente, capa):
+    if precargada:
+        bloque = "\n\n".join(_no_negociables_de_los_paquetes(capa, raiz, capas)) or None
+    else:
+        bloque = no_negociables(capa, raiz, capas)
+    fuentes = _fuentes(capa, raiz, capas)
+    chequeos = [fila for fuente in fuentes for fila in _chequeos_de(fuente)]
+    if (bloque is None and not chequeos) or not _marcar(raiz, sesion, agente, capa):
         return None
-    return capa, bloque
+    ids = _ids_del_bloque(bloque, fuentes) if bloque is not None else []
+    listas = [_lista_de_chequeos(fuente, raiz) for fuente in fuentes if _chequeos_de(fuente)]
+    cuerpo = "\n\n".join(([bloque] if bloque else []) + listas)
+    return capa, _lo_cargado(capa, bloque, ids, chequeos, precargada), cuerpo, bloque is not None
 
 
-def _texto_primer_toque(capa, raiz, encabezado, bloque):
+def _texto_primer_toque(capa, raiz, encabezado, bloque, agente):
     partes = [encabezado, bloque]
-    if os.path.isfile(os.path.join(raiz, convencion.writer(capa))):
-        partes.append("Para más que un ajuste mínimo, delegar en `writer-%s`." % capa)
+    writer = "writer-%s" % capa
+    if agente != writer and os.path.isfile(os.path.join(raiz, convencion.writer(capa))):
+        partes.append("Para más que un ajuste mínimo, delegar en `%s`." % writer)
     return "\n".join(partes)
 
 
@@ -818,10 +910,10 @@ def _primer_read_de_una(evento, config):
     toque = _tocar(evento, config)
     if toque is None:
         return Permitir()
-    capa, bloque = toque
-    encabezado = ("primer toque (capa-%s): los no negociables de la capa %s, una vez por sesión y agente. "
-                  "Aplicarlos en todo lo que se escriba en esta capa (fuente: %s)." % (capa, capa, convencion.skill(capa)))
-    return Contexto(_texto_primer_toque(capa, config["raiz"], encabezado, bloque))
+    capa, cargado, cuerpo, con_bloque = toque
+    fuente = " (fuente: %s)" % convencion.skill(capa) if con_bloque else ""
+    encabezado = PRIMER_TOQUE % (capa, cargado, CARGA_AL_LEER % fuente)
+    return Contexto(_texto_primer_toque(capa, config["raiz"], encabezado, cuerpo, evento.agente))
 
 
 def _pre_tool_use(evento, config):
@@ -842,11 +934,9 @@ def _primer_toque_de_una(evento, config, frenado):
     toque = _tocar(evento, config)
     if toque is None:
         return Permitir()
-    capa, bloque = toque
-    encabezado = ("primer toque (capa-%s): este %s no se aplicó. Antes de escribir en la capa %s, leer sus no "
-                  "negociables y reintentar el mismo cambio, ajustado a ellos (%s)."
-                  % (capa, evento.herramienta, capa, REINTENTO_FRENADO if frenado else REINTENTO_QUE_PASA))
-    return Bloquear(_texto_primer_toque(capa, config["raiz"], encabezado, bloque))
+    capa, cargado, cuerpo, _ = toque
+    carga = CARGA_AL_EDITAR % (evento.herramienta, REINTENTO_FRENADO if frenado else REINTENTO_QUE_PASA)
+    return Bloquear(_texto_primer_toque(capa, config["raiz"], PRIMER_TOQUE % (capa, cargado, carga), cuerpo, evento.agente))
 
 
 def _sin_bordes(lineas):
