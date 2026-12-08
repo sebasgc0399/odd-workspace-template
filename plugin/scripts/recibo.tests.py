@@ -2619,6 +2619,40 @@ def test_p12_con_origin_reescrito_o_sin_las_refs_de_origin_el_check_sale_como_an
                                                         recibo.parent.as_posix()), ("sin refs de origin", salida)
 
 
+def test_p12_con_origin_head_en_una_rama_local_el_check_y_sellar_salen_como_antes():
+    check = ("recibo NO vale para el commit (%s): el indice no es lo revisado\n  estado: limpio; modo: rapido; bajada: no\n"
+             "  repo %s: fuera de lo revisado en el indice: c.txt\n"
+             "saca del indice lo que no es de esta unidad; lo que si es, o ya esta commiteado desde la base, se rechequea con "
+             "--write --previo %s, cada uno en --archivo\n")
+    sellar = ("recibo NO se sella (%s): HEAD trae cambios fuera de lo revisado\n  repo %s: c.txt\n"
+              "rechequea esos archivos con --write --previo %s, cada uno en --archivo, y sella el recibo del rechequeo\n")
+    for encadenada in (False, True):
+        with git_aislado(), temporal() as t:
+            repo, ticket, recibo = preparar_recibo(t, ["--estado", "limpio"])
+            escribir(repo, {"c.txt": "sin revisar\n"})
+            _git(repo, "add", "c.txt")
+            _git(repo, "commit", "-q", "-m", "sin revisar")
+            _git(repo, "add", "a.sql", "nuevo.sql")
+            esperado = check % (recibo.as_posix(), Path(repo).as_posix(), recibo.parent.as_posix())
+            codigo, salida, error = correr(["--check", str(recibo)])
+            assert (codigo, error, salida.replace("\\", "/")) == (1, "", esperado), ("control con origin/HEAD en origin", salida, error)
+            local = "refs/heads/" + _git(repo, "symbolic-ref", "--short", "HEAD")
+            if encadenada:
+                _git(repo, "symbolic-ref", "refs/remotes/origin/local", local)
+                _git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/local")
+            else:
+                _git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", local)
+            assert _git(repo, "merge-base", "refs/remotes/origin/HEAD", "HEAD") == _git(repo, "rev-parse", "HEAD")
+            codigo, salida, error = correr(["--check", str(recibo)])
+            assert (codigo, error, salida.replace("\\", "/")) == (1, "", esperado), (encadenada, salida, error)
+            _git(repo, "commit", "-q", "-m", "la unidad")
+            crudo = recibo.read_bytes()
+            codigo, salida, error = correr(["--sellar", str(recibo)])
+            assert (codigo, error) == (1, "") and salida.replace("\\", "/") == sellar % (
+                recibo.as_posix(), Path(repo).as_posix(), recibo.parent.as_posix()), (encadenada, salida, error)
+            assert recibo.read_bytes() == crudo
+
+
 def test_p12_lo_que_borro_o_renombro_arriba_no_cuenta_y_lo_que_borra_o_mueve_la_unidad_si():
     with git_aislado(), temporal() as t:
         repo, ticket, recibo = preparar_recibo(t, ["--estado", "limpio"])

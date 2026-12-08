@@ -609,9 +609,76 @@ def test_p13_sin_ticket_quitado_sale_como_antes():
                           "2 archivo(s) y 0 dependencia(s) quitados\n  archivo b.txt\n  archivo c.txt\n" % (repo.as_posix(), base[:10])), salida
 
 
+def test_p13_una_linea_que_no_nombra_el_repo_da_su_base_con_cualquier_mayuscula_en_el_prefijo():
+    with temporal() as raiz:
+        repo, _, integracion = repo_sobre_otra_rama(raiz)
+        for i, linea in enumerate(("árbol principal, rama ticket, `base: integracion`", "árbol principal, `Base: integracion`")):
+            ticket = ticket_con(raiz, linea, nombre="T-%d-sin-nombre" % i)
+            r = unico(json_de(raiz, "--ticket", str(ticket), "--repo", str(repo)))
+            assert (r["base"], r["base_origen"], r["base_ticket"], r["base_motivo"]) == (integracion, "ticket", "integracion", None), (linea, r)
+            assert r["archivos"] == ["b.txt"], (linea, r)
+
+
+def test_p13_la_base_del_ticket_que_avanzo_despues_de_abrir_no_cuenta_lo_que_trajo():
+    with temporal() as raiz:
+        repo, _, integracion = repo_sobre_otra_rama(raiz)
+        git(raiz, repo, "checkout", "-q", "integracion")
+        avanzada = commitear(raiz, repo, {"z.txt": "z\n"}, mensaje="integracion avanza")
+        git(raiz, repo, "checkout", "-q", "ticket")
+        ticket = ticket_con(raiz, "`%s`, rama `ticket`, `base: integracion`" % repo.as_posix())
+        r = unico(json_de(raiz, "--ticket", str(ticket), "--repo", str(repo)))
+        assert avanzada != integracion and (r["base"], r["base_origen"], r["base_ticket"]) == (integracion, "ticket", "integracion"), r
+        assert r["archivos"] == ["b.txt"], "z.txt lo trajo la base después del merge-base: %s" % r
+
+
+def repo_db(raiz):
+    db, base = repo_con_base(raiz, {"x.txt": "x\n", "y.txt": "y\n"}, nombre="db")
+    git(raiz, db, "checkout", "-q", "-b", "integracion", "main")
+    commitear(raiz, db, borrar=["x.txt"], mensaje="otra integracion")
+    git(raiz, db, "checkout", "-q", "ticket")
+    commitear(raiz, db, borrar=["y.txt"], mensaje="el ticket en db")
+    return db, base
+
+
+def test_p13_con_varios_repos_cada_uno_toma_la_base_de_la_linea_que_lo_nombra():
+    casos = {"por la ruta": "\n  - app: `{app}`, rama `ticket`, `base: integracion`\n  - db: `{db}`, rama `ticket`, `base: origin/main`",
+             "db por su rama": "\n  - app: `{app}`, rama `ticket`, `base: integracion`\n  - db: árbol principal, rama `ticket`, `base: origin/main`",
+             "otro orden": "\n  - db: árbol principal, rama `ticket`, `base: origin/main`\n  - app: `{app}`, `base: integracion`, rama `ticket`"}
+    with temporal() as raiz:
+        app, _, integracion = repo_sobre_otra_rama(raiz)
+        db, base_db = repo_db(raiz)
+        for repo, otra in ((app, "origin/main"), (db, "integracion")):
+            assert git(raiz, repo, "rev-parse", "--verify", otra), "control: la base del otro repo también existe en este"
+        for i, (nombre, linea) in enumerate(casos.items()):
+            ticket = ticket_con(raiz, linea.format(app=app.as_posix(), db=db.as_posix()), nombre="T-%d-varios" % i)
+            de_app, de_db = json_de(raiz, "--ticket", str(ticket), "--repo", str(app), "--repo", str(db))["repos"]
+            assert (de_app["base"], de_app["base_origen"], de_app["base_ticket"], de_app["base_motivo"]) == (
+                integracion, "ticket", "integracion", None), (nombre, de_app)
+            assert de_app["archivos"] == ["b.txt"], (nombre, de_app)
+            assert (de_db["base"], de_db["base_origen"], de_db["base_ticket"], de_db["base_motivo"]) == (
+                base_db, "ticket", "origin/main", None), (nombre, de_db)
+            assert de_db["archivos"] == ["y.txt"], (nombre, de_db)
+            codigo, salida, error = correr(raiz, "--ticket", str(ticket), "--repo", str(app), "--repo", str(db))
+            assert (codigo, error) == (0, "") and "merge-base con integracion, la base del ticket" in salida, (nombre, salida, error)
+            assert "merge-base con origin/main, la base del ticket" in salida and "origin/HEAD" not in salida, (nombre, salida)
+
+
+def test_p13_con_varios_repos_el_que_no_declara_base_en_su_linea_cae_en_origin_head_y_lo_dice():
+    with temporal() as raiz:
+        app, _, integracion = repo_sobre_otra_rama(raiz)
+        db, base_db = repo_db(raiz)
+        ticket = ticket_con(raiz, "\n  - app: `%s`, rama `ticket`, `base: integracion`\n  - db: `%s`, rama `ticket`" % (
+            app.as_posix(), db.as_posix()))
+        de_app, de_db = json_de(raiz, "--ticket", str(ticket), "--repo", str(app), "--repo", str(db))["repos"]
+        assert (de_app["base"], de_app["base_ticket"], de_app["archivos"]) == (integracion, "integracion", ["b.txt"]), de_app
+        assert (de_db["base"], de_db["base_origen"], de_db["base_ticket"], de_db["base_motivo"]) == (
+            base_db, "merge-base", None, M.SIN_BASE_DECLARADA), de_db
+
+
 def test_p13_sin_una_base_del_ticket_que_sirva_cae_en_origin_head_y_lo_dice():
     casos = [("`{repo}`, rama `ticket`", M.SIN_BASE_DECLARADA),
              ("`{repo}`, rama `ticket`, `base: no-existe`", M.BASE_QUE_NO_EXISTE % "no-existe"),
+             ("`{repo}`, rama `ticket`, `base: no-existe` y `base:  no-existe`", M.BASE_QUE_NO_EXISTE % "no-existe"),
              ("`{repo}`, rama `ticket`, `base: integracion` y `base: main`", M.VARIAS_BASES % "integracion, main"),
              ("`{repo}`, rama `ticket`, `base: --output=x`", M.BASE_QUE_NO_EXISTE % "--output=x")]
     with temporal() as raiz:

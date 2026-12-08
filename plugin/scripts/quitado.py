@@ -312,7 +312,14 @@ def dependencias_quitadas(top, base, antes, ahora, lector):
             for clave, (nombre, linea) in previas.items() if clave not in actuales]
 
 
-def bases_del_ticket(carpeta):
+def _fragmentos_de_cada_linea(texto):
+    lineas = texto.splitlines()
+    tapadas = [linea.replace("`", "'") for linea in lineas]
+    de_cada_una = (entregas.fragmentos("\n".join(tapadas[:i] + [linea])) for i, linea in enumerate(lineas) if "`" in linea)
+    return [fragmentos for fragmentos in de_cada_una if fragmentos]
+
+
+def lineas_del_ticket(carpeta):
     if not os.path.isdir(carpeta):
         raise recibo.ErrorUso("la carpeta del ticket no existe: %s" % carpeta)
     try:
@@ -320,8 +327,24 @@ def bases_del_ticket(carpeta):
             texto = archivo.read()
     except OSError as exc:
         raise recibo.ErrorUso("no se pudo leer el %s del ticket %s (%s)" % (capas.INDICE, carpeta, exc.strerror or exc))
+    return _fragmentos_de_cada_linea(texto)
+
+
+def _lineas_del_repo(top, lineas):
+    clave = recibo._clave_ruta(top)
+    carpetas = [{recibo._clave_ruta(c) for c in map(entregas._carpeta, fragmentos) if c} for fragmentos in lineas]
+    por_la_ruta = [fragmentos for fragmentos, suyas in zip(lineas, carpetas) if clave in suyas]
+    if por_la_ruta:
+        return por_la_ruta
+    r = recibo.git(top, "symbolic-ref", "--quiet", "--short", "HEAD")
+    rama = recibo._texto(r) if r.returncode == 0 else None
+    por_la_rama = [fragmentos for fragmentos, suyas in zip(lineas, carpetas) if not suyas and rama in fragmentos]
+    return por_la_rama or lineas
+
+
+def bases_del_repo(top, lineas):
     bases = []
-    for fragmento in entregas.fragmentos(texto):
+    for fragmento in (f for fragmentos in _lineas_del_repo(top, lineas) for f in fragmentos):
         if fragmento.casefold().startswith(PREFIJO_DE_LA_BASE):
             base = fragmento[len(PREFIJO_DE_LA_BASE):].strip()
             if base and base not in bases:
@@ -348,11 +371,11 @@ def _base_del_ticket(top, declaradas):
     return recibo._texto(r), declarada, None
 
 
-def quitado_del_repo(ruta, base_arg, declaradas=None):
+def quitado_del_repo(ruta, base_arg, lineas=None):
     top = recibo.raiz_del_repo(ruta)
     base = del_ticket = motivo = None
-    if base_arg is None and declaradas is not None:
-        base, del_ticket, motivo = _base_del_ticket(top, declaradas)
+    if base_arg is None and lineas is not None:
+        base, del_ticket, motivo = _base_del_ticket(top, bases_del_repo(top, lineas))
     if del_ticket is None:
         try:
             base, origen, _ = recibo.elegir_base(top, base_arg, None)
@@ -378,7 +401,7 @@ def quitado_del_repo(ruta, base_arg, declaradas=None):
             avisos.append("%s: no se pudo leer (%s)" % (ahora, exc))
     dependencias.sort(key=lambda d: (d["manifiesto"], d["nombre"].lower()))
     salida = {"ruta": top, "base": base, "base_origen": origen}
-    if declaradas is not None:
+    if lineas is not None:
         salida.update(base_ticket=del_ticket, base_motivo=motivo)
     salida.update(vacio=vacio, archivos=sorted(archivos), dependencias=dependencias, avisos=avisos)
     return salida
@@ -429,8 +452,8 @@ def main(argv=None):
         print("quitado: falta --repo", file=sys.stderr)
         return 2
     try:
-        declaradas = bases_del_ticket(args.ticket) if args.ticket is not None else None
-        repos = [quitado_del_repo(*recibo._partir_repo(t), declaradas) for t in args.repo]
+        lineas = lineas_del_ticket(args.ticket) if args.ticket is not None else None
+        repos = [quitado_del_repo(*recibo._partir_repo(t), lineas) for t in args.repo]
     except (ErrorEntorno, recibo.ErrorUso, recibo.ErrorEntorno) as exc:
         print("quitado: %s" % exc, file=sys.stderr)
         return 2

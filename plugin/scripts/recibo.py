@@ -37,6 +37,7 @@ NIVELES = ("positiva", "negativa", "invalida")
 SENALES = ("efecto", "consumidores", "dinero", "migracion", "contrato", "capas")
 AUSENTE = hashlib.sha256(b"<ausente>").hexdigest()
 REMOTO_HEAD = "refs/remotes/origin/HEAD"
+REMOTOS = "refs/remotes/"
 SHA_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 OPCIONES_DIFF = (
     "--no-color", "--no-ext-diff", "--no-renames", "--no-textconv", "--binary",
@@ -1016,8 +1017,15 @@ def _blobs_de(raiz, revision, rels):
     return blobs
 
 
+def _origin_head_en_un_remoto(raiz):
+    r = git(raiz, "symbolic-ref", "--quiet", REMOTO_HEAD)
+    return r.returncode == 0 and _texto(r).startswith(REMOTOS)
+
+
 def base_que_se_movio(raiz, base):
     try:
+        if not _origin_head_en_un_remoto(raiz):
+            return None
         nueva = resolver_base(raiz)
     except ErrorEntorno:
         return None

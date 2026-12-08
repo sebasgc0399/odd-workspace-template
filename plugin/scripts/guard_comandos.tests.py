@@ -2581,6 +2581,63 @@ def test_p12_entrega_un_amend_del_commit_de_arriba_pregunta_como_antes_y_el_del_
             u.calla(comando)
 
 
+def test_p12_entrega_con_origin_head_en_una_rama_local_pregunta_como_antes():
+    with unidad() as u:
+        u.escribir({"c.txt": "sin revisar\n"})
+        u.git("add", "c.txt")
+        u.git("commit", "-q", "-m", "sin revisar")
+        app = u.git("rev-parse", "--show-toplevel")
+        u.git("add", "a.sql", "nuevo.sql")
+        antes = {comando: u.pregunta(comando) for comando in ("git commit -m x", "git commit -am x")}
+        u.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/heads/" + u.git("symbolic-ref", "--short", "HEAD"))
+        assert u.git("merge-base", "refs/remotes/origin/HEAD", "HEAD") == u.git("rev-parse", "HEAD")
+        for comando, motivo in antes.items():
+            assert u.pregunta(comando) == motivo, (comando, motivo)
+            assert "fuera de lo revisado" in motivo and "c.txt" in motivo and "origin/HEAD" not in motivo, (comando, motivo)
+        codigo, check = lineas_del_check(u)
+        assert codigo == 1 and "  repo %s: fuera de lo revisado en el indice: c.txt\n" % app in check, check
+
+
+def test_p12_entrega_tras_un_fast_forward_un_commit_con_rutas_pregunta_por_lo_que_la_unidad_ya_commiteo_sobre_la_base():
+    with unidad() as u:
+        adelantar_origin_y_la_rama(u, {"c.txt": "lo cambio otro ticket\n"})
+        app = u.git("rev-parse", "--show-toplevel")
+        u.escribir({"c.txt": "lo cambio otro ticket\ny esta unidad\n"})
+        u.git("add", "c.txt")
+        u.git("commit", "-q", "-m", "c.txt sin revisar")
+        for comando in ("git commit -m x -- a.sql nuevo.sql", "git commit -o -m x a.sql"):
+            motivo = u.pregunta(comando)
+            assert "  repo %s: entra al commit fuera de lo revisado: c.txt\n" % app in motivo, (comando, motivo)
+            assert "origin/HEAD" not in motivo, (comando, motivo)
+
+
+def test_p12_entrega_un_commit_con_rutas_tras_un_fast_forward_no_cuenta_lo_stageado_que_no_entra():
+    with unidad() as u:
+        adelantar_origin_y_la_rama(u, {"c.txt": "lo cambio otro ticket\n"})
+        app = u.git("rev-parse", "--show-toplevel")
+        u.escribir({"c.txt": "lo cambio otro ticket\ny esta unidad\n"})
+        u.git("add", "c.txt")
+        motivo = u.pregunta("git commit -am x")
+        assert "  repo %s: entra al commit fuera de lo revisado: c.txt\n" % app in motivo, "control: sin rutas entra c.txt: %s" % motivo
+        for comando in ("git commit -m x -- a.sql nuevo.sql", "git commit -o -m x a.sql"):
+            u.calla(comando)
+
+
+def test_p12_entrega_un_amend_del_commit_propio_pregunta_por_lo_de_arriba_que_la_unidad_cambio_en_el_indice():
+    with unidad() as u:
+        adelantar_origin_y_la_rama(u, {"c.txt": "lo cambio otro ticket\n"})
+        app = u.git("rev-parse", "--show-toplevel")
+        u.git("add", "a.sql", "nuevo.sql")
+        u.git("commit", "-q", "-m", "la unidad")
+        u.calla("git commit --amend --no-edit")
+        u.escribir({"c.txt": "lo cambio otro ticket\ny esta unidad\n"})
+        u.git("add", "c.txt")
+        for comando in ("git commit --amend -m y", "git commit --amend --no-edit"):
+            motivo = u.pregunta(comando)
+            assert "  repo %s: entra al commit fuera de lo revisado: c.txt\n" % app in motivo, (comando, motivo)
+            assert "origin/HEAD" not in motivo, (comando, motivo)
+
+
 def test_p12_entrega_un_cambio_de_modo_en_el_working_tree_de_lo_que_cambio_arriba_sigue_fuera():
     with unidad() as u:
         nueva = adelantar_origin_y_la_rama(u, {"c.txt": "lo cambio otro ticket\n", "otro/e.sql": "e\n"}, ejecutables=("c.txt",))
