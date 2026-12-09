@@ -19,6 +19,11 @@ SOBRANTES = []
 AISLAMIENTO = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "CENTINELA_DE_LA_PRUEBA")
 LOCK = ".claude/reglas/paquetes.json"
 CARPETA = ".claude/reglas/paquetes/alfa"
+FACTOR_DE_CARGA = 10
+
+
+def tope_con_carga(segundos, referencia):
+    return max(segundos, FACTOR_DE_CARGA * referencia)
 
 
 def _cargar():
@@ -528,14 +533,17 @@ def test_una_fuente_con_credenciales_se_rechaza_sin_mostrarlas():
 
 def test_los_protocolos_que_no_son_de_la_lista_fallan_rapido():
     with Mundo() as w:
-        previo, M.PLAZO_DE_GIT = M.PLAZO_DE_GIT, 8
+        inicio = time.monotonic()
+        subprocess.run(["git", "ls-remote", str(w.base / "no-existe")], capture_output=True, stdin=subprocess.DEVNULL, timeout=120)
+        tope = tope_con_carga(5, time.monotonic() - inicio)
+        previo, M.PLAZO_DE_GIT = M.PLAZO_DE_GIT, tope + 3
         try:
             for fuente in ("fd::0", "ext::git --version", "nadie::x"):
                 inicio = time.monotonic()
                 codigo, out, err = w.en_proceso("importar", fuente, "--etiqueta", "v1", "--capa", "sql")
                 duracion = time.monotonic() - inicio
                 assert codigo == 2 and out == "" and err.startswith("paquetes: git ls-remote no pudo leer "), (fuente, codigo, out, err)
-                assert duracion < 5, (fuente, duracion)
+                assert duracion < tope, (fuente, duracion, tope)
         finally:
             M.PLAZO_DE_GIT = previo
         assert w.foto() == []

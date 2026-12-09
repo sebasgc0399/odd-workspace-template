@@ -16,12 +16,17 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI.parent))
 SOBRANTES = []
+FACTOR_DE_CARGA = 10
 
 import config_loader
 
 
 def m():
     return importlib.import_module("odd_ws.entregas")
+
+
+def tope_con_carga(segundos, referencia):
+    return max(segundos, FACTOR_DE_CARGA * referencia)
 
 
 def _quitar(func, ruta, _exc):
@@ -258,18 +263,21 @@ def test_si_el_plazo_vence_dentro_del_pool_el_ticket_que_no_alcanzo_y_los_que_si
         carpetas = _tickets_con_worktree(raiz, 3)
         ramas = {"web": [("feat/T-%d" % n, str(c), CABEZA) for n, c in carpetas.items()]}
         with GitFalso(ramas, sucias=carpetas.values()):
+            inicio = time.monotonic()
             assert m().confirmar(_config(raiz), "T-1-x", time.monotonic() + 30, "2026-11-25T10:00:00") == ("T-1-x", True)
+            referencia = time.monotonic() - inicio
+        plazo = margen = tope_con_carga(1.0, referencia)
         quedaron = ("odd-ws: quedaron 2 tickets sin revisar (no alcanzó el tiempo), así que no cuentan como limpios: "
                     "`entregas.py` los revisa todos.")
         with GitFalso(ramas, sucias=carpetas.values(), lentas=[carpetas[2]]):
             inicio = time.monotonic()
-            texto = m().aviso_de_inicio(_config(raiz), inicio + 1.0)
+            texto = m().aviso_de_inicio(_config(raiz), inicio + plazo)
             demoro = time.monotonic() - inicio
         assert texto == quedaron, "el confirmado de antes calla y el lento corta: %r" % texto
-        assert demoro < 2.0, "el pool no espera más que el plazo: %.2f s" % demoro
+        assert demoro < plazo + margen, "el pool no espera más que el plazo: %.2f s, con un plazo de %.2f s" % (demoro, plazo)
         os.remove(raiz / ".claude" / "estado" / "entregas.json")
         with GitFalso(ramas, sucias=carpetas.values(), lentas=[carpetas[2]]):
-            texto = m().aviso_de_inicio(_config(raiz), time.monotonic() + 1.0)
+            texto = m().aviso_de_inicio(_config(raiz), time.monotonic() + plazo)
         assert texto == "\n".join([m().ENCABEZADO, "- T-1-x: en web, la rama feat/T-1 tiene cambios sin commitear.", m().CIERRE, quedaron]), \
             "el T-3 ya leído no cuenta como limpio: %r" % texto
 

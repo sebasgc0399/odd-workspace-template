@@ -20,6 +20,7 @@ sys.path.insert(0, str(AQUI))
 SOBRANTES = []
 AISLAMIENTO_GIT = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
 NT = os.name == "nt"
+FACTOR_DE_CARGA = 10
 URL = "https://github.com/duena/proyecto/pull/12"
 CAMPOS_DEL_PR = "state,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,url,number"
 SECRETO = "TEXTO-DE-UN-COMENTARIO-QUE-NO-SALE"
@@ -128,6 +129,10 @@ def variables(valores):
                 os.environ[clave] = valor
 
 
+def tope_con_carga(segundos, referencia):
+    return max(segundos, FACTOR_DE_CARGA * referencia)
+
+
 def correr(argv, cwd=None):
     salida, error = io.StringIO(), io.StringIO()
     previo = os.getcwd()
@@ -191,10 +196,10 @@ class Caso:
     def correr(self, *argv, cwd=None):
         return correr(["--gh", self.gh, "--repo", self.repo, *argv], cwd=cwd)
 
-    def esperar_al_falso(self):
+    def esperar_al_falso(self, segundos=15):
         if not NT:
             return
-        hasta = time.monotonic() + 15
+        hasta = time.monotonic() + segundos
         while not (self.bin / "desperto").exists() and time.monotonic() < hasta:
             time.sleep(0.1)
         time.sleep(0.3)
@@ -399,13 +404,18 @@ def test_sin_pr_o_con_una_respuesta_ilegible_sale_con_2_y_lo_dice():
 
 def test_una_llamada_que_no_termina_a_tiempo_sale_con_2_sin_esperarla():
     with Caso() as w:
-        w.conducta({"pr view": respuesta(pr(), dormir=6)})
         inicio = time.monotonic()
-        codigo, salida, error = w.correr("--plazo", "1.5")
+        w.correr()
+        referencia = time.monotonic() - inicio
+        plazo, margen = tope_con_carga(1.5, referencia), tope_con_carga(3, referencia)
+        dormir = plazo + margen + 2
+        w.conducta({"pr view": respuesta(pr(), dormir=dormir)})
+        inicio = time.monotonic()
+        codigo, salida, error = w.correr("--plazo", "%.2f" % plazo)
         tardo = time.monotonic() - inicio
-        w.esperar_al_falso()
+        w.esperar_al_falso(dormir + 15)
         assert (codigo, salida, error) == (2, "", NO_TERMINO), (codigo, salida, error)
-        assert tardo < 4.5, "no esperó al gh colgado: %.1f s" % tardo
+        assert tardo < plazo + margen, "no esperó al gh colgado: %.1f s, con un plazo de %.2f s y un margen de %.1f s" % (tardo, plazo, margen)
 
 
 def test_los_caracteres_de_control_y_las_secuencias_ansi_no_llegan_a_la_salida():

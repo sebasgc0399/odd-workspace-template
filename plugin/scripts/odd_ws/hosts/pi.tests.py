@@ -19,7 +19,9 @@ SCRIPTS = AQUI.parent.parent
 sys.path.insert(0, str(SCRIPTS))
 PLUGIN = SCRIPTS.parent
 SILENCIO = (0, "", b"")
-CWD = os.path.abspath(os.path.join(os.sep, "w"))
+PLAZO_HOLGADO = 120
+ESPERA_DEL_PROCESO = PLAZO_HOLGADO + 60
+CWD =os.path.abspath(os.path.join(os.sep, "w"))
 EN_WINDOWS = "C:\\Proyecto"
 EN_POSIX = "/home/u/mi_repo"
 SIN_PANTALLA = ("Esta sesión de Pi no tiene pantalla para pedir confirmación, así que este comando queda bloqueado: si hace "
@@ -1327,8 +1329,9 @@ def entorno_aislado(base):
 
 
 def correr_hook(script, crudo, inst, entorno, *args):
-    return subprocess.run([sys.executable, str(SCRIPTS / (script + ".py")), "--plazo", "8", *args],
-                          input=json.dumps(crudo).encode("utf-8"), capture_output=True, env=entorno, cwd=str(inst), timeout=60)
+    return subprocess.run([sys.executable, str(SCRIPTS / (script + ".py")), "--plazo", str(PLAZO_HOLGADO), *args],
+                          input=json.dumps(crudo).encode("utf-8"), capture_output=True, env=entorno, cwd=str(inst),
+                          timeout=ESPERA_DEL_PROCESO)
 
 
 def decision_de(r):

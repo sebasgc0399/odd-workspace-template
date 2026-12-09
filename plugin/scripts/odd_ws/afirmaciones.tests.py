@@ -21,10 +21,22 @@ P = "git ls-tree -r origin/HEAD --name-only | "
 SLEEP, CAT, SH = "/bin/sleep", "/bin/cat", "/bin/sh"
 IMPRIMIR_ENTORNO = "/usr/bin/env"
 TIMEOUT = "/usr/bin/timeout"
+PLAZO_HOLGADO = 120
+FACTOR_DE_CARGA = 10
 
 
 def m():
     return importlib.import_module("odd_ws.afirmaciones")
+
+
+def tope_con_carga(segundos, referencia):
+    return max(segundos, FACTOR_DE_CARGA * referencia)
+
+
+def arranque_de_bash(modulo, repo):
+    inicio = time.monotonic()
+    modulo.ejecutar_con_bash([[SLEEP, "0"]], str(repo), modulo.entorno_de_corrida(), PLAZO_HOLGADO)
+    return time.monotonic() - inicio
 
 
 @contextlib.contextmanager
@@ -655,10 +667,13 @@ def test_correr_solo_corre_afirmaciones_de_repo_completas():
 def test_correr_el_stdin_va_cerrado():
     with temporal() as tmp:
         repo = repo_fixture(tmp)
-        t0 = time.time()
-        v = m().correr(af("git cat-file --batch-check | wc -l", 0), repo, plazo=5)
+        t0 = time.monotonic()
+        assert tuple(m().correr(af(CONTEO, 1), repo)) == ("OK", "1")
+        tope = tope_con_carga(5, time.monotonic() - t0)
+        t0 = time.monotonic()
+        v = m().correr(af("git cat-file --batch-check | wc -l", 0), repo, plazo=2 * tope)
         assert tuple(v) == ("OK", "0"), v
-        assert time.time() - t0 < 5, "esperó el stdin heredado"
+        assert time.monotonic() - t0 < tope, "esperó el stdin heredado"
 
 
 def test_correr_un_plazo_invalido_vale_el_de_por_defecto():
@@ -674,18 +689,19 @@ def test_correr_el_plazo_corta_un_comando_que_no_alcanza_a_terminar():
     original = modulo.ejecutar_con_bash
 
     def durmiente(argvs, cwd, env, plazo):
-        return original([[SLEEP, "30"]], cwd, env, plazo)
+        return original([[SLEEP, "300"]], cwd, env, plazo)
 
     with temporal() as tmp:
         repo = repo_fixture(tmp)
-        t0 = time.time()
+        tope = tope_con_carga(8.5, arranque_de_bash(modulo, repo))
+        t0 = time.monotonic()
         modulo.ejecutar_con_bash = durmiente
         try:
             v = modulo.correr(af(CONTEO, 1), repo, plazo=0.5)
         finally:
             modulo.ejecutar_con_bash = original
         assert v.estado == "ERROR" and v.detalle.startswith("plazo de 0.5 s agotado"), v
-        assert time.time() - t0 < 9, "el plazo no cortó a tiempo"
+        assert time.monotonic() - t0 < 0.5 + tope, "el plazo no cortó a tiempo"
         v = m().correr(af(CONTEO, 1), repo)
         assert tuple(v) == ("OK", "1")
 
@@ -694,22 +710,23 @@ def test_ejecutar_con_bash_un_programa_que_pasa_del_plazo_agota_el_plazo_y_se_co
     modulo = m()
     with temporal() as tmp:
         repo = repo_fixture(tmp)
-        t0 = time.time()
+        tope = tope_con_carga(8, arranque_de_bash(modulo, repo))
+        t0 = time.monotonic()
         try:
-            modulo.ejecutar_con_bash([[SLEEP, "30"]], str(repo), modulo.entorno_de_corrida(), 1)
+            modulo.ejecutar_con_bash([[SLEEP, "300"]], str(repo), modulo.entorno_de_corrida(), 1)
         except subprocess.TimeoutExpired as exc:
             assert exc.timeout == 1
         else:
-            raise AssertionError("un programa que duerme 30 s no agotó un plazo de 1 s")
-        assert time.time() - t0 < 1 + 8, "tardó %.1f s con plazo 1" % (time.time() - t0)
-        t0 = time.time()
+            raise AssertionError("un programa que duerme 300 s no agotó un plazo de 1 s")
+        assert time.monotonic() - t0 < 1 + tope, "tardó %.1f s con plazo 1 y un margen de %.1f s" % (time.monotonic() - t0, tope)
+        t0 = time.monotonic()
         try:
-            modulo.ejecutar_con_bash([[SLEEP, "30"], [CAT]], str(repo), modulo.entorno_de_corrida(), 1)
+            modulo.ejecutar_con_bash([[SLEEP, "300"], [CAT]], str(repo), modulo.entorno_de_corrida(), 1)
         except subprocess.TimeoutExpired:
             pass
         else:
             raise AssertionError("el tramo que duerme no agotó el plazo aunque el último tramo terminó bien")
-        assert time.time() - t0 < 1 + 8, "tardó %.1f s con plazo 1" % (time.time() - t0)
+        assert time.monotonic() - t0 < 1 + tope, "tardó %.1f s con plazo 1 y un margen de %.1f s" % (time.monotonic() - t0, tope)
         salida, error = modulo.ejecutar_con_bash([[SLEEP, "0.2"]], str(repo), modulo.entorno_de_corrida(), 30)
         assert (salida, error) == (b"", b"")
 
@@ -719,13 +736,16 @@ def test_ejecutar_tramos_nativo_cierra_el_stdin_del_primer_tramo():
     with temporal() as tmp:
         repo = repo_fixture(tmp)
         argv = modulo.resolver_argv(["git", "cat-file", "--batch-check"])[0]
-        t0 = time.time()
+        t0 = time.monotonic()
+        modulo.ejecutar_tramos([modulo.resolver_argv(["git", "--version"])[0]], str(repo), modulo.entorno_de_corrida(), PLAZO_HOLGADO)
+        tope = tope_con_carga(5, time.monotonic() - t0)
+        t0 = time.monotonic()
         try:
-            salida, error = modulo.ejecutar_tramos([argv], str(repo), modulo.entorno_de_corrida(), 5)
+            salida, error = modulo.ejecutar_tramos([argv], str(repo), modulo.entorno_de_corrida(), 2 * tope)
         except subprocess.TimeoutExpired:
             raise AssertionError("git leyó el stdin heredado hasta agotar el plazo")
         assert (salida, error) == (b"", b""), (salida, error)
-        assert time.time() - t0 < 5
+        assert time.monotonic() - t0 < tope, (time.monotonic() - t0, tope)
 
 
 def test_el_guion_temporal_se_borra_haya_salido_bien_o_con_plazo():
@@ -748,15 +768,17 @@ def test_el_plazo_de_bash_mata_al_programa_y_a_sus_hijos_y_no_deja_nada_vivo():
     with temporal() as tmp:
         repo = repo_fixture(tmp)
         latido = tmp / "latido"
-        bucle = "i=0; while [ $i -lt 40 ]; do echo x >> '%s'; i=$((i+1)); sleep 1; done" % latido.as_posix()
-        t0 = time.time()
+        bucle = "i=0; while [ $i -lt 600 ]; do echo x >> '%s'; i=$((i+1)); %s 1; done" % (latido.as_posix(), SLEEP)
+        referencia = arranque_de_bash(modulo, repo)
+        plazo, margen = tope_con_carga(3, referencia), tope_con_carga(9, referencia)
+        t0 = time.monotonic()
         try:
-            modulo.ejecutar_con_bash([[SH, "-c", bucle]], str(repo), modulo.entorno_de_corrida(), 3)
+            modulo.ejecutar_con_bash([[SH, "-c", bucle]], str(repo), modulo.entorno_de_corrida(), plazo)
         except subprocess.TimeoutExpired:
             pass
         else:
             raise AssertionError("el programa que duerme no agotó el plazo: el instrumento no demuestra nada")
-        assert time.time() - t0 < 3 + 9, "el plazo de 3 s tardó %.1f s" % (time.time() - t0)
+        assert time.monotonic() - t0 < plazo + margen, "el plazo de %.1f s tardó %.1f s" % (plazo, time.monotonic() - t0)
         assert latido.exists() and latido.stat().st_size > 0, "el programa no llegó a correr: el instrumento no demuestra nada"
         time.sleep(2.5)
         tamano = latido.stat().st_size
@@ -1590,7 +1612,7 @@ def test_correr_un_remoto_ext_del_clon_parcial_no_corre_su_programa():
         assert paquetes(repo) == antes
 
 
-LATIDO = "i=0\nwhile [ $i -lt 30 ]; do echo x >> '%s'; i=$((i+1)); sleep 1; done\nexit 1\n"
+LATIDO = "i=0\nwhile [ $i -lt 600 ]; do echo x >> '%s'; i=$((i+1)); " + SLEEP + " 1; done\nexit 1\n"
 
 
 def test_el_plazo_se_cumple_y_no_queda_ningun_descendiente_vivo():
@@ -1602,14 +1624,18 @@ def test_el_plazo_se_cumple_y_no_queda_ningun_descendiente_vivo():
         env = modulo.entorno_de_corrida()
         env.pop("GIT_NO_LAZY_FETCH", None)
         argv = [shutil.which("git"), "rev-parse", "--verify", "--quiet", "2" * 40 + "^{commit}"]
-        t0 = time.time()
+        t0 = time.monotonic()
+        modulo.ejecutar_tramos([[shutil.which("git"), "--version"]], str(repo), env, PLAZO_HOLGADO)
+        referencia = time.monotonic() - t0
+        plazo, margen = tope_con_carga(3, referencia), tope_con_carga(8, referencia)
+        t0 = time.monotonic()
         try:
-            modulo.ejecutar_tramos([argv], str(repo), env, 3)
+            modulo.ejecutar_tramos([argv], str(repo), env, plazo)
         except subprocess.TimeoutExpired:
             pass
         else:
             raise AssertionError("el remoto que duerme no agotó el plazo: el instrumento no demuestra nada")
-        assert time.time() - t0 < 3 + 8, "el plazo de 3 s tardó %.1f s" % (time.time() - t0)
+        assert time.monotonic() - t0 < plazo + margen, "el plazo de %.1f s tardó %.1f s" % (plazo, time.monotonic() - t0)
         assert latido.exists() and latido.stat().st_size > 0, "el descendiente no llegó a correr: el instrumento no demuestra nada"
         time.sleep(2.5)
         tamano = latido.stat().st_size
@@ -1622,10 +1648,12 @@ def test_correr_con_un_remoto_perezoso_que_duerme_vuelve_antes_del_plazo_y_sin_d
         latido = tmp / "latido"
         programa, _ = marcador(tmp, "remoto", LATIDO % latido.as_posix())
         repo = repo_promisor(tmp, programa)
-        t0 = time.time()
-        v = m().correr(af("git log -1 --format=%s {ref}", 1, ref="2" * 40), repo, plazo=3)
+        referencia = arranque_de_bash(m(), repo)
+        plazo, margen = tope_con_carga(3, referencia), tope_con_carga(8, referencia)
+        t0 = time.monotonic()
+        v = m().correr(af("git log -1 --format=%s {ref}", 1, ref="2" * 40), repo, plazo=plazo)
         assert v.estado == "ERROR", tuple(v)
-        assert time.time() - t0 < 3 + 8, "tardó %.1f s con plazo 3" % (time.time() - t0)
+        assert time.monotonic() - t0 < plazo + margen, "tardó %.1f s con plazo %.1f" % (time.monotonic() - t0, plazo)
         assert not latido.exists(), "el remoto perezoso corrió aunque el fetch perezoso está apagado"
 
 
@@ -1737,18 +1765,30 @@ def test_correr_fuera_de_windows_mide_sin_el_timeout_de_gnu():
 
 
 def test_fuera_de_windows_el_plazo_corta_al_programa_colgado_en_el_plazo_y_no_en_el_respaldo():
-    colgado = [[SLEEP, "30"], [CAT]]
+    colgado = [[SLEEP, "300"], [CAT]]
     with sistema("posix") as modulo, temporal() as tmp:
         repo = repo_fixture(tmp)
+        tope = tope_con_carga(modulo.MARGEN_DEL_PLAZO, arranque_de_bash(modulo, repo))
+        limites = []
+        lanzar = modulo._lanzar
+
+        def anotar(argvs, cwd, env, plazo):
+            limites.append(plazo)
+            return lanzar(argvs, cwd, env, plazo)
+
         with carpeta_temporal_propia(tmp) as propia, espiar_lanzamientos(modulo) as (lanzados, _):
-            t0 = time.time()
+            t0 = time.monotonic()
+            modulo._lanzar = anotar
             try:
                 modulo.ejecutar_con_bash(colgado, str(repo), modulo.entorno_de_corrida(), 1)
             except subprocess.TimeoutExpired as exc:
                 assert (exc.cmd, exc.timeout) == (colgado, 1), (exc.cmd, exc.timeout)
             else:
-                raise AssertionError("un programa que duerme 30 s no agotó un plazo de 1 s")
-            assert time.time() - t0 < 1 + modulo.MARGEN_DEL_PLAZO, "lo cortó el respaldo (%.1f s), no el plazo" % (time.time() - t0)
+                raise AssertionError("un programa que duerme 300 s no agotó un plazo de 1 s")
+            finally:
+                modulo._lanzar = lanzar
+            assert limites == [1], "lo cortó el respaldo: el límite fue %r, no el plazo" % limites
+            assert time.monotonic() - t0 < 1 + tope, "tardó %.1f s con plazo 1" % (time.monotonic() - t0)
         carpetas = [Path(kw["cwd"]) for a, kw in lanzados if len(a) == 2 and str(a[1]).endswith(".sh")]
         assert carpetas == [propia], "el instrumento no sabe decir que sí: el guion no fue a %s (%s)" % (propia, carpetas)
         assert not list(propia.glob("afirmaciones-*.sh")), "quedó un guion temporal: %s" % list(propia.iterdir())

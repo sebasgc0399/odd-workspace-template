@@ -20,6 +20,14 @@ SOBRANTES = []
 SILENCIO = (0, "", b"")
 FRASE = "si este cambio no es tuyo, avísale al usuario y no lo toques"
 AISLAMIENTO = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "CLAUDE_PROJECT_DIR")
+PLAZO_HOLGADO = 120
+ESPERA_DEL_PROCESO = PLAZO_HOLGADO + 60
+FACTOR_DE_CARGA = 10
+
+
+def tope_con_carga(segundos, referencia):
+    return max(segundos, FACTOR_DE_CARGA * referencia)
+
 
 from odd_ws import capas as convencion  # noqa: E402
 from odd_ws import comun  # noqa: E402
@@ -52,7 +60,7 @@ STUB_EXPLOTA = '''def verificar(ctx):
 STUB_LENTO = '''import time
 def verificar(ctx):
     limite = ctx["limite"]
-    time.sleep(5 if limite is None else max(0.0, limite - time.monotonic()))
+    time.sleep(60 if limite is None else max(0.0, limite - time.monotonic()))
     return []
 '''
 
@@ -704,13 +712,16 @@ def test_el_plazo_agotado_no_deja_una_foto_a_medias_y_la_revision_lo_respeta():
         assert not turnos(inst).exists() or os.listdir(turnos(inst)) == [], "sin tiempo no se escribe una foto incompleta"
     with temporal() as base:
         repo, inst = escenario(base, modulo=STUB_LENTO)
+        antes = time.monotonic()
         assert inicio(inst) == Permitir()
+        referencia = time.monotonic() - antes
         for nombre in ("a", "b"):
             agregar(repo / "db" / ("%s.sql" % nombre), "x MALO BLOQ\n")
         antes = time.monotonic()
         assert fin(inst, plazo=2) == Permitir()
         duracion = time.monotonic() - antes
-        assert duracion < 2 + 2, "la revisión responde dentro del plazo: %.2f s" % duracion
+        margen = tope_con_carga(2, referencia)
+        assert duracion < 2 + margen, "la revisión responde dentro del plazo: %.2f s, con un margen de %.2f s" % (duracion, margen)
         assert not foto(inst).exists()
 
 
@@ -858,8 +869,8 @@ def test_main_lee_stdin_y_falla_abierto():
     with temporal() as base:
         env = _entorno()
         for entrada in (b"\xff\xfe basura", b"", b"{}"):
-            r = subprocess.run([sys.executable, str(_RUTA), "--plazo", "5"], input=entrada, capture_output=True, env=env,
-                               cwd=str(base), timeout=120)
+            r = subprocess.run([sys.executable, str(_RUTA), "--plazo", str(PLAZO_HOLGADO)], input=entrada, capture_output=True, env=env,
+                               cwd=str(base), timeout=ESPERA_DEL_PROCESO)
             assert (r.returncode, r.stdout, r.stderr) == (0, b"", b""), (entrada, r)
 
 

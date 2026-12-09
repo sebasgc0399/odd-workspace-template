@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 const REPO = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const PRE_COMMIT = join(REPO, ".githooks", "pre-commit");
 const SONDA = join(REPO, ".githooks", "python.sh");
+const CORREDOR = join(REPO, "tools", "suites.py");
 const PRUEBAS = join(REPO, ".github", "workflows", "pruebas.yml");
 const EN_WINDOWS = process.platform === "win32";
 const SUITES = {
@@ -111,6 +112,7 @@ function repo(base: string, suites: Suite[]): string {
   mkdirSync(join(raiz, "sub"));
   copyFileSync(PRE_COMMIT, join(raiz, ".githooks", "pre-commit"));
   copyFileSync(SONDA, join(raiz, ".githooks", "python.sh"));
+  copyFileSync(CORREDOR, join(raiz, "tools", "suites.py"));
   writeFileSync(join(raiz, "tools", "barrido.py"), "import sys\nsys.exit(0)\n");
   mkdirSync(join(raiz, "plugin", "scripts", "odd_ws"), { recursive: true });
   writeFileSync(join(raiz, "plugin", "scripts", "odd_ws", "marcadores.py"), "import sys\nsys.exit(0)\n");

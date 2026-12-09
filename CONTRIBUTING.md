@@ -15,13 +15,26 @@ Necesitas Python 3.12 o más, porque las suites lo piden, y Node 22.18 o más (e
 
 | Hook | Qué corre |
 |---|---|
-| `.githooks/pre-commit` | La autoprueba del barrido, el barrido de lo stageado, el chequeo de marcadores de conflicto, todas las suites `*.tests.py` y las `*.test.ts` del shim de Pi. En Windows tarda unos 20 minutos, y un pre-commit corriendo a la vez que otro puede hacer fallar las pruebas de latencia |
+| `.githooks/pre-commit` | La autoprueba del barrido, el barrido de lo stageado, el chequeo de marcadores de conflicto y, después, todas las suites `*.tests.py` y las `*.test.ts` del shim de Pi, en paralelo con `tools/suites.py` (abajo, «El gate de las suites»). En un commit en el que todo lo stageado está bajo `odd/`, las suites no corren; el barrido y los marcadores, sí |
 | `.githooks/commit-msg` | El barrido del mensaje del commit |
 | `.githooks/pre-push` | El barrido de todo lo que se empuja (contenido, rutas y mensajes) y después el chequeo de la entrega (`tools/entrega.py`): la etiqueta de la versión, sus notas en `CHANGELOG.md`, que el README y la página digan esa versión y los mismos requisitos, y que la tabla de huellas de las plantillas esté al día |
 
 Los tres corren Python con el primero que arranca de `python3`, `python` y `py` (`.githooks/python.sh`); si no arranca ninguno, frenan con el motivo.
 
 El chequeo de marcadores (`plugin/scripts/odd_ws/marcadores.py`) frena el commit si un mismo archivo agrega una línea de apertura (`<<<<<<<`) y una de cierre (`>>>>>>>`) de un conflicto, y nombra cada archivo y línea. Un `=======` suelto pasa, porque es un subrayado de Markdown, y los errores de espacios nunca frenan. Si un archivo trae esas líneas a propósito, sácalo del chequeo en `.gitattributes` con un tamaño de marcador que no use (`<ruta> conflict-marker-size=32`). Si git falla, avisa y deja pasar el commit. `git rebase --continue` no corre el pre-commit, así que al resolver un conflicto en un rebase, corre `git commit` antes de seguir: así el chequeo pasa por lo que resolviste. El detalle, con el caso del merge, está en `Doc/diseno.md` (§8).
+
+### El gate de las suites
+
+`tools/suites.py` corre las suites que lista `git ls-files`, o las que le pases, cada una en su proceso: las `*.tests.py` con el mismo Python que eligió el hook y las `*.test.ts` con `node --test`. Si hay suites `.test.ts` y `node` no corre TypeScript sin flags, frena antes de correr ninguna, con el mismo mensaje de antes; el hook de antes corría primero las de Python y frenaba después.
+
+- **Corre todas aunque alguna falle.** Cada suite en rojo deja su línea `suite en rojo: <ruta> (correla a mano para ver el detalle)` (en las de TypeScript, `correla a mano con node --test para ver el detalle`) y lo que escribió en stderr; lo que escribió en stdout no sale. Si hubo alguna en rojo, sale con 1. Al final imprime un resumen en el orden de `git ls-files`, con lo que tardó cada una.
+- **6 a la vez.** En Windows, así tardó 11 min 59 s en una corrida suelta y 10 min 22 s en un commit real, contra casi una hora de a una. `ODD_WS_HILOS` cambia cuántas corren juntas, y `ODD_WS_HILOS=1` las corre de a una, como el gate de antes: es la salida si sospechas que una falla viene del reloj y no del código.
+- **8 en toda la máquina.** Todos los corredores de la máquina comparten un cupo de 8 suites a la vez, con candados de archivo en la carpeta temporal (`odd-ws-cupo-de-suites`). Así, dos pre-commits en dos worktrees y las corridas sueltas de los agentes se reparten esos 8 lugares en vez de sumarse. Si están todos ocupados, lo avisa y espera. Una suite que lanza el corredor por dentro, como las pruebas del propio corredor, no pide otro lugar: ya tiene el suyo.
+- **Un plazo por suite.** Cada suite tiene 1800 s (`--plazo`). Si se pasa, el corredor la corta junto con todo lo que lanzó y la cuenta como roja.
+- **Si lo cortas.** Con Ctrl+C, o en Linux y macOS con un SIGTERM o un SIGHUP, para las suites que corrían, junto con todo lo que lanzaron, lo dice y sale con error.
+- **Las más largas primero.** Empieza por las que más tardaron la vez anterior. Esas duraciones quedan en `.git/odd-ws/suites.json`, nunca en el árbol.
+
+Saltarse las suites en un commit que solo toca `odd/` es seguro porque ninguna suite lee el `odd/` del repo; `tools/suites.tests.py` falla si alguna empieza a leerlo. El hook solo ve lo stageado, así que un `git commit --amend` que stagea solo cosas de `odd/` también las salta, aunque el commit que corrige traiga código que entró sin pasar por el hook (con un cherry-pick o un rebase). Para ese caso, el control es el CI, que sigue corriendo todas las suites de a una. También lo es para el reloj: una suite que falla solo en el paralelo local y pasa en el CI apunta al reloj, no a un defecto.
 
 ## Dependencias
 
@@ -33,9 +46,14 @@ No hay pytest: cada `*.tests.py` es un script que se corre solo. Las suites del 
 
 ```text
 python3 plugin/scripts/<script>.tests.py
-for suite in $(git ls-files -- '*.tests.py'); do python3 "$suite"; done
+python3 tools/suites.py plugin/scripts/<script>.tests.py
+python3 tools/suites.py
 node --test plugin/shim/*.test.ts
 ```
+
+La primera línea muestra el detalle de cada prueba. La segunda corre la misma suite por el corredor, que toma su lugar del cupo de la máquina: es la forma de correrla mientras otro pre-commit o un agente corren las suyas. La tercera corre todas, como el pre-commit.
+
+Una prueba que no mide un plazo le pasa al hook uno holgado (`PLAZO_HOLGADO`), y una que sí lo mide escala su margen con una medición de referencia tomada en el momento (`tope_con_carga`): así aguanta el paralelo y una máquina cargada sin dejar de fallar si el plazo no se respeta.
 
 Una suite borra sus carpetas temporales con `rmtree(..., onexc=)`, que quita el solo lectura que git deja en Windows, y anota lo que no pudo borrar, como `_borrar` de `writer_guard.tests.py`: si algo sobra, la suite sale en rojo con `TEMPORALES SIN BORRAR`. Un `rmtree(..., ignore_errors=True)` en una suite hace fallar `tools/temporales_de_las_pruebas.tests.py`, porque en Windows ese borrado falla callado. También falla con lo que la prueba no puede leer: `*args` o `**kwargs` que pueden traer esa opción, o más argumentos de los que acepta la firma (`onexc` va siempre por nombre), y ve un `rmtree` o un `TemporaryDirectory` importados con otro nombre. Marca además un `onexc` u `onerror` que no hace nada: una `lambda` sin llamadas o un `def` que solo tiene `pass`. Un `rmtree` pasado por referencia lo lee en un nombre que lo guarda (`borrar = shutil.rmtree`) y en `addCleanup`, `callback` o `register`, con los argumentos que les siguen; en cualquier otra parte, como un `functools.partial`, un atributo o `Thread(target=...)`, lo marca porque no puede saber con qué lo llaman.
 
@@ -90,7 +108,7 @@ La sección `## <versión>` es lo que lee la comunidad en el release, así que v
 | `plugin/shim/` | El shim de Pi en TypeScript (`pi.ts` y `nucleo.ts`), que lleva los eventos de Pi a los hooks de Python, con sus `*.test.ts` |
 | `plugin/scripts/` | Los scripts de las skills y los hooks, cada uno con su `*.tests.py`. `odd_ws/` es la biblioteca que importan los hooks y las reglas de la instancia |
 | `plugin/plantillas/` | Lo que el bootstrap copia a la instancia: `CLAUDE.md` (o `CLAUDE.controles.md` con el perfil `controles`), `ticket.md`, `capa.md`, `criterios.md`, `revisor.md`, `revisor-diseno.md`, `writer.md`, `reglas/`, `pre-commit` y `bootstrap.ejemplo.json`, más `huellas.json`, la tabla de huellas que genera `tools/huellas.py` |
-| `tools/` | `barrido.py` (el barrido de confidencialidad), `entrega.py` (el chequeo de la entrega), `notas.py` (saca del CHANGELOG las notas de una versión) y `huellas.py` (escribe `plugin/plantillas/huellas.json`, la huella de cada plantilla copiada en cada versión). Son del repo, no viajan con el plugin |
+| `tools/` | `barrido.py` (el barrido de confidencialidad), `entrega.py` (el chequeo de la entrega), `notas.py` (saca del CHANGELOG las notas de una versión), `huellas.py` (escribe `plugin/plantillas/huellas.json`, la huella de cada plantilla copiada en cada versión) y `suites.py` (corre las suites del pre-commit en paralelo, con el cupo de la máquina). Son del repo, no viajan con el plugin |
 | `.githooks/` | Los hooks de git del repo |
 | `.github/workflows/release.yml` | Publica el release de cada etiqueta `odd-ws--v*` |
 | `CHANGELOG.md` | Las notas de cada versión, una sección `## <versión>` por entrega |
