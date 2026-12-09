@@ -207,6 +207,31 @@ def test_claves_privadas_cuenta_las_que_tienen_cuerpo_de_clave_y_no_las_de_ejemp
         assert m().claves_privadas(ejemplo) == 0, ejemplo
 
 
+def cuenta(**valores):
+    datos = {"type": "service_" + "account", "project_id": "demo", "private_key_id": "0a1b", "client_email": "x@demo.example"}
+    datos.update(valores)
+    return json.dumps(datos, indent=2)
+
+
+def test_cuenta_de_servicio_es_un_json_de_ese_tipo_con_su_clave_privada_y_no_un_texto_que_lo_nombra():
+    for texto in (cuenta(private_key=clave_privada(tipo="")), cuenta(private_key=BASE64), "\ufeff" + cuenta(private_key=BASE64)):
+        assert m().cuenta_de_servicio(texto) is True, texto[:60]
+    nombre = '"type": "service_' + 'account"'
+    for texto in (cuenta(private_key=""), cuenta(private_key=None), cuenta(type="authorized_user", private_key=BASE64),
+                  "En la consola, la credencial trae %s y una private_key." % nombre, "{" + nombre + ', "private_key": "x"',
+                  json.dumps([json.loads(cuenta(private_key=BASE64))]), "", None, b"bytes"):
+        assert m().cuenta_de_servicio(texto) is False, texto
+
+
+def test_cuenta_de_servicio_con_una_clave_de_plantilla_no_cuenta_y_con_una_real_si():
+    plantilla_pem = "-----BEGIN PRIVATE KEY-----\n<PRIVATE_KEY>\n-----END PRIVATE KEY-----\n"
+    for clave in ("<PRIVATE_KEY>", plantilla_pem, "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n", "TU_CLAVE_PRIVADA",
+                  "changeme", "  "):
+        assert m().cuenta_de_servicio(cuenta(private_key=clave)) is False, clave
+    for clave in ("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", clave_privada(tipo=""), BASE64):
+        assert m().cuenta_de_servicio(cuenta(private_key=clave)) is True, clave[:40]
+
+
 def test_rutas_personales_da_la_linea_y_el_fragmento_y_no_cuenta_marcadores_ni_carpetas_comunes():
     texto = "a /home/ana/x\nb\nC:\\Users\\beto\\y y /Users/u/z\n" + '"D:\\\\Users\\\\ana\\\\w"\n'
     assert m().rutas_personales(texto) == [(1, "/home/ana/"), (3, "C:\\Users\\beto\\"), (3, "/Users/u/"),

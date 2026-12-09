@@ -20,7 +20,10 @@ from odd_ws.eventos import POSIX, POWERSHELL, Bloquear, Herramienta, Permitir, P
 EMITE = {PRE: (Bloquear, Preguntar)}
 HEREDOC_ABRE = re.compile(r"(?s)^(.*?)<<-?\s*['\"]?\w+['\"]?\r?\n")
 ALIMENTA_SHELL = re.compile(r"(?i)\b(bash|sh|zsh|pwsh|powershell|python|node)\b[^\n]*$")
-HEREDOC = re.compile(r"(?si)<<-?\s*['\"]?(\w+)['\"]?\r?\n.*?\r?\n\s*\1")
+HEREDOC = re.compile(r"(?<!<)<<-?\s*['\"]?(\w+)['\"]?\r?\n")
+CORRE_EN_EL_CUERPO = re.compile(r"\$\(|`")
+OPERADOR_DE_HEREDOC = re.compile(r"\\.|\$'(?:\\.|[^'\\])*'|'[^']*'|\"(?:\\.|[^\"\\])*\"|\$?\(\((?:[^()\n]|\([^()\n]*\))*\)\)|<<<"
+                                 r"|<<-?[ \t]*(?:(['\"])(\w+)\1|(\w+))", re.S)
 DOBLES = re.compile(r'"[^"]*"')
 SIMPLES = re.compile(r"'[^']*'")
 GIT = re.compile(r"(?i)\bgit\b")
@@ -108,7 +111,11 @@ OPCION_CON_VALOR_WSL = re.compile(r"(?i)^(-d|-u|--distribution|--user|--cd)$")
 CMD_C = re.compile(r"(?i)^/[ck]$")
 GIT_CITADO = re.compile(r"""(?i)(^|[;&|(\r\n{])(\s*)(?:"(?:[^"\r\n]*[\\/])?git(?:\.exe)?"|'(?:[^'\r\n]*[\\/])?git(?:\.exe)?')""")
 CUERPO_APARTADO = re.compile(r"\x00(\d{1,6})\x00")
-HEREDOC_LINEA = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?([^\r\n]*)\r?\n")
+HEREDOC_LINEA = re.compile(r"(?<!<)<<-?\s*['\"]?(\w+)['\"]?([^\r\n]*)\r?\n")
+ALIAS_DE_GIT = re.compile(r"(?i)alias\.")
+ALIAS_DEFINIDO = re.compile(r"(?is)alias\.([^=\s]+)=(.*)")
+NOMBRE_DE_ALIAS = re.compile(r"(?i)alias\.[^=\s]+")
+ALIAS_POR_ENTORNO = re.compile(r"(?s)GIT_CONFIG_(KEY|VALUE)_(\d+)=(.*)")
 LEE_EL_HEREDOC = re.compile(r"(?i)\b(bash|sh|zsh|dash|pwsh|powershell|python|node)\b")
 TUBO_A_SHELL = re.compile(r"(?i)\|\s*(bash|sh|zsh|dash|pwsh|powershell|python|node)\b")
 MAX_PROFUNDIDAD_SHELL = 2
@@ -256,7 +263,17 @@ RUTA_DEL_ADD_ILEGIBLE = "git add de una ruta que no se puede leer o que está fu
 TRAS_UNA_SUSTITUCION = "lo que sigue a una sustitución anidada, que puede no dar ninguna palabra o dar varias"
 SUSTITUCION_SIN_COMILLAS = "una sustitución sin comillas, que puede no dar ninguna palabra o dar varias"
 INCLUYE_SIN_RUTAS = "-i sin rutas"
-TEMPORALES = ("TMPDIR", "TMP", "TEMP")
+ENTRA_AL_REPO = re.compile(r"(?i)\b(?:add|stage|commit)\b")
+ESTADO_DEL_ARBOL = ("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all")
+SECRETO_EN_EL_REPO = ("lo que entra al repo «%s» trae lo que no debe salir de tu máquina: %s. Confirmar solo si es deliberado y "
+                      "autorizado; si no, déjalo fuera: súmalo al .gitignore o sácalo del stage con `git restore --staged <archivo>`.")
+POR_SU_NOMBRE = "%s (su nombre es de un archivo de secretos)"
+CON_SU_CLAVE = "%s (tiene una clave privada pegada)"
+SIN_REVISAR_EN_EL_REPO = ("el plazo no alcanzó para revisar %s al repo «%s» por una clave privada pegada. Confirmar solo si sabes que no "
+                          "hay ninguna.")
+SIN_REVISAR_ANOTADO = "el plazo se venció con %s sin revisar en el repo «%s»; el guard preguntó"
+ARCHIVO_PROBABLE = re.compile(r"(?i)\.json$|key|secret|cred|token|account|private|firebase|cert")
+TEMPORALES =("TMPDIR", "TMP", "TEMP")
 RUTA_TEMPORAL_SH = re.compile(r"^\$(?:\{(\w+)\}|(\w+))(/[^$`]*)?$")
 RUTA_TEMPORAL_PS = re.compile(r"(?i)^\$(?:\{env:(\w+)\}|env:(\w+))(/[^$`]*)?$")
 LECTURA_TEMPORAL = re.compile(r"\$(?:\{(?:TMPDIR|TMP|TEMP)\}|(?:TMPDIR|TMP|TEMP)(?!\w))")
@@ -265,8 +282,9 @@ CAMBIA_UNA_VARIABLE = re.compile(r"(?<![\w./-])(?:source|\.|eval|trap|command|bu
 MKTEMP = re.compile(r"\s*([a-z][a-z0-9_]*)=(\"?)\$\(\s*mktemp((?:[ \t]+(?:-[dqtu]+|--(?:directory|quiet|dry-run)))*)[ \t]*\)\2"
                     r"[ \t]*(?:;|&&|\|\||\r?\n)")
 CARPETA_DE_MKTEMP = "/tmp.XXXXXXXXXX"
-ENLAZA = re.compile(r"(?<![\w./-])(?:ln|link|mklink|fsutil|subst|junction|mount|bindfs)(?![\w./-])|(?<![\w-])--(?:link|symbolic-link|link-dest)\b"
-                    r"|(?<![\w./-])cp(?![\w./-])[^;&|\r\n]*?\s-[a-zA-Z]*[ls]")
+ENLAZA = re.compile(r"(?<![\w./-])(?:(?:/[\w.-]+)*/)?(?i:ln|link|mklink|fsutil|subst|junction|symboliclink|hardlink|mount|bindfs)"
+                    r"(?i:\.exe)?(?![\w./-])|\bos\.(?:sym)?link\b|(?<![\w-])--(?:link|symbolic-link|link-dest)\b"
+                    r"|(?<![\w./-])(?:(?:/[\w.-]+)*/)?cp(?:\.exe)?(?![\w./-])[^;&|\r\n]*?\s-[a-zA-Z]*[ls]")
 CAMBIA_EN_ZSH = re.compile(r"(?<![\w./-])(?:emulate|fc|autoload|zmodload|print|vared|zparseopts|zstyle|sysread|strftime|zstat|getln|"
                            r"integer|float)(?![\w./-])")
 FRASE_O_ESCAPE = re.compile(r"\\.|\$'(?:[^'\\]|\\.)*'|'[^']*'|\"(?:[^\"\\]|\\.)*\"", re.S)
@@ -286,7 +304,7 @@ DELIMITADOR_DEL_MENSAJE = re.compile(r"<<-?\s*(?:(['\"])\w+\1|\w+)")
 MENSAJE_POR_STDIN =re.compile(r"-[A-Za-z]*F-|--file=-")
 OPCION_DE_MENSAJE = re.compile(r"-[A-Za-z]*F|--file")
 RELEE_EL_MENSAJE = re.compile(r"(?i)`|[$<>]\(|(?<![\w.-])(?:bash|sh|zsh|dash|ksh|fish|pwsh|powershell|cmd|eval|iex|invoke-expression|wsl|"
-                              r"start-process|source|exec|xargs|env|python[\d.]*|py|node|perl|ruby)(?:\.exe)?(?![\w.-])"
+                              r"start-process|source|exec|xargs|parallel|watch|env|python[\d.]*|py|node|perl|ruby)(?:\.exe)?(?![\w.-])"
                               r"|(?:^|[;&|(\r\n])\s*\.\s")
 PasoDeGit = namedtuple("PasoDeGit", "carpeta propias malas sub args ilegible incierto")
 CommitLeido = namedtuple("CommitLeido", "todo incluye solo amend rutas")
@@ -734,10 +752,68 @@ def _borrado_recursivo(segmentos):
     return False
 
 
+def _heredocs_de_la_linea(texto, m, desde):
+    vistos, previo = [], desde
+    for o in OPERADOR_DE_HEREDOC.finditer(texto, desde, m.end()):
+        if "\n" in texto[previo:o.start()]:
+            vistos = []
+        previo = o.end()
+        if o.group(2) or o.group(3):
+            vistos.append(o)
+    if any(o.start() == m.start() for o in vistos):
+        return [(o.group(2) or o.group(3), bool(o.group(2)), o.start(), o.end()) for o in vistos]
+    if texto.count("<<", texto.rfind("\n", 0, m.start()) + 1, m.end()) > 1:
+        return None
+    comilla = texto[m.start(1) - 1]
+    return [(m.group(1), comilla in "'\"" and texto[m.end(1):m.end(1) + 1] == comilla, m.start(), m.end(1))]
+
+
+def _fin_del_cuerpo(texto, m, banderas=0, desde=0):
+    heredocs = _heredocs_de_la_linea(texto, m, desde)
+    if heredocs is None or (len(heredocs) > 1 and not all(citado for _, citado, _, _ in heredocs)):
+        return None, False, False, []
+    fin, inerte = m.end() - 1, True
+    for delimitador, citado, inicio, _ in heredocs:
+        cierre = re.compile(r"\n\s*" + re.escape(delimitador), banderas).search(texto, fin)
+        if cierre is None:
+            return None, False, False, []
+        cuerpo = texto[fin + 1:cierre.start()]
+        if not citado and CONTINUACION.search(cuerpo):
+            return None, False, False, []
+        inerte = inerte and (citado or not CORRE_EN_EL_CUERPO.search(cuerpo))
+        tabs = "\t*" if texto.startswith("<<-", inicio) else ""
+        exacto = re.compile(r"%s%s\r?(?:\n|$)" % (tabs, re.escape(delimitador))).match(texto, texto.rfind("\n", 0, cierre.end()) + 1)
+        fin = cierre.end()
+        if exacto is None:
+            break
+    tapar = [(inicio, final) for _, _, inicio, final in heredocs if inicio != m.start()]
+    return fin, inerte, exacto is not None, tapar
+
+
+def _tapado(texto, desde, hasta, tapar):
+    partes = []
+    for inicio, fin in tapar:
+        if desde <= inicio and fin <= hasta:
+            partes.append(texto[desde:inicio] + " ")
+            desde = fin
+    return "".join(partes) + texto[desde:hasta]
+
+
 def _base(comando):
     m = HEREDOC_ABRE.match(comando)
-    alimenta = m is not None and ALIMENTA_SHELL.search(m.group(1)) is not None
-    return comando if alimenta else HEREDOC.sub(" ", comando)
+    if m is not None and ALIMENTA_SHELL.search(m.group(1)) is not None:
+        return comando
+    salida, i = [], 0
+    while True:
+        m = HEREDOC.search(comando, i)
+        fin, inerte, exacto, tapar = _fin_del_cuerpo(comando, m, re.I, i) if m else (None, False, False, [])
+        if fin is None:
+            break
+        salida.append(_tapado(comando, i, m.start(), tapar) + " " if inerte else comando[i:fin])
+        i = fin
+        if not exacto:
+            break
+    return "".join(salida) + comando[i:]
 
 
 def _sin_escapes_de_powershell(texto, comillas=True):
@@ -786,7 +862,7 @@ def _codigo_de_shells(texto):
     salida = []
     for tokens, _ in Segmentos(texto).segmentos:
         for k, (t, citado) in enumerate(tokens):
-            m = SHELL.search(t) if k == 0 or not citado else None
+            m = SHELL.search(TRAS_ABRIDORES.sub("", t)) if k == 0 or not citado else None
             if m:
                 nombre = m.group(1).lower()
                 codigo = _codigo_del_shell(nombre, tokens[k + 1:])
@@ -836,15 +912,17 @@ def _sin_cuerpos_de_texto(texto, lee=LEE_EL_HEREDOC, tubo=TUBO_A_SHELL):
         if m is None:
             break
         _vigente()
-        cierre = re.compile(r"\r?\n\s*" + re.escape(m.group(1))).search(texto, m.end())
-        if cierre is None:
+        fin, inerte, exacto, tapar = _fin_del_cuerpo(texto, m, 0, i)
+        if fin is None:
             break
         linea = texto[texto.rfind("\n", 0, m.start()) + 1:m.start()]
-        if lee.search(linea) or tubo.search(m.group(2)):
-            salida.append(texto[i:cierre.end()])
+        if not inerte or lee.search(linea) or tubo.search(m.group(2)):
+            salida.append(texto[i:fin])
         else:
-            salida.append(texto[i:m.start()] + " " + m.group(2))
-        i = cierre.end()
+            salida.append(texto[i:m.start()] + " " + _tapado(texto, m.start(2), m.end(2), tapar))
+        i = fin
+        if not exacto:
+            break
     salida.append(texto[i:])
     return "".join(salida)
 
@@ -897,6 +975,36 @@ def _reglas_de_git(texto):
     return None
 
 
+def _forzado_por_alias(valor, argumentos=()):
+    return _reglas_de_git((valor[1:] if valor.startswith("!") else "git " + valor) + "".join(" " + a for a in argumentos))
+
+
+def _alias_que_fuerza(codigo):
+    alias, pares = {}, {}
+    for tokens, _ in Segmentos(codigo).segmentos:
+        for t, _ in tokens:
+            m = ALIAS_POR_ENTORNO.fullmatch(t)
+            if m:
+                pares.setdefault(m.group(2), {})[m.group(1)] = m.group(3)
+        definiciones = ["%s=%s" % (par["KEY"], par["VALUE"]) for par in pares.values() if len(par) == 2]
+        for inicio in _inicios_de_git([(t, citado and not ASIGNACION.match(t)) for t, citado in tokens])[1]:
+            av = [str(t) for t in _argv_de_git(tokens, inicio + 1, _fin_de_los_argumentos(tokens, inicio)[0])]
+            _, _, sub, i = _globales(av)
+            definiciones += [av[j + 1] for j in range(i - 1) if av[j] == "-c"]
+            if sub.lower() == "config":
+                definiciones += ["%s=%s" % (av[j], av[j + 1]) for j in range(i, len(av) - 1) if NOMBRE_DE_ALIAS.fullmatch(av[j])]
+            for m in filter(None, map(ALIAS_DEFINIDO.fullmatch, definiciones)):
+                alias[m.group(1).lower()] = m.group(2)
+                motivo = _forzado_por_alias(m.group(2))
+                if motivo:
+                    return motivo
+            motivo = _forzado_por_alias(alias[sub.lower()], av[i:]) if sub.lower() in alias else None
+            if motivo:
+                return motivo
+            definiciones = []
+    return None
+
+
 def _capa_1(base, entorno, powershell=False, profundidad=0):
     _vigente()
     motivo = _reglas_de_git(base if powershell or "<<" not in base else _sin_mensajes_de_git(base))
@@ -905,6 +1013,9 @@ def _capa_1(base, entorno, powershell=False, profundidad=0):
     codigo = _sin_cuerpos_de_texto(base) if "<<" in base else base
     con_git = GIT_CITADO.sub(r"\1\2git", codigo)
     motivo = _reglas_de_git(con_git) if con_git != codigo else None
+    if motivo:
+        return motivo
+    motivo = _alias_que_fuerza(codigo) if ALIAS_DE_GIT.search(codigo) else None
     if motivo:
         return motivo
     scan = SIMPLES.sub(" ", DOBLES.sub(" ", base))
@@ -1476,9 +1587,9 @@ def _mensaje_de_capa(ruta, capa, comando):
             % (ruta, capa) + _cita(comando))
 
 
-def _subagente_sin_writer(evento, host):
+def _subagente_sin_writer(evento, host, raiz):
     return (host in HOSTS_CON_SUBAGENTES and isinstance(evento, Herramienta) and bool(evento.id_agente)
-            and not convencion.es_writer(evento.agente))
+            and not convencion.es_writer(evento.agente) and not config_loader.es_controles(raiz))
 
 
 def _motivo_de_red(que, agente):
@@ -1743,8 +1854,8 @@ def _gh_de_la_sesion_principal(comando, cwd, entorno, prot, dialecto):
     return None
 
 
-def _sin_lectura_de_un_subagente(evento, host, comando, porque):
-    que = _sin_lectura(comando, porque) if _subagente_sin_writer(evento, host) else None
+def _sin_lectura_de_un_subagente(evento, host, comando, porque, raiz):
+    que = _sin_lectura(comando, porque) if _subagente_sin_writer(evento, host, raiz) else None
     return Permitir() if que is None else _preguntar(_motivo_de_red(que, evento.agente), comando)
 
 
@@ -2445,6 +2556,191 @@ def _entrega(comando, cwd, entorno, raiz, dialecto):
         return None, True
 
 
+def _git_que_lee(carpeta, *args):
+    import subprocess
+
+    from odd_ws.comun import entorno_git
+
+    espera = PLAZO_POR_DEFECTO if _LIMITE is None else _LIMITE - time.monotonic()
+    if espera <= 0:
+        raise _SinTiempo()
+    try:
+        r = subprocess.run(["git", "-c", "core.quotepath=false", "--literal-pathspecs", *args], cwd=carpeta, capture_output=True,
+                           stdin=subprocess.DEVNULL, timeout=espera, env=entorno_git())
+    except subprocess.TimeoutExpired:
+        raise _SinTiempo()
+    except OSError:
+        return None
+    return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else None
+
+
+def _repos_de_codigo(config, raiz):
+    instancia, repos = config_loader.canonica(str(raiz)), []
+    for clave, repo in ((config or {}).get("repos") or {}).items():
+        for ruta in [repo.get("path"), *repo.get("worktrees", [])]:
+            if isinstance(ruta, str) and ruta and not _bajo(instancia, config_loader.canonica(ruta)):
+                repos.append((config_loader.canonica(ruta), clave))
+    return repos
+
+
+def _el_arbol(arbol):
+    top = os.path.abspath(arbol)
+    while not os.path.lexists(os.path.join(top, ".git")) and os.path.dirname(top) != top:
+        top = os.path.dirname(top)
+    estado = _git_que_lee(arbol, *ESTADO_DEL_ARBOL) if os.path.lexists(os.path.join(top, ".git")) else None
+    if estado is None:
+        return None, []
+    return top, [(e[:2], e[3:]) for e in estado.split("\0") if len(e) > 3]
+
+
+def _clave_pegada(camino):
+    import pre_commit
+    from odd_ws import secretos
+
+    _vigente()
+    try:
+        if os.path.islink(camino):
+            return False
+        with open(camino, "rb") as archivo:
+            datos = archivo.read(pre_commit.TOPE_DE_TEXTO)
+    except OSError:
+        return False
+    return pre_commit.tiene_clave(datos) or secretos.cuenta_de_servicio(pre_commit.texto(datos))
+
+
+def _lo_stageado(top):
+    import pre_commit
+
+    partes = (_git_que_lee(top, *pre_commit.SIN_TOCAR_EL_INDICE, *pre_commit.LO_STAGEADO) or "").split("\0")
+    campos = [(meta.split(), ruta) for meta, ruta in zip(partes[0::2], partes[1::2])]
+    return {ruta: c[3] for c, ruta in campos if len(c) > 4 and c[1] != pre_commit.SUBMODULO}
+
+
+def _lo_que_entra(paso, carpeta, top, entradas, variable, stageado):
+    agrega = paso.sub != "commit"
+    tipo, leido = (ILEGIBLE, None) if paso.ilegible else (_leer_add if agrega else _leer_commit)(paso.args)
+    if tipo == NINGUNO:
+        return []
+    clave_top = _clave_de_archivo(top)
+    modelo = leido if tipo == MODELO else None
+    prefijos = [_relativa(r, carpeta, clave_top, variable) for r in (modelo.rutas if modelo else [])]
+    if modelo is None or None in prefijos or (agrega and not prefijos) or (not agrega and modelo.todo):
+        prefijos = [""]
+    sin_rastrear = agrega and not (modelo and modelo.rastreado)
+    del_arbol = agrega or modelo is None or modelo.todo or bool(modelo.rutas)
+    solo = not agrega and modelo is not None and modelo.solo
+    sueltas = [] if modelo or not agrega else [a for a in paso.args if not isinstance(a, PalabraOpaca) and not a.startswith("-")]
+    lista, indice = [r for r in (_relativa(a, carpeta, clave_top, variable) for a in sueltas) if r], []
+    for xy, ruta in entradas:
+        rel = os.path.normcase(ruta).replace("\\", "/")
+        debajo = any(not p or rel == p or rel.startswith(p + "/") for p in prefijos)
+        if not agrega and xy[0] in "AMT" and (debajo or not solo):
+            indice.append(ruta)
+        if debajo and ((xy == "??" and sin_rastrear) or (del_arbol and xy[1] in "MT")):
+            lista.append(ruta)
+    return ([(r, None) for r in dict.fromkeys(lista) if os.path.lexists(os.path.join(top, r))]
+            + [(r, stageado.get(r, "")) for r in dict.fromkeys(indice)])
+
+
+def _leer_lo_que_entra(pendientes, hallados, sin_revisar):
+    import contextlib
+
+    import pre_commit
+    from odd_ws.comun import entorno_git
+
+    lectores, tamanos, entorno = {}, {}, entorno_git()
+    with contextlib.ExitStack() as pila:
+        for n, (clave, top, ruta, blob) in enumerate(pendientes):
+            try:
+                if os.path.normcase(ruta) in hallados.get(clave, {}):
+                    continue
+                if blob is None:
+                    pegada = _clave_pegada(os.path.join(top, ruta))
+                else:
+                    _vigente()
+                    if top not in lectores:
+                        tamanos.update(pre_commit.tamanos(top, list(dict.fromkeys(b for _, t, _, b in pendientes if t == top and b)), entorno))
+                        lectores[top] = pila.enter_context(pre_commit.Lector(top, entorno))
+                    pegada = pre_commit.revisar_blob(lectores[top], blob, tamanos[blob]).clave
+                if pegada:
+                    hallados.setdefault(clave, {})[os.path.normcase(ruta)] = CON_SU_CLAVE % ruta
+            except _SinTiempo:
+                for clave_, _, ruta_, _ in pendientes[n:]:
+                    if os.path.normcase(ruta_) not in hallados.get(clave_, {}):
+                        sin_revisar.setdefault(clave_, set()).add(os.path.normcase(ruta_))
+                return
+
+
+def _cuantos_sin_revisar(rutas, que_entran=False):
+    texto ="1 archivo" if len(rutas) == 1 else "%d archivos" % len(rutas)
+    return texto + (" que entra" if len(rutas) == 1 else " que entran") if que_entran else texto
+
+
+def _secretos_que_entran(comando, cwd, entorno, raiz, config, dialecto, crudo=None):
+    if not (GIT.search(comando) and ENTRA_AL_REPO.search(comando)):
+        return None
+    repos = _repos_de_codigo(config, raiz)
+    if not repos:
+        return None
+    base = _base(comando)
+    codigo = _sin_cuerpos_de_texto(base) if "<<" in base else base
+    if os.name == "nt":
+        entorno = {k.upper(): v for k, v in entorno.items()}
+    variable = (lambda nombre: entorno.get(nombre.upper())) if os.name == "nt" else entorno.get
+    pasos = _pasos_de_git(codigo, cwd, variable)
+    try:
+        pasos += _pasos_de_git(codigo, cwd, variable, dialecto=POWERSHELL if dialecto == POWERSHELL else POSIX)
+    except _SinTiempo:
+        raise
+    except Exception:
+        pass
+    import pre_commit
+
+    hallados, vistos, arboles, stageados, por_leer, sin_revisar = {}, set(), {}, {}, [], {}
+    for paso in pasos:
+        firma = _firma([paso])
+        if paso.sub not in ("add", "stage", "commit") or firma in vistos:
+            continue
+        vistos.add(firma)
+        carpeta, otras = _carpeta_de_git(paso, variable)
+        arbol = _arbol_de(carpeta, otras) if carpeta is not None else None
+        clave = next((c for ruta, c in repos if _bajo(config_loader.canonica(arbol), ruta)), None) if arbol else None
+        if clave is None:
+            continue
+        if arbol not in arboles:
+            arboles[arbol] = _el_arbol(arbol)
+        top, entradas = arboles[arbol]
+        if top and paso.sub == "commit" and top not in stageados:
+            stageados[top] = _lo_stageado(top)
+        for ruta, blob in _lo_que_entra(paso, carpeta, top, entradas, variable, stageados.get(top, {})) if top else []:
+            if pre_commit.es_secreto(ruta):
+                hallados.setdefault(clave, {}).setdefault(os.path.normcase(ruta), POR_SU_NOMBRE % ruta)
+            elif blob != "":
+                por_leer.append((clave, top, ruta, blob))
+    pendientes = sorted(dict.fromkeys(por_leer), key=lambda e: ARCHIVO_PROBABLE.search(e[2].rsplit("/", 1)[-1]) is None)
+    _leer_lo_que_entra(pendientes, hallados, sin_revisar)
+    lineas =[SECRETO_EN_EL_REPO % (clave, ", ".join(rutas_[r] for r in sorted(rutas_))) for clave, rutas_ in hallados.items()]
+    for clave, rutas_ in sin_revisar.items():
+        lineas.append(SIN_REVISAR_EN_EL_REPO % (_cuantos_sin_revisar(rutas_, True), clave))
+        fallas.anotar("guard_comandos", crudo, TimeoutError(SIN_REVISAR_ANOTADO % (_cuantos_sin_revisar(rutas_), clave)), raiz)
+    return "\n".join(lineas)
+
+
+def _con_medio_plazo(funcion, *argumentos):
+    global _LIMITE
+    limite = _LIMITE
+    if limite is not None:
+        _LIMITE = time.monotonic() + max(0.0, limite - time.monotonic()) / 2
+    try:
+        return funcion(*argumentos)
+    finally:
+        _LIMITE = limite
+
+
+def _con(motivo, otro):
+    return "\n".join(m for m in (motivo, otro) if m)
+
+
 def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO, crudo=None):
     global _LIMITE
     protegidos, comando, raiz = None, None, None
@@ -2475,37 +2771,44 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
         except Exception as error:
             fallas.anotar("guard_comandos", crudo, error, raiz)
             nota, vencido = None, False
+        try:
+            secreto = _con_medio_plazo(_secretos_que_entran, comando, cwd or os.getcwd(), entorno, raiz, protegidos.config,
+                                       evento.dialecto, crudo)
+        except _SinTiempo:
+            secreto = None
+        except Exception as error:
+            fallas.anotar("guard_comandos", crudo, error, raiz)
+            secreto = None
         if resultado == "ask":
             if nota:
                 motivo += "\n" + ADEMAS % nota.porque + ("\n" + nota.detalle if nota.detalle else "")
             elif vencido:
                 motivo += "\n" + SIN_PLAZO_PARA_EL_RECIBO
-            return _preguntar(motivo, comando)
+            return _preguntar(_con(motivo, secreto), comando)
         if nota:
-            return _preguntar(COMMIT_EN_EL_REPO % (nota.repo, nota.porque) + ("\n" + nota.detalle if nota.detalle else ""), comando)
+            return _preguntar(_con(COMMIT_EN_EL_REPO % (nota.repo, nota.porque) + ("\n" + nota.detalle if nota.detalle else ""),
+                                   secreto), comando)
         pregunta = _sin_plazo_con_recibo(comando, raiz, crudo) if vencido else None
         if pregunta:
             return pregunta
+        motivo = None
         if protegidos.activa and not evento.id_agente:
             motivo = _gh_de_la_sesion_principal(comando, cwd, entorno, protegidos, evento.dialecto)
-            if motivo:
-                return _preguntar(motivo, comando)
-        if _subagente_sin_writer(evento, host):
+        if motivo is None and _subagente_sin_writer(evento, host, raiz):
             motivo = _red_de_un_subagente(evento, comando)
-            if motivo:
-                return _preguntar(motivo, comando)
-        return Permitir()
+        motivo = _con(motivo, secreto)
+        return _preguntar(motivo, comando) if motivo else Permitir()
     except _SinTiempo:
         if protegidos is not None and protegidos.activa:
             return _preguntar(_pregunta(protegidos, "(el análisis no terminó dentro del plazo)", "no se puede leer qué git corre",
                                         ROTA if protegidos.rota is not None else None), comando)
         return (_sin_plazo_con_recibo(comando, raiz, crudo)
-                or _sin_lectura_de_un_subagente(evento, host, comando, "el análisis no terminó dentro del plazo"))
+                or _sin_lectura_de_un_subagente(evento, host, comando, "el análisis no terminó dentro del plazo", raiz))
     except (Exception, SystemExit) as error:
         if protegidos is not None and protegidos.activa:
             return _preguntar(_pregunta(protegidos, "(el guard falló al leerlo)", "error interno: %s" % error,
                                         ROTA if protegidos.rota is not None else None), comando)
-        return _sin_lectura_de_un_subagente(evento, host, comando, "el guard falló al leerlo: %s" % error)
+        return _sin_lectura_de_un_subagente(evento, host, comando, "el guard falló al leerlo: %s" % error, raiz)
     finally:
         _LIMITE = None
 

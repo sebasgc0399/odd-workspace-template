@@ -175,6 +175,28 @@ def test_una_clave_privada_pegada_en_un_archivo_stageado_frena():
             assert ".example, .sample o .template" not in errores and "== sql" not in salida, (salida, errores)
 
 
+def cuenta_de_servicio(clave):
+    return json.dumps({"type": "service_" + "account", "project_id": "demo", "private_key": clave,
+                       "client_email": "x@demo.example"}, indent=2) + "\n"
+
+
+def test_una_cuenta_de_servicio_con_su_clave_privada_frena_y_una_que_solo_la_nombra_no():
+    with Repo() as r:
+        r.stagear("firebase/admin.json", cuenta_de_servicio(CUERPO))
+        r.stagear("firebase/pem.json", cuenta_de_servicio(clave_privada()))
+        codigo, salida, errores = r.correr()
+        assert codigo == 1 and "commit frenado" in errores and "== sql" not in salida, (codigo, salida, errores)
+        for nombre in ("firebase/admin.json", "firebase/pem.json"):
+            assert f"  {nombre}: tiene una clave privada pegada\n" in errores, (nombre, errores)
+    with Repo() as r:
+        r.stagear("firebase/plantilla.json", cuenta_de_servicio(""))
+        r.stagear("doc/firebase.md", 'La credencial trae "type": "service_' + 'account" y su "private_key".\n')
+        r.stagear("docs/plantilla-sa.json", cuenta_de_servicio("<PRIVATE_KEY>"))
+        r.stagear("docs/pem-sa.json", cuenta_de_servicio("-----BEGIN PRIVATE KEY-----\n<PRIVATE_KEY>\n-----END PRIVATE KEY-----\n"))
+        codigo, salida, errores = r.correr()
+        assert codigo == 0 and "commit frenado" not in errores and "suite sql corrio" in salida, (codigo, salida, errores)
+
+
 def test_una_clave_de_ejemplo_sin_cuerpo_de_clave_no_frena():
     ejemplos = ("-----BEGIN PRIVATE KEY-----\n<PRIVATE_KEY>\n-----END PRIVATE KEY-----\n"
                 "-----BEGIN RSA PRIVATE KEY-----\nMIIEow...\n-----END RSA PRIVATE KEY-----\n"

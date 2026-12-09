@@ -34,9 +34,9 @@ class GitNoRespondio(Exception):
     pass
 
 
-def git(raiz, *args, entrada=None):
+def git(raiz, *args, entrada=None, entorno=None):
     try:
-        r = subprocess.run(["git", *SIN_TOCAR_EL_INDICE, *args], cwd=raiz, input=entrada, capture_output=True)
+        r = subprocess.run(["git", *SIN_TOCAR_EL_INDICE, *args], cwd=raiz, input=entrada, capture_output=True, env=entorno)
     except OSError as error:
         raise GitNoRespondio("git no arrancó: %s" % (error.strerror or error)) from None
     if r.returncode != 0:
@@ -54,8 +54,8 @@ def stageados(raiz):
     return archivos
 
 
-def tamanos(raiz, blobs):
-    lineas = git(raiz, "cat-file", "--batch-check", entrada="".join(blob + "\n" for blob in blobs).encode("ascii"))
+def tamanos(raiz, blobs, entorno=None):
+    lineas = git(raiz, "cat-file", "--batch-check", entrada="".join(blob + "\n" for blob in blobs).encode("ascii"), entorno=entorno)
     lineas = lineas.decode("ascii", "replace").splitlines()
     medidos = {}
     for indice, blob in enumerate(blobs):
@@ -67,11 +67,11 @@ def tamanos(raiz, blobs):
 
 
 class Lector:
-    def __init__(self, raiz):
+    def __init__(self, raiz, entorno=None):
         self.errores = tempfile.TemporaryFile()
         try:
             self.proceso = subprocess.Popen(["git", *SIN_TOCAR_EL_INDICE, "cat-file", "--batch"], cwd=raiz, stdin=subprocess.PIPE,
-                                            stdout=subprocess.PIPE, stderr=self.errores)
+                                            stdout=subprocess.PIPE, stderr=self.errores, env=entorno)
         except OSError as error:
             self.errores.close()
             raise GitNoRespondio("git no arrancó: %s" % (error.strerror or error)) from None
@@ -168,7 +168,8 @@ def revisar_blob(lector, blob, tamano):
     queda = tamano - len(inicio)
     if tamano <= TOPE_DE_TEXTO and not es_binario(inicio):
         contenido = texto(inicio + lector.leer(blob, queda))
-        hallazgo = Hallazgo(bool(secretos.claves_privadas(contenido)), rutas_de(contenido))
+        hallazgo = Hallazgo(bool(secretos.claves_privadas(contenido)) or secretos.cuenta_de_servicio(contenido),
+                            rutas_de(contenido))
     else:
         hallazgo = Hallazgo(clave_por_tramos(lector, blob, inicio, queda), None)
     lector.terminar(blob)

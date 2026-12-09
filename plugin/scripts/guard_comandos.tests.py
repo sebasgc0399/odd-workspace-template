@@ -754,7 +754,39 @@ def test_lo_que_no_es_un_push_forzado_sigue_igual():
             assert G.analizar(comando, None, ENTORNO, None, herramienta) == (None, None), (comando, herramienta)
 
 
-MENSAJE_QUE_NOMBRA_EL_PUSH = ("fix(guard): un commit con -F no es un push forzado\n\nLos push IDs y los push notices del remoto no "
+def test_un_alias_de_git_que_fuerza_el_push_bloquea():
+    empuja = "pu" + "sh"
+    bloquean = ("git -c alias.p='%s -f' p origin main" % empuja,
+                'git -c "alias.p=%s --force" p origin main' % empuja,
+                "git -c alias.p='!git %s -f' p" % empuja,
+                "git -c alias.p=%s p -f origin main" % empuja,
+                "git -c ALIAS.P='%s origin +main' p" % empuja,
+                "cd repo && git -C . -c core.x=1 -c alias.p='%s --force-with-lease' p" % empuja,
+                "git config alias.pf '%s --force'" % empuja,
+                "git config --global alias.pf '%s -f'" % empuja,
+                "git config set alias.pf '%s -f'" % empuja,
+                "git config alias.pf %s && git pf -f origin main" % empuja,
+                "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0='%s -f' git p" % empuja)
+    for comando in bloquean:
+        for herramienta in (None, "PowerShell"):
+            assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", PUSH_FORZADO), (comando, herramienta)
+    motivo = G.analizar("git -c alias.r='reset --hard' r", None, ENTORNO, None, None)
+    assert motivo == ("block", "git reset --hard descarta sin vuelta atrás el trabajo sin commitear"), motivo
+    pasan = ("git -c alias.st=status st", "git -c alias.p=%s p origin main" % empuja, "git config alias.st status",
+             "git config --get alias.pf", "git config --unset alias.pf", "git config alias.pf %s && git pf origin main" % empuja,
+             'git commit -m "git config alias.pf \'%s -f\'"' % empuja)
+    for comando in pasan:
+        assert G.analizar(comando, None, ENTORNO, None, None) == (None, None), comando
+
+
+def test_no_ve_un_alias_que_ya_existia_ni_uno_por_config_env():
+    no_ve = ("git pf origin main", "PF='pu" + "sh -f' git --config-env=alias.p=PF p",
+             "git config alias.pf pu" + "sh", "git pf -f origin main")
+    for comando in no_ve:
+        assert G.analizar(comando, None, ENTORNO, None, None) == (None, None), comando
+
+
+MENSAJE_QUE_NOMBRA_EL_PUSH =("fix(guard): un commit con -F no es un push forzado\n\nLos push IDs y los push notices del remoto no "
                               "cambian.\nVerificado: git push --force, git push -f y --mirror siguen bloqueando.\n")
 
 
@@ -840,6 +872,20 @@ def test_un_push_forzado_junto_a_un_commit_con_F_sigue_bloqueado():
         inst = instancia(base)
         codigo, salida, error = correr(evento(bloquean[0]), entorno=entorno_de(inst))
         assert (codigo, salida) == (2, "") and PUSH_FORZADO.encode("utf-8") in error, (codigo, salida, error)
+
+
+def test_el_mensaje_que_vuelve_a_leer_parallel_o_watch_bloquea_y_un_script_escrito_no_se_ve():
+    empuje = "git push -" + "f origin F_rama\n"
+    bloquean = (con_mensaje("git commit -F - <<'EOF' && git log -1 --format=%B | parallel", empuje),
+                con_mensaje("git commit -F - <<'EOF' && watch -n 1 \"git log -1 --format=%B\"", empuje))
+    for comando in bloquean:
+        assert G.analizar(comando, None, ENTORNO, None, None) == ("block", PUSH_FORZADO), comando
+    no_ve = (con_mensaje("git commit -F - <<'EOF' && git log -1 --format=%B > x.sh && ./x.sh", empuje),
+             con_mensaje("git commit -F - <<'EOF' && git log -1 --format=%B | tee x.sh; ./x.sh", empuje),
+             con_mensaje("git commit -F - <<'EOF'", empuje) + "\ngit log -1 --format=%B | bash",
+             "echo '" + empuje.strip() + "' > x.sh; ./x.sh")
+    for comando in no_ve:
+        assert G.analizar(comando, None, ENTORNO, None, None) == (None, None), comando
 
 
 def test_un_reset_o_un_clean_en_el_mensaje_de_un_commit_con_F_pasan_y_un_rm_rf_sigue_bloqueado():
@@ -2022,6 +2068,68 @@ def test_el_cuerpo_de_un_heredoc_que_no_recibe_un_shell_no_se_lee_como_shell():
             assert G.analizar(comando, None, ENTORNO, None, herramienta)[0] == "block", (comando, herramienta)
 
 
+EMPUJE = "git push -" + "f origin main"
+
+
+def test_un_push_forzado_que_corre_desde_un_heredoc_de_texto_bloquea():
+    bloquean = ("cat <<EOF\n$(" + EMPUJE + ")\nEOF",
+                "cat <<EOF\n`" + EMPUJE + "`\nEOF",
+                "cat <<EOF\n$(\"git\" " + EMPUJE[4:] + ")\nEOF",
+                "cat <<EOF\n$(bash -c '" + EMPUJE + "')\nEOF",
+                "cat <<EOF\nEOF\n" + EMPUJE + "\nEOF",
+                "cat > n.md <<-EOF\n\tEOF\n" + EMPUJE + "\nEOF",
+                "cat <<A <<'B'\n$(" + EMPUJE + ")\nA\nB",
+                "cat <<'A' <<B\nA\n$(" + EMPUJE + ")\nB",
+                "cat <<A\nx\nA <<B\nA\n" + EMPUJE + "\nB",
+                "cat <<EOF\nE\\\nOF\n" + EMPUJE + "\nEOF",
+                "cat <<<EOF\n" + EMPUJE + "\nEOF",
+                "echo $(bash -c '" + EMPUJE + "')",
+                "x=`sh -c '" + EMPUJE + "'`")
+    for comando in bloquean:
+        for herramienta in (None, "Bash"):
+            assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", PUSH_FORZADO), (comando, herramienta)
+
+
+def test_un_heredoc_de_texto_sigue_sin_leerse_y_uno_casi_cerrado_sigue_leyendose():
+    pasan = ("cat > n.md <<'EOF'\n" + EMPUJE + " es irreversible\nEOF",
+             "cat > n.md <<EOF\n" + EMPUJE + " es irreversible\nEOF",
+             "cat > n.md <<\"EOF\"\n$(" + EMPUJE + ")\nEOF",
+             "cat > n.md <<-EOF\n\t" + EMPUJE + "\n\tEOF",
+             "cat > n.sh <<EOF\nV=$(date)\nEOF",
+             "cat > n.md <<EOF\r\n" + EMPUJE + "\r\nEOF\r\n",
+             "cat > a.md <<'A'\n" + EMPUJE + "\nA\ncat > b.md <<'B'\n" + EMPUJE + "\nB",
+             'git commit -m "$(cat <<\'EOF\'\nfix: ' + EMPUJE + '\nEOF\n)"')
+    for comando in pasan:
+        for herramienta in (None, "Bash"):
+            assert G.analizar(comando, None, ENTORNO, None, herramienta) == (None, None), (comando, herramienta)
+    siguen = ("cat > n.md <<EOF\nmsg\nEOFX\n" + EMPUJE + "\nEOF",
+              "cat > n.md <<EOF\nmsg\n  EOF\n" + EMPUJE + "\nEOF",
+              "cat > n.md <<EOF\nmsg\neof\n" + EMPUJE + "\nEOF",
+              "cat > n.md <<EOF\n" + EMPUJE + "\n")
+    for comando in siguen:
+        assert G.analizar(comando, None, ENTORNO, None, None) == ("block", PUSH_FORZADO), comando
+    con_codigo = "cat > n.md <<EOF\nVersión $(date)\n" + EMPUJE + "\nEOF"
+    assert G.analizar(con_codigo, None, ENTORNO, None, None) == ("block", PUSH_FORZADO), "un cuerpo que corre código se lee entero"
+
+
+def test_un_heredoc_citado_sigue_sin_leerse_aunque_su_linea_traiga_otro_doble_menor_que():
+    pasan = ("cat <<< \"hola\" && git commit -F - <<'EOF'\nfix: el doc ya no recomienda " + EMPUJE + "\nEOF",
+             "echo $((1<<3)) && cat > n.md <<'EOF'\nnunca " + EMPUJE + "\nEOF",
+             "printf '%s\n' 'a << b' && cat > n.md <<'EOF'\nnunca " + EMPUJE + "\nEOF",
+             "echo $((1<<3)); cat > n.md <<'EOF'\nnunca git reset --hard\nEOF",
+             "cat > a.md <<'A'; cat > b.md <<'B'\nnunca " + EMPUJE + "\nA\nnunca " + EMPUJE + "\nB")
+    for comando in pasan:
+        for herramienta in (None, "Bash"):
+            assert G.analizar(comando, None, ENTORNO, None, herramienta) == (None, None), (comando, herramienta)
+    bloquean = ("cat <<A <<'B'\n$(" + EMPUJE + ")\nA\nB",
+                "echo $((1<<3)) && cat <<EOF\n$(" + EMPUJE + ")\nEOF",
+                "cat > a.md <<'A'; cat > b.md <<'B'\nx\nA\ny\nB\n" + EMPUJE,
+                "cat > a.md <<'A'; cat > b.md <<'B'\nx\n  A\n" + EMPUJE + "\nA\ny\nB")
+    for comando in bloquean:
+        for herramienta in (None, "Bash"):
+            assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", PUSH_FORZADO), (comando, herramienta)
+
+
 def test_un_marcador_armado_en_el_texto_no_rompe_la_lectura():
     comando = "bash -c 'git push --force'; bash -c 'echo \x00%s\x00'" % ("9" * 5000)
     assert G.analizar(comando, None, ENTORNO, None, "Bash")[0] == "block"
@@ -2435,6 +2543,43 @@ def test_capa_una_variable_de_mktemp_que_no_se_puede_seguir_bloquea_como_antes()
         pasaron = [comando for comando, _ in casos if comando not in frenados_en(inst, repo, casos, entorno_de(inst, **temporales(
             TEMPORAL_DE_LA_SESION)))]
         assert not pasaron, "no se bloquearon: %r" % pasaron
+
+
+def test_capa_un_enlace_con_ruta_en_mayusculas_de_python_o_de_powershell_en_la_carpeta_temporal_bloquea():
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        entorno = entorno_de(inst, **temporales(TEMPORAL_DE_LA_SESION))
+        enlaces = [('/bin/ln db/a.sql "$TMPDIR/a.sql"; echo x > "$TMPDIR/a.sql"', "Bash"),
+                   ('/usr/bin/cp -l db/a.sql "$TMPDIR/a.sql"; echo x > "$TMPDIR/a.sql"', "Bash"),
+                   ('LN -s /c/repo/db "$TMP/x"; echo x > "$TMP/x/a.sql"', "Bash"),
+                   ('cmd //c MKLINK /H "$TMPDIR/a.sql" db/a.sql; echo x > "$TMPDIR/a.sql"', "Bash"),
+                   ('python3 -c "import os; os.link(\'db/a.sql\', \'$TMPDIR/a.sql\')"; echo x > "$TMPDIR/a.sql"', "Bash"),
+                   ('python3 -c "import os; os.symlink(\'/c/repo/db\', \'$TMPDIR/x\')"; echo x > "$TMPDIR/x/a.sql"', "Bash"),
+                   ("powershell -c 'New-Item -ItemType HardLink -Path C:/t/a.sql -Target db/a.sql'; echo x > \"$TEMP/a.sql\"", "Bash"),
+                   ("pwsh -c 'New-Item -ItemType SymbolicLink -Path C:/t/x -Target C:/repo/db'; echo x > \"$TEMP/x/a.sql\"", "Bash"),
+                   ("powershell -c 'New-Item -ItemType Junction -Path C:/t/x -Target C:/repo/db'; echo x > \"$TMP/x/a.sql\"", "Bash"),
+                   ('d=$(mktemp -d); /bin/ln db/a.sql "$d/a.sql"; echo x > "$d/a.sql"', "Bash"),
+                   ('d=$(mktemp -d); cmd //c MKLINK /d "$d/x" db; echo x > "$d/x/a.sql"', "Bash"),
+                   ('d=$(mktemp -d); python3 -c "import os; os.link(\'db/a.sql\', \'$d/a.sql\')"; echo x > "$d/a.sql"', "Bash"),
+                   ('d=$(mktemp -d); powershell -c "New-Item -ItemType HardLink -Path $d/a.sql -Target db/a.sql"; echo x > "$d/a.sql"',
+                    "Bash")]
+        assert frenados_en(inst, repo, enlaces, entorno) == [c for c, _ in enlaces]
+        assert not frenados_en(inst, repo, [('cp db/a.sql "$TMPDIR/link.sql"', "Bash"), ('cp db/LN.sql "$TMPDIR/a.sql"', "Bash"),
+                                            ('d=$(mktemp -d); cp db/a.sql "$d/a.sql"; ls /usr/bin', "Bash")], entorno)
+
+
+def test_capa_no_ve_un_enlace_en_codigo_literal_de_otro_lenguaje_ni_hacia_una_ruta_temporal_literal():
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        entorno = entorno_de(inst, **temporales(TEMPORAL_DE_LA_SESION))
+        no_ve = [('d=$(mktemp -d); cd "$d"; python3 -c \'import os; os.link("/c/repo/db/a.sql", "a.sql")\'; echo x > "$d/a.sql"',
+                  "Bash"),
+                 ('python3 -c "from pathlib import Path; Path(\'$TMPDIR/x\').symlink_to(\'/c/repo/db\')"; echo x > "$TMPDIR/x/a.sql"',
+                  "Bash"),
+                 ('node -e "require(\'fs\').linkSync(\'db/a.sql\', \'$TMPDIR/a.sql\')"; echo x > "$TMPDIR/a.sql"', "Bash"),
+                 ("ln db/a.sql /c/tmp/a.sql; echo x > /c/tmp/a.sql", "Bash")]
+        assert not frenados_en(inst, repo, no_ve, entorno)
+        assert frenados_en(inst, repo, [("echo x > db/a.sql", "Bash")], entorno), "control"
 
 
 def test_capa_no_ve_las_escrituras_de_git():
@@ -3788,6 +3933,23 @@ def test_red_el_principal_un_writer_y_el_principal_lanzado_con_agent_siguen_igua
         assert correr(revisor(DE_RED[0][0], suelta), entorno=dict(ENTORNO)) == (0, "", b""), "fuera de una instancia calla"
 
 
+def test_red_en_controles_un_subagente_general_no_pregunta_y_en_completo_sigue_preguntando():
+    for perfil, pregunta in (("controles", False), ("completo", True)):
+        with carpeta() as base:
+            inst = instancia(base, dict(CONFIG_MINIMA, profile=perfil))
+            entorno = entorno_de(inst)
+            for comando, palabra in DE_RED:
+                for host in ("claude-code", "codex"):
+                    for plazo in (PLAZO_HOLGADO, -1):
+                        salida = correr(revisor(comando, inst, agente="general-purpose"), entorno=entorno, host=host, plazo=plazo)
+                        assert (salida != (0, "", b"")) is pregunta, (perfil, host, plazo, comando, salida)
+    with carpeta() as base:
+        inst = instancia(base, dict(CONFIG_MINIMA, profile="controles"))
+        comando = "git push -" + "f origin main && curl -s https://example.invalid/x"
+        codigo, salida, error = correr(revisor(comando, inst, agente="general-purpose"), entorno=entorno_de(inst))
+        assert (codigo, salida) == (2, "") and PUSH_FORZADO.encode("utf-8") in error, "lo que bloqueaba sigue bloqueando"
+
+
 def test_red_el_git_de_un_subagente_sigue_siendo_de_la_capa_2():
     with mundo() as m:
         entorno, db = entorno_de(m.inst), m.repos["db"]
@@ -3987,6 +4149,130 @@ def test_entrega_un_commit_sin_tickets_activos_no_carga_recibo():
         cargados = modulos_cargados(r)
         assert r.returncode == 0 and r.stdout == b"" and "odd_ws.entregas" in cargados, (r.returncode, sorted(cargados))
         assert "recibo" not in cargados, "sin tickets activos, el commit no paga la carga de recibo"
+
+
+CLAVE_EN_JSON = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7u1SU1LfVLPHCozMxH2Mo\n-----END PRIVATE KEY-----\n"
+POR_NOMBRE = "%s (su nombre es de un archivo de secretos)"
+CON_CLAVE = "%s (tiene una clave privada pegada)"
+
+
+def cuenta_de_servicio(clave):
+    return json.dumps({"type": "service_" + "account", "project_id": "demo", "private_key": clave}, indent=2) + "\n"
+
+
+def secreto_esperado(comando, repo, *hallazgos):
+    return ("guard-comandos pregunta antes de correr el comando: lo que entra al repo «%s» trae lo que no debe salir de tu máquina: "
+            "%s. Confirmar solo si es deliberado y autorizado; si no, déjalo fuera: súmalo al .gitignore o sácalo del stage con "
+            "`git restore --staged <archivo>`." % (repo, ", ".join(hallazgos))) + cita(comando)
+
+
+def test_secretos_un_git_add_que_mete_un_secreto_en_un_repo_de_codigo_pregunta_por_nombre_y_por_contenido():
+    with unidad(con_recibo=False) as u:
+        u.escribir({".env": "TOKEN=abc\n", "config/firebase.json": cuenta_de_servicio(CLAVE_EN_JSON),
+                    "config/admin.json": cuenta_de_servicio("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"), ".env.example": "TOKEN=<tu-token>\n"})
+        todos = (POR_NOMBRE % ".env", CON_CLAVE % "config/admin.json", CON_CLAVE % "config/firebase.json")
+        for comando, hallazgos, cwd in (("git add -A", todos, u.app), ("git add .", todos, u.app),
+                                        ("git add config", todos[1:], u.app), ("git stage -- .env", todos[:1], u.app),
+                                        ("git add -A && git commit -m x", todos, u.app),
+                                        ("git -C %s add --all" % fw(u.app), todos, u.inst),
+                                        ("cd config && git add firebase.json", todos[2:], u.app)):
+            assert u.pregunta(comando, cwd=cwd) == secreto_esperado(comando, "app", *hallazgos), comando
+        for comando in ("git add a.sql nuevo.sql", "git add -u", "git add .env.example", "git add -n -A", "git status",
+                        "git commit -m x", "echo git add -A"):
+            u.calla(comando)
+        (u.inst / ".env").write_text("TOKEN=abc\n", encoding="utf-8")
+        u.calla("git add -A", cwd=u.inst)
+        (u.app / ".gitignore").write_text(".env\nconfig/\n", encoding="utf-8")
+        u.calla("git add -A")
+        assert u.pregunta("git add -f .env") == secreto_esperado("git add -f .env", "app", POR_NOMBRE % ".env")
+
+
+def test_secretos_un_commit_de_lo_stageado_o_con_a_que_trae_un_secreto_pregunta_y_lo_demas_sigue_igual():
+    with unidad(con_recibo=False) as u:
+        u.escribir({"clave.txt": "nada\n"})
+        u.git("add", "clave.txt")
+        u.git("commit", "-q", "-m", "clave")
+        u.escribir({"clave.txt": "nada\n" + CLAVE_EN_JSON, ".env": "TOKEN=abc\n"})
+        u.calla("git commit -m x")
+        for comando in ("git commit -am x", "git commit -m x clave.txt", "git commit -m x -- clave.txt"):
+            assert u.pregunta(comando) == secreto_esperado(comando, "app", CON_CLAVE % "clave.txt"), comando
+        u.git("add", ".env")
+        assert u.pregunta("git commit -m x") == secreto_esperado("git commit -m x", "app", POR_NOMBRE % ".env")
+        assert u.pregunta("git commit -qam x") == secreto_esperado("git commit -qam x", "app", POR_NOMBRE % ".env",
+                                                                   CON_CLAVE % "clave.txt")
+        u.calla("git commit --dry-run -m x")
+        u.calla("git add a.sql")
+
+
+def test_secretos_un_commit_lee_lo_stageado_del_indice_aunque_el_disco_ya_no_lo_tenga():
+    with unidad(con_recibo=False) as u:
+        u.escribir({".env": "TOKEN=abc\n", "config/sa.json": cuenta_de_servicio("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC")})
+        u.git("add", ".env", "config/sa.json")
+        (u.app / ".env").unlink()
+        u.escribir({"config/sa.json": json.dumps({"type": "service_" + "account", "project_id": "demo"})})
+        assert u.git("status", "--porcelain", "--", ".env", "config") == "AD .env\nAM config/sa.json"
+        comando = "git commit -m x"
+        assert u.pregunta(comando) == secreto_esperado(comando, "app", POR_NOMBRE % ".env", CON_CLAVE % "config/sa.json")
+
+
+def test_secretos_el_indice_se_lee_en_el_repo_del_comando_aunque_el_entorno_traiga_el_git_de_otro():
+    with unidad(con_recibo=False) as u:
+        otro = u.base / "otro"
+        otro.mkdir()
+        u.git("init", "-q", cwd=otro)
+        u.escribir({"config/sa.json": cuenta_de_servicio("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC")})
+        u.git("add", "config/sa.json")
+        u.escribir({"config/sa.json": json.dumps({"type": "service_" + "account", "project_id": "demo"})})
+        previo = {k: os.environ.get(k) for k in ("GIT_DIR", "GIT_INDEX_FILE")}
+        os.environ.update(GIT_DIR=str(otro / ".git"), GIT_INDEX_FILE=str(otro / ".git" / "index"))
+        try:
+            comando = "git commit -m x"
+            assert u.pregunta(comando) == secreto_esperado(comando, "app", CON_CLAVE % "config/sa.json")
+        finally:
+            for clave, valor in previo.items():
+                if valor is None:
+                    os.environ.pop(clave, None)
+                else:
+                    os.environ[clave] = valor
+
+
+def test_secretos_una_plantilla_de_cuenta_de_servicio_no_es_una_clave_y_una_real_si():
+    plantilla = "-----BEGIN PRIVATE KEY-----\n<PRIVATE_KEY>\n-----END PRIVATE KEY-----\n"
+    with unidad(con_recibo=False) as u:
+        u.escribir({"docs/plantilla-sa.json": cuenta_de_servicio("<PRIVATE_KEY>"), "docs/pem-sa.json": cuenta_de_servicio(plantilla)})
+        u.calla("git add docs")
+        u.escribir({"config/admin.json": cuenta_de_servicio("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC")})
+        comando = "git add docs config"
+        assert u.pregunta(comando) == secreto_esperado(comando, "app", CON_CLAVE % "config/admin.json")
+
+
+SIN_REVISAR = ("el plazo no alcanzó para revisar %s al repo «%s» por una clave privada pegada. Confirmar solo si sabes que no hay "
+               "ninguna.")
+SIN_REVISAR_ANOTADO = "TimeoutError: el plazo se venció con %s sin revisar en el repo «%s»; el guard preguntó"
+
+
+def test_secretos_si_el_plazo_no_alcanza_para_leer_todo_pregunta_y_dice_cuantos_quedaron_sin_revisar():
+    original, leidos = G._clave_pegada, []
+
+    def vence_en_la_segunda(camino):
+        leidos.append(Path(camino).as_posix().rsplit("/app/", 1)[-1])
+        if len(leidos) % 2 == 0:
+            G._LIMITE = time.monotonic() - 1
+        return original(camino)
+
+    with unidad(con_recibo=False) as u:
+        u.escribir({"nuevo/n%d.txt" % i: "x\n" for i in range(5)})
+        u.escribir({"zzz/admin.json": cuenta_de_servicio("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC")})
+        comando = "git add -A"
+        G._clave_pegada = vence_en_la_segunda
+        try:
+            motivo = u.pregunta(comando)
+        finally:
+            G._clave_pegada = original
+        assert leidos[0::2] == ["zzz/admin.json"] * 3, leidos
+        assert motivo == secreto_esperado(comando, "app", CON_CLAVE % "zzz/admin.json").replace(
+            cita(comando), "\n" + SIN_REVISAR % ("7 archivos que entran", "app") + cita(comando)), motivo
+        assert fallas_del_guard(u) == [(e, SIN_REVISAR_ANOTADO % ("7 archivos", "app")) for e in ("PreToolUse", "PreToolUse", "tool_call")]
 
 
 def test_red_un_subagente_que_commitea_y_sale_a_la_red_recibe_la_pregunta_del_recibo():

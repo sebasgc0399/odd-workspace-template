@@ -2,13 +2,17 @@ import sys
 
 sys.dont_write_bytecode = True
 
+import json
 import os
 import re
 
 CLAVE_PRIVADA = "PRIVATE_KEY"
+CUENTA_DE_SERVICIO = "service_account"
 BLOQUE_RE = re.compile(r"(-----BEGIN[A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)([\s\S]{1,64000}?)"
                        r"(-----END[A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)")
 CUERPO_DE_CLAVE_RE = re.compile(r"[A-Za-z0-9+/=]+")
+CLAVE_EN_BASE64_RE = re.compile(r"[A-Za-z0-9+/]{24,}={0,2}")
+ESPACIOS_RE = re.compile(r"\s+")
 ENCABEZADO_DE_CLAVE_RE = re.compile(r"(?:Proc-Type|DEK-Info|Version|Comment|Hash):")
 ESCAPES_RE = re.compile(r"\\[nr]")
 RUTA_PERSONAL_RE = re.compile(r"(?<![\w.-])/(?:home|[Uu]sers)/([^\W_][\w.-]*)/"
@@ -113,6 +117,19 @@ def rutas_personales(texto):
         desde = m.start()
         hallazgos.append((linea, m.group(0)))
     return hallazgos
+
+
+def cuenta_de_servicio(texto):
+    if not isinstance(texto, str) or CUENTA_DE_SERVICIO not in texto:
+        return False
+    try:
+        datos = json.loads(texto.lstrip("\ufeff"))
+    except (ValueError, RecursionError):
+        return False
+    clave = datos.get("private_key") if isinstance(datos, dict) and datos.get("type") == CUENTA_DE_SERVICIO else None
+    if not isinstance(clave, str):
+        return False
+    return bool(claves_privadas(clave) or CLAVE_EN_BASE64_RE.fullmatch(ESPACIOS_RE.sub("", ESCAPES_RE.sub("", clave))))
 
 
 def intentar_tapar(texto):
