@@ -49,7 +49,9 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/bootstrap.py" --proponer --raiz "<raíz>"
   - Si elige la carpeta aparte, esa es la raíz: vuelve a correr la detección con `--raiz` en esa carpeta, y al terminar dile que abra `claude` ahí.
   - Solo si te dice que la quiere en el repo, pasa `--confirmar-repo` al ensayo y a la aplicación. Sin la bandera, el script sale con 2 sin escribir nada: nunca la pases sin ese sí.
 - **`proyecto`:** el nombre de la carpeta raíz, que es tu propuesta para `proyecto.nombre`.
-- **`repos`:** los repos git que lista algún `.code-workspace` de la raíz, con un nombre corto, su ruta y las extensiones de sus archivos versionados, de la más usada a la menos.
+- **`repos`:** los repos git que lista algún `.code-workspace` de la raíz, con un nombre corto, su ruta y las extensiones de sus archivos versionados, de la más usada a la menos. Cada uno trae además:
+  - `dueno_del_remoto`, `own` y `own_por`: el dueño que dice la URL de su remoto (`origin`, o el único que tenga) y si el repo es tuyo. `own` es `true` si el dueño es tu usuario de `gh` (`own_por`: `gh`) o si todos los commits recientes del repo son de ese dueño (`own_por`: `commits`); `false` si `gh` dice otro usuario y los commits no alcanzan; `null` si no se pudo saber (sin remoto, sin `gh` y con commits de otros). Se usan en «Lo que decides» (paso 3).
+  - `reglas_escritas`: los archivos de reglas que el repo ya tiene versionados (su `CLAUDE.md` o `AGENTS.md`, un `CONTRIBUTING`, los agentes, skills o comandos de su `.claude/` y una carpeta de gotchas). Se usan en «Lo que sigue» (paso 6).
 - **`mismo_lenguaje`:** los grupos de extensiones de esos repos que son de un mismo lenguaje, como `[".ts", ".mjs"]`. Son lo único que se ofrece sumar a una capa (paso 3).
 - **`avisos`:** una carpeta del workspace que no es repo, un workspace que no se pudo leer. Pásaselos al usuario: van en «Lo que pide atención» (paso 3).
 - **Sin `repos`** (no hay `.code-workspace`, o no lista repos), pregunta aparte qué repos de código trabaja y en qué ruta. Comprueba que cada ruta exista: si no, el script rechaza la spec.
@@ -73,7 +75,7 @@ Lo detectado va en una tabla. Cada término que aparezca lleva su explicación e
   - el nombre, en minúsculas y con guiones. `diseno` está reservado para el revisor de diseño;
   - las extensiones, como `.sql`, y los repos que la usan;
   - el `rule_prefix`: el prefijo de los ids de las reglas de esa capa en la matriz. La capa arranca sin reglas: las que entren a la matriz se van a llamar `<PREFIJO>-01`, `<PREFIJO>-02`… (en una capa `ts`, `TS-01`). Sale del nombre, en mayúsculas y dígitos, empezando por letra: `sql` da `SQL`, `capa-web` da `CW`. Tiene que ser único entre las capas.
-- **El molde** (`defaults.mold_source`): `repo` quiere decir que los revisores comparan cada cambio contra el código que ya está en el repo. `propio` solo anota la intención de que la instancia tenga sus propios moldes: todavía no cambia ninguna revisión, así que hoy se revisa igual con los dos valores. Propón `repo`, también en un repo casi vacío.
+- **El molde** (`defaults.mold_source`): `repo` quiere decir que los revisores comparan cada cambio contra el código que ya está en el repo. `propio` solo anota la intención de que la instancia tenga sus propios moldes: todavía no cambia ninguna revisión, así que hoy se revisa igual con los dos valores. Propón `repo`, también en un repo casi vacío, y no ofrezcas `propio` en la propuesta: solo va si el usuario lo pide.
 - **Los commits.** En la instancia, el agente commitea sin pedir aprobación: el primer commit lo hace este script, y los siguientes, las skills. Con `"ask_before_commit": true`, pide el sí antes de cada uno. Propón dejarlo sin la clave.
 
 `knowledge` y `hosts` son opcionales: súmalas solo si el usuario las menciona. `hosts` dice en qué CLI se trabaja la instancia (sin ella, solo Claude Code); el plugin conoce `claude-code`, `codex` y `pi`, y va dentro de `config`, como `"hosts": ["claude-code", "codex"]`.
@@ -90,14 +92,14 @@ Esto es lo que encontré y lo que voy a crear:
 | Proyecto | `<nombre>` | El nombre de la instancia (`proyecto.nombre`), tomado de su carpeta raíz. |
 | Repo | `<repo>` → `<ruta>` | El nombre corto es la clave en `config.repos`; la ruta va a `local.repos.<repo>.path`. |
 | Capa | `<capa>`: `<extensiones>` en `<repos>`, sin reglas todavía (serán `<PREFIJO>-01`, `<PREFIJO>-02`…) | Una por tecnología. Cuesta mantener su writer, su revisor, su skill y su regla, y una corrida de revisor más solo si un cambio la toca. |
-| Extensiones sin capa | `<extensiones>` | Ninguna capa las cubre: un cambio en ellas lleva `/odd-ws:revisar` a modo `completo`. <por qué> |
-| Molde | `repo` | Los revisores comparan cada cambio con el código que ya está en el repo. `propio` solo anota una intención: todavía no cambia la revisión. |
+| Extensiones sin capa | `<extensiones>` | Ninguna capa las cubre: un cambio en ellas pasa por la revisión más completa de `/odd-ws:revisar`, con más revisores. <por qué> |
+| Molde | `repo` | Los revisores comparan cada cambio con el código que ya está en el repo. |
 | Commits | sin `ask_before_commit` | El agente commitea sin pedirte el sí: el primer commit, el script; los siguientes, las skills. Con `true`, lo pide antes de cada uno. |
 
 **El ensayo** (no escribió nada)
 
 - **Capa `<capa>`:** su writer, su revisor, su skill, su regla y la prueba de la regla.
-- **Lo común:** la config, `.gitignore`, `.gitattributes`, el `CLAUDE.md`, la plantilla del ticket, el revisor de diseño, los criterios, la matriz, la evidencia, los `settings.json` y el `pre-commit`.
+- **Lo común:** la config, `.gitignore`, `.gitattributes`, el `CLAUDE.md`, la plantilla del ticket, el revisor de diseño, los criterios, la tabla de reglas (la matriz) y la evidencia de cada regla, los `settings.json` y el `pre-commit`.
 - **Git:** `git init` si hace falta, `core.hooksPath` y el primer commit.
 
 **Lo que pide atención**
@@ -110,7 +112,7 @@ Esto es lo que encontré y lo que voy a crear:
 - **La tabla** lleva esos encabezados y esas filas, en ese orden: una fila «Repo» por repo y una «Capa» por capa. La columna «Qué significa» va tal cual, salvo el `<repo>` de la fila «Repo», que lleva el nombre corto de ese repo, como en «Propuesta» (`local.repos.mi-proyecto.path`), y el `<por qué>` de la fila «Extensiones sin capa» (abajo). No sumes filas (la raíz, el stack) ni cambies las etiquetas o los encabezados.
 - **Extensiones sin capa:** las de `--proponer` que ninguna capa cubre, sin las de docs (`.md`, `.txt` y `.rst`), escritas como las da `--proponer`, separadas por coma: los archivos sin extensión van como `(sin extensión)`, con los paréntesis. `<por qué>` es «Son datos o configuración: es lo esperado.», tal cual, si todas son de las esperadas: `.json`, `.jsonc`, `.yml`, `.yaml`, `.toml`, `.lock`, `.ini` y los archivos sin extensión. Si alguna no lo es, es una frase corta con el motivo de cada una de esas (por ejemplo, que la genera una herramienta). Sin ninguna, la propuesta dice «ninguna» y `<por qué>` no va.
 - **El ensayo:** un grupo «Capa» por capa, y los grupos van tal cual aunque algo ya exista o no haga falta: eso lo dicen las líneas que piden atención. Con Codex o Pi en `hosts`, el grupo de cada capa y «Lo común» suman al final, en pocas palabras, lo que el ensayo crea para ese CLI.
-- **En `controles`,** cambian tres textos: el «Qué significa» de cada capa es «Una por tecnología. Cuesta mantener su skill y su regla.»; su grupo del ensayo, «su skill, su regla y la prueba de la regla.»; y «Lo común», «la config, `.gitignore`, `.gitattributes`, el `CLAUDE.md` reducido, la matriz, la evidencia, el `settings.json` y el `pre-commit`.»
+- **En `controles`,** cambian tres textos: el «Qué significa» de cada capa es «Una por tecnología. Cuesta mantener su skill y su regla.»; su grupo del ensayo, «su skill, su regla y la prueba de la regla.»; y «Lo común», «la config, `.gitignore`, `.gitattributes`, el `CLAUDE.md` reducido, la tabla de reglas (la matriz) y la evidencia de cada regla, el `settings.json` y el `pre-commit`.»
 - **Lo que pide atención** va justo antes de «Lo que decides», con los `avisos` de `--proponer` y después las líneas del ensayo que lo piden (ver «El ensayo»), tal cual y sin comentarios: el paso 4 comenta las que lo necesitan después de aplicar. Si no hay ninguna, el título y su bloque no van, y «Lo que decides» sigue al ensayo.
 
 Con la propuesta, escribe la spec y corre el ensayo **en el mismo turno**, antes de preguntar nada.
@@ -148,9 +150,9 @@ En la raíz de un repo de código, y solo si el usuario la eligió (paso 2), el 
 Muéstralo **agrupado**, no línea por línea, con los grupos fijos de la parte de arriba:
 
 - por capa: su writer, su revisor, su skill, su regla y la prueba de la regla;
-- lo común: la config, `.gitignore`, `.gitattributes`, el `CLAUDE.md`, la plantilla del ticket, el revisor de diseño, los criterios, la matriz, la evidencia, los `settings.json` y el `pre-commit`. En `controles` no salen los writers, los revisores, el revisor de diseño, los criterios ni la plantilla del ticket, ni sus derivados de Codex y Pi, y el `CLAUDE.md` es el reducido;
+- lo común: la config, `.gitignore`, `.gitattributes`, el `CLAUDE.md`, la plantilla del ticket, el revisor de diseño, los criterios, la tabla de reglas (la matriz) y la evidencia de cada regla, los `settings.json` y el `pre-commit`. En `controles` no salen los writers, los revisores, el revisor de diseño, los criterios ni la plantilla del ticket, ni sus derivados de Codex y Pi, y el `CLAUDE.md` es el reducido;
 - git: `git init` si hace falta, `core.hooksPath` y el primer commit;
-- **aparte y tal cual**, bajo «Lo que pide atención», las líneas que piden atención: `ya existe …`, `falta en .gitignore: …`, `no se tocó …`, `git init: no se hizo; …`, `commit: no se hizo; …`, la de `commit:` que suma lo que ya existía (`…; entrarían también los que ya existían: …`), `no entraría al commit …` y `no se crearía …`.
+- **aparte y tal cual**, bajo «Lo que pide atención», las líneas que piden atención: `ya existe …`, `falta en .gitignore: …`, `no se tocó …`, `git init: no se hizo; …`, `commit: no se hizo; …`, la de `commit:` que suma lo que ya existía (`…; entrarían también los que ya existían: …`), `no entraría al commit …` y `no se crearía …`. No piden atención, y no van, `ya existe .claude/settings.json, igual al que escribe el bootstrap` (lo deja la instalación del plugin) ni la de `commit:` cuando lo que suma es solo ese `.claude/settings.json`, el `.code-workspace` de la raíz o los dos: entran al commit como parte de la instancia.
 
 ### Lo que decides
 
@@ -158,7 +160,7 @@ Va al final de la respuesta, después del ensayo: un bloque corto con lo que el 
 
 - **El perfil** (`profile`): `completo` es la plantilla entera, con tickets, writers, revisores y recibos; `controles` trae solo los guards, las reglas por capa y el doctor, para quien ya tiene su propia orquestación o revisión (por ejemplo, gentle-ai con su RDD). Propón `completo`, y pasa a `controles` si el usuario dice que ya tiene su propia orquestación o revisión. En `completo` la spec no lleva la clave; en `controles` va dentro de `config` como `"profile": "controles"`, una capa cuesta solo su skill y su regla, y la fila de los tickets no va.
 - **Los tickets.** Si el usuario no usa un tracker (Jira, Azure Boards, GitHub Issues, Linear…), propón un prefijo corto (por ejemplo, las iniciales del proyecto) en `"tickets": {"prefix": "T"}`: empieza por letra y sigue con letras, números o guion bajo, hasta 32. Con él, `/odd-ws:abrir` propone el siguiente id (`T-1`, `T-2`…) solo. Si usa un tracker, la spec no lleva `tickets`: el id de cada ticket es el de su tracker.
-- **Los repos propios** (`own`): propón cada repo como del equipo: la spec no lleva `own` salvo que el usuario diga que un repo es suyo. No lo infieras de que el repo sea local, no tenga remoto o lo haya creado él, ni de su nombre. Un repo con `"own": true` es del usuario, y con él `/odd-ws:abrir` corre el `fetch` y crea el worktree del ticket sin pasarle los comandos. No va junto con `agent_readonly`. La fila va tal cual, con «ninguno»; solo si el usuario ya dijo que alguno es suyo, esos repos van en lugar de «ninguno, todos del equipo.».
+- **Los repos propios** (`own`): propón `"own": true` en los repos que `--proponer` da con `own` en `true`, y del equipo los demás: la spec no lleva `own` salvo en esos y en los que el usuario diga que son suyos. No lo infieras de otra cosa: ni de que el repo sea local, no tenga remoto o lo haya creado él, ni de su nombre. Un repo con `"own": true` es del usuario: con él, `/odd-ws:abrir` corre el `fetch` y crea el worktree del ticket sin pasarle los comandos, y un cambio chico que no es de ningún ticket se commitea en la rama donde está el repo, mostrando el diff y con el sí del usuario, nunca con push. No va junto con `agent_readonly`. En la fila, `<tuyos>` son los repos tuyos, con su nombre corto y separados por coma, o «ninguno». `<duda>` va solo si algún repo tiene `own` en `null`, o si `--proponer` no leyó los repos porque los dio el usuario: «No sé si `<repo>` es tuyo: si lo es, dímelo; con un sí a secas, queda del equipo. », en plural si son varios. Si el usuario pregunta por qué un repo es suyo, `own_por` lo dice: su usuario de `gh` o sus commits.
 
 Muéstralo así, con los valores de tu propuesta en lugar de los `<…>`. El bloque de código solo delimita el texto: en la respuesta va como texto normal, con sus negritas, sin el bloque de código.
 
@@ -167,7 +169,7 @@ Muéstralo así, con los valores de tu propuesta en lugar de los `<…>`. El blo
 
 - **Perfil:** `<perfil>`. Si ya usas tu propia orquestación o revisión (por ejemplo, gentle-ai), `controles`; si no, `completo`.
 - **Tickets:** prefijo `<P>` (`<P>-1`, `<P>-2`…), o el id de tu tracker si usas uno (Jira, Azure Boards, GitHub Issues, Linear).
-- **Repos tuyos** (`own`): ninguno, todos del equipo. Si uno es tuyo, dímelo: en él, `/odd-ws:abrir` hace el `fetch` y crea el worktree por ti.
+- **Repos tuyos** (`own`): <tuyos>. <duda>En un repo tuyo, `/odd-ws:abrir` hace el `fetch` y crea el worktree por ti.
 
 ¿Lo aplico así, o quieres cambiar algo? Si dices que sí, también hago el primer commit.
 ```
@@ -192,7 +194,7 @@ Cómo leer la salida:
   - Si es de una config que ya existía, el arreglo es del usuario: dile qué falta.
   - Si dice que la raíz es la raíz de un repo de código, haz la pregunta del paso 2 antes de seguir.
 - **`no se tocó` en una línea de git** (hooks propios, un worktree enlazado, un `core.hooksPath` con otro valor): explica en una línea qué significa. No lo cambies por tu cuenta.
-- **La línea `commit:`** no se comenta. `commit: <hash> con N archivos (el hook, ejecutable)` es el primer commit hecho: los archivos que el script creó, sin lo ignorado, nunca `workspace.local.json` (tiene las rutas de la máquina) y nunca un push. Si termina en `; entraron también los que ya existían: …`, sumó lo que ya estaba sin trackear y es de la instancia: el `.claude/settings.json` igual al que escribe el script (el que deja `claude plugin install --scope project`) y el `.code-workspace` de la raíz con rutas relativas. Si dice `commit: no se hizo; …` (la config pide aprobar cada commit, hay cambios stageados ajenos, la raíz está dentro de otro repo) o `commit: falló (…)`, trae lo que tiene que hacer el usuario, con el `chmod` del hook.
+- **La línea `commit:`** no se comenta. `commit: <hash> con N archivos (el pre-commit, marcado como ejecutable)` es el primer commit hecho: los archivos que el script creó, sin lo ignorado, nunca `workspace.local.json` (tiene las rutas de la máquina) y nunca un push. Si termina en `; entraron también los que ya existían: …`, sumó lo que ya estaba sin trackear y es de la instancia: el `.claude/settings.json` igual al que escribe el script (el que deja `claude plugin install --scope project`) y el `.code-workspace` de la raíz con rutas relativas. Si dice `commit: no se hizo; …` (la config pide aprobar cada commit, hay cambios stageados ajenos, la raíz está dentro de otro repo) o `commit: falló (…)`, trae lo que tiene que hacer el usuario, con el `chmod` del hook.
 - **`no entró al commit …`:** un `.claude/settings.json` con otro contenido, o un `.code-workspace` con alguna ruta absoluta o que no se pudo leer. Quedan sin trackear y la línea trae el motivo: no la comentes ni los commitees tú.
 - **`falta en .gitignore: …`** y **`no se pudo borrar …`:** comenta cada una en su línea: qué falta ignorar, o que esa copia se borra a mano antes de commitear.
 - **`no se creó … ya existía, así que lo deriva de ahí el doctor`**: el agente de otro CLI que ya tenía su `.md`. No es un error: lo genera el doctor del paso 5, desde ese `.md`, con su arreglo. Dilo así en su línea.
@@ -213,7 +215,7 @@ En la línea de `capas-cobertura`, si sale en AVISO, vale la regla del paso 3: s
 
 ## 6. El siguiente paso
 
-El cierre va al final de la respuesta, después del doctor, y es un texto fijo según el perfil: pégalo tal cual, sin cambiar ni agregar nada. Su bloque de código solo lo delimita: en la respuesta va como texto normal, con sus negritas, sin el bloque de código. Lo que depende de esta corrida va antes del texto fijo, en una línea aparte, y solo cuando ocurre: si la raíz es la carpeta aparte del paso 2 y no la de la sesión, la línea es «Abre `claude` en `<raíz>`: la instancia se trabaja desde ahí».
+El cierre va al final de la respuesta, después del doctor, y es un texto fijo según el perfil: pégalo tal cual, sin cambiar ni agregar nada, salvo la viñeta de la siembra (abajo). Su bloque de código solo lo delimita: en la respuesta va como texto normal, con sus negritas, sin el bloque de código. Lo que depende de esta corrida va antes del texto fijo, en una línea aparte, y solo cuando ocurre: si la raíz es la carpeta aparte del paso 2 y no la de la sesión, la línea es «Abre `claude` en `<raíz>`: la instancia se trabaja desde ahí».
 
 ### Con `completo`
 
@@ -226,6 +228,8 @@ El cierre va al final de la respuesta, después del doctor, y es un texto fijo s
 - **Si alguno de los repos ya tiene reglas escritas** (su `CLAUDE.md`, una carpeta de gotchas, sus docs o sus propios agentes), que el primer ticket sea sembrarlas con la receta de `/odd-ws:abrir`: un explorador propone cada regla con su archivo y el commit del repo, tú dices cuáles siguen vigentes y cuáles vienen de una forma de trabajar vieja, y las vigentes se gradúan al cerrarlo con `/odd-ws:cerrar`, que también propone cómo dejar el `CLAUDE.md` del repo.
 - **Si alguno de los repos ya tiene código,** que un ticket de mapa vaya antes del primer cambio real, después de la siembra si la hay: un explorador propone el molde vigente de cada tipo de pieza de la capa, tú lo confirmas fila por fila y queda en la tabla `## Moldes` de su skill. `/odd-ws:abrir` trae la receta.
 ```
+
+La viñeta de la siembra usa lo que leyó `--proponer`: si algún repo trae `reglas_escritas`, su comienzo, hasta la coma, pasa a ser «**Como `<repo>` ya tiene reglas escritas** (`<archivo>`, `<archivo>`)», con los archivos de `reglas_escritas`, y en plural, con cada archivo detrás de su repo (`<repo>/<archivo>`), si son varios repos. Sin `reglas_escritas` en ningún repo, o al completar una instancia, va tal cual.
 
 La siembra pasa por un ticket porque la matriz cita la bitácora del ticket: de un repo de código, el único origen directo es el incidente de una corrección, el que da `/odd-ws:graduar`.
 

@@ -7,8 +7,10 @@ import tempfile
 import uuid
 from collections import namedtuple
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import config_loader
+import vigilar_pr
 from odd_ws import capas as convencion
 from odd_ws import plantillas_instancia
 from odd_ws.comun import COMANDO_RUTAS_DE_HOOKS, decidir_hooks, entorno_git
@@ -46,18 +48,28 @@ SEPARADORES = re.compile(r"[\\/]+")
 GIT_INIT, GIT_HOOKS, GIT_COMMIT = "init", "hooks_path", "commit"
 MENSAJE_DEL_COMMIT = "chore: crea la instancia con odd-ws"
 HOOK_DE_LA_INSTANCIA = ".githooks/pre-commit"
-CON_EL_HOOK = " (el hook, ejecutable)"
+CON_EL_HOOK = " (el pre-commit, marcado como ejecutable)"
 SETTINGS = ".claude/settings.json"
 WORKSPACES = "*.code-workspace"
 RUTA_DE_LA_MAQUINA = re.compile(r"[A-Za-z]:|[\\/]")
 CON_LOS_PREVIOS = ("; entraron también los que ya existían: {}", "; entrarían también los que ya existían: {}")
 SIN_LOS_PREVIOS = ("no entró al commit {}: {}", "no entraría al commit {}: {}")
+SETTINGS_IGUAL = ", igual al que escribe el bootstrap"
 SETTINGS_DISTINTO = "ya existía con otro contenido que el que escribe el bootstrap; si es tuyo, commitéalo tú"
 CON_RUTA_ABSOLUTA = ("lista carpetas con ruta absoluta, que solo valen en esta máquina; queda sin trackear",
                      "lista carpetas con ruta absoluta, que solo valen en esta máquina; quedaría sin trackear")
 WORKSPACE_ILEGIBLE = "no se pudo leer sus carpetas ({}), así que no se sabe si usan rutas relativas; si las usa, commitéalo tú"
 EN_WINDOWS = os.name == "nt"
 RAIZ_DEL_PLUGIN = Path(__file__).resolve().parents[1]
+GH = ("gh",)
+PLAZO_DE_GH = 10
+REMOTO_PRINCIPAL = "origin"
+COMMITS_DEL_AUTOR = 50
+NOREPLY_DE_GITHUB = re.compile(r"(?:\d+\+)?([^@]+)@users\.noreply\.github\.com", re.IGNORECASE)
+NOMBRES_DE_REGLAS = frozenset({"claude.md", "agents.md"})
+CARPETAS_DE_REGLAS = (".claude/agents/", ".claude/skills/", ".claude/commands/")
+CARPETAS_DE_GOTCHAS = frozenset({"gotchas", "pitfalls", "lecciones"})
+TOPE_DE_REGLAS_ESCRITAS = 10
 
 Accion = namedtuple("Accion", "ruta contenido modo permisos fuente arreglo", defaults=(None, None, None))
 AccionDeGit = namedtuple("AccionDeGit", "tipo valor")
@@ -633,11 +645,18 @@ def _de_la_maquina(carpeta):
     return "uri" in carpeta or (isinstance(ruta, str) and RUTA_DE_LA_MAQUINA.match(ruta) is not None)
 
 
+def _settings_igual(contenido, raiz):
+    try:
+        esperado = json.loads(contenido.decode("utf-8"))
+    except ValueError:
+        return False
+    actual = _objeto_existente(Path(raiz) / SETTINGS)
+    return actual is not None and _canonico(actual) == _canonico(esperado)
+
+
 def _por_que_queda_afuera(plan, raiz, ruta, ensayo):
     if ruta == SETTINGS:
-        esperado = json.loads(next(a.contenido for a in plan if a.ruta == SETTINGS).decode("utf-8"))
-        actual = _objeto_existente(Path(raiz) / ruta)
-        return None if actual is not None and _canonico(actual) == _canonico(esperado) else SETTINGS_DISTINTO
+        return None if _settings_igual(next(a.contenido for a in plan if a.ruta == SETTINGS), raiz) else SETTINGS_DISTINTO
     try:
         carpetas = _carpetas(Path(raiz) / ruta)
     except (OSError, ValueError) as error:
@@ -720,15 +739,104 @@ def _por_uso(cuenta):
     return [extension for extension, _ in sorted(cuenta.items(), key=lambda par: (-par[1], par[0]))]
 
 
-def _extensiones(repo):
+def _versionados(repo):
     respuesta = _git(["-C", str(repo), "ls-files", "-z"])
     if respuesta is None or respuesta[0] != 0:
-        return {}
+        return []
+    return list(filter(None, respuesta[1].split("\0")))
+
+
+def _extensiones(versionados):
     cuenta = {}
-    for nombre in filter(None, respuesta[1].split("\0")):
+    for nombre in versionados:
         extension = Path(nombre).suffix.lower() or SIN_EXTENSION
         cuenta[extension] = cuenta.get(extension, 0) + 1
     return cuenta
+
+
+def _reglas_escritas(versionados):
+    halladas = set()
+    for ruta in versionados:
+        partes = ruta.split("/")
+        nombre = partes[-1].casefold()
+        if nombre in NOMBRES_DE_REGLAS or nombre.startswith("contributing"):
+            halladas.add(ruta)
+        halladas.update(carpeta for carpeta in CARPETAS_DE_REGLAS if ruta.startswith(carpeta))
+        for numero, parte in enumerate(partes[:-1]):
+            if parte.casefold() in CARPETAS_DE_GOTCHAS:
+                halladas.add("/".join(partes[:numero + 1]) + "/")
+    return sorted(halladas)[:TOPE_DE_REGLAS_ESCRITAS]
+
+
+def _url_del_remoto(repo):
+    respuesta = _git(["-C", str(repo), "remote"])
+    if respuesta is None or respuesta[0] != 0:
+        return None
+    nombres = respuesta[1].split()
+    nombre = REMOTO_PRINCIPAL if REMOTO_PRINCIPAL in nombres else (nombres[0] if len(nombres) == 1 else None)
+    if nombre is None:
+        return None
+    respuesta = _git(["-C", str(repo), "remote", "get-url", nombre])
+    return respuesta[1] if respuesta is not None and respuesta[0] == 0 and respuesta[1] else None
+
+
+def dueno_del_remoto(url):
+    dominio = vigilar_pr.dominio_de(url)
+    if dominio is None:
+        return None, None
+    if "://" in url:
+        try:
+            camino = urlsplit(url).path
+        except ValueError:
+            return None, None
+    else:
+        camino = url[vigilar_pr.SCP.match(url).end():]
+    segmentos = [segmento for segmento in camino.split("/") if segmento]
+    return (dominio, segmentos[0]) if len(segmentos) >= 2 else (None, None)
+
+
+def _usuario_de_gh(dominio):
+    try:
+        resultado = subprocess.run([*GH, "config", "get", "-h", dominio, "user"], capture_output=True, stdin=subprocess.DEVNULL,
+                                   timeout=PLAZO_DE_GH, env=vigilar_pr._entorno_de_gh())
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    usuario = resultado.stdout.decode("utf-8", "replace").strip()
+    return usuario if resultado.returncode == 0 and usuario else None
+
+
+def _identidades(nombre, correo):
+    noreply = NOREPLY_DE_GITHUB.fullmatch(correo)
+    return {valor.casefold() for valor in (nombre, correo.split("@", 1)[0], noreply and noreply.group(1)) if valor}
+
+
+def _commits_del_dueno(repo, dueno):
+    respuesta = _git(["-C", str(repo), "log", f"-{COMMITS_DEL_AUTOR}", "--format=%aN%x00%aE"])
+    if respuesta is None or respuesta[0] != 0 or not respuesta[1]:
+        return False
+    autores = [linea.split("\0", 1) for linea in respuesta[1].splitlines()]
+    return all(len(autor) == 2 and dueno.casefold() in _identidades(*autor) for autor in autores)
+
+
+def _propiedad(repo, usuarios_de_gh):
+    url = _url_del_remoto(repo)
+    dominio, dueno = dueno_del_remoto(url) if url else (None, None)
+    if dueno is None:
+        return {"dueno_del_remoto": None, "own": None, "own_por": None}
+    usuario = None
+    if vigilar_pr.es_de_github(dominio, os.environ):
+        if dominio not in usuarios_de_gh:
+            usuarios_de_gh[dominio] = _usuario_de_gh(dominio)
+        usuario = usuarios_de_gh[dominio]
+    if usuario is not None and usuario.casefold() == dueno.casefold():
+        own, por = True, "gh"
+    elif _commits_del_dueno(repo, dueno):
+        own, por = True, "commits"
+    elif usuario is not None:
+        own, por = False, "gh"
+    else:
+        own, por = None, None
+    return {"dueno_del_remoto": dueno, "own": own, "own_por": por}
 
 
 def _mismo_lenguaje(cuentas):
@@ -760,7 +868,7 @@ def _carpetas_del_workspace(archivo):
 def proponer(raiz):
     raiz = Path(raiz)
     real = raiz.resolve()
-    avisos, repos, vistos, workspaces, cuentas = [], [], set(), [], []
+    avisos, repos, vistos, workspaces, cuentas, usuarios_de_gh = [], [], set(), [], [], {}
     for archivo in _workspaces(raiz):
         workspaces.append(archivo.name)
         try:
@@ -785,10 +893,12 @@ def proponer(raiz):
             if estado.toplevel is None or not _es_la_raiz(estado.toplevel, carpeta):
                 avisos.append(f"{archivo.name}: {ruta} no es la raíz de un repo git")
                 continue
-            cuenta = _extensiones(carpeta)
+            versionados = _versionados(carpeta)
+            cuenta = _extensiones(versionados)
             cuentas.append(cuenta)
             extensiones = {extension: cuenta[extension] for extension in _por_uso(cuenta)[:TOPE_DE_EXTENSIONES]}
-            repos.append({"nombre": _nombre_corto(carpeta), "ruta": str(carpeta), "extensiones": extensiones})
+            repos.append({"nombre": _nombre_corto(carpeta), "ruta": str(carpeta), "extensiones": extensiones,
+                          **_propiedad(carpeta, usuarios_de_gh), "reglas_escritas": _reglas_escritas(versionados)})
     return {"raiz": str(real), "proyecto": real.name, "instancia_existente": (raiz / config_loader.NOMBRE).is_file(),
             "repo_de_codigo": es_repo_de_codigo(raiz), "workspaces": workspaces, "repos": repos,
             "mismo_lenguaje": _mismo_lenguaje(cuentas), "avisos": avisos}
@@ -915,7 +1025,8 @@ def informe(plan, resultados, raiz, ensayo, con_resumen=True, aviso_de_permisos=
             lineas.append(LO_DERIVADO.format(verbo="no se crearía" if ensayo else "no se creó", ruta=ruta, fuente=fuentes.get(ruta),
                                              existe="existe" if ensayo else "existía", comando=comando))
             continue
-        lineas.append(f"{fraseo[1] if existe else fraseo[0]} {ruta}")
+        igual = ensayo and existe and ruta == SETTINGS and _settings_igual(contenidos.get(ruta, b""), raiz)
+        lineas.append(f"{fraseo[1] if existe else fraseo[0]} {ruta}" + (SETTINGS_IGUAL if igual else ""))
         if aviso_de_permisos and EN_WINDOWS and not existe and ruta in ejecutables:
             lineas.append(f"al commitear, márcalo ejecutable: git add --chmod=+x {ruta}")
         if existe and ruta == convencion.GITIGNORE:

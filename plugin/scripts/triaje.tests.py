@@ -809,9 +809,9 @@ def test_sin_archivos_sin_capa_el_texto_y_el_json_salen_como_antes():
         assert "capas-cobertura" not in salida and "cómo:" not in salida, salida
         codigo, salida, error = correr(args + ["--json"])
         datos = json.loads(salida)
-        assert list(datos) == ["raiz", "origin_head", "repos", "taller", "senales", "modo", "motivos", "sin_capa", "bajada",
+        assert list(datos) == ["raiz", "origin_head", "repos", "taller", "senales", "modo", "motivos", "sin_capa", "bajada", "propio",
                                "no_detectable", "chequeos"], list(datos)
-        assert datos["sin_capa"] is None and datos["bajada"] is None
+        assert datos["sin_capa"] is None and datos["bajada"] is None and datos["propio"] is False
 
 
 def triado_por_la_cli(w, repos):
@@ -850,6 +850,69 @@ def test_s2_un_completo_con_riesgo_real_no_ofrece_la_bajada_ni_un_rapido():
             assert M.recibo.riesgos_reales(datos) == reales, (nombre, datos["senales"])
             assert datos["bajada"] is None and not any(l.startswith("bajada") for l in lineas_), (nombre, datos["bajada"], lineas_)
             assert lineas_[1 + len(datos["motivos"])].startswith(("instancia: ", "aviso ")), (nombre, lineas_)
+
+
+BAJADA_PROPIO = ("bajada: puedes bajarlo a rapido dejando el motivo: "
+                 "lo que lo subió a completo son límites del instrumento, no un riesgo real")
+PROPIO = "propio: todos los repos del cambio son tuyos (own): no hay un líder a quien preguntarle"
+
+
+def con_own(w, *repos):
+    ruta = w.raiz / "workspace.config.json"
+    config = json.loads(ruta.read_text(encoding="utf-8"))
+    for repo in repos:
+        config["repos"][repo]["own"] = True
+    ruta.write_text(json.dumps(config), encoding="utf-8")
+
+
+def test_en_un_repo_propio_el_triaje_lo_dice_y_su_bajada_no_pregunta_por_un_lider():
+    with Mundo() as w:
+        con_own(w, "web")
+        escribir(w.web, {CS_SVC: "class Servicio { int y; }\n"})
+        lineas_, datos = triado_por_la_cli(w, [w.web])
+        assert lineas_[:5] == ["triaje — modo: COMPLETO", "  señal consumidores: invalida", PROPIO, BAJADA_PROPIO,
+                               "instancia: %s" % w.raiz], lineas_
+        assert not any("líder?" in l for l in lineas_), lineas_
+        assert (datos["modo"], datos["bajada"], datos["propio"]) == ("completo", "rapido", True), datos
+        assert M.recibo.riesgos_reales(datos) == []
+
+
+def test_un_worktree_de_un_repo_propio_tambien_es_propio_y_en_rapido_lo_dice_sin_bajada():
+    with Mundo() as w:
+        con_own(w, "db")
+        arbol = w.base / "wt-db"
+        git(w.db, "worktree", "add", "-q", "--no-track", str(arbol), "-b", "feat/x", "HEAD")
+        escribir(arbol, {SQL_ALFA: ALFA.replace("SELECT 1", "SELECT 3")})
+        lineas_, datos = triado_por_la_cli(w, [arbol])
+        assert (datos["modo"], datos["bajada"], datos["propio"]) == ("rapido", None, True), datos
+        assert lineas_[:3] == ["triaje — modo: RAPIDO", "  todas las señales en negativo y el instrumento verificado", PROPIO], lineas_
+
+
+def test_con_un_repo_del_equipo_en_el_cambio_no_es_propio_y_la_bajada_sigue_preguntando_por_el_lider():
+    with Mundo() as w:
+        con_own(w, "db")
+        escribir(w.web, {CS_SVC: "class Servicio { int y; }\n"})
+        lineas_, datos = triado_por_la_cli(w, [w.web])
+        assert datos["propio"] is False and BAJADA in lineas_ and PROPIO not in lineas_, lineas_
+        escribir(w.db, {SQL_ALFA: ALFA.replace("SELECT 1", "SELECT 3")})
+        lineas_, datos = triado_por_la_cli(w, [w.db, w.web])
+        assert datos["propio"] is False and PROPIO not in lineas_, lineas_
+    with Mundo() as w:
+        nota = w.taller("esq.Proc_Alfa.sql", ALFA)
+        assert w.analizar(repos=[], taller=[nota])["propio"] is False
+
+
+SKILL_REVISAR = AQUI.parent / "skills" / "revisar" / "SKILL.md"
+RECIBO_DE_REVISAR = SKILL_REVISAR.parent / "references" / "recibo.md"
+
+
+def test_revisar_no_pregunta_por_un_lider_con_la_linea_propio_y_la_bajada_lo_explica():
+    nucleo = SKILL_REVISAR.read_text(encoding="utf-8")
+    paso_3 = next(l for l in nucleo.split("\n") if l.startswith("3. **Pregunta si el cambio va a un líder"))
+    assert "`propio:`" in paso_3, paso_3
+    bajada = RECIBO_DE_REVISAR.read_text(encoding="utf-8").split("## La bajada", 1)[1].split("\n## ", 1)[0]
+    for pedazo in ("`propio:`", "no hay líder", "no preguntes", "--va-a-lider no", "sin preguntar"):
+        assert pedazo in bajada, (pedazo, bajada)
 
 
 def con_sin_capa(w, valor):

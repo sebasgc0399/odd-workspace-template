@@ -34,6 +34,9 @@ CORREGIR_ANTES = "corregir antes de lanzar"
 CHEQUEOS_LIMPIOS = "chequeos: sin hallazgos ni marcadores de conflicto (%d archivo(s) con chequeos de capa)"
 BAJADA = ("bajada: ¿el cambio va a un líder? Si no va, puedes bajarlo a %s dejando el motivo: "
           "lo que lo subió a completo son límites del instrumento, no un riesgo real")
+BAJADA_PROPIO = ("bajada: puedes bajarlo a %s dejando el motivo: "
+                 "lo que lo subió a completo son límites del instrumento, no un riesgo real")
+PROPIO = "propio: todos los repos del cambio son tuyos (own): no hay un líder a quien preguntarle"
 CAMPOS_MARCADOR = ("id", "patron", "ejemplo", "fuente", "ancla", "descripcion")
 SIN_HALLAZGOS = {
     "efecto": "sin marcadores de efecto en el archivo entero (base y actual)",
@@ -588,6 +591,15 @@ def _cargar_config(raiz):
         raise ErrorEntorno("la configuración de %s está rota: %s" % (raiz, exc))
 
 
+def _es_propio(recolectados, config):
+    try:
+        propios = set(config_loader.propios_de(config))
+    except config_loader.ConfigRota as exc:
+        raise ErrorEntorno("la configuración está rota: %s" % exc)
+    duenos = [config_loader.repo_de(r["ruta"], config) for r in recolectados]
+    return bool(duenos) and all(d is not None and d.repo in propios for d in duenos)
+
+
 def _repo_de_salida(r, con_origen):
     salida = {"ruta": r["ruta"], "base": r["base"]}
     if con_origen:
@@ -629,7 +641,7 @@ def analizar(repos, taller=(), raiz=None, clones=None, ticket=None):
         "taller": [{"ruta": Path(c["abs"]).as_posix(), "capa": c["capa"], "origen": c["origen"], "contraparte": c["contraparte"]}
                    for c in del_taller],
         "senales": senales, "modo": modo, "motivos": motivos, "sin_capa": _sin_capa(activos, reconocidas), "bajada": None,
-        "no_detectable": no_detectable, "chequeos": chequear(recolectados, del_taller, config),
+        "propio": _es_propio(recolectados, config), "no_detectable": no_detectable, "chequeos": chequear(recolectados, del_taller, config),
     }
     if modo == "completo" and not recibo.riesgos_reales(salida):
         salida["bajada"] = "rapido"
@@ -734,8 +746,10 @@ def formatear(r):
             salida.append("%s: sin capa y esperados en el cambio: %s; %s" % (config_loader.ID_COBERTURA,
                                                                              config_loader.lista_de_extensiones(cuenta),
                                                                              config_loader.NOTA_ESPERADOS))
+    if r.get("propio"):
+        salida.append(PROPIO)
     if r["bajada"]:
-        salida.append(BAJADA % r["bajada"])
+        salida.append((BAJADA_PROPIO if r.get("propio") else BAJADA) % r["bajada"])
     salida.append("instancia: %s" % r["raiz"])
     salida.append("origin/HEAD usado (sin fetch; si está viejo, hazlo antes):")
     for clon, h in r["origin_head"].items():

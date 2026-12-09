@@ -74,7 +74,9 @@ El código vive en los repos declarados en `workspace.config.json`; sus rutas en
   se autorizan puntualmente, aunque se haya dicho antes en la sesión. El default es que los commitea el
   usuario a mano. El merge a la rama principal lo autoriza un líder.
 - **Un repo con `"own": true`** en la config es del usuario: ahí el agente corre el `fetch` y crea el
-  worktree del ticket. Sus commits y sus push siguen siendo puntuales.
+  worktree del ticket. Un cambio chico que no es de ningún ticket (una línea del `.gitignore`) se commitea
+  en la rama donde está el repo, mostrando el diff y con el sí del usuario, y nunca un push: el código de
+  verdad va por un ticket con su worktree, y ahí sus commits y sus push siguen siendo puntuales.
 - **`push` siempre con destino explícito** (`git push -u origin <rama-del-ticket>`, nunca a secas).
   Verificar la rama no alcanza: hay que verificar el upstream.
 - **`git fetch` antes de afirmar nada sobre el código** del repo.

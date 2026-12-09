@@ -46,7 +46,7 @@ En los comandos, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts` y `<ticket>` es la car
    | `completo` | cualquier señal positiva o inválida |
 
    **Nunca bajes el modo por tu cuenta.**
-3. **Pregunta si el cambio va a un líder antes del commit**, que el triaje no lo puede detectar: si va, el modo es `completo` aunque todo haya salido en negativo.
+3. **Pregunta si el cambio va a un líder antes del commit** (salvo con `propio:`), que el triaje no puede detectar: si va, el modo es `completo` aunque todo saliera en negativo.
 4. Los archivos «fuera de la unidad» (generados sin trackear, como `__pycache__/` o `*.pyc`) no entran a la revisión ni al recibo: díselo al usuario en una línea, porque puede borrarlos o ignorarlos. Muestra la lista «el triaje NO detecta» y aplica tu criterio (consumidores fuera de los repos declarados, la forma de un resultado que consume otra capa, constantes compartidas).
 5. **Anuncia, antes de lanzar nada,** el modo y las señales que lo decidieron (o «va a un líder»), las capas tocadas, de la columna `[capa]` (un archivo `sin capa` lo lee el de diseño, y se avisa), y el costo en corridas, sin inventar cifras: `0` son 0; `rapido`, `1 + <capas tocadas>`; `completo`, `3 + <capas tocadas>`. Salvo en modo `0`, cita tal cual la línea de `python3 "<S>/rescatar.py" --ultimo-costo "<ticket>"`, sin multiplicarla ni ajustarla a este diff; si sale con 1, anuncia solo las corridas.
 6. **Espera el sí explícito del usuario:** sin él no se lanza ni se escribe nada, salvo en modo `0` (sección 5) o en un rechequeo aprobado con su lote de corrección. Si el triaje termina con «corregir antes de lanzar», propón corregir primero; lanzar sin corregir pide un sí aparte: lee `references/chequeos.md`.

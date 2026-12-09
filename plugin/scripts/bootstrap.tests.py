@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -41,6 +42,8 @@ class Escenario:
         os.environ["GIT_CONFIG_GLOBAL"] = str(self.git_global)
         os.environ["GIT_CONFIG_SYSTEM"] = str(self.git_sistema)
         os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
+        self.gh_previo = (getattr(b(), "GH", None), getattr(b(), "PLAZO_DE_GH", None))
+        b().GH = (str(self.base / "sin-gh"),)
         return self
 
     def crear_raiz(self):
@@ -70,6 +73,7 @@ class Escenario:
                 os.environ.pop(clave, None)
             else:
                 os.environ[clave] = valor
+        b().GH, b().PLAZO_DE_GH = self.gh_previo
         shutil.rmtree(self.base, onexc=_forzar_borrado)
 
 
@@ -240,7 +244,8 @@ def test_proponer_lee_los_repos_del_code_workspace_y_cuenta_sus_extensiones_sin_
         assert datos["proyecto"] == "instancia" and datos["instancia_existente"] is False, datos
         assert datos["workspaces"] == ["Proyecto.code-workspace"], datos
         assert datos["repos"] == [{"nombre": "mi-repo", "ruta": str(repo.resolve()),
-                                   "extensiones": {".ts": 2, "(sin extensión)": 1, ".md": 1, ".tsx": 1}}], datos
+                                   "extensiones": {".ts": 2, "(sin extensión)": 1, ".md": 1, ".tsx": 1},
+                                   "dueno_del_remoto": None, "own": None, "own_por": None, "reglas_escritas": []}], datos
         assert list(datos["repos"][0]["extensiones"]) == [".ts", "(sin extensión)", ".md", ".tsx"]
         assert datos["avisos"] == [], datos
 
@@ -364,6 +369,146 @@ def test_proponer_fuera_de_un_repo_de_codigo_da_lo_de_antes_y_repo_de_codigo_fal
         assert datos["repo_de_codigo"] is False and datos["repos"] == [] and datos["avisos"] == [] and datos["workspaces"] == [], datos
         assert datos["mismo_lenguaje"] == [], datos
         assert datos["proyecto"] == "instancia" and datos["instancia_existente"] is False, datos
+
+
+GH_FALSO = (
+    "import json, os, sys, time\n"
+    "aqui = os.path.dirname(os.path.abspath(__file__))\n"
+    "with open(os.path.join(aqui, 'llamadas.jsonl'), 'a', encoding='utf-8') as registro:\n"
+    "    registro.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+    "with open(os.path.join(aqui, 'conducta.json'), encoding='utf-8') as archivo:\n"
+    "    conducta = json.load(archivo)\n"
+    "time.sleep(conducta['espera'])\n"
+    "host = sys.argv[sys.argv.index('-h') + 1] if '-h' in sys.argv else ''\n"
+    "if host not in conducta['usuarios']:\n"
+    "    sys.stderr.write('could not find key \"user\"\\n')\n"
+    "    sys.exit(1)\n"
+    "print(conducta['usuarios'][host])\n"
+)
+
+
+def gh_falso(e, usuarios=None, espera=0):
+    carpeta = e.base / "gh-falso"
+    carpeta.mkdir(exist_ok=True)
+    (carpeta / "gh_falso.py").write_text(GH_FALSO, encoding="utf-8")
+    (carpeta / "conducta.json").write_text(json.dumps({"usuarios": usuarios or {}, "espera": espera}), encoding="utf-8")
+    b().GH = (sys.executable, str(carpeta / "gh_falso.py"))
+    return carpeta
+
+
+def llamadas_a_gh(carpeta):
+    ruta = carpeta / "llamadas.jsonl"
+    return [json.loads(linea) for linea in ruta.read_text(encoding="utf-8").splitlines()] if ruta.is_file() else []
+
+
+def repo_con_remoto(e, nombre, url, autores=(("Duena", "duena@example.com"),)):
+    repo = repo_con_archivos(e.base / nombre, {"a.ts": b"a"})
+    for numero, (autor, correo) in enumerate(autores):
+        (repo / f"f{numero}.ts").write_bytes(b"x")
+        git_aislado("add", "-A", cwd=repo)
+        hecho = git_aislado("-c", f"user.name={autor}", "-c", f"user.email={correo}", "-c", "commit.gpgsign=false",
+                            "commit", "-q", "-m", f"c{numero}", cwd=repo)
+        assert hecho[0] == 0, hecho
+    if url:
+        assert git_aislado("remote", "add", "origin", url, cwd=repo)[0] == 0
+    return repo
+
+
+def proponer_repos(e, repos):
+    raiz = e.crear_raiz()
+    (raiz / "p.code-workspace").write_text(json.dumps({"folders": [{"path": f"../{nombre}"} for nombre in repos]}), encoding="utf-8")
+    codigo, datos, errores = proponer(raiz)
+    assert codigo == 0 and errores == "", (codigo, errores)
+    return {repo["nombre"]: repo for repo in datos["repos"]}
+
+
+def propiedad(repo):
+    return repo["dueno_del_remoto"], repo["own"], repo["own_por"]
+
+
+OTRA = (("Otra Persona", "otra@example.com"),)
+
+
+def test_proponer_lee_el_dueno_del_remoto_de_las_formas_de_url_de_git():
+    with Escenario() as e:
+        local = repo_con_remoto(e, "fuente", None)
+        urls = {"https": "https://github.com/Duena/proyecto.git", "con-usuario": "https://alguien@github.com/duena/proyecto",
+                "ssh": "ssh://git@github.com/duena/proyecto.git", "scp": "git@github.com:duena/proyecto.git",
+                "subgrupo": "https://gitlab.com/grupo/sub/proyecto.git", "ruta-local": str(local), "sin-repo": "https://github.com/duena"}
+        for nombre, url in urls.items():
+            repo_con_remoto(e, nombre, url, OTRA)
+        repos = proponer_repos(e, [*urls, "fuente"])
+        duenos = {nombre: repo["dueno_del_remoto"] for nombre, repo in repos.items()}
+        assert duenos == {"https": "Duena", "con-usuario": "duena", "ssh": "duena", "scp": "duena", "subgrupo": "grupo",
+                          "ruta-local": None, "sin-repo": None, "fuente": None}, duenos
+
+
+def test_proponer_propone_own_cuando_el_dueno_del_remoto_es_tu_usuario_de_gh_y_lo_pregunta_una_vez_por_host():
+    with Escenario() as e:
+        carpeta = gh_falso(e, {"github.com": "DUENA"})
+        repo_con_remoto(e, "web", "https://github.com/duena/web.git", OTRA)
+        repo_con_remoto(e, "api", "git@github.com:acme/api.git", OTRA)
+        repos = proponer_repos(e, ["web", "api"])
+        assert propiedad(repos["web"]) == ("duena", True, "gh"), repos["web"]
+        assert propiedad(repos["api"]) == ("acme", False, "gh"), repos["api"]
+        assert llamadas_a_gh(carpeta) == [["config", "get", "-h", "github.com", "user"]], llamadas_a_gh(carpeta)
+
+
+def test_proponer_sin_gh_decide_por_el_autor_de_los_commits_y_si_no_alcanza_no_propone_nada():
+    with Escenario() as e:
+        casos = {
+            "por-nombre": ("https://github.com/duena/a.git", (("duena", "otro-correo@example.com"),), ("duena", True, "commits")),
+            "por-correo": ("https://github.com/Duena/b.git", (("Duena Real", "duena@example.com"),) * 2, ("Duena", True, "commits")),
+            "noreply": ("git@github.com:duena/c.git", (("X", "12345+duena@users.noreply.github.com"),), ("duena", True, "commits")),
+            "de-gitlab": ("https://gitlab.com/duena/d.git", (("duena", "duena@example.com"),), ("duena", True, "commits")),
+            "mezcla": ("https://github.com/duena/e.git", (("duena", "duena@example.com"), ("Otra", "otra@example.com")),
+                       ("duena", None, None)),
+            "de-otra": ("https://github.com/duena/f.git", OTRA, ("duena", None, None)),
+            "sin-remoto": (None, (("duena", "duena@example.com"),), (None, None, None)),
+        }
+        for nombre, (url, autores, _) in casos.items():
+            repo_con_remoto(e, nombre, url, autores)
+        repos = proponer_repos(e, list(casos))
+        obtenido = {nombre: propiedad(repo) for nombre, repo in repos.items()}
+        assert obtenido == {nombre: esperado for nombre, (_, _, esperado) in casos.items()}, obtenido
+
+
+def test_un_gh_que_falla_no_tiene_sesion_o_no_responde_no_rompe_el_bootstrap_y_cae_a_los_commits():
+    with Escenario() as e:
+        repo_con_remoto(e, "web", "https://github.com/duena/web.git")
+        sin_sesion = gh_falso(e, {})
+        assert propiedad(proponer_repos(e, ["web"])["web"]) == ("duena", True, "commits")
+        assert llamadas_a_gh(sin_sesion) == [["config", "get", "-h", "github.com", "user"]], llamadas_a_gh(sin_sesion)
+        gh_falso(e, {"github.com": ""})
+        assert propiedad(proponer_repos(e, ["web"])["web"]) == ("duena", True, "commits")
+        gh_falso(e, {"github.com": "otra"}, espera=5)
+        b().PLAZO_DE_GH = 0.5
+        antes = time.monotonic()
+        assert propiedad(proponer_repos(e, ["web"])["web"]) == ("duena", True, "commits")
+        assert time.monotonic() - antes < 4, "el plazo de gh no cortó la llamada"
+
+
+def test_gh_solo_se_consulta_para_un_remoto_de_github():
+    with Escenario() as e:
+        carpeta = gh_falso(e, {"gitlab.com": "duena"})
+        repo_con_remoto(e, "lab", "https://gitlab.com/duena/lab.git", OTRA)
+        repo_con_remoto(e, "suelto", None, OTRA)
+        repos = proponer_repos(e, ["lab", "suelto"])
+        assert propiedad(repos["lab"]) == ("duena", None, None) and propiedad(repos["suelto"]) == (None, None, None), repos
+        assert llamadas_a_gh(carpeta) == [], llamadas_a_gh(carpeta)
+
+
+def test_proponer_lista_las_reglas_escritas_que_ve_en_lo_versionado_de_cada_repo():
+    with Escenario() as e:
+        repo_con_archivos(e.base / "con-reglas", {
+            "CLAUDE.md": b"r", "docs/CLAUDE.md": b"r", "AGENTS.md": b"r", ".github/CONTRIBUTING.md": b"r", "README.md": b"r",
+            ".claude/agents/a.md": b"a", ".claude/agents/b.md": b"b", ".claude/skills/s/SKILL.md": b"s", ".claude/commands/c.md": b"c",
+            "docs/gotchas/uno.md": b"g", "src/CLAUDE.md.bak": b"x", "src/a.ts": b"a"})
+        repo_con_archivos(e.base / "sin-reglas", {"README.md": b"r", "src/a.ts": b"a", "docs/guia.md": b"g"})
+        repos = proponer_repos(e, ["con-reglas", "sin-reglas"])
+        assert repos["con-reglas"]["reglas_escritas"] == [".claude/agents/", ".claude/commands/", ".claude/skills/", ".github/CONTRIBUTING.md",
+                                                          "AGENTS.md", "CLAUDE.md", "docs/CLAUDE.md", "docs/gotchas/"], repos["con-reglas"]
+        assert repos["sin-reglas"]["reglas_escritas"] == [], repos["sin-reglas"]
 
 
 def test_confirmar_repo_no_se_combina_con_proponer_ni_se_repite():
@@ -2206,11 +2351,11 @@ def test_commitear_marca_el_hook_como_ejecutable():
             codigo, salida, errores = correr_con_git(e, e.raiz, "--commitear", generadores=hook)
         assert codigo == 0 and errores == "", (codigo, errores)
         commit = lineas_de_commit(salida)
-        assert len(commit) == 1 and commit[0].endswith("con 3 archivos (el hook, ejecutable)"), commit
+        assert len(commit) == 1 and commit[0].endswith("con 3 archivos (el pre-commit, marcado como ejecutable)"), commit
         assert git_aislado("ls-files", "-s", ".githooks/pre-commit", cwd=e.raiz)[1].startswith("100755 ")
         assert "márcalo ejecutable" not in salida, salida
         ensayo = correr_con_git(e, e.base / "otra", "--ensayo", "--commitear", generadores=hook)[1]
-        assert lineas_de_commit(ensayo) == ["commit: se haría con los archivos nuevos (el hook, ejecutable)"], ensayo
+        assert lineas_de_commit(ensayo) == ["commit: se haría con los archivos nuevos (el pre-commit, marcado como ejecutable)"], ensayo
         assert "márcalo ejecutable" not in ensayo, ensayo
 
 
@@ -2530,15 +2675,35 @@ def test_la_fila_del_perfil_lo_explica_en_una_linea_llana():
     assert llana in perfil, perfil
 
 
-def test_la_fila_de_own_propone_ninguno_y_la_skill_prohibe_inferirlo():
+def test_la_fila_de_own_propone_lo_que_leyo_proponer_y_nombra_los_repos_sin_saber_antes_del_si():
     paso = paso_3_del_bootstrap()
     propio = esqueleto_de_lo_que_decides(paso)[3]
-    assert propio.startswith("- **Repos tuyos** (`own`): ninguno, todos del equipo.") and "<" not in propio, propio
-    assert "dímelo" in propio and "/odd-ws:abrir" in propio, propio
+    assert propio.startswith("- **Repos tuyos** (`own`): <tuyos>. <duda>") and "/odd-ws:abrir" in propio, propio
     vineta = next(l for l in lo_que_decides(paso).split("\n") if l.startswith("- **Los repos propios**"))
-    for pedazo in ("la spec no lleva `own` salvo que el usuario diga que un repo es suyo", "No lo infieras", "local", "remoto",
-                   "lo haya creado él", "su nombre"):
+    for pedazo in ("`--proponer` da con `own` en `true`", "en los que el usuario diga que son suyos", "`null`", "«ninguno»",
+                   "«No sé si `<repo>` es tuyo: si lo es, dímelo; con un sí a secas, queda del equipo. »", "`own_por`",
+                   "No lo infieras", "local", "remoto", "lo haya creado él", "su nombre", "`agent_readonly`"):
         assert pedazo in vineta, (pedazo, vineta)
+
+
+def test_en_un_repo_propio_un_cambio_fuera_de_un_ticket_se_commitea_en_su_rama_con_el_diff_y_el_si_y_nunca_con_push():
+    vineta = next(l for l in lo_que_decides(paso_3_del_bootstrap()).split("\n") if l.startswith("- **Los repos propios**"))
+    for pedazo in ("no es de ningún ticket", "en la rama donde está el repo", "mostrando el diff", "con el sí del usuario", "nunca con push"):
+        assert pedazo in vineta, (pedazo, vineta)
+    plantilla = PLANTILLA_DE_LA_RAIZ.read_text(encoding="utf-8")
+    inicio = plantilla.index("## Repos del equipo")
+    fin = plantilla.find("\n## ", inicio)
+    raiz = " ".join(plantilla[inicio:None if fin == -1 else fin].split())
+    for pedazo in ('`"own": true`', "el `fetch` y crea el worktree del ticket", "no es de ningún ticket", "en la rama donde está el repo",
+                   "mostrando el diff", "con el sí del usuario", "nunca un push", "el código de verdad va por un ticket con su worktree"):
+        assert pedazo in raiz, (pedazo, raiz)
+
+
+def test_el_paso_2_dice_de_donde_salen_own_y_las_reglas_escritas_de_cada_repo():
+    repos = next(l for l in paso_2_del_bootstrap().split("\n- **") if l.startswith("`repos`:**"))
+    for pedazo in ("`dueno_del_remoto`, `own` y `own_por`", "tu usuario de `gh`", "todos los commits recientes", "`null`",
+                   "`reglas_escritas`", "«Lo que sigue» (paso 6)"):
+        assert pedazo in repos, (pedazo, repos)
 
 
 def paso_2_del_bootstrap():
@@ -2611,8 +2776,8 @@ def test_lo_detectado_es_una_tabla_con_encabezados_fijos_y_sus_filas_en_un_orden
     assert all(len(texto) <= 150 for texto in significa.values()), {k: len(v) for k, v in significa.items()}
     for fila, pedazos in (("Proyecto", ("`proyecto.nombre`", "carpeta raíz")), ("Repo", ("`config.repos`", "`local.repos.<repo>.path`")),
                           ("Capa", ("tecnología", "writer", "revisor", "skill", "regla", "solo si un cambio la toca")),
-                          ("Extensiones sin capa", ("Ninguna capa las cubre", "`/odd-ws:revisar`", "`completo`")),
-                          ("Molde", ("revisores", "repo", "`propio`")), ("Commits", ("sin pedirte el sí", "script", "skills", "`true`"))):
+                          ("Extensiones sin capa", ("Ninguna capa las cubre", "`/odd-ws:revisar`", "la revisión más completa")),
+                          ("Molde", ("revisores", "repo")), ("Commits", ("sin pedirte el sí", "script", "skills", "`true`"))):
         for pedazo in pedazos:
             assert pedazo in significa[fila], (fila, pedazo, significa[fila])
     capa = next(fila for fila in filas[2:] if fila[0] == "Capa")
@@ -2633,15 +2798,27 @@ def test_la_propuesta_dice_que_cada_capa_arranca_sin_reglas_y_como_se_van_a_llam
     assert "(`TS-01`, `TS-02`…)" not in vineta, vineta
 
 
-def test_el_molde_no_promete_que_propio_cambie_la_revision_y_se_sigue_proponiendo_repo():
+def test_el_molde_no_ofrece_propio_mientras_no_cambie_la_revision_y_se_sigue_proponiendo_repo():
     detectado, esqueleto = parte_de_arriba()
     molde = next(fila for fila in tabla_de_lo_detectado(esqueleto)[2:] if fila[0] == "Molde")
-    assert molde[1] == "`repo`", molde
-    assert "todavía no cambia" in molde[2] and "moldes de la instancia" not in molde[2], molde
+    assert molde[1:] == ["`repo`", "Los revisores comparan cada cambio con el código que ya está en el repo."], molde
     vineta = next(l for l in detectado.split("\n") if l.startswith("- **El molde**"))
-    for pedazo in ("`defaults.mold_source`", "`repo`", "`propio`", "intención", "todavía no cambia", "Propón `repo`"):
+    for pedazo in ("`defaults.mold_source`", "`repo`", "`propio`", "intención", "todavía no cambia", "Propón `repo`",
+                   "no ofrezcas `propio` en la propuesta"):
         assert pedazo in vineta, (pedazo, vineta)
     assert "va a tener sus propios moldes" not in vineta, vineta
+
+
+def test_la_propuesta_habla_sin_jerga_de_modos_ni_de_la_matriz_suelta():
+    detectado, esqueleto = parte_de_arriba()
+    sin_capa = next(fila for fila in tabla_de_lo_detectado(esqueleto)[2:] if fila[0] == "Extensiones sin capa")
+    assert "modo" not in sin_capa[2] and "con más revisores" in sin_capa[2], sin_capa
+    comun = next(l for l in esqueleto if l.startswith("- **Lo común:**"))
+    assert "la tabla de reglas (la matriz) y la evidencia de cada regla" in comun, comun
+    texto = SKILL_BOOTSTRAP.read_text(encoding="utf-8")
+    assert "la matriz, la evidencia" not in texto and texto.count("la tabla de reglas (la matriz) y la evidencia de cada regla") == 3
+    aplicacion = seccion(SKILL_BOOTSTRAP, "## 4. La aplicación", "## 5. El doctor")
+    assert "(el hook, ejecutable)" not in texto and "`commit: <hash> con N archivos" + b().CON_EL_HOOK + "`" in aplicacion, aplicacion
 
 
 def test_el_ensayo_lleva_su_titulo_fijo_y_sus_grupos_fijos():
@@ -2666,6 +2843,15 @@ def test_las_lineas_que_piden_atencion_van_bajo_su_titulo_fijo_justo_antes_de_lo
     for pedazo in ("«Lo que pide atención»", "`ya existe …`", "`git init: no se hizo; …`", "`commit: no se hizo; …`",
                    "`…; entrarían también los que ya existían: …`"):
         assert pedazo in ensayo, (pedazo, ensayo)
+
+
+def test_lo_que_pide_atencion_deja_afuera_el_settings_que_dejo_la_instalacion_del_plugin():
+    paso = paso_3_del_bootstrap()
+    ensayo = " ".join(paso[paso.index("### El ensayo"):paso.index("### Lo que decides")].split())
+    aparte = ensayo[ensayo.index("**aparte y tal cual**"):]
+    for pedazo in ("No piden atención", "`ya existe .claude/settings.json" + b().SETTINGS_IGUAL + "`", "la instalación del plugin",
+                   "la de `commit:` cuando lo que suma es solo ese `.claude/settings.json`, el `.code-workspace` de la raíz o los dos"):
+        assert pedazo in aparte, (pedazo, aparte)
 
 
 SKILL_DOCTOR = AQUI.parent / "skills" / "doctor" / "SKILL.md"
@@ -2828,6 +3014,16 @@ def test_el_cierre_completo_propone_la_siembra_con_la_receta_de_abrir():
     for pedazo in ("sembrarlas", "receta de `/odd-ws:abrir`", "vigentes", "forma de trabajar vieja", "`/odd-ws:cerrar`",
                    "`CLAUDE.md` del repo"):
         assert pedazo in siembra[0], (pedazo, siembra[0])
+    assert siembra[0].startswith("- **Si alguno de los repos ya tiene reglas escritas** ("), siembra[0]
+
+
+def test_la_siembra_nombra_las_reglas_escritas_que_leyo_proponer_y_sin_ellas_va_tal_cual():
+    antes, perfiles = cierres_del_bootstrap()
+    completo = " ".join(perfiles["### Con `completo`"].split())
+    for pedazo in ("usa lo que leyó `--proponer`", "`reglas_escritas`", "«**Como `<repo>` ya tiene reglas escritas** (`<archivo>`, `<archivo>`)»",
+                   "(`<repo>/<archivo>`)", "Sin `reglas_escritas` en ningún repo, o al completar una instancia, va tal cual."):
+        assert pedazo in completo, (pedazo, completo)
+    assert "salvo la viñeta de la siembra" in antes, antes
 
 
 def test_abrir_apunta_a_la_receta_de_la_siembra_y_la_receta_lleva_su_ubicacion_su_pregunta_y_su_cierre():
