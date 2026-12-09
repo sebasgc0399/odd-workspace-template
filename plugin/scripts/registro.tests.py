@@ -85,11 +85,18 @@ def _por_su_terminacion(forma):
     return False
 
 
+def _primera_persona(forma, siguientes):
+    return forma[-1] in "éí" and [palabra.lower() for palabra in siguientes] == ["yo"]
+
+
 def formas_de_voseo(texto):
     hallados = []
     for numero, linea in enumerate(unicodedata.normalize("NFC", texto).splitlines(), 1):
-        for palabra in PALABRA.findall(ESCAPE.sub(" ", linea)):
+        palabras = PALABRA.findall(ESCAPE.sub(" ", linea))
+        for i, palabra in enumerate(palabras):
             forma = palabra.lower()
+            if _primera_persona(forma, palabras[i + 1:i + 2]):
+                continue
             if forma not in EXCEPCIONES and (forma in VOSEO or _por_su_terminacion(forma)):
                 hallados.append((numero, palabra))
     return hallados
@@ -154,6 +161,14 @@ def test_la_terminacion_respeta_las_excepciones_y_no_confunde_sustantivos_ni_el_
              "llámame y dale.\n"
              "l[ií]mites, el tomate y los criterios generales.\n")
     assert formas_de_voseo(texto) == [], formas_de_voseo(texto)
+
+
+def test_una_forma_en_e_o_i_seguida_de_yo_es_el_preterito_y_no_el_voseo():
+    texto = ("Lo que decidí yo, lo que elegí Yo y lo que tomé yo.\n"
+             "Decidí el alcance, elegí vos, decís yo y mostrá yo.\n"
+             "Lo que decidí\n"
+             "yo\n")
+    assert formas_de_voseo(texto) == [(2, "Decidí"), (2, "elegí"), (2, "vos"), (2, "decís"), (2, "mostrá"), (3, "decidí")], formas_de_voseo(texto)
 
 
 def test_las_excepciones_no_estan_en_la_lista():

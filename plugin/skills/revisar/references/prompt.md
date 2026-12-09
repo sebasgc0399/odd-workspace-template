@@ -18,7 +18,7 @@ Entrada:
 - <solo diseño, rechequeo> Diff de la unidad, solo como contexto: <ruta de unidad/<repo>.diff de cada repo de la unidad, con la ruta del repo o worktree del que no tiene línea de diff arriba> (la misma base). Trae todos sus archivos, rechequeados o no: juzga lo rechequeado y los hallazgos anteriores, y del código que la corrección no tocó, reporta solo un defecto que la corrección volvió alcanzable, con el cambio que lo alcanza.
 
 Ya decidido en el ticket (## Decisiones), no lo vuelvas a plantear como hallazgo; si un CRITICAL lo contradice, repórtalo y nombra la decisión:
-- <una línea por decisión, copiada de ## Decisiones, o «ninguna»>
+- <una línea por decisión, copiada de ## Decisiones, sin las que empiezan con «- pendiente —», o «ninguna»>
 
 Desviaciones conocidas de la instancia (`.claude/reglas/desviaciones.csv`), no las reemitas; si un CRITICAL contradice una, repórtalo y nombra su id:
 <la salida de desviaciones.py, tal cual: una línea por desviación, o «ninguna»>

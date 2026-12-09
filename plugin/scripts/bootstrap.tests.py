@@ -2799,6 +2799,23 @@ def test_abrir_apunta_a_la_receta_del_mapa_y_la_receta_lleva_sus_senales_y_su_de
         assert pedazo in receta, (pedazo, receta)
 
 
+PLANTILLA_DE_LA_RAIZ = AQUI.parent / "plantillas" / "CLAUDE.md"
+
+
+def test_lo_que_decide_el_agente_pide_su_propio_si_en_abrir_y_en_la_raiz():
+    llenar = " ".join(seccion(SKILL_ABRIR, "## 3. Llenar el ticket", "## 4. ").split())
+    for pedazo in ("(derivado: <de dónde sale>)", "«Lo que decidí yo»"):
+        assert pedazo in llenar, (pedazo, llenar)
+    mostrar = " ".join(seccion(SKILL_ABRIR, "## 8. Mostrar, escribir y cerrar", "## Cuando el alcance cambia").split())
+    for pedazo in ("«Lo que decidí yo»", "su propio sí", "un «sí» suelto", "con las palabras del usuario", "exactamente lo que mostraste",
+                   "vuelve a mostrarse"):
+        assert pedazo in mostrar, (pedazo, mostrar)
+    ciclo = " ".join(seccion(PLANTILLA_DE_LA_RAIZ, "## Ciclo de un ticket", "## Repos del equipo").split())
+    for pedazo in ("se muestran antes de commitearlos", "«Lo que decidí yo»", "su propio sí", "aparte del sí al diseño", "«Decisiones»",
+                   "con las palabras del usuario"):
+        assert pedazo in ciclo, (pedazo, ciclo)
+
+
 def test_los_textos_fijos_se_escriben_como_texto_normal_y_su_bloque_solo_los_delimita():
     antes, _ = cierres_del_bootstrap()
     presentar = presentar_del_doctor()

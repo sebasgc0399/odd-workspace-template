@@ -6,6 +6,8 @@ Detalle de los pasos 2, 6, 7 y 9 del `SKILL.md` de `/odd-ws:cerrar`. Los pasos q
 
 Va en la última entrada de la bitácora (paso 6), por repo: la rama con su hash, o qué falta subir y de quién (también en la `Nota de estado`). Se saca con git de solo lectura: `git -C <repo> log -1 --format=%h <rama>` y, si está pusheada, `git -C <repo> branch -r --contains <hash>`. Si el `origin` puede estar atrasado, propón el `git fetch` de ese repo y córrelo solo con el sí del usuario, porque habla con el remoto; sin fetch ni forma de comprobarlo, se anota **«no verificado»**.
 
+**El `Estado` que propone el paso 4.** Si el ticket sigue en `nuevo` o `en progreso`, propón `en revisión` solo si el cambio ya fue a un líder o a un PR (lo dice el usuario, o lo anotó la bitácora), y con el sí escríbelo con Edit en el paso 6. Si no fue a ninguno de los dos, no lo propongas: cerrar no es entregar.
+
 ## El worktree
 
 Mira «Worktree y rama» del ticket. Si usó un worktree:

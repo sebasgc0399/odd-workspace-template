@@ -32,12 +32,15 @@ cuyo resumen quedó en otro idioma.
 1. **Abrir** con `/odd-ws:abrir`: crea `{{tickets}}/<id>-<slug>/` desde la plantilla
    (`{{tickets}}/_plantilla/CLAUDE.md`) y llena estado, objetivo, criterios de aceptación y alcance. Un
    ticket es una carpeta.
-2. **Entender, antes de codear.** Criterios de aceptación, alcance y no-goals escritos en el ticket. Si
-   el pedido trae un «X **o** Y», pina con quien lo pide qué casos entran desde el arranque.
+2. **Entender, antes de codear.** Criterios de aceptación, alcance y no-goals escritos en el ticket; los
+   criterios se muestran antes de commitearlos. Si el pedido trae un «X **o** Y», pina con quien lo pide
+   qué casos entran desde el arranque.
 3. **Planear con ODD.** Explorar → Implementar → Revisar, anunciando la etapa en una línea. La exploración
    se delega cuando es grande por volumen de lectura. Un recurso compartido o un cambio que cruza capas se
    acuerda con su dueño ANTES de implementar. Con gentle-ai, el documento de ODD es el `CLAUDE.md` del
-   ticket y no se crea `odd/tasks/` (ver «Si también usas gentle-ai»).
+   ticket y no se crea `odd/tasks/` (ver «Si también usas gentle-ai»). Un diseño separa en «Lo que
+   decidí yo» lo que no sale del pedido ni del usuario: cada punto pide su propio sí, aparte del sí al
+   diseño, y se anota en «Decisiones» del ticket con las palabras del usuario.
 4. **Paso 0 de diseño, antes de escribir código.** Para cada dato o pieza nueva, anota en el ticket cuál
    es el hermano vigente (lo que ya resuelve algo parecido) y quién consume el dato. Lo nuevo calca las
    convenciones de sus hermanos; lo existente que difiere no se toca de paso. Las reglas de cada capa

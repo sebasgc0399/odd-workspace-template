@@ -1550,6 +1550,21 @@ def test_las_skills_que_no_aplican_en_controles_lo_dicen_antes_de_su_primer_paso
         assert GUARDA_DE_CONTROLES not in texto, nombre
 
 
+def test_abrir_propone_enlazar_al_worktree_los_archivos_locales_que_git_ignora_sin_leerlos_ni_commitearlos():
+    clave = f"`repos.<repo>.{m().CLAVE_DE_ARCHIVOS_LOCALES}`"
+    abrir = (SKILLS / "abrir" / "SKILL.md").read_text(encoding="utf-8")
+    worktree = " ".join(abrir.split("## 6. El worktree")[1].split("## 7.")[0].split())
+    for pedazo in (clave, f"`{m().NOMBRE}`", "`references/archivos-locales.md`"):
+        assert pedazo in worktree, (pedazo, worktree)
+    receta = (SKILLS / "abrir" / "references" / "archivos-locales.md").read_text(encoding="utf-8")
+    assert "\r" not in receta and "—" not in receta and "–" not in receta, "LF y sin guiones largos"
+    receta = " ".join(receta.split())
+    for pedazo in (clave, 'git -C "<worktree>" check-ignore -q "<archivo>"', "ln -s", "New-Item -ItemType SymbolicLink",
+                   "solo si el usuario lo elige", "lo corre el usuario", "solo los nombres", "nunca leas ni muestres su contenido",
+                   "nunca se commitea", "Git Bash", "/odd-ws:doctor"):
+        assert pedazo in receta, (pedazo, receta)
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

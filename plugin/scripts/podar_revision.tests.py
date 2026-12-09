@@ -715,6 +715,20 @@ def test_revisar_commitea_al_sellar_lo_que_lista_quedan_y_la_poda_lo_espera():
     assert "--quedan" in poda and "esperado" in poda and "sin historial" in poda, poda
 
 
+def test_el_estado_del_ticket_pasa_a_en_progreso_al_abrir_y_a_en_revision_solo_si_el_cambio_va_a_un_lider_o_a_un_pr():
+    abrir = (AQUI.parent / "skills" / "abrir" / "SKILL.md").read_text(encoding="utf-8")
+    llenar = " ".join(seccion(abrir, "## 3. Llenar el ticket").split())
+    assert "`Estado: en progreso`" in llenar and "`Estado: nuevo`" in llenar and "backlog" in llenar, llenar
+    backlog = " ".join((AQUI.parent / "skills" / "abrir" / "references" / "backlog-y-alcance.md").read_text(encoding="utf-8").split())
+    retomar = backlog.split("## Retomar un ticket del backlog")[1].split(" ## ")[0]
+    assert "`Estado`" in retomar and "`en progreso`" in retomar and "con Edit" in retomar, retomar
+    for texto, titulo in ((RECIBO_DE_REVISAR, "## El commit del sello"), (SKILL_CERRAR.parent / "references" / "entrega.md", "## La foto de la entrega")):
+        parte = " ".join(seccion(texto.read_text(encoding="utf-8"), titulo).split())
+        for pedazo in ("`en revisión`", "a un líder", "a un PR", "con Edit", "solo"):
+            assert pedazo in parte, (titulo, pedazo, parte)
+    assert "no entra al commit del sello" in " ".join(seccion(RECIBO_DE_REVISAR.read_text(encoding="utf-8"), "## El commit del sello").split())
+
+
 def test_el_item_5_de_cerrar_dice_lee_y_la_9_1_de_revisar_nombra_cuando_no_va_el_diff_de_la_unidad():
     propuesta = seccion(SKILL_CERRAR.read_text(encoding="utf-8"), "## 4.")
     item = next(linea for linea in propuesta.split("\n") if linea.startswith("5. "))

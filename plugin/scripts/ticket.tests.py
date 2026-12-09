@@ -1065,6 +1065,53 @@ def test_la_skill_enlaces_la_puede_invocar_el_modelo_y_abrir_solo_apunta_a_ella(
     assert "/odd-ws:enlaces" in abrir and "--abrir" not in abrir, "el procedimiento de abrir un enlace vive solo en la skill enlaces"
 
 
+REFERENCIAS_DE_ABRIR = SKILLS / "abrir" / "references"
+COMANDO_DE_TICKET_RE = re.compile(r'"<S>/ticket\.py"((?:[ \t]+[^\s`]+)*)')
+
+
+def test_abrir_escribe_en_decisiones_lo_que_los_criterios_piden_antes_del_codigo_y_sin_el_bloque_calla():
+    capas = importlib.import_module("odd_ws.capas")
+    abrir = (SKILLS / "abrir" / "SKILL.md").read_text(encoding="utf-8")
+    paso_0 = " ".join(abrir.split("## 7. El Paso 0 de diseño")[1].split("## 8.")[0].split())
+    for pedazo in (f"`{capas.CRITERIOS_SKILL}`", f"`{capas.MARCA_ANTES_ABRE}`", f"`{capas.MARCA_ANTES_CIERRA}`",
+                   "una línea pendiente en «Decisiones» por regla", "`- pendiente — <", "no digas nada"):
+        assert pedazo in paso_0, (pedazo, paso_0)
+    escribir = " ".join(abrir.split("## 8. Mostrar, escribir y cerrar")[1].split("## Los enlaces del ticket")[0].split())
+    assert "las líneas pendientes del paso 7" in escribir, escribir
+    assert "Decisiones, Gotchas" not in escribir, "«Decisiones» ya no queda como la trae la plantilla"
+    prompt = (SKILLS / "revisar" / "references" / "prompt.md").read_text(encoding="utf-8")
+    ya_decidido = prompt.split("Ya decidido en el ticket (## Decisiones)")[1].splitlines()[1]
+    assert "sin las que empiezan con «- pendiente —»" in ya_decidido, "una línea pendiente no llega a los revisores como ya decidida"
+
+
+def test_abrir_usa_backlog_renombrar_y_partir_como_los_acepta_ticket_py_y_reconfirma_un_ticket_del_backlog():
+    abrir = (SKILLS / "abrir" / "SKILL.md").read_text(encoding="utf-8")
+    alcance = (REFERENCIAS_DE_ABRIR / "backlog-y-alcance.md").read_text(encoding="utf-8")
+    usados = set()
+    for texto in (abrir, alcance):
+        for coincidencia in COMANDO_DE_TICKET_RE.finditer(texto):
+            argv = re.sub(r"<[^<>]+>", "x", coincidencia.group(1)).split()
+            argumentos = t()._argumentos(argv)
+            assert argumentos is not None, ("ticket.py no acepta", coincidencia.group(0))
+            usados.add((argumentos[0], "--ensayo" in argv, "--backlog" in argv))
+    for uso in (("crear", True, True), ("crear", False, True), ("renombrar", True, False), ("renombrar", False, False),
+                ("partir", True, False), ("partir", False, False)):
+        assert uso in usados, (uso, sorted(usados))
+    tabla = abrir.split("## Scripts")[1]
+    for fila in ("`ticket.py <id> <slug> --backlog`", "`ticket.py --renombrar <id> <slug>`", "`ticket.py --partir <id> <id-nuevo> <slug>`"):
+        assert f"\n| {fila} |" in tabla, (fila, tabla)
+    una = " ".join(abrir.split("- **Una:**")[1].split("- **Más de una:**")[0].split())
+    for pedazo in ("`nuevo`", "Objetivo", "`Fuente:`", "antes de leer", "`references/backlog-y-alcance.md`"):
+        assert pedazo in una, (pedazo, una)
+    cambia = " ".join(abrir.split("## Cuando el alcance cambia")[1].split("\n## ")[0].split())
+    for pedazo in ("`references/backlog-y-alcance.md`", "renombra", "parte"):
+        assert pedazo in cambia, (pedazo, cambia)
+    alcance = " ".join(alcance.split())
+    for pedazo in ("backlog: no queda como ticket activo", "git -C", "branch -m", "«Worktree y rama»", "enlace para",
+                   "lo corre el usuario", "retoma lo que falta"):
+        assert pedazo in alcance, (pedazo, alcance)
+
+
 def test_sin_abrir_ni_la_lista_ni_copiar_lanzan_el_abridor_y_copiar_sigue_igual():
     with Escenario() as e:
         listado, rutas = ticket_con_enlaces(e)

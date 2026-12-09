@@ -98,6 +98,7 @@ git commit -m "chore(<id>): sella la revisión <ronda>"
 - `--quedan` sale con 0 si listó, y con 2 por un error de uso o de entorno (la ronda o un recibo de su cadena no existen o no se leen, o el ticket no está en un repo git): muestra el mensaje y no commitees.
 - **`git add` explícito, nunca `-A`:** cada línea de la salida, anclada a la raíz con `:/`, que vale desde cualquier profundidad. Antes, mira `git -c status.relativePaths=false status --short`: lo stageado que no es de esa lista se saca del índice con `git reset -q -- ':/<ruta>'`, y se avisa.
 - Es un commit de la raíz de la instancia, nunca de los repos del equipo. Commitea sin volver a preguntar, como `/odd-ws:abrir` y `/odd-ws:cerrar`; solo con `"ask_before_commit": true` en `workspace.config.json`, pide el sí antes, y sin el sí la revisión queda sin commitear hasta el cierre. Nunca hagas push. Si no hay nada que commitear, porque ya se commiteó, sigue. Si el pre-commit de la instancia falla, muestra su salida y no lo saltees con `--no-verify`.
+- **El `Estado` del ticket** pasa a `en revisión` solo si el cambio va a un líder (lo respondió el usuario en el paso 2) o a un PR (lo dice el usuario): si el `CLAUDE.md` del ticket dice `nuevo` o `en progreso`, cámbialo con Edit y dilo en una línea. Si no va, no lo toques: un commit revisado no es una entrega. Ese cambio no entra al commit del sello: queda con lo demás que la revisión anotó en el ticket, para el próximo commit que lo lleve, como el de cierre.
 
 ## Los scripts
 
