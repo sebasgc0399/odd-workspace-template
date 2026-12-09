@@ -119,7 +119,7 @@ Recuérdalo y déjalo escrito en el ticket **antes de cualquier código**: para 
 
 `Paso 0 de diseño: pendiente: hermano vigente y consumidor de cada dato nuevo, antes de escribir código.`
 
-No lo llenes con suposiciones: se completa al explorar los repos y lo usa el revisor de diseño. Un ticket de mapa sigue `references/mapa.md`.
+No lo llenes con suposiciones: se completa al explorar los repos y lo usa el revisor de diseño. Un ticket de mapa sigue `references/mapa.md`, y uno de siembra, `references/siembra.md`.
 
 **Lo que los criterios piden antes del código.** Lee `.claude/skills/criterios/SKILL.md` en la raíz de la instancia: las reglas entre `<!-- antes-del-codigo -->` y `<!-- /antes-del-codigo -->` piden algo antes de editar, como una decisión anotada en el ticket o una zona del repo que se trata aparte. Escribe una línea pendiente en «Decisiones» por regla, `- pendiente — <la regla, con su ID si lo trae> — antes de escribir código`, sin resolverla tú: se decide con el usuario antes de tocar el código, y entonces la línea lleva la fecha y la decisión. Sin el archivo, sin el bloque o con el bloque vacío, no digas nada.
 

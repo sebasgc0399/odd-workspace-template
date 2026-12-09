@@ -1,4 +1,4 @@
-# La fila de la matriz: sus columnas, el script, la evidencia, los dos chequeos, el retiro, el sembrado y las disputas
+# La fila de la matriz: sus columnas, el script, la evidencia, la regla sembrada, los dos chequeos, el retiro, el sembrado y las disputas
 
 Detalle del paso 5 del `SKILL.md` de `/odd-ws:cerrar`, que también usan M4 del modo memorias y `/odd-ws:graduar`. `<S>` es la carpeta `scripts` del plugin, como en el `SKILL.md`, y los pasos que se citan son los del `SKILL.md`.
 
@@ -56,6 +56,14 @@ Imprime el ID asignado. Después escribe la regla **en su destino, con ese ID**,
 ## La evidencia
 
 Una medición es una fila con `destino` `evidencia`: su ID tiene que aparecer **una sola vez** en `.claude/reglas/evidencia.md`, con su fuente (por ejemplo, bajo un encabezado con el ID). La evidencia de una regla que va a otro destino también se anota ahí citando su ID, salvo que la fila sea `descarte`: el chequeo exige que un descarte no aparezca en ningún destino. Una regla sin evidencia no entra a la matriz.
+
+## Una regla sembrada
+
+La que viene de un ticket de siembra, con la receta de `/odd-ws:abrir` (desde la carpeta de este archivo, `../../abrir/references/siembra.md`). No es el `sembrado` de un chequeo que bloquea, más abajo.
+
+- **Su `origen`** es la línea de la bitácora del ticket que la anotó, `tickets/<id>-<slug>/CLAUDE.md@<hash>:<n>-<n>`, y no el archivo del repo: la ruta no admite `<repo>:`, y sin el repo se lee como un archivo de la instancia.
+- **Su evidencia** es la línea donde estaba escrita, con la ubicación que trae la bitácora: «<ID>: sembrada de `<repo>:<ruta>@<hash>:<ini>-<fin>`».
+- **La propuesta del paso 4** suma, por cada repo sembrado, cómo dejar su `CLAUDE.md`, como dice «Al cerrar» de esa receta: va a la bitácora como un pendiente de la entrega, nada se escribe en el repo sin el sí, y en uno sin `"own": true` lo aplica el usuario.
 
 ## Los dos chequeos
 

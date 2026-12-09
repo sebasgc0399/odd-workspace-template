@@ -2816,6 +2816,39 @@ def test_lo_que_decide_el_agente_pide_su_propio_si_en_abrir_y_en_la_raiz():
         assert pedazo in ciclo, (pedazo, ciclo)
 
 
+RECETA_DE_LA_SIEMBRA = AQUI.parent / "skills" / "abrir" / "references" / "siembra.md"
+MATRIZ_DE_CERRAR = AQUI.parent / "skills" / "cerrar" / "references" / "matriz.md"
+
+
+def test_el_cierre_completo_propone_la_siembra_con_la_receta_de_abrir():
+    _, perfiles = cierres_del_bootstrap()
+    completo = [l for lenguaje, lineas in bloques_de_codigo(perfiles["### Con `completo`"]) if lenguaje == "text" for l in lineas]
+    siembra = [l for l in completo if "reglas escritas" in l]
+    assert len(siembra) == 1 and siembra[0].startswith("- **"), completo
+    for pedazo in ("sembrarlas", "receta de `/odd-ws:abrir`", "vigentes", "forma de trabajar vieja", "`/odd-ws:cerrar`",
+                   "`CLAUDE.md` del repo"):
+        assert pedazo in siembra[0], (pedazo, siembra[0])
+
+
+def test_abrir_apunta_a_la_receta_de_la_siembra_y_la_receta_lleva_su_ubicacion_su_pregunta_y_su_cierre():
+    abrir = seccion(SKILL_ABRIR, "## 7. El Paso 0 de diseño", "## 8. Mostrar, escribir y cerrar")
+    assert "uno de siembra" in abrir and "`references/siembra.md`" in abrir, abrir
+    assert RECETA_DE_LA_SIEMBRA.is_file(), RECETA_DE_LA_SIEMBRA
+    receta = RECETA_DE_LA_SIEMBRA.read_text(encoding="utf-8")
+    assert "\r" not in receta and "\u2014" not in receta and "\u2013" not in receta, "LF y sin guiones largos"
+    for pedazo in ("solo lectura", "`<repo>:<ruta>@<hash>:<ini>-<fin>`", "git -C <repo> grep -n -e '' <hash> -- <ruta>",
+                   "una sola pregunta", "vigentes", "forma de trabajar vieja", "porqué", "Nada se inventa",
+                   "tickets/<id>-<slug>/CLAUDE.md@<hash>:<n>-<n>", "sembrada de `<repo>:<ruta>@<hash>:<ini>-<fin>`",
+                   "Candidatos a graduar", "«Por qué no es chequeo»", "`/odd-ws:cerrar`", "`\"own\": true`", "sin el sí"):
+        assert pedazo in receta, (pedazo, receta)
+    matriz = MATRIZ_DE_CERRAR.read_text(encoding="utf-8")
+    sembrada = matriz[matriz.index("## Una regla sembrada"):matriz.index("## Los dos chequeos")]
+    assert "`../../abrir/references/siembra.md`" in sembrada, sembrada
+    assert (MATRIZ_DE_CERRAR.parent / "../../abrir/references/siembra.md").resolve() == RECETA_DE_LA_SIEMBRA.resolve()
+    for pedazo in ("tickets/<id>-<slug>/CLAUDE.md@<hash>:<n>-<n>", "sembrada de `<repo>:<ruta>@<hash>:<ini>-<fin>`", "paso 4", "sin el sí"):
+        assert pedazo in sembrada, (pedazo, sembrada)
+
+
 def test_los_textos_fijos_se_escriben_como_texto_normal_y_su_bloque_solo_los_delimita():
     antes, _ = cierres_del_bootstrap()
     presentar = presentar_del_doctor()

@@ -221,7 +221,7 @@ def test_esquema_origen_formatos():
     malos = ["", "a.md", "a.md@abc1234:5-3", "a.md@abc1234:0-3", "a.md@abc1234:1", "a.md@abc1234:x-y",
              "a.md@abc12:1-2", "a.md@XYZ1234:1-2", "dir\\a.md@abc1234:1-2", "/abs/a.md@abc1234:1-2",
              "memoria:", "memoria:a/b", "a.md@abc1234:1-2;", "a.md@abc1234:1-2;;b.md@abc1234:1-2",
-             "a.md@abc1234:1-2 b.md@abc1234:3-4", "../a.md@abc1234:1-2"]
+             "a.md@abc1234:1-2 b.md@abc1234:3-4", "../a.md@abc1234:1-2", "repo:a.md@abc1234:1-2"]
     for o in malos:
         filas, errores = cargar([fila(origen=o)])
         assert not filas and errores and "origen" in errores[0][1], (o, errores)
