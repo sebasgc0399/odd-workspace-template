@@ -55,7 +55,7 @@ Si el ticket tiene un caso congelado del modo sombra (`<ticket>/revision/<fecha>
 
 Muestra, **antes de escribir nada**, todo lo que este cierre va a escribir, ya con el modo sombra resuelto:
 
-1. **Los aprendizajes:** una tabla con una fila por aprendizaje: qué es, dominio o motor, destino y el texto o la fila exacta que vas a escribir. Una fila de la matriz va con todos sus campos y, si es un chequeo que tiene que bloquear, con su `sembrado`; si el ticket anota que una regla bloqueó algo correcto, va su disputa. Una medición también es una fila, con `destino` `evidencia`. Antes de armarlas, lee `references/matriz.md`.
+1. **Los aprendizajes:** una tabla con una fila por aprendizaje: qué es, dominio o motor, destino y el texto o la fila exacta que vas a escribir. Una fila de la matriz va con todos sus campos y, si es un chequeo que tiene que bloquear, con su `sembrado`; si el ticket anota que una regla bloqueó algo correcto, va su disputa. Una medición también es una fila, con `destino` `evidencia`. Antes de armarlas o de dejar una pasiva, lee `references/matriz.md`.
 2. **Los dos relojes** (paso 6): el valor y la fecha exactos de `Conocimiento`, y `Estado`, sin cambio o con su valor nuevo y por qué.
 3. **La entrada de la bitácora** (paso 6), con su texto y la foto de la entrega por repo, que miras antes con git de solo lectura.
 4. **Los enlaces que se arreglan** (paso 1): el de hoy y el que lo reemplaza, o que se saca. Se escriben en el paso 6, con los relojes.

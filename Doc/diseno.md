@@ -1588,6 +1588,17 @@ El blame de la I90 no ve el código borrado: lo que un ticket quita (una depende
 - **En `cerrar`,** el paso 2 lo corre con cada repo del ticket; sin nada quitado sigue sin decirlo, así que el cierre de siempre no cambia. Si lista algo, la reference `quitado.md` lleva la pregunta y la regla: lo que no puede volver es una fila con `destino` `chequeo` por la graduación de siempre (I22), con su porqué en el `motivo` y en la evidencia. El `sembrado` lleva la ruta del manifiesto o del archivo quitado, porque la regla mira la ruta. Si ninguna capa cubre ese archivo, el chequeo no lo vería, y la regla va a `pasiva` o `criterios`.
 - **Lo que no ve:** un patrón (una llamada, un estilo), que nombra el usuario en la pregunta; las dependencias de un manifiesto fuera de la lista, como `[build-dependencies]` de Cargo, `peerDependencies` o la sección de Poetry; y una rama del ticket que no está en ninguna copia de trabajo.
 
+### Una regla medible (`senales.py`, I158)
+
+Una regla queda `pasiva` con el motivo `(a)` cuando un archivo no dice si le aplica: «las vistas de reporte nunca muestran inactivos» no se puede comprobar si nada distingue una vista de reporte. A veces el repo sí lo dice, con una carpeta (`vistas/`), un prefijo (`v_`) o un patrón del contenido, y con esa señal la regla puede ser un chequeo. `cerrar` la busca antes de dejar una regla en `(a)`, y el conteo lo hace un script, no el modelo (I129).
+
+- **`senales.py CAPA CORPUS (--carpeta RUTA | --prefijo PREFIJO | --patron REGEX) (--exige REGEX | --prohibe REGEX) [--raiz RAIZ]`** cuenta cuántos archivos de la capa caen en el alcance de la señal, cuántos cumplen la premisa y cuántos no (con uno de ejemplo), y nombra un caso positivo: un archivo donde el patrón aparece. Es de solo lectura.
+  - **El corpus es el de la calibración:** reusa `reglas._el_corpus` y `reglas.ctx_de`, así que respeta el `.gitignore`, deja fuera los enlaces y ve las rutas relativas a la carpeta del corpus, como las ve una regla. Las líneas «quedan fuera» son las mismas que da `reglas.py --calibrar --detalle`.
+  - **Los patrones** son expresiones regulares de Python con `re.MULTILINE`. `--carpeta` vale en cualquier nivel, como una regla con `(^|/)RUTA/`; `--prefijo` mira el comienzo del nombre del archivo; `--prohibe` es para las reglas de «nunca»: un archivo cumple si el patrón no aparece.
+  - **Sale** con 0 si contó archivos y hay un caso positivo; con 1 si el conteo no prueba nada (0 archivos en el alcance, o un patrón de la premisa que no aparece en ningún archivo); y con 2 por un error de uso o de entorno, sin nada por stdout.
+- **En `cerrar`,** `references/matriz.md` lleva la pregunta: las señales de todas las filas van en una sola lista numerada, cada una con su conteo y su caso positivo, y se contesta «números, o "ninguno"». Con el sí, la fila va a `chequeo` con su alcance, un `sembrado` dentro de él y la calibración de siempre. Una señal que es solo un indicio lleva un segundo sembrado con el caso que la evade, y si la calibración no lo atrapa, la regla queda `pasiva`. Sin señal, el `motivo` dice lo que se buscó, para no volver a preguntarlo.
+- **Lo que no hace:** no cambia el formato de `matriz.csv`, y una regla todavía no puede declarar su alcance aparte de su patrón: eso pide decidir antes si una regla con 0 archivos en su alcance puede bloquear.
+
 ### Cerrar (`skills/cerrar`, T9)
 
 Es el ritual de cierre de un ticket, y es el circuito de mejora continua de D6: lo aprendido sale de la carpeta del ticket. Solo lo invoca el usuario.
