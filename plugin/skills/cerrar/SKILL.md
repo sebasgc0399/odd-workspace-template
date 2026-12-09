@@ -8,6 +8,8 @@ disable-model-invocation: true
 
 Ritual de cierre de un ticket: que lo aprendido no quede atrapado en su carpeta. Corre desde la raíz de la instancia (o desde dentro de la carpeta del ticket). En los comandos, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`, `<ticket>` es la carpeta del ticket y `<capa>` es una capa declarada en `workspace.config.json` con `rule_prefix`. En Windows con Codex, los comandos van con `python` en vez de `python3`. El detalle está en `references/`, junto a este archivo: se lee solo cuando un paso lo pide, y ahí `<S>` quiere decir lo mismo.
 
+**Di por dónde vas.** Armar la propuesta puede tardar minutos: al empezar cada paso, una línea con lo que haces (por ejemplo, «Reviso los enlaces del ticket…»). **Sin jerga**, en la propuesta y al final: cada cosa por lo que hace, no por su nombre interno; no «el fetch o el molde de vista», sino «traer los cambios del remoto» o «la pantalla que sirve de modelo».
+
 **Con el argumento `memorias`** (`/odd-ws:cerrar memorias`; en Codex, `$cerrar memorias`) no se cierra ningún ticket: lee `references/memorias.md` y sigue su «Modo memorias», no los pasos 1 a 10.
 
 **Perfil `controles`.** Antes de nada, lee `workspace.config.json` en la raíz de la instancia: si dice `"profile": "controles"` y no vino el argumento `memorias`, el cierre de un ticket no aplica, porque esa instancia no tiene tickets. Dilo en una línea, recuerda que sus reglas nacen ahí con `/odd-ws:cerrar memorias` y `/odd-ws:graduar`, y detente. Con `memorias`, sigue el «Modo memorias» como en cualquier instancia.
@@ -41,7 +43,7 @@ Por cada decisión, gotcha, hallazgo y candidato del ticket, decide a dónde va:
 | Código que parece un error y es a propósito, con su porqué verificado | Una **desviación conocida**: una fila de `.claude/reglas/desviaciones.csv`. Antes de proponerla, lee `references/desviaciones.md`. |
 | Un pendiente que este ticket resolvió | Se cierra con su evidencia donde viva ese pendiente. |
 
-**Cada aprendizaje se clasifica además como de dominio o de motor.** De dominio es lo del proyecto; **de motor**, lo que habla del propio plugin `odd-ws` (un script, una skill o la plantilla), que no se gradúa a ningún destino de la instancia: se anota en la última entrada de la bitácora como `→ motor: <hallazgo>`, sin buzón, y queda para quien mantiene el plugin.
+**Cada aprendizaje se clasifica además como de dominio o de motor.** De dominio es lo del proyecto; **de motor**, lo que habla del propio plugin `odd-ws` (un script, una skill o la plantilla), que no se gradúa a ningún destino de la instancia: se anota en la última entrada de la bitácora como `→ motor: <hallazgo>`, sin buzón, y queda para quien mantiene el plugin. Antes de decir que no hay nada de motor, repasa la bitácora y esta sesión en busca de fricción con el plugin: un script que falló, un paso que hubo que rodear o una instrucción que confundió.
 
 **Lo que el ticket quitó** puede volver sin que nadie lo decida: corre `python3 "<S>/quitado.py" --ticket <ticket> --repo <ruta>` con cada repo del ticket (o su worktree). Sin nada quitado, sigue sin decirlo. Con algo, un diff vacío o un error, lee `references/quitado.md`: por cada ítem preguntas si puede volver, y lo que no, va a la propuesta como una fila `chequeo`.
 
@@ -95,11 +97,8 @@ Después de editar los docs, corre `python3 "<S>/conocimiento.py"`, el nivel 1 d
 Un solo commit, **en la raíz de la instancia y nunca en los repos del equipo**, con el cierre y lo promovido, para que los docs no queden rezagados del ticket que los cambió.
 
 1. **La poda**, con su sí: `--aplicar`, como dice `references/poda.md`.
-2. **Muestra el estado antes de commitear:** `git -c status.relativePaths=false status --short`.
-3. **`git add` explícito, nunca `-A`**, que barre la instancia entera con los tickets de otros y los cambios ajenos: solo lo que **este cierre** tocó, anclado a la raíz con `:/`, que vale desde cualquier profundidad: `git add -- ':/<ruta>' ':/<ruta>' …`.
-4. **Lo ajeno se saca del índice** con `git reset -q -- ':/<ruta>'`, y se avisa: lo stageado que el cierre no tocó (un ticket de otro, un archivo del ambiente local). Un archivo que ya venía modificado entra entero solo si estuvo en la propuesta, para que el sí lo cubra; si aparece recién aquí, sácalo y avísalo.
-5. Muestra el `status` otra vez, con lo stageado a la izquierda, y **commitea sin volver a preguntar**: el sí del paso 4 ya cubrió el commit en la raíz de la instancia; solo con `"ask_before_commit": true` en `workspace.config.json`, pide el sí antes. Nunca hagas push. Un mensaje convencional: `git commit -m "chore(<id>): cierre e hidratación"`. Si el pre-commit de la instancia falla, muestra su salida y no lo saltees con `--no-verify`.
-6. **Si la entrega ya está** (`Estado` en `listo`), sácale la marca de ticket activo, que solo se quita si es la suya: `python3 "<S>/ticket.py" --desactivar <id>`. Si no, la marca se queda hasta «La entrega después del cierre».
+2. **El `git add` y el commit**, como dice «El commit de cierre» en `references/entrega.md`: solo lo que tocó este cierre, nunca `-A`, sin volver a preguntar y nunca push.
+3. **Si la entrega ya está** (`Estado` en `listo`), sácale la marca de ticket activo, que solo se quita si es la suya: `python3 "<S>/ticket.py" --desactivar <id>`. Si no, la marca se queda hasta «La entrega después del cierre».
 
 ## 10. Las memorias sin triar
 
@@ -107,7 +106,7 @@ Un aviso de una línea, que no tría ni frena el cierre: corre `python3 "<S>/mem
 
 ## Qué decir al final
 
-El resumen del cierre: lo graduado y a dónde, lo que se quedó en el ticket, lo de motor, los dos relojes, el hash del commit, el aviso de las memorias y lo que le toca al usuario: desarmar un worktree que no desarmaste, y el `fetch` si quedó «no verificado».
+**Una línea por resultado**, con la forma «qué → dónde quedó; qué cambia», por ejemplo «SQL-01 → regla pasiva de la capa sql; la carga el próximo ticket»: lo graduado, lo que se quedó en el ticket, lo de motor y los dos relojes. Después, una línea cada uno: el hash del commit, el aviso de las memorias y, si queda algo, lo que le toca al usuario (desarmar un worktree que no desarmaste, o traer los cambios del remoto si la foto quedó «no verificado»). El detalle ya estuvo en la propuesta: no lo repitas.
 
 ## La entrega después del cierre
 

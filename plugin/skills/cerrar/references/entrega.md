@@ -1,4 +1,4 @@
-# La foto de la entrega, el worktree, la entrega después del cierre y el doc de un repo
+# La foto de la entrega, el worktree, el commit de cierre, la entrega después del cierre y el doc de un repo
 
 Detalle de los pasos 2, 6, 7 y 9 del `SKILL.md` de `/odd-ws:cerrar`. Los pasos que se citan son los del `SKILL.md`.
 
@@ -21,6 +21,15 @@ git -C <repo> worktree prune
 ```
 
 **La rama no se borra** en este paso: su merge lo decide quien lo autoriza, no el cierre. Si la entrega todavía no está, el worktree se queda: se desarma en «La entrega después del cierre», abajo.
+
+## El commit de cierre
+
+Paso 9 del `SKILL.md`, después de la poda:
+
+1. **Muestra el estado antes de commitear:** `git -c status.relativePaths=false status --short`.
+2. **`git add` explícito, nunca `-A`**, que barre la instancia entera con los tickets de otros y los cambios ajenos: solo lo que **este cierre** tocó, anclado a la raíz con `:/`, que vale desde cualquier profundidad: `git add -- ':/<ruta>' ':/<ruta>' …`.
+3. **Lo ajeno se saca del índice** con `git reset -q -- ':/<ruta>'`, y se avisa: lo stageado que el cierre no tocó (un ticket de otro, un archivo del ambiente local). Un archivo que ya venía modificado entra entero solo si estuvo en la propuesta, para que el sí lo cubra; si aparece recién aquí, sácalo y avísalo.
+4. Muestra el `status` otra vez, con lo stageado a la izquierda, y **commitea sin volver a preguntar**: el sí del paso 4 ya cubrió el commit en la raíz de la instancia; solo con `"ask_before_commit": true` en `workspace.config.json`, pide el sí antes. Nunca hagas push. Un mensaje convencional: `git commit -m "chore(<id>): cierre e hidratación"`. Si el pre-commit de la instancia falla, muestra su salida y no lo saltees con `--no-verify`.
 
 ## La entrega después del cierre
 

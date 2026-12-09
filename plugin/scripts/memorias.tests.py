@@ -1013,6 +1013,61 @@ def test_el_nucleo_de_cerrar_manda_una_medicion_a_una_fila_de_la_matriz_y_abre_m
     assert "Una medición también es una fila" in compuerta, "la compuerta de matriz.md no se abre con una medición: %s" % compuerta
 
 
+EJEMPLO_DEL_FINAL = "«SQL-01 → regla pasiva de la capa sql; la carga el próximo ticket»"
+FORMA_DEL_FINAL = "«qué → dónde quedó; qué cambia»"
+
+
+def linea_de_la_cabeza_de_cerrar(inicio):
+    nucleo = SKILL_CERRAR.read_text(encoding="utf-8")
+    cabeza = nucleo[:nucleo.index("\n**Con el argumento `memorias`**")]
+    linea = next((l for l in cabeza.split("\n") if inicio in l), None)
+    assert linea is not None, "la cabeza de cerrar, que leen los dos modos antes de separarse, no dice %r" % inicio
+    return " ".join(linea.split())
+
+
+def test_s1_cerrar_dice_por_donde_va_mientras_arma_la_propuesta_en_los_dos_modos():
+    linea = linea_de_la_cabeza_de_cerrar("**Di por dónde vas.**")
+    for pedazo in ("puede tardar minutos", "al empezar cada paso", "una línea", "«Reviso los enlaces del ticket…»"):
+        assert pedazo in linea, (pedazo, linea)
+
+
+def test_s1_la_propuesta_y_el_final_de_cerrar_hablan_sin_jerga():
+    linea = linea_de_la_cabeza_de_cerrar("**Sin jerga**")
+    for pedazo in ("en la propuesta y al final", "por lo que hace", "no por su nombre interno", "no «el fetch o el molde de vista»"):
+        assert pedazo in linea, (pedazo, linea)
+    final = seccion_de(SKILL_CERRAR.read_text(encoding="utf-8"), "## Qué decir al final")
+    assert "fetch" not in final, "el final de cerrar todavía le pide al agente decir «el fetch»: %s" % final
+
+
+def test_s1_cerrar_termina_con_una_linea_por_resultado_en_los_dos_modos():
+    final = " ".join(seccion_de(SKILL_CERRAR.read_text(encoding="utf-8"), "## Qué decir al final").split())
+    for pedazo in ("**Una línea por resultado**", FORMA_DEL_FINAL, EJEMPLO_DEL_FINAL, "lo graduado", "lo que se quedó en el ticket",
+                   "lo de motor", "los dos relojes", "el hash del commit", "el aviso de las memorias", "lo que le toca al usuario"):
+        assert pedazo in final, (pedazo, final)
+    modo = " ".join(seccion_de((REFERENCIAS_DE_CERRAR / "memorias.md").read_text(encoding="utf-8"), "### Qué decir al final del modo").split())
+    for pedazo in ("**una línea por resultado**", FORMA_DEL_FINAL, "lo graduado", "lo de motor", "el hash del commit"):
+        assert pedazo in modo, (pedazo, modo)
+
+
+def test_s5_antes_de_decir_que_no_hay_nada_de_motor_cerrar_repasa_la_bitacora_y_la_sesion():
+    nucleo = SKILL_CERRAR.read_text(encoding="utf-8")
+    linea = next(l for l in nucleo.split("\n") if l.startswith("**Cada aprendizaje se clasifica además como de dominio o de motor.**"))
+    for pedazo in ("Antes de decir que no hay nada de motor", "repasa la bitácora y esta sesión", "fricción con el plugin"):
+        assert pedazo in linea, (pedazo, linea)
+
+
+def test_s1_cerrar_sigue_pidiendo_el_si_antes_de_escribir_y_commitea_como_antes():
+    nucleo = SKILL_CERRAR.read_text(encoding="utf-8")
+    assert "1. **Nada se escribe antes del sí** a la propuesta del paso 4." in seccion_de(nucleo, "## Reglas duras")
+    assert "Después pide un sí explícito: sin sí, no se escribe nada." in seccion_de(nucleo, "## 4.")
+    commit = " ".join(texto_de_cerrar("## 9.").split())
+    for pedazo in ("git -c status.relativePaths=false status --short", "nunca `-A`", "git add -- ':/<ruta>' ':/<ruta>' …",
+                   "git reset -q -- ':/<ruta>'", "entra entero solo si estuvo en la propuesta", "**commitea sin volver a preguntar**",
+                   '"ask_before_commit": true', "Nunca hagas push", 'git commit -m "chore(<id>): cierre e hidratación"',
+                   "no lo saltees con `--no-verify`", 'ticket.py" --desactivar <id>'):
+        assert pedazo in commit, pedazo
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

@@ -112,4 +112,4 @@ git commit -m "chore(reglas): gradúa memorias del proyecto"
 
 ### Qué decir al final del modo
 
-La cobertura de cada fuente, lo graduado (slug, ID y destino), lo registrado como `vista` o `descartada`, lo de motor, el hash del commit y, si hubo engram, que sus candidatos pueden volver a salir.
+Como al final del cierre, **una línea por resultado**, con la forma «qué → dónde quedó; qué cambia»: lo graduado (slug, ID y destino), lo registrado como `vista` o `descartada` y lo de motor. Después, una línea cada uno: la cobertura de cada fuente, el hash del commit y, si hubo engram, que sus candidatos pueden volver a salir.
