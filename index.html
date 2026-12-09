@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>odd-ws: que tu agente no repita el mismo error</title>
-<meta name="description" content="odd-ws es un plugin para Claude Code, Codex CLI y gentle-shell (Pi) que convierte lo que le corriges al agente en chequeos que corren solos: hooks por capa, reglas que bloquean solo después de calibrarse, writers con compuerta y revisión con recibo atado al diff.">
+<meta name="description" content="odd-ws es un plugin para Claude Code, Codex CLI y gentle-shell (Pi) que convierte lo que le corriges al agente en reglas de tu repo, con chequeos que corren solos cuando el repo las hace comprobables: hooks por capa, reglas que bloquean solo después de calibrarse, writers con compuerta y revisión con recibo atado al diff.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fbf8f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#17150f" media="(prefers-color-scheme: dark)">
@@ -15,7 +15,7 @@
 <meta property="og:locale" content="es_ES">
 <meta property="og:site_name" content="odd-ws">
 <meta property="og:title" content="odd-ws: que tu agente no repita el mismo error">
-<meta property="og:description" content="Plugin para Claude Code, Codex CLI y gentle-shell: lo que le corriges al agente se vuelve un chequeo que corre solo.">
+<meta property="og:description" content="Plugin para Claude Code, Codex CLI y gentle-shell: lo que le corriges al agente se vuelve una regla de tu repo, y un chequeo que corre solo cuando el repo la hace comprobable.">
 <meta property="og:url" content="https://sebasgc0399.github.io/odd-workspace-template/">
 <meta property="og:image" content="https://raw.githubusercontent.com/sebasgc0399/odd-workspace-template/main/Doc/img/odd-ws-tarjeta.png">
 <meta property="og:image:width" content="1200">
@@ -23,7 +23,7 @@
 <meta property="og:image:alt" content="odd-ws: que tu agente no vuelva a cometer el mismo error. A la derecha, una línea de SQL marcada en rojo y el chequeo que la frena.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="odd-ws: que tu agente no repita el mismo error">
-<meta name="twitter:description" content="Plugin para Claude Code, Codex CLI y gentle-shell: lo que le corriges al agente se vuelve un chequeo que corre solo.">
+<meta name="twitter:description" content="Plugin para Claude Code, Codex CLI y gentle-shell: lo que le corriges al agente se vuelve una regla de tu repo, y un chequeo que corre solo cuando el repo la hace comprobable.">
 <meta name="twitter:image" content="https://raw.githubusercontent.com/sebasgc0399/odd-workspace-template/main/Doc/img/odd-ws-tarjeta.png">
 <style>
   @font-face {
@@ -314,7 +314,7 @@
     <div class="contenedor hero-grid">
       <div>
         <h1 id="titulo">Que tu agente no vuelva a cometer <span class="trazo">el mismo error</span></h1>
-        <p class="lema">Un plugin que convierte lo que le corriges al agente en un proyecto en chequeos que corren solos, en vez de notas que tiene que recordar.</p>
+        <p class="lema">Un plugin que convierte lo que le corriges al agente en un proyecto en reglas de tu repo, en vez de notas que tiene que recordar: un chequeo que corre solo cuando algo del repo la hace comprobable (una carpeta, un nombre, un patrón); si no, una regla que el agente lee antes de escribir.</p>
         <p class="clis">Funciona con <span class="nw">Claude Code</span> · <span class="nw">Codex CLI</span> · <span class="nw">gentle-shell (Pi)</span></p>
         <div class="bloque">
           <div class="barra"><span class="barra-etiqueta">Claude Code</span><button type="button" class="copiar" hidden></button></div>
@@ -325,7 +325,7 @@
           <a class="boton principal" href="#instalar">Instalar paso a paso</a>
           <a class="boton" href="https://github.com/sebasgc0399/odd-workspace-template">Ver en GitHub</a>
         </div>
-        <p class="version">Versión actual: <b>0.37.0</b> · <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">qué cambió en cada versión</a></p>
+        <p class="version">Versión actual: <b>0.38.0</b> · <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">qué cambió en cada versión</a></p>
       </div>
       <figure class="demo">
         <img src="https://raw.githubusercontent.com/sebasgc0399/odd-workspace-template/main/Doc/img/odd-ws-portada.gif" width="960" height="640" alt="Ejemplo del ciclo de odd-ws: el agente escribe una vista sin el filtro WHERE activo = 1, el usuario lo corrige en el ticket, /odd-ws:cerrar lo vuelve la regla SQL-01 y en el próximo ticket el chequeo la marca solo como SQL-01 CRITICAL.">
@@ -346,11 +346,11 @@
         </div>
         <div class="tarjeta lado lado-chequeo">
           <span class="etiqueta">En tu repo</span>
-          <p class="lado-titulo">es un chequeo</p>
-          <p>Cuando cierras el ticket, la corrección se vuelve un chequeo, y corre solo en el próximo, sin que nadie tenga que recordarlo.</p>
+          <p class="lado-titulo">es una regla</p>
+          <p>Cuando cierras el ticket, la corrección se vuelve una regla de tu repo. Si algo del repo la hace comprobable (una carpeta, un nombre, un patrón), es un chequeo que corre solo en el próximo, sin que nadie tenga que recordarlo; si no, el agente la lee antes de escribir.</p>
         </div>
       </div>
-      <p class="angosto">odd-ws sigue el principio <b>mecanismo antes que memoria</b>: lo que se aprende se vuelve un chequeo, no un recordatorio.</p>
+      <p class="angosto">odd-ws sigue el principio <b>mecanismo antes que memoria</b>: lo que se aprende se vuelve una regla del repo, y un chequeo cuando se puede comprobar, no un recordatorio.</p>
     </div>
   </section>
 
@@ -370,7 +370,7 @@
         <div><dt>Instancia</dt><dd>Una carpeta aparte, al lado de tus repos, con su propio git: tickets, reglas y agentes. Apunta a tus repos por su ruta.</dd></div>
         <div><dt>Ticket</dt><dd>La carpeta de una tarea, con su objetivo, sus criterios de aceptación y su alcance.</dd></div>
         <div><dt>Capa</dt><dd>Una tecnología de tu proyecto (SQL, C#, Android…) con sus reglas.</dd></div>
-        <div><dt>Regla</dt><dd>Una corrección convertida en chequeo. Avisa hasta que se calibra contra tu código; después bloquea.</dd></div>
+        <div><dt>Regla</dt><dd>Una corrección convertida en regla de tu repo: un chequeo cuando algo del repo la hace comprobable, o una regla que el agente lee antes de escribir. Un chequeo avisa hasta que se calibra contra tu código; después bloquea.</dd></div>
       </dl>
 
       <h3 class="subtitulo">Dónde va la instancia</h3>
@@ -528,7 +528,7 @@ Comando: «git push --force origin main»</code></pre>
             <li><b>Instala gentle-shell y el paquete de odd-ws.</b> El paquete no está en npm: se instala desde git, con la etiqueta de la versión actual, y necesita <code>npm</code> en el <code>PATH</code>.
               <div class="bloque">
                 <div class="barra"><span class="barra-etiqueta">gentle-shell</span><button type="button" class="copiar" hidden></button></div>
-                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.37.0</span></code></pre>
+                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.38.0</span></code></pre>
               </div>
             </li>
             <li><b>Crea o completa la instancia.</b> En una carpeta nueva, abre gentle-shell, corre <code>/skill:bootstrap</code> y dile que usas Pi: así lo declara en los hosts de la config. En una instancia que ya existe, declara Pi en <code>workspace.config.json</code> con <code class="ajusta">"hosts": ["claude-code", "pi"]</code>, o solo <code>["pi"]</code>; los agentes de <code>.pi/agents</code> los genera el doctor en el paso 4.</li>
@@ -570,7 +570,7 @@ Comando: «git push --force origin main»</code></pre>
         <tbody>
           <tr><td>gentle-ai</td><td>Cómo trabaja el agente: el flujo, la delegación y la revisión</td></tr>
           <tr><td>engram</td><td>Qué recuerda el agente entre sesiones</td></tr>
-          <tr><td>odd-ws</td><td>Qué se exige en cada proyecto, con lo aprendido convertido en chequeos</td></tr>
+          <tr><td>odd-ws</td><td>Qué se exige en cada proyecto, con lo aprendido convertido en reglas y chequeos</td></tr>
         </tbody>
       </table>
       <ul>
@@ -619,11 +619,11 @@ Comando: «git push --force origin main»</code></pre>
     <section id="novedades" aria-labelledby="titulo-novedades">
       <h2 id="titulo-novedades">Novedades</h2>
       <ul class="novedades">
+        <li><b>0.38.0</b><span>Una regla medible: antes de dejar una regla como texto que el agente lee, el cierre busca en tu repo lo que la haría comprobable y te pregunta; y la promesa dice lo que pasa: una regla de tu repo, y un chequeo cuando se puede comprobar.</span></li>
         <li><b>0.37.0</b><span>Con la máquina cargada: un commit con un recibo abierto pregunta en vez de pasar callado, los hooks deciden con su propio plazo en los tres CLI y, después de compactar, el resumen del ticket ya no llega cortado.</span></li>
         <li><b>0.36.0</b><span>Writers y revisión sin trabas: un writer frenado por un chequeo que no puede arreglar sabe qué hacer, la revisión rápida se ofrece cuando corresponde, y un fast-forward ya no ensucia el recibo.</span></li>
         <li><b>0.35.0</b><span>odd-ws dice lo que hace: el primer toque nombra las reglas que carga y los chequeos de la capa, la calibración ya no anuncia un bloqueo que el hook no va a hacer, y se corrigió una docena de textos que llevaban a error.</span></li>
         <li><b>0.34.0</b><span>La calibración deja fuera lo generado que ignora un <code>.gitignore</code>; el legado aceptado aguanta mejor un <code>--guardar</code> en paralelo y ya no se pierde por un renombre de mayúsculas; el texto de un paquete llega como cita y con aviso si trae órdenes, y el writer cuenta una prueba nueva solo si la vio fallar.</span></li>
-        <li><b>0.33.0</b><span>La presentación: el README empieza por la corrección que se vuelve chequeo y por la calibración, el porqué tiene su propio documento, y una falla de git ya no borra el legado que aceptaste.</span></li>
       </ul>
       <p><a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">Todas las versiones, en el CHANGELOG</a>.</p>
     </section>
@@ -671,7 +671,7 @@ Comando: «git push --force origin main»</code></pre>
 
 <footer class="pie">
   <div class="contenedor">
-    <p>odd-ws 0.37.0 · <a href="https://github.com/sebasgc0399/odd-workspace-template">github.com/sebasgc0399/odd-workspace-template</a> · Licencia MIT</p>
+    <p>odd-ws 0.38.0 · <a href="https://github.com/sebasgc0399/odd-workspace-template">github.com/sebasgc0399/odd-workspace-template</a> · Licencia MIT</p>
     <p>Íconos de <a href="https://lucide.dev">Lucide</a>, con licencia ISC (<a href="assets/icons.txt">cuáles y su licencia</a>). Fuentes Shantell Sans y Red Hat Mono, con licencia OFL (<a href="assets/fonts/OFL-shantell-sans.txt">Shantell Sans</a>, <a href="assets/fonts/OFL-red-hat-mono.txt">Red Hat Mono</a>).</p>
   </div>
 </footer>
