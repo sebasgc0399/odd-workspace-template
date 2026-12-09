@@ -3,7 +3,7 @@
 [![Pruebas](https://github.com/sebasgc0399/odd-workspace-template/actions/workflows/pruebas.yml/badge.svg?branch=main)](https://github.com/sebasgc0399/odd-workspace-template/actions/workflows/pruebas.yml)
 [![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-blue.svg)](LICENSE)
 
-**Que tu agente no vuelva a cometer el mismo error.** `odd-ws` es un plugin que convierte lo que le corriges al agente en un proyecto en chequeos que corren solos, en vez de notas que tiene que recordar.
+**Que tu agente no vuelva a cometer el mismo error.** `odd-ws` es un plugin que convierte lo que le corriges al agente en un proyecto en reglas de tu repo, en vez de notas que tiene que recordar: un chequeo que corre solo cuando algo del repo la hace comprobable (una carpeta, un nombre, un patrón); si no, una regla que el agente lee antes de escribir.
 
 **Funciona con** Claude Code · Codex CLI · gentle-shell (Pi)
 
@@ -11,9 +11,9 @@
 
 [Inicio rápido](#inicio-rápido) · [Instalación](#instalación) · [Guía de uso](Doc/uso.md) · [Página del proyecto](https://sebasgc0399.github.io/odd-workspace-template/) · [La instalación en video](https://youtu.be/-92eWjnwjtw)
 
-## La corrección se vuelve chequeo
+## La corrección se vuelve regla
 
-Le corriges algo al agente y, en la sesión siguiente, lo repite, porque la corrección quedó en el chat. `odd-ws` sigue el principio *Mecanismo > Memoria*. Cuando cierras el ticket, esa corrección se vuelve un chequeo en tu repo, y corre solo en el próximo.
+Le corriges algo al agente y, en la sesión siguiente, lo repite, porque la corrección quedó en el chat. `odd-ws` sigue el principio *Mecanismo > Memoria*. Cuando cierras el ticket, esa corrección se vuelve una regla de tu repo. Si algo del repo la hace comprobable, como una carpeta (`vistas/`), un nombre o un patrón, `/odd-ws:cerrar` te lo pregunta y, con tu sí, la regla es un chequeo que corre solo en el próximo ticket. Si no, es una regla que el agente lee antes de escribir.
 
 ```mermaid
 flowchart LR
@@ -36,7 +36,7 @@ Cuatro palabras que vas a ver en todo el proyecto:
 | Instancia | Una carpeta aparte, al lado de tus repos, con su propio git: tickets, reglas y agentes. Apunta a tus repos por su ruta |
 | Ticket | La carpeta de una tarea, con su objetivo, sus criterios de aceptación y su alcance |
 | Capa | Una tecnología de tu proyecto (SQL, C#, Android…) con sus reglas |
-| Regla | Una corrección convertida en chequeo. Avisa hasta que se calibra contra tu código; después bloquea |
+| Regla | Una corrección convertida en regla de tu repo: un chequeo cuando algo del repo la hace comprobable, o una regla que el agente lee antes de escribir. Un chequeo avisa hasta que se calibra contra tu código; después bloquea |
 
 ## La calibración decide qué bloquea
 
@@ -184,7 +184,7 @@ Cuándo usar cada una y quién la dispara está en la [guía de uso](Doc/uso.md#
 |---|---|
 | gentle-ai | Cómo trabaja el agente: el flujo, la delegación y la revisión |
 | engram | Qué recuerda el agente entre sesiones |
-| odd-ws | Qué se exige en cada proyecto, con lo aprendido convertido en chequeos |
+| odd-ws | Qué se exige en cada proyecto, con lo aprendido convertido en reglas y chequeos |
 
 - **Con engram,** `/odd-ws:cerrar memorias` suma las memorias del proyecto a la propuesta y te muestra cuáles vale la pena convertir en reglas.
 - **Con gentle-ai,** en el perfil completo el doctor te propone apagar su revisión nativa (`rdd`) solo en el clon de la instancia, porque ahí la instancia trae revisores propios que leen el repo y las reglas de cada capa. Lo aplica con tu sí (`--arreglar rdd`), nunca solo, y tus otros proyectos siguen con la revisión de gentle-ai. Ese apagado no alcanza a tus repos de código: el doctor lee el RDD de cada uno (`rdd-<repo>`) y te avisa si sigue encendido, sin tocarlo.
