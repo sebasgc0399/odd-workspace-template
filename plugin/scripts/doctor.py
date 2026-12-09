@@ -145,7 +145,16 @@ AYUDA_CARGA_ENTERA = ("Cada sesión carga entero el CLAUDE.md raíz y el del tic
                       "docs que indexa; de un ticket, la bitácora vieja a un archivo aparte de su carpeta; de una skill, lo largo a su "
                       "references/. Por ahora el tope no se configura.")
 GITATTRIBUTES = ".gitattributes"
+LINEA_LF = "* text=auto eol=lf"
 LINEA_EOL = f"{HOOKS_PATH}/* text eol=lf"
+SONDA_LF = "odd-ws-sonda-lf"
+BOM = plantillas_instancia.BOM
+CARPETA_ATL = convencion.CARPETA_ATL
+RENORMALIZAR = ("Si git status muestra como modificados archivos que no tocaste, corre git add --renormalize . y commitea: así queda "
+                "en LF lo que ya estaba versionado.")
+AYUDA_REMOTO = ("Súbela a un remoto privado que tu organización permita para este contenido (git remote add origin <url> y git push -u "
+                "origin <rama>), o guarda una copia con git bundle create instancia.bundle --all. Los dos caminos están en "
+                "Doc/mudanza.md, en el repo del plugin.")
 AYUDA_PLUGIN = (f'Agrega "enabledPlugins": {{"{CLAVE_PLUGIN}": true}} a {SETTINGS} de la instancia (es tu archivo: el doctor no lo toca) '
                 "y reinicia Claude Code.")
 AYUDA_HOOKS_HOST = ("Cada hook lleva el --host de su archivo (los de hooks.json pueden no llevarlo: es claude-code). Corrige el "
@@ -313,11 +322,12 @@ def declara_claude_code(raiz):
     return declarados is not None and CLAUDE_CODE in declarados
 
 
-def chequear_instancia(ctx):
+def chequear_instancia(ctx, hay_gentle=False):
     raiz = raiz_de_instancia(ctx)
     if raiz is None:
         return []
-    resultados = [chequear_config(raiz), chequear_hooks_de_instancia(ctx, raiz), chequear_eol(ctx, raiz)]
+    resultados = [chequear_config(raiz), chequear_hooks_de_instancia(ctx, raiz), chequear_eol(ctx, raiz, hay_gentle),
+                  chequear_remoto(ctx, raiz)]
     if declara_claude_code(raiz):
         resultados.append(chequear_plugin_habilitado(raiz))
     return resultados + [chequear_cobertura(ctx, raiz)]
@@ -558,7 +568,7 @@ def chequear_hooks_de_instancia(ctx, raiz):
     return resultado(id, FALTA, f"{detalle}, y además falta {PRE_COMMIT}", arreglo, AYUDA_PRE_COMMIT)
 
 
-def chequear_eol(ctx, raiz):
+def chequear_eol(ctx, raiz, hay_gentle=False):
     id = "instancia-eol"
     repo = raiz_del_repo_de(ctx, raiz)
     if repo is None:
@@ -567,19 +577,67 @@ def chequear_eol(ctx, raiz):
         return resultado(id, NO_APLICA, f"la instancia está dentro del repo {repo} y no es la raíz de uno: el doctor no toca su {GITATTRIBUTES}")
     if not (raiz / PRE_COMMIT).is_file():
         return resultado(id, NO_APLICA, f"no hay {PRE_COMMIT}")
-    codigo, salida = ctx.ejecutar(["git", "-C", str(raiz), "check-attr", "eol", "--", PRE_COMMIT])
-    if codigo == 0 and primera_linea(salida).endswith(": eol: lf"):
-        return resultado(id, OK, f"{PRE_COMMIT} queda en LF aunque Git convierta los saltos de línea")
+    codigo, salida = ctx.ejecutar(["git", "-C", str(raiz), "check-attr", "eol", "--", PRE_COMMIT, SONDA_LF])
+    en_lf = {linea.strip() for linea in salida.splitlines()} if codigo == 0 else set()
+    al_principio = [] if f"{SONDA_LF}: eol: lf" in en_lf else [LINEA_LF]
+    al_final = [] if f"{PRE_COMMIT}: eol: lf" in en_lf else [LINEA_EOL]
+    ignora_atl = not hay_gentle or ctx.ejecutar(["git", "-C", str(raiz), "check-ignore", "-q", CARPETA_ATL])[0] == 0
+    problemas = []
+    if al_principio:
+        problemas.append(f"la instancia no queda en LF (falta {LINEA_LF} en {GITATTRIBUTES}): con core.autocrlf, cada commit avisa "
+                         "que Git va a reemplazar LF por CRLF")
+    if al_final:
+        problemas.append(f"{PRE_COMMIT} no tiene eol=lf en {GITATTRIBUTES}: si Git convierte los saltos de línea (core.autocrlf), "
+                         "el hook queda en CRLF y sh falla")
+    if not ignora_atl:
+        problemas.append(f"{convencion.GITIGNORE} no ignora {CARPETA_ATL}: gentle-ai guarda ahí su registro de skills, que queda sin "
+                         "versionar en cada sesión")
+    if not problemas:
+        atl = f", y {convencion.GITIGNORE} ignora {CARPETA_ATL}, el registro de skills de gentle-ai" if hay_gentle else ""
+        return resultado(id, OK, f"la instancia y {PRE_COMMIT} quedan en LF aunque Git convierta los saltos de línea{atl}")
 
     def arreglo():
-        ruta = raiz / GITATTRIBUTES
-        previo = ruta.read_bytes() if ruta.is_file() else b""
-        separador = b"\n" if previo and not previo.endswith(b"\n") else b""
-        ruta.write_bytes(previo + separador + (LINEA_EOL + "\n").encode("utf-8"))
-        return f"{GITATTRIBUTES} (+ {LINEA_EOL})"
+        escritos = []
+        if al_principio or al_final:
+            sumar_lineas(raiz / GITATTRIBUTES, al_principio, al_final)
+            escritos.append(f"{GITATTRIBUTES} (+ {', + '.join(al_principio + al_final)})")
+        if not ignora_atl:
+            sumar_lineas(raiz / convencion.GITIGNORE, [], [CARPETA_ATL])
+            escritos.append(f"{convencion.GITIGNORE} (+ {CARPETA_ATL})")
+        return ", ".join(escritos) + (f"\n{RENORMALIZAR}" if al_principio else "")
 
-    return resultado(id, AVISO, f"{PRE_COMMIT} no tiene eol=lf en {GITATTRIBUTES}: si Git convierte los saltos de línea "
-                                "(core.autocrlf), el hook queda en CRLF y sh falla", arreglo=arreglo)
+    return resultado(id, AVISO, "; ".join(problemas), arreglo=arreglo)
+
+
+def sumar_lineas(ruta, al_principio, al_final):
+    previo = ruta.read_bytes() if ruta.is_file() else b""
+    bom = BOM if previo.startswith(BOM) else b""
+    cuerpo = previo[len(bom):]
+    separador = b"\n" if al_final and cuerpo and not cuerpo.endswith(b"\n") else b""
+    ruta.write_bytes(bom + "".join(linea + "\n" for linea in al_principio).encode("utf-8") + cuerpo + separador
+                     + "".join(linea + "\n" for linea in al_final).encode("utf-8"))
+
+
+def hay_tickets(raiz):
+    carpeta = raiz / convencion.TICKETS
+    plantilla = raiz / convencion.TICKET_PLANTILLA_DIR
+    return any(ruta.parent != carpeta and plantilla not in ruta.parents for ruta in carpeta.rglob(convencion.INDICE))
+
+
+def chequear_remoto(ctx, raiz):
+    id = "instancia-remoto"
+    if raiz_del_repo_de(ctx, raiz) is None:
+        return resultado(id, NO_APLICA, "la raíz de la instancia no está en un repo git")
+    codigo, salida = ctx.ejecutar(["git", "-C", str(raiz), "remote"])
+    if codigo != 0:
+        return resultado(id, NO_APLICA, f"git remote falló: {primera_linea(salida)[:80] or '(sin salida)'}")
+    remotos = [linea.strip() for linea in salida.splitlines() if linea.strip()]
+    if remotos:
+        return resultado(id, OK, f"{'remoto' if len(remotos) == 1 else 'remotos'}: {', '.join(remotos)}")
+    if not hay_tickets(raiz):
+        return resultado(id, OK, "sin remoto, pero todavía no hay tickets que respaldar")
+    return resultado(id, AVISO, "la instancia no tiene remoto: sus tickets, la matriz y la evidencia viven solo en este disco", None,
+                     AYUDA_REMOTO)
 
 
 def chequear_plugin_habilitado(raiz):
@@ -1102,7 +1160,7 @@ def diagnosticar(ctx):
         chequear_repo_hooks(ctx, raiz),
         chequear_lista_negra(ctx, raiz),
         chequear_plugin_root(ctx),
-        *chequear_instancia(ctx),
+        *chequear_instancia(ctx, hay_gentle),
         *chequear_hooks_apagados(ctx),
         *chequear_perfil(ctx),
         *chequear_hooks_de_repos(ctx),

@@ -884,7 +884,10 @@ def test_sin_capa_de_la_config_saca_sus_extensiones_del_aviso_y_salen_con_su_not
         r = w.analizar(repos=[w.web])
         assert r["sin_capa"]["archivos"] == ["res/icono.PNG", "res/logo.png", "scripts/x.mjs"], r["sin_capa"]
         assert r["sin_capa"]["aviso"] == aviso_de_cobertura("extensiones sin capa en el cambio: .mjs (1)", {".mjs": 1}, [".png"]), r["sin_capa"]
-        assert r["sin_capa"]["aviso"]["ayuda"].endswith('"sin_capa": [".png", ".mjs"]'), r["sin_capa"]["aviso"]["ayuda"]
+        ayuda = r["sin_capa"]["aviso"]["ayuda"]
+        assert ayuda.endswith('súmalos a la lista "sin_capa" que ya tienes en workspace.config.json, sin las extensiones que sí son código: '
+                              '".mjs"'), ayuda
+        assert ".png" not in ayuda.split("Si van sin capa a propósito")[1], ayuda
 
 
 def test_sin_capa_invalido_en_la_config_sale_con_dos_sin_triar():

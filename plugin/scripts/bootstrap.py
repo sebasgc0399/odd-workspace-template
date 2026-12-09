@@ -30,6 +30,7 @@ COMANDO_DEL_DOCTOR = "doctor --arreglar"
 ARREGLO_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
 CLAVES_BASE = ("spec_version",)
 LINEAS_DE_GITIGNORE = (config_loader.NOMBRE_LOCAL, convencion.ESTADO + "/")
+LINEAS_SOLO_AL_CREAR_GITIGNORE = (convencion.CARPETA_ATL,)
 CARACTERES_INVALIDOS = frozenset('<>:"|?*')
 SUFIJOS_DE_PUERTO = "123456789¹²³"
 RESERVADOS = frozenset(
@@ -264,7 +265,7 @@ def _generar_config(spec):
     return [
         (config_loader.NOMBRE, serializar(_config_con_plantillas(spec["config"]))),
         (config_loader.NOMBRE_LOCAL, serializar({**spec.get("local", {}), "plugin_root": str(RAIZ_DEL_PLUGIN)})),
-        (convencion.GITIGNORE, "".join(linea + "\n" for linea in LINEAS_DE_GITIGNORE)),
+        (convencion.GITIGNORE, "".join(linea + "\n" for linea in LINEAS_DE_GITIGNORE + LINEAS_SOLO_AL_CREAR_GITIGNORE)),
     ]
 
 
@@ -919,7 +920,7 @@ def informe(plan, resultados, raiz, ensayo, con_resumen=True, aviso_de_permisos=
             lineas.append(f"al commitear, márcalo ejecutable: git add --chmod=+x {ruta}")
         if existe and ruta == convencion.GITIGNORE:
             destino = Path(raiz) / ruta
-            pedidas = _pedidas(contenidos[ruta])
+            pedidas = [linea for linea in _pedidas(contenidos[ruta]) if linea not in LINEAS_SOLO_AL_CREAR_GITIGNORE]
             try:
                 faltan = _lineas_que_faltan(pedidas, destino)
             except OSError as error:

@@ -48,6 +48,8 @@ AYUDA_COBERTURA = f"{CAUSA_COBERTURA} {SUMAR_A_UNA_CAPA}"
 AYUDA_COBERTURA_CONTROLES = f"{CAUSA_COBERTURA_CONTROLES} {SUMAR_A_UNA_CAPA}"
 RECONOCER_SIN_CAPA = (f"Si van sin capa a propósito (imágenes, recursos, archivos de build), reconócelos una vez en {NOMBRE} con esta "
                       "línea, sin las extensiones que sí son código:")
+SUMAR_A_SIN_CAPA = (f'Si van sin capa a propósito (imágenes, recursos, archivos de build), súmalos a la lista "{CLAVE_SIN_CAPA}" que ya '
+                    f"tienes en {NOMBRE}, sin las extensiones que sí son código:")
 SETTINGS_DE_UN_REPO = (".claude/settings.json", ".claude/settings.local.json")
 ID_HOOKS_DE_REPOS = "hooks-de-repos"
 AYUDA_HOOKS_DE_REPOS = ("Esos hooks corren solo si la sesión arranca en el repo: una sesión abierta en la instancia no los corre. Si los "
@@ -649,11 +651,15 @@ def lista_de_extensiones(cuenta):
 
 
 def ayuda_de_cobertura(cuenta, sin_capa=(), controles=False):
-    nuevas = [clave for clave, _ in _ordenadas(cuenta) if clave.startswith(".")]
+    listadas = {extension.lower() for extension in sin_capa}
+    nuevas = [clave for clave, _ in _ordenadas(cuenta) if clave.startswith(".") and clave not in listadas]
     if not nuevas:
         return AYUDA_COBERTURA_CONTROLES if controles else AYUDA_COBERTURA
-    linea = f'"{CLAVE_SIN_CAPA}": ' + json.dumps(list(sin_capa) + nuevas, ensure_ascii=False)
-    return f"{CAUSA_COBERTURA_CONTROLES if controles else CAUSA_COBERTURA} {SUMAR}. {RECONOCER_SIN_CAPA} {linea}"
+    if sin_capa:
+        propuesta = f"{SUMAR_A_SIN_CAPA} " + json.dumps(nuevas, ensure_ascii=False)[1:-1]
+    else:
+        propuesta = f'{RECONOCER_SIN_CAPA} "{CLAVE_SIN_CAPA}": ' + json.dumps(nuevas, ensure_ascii=False)
+    return f"{CAUSA_COBERTURA_CONTROLES if controles else CAUSA_COBERTURA} {SUMAR}. {propuesta}"
 
 
 def cobertura_de_los_repos(config, versionados, controles=False, sin_capa=()):

@@ -1447,7 +1447,7 @@ def test_leer_version():
     assert d().leer_version("sin numeros") is None
 
 
-NUEVOS = ("config", "instancia-hooks", "instancia-eol", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos", "hooks-fallas",
+NUEVOS = ("config", "instancia-hooks", "instancia-eol", "instancia-remoto", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos", "hooks-fallas",
           "plantillas", "desviaciones", "carga-entera")
 CLAVE_PLUGIN = "odd-ws@odd-workspace-template"
 ANTES_EN_INSTANCIA = ["repo-hooks", "lista-negra", "plugin-root", "writer-sql", "writer-sin-capa", "paquetes", "scriptdom", "linea-base", "agentes-skills",
@@ -1504,7 +1504,7 @@ def test_los_items_de_antes_conservan_su_orden_y_los_nuevos_van_tras_plugin_root
 PLANTILLA, MAQUINA, INSTANCIA = ENCABEZADOS = ("La plantilla (solo en un clon de odd-workspace-template):", "Tu máquina:", "Esta instancia:")
 RESUMEN = re.compile(r"\d+ FALTA, \d+ AVISO")
 DE_LA_MAQUINA = ["plugin-root", "python", "git-credenciales", "claude", "marketplace", "gentle-ai", "rdd", "telemetria", "engram", "jq"]
-DE_LA_INSTANCIA = ["config", "instancia-hooks", "instancia-eol", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos", "hooks-fallas",
+DE_LA_INSTANCIA = ["config", "instancia-hooks", "instancia-eol", "instancia-remoto", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos", "hooks-fallas",
                    "plantillas", "desviaciones", "carga-entera", "writer-sql", "writer-sin-capa",
                    "paquetes", "scriptdom", "linea-base", "agentes-skills", "agentes-hooks"]
 
@@ -2439,7 +2439,9 @@ def test_capas_cobertura_con_sin_capa_pasa_sus_extensiones_a_las_esperadas_y_el_
         con_sin_capa(raiz, [".png"])
         r = por_id(ctx)["capas-cobertura"]
         assert (r.estado, r.detalle) == ("AVISO", "extensiones versionadas sin capa: .xml (1)"), r
-        assert r.ayuda.endswith('"sin_capa": [".png", ".xml"]'), r.ayuda
+        assert r.ayuda.endswith('súmalos a la lista "sin_capa" que ya tienes en workspace.config.json, sin las extensiones que sí son '
+                                'código: ".xml"'), r.ayuda
+        assert ".png" not in r.ayuda.split("Si van sin capa a propósito")[1], r.ayuda
 
 
 def test_sin_capa_invalido_es_falta_en_config_y_capas_cobertura_no_aplica():
@@ -2527,37 +2529,152 @@ def test_instancia_eol_no_aplica_sin_pre_commit():
         assert r.estado == "NO APLICA" and ".githooks/pre-commit" in r.detalle and r.arreglo is None, r
 
 
-def test_instancia_eol_con_la_linea_del_bootstrap_es_ok():
+SIN_GENTLE = {("gentle-ai",): None}
+LINEAS_LF = b"* text=auto eol=lf\n.githooks/* text eol=lf\n"
+
+
+def avisos_de_crlf(raiz):
+    r = subprocess.run(["git", "-c", "core.autocrlf=true", "add", "-A"], cwd=raiz, env=entorno_sin_git(), capture_output=True)
+    assert r.returncode == 0, r.stderr
+    return [linea for linea in r.stderr.decode("utf-8", "replace").splitlines() if "CRLF" in linea]
+
+
+def test_instancia_eol_con_las_lineas_del_bootstrap_es_ok():
     with Escenario() as e:
         raiz = instancia_git(e, hooks=".githooks")
-        (raiz / ".gitattributes").write_bytes(b".githooks/* text eol=lf\n")
-        r = por_id(Falso(e.base, cwd=raiz, git_real=True))["instancia-eol"]
+        (raiz / ".gitattributes").write_bytes(LINEAS_LF)
+        r = por_id(Falso(e.base, cwd=raiz, git_real=True, respuestas=SIN_GENTLE))["instancia-eol"]
         assert r.estado == "OK" and r.arreglo is None and r.comando is None, r
+        assert r.detalle == "la instancia y .githooks/pre-commit quedan en LF aunque Git convierta los saltos de línea", r.detalle
+
+
+def test_instancia_eol_con_solo_la_linea_del_hook_es_aviso_y_el_arreglo_deja_toda_la_instancia_en_lf():
+    with Escenario() as e:
+        raiz = instancia_git(e, hooks=".githooks")
+        poner(raiz, "CLAUDE.md", "# Instancia\n")
+        (raiz / ".gitattributes").write_bytes(b".githooks/* text eol=lf\n")
+        assert avisos_de_crlf(raiz), "sin la regla de toda la instancia, git avisa LF por CRLF"
+        git_en(raiz, "reset", "-q")
+        ctx = Falso(e.base, cwd=raiz, git_real=True, respuestas=SIN_GENTLE)
+        r = por_id(ctx)["instancia-eol"]
+        assert (r.estado, r.comando) == ("AVISO", None) and r.arreglo is not None, r
+        assert r.detalle == ("la instancia no queda en LF (falta * text=auto eol=lf en .gitattributes): con core.autocrlf, cada commit "
+                             "avisa que Git va a reemplazar LF por CRLF"), r.detalle
+        codigo, salida = correr(["--arreglar", "instancia-eol"], ctx)
+        assert codigo == 0 and "instancia-eol: OK" in salida, salida
+        assert "escribiendo: .gitattributes (+ * text=auto eol=lf)\n" in salida, salida
+        assert "corre git add --renormalize . y commitea" in salida, salida
+        assert (raiz / ".gitattributes").read_bytes() == LINEAS_LF
+        assert not (raiz / ".gitignore").exists(), "sin gentle-ai no toca el .gitignore"
+        assert avisos_de_crlf(raiz) == []
+        check = subprocess.run(["git", "check-attr", "text", "eol", "--", ".githooks/pre-commit"], cwd=raiz, env=entorno_sin_git(),
+                               capture_output=True)
+        assert check.stdout.decode("utf-8").splitlines() == [".githooks/pre-commit: text: set", ".githooks/pre-commit: eol: lf"], check
 
 
 def test_instancia_eol_reconoce_una_regla_mas_amplia_que_ya_deja_el_hook_en_lf():
     with Escenario() as e:
         raiz = instancia_git(e, hooks=".githooks")
         (raiz / ".gitattributes").write_bytes(b"* text=auto eol=lf\n")
-        r = por_id(Falso(e.base, cwd=raiz, git_real=True))["instancia-eol"]
+        r = por_id(Falso(e.base, cwd=raiz, git_real=True, respuestas=SIN_GENTLE))["instancia-eol"]
         assert r.estado == "OK", r
 
 
 def test_instancia_eol_sin_la_regla_es_aviso_y_arreglar_la_agrega_sin_tocar_lo_demas():
-    for previo in (None, b"*.png binary", b"*.png binary\r\n"):
+    bom = b"\xef\xbb\xbf"
+    for previo in (None, b"*.png binary", b"*.png binary\r\n", bom + b"*.png binary\n"):
         with Escenario() as e:
             raiz = instancia_git(e, hooks=".githooks")
             if previo is not None:
                 (raiz / ".gitattributes").write_bytes(previo)
-            ctx = Falso(e.base, cwd=raiz, git_real=True)
+            ctx = Falso(e.base, cwd=raiz, git_real=True, respuestas=SIN_GENTLE)
             r = por_id(ctx)["instancia-eol"]
             assert r.estado == "AVISO" and "CRLF" in r.detalle and r.arreglo is not None and r.comando is None, (previo, r)
+            assert ".githooks/pre-commit no tiene eol=lf" in r.detalle and "la instancia no queda en LF" in r.detalle, (previo, r)
             codigo, salida = correr(["--arreglar", "instancia-eol"], ctx)
             assert codigo == 0 and "instancia-eol: OK" in salida, (previo, salida)
+            assert "escribiendo: .gitattributes (+ * text=auto eol=lf, + .githooks/* text eol=lf)\n" in salida, (previo, salida)
+            sin_bom = (previo or b"").removeprefix(bom)
+            if sin_bom and not sin_bom.endswith(b"\n"):
+                sin_bom += b"\n"
+            esperado = (bom if (previo or b"").startswith(bom) else b"") + b"* text=auto eol=lf\n" + sin_bom + b".githooks/* text eol=lf\n"
+            assert (raiz / ".gitattributes").read_bytes() == esperado, previo
+
+
+def test_instancia_eol_con_gentle_ai_pide_ignorar_atl_y_el_arreglo_lo_suma_al_gitignore():
+    for previo in (None, b"workspace.local.json\n.claude/estado/", b"workspace.local.json\r\n"):
+        with Escenario() as e:
+            raiz = instancia_git(e, hooks=".githooks")
+            (raiz / ".gitattributes").write_bytes(LINEAS_LF)
+            if previo is not None:
+                (raiz / ".gitignore").write_bytes(previo)
+            ctx = Falso(e.base, cwd=raiz, git_real=True)
+            r = por_id(ctx)["instancia-eol"]
+            assert (r.estado, r.comando) == ("AVISO", None) and r.arreglo is not None, (previo, r)
+            assert r.detalle == (".gitignore no ignora .atl/: gentle-ai guarda ahí su registro de skills, que queda sin versionar en cada "
+                                 "sesión"), r.detalle
+            codigo, salida = correr(["--arreglar", "instancia-eol"], ctx)
+            assert codigo == 0 and "escribiendo: .gitignore (+ .atl/)\n" in salida and "renormalize" not in salida, (previo, salida)
+            r = por_id(ctx)["instancia-eol"]
+            assert r.estado == "OK" and r.detalle.endswith(", y .gitignore ignora .atl/, el registro de skills de gentle-ai"), r
             esperado = previo or b""
             if esperado and not esperado.endswith(b"\n"):
                 esperado += b"\n"
-            assert (raiz / ".gitattributes").read_bytes() == esperado + b".githooks/* text eol=lf\n", previo
+            assert (raiz / ".gitignore").read_bytes() == esperado + b".atl/\n", previo
+            assert (raiz / ".gitattributes").read_bytes() == LINEAS_LF, "con la instancia en LF no toca el .gitattributes"
+
+
+def test_instancia_eol_con_gentle_ai_acepta_atl_ya_ignorado_y_sin_gentle_no_lo_mira():
+    with Escenario() as e:
+        raiz = instancia_git(e, hooks=".githooks")
+        (raiz / ".gitattributes").write_bytes(LINEAS_LF)
+        (raiz / ".gitignore").write_bytes(b".atl\n")
+        assert por_id(Falso(e.base, cwd=raiz, git_real=True))["instancia-eol"].estado == "OK"
+        (raiz / ".gitignore").unlink()
+        r = por_id(Falso(e.base, cwd=raiz, git_real=True, respuestas=SIN_GENTLE))["instancia-eol"]
+        assert r.estado == "OK" and ".atl" not in r.detalle, r
+
+
+def poner_ticket(raiz, relativa="tickets/T-1-algo"):
+    return poner(raiz, relativa + "/CLAUDE.md", "# T-1\n")
+
+
+def test_instancia_remoto_sin_remoto_y_sin_tickets_es_ok():
+    with Escenario() as e:
+        raiz = instancia_git(e, hooks=".githooks")
+        poner(raiz, "tickets/_plantilla/CLAUDE.md", "# Plantilla\n")
+        r = por_id(Falso(e.base, cwd=raiz, git_real=True))["instancia-remoto"]
+        assert (r.estado, r.detalle, r.comando, r.arreglo) == ("OK", "sin remoto, pero todavía no hay tickets que respaldar", None, None), r
+
+
+def test_instancia_remoto_sin_remoto_y_con_un_ticket_es_aviso_sin_arreglo():
+    for relativa in ("tickets/T-1-algo", "tickets/Publicados/1.0/T-1-algo"):
+        with Escenario() as e:
+            raiz = instancia_git(e, hooks=".githooks")
+            poner_ticket(raiz, relativa)
+            ctx = Falso(e.base, cwd=raiz, git_real=True)
+            r = por_id(ctx)["instancia-remoto"]
+            assert (r.estado, r.comando, r.arreglo) == ("AVISO", None, None), (relativa, r)
+            assert r.detalle == "la instancia no tiene remoto: sus tickets, la matriz y la evidencia viven solo en este disco", r.detalle
+            assert r.ayuda == d().AYUDA_REMOTO and "privado" in r.ayuda and "Doc/mudanza.md" in r.ayuda, r.ayuda
+            codigo, salida = correr(["--arreglar", "instancia-remoto"], ctx)
+            assert codigo == 2 and "no tiene arreglo automático" in salida, salida
+
+
+def test_instancia_remoto_con_remoto_es_ok_y_fuera_de_un_repo_no_aplica():
+    with Escenario() as e:
+        raiz = instancia_git(e, hooks=".githooks")
+        poner_ticket(raiz)
+        git_en(raiz, "remote", "add", "origin", "https://example.com/instancia.git")
+        r = por_id(Falso(e.base, cwd=raiz, git_real=True))["instancia-remoto"]
+        assert (r.estado, r.detalle) == ("OK", "remoto: origin"), r
+        git_en(raiz, "remote", "add", "respaldo", str(e.base / "respaldo.git"))
+        assert por_id(Falso(e.base, cwd=raiz, git_real=True))["instancia-remoto"].detalle == "remotos: origin, respaldo"
+    with Escenario() as e:
+        raiz = e.instancia()
+        poner_ticket(raiz)
+        r = por_id(Falso(e.base, cwd=raiz, git_real=True))["instancia-remoto"]
+        assert r.estado == "NO APLICA" and "repo git" in r.detalle, r
 
 
 def test_instancia_hooks_apuntando_bien_pero_sin_pre_commit_es_falta_sin_arreglo():

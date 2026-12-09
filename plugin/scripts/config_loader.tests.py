@@ -513,6 +513,20 @@ def test_sin_capa_invalido_es_rota_y_cargar_no_lo_mira():
     assert m().sin_capa_de({"sin_capa": []}) == []
 
 
+def test_con_sin_capa_el_como_propone_solo_las_extensiones_que_faltan_en_la_lista():
+    ayuda = m().ayuda_de_cobertura({".html": 3, ".css": 2, ".rules": 1}, [".png"])
+    propuesta = ayuda.split(m().SUMAR + ". ", 1)[1]
+    assert propuesta == ('Si van sin capa a propósito (imágenes, recursos, archivos de build), súmalos a la lista "sin_capa" que ya tienes '
+                         'en workspace.config.json, sin las extensiones que sí son código: ".html", ".css", ".rules"'), propuesta
+    assert ".png" not in ayuda, ayuda
+    assert m().ayuda_de_cobertura({".png": 2, ".mjs": 1}, [".PNG"]).endswith('sí son código: ".mjs"')
+    assert m().ayuda_de_cobertura({".png": 2}, [".png"]) == m().AYUDA_COBERTURA
+    assert m().ayuda_de_cobertura({".png": 2}, [".png"], controles=True) == m().AYUDA_COBERTURA_CONTROLES
+    sin_lista = m().ayuda_de_cobertura({".html": 3, ".css": 2})
+    assert sin_lista.endswith('reconócelos una vez en workspace.config.json con esta línea, sin las extensiones que sí son código: '
+                              '"sin_capa": [".html", ".css"]'), sin_lista
+
+
 def test_plantillas_es_la_version_anotada_y_un_valor_invalido_es_rota_sin_que_cargar_lo_mire():
     assert m().plantillas_de({}) is None
     for valor in ("0.14.0", "1.2.3", "0.14.0-rc.1"):
@@ -548,7 +562,7 @@ def test_el_como_de_la_cobertura_trae_la_linea_de_sin_capa_con_todas_las_extensi
         assert cobertura.ayuda.endswith(' "sin_capa": ' + json.dumps(todas)), cobertura.ayuda
         assert "sin capa a propósito" in cobertura.ayuda and "sin las extensiones que sí son código" in cobertura.ayuda, cobertura.ayuda
         previas = m().cobertura_de_los_repos(cargada, lambda ruta: versionados, sin_capa=[".gradle", ".PNG"])
-        assert previas.ayuda.endswith(' "sin_capa": ' + json.dumps([".gradle", ".PNG"] + todas[:-1])), previas.ayuda
+        assert previas.ayuda.endswith(" " + m().SUMAR_A_SIN_CAPA + " " + json.dumps(todas[:-1])[1:-1]), previas.ayuda
         controles = m().cobertura_de_los_repos(cargada, lambda ruta: versionados, controles=True)
         assert controles.ayuda.startswith(m().AYUDA_COBERTURA_CONTROLES.split("; si no,")[0] + ". "), controles.ayuda
         assert controles.ayuda.endswith(' "sin_capa": ' + json.dumps(todas)), controles.ayuda

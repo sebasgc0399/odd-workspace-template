@@ -5,7 +5,7 @@ sys.dont_write_bytecode = True
 from pathlib import Path
 
 import config_loader
-from doctor import CLAVE_PLUGIN, GITATTRIBUTES, HOOKS_PATH, LINEA_EOL, PRE_COMMIT, SETTINGS
+from doctor import CLAVE_PLUGIN, GITATTRIBUTES, HOOKS_PATH, LINEA_EOL, LINEA_LF, PRE_COMMIT, SETTINGS
 from odd_ws import capas
 
 CLAVES = ()
@@ -21,7 +21,7 @@ def generar(spec):
     del_ticket = [] if config_loader.perfil_de(spec["config"]) == config_loader.CONTROLES else [(capas.TICKET_SETTINGS, settings)]
     return [
         (PRE_COMMIT, (PLANTILLAS / PLANTILLA_PRE_COMMIT).read_bytes(), PERMISOS_DEL_PRE_COMMIT),
-        (GITATTRIBUTES, (LINEA_EOL + "\n").encode("utf-8")),
+        (GITATTRIBUTES, "".join(linea + "\n" for linea in (LINEA_LF, LINEA_EOL)).encode("utf-8")),
         (SETTINGS, settings),
         *del_ticket,
         AccionDeGit(GIT_INIT, None),

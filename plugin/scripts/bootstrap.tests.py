@@ -14,7 +14,7 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
 EJEMPLO = AQUI.parent / "plantillas" / "bootstrap.ejemplo.json"
-GITIGNORE_ESPERADO = "workspace.local.json\n.claude/estado/\n"
+GITIGNORE_ESPERADO = "workspace.local.json\n.claude/estado/\n.atl/\n"
 VARIABLES_DE_GIT_AISLADAS = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
 
 

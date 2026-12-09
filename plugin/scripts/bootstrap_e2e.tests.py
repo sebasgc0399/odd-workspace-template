@@ -14,7 +14,7 @@ AQUI = Path(__file__).resolve().parent
 PLUGIN = AQUI.parent
 SCRIPT = AQUI / "bootstrap.py"
 CAPA = "capa-a"
-IDS_DE_INSTANCIA = ("plugin-root", "config", "instancia-hooks", "instancia-eol", "instancia-plugin", f"writer-{CAPA}", "writer-sin-capa", "agentes-skills", "agentes-hooks")
+IDS_DE_INSTANCIA = ("plugin-root", "config", "instancia-hooks", "instancia-eol", "instancia-remoto", "instancia-plugin", f"writer-{CAPA}", "writer-sin-capa", "agentes-skills", "agentes-hooks")
 VARIABLES_DE_GIT_AISLADAS = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
 IDENTIDAD = ("-c", "user.name=Prueba", "-c", "user.email=prueba@example.com", "-c", "commit.gpgsign=false")
 IDENTIDAD_ENV = {"GIT_AUTHOR_NAME": "Prueba", "GIT_AUTHOR_EMAIL": "prueba@example.com",
@@ -185,6 +185,15 @@ def test_el_hook_de_la_instancia_nueva_queda_en_lf_aunque_git_convierta_los_salt
     nueva = instancia_nueva()
     atributos = nueva.caja.git(nueva.caja.raiz, "check-attr", "text", "eol", "--", ".githooks/pre-commit")
     assert atributos.splitlines() == [".githooks/pre-commit: text: set", ".githooks/pre-commit: eol: lf"], atributos
+
+
+def test_toda_la_instancia_nueva_queda_en_lf_y_el_hook_conserva_su_linea():
+    nueva = instancia_nueva()
+    filas = nueva.caja.git(nueva.caja.raiz, "ls-files", "--eol").splitlines()
+    assert {"CLAUDE.md", "workspace.config.json", ".githooks/pre-commit"} <= {fila.split("\t")[-1] for fila in filas}, filas
+    sin_lf = [fila for fila in filas if "eol=lf" not in fila.split("\t")[0]]
+    assert sin_lf == [], sin_lf
+    assert (nueva.caja.raiz / ".gitattributes").read_bytes() == b"* text=auto eol=lf\n.githooks/* text eol=lf\n"
 
 
 def test_el_doctor_da_ok_en_los_items_de_la_instancia_nueva():
