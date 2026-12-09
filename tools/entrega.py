@@ -161,7 +161,7 @@ def faltan_las_notas(raiz, sha, version):
         return None
     return (
         f"el push entrega {PREFIJO_ETIQUETA}{version}, pero {notas.CHANGELOG} en {sha[:7]} no tiene notas para {version}. "
-        f"Escribí la sección «## {version}» en {notas.CHANGELOG}: es el cuerpo del release que publica {WORKFLOW}"
+        f"Escribe la sección «## {version}» en {notas.CHANGELOG}: es el cuerpo del release que publica {WORKFLOW}"
     )
 
 

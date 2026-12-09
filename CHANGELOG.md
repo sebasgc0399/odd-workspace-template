@@ -2,6 +2,36 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.38.0
+
+**Antes de dejar una regla como texto que el agente lee, `/odd-ws:cerrar` busca en tu repo lo que la haría comprobable y te pregunta, y el README y la página prometen lo que pasa: una corrección se vuelve una regla de tu repo, y un chequeo cuando algo del repo la hace comprobable.**
+
+### Lo que cambia para ti
+
+- **Al cerrar, una regla puede volverse chequeo aunque un archivo no diga si le aplica.** Antes, una regla como «las vistas de reporte nunca muestran inactivos» quedaba como una regla que el agente lee antes de escribir, sin chequeo, porque nada en el archivo dice si una vista es de reporte; y `/odd-ws:cerrar` no preguntaba si tu repo tenía algo que sí lo dijera. Ahora busca una señal: una carpeta (`vistas/`), un prefijo del nombre (`v_`) o un patrón del contenido. La cuenta en tu código (cuántos archivos caen en ella, cuántos cumplen hoy y un archivo donde aparece el patrón) y te pregunta una sola vez por todas las reglas del cierre, «números, o "ninguno"». Por ejemplo: «SQL-01: ¿toda vista nueva de `vistas/` es de reporte? Hoy cumplen 2 de 2 (caso positivo: `vistas/v_ventas.sql`)».
+  - **Con tu sí,** la regla es un chequeo que corre en los archivos de esa señal y se calibra como cualquier otro. Su mensaje nombra la convención que asume («SQL-01 asume que toda vista de `vistas/` es de reporte»), así que, si alguien pone en `vistas/` una vista que no es de reporte, lo ves en el bloqueo.
+  - **Una señal que es solo un indicio no alcanza.** Si la señal mide el archivo y no lo que dice la regla (por ejemplo, «el archivo abre una transacción» por «la escritura va dentro de la transacción»), la regla se prueba también con el caso que la evade, y si la calibración no lo atrapa, queda como regla que el agente lee.
+  - **Sin señal, o con «ninguno»,** la regla queda como antes, y su motivo anota lo que se buscó, para no volver a preguntártelo en el cierre siguiente. Una señal con 0 archivos no prueba nada y no se propone.
+  - **No pasa con la mayoría de las reglas.** En las dos instancias medidas para esta versión, de 14 reglas que quedaron como texto por este motivo, una se volvió chequeo entera con una carpeta y dos tenían una parte comprobable.
+- **El README y la página dicen lo que pasa.** Prometían que lo que le corriges al agente se vuelve un chequeo que corre solo. Ahora dicen: «una regla de tu repo: un chequeo que corre solo cuando algo del repo la hace comprobable (una carpeta, un nombre, un patrón); si no, una regla que el agente lee antes de escribir». La descripción del plugin que ves en `/plugin` y en el marketplace dice lo mismo. La sección «La corrección se vuelve chequeo» del README pasa a llamarse «La corrección se vuelve regla», así que un enlace al título viejo ya no llega a ella.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no cambia ninguna plantilla que el doctor siga en tu instancia, ni el formato de `.claude/reglas/matriz.csv`.
+
+### Detalle técnico
+
+- **El conteo (S1, I158).** `senales.py CAPA CORPUS (--carpeta RUTA | --prefijo PREFIJO | --patron REGEX) (--exige REGEX | --prohibe REGEX) [--raiz RAIZ]`, de solo lectura, cuenta los archivos de la capa que caen en el alcance de la señal, cuántos cumplen la premisa y cuántos no (con uno de ejemplo), y nombra un caso positivo. El conteo lo hace un script y no el modelo (I129).
+  - **El corpus es el de la calibración:** reusa `reglas._el_corpus` y `reglas.ctx_de`, así que respeta el `.gitignore`, deja fuera los enlaces y ve las rutas como las ve una regla; las líneas «quedan fuera» son las de `reglas.py --calibrar --detalle`.
+  - **Los patrones** son expresiones regulares de Python con `re.MULTILINE`. `--carpeta` vale en cualquier nivel, como `(^|/)RUTA/`; `--prefijo` mira el comienzo del nombre; `--prohibe` es para las reglas de «nunca».
+  - **Sale** con 0 si contó archivos y hay un caso positivo; con 1 si el conteo no prueba nada (0 archivos en el alcance, o una premisa que no aparece en ningún archivo); y con 2 por un error de uso o de entorno, sin nada por stdout.
+  - **Un script aparte** y no un modo más de `reglas.py`, que ya tiene un grupo de modos excluyentes: `reglas.py` no cambia, y su diferencial contra `b45e8e3` es idéntico.
+- **El texto de `cerrar`.** `references/matriz.md` suma «Antes de `(a)`, una señal que la haga medible»: la búsqueda, el comando, la pregunta en una sola lista numerada (como la de lo quitado), la fila `chequeo` con su alcance y su `sembrado` dentro de él, el segundo sembrado de un indicio y el `motivo` de lo que se buscó. El paso 4 de `SKILL.md` la lee «antes de armarlas o de dejar una pasiva» (13 308 bytes de 13 311). Docs: «Una regla medible» en `Doc/diseno.md`, y un ítem en `Doc/capas-y-reglas.md` y en `Doc/uso.md`.
+- **El estudio.** [regla-medible](odd/estudios/regla-medible.md) midió dos instancias: de 14 filas `(a)`, una se vuelve chequeo entera con una carpeta que el usuario confirma (SQL-01), dos tienen una parte medible, dos piden un AST o una convención nueva y nueve no tienen señal. Quedó descartada una heurística como reemplazo de la señal: en los datos, dos calibraban limpio sin medir la premisa. Fuera de esta versión: el atributo `alcance` en `REGLAS`, que pide decidir antes si una regla con 0 archivos en su alcance puede bloquear.
+- **La promesa (S2).** El README cambia el lema, el título y el texto de «La corrección se vuelve regla» (nada fuera de `odd/` enlazaba al ancla vieja), la fila «Regla» del glosario y la de odd-ws en la tabla con gentle-ai y engram. La descripción del plugin en `.claude-plugin/marketplace.json` y en los dos `plugin.json` dice lo mismo. La página cambia lo mismo en su descripción, sus tarjetas para redes, el lema, la tarjeta «En tu repo», el principio y el glosario. El ejemplo de la portada sigue siendo SQL-01.
+- **Lo verificado.** `senales.tests.py`: RED 0/17, después 15/17 (faltaba el texto de `matriz.md`) y GREEN 17/17; en el pre-commit, las 79 suites en verde. Con Python 3.12, el del CI, `senales.tests.py` 17/17 y `memorias.tests.py` 46/46.
+- **De paso:** el mensaje del chequeo de la entrega en `tools/entrega.py` pasa a tú («Escribe la sección…»).
+- **Seguimientos:** ver [regla-medible](odd/tasks/regla-medible.md):
+  - el GIF y el banner de la portada todavía muestran el cierre de antes: los regraba la sesión del video, con `/odd-ws:cerrar` preguntando por `vistas/` y el sí, y con ellos cambian su texto alternativo y el pie del GIF;
+  - el estudio no verificó que el agente encuentre las señales solo en un cierre normal: lo mide el rodaje de la demo (§8 del estudio).
+
 ## 0.37.0
 
 **Con la máquina cargada, odd-ws ya no deja pasar en silencio lo que tenía que cuidar ni frena toda escritura: un commit con un recibo abierto pregunta, la revisión de la capa te avisa cuando git no alcanza, los hooks deciden con su propio plazo en los tres CLI y, después de compactar, el resumen del ticket ya no llega cortado antes de las Tareas.**
