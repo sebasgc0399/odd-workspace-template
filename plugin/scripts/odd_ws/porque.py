@@ -2,6 +2,7 @@ import sys
 
 sys.dont_write_bytecode = True
 
+import collections
 import datetime
 import os
 import re
@@ -36,6 +37,13 @@ TRAILERS_CONOCIDOS = ("Co-Authored-By", "Signed-off-by", "Reviewed-by", "Acked-b
 TRAILER = re.compile(r"(?:%s):(?:\s|$)" % "|".join(re.escape(clave) for clave in TRAILERS_CONOCIDOS), re.IGNORECASE)
 VINETA = re.compile(r"\s*[-*]\s+")
 EPOCA = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+REMOTO_HEAD = "refs/remotes/origin/HEAD"
+ESTRUCTURA = frozenset("{}()[];,")
+HASH = re.compile(r"[0-9a-f]{40}")
+AUTOR = re.compile(r"author .* (\d+) ([+-]\d{4})")
+PATHSPECS_DEL_ENTORNO = ("GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
+
+Commit = collections.namedtuple("Commit", "padres momento zona mensaje")
 
 
 class FallaDeGit(Exception):
@@ -46,11 +54,16 @@ def hasta(segundos):
     return time.monotonic() + segundos
 
 
-def _git(arbol, limite, *args, entrada=None):
+def _git(arbol, limite, *args, entrada=None, literal=False):
     restante = limite - time.monotonic()
     if restante <= 0:
         raise subprocess.TimeoutExpired(["git", *args], 0)
-    return subprocess.run(["git", "-C", str(arbol), *args], input=entrada, capture_output=True, timeout=restante, env=entorno_git())
+    env = entorno_git()
+    if literal:
+        for clave in PATHSPECS_DEL_ENTORNO:
+            env.pop(clave, None)
+        args = ("--literal-pathspecs", *args)
+    return subprocess.run(["git", "-C", str(arbol), *args], input=entrada, capture_output=True, timeout=restante, env=env)
 
 
 def relativa(ruta, arbol):
@@ -275,16 +288,24 @@ def primera_linea_del_cuerpo(mensaje):
     return _recortar(_una_linea(" ".join(_primera_vineta(cuerpo[0])))) if cuerpo else None
 
 
-def _mensaje(objeto):
-    partes = objeto.split(b"\n\n", 1)
-    return partes[1].decode("utf-8", "replace") if len(partes) == 2 else ""
+def _commit(objeto):
+    cabecera, _, mensaje = objeto.partition(b"\n\n")
+    padres, momento, zona = [], None, ""
+    for linea in cabecera.decode("utf-8", "replace").split("\n"):
+        if linea.startswith("parent "):
+            padres.append(linea[len("parent "):].strip())
+        elif linea.startswith("author "):
+            autor = AUTOR.fullmatch(linea)
+            if autor:
+                momento, zona = int(autor.group(1)), autor.group(2)
+    return Commit(tuple(padres), momento, zona, mensaje.decode("utf-8", "replace"))
 
 
-def _mensajes(arbol, limite, hashes):
+def _commits(arbol, limite, hashes):
     r = _git(arbol, limite, "cat-file", "--batch", entrada=("\n".join(hashes) + "\n").encode("ascii"))
     if r.returncode != 0:
         raise FallaDeGit("git cat-file salió con %d" % r.returncode)
-    mensajes, datos, i = {}, r.stdout, 0
+    commits, datos, i = {}, r.stdout, 0
     while i < len(datos):
         fin = datos.find(b"\n", i)
         if fin < 0:
@@ -294,9 +315,49 @@ def _mensajes(arbol, limite, hashes):
         if len(cabecera) != 3 or not cabecera[2].isdigit():
             continue
         tamano = int(cabecera[2])
-        mensajes[cabecera[0]] = _mensaje(datos[i:i + tamano]) if cabecera[1] == "commit" else ""
+        commits[cabecera[0]] = _commit(datos[i:i + tamano]) if cabecera[1] == "commit" else None
         i += tamano + 1
-    return mensajes
+    return commits
+
+
+def _lado_integrado(arbol, rel, merge, primer_padre, limite):
+    r = _git(arbol, limite, "rev-list", "-1", "--no-merges", merge, "--not", primer_padre, "--", rel, literal=True)
+    if r.returncode != 0:
+        raise FallaDeGit("git rev-list salió con %d" % r.returncode)
+    lado = decodificar(r.stdout).strip()
+    return lado if HASH.fullmatch(lado) else None
+
+
+def _de_la_rama(arbol, limite):
+    r = _git(arbol, limite, "rev-list", REMOTO_HEAD + "..HEAD", "--")
+    return frozenset(decodificar(r.stdout).split()) if r.returncode == 0 else frozenset()
+
+
+def _citables(arbol, rel, blame, limite):
+    commits = _commits(arbol, limite, [hash_ for hash_, _ in blame])
+    autores, lados = {}, []
+    for hash_, datos in blame:
+        commit = commits.get(hash_)
+        if commit is not None and len(commit.padres) > 1:
+            lado = _lado_integrado(arbol, rel, hash_, commit.padres[0], limite)
+            if lado is not None and lado not in lados:
+                lados.append(lado)
+        else:
+            autores.setdefault(hash_, (int(datos["author-time"]), datos.get("author-tz", "")))
+    faltan = [lado for lado in lados if lado not in commits]
+    if faltan:
+        commits.update(_commits(arbol, limite, faltan))
+    for lado in lados:
+        commit = commits.get(lado)
+        if commit is not None and commit.momento is not None:
+            autores.setdefault(lado, (commit.momento, commit.zona))
+    citables = []
+    for hash_, (momento, zona) in autores.items():
+        commit = commits.get(hash_)
+        primera = primera_linea_del_cuerpo(commit.mensaje) if commit is not None and commit.padres else None
+        if primera:
+            citables.append((hash_, momento, zona, primera))
+    return sorted(citables, key=lambda cita: -cita[1])
 
 
 def _blame(arbol, rel, rangos, limite):
@@ -309,7 +370,11 @@ def _blame(arbol, rel, rangos, limite):
     return _commits_del_blame(decodificar(r.stdout))
 
 
-def _porque(arbol, rel, fragmentos, limite, en_disco):
+def _solo_estructura(fragmento):
+    return fragmento is not None and all(caracter.isspace() or caracter in ESTRUCTURA for caracter in fragmento)
+
+
+def _porque(arbol, rel, fragmentos, limite, en_disco, primera_vez):
     r = _git(arbol, limite, "cat-file", "blob", "HEAD:" + rel)
     if r.returncode != 0:
         if not en_disco:
@@ -322,21 +387,27 @@ def _porque(arbol, rel, fragmentos, limite, en_disco):
     rangos = con_tope(unir([rango for fragmento in fragmentos for rango in rangos_del_texto(en_head, fragmento)]))
     if not rangos:
         return None
-    commits = sorted(_blame(arbol, rel, rangos, limite), key=lambda par: -int(par[1]["author-time"]))
-    if not commits:
+    blame = _blame(arbol, rel, rangos, limite)
+    if not blame:
         return None
-    mensajes = _mensajes(arbol, limite, [hash_ for hash_, _ in commits])
+    citables = _citables(arbol, rel, blame, limite)
+    if not citables:
+        return None
+    propios = _de_la_rama(arbol, limite)
     lineas_ = []
-    for hash_, datos in commits:
-        primera = primera_linea_del_cuerpo(mensajes.get(hash_))
-        if primera:
-            lineas_.append("%s %s: %s" % (fecha(int(datos["author-time"]), datos.get("author-tz", "")), hash_[:LARGO_DEL_HASH], primera))
+    for hash_, momento, zona, primera in citables:
+        if hash_ in propios or (primera_vez is not None and not primera_vez(hash_)):
+            continue
+        lineas_.append("%s %s: %s" % (fecha(momento, zona), hash_[:LARGO_DEL_HASH], primera))
         if len(lineas_) == TOPE_DE_COMMITS:
             break
     return "\n".join([ENCABEZADO % rel] + lineas_) if lineas_ else None
 
 
-def contexto(arbol, ruta, fragmentos, limite):
+def contexto(arbol, ruta, fragmentos, limite, primera_vez=None):
+    fragmentos = [fragmento for fragmento in fragmentos if not _solo_estructura(fragmento)]
+    if not fragmentos:
+        return None
     en_disco = os.path.isfile(ruta)
     if not en_disco and (os.path.exists(ruta) or all(fragmento is None for fragmento in fragmentos)):
         return None
@@ -344,7 +415,7 @@ def contexto(arbol, ruta, fragmentos, limite):
     if rel is None:
         return None
     try:
-        return _porque(arbol, rel, fragmentos, limite, en_disco)
+        return _porque(arbol, rel, fragmentos, limite, en_disco, primera_vez)
     except subprocess.TimeoutExpired:
         motivo = "git no terminó a tiempo"
     except OSError as error:

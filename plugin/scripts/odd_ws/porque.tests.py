@@ -189,11 +189,14 @@ def git_aislado(base):
                 os.environ[clave] = valor
 
 
-def _git_de_prueba(repo, *args, entrada=None):
+def _git_de_prueba(repo, *args, entrada=None, fecha=None):
     entorno = {clave: valor for clave, valor in os.environ.items() if not clave.startswith("GIT_") or clave.startswith("GIT_CONFIG_")}
+    if fecha is not None:
+        entorno.update(GIT_AUTHOR_DATE=fecha, GIT_COMMITTER_DATE=fecha)
     r = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false",
                         *args], cwd=str(repo), input=entrada, capture_output=True, env=entorno)
     assert r.returncode == 0, r.stderr
+    return r.stdout.decode("utf-8", "replace").strip()
 
 
 def test_una_ruta_que_ya_no_existe_trae_el_porque_de_head_y_una_carpeta_calla():
@@ -201,6 +204,7 @@ def test_una_ruta_que_ya_no_existe_trae_el_porque_de_head_y_una_carpeta_calla():
         repo = base / "repo"
         (repo / "src").mkdir(parents=True)
         _git_de_prueba(repo, "init", "-q")
+        _git_de_prueba(repo, "commit", "-q", "--allow-empty", "-m", "inicio")
         (repo / "src" / "a.sql").write_text("uno\ndos\n", encoding="utf-8")
         _git_de_prueba(repo, "add", "-A")
         _git_de_prueba(repo, "commit", "-q", "-F", "-", entrada="asunto\n\nEl porqué de uno.\n".encode("utf-8"))
@@ -224,6 +228,7 @@ def test_un_archivo_que_no_esta_en_head_calla_y_un_git_que_falla_al_buscarlo_lo_
         sin_commits = repo / "src" / "a.sql"
         sin_commits.write_text("uno\n", encoding="utf-8")
         assert m().contexto(repo, sin_commits, ["uno"], m().hasta(5)) is None, "un repo sin commits no tiene porqué que mostrar"
+        _git_de_prueba(repo, "commit", "-q", "--allow-empty", "-m", "inicio")
         _git_de_prueba(repo, "add", "-A")
         _git_de_prueba(repo, "commit", "-q", "-F", "-", entrada="asunto\n\nEl porqué de uno.\n".encode("utf-8"))
         suelto = repo / "src" / "suelto.sql"
@@ -245,6 +250,124 @@ def test_un_archivo_que_no_esta_en_head_calla_y_un_git_que_falla_al_buscarlo_lo_
         finally:
             subprocess.run = real
         assert texto == m().FALLA % ("src/suelto.sql", "git no pudo leer HEAD:src/suelto.sql"), texto
+
+
+class Historia:
+    def __init__(self, base):
+        self.repo = base / "repo"
+        self.a = self.repo / "src" / "a.sql"
+        (self.repo / "src").mkdir(parents=True)
+        _git_de_prueba(self.repo, "init", "-q")
+        _git_de_prueba(self.repo, "symbolic-ref", "HEAD", "refs/heads/main")
+
+    def version(self, texto, mensaje, fecha, ruta=None):
+        (ruta or self.a).write_bytes(texto.encode("utf-8"))
+        _git_de_prueba(self.repo, "add", "-A")
+        _git_de_prueba(self.repo, "commit", "-q", "--cleanup=verbatim", "-F", "-", entrada=mensaje.encode("utf-8"), fecha=fecha)
+        return _git_de_prueba(self.repo, "rev-parse", "HEAD")
+
+    def publicar(self):
+        _git_de_prueba(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        _git_de_prueba(self.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+    def porque(self, *fragmentos, primera_vez=None):
+        if primera_vez is None:
+            return m().contexto(self.repo, self.a, list(fragmentos), m().hasta(30))
+        return m().contexto(self.repo, self.a, list(fragmentos), m().hasta(30), primera_vez)
+
+    def lineas(self, *citas):
+        return "\n".join([m().ENCABEZADO % "src/a.sql"] + ["%s %s: %s" % (fecha, hash_[:7], porque) for fecha, hash_, porque in citas])
+
+
+@contextlib.contextmanager
+def historia():
+    with carpeta() as base, git_aislado(base):
+        yield Historia(base)
+
+
+def test_un_commit_comun_trae_su_porque_como_antes():
+    with historia() as h:
+        h.version("uno\ndos\ntres\n", "inicio\n\nLa importación del proyecto.\n", "2026-01-01T10:00:00+00:00")
+        dos = h.version("uno\ndos 2\ntres\n", "dos\n\nEl porqué de dos.\n\nCo-Authored-By: X <x@x>\n", "2026-02-01T10:00:00+00:00")
+        tres = h.version("uno\ndos 2\ntres 3\n", "tres\n\nEl porqué de tres.\n", "2026-03-01T23:30:00-05:00")
+        h.publicar()
+        esperado = h.lineas(("2026-03-01", tres, "El porqué de tres."), ("2026-02-01", dos, "El porqué de dos."))
+        assert h.porque("dos 2\ntres 3") == esperado, h.porque("dos 2\ntres 3")
+        assert h.porque(None) == esperado, "un Write trae lo mismo"
+        assert h.porque("dos 2\ntres 3", primera_vez=lambda _hash: True) == esperado, "con la sesión, la primera vez sale igual"
+
+
+def test_el_commit_inicial_del_repo_no_es_un_porque():
+    with historia() as h:
+        h.version("uno\ndos\n", "inicio\n\nLa importación del proyecto, que no explica ninguna línea.\n", "2026-01-01T10:00:00+00:00")
+        dos = h.version("uno\nDOS\n", "dos\n\nEl porqué de DOS.\n", "2026-02-01T10:00:00+00:00")
+        assert h.porque("uno\nDOS") == h.lineas(("2026-02-01", dos, "El porqué de DOS.")), h.porque("uno\nDOS")
+        assert h.porque("uno") is None, "lo que solo escribió el commit inicial calla"
+
+
+def test_los_commits_de_la_rama_que_no_estan_en_la_base_no_son_un_porque():
+    with historia() as h:
+        h.version("uno\ndos\ntres\n", "inicio\n\nLa importación del proyecto.\n", "2026-01-01T10:00:00+00:00")
+        base = h.version("uno\ndos b\ntres\n", "base\n\nEl porqué que ya está en la base.\n", "2026-02-01T10:00:00+00:00")
+        h.publicar()
+        propio = h.version("uno\ndos b\ntres f\n", "propio\n\nLo que escribió el propio agente en esta rama.\n", "2026-03-01T10:00:00+00:00")
+        assert h.porque("dos b\ntres f") == h.lineas(("2026-02-01", base, "El porqué que ya está en la base.")), h.porque("dos b\ntres f")
+        assert h.porque("tres f") is None, "solo lo de la rama: calla"
+        _git_de_prueba(h.repo, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        assert h.porque("dos b\ntres f") == h.lineas(("2026-03-01", propio, "Lo que escribió el propio agente en esta rama."),
+                                                     ("2026-02-01", base, "El porqué que ya está en la base.")), "sin origin/HEAD, como antes"
+
+
+def test_si_el_blame_cae_en_un_merge_trae_el_commit_del_lado_integrado():
+    with historia() as h:
+        inicio = h.version("uno\ndos\ntres\n", "inicio\n\nLa importación del proyecto.\n", "2026-01-01T10:00:00+00:00")
+        h.version("uno\ndos main\ntres\n", "main\n\nEl porqué de main.\n", "2026-02-01T10:00:00+00:00")
+        _git_de_prueba(h.repo, "checkout", "-q", "-b", "lado", inicio)
+        lado = h.version("uno\ndos lado\ntres\n", "lado\n\nEl porqué del lado integrado.\n", "2026-03-01T10:00:00+00:00")
+        h.version("otro\n", "otro archivo\n\nNo toca a.sql.\n", "2026-03-05T10:00:00+00:00", ruta=h.repo / "src" / "b.sql")
+        _git_de_prueba(h.repo, "checkout", "-q", "main")
+        _git_de_prueba(h.repo, "merge", "-q", "--no-ff", "--no-commit", "-s", "ours", "lado")
+        h.version("uno\ndos resuelto\ntres\n", "Merge branch 'lado'\n\n# Conflicts:\n#\tsrc/a.sql\n", "2026-03-10T10:00:00+00:00")
+        texto = h.porque("dos resuelto")
+        assert texto == h.lineas(("2026-03-01", lado, "El porqué del lado integrado.")), texto
+        _git_de_prueba(h.repo, "checkout", "-q", "-b", "solo-b", inicio)
+        h.version("solo b\n", "solo b\n\nTampoco toca a.sql.\n", "2026-04-01T10:00:00+00:00", ruta=h.repo / "src" / "b.sql")
+        _git_de_prueba(h.repo, "checkout", "-q", "main")
+        _git_de_prueba(h.repo, "merge", "-q", "--no-ff", "--no-commit", "-s", "ours", "solo-b")
+        h.version("uno\ndos resuelto\ntres resuelto\n", "Merge branch 'solo-b'\n\n# Conflicts:\n#\tsrc/a.sql\n", "2026-04-02T10:00:00+00:00")
+        assert h.porque("tres resuelto") is None, "un lado que no tocó el archivo no tiene porqué, y el cuerpo del merge nunca sale"
+
+
+def test_lo_reemplazado_que_es_solo_estructura_no_dispara_el_porque():
+    with historia() as h:
+        h.version("x\n", "inicio\n\nLa importación del proyecto.\n", "2026-01-01T10:00:00+00:00")
+        funcion = h.version("fun a() {\n    uno(\n        2,\n    );\n}\n}\n", "funcion\n\nEl porqué de la función.\n", "2026-02-01T10:00:00+00:00")
+        with sin_subprocess() as llamadas:
+            for fragmentos in (["}\n}"], ["    );\n}\n"], ["}", "  ]"], [""], ["  \n"]):
+                assert h.porque(*fragmentos) is None, fragmentos
+        assert llamadas == [], llamadas
+        esperado = h.lineas(("2026-02-01", funcion, "El porqué de la función."))
+        assert h.porque("        2,\n    );") == esperado, "control: con contenido sí habla"
+        assert h.porque("}\n}", "    uno(") == esperado, "una parte con contenido alcanza"
+
+
+def test_con_la_sesion_cada_commit_se_cita_una_vez_y_deja_lugar_al_siguiente():
+    with historia() as h:
+        h.version("uno\ndos\ntres\n", "inicio\n\nLa importación del proyecto.\n", "2026-01-01T10:00:00+00:00")
+        dos = h.version("uno\ndos 2\ntres\n", "dos\n\nEl porqué de dos.\n", "2026-02-01T10:00:00+00:00")
+        tres = h.version("uno\ndos 2\ntres 3\n", "tres\n\nEl porqué de tres.\n", "2026-03-01T10:00:00+00:00")
+        citados, consultados = set(), []
+
+        def primera_vez(hash_):
+            consultados.append(hash_)
+            nuevo = hash_ not in citados
+            citados.add(hash_)
+            return nuevo
+
+        assert h.porque("tres 3", primera_vez=primera_vez) == h.lineas(("2026-03-01", tres, "El porqué de tres."))
+        assert h.porque("dos 2\ntres 3", primera_vez=primera_vez) == h.lineas(("2026-02-01", dos, "El porqué de dos."))
+        assert h.porque("dos 2\ntres 3", primera_vez=primera_vez) is None
+        assert consultados == [tres, tres, dos, tres, dos], "solo se consulta lo que se citaría"
 
 
 def main():

@@ -1858,10 +1858,11 @@ def test_el_resumen_termina_con_los_enlaces_rotos_del_ticket():
 def test_el_resumen_marca_las_rutas_de_la_maquina_aunque_existan():
     with Toque() as w:
         real = (w.raiz / "README.md").as_posix()
+        mostrada = real if len(real) <= 120 else real[:120] + "..."
         texto = resumen_del_ticket(w, "# T-7\n\n## Notas\n\n[existe](<%s>) [unidad](C:\\Users\\yo\\d.md) [raíz](/home/yo/x.md) "
                                       "[casa](~/x.md)\n" % real)
         assert texto.endswith(CIERRE_DEL_TICKET + enlaces_a_depurar(
-            "- ruta de la máquina: existe -> " + real, "- ruta de la máquina: unidad -> C:\\Users\\yo\\d.md",
+            "- ruta de la máquina: existe -> " + mostrada, "- ruta de la máquina: unidad -> C:\\Users\\yo\\d.md",
             "- ruta de la máquina: raíz -> /home/yo/x.md", "- ruta de la máquina: casa -> ~/x.md")), texto[-500:]
 
 
@@ -3764,7 +3765,11 @@ class Porque(Mundo):
         lineas[15] = "sin cuerpo 16"
         self.hashes["E"] = self.version(lineas, "solo el asunto\n", "2026-05-01T10:00:00+00:00")
         self.lineas = lineas
+        self.publicar()
         return self
+
+    def publicar(self):
+        git(self.db, "update-ref", "refs/remotes/origin/main", "HEAD")
 
     def version(self, lineas, mensaje, fecha):
         escribir(self.db, "src/ventas.sql", "\n".join(lineas) + "\n")
@@ -3912,7 +3917,7 @@ def test_porque_despues_de_editar_trae_fecha_hash_y_primera_linea_del_cuerpo_sin
             assert afuera not in texto, (afuera, texto)
         texto = contexto(w.correr(editar(w.ventas, "linea 02"))[1])
         assert texto.split("\n")[1:] == [w.linea("A", "La base que copia el SP de la central.", "2026-01-10")], texto
-        texto = contexto(w.correr(evento(w.ventas, "Write"))[1])
+        texto = contexto(w.correr(evento(w.ventas, "Write", session_id="s2"))[1])
         assert texto.split("\n")[1:] == [w.linea("D", "El tope de 400 lo fija la norma de ventas. Segunda linea del cuerpo.", "2026-04-01"),
                                          w.linea("B", "Se redondea a dos decimales porque la DIAN rechaza tres.", "2026-02-15")], texto
 
@@ -3956,7 +3961,7 @@ def test_si_git_no_termina_a_tiempo_despues_de_editar_lo_dice_lo_anota_y_deja_el
         codigo, out, err = w.correr(editar(w.ventas, "redondeo 05"))
         assert (codigo, out) == (2, "") and "[T-02 CRITICAL] linea 5" in err.decode("utf-8"), "control: con tiempo, la capa bloquea"
         M.TIMEOUT_GIT = 0
-        codigo, out, err = w.correr(editar(w.ventas, "redondeo 05"))
+        codigo, out, err = w.correr(editar(w.ventas, "redondeo 05", session_id="s2"))
         assert (codigo, err) == (0, b""), "el cambio ya quedó escrito: no se bloquea (%r, %r, %r)" % (codigo, out, err)
         porque = "\n".join([M.porque.ENCABEZADO % "src/ventas.sql",
                             w.linea("B", "Se redondea a dos decimales porque la DIAN rechaza tres.", "2026-02-15")])
@@ -4023,6 +4028,7 @@ def test_porque_una_falla_del_subchequeo_no_borra_el_primer_toque_ni_los_hallazg
     with Mundo() as w:
         w.modulo("web", STUB_MALO)
         w.calibrar("web")
+        git(w.web, "commit", "-q", "--allow-empty", "-m", "inicio")
         escribir(w.web, "Core/A.cs", "int a;\n")
         commitear_con_fecha(w.web, "a\n\nEl porqué de a.\n", "2026-01-10T10:00:00+00:00")
         ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")
@@ -4376,10 +4382,37 @@ def test_porque_el_porque_es_el_primer_parrafo_o_su_primera_vineta_en_una_linea_
         for n, (_, mensaje, _) in enumerate(commits, 1):
             escribir(w.db, "src/motivo.sql", "".join(linea + "\n" for linea, _, _ in commits[:n]))
             hashes.append(commitear_con_fecha(w.db, mensaje, "2026-06-0%dT10:00:00+00:00" % n))
+        w.publicar()
         for n, ((viejo, _, porque), hash_) in enumerate(zip(commits, hashes), 1):
             texto = contexto(w.correr(editar(archivo, viejo))[1])
             assert texto is not None and texto.split("\n")[1:] == ["2026-06-0%d %s: %s" % (n, hash_[:7], porque)], (viejo, texto)
             assert "no entra" not in texto and "-by" not in texto.lower(), texto
+
+
+def citas_del_porque(salida):
+    texto = contexto(salida[1]) if salida[1] else None
+    return texto.split("\n")[1:] if texto is not None else salida
+
+
+def test_porque_cita_cada_commit_una_sola_vez_por_sesion():
+    with Porque() as w:
+        redondeo = w.linea("B", "Se redondea a dos decimales porque la DIAN rechaza tres.", "2026-02-15")
+        base = w.linea("A", "La base que copia el SP de la central.", "2026-01-10")
+        assert citas_del_porque(w.correr(editar(w.ventas, "redondeo 05"))) == [redondeo]
+        assert w.correr(editar(w.ventas, "redondeo 05")) == (0, "", b""), "B ya se citó en la sesión s1"
+        assert citas_del_porque(w.correr(editar(w.ventas, "linea 04\nredondeo 05"))) == [base], "sigue con el que falta"
+        assert citas_del_porque(w.correr(editar(w.ventas, "redondeo 05", session_id="s2"))) == [redondeo], "otra sesión lo cita"
+        carpeta = w.raiz / ".claude" / "estado" / "primer-toque" / "s1"
+        assert sorted(p.name for p in carpeta.iterdir()) == sorted("aviso.porque-" + w.hashes[letra] for letra in "AB"), list(carpeta.iterdir())
+        previa = os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+        try:
+            sin_sesion = {k: v for k, v in editar(w.ventas, "redondeo 05").items() if k != "session_id"}
+            for e in (editar(w.ventas, "redondeo 05", session_id="../s1"), sin_sesion):
+                for _ in range(2):
+                    assert citas_del_porque(w.correr(e)) == [redondeo], ("sin una sesión válida, como antes", e)
+        finally:
+            if previa is not None:
+                os.environ["CLAUDE_CODE_SESSION_ID"] = previa
 
 
 DISPAROS = ".claude/medicion/disparos.jsonl"

@@ -38,6 +38,7 @@ TOPE_BYTES = 2000000
 DIAS_PODA = 7
 SESION_DEL_HOST = "CLAUDE_CODE_SESSION_ID"
 DUENO_DE_LOS_AVISOS = "aviso"
+AVISO_DEL_PORQUE = "porque-%s"
 REMOTO_HEAD = "refs/remotes/origin/HEAD"
 ORIGENES_DEL_AVISO = ("startup", "resume", "fork")
 TOPE_DEL_MOTIVO = 200
@@ -696,7 +697,9 @@ def _porque_de_una(evento, config):
     if editado is None:
         return Permitir()
     dueno, ruta, fragmentos = editado
-    texto = porque.contexto(dueno.arbol, ruta, fragmentos, _hasta())
+    raiz = config["raiz"]
+    texto = porque.contexto(dueno.arbol, ruta, fragmentos, _hasta(),
+                            lambda hash_: primera_vez_en_la_sesion(raiz, AVISO_DEL_PORQUE % hash_, evento.sesion))
     return Contexto(texto) if texto else Permitir()
 
 
@@ -797,8 +800,8 @@ def _marcar(raiz, sesion, agente, capa):
         return False
 
 
-def primera_vez_en_la_sesion(raiz, aviso):
-    sesion = os.environ.get(SESION_DEL_HOST)
+def primera_vez_en_la_sesion(raiz, aviso, sesion=None):
+    sesion = os.environ.get(SESION_DEL_HOST) if sesion is None else sesion
     if not id_valido(sesion):
         return True
     if os.path.exists(os.path.join(_marcas_dir(raiz), sesion, "%s.%s" % (DUENO_DE_LOS_AVISOS, aviso))):
