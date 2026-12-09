@@ -36,6 +36,8 @@ TIMEOUT_GIT = 5
 TOPE_DE_RUTAS_DEL_RENOMBRE = 16000
 TOPE_BYTES = 2000000
 DIAS_PODA = 7
+SESION_DEL_HOST = "CLAUDE_CODE_SESSION_ID"
+DUENO_DE_LOS_AVISOS = "aviso"
 REMOTO_HEAD = "refs/remotes/origin/HEAD"
 ORIGENES_DEL_AVISO = ("startup", "resume", "fork")
 TOPE_DEL_MOTIVO = 200
@@ -793,6 +795,16 @@ def _marcar(raiz, sesion, agente, capa):
         return True
     except OSError:
         return False
+
+
+def primera_vez_en_la_sesion(raiz, aviso):
+    sesion = os.environ.get(SESION_DEL_HOST)
+    if not id_valido(sesion):
+        return True
+    if os.path.exists(os.path.join(_marcas_dir(raiz), sesion, "%s.%s" % (DUENO_DE_LOS_AVISOS, aviso))):
+        return False
+    _marcar(raiz, sesion, DUENO_DE_LOS_AVISOS, aviso)
+    return True
 
 
 def skills_del_frontmatter(texto):

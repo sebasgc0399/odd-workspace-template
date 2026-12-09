@@ -734,12 +734,14 @@ def _origen_de_la_base(repo):
     return ", explícita" if repo["base_origen"] == "explicita" else ", merge-base con origin/HEAD"
 
 
-def formatear(r):
+def formatear(r, ya_avisado=False):
     salida = ["triaje — modo: %s" % r["modo"].upper()]
     salida += ["  " + m for m in r["motivos"]]
     if r.get("sin_capa"):
         aviso = r["sin_capa"]["aviso"]
-        if aviso:
+        if aviso and ya_avisado:
+            salida.append("%s: %s; %s" % (aviso["id"], aviso["detalle"], config_loader.YA_AVISADO))
+        elif aviso:
             salida += ["aviso %s: %s" % (aviso["id"], aviso["detalle"]), "  cómo: %s" % aviso["ayuda"]]
         else:
             cuenta = config_loader.contar_extensiones(r["sin_capa"]["archivos"])
@@ -795,6 +797,12 @@ def _lineas_de_los_chequeos(chequeos):
     return salida
 
 
+def _ya_avisado(r):
+    if not (r.get("sin_capa") and r["sin_capa"]["aviso"]):
+        return False
+    return not verificar_capa.primera_vez_en_la_sesion(r["raiz"], r["sin_capa"]["aviso"]["id"])
+
+
 def _parser():
     p = argparse.ArgumentParser(prog="triaje.py", description="Triaje por riesgo sobre el diff: propone el modo de la revisión.")
     p.add_argument("--repo", action="append", default=[], metavar="RUTA[#BASE]",
@@ -820,7 +828,10 @@ def main(argv=None):
     except (ErrorUso, ErrorEntorno, recibo.ErrorUso, recibo.ErrorEntorno) as exc:
         print("triaje: %s" % exc, file=sys.stderr)
         return 2
-    print(json.dumps(r, ensure_ascii=False, indent=2) if args.json else formatear(r))
+    if args.json:
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+    else:
+        print(formatear(r, ya_avisado=_ya_avisado(r)))
     return 0
 
 

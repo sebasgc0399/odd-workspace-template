@@ -2487,6 +2487,28 @@ def test_capas_cobertura_con_sin_capa_pasa_sus_extensiones_a_las_esperadas_y_el_
         assert ".png" not in r.ayuda.split("Si van sin capa a propósito")[1], r.ayuda
 
 
+def test_el_doctor_que_muestra_el_aviso_de_cobertura_gasta_la_vez_de_la_sesion_y_lo_sigue_mostrando_entero():
+    sesion = "CLAUDE_CODE_SESSION_ID"
+    with Escenario() as e:
+        raiz = instancia_con_repo_versionado(e, {"a.sql": "x", "scripts/x.mjs": "x"})
+        marca = raiz / ".claude" / "estado" / "primer-toque" / "s1" / "aviso.capas-cobertura"
+        previa = os.environ.pop(sesion, None)
+        try:
+            codigo, salida = correr([], Falso(e.base, cwd=raiz, git_real=True))
+            assert "capas-cobertura" in salida and not (raiz / ".claude" / "estado" / "primer-toque").exists(), "sin sesión no marca"
+            os.environ[sesion] = "s1"
+            for _ in range(2):
+                codigo, salida = correr([], Falso(e.base, cwd=raiz, git_real=True))
+                fila = [linea for linea in salida.splitlines() if linea.split()[:2] == ["capas-cobertura", "AVISO"]]
+                assert fila and "cómo:" in salida.split(fila[0], 1)[1].splitlines()[1], salida
+                assert marca.is_file(), "el aviso que mostró el doctor ya no sale entero en /odd-ws:abrir ni en el triaje"
+        finally:
+            if previa is None:
+                os.environ.pop(sesion, None)
+            else:
+                os.environ[sesion] = previa
+
+
 def test_sin_capa_invalido_es_falta_en_config_y_capas_cobertura_no_aplica():
     with Escenario() as e:
         raiz = instancia_con_repo_versionado(e, {"a.sql": "x", "res/i.png": "x"})

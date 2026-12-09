@@ -104,7 +104,7 @@ git commit -m "chore(<id>): sella la revisión <ronda>"
 
 | Script | Para qué | Salidas |
 |---|---|---|
-| `triaje.py` | propone el modo con las señales del diff | 0 ok · 2 error de uso o de entorno |
+| `triaje.py` | propone el modo con las señales del diff; en texto, el aviso `capas-cobertura` sale con su `cómo:` una vez por sesión, y después en una línea, `capas-cobertura: …; ya avisado en esta sesión; el cómo lo repite /odd-ws:doctor`: no lo repitas, y el modo y el `--json` no cambian. Solo escribe la marca de la sesión en `.claude/estado/` | 0 ok · 2 error de uso o de entorno |
 | `rescatar.py` | reporte, prompt, lecturas y costo de cada corrida desde el `.jsonl` del subagente o, con `--host pi`, desde la tarea que guarda gentle-shell; `--costo` escribe el `costo.json` de la revisión y `--ultimo-costo` imprime el último costo medido | 0 ok · 1 corrida sin reporte, o ningún costo medido con `--ultimo-costo` · 2 error |
 | `recibo.py` | `--write` escribe el recibo, con `--previo` el de un rechequeo, que hereda lo que no cambió, y con `--bajada` la bajada de un escalón que pidió el usuario; `--check` lo compara con el diff actual y con lo que entraría al commit; `--sellar` anota el commit que guarda lo revisado | 0 escrito, vale o sellado · 1 el diff cambió, el índice no es lo revisado, el recibo ya existe con otro diff, no se puede sellar o el rechequeo no puede heredar · 2 error de uso o de entorno |
 | `tapar.py` | tapa en el lugar los secretos de `entrada/*.diff` (en un rechequeo, también `entrada/unidad/*.diff`) y `consolidado.md` antes del `--check` | 0 ok · 2 error de uso o de lectura, sin escribir nada, o de escritura, con los archivos anteriores ya tapados |

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import bootstrap
 import config_loader
+import verificar_capa
 from odd_ws import abridor, capas, enlaces, entregas
 from odd_ws.archivos import reemplazar
 from odd_ws.comun import decodificar, entorno_git, id_valido, raiz_de_instancia
@@ -484,6 +485,8 @@ def _cobertura(texto_de_raiz):
         print(f"{config_loader.ID_COBERTURA}: {COBERTURA_COMPLETA}")
     elif not cobertura.aviso:
         print(f"{config_loader.ID_COBERTURA}: {cobertura.detalle}")
+    elif not verificar_capa.primera_vez_en_la_sesion(raiz, config_loader.ID_COBERTURA):
+        print(f"{config_loader.ID_COBERTURA}: {cobertura.detalle}; {config_loader.YA_AVISADO}")
     else:
         print(f"aviso {config_loader.ID_COBERTURA}: {cobertura.detalle}")
         print(f"  cómo: {cobertura.ayuda}")

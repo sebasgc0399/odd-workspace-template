@@ -37,6 +37,7 @@ ESPERADOS_SIN_CAPA = (".json", ".jsonc", ".yml", ".yaml", ".toml", ".lock", ".in
 NOTA_ESPERADOS = "un cambio en ellos lleva /odd-ws:revisar a modo completo"
 NOTA_ESPERADOS_CONTROLES = "ninguna regla de capa los chequea"
 ID_COBERTURA = "capas-cobertura"
+YA_AVISADO = "ya avisado en esta sesión; el cómo lo repite /odd-ws:doctor"
 CLAVE_SIN_CAPA = "sin_capa"
 CLAVE_PLANTILLAS = "plantillas"
 VERSION_DEL_PLUGIN_RE = re.compile(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?")

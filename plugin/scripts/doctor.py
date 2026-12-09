@@ -1253,7 +1253,16 @@ def principal(argv, ctx=None):
     if argv:
         return arreglar(ctx, resultados, argv[1])
     imprimir(resultados)
+    _gastar_los_avisos_de_la_sesion(ctx, resultados)
     return 1 if any(r.estado == FALTA for r in resultados) else 0
+
+
+def _gastar_los_avisos_de_la_sesion(ctx, resultados):
+    if not any(r.id == config_loader.ID_COBERTURA and r.estado == AVISO for r in resultados):
+        return
+    raiz = raiz_de_instancia(ctx)
+    if raiz is not None:
+        verificar_capa.primera_vez_en_la_sesion(raiz, config_loader.ID_COBERTURA)
 
 
 if __name__ == "__main__":

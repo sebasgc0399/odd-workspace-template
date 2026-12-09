@@ -17,6 +17,7 @@ AQUI = Path(__file__).resolve().parent
 SCRIPT = AQUI / "ticket.py"
 sys.path.insert(0, str(AQUI))
 VARIABLES_DE_GIT_AISLADAS = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
+SESION = "CLAUDE_CODE_SESSION_ID"
 
 
 def _cargar(nombre):
@@ -76,7 +77,8 @@ class Escenario:
         self.git_sistema = self.base / "gitconfig-sistema"
         self.git_global.write_bytes(b"")
         self.git_sistema.write_bytes(b"")
-        self.entorno = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k not in ("CLAUDE_PROJECT_DIR", "PYTHONIOENCODING", "PYTHONUTF8")}
+        self.entorno = {k: v for k, v in os.environ.items()
+                        if not k.startswith("GIT_") and k not in ("CLAUDE_PROJECT_DIR", "PYTHONIOENCODING", "PYTHONUTF8", SESION)}
         self.entorno.update(GIT_CONFIG_GLOBAL=str(self.git_global), GIT_CONFIG_SYSTEM=str(self.git_sistema), GIT_CONFIG_NOSYSTEM="1", PYTHONDONTWRITEBYTECODE="1")
         return self
 
@@ -562,6 +564,68 @@ def test_cobertura_avisa_las_extensiones_versionadas_sin_capa_de_la_instancia_y_
         )
         assert arbol(e.base) == antes
         assert e.correr("--cobertura", cwd=e.raiz / "tickets") == e.correr("--cobertura", "--raiz", str(e.raiz))
+
+
+def test_cobertura_avisa_completo_una_vez_por_sesion_y_despues_en_una_linea():
+    import config_loader
+    with Escenario() as e:
+        versionar(e, {"a.ext": b"x", "scripts/x.mjs": b"x", "scripts/y.mjs": b"x"})
+        completo = (0, "aviso capas-cobertura: extensiones versionadas sin capa: .mjs (2)\n"
+                       "  cómo: " + config_loader.ayuda_de_cobertura({".mjs": 2}) + "\n", "")
+        repetido = (0, "capas-cobertura: extensiones versionadas sin capa: .mjs (2); "
+                       "ya avisado en esta sesión; el cómo lo repite /odd-ws:doctor\n", "")
+        antes = arbol(e.base)
+        assert e.correr("--cobertura", "--raiz", str(e.raiz), entorno={SESION: "s1"}) == completo
+        marca = "instancia/.claude/estado/primer-toque/s1/aviso.capas-cobertura"
+        carpetas = {"instancia/.claude", "instancia/.claude/estado", "instancia/.claude/estado/primer-toque",
+                    "instancia/.claude/estado/primer-toque/s1"}
+        assert arbol(e.base) == {**antes, **dict.fromkeys(carpetas), marca: b""}
+        assert e.correr("--cobertura", "--raiz", str(e.raiz), entorno={SESION: "s1"}) == repetido
+        assert e.correr("--cobertura", cwd=e.raiz / "tickets", entorno={SESION: "s1"}) == repetido
+        assert e.correr("--cobertura", "--raiz", str(e.raiz), entorno={SESION: "s2"}) == completo, "otra sesión"
+        assert e.correr("--cobertura", "--raiz", str(e.raiz), entorno={SESION: "s2"}) == repetido
+        despues = arbol(e.base)
+        for invalida in ("../s1", ""):
+            assert e.correr("--cobertura", "--raiz", str(e.raiz), entorno={SESION: invalida}) == completo, invalida
+        assert e.correr("--cobertura", "--raiz", str(e.raiz)) == completo, "sin sesión, como antes"
+        assert arbol(e.base) == despues, "sin una sesión válida no marca nada"
+    with Escenario() as e:
+        versionar(e, {"a.ext": b"x", "package.json": b"{}"})
+        antes = arbol(e.base)
+        esperados = e.correr("--cobertura", "--raiz", str(e.raiz))
+        assert esperados[1].startswith("capas-cobertura: sin capa y esperados: "), esperados
+        assert e.correr("--cobertura", "--raiz", str(e.raiz), entorno={SESION: "s1"}) == esperados
+        assert arbol(e.base) == antes, "lo que no es un aviso no gasta la vez de la sesión"
+
+
+def test_el_doctor_muestra_el_aviso_de_cobertura_completo_aunque_la_sesion_ya_lo_vio():
+    import config_loader
+    import doctor
+
+    class Contexto:
+        def ejecutar(self, args, cwd=None):
+            r = subprocess.run(args, cwd=cwd, capture_output=True, env=e.entorno, timeout=60)
+            return r.returncode, r.stdout.decode("utf-8", "replace") + r.stderr.decode("utf-8", "replace")
+
+    with Escenario() as e:
+        versionar(e, {"a.ext": b"x", "scripts/x.mjs": b"x"})
+        e.correr("--cobertura", "--raiz", str(e.raiz), entorno={SESION: "s1"})
+        assert e.correr("--cobertura", "--raiz", str(e.raiz), entorno={SESION: "s1"})[1].startswith("capas-cobertura: "), "control"
+        previa = os.environ.get(SESION)
+        os.environ[SESION] = "s1"
+        try:
+            for _ in range(2):
+                salida = io.StringIO()
+                with contextlib.redirect_stdout(salida):
+                    doctor.imprimir([doctor.chequear_cobertura(Contexto(), e.raiz)])
+                filas = [linea.split() for linea in salida.getvalue().splitlines()]
+                assert ["capas-cobertura", "AVISO", "extensiones", "versionadas", "sin", "capa:", ".mjs", "(1)"] in filas, filas
+                assert ["cómo:", *config_loader.ayuda_de_cobertura({".mjs": 1}).split()] in filas, filas
+        finally:
+            if previa is None:
+                os.environ.pop(SESION, None)
+            else:
+                os.environ[SESION] = previa
 
 
 def test_cobertura_sin_extensiones_sin_capa_lo_dice_con_cero():
@@ -1063,6 +1127,15 @@ def test_la_skill_enlaces_la_puede_invocar_el_modelo_y_abrir_solo_apunta_a_ella(
         assert opcion in enlaces and opcion in USO, opcion
     assert '"<S>/ticket.py"' in enlaces and "`<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`" in enlaces, enlaces[:600]
     assert "/odd-ws:enlaces" in abrir and "--abrir" not in abrir, "el procedimiento de abrir un enlace vive solo en la skill enlaces"
+
+
+def test_abrir_y_revisar_dicen_que_hacer_con_el_aviso_de_cobertura_que_ya_salio_en_la_sesion():
+    import config_loader
+    abrir = " ".join((SKILLS / "abrir" / "SKILL.md").read_text(encoding="utf-8").split())
+    recibo = " ".join((SKILLS / "revisar" / "references" / "recibo.md").read_text(encoding="utf-8").split())
+    corta = "`capas-cobertura: …; %s`" % config_loader.YA_AVISADO
+    assert abrir.count(corta) == 2 and corta in recibo, corta
+    assert "no lo repitas, y dilo en una línea solo si el ticket va a tocar esos archivos" in abrir
 
 
 REFERENCIAS_DE_ABRIR = SKILLS / "abrir" / "references"

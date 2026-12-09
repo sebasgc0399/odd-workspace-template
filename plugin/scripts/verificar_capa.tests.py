@@ -1490,6 +1490,23 @@ def test_compact_y_clear_resetean_solo_la_sesion_principal():
         assert w.correr(inicio("compact", sesion="../s2")) == (0, "", b"") and "s2/principal.sql" in w.marcas()
 
 
+def test_el_aviso_de_una_vez_por_sesion_sobrevive_al_compact_de_esa_sesion():
+    with Toque() as w:
+        previa = os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+        try:
+            os.environ["CLAUDE_CODE_SESSION_ID"] = "s1"
+            w.correr(leer(w.sql))
+            assert M.primera_vez_en_la_sesion(w.raiz, "capas-cobertura") is True
+            assert w.marcas() == ["s1/aviso.capas-cobertura", "s1/principal.sql"], w.marcas()
+            assert w.correr(inicio("compact")) == (0, "", b"")
+            assert w.marcas() == ["s1/aviso.capas-cobertura"], "el compact solo resetea lo del agente principal"
+            assert M.primera_vez_en_la_sesion(w.raiz, "capas-cobertura") is False
+        finally:
+            os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+            if previa is not None:
+                os.environ["CLAUDE_CODE_SESSION_ID"] = previa
+
+
 def aviso_de(out):
     hso = json.loads(out)["hookSpecificOutput"]
     assert hso["hookEventName"] == "SessionStart", hso

@@ -205,13 +205,24 @@ def indice(repo):
     return git(repo, "ls-files", "--stage")
 
 
-def correr(argv):
+SESION = "CLAUDE_CODE_SESSION_ID"
+
+
+def correr(argv, sesion=None):
     salida, error = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(salida), contextlib.redirect_stderr(error):
-        try:
-            codigo = M.main(argv)
-        except SystemExit as exc:
-            codigo = exc.code if isinstance(exc.code, int) else 2
+    previa = os.environ.pop(SESION, None)
+    if sesion is not None:
+        os.environ[SESION] = sesion
+    try:
+        with contextlib.redirect_stdout(salida), contextlib.redirect_stderr(error):
+            try:
+                codigo = M.main(argv)
+            except SystemExit as exc:
+                codigo = exc.code if isinstance(exc.code, int) else 2
+    finally:
+        os.environ.pop(SESION, None)
+        if previa is not None:
+            os.environ[SESION] = previa
     return codigo, salida.getvalue(), error.getvalue()
 
 
@@ -795,6 +806,30 @@ def test_el_aviso_de_cobertura_sale_en_el_texto_despues_de_los_motivos_y_en_el_j
         assert datos["sin_capa"]["aviso"] == aviso_de_cobertura("extensiones sin capa en el cambio: .json (1)", {".json": 1}), datos["sin_capa"]
         assert datos["modo"] == "completo" and datos["motivos"] == ["señal consumidores: invalida", "señal capas: positiva"]
         assert datos["bajada"] == "rapido" and M.recibo.riesgos_reales(datos) == [], datos["bajada"]
+
+
+def test_el_aviso_de_cobertura_sale_completo_una_vez_por_sesion_y_el_modo_no_cambia():
+    with Mundo() as w:
+        escribir(w.web, {"appsettings.json": "{}\n"})
+        args = ["--repo", str(w.web), "--raiz", str(w.raiz)]
+        sin_sesion = correr(args)
+        json_sin_sesion = correr(args + ["--json"])
+        marca = w.raiz / ".claude" / "estado" / "primer-toque" / "s1" / "aviso.capas-cobertura"
+        assert correr(args + ["--json"], sesion="s1") == json_sin_sesion and not marca.exists(), "el --json ni marca ni cambia"
+        assert correr(args, sesion="s1") == sin_sesion, "la primera vez de la sesión, como antes"
+        assert marca.is_file() and marca.read_bytes() == b"", marca
+        codigo, salida, error = correr(args, sesion="s1")
+        assert (codigo, error) == (0, ""), error
+        esperadas = sin_sesion[1].splitlines()
+        linea = esperadas.index("aviso capas-cobertura: extensiones sin capa en el cambio: .json (1)")
+        assert esperadas[linea + 1].startswith("  cómo: "), esperadas
+        esperadas[linea:linea + 2] = ["capas-cobertura: extensiones sin capa en el cambio: .json (1); "
+                                      "ya avisado en esta sesión; el cómo lo repite /odd-ws:doctor"]
+        assert salida.splitlines() == esperadas, salida
+        assert salida.splitlines()[:3] == ["triaje — modo: COMPLETO", "  señal consumidores: invalida", "  señal capas: positiva"]
+        assert correr(args + ["--json"], sesion="s1") == json_sin_sesion, "el modo y los motivos no cambian"
+        assert correr(args, sesion="s2") == sin_sesion, "otra sesión"
+        assert correr(args) == sin_sesion, "sin sesión, como antes"
 
 
 def test_sin_archivos_sin_capa_el_texto_y_el_json_salen_como_antes():
