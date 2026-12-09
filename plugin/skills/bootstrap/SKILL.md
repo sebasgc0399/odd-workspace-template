@@ -236,7 +236,7 @@ La siembra pasa por un ticket porque la matriz cita la bitácora del ticket: de 
 
 ### Con `controles`
 
-No hay `/odd-ws:abrir` ni cierre de tickets: no los propongas.
+No hay `/odd-ws:abrir` ni cierre de tickets: no los propongas. Antes, mira engram con `references/engram.md`: si un repo ya tiene memorias de bugfix, su línea va antes del texto fijo.
 
 ```text
 **Lo que sigue**

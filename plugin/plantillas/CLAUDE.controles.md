@@ -23,6 +23,16 @@ reemplaza ni trae los suyos.
 
 Un hook se apaga por instancia con `"disabled_hooks"` en `workspace.config.json`, y el doctor lo avisa.
 
+## Los repos de código
+
+La instancia es su propio repo de git, así que lo de cada repo no carga solo aquí:
+
+- **Su acuerdo de trabajo** está en su `CLAUDE.md` (o `AGENTS.md`), en la ruta que da `workspace.local.json`:
+  léelo antes de trabajar en ese repo, porque sus reglas valen también desde aquí.
+- **Su memoria** vive en su proyecto de engram, no en el de la instancia: el que da `mem_current_project` con la
+  ruta del repo como `cwd`. Busca en los dos. Guarda ahí con `mem_save`, ese `project` y sin `session_id` (el de
+  esta sesión da `session_project_mismatch`); si da `unknown_project`, guarda desde una sesión en el repo.
+
 ## Cómo nacen las reglas
 
 Una regla de capa se gana con origen y evidencia: entra como fila a `.claude/reglas/matriz.csv`, con su

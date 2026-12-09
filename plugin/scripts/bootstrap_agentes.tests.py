@@ -811,10 +811,45 @@ def test_en_controles_salen_solo_las_skills_de_capa_y_la_config_de_codex_en_los_
         esperadas = [capas.skill(capa) for capa in CAPAS] + ([capas.CODEX_CONFIG] if hosts and "codex" in hosts else [])
         assert [accion[0] for accion in acciones] == esperadas, (hosts, [accion[0] for accion in acciones])
         for capa in CAPAS:
-            assert dict(acciones)[capas.skill(capa)] == completo[capas.skill(capa)], (hosts, capa)
+            assert sin_descripcion(dict(acciones)[capas.skill(capa)]) == sin_descripcion(completo[capas.skill(capa)]), (hosts, capa)
         if hosts and "codex" in hosts:
             assert acciones[-1] == (capas.CODEX_CONFIG, codex().CONFIG_DEL_PROYECTO), acciones[-1]
-    assert a().generar(con_perfil(spec_de("SQL", "sql"), "controles"), HOY) == [(capas.skill("sql"), completo[capas.skill("sql")])]
+    solo_sql = a().generar(con_perfil(spec_de("SQL", "sql"), "controles"), HOY)
+    assert [ruta for ruta, _ in solo_sql] == [capas.skill("sql")], solo_sql
+    assert sin_descripcion(solo_sql[0][1]) == sin_descripcion(completo[capas.skill("sql")])
+
+
+def sin_descripcion(texto):
+    return re.sub(r"(?m)^description: .*$", "description:", texto, count=1)
+
+
+def descripcion_de(texto):
+    linea = next(l for l in frontmatter(texto) if l.startswith("description:"))
+    assert re.fullmatch(r'description: "((?:[^"\\]|\\.)*)"', linea), linea
+    return linea
+
+
+def test_en_controles_la_descripcion_de_la_skill_de_capa_no_nombra_writers_revisores_ni_tickets():
+    for hosts in (None, ["claude-code", "codex", "pi"]):
+        acciones = dict(a().generar(con_perfil(spec_de(*CAPAS) if hosts is None else con_hosts(hosts, *CAPAS), "controles"), HOY))
+        for capa in CAPAS:
+            descripcion = descripcion_de(acciones[capas.skill(capa)])
+            for ajeno in ("writer", "revisor", "ticket", "criterios", "precarga"):
+                assert ajeno not in descripcion.lower(), (hosts, capa, ajeno, descripcion)
+            for pedazo in ("de la capa %s de esta instancia" % capa, "la edita el usuario"):
+                assert pedazo in descripcion, (hosts, capa, pedazo, descripcion)
+
+
+def test_en_completo_la_skill_de_capa_sigue_siendo_su_plantilla_y_la_precargan_su_writer_y_su_revisor():
+    plantilla = (AQUI.parent / "plantillas" / "capa.md").read_text(encoding="utf-8")
+    for perfil in (None, "completo"):
+        spec = spec_de(*CAPAS)
+        generados = dict(a().generar(spec if perfil is None else con_perfil(spec, perfil), HOY))
+        for capa in CAPAS:
+            texto = generados[capas.skill(capa)]
+            assert texto == plantilla.replace("{{capa}}", capa).replace("{{fecha}}", HOY.isoformat()), (perfil, capa)
+            assert descripcion_de(texto) == ('description: "Reglas, convenciones y moldes de la capa %s de esta instancia. La precargan '
+                                             'writer-%s y revisor-%s; la edita el usuario."' % (capa, capa, capa)), (perfil, capa)
 
 
 def test_con_profile_completo_sale_byte_a_byte_lo_de_sin_la_clave():

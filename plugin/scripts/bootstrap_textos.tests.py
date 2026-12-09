@@ -416,6 +416,71 @@ def test_con_profile_completo_sale_lo_mismo_que_sin_la_clave():
     assert t().generar(spec_de_controles(perfil="completo")) == t().generar(spec_de())
 
 
+SECCION_DE_LOS_REPOS = "## Los repos de código"
+SKILL_DEL_BOOTSTRAP = AQUI.parent / "skills" / "bootstrap" / "SKILL.md"
+ENGRAM_DEL_BOOTSTRAP = AQUI.parent / "skills" / "bootstrap" / "references" / "engram.md"
+
+
+def seccion_de_los_repos(spec):
+    texto = dict(t().generar(spec))["CLAUDE.md"]
+    assert SECCION_DE_LOS_REPOS in texto, texto
+    inicio = texto.index(SECCION_DE_LOS_REPOS)
+    return texto[inicio:texto.index("\n## ", inicio + 1)]
+
+
+def spec_con_dos_repos():
+    spec = spec_de_controles()
+    spec["config"]["repos"] = {"repo-a": {}, "repo-b": {}}
+    spec["config"]["layers"]["capa-a"]["repos"] = ["repo-a", "repo-b"]
+    return spec
+
+
+def test_el_indice_reducido_nombra_el_proyecto_de_engram_del_trabajo_y_como_guardar_en_el_desde_la_instancia():
+    seccion = " ".join(seccion_de_los_repos(spec_de_controles()).split())
+    for pedazo in ("vive en su proyecto de engram, no en el de la instancia", "`mem_current_project` con la ruta del repo como `cwd`",
+                   "Busca en los dos", "`mem_save`, ese `project` y sin `session_id`", "`session_project_mismatch`",
+                   "`unknown_project`", "guarda desde una sesión en el repo"):
+        assert pedazo in seccion, (pedazo, seccion)
+
+
+def test_el_indice_reducido_apunta_al_claude_md_de_cada_repo_sin_rutas_de_la_maquina():
+    for spec in (spec_de_controles(), spec_con_dos_repos()):
+        seccion = " ".join(seccion_de_los_repos(spec).split())
+        for pedazo in ("lo de cada repo no carga solo aquí", "`CLAUDE.md` (o `AGENTS.md`)", "`workspace.local.json`",
+                       "léelo antes de trabajar en ese repo"):
+            assert pedazo in seccion, (pedazo, seccion)
+        for ajeno in ("repo-a", "repo-b", "C:/", "C:\\", "@", "tickets/", "writer-"):
+            assert ajeno not in seccion, (ajeno, seccion)
+    assert dict(t().generar(spec_con_dos_repos()))["CLAUDE.md"] == dict(t().generar(spec_de_controles()))["CLAUDE.md"]
+
+
+def test_el_indice_completo_sigue_sin_la_seccion_de_los_repos_de_controles():
+    texto = textos()["CLAUDE.md"]
+    plantilla = (PLANTILLAS / "CLAUDE.md").read_text(encoding="utf-8")
+    assert texto == plantilla.replace("{{tickets}}", "tickets").replace("{{nombre}}", NOMBRE), "el completo es su plantilla"
+    for pedazo in (SECCION_DE_LOS_REPOS, "session_project_mismatch", "mem_current_project"):
+        assert pedazo not in texto, pedazo
+
+
+def test_el_cierre_de_controles_propone_cerrar_memorias_por_nombre_si_engram_tiene_memorias_de_bugfix():
+    skill = SKILL_DEL_BOOTSTRAP.read_text(encoding="utf-8")
+    controles = skill[skill.index("### Con `controles`"):skill.index("## Reglas")]
+    antes_del_bloque = " ".join(controles[:controles.index("```text")].split())
+    for pedazo in ("`references/engram.md`", "memorias de bugfix", "antes del texto fijo"):
+        assert pedazo in antes_del_bloque, (pedazo, antes_del_bloque)
+    assert ENGRAM_DEL_BOOTSTRAP.is_file(), ENGRAM_DEL_BOOTSTRAP
+    crudo = ENGRAM_DEL_BOOTSTRAP.read_bytes()
+    assert b"\r" not in crudo and not crudo.startswith(b"\xef\xbb\xbf") and crudo.endswith(b"\n"), "LF, sin BOM y con salto final"
+    receta = " ".join(crudo.decode("utf-8").split())
+    assert "\u2014" not in receta and "\u2013" not in receta, "sin guiones largos"
+    for pedazo in ("`controles`", "ToolSearch", "`mem_current_project` con la ruta del repo", "`local.repos.<repo>.path`",
+                   "no adivines el proyecto", '`query: "bugfix"`', '`type: "bugfix"`', '`scope: "project"`', "`limit: 1`",
+                   "no guardes ni cambies nada", "antes del texto fijo", "en una línea aparte",
+                   "«`<repo>` ya tiene memorias de bugfix en engram: siémbralas hoy en la matriz con `/odd-ws:cerrar memorias`",
+                   "la línea no va"):
+        assert pedazo in receta, (pedazo, receta)
+
+
 def test_la_plantilla_reducida_es_lf_sin_bom():
     crudo = (PLANTILLAS / "CLAUDE.controles.md").read_bytes()
     assert b"\r" not in crudo and not crudo.startswith(b"\xef\xbb\xbf") and crudo.endswith(b"\n") and not crudo.endswith(b"\n\n")

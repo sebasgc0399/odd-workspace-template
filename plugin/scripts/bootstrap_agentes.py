@@ -1,4 +1,5 @@
 import datetime
+import re
 from pathlib import Path
 
 import config_loader
@@ -11,6 +12,8 @@ PLANTILLA_REVISOR = PLANTILLAS / "revisor.md"
 PLANTILLA_REVISOR_DISENO = PLANTILLAS / "revisor-diseno.md"
 PLANTILLA_CAPA = PLANTILLAS / "capa.md"
 PLANTILLA_CRITERIOS = PLANTILLAS / "criterios.md"
+DESCRIPCION_DE_CAPA_EN_CONTROLES = ('description: "Reglas, convenciones y moldes de la capa {{capa}} de esta instancia. La lee quien '
+                                    'edita un archivo de la capa; la edita el usuario."')
 
 
 def _fecha(hoy):
@@ -53,6 +56,14 @@ def _completo(spec):
 def _sustituir(ruta, capa, fecha):
     texto = plantilla_writer.leer_plantilla(ruta)
     return texto.replace("{{capa}}", capa).replace("{{fecha}}", fecha)
+
+
+def _skill_de_capa(capa, fecha, completo):
+    texto = _sustituir(PLANTILLA_CAPA, capa, fecha)
+    if completo:
+        return texto
+    descripcion = DESCRIPCION_DE_CAPA_EN_CONTROLES.replace("{{capa}}", capa)
+    return re.sub(r"(?m)^description: .*$", lambda _coincidencia: descripcion, texto, count=1)
 
 
 def generar_revisor(capa, actual=None, host=hosts.FUENTE):
@@ -102,7 +113,7 @@ def generar(spec, hoy=None):
         if completo:
             acciones.append((capas.writer(capa), plantilla_writer.generar(capa)))
             acciones.append((capas.revisor(capa), generar_revisor(capa)))
-        acciones.append((capas.skill(capa), _sustituir(PLANTILLA_CAPA, capa, fecha)))
+        acciones.append((capas.skill(capa), _skill_de_capa(capa, fecha, completo)))
     if completo and por_capa:
         acciones.append((capas.WRITER_SIN_CAPA, plantilla_writer.generar(capas.CAPA_SIN_CAPA)))
         acciones.append((capas.REVISOR_DISENO, generar_revisor_diseno()))
