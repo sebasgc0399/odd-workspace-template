@@ -34,6 +34,12 @@ Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. 
 
 Corre `/odd-ws:doctor` (en Codex, `$doctor`; en Pi, `/skill:doctor`). La ruta del plugin lleva la versión, y la primera sesión que abres en la instancia la pone al día sola: si `plugin_root` en `workspace.local.json` apunta a otra versión del mismo plugin (una carpeta con nombre de versión junto a la de esa sesión, como las del caché, que guarda una carpeta por versión), el hook de inicio de sesión anota la de esa sesión y se lo dice al agente en el contexto de la sesión. Así el pre-commit de la instancia corre las reglas de la versión vigente, y `plugin-root` sale OK. Si sale en FALTA igual (por ejemplo, con el hook `verificar_capa` apagado en `disabled_hooks`, o con una ruta anotada a mano fuera del caché), aplica su arreglo, `--arreglar plugin-root`, que anota la nueva.
 
+En la `0.41.0`:
+
+- **`instancia-eol` sale en AVISO en una instancia de antes,** porque su `.gitattributes` dejaba en LF solo el hook. `--arreglar instancia-eol` suma `* text=auto eol=lf` al principio y, si tienes gentle-ai, `.atl/` al `.gitignore`. Si después `git status` muestra como modificados archivos que no tocaste, corre `git add --renormalize .`, y commitea eso con `.gitattributes` y `.gitignore`.
+- **`instancia-remoto` es un ítem nuevo:** si la instancia tiene tickets y ningún remoto, sale en AVISO, sin arreglo. Súbela a un remoto privado o guarda un `git bundle`, como dice [Mudar la instancia](mudanza.md).
+- **Si antes sumaste `.rules` o `.rego` a `sin_capa`,** sácalas de ahí y dales una capa propia. Son reglas de seguridad: el `cómo:` de `capas-cobertura` ya no te las propone para esa lista, pero tampoco avisa de las que ya están.
+
 ## Después de actualizar: las plantillas de la instancia
 
 El bootstrap no pisa el `CLAUDE.md` de la raíz, la plantilla de los tickets (`tickets/_plantilla/CLAUDE.md`), el `.githooks/pre-commit` ni la prueba de las reglas de cada capa si ya existen, porque son tuyos o ya están commiteados en la instancia. Los tickets que ya existen no hace falta tocarlos.
@@ -119,6 +125,10 @@ En la `0.39.0`:
 - **El `CLAUDE.md` de la raíz**, desde `plugin/plantillas/CLAUDE.md`: en «Ciclo de un ticket», el paso 2 (los criterios se muestran antes de commitearlos) y el final del paso 3 (un sí por cada punto de «Lo que decidí yo», anotado en «Decisiones» con las palabras del usuario). El doctor detecta la copia vieja y te ofrece fusionarla.
 - **La skill de los criterios no se regenera.** Para usar lo que se pide antes del código, copia a mano en `.claude/skills/criterios/SKILL.md`, desde `plugin/plantillas/criterios.md`, la sección `## Antes del código` con sus dos marcas, `<!-- antes-del-codigo -->` y `<!-- /antes-del-codigo -->`, y escribe entre ellas tus reglas, una por línea. Hasta que lo hagas, o con el bloque vacío, nada cambia. Qué hacen esas reglas está en [Hooks](hooks.md#lo-que-se-pide-antes-del-código).
 - **El nombre `antes-del-codigo` queda reservado** para el primer toque de los criterios: una capa con ese nombre deja de cargar, y el ítem `config` del doctor sale en FALTA. Renómbrala con los pasos de `sin-capa` de [regenerar los writers](#después-de-actualizar-regenerar-los-writers), cambiando el nombre.
+
+En la `0.41.0`:
+
+- **El `CLAUDE.md` de la raíz**, desde `plugin/plantillas/CLAUDE.md`: en «Repos del equipo», la viñeta de los repos con `"own": true` suma qué pasa con un cambio chico que no es de ningún ticket, como una línea del `.gitignore`: se commitea en la rama donde está el repo, mostrando el diff y con el sí del usuario, y nunca va un push. El código de verdad sigue yendo por un ticket con su worktree. El doctor detecta la copia vieja y te ofrece fusionarla.
 
 ## Después de actualizar: regenerar los writers
 

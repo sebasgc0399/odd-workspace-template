@@ -24,6 +24,8 @@ La instancia es un repo git, así que llévala como un clon, por uno de estos do
 
   Una carpeta sincronizada en la nube también es un host: pasa el archivo por un medio que tu organización permita.
 
+Mientras la instancia no tenga remoto, su disco es la única copia: `/odd-ws:doctor` lo avisa en el ítem `instancia-remoto` en cuanto tiene un ticket, archivados incluidos. El doctor solo mira `git remote`, así que una instancia que llegó por bundle, y a la que le quitaste el `origin`, sigue con ese aviso.
+
 **Por qué no un zip.** Un zip lleva también `workspace.local.json` y `.claude/estado/`, con las rutas y el estado de la máquina vieja, que parecen válidos. Si una ruta vieja no existe en la máquina nueva, el doctor lo marca; si existe y es otra carpeta, nada lo avisa, porque solo se comprueba que la carpeta exista. Un clon llega limpio, con la historia y con el pre-commit ejecutable.
 
 ## Qué viaja y qué no
