@@ -97,7 +97,7 @@ Después de editar los docs, corre `python3 "<S>/conocimiento.py"`, el nivel 1 d
 Un solo commit, **en la raíz de la instancia y nunca en los repos del equipo**, con el cierre y lo promovido, para que los docs no queden rezagados del ticket que los cambió.
 
 1. **La poda**, con su sí: `--aplicar`, como dice `references/poda.md`.
-2. **El `git add` y el commit**, como dice «El commit de cierre» en `references/entrega.md`: solo lo que tocó este cierre, nunca `-A`, sin volver a preguntar y nunca push.
+2. **El `git add` y el commit**, como dice «El commit de cierre» en `references/entrega.md`: solo lo que tocó este cierre, nunca `-A`, sin volver a preguntar salvo `"ask_before_commit": true` y nunca push.
 3. **Si la entrega ya está** (`Estado` en `listo`), sácale la marca de ticket activo, que solo se quita si es la suya: `python3 "<S>/ticket.py" --desactivar <id>`. Si no, la marca se queda hasta «La entrega después del cierre».
 
 ## 10. Las memorias sin triar

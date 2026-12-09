@@ -1068,6 +1068,16 @@ def test_s1_cerrar_sigue_pidiendo_el_si_antes_de_escribir_y_commitea_como_antes(
         assert pedazo in commit, pedazo
 
 
+def test_cada_commit_sin_preguntar_de_cerrar_nombra_la_excepcion_de_ask_before_commit():
+    vistas = 0
+    for ruta in (SKILL_CERRAR, *sorted(REFERENCIAS_DE_CERRAR.glob("*.md"))):
+        for linea in ruta.read_text(encoding="utf-8").split("\n"):
+            if "sin volver a preguntar" in linea or "sin preguntar" in linea:
+                vistas += 1
+                assert '"ask_before_commit": true' in linea, (ruta.name, linea)
+    assert vistas >= 4, vistas
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

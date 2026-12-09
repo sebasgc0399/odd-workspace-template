@@ -735,6 +735,9 @@ def test_cli_ultimo_costo_las_corridas_en_paralelo_cuentan_el_tramo_entero_una_v
         assert minutos_del_anuncio(base, corrida("10:01:00", "10:08:00"), corrida("10:30:00", "10:33:00"),
                                    corrida("10:00:00", "10:06:00")) == (
             "los revisores tardaron 11 minutos"), "dos tandas: 8 minutos la primera y 3 la segunda"
+        assert minutos_del_anuncio(base, corrida("10:00:00", "10:10:00"), corrida("10:02:00", "10:05:00"),
+                                   corrida("10:06:00", "10:12:00")) == (
+            "los revisores tardaron 12 minutos"), "una corrida que empieza y termina dentro de otra no corta el tramo"
 
 
 def test_cli_ultimo_costo_no_cuenta_una_espera_larga_y_la_nombra():

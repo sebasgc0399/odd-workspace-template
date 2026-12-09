@@ -1753,6 +1753,57 @@ def test_citas_sin_docs_no_aplica_y_el_readme_no_cuenta():
         assert pares(_citas(a)) == [("info", "los docs no citan ruta:línea")]
 
 
+def merge_fechado(repo, fecha, rama):
+    momento = fecha + "T12:00:00"
+    subprocess.run(["git", "-C", str(repo), "merge", "-q", "--no-ff", "-m", "merge " + rama, rama], capture_output=True, check=True,
+                   timeout=60, env={**os.environ, "GIT_AUTHOR_DATE": momento, "GIT_COMMITTER_DATE": momento})
+
+
+def test_citas_lo_que_llega_por_un_merge_cuenta_con_la_fecha_del_merge():
+    historia = {"a": [("2026-10-10", {"src/x.py": CINCO, "src/y.py": CINCO})]}
+    with ArbolDeCitas({"a.md": con_citas("`src/x.py:2` `src/y.py:1`\n")}, historia) as a:
+        repo = a.repos["a"]
+        git_en(repo, "checkout", "-q", "-b", "lado")
+        commit_fechado(repo, "2026-10-15", {"src/x.py": CINCO + "6\n"})
+        git_en(repo, "checkout", "-q", "main")
+        commit_fechado(repo, "2026-10-18", {"src/y.py": CINCO + "6\n"})
+        merge_fechado(repo, "2026-10-25", "lado")
+        hallazgos = _citas(a)
+    assert pares(hallazgos) == [
+        ("warn", "docs/a.md -> src/x.py cambió el 2026-10-25, después de 'verificado: 2026-10-20' (cita 2)"),
+        ("info", "2 cita(s) en 1 doc(s)"),
+    ], pares(hallazgos)
+
+
+def test_citas_una_ruta_abreviada_con_puntos_suspensivos_no_se_comprueba():
+    cuerpo = "`src/.../x.py:2` `src/…/nada.py:3` `…/x.py:9` `.../src/x.py:1-2` `src/x.py:2`\n`src/...x.py:1`\n"
+    with ArbolDeCitas({"a.md": con_citas(cuerpo)}, UN_REPO) as a:
+        hallazgos = _citas(a)
+    assert pares(hallazgos) == [
+        ("FAIL", "docs/a.md:8 -> src/...x.py:1 (no existe en ningún repo)"),
+        ("info", "6 cita(s) en 1 doc(s); 4 con la ruta abreviada (... o …), sin comprobar"),
+    ], pares(hallazgos)
+    with ArbolDeCitas({"a.md": con_citas("`Programa.java:2` `src/.../x.py:2`\n")}, UN_REPO) as a:
+        assert pares(_citas(a)) == [("info", "2 cita(s) en 1 doc(s); 1 sin ruta de repo (un nombre suelto, un símbolo o un host:puerto), "
+                                             "sin comprobar; 1 con la ruta abreviada (... o …), sin comprobar")], pares(_citas(a))
+
+
+def test_citas_un_archivo_utf16_se_cuenta_por_sus_lineas_hasta_la_ultima():
+    with ArbolDeCitas({"a.md": con_citas("`src/u.sql:3` `src/u.sql:4`\n")}, UN_REPO) as a:
+        (a.repos["a"] / "src" / "u.sql").write_bytes("uno\r\ndos\r\ntres\r\n".encode("utf-16"))
+        hallazgos = _citas(a)
+    assert pares(hallazgos) == [
+        ("FAIL", "docs/a.md:7 -> src/u.sql:4 (fuera del archivo, que tiene 3 línea(s))"),
+        ("info", "2 cita(s) en 1 doc(s)"),
+    ], pares(hallazgos)
+
+
+def test_fechas_en_git_encuentra_la_ruta_aunque_cambien_las_mayusculas():
+    historia = {"a": [("2026-10-10", {"src/Clase.java": CINCO}), ("2026-10-25", {"src/Clase.java": CINCO + "6\n"})]}
+    with ArbolDeCitas({"a.md": con_citas("x\n")}, historia) as a:
+        assert m().fechas_en_git(a.repos["a"], {"src/clase.JAVA"}) == ({"src/clase.JAVA": "2026-10-25"}, None)
+
+
 def test_la_fuente_esta_en_lf_sin_bom_y_con_salto_final():
     for ruta in (SCRIPT, Path(__file__)):
         crudo = ruta.read_bytes()

@@ -32,6 +32,7 @@ PORCELAIN_RE = re.compile(r"^([A-Z?! ]{2}) (.*)$")
 CODIGO_EN_LINEA_RE = re.compile(r"`([^`\n]+)`")
 RUTA_LINEA_RE = re.compile(r"([^\s`:\\@]+):([0-9]+)(?:-([0-9]+))?")
 SOLO_CIFRAS_RE = re.compile(r"[0-9.]+")
+ABREVIADOS = {"...", "…"}
 TOPE_DE_PATHSPECS = 6000
 
 Modo = namedtuple("Modo", "funcion argumentos ayuda", defaults=("",))
@@ -328,7 +329,7 @@ def fechas_en_git(repo, rutas):
     entorno = entorno_git()
     entorno["LC_ALL"] = "C"
     buscadas = {ruta.casefold(): ruta for ruta in rutas}
-    orden = ["git", "-c", "core.quotepath=false", "-C", str(repo), "log", "--format=%x00%cs", "--name-only", "--no-renames", "--relative", "--"]
+    orden = ["git", "-c", "core.quotepath=false", "-C", str(repo), "log", "--first-parent", "--format=%x00%cs", "--name-only", "--no-renames", "--relative", "--"]
     fechas = {}
     for lote in _lotes(sorted(rutas)):
         try:
@@ -365,9 +366,12 @@ def chequear_citas(ctx):
         return [Hallazgo(NOAPLICA, "%d cita(s) sin ubicar: %s" % (len(citas), error))]
     if not repos:
         return [Hallazgo(NOAPLICA, "%d cita(s) sin ubicar: la config no declara repos" % len(citas))]
-    salida, donde, tamanos, verificados, por_fecha, sin_ruta = [], {}, {}, {}, {}, 0
+    salida, donde, tamanos, verificados, por_fecha, sin_ruta, abreviadas = [], {}, {}, {}, {}, 0, 0
     for cita in citas:
         origen = "%s:%d -> %s:%s" % (ctx.relativa(cita.doc), cita.linea, cita.ruta, _rango(cita))
+        if ABREVIADOS & set(cita.ruta.split("/")):
+            abreviadas += 1
+            continue
         if cita.ini > cita.fin:
             salida.append(Hallazgo(FAIL, "%s (el rango va al revés)" % origen, "releer el archivo y corregir la línea citada"))
             continue
@@ -410,6 +414,8 @@ def chequear_citas(ctx):
     resumen = "%d cita(s) en %d doc(s)" % (len(citas), len({c.doc for c in citas}))
     if sin_ruta:
         resumen += "; %d sin ruta de repo (un nombre suelto, un símbolo o un host:puerto), sin comprobar" % sin_ruta
+    if abreviadas:
+        resumen += "; %d con la ruta abreviada (... o …), sin comprobar" % abreviadas
     varios = ["%s (%s)" % (ruta, ", ".join(claves)) for ruta, claves in sorted(donde.items()) if len(claves) > 1]
     if varios:
         resumen += "; %d ruta(s) en más de un repo, comprobada(s) en todos: %s" % (len(varios), _lista(varios))
