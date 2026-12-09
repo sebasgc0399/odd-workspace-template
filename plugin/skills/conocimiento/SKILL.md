@@ -23,7 +23,7 @@ Son niveles de **naturaleza distinta**: nunca los sumes en un mismo conteo. Un v
 
 | Nivel | Comando | Naturaleza |
 |---|---|---|
-| 1, mecánico | `conocimiento.py [--v]` | **Hallazgos**, y aparte una worklist que no es deuda. Revisa los docs indexados, los links, las anclas, las cifras en los headings, el tope de líneas del índice, la frescura por frontmatter, la cobertura de afirmaciones y lo que falta commitear. |
+| 1, mecánico | `conocimiento.py [--v]` | **Hallazgos**, y aparte una worklist que no es deuda. Revisa los docs indexados, los links, las anclas, las cifras en los headings, el tope de líneas del índice, la frescura por frontmatter, las citas `ruta:línea`, la cobertura de afirmaciones y lo que falta commitear. |
 | 2, afirmaciones | `conocimiento.py --claims` | **Veredictos.** Lintea el archivo de afirmaciones, ejecuta las de `repo` con una lista blanca de comandos de solo lectura y las juzga: `ok`, `+` (creció), `ROJO` o `err`. Las SQL todavía no se juzgan. |
 | 3, cruce | `conocimiento.py --cruce`, más leer | **Candidatos**, no hallazgos: el script propone y tú juzgas. Busca entidades repetidas en muchos docs y cifras del mismo sustantivo que difieren entre docs. |
 
@@ -36,6 +36,11 @@ Corre los niveles 1 y 2 siempre, porque son baratos y deterministas. El cruce, s
 - 2: error (sin instancia, config rota o git roto).
 
 El cruce sale siempre con 0.
+
+**Las citas `ruta:línea`** de los docs de `knowledge.docs` van entre backticks, con la ruta relativa a la raíz de un repo de la config y una línea o un rango: `src/app.py:12` o `src/app.py:12-20`.
+- Un archivo que no está en ningún repo, o una línea fuera del archivo, es FAIL: corrige la cita.
+- Un archivo que cambió en git después de la fecha `verificado:` del doc es deuda: relee las líneas citadas y, si siguen bien, actualiza la fecha.
+- Un nombre sin carpeta se comprueba solo si está en la raíz de un repo; las URLs, las horas y las rutas de una máquina no son citas. Si a la config le falta la ruta local de un repo, el chequeo sale «n/a» con el motivo.
 
 **Salidas del nivel 2:**
 - 0: todo verde (un `+` no es un hallazgo: se mueve la línea base);

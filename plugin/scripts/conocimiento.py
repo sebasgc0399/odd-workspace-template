@@ -14,7 +14,7 @@ from pathlib import Path
 
 import config_loader
 from odd_ws import afirmaciones as motor
-from odd_ws.comun import decodificar, entorno_git, raiz_de_instancia
+from odd_ws.comun import decodificar, entorno_git, lineas, raiz_de_instancia
 from odd_ws.enlaces import ESQUEMA_RE, LINK_MD_RE, existe, resolver
 
 FAIL, WARN, INFO, WORKLIST, NOAPLICA = "FAIL", "warn", "info", "worklist", "n/a"
@@ -29,8 +29,13 @@ HEADING_CON_CIFRA_RE = re.compile(r"^#{2,4}\s+(.+?)\s*$", re.M)
 ENTIDAD_RE = re.compile(r"`([A-Za-z_][A-Za-z0-9_.]{2,})`")
 CITA_RE = re.compile(r"[\"“”«»][^\"“”«»]{0,80}[\"“”«»]")
 PORCELAIN_RE = re.compile(r"^([A-Z?! ]{2}) (.*)$")
+CODIGO_EN_LINEA_RE = re.compile(r"`([^`\n]+)`")
+RUTA_LINEA_RE = re.compile(r"([^\s`:\\@]+):([0-9]+)(?:-([0-9]+))?")
+SOLO_CIFRAS_RE = re.compile(r"[0-9.]+")
+TOPE_DE_PATHSPECS = 6000
 
 Modo = namedtuple("Modo", "funcion argumentos ayuda", defaults=("",))
+Cita = namedtuple("Cita", "doc linea ruta ini fin")
 
 
 class Hallazgo:
@@ -279,6 +284,138 @@ def chequear_frescura(ctx):
             ))
     salida.append(Hallazgo(INFO, "%d/%d docs declaran 'verificado:' (opt-in) y %d sin 'rol:' en el frontmatter" % (total - len(sin_campo), total, len(sin_rol))))
     return salida
+
+
+def citas_de(doc):
+    for n, linea in lineas(leer(doc)):
+        for codigo in CODIGO_EN_LINEA_RE.finditer(linea):
+            cita = RUTA_LINEA_RE.fullmatch(codigo.group(1))
+            if not cita or cita.group(1).startswith(("/", "~")) or SOLO_CIFRAS_RE.fullmatch(cita.group(1)):
+                continue
+            ruta = posixpath.normpath(cita.group(1))
+            if ruta == ".." or ruta.startswith("../"):
+                continue
+            ini = int(cita.group(2))
+            yield Cita(doc, n, ruta, ini, int(cita.group(3) or ini))
+
+
+def fecha_de_verificado(doc):
+    try:
+        return date.fromisoformat((frontmatter(doc) or {}).get("verificado") or "")
+    except ValueError:
+        return None
+
+
+def numero_de_lineas(ruta):
+    crudo = Path(ruta).read_bytes()
+    texto = crudo.decode("utf-16", errors="replace") if crudo.startswith((b"\xff\xfe", b"\xfe\xff")) else decodificar(crudo)
+    return len(lineas(texto))
+
+
+def _lotes(rutas):
+    lote, largo = [], 0
+    for ruta in rutas:
+        if lote and largo + len(ruta) > TOPE_DE_PATHSPECS:
+            yield lote
+            lote, largo = [], 0
+        lote.append(ruta)
+        largo += len(ruta) + 20
+    if lote:
+        yield lote
+
+
+def fechas_en_git(repo, rutas):
+    entorno = entorno_git()
+    entorno["LC_ALL"] = "C"
+    buscadas = {ruta.casefold(): ruta for ruta in rutas}
+    orden = ["git", "-c", "core.quotepath=false", "-C", str(repo), "log", "--format=%x00%cs", "--name-only", "--no-renames", "--relative", "--"]
+    fechas = {}
+    for lote in _lotes(sorted(rutas)):
+        try:
+            hecho = subprocess.run(orden + [":(literal,icase)" + ruta for ruta in lote], capture_output=True, env=entorno, timeout=60)
+        except (FileNotFoundError, subprocess.TimeoutExpired) as error:
+            return None, str(error)
+        if hecho.returncode != 0:
+            return None, (decodificar(hecho.stderr).strip().splitlines() or ["git log salió con %d" % hecho.returncode])[0]
+        fecha = None
+        for _, linea in lineas(decodificar(hecho.stdout)):
+            if linea.startswith("\0"):
+                fecha = linea[1:]
+                continue
+            ruta = buscadas.get(linea.casefold())
+            if ruta and fecha and fecha > fechas.get(ruta, ""):
+                fechas[ruta] = fecha
+    return fechas, None
+
+
+def _rango(cita):
+    return "%d" % cita.ini if cita.ini == cita.fin else "%d-%d" % (cita.ini, cita.fin)
+
+
+def chequear_citas(ctx):
+    ausente = _sin_docs(ctx)
+    if ausente:
+        return ausente
+    citas = [c for doc in docs_de_dominio(ctx) if doc.name != "README.md" for c in citas_de(doc)]
+    if not citas:
+        return [Hallazgo(INFO, "los docs no citan ruta:línea")]
+    try:
+        repos = config_loader.cargar(ctx.raiz)["repos"]
+    except config_loader.ConfigRota as error:
+        return [Hallazgo(NOAPLICA, "%d cita(s) sin ubicar: %s" % (len(citas), error))]
+    if not repos:
+        return [Hallazgo(NOAPLICA, "%d cita(s) sin ubicar: la config no declara repos" % len(citas))]
+    salida, donde, tamanos, verificados, por_fecha, sin_ruta = [], {}, {}, {}, {}, 0
+    for cita in citas:
+        origen = "%s:%d -> %s:%s" % (ctx.relativa(cita.doc), cita.linea, cita.ruta, _rango(cita))
+        if cita.ini > cita.fin:
+            salida.append(Hallazgo(FAIL, "%s (el rango va al revés)" % origen, "releer el archivo y corregir la línea citada"))
+            continue
+        if cita.ruta not in donde:
+            donde[cita.ruta] = [clave for clave, repo in repos.items() if os.path.isfile(os.path.join(repo["path"], cita.ruta))]
+        claves = donde[cita.ruta]
+        if not claves:
+            if "/" in cita.ruta:
+                salida.append(Hallazgo(FAIL, "%s (no existe en ningún repo)" % origen, "corregir la ruta (relativa a la raíz del repo) o quitar la cita si el archivo ya no existe"))
+            else:
+                sin_ruta += 1
+            continue
+        if cita.doc not in verificados:
+            verificados[cita.doc] = fecha_de_verificado(cita.doc)
+        for clave in claves:
+            archivo = os.path.join(repos[clave]["path"], cita.ruta)
+            if archivo not in tamanos:
+                tamanos[archivo] = numero_de_lineas(archivo)
+            if cita.ini < 1 or cita.fin > tamanos[archivo]:
+                en = " en %s" % clave if len(claves) > 1 else ""
+                salida.append(Hallazgo(FAIL, "%s%s (fuera del archivo, que tiene %d línea(s))" % (origen, en, tamanos[archivo]), "releer el archivo y corregir la línea citada"))
+            elif verificados[cita.doc]:
+                por_fecha.setdefault((cita.doc, clave, cita.ruta), []).append(cita)
+    fechas, sin_historia = {}, []
+    for clave in sorted({clave for _, clave, _ in por_fecha}):
+        encontradas, error = fechas_en_git(repos[clave]["path"], {ruta for _, k, ruta in por_fecha if k == clave})
+        if error is not None:
+            sin_historia.append("%s (%s)" % (clave, error))
+            continue
+        fechas.update(((clave, ruta), fecha) for ruta, fecha in encontradas.items())
+    for (doc, clave, ruta), grupo in por_fecha.items():
+        fecha, verificado = fechas.get((clave, ruta)), verificados[doc].isoformat()
+        if fecha and fecha > verificado:
+            en = " en %s" % clave if len(donde[ruta]) > 1 else ""
+            salida.append(Hallazgo(
+                WARN,
+                "%s -> %s%s cambió el %s, después de 'verificado: %s' (cita %s)" % (ctx.relativa(doc), ruta, en, fecha, verificado, ", ".join(_rango(c) for c in grupo)),
+                "releer las líneas citadas contra el archivo y, si siguen bien, actualizar 'verificado:'",
+            ))
+    resumen = "%d cita(s) en %d doc(s)" % (len(citas), len({c.doc for c in citas}))
+    if sin_ruta:
+        resumen += "; %d sin ruta de repo (un nombre suelto, un símbolo o un host:puerto), sin comprobar" % sin_ruta
+    varios = ["%s (%s)" % (ruta, ", ".join(claves)) for ruta, claves in sorted(donde.items()) if len(claves) > 1]
+    if varios:
+        resumen += "; %d ruta(s) en más de un repo, comprobada(s) en todos: %s" % (len(varios), _lista(varios))
+    if sin_historia:
+        resumen += "; sin historia de git en %s: sus citas no se miden por fecha" % ", ".join(sin_historia)
+    return salida + [Hallazgo(INFO, resumen)]
 
 
 def _es_conocimiento(ctx, ruta):
@@ -655,6 +792,7 @@ GRUPOS = [
     ]),
     ("Frescura", [
         ("verificación de docs", chequear_frescura),
+        ("citas ruta:línea", chequear_citas),
         ("cobertura de afirmaciones", chequear_cobertura),
     ]),
     ("Higiene", [

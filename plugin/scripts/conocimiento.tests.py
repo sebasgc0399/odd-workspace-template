@@ -772,6 +772,7 @@ def test_cli_arbol_sano_sale_con_cero_y_el_informe_exacto():
         "  ok   tope del índice\n"
         "\n[Frescura]\n"
         "  ok   verificación de docs -- 0/1 docs declaran 'verificado:' (opt-in) y 1 sin 'rol:' en el frontmatter\n"
+        "  ok   citas ruta:línea -- los docs no citan ruta:línea\n"
         "  n/a  cobertura de afirmaciones -- no existe docs/_claims.json (sin afirmaciones no hay cobertura que medir)\n"
         "\n[Higiene]\n"
         "  ok   todo commiteado\n"
@@ -971,11 +972,11 @@ def test_el_registro_real_declara_los_grupos_y_el_modo_cruce():
     etiquetas = [e for _, cs in m().GRUPOS for e, _ in cs]
     assert etiquetas == [
         "docs indexados en el índice", "links .md", "anclas de sección", "cifras en headings", "tope del índice",
-        "verificación de docs", "cobertura de afirmaciones", "todo commiteado",
+        "verificación de docs", "citas ruta:línea", "cobertura de afirmaciones", "todo commiteado",
     ], etiquetas
     assert list(m().MODOS) == ["claims", "cruce"], list(m().MODOS)
     assert m().MODOS["claims"].funcion is m().modo_claims and m().MODOS["claims"].argumentos == ()
-    assert [e for e, _ in dict(m().GRUPOS)["Frescura"]] == ["verificación de docs", "cobertura de afirmaciones"]
+    assert [e for e, _ in dict(m().GRUPOS)["Frescura"]] == ["verificación de docs", "citas ruta:línea", "cobertura de afirmaciones"]
 
 
 CONTEO = r"git ls-tree -r {ref} --name-only | grep -c '\.txt$'"
@@ -1574,6 +1575,182 @@ def test_cobertura_vive_en_frescura_y_la_worklist_no_es_deuda_en_la_cli():
     with _con_cobertura({"x.md": DOC1}, afirmaciones="{") as a:
         codigo, salida, error = correr_main(a)
         assert "  warn cobertura de afirmaciones (1)" in salida.splitlines() and codigo == 3, (codigo, salida)
+
+
+def commit_fechado(repo, fecha, archivos):
+    escribir(repo, archivos)
+    git_en(repo, "add", "-A")
+    momento = fecha + "T12:00:00"
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", fecha], capture_output=True, check=True, timeout=60,
+                   env={**os.environ, "GIT_AUTHOR_DATE": momento, "GIT_COMMITTER_DATE": momento})
+
+
+class ArbolDeCitas(Arbol):
+    def __init__(self, docs, historias, local=True, git_en_repos=True):
+        config = config_de({"docs": "docs"})
+        config["repos"] = {clave: {} for clave in historias}
+        archivos = {"CLAUDE.md": "".join("- [%s](docs/%s)\n" % (n, n) for n in docs), **{"docs/" + n: t for n, t in docs.items()}}
+        super().__init__(archivos, config=config)
+        self.historias, self.local, self.git_en_repos = historias, local, git_en_repos
+
+    def __enter__(self):
+        super().__enter__()
+        self.repos = {}
+        for clave, commits in self.historias.items():
+            ruta = self.base / ("repo-" + clave)
+            ruta.mkdir()
+            if self.git_en_repos:
+                git_en(ruta, "init", "-q", "-b", "main")
+                for fecha, archivos in commits:
+                    commit_fechado(ruta, fecha, archivos)
+            else:
+                for _, archivos in commits:
+                    escribir(ruta, archivos)
+            self.repos[clave] = ruta
+        if self.local:
+            self.escribir({"workspace.local.json": json.dumps({"repos": {c: {"path": str(r)} for c, r in self.repos.items()}})})
+        return self
+
+
+def con_citas(cuerpo, verificado="2026-10-20"):
+    cabecera = "---\nrol: autoritativo\nverificado: %s\nvolatilidad: baja\n---\n" % verificado if verificado else ""
+    return cabecera + "# doc\n" + cuerpo
+
+
+CINCO = "1\n2\n3\n4\n5\n"
+UN_REPO = {"a": [("2026-10-10", {"src/x.py": CINCO})]}
+ARREGLO_RUTA = "corregir la ruta (relativa a la raíz del repo) o quitar la cita si el archivo ya no existe"
+ARREGLO_LINEA = "releer el archivo y corregir la línea citada"
+ARREGLO_FECHA = "releer las líneas citadas contra el archivo y, si siguen bien, actualizar 'verificado:'"
+
+
+def _citas(a):
+    return m().chequear_citas(a.ctx())
+
+
+def test_citas_un_archivo_que_no_existe_en_ningun_repo_es_falla():
+    with ArbolDeCitas({"a.md": con_citas("ver `src/nada.py:3` y `src/x.py:2`\n")}, UN_REPO) as a:
+        hallazgos = _citas(a)
+        assert pares(hallazgos) == [
+            ("FAIL", "docs/a.md:7 -> src/nada.py:3 (no existe en ningún repo)"),
+            ("info", "2 cita(s) en 1 doc(s)"),
+        ], pares(hallazgos)
+        assert hallazgos[0].arreglo == ARREGLO_RUTA
+        codigo, salida, error = a.cli()
+    lineas = salida.splitlines()
+    assert (codigo, error) == (1, ""), (codigo, error)
+    assert "  FAIL citas ruta:línea (1)" in lineas and "       - docs/a.md:7 -> src/nada.py:3 (no existe en ningún repo)" in lineas, lineas
+
+
+def test_citas_una_linea_despues_del_final_del_archivo_es_falla():
+    with ArbolDeCitas({"a.md": con_citas("`src/x.py:5`\n`src/x.py:6`\n`src/x.py:0`\n")}, UN_REPO) as a:
+        hallazgos = _citas(a)
+    assert pares(hallazgos) == [
+        ("FAIL", "docs/a.md:8 -> src/x.py:6 (fuera del archivo, que tiene 5 línea(s))"),
+        ("FAIL", "docs/a.md:9 -> src/x.py:0 (fuera del archivo, que tiene 5 línea(s))"),
+        ("info", "3 cita(s) en 1 doc(s)"),
+    ], pares(hallazgos)
+    assert hallazgos[0].arreglo == ARREGLO_LINEA
+
+
+def test_citas_un_rango_que_sale_en_parte_del_archivo_es_falla_y_uno_al_reves_tambien():
+    with ArbolDeCitas({"a.md": con_citas("`src/x.py:1-5` y `src/x.py:4-6`\n`src/x.py:4-2`\n")}, UN_REPO) as a:
+        hallazgos = _citas(a)
+    assert pares(hallazgos) == [
+        ("FAIL", "docs/a.md:7 -> src/x.py:4-6 (fuera del archivo, que tiene 5 línea(s))"),
+        ("FAIL", "docs/a.md:8 -> src/x.py:4-2 (el rango va al revés)"),
+        ("info", "3 cita(s) en 1 doc(s)"),
+    ], pares(hallazgos)
+
+
+def test_citas_un_archivo_que_cambio_despues_de_verificado_es_deuda():
+    historia = {"a": [
+        ("2026-10-10", {"src/x.py": CINCO, "src/y.py": CINCO, "src/z.py": CINCO}),
+        ("2026-10-20", {"src/z.py": CINCO + "6\n"}),
+        ("2026-10-25", {"src/x.py": CINCO + "6\n"}),
+    ]}
+    docs = {
+        "a.md": con_citas("`src/x.py:2` y `src/x.py:4-5`\n`src/y.py:1` `src/z.py:1`\n"),
+        "b.md": con_citas("`src/x.py:1`\n", verificado=None),
+    }
+    with ArbolDeCitas(docs, historia) as a:
+        hallazgos = _citas(a)
+        assert pares(hallazgos) == [
+            ("warn", "docs/a.md -> src/x.py cambió el 2026-10-25, después de 'verificado: 2026-10-20' (cita 2, 4-5)"),
+            ("info", "5 cita(s) en 2 doc(s)"),
+        ], pares(hallazgos)
+        assert hallazgos[0].arreglo == ARREGLO_FECHA
+        codigo, salida, error = a.cli()
+    assert (codigo, error) == (3, ""), (codigo, salida, error)
+    assert "  warn citas ruta:línea (1)" in salida.splitlines(), salida
+
+
+def test_citas_validas_dan_ok_con_su_cuenta():
+    with ArbolDeCitas({"a.md": con_citas("`src/x.py:2` y `./src/x.py:1-5`\n")}, UN_REPO) as a:
+        assert pares(_citas(a)) == [("info", "2 cita(s) en 1 doc(s)")]
+        codigo, salida, error = a.cli()
+    assert (codigo, error) == (0, ""), (codigo, salida, error)
+    assert "  ok   citas ruta:línea -- 2 cita(s) en 1 doc(s)" in salida.splitlines(), salida
+
+
+def test_citas_se_saltan_las_urls_las_horas_y_las_rutas_de_una_maquina():
+    cuerpo = ("`https://example.org:443` a las `12:30`, `10.0.0.1:8080`\n"
+              "`C:\\src\\x.py:3` `C:/src/x.py:3` `/home/u/src/x.py:3` `~/src/x.py:3`\n"
+              "`src/x.py@abc1234:1-2` `src/x.py:3,4` `../src/x.py:3` `src/x.py:3` dentro\n")
+    with ArbolDeCitas({"a.md": con_citas(cuerpo)}, UN_REPO) as a:
+        assert pares(_citas(a)) == [("info", "1 cita(s) en 1 doc(s)")], pares(_citas(a))
+    with ArbolDeCitas({"a.md": con_citas(cuerpo.replace("`src/x.py:3` dentro", ""))}, UN_REPO) as a:
+        assert pares(_citas(a)) == [("info", "los docs no citan ruta:línea")]
+
+
+def test_citas_un_nombre_suelto_se_comprueba_solo_si_esta_en_la_raiz_de_un_repo():
+    historia = {"a": [("2026-10-10", {"README.md": CINCO, "src/Programa.java": CINCO})]}
+    cuerpo = "`localhost:8080` `Programa.java:2` `CalcularTotal:40` `README.md:9` `README.md:2`\n"
+    with ArbolDeCitas({"a.md": con_citas(cuerpo)}, historia) as a:
+        hallazgos = _citas(a)
+    assert pares(hallazgos) == [
+        ("FAIL", "docs/a.md:7 -> README.md:9 (fuera del archivo, que tiene 5 línea(s))"),
+        ("info", "5 cita(s) en 1 doc(s); 3 sin ruta de repo (un nombre suelto, un símbolo o un host:puerto), sin comprobar"),
+    ], pares(hallazgos)
+
+
+def test_citas_una_ruta_en_dos_repos_se_comprueba_en_los_dos_y_se_avisa():
+    historias = {
+        "a": [("2026-10-10", {"src/comun.py": CINCO})],
+        "b": [("2026-10-10", {"src/comun.py": "1\n2\n"}), ("2026-10-25", {"src/comun.py": "1\n2\n3\n"})],
+    }
+    with ArbolDeCitas({"a.md": con_citas("`src/comun.py:4`\n`src/comun.py:1`\n")}, historias) as a:
+        hallazgos = _citas(a)
+    assert pares(hallazgos) == [
+        ("FAIL", "docs/a.md:7 -> src/comun.py:4 en b (fuera del archivo, que tiene 3 línea(s))"),
+        ("warn", "docs/a.md -> src/comun.py en b cambió el 2026-10-25, después de 'verificado: 2026-10-20' (cita 1)"),
+        ("info", "2 cita(s) en 1 doc(s); 1 ruta(s) en más de un repo, comprobada(s) en todos: src/comun.py (a, b)"),
+    ], pares(hallazgos)
+
+
+def test_citas_sin_la_ruta_de_un_repo_no_aplican_y_no_rompen_la_salida():
+    with ArbolDeCitas({"a.md": con_citas("`src/x.py:2`\n")}, UN_REPO, local=False) as a:
+        assert pares(_citas(a)) == [("n/a", "1 cita(s) sin ubicar: falta la ruta del repo 'a' en workspace.local.json")]
+        codigo, salida, error = a.cli()
+    assert (codigo, error) == (0, ""), (codigo, salida, error)
+    assert "  n/a  citas ruta:línea -- 1 cita(s) sin ubicar: falta la ruta del repo 'a' en workspace.local.json" in salida.splitlines(), salida
+    with ArbolDeCitas({"a.md": con_citas("`src/x.py:2`\n")}, {}) as a:
+        assert pares(_citas(a)) == [("n/a", "1 cita(s) sin ubicar: la config no declara repos")]
+
+
+def test_citas_un_repo_sin_git_se_comprueba_sin_fecha_y_lo_dice():
+    with ArbolDeCitas({"a.md": con_citas("`src/x.py:2` `src/x.py:7`\n")}, UN_REPO, git_en_repos=False) as a:
+        hallazgos = _citas(a)
+    assert pares(hallazgos)[0] == ("FAIL", "docs/a.md:7 -> src/x.py:7 (fuera del archivo, que tiene 5 línea(s))"), pares(hallazgos)
+    sev, texto = pares(hallazgos)[1]
+    assert sev == "info" and texto.startswith("2 cita(s) en 1 doc(s); sin historia de git en a (") and texto.endswith("): sus citas no se miden por fecha"), texto
+
+
+def test_citas_sin_docs_no_aplica_y_el_readme_no_cuenta():
+    with Arbol({"CLAUDE.md": "x\n"}) as a:
+        assert pares(m().chequear_citas(a.ctx())) == [("n/a", "sin knowledge.docs en la config")]
+    with ArbolDeCitas({"README.md": "`src/nada.py:1`\n"}, UN_REPO) as a:
+        assert pares(_citas(a)) == [("info", "los docs no citan ruta:línea")]
 
 
 def test_la_fuente_esta_en_lf_sin_bom_y_con_salto_final():
