@@ -2,6 +2,30 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.42.0
+
+**`/odd-ws:cerrar` te dice por dónde va y termina con una línea por resultado, las citas `ruta:línea` de tus docs se comprueban solas, el costo de una revisión se lee en minutos y el espejo del ticket en engram se actualiza por tarea.**
+
+### Lo que cambia para ti
+
+- **`/odd-ws:cerrar` te dice por dónde va.** Mientras arma la propuesta, te avisa en una línea qué está mirando, y la propuesta habla sin jerga. Al final te deja una línea por resultado («SQL-01 → regla pasiva de la capa sql; la carga el próximo ticket»), también con `memorias`. Y antes de decirte que no hay nada para el plugin, repasa la bitácora y la sesión en busca de fricción con odd-ws.
+- **Las citas a código se comprueban solas.** `/odd-ws:conocimiento`, y con él el paso del conocimiento de `/odd-ws:cerrar`, revisa las citas `ruta:línea` de tus docs de dominio contra los repos de la config. Un archivo que ya no existe o una línea que pasa del final es un FAIL. Un archivo que cambió en git después del `verificado:` del doc sale como deuda, con las líneas que citabas, para que las releas. Antes, una cita que un cambio de dos líneas ya había corrido no la veía nadie. Un nombre sin carpeta (un `host:puerto`, un símbolo) no se comprueba, y si a la config le falta la ruta local de un repo, el chequeo dice «n/a» y por qué, sin cortar el diagnóstico.
+- **El costo de una revisión, en minutos.** Antes de lanzar, `/odd-ws:revisar` te dice cuánto tardaron los revisores la última vez («los revisores tardaron 8 minutos»), sin contar una espera larga como la de un límite de uso, que te nombra aparte. Los tokens siguen en la misma línea, como detalle. Si esa revisión no guardó sus tiempos, te lo dice en vez de inventar la cifra.
+- **El espejo del ticket en engram, por tarea.** La plantilla del `CLAUDE.md` de la raíz y `/odd-ws:abrir` dicen que el espejo de un ticket grande en `odd/<id>/tasks` se actualiza al cerrar cada tarea, no en cada edición. En un ticket real hubo 106 `mem_update` y 38 `mem_save` para seguirlo palabra por palabra.
+- **El bootstrap no te da por tuyo el repo de otro.** Si `gh` dice que eres otro usuario y los commits recientes son todos del dueño del remoto (el repo personal de un compañero, por ejemplo), el repo ya no sale tuyo: queda sin saber, la propuesta te lo nombra y con un sí a secas queda del equipo. Sin `gh`, los commits deciden como antes.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión cambia la plantilla del `CLAUDE.md` de la raíz (la frase del espejo en engram): `/odd-ws:doctor` te dice que tu copia quedó vieja y te ofrece fusionarla.
+
+### Detalle técnico
+
+- **Cerrar (S1 y S5, I147 e I144; `a61a7fd`).** «Di por dónde vas» pide una línea por paso; «Sin jerga» trae el contraejemplo del caso real («el fetch o el molde de vista»); «Qué decir al final» pide una línea por resultado, también en el modo memorias. El canal de motor clasificaba solo lo que el ticket ya traía, y ahora una frase del núcleo manda repasar la bitácora y la sesión antes de proponer «nada de motor». Los ítems 2 a 5 del paso 9 (el commit de cierre) pasaron sin cambios a «El commit de cierre» de `references/entrega.md`, y el núcleo bajó de 13 308 a 13 197 bytes (tope 13 312).
+- **Las citas (S2, I139; `60c3a22`).** `chequear_citas`, en Frescura. Las fechas salen de un `git log --name-only` por repo y por lote de pathspecs `:(literal,icase)`, iguales a `git log -1 --format=%cs` por archivo en las 300 rutas de una prueba con 3000 commits; 1550 citas en 10 docs tardan unos 3 s en el nivel 1 entero. Un nombre sin carpeta se comprueba solo si está en la raíz de un repo: en una instancia real, 363 de 455 textos `x:N` entre backticks eran `localhost:9000`, símbolos o archivos sin carpeta.
+- **Los minutos (S3, I143; `8b8e5ea`).** `medida_del_costo` suma las claves `segundos` y `espera`, así que `friccion.py` no cambia. Los minutos son la unión de los intervalos `inicio`–`fin` de las corridas; una `pausa_mayor` de 600 s o más (`PAUSA_LARGA`) se descuenta, y en un grupo que se solapa solo la menor y solo si todas la tienen. El `orquestador` no entra, lo que deja fuera de 0,6 a 2,5 minutos por revisión.
+- **El espejo (S4, I157; `a5bd845`).** Una frase en `plantillas/CLAUDE.md` y en el paso 8 de `abrir/SKILL.md`, con la prueba en `bootstrap.tests.py`.
+- **El repo de otro (el aviso 1 del Auditor de la `0.41.0`; `9e23746`).** En `bootstrap._propiedad`, cuando `gh` responde otro usuario, los commits del dueño dan `own: null` en vez de `true`. El «Detalle técnico» de la `0.41.0` decía que los commits deciden solo si `gh` falta o falla, pero el código también los usaba cuando `gh` daba otro usuario; ahora la SKILL del bootstrap lo dice como es. Suma dos pruebas que fijan lo que ya funcionaba: con varios remotos se lee `origin`, y sin `origin` no se adivina (B13); `reglas_escritas` se corta en 10, en orden (B16).
+- **Lo verificado.** Cada unidad, con RED de sus reglas en la base, pines de lo de antes y un diferencial contra la base que solo mostró las diferencias pedidas; cada commit pasó las 79 suites.
+- **Riesgo:** ítem 3 (la plantilla del `CLAUDE.md` cambia para las instancias que ya existen, como se pidió, y `own` cambia en el caso del aviso del Auditor).
+- **Seguimientos:** ver [cerrar-y-conocimiento](odd/tasks/cerrar-y-conocimiento.md) y la hoja de ruta: I195 (los avisos que quedan del Auditor de la `0.41.0`) y los de la T2 (rutas con espacios, un nombre de una subcarpeta citado sin carpeta, las citas del índice y de los `scan`, y los bloques de código).
+
 ## 0.41.0
 
 **odd-ws reconoce un proyecto personal y una máquina con gentle-ai desde el primer día: el bootstrap propone tuyos los repos que lo son y el perfil `controles` si ya tienes gentle-ai, la instancia queda entera en LF, el doctor avisa lo que pone en riesgo lo aprendido y los avisos dejan de repetirse.**

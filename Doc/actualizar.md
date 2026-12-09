@@ -25,7 +25,7 @@ Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. `/odd-ws:doctor
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.41.0
+gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.42.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
@@ -129,6 +129,10 @@ En la `0.39.0`:
 En la `0.41.0`:
 
 - **El `CLAUDE.md` de la raíz**, desde `plugin/plantillas/CLAUDE.md`: en «Repos del equipo», la viñeta de los repos con `"own": true` suma qué pasa con un cambio chico que no es de ningún ticket, como una línea del `.gitignore`: se commitea en la rama donde está el repo, mostrando el diff y con el sí del usuario, y nunca va un push. El código de verdad sigue yendo por un ticket con su worktree. El doctor detecta la copia vieja y te ofrece fusionarla.
+
+En la `0.42.0`:
+
+- **El `CLAUDE.md` de la raíz**, desde `plugin/plantillas/CLAUDE.md`: en «Si también usas gentle-ai», la frase del espejo del ticket en engram (`odd/<id>/tasks`) suma que se actualiza al cerrar cada tarea, no en cada edición. El doctor detecta la copia vieja y te ofrece fusionarla.
 
 ## Después de actualizar: regenerar los writers
 
