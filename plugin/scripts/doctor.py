@@ -478,6 +478,7 @@ def chequear_fallas_de_hooks(ctx):
     if raiz is None:
         return []
     id, ruta = "hooks-fallas", convencion.FALLAS_DE_HOOKS
+    fallas.recoger_cortes(raiz)
     entradas = fallas.leer(raiz)
     if entradas is None:
         return [resultado(id, AVISO, f"no se puede leer {ruta}", None, AYUDA_FALLAS_ILEGIBLE)]

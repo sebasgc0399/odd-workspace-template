@@ -44,6 +44,7 @@ class InicioSesion:
     origen: object = None
     sesion: object = None
     cwd: object = None
+    id_agente: object = None
 
 
 @dataclass(frozen=True)

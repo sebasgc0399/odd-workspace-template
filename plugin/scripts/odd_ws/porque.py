@@ -10,7 +10,7 @@ import subprocess
 import time
 
 from odd_ws import desviaciones
-from odd_ws.comun import decodificar, entorno_git, lineas
+from odd_ws.comun import correr_con_plazo, decodificar, entorno_git, lineas
 
 PLAZO = 1.5
 TOPE_DE_LINEAS = 400
@@ -63,7 +63,7 @@ def _git(arbol, limite, *args, entrada=None, literal=False):
         for clave in PATHSPECS_DEL_ENTORNO:
             env.pop(clave, None)
         args = ("--literal-pathspecs", *args)
-    return subprocess.run(["git", "-C", str(arbol), *args], input=entrada, capture_output=True, timeout=restante, env=env)
+    return correr_con_plazo(["git", "-C", str(arbol), *args], restante, input=entrada, capture_output=True, env=env)
 
 
 def relativa(ruta, arbol):

@@ -241,6 +241,11 @@ def test_session_start_en_cada_origen_con_fork():
     assert m().leer({"hook_event_name": "SessionStart"}) == ev().InicioSesion()
 
 
+def test_session_start_dentro_de_un_subagente_trae_su_agent_id():
+    subagente = m().leer(dict(inicio("compact"), agent_id="a1", agent_type="worker"))
+    assert subagente == ev().InicioSesion(origen="compact", sesion="s1", cwd=CWD, id_agente="a1"), subagente
+
+
 def test_subagent_stop_con_y_sin_reintento():
     esperado = ev().FinSubagente(agente="writer-x", id_agente="a1", sesion="s1", cwd=CWD, transcript="/t/rollout-a1.jsonl",
                                  ultimo_mensaje="Listo.", ya_reintentado=False)

@@ -252,6 +252,110 @@ def test_silencio_no_escribe_nada_y_sale_con_cero():
     assert salida.texto.getvalue() == "" and error.buffer.getvalue() == b""
 
 
+EN_CURSO = (".claude", "estado", "hooks-en-curso")
+HORA_UTC = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
+PLAZO_HOLGADO = 120
+
+
+def instancia_en(base):
+    inst = base / "inst"
+    inst.mkdir()
+    (inst / "workspace.config.json").write_text("{}", encoding="utf-8")
+    return inst
+
+
+def evento_en(inst, nombre="PostToolUse"):
+    return json.dumps({"hook_event_name": nombre, "cwd": str(inst)}).encode("utf-8")
+
+
+def marcas_de(inst):
+    carpeta = inst.joinpath(*EN_CURSO)
+    return sorted(p for p in carpeta.iterdir() if re.fullmatch(r"[0-9a-f]{12}\.json", p.name)) if carpeta.is_dir() else []
+
+
+def fallas_de(inst):
+    ruta = inst / ".claude" / "estado" / "fallas-de-hooks.jsonl"
+    return [json.loads(linea) for linea in ruta.read_bytes().splitlines()] if ruta.exists() else []
+
+
+@contextlib.contextmanager
+def sin_claude_project_dir():
+    previo = os.environ.pop("CLAUDE_PROJECT_DIR", None)
+    try:
+        yield
+    finally:
+        if previo is not None:
+            os.environ["CLAUDE_PROJECT_DIR"] = previo
+
+
+def test_cada_corrida_de_un_hook_deja_una_marca_al_empezar_y_la_borra_al_terminar():
+    with Temporal() as base, sin_claude_project_dir():
+        inst = instancia_en(base)
+        vistas = []
+
+        def manejador(_crudo):
+            vistas.append([json.loads(marca.read_bytes()) for marca in marcas_de(inst)])
+            return 0, "", b""
+
+        assert m().correr_hook(manejador, io.BytesIO(evento_en(inst)), Flujo(), Flujo(), hook="verificar_capa") == 0
+        [[marca]] = vistas
+        assert (marca["hook"], marca["evento"]) == ("verificar_capa", "PostToolUse"), marca
+        assert re.fullmatch(HORA_UTC, marca["momento"]), marca
+        assert marcas_de(inst) == [], "al terminar, la corrida borra su marca"
+
+        def revienta(_crudo):
+            vistas.append(len(marcas_de(inst)))
+            raise RuntimeError("roto")
+
+        assert m().correr_hook(revienta, io.BytesIO(evento_en(inst)), Flujo(), Flujo(), hook="verificar_capa") == 0
+        assert vistas[-1] == 1 and marcas_de(inst) == [], "un hook que falla por dentro también la borra: esa falla ya se anota"
+        assert [f["tipo"] for f in fallas_de(inst)] == ["RuntimeError"], fallas_de(inst)
+
+
+HOOK_QUE_SE_CUELGA = """import sys
+import time
+sys.path.insert(0, %r)
+from odd_ws.comun import correr_hook
+
+sys.exit(correr_hook(lambda crudo: time.sleep(600), hook="verificar_capa"))
+"""
+
+
+def test_un_hook_que_el_cli_corta_deja_su_marca_y_la_corrida_siguiente_lo_anota_una_vez_como_corte():
+    fallas = importlib.import_module("odd_ws.fallas")
+    with Temporal() as base, sin_claude_project_dir():
+        inst = instancia_en(base)
+        hook = base / "hook.py"
+        hook.write_text(HOOK_QUE_SE_CUELGA % str(SCRIPTS), encoding="utf-8")
+        env = {k: v for k, v in _entorno_limpio().items() if k not in ("CLAUDE_PROJECT_DIR", "PYTHONPATH")}
+        proceso = subprocess.Popen([sys.executable, str(hook)], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, cwd=str(base), env=env)
+        try:
+            proceso.stdin.write(evento_en(inst))
+            proceso.stdin.close()
+            limite = time.monotonic() + PLAZO_HOLGADO
+            while not marcas_de(inst) and time.monotonic() < limite and proceso.poll() is None:
+                time.sleep(0.05)
+        finally:
+            proceso.kill()
+            proceso.wait()
+        [marca] = marcas_de(inst)
+        abierta = json.loads(marca.read_bytes())
+        assert m().correr_hook(lambda _crudo: (0, "", b""), io.BytesIO(evento_en(inst, "Stop")), Flujo(), Flujo(), hook="revisar_turno") == 0
+        assert fallas_de(inst) == [] and marcas_de(inst) == [marca], "una marca reciente puede ser un hook que sigue corriendo"
+        viejo = time.time() - 2 * fallas.VIDA_DE_UNA_CORRIDA
+        os.utime(marca, (viejo, viejo))
+        for _ in range(2):
+            assert m().correr_hook(lambda _crudo: (0, "", b""), io.BytesIO(evento_en(inst, "Stop")), Flujo(), Flujo(),
+                                   hook="revisar_turno") == 0
+        [corte] = fallas_de(inst)
+        assert marcas_de(inst) == [], marcas_de(inst)
+        assert (corte["hook"], corte["evento"], corte["tipo"], corte["momento"]) == ("verificar_capa", "PostToolUse", "Corte",
+                                                                                     abierta["momento"]), corte
+        assert corte["mensaje"] == fallas.SIN_TERMINAR and corte["id"] == abierta["id"], corte
+        assert "verificar_capa (PostToolUse): Corte: no terminó" in fallas.aviso_de_inicio(str(inst)), "la sesión siguiente lo cuenta"
+
+
 HOOK = """import sys
 from odd_ws.comun import correr_hook
 

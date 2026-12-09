@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -2087,6 +2088,27 @@ def test_hooks_fallas_es_ok_sin_fallas_aviso_con_las_ultimas_y_arreglar_las_vaci
         (raiz / ".claude" / "estado" / "fallas-de-hooks.jsonl").mkdir()
         r = por_id(ctx)["hooks-fallas"]
         assert r.estado == "AVISO" and r.detalle.startswith("no se puede leer") and r.arreglo is None and r.ayuda, r
+
+
+def test_hooks_fallas_informa_el_corte_de_un_hook_que_ninguna_corrida_recogio():
+    from odd_ws import fallas
+    with Escenario() as e:
+        raiz = e.instancia()
+        ctx = Falso(e.base, cwd=raiz)
+        carpeta = raiz / ".claude" / "estado" / "hooks-en-curso"
+        carpeta.mkdir(parents=True)
+        abierta = carpeta / "0123456789ab.json"
+        abierta.write_bytes(json.dumps({"id": "0123456789ab", "momento": "2026-12-09T15:04:05Z", "hook": "verificar_capa",
+                                        "evento": "PostToolUse"}).encode("ascii"))
+        en_curso = carpeta / "ba9876543210.json"
+        en_curso.write_bytes(b"{}")
+        viejo = time.time() - 2 * fallas.VIDA_DE_UNA_CORRIDA
+        os.utime(abierta, (viejo, viejo))
+        r = por_id(ctx)["hooks-fallas"]
+        assert r.estado == "AVISO" and r.detalle.startswith("1 falla anotada en .claude/estado/fallas-de-hooks.jsonl"), r
+        assert "2026-12-09T15:04:05Z verificar_capa (PostToolUse): Corte: no terminó" in r.detalle, r
+        assert not abierta.exists() and en_curso.exists(), "la de un hook que sigue corriendo no se toca"
+        assert por_id(ctx)["hooks-fallas"].detalle == r.detalle, "otro doctor no lo vuelve a anotar"
 
 
 VERSIONES_FALSAS = ("0.1.0", "0.2.0", "0.2.1", "0.3.0")

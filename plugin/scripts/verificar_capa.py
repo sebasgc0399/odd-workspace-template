@@ -1259,7 +1259,7 @@ def _session_start(evento, config):
                         pass
     aviso = raiz_del_plugin.seguir_al_vigente(config["raiz"])
     plantillas = _plantillas_cambiadas(config) if aviso else None
-    anotadas = fallas.aviso_de_inicio(config["raiz"])
+    anotadas = (fallas.aviso_sin_marcar if evento.id_agente else fallas.aviso_de_inicio)(config["raiz"])
     pendientes = _entregas_pendientes(evento, config)
     avisos = [texto for texto in (aviso, plantillas, anotadas, pendientes) if texto]
     libre = TOPE_DEL_INICIO - (_medida(SEPARADOR.join(avisos) + SEPARADOR) if avisos else 0)

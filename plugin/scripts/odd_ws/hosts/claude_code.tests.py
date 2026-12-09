@@ -150,6 +150,13 @@ def test_session_start_en_cada_origen():
     assert m().leer({"hook_event_name": "SessionStart"}) == ev().InicioSesion()
 
 
+def test_session_start_del_compact_de_un_subagente_trae_su_agent_id():
+    subagente = m().leer(dict(inicio("compact"), agent_id="a1", agent_type="general-purpose"))
+    assert subagente == ev().InicioSesion(origen="compact", sesion="s1", cwd="/w", id_agente="a1"), subagente
+    con_agent = m().leer(dict(inicio("startup"), agent_type="revisor"))
+    assert con_agent.id_agente is None, "agent_type llega también con --agent: solo agent_id marca un subagente"
+
+
 def test_subagent_stop_con_y_sin_reintento():
     esperado = ev().FinSubagente(agente="writer-x", id_agente="a1", sesion="s1", cwd="/w", transcript="/t/agent-a1.jsonl",
                                  ultimo_mensaje="Listo.", ya_reintentado=False)

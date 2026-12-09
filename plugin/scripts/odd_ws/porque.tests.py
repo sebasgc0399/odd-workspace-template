@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -368,6 +369,45 @@ def test_con_la_sesion_cada_commit_se_cita_una_vez_y_deja_lugar_al_siguiente():
         assert h.porque("dos 2\ntres 3", primera_vez=primera_vez) == h.lineas(("2026-02-01", dos, "El porqué de dos."))
         assert h.porque("dos 2\ntres 3", primera_vez=primera_vez) is None
         assert consultados == [tres, tres, dos, tres, dos], "solo se consulta lo que se citaría"
+
+
+SIESTA = 8
+LANZADOR = """import subprocess
+import sys
+import time
+subprocess.Popen([sys.executable, "-c", "import time; time.sleep(%d)"], cwd=%r)
+time.sleep(%d)
+"""
+
+
+@contextlib.contextmanager
+def blame_con_un_hijo_que_retiene_la_salida(base):
+    lanzador = base / "lanzador.py"
+    lanzador.write_text(LANZADOR % (SIESTA, tempfile.gettempdir(), SIESTA), encoding="utf-8")
+    real = subprocess.run
+
+    def como_el_git_de_cmd(args, *a, **k):
+        if "blame" in args:
+            return real([sys.executable, str(lanzador)], *a, **k)
+        return real(args, *a, **k)
+
+    subprocess.run = como_el_git_de_cmd
+    try:
+        yield
+    finally:
+        subprocess.run = real
+
+
+def test_un_git_que_deja_un_hijo_con_la_salida_abierta_no_estira_el_plazo_del_porque():
+    with historia() as h:
+        h.version("uno\ndos\n", "inicio\n\nLa importación.\n", "2026-01-01T10:00:00+00:00")
+        h.version("uno\ndos 2\n", "dos\n\nEl porqué de dos.\n", "2026-02-01T10:00:00+00:00")
+        with blame_con_un_hijo_que_retiene_la_salida(h.repo.parent):
+            inicio = time.monotonic()
+            texto = m().contexto(h.repo, h.a, ["dos 2"], m().hasta(0.5))
+            duracion = time.monotonic() - inicio
+        assert texto == m().FALLA % ("src/a.sql", "git no terminó a tiempo"), texto
+        assert duracion < SIESTA / 2, "el porqué tenía 0,5 s y tardó %.1f s, lo que tarda el proceso que heredó la salida" % duracion
 
 
 def main():

@@ -233,7 +233,8 @@ def leer(payload, pre_por_defecto=False):
     if nombre in FASES:
         return _herramienta(payload, FASES[nombre])
     if nombre == "SessionStart":
-        return InicioSesion(origen=payload.get("source"), sesion=payload.get("session_id"), cwd=payload.get("cwd"))
+        return InicioSesion(origen=payload.get("source"), sesion=payload.get("session_id"), cwd=payload.get("cwd"),
+                            id_agente=payload.get("agent_id"))
     if nombre == "SubagentStop":
         return FinSubagente(
             agente=payload.get("agent_type"), id_agente=payload.get("agent_id"), sesion=payload.get("session_id"),

@@ -1973,6 +1973,22 @@ def test_el_inicio_con_avisos_y_un_ticket_grande_deja_los_avisos_enteros_en_su_o
         assert ticket.endswith("tickets/T-9-grande/CLAUDE.md"), ticket[-300:]
 
 
+def test_el_aviso_de_las_fallas_solo_lo_marca_visto_la_sesion_principal():
+    with Toque() as w:
+        with decidir_que_falla(RuntimeError("la de antes")):
+            w.correr(leer(w.sql))
+
+        def avisos(**extra):
+            codigo, out, err = w.correr(dict(inicio_en("compact", w.raiz), **extra))
+            assert codigo == 0 and err == b"", (codigo, err)
+            return aviso_de(out) if out else ""
+
+        assert "desde el último aviso hubo 1 falla" in avisos(agent_id="a1", agent_type="general-purpose"), "el subagente lo ve"
+        assert "desde el último aviso hubo 1 falla" in avisos(agent_id="a2"), "y no lo gasta"
+        assert "desde el último aviso hubo 1 falla" in avisos(), "la sesión principal lo recibe igual"
+        assert "desde el último aviso" not in avisos(), "la principal sí lo marca visto"
+
+
 def test_un_ticket_activo_que_no_entra_detras_de_los_avisos_queda_nombrado_en_una_linea():
     aviso = "AVISO-LARGO\n" + "y" * (TOPE_CON_MARGEN - 300 - len("AVISO-LARGO\n"))
     with Toque() as w:
@@ -3697,7 +3713,7 @@ def test_una_falla_que_se_traga_correr_queda_anotada_sin_el_payload():
         assert set(anotada) == {"id", "momento", "hook", "evento", "tipo", "mensaje"}, anotada
         assert (anotada["hook"], anotada["evento"], anotada["tipo"]) == ("verificar_capa", "PostToolUse", "RuntimeError"), anotada
         assert anotada["mensaje"].startswith("se rompió xxx") and anotada["mensaje"].endswith("...") and len(anotada["mensaje"]) == 203, anotada
-        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", anotada["momento"]), anotada
+        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", anotada["momento"]), anotada
 
 
 def test_el_inicio_muestra_una_sola_vez_las_fallas_anotadas_desde_el_ultimo_aviso():
@@ -3951,6 +3967,50 @@ def test_porque_un_timeout_o_un_error_de_git_dice_que_no_se_pudo_chequear():
             assert texto is not None and "no se pudo chequear el porqué de estas líneas" in texto, (falso.__name__, texto)
         texto = contexto(w.correr(editar(w.ventas, "redondeo 05"), plazo=0.000001)[1])
         assert texto is not None and "no se pudo chequear el porqué de estas líneas" in texto, "sin plazo: %s" % texto
+
+
+SIESTA_DEL_HIJO = 8
+LANZADOR_DE_GIT = """import subprocess
+import sys
+import time
+subprocess.Popen([sys.executable, "-c", "import time; time.sleep(%d)"], cwd=%r)
+time.sleep(%d)
+"""
+
+
+@contextlib.contextmanager
+def blame_con_un_hijo_que_retiene_la_salida(base):
+    lanzador = Path(base) / "lanzador.py"
+    lanzador.write_text(LANZADOR_DE_GIT % (SIESTA_DEL_HIJO, tempfile.gettempdir(), SIESTA_DEL_HIJO), encoding="utf-8")
+    real = subprocess.run
+
+    def como_el_git_de_cmd(args, *a, **k):
+        if "blame" in args:
+            return real([sys.executable, str(lanzador)], *a, **k)
+        return real(args, *a, **k)
+
+    with subprocess_falso(como_el_git_de_cmd):
+        yield
+
+
+def test_fuera_de_las_capas_un_porque_sin_tiempo_no_frena_la_edicion():
+    with Porque() as w:
+        reglas_de_firestore = escribir(w.db, "firestore.rules", "rules_version = '2';\nallow read: if false;\n")
+        commitear_con_fecha(w.db, "reglas\n\nNadie lee sin sesión.\n", "2026-06-01T10:00:00+00:00")
+        w.publicar()
+        assert M.config_loader.clasificar(str(reglas_de_firestore), w.config()) is None, "control: el archivo está fuera de las capas"
+        M.porque.PLAZO = 0.5
+        with blame_con_un_hijo_que_retiene_la_salida(w.base):
+            inicio = time.monotonic()
+            codigo, out, err = w.correr(editar(reglas_de_firestore, "allow read: if false;"), plazo=25)
+            duracion = time.monotonic() - inicio
+        assert (codigo, err) == (0, b""), (codigo, out, err)
+        assert contexto(out) == porque_sin_tiempo("firestore.rules"), out
+        assert duracion < SIESTA_DEL_HIJO / 2, "el porqué tenía 0,5 s y el hook tardó %.1f s: el CLI lo habría cortado" % duracion
+
+
+def porque_sin_tiempo(relativa):
+    return "porqué de lo que reemplazaste en %s: no se pudo chequear el porqué de estas líneas (git no terminó a tiempo)." % relativa
 
 
 def test_si_git_no_termina_a_tiempo_despues_de_editar_lo_dice_lo_anota_y_deja_el_porque():

@@ -61,8 +61,9 @@ def test_herramienta_rechaza_lo_que_no_esta_en_el_vocabulario():
 
 def test_inicio_y_fin_llevan_sus_campos():
     i = m().InicioSesion(origen="compact", sesion="s1", cwd="/w")
-    assert [c.name for c in dataclasses.fields(i)] == ["origen", "sesion", "cwd"]
-    assert (i.origen, i.sesion, i.cwd) == ("compact", "s1", "/w")
+    assert [c.name for c in dataclasses.fields(i)] == ["origen", "sesion", "cwd", "id_agente"]
+    assert (i.origen, i.sesion, i.cwd, i.id_agente) == ("compact", "s1", "/w", None), "sin agent_id es la sesión principal"
+    assert m().InicioSesion(origen="compact", sesion="s1", cwd="/w", id_agente="a1").id_agente == "a1"
     f = m().FinSubagente(agente="writer-x", id_agente="a1", sesion="s1", cwd="/w", transcript="/t.jsonl",
                          ultimo_mensaje="listo", ya_reintentado=True)
     assert [c.name for c in dataclasses.fields(f)] == ["agente", "id_agente", "sesion", "cwd", "transcript",

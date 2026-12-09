@@ -5,7 +5,9 @@ import math
 import os
 import posixpath
 import re
+import subprocess
 import sys
+import threading
 from collections import namedtuple
 from dataclasses import replace
 
@@ -21,6 +23,7 @@ FOTO_RE = re.compile(r"([0-9a-f]{40})\.(foto|nuevo)")
 DIALECTOS = (POSIX, POWERSHELL)
 SILENCIO = (0, "", b"")
 PLAZO_POR_DEFECTO = 8
+MARGEN_DEL_PLAZO = 0.5
 HOST_POR_DEFECTO = "claude-code"
 PRECEDENCIA = (Bloquear, Preguntar, Contexto)
 
@@ -294,13 +297,34 @@ def raiz_de_instancia(entorno, cwd):
     return encontrar_raiz(inicio_de_sesion(entorno, cwd))
 
 
+def correr_con_plazo(argumentos, plazo, **opciones):
+    resultado = []
+
+    def correr():
+        try:
+            resultado.append((True, subprocess.run(argumentos, timeout=plazo, **opciones)))
+        except BaseException as falla:
+            resultado.append((False, falla))
+
+    hilo = threading.Thread(target=correr, daemon=True)
+    hilo.start()
+    hilo.join(plazo + MARGEN_DEL_PLAZO)
+    if not resultado:
+        raise subprocess.TimeoutExpired(argumentos, plazo)
+    termino, valor = resultado[0]
+    if termino:
+        return valor
+    raise valor
+
+
 def correr_hook(manejador, entrada=None, salida=None, error=None, hook=None):
     entrada = entrada or sys.stdin.buffer
     salida = salida or sys.stdout
     error = error or sys.stderr
-    leido = None
+    leido = corrida = None
     try:
         leido = entrada.read()
+        corrida = fallas.abrir_corrida(hook, leido) if hook else None
         codigo, texto, crudo = manejador(leido)
         if texto:
             salida.write(texto)
@@ -313,3 +337,5 @@ def correr_hook(manejador, entrada=None, salida=None, error=None, hook=None):
         if hook:
             fallas.anotar(hook, leido, falla)
         return 0
+    finally:
+        fallas.cerrar_corrida(corrida)
