@@ -1375,6 +1375,45 @@ def test_renombrar_que_falla_al_marcar_el_activo_deja_todo_pendiente_y_la_segund
         assert activo(e) == "tickets/12-nuevo\n" and not (e.raiz / PENDIENTE).exists()
 
 
+def nota_rancia(e, vieja="tickets/12-viejo", nueva="tickets/12-nuevo"):
+    e.escribir({PENDIENTE: json.dumps({"id": "12", "slug": "nuevo", "vieja": vieja, "nueva": nueva}).encode("utf-8")})
+
+
+def test_renombrar_descarta_la_nota_rancia_de_una_corrida_que_murio_antes_de_mover_la_carpeta():
+    with Escenario() as e:
+        assert e.correr("12", "viejo", "--raiz", str(e.raiz))[0] == 0
+        nota_rancia(e)
+        assert (e.raiz / "tickets" / "12-viejo").is_dir() and not (e.raiz / "tickets" / "12-nuevo").exists()
+        codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, ""), (codigo, salida, errores)
+        assert salida.splitlines()[0] == "movido tickets/12-viejo -> tickets/12-nuevo", salida
+        assert (e.raiz / "tickets" / "12-nuevo" / "CLAUDE.md").read_bytes() == CLAUDE_MD
+        assert not (e.raiz / "tickets" / "12-viejo").exists() and not (e.raiz / PENDIENTE).exists()
+
+
+def test_renombrar_descarta_la_nota_rancia_sin_ninguna_de_sus_dos_carpetas_y_renombra_otro_ticket():
+    with Escenario() as e:
+        assert e.correr("13", "otro", "--raiz", str(e.raiz))[0] == 0
+        nota_rancia(e)
+        assert not (e.raiz / "tickets" / "12-viejo").exists() and not (e.raiz / "tickets" / "12-nuevo").exists()
+        codigo, salida, errores = e.correr("--renombrar", "13", "final", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, ""), (codigo, salida, errores)
+        assert salida.splitlines()[0] == "movido tickets/13-otro -> tickets/13-final", salida
+        assert (e.raiz / "tickets" / "13-final").is_dir()
+
+
+def test_renombrar_descarta_la_nota_rancia_cuya_carpeta_vieja_sigue_ahi_junto_a_la_nueva_y_renombra_otro_ticket():
+    with Escenario() as e:
+        for id, slug in (("12", "viejo"), ("13", "otro")):
+            assert e.correr(id, slug, "--raiz", str(e.raiz))[0] == 0
+        (e.raiz / "tickets" / "12-nuevo").mkdir()
+        nota_rancia(e)
+        codigo, salida, errores = e.correr("--renombrar", "13", "final", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, ""), (codigo, salida, errores)
+        assert salida.splitlines()[0] == "movido tickets/13-otro -> tickets/13-final", salida
+        assert (e.raiz / "tickets" / "12-viejo").is_dir() and (e.raiz / "tickets" / "13-final").is_dir()
+
+
 def test_renombrar_reescribe_los_enlaces_con_barra_invertida_sin_romperlos():
     with Escenario() as e:
         assert e.correr("12", "viejo", "--raiz", str(e.raiz))[0] == 0
@@ -1499,6 +1538,22 @@ def test_renombrar_imprime_el_git_branch_m_de_la_rama_del_ticket_y_no_lo_corre()
         ], salida
         assert git("branch", "--list") == ramas, "ticket.py no renombra la rama"
         assert e.git_global.read_bytes() == b"" and e.git_sistema.read_bytes() == b""
+
+
+def test_renombrar_busca_la_rama_del_ticket_sin_distinguir_mayusculas_del_slug():
+    with Escenario() as e:
+        versionar(e, {"a.ext": b"x"})
+
+        def git(*argv):
+            return subprocess.run(["git", *argv], cwd=e.repo, env=e.entorno, check=True, capture_output=True).stdout.decode("utf-8")
+
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x")
+        git("branch", "feat/12-mi-ticket")
+        e.escribir({"tickets/12-Mi-Ticket/CLAUDE.md": b"# 12\n- Worktree y rama: `feat/12-mi-ticket`\n"})
+        codigo, salida, errores = e.correr("--renombrar", "12", "otro", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, ""), (codigo, salida, errores)
+        assert f'rama: renómbrala tú, ticket.py no corre git: git -C "{e.repo}" branch -m feat/12-mi-ticket feat/12-otro' in salida.splitlines(), salida
+        assert "se queda como está" not in salida, salida
 
 
 def test_renombrar_rechaza_con_uno_y_sin_escribir_el_id_desconocido_el_destino_que_existe_y_el_slug_invalido():

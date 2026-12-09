@@ -4686,6 +4686,20 @@ def test_antes_del_codigo_va_una_vez_por_sesion_y_agente_y_compactar_lo_vuelve_a
         assert editado_por(w, gradle, agente="a1") == (0, "", b""), "el subagente no compactó"
 
 
+def test_antes_del_codigo_deja_pasar_la_edicion_si_no_puede_escribir_su_marca_y_frena_en_cuanto_puede():
+    with Toque() as w:
+        criterios(w, BLOQUE_ANTES % DECISION)
+        gradle = w.web / "build.gradle"
+        marcas = w.raiz / ".claude" / "estado" / "primer-toque"
+        escribir(w.raiz, ".claude/estado/primer-toque", "un archivo donde va la carpeta de marcas")
+        for herramienta in ("Write", "Edit", "Write"):
+            assert editado_por(w, gradle, herramienta) == (0, "", b""), ("sin poder marcar no frena, ni una ni varias veces", herramienta)
+        assert marcas.is_file() and w.marcas() == [], "no dejó marcas"
+        marcas.unlink()
+        assert bloqueo_de_claude(editado_por(w, gradle, "Write")) == antes_del_codigo("Write"), "control: con la marca escribible sí frena"
+        assert w.marcas() == ["s1/" + MARCA_DEL_ANTES], w.marcas()
+
+
 def test_sin_el_bloque_antes_del_codigo_todo_calla_y_el_primer_toque_de_la_capa_sale_igual_byte_a_byte():
     plantilla = (PLUGIN / "plantillas" / "criterios.md").read_text(encoding="utf-8").replace("{{fecha}}", "2026-12-08")
     assert "<!-- antes-del-codigo -->" in plantilla, "la plantilla trae el bloque, vacío"

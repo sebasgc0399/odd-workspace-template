@@ -164,6 +164,16 @@ def test_reescribir_toma_la_barra_invertida_como_separador_y_conserva_las_que_es
             "[d](..\\12-nuevo\\notas\\a.md#x) [e](..\\120-viejo\\a.md) [unc](\\\\servidor\\12-viejo\\a.md)\n", 4), (nuevo, cuantos)
 
 
+def test_reescribir_deja_como_estan_las_rutas_de_la_maquina_aunque_su_resto_coincida_con_la_carpeta_movida():
+    with Carpeta() as base:
+        tickets = base / "tickets"
+        vieja = tickets / "12-viejo"
+        texto = "[raiz](/12-viejo/CLAUDE.md) [barra](\\12-viejo\\a.md) [casa](~/12-viejo/a.md) [relativo](12-viejo/CLAUDE.md)\n"
+        nuevo, cuantos = m().reescribir(texto, tickets, vieja, "12-nuevo")
+        assert (nuevo, cuantos) == (
+            "[raiz](/12-viejo/CLAUDE.md) [barra](\\12-viejo\\a.md) [casa](~/12-viejo/a.md) [relativo](12-nuevo/CLAUDE.md)\n", 1), (nuevo, cuantos)
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")
