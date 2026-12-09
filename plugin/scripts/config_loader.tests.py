@@ -514,10 +514,10 @@ def test_sin_capa_invalido_es_rota_y_cargar_no_lo_mira():
 
 
 def test_con_sin_capa_el_como_propone_solo_las_extensiones_que_faltan_en_la_lista():
-    ayuda = m().ayuda_de_cobertura({".html": 3, ".css": 2, ".rules": 1}, [".png"])
+    ayuda = m().ayuda_de_cobertura({".html": 3, ".css": 2, ".xml": 1}, [".png"])
     propuesta = ayuda.split(m().SUMAR + ". ", 1)[1]
     assert propuesta == ('Si van sin capa a propósito (imágenes, recursos, archivos de build), súmalos a la lista "sin_capa" que ya tienes '
-                         'en workspace.config.json, sin las extensiones que sí son código: ".html", ".css", ".rules"'), propuesta
+                         'en workspace.config.json, sin las extensiones que sí son código: ".html", ".css", ".xml"'), propuesta
     assert ".png" not in ayuda, ayuda
     assert m().ayuda_de_cobertura({".png": 2, ".mjs": 1}, [".PNG"]).endswith('sí son código: ".mjs"')
     assert m().ayuda_de_cobertura({".png": 2}, [".png"]) == m().AYUDA_COBERTURA
@@ -525,6 +525,40 @@ def test_con_sin_capa_el_como_propone_solo_las_extensiones_que_faltan_en_la_list
     sin_lista = m().ayuda_de_cobertura({".html": 3, ".css": 2})
     assert sin_lista.endswith('reconócelos una vez en workspace.config.json con esta línea, sin las extensiones que sí son código: '
                               '"sin_capa": [".html", ".css"]'), sin_lista
+
+
+def test_el_como_no_propone_dejar_sin_capa_las_reglas_de_seguridad_y_en_controles_les_propone_una_capa():
+    no_sumes = 'No sumes .rules a "sin_capa": son reglas de seguridad, que deciden quién accede a qué, y ahí ningún aviso las vería.'
+    una_capa = (" Dales una capa propia en workspace.config.json y vuelve a correr /odd-ws:bootstrap, que crea su skill y su regla sin "
+                "pisar nada.")
+    con_lista = m().ayuda_de_cobertura({".html": 3, ".rules": 1}, [".png"])
+    assert con_lista.endswith('sí son código: ".html" ' + no_sumes), con_lista
+    sin_lista = m().ayuda_de_cobertura({".html": 3, ".rules": 1})
+    assert sin_lista.endswith('"sin_capa": [".html"] ' + no_sumes), sin_lista
+    solo = m().ayuda_de_cobertura({".rules": 2})
+    assert solo == m().AYUDA_COBERTURA + " " + no_sumes, solo
+    assert m().ayuda_de_cobertura({".rules": 2}, controles=True) == m().AYUDA_COBERTURA_CONTROLES + " " + no_sumes + una_capa
+    controles = m().ayuda_de_cobertura({".html": 3, ".rules": 1}, controles=True)
+    assert controles.endswith('"sin_capa": [".html"] ' + no_sumes + una_capa), controles
+    dos = m().ayuda_de_cobertura({".rego": 2, ".rules": 1, ".css": 1})
+    assert dos.endswith('"sin_capa": [".css"] No sumes .rego ni .rules a "sin_capa": son reglas de seguridad, que deciden quién accede '
+                        'a qué, y ahí ningún aviso las vería.'), dos
+    assert m().SENSIBLES_A_LA_SEGURIDAD == (".rules", ".rego"), m().SENSIBLES_A_LA_SEGURIDAD
+    assert m().ayuda_de_cobertura({".png": 2, ".rules": 1}, [".png", ".RULES"]) == m().AYUDA_COBERTURA, "si ya las listaste, se respeta"
+    with Instancia() as i:
+        cobertura = m().cobertura_de_los_repos(m().cargar(i.raiz), lambda ruta: ["a.sql", "firestore.rules", "x.mjs"])
+        assert '"sin_capa": [".mjs"] ' + no_sumes == cobertura.ayuda.split(m().RECONOCER_SIN_CAPA + " ", 1)[1], cobertura.ayuda
+
+
+def test_sin_reglas_de_seguridad_el_como_de_la_cobertura_sale_como_antes():
+    assert m().ayuda_de_cobertura({".html": 3, ".css": 2}, [".png"]).endswith('sí son código: ".html", ".css"')
+    assert m().ayuda_de_cobertura({".html": 3}, controles=True).endswith('"sin_capa": [".html"]')
+    assert m().ayuda_de_cobertura({".png": 2}, [".png"], controles=True) == m().AYUDA_COBERTURA_CONTROLES
+    with Instancia() as i:
+        cargada = m().cargar(i.raiz)
+        cobertura = m().cobertura_de_los_repos(cargada, lambda ruta: ["a.sql", "firestore.rules", "x.mjs"])
+        assert cobertura.detalle == "extensiones versionadas sin capa: .mjs (1), .rules (1)", cobertura
+        assert cobertura.ayuda == m().ayuda_de_cobertura({".mjs": 1, ".rules": 1}), cobertura.ayuda
 
 
 def test_plantillas_es_la_version_anotada_y_un_valor_invalido_es_rota_sin_que_cargar_lo_mire():

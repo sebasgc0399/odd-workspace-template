@@ -23,7 +23,8 @@ REPO_DE_CODIGO = ("la raíz {} es la raíz de un repo de código (tiene archivos
                   "si igual la quieres aquí, confírmalo con --confirmar-repo")
 SIN_EXTENSION = "(sin extensión)"
 TOPE_DE_EXTENSIONES = 20
-MISMO_LENGUAJE = (frozenset({".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}),)
+MISMO_LENGUAJE = (frozenset({".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}), frozenset({".kt", ".kts"}),
+                  frozenset({".groovy", ".gradle"}), frozenset({".py", ".pyi"}))
 CREAR, YA_EXISTE = "crear", "ya_existe"
 CREADO, YA_EXISTIA = "creado", "ya_existia"
 LO_DERIVA_EL_DOCTOR = "lo_deriva_el_doctor"
@@ -849,6 +850,12 @@ def _mismo_lenguaje(cuentas):
     return [grupo for grupo in grupos if len(grupo) > 1]
 
 
+def _hay_gentle():
+    import doctor
+
+    return doctor.chequear_gentle(doctor.Contexto())[1]
+
+
 def _workspaces(raiz):
     return sorted(Path(raiz).glob(WORKSPACES))
 
@@ -901,7 +908,7 @@ def proponer(raiz):
                           **_propiedad(carpeta, usuarios_de_gh), "reglas_escritas": _reglas_escritas(versionados)})
     return {"raiz": str(real), "proyecto": real.name, "instancia_existente": (raiz / config_loader.NOMBRE).is_file(),
             "repo_de_codigo": es_repo_de_codigo(raiz), "workspaces": workspaces, "repos": repos,
-            "mismo_lenguaje": _mismo_lenguaje(cuentas), "avisos": avisos}
+            "mismo_lenguaje": _mismo_lenguaje(cuentas), "gentle_ai": _hay_gentle(), "avisos": avisos}
 
 
 def _confirmar(raiz, ruta, referencia):

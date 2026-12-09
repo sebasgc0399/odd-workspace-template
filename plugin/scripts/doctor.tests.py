@@ -1145,6 +1145,15 @@ def test_gentle_ai_ausente_es_aviso_opcional_y_rdd_y_telemetria_no_aplican():
         assert r["rdd"].estado == "NO APLICA" and r["telemetria"].estado == "NO APLICA", r
 
 
+def test_la_deteccion_de_gentle_ai_que_usa_el_bootstrap_es_la_del_item_del_doctor():
+    for respuestas, hay in (({}, True), ({("gentle-ai",): None}, False), ({("gentle-ai", "version"): (0, "gentle-ai 4.1.0\n")}, True),
+                            ({("gentle-ai", "version"): (0, "sin numeros\n")}, True)):
+        with Escenario() as e:
+            ctx = Falso(e.base, respuestas=respuestas)
+            assert d().chequear_gentle(ctx) == (por_id(ctx)["gentle-ai"], hay), respuestas
+    assert d().VERSION_DE_GENTLE == ("gentle-ai", "version")
+
+
 RDD_ENCENDIDO = {("gentle-ai", "review", "mode", "status"): (0, "receipt-driven development: on (decided by default)\n")}
 APAGAR_RDD = ("gentle-ai", "review", "mode", "disable")
 
@@ -1317,6 +1326,40 @@ def test_en_controles_el_rdd_encendido_de_un_repo_es_ok_porque_es_su_revision():
         r = filas_del_rdd_de_repos(ctx)["rdd-db"]
         assert (r.estado, r.comando, r.arreglo, r.ayuda) == ("OK", None, None, ""), r
         assert r.detalle == "RDD on, lo decide el valor por defecto; en el perfil controles, el RDD nativo es la revisión de este repo", r.detalle
+
+
+def test_en_controles_el_rdd_apagado_de_un_repo_es_aviso_sin_arreglo_y_el_informe_no_se_contradice():
+    with Escenario() as e:
+        raiz = e.instancia()
+        con_profile(raiz, "controles")
+        rutas = con_repos(e, raiz, "db", "app")
+        ctx = Falso(e.base, cwd=raiz, respuestas={**RDD_APAGADO, status_de(rutas["db"]): (0, estado_del_rdd("off", "global", global_="off")),
+                                                  status_de(rutas["app"]): (0, estado_del_rdd("off", "clone_local", global_="on", clon="off"))})
+        filas = filas_del_rdd_de_repos(ctx)
+        sin_revision = ": con el perfil controles, este repo queda sin revisión"
+        assert filas["rdd-db"].detalle == "RDD off, lo decide el interruptor global" + sin_revision, filas["rdd-db"]
+        assert filas["rdd-app"].detalle == "RDD off, lo decide el interruptor de este clon" + sin_revision, filas["rdd-app"]
+        for r in filas.values():
+            assert (r.estado, r.comando, r.arreglo, r.ayuda) == ("AVISO", None, None, d().AYUDA_RDD_CONTROLES), r
+        assert por_id(ctx)["rdd"].estado == "AVISO", por_id(ctx)["rdd"]
+        _, salida = correr([], ctx)
+        del_rdd = [l for l in salida.splitlines() if l.startswith("rdd")]
+        assert len(del_rdd) == 3 and all(l.split()[1] == "AVISO" and "sin revisión" in l for l in del_rdd), del_rdd
+        codigo, salida = correr(["--arreglar", "rdd-db"], ctx)
+        assert codigo == 2 and "no tiene arreglo automático" in salida, salida
+        assert not [c for c in ctx.llamadas if c[0] == "gentle-ai" and {"enable", "disable"} & set(c)], ctx.llamadas
+
+
+def test_en_completo_el_rdd_apagado_de_un_repo_sigue_ok():
+    for valor in (None, "completo"):
+        with Escenario() as e:
+            raiz = e.instancia()
+            if valor:
+                con_profile(raiz, valor)
+            rutas = con_repos(e, raiz, "db")
+            respuestas = {**RDD_APAGADO, status_de(rutas["db"]): (0, estado_del_rdd("off", "global", global_="off"))}
+            r = filas_del_rdd_de_repos(Falso(e.base, cwd=raiz, respuestas=respuestas))["rdd-db"]
+            assert (r.estado, r.detalle, r.comando, r.arreglo, r.ayuda) == ("OK", "RDD off, lo decide el interruptor global", None, None, ""), r
 
 
 def test_con_repos_el_item_rdd_y_su_lectura_global_quedan_como_estaban():
@@ -4766,6 +4809,21 @@ def test_en_controles_la_ayuda_de_capas_cobertura_no_habla_de_revisar():
         assert "revisar" not in r.ayuda and "triaje" not in r.ayuda and "extensions" in r.ayuda and "workspace.config.json" in r.ayuda, r.ayuda
         con_profile(raiz, "completo")
         assert por_id(Falso(e.base, cwd=raiz, git_real=True))["capas-cobertura"].ayuda == config_loader.ayuda_de_cobertura({".mjs": 1})
+
+
+def test_la_cobertura_no_propone_dejar_sin_capa_las_reglas_de_firestore_y_en_controles_les_propone_una_capa():
+    with Escenario() as e:
+        raiz = instancia_con_repo_versionado(e, {"a.sql": "x", "firestore.rules": "x", "web/index.html": "x"})
+        r = por_id(Falso(e.base, cwd=raiz, git_real=True))["capas-cobertura"]
+        assert r.estado == "AVISO" and r.detalle == "extensiones versionadas sin capa: .html (1), .rules (1)", r
+        assert '"sin_capa": [".html"] No sumes .rules a "sin_capa": son reglas de seguridad' in r.ayuda, r.ayuda
+        assert ".rules\"]" not in r.ayuda and "Dales una capa propia" not in r.ayuda, r.ayuda
+        con_profile(raiz, "controles")
+        r = por_id(Falso(e.base, cwd=raiz, git_real=True))["capas-cobertura"]
+        assert r.ayuda.endswith("Dales una capa propia en workspace.config.json y vuelve a correr /odd-ws:bootstrap, que crea su skill y "
+                                "su regla sin pisar nada."), r.ayuda
+        _, salida = correr([], Falso(e.base, cwd=raiz, git_real=True))
+        assert "No sumes .rules" in salida and '".rules"' not in salida, salida
 
 
 def test_en_controles_los_esperados_son_ok_sin_hablar_de_revisar():

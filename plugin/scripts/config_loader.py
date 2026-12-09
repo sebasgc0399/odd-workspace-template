@@ -50,6 +50,11 @@ RECONOCER_SIN_CAPA = (f"Si van sin capa a propósito (imágenes, recursos, archi
                       "línea, sin las extensiones que sí son código:")
 SUMAR_A_SIN_CAPA = (f'Si van sin capa a propósito (imágenes, recursos, archivos de build), súmalos a la lista "{CLAVE_SIN_CAPA}" que ya '
                     f"tienes en {NOMBRE}, sin las extensiones que sí son código:")
+SENSIBLES_A_LA_SEGURIDAD = (".rules", ".rego")
+NO_VAN_SIN_CAPA = (f'No sumes {{}} a "{CLAVE_SIN_CAPA}": son reglas de seguridad, que deciden quién accede a qué, y ahí ningún aviso '
+                   "las vería.")
+UNA_CAPA_PARA_LOS_SENSIBLES = (f" Dales una capa propia en {NOMBRE} y vuelve a correr /odd-ws:bootstrap, que crea su skill y su regla "
+                               "sin pisar nada.")
 SETTINGS_DE_UN_REPO = (".claude/settings.json", ".claude/settings.local.json")
 ID_HOOKS_DE_REPOS = "hooks-de-repos"
 AYUDA_HOOKS_DE_REPOS = ("Esos hooks corren solo si la sesión arranca en el repo: una sesión abierta en la instancia no los corre. Si los "
@@ -652,7 +657,15 @@ def lista_de_extensiones(cuenta):
 
 def ayuda_de_cobertura(cuenta, sin_capa=(), controles=False):
     listadas = {extension.lower() for extension in sin_capa}
-    nuevas = [clave for clave, _ in _ordenadas(cuenta) if clave.startswith(".") and clave not in listadas]
+    faltan = [clave for clave, _ in _ordenadas(cuenta) if clave.startswith(".") and clave not in listadas]
+    sensibles = [clave for clave in faltan if clave in SENSIBLES_A_LA_SEGURIDAD]
+    ayuda = _ayuda_para_sin_capa([clave for clave in faltan if clave not in sensibles], sin_capa, controles)
+    if not sensibles:
+        return ayuda
+    return f"{ayuda} {NO_VAN_SIN_CAPA.format(' ni '.join(sensibles))}" + (UNA_CAPA_PARA_LOS_SENSIBLES if controles else "")
+
+
+def _ayuda_para_sin_capa(nuevas, sin_capa, controles):
     if not nuevas:
         return AYUDA_COBERTURA_CONTROLES if controles else AYUDA_COBERTURA
     if sin_capa:

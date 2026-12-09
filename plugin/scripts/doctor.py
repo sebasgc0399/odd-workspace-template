@@ -33,6 +33,7 @@ OK, FALTA, AVISO, NO_APLICA = "OK", "FALTA", "AVISO", "NO APLICA"
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 USO = "uso: doctor.py [--arreglar <id>]"
 APAGAR_RDD = ["gentle-ai", "review", "mode", "disable"]
+VERSION_DE_GENTLE = ("gentle-ai", "version")
 OPCIONAL = "opcional: ningún script del plugin lo invoca"
 OPCIONAL_CREDENCIALES = "opcional: solo hace falta para empujar a GitHub"
 
@@ -959,6 +960,10 @@ def chequear_version(ctx, id, args, minimo, ayuda, opcional=False):
     return resultado(id, OK, texto_version(version)), True
 
 
+def chequear_gentle(ctx):
+    return chequear_version(ctx, "gentle-ai", list(VERSION_DE_GENTLE), (4, 2, 0), AYUDA_GENTLE, opcional=True)
+
+
 def chequear_rdd(ctx, hay_gentle):
     if not hay_gentle:
         return resultado("rdd", NO_APLICA, "gentle-ai no está instalado")
@@ -1012,6 +1017,8 @@ def rdd_de_un_repo(ctx, clave, ruta, controles):
         motivo = f": {resto}" if resto else ""
         return resultado(id, AVISO, f"gentle-ai no pudo resolver el RDD de este repo (unavailable){motivo}", None, ilegible)
     decide = f"RDD {estado['effective']}, lo decide {FUENTES_DEL_RDD[estado['source']]}"
+    if estado["effective"] == "off" and controles:
+        return resultado(id, AVISO, f"{decide}: con el perfil controles, este repo queda sin revisión", None, AYUDA_RDD_CONTROLES)
     if estado["effective"] == "off":
         return resultado(id, OK, decide)
     if controles:
@@ -1153,7 +1160,7 @@ NUCLEO = types.SimpleNamespace(
 def diagnosticar(ctx):
     raiz = raiz_del_clon(ctx)
     versiones = versiones_de_los_hosts(ctx)
-    gentle, hay_gentle = chequear_version(ctx, "gentle-ai", ["gentle-ai", "version"], (4, 2, 0), AYUDA_GENTLE, opcional=True)
+    gentle, hay_gentle = chequear_gentle(ctx)
     engram, _ = chequear_version(ctx, "engram", ["engram", "version"], (3, 5, 0), AYUDA_ENGRAM, opcional=True)
     jq, _ = chequear_version(ctx, "jq", ["jq", "--version"], None, AYUDA_JQ, opcional=True)
     return [

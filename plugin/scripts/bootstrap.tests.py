@@ -23,6 +23,10 @@ def b():
     return importlib.import_module("bootstrap")
 
 
+def doctor():
+    return importlib.import_module("doctor")
+
+
 def _forzar_borrado(funcion, ruta, _error):
     os.chmod(ruta, stat.S_IWRITE)
     funcion(ruta)
@@ -44,6 +48,8 @@ class Escenario:
         os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
         self.gh_previo = (getattr(b(), "GH", None), getattr(b(), "PLAZO_DE_GH", None))
         b().GH = (str(self.base / "sin-gh"),)
+        self.gentle_previo = getattr(doctor(), "VERSION_DE_GENTLE", None)
+        doctor().VERSION_DE_GENTLE = (str(self.base / "sin-gentle-ai"), "version")
         return self
 
     def crear_raiz(self):
@@ -74,6 +80,7 @@ class Escenario:
             else:
                 os.environ[clave] = valor
         b().GH, b().PLAZO_DE_GH = self.gh_previo
+        doctor().VERSION_DE_GENTLE = self.gentle_previo
         shutil.rmtree(self.base, onexc=_forzar_borrado)
 
 
@@ -365,10 +372,53 @@ def test_proponer_fuera_de_un_repo_de_codigo_da_lo_de_antes_y_repo_de_codigo_fal
         raiz = e.crear_raiz()
         codigo, datos, errores = proponer(raiz)
         assert codigo == 0 and errores == "", (codigo, errores)
-        assert set(datos) == CLAVES_DE_LA_PROPUESTA | {"repo_de_codigo", "mismo_lenguaje"}, sorted(datos)
+        assert set(datos) == CLAVES_DE_LA_PROPUESTA | {"repo_de_codigo", "mismo_lenguaje", "gentle_ai"}, sorted(datos)
         assert datos["repo_de_codigo"] is False and datos["repos"] == [] and datos["avisos"] == [] and datos["workspaces"] == [], datos
-        assert datos["mismo_lenguaje"] == [], datos
+        assert datos["mismo_lenguaje"] == [] and datos["gentle_ai"] is False, datos
         assert datos["proyecto"] == "instancia" and datos["instancia_existente"] is False, datos
+
+
+GENTLE_FALSO = (
+    "import os, sys\n"
+    "aqui = os.path.dirname(os.path.abspath(__file__))\n"
+    "sys.stdout.write(open(os.path.join(aqui, 'salida.txt'), encoding='utf-8').read())\n"
+)
+
+
+def gentle_falso(e, salida):
+    carpeta = e.base / "gentle-falso"
+    carpeta.mkdir(exist_ok=True)
+    (carpeta / "gentle_falso.py").write_text(GENTLE_FALSO, encoding="utf-8")
+    (carpeta / "salida.txt").write_text(salida, encoding="utf-8")
+    doctor().VERSION_DE_GENTLE = (sys.executable, str(carpeta / "gentle_falso.py"), "version")
+
+
+def test_proponer_dice_si_hay_gentle_ai_con_la_deteccion_del_doctor_sin_escribir_nada():
+    with Escenario() as e:
+        raiz = e.crear_raiz()
+        codigo, datos, errores = proponer(raiz)
+        assert codigo == 0 and errores == "" and datos["gentle_ai"] is False, (codigo, datos, errores)
+        for salida in ("gentle-ai 4.2.0\n", "gentle-ai 4.1.0\n", "sin numeros\n"):
+            gentle_falso(e, salida)
+            antes = arbol(e.base)
+            codigo, datos, errores = proponer(raiz)
+            assert codigo == 0 and errores == "" and datos["gentle_ai"] is True, (salida, codigo, datos, errores)
+            assert arbol(e.base) == antes, salida
+            ctx = doctor().Contexto()
+            assert doctor().chequear_gentle(ctx)[1] is True, salida
+        assert list(datos)[-2:] == ["gentle_ai", "avisos"], list(datos)
+
+
+def test_proponer_agrupa_kotlin_con_sus_scripts_y_los_otros_pares_del_mismo_lenguaje():
+    with Escenario() as e:
+        datos = proponer_con_repos(e, {"android": {"app/src/A.kt": b"a", "app/src/B.kt": b"b", "build.gradle.kts": b"k",
+                                                   "app/build.gradle": b"g", "buildSrc/x.groovy": b"x", "tools/gen.py": b"p",
+                                                   "tools/gen.pyi": b"s", "res/i.png": b"i", "web/a.ts": b"t", "web/b.mjs": b"m"}})
+        assert datos["mismo_lenguaje"] == [[".mjs", ".ts"], [".kt", ".kts"], [".gradle", ".groovy"], [".py", ".pyi"]], datos["mismo_lenguaje"]
+        assert all(".png" not in grupo for grupo in datos["mismo_lenguaje"]), datos
+    with Escenario() as e:
+        datos = proponer_con_repos(e, {"solo-kt": {"A.kt": b"a", "settings.gradle": b"s", "x.py": b"p"}})
+        assert datos["mismo_lenguaje"] == [], "una extensión sola de su familia no arma grupo"
 
 
 GH_FALSO = (
@@ -2675,6 +2725,25 @@ def test_la_fila_del_perfil_lo_explica_en_una_linea_llana():
     assert llana in perfil, perfil
 
 
+def test_con_gentle_ai_la_propuesta_es_controles_y_saca_las_filas_que_no_aplican():
+    paso = paso_3_del_bootstrap()
+    perfil = next(l for l in lo_que_decides(paso).split("\n") if l.startswith("- **El perfil**"))
+    for pedazo in ("Propón `controles` si `--proponer` da `gentle_ai` en `true`, y `completo` si no",
+                   "las filas de los tickets y de los repos tuyos no van, ni sus claves en la spec",
+                   "el ensayo nuevo trae o saca esas filas"):
+        assert pedazo in perfil, (pedazo, perfil)
+    fila = re.search(r"la fila del perfil es «(- \*\*Perfil:\*\* `controles`[^»]+)»", perfil)
+    assert fila and len(fila.group(1)) <= 150 and "gentle-ai" in fila.group(1) and "`completo`" in fila.group(1), perfil
+    detectado = paso[:paso.index("### La spec")]
+    controles = next(l for l in detectado.split("\n") if l.startswith("- **En `controles`,**"))
+    for pedazo in ("la fila «Molde» no va", "«Ninguna capa las cubre: ninguna regla de capa las chequea.»",
+                   "«Una por tecnología. Cuesta mantener su skill y su regla.»", "«su skill, su regla y la prueba de la regla.»"):
+        assert pedazo in controles, (pedazo, controles)
+    gentle = next(l for l in paso_2_del_bootstrap().split("\n") if l.startswith("- **`gentle_ai`:**"))
+    for pedazo in ("`true`", "el ítem `gentle-ai` del doctor", "el perfil", "(paso 3)"):
+        assert pedazo in gentle, (pedazo, gentle)
+
+
 def test_la_fila_de_own_propone_lo_que_leyo_proponer_y_nombra_los_repos_sin_saber_antes_del_si():
     paso = paso_3_del_bootstrap()
     propio = esqueleto_de_lo_que_decides(paso)[3]
@@ -2916,12 +2985,26 @@ def test_el_doctor_sigue_ofreciendo_los_arreglos_de_a_uno_y_conserva_las_reglas_
         assert f"- **{item}" in reglas, item
 
 
-def test_el_paso_5_del_bootstrap_presenta_el_doctor_como_su_skill():
+def test_las_reglas_del_doctor_dicen_el_rdd_de_un_repo_en_controles_y_las_reglas_de_seguridad_sin_capa():
+    reglas = SKILL_DOCTOR.read_text(encoding="utf-8").split("\n## Reglas\n", 1)[1]
+    repo = next(l for l in reglas.split("\n") if l.startswith("- **`rdd-<repo>`:**"))
+    for pedazo in ("Apagado es OK, salvo con `\"profile\": \"controles\"`", "AVISO sin arreglo", "queda sin revisión"):
+        assert pedazo in repo, (pedazo, repo)
+    cobertura = next(l for l in reglas.split("\n") if l.startswith("- **`capas-cobertura`:**"))
+    for pedazo in ("reglas de seguridad", "`.rules`", "`.rego`", "una capa propia", "/odd-ws:bootstrap"):
+        assert pedazo in cobertura, (pedazo, cobertura)
+
+
+def test_el_paso_5_del_bootstrap_muestra_del_doctor_solo_lo_que_pide_atencion():
     paso = seccion(SKILL_BOOTSTRAP, "## 5. El doctor", "## 6. El siguiente paso")
-    for pedazo in ("`**El doctor**`", "/odd-ws:doctor", "«Cómo presentarlo»", "entera y tal cual", "bloque de código `text`", "encabezados",
-                   "línea de resumen", "una línea por cada FALTA y cada AVISO", "no se comentan", "de a uno"):
+    for pedazo in ("`**El doctor**`", "solo con lo que pide atención", "bloque de código `text`", "las filas en FALTA y en AVISO, tal cual",
+                   "sus líneas `arreglo:` y `cómo:`", "la línea de resumen", "sin los encabezados de grupo ni las filas `OK` y `NO APLICA`",
+                   "un comentario de una línea por cada una", "/odd-ws:doctor", "«Cómo presentarlo»", "el bloque no va", "de a uno"):
         assert pedazo in paso, (pedazo, paso)
+    assert "entera y tal cual" not in paso and "su salida entera" not in paso, paso
     assert f"`{linea_fija_sin_problemas()}`" in paso, paso
+    cobertura = next(l for l in paso.split("\n") if l.startswith("En la línea de `capas-cobertura`"))
+    assert "reglas de seguridad" in cobertura and "`sin_capa`" in cobertura and "`controles`" in cobertura, cobertura
 
 
 def test_la_aplicacion_muestra_tal_cual_sus_lineas_menos_las_de_cada_archivo_sin_parafrasearlas():
