@@ -25,7 +25,7 @@ Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. `/odd-ws:doctor
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.38.0
+gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.39.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
@@ -114,11 +114,19 @@ En la `0.36.0`:
 
 - **La plantilla de los tickets**, desde `plugin/plantillas/ticket.md`: la línea «Worktree y rama» termina con `` `base: <base>` ``, la rama de la que sale el ticket, que `/odd-ws:abrir` anota y `quitado.py --ticket` usa. Los tickets que ya existen siguen andando: sin esa parte, `quitado.py` usa la base de `origin/HEAD` y lo dice.
 
+En la `0.39.0`:
+
+- **El `CLAUDE.md` de la raíz**, desde `plugin/plantillas/CLAUDE.md`: en «Ciclo de un ticket», el paso 2 (los criterios se muestran antes de commitearlos) y el final del paso 3 (un sí por cada punto de «Lo que decidí yo», anotado en «Decisiones» con las palabras del usuario). El doctor detecta la copia vieja y te ofrece fusionarla.
+- **La skill de los criterios no se regenera.** Para usar lo que se pide antes del código, copia a mano en `.claude/skills/criterios/SKILL.md`, desde `plugin/plantillas/criterios.md`, la sección `## Antes del código` con sus dos marcas, `<!-- antes-del-codigo -->` y `<!-- /antes-del-codigo -->`, y escribe entre ellas tus reglas, una por línea. Hasta que lo hagas, o con el bloque vacío, nada cambia. Qué hacen esas reglas está en [Hooks](hooks.md#lo-que-se-pide-antes-del-código).
+- **El nombre `antes-del-codigo` queda reservado** para el primer toque de los criterios: una capa con ese nombre deja de cargar, y el ítem `config` del doctor sale en FALTA. Renómbrala con los pasos de `sin-capa` de [regenerar los writers](#después-de-actualizar-regenerar-los-writers), cambiando el nombre.
+
 ## Después de actualizar: regenerar los writers
 
 Corre `/odd-ws:doctor` (en Codex, `$doctor`; en Pi, `/skill:doctor`). Si una versión cambia la plantilla de los writers, cada `writer-<capa>` sale en AVISO, con el motivo «está en la plantilla v1 y el plugin trae la v2» (o las versiones que toquen). Aplica su arreglo, `--arreglar writer-<capa>`. Si usas Codex, `codex-agentes` sale en FALTA porque sus TOML quedaron atrás: aplica también `--arreglar codex-agentes`. Si usas gentle-shell, lo mismo con `pi-agentes`: aplica `--arreglar pi-agentes`. Regenerar conserva la `description` y los bloques `<!-- instancia:... -->` de cada writer.
 
 Desde la `0.23.0`, en el perfil completo el doctor suma el ítem `writer-sin-capa`, el writer de los archivos que no son de ninguna capa. Al actualizar sale en AVISO («falta `.claude/agents/writer-sin-capa.md`»): aplica `--arreglar writer-sin-capa` y, si usas Codex o gentle-shell, después `--arreglar codex-agentes` o `--arreglar pi-agentes`. El nombre `sin-capa` quedó reservado para ese writer: si tu config tiene una capa `sin-capa`, deja de cargar, y el ítem `config` del doctor sale en FALTA con un `cómo:` que te trae a estos pasos. Renómbrala en `workspace.config.json` y mueve lo que es tuyo al nombre nuevo: `.claude/skills/capa-sin-capa/` (en su `SKILL.md`, cambia `sin-capa` por el nombre nuevo), `.claude/reglas/verificar_sin-capa.py` y `verificar_sin-capa.tests.py`, y `.claude/agents/writer-sin-capa.md`, que después regeneras con `--arreglar writer-<nombre nuevo>`; en su `description` y en su bloque `identidad` el nombre viejo lo cambias tú. Borra `.claude/agents/revisor-sin-capa.md` y, si usas Codex o gentle-shell, `.codex/agents/revisor-sin-capa.toml` o `.pi/agents/revisor-sin-capa.md`, que el doctor no regenera: `/odd-ws:bootstrap` completa la instancia sin pisar lo que ya existe, y crea el revisor con el nombre nuevo y `writer-sin-capa`. Al final, si usas Codex o gentle-shell, `--arreglar codex-agentes` o `--arreglar pi-agentes`.
+
+Desde la `0.39.0`, el nombre `antes-del-codigo` también está reservado, para el primer toque de lo que los criterios piden antes del código (ver [Hooks](hooks.md#lo-que-se-pide-antes-del-código)). Si tu config tiene una capa con ese nombre, el doctor te trae aquí: sigue los mismos pasos con los archivos de esa capa, `.claude/skills/capa-antes-del-codigo/`, `.claude/reglas/verificar_antes-del-codigo.py` y su prueba, `.claude/agents/writer-antes-del-codigo.md` y los `revisor-antes-del-codigo` que borras.
 
 Mientras un writer siga en la plantilla vieja, la compuerta de cierre le pide lo que la plantilla nueva agrega. Por ejemplo, desde la plantilla 2 un writer de la plantilla 1 cierra sin `limites:`, se come el único bloqueo de la compuerta y pasa en el segundo cierre. No se traba, pero cada cierre gasta ese aviso hasta que lo regeneres.
 

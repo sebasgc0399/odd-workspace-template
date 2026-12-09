@@ -1,7 +1,7 @@
 {
   "name": "odd-ws",
   "displayName": "ODD Workspace",
-  "version": "0.38.0",
+  "version": "0.39.0",
   "description": "Que tu agente no vuelva a cometer el mismo error: lo que le corriges se vuelve una regla de tu repo, y un chequeo que corre solo cuando el repo la hace comprobable",
   "author": { "name": "Sebastián Gutiérrez Clavijo" }
 }
