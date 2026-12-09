@@ -4604,6 +4604,245 @@ def test_reglas_disparos_resume_cada_regla_con_sus_corregidos_y_sus_disputas():
                                           "disputas=?: no se pudo leer la historia de git de .claude/registro/disputas"]
 
 
+BLOQUE_ANTES = "<!-- antes-del-codigo -->\n%s\n<!-- /antes-del-codigo -->\n"
+DECISION = "- **SEG-01** Un cambio en las reglas de seguridad lleva su decisión anotada en el ticket antes del código."
+ENCABEZADO_DEL_ANTES = ("primer toque (criterios): lo que se pide antes del código, de .claude/skills/criterios/SKILL.md. No es un error: "
+                        "es la carga de antes de editar, una vez por sesión y agente, y por eso este %s todavía no se aplicó. Si alguna "
+                        "de estas reglas pide algo que todavía falta, como una decisión anotada en el ticket, resolverlo antes de "
+                        "repetirlo (una decisión la toma el usuario); si no, repetirlo igual %s")
+CORTE_DEL_ANTES = "\n[...] el bloque entero está en .claude/skills/criterios/SKILL.md."
+MARCA_DEL_ANTES = "principal.antes-del-codigo"
+
+
+def criterios(w, cuerpo):
+    criterios_en(w.raiz, cuerpo)
+
+
+def criterios_en(raiz, cuerpo):
+    escribir(raiz, ".claude/skills/criterios/SKILL.md",
+             "---\nname: criterios\nuser-invocable: false\n---\nCENTINELA criterios 2026-12-08\n\n# Criterios\n\n%sFUERA DEL BLOQUE\n" % cuerpo)
+
+
+def antes_del_codigo(herramienta, cierre=REINTENTO_QUE_PASA, bloque=DECISION):
+    return ENCABEZADO_DEL_ANTES % (herramienta, cierre) + "\n" + bloque
+
+
+def de_la_capa_sql(herramienta, cierre=REINTENTO_QUE_PASA):
+    return ENCABEZADO_DE_LA_EDICION % ("sql", "no negociables de capa-sql cargados.", herramienta, cierre) + "\n" + (REGLA % "SQL")
+
+
+def editado_por(w, ruta, herramienta="Edit", agente=None, tipo=None, sesion="s1"):
+    e = a_escribir(ruta, herramienta, sesion=sesion, agente=agente)
+    if tipo:
+        e["agent_type"] = tipo
+    return w.correr(e)
+
+
+def test_antes_del_codigo_frena_la_primera_edicion_de_un_archivo_de_capa_despues_de_su_primer_toque():
+    with Toque() as w:
+        criterios(w, BLOQUE_ANTES % DECISION)
+        assert bloqueo_de_claude(w.correr(a_escribir(w.sql))) == de_la_capa_sql("Write") + "\n\n" + antes_del_codigo("Write")
+        assert w.marcas() == ["s1/" + MARCA_DEL_ANTES, "s1/principal.sql"], w.marcas()
+        assert w.correr(a_escribir(w.sql)) == (0, "", b""), "el reintento pasa"
+    with Toque(capas=()) as w:
+        criterios(w, BLOQUE_ANTES % DECISION)
+        for ruta, sesion in ((w.sql, "s1"), (w.taller_sql, "s2")):
+            assert bloqueo_de_claude(editado_por(w, ruta, sesion=sesion)) == antes_del_codigo("Edit"), "sin reglas de la capa, va solo"
+    with Toque() as w:
+        criterios(w, BLOQUE_ANTES % DECISION)
+        texto = contexto(w.correr(leer(w.sql))[1])
+        assert (REGLA % "SQL") in texto and "criterios" not in texto, "leer no lo carga: es de antes de editar"
+        assert bloqueo_de_claude(editado_por(w, w.sql)) == antes_del_codigo("Edit"), "la capa ya cargada al leer no se repite"
+
+
+def test_antes_del_codigo_frena_la_primera_edicion_de_un_archivo_de_un_repo_sin_capa_en_los_tres_hosts():
+    for host, herramienta in HERRAMIENTAS_DE_EDICION.items():
+        with git_aislado(), Toque() as w:
+            criterios(w, BLOQUE_ANTES % DECISION)
+            reglas_de_seguridad = w.web / "config" / "reglas-de-seguridad.json"
+            salida, texto = primera_edicion(host, w, reglas_de_seguridad, "s1")
+            assert texto == antes_del_codigo(herramienta), (host, salida)
+            assert w.marcas() == ["s1/" + MARCA_DEL_ANTES], (host, w.marcas())
+            assert primera_edicion(host, w, reglas_de_seguridad, "s1")[0] == (0, "", b""), (host, "el reintento pasa")
+    with Toque() as w:
+        criterios(w, BLOQUE_ANTES % DECISION)
+        assert bloqueo_de_claude(w.correr(a_escribir(w.db / "notas" / "nuevo.txt"))) == antes_del_codigo("Write"), "un archivo nuevo"
+
+
+def test_antes_del_codigo_va_una_vez_por_sesion_y_agente_y_compactar_lo_vuelve_a_cargar_en_la_principal():
+    with Toque() as w:
+        criterios(w, BLOQUE_ANTES % DECISION)
+        gradle = w.web / "build.gradle"
+        assert bloqueo_de_claude(editado_por(w, gradle, "Write")) == antes_del_codigo("Write")
+        for ruta, herramienta in ((gradle, "Write"), (gradle, "Edit"), (w.db / "otro.txt", "Edit")):
+            assert editado_por(w, ruta, herramienta) == (0, "", b""), ("la segunda edición calla", ruta, herramienta)
+        assert bloqueo_de_claude(editado_por(w, w.sql)) == de_la_capa_sql("Edit"), "una capa nueva trae solo su primer toque"
+        assert bloqueo_de_claude(editado_por(w, gradle, agente="a1")) == antes_del_codigo("Edit"), "otro agente"
+        assert bloqueo_de_claude(editado_por(w, gradle, sesion="s2")) == antes_del_codigo("Edit"), "otra sesión"
+        assert w.marcas() == ["s1/a1.antes-del-codigo", "s1/" + MARCA_DEL_ANTES, "s1/principal.sql", "s2/" + MARCA_DEL_ANTES], w.marcas()
+        w.correr(inicio("compact"))
+        assert w.marcas() == ["s1/a1.antes-del-codigo", "s2/" + MARCA_DEL_ANTES], w.marcas()
+        assert bloqueo_de_claude(editado_por(w, gradle)) == antes_del_codigo("Edit")
+        assert editado_por(w, gradle, agente="a1") == (0, "", b""), "el subagente no compactó"
+
+
+def test_sin_el_bloque_antes_del_codigo_todo_calla_y_el_primer_toque_de_la_capa_sale_igual_byte_a_byte():
+    plantilla = (PLUGIN / "plantillas" / "criterios.md").read_text(encoding="utf-8").replace("{{fecha}}", "2026-12-08")
+    assert "<!-- antes-del-codigo -->" in plantilla, "la plantilla trae el bloque, vacío"
+    casos = {
+        "sin criterios": None,
+        "la plantilla": plantilla,
+        "la plantilla con CRLF": plantilla.replace("\n", "\r\n"),
+        "sin el bloque": "## Paso 0\n- el hermano\n",
+        "el bloque vacío": BLOQUE_ANTES % "",
+        "el bloque en blanco": BLOQUE_ANTES % "  \n\t",
+        "el bloque abierto": "<!-- antes-del-codigo -->\n" + DECISION + "\n",
+        "solo el cierre": DECISION + "\n<!-- /antes-del-codigo -->\n",
+        "la marca en medio de la línea": "x <!-- antes-del-codigo --> " + DECISION + " <!-- /antes-del-codigo -->\n",
+        "el bloque de los no negociables": "<!-- no-negociables -->\n" + DECISION + "\n<!-- /no-negociables -->\n",
+    }
+    for nombre, cuerpo in casos.items():
+        with git_aislado(), Toque() as w:
+            if cuerpo is not None and cuerpo.startswith("---"):
+                escribir(w.raiz, ".claude/skills/criterios/SKILL.md", cuerpo)
+            elif cuerpo is not None:
+                criterios(w, cuerpo)
+            for ruta, herramienta in ((w.web / "build.gradle", "Write"), (w.web / "build.gradle", "Edit"), (w.taller_sql.replace("esq.", "otro."), "Write")):
+                assert editado_por(w, ruta, herramienta) == (0, "", b""), (nombre, ruta, herramienta)
+            assert bloqueo_de_claude(editado_por(w, w.sql, "Write")) == de_la_capa_sql("Write"), nombre
+            salida, texto = primera_edicion("codex", w, w.cs, "s2")
+            assert texto == de_la_capa_sql("apply_patch").replace("capa-sql", "capa-web").replace("capa sql", "capa web").replace(
+                REGLA % "SQL", REGLA % "WEB"), (nombre, salida)
+            assert w.marcas() == ["s1/principal.sql", "s2/principal.web"], (nombre, w.marcas())
+
+
+def test_antes_del_codigo_calla_fuera_de_los_repos_y_de_las_capas():
+    with Toque() as w:
+        criterios(w, BLOQUE_ANTES % DECISION)
+        afuera = (w.raiz / "README.md", w.raiz / "tickets" / "T-1-x" / "CLAUDE.md", w.taller_sql.replace("esq.", "otro."),
+                  w.raiz / ".claude" / "skills" / "criterios" / "SKILL.md", w.base / "otro" / "A.cs", w.base / "otro" / "notas.txt")
+        with SinSubprocess() as guardia:
+            for ruta in afuera:
+                for e in (a_escribir(ruta), a_escribir(ruta, "Edit"), a_escribir(ruta, "Edit", agente="a1"), leer(ruta)):
+                    assert w.correr(e) == (0, "", b""), (e["tool_name"], ruta)
+        assert not guardia.llamadas, guardia.llamadas
+        gradle = w.web / "build.gradle"
+        for e in (leer(gradle), evento(gradle), a_escribir(gradle, "MultiEdit"), a_escribir(gradle, "Bash")):
+            assert w.correr(e) == (0, "", b""), ("solo lo carga la primera edición", e["hook_event_name"], e["tool_name"])
+        assert w.marcas() == [], w.marcas()
+
+
+def test_con_la_instancia_dentro_de_un_repo_sus_archivos_callan_y_el_taller_y_un_worktree_dentro_de_la_instancia_no():
+    base = Path(tempfile.mkdtemp(prefix="verificar-capa-mono-"))
+    try:
+        with git_aislado():
+            mono = base / "mono"
+            mono.mkdir()
+            git(mono, "init", "-q")
+            raiz = mono / "inst"
+            escribir(raiz, "README.md", "x\n")
+            escribir(mono, "src/app.sql", "x\n")
+            commitear(mono, "base")
+            git(mono, "worktree", "add", "-q", "--detach", str(raiz / ".worktrees" / "feat"))
+            config = {"schema_version": 1, "repos": {"mono": {}},
+                      "layers": {"sql": {"extensions": [".sql"], "repos": ["mono"], "workshop": ["tickets/**/T-[0-9]*/SQL/esq.*.sql"]}}}
+            escribir(raiz, "workspace.config.json", json.dumps(config))
+            escribir(raiz, "workspace.local.json", json.dumps({"repos": {"mono": {"path": str(mono)}}}))
+            criterios_en(raiz, BLOQUE_ANTES % DECISION)
+            marcas = raiz / ".claude" / "estado" / "primer-toque"
+            de_la_instancia = (raiz / "README.md", raiz / "tickets" / "T-1-x" / "CLAUDE.md", raiz / ".claude" / "skills" / "criterios" / "SKILL.md",
+                               Path(raiz, "odd", "tasks", "x.md"))
+            for i, ruta in enumerate(de_la_instancia):
+                for herramienta in ("Write", "Edit"):
+                    salida = M.correr(a_escribir(ruta, herramienta, sesion="i%d" % i), raiz=raiz, plazo=PLAZO_HOLGADO)
+                    assert salida == (0, "", b""), ("un archivo de la instancia, aunque el repo la contenga", ruta, herramienta, salida)
+            assert not marcas.exists() or not any(marcas.rglob("*.antes-del-codigo")), sorted(map(str, marcas.rglob("*")))
+            for sesion, ruta in (("t", raiz / "tickets" / "T-1-x" / "SQL" / "esq.Proc.sql"), ("w", raiz / ".worktrees" / "feat" / "docs" / "x.md"),
+                                 ("m", mono / "docs" / "x.md")):
+                salida = M.correr(a_escribir(ruta, sesion=sesion), raiz=raiz, plazo=PLAZO_HOLGADO)
+                assert bloqueo_de_claude(salida) == antes_del_codigo("Write"), ("el taller, un worktree en la instancia y el repo", ruta)
+    finally:
+        shutil.rmtree(base, onexc=_quitar)
+        if base.exists():
+            SOBRANTES.append(str(base))
+
+
+def test_antes_del_codigo_entra_en_su_tope_cortado_por_lineas_y_dice_donde_sigue_el_bloque():
+    reglas = ["- **SEG-%03d** %s" % (n, "ñ" * 60) for n in range(400)]
+    with Toque() as w:
+        criterios(w, BLOQUE_ANTES % "\n".join(reglas))
+        texto = bloqueo_de_claude(editado_por(w, w.web / "build.gradle", "Write"))
+        assert len(texto.encode("utf-8")) <= M.TOPE_DEL_ANTES_DEL_CODIGO < 10000, len(texto.encode("utf-8"))
+        assert texto.startswith(antes_del_codigo("Write", bloque=reglas[0] + "\n")) and texto.endswith(CORTE_DEL_ANTES), texto[-200:]
+        cuerpo = texto[:-len(CORTE_DEL_ANTES)].split("\n")[1:]
+        assert 10 < len(cuerpo) < len(reglas) and cuerpo == reglas[:len(cuerpo)], "cortado por líneas enteras"
+        con_la_siguiente = antes_del_codigo("Write", bloque="\n".join(reglas[:len(cuerpo) + 1])) + CORTE_DEL_ANTES
+        assert len(con_la_siguiente.encode("utf-8")) > M.TOPE_DEL_ANTES_DEL_CODIGO, "entra todo lo que cabe"
+    with Toque() as w:
+        entra = "\n".join(reglas[:len(cuerpo)])
+        criterios(w, BLOQUE_ANTES % entra)
+        assert bloqueo_de_claude(editado_por(w, w.web / "build.gradle")) == antes_del_codigo("Edit", bloque=entra), "lo que entra va entero"
+    with Toque() as w:
+        criterios(w, BLOQUE_ANTES % ("- " + "ñ" * 5000))
+        texto = bloqueo_de_claude(editado_por(w, w.web / "build.gradle"))
+        assert len(texto.encode("utf-8")) <= M.TOPE_DEL_ANTES_DEL_CODIGO and texto.endswith(CORTE_DEL_ANTES), len(texto.encode("utf-8"))
+        assert texto.startswith(antes_del_codigo("Edit", bloque="- ñ")), "una sola línea larga se corta en un carácter entero"
+
+
+def test_un_agente_que_precarga_criterios_no_lo_recibe_otra_vez_salvo_en_codex():
+    with git_aislado(), Toque() as w:
+        criterios(w, BLOQUE_ANTES % DECISION)
+        w.agente("writer-sql", "---\nname: writer-sql\nskills:\n  - criterios\n  - capa-sql\n---\ncuerpo\n")
+        w.agente("writer-web", "---\nname: writer-web\nskills: [capa-web]\n---\n")
+        gradle = w.web / "build.gradle"
+        for ruta in (gradle, w.sql):
+            assert editado_por(w, ruta, agente="a1", tipo="writer-sql") == (0, "", b""), ruta
+        assert bloqueo_de_claude(editado_por(w, gradle, agente="a2", tipo="writer-web")) == antes_del_codigo("Edit"), "sin criterios en su lista"
+        assert w.marcas() == ["s1/a2.antes-del-codigo"], w.marcas()
+        assert primera_edicion("codex", w, gradle, "s1", agente="a3", tipo="writer-sql")[1] == antes_del_codigo("apply_patch")
+
+
+def test_codex_un_parche_de_varios_archivos_trae_antes_del_codigo_una_sola_vez():
+    with git_aislado(), Toque() as w:
+        criterios(w, BLOQUE_ANTES % DECISION)
+        texto = parche_codex("*** Update File: %s" % w.sql, "@@", "-a", "+b", "*** Add File: %s" % (w.web / "build.gradle"), "+x",
+                             "*** Add File: %s" % (w.db / "otro.txt"), "+y")
+        motivo = negado_en_codex(M.correr(codex(texto), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex"))
+        assert motivo == de_la_capa_sql("apply_patch") + "\n\n" + antes_del_codigo("apply_patch"), motivo
+        assert w.marcas() == ["s1/" + MARCA_DEL_ANTES, "s1/principal.sql"], w.marcas()
+        assert M.correr(codex(texto), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex") == (0, "", b""), "el reintento pasa"
+
+
+def test_antes_del_codigo_con_la_pausa_no_dice_que_el_reintento_pasa():
+    with git_aislado(), Porque() as w:
+        criterios(w, BLOQUE_ANTES % DECISION)
+        w.desviacion(5, 6)
+        pausa = pausa_de_ventas(w)
+        assert antes_de_editar_ventas("claude-code", w, "linea 04\nredondeo 05") == (
+            "bloquear", antes_del_codigo("Edit", REINTENTO_FRENADO) + "\n\n" + pausa)
+        assert antes_de_editar_ventas("claude-code", w, "linea 04\nredondeo 05") == ("preguntar", pausa), "el reintento se frena en la pausa"
+
+
+def test_un_criterios_ilegible_anota_la_falla_y_no_calla_el_primer_toque_de_la_capa():
+    with Toque() as w:
+        (w.raiz / ".claude" / "skills" / "criterios").mkdir(parents=True)
+        (w.raiz / ".claude" / "skills" / "criterios" / "SKILL.md").write_bytes(b"\xff\xfe\xff no es utf-8\n" + (BLOQUE_ANTES % DECISION).encode())
+        assert bloqueo_de_claude(w.correr(a_escribir(w.sql))) == de_la_capa_sql("Write")
+        assert w.correr(a_escribir(w.web / "build.gradle")) == (0, "", b"")
+        anotadas = [(falla["hook"], falla["evento"], falla["tipo"]) for falla in fallas_anotadas(w.raiz)]
+        assert anotadas == [("verificar_capa", "PreToolUse", "UnicodeDecodeError")] * 2, anotadas
+        assert w.marcas() == ["s1/principal.sql"], w.marcas()
+
+
+def test_un_primer_toque_de_capa_que_revienta_no_gasta_la_marca_de_antes_del_codigo():
+    with Toque() as w:
+        criterios(w, BLOQUE_ANTES % DECISION)
+        (w.raiz / ".claude" / "skills" / "capa-sql" / "SKILL.md").write_bytes(b"\xff\xfe\xff no es utf-8\n")
+        assert w.correr(a_escribir(w.sql)) == (0, "", b""), "como antes: la excepción de una sola ruta calla el hook"
+        assert w.marcas() == [], w.marcas()
+        assert bloqueo_de_claude(w.correr(a_escribir(w.web / "build.gradle"))) == antes_del_codigo("Write"), "el bloque sigue por mostrar"
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

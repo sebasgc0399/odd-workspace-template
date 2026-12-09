@@ -309,6 +309,29 @@ def test_una_capa_llamada_sin_capa_es_rota_porque_su_writer_seria_el_writer_sin_
             assert m().estado(i.raiz).tipo == "ok" and parecida in m().capas(i.raiz), parecida
 
 
+CAPA_ANTES_DEL_CODIGO = ("layers.antes-del-codigo: el nombre «antes-del-codigo» está reservado para el primer toque de lo que los "
+                         "criterios piden antes del código; ponle otro nombre a la capa")
+
+
+def test_una_capa_llamada_antes_del_codigo_es_rota_porque_su_primer_toque_tendria_la_misma_marca():
+    config = config_valida()
+    config["layers"]["antes-del-codigo"] = {"extensions": [".md"]}
+    with Instancia(config=config) as i:
+        e = m().estado(i.raiz)
+        assert e.tipo == "rota" and e.razon == CAPA_ANTES_DEL_CODIGO, e
+        try:
+            m().capas(i.raiz)
+        except m().ConfigRota as error:
+            assert str(error) == CAPA_ANTES_DEL_CODIGO and isinstance(error, m().CapaReservada), error
+        else:
+            raise AssertionError("capas() debia dar rota con una capa antes-del-codigo")
+    for parecida in ("Antes-del-codigo", "antes-del-código", "antes_del_codigo", "antes-del-codigo-2"):
+        config = config_valida()
+        config["layers"][parecida] = {"extensions": [".md"]}
+        with Instancia(config=config) as i:
+            assert m().estado(i.raiz).tipo == "ok" and parecida in m().capas(i.raiz), parecida
+
+
 def test_glob_el_asterisco_no_cruza_carpetas():
     c = m().coincide
     assert c("a/x.sql", "a/*.sql")

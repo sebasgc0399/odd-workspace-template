@@ -3,6 +3,9 @@ import re
 
 MARCA_ABRE = "<!-- no-negociables -->"
 MARCA_CIERRA = "<!-- /no-negociables -->"
+ANTES_DEL_CODIGO = "antes-del-codigo"
+MARCA_ANTES_ABRE = "<!-- %s -->" % ANTES_DEL_CODIGO
+MARCA_ANTES_CIERRA = "<!-- /%s -->" % ANTES_DEL_CODIGO
 
 REGLAS = ".claude/reglas"
 MATRIZ = REGLAS + "/matriz.csv"
@@ -90,14 +93,14 @@ def agente_pi(nombre):
     return "%s/%s.md" % (PI_AGENTES, nombre)
 
 
-def partir_bloque(lineas):
+def partir_bloque(lineas, abre=MARCA_ABRE, cierra=MARCA_CIERRA):
     dentro, fuera = [], []
     en_bloque, cerrados, buffer = False, 0, []
     for l in lineas:
         marca = l.strip()
-        if not en_bloque and marca == MARCA_ABRE:
+        if not en_bloque and marca == abre:
             en_bloque, buffer = True, []
-        elif en_bloque and marca == MARCA_CIERRA:
+        elif en_bloque and marca == cierra:
             dentro += buffer + [""]
             fuera.append("")
             en_bloque, cerrados = False, cerrados + 1

@@ -236,6 +236,18 @@ def test_criterios_trae_los_criterios_transversales_genericos():
     assert len(texto.splitlines()) < 120, len(texto.splitlines())
 
 
+def test_criterios_trae_el_bloque_de_antes_del_codigo_vacio_y_dice_que_va_ahi_y_que_pasa_con_el():
+    texto = archivos("sql")[capas.CRITERIOS_SKILL]
+    assert texto.count(capas.MARCA_ANTES_ABRE) == 1 and texto.count(capas.MARCA_ANTES_CIERRA) == 1, texto
+    dentro, _, estado = capas.partir_bloque(texto.splitlines(), capas.MARCA_ANTES_ABRE, capas.MARCA_ANTES_CIERRA)
+    assert estado == "ok" and not "".join(dentro).strip(), "vacío: sin huella de la plantilla, un relleno se inyectaría como regla"
+    seccion = " ".join(texto.split("## Antes del código")[1].split(capas.MARCA_ANTES_ABRE)[0].split())
+    for pedazo in ("una decisión anotada en el ticket", "una zona del repo", "una por línea", "`abrir`", "pendientes en «Decisiones»",
+                   "primera edición de cada sesión y agente", "se frena una vez", "Con el bloque vacío, no pasa nada"):
+        assert pedazo in seccion, (pedazo, seccion)
+    assert texto.index("## Paso 0") < texto.index("## Antes del código") < texto.index("## Alcance mínimo"), texto
+
+
 def test_criterios_dice_que_hacer_sin_hermano_y_quien_gana_si_la_regla_y_el_hermano_no_coinciden():
     texto = " ".join(archivos("sql")[capas.CRITERIOS_SKILL].split())
     paso_0 = texto[texto.index("## Paso 0"):texto.index("## Alcance mínimo")]

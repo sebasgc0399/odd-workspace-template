@@ -25,6 +25,16 @@ reglas generales de la capa, en su skill `capa-<capa>`.
 **Si una regla vigente y el hermano no coinciden,** en código nuevo gana la regla y lo existente no se
 toca. El conflicto se reporta siempre, con el ID de la regla y la ruta del hermano.
 
+## Antes del código
+
+Las reglas que piden algo antes de editar, como una decisión anotada en el ticket o una zona del repo que se
+trata aparte, van dentro de este bloque, una por línea. `abrir` las anota como pendientes en «Decisiones», y
+la primera edición de cada sesión y agente en un repo o en una capa se frena una vez para mostrarlas. Con el
+bloque vacío, no pasa nada.
+
+<!-- antes-del-codigo -->
+<!-- /antes-del-codigo -->
+
 ## Alcance mínimo
 
 El encargo es el encargo. Antes de editar algo compartido, cuenta sus consumidores (con Grep, citando el

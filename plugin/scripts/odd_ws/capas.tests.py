@@ -57,6 +57,18 @@ def test_partir_bloque_cierre_suelto_queda_fuera():
     assert (dentro, fuera, estado) == ([], ["<!-- /no-negociables -->", "a"], "ausente")
 
 
+def test_partir_bloque_con_las_marcas_de_antes_del_codigo_y_cada_bloque_ignora_las_marcas_del_otro():
+    assert (m().MARCA_ANTES_ABRE, m().MARCA_ANTES_CIERRA) == ("<!-- antes-del-codigo -->", "<!-- /antes-del-codigo -->")
+    assert m().ANTES_DEL_CODIGO == "antes-del-codigo"
+    ls = ["a", "<!-- no-negociables -->", "n", "<!-- /no-negociables -->", "  <!-- antes-del-codigo -->  ", "d",
+          "<!-- /antes-del-codigo -->", "b"]
+    dentro, fuera, estado = m().partir_bloque(ls, m().MARCA_ANTES_ABRE, m().MARCA_ANTES_CIERRA)
+    assert (solo_texto(dentro), solo_texto(fuera), estado) == (["d"], ["a", "<!-- no-negociables -->", "n", "<!-- /no-negociables -->", "b"], "ok")
+    dentro, fuera, estado = m().partir_bloque(ls)
+    assert (solo_texto(dentro), estado) == (["n"], "ok") and "d" in fuera, "sin marcas, las de los no negociables, como antes"
+    assert m().partir_bloque(["<!-- antes-del-codigo -->", "d"], m().MARCA_ANTES_ABRE, m().MARCA_ANTES_CIERRA)[2] == "abierto"
+
+
 def test_rutas_de_la_convencion():
     assert m().chequeo("sql") == ".claude/reglas/verificar_sql.py"
     assert m().prueba("sql") == ".claude/reglas/verificar_sql.tests.py"

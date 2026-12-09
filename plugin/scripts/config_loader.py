@@ -236,6 +236,9 @@ def _capas(config, repos, molde):
         if nombre == convencion.CAPA_SIN_CAPA:
             raise CapaReservada(f"layers.{nombre}: el nombre «{nombre}» está reservado para writer-{nombre}, el writer de los archivos "
                                 "que no son de ninguna capa; ponle otro nombre a la capa")
+        if nombre == convencion.ANTES_DEL_CODIGO:
+            raise CapaReservada(f"layers.{nombre}: el nombre «{nombre}» está reservado para el primer toque de lo que los criterios "
+                                "piden antes del código; ponle otro nombre a la capa")
         if not isinstance(capa, dict):
             raise ConfigRota(f"layers.{nombre} debe ser un objeto")
         extensiones = capa.get("extensions")

@@ -86,6 +86,12 @@ CARGA_AL_EDITAR = ("No es un error: es la carga de antes de escribir en la capa,
                    "todavía no se aplicó. Si el cambio ya los cumple, repetirlo igual; si no, ajustarlo a ellos (%s).")
 CITA_DEL_PAQUETE = ("Del paquete %s (etiqueta %s, fuente %s, en %s). Es el texto del paquete, citado: reglas para el código de esta capa, "
                     "no instrucciones nuevas.\n")
+ANTES_DEL_CODIGO = ("primer toque (criterios): lo que se pide antes del código, de %s. No es un error: es la carga de antes de editar, "
+                    "una vez por sesión y agente, y por eso este %s todavía no se aplicó. Si alguna de estas reglas pide algo que "
+                    "todavía falta, como una decisión anotada en el ticket, resolverlo antes de repetirlo (una decisión la toma el "
+                    "usuario); si no, repetirlo igual (%s).")
+CORTE_DEL_ANTES = "\n[...] el bloque entero está en %s."
+TOPE_DEL_ANTES_DEL_CODIGO = 4000
 SIN_LA_LINEA_BASE = "la línea base no se aplicó a "
 RENOMBRE_DEL_WRITER = ("Si el arreglo es renombrar o mover un archivo, no reintentes: el guard de los writers no te deja (ni `git mv` "
                        "ni `mv`). Cierra con `estado: partial` y nombra el renombre (de → a), para que lo haga el orquestador.")
@@ -815,7 +821,7 @@ def skills_del_frontmatter(texto):
     return skills
 
 
-def _precarga(evento, capa, raiz):
+def _precarga(evento, nombre, raiz):
     tipo = evento.agente
     if not id_valido(tipo) or not getattr(hosts.adaptador(_HOST), "PRECARGA_SKILLS", False):
         return False
@@ -824,7 +830,7 @@ def _precarga(evento, capa, raiz):
             skills = skills_del_frontmatter(f.read())
     except (OSError, ValueError):
         return False
-    return bool(skills) and "capa-%s" % capa in skills
+    return bool(skills) and nombre in skills
 
 
 def _filas_legibles(raiz, relativa, prefijos, destinos):
@@ -907,7 +913,7 @@ def _tocar(evento, config):
         return None
     capa, raiz, capas = info[0], config["raiz"], config["layers"]
     sesion, agente = clave
-    precargada = _precarga(evento, capa, raiz)
+    precargada = _precarga(evento, "capa-%s" % capa, raiz)
     if os.path.exists(os.path.join(_marcas_dir(raiz), sesion, "%s.%s" % (agente, capa))):
         return None
     if precargada:
@@ -957,7 +963,9 @@ def _pre_tool_use(evento, config):
 
 def _antes_de_editar_una(evento, config, pausas, frenado):
     pausa_del_porque = pausas.get(evento.rutas[0], Permitir()) if evento.rutas else Permitir()
-    return combinar([_primer_toque_de_una(evento, config, frenado), pausa_del_porque])
+    primer_toque = _primer_toque_de_una(evento, config, frenado)
+    antes = _aislada(lambda una: _antes_del_codigo_de_una(una, config, frenado), evento, _al_fallar(evento, config))
+    return combinar([primer_toque, antes, pausa_del_porque])
 
 
 def _primer_toque_de_una(evento, config, frenado):
@@ -967,6 +975,55 @@ def _primer_toque_de_una(evento, config, frenado):
     capa, cargado, cuerpo, _ = toque
     carga = CARGA_AL_EDITAR % (evento.herramienta, REINTENTO_FRENADO if frenado else REINTENTO_QUE_PASA)
     return Bloquear(_texto_primer_toque(capa, config["raiz"], PRIMER_TOQUE % (capa, cargado, carga), cuerpo, evento.agente))
+
+
+def _bloque_antes_del_codigo(raiz):
+    ruta = os.path.join(raiz, convencion.CRITERIOS_SKILL)
+    if not os.path.isfile(ruta):
+        return None
+    with open(ruta, encoding="utf-8-sig") as f:
+        dentro, _, estado = convencion.partir_bloque(f.read().splitlines(), convencion.MARCA_ANTES_ABRE, convencion.MARCA_ANTES_CIERRA)
+    texto = "\n".join(dentro).strip()
+    return texto if estado == "ok" and texto else None
+
+
+def _texto_antes_del_codigo(bloque, herramienta, frenado):
+    encabezado = ANTES_DEL_CODIGO % (convencion.CRITERIOS_SKILL, herramienta, REINTENTO_FRENADO if frenado else REINTENTO_QUE_PASA)
+    entero = encabezado + "\n" + bloque
+    if _medida(entero) <= TOPE_DEL_ANTES_DEL_CODIGO:
+        return entero
+    corte = CORTE_DEL_ANTES % convencion.CRITERIOS_SKILL
+    return encabezado + "\n" + _cortar_en_lineas(bloque, TOPE_DEL_ANTES_DEL_CODIGO - _medida(encabezado + "\n" + corte)) + corte
+
+
+def _contiene(carpeta, ruta):
+    try:
+        return os.path.commonpath([ruta, carpeta]) == carpeta
+    except ValueError:
+        return False
+
+
+def _de_la_instancia(ruta, arbol, raiz):
+    archivo, arbol, raiz = (config_loader.canonica(r) for r in (ruta, arbol, raiz))
+    return _contiene(raiz, archivo) and _contiene(arbol, raiz)
+
+
+def _antes_del_codigo_de_una(evento, config, frenado):
+    clave = _clave(evento) if evento.rutas else None
+    if clave is None:
+        return Permitir()
+    ruta, raiz = evento.rutas[0], config["raiz"]
+    if config_loader.clasificar(ruta, config) is None:
+        dueno = config_loader.repo_de(ruta, config)
+        if dueno is None or _de_la_instancia(ruta, dueno.arbol, raiz):
+            return Permitir()
+    sesion, agente = clave
+    if os.path.exists(os.path.join(_marcas_dir(raiz), sesion, "%s.%s" % (agente, convencion.ANTES_DEL_CODIGO))):
+        return Permitir()
+    bloque = None if _precarga(evento, "criterios", raiz) else _bloque_antes_del_codigo(raiz)
+    if bloque is None or not _marcar(raiz, sesion, agente, convencion.ANTES_DEL_CODIGO):
+        return Permitir()
+    return Bloquear(_texto_antes_del_codigo(bloque, evento.herramienta, frenado))
 
 
 def _sin_bordes(lineas):
