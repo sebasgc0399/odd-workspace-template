@@ -158,6 +158,23 @@ AYUDA_REMOTO = ("Súbela a un remoto privado que tu organización permita para e
                 "Doc/mudanza.md, en el repo del plugin.")
 AYUDA_PLUGIN = (f'Agrega "enabledPlugins": {{"{CLAVE_PLUGIN}": true}} a {SETTINGS} de la instancia (es tu archivo: el doctor no lo toca) '
                 "y reinicia Claude Code.")
+AYUDA_PLUGIN_ROOT_DE_PRUEBA = ("Elige qué copia corre el pre-commit de la instancia: para la del doctor, --arreglar plugin-root la anota; para "
+                               "la anotada, no cambies nada, y este aviso sigue mientras el doctor corra desde la otra. Cuando dejes de "
+                               "probar, vuelve a correr el doctor: el inicio de sesión no devuelve plugin_root a la instalada.")
+COPIA_DE_PRUEBA = "plugin-prueba"
+ARRANQUE = "hooks-arranque"
+HOOK_DE_MUESTRA = "verificar_capa.py"
+CORRIDAS_DEL_ARRANQUE = 3
+MARGEN_DEL_ARRANQUE = 5
+SONDA_ARRANQUE = ("import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import runpy; "
+                  "runpy.run_path(sys.argv[2], run_name='odd_ws_arranque')")
+ALIAS_DE_WINDOWS = "windowsapps"
+AYUDA_ARRANQUE = (f"{MARGEN_DEL_ARRANQUE} s es el margen más corto entre el plazo de un hook de odd-ws y el timeout de su CLI (el "
+                  "PostToolUse de Edit y Write: plazo de 25 s, timeout de 30 s): si el arranque se lo come, el CLI corta el hook antes "
+                  "de que decida. Mira qué carga la máquina (compilaciones, el antivirus) y vuelve a correr el doctor; si el detalle "
+                  "nombra el alias de WindowsApps, el ítem python dice cómo saltarlo.")
+AYUDA_ARRANQUE_ROTO = ("Un hook que no arranca no revisa nada: según su CLI, deja pasar o bloquea la herramienta. El detalle trae la "
+                       "última línea que imprimió Python.")
 AYUDA_HOOKS_HOST = ("Cada hook lleva el --host de su archivo (los de hooks.json pueden no llevarlo: es claude-code). Corrige el "
                     "comando: con un --host desconocido o vacío el hook calla o bloquea todo, y en Codex uno sin --host codex falla abierto.")
 CLAUDE_CODE = registro_de_hosts.FUENTE
@@ -168,7 +185,7 @@ SIN_INVOCACION = re.compile(r"disable-model-invocation\s*:\s*(?:true|True|TRUE)\
 DE_LA_PLANTILLA = frozenset({"repo-hooks", "lista-negra"})
 DE_LA_MAQUINA = frozenset({"plugin-root", "python", "git-credenciales", "claude", "marketplace", "codex", "codex-plugin", "codex-hooks",
                            "codex-proyecto", "pi", "gentle-shell", "pi-plugin", "pi-confianza", "hooks-host", "gentle-ai", "rdd",
-                           "telemetria", "engram", "jq"})
+                           "telemetria", "engram", "jq", COPIA_DE_PRUEBA, ARRANQUE, registro_de_hosts.adaptador(CLAUDE_CODE).ID_HOOKS_DEL_USUARIO})
 ENCABEZADO_PLANTILLA = "La plantilla (solo en un clon de odd-workspace-template):"
 ENCABEZADO_MAQUINA = "Tu máquina:"
 ENCABEZADO_INSTANCIA = "Esta instancia:"
@@ -225,6 +242,18 @@ class Contexto:
             subprocess.run([ruta, "-c", "pass"], capture_output=True, env=entorno_de_subprocesos())
             tiempos.append((time.perf_counter() - inicio) * 1000)
         return statistics.median(tiempos)
+
+    def cronometrar(self, args, limite):
+        inicio = time.perf_counter()
+        try:
+            completado = subprocess.run(args, cwd=self.cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=limite,
+                                        env=entorno_de_subprocesos())
+        except subprocess.TimeoutExpired:
+            return None, 124, ""
+        except OSError:
+            return None, None, ""
+        milisegundos = (time.perf_counter() - inicio) * 1000
+        return milisegundos, completado.returncode, completado.stdout.decode("utf-8", "replace") + completado.stderr.decode("utf-8", "replace")
 
 
 def raiz_del_clon(ctx):
@@ -299,9 +328,41 @@ def chequear_plugin_root(ctx):
     if not (Path(anotado) / "scripts" / "reglas.py").is_file():
         return resultado("plugin-root", FALTA, f"plugin_root = {anotado} no existe (una versión desinstalada o movida)", arreglo=arreglo)
     if not misma_carpeta(anotado, ctx.plugin):
+        mezcla = copias_mezcladas(anotado, ctx.plugin)
+        if mezcla:
+            return resultado("plugin-root", AVISO, mezcla, None, AYUDA_PLUGIN_ROOT_DE_PRUEBA, arreglo)
         return resultado("plugin-root", FALTA, f"plugin_root = {anotado} es otra copia del plugin; el doctor corre desde {ctx.plugin}",
                          arreglo=arreglo)
     return resultado("plugin-root", OK, f"plugin_root = {desde_el_home(anotado, ctx.home)}")
+
+
+def version_instalada(ruta):
+    carpeta = Path(os.path.abspath(str(ruta)))
+    padres = [padre.name.lower() for padre in (carpeta.parent, carpeta.parent.parent, carpeta.parent.parent.parent)]
+    return carpeta.name if padres == [PLUGIN, MARKETPLACE, "cache"] and raiz_del_plugin.VERSION.fullmatch(carpeta.name) else None
+
+
+def copias_mezcladas(anotado, plugin):
+    del_pre_commit, del_doctor = version_instalada(anotado), version_instalada(plugin)
+    if (del_pre_commit is None) == (del_doctor is None):
+        return None
+    if del_pre_commit is not None:
+        return f"plugin_root = {anotado}: el pre-commit corre la instalada {del_pre_commit}, y el doctor, una copia de prueba en {plugin}"
+    return f"plugin_root = {anotado}: el pre-commit corre una copia de prueba, y el doctor, la instalada {del_doctor} en {plugin}"
+
+
+def chequear_copia_de_prueba(ctx):
+    raiz = raiz_de_instancia(ctx)
+    if raiz is None or version_instalada(ctx.plugin) is not None or not declara_claude_code(raiz):
+        return []
+    instalada = registro_de_hosts.adaptador(CLAUDE_CODE).instalada_habilitada(ctx, raiz, NUCLEO)
+    if instalada is None:
+        return []
+    version, donde = instalada
+    return [resultado(COPIA_DE_PRUEBA, OK, f"el doctor corre desde una copia de prueba en {ctx.plugin}, y la instalada {version} está "
+                                           f"habilitada en {desde_el_home(donde, ctx.home)}: si esta sesión cargó la copia con "
+                                           "--plugin-dir, la instalada no carga en ella, porque Claude Code deja una sola copia por "
+                                           "nombre; si no, sus hooks son los de la instalada")]
 
 
 def hosts_declarados(raiz):
@@ -330,7 +391,7 @@ def chequear_instancia(ctx, hay_gentle=False):
     resultados = [chequear_config(raiz), chequear_hooks_de_instancia(ctx, raiz), chequear_eol(ctx, raiz, hay_gentle),
                   chequear_remoto(ctx, raiz)]
     if declara_claude_code(raiz):
-        resultados.append(chequear_plugin_habilitado(raiz))
+        resultados.append(chequear_plugin_habilitado(raiz, ctx.plugin))
     return resultados + [chequear_cobertura(ctx, raiz)]
 
 
@@ -641,7 +702,7 @@ def chequear_remoto(ctx, raiz):
                      AYUDA_REMOTO)
 
 
-def chequear_plugin_habilitado(raiz):
+def chequear_plugin_habilitado(raiz, plugin):
     id = "instancia-plugin"
     ruta = raiz / SETTINGS
     if not ruta.is_file():
@@ -656,6 +717,10 @@ def chequear_plugin_habilitado(raiz):
     habilitados = datos.get("enabledPlugins")
     if isinstance(habilitados, dict) and habilitados.get(CLAVE_PLUGIN) is True:
         return resultado(id, OK, f"{CLAVE_PLUGIN} habilitado en {SETTINGS}")
+    if version_instalada(plugin) is None:
+        return resultado(id, AVISO, f"{CLAVE_PLUGIN} no está habilitado en {SETTINGS}: el doctor corre desde una copia de prueba "
+                                    f"({plugin}), y la instancia no habilita odd-ws para las sesiones que no carguen esa copia", None,
+                         AYUDA_PLUGIN)
     return resultado(id, AVISO, f"{CLAVE_PLUGIN} no está habilitado en {SETTINGS}: sin el plugin, la instancia no tiene sus hooks", None,
                      AYUDA_PLUGIN)
 
@@ -937,6 +1002,45 @@ def chequear_python(ctx):
     return resultado("python", estado, detalle, None, ayuda)
 
 
+def es_el_alias_de_windows(ruta):
+    return Path(ruta).parent.name.lower() == ALIAS_DE_WINDOWS
+
+
+def arranque_con(ctx, python):
+    ruta = ctx.which(python)
+    if not ruta:
+        return NO_APLICA, f"{python} no está en el PATH: lo dice el ítem python", ""
+    alias = f"; {python} es el alias de WindowsApps ({ruta})" if ctx.windows and es_el_alias_de_windows(ruta) else ""
+    hook = Path(ctx.plugin) / "scripts" / HOOK_DE_MUESTRA
+    args = [ruta, "-c", SONDA_ARRANQUE, str(hook.parent), str(hook)]
+    tiempos, quedan = [], MARGEN_DEL_ARRANQUE
+    while len(tiempos) < CORRIDAS_DEL_ARRANQUE and quedan > 0:
+        milisegundos, codigo, salida = ctx.cronometrar(args, quedan)
+        if milisegundos is None and codigo == 124:
+            if tiempos:
+                break
+            return AVISO, f"{HOOK_DE_MUESTRA} no arrancó con {python} en {MARGEN_DEL_ARRANQUE} s{alias}", AYUDA_ARRANQUE
+        if codigo != 0:
+            lineas = [linea.strip() for linea in (salida or "").splitlines() if linea.strip()]
+            motivo = lineas[-1][:120] if lineas else ("no se pudo ejecutar" if codigo is None else f"sale con {codigo}")
+            return AVISO, f"{HOOK_DE_MUESTRA} no arranca con {python}: {motivo}", AYUDA_ARRANQUE_ROTO
+        tiempos.append(milisegundos)
+        quedan -= milisegundos / 1000
+    procesos = "1 proceso nuevo" if len(tiempos) == 1 else f"mediana de {len(tiempos)} procesos nuevos"
+    return OK, (f"{HOOK_DE_MUESTRA} arranca con {python} en {statistics.median(tiempos):.0f} ms ({procesos}; el más lento, "
+                f"{max(tiempos):.0f} ms){alias}"), ""
+
+
+def chequear_arranque(ctx, python):
+    if python.estado == FALTA:
+        return resultado(ARRANQUE, NO_APLICA, "los hooks no arrancan: lo dice el ítem python")
+    medidos = [(nombre, *arranque_con(ctx, nombre)) for nombre in pythons_de_los_hosts(ctx)[0]]
+    estados = {estado for _, estado, _, _ in medidos}
+    estado = AVISO if AVISO in estados else OK if OK in estados else NO_APLICA
+    ayuda = " ".join(dict.fromkeys(ayuda for _, _, _, ayuda in medidos if ayuda))
+    return resultado(ARRANQUE, estado, "; ".join(detalle for _, _, detalle, _ in medidos), None, ayuda)
+
+
 def chequear_credenciales(ctx):
     codigo, salida = ctx.ejecutar(["git", "config", "--get", "credential.helper"])
     if codigo is None:
@@ -1154,6 +1258,7 @@ NUCLEO = types.SimpleNamespace(
     CLAVE_PLUGIN=CLAVE_PLUGIN, AYUDA_CONFIG=AYUDA_CONFIG, CLI_INSTALADO=CLI_INSTALADO, CLI_AUSENTE=CLI_AUSENTE,
     CLI_DE_OTRO_HOST=CLI_DE_OTRO_HOST, resultado=resultado, chequear_version=chequear_version, raiz_del_repo_de=raiz_del_repo_de,
     leer_version=leer_version, texto_version=texto_version, primera_linea=primera_linea, raiz_de_instancia=raiz_de_instancia,
+    desde_el_home=desde_el_home, misma_carpeta=misma_carpeta,
 )
 
 
@@ -1163,10 +1268,12 @@ def diagnosticar(ctx):
     gentle, hay_gentle = chequear_gentle(ctx)
     engram, _ = chequear_version(ctx, "engram", ["engram", "version"], (3, 5, 0), AYUDA_ENGRAM, opcional=True)
     jq, _ = chequear_version(ctx, "jq", ["jq", "--version"], None, AYUDA_JQ, opcional=True)
+    python = chequear_python(ctx)
     return [
         chequear_repo_hooks(ctx, raiz),
         chequear_lista_negra(ctx, raiz),
         chequear_plugin_root(ctx),
+        *chequear_copia_de_prueba(ctx),
         *chequear_instancia(ctx, hay_gentle),
         *chequear_hooks_apagados(ctx),
         *chequear_perfil(ctx),
@@ -1180,7 +1287,8 @@ def diagnosticar(ctx):
         *chequear_scriptdom(ctx),
         *chequear_linea_base(ctx),
         *chequear_agentes(ctx, versiones),
-        chequear_python(ctx),
+        python,
+        chequear_arranque(ctx, python),
         chequear_credenciales(ctx),
         *chequear_hosts(ctx, versiones),
         gentle,

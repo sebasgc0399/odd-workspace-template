@@ -101,6 +101,13 @@ PROYECTOS = "projects"
 SETTINGS_DEL_PROYECTO = (".claude/settings.local.json", ".claude/settings.json")
 LARGO_MAXIMO_DEL_PROYECTO = 200
 NOMBRE_PROPIO_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+ID_HOOKS_DEL_USUARIO = "hooks-usuario"
+HOOKS_APAGADOS = "disableAllHooks"
+AYUDA_HOOKS_APAGADOS = ("Si no fue a propósito, sácalo de ese archivo (es tuyo: el doctor no lo toca). Mientras siga, ningún "
+                        "hook de odd-ws revisa ni frena nada en Claude Code.")
+RAIZ_DE_PLUGINS = "CLAUDE_CODE_PLUGIN_CACHE_DIR"
+INSTALADOS = "installed_plugins.json"
+ALCANCES_DEL_PROYECTO = ("project", "local")
 DISPOSITIVOS = frozenset(["con", "prn", "aux", "nul"] + ["com%d" % n for n in range(1, 10)] + ["lpt%d" % n for n in range(1, 10)])
 
 
@@ -225,8 +232,87 @@ def version(ctx, nucleo):
 
 def chequeos(ctx, raiz, nucleo, cli):
     if cli == nucleo.CLI_DE_OTRO_HOST:
-        return [nucleo.resultado("marketplace", nucleo.NO_APLICA, "claude no está instalado")]
-    return [_marketplace(ctx, nucleo)]
+        ids = ("marketplace",) if raiz is None else ("marketplace", ID_HOOKS_DEL_USUARIO)
+        return [nucleo.resultado(id, nucleo.NO_APLICA, "claude no está instalado") for id in ids]
+    return [_marketplace(ctx, nucleo)] + ([] if raiz is None else [_hooks_del_usuario(ctx, raiz, nucleo)])
+
+
+def _objeto(ruta):
+    try:
+        datos = json.loads(Path(ruta).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    return datos if isinstance(datos, dict) else None
+
+
+def _settings(entorno, home, raiz):
+    return [Path(raiz) / relativa for relativa in SETTINGS_DEL_PROYECTO] + [carpeta_de_config(entorno, home) / "settings.json"]
+
+
+def _el_que_decide(entorno, home, raiz, valor_de):
+    for ruta in _settings(entorno, home, raiz):
+        valor = valor_de(_objeto(ruta) or {})
+        if isinstance(valor, bool):
+            return valor, ruta
+    return None, None
+
+
+def _hooks_del_usuario(ctx, raiz, nucleo):
+    id = ID_HOOKS_DEL_USUARIO
+    apagados, donde = _el_que_decide(ctx.entorno, ctx.home, raiz, lambda datos: datos.get(HOOKS_APAGADOS))
+    if apagados:
+        return nucleo.resultado(id, nucleo.AVISO, f"{HOOKS_APAGADOS}: true en {nucleo.desde_el_home(donde, ctx.home)}: Claude Code no "
+                                                  "corre ningún hook en esta instancia, ni los tuyos ni los de odd-ws", None,
+                                AYUDA_HOOKS_APAGADOS)
+    usuario = carpeta_de_config(ctx.entorno, ctx.home) / "settings.json"
+    nombre = nucleo.desde_el_home(usuario, ctx.home)
+    datos = _objeto(usuario) if usuario.is_file() else {}
+    if datos is None:
+        return nucleo.resultado(id, nucleo.NO_APLICA,
+                                f"{nombre} no se puede leer como un objeto JSON: no se sabe qué hooks tuyos corren aquí")
+    eventos = {}
+    for evento, _, _, _ in manejadores(datos):
+        eventos[evento] = eventos.get(evento, 0) + 1
+    if not eventos:
+        return nucleo.resultado(id, nucleo.OK, f"{nombre} no declara hooks: en esta instancia no corre ninguno tuyo")
+    propios = {evento for evento, _, _, _ in manejadores(leer_hooks(Path(ctx.plugin) / ARCHIVO_DE_HOOKS) or {})}
+    comunes = [evento for evento in eventos if evento in propios]
+    cuantos = sum(eventos.values())
+    plural = "" if cuantos == 1 else "s"
+    detalle = (f"{cuantos} hook{plural} tuyo{plural} de {nombre} corre{'' if cuantos == 1 else 'n'} también en esta instancia: "
+               + ", ".join(f"{evento} ({n})" for evento, n in eventos.items()))
+    if comunes:
+        detalle += (f"; en {', '.join(comunes)} comparten el evento con los de odd-ws: corren a la vez, la llamada espera a todos y, con "
+                    "la máquina cargada, compiten por el mismo tiempo")
+    else:
+        detalle += "; ninguno en los eventos de odd-ws"
+    return nucleo.resultado(id, nucleo.OK, detalle)
+
+
+def raiz_de_plugins(entorno, home):
+    valor = entorno.get(RAIZ_DE_PLUGINS)
+    return Path(valor) if valor else carpeta_de_config(entorno, home) / "plugins"
+
+
+def instalada_habilitada(ctx, raiz, nucleo):
+    clave = nucleo.CLAVE_PLUGIN
+
+    def habilitado(datos):
+        habilitados = datos.get("enabledPlugins")
+        return habilitados.get(clave) if isinstance(habilitados, dict) else None
+
+    habilitada, donde = _el_que_decide(ctx.entorno, ctx.home, raiz, habilitado)
+    if habilitada is not True:
+        return None
+    plugins = (_objeto(raiz_de_plugins(ctx.entorno, ctx.home) / INSTALADOS) or {}).get("plugins")
+    entradas = plugins.get(clave) if isinstance(plugins, dict) else None
+    for entrada in entradas if isinstance(entradas, list) else []:
+        if not isinstance(entrada, dict):
+            continue
+        alcance, proyecto, numero = entrada.get("scope"), entrada.get("projectPath"), entrada.get("version")
+        if alcance == "user" or (alcance in ALCANCES_DEL_PROYECTO and isinstance(proyecto, str) and nucleo.misma_carpeta(proyecto, raiz)):
+            return (numero if isinstance(numero, str) and numero else "sin versión anotada"), donde
+    return None
 
 
 def _marketplace(ctx, nucleo):
@@ -310,8 +396,7 @@ def _valor_de_settings(ruta):
 
 
 def _auto_memoria(entorno, home, raiz):
-    candidatos = [Path(raiz) / relativa for relativa in SETTINGS_DEL_PROYECTO] + [carpeta_de_config(entorno, home) / "settings.json"]
-    for settings in candidatos:
+    for settings in _settings(entorno, home, raiz):
         valor = _valor_de_settings(settings)
         if valor is None:
             continue

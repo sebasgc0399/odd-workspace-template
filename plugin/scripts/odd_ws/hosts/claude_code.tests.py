@@ -447,6 +447,140 @@ def test_claude_code_anterior_a_2_1_295_es_aviso_porque_un_hook_que_no_arranca_d
         assert (claude.estado, claude.ayuda) == ("FALTA", "Actualiza Claude Code a 2.1.284 o superior."), claude
 
 
+class CtxConHome(Ctx):
+    def __init__(self, base, entorno=None):
+        super().__init__(base)
+        self.entorno = entorno or {}
+        self.raiz = base / "instancia"
+        self.raiz.mkdir(parents=True, exist_ok=True)
+
+
+def hooks_de(*eventos):
+    return {"hooks": {evento: [{"matcher": "*", "hooks": [{"type": "command", "command": "echo %s" % evento}] * cuantos}]
+                      for evento, cuantos in eventos}}
+
+
+def hooks_del_usuario(ctx):
+    doctor = importlib.import_module("doctor")
+    filas = [r for r in m().chequeos(ctx, ctx.raiz, doctor.NUCLEO, doctor.NUCLEO.CLI_INSTALADO) if r.id == "hooks-usuario"]
+    assert len(filas) == 1, filas
+    return filas[0]
+
+
+def test_los_hooks_del_usuario_salen_por_evento_y_nombran_los_que_comparten_con_odd_ws():
+    with Temporal() as base:
+        ctx = CtxConHome(base)
+        datos = hooks_de(("PreToolUse", 2), ("Notification", 1))
+        datos["hooks"]["PreToolUse"].append({"matcher": "Bash", "hooks": [{"type": "command", "command": "echo otro"}]})
+        escribir_settings(ctx.home / ".claude" / "settings.json", datos)
+        r = hooks_del_usuario(ctx)
+        nombre = os.path.join("~", ".claude", "settings.json")
+        assert (r.estado, r.detalle, r.arreglo, r.comando) == (
+            "OK", f"4 hooks tuyos de {nombre} corren también en esta instancia: PreToolUse (3), Notification (1); en PreToolUse "
+                  "comparten el evento con los de odd-ws: corren a la vez, la llamada espera a todos y, con la máquina cargada, "
+                  "compiten por el mismo tiempo", None, None), r
+        escribir_settings(ctx.home / ".claude" / "settings.json", hooks_de(("Notification", 1)))
+        r = hooks_del_usuario(ctx)
+        assert r.detalle == f"1 hook tuyo de {nombre} corre también en esta instancia: Notification (1); ninguno en los eventos de odd-ws", r
+
+
+def test_los_hooks_del_usuario_salen_de_claude_config_dir_y_no_del_home():
+    with Temporal() as base:
+        config = base / "config"
+        ctx = CtxConHome(base, {"CLAUDE_CONFIG_DIR": str(config)})
+        escribir_settings(ctx.home / ".claude" / "settings.json", hooks_de(("Stop", 1)))
+        escribir_settings(config / "settings.json", hooks_de(("SessionStart", 2)))
+        r = hooks_del_usuario(ctx)
+        assert r.estado == "OK" and r.detalle.startswith(f"2 hooks tuyos de {config / 'settings.json'} corren") and "Stop" not in r.detalle, r
+
+
+def test_sin_hooks_del_usuario_es_ok_y_un_settings_del_usuario_roto_no_aplica():
+    nombre = os.path.join("~", ".claude", "settings.json")
+    for contenido in (None, {}, {"hooks": {}}, {"hooks": {"Stop": []}}, {"model": "opus"}):
+        with Temporal() as base:
+            ctx = CtxConHome(base)
+            if contenido is not None:
+                escribir_settings(ctx.home / ".claude" / "settings.json", contenido)
+            r = hooks_del_usuario(ctx)
+            assert (r.estado, r.detalle) == ("OK", f"{nombre} no declara hooks: en esta instancia no corre ninguno tuyo"), (contenido, r)
+    for roto in (b"{no es json", b"[1]"):
+        with Temporal() as base:
+            ctx = CtxConHome(base)
+            escribir_settings(ctx.home / ".claude" / "settings.json", roto)
+            r = hooks_del_usuario(ctx)
+            assert r.estado == "NO APLICA" and "no se puede leer" in r.detalle, (roto, r)
+            assert (ctx.home / ".claude" / "settings.json").read_bytes() == roto, "el doctor no toca los settings del usuario"
+
+
+def test_disable_all_hooks_con_la_precedencia_de_los_settings_es_aviso_sin_arreglo():
+    with Temporal() as base:
+        ctx = CtxConHome(base)
+        usuario = escribir_settings(ctx.home / ".claude" / "settings.json", {**hooks_de(("Stop", 1)), "disableAllHooks": True})
+        r = hooks_del_usuario(ctx)
+        assert r.estado == "AVISO" and r.detalle == (f"disableAllHooks: true en {os.path.join('~', '.claude', 'settings.json')}: Claude "
+                                                     "Code no corre ningún hook en esta instancia, ni los tuyos ni los de odd-ws"), r
+        assert r.ayuda and r.arreglo is None and r.comando is None, r
+        escribir_settings(ctx.raiz / ".claude" / "settings.json", {"disableAllHooks": False})
+        assert hooks_del_usuario(ctx).estado == "OK", "el proyecto en false gana al usuario"
+        local = escribir_settings(ctx.raiz / ".claude" / "settings.local.json", {"disableAllHooks": True})
+        r = hooks_del_usuario(ctx)
+        assert r.estado == "AVISO" and str(local) in r.detalle, r
+        escribir_settings(local, {"disableAllHooks": "true"})
+        assert hooks_del_usuario(ctx).estado == "OK", "un valor que no es booleano no apaga nada"
+        assert json.loads(usuario.read_text(encoding="utf-8"))["disableAllHooks"] is True
+
+
+def test_los_hooks_del_usuario_solo_salen_en_una_instancia_y_sin_claude_no_aplican():
+    doctor = importlib.import_module("doctor")
+    with Temporal() as base:
+        ctx = CtxConHome(base)
+        assert [r.id for r in m().chequeos(ctx, None, doctor.NUCLEO, doctor.NUCLEO.CLI_INSTALADO)] == ["marketplace"]
+        assert [(r.id, r.estado, r.detalle) for r in m().chequeos(ctx, ctx.raiz, doctor.NUCLEO, doctor.NUCLEO.CLI_DE_OTRO_HOST)] == [
+            ("marketplace", "NO APLICA", "claude no está instalado"), ("hooks-usuario", "NO APLICA", "claude no está instalado")]
+
+
+def instalados(ctx, *entradas, raiz=None):
+    carpeta = raiz or ctx.home / ".claude" / "plugins"
+    escribir_settings(carpeta / "installed_plugins.json", {"version": 2, "plugins": {
+        "otro@mercado": [{"scope": "user", "version": "9.9.9"}], "odd-ws@odd-workspace-template": list(entradas)}})
+
+
+def test_la_instalada_habilitada_para_la_instancia_sale_del_registro_y_de_enabled_plugins():
+    doctor = importlib.import_module("doctor")
+    clave = "odd-ws@odd-workspace-template"
+    with Temporal() as base:
+        ctx = CtxConHome(base)
+        usuario = escribir_settings(ctx.home / ".claude" / "settings.json", {"enabledPlugins": {clave: True}})
+        assert m().instalada_habilitada(ctx, ctx.raiz, doctor.NUCLEO) is None, "sin registro no hay instalada"
+        instalados(ctx, {"scope": "project", "projectPath": str(base / "otra"), "version": "0.30.0"})
+        assert m().instalada_habilitada(ctx, ctx.raiz, doctor.NUCLEO) is None, "la de otro proyecto no cuenta"
+        instalados(ctx, {"scope": "project", "projectPath": str(base / "otra"), "version": "0.30.0"},
+                   {"scope": "local", "projectPath": str(ctx.raiz), "version": "0.40.0"})
+        assert m().instalada_habilitada(ctx, ctx.raiz, doctor.NUCLEO) == ("0.40.0", usuario)
+        instalados(ctx, "rota", {"scope": "user", "version": "0.41.0"})
+        assert m().instalada_habilitada(ctx, ctx.raiz, doctor.NUCLEO) == ("0.41.0", usuario)
+        proyecto = escribir_settings(ctx.raiz / ".claude" / "settings.json", {"enabledPlugins": {clave: False}})
+        assert m().instalada_habilitada(ctx, ctx.raiz, doctor.NUCLEO) is None, "el proyecto en false gana al usuario"
+        escribir_settings(proyecto, {"enabledPlugins": {clave: True}})
+        assert m().instalada_habilitada(ctx, ctx.raiz, doctor.NUCLEO) == ("0.41.0", proyecto)
+
+
+def test_la_raiz_de_plugins_sale_de_claude_code_plugin_cache_dir_o_de_la_carpeta_de_config():
+    doctor = importlib.import_module("doctor")
+    clave = "odd-ws@odd-workspace-template"
+    with Temporal() as base:
+        semilla, config = base / "semilla", base / "config"
+        assert m().raiz_de_plugins({}, base / "casa") == base / "casa" / ".claude" / "plugins"
+        assert m().raiz_de_plugins({"CLAUDE_CONFIG_DIR": str(config)}, base / "casa") == config / "plugins"
+        assert m().raiz_de_plugins({"CLAUDE_CONFIG_DIR": str(config), "CLAUDE_CODE_PLUGIN_CACHE_DIR": str(semilla)}, base) == semilla
+        ctx = CtxConHome(base, {"CLAUDE_CODE_PLUGIN_CACHE_DIR": str(semilla)})
+        escribir_settings(ctx.home / ".claude" / "settings.json", {"enabledPlugins": {clave: True}})
+        instalados(ctx, {"scope": "user", "version": "0.41.0"})
+        assert m().instalada_habilitada(ctx, ctx.raiz, doctor.NUCLEO) is None, "el registro del home no cuenta con otra raíz de plugins"
+        instalados(ctx, {"scope": "user", "version": "0.41.0"}, raiz=semilla)
+        assert m().instalada_habilitada(ctx, ctx.raiz, doctor.NUCLEO)[0] == "0.41.0"
+
+
 def test_los_hooks_registrados_de_claude_code_son_command_y_args_de_hooks_json():
     with Temporal() as base:
         registrados = list(m().hooks_registrados(Ctx(base), None))

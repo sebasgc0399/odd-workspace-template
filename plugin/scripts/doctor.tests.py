@@ -58,7 +58,9 @@ def _forzar_borrado(funcion, ruta, _error):
 
 
 class Falso:
-    def __init__(self, base, respuestas=None, which=None, tiempos=None, git_real=False, cwd=None, marketplace=True):
+    def __init__(self, base, respuestas=None, which=None, tiempos=None, git_real=False, cwd=None, marketplace=True, arranques=None):
+        self.arranques = list(arranques or [])
+        self.cronometradas = []
         propias = respuestas or {}
         tapadas = [clave for clave in RESPUESTAS_OK if any(isinstance(p, tuple) and clave[:len(p)] == p for p in propias)]
         self.respuestas = {**{c: v for c, v in RESPUESTAS_OK.items() if c not in tapadas}, **propias}
@@ -100,6 +102,10 @@ class Falso:
 
     def medir(self, ruta):
         return self.tiempos.get(ruta, 50.0)
+
+    def cronometrar(self, args, limite):
+        self.cronometradas.append((tuple(args), limite))
+        return self.arranques.pop(0) if self.arranques else (120.0, 0, "")
 
 
 class Escenario:
@@ -385,6 +391,119 @@ def test_bajo_el_home_los_falta_de_plugin_root_y_su_arreglo_siguen_con_la_ruta_a
         r = por_id(ctx)["plugin-root"]
         assert r.estado == "FALTA" and r.detalle == f"plugin_root sin anotar en {raiz / 'workspace.local.json'}: el pre-commit de la " \
             "instancia no encuentra el plugin", r
+
+
+def test_una_copia_instalada_es_la_carpeta_de_su_version_en_el_cache_de_plugins():
+    raiz = Path(tempfile.gettempdir()) / "cualquiera"
+    cache = raiz / "plugins" / "cache" / "odd-workspace-template" / "odd-ws"
+    for ruta, version in ((cache / "0.41.0", "0.41.0"), (str(cache / "0.42.0-rc.1") + os.sep, "0.42.0-rc.1"),
+                          (cache / "0.41.0" / "scripts" / os.pardir, "0.41.0"), (cache / "latest", None), (raiz / "clon" / "plugin", None),
+                          (raiz / "plugins" / "cache" / "otro-mercado" / "odd-ws" / "0.41.0", None),
+                          (raiz / "plugins" / "cache" / "odd-workspace-template" / "otro" / "0.41.0", None)):
+        assert d().version_instalada(ruta) == version, (ruta, version)
+
+
+def copia_instalada(ctx, version="0.13.0"):
+    carpeta = ctx.home.joinpath(*DEL_CACHE[:-1], version)
+    (carpeta / "scripts").mkdir(parents=True, exist_ok=True)
+    (carpeta / "scripts" / "reglas.py").write_text("", encoding="utf-8")
+    return carpeta
+
+
+def test_plugin_root_con_una_copia_de_prueba_y_una_instalada_dice_cual_es_cual_y_pregunta_cual_corre_el_pre_commit():
+    with Escenario() as e:
+        ctx = Falso(e.base)
+        prueba, instalada = ctx.plugin, copia_instalada(ctx)
+        raiz = e.instancia(json.dumps({"plugin_root": str(instalada)}))
+        ctx.cwd = raiz
+        r = por_id(ctx)["plugin-root"]
+        assert (r.estado, r.detalle) == ("AVISO", f"plugin_root = {instalada}: el pre-commit corre la instalada 0.13.0, y el doctor, una "
+                                                  f"copia de prueba en {prueba}"), r
+        assert r.ayuda == d().AYUDA_PLUGIN_ROOT_DE_PRUEBA and r.arreglo is not None and r.comando is None, r
+        assert r.ayuda.startswith("Elige qué copia corre el pre-commit de la instancia"), r.ayuda
+        salida = correr([], ctx)[1]
+        assert "arreglo: --arreglar plugin-root" in salida and "cómo: Elige qué copia corre el pre-commit" in salida, salida
+        codigo, salida = correr(["--arreglar", "plugin-root"], ctx)
+        assert codigo == 0 and json.loads(leer_local(raiz).decode("utf-8")) == {"plugin_root": str(prueba)}, salida
+        shutil.rmtree(raiz, onexc=_forzar_borrado)
+        clon = e.base / "clon" / "plugin"
+        (clon / "scripts").mkdir(parents=True)
+        (clon / "scripts" / "reglas.py").write_text("", encoding="utf-8")
+        raiz = e.instancia(json.dumps({"plugin_root": str(clon)}))
+        ctx.cwd, ctx.plugin = raiz, instalada
+        r = por_id(ctx)["plugin-root"]
+        assert (r.estado, r.detalle) == ("AVISO", f"plugin_root = {clon}: el pre-commit corre una copia de prueba, y el doctor, la "
+                                                  f"instalada 0.13.0 en {instalada}"), r
+        assert r.ayuda == d().AYUDA_PLUGIN_ROOT_DE_PRUEBA and r.arreglo is not None, r
+
+
+def poner_instalada(ctx, alcance="user", proyecto=None, version="0.41.0"):
+    entrada = {"scope": alcance, "installPath": str(ctx.home.joinpath(*DEL_CACHE[:-1], version)), "version": version}
+    if proyecto is not None:
+        entrada["projectPath"] = str(proyecto)
+    poner(ctx.home, ".claude/plugins/installed_plugins.json", json.dumps({"version": 2, "plugins": {CLAVE_PLUGIN: [entrada]}}))
+
+
+def test_desde_una_copia_de_prueba_con_la_instalada_habilitada_sale_un_item_informativo_tras_plugin_root():
+    with Escenario() as e:
+        raiz = e.instancia()
+        ctx = Falso(e.base, cwd=raiz)
+        assert "plugin-prueba" not in por_id(ctx), "sin una instalada no hay nada que contar"
+        poner_instalada(ctx, "project", raiz)
+        assert "plugin-prueba" not in por_id(ctx), "instalada pero no habilitada no carga"
+        poner_settings(raiz, {"enabledPlugins": {CLAVE_PLUGIN: True}})
+        r = por_id(ctx)["plugin-prueba"]
+        assert (r.estado, r.arreglo, r.comando) == ("OK", None, None), r
+        assert r.detalle == (f"el doctor corre desde una copia de prueba en {ctx.plugin}, y la instalada 0.41.0 está habilitada en "
+                             f"{raiz / '.claude' / 'settings.json'}: si esta sesión cargó la copia con --plugin-dir, la instalada no "
+                             "carga en ella, porque Claude Code deja una sola copia por nombre; si no, sus hooks son los de la instalada"), r
+        ids = [r.id for r in d().diagnosticar(ctx)]
+        assert ids[ids.index("plugin-root") + 1] == "plugin-prueba", ids
+        assert grupos_del_doctor(correr([], ctx)[1])[MAQUINA][:2] == ["plugin-root", "plugin-prueba"]
+        plugin_bajo_el_home(ctx)
+        assert "plugin-prueba" not in por_id(ctx), "el doctor corre desde la instalada"
+
+
+def test_el_item_de_la_copia_de_prueba_no_sale_fuera_de_una_instancia_ni_sin_claude_code_ni_con_la_de_otro_proyecto():
+    with Escenario() as e:
+        ctx = Falso(e.base)
+        poner_instalada(ctx)
+        poner(ctx.home, ".claude/settings.json", json.dumps({"enabledPlugins": {CLAVE_PLUGIN: True}}))
+        assert "plugin-prueba" not in por_id(ctx)
+        raiz = e.instancia()
+        ctx.cwd = raiz
+        assert por_id(ctx)["plugin-prueba"].estado == "OK"
+        con_hosts(raiz, ["codex"])
+        assert "plugin-prueba" not in por_id(con_hooks_del_plugin(ctx))
+        con_hosts(raiz, ["claude-code"])
+        poner_instalada(ctx, "project", e.base / "otra-instancia")
+        assert "plugin-prueba" not in por_id(ctx)
+
+
+def test_instancia_plugin_sin_habilitar_desde_una_copia_de_prueba_no_dice_que_la_instancia_no_tiene_hooks():
+    with Escenario() as e:
+        raiz = e.instancia()
+        poner_settings(raiz, {"enabledPlugins": {CLAVE_PLUGIN: False}})
+        ctx = Falso(e.base, cwd=raiz)
+        r = por_id(ctx)["instancia-plugin"]
+        assert r.estado == "AVISO" and "la instancia no tiene sus hooks" not in r.detalle, r
+        assert r.detalle == (f"{CLAVE_PLUGIN} no está habilitado en .claude/settings.json: el doctor corre desde una copia de prueba "
+                             f"({ctx.plugin}), y la instancia no habilita odd-ws para las sesiones que no carguen esa copia"), r
+        assert (r.ayuda, r.arreglo, r.comando) == (d().AYUDA_PLUGIN, None, None), r
+
+
+def test_instancia_plugin_sin_habilitar_desde_la_instalada_dice_lo_de_antes():
+    with Escenario() as e:
+        raiz = e.instancia()
+        ctx = Falso(e.base, cwd=raiz)
+        plugin_bajo_el_home(ctx)
+        for contenido in ({}, {"enabledPlugins": {CLAVE_PLUGIN: False}}):
+            poner_settings(raiz, contenido)
+            r = por_id(ctx)["instancia-plugin"]
+            assert (r.estado, r.detalle, r.ayuda) == ("AVISO", f"{CLAVE_PLUGIN} no está habilitado en .claude/settings.json: sin el plugin, "
+                                                               "la instancia no tiene sus hooks", d().AYUDA_PLUGIN), (contenido, r)
+        poner_settings(raiz, {"enabledPlugins": {CLAVE_PLUGIN: True}})
+        assert por_id(ctx)["instancia-plugin"].estado == "OK"
 
 
 def pw():
@@ -1107,6 +1226,130 @@ def test_solo_con_claude_code_o_con_hosts_invalido_el_item_python_es_el_de_fuera
             assert r.detalle == "python3 no está en el PATH: los hooks lo llaman por nombre", r
 
 
+def arranque(ctx):
+    return por_id(ctx)["hooks-arranque"]
+
+
+def test_el_arranque_en_frio_de_un_hook_se_mide_en_procesos_nuevos_con_el_python_de_los_hooks():
+    with Escenario() as e:
+        ctx = Falso(e.base, arranques=[(700.0, 0, ""), (650.0, 0, ""), (900.4, 0, "")])
+        r = arranque(ctx)
+        assert (r.estado, r.detalle, r.ayuda, r.arreglo, r.comando) == (
+            "OK", "verificar_capa.py arranca con python3 en 700 ms (mediana de 3 procesos nuevos; el más lento, 900 ms)", "", None, None), r
+        hook = ctx.plugin / "scripts" / "verificar_capa.py"
+        assert [args for args, _ in ctx.cronometradas] == [(PYTHON_PATH, "-c", d().SONDA_ARRANQUE, str(hook.parent), str(hook))] * 3
+        assert [round(limite, 3) for _, limite in ctx.cronometradas] == [5, 4.3, 3.65], ctx.cronometradas
+        assert not [llamada for llamada in ctx.llamadas if d().SONDA_ARRANQUE in llamada], "la sonda va cronometrada, no por ejecutar"
+
+
+def test_el_arranque_nombra_el_alias_de_windowsapps_solo_en_windows():
+    with Escenario() as e:
+        respuestas = {(ALIAS_DE_LA_STORE, "-c"): (0, "Python 3.14.3\n")}
+        ctx = Falso(e.base, which={"python3": ALIAS_DE_LA_STORE}, respuestas=respuestas)
+        r = arranque(ctx)
+        assert r.estado == "OK" and r.detalle.endswith(f"; python3 es el alias de WindowsApps ({ALIAS_DE_LA_STORE})"), r
+        ctx = Falso(e.base / "b", which={"python3": ALIAS_DE_LA_STORE}, respuestas=respuestas)
+        ctx.windows = False
+        assert "WindowsApps" not in arranque(ctx).detalle
+        assert "WindowsApps" not in arranque(Falso(e.base / "c")).detalle
+
+
+def test_un_arranque_que_no_cabe_en_el_margen_es_aviso_y_el_doctor_no_espera_de_mas():
+    with Escenario() as e:
+        ctx = Falso(e.base, arranques=[(None, 124, "")])
+        r = arranque(ctx)
+        assert (r.estado, r.detalle) == ("AVISO", "verificar_capa.py no arrancó con python3 en 5 s"), r
+        assert r.ayuda == d().AYUDA_ARRANQUE and "25 s" in r.ayuda and "30 s" in r.ayuda and r.arreglo is None, r
+        assert len(ctx.cronometradas) == 1, ctx.cronometradas
+    with Escenario() as e:
+        ctx = Falso(e.base, arranques=[(2000.0, 0, ""), (2500.0, 0, ""), (None, 124, "")])
+        r = arranque(ctx)
+        assert (r.estado, r.detalle) == ("OK", "verificar_capa.py arranca con python3 en 2250 ms (mediana de 2 procesos nuevos; el más "
+                                               "lento, 2500 ms)"), r
+        assert [round(limite, 3) for _, limite in ctx.cronometradas] == [5, 3, 0.5], ctx.cronometradas
+    with Escenario() as e:
+        ctx = Falso(e.base, arranques=[(5000.0, 0, ""), (300.0, 0, "")])
+        r = arranque(ctx)
+        assert (r.estado, r.detalle) == ("OK", "verificar_capa.py arranca con python3 en 5000 ms (1 proceso nuevo; el más lento, 5000 ms)"), r
+        assert len(ctx.cronometradas) == 1, "sin margen no se lanza otro proceso"
+
+
+def test_un_hook_que_no_arranca_es_aviso_con_la_ultima_linea_de_python():
+    error = "Traceback (most recent call last):\n  File \"x\", line 1\nModuleNotFoundError: No module named 'matriz'\n\n"
+    for respuesta, motivo in (((300.0, 1, error), "ModuleNotFoundError: No module named 'matriz'"), ((300.0, 3, ""), "sale con 3"),
+                              ((None, None, ""), "no se pudo ejecutar")):
+        with Escenario() as e:
+            ctx = Falso(e.base, arranques=[respuesta])
+            r = arranque(ctx)
+            assert (r.estado, r.detalle, r.ayuda) == ("AVISO", f"verificar_capa.py no arranca con python3: {motivo}", d().AYUDA_ARRANQUE_ROTO), r
+            assert len(ctx.cronometradas) == 1, ctx.cronometradas
+
+
+def test_si_el_python_de_los_hooks_falta_el_arranque_no_aplica_y_no_se_mide():
+    with Escenario() as e:
+        ctx = Falso(e.base, which={"python3": None})
+        r = arranque(ctx)
+        assert (r.estado, r.detalle) == ("NO APLICA", "los hooks no arrancan: lo dice el ítem python"), r
+        assert ctx.cronometradas == []
+
+
+def test_con_los_dos_hosts_en_windows_el_arranque_se_mide_con_python3_y_con_python():
+    with Escenario() as e:
+        raiz = con_hosts(e.instancia(), ["claude-code", "codex"])
+        ctx = Falso(e.base, cwd=raiz, which={"python3": PYTHON3_SANO, "python": PYTHON_CLASICO},
+                    respuestas={(PYTHON3_SANO, "-c"): (0, "Python 3.14.3\n"), (PYTHON_CLASICO, "-c"): (0, "Python 3.12.4\n")},
+                    arranques=[(100.0, 0, "")] * 3 + [(None, 124, "")])
+        r = arranque(con_hooks_del_plugin(ctx))
+        assert (r.estado, r.detalle) == ("AVISO", "verificar_capa.py arranca con python3 en 100 ms (mediana de 3 procesos nuevos; el más "
+                                                  "lento, 100 ms); verificar_capa.py no arrancó con python en 5 s"), r
+        assert r.ayuda == d().AYUDA_ARRANQUE, r
+        assert [args[0] for args, _ in ctx.cronometradas] == [PYTHON3_SANO] * 3 + [PYTHON_CLASICO], ctx.cronometradas
+
+
+def con_timeout(nodo):
+    if isinstance(nodo, dict):
+        if "timeout" in nodo:
+            yield nodo
+        for valor in nodo.values():
+            yield from con_timeout(valor)
+    elif isinstance(nodo, list):
+        for valor in nodo:
+            yield from con_timeout(valor)
+
+
+def test_el_margen_del_arranque_es_el_mas_corto_entre_el_plazo_y_el_timeout_de_los_hooks_de_los_tres_hosts():
+    margenes = []
+    for archivo in ("hooks.json", "hooks.codex.json", "hooks.pi.json"):
+        for manejador in con_timeout(json.loads((AQUI.parent / "hooks" / archivo).read_text(encoding="utf-8"))):
+            plazos = [int(plazo) for plazo in re.findall(r"--plazo\D+?(\d+)", json.dumps(manejador))]
+            assert plazos, (archivo, manejador)
+            margenes.append(manejador["timeout"] - max(plazos))
+    assert len(margenes) >= 27 and min(margenes) == d().MARGEN_DEL_ARRANQUE, margenes
+    hooks = json.loads((AQUI.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+    assert d().HOOK_DE_MUESTRA in json.dumps(hooks) and (AQUI / d().HOOK_DE_MUESTRA).is_file()
+
+
+def test_el_cronometro_real_mide_un_proceso_nuevo_y_lo_corta_en_su_limite():
+    ctx = d().Contexto()
+    milisegundos, codigo, salida = ctx.cronometrar([sys.executable, "-c", "print('hola')"], 30)
+    assert codigo == 0 and milisegundos > 0 and salida.strip() == "hola", (milisegundos, codigo, salida)
+    milisegundos, codigo, _ = ctx.cronometrar([sys.executable, "-c", "import time; time.sleep(30)"], 0.5)
+    assert (milisegundos, codigo) == (None, 124)
+    assert ctx.cronometrar([str(Path(tempfile.gettempdir()) / "no-existe-odd-ws.exe")], 5) == (None, None, "")
+
+
+def test_la_sonda_del_arranque_carga_el_hook_sin_correrlo_y_sin_escribir_bytecode():
+    with Escenario() as e:
+        scripts = e.base / "scripts"
+        poner(scripts, "vecino.py", "CARGADO = True\n")
+        poner(scripts, "hook.py", "import sys\nimport vecino\nprint('cargado', vecino.CARGADO)\n"
+                                  "if __name__ == '__main__':\n    print('corrio')\n")
+        milisegundos, codigo, salida = d().Contexto().cronometrar(
+            [sys.executable, "-c", d().SONDA_ARRANQUE, str(scripts), str(scripts / "hook.py")], 30)
+        assert codigo == 0 and salida.split() == ["cargado", "True"], salida
+        assert not (scripts / "__pycache__").exists(), "la sonda no deja bytecode en la carpeta del plugin"
+
+
 def test_sin_credential_helper_es_aviso_opcional_y_sin_git_es_falta():
     with Escenario() as e:
         ctx = Falso(e.base, respuestas={("git", "config", "--get", "credential.helper"): (1, "")})
@@ -1494,7 +1737,8 @@ NUEVOS = ("config", "instancia-hooks", "instancia-eol", "instancia-remoto", "ins
           "plantillas", "desviaciones", "carga-entera")
 CLAVE_PLUGIN = "odd-ws@odd-workspace-template"
 ANTES_EN_INSTANCIA = ["repo-hooks", "lista-negra", "plugin-root", "writer-sql", "writer-sin-capa", "paquetes", "scriptdom", "linea-base", "agentes-skills",
-                      "agentes-hooks", "python", "git-credenciales", "claude", "marketplace", "gentle-ai", "rdd", "telemetria", "engram", "jq"]
+                      "agentes-hooks", "python", "hooks-arranque", "git-credenciales", "claude", "marketplace", "hooks-usuario", "gentle-ai", "rdd",
+                      "telemetria", "engram", "jq"]
 
 
 def git_en(raiz, *args):
@@ -1546,7 +1790,8 @@ def test_los_items_de_antes_conservan_su_orden_y_los_nuevos_van_tras_plugin_root
 
 PLANTILLA, MAQUINA, INSTANCIA = ENCABEZADOS = ("La plantilla (solo en un clon de odd-workspace-template):", "Tu máquina:", "Esta instancia:")
 RESUMEN = re.compile(r"\d+ FALTA, \d+ AVISO")
-DE_LA_MAQUINA = ["plugin-root", "python", "git-credenciales", "claude", "marketplace", "gentle-ai", "rdd", "telemetria", "engram", "jq"]
+DE_LA_MAQUINA = ["plugin-root", "python", "hooks-arranque", "git-credenciales", "claude", "marketplace", "hooks-usuario", "gentle-ai", "rdd", "telemetria",
+                 "engram", "jq"]
 DE_LA_INSTANCIA = ["config", "instancia-hooks", "instancia-eol", "instancia-remoto", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos", "hooks-fallas",
                    "plantillas", "desviaciones", "carga-entera", "writer-sql", "writer-sin-capa",
                    "paquetes", "scriptdom", "linea-base", "agentes-skills", "agentes-hooks"]
@@ -1589,7 +1834,8 @@ def test_las_filas_de_los_hosts_van_a_la_maquina_y_lo_que_derivan_en_la_instanci
     with Escenario() as e:
         raiz = con_hosts(instancia_sana(e), ["claude-code", "codex", "pi"])
         grupos = grupos_del_doctor(correr([], con_hooks_del_plugin(Falso(e.base, cwd=raiz)))[1])
-        assert grupos[MAQUINA] == ["plugin-root", "python", "git-credenciales", "claude", "marketplace", "codex", "codex-plugin", "codex-hooks",
+        assert grupos[MAQUINA] == ["plugin-root", "python", "hooks-arranque", "git-credenciales", "claude", "marketplace", "hooks-usuario", "codex",
+                                   "codex-plugin", "codex-hooks",
                                    "codex-proyecto", "pi", "gentle-shell", "pi-plugin", "pi-confianza", "hooks-host", "gentle-ai", "rdd",
                                    "telemetria", "engram", "jq"], grupos
         assert grupos[INSTANCIA] == DE_LA_INSTANCIA + ["codex-config", "codex-agentes", "pi-agentes"], grupos
@@ -2815,7 +3061,7 @@ CLAVES_DE_CODEX = [CLAVE_PLUGIN + ":hooks/hooks.codex.json:" + clave for clave i
     "session_start:0:0", "pre_tool_use:0:0", "pre_tool_use:1:0", "pre_tool_use:2:0", "post_tool_use:0:0", "subagent_stop:0:0",
     "user_prompt_submit:0:0", "stop:0:0")]
 ITEMS_DE_CODEX = ["codex", "codex-plugin", "codex-hooks", "codex-proyecto", "codex-config", "codex-agentes"]
-ITEMS_DE_CLAUDE = {"claude", "marketplace", "instancia-plugin", "agentes-skills", "agentes-hooks"}
+ITEMS_DE_CLAUDE = {"claude", "marketplace", "hooks-usuario", "instancia-plugin", "agentes-skills", "agentes-hooks"}
 
 
 def ba():
@@ -2933,10 +3179,10 @@ def test_con_los_dos_hosts_salen_los_de_claude_code_y_los_de_codex_en_su_orden()
         raiz, ctx = instancia_codex_sana(e, hosts=("claude-code", "codex"))
         ids = [r.id for r in d().diagnosticar(ctx)]
         assert ITEMS_DE_CLAUDE <= set(ids), ids
-        assert ids[ids.index("claude"):ids.index("claude") + 9] == ["claude", "marketplace", *ITEMS_DE_CODEX, "hooks-host"], ids
+        assert ids[ids.index("claude"):ids.index("claude") + 10] == ["claude", "marketplace", "hooks-usuario", *ITEMS_DE_CODEX, "hooks-host"], ids
         con_hosts(raiz, ["codex", "claude-code"])
         ids = [r.id for r in d().diagnosticar(ctx)]
-        assert ids[ids.index("codex"):ids.index("codex") + 9] == [*ITEMS_DE_CODEX, "claude", "marketplace", "hooks-host"], ids
+        assert ids[ids.index("codex"):ids.index("codex") + 10] == [*ITEMS_DE_CODEX, "claude", "marketplace", "hooks-usuario", "hooks-host"], ids
 
 
 def test_hosts_invalido_es_una_falta_clara_y_no_revienta():
@@ -3423,7 +3669,7 @@ def arbol_de(*carpetas):
 
 def test_una_instancia_pi_sana_da_ok_en_todos_sus_items_en_su_orden():
     for hosts, items, hooks in ((("pi",), ITEMS_DE_PI, "10 hooks de pi, cada uno con el --host de su archivo"),
-                                (("claude-code", "pi"), ["claude", "marketplace", *ITEMS_DE_PI],
+                                (("claude-code", "pi"), ["claude", "marketplace", "hooks-usuario", *ITEMS_DE_PI],
                                  "19 hooks de claude-code, pi, cada uno con el --host de su archivo")):
         with Escenario() as e:
             raiz, ctx = instancia_pi_sana(e, hosts)
