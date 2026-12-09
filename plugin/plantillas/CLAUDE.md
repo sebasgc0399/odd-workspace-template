@@ -144,7 +144,8 @@ Su ODD sigue siendo el método (tamaño de la tarea, test-first, cuándo delegar
 
 - **El trabajo de un ticket se anota en su carpeta:** su `CLAUDE.md` cumple el papel del documento de
   feature, así que no se crea `odd/tasks/` para un ticket. Un ticket grande usa sus secciones `## Specs`
-  y `## Tareas`, la Bitácora hace de Log, y el espejo en engram va en `odd/<id>/tasks`.
+  y `## Tareas`, la Bitácora hace de Log, y el espejo en engram va en `odd/<id>/tasks`: se actualiza al
+  cerrar cada tarea, no en cada edición.
 - **En los repos del equipo, los commits siguen la autoridad de «Repos del equipo»:** se autorizan
   puntualmente, no por unidad de trabajo como pide el ODD global.
 - **La revisión es `/odd-ws:revisar`.** El RDD nativo va apagado (`/odd-ws:doctor` lo avisa): su revisor

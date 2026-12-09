@@ -3085,6 +3085,14 @@ def test_lo_que_decide_el_agente_pide_su_propio_si_en_abrir_y_en_la_raiz():
         assert pedazo in ciclo, (pedazo, ciclo)
 
 
+def test_el_espejo_de_engram_se_actualiza_al_cerrar_cada_tarea_en_abrir_y_en_la_raiz():
+    mostrar = " ".join(seccion(SKILL_ABRIR, "## 8. Mostrar, escribir y cerrar", "## Cuando el alcance cambia").split())
+    raiz = " ".join(seccion(PLANTILLA_DE_LA_RAIZ, "## Si también usas gentle-ai", "## Skills del plugin").split())
+    for texto in (mostrar, raiz):
+        for pedazo in ("`odd/<id>/tasks`", "al cerrar cada tarea", "no en cada edición"):
+            assert pedazo in texto, (pedazo, texto)
+
+
 RECETA_DE_LA_SIEMBRA = AQUI.parent / "skills" / "abrir" / "references" / "siembra.md"
 MATRIZ_DE_CERRAR = AQUI.parent / "skills" / "cerrar" / "references" / "matriz.md"
 
