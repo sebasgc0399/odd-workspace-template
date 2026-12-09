@@ -40,12 +40,25 @@ REMOTO_HEAD = "refs/remotes/origin/HEAD"
 ORIGENES_DEL_AVISO = ("startup", "resume", "fork")
 TOPE_DEL_MOTIVO = 200
 LARGO_DE_LA_CITA = 120
-TOPE_DEL_TICKET = 12000
+TOPE_DEL_INICIO = 9000
+SEPARADOR = "\n\n"
 SECCIONES_DEL_RESUMEN = ("Objetivo", "Specs", "Tareas", "Seguimientos")
 BITACORA = "Bitácora"
 ENTRADAS_DE_LA_BITACORA = 5
 CIERRE_DEL_RESUMEN = ("El resto (alcance, criterios de aceptación, contexto técnico, decisiones, gotchas y candidatos) "
                       "está en el archivo completo: ")
+RESUMEN_DEL_TICKET = ("odd-ws: el ticket activo de esta instancia es %s. La sesión corre en la raíz, así que Claude Code no carga su "
+                      "CLAUDE.md solo; este es su resumen, de %s:\n\n%s")
+ORDEN_DEL_RECORTE = (None, "Tareas", "Seguimientos", "Objetivo", "Specs", BITACORA)
+SE_CORTAN = (None, "Tareas")
+MARCA_DEL_CORTE = "\n[...]"
+RECORTE_DEL_RESUMEN = ("El resumen entero pasa el tope de lo que el host acepta de un hook al iniciar, así que van primero la nota "
+                       "de estado y las Tareas, y quedaron afuera %s. ")
+ENLACES_AFUERA = "los enlaces rotos del ticket (`ticket.py --enlaces %s`)"
+SIN_LUGAR_PARA_EL_TICKET = ("odd-ws: el ticket activo de esta instancia es %s. Su resumen no entra, junto a los avisos de arriba, en "
+                            "el tope de lo que el host acepta de un hook al iniciar: léelo en %s.")
+CORTE_DEL_INICIO = ("\n[...] odd-ws: lo que sigue no entra en el tope de lo que el host acepta de un hook al iniciar; "
+                    "/odd-ws:doctor muestra las fallas anotadas.")
 ENLACES_A_DEPURAR = "Enlaces del ticket rotos o no portables (una ruta de la máquina se rompe en el clon de otra persona):"
 LISTA_DE_ENLACES = "La lista completa sale con `ticket.py --enlaces %s`."
 TOPE_DE_ENLACES = 5
@@ -77,6 +90,7 @@ SIN_LA_LINEA_BASE = "la línea base no se aplicó a "
 RENOMBRE_DEL_WRITER = ("Si el arreglo es renombrar o mover un archivo, no reintentes: el guard de los writers no te deja (ni `git mv` "
                        "ni `mv`). Cierra con `estado: partial` y nombra el renombre (de → a), para que lo haga el orquestador.")
 ERRORES_DE_GIT = ("fatal:", "error:")
+SIN_REVISAR = "verificar-capa: no se pudo revisar %s: git no terminó a tiempo"
 
 Fuente = collections.namedtuple("Fuente", "prefijo etiqueta matriz verificador filas con_resumen")
 
@@ -639,8 +653,19 @@ def _post_tool_use(evento, config):
 
 
 def _despues_de_editar_una(evento, config):
-    contexto_del_porque = _aislada(lambda una: _porque_de_una(una, config), evento, _al_fallar(evento, config))
-    return combinar([_verificar_ruta(evento, config), contexto_del_porque])
+    al_fallar = _al_fallar(evento, config)
+    contexto_del_porque = _aislada(lambda una: _porque_de_una(una, config), evento, al_fallar)
+    try:
+        revision = _verificar_ruta(evento, config)
+    except subprocess.TimeoutExpired as vencido:
+        al_fallar(vencido)
+        revision = Contexto(SIN_REVISAR % _nombre_sin_git(evento.rutas[0], config))
+    return combinar([revision, contexto_del_porque])
+
+
+def _nombre_sin_git(ruta, config):
+    dueno = config_loader.repo_de(ruta, config)
+    return (porque.relativa(ruta, dueno.arbol) if dueno is not None else None) or os.path.basename(ruta)
 
 
 def _lo_reemplazado(evento, config, modos):
@@ -989,9 +1014,9 @@ def _cabecera(lineas):
     return "\n".join(_sin_bordes(juntas))
 
 
-def _resumen_del_ticket(texto):
+def _partes_del_resumen(texto):
     cabecera, secciones = _secciones(texto)
-    partes = [_cabecera(cabecera)]
+    partes = [(None, _cabecera(cabecera))]
     for titulo, lineas in secciones:
         if titulo in SECCIONES_DEL_RESUMEN:
             cuerpo = "\n".join(_sin_bordes(lineas))
@@ -1005,8 +1030,69 @@ def _resumen_del_ticket(texto):
                 cuerpo = "Las últimas %d de %d entradas.\n\n%s" % (len(ultimas), len(entradas), cuerpo)
         else:
             continue
-        partes.append("## %s\n\n%s" % (titulo, cuerpo) if cuerpo else "## " + titulo)
-    return "\n\n".join(parte for parte in partes if parte)
+        partes.append((titulo, "## %s\n\n%s" % (titulo, cuerpo) if cuerpo else "## " + titulo))
+    return [(titulo, parte) for titulo, parte in partes if parte]
+
+
+def _resumen_del_ticket(texto):
+    return SEPARADOR.join(parte for _, parte in _partes_del_resumen(texto))
+
+
+def _medida(texto):
+    return len(texto.encode("utf-8", "replace"))
+
+
+def _cortar_en_lineas(texto, tope):
+    lineas, usado = [], 0
+    for linea in texto.split("\n"):
+        costo = _medida(linea) + (1 if lineas else 0)
+        if usado + costo > tope:
+            break
+        lineas.append(linea)
+        usado += costo
+    if lineas:
+        return "\n".join(lineas).rstrip()
+    return texto.encode("utf-8", "replace")[:max(tope, 0)].decode("utf-8", "ignore").rstrip()
+
+
+def _nombre_afuera(titulo, cortada):
+    nombre = "la cabecera" if titulo is None else titulo
+    return "el final de " + nombre if cortada else nombre
+
+
+def _enumerar(nombres):
+    return nombres[0] if len(nombres) == 1 else "%s y %s" % (", ".join(nombres[:-1]), nombres[-1])
+
+
+def _cierre_recortado(afuera, destino):
+    return (RECORTE_DEL_RESUMEN % _enumerar(afuera) if afuera else "") + CIERRE_DEL_RESUMEN + destino
+
+
+def _resumen_recortado(partes, destino, depurar, tope):
+    peor = [_nombre_afuera(titulo, titulo in SE_CORTAN) for titulo in ORDEN_DEL_RECORTE]
+    cola, enlaces = SEPARADOR + depurar if depurar else "", []
+    reserva = _medida(SEPARADOR + _cierre_recortado(peor, destino) + cola)
+    if depurar and reserva > tope:
+        cola, enlaces = "", [ENLACES_AFUERA % destino]
+        reserva = _medida(SEPARADOR + _cierre_recortado(peor + enlaces, destino))
+    libre = tope - reserva
+    elegidas, afuera, lleno = [], {}, False
+    for titulo, parte in [(titulo, parte) for clave in ORDEN_DEL_RECORTE for titulo, parte in partes if titulo == clave]:
+        costo = _medida(parte) + (len(SEPARADOR) if elegidas else 0)
+        if not lleno and costo <= libre:
+            elegidas.append(parte)
+            libre -= costo
+            continue
+        cortada = False
+        if not lleno and titulo in SE_CORTAN:
+            recorte = _cortar_en_lineas(parte, libre - (len(SEPARADOR) if elegidas else 0) - _medida(MARCA_DEL_CORTE))
+            if recorte:
+                elegidas.append(recorte + MARCA_DEL_CORTE)
+                cortada = True
+            lleno = True
+        afuera.setdefault(titulo, _nombre_afuera(titulo, cortada))
+    resumen = SEPARADOR.join(elegidas)
+    return (resumen + SEPARADOR if resumen else "") + _cierre_recortado(list(afuera.values()) + enlaces, destino) + cola
 
 
 def _recortar(texto):
@@ -1033,7 +1119,7 @@ def _enlaces_a_depurar(texto, carpeta, destino):
     return "\n".join(lineas)
 
 
-def _ticket_activo(evento, config):
+def _ticket_activo(evento, config, tope):
     raiz = config["raiz"]
     if not evento.cwd or config_loader.canonica(evento.cwd) != config_loader.canonica(raiz):
         return None
@@ -1055,16 +1141,20 @@ def _ticket_activo(evento, config):
     except OSError:
         return None
     destino = relativa + "/CLAUDE.md"
-    resumen = _resumen_del_ticket(texto)
-    if len(resumen) > TOPE_DEL_TICKET:
-        resumen = resumen[:TOPE_DEL_TICKET].rstrip() + "\n\n[...] el resto sigue en " + destino
-    else:
-        resumen = (resumen + "\n\n" if resumen else "") + CIERRE_DEL_RESUMEN + destino
+    partes = _partes_del_resumen(texto)
+    resumen = SEPARADOR.join(parte for _, parte in partes)
+    resumen = (resumen + SEPARADOR if resumen else "") + CIERRE_DEL_RESUMEN + destino
     depurar = _enlaces_a_depurar(texto, os.path.dirname(ruta), destino)
     if depurar:
-        resumen += "\n\n" + depurar
-    return Contexto("odd-ws: el ticket activo de esta instancia es %s. La sesión corre en la raíz, así que Claude Code no carga "
-                    "su CLAUDE.md solo; este es su resumen, de %s:\n\n%s" % (relativa, destino, resumen))
+        resumen += SEPARADOR + depurar
+    entero = RESUMEN_DEL_TICKET % (relativa, destino, resumen)
+    if _medida(entero) <= tope:
+        return Contexto(entero)
+    libre = tope - _medida(RESUMEN_DEL_TICKET % (relativa, destino, ""))
+    recortado = RESUMEN_DEL_TICKET % (relativa, destino, _resumen_recortado(partes, destino, depurar, libre))
+    if _medida(recortado) <= tope:
+        return Contexto(recortado)
+    return Contexto(SIN_LUGAR_PARA_EL_TICKET % (relativa, destino))
 
 
 def _entregas_pendientes(evento, config):
@@ -1099,9 +1189,17 @@ def _session_start(evento, config):
     plantillas = _plantillas_cambiadas(config) if aviso else None
     anotadas = fallas.aviso_de_inicio(config["raiz"])
     pendientes = _entregas_pendientes(evento, config)
-    ticket = _ticket_activo(evento, config)
-    partes = [texto for texto in (aviso, plantillas, anotadas, pendientes, ticket.texto if ticket else None) if texto]
-    return Contexto("\n\n".join(partes)) if partes else Permitir()
+    avisos = [texto for texto in (aviso, plantillas, anotadas, pendientes) if texto]
+    libre = TOPE_DEL_INICIO - (_medida(SEPARADOR.join(avisos) + SEPARADOR) if avisos else 0)
+    ticket = _ticket_activo(evento, config, libre)
+    partes = avisos + ([ticket.texto] if ticket else [])
+    return Contexto(_dentro_del_tope(SEPARADOR.join(partes))) if partes else Permitir()
+
+
+def _dentro_del_tope(texto):
+    if _medida(texto) <= TOPE_DEL_INICIO:
+        return texto
+    return _cortar_en_lineas(texto, TOPE_DEL_INICIO - _medida(CORTE_DEL_INICIO)) + CORTE_DEL_INICIO
 
 
 def _post_tool_use_o_read(evento, config):

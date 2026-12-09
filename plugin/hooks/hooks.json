@@ -4,14 +4,14 @@
       {
         "matcher": "startup|resume|compact|clear",
         "hooks": [
-          { "type": "command", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/verificar_capa.py", "--plazo", "8"], "timeout": 10 }
+          { "type": "command", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/verificar_capa.py", "--plazo", "8"], "timeout": 30 }
         ]
       }
     ],
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/revisar_turno.py", "--plazo", "8"], "timeout": 10 }
+          { "type": "command", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/revisar_turno.py", "--plazo", "8"], "timeout": 30 }
         ]
       }
     ],
@@ -19,19 +19,19 @@
       {
         "matcher": "Edit|Write",
         "hooks": [
-          { "type": "command", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/verificar_capa.py", "--plazo", "8"], "timeout": 10, "onFailure": "block" }
+          { "type": "command", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/verificar_capa.py", "--plazo", "8"], "timeout": 30, "onFailure": "block" }
         ]
       },
       {
         "matcher": "Bash|PowerShell|Edit|Write",
         "hooks": [
-          { "type": "command", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/writer_guard.py", "--plazo", "8"], "timeout": 10, "onFailure": "block" }
+          { "type": "command", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/writer_guard.py", "--plazo", "8"], "timeout": 30, "onFailure": "block" }
         ]
       },
       {
         "matcher": "Bash|PowerShell",
         "hooks": [
-          { "type": "command", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/guard_comandos.py", "--plazo", "8"], "timeout": 10, "onFailure": "block" }
+          { "type": "command", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/guard_comandos.py", "--plazo", "8"], "timeout": 30, "onFailure": "block" }
         ]
       }
     ],
@@ -45,7 +45,7 @@
       {
         "matcher": "Read",
         "hooks": [
-          { "type": "command", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/verificar_capa.py", "--plazo", "8"], "timeout": 10, "onFailure": "block" }
+          { "type": "command", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/verificar_capa.py", "--plazo", "8"], "timeout": 30, "onFailure": "block" }
         ]
       }
     ],

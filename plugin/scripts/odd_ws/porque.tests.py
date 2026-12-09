@@ -71,6 +71,15 @@ def test_las_lineas_de_una_desviacion_se_ubican_sin_mirar_la_sangria_ni_los_bord
     assert m().rangos_de_las_lineas(texto, ["IF @x = 2"]) == [] and m().rangos_de_las_lineas(texto, ["", " "]) == []
 
 
+def test_las_lineas_de_una_desviacion_dan_none_si_git_no_termina_a_tiempo_y_no_lo_reintentan():
+    fila = {"hash": "abc1234", "ruta": "src/a.sql", "ini": 1, "fin": 2}
+    with carpeta() as base, sin_subprocess() as llamadas:
+        vistas = {}
+        assert m().lineas_de_la_desviacion(base, fila, m().hasta(-1), vistas) is None
+        assert m().lineas_de_la_desviacion(base, fila, m().hasta(5), vistas) is None, "reglas pasa un plazo nuevo en cada llamada"
+    assert llamadas == [], llamadas
+
+
 def test_los_rangos_se_tocan_se_unen_y_tienen_tope():
     assert m().se_tocan((5, 6), (6, 9)) and m().se_tocan((5, 6), (1, 5)) and not m().se_tocan((5, 6), (7, 8))
     assert m().unir([(8, 9), (1, 3), (4, 5), (2, 2)]) == [(1, 5), (8, 9)]

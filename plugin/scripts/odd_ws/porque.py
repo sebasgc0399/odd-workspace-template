@@ -25,6 +25,9 @@ FALLA = "porqué de lo que reemplazaste en %s: " + NO_SE_PUDO + " (%s)."
 PAUSA = ("porqué antes de editar: esta edición de %s toca una desviación conocida, código que parece un error y es a propósito "
          "(%s):")
 DESVIACION = "- %s, anotada el %s, hoy en las líneas %d-%d (%s): %s. Porqué: %s"
+SIN_COMPROBAR = ("porqué antes de editar: no se pudo comprobar si esta edición de %s toca una desviación conocida, código que parece un "
+                 "error y es a propósito (%s), porque git no terminó a tiempo:")
+DESVIACION_SIN_COMPROBAR = "- %s, anotada el %s (%s): %s. Porqué: %s"
 CIERRE_DE_LA_PAUSA = "Confirma la edición solo si cambiar esas líneas es a propósito; si no, deja la desviación como está."
 ENCABEZADO_DEL_BLAME = re.compile(r"([0-9a-f]{40}) \d+ \d+(?: \d+)?")
 ZONA = re.compile(r"([+-])(\d\d)(\d\d)")
@@ -151,10 +154,20 @@ def desviaciones_del_archivo(raiz, repo, rel):
 
 
 def lineas_de_la_desviacion(arbol, fila, limite, vistas):
+    try:
+        return _lineas_o_vencido(arbol, fila, limite, vistas)
+    except subprocess.TimeoutExpired:
+        vistas[(fila["hash"], fila["ruta"])] = None
+        return None
+
+
+def _lineas_o_vencido(arbol, fila, limite, vistas):
     clave = (fila["hash"], fila["ruta"])
     if clave not in vistas:
         try:
             r = _git(arbol, limite, "cat-file", "blob", "%s:%s" % clave)
+        except subprocess.TimeoutExpired:
+            raise
         except (OSError, subprocess.SubprocessError):
             r = None
         vistas[clave] = lineas(decodificar(r.stdout)) if r is not None and r.returncode == 0 else None
@@ -162,11 +175,16 @@ def lineas_de_la_desviacion(arbol, fila, limite, vistas):
     return None if numeradas is None else [texto for n, texto in numeradas if fila["ini"] <= n <= fila["fin"]]
 
 
-def texto_de_la_pausa(rel, halladas):
-    partes = [PAUSA % (rel, desviaciones.ARCHIVO)]
+def texto_de_la_pausa(rel, halladas, sin_comprobar):
+    partes = [PAUSA % (rel, desviaciones.ARCHIVO)] if halladas else []
     for fila, (ini, fin) in halladas:
         partes.append(DESVIACION % (fila["id"], fila["fecha"], ini, fin, fila["ubicacion"], _una_linea(fila["resumen"]).rstrip("."),
                                     _una_linea(fila["porque"])))
+    if sin_comprobar:
+        partes.append(SIN_COMPROBAR % (rel, desviaciones.ARCHIVO))
+    for fila in sin_comprobar:
+        partes.append(DESVIACION_SIN_COMPROBAR % (fila["id"], fila["fecha"], fila["ubicacion"], _una_linea(fila["resumen"]).rstrip("."),
+                                                  _una_linea(fila["porque"])))
     partes.append(CIERRE_DE_LA_PAUSA)
     return "\n".join(partes)
 
@@ -182,12 +200,17 @@ def pausa(raiz, repo, arbol, ruta, fragmentos, limite):
     tocados = [rango for fragmento in fragmentos for rango in rangos_del_texto(texto, fragmento)] if texto is not None else []
     if not tocados:
         return None
-    halladas, vistas = [], {}
+    halladas, sin_comprobar, vistas = [], [], {}
     for fila in filas:
-        rango = rango_de_la_desviacion(texto, lineas_de_la_desviacion(arbol, fila, limite, vistas) or [], fila["ini"])
+        try:
+            leidas = _lineas_o_vencido(arbol, fila, limite, vistas)
+        except subprocess.TimeoutExpired:
+            sin_comprobar.append(fila)
+            continue
+        rango = rango_de_la_desviacion(texto, leidas or [], fila["ini"])
         if rango is not None and any(se_tocan(rango, tocado) for tocado in tocados):
             halladas.append((fila, rango))
-    return texto_de_la_pausa(rel, halladas) if halladas else None
+    return texto_de_la_pausa(rel, halladas, sin_comprobar) if halladas or sin_comprobar else None
 
 
 def _commits_del_blame(salida):

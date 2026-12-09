@@ -248,6 +248,9 @@ COMMIT_EN_EL_REPO = "git commit en el repo %s: %s. Confirmar solo si es delibera
 ADEMAS = "Además, %s."
 SIN_PLAZO_PARA_EL_RECIBO = ("Además, no se pudo comprobar dentro del plazo si lo que entra al commit es lo que revisó un recibo "
                             "abierto.")
+SIN_PLAZO_CON_RECIBO = ("git commit con %s: no se pudo comprobar dentro del plazo si lo que entra es lo que se revisó. Confirmar solo "
+                        "si es deliberado y autorizado; si no, vuelve a correrlo cuando la máquina esté menos cargada.")
+SIN_PLAZO_ANOTADO = "el plazo se venció antes de comparar el commit con %s; el guard preguntó"
 RUTA_DEL_COMMIT_ILEGIBLE = "una ruta del commit que no se puede leer o que está fuera del repo"
 RUTA_DEL_ADD_ILEGIBLE = "git add de una ruta que no se puede leer o que está fuera del repo"
 TRAS_UNA_SUSTITUCION = "lo que sigue a una sustitución anidada, que puede no dar ninguna palabra o dar varias"
@@ -2189,6 +2192,28 @@ def _revisar_los_commits(comando, codigo, cwd, entorno, raiz, dialecto):
     return nota
 
 
+def _recibos_abiertos(raiz):
+    from odd_ws import entregas
+
+    tickets = [(nombre, os.path.join(str(raiz), convencion.TICKETS, nombre)) for nombre in entregas.activos(raiz)]
+    if not tickets:
+        return []
+    import recibo
+
+    return recibo.recibos_abiertos(tickets)
+
+
+def _sin_plazo_con_recibo(comando, raiz, crudo):
+    if raiz is None or not (COMMIT.search(comando) and GIT.search(comando)):
+        return None
+    tickets = sorted({abierto.ticket for abierto in _recibos_abiertos(raiz)})
+    if not tickets:
+        return None
+    de = ("un recibo abierto de %s" if len(tickets) == 1 else "recibos abiertos de %s") % ", ".join(tickets)
+    fallas.anotar("guard_comandos", crudo, TimeoutError(SIN_PLAZO_ANOTADO % de), raiz)
+    return _preguntar(SIN_PLAZO_CON_RECIBO % de, comando)
+
+
 def _primera_nota(comando, codigo, cwd, variable, raiz, dialecto, lecturas):
     vistos, commits = set(), []
     for pasos in lecturas:
@@ -2199,16 +2224,11 @@ def _primera_nota(comando, codigo, cwd, variable, raiz, dialecto, lecturas):
                 commits.append((pasos, indice))
     if not commits:
         return None
-    from odd_ws import entregas
-
-    tickets = [(nombre, os.path.join(str(raiz), convencion.TICKETS, nombre)) for nombre in entregas.activos(raiz)]
-    if not tickets:
+    abiertos = _recibos_abiertos(raiz)
+    if not abiertos:
         return None
     import recibo
 
-    abiertos = recibo.recibos_abiertos(tickets)
-    if not abiertos:
-        return None
     contexto = (cwd, variable, dialecto, recibo._clave_ruta(str(raiz)), _ticket_activo(raiz))
     try:
         with recibo.plazo(_LIMITE):
@@ -2239,7 +2259,8 @@ def _entrega(comando, cwd, entorno, raiz, dialecto):
 
 def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO, crudo=None):
     global _LIMITE
-    protegidos, comando = None, None
+    protegidos, comando, raiz = None, None, None
+    crudo = evento if crudo is None else crudo
     try:
         if not isinstance(evento, Herramienta) or evento.fase != "pre":
             return Permitir()
@@ -2264,7 +2285,7 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
         try:
             nota, vencido = _entrega(comando, cwd, entorno, raiz, evento.dialecto)
         except Exception as error:
-            fallas.anotar("guard_comandos", evento if crudo is None else crudo, error, raiz)
+            fallas.anotar("guard_comandos", crudo, error, raiz)
             nota, vencido = None, False
         if resultado == "ask":
             if nota:
@@ -2274,6 +2295,9 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
             return _preguntar(motivo, comando)
         if nota:
             return _preguntar(COMMIT_EN_EL_REPO % (nota.repo, nota.porque) + ("\n" + nota.detalle if nota.detalle else ""), comando)
+        pregunta = _sin_plazo_con_recibo(comando, raiz, crudo) if vencido else None
+        if pregunta:
+            return pregunta
         if protegidos.activa and not evento.id_agente:
             motivo = _gh_de_la_sesion_principal(comando, cwd, entorno, protegidos, evento.dialecto)
             if motivo:
@@ -2287,7 +2311,8 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
         if protegidos is not None and protegidos.activa:
             return _preguntar(_pregunta(protegidos, "(el análisis no terminó dentro del plazo)", "no se puede leer qué git corre",
                                         ROTA if protegidos.rota is not None else None), comando)
-        return _sin_lectura_de_un_subagente(evento, host, comando, "el análisis no terminó dentro del plazo")
+        return (_sin_plazo_con_recibo(comando, raiz, crudo)
+                or _sin_lectura_de_un_subagente(evento, host, comando, "el análisis no terminó dentro del plazo"))
     except (Exception, SystemExit) as error:
         if protegidos is not None and protegidos.activa:
             return _preguntar(_pregunta(protegidos, "(el guard falló al leerlo)", "error interno: %s" % error,

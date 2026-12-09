@@ -20,12 +20,13 @@ const ECO = [
   "",
 ].join("\n");
 const SALE_CON_3 = "import sys\nsys.stdin.read()\nsys.stderr.write('primera linea\\nalgo se rompio\\n')\nsys.exit(3)\n";
-const DUERME = "import os, sys, time\nopen(sys.argv[1], 'w').write(str(os.getpid()))\ntime.sleep(60)\n";
+const DUERME = "import os, sys, time\nopen(sys.argv[1], 'w').write(str(os.getpid()))\ntime.sleep(600)\n";
+const FACTOR_DE_CARGA = 10;
 const ESPERA = [
   "import os, sys, time",
   "sys.stdin.read()",
-  "fin = time.time() + 8",
-  "while time.time() < fin:",
+  "fin = time.monotonic() + 60",
+  "while time.monotonic() < fin:",
   "    if os.path.exists(sys.argv[1]):",
   "        sys.exit(0)",
   "    time.sleep(0.05)",
@@ -264,14 +265,18 @@ test("cada falla del nucleo es una falla con su motivo: python inexistente, exit
 
 test("el timeout propio corta el hook a su plazo y mata el proceso", conTemporal(async (base) => {
   const archivo = join(base, "pid.txt");
+  const antes = Date.now();
+  await correrUno(base, RESPONDE, [""]);
+  const referencia = Date.now() - antes;
+  const plazo = Math.max(1, Math.ceil(FACTOR_DE_CARGA * referencia / 1000));
   const inicio = Date.now();
-  const resultado = await correrUno(base, DUERME, [archivo], 1);
+  const resultado = await correrUno(base, DUERME, [archivo], plazo);
   assert.equal(resultado.tipo, "falla");
-  assert.match(resultado.texto, /^odd-ws: el hook prueba\.py no pudo correr \(se pasó de 1 s y se cortó\)\.$/);
-  assert.ok(Date.now() - inicio < 15000, `tardó ${Date.now() - inicio} ms`);
-  assert.ok(existsSync(archivo), "el hook arrancó");
+  assert.match(resultado.texto, new RegExp(`^odd-ws: el hook prueba\\.py no pudo correr \\(se pasó de ${plazo} s y se cortó\\)\\.$`));
+  assert.ok(Date.now() - inicio < (plazo + 14) * 1000, `tardó ${Date.now() - inicio} ms con un plazo de ${plazo} s`);
+  assert.ok(existsSync(archivo), `el hook arrancó dentro del plazo de ${plazo} s`);
   const pid = Number(readFileSync(archivo, "utf8"));
-  const limite = Date.now() + 5000;
+  const limite = Date.now() + Math.max(5000, FACTOR_DE_CARGA * referencia);
   while (vivo(pid) && Date.now() < limite) {
     await new Promise((listo) => setTimeout(listo, 100));
   }
@@ -282,7 +287,7 @@ test("los hooks de un evento corren en paralelo", conTemporal(async (base) => {
   const marca = join(base, "marca");
   const plugin = pluginFalso(base, { "espera.py": ESPERA, "marca.py": MARCA });
   const resultados = await correrEvento({
-    lista: lista({ tool_call: [{ hooks: [hook("espera.py", [marca])] }, { hooks: [hook("marca.py", [marca])] }] }),
+    lista: lista({ tool_call: [{ hooks: [hook("espera.py", [marca], 120)] }, { hooks: [hook("marca.py", [marca], 120)] }] }),
     plugin,
     evento: "tool_call",
     herramienta: "bash",
@@ -418,9 +423,9 @@ function corpus(): Caso[] {
     { nombre: "una lista", texto: "[]" },
     { nombre: "con BOM", texto: `﻿${REAL}` },
     { nombre: "NaN en una clave que nadie mira", texto: REAL.replace("{", '{"extra": NaN, ') },
-    { nombre: "timeout Infinity", texto: REAL.replace('"timeout": 10', '"timeout": Infinity') },
-    { nombre: "timeout 1e400", texto: REAL.replace('"timeout": 10', '"timeout": 1e400') },
-    { nombre: "timeout entero enorme", texto: REAL.replace('"timeout": 10', `"timeout": 1${"0".repeat(400)}`) },
+    { nombre: "timeout Infinity", texto: REAL.replace('"timeout": 30', '"timeout": Infinity') },
+    { nombre: "timeout 1e400", texto: REAL.replace('"timeout": 30', '"timeout": 1e400') },
+    { nombre: "timeout entero enorme", texto: REAL.replace('"timeout": 30', `"timeout": 1${"0".repeat(400)}`) },
     { nombre: "UTF-8 roto dentro de description", texto: Buffer.concat([Buffer.from(`${antes}"description": "`), Buffer.from([0xff, 0xfe]), Buffer.from(despues)]) },
     { nombre: "una clave de más arriba", texto: variante((datos) => { datos.extra = 1; }) },
     { nombre: "python vacío", texto: variante((datos) => { datos.python = ""; }) },

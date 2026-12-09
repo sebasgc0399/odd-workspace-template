@@ -4014,7 +4014,7 @@ def test_hooks_host_de_pi_es_falta_con_un_hooks_pi_json_que_el_shim_rechaza():
             assert r.estado == "FALTA" and "hooks/hooks.pi.json: " + rastro in r.detalle and "shim" in r.detalle, (rastro, r)
             assert pim().AYUDA_HOOKS in r.ayuda and r.arreglo is None and r.comando is None, (rastro, r)
         texto = json.dumps(json.loads((AQUI.parent / "hooks" / "hooks.pi.json").read_text(encoding="utf-8")))
-        escribir_hooks_de_pi(ctx, texto=texto.replace('"timeout": 10', '"timeout": NaN', 1))
+        escribir_hooks_de_pi(ctx, texto=texto.replace('"timeout": 30', '"timeout": NaN', 1))
         r = por_id(ctx)["hooks-host"]
         assert r.estado == "FALTA" and "no es JSON" in r.detalle, r
         escribir_hooks_de_pi(ctx)

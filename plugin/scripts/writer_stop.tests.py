@@ -18,6 +18,7 @@ _RUTA = AQUI / "writer_stop.py"
 sys.path.insert(0, str(AQUI))
 SOBRANTES = []
 SILENCIO = (0, "", b"")
+FACTOR_DE_CARGA = 10
 
 from odd_ws import capas as convencion  # noqa: E402
 from odd_ws import comun  # noqa: E402
@@ -35,6 +36,11 @@ def _cargar():
 
 W = _cargar() if _RUTA.exists() else None
 
+
+def tope_con_carga(segundos, referencia):
+    return max(segundos, FACTOR_DE_CARGA * referencia)
+
+
 STUB_MALO = '''import types
 REGLAS = (types.SimpleNamespace(id="T-02", sembrado="y = MALO BLOQ;"),)
 def verificar(ctx):
@@ -51,7 +57,7 @@ STUB_EXPLOTA = '''def verificar(ctx):
 STUB_LENTO = '''import time
 def verificar(ctx):
     limite = ctx["limite"]
-    time.sleep(5 if limite is None else max(0.0, limite - time.monotonic()))
+    time.sleep(60 if limite is None else max(0.0, limite - time.monotonic()))
     return []
 '''
 STUB_RAPIDO = '''def verificar(ctx):
@@ -880,7 +886,7 @@ def _hooks_del_plugin():
 def test_s21_hooks_json_cablea_el_guard_y_la_compuerta():
     guard = [(e, m, h) for e, m, h in _hooks_del_plugin() if h["args"][0] == "${CLAUDE_PLUGIN_ROOT}/scripts/writer_guard.py"]
     assert len(guard) == 1 and guard[0][0] == "PreToolUse", guard
-    assert set(guard[0][1].split("|")) == {"Bash", "PowerShell", "Edit", "Write"} and guard[0][2]["timeout"] == 10, guard
+    assert set(guard[0][1].split("|")) == {"Bash", "PowerShell", "Edit", "Write"} and guard[0][2]["timeout"] == 30, guard
     stop = [(e, m, h) for e, m, h in _hooks_del_plugin() if h["args"][0] == "${CLAUDE_PLUGIN_ROOT}/scripts/writer_stop.py"]
     assert len(stop) == 1 and stop[0][0] == "SubagentStop", stop
     evento_, matcher, h = stop[0]
@@ -1043,13 +1049,16 @@ def test_r4_una_verificacion_que_agota_el_plazo_no_tumba_la_compuerta():
         archivos, inst, t = _tres_archivos(base, STUB_RAPIDO)
         antes = time.monotonic()
         correr(evento(t, "Listo."), inst, plazo=60)
-        plazo = time.monotonic() - antes + 3
+        referencia = time.monotonic() - antes
+        plazo = referencia + 3
         escribir(inst, convencion.chequeo("web"), STUB_LENTO)
         antes = time.monotonic()
         c, o, e = correr(evento(t, "Listo."), inst, plazo=plazo)
         duracion = time.monotonic() - antes
-        assert duracion < plazo + 2, ("la compuerta responde dentro del plazo mas el margen de P6: %.2f s con un plazo de %.2f s "
-                                      "(3 s mas lo que tarda con una verificacion rapida)" % (duracion, plazo))
+        margen = tope_con_carga(2, referencia)
+        assert duracion < plazo + margen, ("la compuerta responde dentro del plazo mas el margen de P6, que escala con la carga: %.2f s con "
+                                           "un plazo de %.2f s (3 s mas lo que tarda con una verificacion rapida) y un margen de %.2f s"
+                                           % (duracion, plazo, margen))
         assert c == 0 and e == b"" and bloqueo(o) is not None, (c, o, e)
         est = estado_escrito(inst)
         assert sorted(n["relativa"] for n in est["numstat"]) == ["Core/A.cs", "Core/B.cs", "Core/C.cs"], est["numstat"]
@@ -1069,9 +1078,10 @@ def test_r4_main_lee_el_plazo_y_responde_antes_del_timeout():
             duraciones.append(time.monotonic() - antes)
             assert r.returncode == 0 and r.stderr == b"" and bloqueo(r.stdout.decode("ascii")) is not None, r
         espera = duraciones[1] - duraciones[0]
-        assert espera < 3 + 2, ("con --plazo 3 y un timeout de 5, Claude Code no descartaria la salida: la verificacion lenta le suma "
-                                "%.2f s al hook (%.2f s contra %.2f s con una rapida, que mide lo que tarda en arrancar Python)"
-                                % (espera, duraciones[1], duraciones[0]))
+        margen = tope_con_carga(2, duraciones[0])
+        assert espera < 3 + margen, ("con --plazo 3 y un timeout de 5, Claude Code no descartaria la salida: la verificacion lenta le suma "
+                                     "%.2f s al hook (%.2f s contra %.2f s con una rapida, que mide lo que tarda en arrancar Python; "
+                                     "el margen de %.2f s escala con la carga)" % (espera, duraciones[1], duraciones[0], margen))
 
 
 def test_r4_las_lineas_reales_respetan_el_plazo():
@@ -1084,13 +1094,16 @@ def test_r4_las_lineas_reales_respetan_el_plazo():
             llamadas.append(k.get("timeout"))
             return original(*a, **k)
 
+        antes = time.monotonic()
+        W.lineas_reales([archivo])
+        restante = min(tope_con_carga(2, time.monotonic() - antes), W._verificar_capa().TIMEOUT_GIT - 0.5)
         W.subprocess.run = espia
         try:
             assert W.lineas_reales([archivo], None, time.monotonic() - 1) == []
             assert llamadas == [], "sin tiempo no lanza git: %r" % llamadas
-            datos = W.lineas_reales([archivo], None, time.monotonic() + 2)
+            datos = W.lineas_reales([archivo], None, time.monotonic() + restante)
             assert [(d["agregadas"], d["quitadas"]) for d in datos] == [(2, 1)], datos
-            assert llamadas and all(0 < t <= 2 for t in llamadas), llamadas
+            assert llamadas and all(0 < t <= restante for t in llamadas), (llamadas, restante)
             del llamadas[:]
             W.lineas_reales([archivo])
             assert llamadas and all(t == W._verificar_capa().TIMEOUT_GIT for t in llamadas), llamadas

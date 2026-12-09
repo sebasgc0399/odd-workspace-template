@@ -1707,7 +1707,7 @@ def test_esta_cableado_en_pre_tool_use_de_bash_y_powershell_con_8_s():
     evento_, matcher, h = cableados[0]
     assert evento_ == "PreToolUse" and set(matcher.split("|")) == {"Bash", "PowerShell"}, (evento_, matcher)
     assert h["type"] == "command" and h["command"] == "python3" and h.get("onFailure") == "block", h
-    assert (h["timeout"], plazo_de(h["args"][1:])) == (10, 8), h
+    assert (h["timeout"], plazo_de(h["args"][1:])) == (30, 8), h
 
 
 @contextlib.contextmanager
@@ -3305,7 +3305,14 @@ def test_entrega_un_commit_en_la_raiz_de_la_instancia_nunca_se_cruza_con_un_reci
         assert u.pregunta_en_claude("git commit -m x"), "control: el recibo del repo de código sigue preguntando"
 
 
-def test_entrega_si_se_vence_el_plazo_deja_pasar_salvo_en_un_repo_protegido():
+SIN_PLAZO_CON_RECIBO = ("guard-comandos pregunta antes de correr el comando: git commit con un recibo abierto de T-1-uno: no se pudo "
+                        "comprobar dentro del plazo si lo que entra es lo que se revisó. Confirmar solo si es deliberado y autorizado; "
+                        "si no, vuelve a correrlo cuando la máquina esté menos cargada.")
+SIN_PLAZO_ANOTADO = "TimeoutError: el plazo se venció antes de comparar el commit con un recibo abierto de T-1-uno; el guard preguntó"
+SIN_PLAZO_EN_LOS_TRES = [("PreToolUse", SIN_PLAZO_ANOTADO)] * 2 + [("tool_call", SIN_PLAZO_ANOTADO)]
+
+
+def test_entrega_si_se_vence_el_plazo_con_un_recibo_abierto_pregunta_aunque_el_repo_no_este_protegido():
     import recibo
 
     original, demoras = recibo.git, []
@@ -3323,14 +3330,73 @@ def test_entrega_si_se_vence_el_plazo_deja_pasar_salvo_en_un_repo_protegido():
             assert u.pregunta_en_claude("git commit -m x"), "control: sin la demora pregunta"
             recibo.git = hasta_el_plazo
             try:
-                if protegido:
-                    motivo = u.pregunta("git commit -m x")
-                    assert motivo == CAPA_2_COMMIT + "\n" + G.SIN_PLAZO_PARA_EL_RECIBO + cita("git commit -m x"), motivo
-                else:
-                    u.calla("git commit -m x")
+                motivo = u.pregunta("git commit -m x")
             finally:
                 recibo.git = original
-    assert len(demoras) == 6 and None not in demoras, "cada git del guard corre con el plazo del hook: %r" % demoras
+            if protegido:
+                assert motivo == CAPA_2_COMMIT + "\n" + G.SIN_PLAZO_PARA_EL_RECIBO + cita("git commit -m x"), motivo
+                assert fallas_del_guard(u) == [], "en un repo protegido la pregunta ya lo dice, como antes"
+            else:
+                assert motivo == SIN_PLAZO_CON_RECIBO + cita("git commit -m x"), motivo
+                assert fallas_del_guard(u) == SIN_PLAZO_EN_LOS_TRES, fallas_del_guard(u)
+    assert len(demoras) == 6 and None not in demoras, "cada git del guard corre con el plazo del hook, y el respaldo no corre git: %r" % (
+        demoras,)
+
+
+@contextlib.contextmanager
+def vence_en_la_entrega():
+    original, llamadas = G._revisar_los_commits, []
+
+    def sin_tiempo(comando, *_a, **_k):
+        llamadas.append(comando)
+        raise G._SinTiempo()
+
+    G._revisar_los_commits = sin_tiempo
+    try:
+        yield llamadas
+    finally:
+        G._revisar_los_commits = original
+
+
+def test_entrega_con_el_plazo_vencido_en_cualquier_camino_solo_un_recibo_abierto_hace_preguntar_al_commit():
+    comando = "git commit -m x"
+    for camino in ("en la entrega", "antes de la entrega"):
+        for estado in ("abierto", "sin recibo", "sellado"):
+            with unidad(con_recibo=estado != "sin recibo") as u:
+                if estado == "sellado":
+                    u.git("add", "a.sql", "nuevo.sql")
+                    u.git("commit", "-q", "-m", "la unidad")
+                    assert u.recibo_py("--sellar", str(u.recibo))[0] == 0
+                u.escribir({"c.txt": "tocado\n"})
+                u.git("add", "a.sql", "nuevo.sql", "c.txt")
+                assert bool(u.pregunta_en_claude(comando)) == (estado == "abierto"), ("control: con tiempo", estado)
+                caso = (camino, estado)
+                if camino == "en la entrega":
+                    with vence_en_la_entrega() as llamadas:
+                        motivo = u.pregunta(comando) if estado == "abierto" else u.calla(comando)
+                    assert llamadas == [comando] * 3, (caso, llamadas)
+                else:
+                    motivo = u.pregunta(comando, plazo=-1) if estado == "abierto" else u.calla(comando, plazo=-1)
+                anotadas = fallas_del_guard(u)
+                if estado == "abierto":
+                    assert motivo == SIN_PLAZO_CON_RECIBO + cita(comando), (caso, motivo)
+                    assert anotadas == SIN_PLAZO_EN_LOS_TRES, (caso, anotadas)
+                else:
+                    assert anotadas == [], (caso, anotadas)
+                if estado == "abierto":
+                    for otro in ("git status", "git push origin main", "ls", "echo commit"):
+                        u.calla(otro, plazo=-1)
+                        with vence_en_la_entrega() as llamadas:
+                            u.calla(otro)
+                        assert llamadas == [], (caso, otro)
+                    assert fallas_del_guard(u) == SIN_PLAZO_EN_LOS_TRES, "lo que no es un commit no anota nada"
+    with unidad(protegido=True) as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql", "c.txt")
+        motivo = u.pregunta(comando, plazo=-1)
+        assert motivo.startswith("guard-comandos pregunta antes de correr el comando: git (el análisis no terminó dentro del plazo) en ") and (
+            "recibo abierto" not in motivo), motivo
+        assert fallas_del_guard(u) == [], "en un repo protegido el plazo vencido pregunta como antes"
 
 
 def test_entrega_un_push_o_un_commit_en_un_repo_protegido_preguntan_como_antes():

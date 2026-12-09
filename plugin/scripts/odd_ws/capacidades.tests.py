@@ -408,10 +408,10 @@ def test_revisar_turno_corre_al_empezar_y_al_terminar_el_turno_del_principal_en_
 
     claude = de(HOOKS_CLAUDE, lambda evento, grupo, hook: (evento, con_matcher(evento, grupo), SCRIPT_DE_CLAUDE.fullmatch(
         hook["args"][0]).group(1), hook["args"][2], hook["timeout"]))
-    assert claude == [("UserPromptSubmit", None, "revisar_turno", "8", 10), ("Stop", None, "revisar_turno", "50", 60)], claude
+    assert claude == [("UserPromptSubmit", None, "revisar_turno", "8", 30), ("Stop", None, "revisar_turno", "50", 60)], claude
     assert de(HOOKS_CODEX, de_codex) == claude, de(HOOKS_CODEX, de_codex)
     turno = [par for par in (de_pi(*entrada) for entrada in entradas(leer_json(HOOKS_PI))) if par[3] == "revisar_turno"]
-    assert turno == [("before_agent_start", None, "principal", "revisar_turno", "8", 10),
+    assert turno == [("before_agent_start", None, "principal", "revisar_turno", "8", 30),
                      ("agent_before_settle", None, "principal", "revisar_turno", "50", 60)], turno
     assert list(leer_json(HOOKS_CLAUDE)["hooks"]) == ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "SubagentStop",
                                                       "Stop"], list(leer_json(HOOKS_CLAUDE)["hooks"])
@@ -451,14 +451,25 @@ def de_pi(evento, grupo, hook):
     argumentos = hook["args"]
     assert (len(argumentos), argumentos[0], argumentos[2:]) == (4, "--plazo", ["--host", "pi"]) and argumentos[1].isdigit(), (
         "los args de Pi son --plazo N --host pi: %r" % hook)
-    assert isinstance(hook["timeout"], int) and hook["timeout"] > int(argumentos[1]), "el timeout va en segundos, sobre el plazo: %r" % hook
+    assert isinstance(hook["timeout"], int) and int(argumentos[1]) <= hook["timeout"] - 2, (
+        "el timeout va en segundos, con el plazo a 2 s o más de él (P6): %r" % hook)
     return evento, grupo.get("tools"), grupo.get("agente"), script.group(1), argumentos[1], hook["timeout"]
+
+
+def paridad_con_pi(claude, pi):
+    esperados = [par for entrada in entradas(claude) for par in pares_de_pi(*entrada)]
+    registrados = [de_pi(*entrada) for entrada in entradas(pi)]
+    sin_timeout = [par[:5] for par in registrados], [par[:5] for par in esperados]
+    if sin_timeout[0] != sin_timeout[1]:
+        return ["Pi no corre los mismos hooks con el mismo --plazo:\nPi:     %r\nespera: %r" % sin_timeout]
+    return ["%s de %s: el timeout de Pi, %d, no es el de Claude Code, %d" % (de_pi_[0], de_pi_[3], de_pi_[5], claude_[5])
+            for de_pi_, claude_ in zip(registrados, esperados) if de_pi_[5] != claude_[5]]
 
 
 def test_cada_hook_de_claude_code_tiene_su_par_en_pi():
     esperados = [par for entrada in entradas(leer_json(HOOKS_CLAUDE)) for par in pares_de_pi(*entrada)]
     registrados = [de_pi(*entrada) for entrada in entradas(leer_json(HOOKS_PI))]
-    assert registrados == esperados, "\nPi:     %r\nespera: %r" % (registrados, esperados)
+    assert paridad_con_pi(leer_json(HOOKS_CLAUDE), leer_json(HOOKS_PI)) == [], paridad_con_pi(leer_json(HOOKS_CLAUDE), leer_json(HOOKS_PI))
     assert {par[3] for par in esperados} == set(HOOKS), "los cinco hooks corren en Pi"
     cierre = [par for par in registrados if par[0] == "agent_before_settle"]
     assert cierre == [("agent_before_settle", None, "writer", "writer_stop", "50", 60),
@@ -486,8 +497,32 @@ def test_los_tres_archivos_de_hooks_corren_los_mismos_scripts_con_el_mismo_plazo
                    for _, _, hook in entradas(leer_json(HOOKS_CLAUDE)))
     codex = juego(de_codex(*entrada)[2:] for entrada in entradas(leer_json(HOOKS_CODEX)))
     pi = juego(de_pi(*entrada)[3:] for entrada in entradas(leer_json(HOOKS_PI)))
-    assert claude == codex, (claude, codex)
-    assert pi == claude, (pi, claude)
+    assert claude == codex == pi, (claude, codex, pi)
+    assert paridad_con_pi(leer_json(HOOKS_CLAUDE), leer_json(HOOKS_PI)) == []
+
+    def con(cambiar):
+        datos = leer_json(HOOKS_PI)
+        cambiar(datos["hooks"])
+        return paridad_con_pi(leer_json(HOOKS_CLAUDE), datos)
+
+    assert con(lambda hooks: hooks["tool_result"][0]["hooks"][0].update(timeout=28)) == [
+        "tool_result de verificar_capa: el timeout de Pi, 28, no es el de Claude Code, 30"]
+    assert con(lambda hooks: hooks["session_start"][0]["hooks"][0].update(timeout=40)) == [
+        "session_start de verificar_capa: el timeout de Pi, 40, no es el de Claude Code, 30"]
+    otro_plazo = con(lambda hooks: hooks["tool_call"][2]["hooks"][0].update(args=["--plazo", "7", "--host", "pi"]))
+    assert len(otro_plazo) == 1 and otro_plazo[0].startswith("Pi no corre los mismos hooks con el mismo --plazo:"), otro_plazo
+
+
+def test_los_hooks_de_plazo_8_llevan_un_timeout_de_30_s_en_los_tres_hosts():
+    claude = [(SCRIPT_DE_CLAUDE.fullmatch(hook["args"][0]).group(1), hook["args"][2], hook["timeout"])
+              for _, _, hook in entradas(leer_json(HOOKS_CLAUDE))]
+    codex = [de_codex(*entrada)[2:] for entrada in entradas(leer_json(HOOKS_CODEX))]
+    pi = [de_pi(*entrada)[3:] for entrada in entradas(leer_json(HOOKS_PI))]
+    for archivo, pares, cuantos in (("hooks.json", claude, 6), ("hooks.codex.json", codex, 5), ("hooks.pi.json", pi, 7)):
+        de_8 = [par for par in pares if par[1] == "8"]
+        assert len(de_8) == cuantos and {timeout for _, _, timeout in de_8} == {30}, (
+            "%s: un hook de --plazo 8 lleva 30 s de timeout, así decide su plazo y no el timeout del CLI, aunque Python tarde en "
+            "arrancar: %r" % (archivo, de_8))
 
 
 def test_los_hooks_de_pi_traen_el_python_de_cada_sistema_y_es_el_de_su_adaptador():

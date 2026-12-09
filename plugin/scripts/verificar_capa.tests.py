@@ -285,9 +285,12 @@ def test_falla_abierta_ante_cualquier_error_interno():
         def lento(*a, **k):
             raise subprocess.TimeoutExpired("git", 5)
 
-        for falso in (sin_git, lento):
-            with subprocess_falso(falso):
-                assert w.correr(evento(ruta)) == (0, "", b""), falso.__name__
+        with subprocess_falso(sin_git):
+            assert w.correr(evento(ruta)) == (0, "", b""), "sin_git"
+        with subprocess_falso(lento):
+            codigo, out, err = w.correr(evento(ruta))
+        assert (codigo, err, contexto(out)) == (0, b"", "verificar-capa: no se pudo revisar Core/A.cs: git no terminó a tiempo"), (
+            "lento: deja pasar, pero lo dice", codigo, out, err)
         assert w.correr(evento(ruta))[0] == 2, "control: sin las fallas, bloquea"
 
 
@@ -1285,7 +1288,9 @@ def test_sin_tiempo_para_git_falla_abierto_sin_colgarse():
         escribir(w.web, "Core/A.cs", "uno\n")
         commitear(w.web)
         ruta = escribir(w.web, "Core/A.cs", "uno\ndos MALO\n")
-        assert w.correr(evento(ruta), plazo=-1) == (0, "", b"")
+        codigo, out, err = w.correr(evento(ruta), plazo=-1)
+        assert (codigo, err, contexto(out)) == (0, b"", "verificar-capa: no se pudo revisar Core/A.cs: git no terminó a tiempo"), (
+            codigo, out, err)
         assert w.correr(evento(ruta), plazo=PLAZO_HOLGADO)[0] == 0 and "linea 2 en «MALO»:" in contexto(
             w.correr(evento(ruta), plazo=PLAZO_HOLGADO)[1])
 
@@ -1678,8 +1683,9 @@ def test_el_ticket_activo_largo_se_recorta_y_dice_donde_sigue():
         escribir(w.raiz, "tickets/T-7-algo/CLAUDE.md", "# T-7\n" + "linea larga del ticket\n" * 2000)
         marcar_activo(w.raiz, "tickets/T-7-algo")
         texto = aviso_de(w.correr(inicio_en("startup", w.raiz))[1])
-        assert len(texto) <= M.TOPE_DEL_TICKET + 500, len(texto)
+        assert entra_en_los_hosts(texto), medida(texto)
         assert texto.rstrip().endswith("tickets/T-7-algo/CLAUDE.md"), texto[-200:]
+        assert "linea larga del ticket\n[...]\n\n" in texto and "quedaron afuera el final de la cabecera." in texto, texto[-500:]
 
 
 def ticket_largo(seguimientos=True):
@@ -1718,7 +1724,7 @@ def resumen_del_ticket(w, texto):
 def test_el_ticket_activo_largo_inyecta_un_resumen_con_las_tareas_enteras_y_la_bitacora_reciente():
     with Toque() as w:
         ticket = ticket_largo()
-        assert len(ticket) > M.TOPE_DEL_TICKET and ticket.index("## Tareas") > 10000, (len(ticket), ticket.index("## Tareas"))
+        assert len(ticket) > TOPE_CON_MARGEN and ticket.index("## Tareas") > 10000, (len(ticket), ticket.index("## Tareas"))
         texto = resumen_del_ticket(w, ticket)
         for presente in ("# T-7 — algo largo", "- **Estado:** en progreso", "- **Conocimiento:** pendiente", "## Objetivo",
                          "OBJETIVO-DEL-TICKET", "## Specs", "SPEC-UNO", "SPEC-DOS", "## Tareas", "| ID | Specs |", "FILA-FINAL",
@@ -1740,7 +1746,7 @@ def test_el_ticket_activo_largo_inyecta_un_resumen_con_las_tareas_enteras_y_la_b
         assert cierre.endswith("tickets/T-7-algo/CLAUDE.md"), cierre
         for parte in ("alcance", "criterios", "decisiones", "gotchas", "candidatos", "archivo completo"):
             assert parte in cierre, (parte, cierre)
-        assert len(texto) <= M.TOPE_DEL_TICKET, len(texto)
+        assert entra_en_los_hosts(texto), medida(texto)
 
 
 def test_el_resumen_sin_seguimientos_no_los_pide():
@@ -1783,9 +1789,10 @@ def test_un_resumen_que_pasa_el_tope_se_recorta_y_dice_donde_sigue():
         filas = "".join("| T%03d | S1 | una tarea con bastante texto para ocupar lugar | en la sesión | hecho | |\n" % i for i in range(300))
         texto = resumen_del_ticket(w, "# T-7\n\n## Objetivo\n\nOBJETIVO-DEL-TICKET\n\n## Tareas\n\n" + filas +
                                       "\n## Bitácora\n\n- ENTRADA-FINAL\n")
-        assert "OBJETIVO-DEL-TICKET" in texto and "ENTRADA-FINAL" not in texto, texto[-300:]
-        assert len(texto) <= M.TOPE_DEL_TICKET + 500, len(texto)
-        assert texto.rstrip().endswith("[...] el resto sigue en tickets/T-7-algo/CLAUDE.md"), texto[-200:]
+        assert "| T000 |" in texto and "OBJETIVO-DEL-TICKET" not in texto and "ENTRADA-FINAL" not in texto, texto[-300:]
+        assert entra_en_los_hosts(texto), medida(texto)
+        assert texto.endswith("|\n[...]\n\n" + M.RECORTE_DEL_RESUMEN % "el final de Tareas, Objetivo y Bitácora" +
+                              CIERRE_DEL_TICKET), texto[-500:]
 
 
 ENCABEZADO_DEL_RESUMEN = ("odd-ws: el ticket activo de esta instancia es tickets/T-7-algo. La sesión corre en la raíz, así que Claude Code no "
@@ -1816,9 +1823,9 @@ def test_un_ticket_largo_con_enlaces_sanos_se_recorta_como_antes():
         escribir(w.raiz, "tickets/T-7-algo/actas/acta.md", "x\n")
         texto = resumen_del_ticket(w, "# T-7\n\n## Objetivo\n\nVer [el acta](actas/acta.md).\n\n## Tareas\n\n" + FILAS_LARGAS +
                                       "\n## Bitácora\n\n- ENTRADA-FINAL\n")
-        assert texto.endswith("\n\n[...] el resto sigue en tickets/T-7-algo/CLAUDE.md"), texto[-300:]
+        assert texto.endswith(M.RECORTE_DEL_RESUMEN % "el final de Tareas, Objetivo y Bitácora" + CIERRE_DEL_TICKET), texto[-300:]
         assert "Enlaces del ticket" not in texto and "ENTRADA-FINAL" not in texto, texto[-300:]
-        assert len(texto) <= M.TOPE_DEL_TICKET + 500, len(texto)
+        assert entra_en_los_hosts(texto), medida(texto)
 
 
 def test_el_resumen_termina_con_los_enlaces_rotos_del_ticket():
@@ -1873,9 +1880,108 @@ def test_los_enlaces_a_depurar_sobreviven_al_recorte_del_resumen():
         texto = resumen_del_ticket(w, "# T-7\n\n## Objetivo\n\nOBJETIVO-DEL-TICKET\n\n## Tareas\n\n" + FILAS_LARGAS +
                                       "\n## Bitácora\n\n- ENTRADA-FINAL con [el acta](actas/2026-11-01.md)\n")
         assert "ENTRADA-FINAL" not in texto, texto[-500:]
-        assert texto.endswith("\n\n[...] el resto sigue en tickets/T-7-algo/CLAUDE.md" +
-                              enlaces_a_depurar("- no existe: el acta -> actas/2026-11-01.md")), texto[-500:]
-        assert len(texto) <= M.TOPE_DEL_TICKET + 1000, len(texto)
+        assert texto.endswith("|\n[...]\n\n" + M.RECORTE_DEL_RESUMEN % "el final de Tareas, Objetivo y Bitácora" +
+                              CIERRE_DEL_TICKET + enlaces_a_depurar("- no existe: el acta -> actas/2026-11-01.md")), texto[-500:]
+        assert entra_en_los_hosts(texto), medida(texto)
+
+
+TOPE_CON_MARGEN = 9000
+TOPE_DE_CLAUDE_CODE = 10000
+TOPE_DE_CODEX_EN_TOKENS = 2500
+
+
+def medida(texto):
+    return len(texto.encode("utf-8", "replace"))
+
+
+def entra_en_los_hosts(texto):
+    return (medida(texto) <= TOPE_CON_MARGEN and len(texto.encode("utf-16-le", "surrogatepass")) // 2 <= TOPE_DE_CLAUDE_CODE
+            and (medida(texto) + 3) // 4 <= TOPE_DE_CODEX_EN_TOKENS)
+
+
+def ticket_grande():
+    specs = "".join("- S%d: «%s»\n" % (i, ("pedido %02d citado tal cual, con su contexto y sus ejemplos; " % i) * 4) for i in range(1, 26))
+    tareas = "".join("| T%02d | S%d | tarea %02d del ticket grande | en la sesión | %s | |\n" % (i, i, i, "hecha" if i < 25 else "pendiente")
+                     for i in range(1, 31))
+    bitacora = "".join("- 2026-12-%02d — ENTRADA-%02d: %s\n" % (i, i, "lo que pasó ese día, con su evidencia. " * 13) for i in range(1, 8))
+    return ("# T-9 — un ticket grande\n\n> cita del molde\n\n"
+            "- **Estado:** en progreso\n- **Conocimiento:** pendiente\n- **Nota de estado:** NOTA-DE-ESTADO: falta la T25\n\n"
+            "## Objetivo\n\nOBJETIVO-GRANDE\n\n## Criterios de aceptación\n\n- [ ] CUERPO-CRITERIOS\n\n## Specs\n\n" + specs +
+            "\n## Tareas\n\n| ID | Specs | Qué | Ruta | Estado | Commit |\n|---|---|---|---|---|---|\n" + tareas +
+            "\n## Seguimientos\n\n- SEGUIMIENTO-GRANDE → T31\n\n## Decisiones\n\n- CUERPO-DECISIONES\n\n## Bitácora\n\n" + bitacora)
+
+
+def inicio_con_el_ticket_grande(w, source="compact"):
+    escribir(w.raiz, "tickets/T-9-grande/CLAUDE.md", ticket_grande())
+    marcar_activo(w.raiz, "tickets/T-9-grande")
+    codigo, out, err = w.correr(inicio_en(source, w.raiz))
+    assert codigo == 0 and err == b"", (codigo, err)
+    return aviso_de(out)
+
+
+def test_el_inicio_con_un_ticket_grande_entra_en_el_tope_de_los_hosts_con_la_nota_de_estado_y_las_tareas_primero():
+    with Toque() as w:
+        assert medida(M._resumen_del_ticket(ticket_grande())) > TOPE_CON_MARGEN, "control: el resumen entero no entra"
+        texto = inicio_con_el_ticket_grande(w)
+        assert entra_en_los_hosts(texto), (medida(texto), texto[-400:])
+        assert texto.startswith("odd-ws: el ticket activo de esta instancia es tickets/T-9-grande."), texto[:300]
+        for presente in ("# T-9 — un ticket grande", "- **Estado:** en progreso", "- **Nota de estado:** NOTA-DE-ESTADO: falta la T25",
+                         "| ID | Specs | Qué |", "## Seguimientos\n\n- SEGUIMIENTO-GRANDE → T31", "## Objetivo\n\nOBJETIVO-GRANDE",
+                         "Las últimas 5 de 7 entradas.", "ENTRADA-07"):
+            assert presente in texto, (presente, texto)
+        for i in range(1, 31):
+            assert "| T%02d | S%d | tarea %02d del ticket grande |" % (i, i, i) in texto, (i, texto)
+        for ausente in ("cita del molde", "CUERPO-CRITERIOS", "CUERPO-DECISIONES", "## Specs", "pedido 01", "ENTRADA-02", "[...]"):
+            assert ausente not in texto, (ausente, texto)
+        orden = [texto.index(marca) for marca in ("NOTA-DE-ESTADO", "## Tareas", "| T30 |", "## Seguimientos", "## Objetivo", "## Bitácora")]
+        assert orden == sorted(orden), orden
+        cierre = texto.rsplit("\n\n", 1)[1]
+        assert cierre.endswith("está en el archivo completo: tickets/T-9-grande/CLAUDE.md"), cierre
+        assert "la nota de estado y las Tareas" in cierre and "quedaron afuera Specs." in cierre, cierre
+        assert M.TOPE_DEL_INICIO == TOPE_CON_MARGEN
+
+
+def test_el_inicio_con_avisos_y_un_ticket_grande_deja_los_avisos_enteros_en_su_orden_y_todo_entra_en_el_tope():
+    with Toque() as w, plugin_actualizado(w.raiz) as (local, datos, vieja, vigente):
+        with decidir_que_falla(RuntimeError("la de antes")):
+            w.correr(leer(w.sql))
+        texto = inicio_con_el_ticket_grande(w, "startup")
+        assert entra_en_los_hosts(texto), (medida(texto), texto[-400:])
+        avisos, ticket = texto.split("\n\nodd-ws: el ticket activo de esta instancia es tickets/T-9-grande.", 1)
+        assert avisos.index("apuntaba a la versión 0.13.1") < avisos.index("desde el último aviso hubo 1 falla"), avisos
+        anotada = "- %s verificar_capa (PostToolUse): RuntimeError: la de antes" % fallas_anotadas(w.raiz)[0]["momento"]
+        assert anotada in avisos and "/odd-ws:doctor" in avisos, avisos
+        assert "NOTA-DE-ESTADO" in ticket and "| T30 |" in ticket and "SEGUIMIENTO-GRANDE" in ticket, ticket
+        assert ticket.endswith("tickets/T-9-grande/CLAUDE.md"), ticket[-300:]
+
+
+def test_un_ticket_activo_que_no_entra_detras_de_los_avisos_queda_nombrado_en_una_linea():
+    aviso = "AVISO-LARGO\n" + "y" * (TOPE_CON_MARGEN - 300 - len("AVISO-LARGO\n"))
+    with Toque() as w:
+        original = M.fallas.aviso_de_inicio
+        M.fallas.aviso_de_inicio = lambda raiz: aviso
+        try:
+            texto = resumen_del_ticket(w, TICKET_ACTIVO)
+        finally:
+            M.fallas.aviso_de_inicio = original
+        assert entra_en_los_hosts(texto), medida(texto)
+        assert texto == aviso + "\n\n" + M.SIN_LUGAR_PARA_EL_TICKET % ("tickets/T-7-algo", "tickets/T-7-algo/CLAUDE.md"), texto[-400:]
+
+
+def test_un_inicio_cuyos_avisos_pasan_el_tope_se_corta_en_una_linea_y_lo_dice():
+    aviso = "\n".join("linea %04d de un aviso enorme" % i for i in range(600))
+    with Toque() as w:
+        original = M.fallas.aviso_de_inicio
+        M.fallas.aviso_de_inicio = lambda raiz: aviso
+        try:
+            texto = resumen_del_ticket(w, TICKET_ACTIVO)
+        finally:
+            M.fallas.aviso_de_inicio = original
+        assert entra_en_los_hosts(texto), medida(texto)
+        assert texto.endswith(M.CORTE_DEL_INICIO) and texto.startswith("linea 0000 de un aviso enorme\n"), texto[-400:]
+        cortado = texto[:-len(M.CORTE_DEL_INICIO)]
+        assert aviso.startswith(cortado) and aviso[len(cortado)] == "\n", cortado[-100:]
+        assert medida(texto) > TOPE_CON_MARGEN - 100, medida(texto)
 
 
 @contextlib.contextmanager
@@ -2282,7 +2388,7 @@ def test_cada_evento_del_primer_toque_esta_cableado():
         assert clave in cableados, (clave, cableados)
     for clave in (("PostToolUse", "Read"), ("PreToolUse", "Edit"), ("PreToolUse", "Write"), ("SessionStart", "compact"),
                   ("SessionStart", "clear"), ("SessionStart", "startup"), ("SessionStart", "resume")):
-        assert cableados[clave] == (10, 8), (clave, cableados[clave])
+        assert cableados[clave] == (30, 8), (clave, cableados[clave])
     assert {p for (e, p) in cableados if e == "SessionStart"} == {"startup", "resume", "compact", "clear"}
 
 
@@ -2672,8 +2778,11 @@ def test_paquetes_respetan_el_plazo_y_no_corren_si_ya_vencio():
     with git_aislado(), Mundo() as w, _Vencimiento() as vencimiento:
         w.modulo("web", LENTO % "T-07")
         poner_paquete(w, "alfa", "ALF")
+        inicio = time.monotonic()
+        subprocess.run(["git", "--version"], capture_output=True, stdin=subprocess.DEVNULL, timeout=GIT_HOLGADO)
+        tope = max(2, 10 * (time.monotonic() - inicio))
         codigo, out, err = w.correr(evento(archivo_con_malo(w)))
-        assert vencimiento.momento is not None and time.monotonic() - vencimiento.momento < 2, vencimiento.momento
+        assert vencimiento.momento is not None and time.monotonic() - vencimiento.momento < tope, (vencimiento.momento, tope)
         assert codigo == 0 and err == b"" and contexto(out).split("\n")[1:] == ["[T-07] archivo: lento"], (codigo, out, err)
     with git_aislado(), Mundo() as w, _Vencimiento():
         poner_paquete(w, "a-lento", "ALE", LENTO % "ALE-01")
@@ -3705,6 +3814,58 @@ def test_porque_la_pausa_pregunta_si_la_edicion_toca_una_desviacion_y_calla_si_n
         assert w.correr(multi) == (0, "", b""), "MultiEdit sigue afuera"
 
 
+def test_porque_la_pausa_falla_cerrada_si_git_no_termina_a_tiempo_de_leer_la_desviacion():
+    real = subprocess.run
+
+    def lento(args, *a, **k):
+        if "cat-file" in args:
+            raise subprocess.TimeoutExpired(args, 1.5)
+        return real(args, *a, **k)
+
+    def sin_el_commit(args, *a, **k):
+        if "cat-file" in args:
+            return subprocess.CompletedProcess(args, 128, b"", b"fatal: invalid object name")
+        return real(args, *a, **k)
+
+    with Porque() as w:
+        w.desviacion(5, 6)
+        esperado = ("porqué antes de editar: no se pudo comprobar si esta edición de src/ventas.sql toca una desviación conocida, código que "
+                    "parece un error y es a propósito (.claude/reglas/desviaciones.csv), porque git no terminó a tiempo:\n"
+                    "- D-01, anotada el 2026-02-15 (db:src/ventas.sql@%s:5-6): Redondeo a dos decimales. Porqué: %s\n"
+                    "Confirma la edición solo si cambiar esas líneas es a propósito; si no, deja la desviación como está."
+                    % (w.hashes["B"][:7], PORQUE_DE_LA_DIAN))
+        cerca, lejos = editar(w.ventas, "redondeo 05", nombre="PreToolUse"), editar(w.ventas, "linea 08\nlinea 09", nombre="PreToolUse")
+        assert w.correr(lejos) == (0, "", b""), "control: con tiempo, una edición lejos de la desviación no pregunta"
+        with subprocess_falso(lento):
+            assert preguntado(w.correr(cerca)) == esperado, w.correr(cerca)
+            assert preguntado(w.correr(lejos)) == esperado, "sin las líneas de la desviación no se sabe si la edición la toca"
+            assert w.correr(editar(w.ventas, "no está en el archivo", nombre="PreToolUse")) == (0, "", b""), "sin texto tocado, no corre git"
+        M.porque.PLAZO = 0
+        assert preguntado(w.correr(lejos)) == esperado, "con el plazo ya vencido, git ni arranca"
+        M.porque.PLAZO = GIT_HOLGADO
+        with subprocess_falso(sin_el_commit):
+            assert w.correr(cerca) == (0, "", b""), "un commit que git no encuentra sigue sin pausa, como antes"
+        base, redondeo = w.hashes["A"][:7], w.hashes["B"][:7]
+        escribir(w.raiz, ".claude/reglas/desviaciones.csv", "id,ubicacion,resumen,porque,fecha\n"
+                 'D-01,db:src/ventas.sql@%s:5-6,Redondeo a dos decimales,"%s",2026-02-15\n' % (redondeo, PORQUE_DE_LA_DIAN)
+                 + "D-02,db:src/ventas.sql@%s:3-4,Copia de la central,Se copia tal cual del SP de la central,2026-01-10\n" % base)
+
+        def lenta_la_base(args, *a, **k):
+            if "cat-file" in args and args[-1].startswith(base + ":"):
+                raise subprocess.TimeoutExpired(args, 1.5)
+            return real(args, *a, **k)
+
+        with subprocess_falso(lenta_la_base):
+            motivo = preguntado(w.correr(editar(w.ventas, "linea 04\nredondeo 05", nombre="PreToolUse")))
+        assert motivo == "\n".join([
+            M.porque.PAUSA % ("src/ventas.sql", ".claude/reglas/desviaciones.csv"),
+            "- D-01, anotada el 2026-02-15, hoy en las líneas 5-6 (db:src/ventas.sql@%s:5-6): Redondeo a dos decimales. Porqué: %s" % (
+                redondeo, PORQUE_DE_LA_DIAN),
+            esperado.split("\n")[0],
+            "- D-02, anotada el 2026-01-10 (db:src/ventas.sql@%s:3-4): Copia de la central. Porqué: Se copia tal cual del SP de la central" % base,
+            M.porque.CIERRE_DE_LA_PAUSA]), motivo
+
+
 def test_porque_sin_desviaciones_del_archivo_el_pre_no_corre_git():
     with Porque() as w:
         with SinSubprocess() as guardia:
@@ -3768,6 +3929,41 @@ def test_porque_un_timeout_o_un_error_de_git_dice_que_no_se_pudo_chequear():
             assert texto is not None and "no se pudo chequear el porqué de estas líneas" in texto, (falso.__name__, texto)
         texto = contexto(w.correr(editar(w.ventas, "redondeo 05"), plazo=0.000001)[1])
         assert texto is not None and "no se pudo chequear el porqué de estas líneas" in texto, "sin plazo: %s" % texto
+
+
+def test_si_git_no_termina_a_tiempo_despues_de_editar_lo_dice_lo_anota_y_deja_el_porque():
+    with Porque() as w:
+        w.modulo("sql", STUB_MALO)
+        w.calibrar("sql")
+        escribir(w.db, "src/ventas.sql", w.ventas.read_text(encoding="utf-8").replace("redondeo 05", "x = MALO BLOQ;"))
+        codigo, out, err = w.correr(editar(w.ventas, "redondeo 05"))
+        assert (codigo, out) == (2, "") and "[T-02 CRITICAL] linea 5" in err.decode("utf-8"), "control: con tiempo, la capa bloquea"
+        M.TIMEOUT_GIT = 0
+        codigo, out, err = w.correr(editar(w.ventas, "redondeo 05"))
+        assert (codigo, err) == (0, b""), "el cambio ya quedó escrito: no se bloquea (%r, %r, %r)" % (codigo, out, err)
+        porque = "\n".join([M.porque.ENCABEZADO % "src/ventas.sql",
+                            w.linea("B", "Se redondea a dos decimales porque la DIAN rechaza tres.", "2026-02-15")])
+        assert contexto(out) == "verificar-capa: no se pudo revisar src/ventas.sql: git no terminó a tiempo\n\n" + porque, out
+        assert anotada_de(w.raiz)[:3] == ("verificar_capa", "PostToolUse", "TimeoutExpired"), fallas_anotadas(w.raiz)
+
+
+def test_si_git_no_termina_a_tiempo_cada_archivo_del_parche_y_el_del_taller_lo_dicen_con_su_nombre():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.modulo("sql", STUB_MALO)
+        escribir(w.web, "Core/A.cs", "a = MALO BLOQ;\n")
+        escribir(w.web, "Core/B.cs", "b = 1;\n")
+        taller = w.taller("esq.ventas.sql", "x = MALO BLOQ;\n")
+        texto = parche_codex("*** Update File: Core/B.cs", "@@", "+b = 1;", "*** Update File: Core/A.cs", "@@", "+a = MALO BLOQ;")
+        M.TIMEOUT_GIT = 0
+        salida = M.correr(codex(texto, "PostToolUse", cwd=w.web), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
+        assert (_json_de_codex(salida) or {}).get("hookSpecificOutput", {}).get("additionalContext") == (
+            "verificar-capa: no se pudo revisar Core/B.cs: git no terminó a tiempo\n\n"
+            "verificar-capa: no se pudo revisar Core/A.cs: git no terminó a tiempo"), salida
+        codigo, out, err = w.correr(evento(taller))
+        assert (codigo, err, contexto(out)) == (0, b"", "verificar-capa: no se pudo revisar esq.ventas.sql: git no terminó a tiempo"), (
+            codigo, out, err)
+        assert [anotada["tipo"] for anotada in fallas_anotadas(w.raiz)] == ["TimeoutExpired"] * 3, fallas_anotadas(w.raiz)
 
 
 def test_porque_un_archivo_que_no_esta_en_head_calla_con_edit_y_con_write():
