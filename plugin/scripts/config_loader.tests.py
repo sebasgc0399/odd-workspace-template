@@ -1295,6 +1295,81 @@ def test_own_que_no_es_booleano_o_con_agent_readonly_es_rota_y_cargar_no_lo_ve()
                 raise AssertionError(f"repos_propios() debe lanzar ConfigRota para {valores!r}")
 
 
+def con_archivos_locales(valores):
+    config = config_valida()
+    config["repos"] = {"db": valores, "web": {}}
+    return config
+
+
+def test_local_files_lista_por_repo_las_rutas_relativas_y_sin_la_clave_la_config_carga_como_antes():
+    assert m().CLAVE_DE_ARCHIVOS_LOCALES == "local_files"
+    assert m().archivos_locales_de(config_valida()) == {} and m().archivos_locales_de({}) == {}
+    with Instancia() as i:
+        assert m().archivos_locales(i.raiz) == {}
+        assert m().cargar(i.raiz)["repos"]["db"] == {"path": str(i.repo), "worktrees": []}
+    config = con_archivos_locales({"local_files": [".env", "config/local.json", "./app/.env.local", "..env"], "own": True})
+    config["repos"]["app"] = {"local_files": []}
+    assert m().archivos_locales_de(config) == {"db": [".env", "config/local.json", "./app/.env.local", "..env"], "app": []}
+    assert m().archivos_locales_de(con_archivos_locales({"local_files": [".env", ".env"]})) == {"db": [".env", ".env"]}, "los repetidos pasan"
+    local = {"repos": {nombre: {"path": "."} for nombre in config["repos"]}}
+    with Instancia(config=config, local=local) as i:
+        for nombre in config["repos"]:
+            local["repos"][nombre]["path"] = str(i.repo)
+        (i.raiz / "workspace.local.json").write_text(json.dumps(local), encoding="utf-8")
+        assert m().archivos_locales(i.raiz) == m().archivos_locales_de(config)
+        assert m().estado(i.raiz).tipo == "ok" and m().repos_propios(i.raiz) == ["db"]
+
+
+def test_local_files_invalido_es_rota_al_leerla_y_cargar_no_lo_ve():
+    casos = (
+        (".env", "repos.db.local_files debe ser una lista de rutas relativas al repo"),
+        ({".env": True}, "repos.db.local_files debe ser una lista de rutas relativas al repo"),
+        ([".env", 3], "repos.db.local_files debe ser una lista de rutas relativas al repo"),
+        ([""], "repos.db.local_files: una ruta vacía no nombra ningún archivo"),
+        (["  "], "repos.db.local_files: una ruta vacía no nombra ningún archivo"),
+        (["/etc/.env"], "repos.db.local_files: '/etc/.env' es una ruta de la máquina"),
+        (["C:/repo/.env"], "repos.db.local_files: 'C:/repo/.env' es una ruta de la máquina"),
+        (["C:.env"], "repos.db.local_files: 'C:.env' es una ruta de la máquina"),
+        (["\\\\servidor\\x\\.env"], "es una ruta de la máquina"),
+        (["~/.env"], "repos.db.local_files: '~/.env' es una ruta de la máquina"),
+        (["config\\.env"], "repos.db.local_files: 'config\\\\.env' usa \\; separa las carpetas con /"),
+        (["../otro/.env"], "repos.db.local_files: '../otro/.env' sale del repo con .."),
+        (["config/../../.env"], "repos.db.local_files: 'config/../../.env' sale del repo con .."),
+        ([".."], "repos.db.local_files: '..' sale del repo con .."),
+        (["."], "repos.db.local_files: '.' nombra la raíz del repo, no un archivo"),
+        (["./"], "repos.db.local_files: './' nombra la raíz del repo, no un archivo"),
+        (["./."], "repos.db.local_files: './.' nombra la raíz del repo, no un archivo"),
+        ([".env\0"], "repos.db.local_files: '.env\\x00' trae un carácter nulo o un salto de línea"),
+        (["a\nb"], "repos.db.local_files: 'a\\nb' trae un carácter nulo o un salto de línea"),
+        (["a\rb"], "repos.db.local_files: 'a\\rb' trae un carácter nulo o un salto de línea"),
+    )
+    for valor, fragmento in casos:
+        config = con_archivos_locales({"local_files": valor})
+        try:
+            m().archivos_locales_de(config)
+        except m().ConfigRota as error:
+            assert str(error).startswith("repos.db.local_files") and fragmento in str(error), (valor, str(error))
+        else:
+            raise AssertionError(f"archivos_locales_de() debe lanzar ConfigRota para {valor!r}")
+        local = {"repos": {"db": {"path": "."}, "web": {"path": "."}}}
+        with Instancia(config=config, local=local) as i:
+            local["repos"]["db"]["path"] = local["repos"]["web"]["path"] = str(i.repo)
+            (i.raiz / "workspace.local.json").write_text(json.dumps(local), encoding="utf-8")
+            assert m().estado(i.raiz).tipo == "ok", valor
+            try:
+                m().archivos_locales(i.raiz)
+            except m().ConfigRota:
+                pass
+            else:
+                raise AssertionError(f"archivos_locales() debe lanzar ConfigRota para {valor!r}")
+    try:
+        m().archivos_locales_de({"repos": ["db"]})
+    except m().ConfigRota as error:
+        assert str(error) == "repos debe ser un objeto con un repo por clave", str(error)
+    else:
+        raise AssertionError("archivos_locales_de() debe lanzar ConfigRota con repos que no es un objeto")
+
+
 CINCO_HOOKS = ["verificar_capa", "guard_comandos", "revisar_turno", "writer_guard", "writer_stop"]
 
 

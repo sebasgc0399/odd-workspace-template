@@ -28,6 +28,7 @@ CLAVE_DEL_PORQUE = "porque_al_editar"
 MODOS_DEL_PORQUE = ("todo", "indice", "apagado")
 PORQUE_TODO, PORQUE_INDICE, PORQUE_APAGADO = MODOS_DEL_PORQUE
 CLAVE_DE_TICKETS = "tickets"
+CLAVE_DE_ARCHIVOS_LOCALES = "local_files"
 PREFIJO_DE_TICKETS_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
 EXTENSIONES_DE_DOCS = (".md", ".txt", ".rst")
 SIN_EXTENSION = "(sin extensión)"
@@ -500,6 +501,45 @@ def repos_propios(raiz):
     config = _leer_objeto(Path(raiz) / NOMBRE)
     _version(config)
     return propios_de(config)
+
+
+def _archivo_local(ruta, donde):
+    if any(caracter in ruta for caracter in "\0\n\r"):
+        raise ConfigRota(f"{donde}: {ruta!r} trae un carácter nulo o un salto de línea; escribe solo el nombre del archivo")
+    if not ruta.strip():
+        raise ConfigRota(f"{donde}: una ruta vacía no nombra ningún archivo; quítala o escribe el nombre del archivo")
+    if ruta.startswith(("/", "\\", "~/", "~\\")) or ruta == "~" or ":" in ruta:
+        raise ConfigRota(f'{donde}: {ruta!r} es una ruta de la máquina; escribe la ruta relativa al repo (por ejemplo, ".env")')
+    if "\\" in ruta:
+        raise ConfigRota(f"{donde}: {ruta!r} usa \\; separa las carpetas con /")
+    if ".." in ruta.split("/"):
+        raise ConfigRota(f"{donde}: {ruta!r} sale del repo con ..; nombra un archivo dentro del repo")
+    if posixpath.normpath(ruta) == ".":
+        raise ConfigRota(f"{donde}: {ruta!r} nombra la raíz del repo, no un archivo; escribe el nombre del archivo")
+
+
+def archivos_locales_de(config):
+    repos = config.get("repos") or {}
+    if not isinstance(repos, dict):
+        raise ConfigRota("repos debe ser un objeto con un repo por clave")
+    locales = {}
+    for clave, valores in repos.items():
+        if not isinstance(valores, dict) or CLAVE_DE_ARCHIVOS_LOCALES not in valores:
+            continue
+        donde = f"repos.{clave}.{CLAVE_DE_ARCHIVOS_LOCALES}"
+        valor = valores[CLAVE_DE_ARCHIVOS_LOCALES]
+        if not isinstance(valor, list) or not all(isinstance(ruta, str) for ruta in valor):
+            raise ConfigRota(f'{donde} debe ser una lista de rutas relativas al repo, con / (por ejemplo, [".env"])')
+        for ruta in valor:
+            _archivo_local(ruta, donde)
+        locales[clave] = list(valor)
+    return locales
+
+
+def archivos_locales(raiz):
+    config = _leer_objeto(Path(raiz) / NOMBRE)
+    _version(config)
+    return archivos_locales_de(config)
 
 
 def cargar(raiz):

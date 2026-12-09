@@ -143,6 +143,7 @@ def _cargar_en_temporal(contenidos, prefijo):
             config_loader.sin_capa(copia)
             config_loader.plantillas(copia)
             config_loader.porque_al_editar(copia)
+            config_loader.archivos_locales(copia)
         except config_loader.ConfigRota as error:
             raise SpecInvalida(f"{prefijo}: {error}")
 

@@ -5,7 +5,9 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -30,7 +32,9 @@ arbol, crear_enlace, hay_repo_arriba = motor.arbol, motor.crear_enlace, motor.ha
 CLAUDE_MD = "# plantilla personalizada\r\ncon CRLF y ñ\r\n".encode("utf-8")
 SETTINGS = b'{"enabledPlugins": {"otro@sitio": true}}'
 GUIA = b"\x00guia binaria\xff\r\n"
-USO = ("uso: ticket.py <id> <slug> [--raiz <carpeta>] [--ensayo]\n"
+USO = ("uso: ticket.py <id> <slug> [--raiz <carpeta>] [--ensayo] [--backlog]\n"
+       "     ticket.py --renombrar <id> <slug> [--raiz <carpeta>] [--ensayo]\n"
+       "     ticket.py --partir <id> <id-nuevo> <slug> [--raiz <carpeta>] [--ensayo]\n"
        "     ticket.py --siguiente [<prefijo>] [--raiz <carpeta>]\n"
        "     ticket.py --activar <id> [--raiz <carpeta>]\n"
        "     ticket.py --desactivar <id> [--raiz <carpeta>]\n"
@@ -1074,6 +1078,468 @@ def test_sin_abrir_ni_la_lista_ni_copiar_lanzan_el_abridor_y_copiar_sigue_igual(
             0, listado + "portapapeles: 8 rutas copiadas\n", "")
         assert copiado.read_bytes() == os.linesep.join(rutas).encode("utf-8"), copiado.read_bytes()
         assert llamadas(registro) == []
+
+
+BACKLOG = "backlog: no queda como ticket activo"
+ENTREGA_VIEJA = {"huella": "a" * 64, "fecha": "2026-12-01T10:00:00"}
+ENTREGA_OTRA = {"huella": "b" * 64, "fecha": "2026-12-02T10:00:00"}
+DOC_QUE_ENLAZA = ("﻿# 13\r\n- sale de [T-12](../12-viejo/CLAUDE.md#objetivo) y [sus notas](<../12-viejo/notas/guia.md>)\r\n"
+                  "- [web](https://x.org/12-viejo) [parecido](../120-viejo/CLAUDE.md)\r\n")
+
+
+def ruta_absoluta(e, relativa):
+    return Path(os.path.abspath(e.raiz / relativa)).as_posix()
+
+
+def entregas_json(e):
+    return json.loads((e.raiz / ".claude" / "estado" / "entregas.json").read_text(encoding="utf-8"))
+
+
+def test_backlog_crea_el_ticket_sin_marcarlo_activo_y_crear_sin_backlog_sigue_marcandolo():
+    with Escenario() as e:
+        assert e.correr("12", "actual", "--raiz", str(e.raiz))[0] == 0
+        assert activo(e) == "tickets/12-actual\n", "control: crear sin --backlog lo deja activo"
+        antes = arbol(e.base)
+        codigo, salida, errores = e.correr("13", "despues", "--backlog", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, ""), (codigo, errores)
+        assert salida == "\n".join([
+            *lineas_creadas("13-despues"),
+            "resumen: 3 creados, 0 ya existían",
+            BACKLOG,
+            f"ticket: {ruta_absoluta(e, 'tickets/13-despues')}",
+        ]) + "\n", salida
+        for ruta, datos in CREADOS.items():
+            assert (carpeta(e, "13-despues") / ruta).read_bytes() == datos, ruta
+        assert activo(e) == "tickets/12-actual\n"
+        nuevas = {k for k in arbol(e.base) if k not in antes}
+        assert nuevas == {"instancia/tickets/13-despues", "instancia/tickets/13-despues/.claude", "instancia/tickets/13-despues/notas"} | {
+            f"instancia/tickets/13-despues/{r}" for r in CREADOS}, nuevas
+    with Escenario() as e:
+        assert e.correr("14", "suelto", "--raiz", str(e.raiz), "--backlog")[0] == 0
+        assert activo(e) is None, "sin ticket activo, el backlog no deja uno"
+
+
+def test_backlog_en_ensayo_muestra_el_plan_y_no_escribe_nada():
+    with Escenario() as e:
+        antes = arbol(e.base)
+        codigo, salida, errores = e.correr("13", "despues", "--raiz", str(e.raiz), "--ensayo", "--backlog")
+        assert (codigo, errores) == (0, ""), (codigo, errores)
+        assert arbol(e.base) == antes
+        assert salida == "\n".join([
+            *lineas_creadas("13-despues", verbo="crearía"),
+            "ensayo: 3 se crearían, 0 ya existen, no se escribió nada",
+            BACKLOG,
+            f"ticket: {ruta_absoluta(e, 'tickets/13-despues')}",
+        ]) + "\n", salida
+
+
+def escenario_de_renombre(e):
+    for id, slug in (("13", "otro"), ("12", "viejo")):
+        assert e.correr(id, slug, "--raiz", str(e.raiz))[0] == 0
+    e.escribir({
+        "tickets/12-viejo/notas/propia.md": b"[yo](../CLAUDE.md)\n",
+        "tickets/13-otro/CLAUDE.md": DOC_QUE_ENLAZA.encode("utf-8"),
+        "tickets/13-otro/notas/otra.md": b"[T-12](../../12-viejo/CLAUDE.md)\n",
+        "tickets/archivo/14-archivado/CLAUDE.md": b"[T-12](../../12-viejo/)\n",
+        "tickets/_plantilla/notas/ejemplo/CLAUDE.md": b"[T-12](../../../12-viejo/)\n",
+        ".claude/estado/entregas.json": json.dumps({"version": 1, "confirmadas": {"12-viejo": ENTREGA_VIEJA, "13-otro": ENTREGA_OTRA}}).encode("utf-8"),
+    })
+    return arbol(e.base)
+
+
+SIN_RAMA = "rama: el ticket no nombra una rama que exista en los repos; si tiene una con «viejo», renómbrala tú: git branch -m <rama> <rama-nueva>"
+
+
+def test_renombrar_mueve_la_carpeta_y_corrige_el_activo_las_entregas_y_los_enlaces_de_los_otros():
+    with Escenario() as e:
+        antes = escenario_de_renombre(e)
+        codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, ""), (codigo, errores)
+        assert salida == "\n".join([
+            "movido tickets/12-viejo -> tickets/12-nuevo",
+            "actualizado .claude/estado/ticket-activo: tickets/12-nuevo",
+            "actualizado .claude/estado/entregas.json: 12-viejo -> 12-nuevo",
+            "reescrito tickets/13-otro/CLAUDE.md: 2 enlaces",
+            "reescrito tickets/archivo/14-archivado/CLAUDE.md: 1 enlace",
+            SIN_RAMA,
+            f"ticket: {ruta_absoluta(e, 'tickets/12-nuevo')}",
+        ]) + "\n", salida
+        despues = arbol(e.base)
+        movidos = {k: v for k, v in antes.items() if k.startswith("instancia/tickets/12-viejo")}
+        assert movidos and {k.replace("tickets/12-viejo", "tickets/12-nuevo", 1): v for k, v in movidos.items()} == {
+            k: v for k, v in despues.items() if k.startswith("instancia/tickets/12-nuevo")}, "la carpeta se mueve con sus bytes"
+        assert not (e.raiz / "tickets" / "12-viejo").exists()
+        assert activo(e) == "tickets/12-nuevo\n"
+        assert entregas_json(e) == {"version": 1, "confirmadas": {"12-nuevo": ENTREGA_VIEJA, "13-otro": ENTREGA_OTRA}}
+        assert despues["instancia/tickets/13-otro/CLAUDE.md"] == DOC_QUE_ENLAZA.replace("../12-viejo/", "../12-nuevo/").encode("utf-8")
+        assert despues["instancia/tickets/archivo/14-archivado/CLAUDE.md"] == b"[T-12](../../12-nuevo/)\n"
+        cambiados = {k for k in set(antes) | set(despues) if antes.get(k) != despues.get(k) and "/tickets/12-" not in k}
+        assert cambiados == {"instancia/.claude/estado/ticket-activo", "instancia/.claude/estado/entregas.json",
+                             "instancia/tickets/13-otro/CLAUDE.md", "instancia/tickets/archivo/14-archivado/CLAUDE.md"}, cambiados
+
+
+def test_renombrar_no_toca_el_activo_de_otro_ticket_ni_crea_entregas_y_renombra_un_archivado_en_su_carpeta():
+    with Escenario() as e:
+        for id, slug in (("12", "viejo"), ("13", "otro")):
+            assert e.correr(id, slug, "--raiz", str(e.raiz))[0] == 0
+        codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, ""), (codigo, errores)
+        assert salida == "\n".join(["movido tickets/12-viejo -> tickets/12-nuevo", SIN_RAMA,
+                                    f"ticket: {ruta_absoluta(e, 'tickets/12-nuevo')}"]) + "\n", salida
+        assert activo(e) == "tickets/13-otro\n" and not (e.raiz / ".claude" / "estado" / "entregas.json").exists()
+        (e.raiz / "tickets" / "archivo").mkdir()
+        os.rename(e.raiz / "tickets" / "12-nuevo", e.raiz / "tickets" / "archivo" / "12-nuevo")
+        codigo, salida, errores = e.correr("--renombrar", "12", "final", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, ""), (codigo, errores)
+        assert salida.splitlines()[0] == "movido tickets/archivo/12-nuevo -> tickets/archivo/12-final", salida
+        assert (e.raiz / "tickets" / "archivo" / "12-final" / "CLAUDE.md").read_bytes() == CLAUDE_MD
+
+
+def test_renombrar_en_ensayo_muestra_lo_que_haria_y_no_escribe_nada():
+    with Escenario() as e:
+        antes = escenario_de_renombre(e)
+        codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--ensayo", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, ""), (codigo, errores)
+        assert arbol(e.base) == antes
+        assert salida == "\n".join([
+            "movería tickets/12-viejo -> tickets/12-nuevo",
+            "actualizaría .claude/estado/ticket-activo: tickets/12-nuevo",
+            "actualizaría .claude/estado/entregas.json: 12-viejo -> 12-nuevo",
+            "reescribiría tickets/13-otro/CLAUDE.md: 2 enlaces",
+            "reescribiría tickets/archivo/14-archivado/CLAUDE.md: 1 enlace",
+            SIN_RAMA,
+            "ensayo: no se movió ni se escribió nada",
+            f"ticket: {ruta_absoluta(e, 'tickets/12-nuevo')}",
+        ]) + "\n", salida
+
+
+def test_renombrar_sin_poder_mover_la_carpeta_sale_con_dos_y_no_toca_el_activo_ni_las_entregas_ni_los_enlaces():
+    if os.name != "nt":
+        print("      (solo Windows bloquea mover una carpeta con un archivo abierto: prueba omitida)")
+        return
+    with Escenario() as e:
+        antes = escenario_de_renombre(e)
+        with open(e.raiz / "tickets" / "12-viejo" / "notas" / "guia.md", "rb"):
+            codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--raiz", str(e.raiz))
+        assert (codigo, salida) == (2, ""), (codigo, salida, errores)
+        assert errores.startswith("ticket: no se pudo mover tickets/12-viejo a tickets/12-nuevo (") and errores.endswith(
+            "): si una sesión, un editor o una terminal tiene abierta la carpeta, ciérrala y vuelve a correrlo\n"), errores
+        assert arbol(e.base) == antes
+
+
+def test_renombrar_avisa_por_stderr_el_documento_que_no_es_utf8_y_no_lo_toca():
+    with Escenario() as e:
+        assert e.correr("12", "viejo", "--raiz", str(e.raiz))[0] == 0
+        latin1 = "[T-12](../12-viejo/CLAUDE.md) señal\n".encode("latin-1")
+        e.escribir({"tickets/13-otro/CLAUDE.md": latin1})
+        codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--raiz", str(e.raiz))
+        assert codigo == 0, (codigo, errores)
+        assert errores == "ticket: aviso: tickets/13-otro/CLAUDE.md no se pudo leer como UTF-8: revisa a mano sus enlaces a tickets/12-viejo\n", errores
+        assert "reescrito" not in salida and (e.raiz / "tickets" / "13-otro" / "CLAUDE.md").read_bytes() == latin1, salida
+
+
+PENDIENTE = ".claude/estado/renombre-pendiente.json"
+A_MEDIAS = ("): corrige la causa y vuelve a correr ticket.py --renombrar 12 nuevo, que retoma lo que falta\n")
+
+
+def es_root():
+    return hasattr(os, "geteuid") and os.geteuid() == 0
+
+
+def test_renombrar_que_falla_al_reescribir_un_enlace_lista_lo_pendiente_y_la_segunda_corrida_lo_termina():
+    if es_root():
+        print("      (root escribe aunque se quite el permiso: prueba omitida)")
+        return
+    with Escenario() as e:
+        escenario_de_renombre(e)
+        documento = e.raiz / "tickets" / "13-otro" / "CLAUDE.md"
+        bloqueado = documento if os.name == "nt" else documento.parent
+        os.chmod(bloqueado, stat.S_IREAD if os.name == "nt" else 0o555)
+        codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--raiz", str(e.raiz))
+        os.chmod(bloqueado, stat.S_IREAD | stat.S_IWRITE if os.name == "nt" else 0o755)
+        assert codigo == 2, (codigo, salida, errores)
+        assert salida == "\n".join([
+            "movido tickets/12-viejo -> tickets/12-nuevo",
+            "actualizado .claude/estado/ticket-activo: tickets/12-nuevo",
+            "actualizado .claude/estado/entregas.json: 12-viejo -> 12-nuevo",
+            "pendiente: reescribiría tickets/13-otro/CLAUDE.md: 2 enlaces",
+            "pendiente: reescribiría tickets/archivo/14-archivado/CLAUDE.md: 1 enlace",
+            SIN_RAMA,
+            f"ticket: {ruta_absoluta(e, 'tickets/12-nuevo')}",
+        ]) + "\n", salida
+        assert errores.startswith("ticket: el ticket ya está en tickets/12-nuevo, pero quedaron pasos sin hacer (") and errores.endswith(A_MEDIAS), errores
+        assert documento.read_bytes() == DOC_QUE_ENLAZA.encode("utf-8")
+        assert (e.raiz / "tickets" / "archivo" / "14-archivado" / "CLAUDE.md").read_bytes() == b"[T-12](../../12-viejo/)\n"
+        assert json.loads((e.raiz / PENDIENTE).read_text(encoding="utf-8")) == {
+            "id": "12", "slug": "nuevo", "vieja": "tickets/12-viejo", "nueva": "tickets/12-nuevo"}
+        rechazado(e, 1, "quedó a medias el renombre de tickets/12-viejo a tickets/12-nuevo: termínalo antes con ticket.py --renombrar 12 nuevo",
+                  "--renombrar", "13", "otra-cosa", "--raiz", str(e.raiz))
+        rechazado(e, 1, "termínalo antes con ticket.py --renombrar 12 nuevo", "--renombrar", "12", "distinto", "--raiz", str(e.raiz))
+        antes = arbol(e.base)
+        codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--ensayo", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, "") and arbol(e.base) == antes, (codigo, errores)
+        assert salida.splitlines()[:3] == ["retomaría tickets/12-viejo -> tickets/12-nuevo: la carpeta ya está movida",
+                                           "reescribiría tickets/13-otro/CLAUDE.md: 2 enlaces",
+                                           "reescribiría tickets/archivo/14-archivado/CLAUDE.md: 1 enlace"], salida
+        codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, ""), (codigo, errores)
+        assert salida == "\n".join([
+            "retomado tickets/12-viejo -> tickets/12-nuevo: la carpeta ya estaba movida",
+            "reescrito tickets/13-otro/CLAUDE.md: 2 enlaces",
+            "reescrito tickets/archivo/14-archivado/CLAUDE.md: 1 enlace",
+            SIN_RAMA,
+            f"ticket: {ruta_absoluta(e, 'tickets/12-nuevo')}",
+        ]) + "\n", salida
+        assert documento.read_bytes() == DOC_QUE_ENLAZA.replace("../12-viejo/", "../12-nuevo/").encode("utf-8")
+        assert (e.raiz / "tickets" / "archivo" / "14-archivado" / "CLAUDE.md").read_bytes() == b"[T-12](../../12-nuevo/)\n"
+        assert activo(e) == "tickets/12-nuevo\n" and not (e.raiz / PENDIENTE).exists()
+        assert entregas_json(e) == {"version": 1, "confirmadas": {"12-nuevo": ENTREGA_VIEJA, "13-otro": ENTREGA_OTRA}}
+        rechazado(e, 1, "tickets/12-nuevo ya se llama así", "--renombrar", "12", "nuevo", "--raiz", str(e.raiz))
+
+
+def test_renombrar_que_falla_al_marcar_el_activo_deja_todo_pendiente_y_la_segunda_corrida_lo_termina():
+    if es_root():
+        print("      (root escribe aunque se quite el permiso: prueba omitida)")
+        return
+    with Escenario() as e:
+        escenario_de_renombre(e)
+        marca = e.raiz / ".claude" / "estado" / "ticket-activo"
+        os.chmod(marca, stat.S_IREAD)
+        codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--raiz", str(e.raiz))
+        os.chmod(marca, stat.S_IREAD | stat.S_IWRITE)
+        assert codigo == 2 and errores.endswith(A_MEDIAS), (codigo, salida, errores)
+        assert salida.splitlines()[:5] == [
+            "movido tickets/12-viejo -> tickets/12-nuevo",
+            "pendiente: actualizaría .claude/estado/ticket-activo: tickets/12-nuevo",
+            "pendiente: actualizaría .claude/estado/entregas.json: 12-viejo -> 12-nuevo",
+            "pendiente: reescribiría tickets/13-otro/CLAUDE.md: 2 enlaces",
+            "pendiente: reescribiría tickets/archivo/14-archivado/CLAUDE.md: 1 enlace",
+        ], salida
+        assert activo(e) == "tickets/12-viejo\n" and (e.raiz / "tickets" / "12-nuevo").is_dir()
+        codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, ""), (codigo, errores)
+        assert salida.splitlines()[:5] == [
+            "retomado tickets/12-viejo -> tickets/12-nuevo: la carpeta ya estaba movida",
+            "actualizado .claude/estado/ticket-activo: tickets/12-nuevo",
+            "actualizado .claude/estado/entregas.json: 12-viejo -> 12-nuevo",
+            "reescrito tickets/13-otro/CLAUDE.md: 2 enlaces",
+            "reescrito tickets/archivo/14-archivado/CLAUDE.md: 1 enlace",
+        ], salida
+        assert activo(e) == "tickets/12-nuevo\n" and not (e.raiz / PENDIENTE).exists()
+
+
+def test_renombrar_reescribe_los_enlaces_con_barra_invertida_sin_romperlos():
+    with Escenario() as e:
+        assert e.correr("12", "viejo", "--raiz", str(e.raiz))[0] == 0
+        e.escribir({"tickets/12-viejo/notas.md": b"x",
+                    "tickets/13-otro/CLAUDE.md": b"[a](..\\12-viejo/CLAUDE.md)\n[b](..\\12-viejo)\n[c](..\\12-viejo\\notas.md)\n"})
+        codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, "") and "reescrito tickets/13-otro/CLAUDE.md: 3 enlaces" in salida.splitlines(), (codigo, salida, errores)
+        assert (e.raiz / "tickets" / "13-otro" / "CLAUDE.md").read_bytes() == (
+            b"[a](..\\12-nuevo/CLAUDE.md)\n[b](..\\12-nuevo)\n[c](..\\12-nuevo\\notas.md)\n")
+        if os.name == "nt":
+            codigo, salida, errores = e.correr("--enlaces", "13", "--raiz", str(e.raiz))
+            assert codigo == 0 and "rotos" not in salida and salida.count("  archivo  ") == 2 and salida.count("  carpeta  ") == 1, salida
+
+
+def test_renombrar_reescribe_los_enlaces_del_propio_ticket_que_pasan_por_su_carpeta():
+    with Escenario() as e:
+        assert e.correr("12", "viejo", "--raiz", str(e.raiz))[0] == 0
+        e.escribir({"tickets/12-viejo/CLAUDE.md": b"[yo](../12-viejo/notas/guia.md) [aqui](notas/guia.md)\n"})
+        codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--ensayo", "--raiz", str(e.raiz))
+        assert codigo == 0 and "reescribiría tickets/12-nuevo/CLAUDE.md: 1 enlace" in salida.splitlines(), (codigo, salida, errores)
+        codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--raiz", str(e.raiz))
+        assert codigo == 0 and "reescrito tickets/12-nuevo/CLAUDE.md: 1 enlace" in salida.splitlines(), (codigo, salida, errores)
+        assert (carpeta(e, "12-nuevo") / "CLAUDE.md").read_bytes() == b"[yo](../12-nuevo/notas/guia.md) [aqui](notas/guia.md)\n"
+
+
+def aviso_de_id_largo(carpeta_, id, largo):
+    return f"ticket: aviso: {carpeta_} también se lee como la carpeta de un id más largo ({largo}): revisa que sea la del {id}\n"
+
+
+def test_renombrar_y_partir_con_otra_carpeta_del_mismo_prefijo_rechazan_como_activar_y_con_el_id_completo_siguen():
+    with Escenario() as e:
+        e.escribir({"tickets/T-1-2-sub/CLAUDE.md": b"x\n", "tickets/T-1-uno/CLAUDE.md": b"y\n"})
+        varias = "el id T-1 tiene varias carpetas: tickets/T-1-2-sub, tickets/T-1-uno"
+        rechazado(e, 1, varias, "--activar", "T-1", "--raiz", str(e.raiz))
+        rechazado(e, 1, varias + "; deja una sola antes de seguir", "--renombrar", "T-1", "dos", "--raiz", str(e.raiz))
+        rechazado(e, 1, varias, "--partir", "T-1", "T-9", "parte", "--raiz", str(e.raiz))
+        codigo, salida, errores = e.correr("--renombrar", "T-1-2", "otro", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, "") and salida.splitlines()[0] == "movido tickets/T-1-2-sub -> tickets/T-1-2-otro", (codigo, salida, errores)
+        assert (e.raiz / "tickets" / "T-1-uno" / "CLAUDE.md").read_bytes() == b"y\n"
+
+
+def test_renombrar_y_partir_aceptan_la_unica_carpeta_del_id_aunque_su_slug_empiece_con_numero_o_tenga_mayusculas():
+    with Escenario() as e:
+        assert e.correr("50", "2-factor", "--backlog", "--raiz", str(e.raiz))[0] == 0
+        codigo, salida, errores = e.correr("--renombrar", "50", "x", "--ensayo", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, aviso_de_id_largo("tickets/50-2-factor", "50", "50-2")), (codigo, salida, errores)
+        assert salida.splitlines()[0] == "movería tickets/50-2-factor -> tickets/50-x", salida
+        codigo, salida, errores = e.correr("--partir", "50", "51", "parte", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, aviso_de_id_largo("tickets/50-2-factor", "50", "50-2")), (codigo, salida, errores)
+        assert "enlace para tickets/50-2-factor/CLAUDE.md: [51-parte](../51-parte/CLAUDE.md)" in salida.splitlines(), salida
+        codigo, salida, errores = e.correr("--renombrar", "50", "3-pasos", "--raiz", str(e.raiz))
+        assert codigo == 0 and salida.splitlines()[0] == "movido tickets/50-2-factor -> tickets/50-3-pasos", (codigo, salida, errores)
+        assert e.correr("--renombrar", "50", "x", "--raiz", str(e.raiz))[0] == 0, "el slug que empieza con número se vuelve a encontrar"
+        e.escribir({"tickets/12-Mi-Ticket/CLAUDE.md": b"# 12\n"})
+        codigo, salida, errores = e.correr("--renombrar", "12", "mi-ticket", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, "") and salida.splitlines()[0] == "movido tickets/12-Mi-Ticket -> tickets/12-mi-ticket", (codigo, salida, errores)
+        assert "12-mi-ticket" in os.listdir(e.raiz / "tickets") and "12-Mi-Ticket" not in os.listdir(e.raiz / "tickets")
+        e.escribir({"tickets/13-Otro-Ticket/CLAUDE.md": b"# 13\n"})
+        codigo, salida, errores = e.correr("--renombrar", "13", "otro", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, "") and salida.splitlines()[0] == "movido tickets/13-Otro-Ticket -> tickets/13-otro", (codigo, salida, errores)
+
+
+def test_una_sola_carpeta_con_forma_de_id_mas_largo_se_acepta_con_un_aviso():
+    with Escenario() as e:
+        e.escribir({"tickets/T-1-2-sub/CLAUDE.md": b"x\n"})
+        codigo, salida, errores = e.correr("--renombrar", "T-1", "x", "--ensayo", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, aviso_de_id_largo("tickets/T-1-2-sub", "T-1", "T-1-2")), (codigo, salida, errores)
+        assert salida.splitlines()[0] == "movería tickets/T-1-2-sub -> tickets/T-1-x", salida
+
+
+def test_un_movimiento_que_falla_no_deja_la_carpeta_de_estado_que_creo():
+    if os.name != "nt":
+        print("      (solo Windows bloquea mover una carpeta con un archivo abierto: prueba omitida)")
+        return
+    with Escenario() as e:
+        assert e.correr("12", "viejo", "--backlog", "--raiz", str(e.raiz))[0] == 0
+        assert not (e.raiz / ".claude").exists(), "control: el backlog no crea la carpeta de estado"
+        antes = arbol(e.base)
+        with open(e.raiz / "tickets" / "12-viejo" / "notas" / "guia.md", "rb"):
+            codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--raiz", str(e.raiz))
+        assert (codigo, salida) == (2, "") and errores.startswith("ticket: no se pudo mover tickets/12-viejo a tickets/12-nuevo ("), errores
+        assert arbol(e.base) == antes, "ni la nota ni .claude/estado quedan"
+
+
+def test_un_renombre_que_solo_cambia_mayusculas_y_falla_despues_de_mover_se_retoma():
+    if os.name != "nt" or es_root():
+        print("      (el cambio de solo mayúsculas sobre la misma carpeta es de Windows: prueba omitida)")
+        return
+    with Escenario() as e:
+        e.escribir({"tickets/12-Mi-Ticket/CLAUDE.md": b"# 12\n", "tickets/13-otro/CLAUDE.md": b"[T-12](../12-Mi-Ticket/CLAUDE.md)\n"})
+        documento = e.raiz / "tickets" / "13-otro" / "CLAUDE.md"
+        os.chmod(documento, stat.S_IREAD)
+        codigo, salida, errores = e.correr("--renombrar", "12", "mi-ticket", "--raiz", str(e.raiz))
+        os.chmod(documento, stat.S_IREAD | stat.S_IWRITE)
+        assert codigo == 2 and "pendiente: reescribiría tickets/13-otro/CLAUDE.md: 1 enlace" in salida.splitlines(), (codigo, salida, errores)
+        codigo, salida, errores = e.correr("--renombrar", "12", "mi-ticket", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, ""), (codigo, salida, errores)
+        assert salida.splitlines()[:2] == ["retomado tickets/12-Mi-Ticket -> tickets/12-mi-ticket: la carpeta ya estaba movida",
+                                           "reescrito tickets/13-otro/CLAUDE.md: 1 enlace"], salida
+        assert documento.read_bytes() == b"[T-12](../12-mi-ticket/CLAUDE.md)\n" and not (e.raiz / PENDIENTE).exists()
+
+
+def test_renombrar_imprime_el_git_branch_m_de_la_rama_del_ticket_y_no_lo_corre():
+    with Escenario() as e:
+        versionar(e, {"a.ext": b"x"})
+
+        def git(*argv):
+            return subprocess.run(["git", *argv], cwd=e.repo, env=e.entorno, check=True, capture_output=True).stdout.decode("utf-8")
+
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x")
+        git("branch", "feat/12-viejo")
+        git("branch", "otra-rama")
+        ramas = git("branch", "--list")
+        assert e.correr("12", "viejo", "--raiz", str(e.raiz))[0] == 0
+        e.escribir({"tickets/12-viejo/CLAUDE.md": b"# 12\n- Worktree y rama: `feat/12-viejo` y `otra-rama`\n"})
+        codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, ""), (codigo, errores)
+        assert salida.splitlines()[-3:] == [
+            f'rama: renómbrala tú, ticket.py no corre git: git -C "{e.repo}" branch -m feat/12-viejo feat/12-nuevo',
+            "rama: otra-rama no lleva «viejo»: se queda como está",
+            f"ticket: {ruta_absoluta(e, 'tickets/12-nuevo')}",
+        ], salida
+        assert git("branch", "--list") == ramas, "ticket.py no renombra la rama"
+        assert e.git_global.read_bytes() == b"" and e.git_sistema.read_bytes() == b""
+
+
+def test_renombrar_rechaza_con_uno_y_sin_escribir_el_id_desconocido_el_destino_que_existe_y_el_slug_invalido():
+    with Escenario() as e:
+        assert e.correr("12", "viejo", "--raiz", str(e.raiz))[0] == 0
+        errores = rechazado(e, 1, "el id 99 no tiene carpeta en tickets/", "--renombrar", "99", "nuevo", "--raiz", str(e.raiz))
+        assert errores.startswith("ticket: ") and errores.count("\n") == 1, errores
+        rechazado(e, 1, "el slug 'Nuevo' no es válido", "--renombrar", "12", "Nuevo", "--raiz", str(e.raiz))
+        rechazado(e, 1, "el id '1 2' no es válido", "--renombrar", "1 2", "nuevo", "--raiz", str(e.raiz))
+        rechazado(e, 1, "tickets/12-viejo ya se llama así", "--renombrar", "12", "viejo", "--raiz", str(e.raiz))
+        rechazado(e, 1, "tickets/12-viejo ya se llama así", "--renombrar", "12", "viejo", "--ensayo", "--raiz", str(e.raiz))
+        e.escribir({"tickets/12-nuevo": b"soy un archivo"})
+        rechazado(e, 1, "ya existe tickets/12-nuevo: elige otro slug o mueve eso antes", "--renombrar", "12", "nuevo", "--raiz", str(e.raiz))
+        rechazado(e, 1, "ya existe tickets/12-nuevo", "--renombrar", "12", "nuevo", "--ensayo", "--raiz", str(e.raiz))
+        (e.raiz / "tickets" / "12-nuevo").unlink()
+        (e.raiz / "tickets" / "12-otra").mkdir()
+        errores = rechazado(e, 1, "el id 12 tiene varias carpetas: tickets/12-otra, tickets/12-viejo", "--renombrar", "12", "nuevo",
+                            "--raiz", str(e.raiz))
+        assert activo(e) == "tickets/12-viejo\n"
+
+
+def test_partir_crea_el_ticket_nuevo_de_backlog_e_imprime_los_enlaces_reciprocos_sin_escribirlos():
+    with Escenario() as e:
+        assert e.correr("12", "grande", "--raiz", str(e.raiz))[0] == 0
+        antes = arbol(e.base)
+        codigo, salida, errores = e.correr("--partir", "12", "13", "parte", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, ""), (codigo, errores)
+        assert salida == "\n".join([
+            *lineas_creadas("13-parte"),
+            "resumen: 3 creados, 0 ya existían",
+            BACKLOG,
+            "enlace para tickets/12-grande/CLAUDE.md: [13-parte](../13-parte/CLAUDE.md)",
+            "enlace para tickets/13-parte/CLAUDE.md: [12-grande](../12-grande/CLAUDE.md)",
+            f"ticket: {ruta_absoluta(e, 'tickets/13-parte')}",
+        ]) + "\n", salida
+        assert activo(e) == "tickets/12-grande\n"
+        despues = arbol(e.base)
+        assert {k: v for k, v in despues.items() if k in antes} == antes, "el ticket original y el resto quedan igual"
+        assert (carpeta(e, "13-parte") / "CLAUDE.md").read_bytes() == CLAUDE_MD
+
+
+def test_partir_desde_un_archivado_enlaza_con_la_ruta_relativa_y_en_ensayo_no_escribe():
+    with Escenario() as e:
+        (e.raiz / "tickets" / "archivo de 2025" / "12-grande").mkdir(parents=True)
+        antes = arbol(e.base)
+        codigo, salida, errores = e.correr("--partir", "12", "13", "parte", "--ensayo", "--raiz", str(e.raiz))
+        assert (codigo, errores) == (0, ""), (codigo, errores)
+        assert arbol(e.base) == antes
+        assert salida == "\n".join([
+            *lineas_creadas("13-parte", verbo="crearía"),
+            "ensayo: 3 se crearían, 0 ya existen, no se escribió nada",
+            BACKLOG,
+            "enlace para tickets/archivo de 2025/12-grande/CLAUDE.md: [13-parte](../../13-parte/CLAUDE.md)",
+            "enlace para tickets/13-parte/CLAUDE.md: [12-grande](<../archivo de 2025/12-grande/CLAUDE.md>)",
+            f"ticket: {ruta_absoluta(e, 'tickets/13-parte')}",
+        ]) + "\n", salida
+
+
+def test_partir_rechaza_con_uno_y_sin_escribir_el_id_desconocido_el_id_nuevo_ocupado_y_el_slug_invalido():
+    with Escenario() as e:
+        for id, slug in (("12", "grande"), ("14", "ocupado")):
+            assert e.correr(id, slug, "--raiz", str(e.raiz))[0] == 0
+        rechazado(e, 1, "el id 99 no tiene carpeta en tickets/", "--partir", "99", "13", "parte", "--raiz", str(e.raiz))
+        rechazado(e, 1, "el id 14 ya tiene carpeta en tickets/14-ocupado", "--partir", "12", "14", "parte", "--raiz", str(e.raiz))
+        for id, slug in (("12", "parte"), ("12", "grande")):
+            rechazado(e, 1, "el id nuevo tiene que ser otro que el 12: partir crea un ticket aparte", "--partir", "12", id, slug,
+                      "--raiz", str(e.raiz))
+        rechazado(e, 1, "el id nuevo tiene que ser otro que el 12", "--partir", "12", "12", "grande", "--ensayo", "--raiz", str(e.raiz))
+        rechazado(e, 1, "el slug 'Parte' no es válido", "--partir", "12", "13", "Parte", "--raiz", str(e.raiz))
+        rechazado(e, 1, "el id 'a/b' no es válido", "--partir", "a/b", "13", "parte", "--raiz", str(e.raiz))
+        rechazado(e, 1, "el id 'a b' no es válido", "--partir", "12", "a b", "parte", "--ensayo", "--raiz", str(e.raiz))
+    with Escenario(plantilla=False) as e:
+        (e.raiz / "tickets" / "12-grande").mkdir(parents=True)
+        rechazado(e, 1, "/odd-ws:bootstrap", "--partir", "12", "13", "parte", "--raiz", str(e.raiz))
+
+
+def test_los_modos_nuevos_mal_formados_dan_la_linea_de_uso_y_dos():
+    with Escenario() as e:
+        casos = [
+            ["--renombrar"], ["--renombrar", "12"], ["--renombrar", "12", "a", "b"], ["--renombrar", "12", "a", "--backlog"],
+            ["--partir", "12", "13"], ["--partir", "12", "13", "a", "b"], ["--partir", "12", "13", "a", "--backlog"],
+            ["--renombrar", "12", "a", "--partir"], ["--partir", "12", "13", "a", "--siguiente"], ["--renombrar", "12", "a", "--copiar"],
+            ["12", "a", "--backlog", "--backlog"], ["--backlog"], ["--activar", "12", "--backlog"], ["--siguiente", "--backlog"],
+            ["--cobertura", "--backlog"], ["--enlaces", "12", "--backlog"], ["12", "--renombrar"], ["12", "13", "--partir"],
+        ]
+        for argv in casos:
+            rechazado(e, 2, USO.strip(), *argv)
+            assert e.correr(*argv)[2] == USO, argv
 
 
 def main():

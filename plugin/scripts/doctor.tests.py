@@ -4550,6 +4550,22 @@ def test_config_con_porque_al_editar_invalido_es_falta_y_valido_es_ok():
                                       and "workspace.config.json" in r.ayuda and r.comando is None and r.arreglo is None), (valor, r)
 
 
+def test_config_con_local_files_invalido_es_falta_y_valido_o_ausente_es_ok():
+    casos = ((None, "OK", None), ([".env", "config/local.json"], "OK", None), (["../.env"], "FALTA", "sale del repo con .."),
+             (["/etc/.env"], "FALTA", "es una ruta de la máquina"), ([""], "FALTA", "una ruta vacía"),
+             (".env", "FALTA", "debe ser una lista de rutas relativas al repo"))
+    for valor, estado, fragmento in casos:
+        with Escenario() as e:
+            repo = e.base / "repo-db"
+            repo.mkdir()
+            raiz = e.instancia(json.dumps({"repos": {"db": {"path": str(repo)}}}))
+            con_claves(raiz, repos={"db": {} if valor is None else {"local_files": valor}})
+            r = por_id(Falso(e.base, cwd=raiz))["config"]
+            assert r.estado == estado, (valor, r)
+            assert estado == "OK" or (r.detalle.startswith("repos.db.local_files") and fragmento in r.detalle
+                                      and "workspace.config.json" in r.ayuda and r.comando is None and r.arreglo is None), (valor, r)
+
+
 def test_en_controles_writers_es_un_solo_no_aplica_que_no_propone_crear_writers():
     with Escenario() as e:
         raiz = e.instancia(json.dumps({"plugin_root": str(e.base / "plugin-instalado")}), capas=("sql", "web", "C_Sharp"))

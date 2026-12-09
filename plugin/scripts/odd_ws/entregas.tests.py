@@ -319,6 +319,26 @@ def test_las_confirmadas_se_leen_solo_con_la_forma_que_se_escribe():
             assert m().confirmadas(str(raiz)) == {}, rota
 
 
+def test_renombrar_mueve_la_confirmacion_a_la_carpeta_nueva_y_deja_las_demas_tal_cual():
+    with Carpeta() as raiz:
+        ruta = raiz / ".claude" / "estado" / "entregas.json"
+        assert m().renombrar(str(raiz), "12-viejo", "12-nuevo") is False and not ruta.exists(), "sin archivo no crea nada"
+        vieja = {"huella": "a" * 64, "fecha": "2026-12-01T10:00:00"}
+        otra = {"huella": "b" * 64, "fecha": "2026-12-02T10:00:00", "extra": [1]}
+        escribir(raiz, ".claude/estado/entregas.json", json.dumps({"version": 1, "confirmadas": {"12-viejo": vieja, "13-otro": otra}}))
+        antes = ruta.read_bytes()
+        assert m().renombrar(str(raiz), "12-viejo", "12-nuevo", ensayo=True) is True and ruta.read_bytes() == antes, "el ensayo no escribe"
+        assert m().renombrar(str(raiz), "12-viejo", "12-nuevo") is True
+        assert json.loads(ruta.read_text(encoding="utf-8")) == {"version": 1, "confirmadas": {"12-nuevo": vieja, "13-otro": otra}}
+        assert m().confirmadas(str(raiz)) == {"12-nuevo": "a" * 64, "13-otro": "b" * 64}
+        despues = ruta.read_bytes()
+        assert m().renombrar(str(raiz), "12-viejo", "12-nuevo") is False and ruta.read_bytes() == despues, "ya no está la clave vieja"
+        for rota in ("{roto", "[]", json.dumps({"version": 2, "confirmadas": {"12-viejo": vieja}}), json.dumps({"version": 1}),
+                     json.dumps({"version": 1, "confirmadas": {"12-viejo": "no es un objeto"}})):
+            ruta.write_text(rota, encoding="utf-8")
+            assert m().renombrar(str(raiz), "12-viejo", "12-nuevo") is False and ruta.read_text(encoding="utf-8") == rota, rota
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

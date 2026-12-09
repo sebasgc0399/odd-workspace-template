@@ -134,10 +134,32 @@ def _guardar(raiz, ticket, huella, fecha):
     nuevas = {nombre: entrada for nombre, entrada in (previas.items() if isinstance(previas, dict) else ())
               if nombre in vigentes and nombre != ticket and isinstance(entrada, dict)}
     nuevas[ticket] = {"huella": huella, "fecha": fecha}
+    _escribir(raiz, nuevas)
+
+
+def _escribir(raiz, confirmadas_):
     ruta = _ruta_de_las_confirmadas(raiz)
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
-    texto = json.dumps({"version": VERSION, "confirmadas": nuevas}, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    texto = json.dumps({"version": VERSION, "confirmadas": confirmadas_}, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     reemplazar(ruta, texto.encode("utf-8"))
+
+
+def renombrar(raiz, vieja, nueva, ensayo=False):
+    try:
+        with open(_ruta_de_las_confirmadas(raiz), encoding="utf-8") as archivo:
+            datos = json.load(archivo)
+    except (OSError, ValueError):
+        return False
+    if not isinstance(datos, dict) or datos.get("version") != VERSION or not isinstance(datos.get("confirmadas"), dict):
+        return False
+    entrada = datos["confirmadas"].get(vieja)
+    if not isinstance(entrada, dict):
+        return False
+    if not ensayo:
+        nuevas = {nombre: valor for nombre, valor in datos["confirmadas"].items() if nombre != vieja}
+        nuevas[nueva] = entrada
+        _escribir(raiz, nuevas)
+    return True
 
 
 def _carpeta(fragmento):

@@ -1,15 +1,23 @@
+import codecs
+import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
+import time
+from collections import namedtuple
 from pathlib import Path
 
 import bootstrap
 import config_loader
-from odd_ws import abridor, capas, enlaces
+from odd_ws import abridor, capas, enlaces, entregas
+from odd_ws.archivos import reemplazar
 from odd_ws.comun import decodificar, entorno_git, id_valido, raiz_de_instancia
 
-USO = ("uso: ticket.py <id> <slug> [--raiz <carpeta>] [--ensayo]\n"
+USO = ("uso: ticket.py <id> <slug> [--raiz <carpeta>] [--ensayo] [--backlog]\n"
+       "     ticket.py --renombrar <id> <slug> [--raiz <carpeta>] [--ensayo]\n"
+       "     ticket.py --partir <id> <id-nuevo> <slug> [--raiz <carpeta>] [--ensayo]\n"
        "     ticket.py --siguiente [<prefijo>] [--raiz <carpeta>]\n"
        "     ticket.py --activar <id> [--raiz <carpeta>]\n"
        "     ticket.py --desactivar <id> [--raiz <carpeta>]\n"
@@ -17,7 +25,8 @@ USO = ("uso: ticket.py <id> <slug> [--raiz <carpeta>] [--ensayo]\n"
        "     ticket.py --enlaces <id> [--raiz <carpeta>] [--copiar | --abrir <n>]\n"
        "     ticket.py --enlaces <ruta a un .md> [--copiar | --abrir <n>]")
 NUMERO_RE = re.compile(r"-?[0-9]+")
-MODOS = {"--siguiente": "siguiente", "--activar": "activar", "--desactivar": "desactivar", "--cobertura": "cobertura", "--enlaces": "enlaces"}
+MODOS = {"--siguiente": "siguiente", "--activar": "activar", "--desactivar": "desactivar", "--cobertura": "cobertura", "--enlaces": "enlaces",
+         "--renombrar": "renombrar", "--partir": "partir"}
 DOCUMENTO_DEL_TICKET = Path(capas.TICKET_PLANTILLA).name
 COPIAR_CON_POWERSHELL = ("$m = New-Object System.IO.MemoryStream; [Console]::OpenStandardInput().CopyTo($m); "
                          "Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString($m.ToArray()))")
@@ -30,6 +39,26 @@ AVISO_SIN_SETTINGS = (
     "ticket: aviso: la plantilla no tiene {}, así que una sesión abierta dentro del ticket no carga el plugin: "
     "completa la instancia con /odd-ws:bootstrap y vuelve a correr ticket.py"
 )
+BACKLOG = "backlog: no queda como ticket activo"
+ENSAYO_DEL_RENOMBRE = "ensayo: no se movió ni se escribió nada"
+SIN_RAMA = ("rama: el ticket no nombra una rama que exista en los repos; si tiene una con «{}», renómbrala tú: "
+            "git branch -m <rama> <rama-nueva>")
+RAMA_A_RENOMBRAR = 'rama: renómbrala tú, ticket.py no corre git: git -C "{}" branch -m {} {}'
+RAMA_SIN_EL_SLUG = "rama: {} no lleva «{}»: se queda como está"
+NO_SE_MOVIO = ("no se pudo mover {} a {} ({}): si una sesión, un editor o una terminal tiene abierta la carpeta, ciérrala y "
+               "vuelve a correrlo")
+NO_SE_ANOTO = "no se pudo anotar el renombre en {} ({}): no se movió nada"
+A_MEDIAS = ("el ticket ya está en {}, pero quedaron pasos sin hacer ({}): corrige la causa y vuelve a correr "
+            "ticket.py --renombrar {} {}, que retoma lo que falta")
+OTRO_A_MEDIAS = "quedó a medias el renombre de {} a {}: termínalo antes con ticket.py --renombrar {} {}"
+SIN_BORRAR_LA_NOTA = "ticket: aviso: el renombre terminó, pero no se pudo borrar {} ({}); bórralo a mano"
+ILEGIBLE = "ticket: aviso: {} no se pudo leer como UTF-8: revisa a mano sus enlaces a {}"
+AVISO_ID_MAS_LARGO = "ticket: aviso: {} también se lee como la carpeta de un id más largo ({}): revisa que sea la del {}"
+PENDIENTE = "pendiente: "
+RENOMBRE_PENDIENTE = capas.ESTADO + "/renombre-pendiente.json"
+
+Renombre = namedtuple("Renombre", "id slug vieja nueva retomado pasos avisos ramas")
+Paso = namedtuple("Paso", "hecho ensayo accion")
 
 
 class Rechazo(Exception):
@@ -44,9 +73,13 @@ def carpeta_del_ticket(id, slug):
     return f"{capas.TICKETS}/{id}-{slug}"
 
 
-def _validar(id, slug):
+def _validar_id(id):
     if not id_valido(id):
         raise Rechazo(f"el id {id!r} no es válido: usa letras, números, guion y guion bajo (hasta 128 caracteres)")
+
+
+def _validar(id, slug):
+    _validar_id(id)
     if SLUG_RE.fullmatch(slug) is None:
         raise Rechazo(f"el slug {slug!r} no es válido: usa minúsculas y números, con guiones entre ellos (por ejemplo, lector-de-codigo)")
 
@@ -83,6 +116,22 @@ def carpetas_del_id(raiz, id):
 def conflictos(raiz, id, slug):
     destino = carpeta_del_ticket(id, slug)
     return [relativa for relativa in carpetas_del_id(raiz, id) if not _es_el_destino(raiz, relativa, destino)]
+
+
+def carpeta_unica(raiz, id):
+    carpetas = carpetas_del_id(raiz, id)
+    if not carpetas:
+        raise Rechazo(f"el id {id} no tiene carpeta en {capas.TICKETS}/")
+    if len(carpetas) > 1:
+        raise Rechazo(f"el id {id} tiene varias carpetas: {', '.join(carpetas)}; deja una sola antes de seguir")
+    return carpetas[0]
+
+
+def aviso_de_id_mas_largo(carpeta, id):
+    primero = posixpath.basename(carpeta)[len(id) + 1:].split("-", 1)[0]
+    if not primero.isdigit():
+        return None
+    return AVISO_ID_MAS_LARGO.format(carpeta, f"{posixpath.basename(carpeta)[:len(id)]}-{primero}", id)
 
 
 def ticket_activo(raiz):
@@ -143,10 +192,131 @@ def planificar(raiz, id, slug):
     return bootstrap.planificar_archivos(raiz, [(f"{destino}/{ruta}", datos) for ruta, datos in archivos_de_la_plantilla(raiz)], "ticket")
 
 
+def _misma_relativa(a, b):
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+def _tras_mover(carpeta, movida, destino):
+    try:
+        return destino / carpeta.relative_to(movida)
+    except ValueError:
+        return carpeta
+
+
+def _documentos_que_enlazan(raiz, vieja, nueva):
+    plantilla = raiz / capas.TICKET_PLANTILLA_DIR
+    movida, destino = raiz / vieja, raiz / nueva
+    cambios, ilegibles = [], []
+    for actual, carpetas, archivos in _recorrer(raiz / capas.TICKETS):
+        if actual == plantilla.parent and plantilla.name in carpetas:
+            carpetas.remove(plantilla.name)
+        if capas.INDICE not in archivos:
+            continue
+        ubicacion = _tras_mover(actual, movida, destino)
+        relativa = (ubicacion / capas.INDICE).relative_to(raiz).as_posix()
+        try:
+            crudo = (actual / capas.INDICE).read_bytes()
+            bom = codecs.BOM_UTF8 if crudo.startswith(codecs.BOM_UTF8) else b""
+            texto = crudo[len(bom):].decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            ilegibles.append(relativa)
+            continue
+        nuevo, cuantos = enlaces.reescribir(texto, ubicacion, movida, destino.name)
+        if cuantos:
+            cambios.append((relativa, ubicacion / capas.INDICE, bom + nuevo.encode("utf-8"), cuantos))
+    return cambios, ilegibles
+
+
+def _rama_nueva(rama, viejo, nuevo):
+    patron = re.compile(r"(?<![A-Za-z0-9])" + re.escape(viejo) + r"(?![A-Za-z0-9])", re.IGNORECASE)
+    return patron.sub(nuevo, rama) if patron.search(rama) else None
+
+
+def _ramas(config, vieja, viejo, nuevo):
+    relativa = vieja[len(capas.TICKETS) + 1:]
+    try:
+        [(_, halladas)] = entregas.entregas_de(config, [relativa], time.monotonic() + entregas.PLAZO_DEL_CLI)
+    except (OSError, subprocess.TimeoutExpired):
+        halladas = []
+    lineas = []
+    for entrega in halladas:
+        rama = _rama_nueva(entrega.rama, viejo, nuevo)
+        if rama is None:
+            lineas.append(RAMA_SIN_EL_SLUG.format(entrega.rama, viejo))
+        else:
+            lineas.append(RAMA_A_RENOMBRAR.format(config["repos"][entrega.repo]["path"], entrega.rama, rama))
+    return lineas or [SIN_RAMA.format(viejo)]
+
+
+def renombre_pendiente(raiz):
+    try:
+        datos = json.loads((Path(raiz) / RENOMBRE_PENDIENTE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(datos, dict) or not all(isinstance(datos.get(clave), str) for clave in ("id", "slug", "vieja", "nueva")):
+        return None
+    for clave in ("vieja", "nueva"):
+        partes = datos[clave].split("/")
+        if len(partes) < 2 or partes[0] != capas.TICKETS or any(parte in ("", ".", "..") for parte in partes):
+            return None
+    if not (Path(raiz) / datos["nueva"]).is_dir():
+        return None
+    if os.path.lexists(Path(raiz) / datos["vieja"]) and not _es_el_destino(raiz, datos["vieja"], datos["nueva"]):
+        return None
+    return datos
+
+
+def planificar_renombre(raiz, config, id, slug):
+    _validar(id, slug)
+    raiz = Path(raiz)
+    actual = carpeta_unica(raiz, id)
+    padre, nombre = posixpath.split(actual)
+    nueva = posixpath.join(padre, f"{nombre[:len(id)]}-{slug}")
+    pendiente = renombre_pendiente(raiz)
+    if pendiente is not None:
+        if not (_misma_relativa(pendiente["nueva"], actual) and _misma_relativa(actual, nueva)):
+            raise Rechazo(OTRO_A_MEDIAS.format(pendiente["vieja"], pendiente["nueva"], pendiente["id"], pendiente["slug"]))
+        vieja, nueva = pendiente["vieja"], actual
+    else:
+        if nueva == actual:
+            raise Rechazo(f"{actual} ya se llama así: no hay nada que renombrar")
+        if os.path.lexists(raiz / nueva) and not _es_el_destino(raiz, actual, nueva):
+            raise Rechazo(f"ya existe {nueva}: elige otro slug o mueve eso antes")
+        vieja = actual
+    avisos = [] if pendiente is not None else list(filter(None, [aviso_de_id_mas_largo(actual, id)]))
+    nombre_viejo, nombre_nuevo = posixpath.basename(vieja), posixpath.basename(nueva)
+    pasos = []
+    activo = ticket_activo(raiz)
+    if activo is not None and activo != nueva and _misma_relativa(activo, vieja):
+        pasos.append(Paso(f"actualizado {capas.TICKET_ACTIVO}: {nueva}", f"actualizaría {capas.TICKET_ACTIVO}: {nueva}",
+                          lambda: marcar_activo(raiz, nueva)))
+    if entregas.renombrar(raiz, nombre_viejo, nombre_nuevo, ensayo=True):
+        texto = f"{capas.ENTREGAS}: {nombre_viejo} -> {nombre_nuevo}"
+        pasos.append(Paso(f"actualizado {texto}", f"actualizaría {texto}", lambda: entregas.renombrar(raiz, nombre_viejo, nombre_nuevo)))
+    cambios, ilegibles = _documentos_que_enlazan(raiz, vieja, nueva)
+    for relativa, ruta, datos, cuantos in cambios:
+        texto = f"{relativa}: {cuantos} {'enlace' if cuantos == 1 else 'enlaces'}"
+        pasos.append(Paso(f"reescrito {texto}", f"reescribiría {texto}", lambda ruta=ruta, datos=datos: reemplazar(ruta, datos)))
+    avisos += [ILEGIBLE.format(relativa, vieja) for relativa in ilegibles]
+    ramas = _ramas(config, actual, nombre_viejo[len(id) + 1:], slug)
+    return Renombre(id, slug, vieja, nueva, pendiente is not None, pasos, avisos, ramas)
+
+
+def _enlace(raiz, desde, hasta):
+    destino = Path(os.path.relpath(raiz / hasta / DOCUMENTO_DEL_TICKET, raiz / desde)).as_posix()
+    return f"[{posixpath.basename(hasta)}]({f'<{destino}>' if ' ' in destino else destino})"
+
+
+def enlaces_reciprocos(raiz, origen, nueva):
+    return [f"enlace para {origen}/{DOCUMENTO_DEL_TICKET}: {_enlace(raiz, origen, nueva)}",
+            f"enlace para {nueva}/{DOCUMENTO_DEL_TICKET}: {_enlace(raiz, nueva, origen)}"]
+
+
 def _argumentos(argv):
     posicionales = []
     raiz = None
     ensayo = False
+    backlog = False
     copiar = False
     numero = None
     modo = None
@@ -155,6 +325,9 @@ def _argumentos(argv):
         argumento = argv[i]
         if argumento == "--ensayo" and not ensayo:
             ensayo = True
+            i += 1
+        elif argumento == "--backlog" and not backlog:
+            backlog = True
             i += 1
         elif argumento == "--copiar" and not copiar:
             copiar = True
@@ -178,6 +351,16 @@ def _argumentos(argv):
             i += 1
     if (copiar or numero is not None) and modo != "enlaces":
         return None
+    if backlog and modo is not None:
+        return None
+    if modo == "renombrar":
+        if len(posicionales) != 2:
+            return None
+        return "renombrar", posicionales[0], posicionales[1], raiz, ensayo
+    if modo == "partir":
+        if len(posicionales) != 3:
+            return None
+        return "partir", posicionales[0], posicionales[1], posicionales[2], raiz, ensayo
     if modo == "enlaces":
         if ensayo or len(posicionales) != 1 or (copiar and numero is not None):
             return None
@@ -196,7 +379,7 @@ def _argumentos(argv):
         return modo, posicionales[0], raiz
     if len(posicionales) != 2:
         return None
-    return "crear", posicionales[0], posicionales[1], raiz, ensayo
+    return "crear", posicionales[0], posicionales[1], raiz, ensayo, backlog
 
 
 def _raiz(texto):
@@ -447,11 +630,105 @@ def principal(argv):
         return _cobertura(argumentos[1])
     if argumentos[0] in ("activar", "desactivar"):
         return _marcar(*argumentos)
-    _, id, slug, texto_de_raiz, ensayo = argumentos
-    plan = []
-    raiz = None
+    if argumentos[0] == "renombrar":
+        return _renombrar(*argumentos[1:])
+    if argumentos[0] == "partir":
+        _, origen, id, slug, texto_de_raiz, ensayo = argumentos
+        return _crear(id, slug, texto_de_raiz, ensayo, True, origen)
+    return _crear(*argumentos[1:])
+
+
+def _carpetas_que_faltan(carpeta, raiz):
+    faltan = []
+    while carpeta != raiz and not os.path.lexists(carpeta):
+        faltan.append(carpeta)
+        carpeta = carpeta.parent
+    return faltan
+
+
+def _deshacer_la_nota(nota, creadas):
+    try:
+        nota.unlink()
+    except OSError:
+        pass
+    for carpeta in creadas:
+        try:
+            carpeta.rmdir()
+        except OSError:
+            return
+
+
+def _renombrar(id, slug, texto_de_raiz, ensayo):
     try:
         raiz = _raiz(texto_de_raiz)
+        plan = planificar_renombre(raiz, config_loader.cargar(raiz), id, slug)
+    except ErrorDeEntorno as error:
+        return _error(str(error), 2)
+    except Rechazo as error:
+        return _error(str(error), 1)
+    except Exception as error:
+        return _error(f"error interno: {type(error).__name__}: {error}", 2)
+    for aviso in plan.avisos:
+        print(aviso, file=sys.stderr)
+    ticket = f"ticket: {Path(os.path.abspath(raiz / plan.nueva)).as_posix()}"
+    if plan.retomado:
+        primera = (f"retomaría {plan.vieja} -> {plan.nueva}: la carpeta ya está movida" if ensayo
+                   else f"retomado {plan.vieja} -> {plan.nueva}: la carpeta ya estaba movida")
+    else:
+        primera = f"{'movería' if ensayo else 'movido'} {plan.vieja} -> {plan.nueva}"
+    if ensayo:
+        print("\n".join([primera, *(paso.ensayo for paso in plan.pasos), *plan.ramas, ENSAYO_DEL_RENOMBRE, ticket]))
+        return 0
+    nota = raiz / RENOMBRE_PENDIENTE
+    if not plan.retomado:
+        creadas = _carpetas_que_faltan(nota.parent, raiz)
+        try:
+            nota.parent.mkdir(parents=True, exist_ok=True)
+            datos = {"id": plan.id, "slug": plan.slug, "vieja": plan.vieja, "nueva": plan.nueva}
+            reemplazar(nota, (json.dumps(datos, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+        except OSError as error:
+            _deshacer_la_nota(nota, creadas)
+            return _error(NO_SE_ANOTO.format(RENOMBRE_PENDIENTE, error), 2)
+        try:
+            os.rename(raiz / plan.vieja, raiz / plan.nueva)
+        except OSError as error:
+            _deshacer_la_nota(nota, creadas)
+            return _error(NO_SE_MOVIO.format(plan.vieja, plan.nueva, error.strerror or error), 2)
+    lineas = [primera]
+    for i, paso in enumerate(plan.pasos):
+        try:
+            paso.accion()
+        except Exception as error:
+            print("\n".join([*lineas, *(PENDIENTE + resto.ensayo for resto in plan.pasos[i:]), *plan.ramas, ticket]))
+            return _error(A_MEDIAS.format(plan.nueva, error, plan.id, plan.slug), 2)
+        lineas.append(paso.hecho)
+    try:
+        nota.unlink()
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        print(SIN_BORRAR_LA_NOTA.format(RENOMBRE_PENDIENTE, error), file=sys.stderr)
+    lineas += [*plan.ramas, ticket]
+    print("\n".join(lineas))
+    return 0
+
+
+def _crear(id, slug, texto_de_raiz, ensayo, backlog, origen=None):
+    plan = []
+    raiz = None
+    reciprocos = []
+    try:
+        raiz = _raiz(texto_de_raiz)
+        if origen is not None:
+            _validar(id, slug)
+            _validar_id(origen)
+            if id.casefold() == origen.casefold():
+                raise Rechazo(f"el id nuevo tiene que ser otro que el {origen}: partir crea un ticket aparte")
+            carpeta_de_origen = carpeta_unica(raiz, origen)
+            reciprocos = enlaces_reciprocos(raiz, carpeta_de_origen, carpeta_del_ticket(id, slug))
+            aviso = aviso_de_id_mas_largo(carpeta_de_origen, origen)
+            if aviso:
+                print(aviso, file=sys.stderr)
         plan = planificar(raiz, id, slug)
         if not (raiz / capas.TICKET_SETTINGS).is_file():
             print(AVISO_SIN_SETTINGS.format(capas.TICKET_SETTINGS), file=sys.stderr)
@@ -459,7 +736,8 @@ def principal(argv):
             lineas = bootstrap.informe(plan, None, raiz, True)
         else:
             lineas = bootstrap.informe(plan, bootstrap.aplicar(plan, raiz), raiz, False)
-            marcar_activo(raiz, carpeta_del_ticket(id, slug))
+            if not backlog:
+                marcar_activo(raiz, carpeta_del_ticket(id, slug))
     except ErrorDeEntorno as error:
         return _error(str(error), 2)
     except (Rechazo, bootstrap.ErrorDePlan) as error:
@@ -470,6 +748,9 @@ def principal(argv):
         return _error(str(error), 2)
     except Exception as error:
         return _error(f"error interno: {type(error).__name__}: {error}", 2)
+    if backlog:
+        lineas.append(BACKLOG)
+    lineas += reciprocos
     lineas.append(f"ticket: {Path(os.path.abspath(raiz / carpeta_del_ticket(id, slug))).as_posix()}")
     print("\n".join(lineas))
     return 0

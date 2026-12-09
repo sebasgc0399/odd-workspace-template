@@ -2423,6 +2423,20 @@ def test_profile_invalido_rechaza_la_spec_sin_escribir_nada_y_el_valido_viaja_ta
             assert (raiz / "workspace.config.json").read_bytes() == config_esperada(spec["config"]), valor
 
 
+def test_local_files_invalido_rechaza_la_spec_sin_escribir_nada_y_el_valido_viaja_tal_cual():
+    with Escenario() as e:
+        for valor in (".env", [".env", 3], [""], ["/etc/.env"], ["C:/repo/.env"], ["config\\.env"], ["../.env"]):
+            spec = e.spec()
+            spec["config"]["repos"]["repo-a"] = {"local_files": valor}
+            rechazada(e, spec, "repos.repo-a.local_files")
+        spec = e.spec()
+        spec["config"]["repos"]["repo-a"] = {"local_files": [".env", "config/local.json"]}
+        raiz = e.base / "instancia-con-local-files"
+        codigo, salida, errores = correr(["--spec", str(e.archivo_spec(spec)), "--raiz", str(raiz)])
+        assert codigo == 0 and errores == "", (codigo, errores)
+        assert (raiz / "workspace.config.json").read_bytes() == config_esperada(spec["config"])
+
+
 def test_porque_al_editar_invalido_rechaza_la_spec_sin_escribir_nada_y_el_valido_viaja_tal_cual():
     with Escenario() as e:
         for valor in ("off", "Todo", "", None, 1, ["todo"], {"todo": True}):

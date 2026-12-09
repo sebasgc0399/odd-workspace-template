@@ -120,6 +120,50 @@ def test_enlaces_sigue_resolviendo_las_rutas_de_la_maquina_como_antes():
         assert [(e.texto, e.destino) for e in hallados] == [("abs", absoluta_real), ("casa", "~/x.md"), ("unidad", "C:x.md")], hallados
 
 
+def test_reescribir_cambia_solo_los_enlaces_relativos_que_pasan_por_la_carpeta_movida():
+    with Carpeta() as base:
+        tickets = base / "tickets"
+        vieja = tickets / "12-viejo"
+        texto = ("[t](../12-viejo/CLAUDE.md#objetivo) [n](<../12-viejo/notas/guía con espacio.md>) [c](../12-viejo/) [d](../12-viejo)\r\n"
+                 "[parecido](../120-viejo/CLAUDE.md) [web](https://x.org/12-viejo/a.md) [unidad](C:/tickets/12-viejo/a.md) "
+                 "[ancla](#12-viejo) [propio](notas/12-viejo.md) [vuelta](../13-otro/../12-viejo/a.md)\n")
+        nuevo, cuantos = m().reescribir(texto, tickets / "13-otro", vieja, "12-nuevo")
+        assert cuantos == 5, (cuantos, nuevo)
+        assert nuevo == ("[t](../12-nuevo/CLAUDE.md#objetivo) [n](<../12-nuevo/notas/guía con espacio.md>) [c](../12-nuevo/) [d](../12-nuevo)\r\n"
+                         "[parecido](../120-viejo/CLAUDE.md) [web](https://x.org/12-viejo/a.md) [unidad](C:/tickets/12-viejo/a.md) "
+                         "[ancla](#12-viejo) [propio](notas/12-viejo.md) [vuelta](../13-otro/../12-nuevo/a.md)\n"), nuevo
+        hondo, cuantos = m().reescribir("[T-12](../../12-viejo/CLAUDE.md)\n", tickets / "archivo" / "14-a", vieja, "12-nuevo")
+        assert (hondo, cuantos) == ("[T-12](../../12-nuevo/CLAUDE.md)\n", 1), (hondo, cuantos)
+        assert m().reescribir("sin enlaces [x](../12-viejo-2/a.md)\n", tickets / "13-otro", vieja, "12-nuevo") == (
+            "sin enlaces [x](../12-viejo-2/a.md)\n", 0)
+        propio, cuantos = m().reescribir("[yo](../12-viejo/notas.md) [aqui](notas.md)\n", tickets / "12-nuevo", vieja, "12-nuevo")
+        assert (propio, cuantos) == ("[yo](../12-nuevo/notas.md) [aqui](notas.md)\n", 1), (propio, cuantos)
+        mayusculas, cuantos = m().reescribir("[m](../12-VIEJO/a.md)\n", tickets / "13-otro", vieja, "12-nuevo")
+        if os.name == "nt":
+            assert (mayusculas, cuantos) == ("[m](../12-nuevo/a.md)\n", 1), (mayusculas, cuantos)
+        else:
+            assert (mayusculas, cuantos) == ("[m](../12-VIEJO/a.md)\n", 0), (mayusculas, cuantos)
+
+
+def test_reescribir_no_cuenta_un_enlace_que_ya_nombra_la_carpeta_nueva():
+    with Carpeta() as base:
+        tickets = base / "tickets"
+        texto = "[ya](../12-mi-ticket/a.md) [y](..\\12-mi-ticket)\n"
+        assert m().reescribir(texto, tickets / "13-otro", tickets / "12-Mi-Ticket", "12-mi-ticket") == (texto, 0)
+        assert m().reescribir(texto, tickets / "13-otro", tickets / "12-mi-ticket", "12-mi-ticket") == (texto, 0)
+
+
+def test_reescribir_toma_la_barra_invertida_como_separador_y_conserva_las_que_escribio_el_usuario():
+    with Carpeta() as base:
+        tickets = base / "tickets"
+        texto = ("[a](..\\12-viejo/CLAUDE.md) [b](..\\12-viejo) [c](<..\\12-viejo\\notas\\guía con espacio.md>) "
+                 "[d](..\\12-viejo\\notas\\a.md#x) [e](..\\120-viejo\\a.md) [unc](\\\\servidor\\12-viejo\\a.md)\n")
+        nuevo, cuantos = m().reescribir(texto, tickets / "13-otro", tickets / "12-viejo", "12-nuevo")
+        assert (nuevo, cuantos) == (
+            "[a](..\\12-nuevo/CLAUDE.md) [b](..\\12-nuevo) [c](<..\\12-nuevo\\notas\\guía con espacio.md>) "
+            "[d](..\\12-nuevo\\notas\\a.md#x) [e](..\\120-viejo\\a.md) [unc](\\\\servidor\\12-viejo\\a.md)\n", 4), (nuevo, cuantos)
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")
