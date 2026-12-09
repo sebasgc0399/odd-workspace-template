@@ -62,10 +62,15 @@ def salir():
     (VIVAS / NOMBRE).unlink()
 
 
+NOTAS = []
+
+
 def anotar(texto):
-    MARCAS.mkdir(parents=True, exist_ok=True)
-    with open(MARCAS / "registro.txt", "a", encoding="utf-8") as registro:
-        registro.write(texto + "\\n")
+    carpeta = MARCAS / "registro"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    NOTAS.append(texto)
+    with open(carpeta / ("%%020d-%%s-%%d" %% (time.monotonic_ns(), NOMBRE, len(NOTAS))), "x", encoding="utf-8") as nota:
+        nota.write(texto)
 
 
 ''' % LIMITE
@@ -195,8 +200,12 @@ class Repo:
         return sorted(p.name for p in self.marcas.iterdir() if p.is_file()) if self.marcas.is_dir() else []
 
     def registro(self):
-        ruta = self.marcas / "registro.txt"
-        return ruta.read_text(encoding="utf-8").splitlines() if ruta.is_file() else []
+        carpeta = self.marcas / "registro"
+        return [nota.read_text(encoding="utf-8") for nota in sorted(carpeta.iterdir())] if carpeta.is_dir() else []
+
+    def borrar_registro(self):
+        if (self.marcas / "registro").exists():
+            _borrar(self.marcas / "registro")
 
     def __exit__(self, *_):
         _borrar(self.base)
@@ -453,7 +462,7 @@ def test_con_odd_ws_hilos_2_corren_dos_a_la_vez_y_sin_la_variable_seis():
         with Repo({"s%d.tests.py" % n: barrera for n in range(cuantas)}) as r:
             codigo, salida, errores = r.correr(hilos=hilos)
             assert codigo == 0, (hilos, codigo, salida, errores)
-            assert len(r.marcadas()) == cuantas + 1, (hilos, r.marcadas())
+            assert len(r.marcadas()) == cuantas, (hilos, r.marcadas())
             assert re.search(r"(?m)^suites: %d en verde y 0 en rojo de %d, en .+ con %d a la vez$" % (cuantas, cuantas, cuantas), salida), salida
 
 
@@ -475,16 +484,16 @@ def test_el_cupo_de_la_maquina_lo_comparten_dos_corredores():
         cupo, marcas = compartida / "cupo", compartida / "marcas"
         cuenta = suite("entrar()\nanotar(str(vivas()))\ntime.sleep(1)\nanotar(str(vivas()))\nsalir()\n")
         barrera = suite("entrar()\nesperar(lambda: vivas() >= 3)\nanotar(str(vivas()))\n")
-        for lugares, fuente, alcanza in ((2, cuenta, lambda vistas: max(vistas) <= 2), (6, barrera, lambda vistas: min(vistas) >= 3)):
-            if (marcas / "registro.txt").exists():
-                (marcas / "registro.txt").unlink()
+        for lugares, fuente, notas, alcanza in ((2, cuenta, 12, lambda vistas: max(vistas) <= 2),
+                                                (6, barrera, 6, lambda vistas: min(vistas) >= 3)):
             with Repo({"x%d.tests.py" % n: fuente for n in range(3)}, cupo=cupo, marcas=marcas) as uno, \
                     Repo({"y%d.tests.py" % n: fuente for n in range(3)}, cupo=cupo, marcas=marcas) as otro:
+                uno.borrar_registro()
                 corredores = [repo.lanzar(hilos=3, cupo=lugares) for repo in (uno, otro)]
                 salidas = [corredor.communicate(timeout=ESPERA) for corredor in corredores]
                 assert [c.returncode for c in corredores] == [0, 0], (lugares, salidas)
-                vistas = [int(linea) for linea in uno.registro()]
-                assert len(vistas) >= 6 and alcanza(vistas), (lugares, vistas)
+                vistas = [int(nota) for nota in uno.registro()]
+                assert len(vistas) == notas and alcanza(vistas), (lugares, vistas)
     finally:
         _borrar(compartida)
 
@@ -515,6 +524,14 @@ def test_el_corredor_avisa_si_espera_un_lugar_y_uno_de_adentro_de_una_suite_no_l
         finally:
             if lugar is not None:
                 cupo.soltar(lugar)
+
+
+def test_el_corredor_les_dice_a_sus_suites_que_ya_tienen_lugar_en_el_cupo():
+    with Repo({"a.tests.py": suite("anotar(os.environ.get(%r, 'sin marca'))\n" % DENTRO)}) as r:
+        assert DENTRO not in r.env, "el corredor arranca sin la marca"
+        codigo, salida, errores = r.correr()
+        assert codigo == 0, (codigo, salida, errores)
+        assert r.registro() == ["1"], ("un corredor que una suite lance por dentro no debe pedir otro lugar", r.registro())
 
 
 def _path_sin_node(base):
@@ -553,7 +570,7 @@ def test_la_que_tardo_mas_la_vez_anterior_arranca_primero_y_el_arbol_queda_limpi
         antes = r.git("status", "--porcelain", "--untracked-files=all").stdout
         assert r.correr(hilos=1)[0] == 0
         assert r.registro()[-1] == "lenta.tests.py", "sin historia, la más chica va al final: %r" % r.registro()
-        (r.marcas / "registro.txt").unlink()
+        r.borrar_registro()
         assert r.correr(hilos=1)[0] == 0
         assert r.registro()[0] == "lenta.tests.py", r.registro()
         despues = r.git("status", "--porcelain", "--untracked-files=all").stdout
