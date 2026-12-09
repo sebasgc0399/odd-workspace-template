@@ -191,6 +191,8 @@ Un hook que arranca pero falla por dentro, con un error que no esperaba, no fren
 
 Lo que el hook ya resuelve por su cuenta no se anota: una regla de capa que se cae en el fin del turno o una etapa de la compuerta del writer (esa queda en el estado del writer). Una foto del inicio del turno que falla o se corta sí se anota, una sola vez.
 
+**Lo que no ve:** un fallo del hook del inicio del turno antes de que deje su marca. El fin de ese turno no lo dice ni revisa los archivos de capa que cambiaron (los que pasaron por la herramienta de edición ya los revisó `verificar_capa`); la falla sí queda en el registro, y la muestran la sesión siguiente y el doctor. Queda abierto por el criterio de I111: no salió de uso real, lo que deja pasar no es irreversible y no es barato mientras la falla no diga de qué sesión es (I169).
+
 - **Con la máquina cargada.** Los hooks que deciden en 8 s llevan un timeout de 30 s en los tres CLI. Con la máquina cargada, Python tardó 2,8 s solo en arrancar, y Claude Code cortaba el hook a los 10 s y, por `onFailure: block`, frenaba toda escritura, también fuera de las capas; un hook que el CLI corta no alcanza a anotar su falla. Ahora decide el plazo del hook, a los 8 s, con la regla de cada hook para un plazo vencido.
 
 ## Lo que quedó sin subir

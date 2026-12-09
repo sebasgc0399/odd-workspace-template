@@ -3,4 +3,5 @@
 "$python" tools/barrido.py --autoprueba || exit 1
 "$python" tools/barrido.py --staged || exit 1
 "$python" plugin/scripts/odd_ws/marcadores.py || exit 1
+"$python" tools/filtro_de_guards.py || exit 1
 "$python" tools/suites.py --pre-commit || exit 1

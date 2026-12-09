@@ -15,13 +15,15 @@ Necesitas Python 3.12 o más, porque las suites lo piden, y Node 22.18 o más (e
 
 | Hook | Qué corre |
 |---|---|
-| `.githooks/pre-commit` | La autoprueba del barrido, el barrido de lo stageado, el chequeo de marcadores de conflicto y, después, todas las suites `*.tests.py` y las `*.test.ts` del shim de Pi, en paralelo con `tools/suites.py` (abajo, «El gate de las suites»). En un commit en el que todo lo stageado está bajo `odd/`, las suites no corren; el barrido y los marcadores, sí |
+| `.githooks/pre-commit` | La autoprueba del barrido, el barrido de lo stageado, el chequeo de marcadores de conflicto, el filtro de guards del roadmap (abajo) y, después, todas las suites `*.tests.py` y las `*.test.ts` del shim de Pi, en paralelo con `tools/suites.py` (abajo, «El gate de las suites»). En un commit en el que todo lo stageado está bajo `odd/`, las suites no corren; el barrido, los marcadores y el filtro, sí |
 | `.githooks/commit-msg` | El barrido del mensaje del commit |
 | `.githooks/pre-push` | El barrido de todo lo que se empuja (contenido, rutas y mensajes) y después el chequeo de la entrega (`tools/entrega.py`): la etiqueta de la versión, sus notas en `CHANGELOG.md`, que el README y la página digan esa versión y los mismos requisitos, y que la tabla de huellas de las plantillas esté al día |
 
 Los tres corren Python con el primero que arranca de `python3`, `python` y `py` (`.githooks/python.sh`); si no arranca ninguno, frenan con el motivo.
 
 El chequeo de marcadores (`plugin/scripts/odd_ws/marcadores.py`) frena el commit si un mismo archivo agrega una línea de apertura (`<<<<<<<`) y una de cierre (`>>>>>>>`) de un conflicto, y nombra cada archivo y línea. Un `=======` suelto pasa, porque es un subrayado de Markdown, y los errores de espacios nunca frenan. Si un archivo trae esas líneas a propósito, sácalo del chequeo en `.gitattributes` con un tamaño de marcador que no use (`<ruta> conflict-marker-size=32`). Si git falla, avisa y deja pasar el commit. `git rebase --continue` no corre el pre-commit, así que al resolver un conflicto en un rebase, corre `git commit` antes de seguir: así el chequeo pasa por lo que resolviste. El detalle, con el caso del merge, está en `Doc/diseno.md` (§8).
+
+El filtro de guards (`tools/filtro_de_guards.py`) frena el commit si una fila abierta de «Ideas» del `odd/roadmap.md` stageado propone algo de un guard y no nombra su criterio de I111 («uso real», «barato» o «irreversible») ni por qué queda abierta («queda abierta: …»), y nombra esas filas. También frena si no puede leer el roadmap o si una fila de «Ideas» no tiene sus 6 columnas (un `|` sin escapar la parte). El criterio está en `Doc/diseno.md`, en «Qué hueco se cierra».
 
 ### El gate de las suites
 
@@ -108,7 +110,7 @@ La sección `## <versión>` es lo que lee la comunidad en el release, así que v
 | `plugin/shim/` | El shim de Pi en TypeScript (`pi.ts` y `nucleo.ts`), que lleva los eventos de Pi a los hooks de Python, con sus `*.test.ts` |
 | `plugin/scripts/` | Los scripts de las skills y los hooks, cada uno con su `*.tests.py`. `odd_ws/` es la biblioteca que importan los hooks y las reglas de la instancia |
 | `plugin/plantillas/` | Lo que el bootstrap copia a la instancia: `CLAUDE.md` (o `CLAUDE.controles.md` con el perfil `controles`), `ticket.md`, `capa.md`, `criterios.md`, `revisor.md`, `revisor-diseno.md`, `writer.md`, `reglas/`, `pre-commit` y `bootstrap.ejemplo.json`, más `huellas.json`, la tabla de huellas que genera `tools/huellas.py` |
-| `tools/` | `barrido.py` (el barrido de confidencialidad), `entrega.py` (el chequeo de la entrega), `notas.py` (saca del CHANGELOG las notas de una versión), `huellas.py` (escribe `plugin/plantillas/huellas.json`, la huella de cada plantilla copiada en cada versión) y `suites.py` (corre las suites del pre-commit en paralelo, con el cupo de la máquina). Son del repo, no viajan con el plugin |
+| `tools/` | `barrido.py` (el barrido de confidencialidad), `entrega.py` (el chequeo de la entrega), `notas.py` (saca del CHANGELOG las notas de una versión), `huellas.py` (escribe `plugin/plantillas/huellas.json`, la huella de cada plantilla copiada en cada versión), `filtro_de_guards.py` (frena una fila de guard del roadmap sin su criterio de I111) y `suites.py` (corre las suites del pre-commit en paralelo, con el cupo de la máquina). Son del repo, no viajan con el plugin |
 | `.githooks/` | Los hooks de git del repo |
 | `.github/workflows/release.yml` | Publica el release de cada etiqueta `odd-ws--v*` |
 | `CHANGELOG.md` | Las notas de cada versión, una sección `## <versión>` por entrega |

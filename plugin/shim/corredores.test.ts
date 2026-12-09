@@ -114,6 +114,7 @@ function repo(base: string, suites: Suite[]): string {
   copyFileSync(SONDA, join(raiz, ".githooks", "python.sh"));
   copyFileSync(CORREDOR, join(raiz, "tools", "suites.py"));
   writeFileSync(join(raiz, "tools", "barrido.py"), "import sys\nsys.exit(0)\n");
+  writeFileSync(join(raiz, "tools", "filtro_de_guards.py"), "import sys\nsys.exit(0)\n");
   mkdirSync(join(raiz, "plugin", "scripts", "odd_ws"), { recursive: true });
   writeFileSync(join(raiz, "plugin", "scripts", "odd_ws", "marcadores.py"), "import sys\nsys.exit(0)\n");
   for (const suite of suites) {
