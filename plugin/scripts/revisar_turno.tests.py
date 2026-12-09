@@ -709,7 +709,8 @@ def test_el_plazo_agotado_no_deja_una_foto_a_medias_y_la_revision_lo_respeta():
         repo, inst = escenario(base)
         escribir(repo, "db/a.sql", "uno\ndos\nsucio\n")
         assert inicio(inst, plazo=1e-9) == Permitir()
-        assert not turnos(inst).exists() or os.listdir(turnos(inst)) == [], "sin tiempo no se escribe una foto incompleta"
+        restos = [n for n in os.listdir(turnos(inst)) if n.endswith(".tmp")] if turnos(inst).exists() else []
+        assert not foto(inst).exists() and not restos, "sin tiempo no se escribe una foto incompleta"
     with temporal() as base:
         repo, inst = escenario(base, modulo=STUB_LENTO)
         antes = time.monotonic()
@@ -892,6 +893,265 @@ def test_una_falla_que_se_traga_correr_queda_anotada_sin_el_payload():
         assert b"mensaje-secreto" not in crudo, crudo
         [anotada] = map(json.loads, crudo.splitlines())
         assert [anotada[k] for k in ("hook", "evento", "tipo", "mensaje")] == ["revisar_turno", "Stop", "RuntimeError", "se rompió"]
+
+
+PLANTILLA = (AQUI.parent / "plantillas" / "reglas" / "verificar.py").read_text(encoding="utf-8")
+
+
+@contextlib.contextmanager
+def gits_contados():
+    cierre = R._cierre()
+    original = cierre._git
+    carpetas = []
+
+    def contar(cwd, *args, **kwargs):
+        carpetas.append(canonica(cwd))
+        return original(cwd, *args, **kwargs)
+
+    cierre._git = contar
+    try:
+        yield carpetas
+    finally:
+        cierre._git = original
+
+
+def escenario_de_dos(base):
+    app, web = Path(base) / "equipo" / "app", Path(base) / "equipo" / "web"
+    for repo, rel in ((app, "db/a.sql"), (web, "src/a.js")):
+        repo.mkdir(parents=True)
+        git(repo, "init", "-q")
+        escribir(repo, rel, "uno\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "base")
+    inst = Path(base) / "inst"
+    config = {"schema_version": 1, "repos": {"app": {}, "web": {}},
+              "layers": {"sql": {"extensions": [".sql"], "repos": ["app"]}, "js": {"extensions": [".js"], "repos": ["web"]}}}
+    escribir(inst, "workspace.config.json", json.dumps(config))
+    escribir(inst, "workspace.local.json", json.dumps({"repos": {"app": {"path": str(app)}, "web": {"path": str(web)}}}))
+    escribir(inst, ".gitignore", "workspace.local.json\n.claude/estado/\n")
+    escribir(inst, convencion.chequeo("sql"), STUB)
+    escribir(inst, convencion.chequeo("js"), PLANTILLA)
+    calibrar(inst, "sql")
+    git(inst, "init", "-q")
+    git(inst, "add", "-A")
+    git(inst, "commit", "-q", "-m", "instancia")
+    return app, web, inst
+
+
+def test_sin_reglas_ni_paquetes_el_turno_vuelve_sin_mirar_los_repos():
+    with temporal() as base:
+        repo, inst = escenario(base, modulo=PLANTILLA)
+        a = escribir(repo, "db/a.sql", "uno\ndos\nsucio\n")
+        escribir(inst, "taller/t.sql", "taller\n")
+        empezar, terminar, _ = _turno_por_host("claude-code", inst)
+        with gits_contados() as carpetas:
+            assert inicio(inst) == Permitir()
+            assert not turnos(inst).exists(), "sin reglas no hay foto"
+            agregar(a, "x MALO BLOQ\n")
+            assert fin(inst) == Permitir()
+            assert R.correr(empezar, raiz=str(inst), plazo=60) == SILENCIO
+            assert R.correr(terminar, raiz=str(inst), plazo=60) == SILENCIO
+        assert carpetas == [], "sin reglas ni paquetes no corre ningún git: %r" % carpetas
+        assert not turnos(inst).exists()
+
+
+def test_con_reglas_en_una_sola_capa_el_turno_mira_solo_los_repos_de_esa_capa():
+    with temporal() as base:
+        app, web, inst = escenario_de_dos(base)
+        js = escribir(web, "src/a.js", "uno\nsucio\n")
+        with gits_contados() as carpetas:
+            assert inicio(inst) == Permitir()
+        assert carpetas and set(carpetas) == {canonica(app)}, carpetas
+        assert fotografiados(inst) == [], fotografiados(inst)
+        a = app / "db" / "a.sql"
+        agregar(a, "x MALO BLOQ\n")
+        agregar(js, "x MALO BLOQ\n")
+        with gits_contados() as carpetas:
+            texto = motivo(fin(inst))
+        assert carpetas and set(carpetas) == {canonica(app)}, carpetas
+        assert nombra(texto, a) and not nombra(texto, js), texto
+
+
+def test_sin_reglas_al_terminar_borra_la_foto_del_inicio_sin_mirar_los_repos():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        assert inicio(inst) == Permitir() and foto(inst).is_dir()
+        escribir(inst, convencion.chequeo("sql"), PLANTILLA)
+        agregar(repo / "db" / "a.sql", "x MALO BLOQ\n")
+        with gits_contados() as carpetas:
+            assert fin(inst) == Permitir()
+        assert carpetas == [], carpetas
+        assert not foto(inst).exists(), "la foto del inicio se borra igual"
+
+
+def test_sin_reglas_una_foto_vieja_de_otra_sesion_se_poda_igual():
+    with temporal() as base:
+        _repo, inst = escenario(base, modulo=PLANTILLA)
+        viejo, reciente = turnos(inst) / "vieja", turnos(inst) / "reciente"
+        for carpeta in (viejo, reciente):
+            carpeta.mkdir(parents=True)
+        hace = time.time() - 8 * 86400
+        os.utime(viejo, (hace, hace))
+        assert inicio(inst) == Permitir()
+        assert sorted(os.listdir(turnos(inst))) == ["reciente"], os.listdir(turnos(inst))
+
+
+def test_un_modulo_sin_REGLAS_que_no_carga_o_una_capa_con_paquetes_cuentan_como_reglas():
+    for modulo in (STUB_EXPLOTA, "REGLAS = (\n", "import sys\nsys.exit(3)\n", "REGLAS = None\n"):
+        with temporal() as base:
+            repo, inst = escenario(base, modulo=modulo)
+            escribir(repo, "db/a.sql", "uno\ndos\nsucio\n")
+            assert inicio(inst) == Permitir()
+            assert fotografiados(inst) == [canonica(repo / "db" / "a.sql")], modulo
+    with temporal() as base:
+        repo, inst = escenario(base, modulo=PLANTILLA)
+        escribir(repo, "db/a.sql", "uno\ndos\nsucio\n")
+        verificar = R._verificar_capa()
+        original = verificar._paquetes_de
+        verificar._paquetes_de = lambda config, capa: ["un-paquete"]
+        try:
+            assert inicio(inst) == Permitir()
+        finally:
+            verificar._paquetes_de = original
+        assert fotografiados(inst) == [canonica(repo / "db" / "a.sql")]
+
+
+def test_una_capa_que_gana_reglas_durante_el_turno_se_revisa_desde_el_turno_siguiente():
+    with temporal() as base:
+        _app, web, inst = escenario_de_dos(base)
+        js = escribir(web, "src/a.js", "uno\nviejo MALO BLOQ\n")
+        assert inicio(inst) == Permitir()
+        escribir(inst, convencion.chequeo("js"), STUB)
+        calibrar(inst, "js")
+        assert fin(inst) == Permitir(), "la línea de antes del turno no frena: el inicio no miró ese repo"
+        assert inicio(inst) == Permitir()
+        agregar(js, "nuevo MALO BLOQ\n")
+        texto = motivo(fin(inst))
+        assert nombra(texto, js) and "línea 3" in texto and "línea 2" not in texto, texto
+
+
+def test_una_foto_sin_raices_de_la_version_anterior_se_revisa_como_antes():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        assert inicio(inst) == Permitir()
+        datos = manifiesto(inst)
+        datos.pop("raices", None)
+        (foto(inst) / "manifiesto.json").write_text(json.dumps(datos), encoding="utf-8")
+        a = repo / "db" / "a.sql"
+        agregar(a, "x MALO BLOQ\n")
+        texto = motivo(fin(inst))
+        assert nombra(texto, a) and "línea 3" in texto, texto
+
+
+SIN_FOTO = ("revisar-turno: este turno no tiene la foto de su inicio (el hook del inicio no la terminó), así que sus cambios en "
+            "archivos de capa quedaron sin revisar; el detalle sale en /odd-ws:doctor, en el ítem hooks-fallas. Díselo al usuario en "
+            "una línea y termina el turno.")
+
+
+def fallas_anotadas(inst):
+    ruta = Path(inst, *convencion.FALLAS_DE_HOOKS.split("/"))
+    return [json.loads(linea) for linea in ruta.read_bytes().splitlines()] if ruta.exists() else []
+
+
+def test_una_foto_del_inicio_que_falla_queda_anotada_y_el_fin_del_turno_lo_dice_en_una_linea():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        escribir(repo, "db/a.sql", "uno\ndos\nsucio\n")
+        empezar, terminar, continuacion = _turno_por_host("claude-code", inst)
+        assert R.correr(empezar, raiz=str(inst), plazo=1e-9) == SILENCIO
+        [anotada] = fallas_anotadas(inst)
+        assert [anotada[k] for k in ("hook", "evento", "tipo")] == ["revisar_turno", "InicioTurno", "TimeoutExpired"], anotada
+        agregar(repo / "db" / "b.sql", "x MALO BLOQ\n")
+        assert _motivo_de_la_salida("claude-code", R.correr(terminar, raiz=str(inst), plazo=60)) == SIN_FOTO
+        assert len(fallas_anotadas(inst)) == 1, "la falla ya anotada no se repite al cerrar el turno"
+        assert R.correr(continuacion, raiz=str(inst), plazo=60) == SILENCIO
+        assert fin(inst) == Permitir(), "lo dice una sola vez"
+
+
+def test_una_foto_del_inicio_cortada_a_la_mitad_queda_anotada_al_cerrar_el_turno():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        escribir(repo, "db/a.sql", "uno\ndos\nsucio\n")
+        cierre = R._cierre()
+        original = cierre._git
+
+        def cortado(*_args, **_kwargs):
+            raise KeyboardInterrupt()
+
+        cierre._git = cortado
+        try:
+            inicio(inst)
+            raise AssertionError("el corte tenía que salir del hook, como cuando el host lo mata")
+        except KeyboardInterrupt:
+            pass
+        finally:
+            cierre._git = original
+        assert fallas_anotadas(inst) == [] and not foto(inst).exists()
+        assert motivo(fin(inst)) == SIN_FOTO
+        [anotada] = fallas_anotadas(inst)
+        assert [anotada[k] for k in ("hook", "evento", "tipo")] == ["revisar_turno", "InicioTurno", "RuntimeError"], anotada
+        assert "la foto del inicio del turno no terminó" in anotada["mensaje"], anotada
+        assert fin(inst) == Permitir()
+
+
+def test_un_turno_que_empieza_sin_reglas_o_sin_inicio_cierra_callado():
+    with temporal() as base:
+        repo, inst = escenario(base, modulo=PLANTILLA)
+        assert inicio(inst, plazo=1e-9) == Permitir()
+        agregar(repo / "db" / "a.sql", "x MALO BLOQ\n")
+        assert fin(inst) == Permitir() and fallas_anotadas(inst) == [], "sin nada que revisar no hay foto que faltar"
+    with temporal() as base:
+        repo, inst = escenario(base)
+        assert inicio(inst) == Permitir() and foto(inst).exists()
+        assert not [n for n in os.listdir(turnos(inst)) if n.endswith(".inicio")], "una foto que termina no deja su marca"
+        assert fin(inst) == Permitir()
+        agregar(repo / "db" / "a.sql", "x MALO BLOQ\n")
+        assert fin(inst) == Permitir() and fallas_anotadas(inst) == [], "un cierre sin su inicio, como al volver de una tarea de fondo"
+
+
+def test_decidir_anota_el_error_que_se_traga():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        assert inicio(inst) == Permitir()
+        (foto(inst) / "manifiesto.json").write_text("{roto", encoding="utf-8")
+        assert fin(inst) == Permitir()
+        [anotada] = fallas_anotadas(inst)
+        assert [anotada[k] for k in ("hook", "evento", "tipo")] == ["revisar_turno", "FinTurno", "JSONDecodeError"], anotada
+        original = R.config_loader.estado
+        try:
+            R.config_loader.estado = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
+            assert inicio(inst) == Permitir()
+        finally:
+            R.config_loader.estado = original
+        assert [(f["evento"], f["tipo"], f["mensaje"]) for f in fallas_anotadas(inst)][1:] == [("InicioTurno", "RuntimeError", "boom")]
+
+
+def test_una_marca_cortada_en_un_fin_continuado_deja_pasar_y_queda_anotada():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        (turnos(inst) / "s1.inicio").mkdir(parents=True)
+        assert fin(inst, continuado=True) == Permitir()
+        [anotada] = fallas_anotadas(inst)
+        assert [anotada[k] for k in ("evento", "tipo")] == ["InicioTurno", "RuntimeError"], anotada
+        assert "la foto del inicio del turno no terminó" in anotada["mensaje"], anotada
+        assert not (turnos(inst) / "s1.inicio").exists() and fin(inst) == Permitir()
+
+
+def test_un_OSError_al_sacar_la_foto_queda_anotado_una_vez_y_el_turno_siguiente_es_normal():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        escribir(repo, "db/a.sql", "uno\ndos\nsucio\n")
+        original = R._sacar_foto
+        R._sacar_foto = lambda *a, **k: (_ for _ in ()).throw(OSError("disco lleno"))
+        try:
+            assert inicio(inst) == Permitir()
+        finally:
+            R._sacar_foto = original
+        [anotada] = fallas_anotadas(inst)
+        assert [anotada[k] for k in ("evento", "tipo", "mensaje")] == ["InicioTurno", "OSError", "disco lleno"], anotada
+        assert motivo(fin(inst)) == SIN_FOTO and len(fallas_anotadas(inst)) == 1
+        assert inicio(inst, turno="t2") == Permitir() and foto(inst).exists()
+        assert fin(inst) == Permitir() and len(fallas_anotadas(inst)) == 1 and not foto(inst).exists()
 
 
 def main():

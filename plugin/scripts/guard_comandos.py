@@ -25,7 +25,7 @@ DOBLES = re.compile(r'"[^"]*"')
 SIMPLES = re.compile(r"'[^']*'")
 GIT = re.compile(r"(?i)\bgit\b")
 PUSH = re.compile(r"(?i)\bpush\b")
-FORCE_CORTO = re.compile(r"(?i)(^|\s)-f(\s|$)")
+FORCE_CORTO = re.compile(r"(^|\s)-f(\s|$)")
 PARCHE_DE_CODEX = re.compile(r"(?i)(^|\s)--codex-run-as-apply-patch(?=[\s;&|)}<>]|$)")
 GLOBALES_CON_VALOR = r"-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source"
 PUSHES = re.compile(r"(?i)\bgit(?:\.exe)?(?:\s+(?:(?:%s)\s+\S+|(?!(?:%s)(?!\S))-[\w-]+(?:=\S+)?))*\s+push\b([^;&|)}\r\n]*)"
@@ -256,6 +256,38 @@ RUTA_DEL_ADD_ILEGIBLE = "git add de una ruta que no se puede leer o que está fu
 TRAS_UNA_SUSTITUCION = "lo que sigue a una sustitución anidada, que puede no dar ninguna palabra o dar varias"
 SUSTITUCION_SIN_COMILLAS = "una sustitución sin comillas, que puede no dar ninguna palabra o dar varias"
 INCLUYE_SIN_RUTAS = "-i sin rutas"
+TEMPORALES = ("TMPDIR", "TMP", "TEMP")
+RUTA_TEMPORAL_SH = re.compile(r"^\$(?:\{(\w+)\}|(\w+))(/[^$`]*)?$")
+RUTA_TEMPORAL_PS = re.compile(r"(?i)^\$(?:\{env:(\w+)\}|env:(\w+))(/[^$`]*)?$")
+LECTURA_TEMPORAL = re.compile(r"\$(?:\{(?:TMPDIR|TMP|TEMP)\}|(?:TMPDIR|TMP|TEMP)(?!\w))")
+CAMBIA_UNA_VARIABLE = re.compile(r"(?<![\w./-])(?:source|\.|eval|trap|command|builtin|enable|export|declare|typeset|local|readonly|"
+                                 r"read|printf|mapfile|readarray|getopts|let|unset|alias|wait|coproc)(?![\w./-])")
+MKTEMP = re.compile(r"\s*([a-z][a-z0-9_]*)=(\"?)\$\(\s*mktemp((?:[ \t]+(?:-[dqtu]+|--(?:directory|quiet|dry-run)))*)[ \t]*\)\2"
+                    r"[ \t]*(?:;|&&|\|\||\r?\n)")
+CARPETA_DE_MKTEMP = "/tmp.XXXXXXXXXX"
+ENLAZA = re.compile(r"(?<![\w./-])(?:ln|link|mklink|fsutil|subst|junction|mount|bindfs)(?![\w./-])|(?<![\w-])--(?:link|symbolic-link|link-dest)\b"
+                    r"|(?<![\w./-])cp(?![\w./-])[^;&|\r\n]*?\s-[a-zA-Z]*[ls]")
+CAMBIA_EN_ZSH = re.compile(r"(?<![\w./-])(?:emulate|fc|autoload|zmodload|print|vared|zparseopts|zstyle|sysread|strftime|zstat|getln|"
+                           r"integer|float)(?![\w./-])")
+FRASE_O_ESCAPE = re.compile(r"\\.|\$'(?:[^'\\]|\\.)*'|'[^']*'|\"(?:[^\"\\]|\\.)*\"", re.S)
+ESPECIALES_DE_ZSH = ("argv", "status", "pipestatus", "match", "mbegin", "mend", "reply", "psvar", "path", "fpath", "cdpath", "manpath",
+                     "module_path", "mailpath", "fignore", "histchars", "prompt", "watch", "signals", "zsh_eval_context",
+                     "zsh_scheduled_events", "options", "commands", "functions", "functions_source", "builtins", "reswords", "patchars",
+                     "aliases", "galiases", "saliases", "parameters", "modules", "dirstack", "history", "historywords", "jobdirs",
+                     "jobtexts", "jobstates", "nameddirs", "userdirs", "usergroups", "funcstack", "functrace", "funcfiletrace",
+                     "funcsourcetrace", "widgets", "keymaps", "errnos", "sysparams", "termcap", "terminfo", "mapfile", "epochtime",
+                     "langinfo", "zle_highlight")
+CORTE_DE_COMANDO = re.compile(r"&&|\|\||[;&|(){}]")
+INCIERTO_EN_EL_COMANDO = re.compile(r"[`$'\"\\#<]")
+PREFIJO_INCIERTO = re.compile(r"[`$'\"\\#]|<<|\(\(")
+GIT_DEL_MENSAJE = re.compile(r"(?i)(?:\S*/)?git(?:\.exe)?")
+GLOBALES_DEL_MENSAJE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source")
+DELIMITADOR_DEL_MENSAJE = re.compile(r"<<-?\s*(?:(['\"])\w+\1|\w+)")
+MENSAJE_POR_STDIN =re.compile(r"-[A-Za-z]*F-|--file=-")
+OPCION_DE_MENSAJE = re.compile(r"-[A-Za-z]*F|--file")
+RELEE_EL_MENSAJE = re.compile(r"(?i)`|[$<>]\(|(?<![\w.-])(?:bash|sh|zsh|dash|ksh|fish|pwsh|powershell|cmd|eval|iex|invoke-expression|wsl|"
+                              r"start-process|source|exec|xargs|env|python[\d.]*|py|node|perl|ruby)(?:\.exe)?(?![\w.-])"
+                              r"|(?:^|[;&|(\r\n])\s*\.\s")
 PasoDeGit = namedtuple("PasoDeGit", "carpeta propias malas sub args ilegible incierto")
 CommitLeido = namedtuple("CommitLeido", "todo incluye solo amend rutas")
 AddLeido = namedtuple("AddLeido", "todo rastreado rutas")
@@ -817,6 +849,40 @@ def _sin_cuerpos_de_texto(texto, lee=LEE_EL_HEREDOC, tubo=TUBO_A_SHELL):
     return "".join(salida)
 
 
+def _consume_un_mensaje(antes, despues):
+    simple = CORTE_DE_COMANDO.split(antes)[-1] + " " + CORTE_DE_COMANDO.split(despues)[0]
+    if INCIERTO_EN_EL_COMANDO.search(simple + despues):
+        return False
+    av = [t for t in simple.split() if not REDIRIGE.match(t)]
+    k = 0
+    while k < len(av) and ASIGNACION.match(av[k]):
+        k += 1
+    if k >= len(av) or not GIT_DEL_MENSAJE.fullmatch(av[k]):
+        return False
+    k += 1
+    while k < len(av) and av[k].startswith("-"):
+        k += 2 if av[k] in GLOBALES_DEL_MENSAJE else 1
+    if k >= len(av) or av[k] not in ("commit", "tag"):
+        return False
+    resto = av[k + 1:]
+    return any(MENSAJE_POR_STDIN.fullmatch(t) or OPCION_DE_MENSAJE.fullmatch(t) and resto[i + 1:i + 2] == ["-"]
+               for i, t in enumerate(resto))
+
+
+def _sin_mensajes_de_git(texto):
+    m = HEREDOC_LINEA.search(texto)
+    if m is None or PREFIJO_INCIERTO.search(texto, 0, m.start()):
+        return texto
+    cierre = re.compile(r"(?m)^[ \t]*" + re.escape(m.group(1))).search(texto, m.end())
+    if cierre is None or not _consume_un_mensaje(texto[texto.rfind("\n", 0, m.start()) + 1:m.start()], m.group(2)):
+        return texto
+    delimitador = DELIMITADOR_DEL_MENSAJE.fullmatch(texto, m.start(), m.start(2))
+    if delimitador is None or delimitador.group(1) is None and re.search(r"[$`\\]", texto[m.end():cierre.start()]):
+        return texto
+    sin_mensaje =texto[:m.start()] + " " + m.group(2) + texto[cierre.end():]
+    return texto if RELEE_EL_MENSAJE.search(sin_mensaje) else sin_mensaje
+
+
 def _reglas_de_git(texto):
     scan = SIMPLES.sub(" ", DOBLES.sub(" ", texto))
     if GIT.search(scan) and PUSH.search(scan) and (FORCE_CORTO.search(scan) or any(map(_opcion_forzada, ESPACIOS.split(scan)))):
@@ -833,7 +899,7 @@ def _reglas_de_git(texto):
 
 def _capa_1(base, entorno, powershell=False, profundidad=0):
     _vigente()
-    motivo = _reglas_de_git(base)
+    motivo = _reglas_de_git(base if powershell or "<<" not in base else _sin_mensajes_de_git(base))
     if motivo:
         return motivo
     codigo = _sin_cuerpos_de_texto(base) if "<<" in base else base
@@ -1682,7 +1748,126 @@ def _sin_lectura_de_un_subagente(evento, host, comando, porque):
     return Permitir() if que is None else _preguntar(_motivo_de_red(que, evento.agente), comando)
 
 
-def _escritura_de_capa(evento, comando, cwd, protegidos):
+def _dolares_activos(texto):
+    if "`" in texto or "<<" in texto:
+        return None
+    activos, estado, i = {}, None, 0
+    while i < len(texto):
+        c, sig = texto[i], texto[i + 1:i + 2]
+        if estado in ("'", "$'"):
+            if estado == "$'" and c == "\\":
+                i += 1
+            elif c == "'":
+                estado = None
+            i += 1
+            continue
+        if c == "\\":
+            i += 2
+            continue
+        if estado == '"':
+            if c == '"':
+                estado = None
+            elif c == "$":
+                activos[i] = estado
+            i += 1
+            continue
+        if c == "#" and (i == 0 or texto[i - 1] in " \t\r\n;&|(){}<"):
+            return None
+        if c in "'\"":
+            estado = c
+        elif c == "$" and sig == "'":
+            estado, i = "$'", i + 1
+        elif c == "$":
+            activos[i] = None
+        i += 1
+    return None if estado else activos
+
+
+def _sin_comillas(texto):
+    return re.sub(r"[\"'\\]", "", texto)
+
+
+def _solo_se_lee(texto, activos, nombre, desde=0):
+    palabra = re.compile(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % nombre)
+    lecturas = 0
+    for m in palabra.finditer(texto, desde):
+        inicio, fin = m.span()
+        llaves = texto[max(0, inicio - 2):inicio] == "${" and texto[fin:fin + 1] == "}"
+        dolar, tras = (inicio - 2, fin + 1) if llaves else (inicio - 1, fin)
+        if dolar not in activos or activos[dolar] is None and texto[tras:tras + 1] == "\\":
+            return False
+        lecturas += 1
+    return len(palabra.findall(_sin_comillas(texto[desde:]))) == lecturas
+
+
+def _nada_la_cambia(texto, nombre):
+    activos = _dolares_activos(texto)
+    if activos is None or not all(LECTURA_TEMPORAL.match(texto, i) for i in activos):
+        return False
+    if CAMBIA_UNA_VARIABLE.search(_sin_comillas(texto)) or ENLAZA.search(_sin_comillas(texto)):
+        return False
+    return _solo_se_lee(texto, activos, nombre)
+
+
+def _frase_literal(m):
+    frase = m.group(0)
+    if frase[0] in "'\"" and re.search(r"\s", frase) and not re.search(r"[$`]", frase) and not frase[1:].startswith("-"):
+        return "_"
+    return frase
+
+
+def _de_mktemp(texto, nombre):
+    m = MKTEMP.match(texto)
+    if m is None or m.group(1) != nombre or nombre in ESPECIALES_DE_ZSH or nombre.startswith("dis_"):
+        return False
+    activos = _dolares_activos(texto)
+    if activos is None:
+        return False
+    nombres = (nombre,) + TEMPORALES
+    lectura = re.compile(r"\$(?:\{(?:%s)\}|(?:%s)(?!\w))" % ("|".join(nombres), "|".join(nombres)))
+    if not all(lectura.match(texto, i) for i in activos if i >= m.end()):
+        return False
+    resto = _sin_comillas(FRASE_O_ESCAPE.sub(_frase_literal, texto[m.end():]))
+    if CAMBIA_EN_ZSH.search(resto) or ENLAZA.search(resto):
+        return False
+    for cambia in CAMBIA_UNA_VARIABLE.finditer(resto):
+        if cambia.group(0) != "printf" or resto[cambia.end():].lstrip().startswith("-"):
+            return False
+    return all(_solo_se_lee(texto, activos, otro, m.end()) for otro in nombres)
+
+
+def _temporal_del_shell(nombre, entorno, host, powershell):
+    if rutas.PLATAFORMA == "win32":
+        entorno = {clave.upper(): valor for clave, valor in entorno.items()}
+    valor = entorno.get(nombre)
+    if (not valor and nombre == "TMPDIR" and not powershell and host == "claude-code" and rutas.PLATAFORMA == "win32"
+            and not entorno.get("CLAUDE_CODE_TMPDIR")):
+        valor = entorno.get("TEMP")
+    return valor if isinstance(valor, str) and valor.strip() else None
+
+
+def _ruta_temporal(ruta, comando, entorno, host, dialecto):
+    if dialecto not in (POSIX, POWERSHELL):
+        return None, False
+    powershell = dialecto == POWERSHELL
+    m = (RUTA_TEMPORAL_PS if powershell else RUTA_TEMPORAL_SH).match(ruta)
+    if m is None:
+        return None, False
+    nombre = m.group(1) or m.group(2)
+    nombre = nombre.upper() if powershell and rutas.PLATAFORMA == "win32" else nombre
+    resto = m.group(3) or ""
+    de_mktemp = not powershell and nombre not in TEMPORALES and ".." not in resto.split("/") and _de_mktemp(comando, nombre)
+    variable = "TMPDIR" if de_mktemp else nombre
+    valor = _temporal_del_shell(variable, entorno, host, powershell) if variable in TEMPORALES else None
+    base = rutas.normalizar(valor).rstrip("/") if valor else ""
+    if not (UNIDAD.match(base + "/") if rutas.PLATAFORMA == "win32" else base.startswith("/")):
+        return None, False
+    if de_mktemp:
+        return base + CARPETA_DE_MKTEMP + resto, True
+    return base + resto, not powershell and _nada_la_cambia(comando, nombre)
+
+
+def _escritura_de_capa(evento, comando, cwd, protegidos, entorno, host):
     if protegidos.config is None or convencion.es_writer(evento.agente):
         return None
     import writer_guard
@@ -1690,7 +1875,10 @@ def _escritura_de_capa(evento, comando, cwd, protegidos):
     writer_guard._LIMITE = _LIMITE
     try:
         for ruta in writer_guard.escrituras(comando, cwd or os.getcwd(), evento.dialecto):
-            clase = config_loader.clasificar(ruta, protegidos.config)
+            temporal, fiable = _ruta_temporal(ruta, comando, entorno, host, evento.dialecto)
+            clase = config_loader.clasificar(temporal, protegidos.config) if temporal else None
+            if not clase and not fiable:
+                clase = config_loader.clasificar(ruta, protegidos.config)
             if clase:
                 return ruta, clase[0]
     except writer_guard._SinTiempo:
@@ -2279,7 +2467,7 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
         resultado, motivo = analizar(comando, cwd, entorno, protegidos, evento.dialecto)
         if resultado == "block":
             return Bloquear(_mensaje(motivo, comando))
-        capa = _escritura_de_capa(evento, comando, cwd, protegidos)
+        capa = _escritura_de_capa(evento, comando, cwd, protegidos, entorno, host)
         if capa:
             return Bloquear(_mensaje_de_capa(*capa, comando))
         try:

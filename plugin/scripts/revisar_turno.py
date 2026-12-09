@@ -14,8 +14,8 @@ from odd_ws import capas as convencion
 from odd_ws import fallas
 from odd_ws import hosts
 from odd_ws.capacidades import FIN_TURNO
-from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, clave_foto, correr_hook, host_de, id_valido, plazo_de,
-                          raiz_de_instancia)
+from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, cargar_por_ruta, clave_foto, correr_hook, host_de, id_valido,
+                          plazo_de, raiz_de_instancia)
 from odd_ws.eventos import FinTurno, InicioTurno, Permitir, Seguir
 
 EMITE = {FIN_TURNO: (Seguir,)}
@@ -29,6 +29,12 @@ COMMIT_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 NO_ES_TUYO = "si este cambio no es tuyo, avísale al usuario y no lo toques"
 EDICION = "{{host:edicion}}"
 EDICION_POR_DEFECTO = "la herramienta de edición"
+INICIO_EN_CURSO = ".inicio"
+YA_ANOTADA = "anotada"
+SIN_FOTO = ("revisar-turno: este turno no tiene la foto de su inicio (el hook del inicio no la terminó), así que sus cambios en "
+            "archivos de capa quedaron sin revisar; el detalle sale en /odd-ws:doctor, en el ítem hooks-fallas. Díselo al usuario en "
+            "una línea y termina el turno.")
+CORTADA = "la foto del inicio del turno no terminó: el hook se cortó antes de completarla"
 
 _CIERRE = []
 
@@ -46,6 +52,18 @@ def _verificar_capa():
 
 def carpeta_del_turno(raiz, sesion):
     return os.path.join(raiz, TURNOS, sesion)
+
+
+def _en_curso(raiz, sesion):
+    return carpeta_del_turno(raiz, sesion) + INICIO_EN_CURSO
+
+
+def _marcar_anotada(marca):
+    try:
+        with open(os.path.join(marca, YA_ANOTADA), "wb"):
+            pass
+    except OSError:
+        pass
 
 
 def _arriba(carpeta, limite):
@@ -104,16 +122,40 @@ def _commiteados(carpeta, arriba, viejo, nuevo, limite):
     return [ruta for ruta in (_absoluta(arriba, relativa) for relativa in r.stdout.split(b"\0") if relativa) if ruta is not None]
 
 
+def _arboles(repo):
+    return [repo["path"], *repo.get("worktrees", [])]
+
+
+def _con_reglas(config, capa):
+    if _verificar_capa()._paquetes_de(config, capa):
+        return True
+    archivo = os.path.join(config["raiz"], convencion.chequeo(capa))
+    if not os.path.isfile(archivo):
+        return False
+    try:
+        reglas = getattr(cargar_por_ruta(archivo, "revisar_turno_modulo_%s" % capa), "REGLAS", None)
+    except (Exception, SystemExit):
+        return True
+    return not isinstance(reglas, (tuple, list)) or bool(reglas)
+
+
+def _se_tocan(una, otra):
+    return config_loader._dentro(una, otra) or config_loader._dentro(otra, una)
+
+
 def _raices(config):
-    raices = []
-    for repo in config["repos"].values():
-        raices += [repo["path"], *repo.get("worktrees", [])]
-    return raices + [config["raiz"]]
+    capas = [nombre for nombre in config["layers"] if _con_reglas(config, nombre)]
+    claves = {clave for nombre in capas for clave in config["layers"][nombre].get("repos") or []}
+    vigiladas = [config_loader.canonica(arbol) for clave in claves for arbol in _arboles(config["repos"][clave])]
+    if any(config["layers"][nombre].get("workshop") for nombre in capas):
+        vigiladas.append(config_loader.canonica(config["raiz"]))
+    todas = [arbol for repo in config["repos"].values() for arbol in _arboles(repo)] + [config["raiz"]]
+    return [carpeta for carpeta in todas if any(_se_tocan(config_loader.canonica(carpeta), otra) for otra in vigiladas)]
 
 
-def _candidatos(config, cabezas, limite):
+def _candidatos(config, raices, cabezas, limite):
     vistos, candidatos, actuales = set(), [], {}
-    for carpeta in _raices(config):
+    for carpeta in raices:
         arriba = _arriba(carpeta, limite) if os.path.isdir(carpeta) else None
         if arriba is None:
             continue
@@ -159,7 +201,7 @@ def _entrada(ruta, destino, tope):
     return {"ruta": ruta, "foto": nombre}
 
 
-def _sacar_foto(raiz, sesion, turno, archivos, cabezas):
+def _sacar_foto(raiz, sesion, turno, archivos, cabezas, raices):
     carpeta = carpeta_del_turno(raiz, sesion)
     padre = os.path.dirname(carpeta)
     os.makedirs(padre, exist_ok=True)
@@ -169,7 +211,8 @@ def _sacar_foto(raiz, sesion, turno, archivos, cabezas):
         tope = _verificar_capa().TOPE_BYTES
         entradas = [entrada for entrada in (_entrada(ruta, temporal, tope) for ruta in archivos) if entrada is not None]
         datos = {"sesion": sesion, "turno": turno if isinstance(turno, str) else None,
-                 "momento": time.strftime("%Y-%m-%dT%H:%M:%S"), "cabezas": cabezas, "archivos": entradas}
+                 "momento": time.strftime("%Y-%m-%dT%H:%M:%S"), "cabezas": cabezas, "archivos": entradas,
+                 "raices": [config_loader.canonica(carpeta) for carpeta in raices]}
         with open(os.path.join(temporal, MANIFIESTO), "w", encoding="utf-8") as f:
             json.dump(datos, f, ensure_ascii=False, indent=2)
         os.rename(temporal, carpeta)
@@ -198,8 +241,20 @@ def _inicio(evento, raiz, limite):
     config = _config(evento, raiz)
     if config is None or os.path.isdir(carpeta_del_turno(config["raiz"], evento.sesion)):
         return
-    candidatos, cabezas = _candidatos(config, {}, limite)
-    _sacar_foto(config["raiz"], evento.sesion, evento.turno, [ruta for ruta, _ in candidatos], cabezas)
+    raices = _raices(config)
+    marca = _en_curso(config["raiz"], evento.sesion)
+    shutil.rmtree(marca, ignore_errors=True)
+    if not raices:
+        _verificar_capa()._podar(os.path.join(config["raiz"], TURNOS), evento.sesion)
+        return
+    os.makedirs(marca)
+    try:
+        candidatos, cabezas = _candidatos(config, raices, {}, limite)
+        _sacar_foto(config["raiz"], evento.sesion, evento.turno, [ruta for ruta, _ in candidatos], cabezas, raices)
+    except (Exception, SystemExit):
+        _marcar_anotada(marca)
+        raise
+    shutil.rmtree(marca, ignore_errors=True)
 
 
 def _chequear(archivos, config, limite):
@@ -235,8 +290,10 @@ def _cambiados(config, carpeta, limite, segundo_plano):
     with open(os.path.join(carpeta, MANIFIESTO), encoding="utf-8") as f:
         manifiesto = json.load(f)
     sin_foto = {clave_foto(entrada["ruta"]) for entrada in manifiesto["archivos"] if not entrada.get("foto")}
-    cabezas = manifiesto.get("cabezas")
-    candidatos, _ = _candidatos(config, cabezas if isinstance(cabezas, dict) else {}, limite)
+    cabezas, del_inicio = manifiesto.get("cabezas"), manifiesto.get("raices")
+    raices = [carpeta for carpeta in _raices(config)
+              if not isinstance(del_inicio, list) or config_loader.canonica(carpeta) in del_inicio]
+    candidatos, _ = _candidatos(config, raices, cabezas if isinstance(cabezas, dict) else {}, limite)
     ocupados = _en_manos_de_un_writer(config["raiz"], os.path.basename(carpeta)) if segundo_plano else set()
     cambiados = []
     for ruta, viejo in candidatos:
@@ -270,13 +327,25 @@ def _revisar(config, carpeta, limite, host, segundo_plano):
     return Seguir(_razon(bloqueos, avisos, host)) if bloqueos else Permitir()
 
 
+def _sin_foto(evento, raiz):
+    marca = _en_curso(raiz, evento.sesion)
+    if not os.path.isdir(marca):
+        return Permitir()
+    anotada = os.path.exists(os.path.join(marca, YA_ANOTADA))
+    shutil.rmtree(marca, ignore_errors=True)
+    if not anotada:
+        fallas.anotar("revisar_turno", {"hook_event_name": InicioTurno.__name__, "cwd": evento.cwd}, RuntimeError(CORTADA), raiz)
+    return Permitir() if evento.continuado else Seguir(SIN_FOTO)
+
+
 def _fin(evento, raiz, limite, host):
     config = _config(evento, raiz)
     if config is None:
         return Permitir()
     carpeta = carpeta_del_turno(config["raiz"], evento.sesion)
     if not os.path.isdir(carpeta):
-        return Permitir()
+        return _sin_foto(evento, config["raiz"])
+    shutil.rmtree(_en_curso(config["raiz"], evento.sesion), ignore_errors=True)
     decision = Permitir()
     try:
         if not evento.continuado:
@@ -294,8 +363,8 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
             _inicio(evento, raiz, limite)
         elif isinstance(evento, FinTurno):
             return _fin(evento, raiz, limite, host)
-    except (Exception, SystemExit):
-        pass
+    except (Exception, SystemExit) as error:
+        fallas.anotar("revisar_turno", {"hook_event_name": type(evento).__name__, "cwd": getattr(evento, "cwd", None)}, error, raiz)
     return Permitir()
 
 

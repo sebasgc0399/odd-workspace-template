@@ -754,7 +754,103 @@ def test_lo_que_no_es_un_push_forzado_sigue_igual():
             assert G.analizar(comando, None, ENTORNO, None, herramienta) == (None, None), (comando, herramienta)
 
 
-MUCHAS_GLOBALES = ("-c a.b=c ", "--no-pager ", "-c -x ", "-C d --work-tree=e ")
+MENSAJE_QUE_NOMBRA_EL_PUSH = ("fix(guard): un commit con -F no es un push forzado\n\nLos push IDs y los push notices del remoto no "
+                              "cambian.\nVerificado: git push --force, git push -f y --mirror siguen bloqueando.\n")
+
+
+def con_mensaje(linea, mensaje=MENSAJE_QUE_NOMBRA_EL_PUSH):
+    return linea + "\n" + mensaje + "EOF"
+
+
+def test_un_commit_con_F_y_su_mensaje_no_son_un_push_forzado():
+    pasan = (con_mensaje("git commit -q --amend -F - <<'EOF'"),
+             con_mensaje("git commit -q --amend -F - <<'EOF' && git log --oneline -1"),
+             con_mensaje("cd /d/x && git commit -q --amend -F - <<'EOF' 2>&1"),
+             con_mensaje("git add scripts/a.sh && git commit -q -F - <<'EOF'"),
+             con_mensaje("git commit -q -F - <<'EOF' && git push -u origin F_rama"),
+             con_mensaje('git -C repo commit --file=- <<"EOF" ; git status'),
+             con_mensaje("git commit -qF- <<-EOF | cat"),
+             con_mensaje("git tag -a v1 -F - <<'EOF' && git push origin v1"),
+             con_mensaje("git commit -F - <<'EOF' && true", MENSAJE_QUE_NOMBRA_EL_PUSH + "Cita $(git rev-parse HEAD) y `git status`.\n"),
+             "git commit -F msg.txt && git push origin F_rama",
+             "git commit -q -F - <<'EOF' && git push -u origin F_rama\nfix: algo\nEOF")
+    for comando in pasan:
+        assert G.analizar(comando, None, ENTORNO, None, None) == (None, None), comando
+    with carpeta() as base:
+        inst = instancia(base)
+        assert correr(evento(pasan[1]), entorno=entorno_de(inst)) == (0, "", b""), "el hook entero deja pasar el commit"
+
+
+def test_un_push_forzado_junto_a_un_commit_con_F_sigue_bloqueado():
+    empuje = "git push -" + "f origin F_rama"
+    bloquean = (con_mensaje("git commit -q -F - <<'EOF' && " + empuje),
+                con_mensaje("git commit -q -F - <<'EOF'") + "\n" + empuje,
+                con_mensaje("git commit -q -F - <<'EOF'; git -C repo push -" + "f origin F_rama"),
+                con_mensaje("git commit -q -F - <<'EOF' && git push origin +F_rama"),
+                con_mensaje("git commit -q -F - <<'EOF' && git push --force-with-lease origin F_rama"),
+                con_mensaje("git commit -q -F - <<'EOF' && git push --mirror origin"),
+                con_mensaje("git commit -q -F - <<'EOF' && bash -c '" + empuje + "'"),
+                "git commit -m x; " + empuje,
+                "git commit -F msg.txt && " + empuje,
+                "git -C repo push -" + "f origin main",
+                "bash -c 'git commit -F msg.txt && " + empuje + "'",
+                con_mensaje("git commit -F - <<'EOF' && git log -1 --format=%B | bash", empuje + "\n"),
+                con_mensaje("git commit -F - <<'EOF' && eval \"$(git log -1 --format=%B)\"", empuje + "\n"),
+                con_mensaje("git commit -F - <<'EOF' && $(git log -1 --format=%B)", empuje + "\n"),
+                con_mensaje("git commit -F - <<'EOF' && git log -1 --format=%B | xargs git", empuje + "\n"),
+                con_mensaje("git commit -F - <<'EOF' && git log -1 --format=%B > x.sh && . x.sh", empuje + "\n"),
+                con_mensaje("git commit -F - '<<EOF' && true", empuje + "\n"),
+                con_mensaje("git commit -F - \\<<EOF && true", empuje + "\n"),
+                con_mensaje("git commit -F - #<<EOF && true", empuje + "\n"),
+                con_mensaje("echo a # b; git commit -F - <<'EOF' && true", empuje + "\n"),
+                con_mensaje("echo \"\ngit commit -F - <<'EOF' && true", "\"\n" + empuje + "\n"),
+                con_mensaje("echo ${x:-\ngit commit -F - <<'EOF' && true", "}\n" + empuje + "\n"),
+                con_mensaje("cat > x.txt <<'EOF' && bash x.txt", empuje + "\n"),
+                con_mensaje("git corre -F - <<'EOF' && true", empuje + "\n"),
+                con_mensaje("git commit -m x <<'EOF' && true", empuje + "\n"),
+                con_mensaje("git commit -q -F - <<'EOF' \\\n&& " + empuje),
+                con_mensaje("git commit -q -F - <<'EOF' && echo \"\n\" && " + empuje),
+                con_mensaje("git commit -q -F - <<'EOF' && true \\\n&& " + empuje),
+                con_mensaje("git commit -F - <<EOF && true", "$(" + empuje + ")\n"),
+                con_mensaje("git commit -F - <<EOF && true", "`" + empuje + "`\n"),
+                con_mensaje("git commit -F - <<'EOF && true\n' && " + empuje),
+                "git commit -F - <<'EOF' && true\nEOF\n" + empuje + "\nEOF",
+                con_mensaje("(( git commit -F - <<EOF ))", "msg\n" + empuje + "\n"),
+                con_mensaje("(( git commit -F - <<'EOF' ))", "msg\n" + empuje + "\n"),
+                con_mensaje("(( git tag -F - v1 <<'EOF' ))", empuje + "\n"),
+                con_mensaje("git commit -F - <<EOF && true", "msg\nE\\\nOF\n" + empuje + "\n"),
+                con_mensaje("git tag -F - v1 <<'EOF' && git push --force --tags"),
+                con_mensaje("git commit -F - <<'EOF' | " + empuje),
+                con_mensaje("git commit -F - <<'EOF' || " + empuje),
+                con_mensaje("git commit -F - <<'EOF' & " + empuje),
+                "git commit -F - <<-'EOF' && true\n\tmsg\n\tEOF\n" + empuje,
+                con_mensaje("git commit -F - <<EOF && true") + "\n" + empuje,
+                con_mensaje("git commit -F - <<\"EOF\" && true") + "\n" + empuje,
+                "git commit -F - <<'EOF' && true\nmsg\n  EOF\n" + empuje + "\nEOF",
+                "git commit -F - <<'EOF' && true\r\nmsg\r\nEOF\r\n" + empuje + "\r\n",
+                "git commit -F - <<<EOF && true\nmsg\n" + empuje + "\nEOF",
+                "git commit -F - <<'EOF' && true\nmsg\nEOFX\n" + empuje + "\nEOF",
+                "git push --force-with-lease=main:abc1234 origin main",
+                "bash <<'EOF'\ngit commit -F - <<'X'\nmensaje\nX\n" + empuje + "\nEOF")
+    for comando in bloquean:
+        assert G.analizar(comando, None, ENTORNO, None, None) == ("block", PUSH_FORZADO), comando
+    for comando in (con_mensaje("git commit -q -F - <<'EOF' && " + empuje), "git commit -F msg.txt && " + empuje):
+        assert G.analizar(comando, None, ENTORNO, None, "PowerShell") == ("block", PUSH_FORZADO), comando
+    with carpeta() as base:
+        inst = instancia(base)
+        codigo, salida, error = correr(evento(bloquean[0]), entorno=entorno_de(inst))
+        assert (codigo, salida) == (2, "") and PUSH_FORZADO.encode("utf-8") in error, (codigo, salida, error)
+
+
+def test_un_reset_o_un_clean_en_el_mensaje_de_un_commit_con_F_pasan_y_un_rm_rf_sigue_bloqueado():
+    for mensaje in ("fix: el doc ya no recomienda git reset --hard\n", "fix: quita git clean -fdx del script\n"):
+        assert G.analizar(con_mensaje("git commit -F - <<'EOF' && true", mensaje), None, ENTORNO, None, None) == (None, None), mensaje
+    decision, motivo = G.analizar(con_mensaje("git commit -F - <<'EOF' && true", "fix: quita el rm -rf del script\n"), None, ENTORNO,
+                                  None, None)
+    assert decision == "block" and motivo.startswith("rm -rf fuera del scratch"), (decision, motivo)
+
+
+MUCHAS_GLOBALES =("-c a.b=c ", "--no-pager ", "-c -x ", "-C d --work-tree=e ")
 
 
 def guard_como_proceso(comando, cwd, proceso, base, espera=ESPERA_DEL_PROCESO):
@@ -2115,6 +2211,230 @@ def test_capa_no_ve_una_ruta_en_una_variable_un_io_file_con_ruta_compuesta_ni_un
     no_lo_ve([("F=db/a.sql; echo x > $F", "Bash"), ("$f = 'db/a.sql'; Set-Content $f x", "PowerShell"),
               ("[IO.File]::WriteAllText((Join-Path $PWD 'db/a.sql'), 'x')", "PowerShell"), ("python gen.py", "Bash")],
              ("echo x > db/a.sql", "Bash"))
+
+
+@contextlib.contextmanager
+def con_el_proceso_en(ruta):
+    previa = os.getcwd()
+    os.chdir(ruta)
+    try:
+        yield
+    finally:
+        os.chdir(previa)
+
+
+TEMPORAL_DE_LA_SESION = TEMP if NT else "/tmp/sesion-ana"
+
+
+def temporales(valor):
+    return {"TMPDIR": valor, "TMP": valor, "TEMP": valor}
+
+
+def frenados_en(inst, repo, casos, entorno, host="claude-code"):
+    with con_el_proceso_en(repo):
+        return [comando for comando, herramienta in casos
+                if bloqueo_de_capa(correr(evento(comando, cwd=str(repo), herramienta=herramienta), entorno=entorno, host=host))]
+
+
+def test_capa_una_escritura_en_la_carpeta_temporal_no_es_del_repo():
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        casos = [('git show main:db/a.sql > "$TMPDIR/a-main.sql"', "Bash"),
+                 ("git show main:db/a.sql > $TMPDIR/a-main.sql", "Bash"),
+                 ('cp db/a.sql "${TMPDIR}/a.sql"', "Bash"),
+                 ('cp db/a.sql "$TMPDIR"/', "Bash"),
+                 ('cd db && cat a.sql > "$TMP/a.sql"', "Bash"),
+                 ('mv db/a.sql "$TEMP/sub/a.sql"', "Bash"),
+                 ('python3 -c "open(\\"$TMPDIR/a.sql\\",\\"w\\").write(\\"x\\")"', "Bash")]
+        en_powershell = [('git show main:db/a.sql | Set-Content -Path "$env:TEMP\\a-main.sql"', "PowerShell"),
+                         ("'x' > ${env:TMP}/a.sql", "PowerShell"),
+                         ('Copy-Item db/a.sql -Destination "$env:TMPDIR\\a.sql"', "PowerShell")]
+        entorno = entorno_de(inst, **temporales(TEMPORAL_DE_LA_SESION))
+        assert not frenados_en(inst, repo, casos, entorno)
+        assert frenados_en(inst, repo, en_powershell, entorno) == [c for c, _ in en_powershell], "un .ps1 cambia $env: sin nombrarla"
+        assert frenados_en(inst, repo, [("echo x > db/a.sql", "Bash")], entorno), "control"
+        enlaces = [('ln db/a.sql "$TMPDIR/a.sql"; echo x > "$TMPDIR/a.sql"', "Bash"),
+                   ('ln -s /c/repo/db "$TMP/x"; echo x > "$TMP/x/a.sql"', "Bash"),
+                   ('cp -s db/a.sql "$TEMP/a.sql" && echo x > "$TEMP/a.sql"', "Bash")]
+        assert frenados_en(inst, repo, enlaces, entorno) == [c for c, _ in enlaces], "un enlace en la carpeta temporal escribe en el repo"
+
+
+def test_capa_sin_TMPDIR_en_el_hook_solo_claude_code_en_windows_lo_lee_como_su_bash():
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        casos = [('git show main:db/a.sql > "$TMPDIR/a-main.sql"', "Bash")]
+        entorno = entorno_de(inst)
+        assert "TMPDIR" not in entorno
+        assert bool(frenados_en(inst, repo, casos, entorno)) is not NT, "en Windows es el %TEMP%; fuera de Windows no se sabe"
+        assert frenados_en(inst, repo, casos, entorno_de(inst, CLAUDE_CODE_TMPDIR=TEMPORAL_DE_LA_SESION)), "con la variable, falla cerrada"
+        assert frenados_en(inst, repo, [('Set-Content -Path "$env:TMPDIR/a.sql" -Value x', "PowerShell")], entorno)
+        with con_el_proceso_en(repo):
+            assert "a-main.sql" in (negado_en_codex(correr(evento(casos[0][0], cwd=str(repo)), entorno=entorno, host="codex")) or "")
+            codigo, texto, _ = correr(evento_pi(casos[0][0], repo), entorno=entorno, host="pi")
+        assert codigo == 0 and json.loads(texto).get("accion") == "bloquear", "otro host no documenta su TMPDIR: %r" % texto
+
+
+def test_capa_una_variable_que_no_se_puede_leer_bloquea_como_antes():
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        casos = [('echo x > "$PWD/db/a.sql"', "Bash"),
+                 ('echo x > "${HOME}/db/a.sql"', "Bash"),
+                 ('echo x > "$X/db/a.sql"', "Bash"),
+                 ('TMPDIR=db; echo x > "$TMPDIR/a.sql"', "Bash"),
+                 ('export TMPDIR=db && echo x > "$TMPDIR/a.sql"', "Bash"),
+                 ('read TMPDIR; echo x > "$TMPDIR/a.sql"', "Bash"),
+                 ('for TMPDIR in db; do echo x > "$TMPDIR/a.sql"; done', "Bash"),
+                 ('export TMP"DIR"=db && echo x > "$TMPDIR/a.sql"', "Bash"),
+                 ('printf -v TMP\\DIR db; echo x > "$TMPDIR/a.sql"', "Bash"),
+                 ('pon TMP"DIR" db; echo x > "$TMPDIR/a.sql"', "Bash"),
+                 ('. ./entorno.sh && echo x > "$TMPDIR/a.sql"', "Bash"),
+                 ('source entorno.sh; echo x > "$TMPDIR/a.sql"', "Bash"),
+                 ('c=ex; ${c}port {TMP,X}DIR=db; echo x > "$TMPDIR/a.sql"', "Bash"),
+                 ('echo x > "${TMPDIR:-db}/a.sql"', "Bash"),
+                 ('unset TMPDIR; echo x > "$TMPDIR/a.sql"', "Bash"),
+                 ('./entorno.ps1; Set-Content -Path "$env:TEMP/a.sql" -Value x', "PowerShell"),
+                 ("[Environment]::SetEnvironmentVariable('TE'+'MP', 'db'); Set-Content -Path \"$env:TEMP/a.sql\" -Value x", "PowerShell"),
+                 ("echo x > '$TMPDIR/db/a.sql'", "Bash"),
+                 ('echo x > \\$TMPDIR/db/a.sql; echo y > "$TMPDIR/db/a.sql"', "Bash"),
+                 ('echo x > $TMPDIR\\db/a.sql', "Bash"),
+                 ("echo x > \"$(cat > '$TMPDIR/db/a.sql')\"", "Bash"),
+                 ("bash -c 'echo x > \"$TMPDIR/db/a.sql\"'", "Bash"),
+                 ("python3 -c 'open(\"$TMPDIR/db/a.sql\",\"w\")'", "Bash"),
+                 ("cat <<'EOF' | bash\necho x > \"$TMPDIR/db/a.sql\"\nEOF", "Bash"),
+                 ("# it's\necho x > '$TMPDIR/db/a.sql'", "Bash"),
+                 ("echo \"${x:-'}\" > '$TMPDIR/db/a.sql'", "Bash"),
+                 ("cmd /c --% echo x > $env:TEMP/db/a.sql", "PowerShell"),
+                 ("# it's\nSet-Content -Path '$env:TEMP/db/a.sql' -Value x", "PowerShell"),
+                 ('$env:TEMP = "db"; Set-Content -Path "$env:TEMP/a.sql" -Value x', "PowerShell"),
+                 ('Set-Item env:TEMP db; Set-Content -Path "$env:TEMP/a.sql" -Value x', "PowerShell"),
+                 ("Set-Content -Path '$env:TEMP/db/a.sql' -Value x", "PowerShell"),
+                 ('Set-Content -Path "$TEMP/db/a.sql" -Value x', "PowerShell"),
+                 ('Set-Content -Path "$(Set-Content \'$env:TEMP/db/a.sql\' x)" -Value x', "PowerShell")]
+        pasaron = [comando for comando, _ in casos if comando not in frenados_en(inst, repo, casos, entorno_de(inst, **temporales(
+            TEMPORAL_DE_LA_SESION)))]
+        assert not pasaron, "no se bloquearon: %r" % pasaron
+
+
+def test_capa_una_variable_temporal_que_apunta_a_un_repo_bloquea_desde_cualquier_carpeta():
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        entorno = entorno_de(inst, **temporales(str(repo / "db")))
+        casos = [('echo x > "$TMPDIR/a.sql"', "Bash"), ("cp /otra/p.sql ${TMP}/a.sql", "Bash"),
+                 ('Set-Content -Path "$env:TEMP\\a.sql" -Value x', "PowerShell")]
+        assert frenados_en(inst, base, casos, entorno) == [c for c, _ in casos]
+        mensaje = bloqueo_de_capa(correr(evento(casos[0][0], cwd=str(base)), entorno=entorno))
+        assert mensaje and "en $TMPDIR/a.sql, un archivo de la capa sql" in mensaje, mensaje
+        if NT:
+            sin_tmpdir = entorno_de(inst, TEMP=str(repo / "db"), TMP=str(repo / "db"))
+            assert frenados_en(inst, base, casos[:1], sin_tmpdir) == [casos[0][0]], "el %TEMP% que toma en su lugar también"
+
+
+def test_capa_una_ruta_temporal_que_sube_hasta_el_repo_bloquea():
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        casos = [('echo x > "$TMPDIR/../app/db/a.sql"', "Bash"),
+                 ('echo x > "$TMPDIR/x\\..\\..\\app\\db\\a.sql"', "Bash"),
+                 ('d=$(mktemp -d); echo x > "$d/x\\..\\..\\..\\app\\db\\a.sql"', "Bash")]
+        entorno = entorno_de(inst, **temporales(str(base / "systmp")))
+        assert frenados_en(inst, repo, casos, entorno) == [c for c, _ in casos]
+
+
+DE_MKTEMP = [("d=$(mktemp -d); printf 'export const x = 1\\n' > \"$d/bad.sql\"; npx oxlint \"$d\"", "Bash"),
+             ("d=$(mktemp -d); echo 'read it, then export . it' > \"$d/notas.sql\"", "Bash"),
+             ('d="$(mktemp -d)" && cp db/a.sql "$d/a.sql"', "Bash"),
+             ('tmp=$( mktemp -dq )\ngit show main:db/a.sql > "${tmp}/a-main.sql"', "Bash"),
+             ("d=$(mktemp -d -t) || exit 1; git show main:db/a.sql > $d/sub/a.sql", "Bash"),
+             ('d=$(mktemp --directory --quiet)\ncp db/a.sql "$d/a.sql" && ls "$TMPDIR"', "Bash"),
+             ('d=$(mktemp -d); echo x > $d/*.sql', "Bash"),
+             ('d=$(mktemp -d)\r\necho x > "$d/a.sql"', "Bash"),
+             ('d=$(mktemp -d); cd db; echo x > "$d/a.sql"', "Bash")]
+
+
+def test_capa_una_ruta_que_sale_de_mktemp_no_es_del_repo():
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        entorno = entorno_de(inst, **temporales(TEMPORAL_DE_LA_SESION))
+        assert not frenados_en(inst, repo, DE_MKTEMP, entorno)
+        sin_mktemp = [(comando.replace("mktemp", "echo db"), herramienta) for comando, herramienta in DE_MKTEMP]
+        assert frenados_en(inst, repo, sin_mktemp, entorno) == [c for c, _ in sin_mktemp], "control: la misma forma sin mktemp"
+
+
+def test_capa_mktemp_con_TMPDIR_dentro_de_un_repo_o_sin_leerlo_bloquea():
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        frenados = frenados_en(inst, base, DE_MKTEMP[:1], entorno_de(inst, **temporales(str(repo / "db"))))
+        assert frenados == [DE_MKTEMP[0][0]], "mktemp crea la carpeta dentro de TMPDIR"
+        mensaje = bloqueo_de_capa(correr(evento(DE_MKTEMP[0][0], cwd=str(base)), entorno=entorno_de(inst, **temporales(str(repo / "db")))))
+        assert mensaje and "en $d/bad.sql, un archivo de la capa sql" in mensaje, mensaje
+        sin_tmpdir = entorno_de(inst)
+        assert bool(frenados_en(inst, repo, DE_MKTEMP[:1], sin_tmpdir)) is not NT, "sin TMPDIR solo Claude Code en Windows lo lee"
+        if NT:
+            en_el_repo = entorno_de(inst, TEMP=str(repo / "db"), TMP=str(repo / "db"))
+            assert frenados_en(inst, base, DE_MKTEMP[:1], en_el_repo) == [DE_MKTEMP[0][0]], "el %TEMP% que toma en su lugar también"
+        with con_el_proceso_en(repo):
+            assert "bad.sql" in (negado_en_codex(correr(evento(DE_MKTEMP[0][0], cwd=str(repo)), entorno=sin_tmpdir, host="codex")) or "")
+
+
+def test_capa_una_variable_de_mktemp_que_no_se_puede_seguir_bloquea_como_antes():
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        casos = [('d=$(mktemp -d); d=db; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); read d; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); printf -v d db; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); for d in db; do echo x > "$d/a.sql"; done', "Bash"),
+                 ('d=$(mktemp -d); : ${d:=db}; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); d+=/../db; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); source x.sh; echo x > "$d/a.sql"', "Bash"),
+                 ("d=$(mktemp -d); 'eval' \"$(cat x)\"; echo x > \"$d/a.sql\"", "Bash"),
+                 ('d=$(mktemp -d); ev"al" d=db; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); export "d"=db; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); declare -n r=d; r=db; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); x=d; declare "$x"=db; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); f() { d=db; }; f; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); read ? < x.txt; echo x > "$d/a.sql"', "Bash"),
+                 ("d=$(mktemp -d); 'read' ? < x.txt; echo x > \"$d/a.sql\"", "Bash"),
+                 ('d=$(mktemp -d); declare -n r; read r < x.txt; r=db; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); print -v ? db; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); x=(?); : ${(P)x::=db}; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); ln db/a.sql "$d/a.sql"; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); ln -s /c/repo/db "$d/x"; echo x > "$d/x/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); cp -l db/a.sql "$d/a.sql"; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); cp --symbolic-link db/a.sql "$d/a.sql"; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); cmd //c mklink /d "$d\\x" db; echo x > "$d/x/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); printf "-v " ?; echo x > "$d/a.sql"', "Bash"),
+                 ("d=$(mktemp -d); PS4='${ read ?; }'; set -x; echo x > \"$d/a.sql\"", "Bash"),
+                 ("d=$(mktemp -d); PS4=$'\\x24{ read ?; }'; set -x; echo x > \"$d/a.sql\"", "Bash"),
+                 ('d=$(mktemp -d); export TMPDIR=db; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); echo x > "$d/../db/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); echo x > "$d\\a.sql"', "Bash"),
+                 ('d=$(mktemp -d); e=db; echo x > "$e/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); echo x > "$e/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); echo x > "$d/$(echo a).sql"', "Bash"),
+                 ('d=db; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(echo db); echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d -p db); echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d --tmpdir=db); echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d --tmpdir); echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d db/XXXXXX); echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d XXXXXX); echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(TMPDIR=db mktemp -d); echo x > "$d/a.sql"', "Bash"),
+                 ('d=`mktemp -d`; echo x > "$d/a.sql"', "Bash"),
+                 ('cd db && d=$(mktemp -d); echo x > "$d/a.sql"', "Bash"),
+                 ('true || d=$(mktemp -d); echo x > "$d/a.sql"', "Bash"),
+                 ('(d=$(mktemp -d)); echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d) true; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d) | cat; echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d) & echo x > "$d/a.sql"', "Bash"),
+                 ('d=$(mktemp -d) # nota\necho x > "$d/a.sql"', "Bash"),
+                 ('PWD=$(mktemp -d); cd db; echo x > "$PWD/a.sql"', "Bash"),
+                 ('_=$(mktemp -d); cd db; echo x > "$_/a.sql"', "Bash"),
+                 ('status=$(mktemp -d); echo x > "$status/a.sql"', "Bash"),
+                 ('pipestatus=$(mktemp -d); true; echo x > "$pipestatus/a.sql"', "Bash"),
+                 ('d=$(mktemp -d); Set-Content -Path "$d/a.sql" -Value x', "PowerShell"),
+                 ('$d = mktemp -d; Set-Content -Path "$d/a.sql" -Value x', "PowerShell")]
+        pasaron = [comando for comando, _ in casos if comando not in frenados_en(inst, repo, casos, entorno_de(inst, **temporales(
+            TEMPORAL_DE_LA_SESION)))]
+        assert not pasaron, "no se bloquearon: %r" % pasaron
 
 
 def test_capa_no_ve_las_escrituras_de_git():
