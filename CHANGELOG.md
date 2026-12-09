@@ -2,6 +2,18 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.40.0
+
+**Si tus repos ya tienen reglas escritas, sembrarlas es una receta de `/odd-ws:abrir`: un explorador te propone cada regla con su archivo y su commit, tú dices en una sola respuesta cuáles siguen vigentes, y al cerrar te propone cómo dejar el `CLAUDE.md` de cada repo.**
+
+### Lo que cambia para ti
+
+- **La siembra tiene receta.** Un ticket de siembra sigue la nueva `abrir/references/siembra.md`, como el de mapa sigue la suya. Un explorador de solo lectura recorre las fuentes de cada repo que pueden traer reglas (sus `CLAUDE.md`, sus gotchas, sus docs de cómo se trabaja y sus propios agentes y skills, nunca el código) y te propone cada regla en una frase, con su ubicación `<repo>:<ruta>@<commit>:<líneas>` en la punta de la rama de integración, la capa que toca y las señales de que es vieja, sin decidir por ti. Antes, sembrar era un párrafo de «Lo que sigue» que cada uno improvisaba.
+- **Una sola lista y una sola pregunta.** Todos los candidatos de todos los repos van juntos y numerados, y respondes por número cuáles siguen vigentes y cuáles vienen de una forma de trabajar vieja. Las viejas quedan en la bitácora del ticket con tu porqué y no entran a la matriz, así otra siembra no te las vuelve a proponer. Lo que no sabes queda como pregunta para quien manda en el proyecto, y ese candidato espera la respuesta. En una prueba real, el criterio «cada regla del `CLAUDE.md` a la matriz» metió reglas de una metodología que el usuario ya no seguía.
+- **La evidencia de una regla sembrada dice que nadie la midió.** Al graduarla, `/odd-ws:cerrar` la anota en `.claude/reglas/evidencia.md` como «sembrada de `<repo>:<ruta>@<commit>:<líneas>`», y su `origen` en la matriz es la línea de la bitácora del ticket que la anotó. La nueva sección «Una regla sembrada» de `cerrar/references/matriz.md` lo explica.
+- **Al cerrar, el `CLAUDE.md` del repo.** La propuesta de `/odd-ws:cerrar` suma, por cada repo sembrado, cómo dejar su `CLAUDE.md` con el texto exacto: quitar o marcar las reglas viejas y, si quieres, cambiar las graduadas por un puntero a la instancia. Nada se escribe en el repo sin tu sí: en un repo del equipo lo aplicas tú, y en uno con `"own": true` el agente lo edita en una rama. Antes, después de graduar, el `CLAUDE.md` del repo seguía diciendo lo viejo.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no cambia ninguna plantilla que el doctor siga en tu instancia, ni el formato de `.claude/reglas/matriz.csv`.
+
 ## 0.39.0
 
 **Abrir un ticket te muestra antes del código lo que tu proyecto pide y te pide un sí aparte por cada cosa que decidió el agente; además, un ticket puede ir al backlog, cambiar de nombre o partirse sin arreglos a mano, el worktree arranca con tu `.env` y el estado del ticket se mueve solo.**
