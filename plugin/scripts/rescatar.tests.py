@@ -697,9 +697,81 @@ def escribir_costo(base, ticket, carpeta, corridas, lineas=40, modo=None, crudo=
     return ruta
 
 
-def medido(fin, turnos=2, final=45002, salida=400, escrita=45000, leida=40000):
+def medido(fin, turnos=2, final=45002, salida=400, escrita=45000, leida=40000, inicio=None, pausa=1.0):
     return {"turnos": turnos, "contexto_inicial": 40003, "contexto_final": final, "salida": salida, "cache_escrita": escrita,
-            "cache_leida": leida, "inicio": "2026-11-18T08:00:00.000Z", "fin": fin, "pausa_mayor": 1.0}
+            "cache_leida": leida, "inicio": inicio or fin[:11] + "08:00:00.000Z", "fin": fin, "pausa_mayor": pausa}
+
+
+def a_las(hora):
+    return "2026-11-18T%s.000Z" % hora
+
+
+def corrida(desde, hasta, pausa=1.0):
+    return medido(a_las(hasta), inicio=a_las(desde), pausa=pausa)
+
+
+def minutos_del_anuncio(base, *corridas):
+    escribir_costo(base, "T1-a", "2026-11-18-completo", list(corridas))
+    codigo, salida, error = cli("--ultimo-costo", base / "inst" / "tickets" / "T1-a")
+    assert (codigo, error) == (0, ""), (codigo, salida, error)
+    prefijo = "último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: "
+    assert salida.startswith(prefijo), salida
+    return salida[len(prefijo):].split("; modo completo, ", 1)[0]
+
+
+def test_cli_ultimo_costo_empieza_por_los_minutos_y_las_corridas_en_serie_se_suman():
+    with Temporal() as base:
+        assert minutos_del_anuncio(base, corrida("10:00:00", "10:04:00"), corrida("10:30:00", "10:35:00")) == (
+            "los revisores tardaron 9 minutos"), "4 + 5 minutos, sin los 26 entre una corrida y la otra"
+        assert minutos_del_anuncio(base, corrida("10:00:00", "10:01:10"), corrida("10:01:10", "10:01:20")) == (
+            "los revisores tardaron 1 minuto"), "una corrida que empieza cuando termina la otra va en serie"
+        assert minutos_del_anuncio(base, corrida("10:00:00", "10:00:12")) == "los revisores tardaron menos de 1 minuto"
+
+
+def test_cli_ultimo_costo_las_corridas_en_paralelo_cuentan_el_tramo_entero_una_vez():
+    with Temporal() as base:
+        assert minutos_del_anuncio(base, corrida("10:00:00", "10:06:00"), corrida("10:01:00", "10:08:00")) == (
+            "los revisores tardaron 8 minutos"), "de 10:00 a 10:08, no 6 + 7"
+        assert minutos_del_anuncio(base, corrida("10:01:00", "10:08:00"), corrida("10:30:00", "10:33:00"),
+                                   corrida("10:00:00", "10:06:00")) == (
+            "los revisores tardaron 11 minutos"), "dos tandas: 8 minutos la primera y 3 la segunda"
+
+
+def test_cli_ultimo_costo_no_cuenta_una_espera_larga_y_la_nombra():
+    with Temporal() as base:
+        assert minutos_del_anuncio(base, corrida("10:00:00", "11:35:00", pausa=5220.0)) == (
+            "los revisores tardaron 8 minutos, sin contar 87 minutos de espera")
+        assert minutos_del_anuncio(base, corrida("10:00:00", "10:20:00", pausa=600.0)) == (
+            "los revisores tardaron 10 minutos, sin contar 10 minutos de espera")
+        assert minutos_del_anuncio(base, corrida("10:00:00", "10:20:00", pausa=599.0)) == (
+            "los revisores tardaron 20 minutos"), "una pausa de menos de 10 minutos es trabajo, como los 227 s de un revisor real"
+        assert minutos_del_anuncio(base, corrida("10:00:00", "11:40:00", pausa=5220.0), corrida("10:01:00", "11:42:00", pausa=5400.0),
+                                   corrida("12:00:00", "13:35:00", pausa=5220.0)) == (
+            "los revisores tardaron 23 minutos, sin contar 174 minutos de espera"), "en paralelo, la menor; en serie, cada una"
+        assert minutos_del_anuncio(base, corrida("10:00:00", "11:40:00", pausa=5220.0), corrida("10:00:00", "11:40:00", pausa=30.0)) == (
+            "los revisores tardaron 100 minutos"), "si otra corrida siguió trabajando, la espera de una no se descuenta"
+
+
+def test_cli_ultimo_costo_sin_los_tiempos_de_todas_las_corridas_no_inventa_los_minutos():
+    sin_medir = "minutos sin medir (alguna corrida no guardó su inicio y su fin)"
+    sin_inicio = {k: v for k, v in corrida("10:00:00", "10:04:00").items() if k != "inicio"}
+    with Temporal() as base:
+        for corridas in ((sin_inicio,), (corrida("10:00:00", "10:04:00"), sin_inicio), (corrida("10:00:00", "10:04:00"), None),
+                         (dict(corrida("10:00:00", "10:04:00"), fin=None, pausa_mayor=None),),
+                         (corrida("10:04:00", "10:00:00"),), (dict(corrida("10:00:00", "10:04:00"), inicio="ayer"),)):
+            assert minutos_del_anuncio(base, *corridas) == sin_medir, corridas
+
+
+def test_medida_del_costo_solo_suma_claves_y_lo_que_lee_friccion_no_cambia():
+    with Temporal() as base:
+        primera = medido("2026-11-18T08:30:00.000Z")
+        ruta = escribir_costo(base, "T1-a", "2026-11-18-completo", [primera, None])
+        avisos = []
+        medida = m().medida_del_costo(ruta, avisos)
+        previas = {"medidas": [primera], "con_uso": [leer_json(ruta)["corridas"][0]], "total": 2, "fin": "2026-11-18T08:30:00.000Z",
+                   "lineas": 40, "en_serie": False}
+        assert ({k: medida[k] for k in previas}, list(medida)[:len(previas)], avisos) == (previas, list(previas), []), medida
+        assert [m().tokens(c["costo"]) for c in medida["con_uso"]] == [400 + 45000 + 40000]
 
 
 def test_los_tokens_de_una_corrida_son_su_total_o_la_salida_mas_las_caches():
@@ -725,8 +797,8 @@ def test_cli_ultimo_costo_cita_la_revision_mas_nueva_del_ticket():
         escribir_costo(base, "T2-b", "2026-11-22-completo", [medido("2026-11-22T09:00:00.000Z")])
         codigo, salida, error = cli("--ultimo-costo", ticket)
         assert codigo == 0, (codigo, salida, error)
-        assert salida == ("último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-rapido: modo rapido, "
-                          "2 de 3 corrida(s) con datos de uso, 40 líneas de diff; por corrida, en promedio: 3 turnos, "
+        assert salida == ("último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-rapido: minutos sin medir (alguna corrida "
+                          "no guardó su inicio y su fin); modo rapido, 2 de 3 corrida(s) con datos de uso, 40 líneas de diff; por corrida, en promedio: 3 turnos, "
                           "contexto final 50 001, salida 500, caché escrita 30 000 y caché leída 100 000 tokens\n"), repr(salida)
         assert error == "aviso costo: se ignora %s (no es un costo.json legible)\n" % roto, repr(error)
 
@@ -740,7 +812,7 @@ def test_cli_ultimo_costo_sin_costo_en_el_ticket_cita_el_de_la_instancia():
         codigo, salida, error = cli("--ultimo-costo", ticket)
         assert (codigo, error) == (0, ""), (codigo, salida, error)
         assert salida == ("último costo medido, de la instancia (el ticket no tiene): tickets/archivo/T1-a/revision/"
-                          "2026-11-17-completo: modo completo, 1 corrida(s), líneas de diff sin medir; por corrida, en "
+                          "2026-11-17-completo: los revisores tardaron 60 minutos; modo completo, 1 corrida(s), líneas de diff sin medir; por corrida, en "
                           "promedio: 2 turnos, contexto final 45 002, salida 400, caché escrita 45 000 y caché leída 40 000 tokens\n"), repr(salida)
 
 
@@ -762,8 +834,8 @@ def test_cli_ultimo_costo_lee_lo_que_escribe_el_rescate():
         assert cli("--sesion", base / "s", "--destino", rev / "corridas", "--corrida", "c1=a1", "--costo")[0] == 0
         codigo, salida, error = cli("--ultimo-costo", base / "inst" / "tickets" / "T1-a")
         assert (codigo, error) == (0, ""), (codigo, salida, error)
-        assert salida.startswith("último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: modo completo, "
-                                 "1 corrida(s), 4 líneas de diff; por corrida, en promedio: 2 turnos, contexto final 45 002,"), salida
+        assert salida.startswith("último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: los revisores tardaron 2 "
+                                 "minutos; modo completo, 1 corrida(s), 4 líneas de diff; por corrida, en promedio: 2 turnos, contexto final 45 002,"), salida
 
 
 def test_cli_ultimo_costo_es_un_uso_aparte():
@@ -947,7 +1019,8 @@ def test_cli_costo_dice_si_las_corridas_de_la_ronda_corrieron_en_serie():
 def test_cli_ultimo_costo_menciona_la_serie_solo_si_es_cierta():
     with Temporal() as base:
         ticket = base / "inst" / "tickets" / "T1-a"
-        linea = ("último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: modo completo, 1 corrida(s), "
+        linea = ("último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: los revisores tardaron 30 "
+                 "minutos; modo completo, 1 corrida(s), "
                  "40 líneas de diff; por corrida, en promedio: 2 turnos, contexto final 45 002, salida 400, caché escrita "
                  "45 000 y caché leída 40 000 tokens")
         ruta = escribir_costo(base, "T1-a", "2026-11-18-completo", [medido("2026-11-18T08:30:00.000Z")])
@@ -972,8 +1045,8 @@ def test_cli_costo_sin_datos_nuevos_conserva_las_claves_y_el_anuncio():
             "lineas_diff": 4, "orquestador": None, "en_serie": None}, costo
         assert leer_json(rev / "corridas" / "c1.lecturas.json")["costo"] == COSTO_MEDIDA
         assert cli("--ultimo-costo", base / "inst" / "tickets" / "T1-a") == (0, (
-            "último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: modo completo, 1 corrida(s), "
-            "4 líneas de diff; por corrida, en promedio: 2 turnos, contexto final 45 002, salida 400, caché escrita "
+            "último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: los revisores tardaron 2 minutos; "
+            "modo completo, 1 corrida(s), 4 líneas de diff; por corrida, en promedio: 2 turnos, contexto final 45 002, salida 400, caché escrita "
             "45 000 y caché leída 40 000 tokens\n"), "")
 
 
@@ -1191,7 +1264,8 @@ def test_pi_costo_escribe_el_costo_de_la_revision_sin_orquestador_y_el_anuncio_n
             "lineas_diff": 4, "orquestador": None, "en_serie": True}
         assert leer_json(rev / "corridas" / "c1.lecturas.json")["costo"] == COSTO_PI
         assert cli("--ultimo-costo", base / "inst" / "tickets" / "T1-a") == (0, (
-            "último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: modo completo, 2 corrida(s), 4 líneas "
+            "último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: los revisores tardaron 6 minutos; "
+            "modo completo, 2 corrida(s), 4 líneas "
             "de diff; por corrida, en promedio: 3 turnos, contexto final sin medir, salida 1 200, caché escrita 8 000 y caché "
             "leída 50 000 tokens; las corridas corrieron en serie\n"), "")
 
@@ -1215,7 +1289,8 @@ def test_pi_una_tarea_real_sin_usage_guarda_sus_totales_cuenta_como_medida_y_el_
         assert [c["costo"] for c in leer_json(rev / "corridas" / "costo.json")["corridas"]] == [totales, dict(
             totales, turnos=2, inicio="2026-11-18T10:05:00.000Z", fin="2026-11-18T10:06:00.999Z", tokens_total=2804, costo_usd=0.0058)]
         assert cli("--ultimo-costo", base.joinpath(*TICKET_T1)) == (0, (
-            "último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: modo completo, 2 corrida(s), 4 líneas "
+            "último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: los revisores tardaron 6 minutos; "
+            "modo completo, 2 corrida(s), 4 líneas "
             "de diff; por corrida, en promedio: 3 turnos, 5 000 tokens en total y 0,0100 USD; las corridas corrieron en serie\n"), "")
 
 
@@ -1231,7 +1306,8 @@ def test_pi_una_tarea_sin_usage_tokens_ni_costo_cuenta_sin_datos_de_uso():
             COSTO_PI, salida=None, cache_escrita=None, cache_leida=None, tokens_total=None, costo_usd=None,
             inicio="2026-11-18T10:05:00.000Z", fin="2026-11-18T10:06:00.999Z")
         assert cli("--ultimo-costo", base.joinpath(*TICKET_T1)) == (0, (
-            "último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: modo completo, 1 de 2 corrida(s) con "
+            "último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: los revisores tardaron 6 minutos; "
+            "modo completo, 1 de 2 corrida(s) con "
             "datos de uso, 4 líneas de diff; por corrida, en promedio: 3 turnos, contexto final sin medir, salida 1 200, caché "
             "escrita 8 000 y caché leída 50 000 tokens; las corridas corrieron en serie\n"), "")
 
@@ -1242,8 +1318,8 @@ def test_pi_el_anuncio_no_le_pone_tokens_a_un_campo_sin_medir():
         guardar_tarea(base / "agente", tarea_pi(uso={"output": 1200, "cacheWrite": 8000}))
         assert cli_pi(base, "--destino", rev / "corridas", "--corrida", "c1=t1", "--costo")[0] == 0
         assert cli("--ultimo-costo", base.joinpath(*TICKET_T1)) == (0, (
-            "último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: modo completo, 1 corrida(s), 4 líneas "
-            "de diff; por corrida, en promedio: 3 turnos, contexto final sin medir, salida 1 200, caché escrita 8 000 tokens y "
+            "último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: los revisores tardaron 4 minutos; "
+            "modo completo, 1 corrida(s), 4 líneas de diff; por corrida, en promedio: 3 turnos, contexto final sin medir, salida 1 200, caché escrita 8 000 tokens y "
             "caché leída sin medir\n"), "")
 
 
@@ -1423,8 +1499,8 @@ def test_codex_costo_cuenta_la_cache_leida_dentro_de_la_entrada_y_deja_al_orques
             {"corrida": "c1", "agente": HILO_CODEX, "estado": "ok", "agentType": "revisor-capa-a", "model": MODELO_CODEX,
              "costo": COSTO_CODEX}], "lineas_diff": 4, "orquestador": None, "en_serie": None}
         assert cli("--ultimo-costo", base.joinpath(*TICKET_T1)) == (0, (
-            "último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: modo completo, 1 corrida(s), 4 líneas "
-            "de diff; por corrida, en promedio: 3 turnos, contexto final 29 649, salida 440, caché escrita 0 y caché leída "
+            "último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: los revisores tardaron menos de 1 "
+            "minuto; modo completo, 1 corrida(s), 4 líneas de diff; por corrida, en promedio: 3 turnos, contexto final 29 649, salida 440, caché escrita 0 y caché leída "
             "50 176 tokens\n"), "")
 
 

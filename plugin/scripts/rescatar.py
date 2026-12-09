@@ -15,7 +15,7 @@ from pathlib import Path
 from odd_ws import secretos
 from odd_ws.capas import TICKETS
 from odd_ws.hosts import codex, pi
-from odd_ws.transcripcion import HANDBACK, LECTURA, bloques, comandos, costo, costo_codex, en_serie, lanzamientos, leer
+from odd_ws.transcripcion import HANDBACK, LECTURA, _instante, bloques, comandos, costo, costo_codex, en_serie, lanzamientos, leer
 
 HOSTS = ("claude-code", "pi", "codex")
 CLAUDE_CODE, PI, CODEX = HOSTS
@@ -38,6 +38,8 @@ CAMPOS_DE_TOKENS = ("contexto_inicial", "contexto_final", "salida", "cache_escri
 CAMPOS_DEL_ANUNCIO = (("contexto final", "contexto_final"), ("salida", "salida"), ("caché escrita", "cache_escrita"),
                       ("caché leída", "cache_leida"))
 SIN_MEDIR = "sin medir"
+PAUSA_LARGA = 600
+SIN_TIEMPOS = "minutos sin medir (alguna corrida no guardó su inicio y su fin)"
 MAX_SALIDA = 2000
 CODIGO_DE_SALIDA_RE = re.compile(r"Exit code (-?[0-9]+)")
 CLAVES_REPORTE = ("message", "result", "report")
@@ -557,9 +559,13 @@ def _con_datos_de_uso(medida):
                                          or _es_numero(medida.get("costo_usd")))
 
 
+def _en_miles(n):
+    return "{:,}".format(n).replace(",", " ")
+
+
 def _promedio(medidas, clave):
     valores = [m[clave] for m in medidas if _es_entero(m.get(clave))]
-    return "{:,}".format(round(sum(valores) / len(valores))).replace(",", " ") if valores else SIN_MEDIR
+    return _en_miles(round(sum(valores) / len(valores))) if valores else SIN_MEDIR
 
 
 def _en_tokens(promedio):
@@ -596,6 +602,45 @@ def tokens(medida):
     return sum(partes) if partes else None
 
 
+def _tramos(corridas):
+    tramos = []
+    for c in corridas:
+        medida = c.get("costo") if isinstance(c.get("costo"), dict) else {}
+        inicio, fin = _instante(medida.get("inicio")), _instante(medida.get("fin"))
+        if inicio is None or fin is None or fin < inicio:
+            return None
+        pausa = medida.get("pausa_mayor")
+        tramos.append((inicio, fin, pausa if _es_numero(pausa) and pausa >= PAUSA_LARGA else 0))
+    return sorted(tramos)
+
+
+def _tiempo(corridas):
+    tramos = _tramos(corridas)
+    if not tramos:
+        return None, None
+    grupos = []
+    for inicio, fin, pausa in tramos:
+        if grupos and inicio < grupos[-1][1]:
+            grupos[-1] = (grupos[-1][0], max(grupos[-1][1], fin), min(grupos[-1][2], pausa))
+        else:
+            grupos.append((inicio, fin, pausa))
+    largos = [((fin - inicio).total_seconds(), pausa) for inicio, fin, pausa in grupos]
+    espera = sum(min(pausa, largo) for largo, pausa in largos)
+    return sum(largo for largo, _ in largos) - espera, espera
+
+
+def _minutos(segundos):
+    n = round(segundos / 60)
+    return "menos de 1 minuto" if n == 0 else "1 minuto" if n == 1 else "%s minutos" % _en_miles(n)
+
+
+def _lo_que_tardaron(medida):
+    if medida["segundos"] is None:
+        return SIN_TIEMPOS
+    espera = ", sin contar %s de espera" % _minutos(medida["espera"]) if medida["espera"] else ""
+    return "los revisores tardaron %s%s" % (_minutos(medida["segundos"]), espera)
+
+
 def medida_del_costo(ruta, avisos):
     try:
         datos = json.loads(ruta.read_text(encoding="utf-8"))
@@ -609,8 +654,10 @@ def medida_del_costo(ruta, avisos):
         return None
     fines = [m["fin"] for m in medidas if isinstance(m.get("fin"), str)]
     lineas = datos.get("lineas_diff")
+    segundos, espera = _tiempo(corridas)
     return {"medidas": medidas, "con_uso": con_uso, "total": len(corridas), "fin": max(fines) if fines else "",
-            "lineas": lineas if _es_entero(lineas) else None, "en_serie": datos.get("en_serie") is True}
+            "lineas": lineas if _es_entero(lineas) else None, "en_serie": datos.get("en_serie") is True,
+            "segundos": segundos, "espera": espera}
 
 
 def _mas_nueva(carpeta, patron, avisos, excluir=None):
@@ -649,9 +696,9 @@ def ultimo_costo(ticket):
     n = len(medida["medidas"])
     corridas = "%d corrida(s)" % n if n == medida["total"] else "%d de %d corrida(s) con datos de uso" % (n, medida["total"])
     lineas = "líneas de diff sin medir" if medida["lineas"] is None else "%d líneas de diff" % medida["lineas"]
-    return ("último costo medido, %s: %s: modo %s, %s, %s; por corrida, en promedio: %s turnos, %s%s" % (
-        origen, relativa, modo, corridas, lineas, _promedio(medida["medidas"], "turnos"), _por_corrida(medida["medidas"]),
-        "; las corridas corrieron en serie" if medida["en_serie"] else "")), avisos
+    return ("último costo medido, %s: %s: %s; modo %s, %s, %s; por corrida, en promedio: %s turnos, %s%s" % (
+        origen, relativa, _lo_que_tardaron(medida), modo, corridas, lineas, _promedio(medida["medidas"], "turnos"),
+        _por_corrida(medida["medidas"]), "; las corridas corrieron en serie" if medida["en_serie"] else "")), avisos
 
 
 def _parsear_corridas(crudas, host=CLAUDE_CODE):
