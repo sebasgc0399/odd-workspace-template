@@ -538,6 +538,40 @@ def test_un_gh_que_falla_no_tiene_sesion_o_no_responde_no_rompe_el_bootstrap_y_c
         assert time.monotonic() - antes < 4, "el plazo de gh no cortó la llamada"
 
 
+def test_si_gh_dice_otro_usuario_los_commits_del_dueno_no_hacen_tuyo_el_repo():
+    with Escenario() as e:
+        gh_falso(e, {"github.com": "yo"})
+        repo_con_remoto(e, "del-companero", "https://github.com/companero/app.git", (("companero", "companero@example.com"),))
+        repo_con_remoto(e, "de-otra", "https://github.com/acme/api.git", OTRA)
+        repo_con_remoto(e, "mio", "https://github.com/yo/web.git", OTRA)
+        repos = proponer_repos(e, ["del-companero", "de-otra", "mio"])
+        obtenido = {nombre: propiedad(repo) for nombre, repo in repos.items()}
+        assert obtenido == {"del-companero": ("companero", None, None), "de-otra": ("acme", False, "gh"),
+                            "mio": ("yo", True, "gh")}, obtenido
+
+
+def test_con_varios_remotos_lee_origin_y_sin_origin_no_adivina():
+    with Escenario() as e:
+        con_origin = repo_con_remoto(e, "con-origin", "https://github.com/duena/a.git", OTRA)
+        assert git_aislado("remote", "add", "fork", "https://github.com/otra/a.git", cwd=con_origin)[0] == 0
+        sin_origin = repo_con_remoto(e, "sin-origin", None, OTRA)
+        for nombre, url in (("arriba", "https://github.com/duena/b.git"), ("fork", "https://github.com/otra/b.git")):
+            assert git_aislado("remote", "add", nombre, url, cwd=sin_origin)[0] == 0
+        unico = repo_con_remoto(e, "unico", None, OTRA)
+        assert git_aislado("remote", "add", "arriba", "https://github.com/duena/c.git", cwd=unico)[0] == 0
+        repos = proponer_repos(e, ["con-origin", "sin-origin", "unico"])
+        duenos = {nombre: repo["dueno_del_remoto"] for nombre, repo in repos.items()}
+        assert duenos == {"con-origin": "duena", "sin-origin": None, "unico": "duena"}, duenos
+
+
+def test_las_reglas_escritas_se_cortan_en_diez_en_orden():
+    with Escenario() as e:
+        archivos = {f"m{numero:02d}/CLAUDE.md": b"r" for numero in range(12)}
+        repo_con_archivos(e.base / "muchas", {**archivos, "src/a.ts": b"a"})
+        reglas = proponer_repos(e, ["muchas"])["muchas"]["reglas_escritas"]
+        assert reglas == [f"m{numero:02d}/CLAUDE.md" for numero in range(10)], reglas
+
+
 def test_gh_solo_se_consulta_para_un_remoto_de_github():
     with Escenario() as e:
         carpeta = gh_falso(e, {"gitlab.com": "duena"})
@@ -2771,7 +2805,7 @@ def test_en_un_repo_propio_un_cambio_fuera_de_un_ticket_se_commitea_en_su_rama_c
 def test_el_paso_2_dice_de_donde_salen_own_y_las_reglas_escritas_de_cada_repo():
     repos = next(l for l in paso_2_del_bootstrap().split("\n- **") if l.startswith("`repos`:**"))
     for pedazo in ("`dueno_del_remoto`, `own` y `own_por`", "tu usuario de `gh`", "todos los commits recientes", "`null`",
-                   "`reglas_escritas`", "«Lo que sigue» (paso 6)"):
+                   "o `gh` dice otro usuario y los commits son del dueño", "`reglas_escritas`", "«Lo que sigue» (paso 6)"):
         assert pedazo in repos, (pedazo, repos)
 
 

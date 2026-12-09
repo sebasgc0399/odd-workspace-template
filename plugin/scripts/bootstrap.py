@@ -832,7 +832,7 @@ def _propiedad(repo, usuarios_de_gh):
     if usuario is not None and usuario.casefold() == dueno.casefold():
         own, por = True, "gh"
     elif _commits_del_dueno(repo, dueno):
-        own, por = True, "commits"
+        own, por = (True, "commits") if usuario is None else (None, None)
     elif usuario is not None:
         own, por = False, "gh"
     else:
