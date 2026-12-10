@@ -57,6 +57,8 @@ TICKET_DE_LA_SESION = ("odd-ws: el ticket activo de esta sesión es %s y lo sigu
                        "`ticket.py --activar <id>`, o `ticket.py --desactivar <id>` para dejarlo).")
 MARCA_CAMBIADA = "la marca de ticket activo de la instancia ahora es %s, tal vez de otra sesión"
 MARCA_QUITADA = "la instancia ya no tiene una marca de ticket activo válida, tal vez porque otra sesión la quitó"
+SIN_TICKET_DE_LA_SESION = ("odd-ws: esta sesión no tiene ticket activo, aunque %s (para trabajar en él desde esta sesión, corre "
+                           "`ticket.py --activar <id>`).")
 ORIGENES_QUE_GUARDAN = ("startup", "resume")
 RESUMEN_DEL_TICKET = ("%s La sesión corre en la raíz, así que Claude Code no carga su CLAUDE.md solo; este es su resumen, de %s:\n\n%s")
 ORDEN_DEL_RECORTE = (None, "Tareas", "Seguimientos", "Objetivo", "Specs", BITACORA)
@@ -1202,35 +1204,29 @@ def _en_la_raiz(evento, raiz):
     return bool(evento.cwd) and config_loader.canonica(evento.cwd) == config_loader.canonica(raiz)
 
 
-def _documento_del_ticket(raiz, relativa):
-    partes = relativa.split("/")
-    if len(partes) < 2 or partes[0] != convencion.TICKETS or any(p in ("", ".", "..") for p in partes) or "\\" in relativa or ":" in relativa:
+def _ticket_a_guardar(evento, raiz, guardado, de_la_instancia):
+    if not (_HOST == HOST_CON_LA_SESION and evento.origen in ORIGENES_QUE_GUARDAN and (guardado is None or evento.origen == "startup")):
         return None
-    ruta = os.path.join(raiz, *partes, "CLAUDE.md")
-    tickets = os.path.realpath(os.path.join(raiz, convencion.TICKETS))
-    if not os.path.isfile(ruta) or not os.path.realpath(ruta).startswith(tickets + os.sep):
-        return None
-    return ruta
+    if _en_la_raiz(evento, raiz):
+        return de_la_instancia if de_la_instancia is not None and sesiones.documento_del_ticket(raiz, de_la_instancia) else sesiones.NINGUNO
+    return sesiones.ticket_de_la_carpeta(raiz, evento.cwd)
 
 
 def _ticket_de_la_sesion(evento, raiz, de_la_instancia):
     sesion = evento.sesion
     if not id_valido(sesion):
         return None
-    guardado = sesiones.ticket_guardado(raiz, sesion)
-    if not (_HOST == HOST_CON_LA_SESION and evento.origen in ORIGENES_QUE_GUARDAN and _en_la_raiz(evento, raiz)
-            and (guardado is None or evento.origen == "startup")):
+    guardado = sesiones.ticket_propio(raiz, sesion)
+    nuevo = _ticket_a_guardar(evento, raiz, guardado, de_la_instancia)
+    if nuevo is None:
         if guardado is not None:
             try:
                 os.utime(sesiones.carpeta(raiz, sesion))
             except OSError:
                 pass
         return guardado
-    nuevo = de_la_instancia if de_la_instancia is not None and _documento_del_ticket(raiz, de_la_instancia) else None
     try:
-        if nuevo is None:
-            sesiones.olvidar_ticket(raiz, sesion)
-        elif sesiones.guardar_ticket(raiz, sesion, nuevo):
+        if sesiones.guardar_ticket(raiz, sesion, nuevo):
             _podar(os.path.join(raiz, convencion.ESTADO_SESIONES), sesion)
     except OSError:
         pass
@@ -1239,16 +1235,16 @@ def _ticket_de_la_sesion(evento, raiz, de_la_instancia):
 
 def _ticket_activo(evento, config, tope, de_la_instancia, propio):
     raiz = config["raiz"]
-    relativa = de_la_instancia if propio is None else propio
-    if not _en_la_raiz(evento, raiz) or relativa is None:
+    if not _en_la_raiz(evento, raiz):
         return None
-    ruta = _documento_del_ticket(raiz, relativa)
+    marca = de_la_instancia if de_la_instancia is not None and sesiones.documento_del_ticket(raiz, de_la_instancia) else None
+    relativa = marca if propio is None else propio
+    ruta = None if relativa is None else sesiones.documento_del_ticket(raiz, relativa)
     if ruta is None:
-        return None
+        return None if propio is None or marca is None else Contexto(SIN_TICKET_DE_LA_SESION % (MARCA_CAMBIADA % marca))
     if propio is None or propio == de_la_instancia:
         encabezado = TICKET_DE_LA_INSTANCIA % relativa
     else:
-        marca = de_la_instancia if de_la_instancia is not None and _documento_del_ticket(raiz, de_la_instancia) else None
         encabezado = TICKET_DE_LA_SESION % (relativa, MARCA_QUITADA if marca is None else MARCA_CAMBIADA % marca)
     try:
         with open(ruta, encoding="utf-8", errors="replace") as archivo:

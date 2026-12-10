@@ -1559,7 +1559,7 @@ def test_inicio_con_la_config_sana_calla_en_startup_y_resume_y_no_deja_marcas():
             assert w.correr(inicio(source)) == (0, "", b""), source
             assert w.correr(inicio_en(source, w.raiz)) == (0, "", b""), source
         assert w.marcas() == []
-        assert not (w.raiz / ".claude" / "estado" / "sesiones").exists(), "sin ticket activo, la sesión no guarda nada"
+        assert ticket_de_la_sesion(w.raiz, "s1") == b"\n", "sin ticket activo, la sesión guarda que no tiene ninguno"
         escribir(w.raiz, "workspace.config.json", "{rota")
         assert w.correr(inicio("startup"))[1], "control positivo: rota avisa"
 
@@ -1634,7 +1634,7 @@ def test_al_arrancar_o_retomar_en_la_raiz_la_sesion_guarda_el_ticket_activo_y_el
         assert sorted(os.listdir(w.raiz / ".claude" / "estado" / "sesiones")) == ["s1", "s2"]
         os.remove(w.raiz / ".claude" / "estado" / "ticket-activo")
         assert w.correr(inicio_en("startup", w.raiz, "s1")) == (0, "", b"")
-        assert (ticket_de_la_sesion(w.raiz, "s1"), ticket_de_la_sesion(w.raiz, "s2")) == (None, b"tickets/T-7-algo\n")
+        assert (ticket_de_la_sesion(w.raiz, "s1"), ticket_de_la_sesion(w.raiz, "s2")) == (b"\n", b"tickets/T-7-algo\n")
         assert w.correr(inicio_en("compact", w.raiz, "s1")) == (0, "", b"")
 
 
@@ -1678,7 +1678,6 @@ def test_sin_guardar_al_arrancar_compactar_limpiar_y_los_otros_hosts_siguen_la_m
         for source in ("compact", "clear"):
             texto = aviso_de(w.correr(inicio_en(source, w.raiz, "s1"))[1])
             assert texto.startswith(DE_LA_INSTANCIA_T7), (source, texto)
-        assert w.correr(inicio_en("startup", w.raiz / "tickets" / "T-7-algo", "s2")) == (0, "", b""), "dentro del ticket"
         codex = M.correr(inicio_en("startup", w.raiz, "s3"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
         assert codex[0] == 0 and aviso_de(codex[1]).startswith(DE_LA_INSTANCIA_T7), codex
         pi = {"type": "session_start", "reason": "startup", "ctx": {"cwd": str(w.raiz), "sessionId": "s4"}}
@@ -1703,15 +1702,70 @@ def test_sin_un_id_de_sesion_valido_el_inicio_inyecta_la_marca_de_la_instancia_y
         assert not (w.raiz / ".claude" / "estado" / "ticket").exists()
 
 
-def test_un_ticket_de_la_sesion_vacio_o_ilegible_es_como_no_haberlo_guardado():
+def test_una_sesion_que_arranca_o_se_retoma_dentro_de_un_ticket_guarda_ese_ticket_sin_inyectar_nada():
     with Toque() as w:
         dos_tickets(w)
-        for contenido in (b"", b"\xff\xfe\n"):
-            escribir(w.raiz, ".claude/estado/sesiones/s1/ticket", contenido)
-            texto = aviso_de(w.correr(inicio_en("compact", w.raiz, "s1"))[1])
-            assert texto.startswith(DE_LA_INSTANCIA_T7), (contenido, texto)
-        escribir(w.raiz, ".claude/estado/sesiones/s1/ticket", "tickets/T-9-no-existe\n")
-        assert w.correr(inicio_en("compact", w.raiz, "s1")) == (0, "", b""), "uno que ya no existe se ignora, como una marca rota"
+        for relativa in ("tickets/archivo/T-5-viejo/CLAUDE.md", "tickets/_plantilla/CLAUDE.md"):
+            escribir(w.raiz, relativa, "# T\n")
+        for carpeta in ("tickets/T-8-otro/sub", "tickets/T-9-sin-indice"):
+            (w.raiz / carpeta).mkdir(parents=True)
+        otro = w.raiz / "tickets" / "T-8-otro"
+        for source, sesion, cwd in (("startup", "s1", otro), ("startup", "s2", otro / "sub"), ("resume", "s3", otro)):
+            assert w.correr(inicio_en(source, cwd, sesion)) == (0, "", b""), (source, sesion)
+            assert ticket_de_la_sesion(w.raiz, sesion) == b"tickets/T-8-otro\n", (source, sesion)
+        assert M.sesiones.ticket_vigente(w.raiz, "s1") == "tickets/T-8-otro", "lo ven ticket.py --activo y la compuerta del commit"
+        assert w.correr(inicio_en("resume", w.raiz / "tickets" / "T-7-algo", "s1")) == (0, "", b"")
+        assert ticket_de_la_sesion(w.raiz, "s1") == b"tickets/T-8-otro\n", "retomar conserva lo guardado, como en la raíz"
+        if os.name == "nt":
+            assert w.correr(inicio_en("startup", Path(str(otro).upper()), "s4")) == (0, "", b"")
+            assert ticket_de_la_sesion(w.raiz, "s4") == b"tickets/T-8-otro\n", "con el nombre del disco"
+        for sesion, cwd in (("s5", "tickets/archivo/T-5-viejo"), ("s6", "tickets/_plantilla"), ("s7", "tickets/T-9-sin-indice"),
+                            ("s8", "tickets"), ("s9", "tickets/archivo")):
+            assert w.correr(inicio_en("startup", w.raiz / cwd, sesion)) == (0, "", b""), cwd
+            assert ticket_de_la_sesion(w.raiz, sesion) is None, "ni el ticket ni ninguno: %s" % cwd
+        assert w.correr(inicio_en("compact", otro, "s10")) == (0, "", b"")
+        assert ticket_de_la_sesion(w.raiz, "s10") is None, "compactar no guarda"
+        codex = M.correr(inicio_en("startup", otro, "s11"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
+        pi = {"type": "session_start", "reason": "startup", "ctx": {"cwd": str(otro), "sessionId": "s12"}}
+        assert (codex[0], M.correr(pi, raiz=w.raiz, plazo=PLAZO_HOLGADO, host="pi")[0]) == (0, 0)
+        assert (ticket_de_la_sesion(w.raiz, "s11"), ticket_de_la_sesion(w.raiz, "s12")) == (None, None), "en Codex y Pi no se guarda"
+
+
+def sin_ticket_de_la_sesion(marca):
+    return ("odd-ws: esta sesión no tiene ticket activo, aunque la marca de ticket activo de la instancia ahora es %s, tal vez de "
+            "otra sesión (para trabajar en él desde esta sesión, corre `ticket.py --activar <id>`)." % marca)
+
+
+def test_una_sesion_que_arranco_sin_ticket_no_recibe_el_de_otra_despues_y_lo_dice_en_una_linea():
+    with Toque() as w:
+        escribir(w.raiz, "tickets/T-7-algo/CLAUDE.md", TICKET_ACTIVO)
+        escribir(w.raiz, "tickets/T-8-otro/CLAUDE.md", TICKET_OTRO)
+        assert w.correr(inicio_en("startup", w.raiz, "s1")) == (0, "", b"")
+        assert ticket_de_la_sesion(w.raiz, "s1") == b"\n"
+        marcar_activo(w.raiz, "tickets/T-8-otro")
+        for source in ("compact", "resume", "clear"):
+            codigo, out, err = w.correr(inicio_en(source, w.raiz, "s1"))
+            assert (codigo, err, aviso_de(out)) == (0, b"", sin_ticket_de_la_sesion("tickets/T-8-otro")), (source, out)
+        assert ticket_de_la_sesion(w.raiz, "s1") == b"\n", "retomar no le cambia lo que guardó"
+        assert aviso_de(w.correr(inicio_en("compact", w.raiz, "s2"))[1]).startswith(DE_LA_INSTANCIA_T8), "sin guardar, como antes"
+        assert w.correr(inicio_en("compact", w.raiz / "tickets" / "T-7-algo", "s1")) == (0, "", b""), "dentro del ticket"
+        for marca in ("../afuera\n", "tickets/T-9-borrado\n"):
+            escribir(w.raiz, ".claude/estado/ticket-activo", marca)
+            assert w.correr(inicio_en("compact", w.raiz, "s1")) == (0, "", b""), marca
+        os.remove(w.raiz / ".claude" / "estado" / "ticket-activo")
+        assert w.correr(inicio_en("compact", w.raiz, "s1")) == (0, "", b"")
+
+
+def test_un_ticket_de_la_sesion_vacio_o_que_no_vale_es_no_tener_ticket_y_uno_ilegible_es_como_no_haberlo_guardado():
+    with Toque() as w:
+        dos_tickets(w)
+        for contenido in ("", "  \n", "tickets/T-9-no-existe\n", "﻿tickets/T-7-algo\n", "../../etc\n", "tickets/T-7-algo\notra\n"):
+            escribir(w.raiz, ".claude/estado/sesiones/s1/ticket", contenido.encode("utf-8"))
+            codigo, out, err = w.correr(inicio_en("compact", w.raiz, "s1"))
+            assert (codigo, err, aviso_de(out)) == (0, b"", sin_ticket_de_la_sesion("tickets/T-7-algo")), (contenido, out)
+        escribir(w.raiz, ".claude/estado/sesiones/s1/ticket", b"\xff\xfe\n")
+        texto = aviso_de(w.correr(inicio_en("compact", w.raiz, "s1"))[1])
+        assert texto.startswith(DE_LA_INSTANCIA_T7) and "hacer algo concreto" in texto, texto
 
 
 def test_al_guardar_una_sesion_nueva_se_podan_las_sesiones_viejas_y_la_que_sigue_iniciando_no():

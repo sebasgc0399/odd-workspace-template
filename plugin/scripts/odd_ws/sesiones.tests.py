@@ -108,22 +108,83 @@ def test_el_activo_es_el_de_la_sesion_y_sin_el_la_marca_de_la_instancia():
         assert m().ticket_activo(raiz, "s1") == "tickets/T-7-algo", "el de la sesión no depende de la marca de la instancia"
 
 
-def test_un_archivo_que_falta_vacio_ilegible_o_a_medias_es_como_si_la_sesion_no_guardara_nada():
+def test_un_archivo_que_falta_ilegible_o_a_medias_es_como_si_la_sesion_no_guardara_nada():
     with Instancia() as raiz:
         marcar_la_instancia(raiz, "tickets/T-8-otro\n")
         ruta = archivo_de(raiz, "s1")
         ruta.parent.mkdir(parents=True)
         (ruta.parent / "ticket.1234.tmp").write_bytes(b"tickets/T-7-a")
         assert m().ticket_guardado(raiz, "s1") is None, "un temporal de una escritura cortada no cuenta"
-        for contenido in (b"", b"  \n", b"\xff\xfe no es utf-8\n"):
-            ruta.write_bytes(contenido)
-            assert m().ticket_guardado(raiz, "s1") is None, contenido
-            assert m().ticket_activo(raiz, "s1") == "tickets/T-8-otro", contenido
+        assert m().ticket_activo(raiz, "s1") == "tickets/T-8-otro"
+        ruta.write_bytes(b"\xff\xfe no es utf-8\n")
+        assert (m().ticket_guardado(raiz, "s1"), m().ticket_propio(raiz, "s1")) == (None, None)
+        assert m().ticket_activo(raiz, "s1") == "tickets/T-8-otro"
         assert m().guardados(raiz) == []
         ruta.unlink()
         ruta.mkdir()
         assert m().ticket_guardado(raiz, "s1") is None, "una carpeta donde va el archivo"
         assert m().ticket_activo(raiz, "s1") == "tickets/T-8-otro"
+
+
+def test_una_sesion_que_guardo_ninguno_no_tiene_ticket_aunque_la_instancia_marque_el_de_otra():
+    with Instancia() as raiz:
+        marcar_la_instancia(raiz, "tickets/T-8-otro\n")
+        assert m().guardar_ticket(raiz, "s1", m().NINGUNO) is True
+        assert archivo_de(raiz, "s1").read_bytes() == b"\n"
+        assert (m().ticket_guardado(raiz, "s1"), m().ticket_propio(raiz, "s1")) == (None, m().NINGUNO)
+        assert m().ticket_activo(raiz, "s1") is None, "no vuelve a la marca de la instancia"
+        assert m().ticket_activo(raiz, "s2") == "tickets/T-8-otro", "una sesión sin archivo sigue la marca, como antes"
+        assert m().guardados(raiz) == [], "ninguno no es un ticket guardado"
+        for contenido in (b"", b"  \n"):
+            archivo_de(raiz, "s1").write_bytes(contenido)
+            assert (m().ticket_guardado(raiz, "s1"), m().ticket_propio(raiz, "s1"), m().ticket_activo(raiz, "s1")) == (
+                None, m().NINGUNO, None), contenido
+        m().guardar_ticket(raiz, "s1", "tickets/T-7-algo")
+        assert (m().ticket_propio(raiz, "s1"), m().ticket_activo(raiz, "s1")) == ("tickets/T-7-algo", "tickets/T-7-algo")
+        assert m().ticket_propio(raiz, "s2") is None and m().ticket_propio(raiz, "../s1") is None
+
+
+def test_el_vigente_es_el_activo_solo_si_nombra_una_carpeta_de_tickets_con_su_claude_md():
+    with Instancia() as raiz:
+        for relativa in ("tickets/T-7-algo", "tickets/archivo/T-5-viejo"):
+            (raiz / relativa).mkdir(parents=True)
+            (raiz / relativa / "CLAUDE.md").write_bytes(b"# T\n")
+        (raiz / "otros" / "T-7-algo").mkdir(parents=True)
+        (raiz / "otros" / "T-7-algo" / "CLAUDE.md").write_bytes(b"# T\n")
+        assert m().documento_del_ticket(raiz, "tickets/T-7-algo") == os.path.join(raiz, "tickets", "T-7-algo", "CLAUDE.md")
+        assert m().documento_del_ticket(str(raiz), "tickets/archivo/T-5-viejo") == os.path.join(raiz, "tickets", "archivo", "T-5-viejo", "CLAUDE.md")
+        for malo in ("", "tickets", "tickets/", "tickets/T-9-no", "../tickets/T-7-algo", "tickets/../tickets/T-7-algo", "tickets/./T-7-algo",
+                     "tickets\\T-7-algo", "C:/tickets/T-7-algo", "\ufefftickets/T-7-algo", "tickets/T-7-algo\nx", "otros/T-7-algo",
+                     "tickets/T-7-algo/CLAUDE.md", "/tickets/T-7-algo"):
+            assert m().documento_del_ticket(raiz, malo) is None, malo
+        marcar_la_instancia(raiz, "tickets/T-7-algo\n")
+        assert (m().ticket_vigente(raiz, None), m().ticket_vigente(raiz, "s2")) == ("tickets/T-7-algo", "tickets/T-7-algo")
+        m().guardar_ticket(raiz, "s1", "tickets/archivo/T-5-viejo")
+        assert m().ticket_vigente(raiz, "s1") == "tickets/archivo/T-5-viejo"
+        for guardado in ("tickets/T-9-no", "../../etc", "\ufefftickets/T-7-algo", m().NINGUNO):
+            m().guardar_ticket(raiz, "s1", guardado)
+            assert m().ticket_vigente(raiz, "s1") is None, "lo guardado que no vale no vuelve a la marca: %r" % guardado
+        marcar_la_instancia(raiz, "../../etc\n")
+        assert (m().ticket_vigente(raiz, None), m().ticket_vigente(raiz, "s2")) == (None, None)
+
+
+def test_la_carpeta_de_un_ticket_es_la_primera_bajo_tickets_si_es_un_ticket_que_vale():
+    with Instancia() as raiz:
+        for relativa in ("tickets/T-7-algo/sub/mas", "tickets/archivo/T-5-viejo", "tickets/_plantilla", "tickets/T-9-sin-indice"):
+            (raiz / relativa).mkdir(parents=True)
+        for relativa in ("tickets/T-7-algo", "tickets/archivo/T-5-viejo", "tickets/_plantilla"):
+            (raiz / relativa / "CLAUDE.md").write_bytes(b"# T\n")
+        (raiz / "afuera").mkdir()
+        for cwd in ("tickets/T-7-algo", "tickets/T-7-algo/sub", "tickets/T-7-algo/sub/mas"):
+            assert m().ticket_de_la_carpeta(raiz, str(raiz / cwd)) == "tickets/T-7-algo", cwd
+            assert m().ticket_de_la_carpeta(str(raiz), (raiz / cwd).as_posix()) == "tickets/T-7-algo", cwd
+        if os.name == "nt":
+            assert m().ticket_de_la_carpeta(raiz, str(raiz / "TICKETS" / "t-7-ALGO" / "sub")) == "tickets/T-7-algo", "el nombre del disco"
+        for cwd in ("tickets/archivo/T-5-viejo", "tickets/archivo", "tickets/_plantilla", "tickets/T-9-sin-indice", "tickets", "", "afuera",
+                    "tickets/T-7-algo/../../afuera"):
+            assert m().ticket_de_la_carpeta(raiz, str(raiz / cwd)) is None, cwd
+        assert m().ticket_de_la_carpeta(raiz, None) is None and m().ticket_de_la_carpeta(raiz, "") is None
+        assert m().ticket_de_la_carpeta(raiz / "tickets", str(raiz / "tickets" / "T-7-algo")) is None, "otra raíz"
 
 
 ESCRITOR = """import sys

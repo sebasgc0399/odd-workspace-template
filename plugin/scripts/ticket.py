@@ -43,6 +43,14 @@ AVISO_SIN_SETTINGS = (
 )
 BACKLOG = "backlog: no queda como ticket activo"
 SIN_TICKET_ACTIVO = "sin ticket activo"
+NO_SE_GUARDO_EN_LA_SESION = "ticket: aviso: no se pudo escribir {} ({}), así que el ticket de esta sesión no cambió"
+MARCA_QUITADA = "marca de la instancia: quitada (era {})"
+MARCA_QUE_SIGUE = "marca de la instancia: {} (no es el {})"
+SIN_MARCA = "marca de la instancia: ninguna"
+TICKET_QUITADO = "ticket de esta sesión: quitado (era {})"
+TICKET_QUE_SIGUE = "ticket de esta sesión: {} (no es el {})"
+TICKET_SIN_QUITAR = "ticket de esta sesión: sigue en {}"
+SIN_TICKET_DE_LA_SESION = "ticket de esta sesión: ninguno"
 ENSAYO_DEL_RENOMBRE = "ensayo: no se movió ni se escribió nada"
 SIN_RAMA = ("rama: el ticket no nombra una rama que exista en los repos; si tiene una con «{}», renómbrala tú: "
             "git branch -m <rama> <rama-nueva>")
@@ -152,11 +160,21 @@ def sesion_del_host():
     return sesion if id_valido(sesion) else None
 
 
+def _guardar_en_la_sesion(raiz, sesion, relativa):
+    try:
+        if sesiones.guardar_ticket(raiz, sesion, relativa):
+            verificar_capa._podar(os.path.join(str(raiz), capas.ESTADO_SESIONES), sesion)
+    except OSError as error:
+        print(NO_SE_GUARDO_EN_LA_SESION.format(capas.ticket_de_la_sesion(sesion), error.strerror or type(error).__name__), file=sys.stderr)
+        return False
+    return True
+
+
 def activar(raiz, relativa):
     marcar_activo(raiz, relativa)
     sesion = sesion_del_host()
-    if sesion is not None and sesiones.guardar_ticket(raiz, sesion, relativa):
-        verificar_capa._podar(os.path.join(str(raiz), capas.ESTADO_SESIONES), sesion)
+    if sesion is not None:
+        _guardar_en_la_sesion(raiz, sesion, relativa)
 
 
 def _es_del_id(relativa, id):
@@ -465,19 +483,29 @@ def _marcar(modo, id, texto_de_raiz):
             print(f"ticket activo: {carpetas[0]}")
             return 0
         sesion = sesion_del_host()
-        propio = sesiones.ticket_guardado(raiz, sesion)
-        if propio is not None and _es_del_id(propio, id):
-            sesiones.olvidar_ticket(raiz, sesion)
-            propio = None
-        actual = ticket_activo(raiz)
-        if actual is None or _es_del_id(actual, id):
+        marca = ticket_activo(raiz)
+        efectivo = None if sesion is None else sesiones.ticket_activo(raiz, sesion)
+        quitado = False
+        if efectivo is not None and _es_del_id(efectivo, id):
+            quitado = _guardar_en_la_sesion(raiz, sesion, sesiones.NINGUNO)
+        queda = marca
+        if marca is None or _es_del_id(marca, id):
             try:
                 (raiz / capas.TICKET_ACTIVO).unlink()
             except FileNotFoundError:
                 pass
-            actual = None
-        queda = actual if propio is None else propio
-        print(SIN_TICKET_ACTIVO if queda is None else f"ticket activo: {queda} (no es el {id})")
+            queda = None
+        if sesion is None:
+            print(SIN_TICKET_ACTIVO if queda is None else f"ticket activo: {queda} (no es el {id})")
+            return 0
+        lineas = [SIN_MARCA if marca is None else MARCA_QUITADA.format(marca) if queda is None else MARCA_QUE_SIGUE.format(marca, id)]
+        if quitado:
+            lineas.append(TICKET_QUITADO.format(efectivo))
+        else:
+            despues = sesiones.ticket_vigente(raiz, sesion)
+            lineas.append(SIN_TICKET_DE_LA_SESION if despues is None else TICKET_SIN_QUITAR.format(despues) if _es_del_id(despues, id)
+                          else TICKET_QUE_SIGUE.format(despues, id))
+        print("\n".join(lineas))
     except ErrorDeEntorno as error:
         return _error(str(error), 2)
     except Rechazo as error:
@@ -490,7 +518,7 @@ def _marcar(modo, id, texto_de_raiz):
 def _activo(texto_de_raiz):
     try:
         raiz = _raiz(texto_de_raiz)
-        actual = sesiones.ticket_activo(raiz, sesion_del_host())
+        actual = sesiones.ticket_vigente(raiz, sesion_del_host())
     except ErrorDeEntorno as error:
         return _error(str(error), 2)
     except Exception as error:

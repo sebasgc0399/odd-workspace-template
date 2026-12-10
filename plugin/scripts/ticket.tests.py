@@ -1799,19 +1799,89 @@ def test_activo_mal_formado_da_la_linea_de_uso_y_dos():
             assert e.correr(*argv)[2] == USO, argv
 
 
-def test_desactivar_con_la_sesion_quita_el_suyo_y_la_marca_de_la_instancia_solo_si_son_de_ese_ticket():
+def test_activo_valida_el_ticket_como_el_inicio_de_sesion_y_si_no_vale_dice_sin_ticket_activo():
+    with Escenario() as e:
+        assert e.correr("12", "uno", "--raiz", str(e.raiz), entorno=como("s1"))[0] == 0
+        sesion = e.raiz / ".claude" / "estado" / "sesiones" / "s1" / "ticket"
+        for contenido in ("tickets/12-borrado\n", "﻿tickets/12-uno\n", "tickets/12-uno\notra linea\n", "../../etc\n",
+                          "tickets/../tickets/12-uno\n", "tickets\\12-uno\n"):
+            sesion.write_bytes(contenido.encode("utf-8"))
+            antes = arbol(e.base)
+            assert e.correr("--activo", "--raiz", str(e.raiz), entorno=como("s1")) == (0, "sin ticket activo\n", ""), contenido
+            assert arbol(e.base) == antes, contenido
+        assert e.correr("--activo", "--raiz", str(e.raiz)) == (0, "ticket activo: tickets/12-uno\n", "")
+        for marca in ("../../etc\n", "tickets/12-borrado\n", "﻿tickets/12-uno\n"):
+            (e.raiz / ".claude" / "estado" / "ticket-activo").write_bytes(marca.encode("utf-8"))
+            assert e.correr("--activo", "--raiz", str(e.raiz)) == (0, "sin ticket activo\n", ""), marca
+            assert e.correr("--activo", "--raiz", str(e.raiz), entorno=como("s9")) == (0, "sin ticket activo\n", ""), marca
+
+
+def test_una_sesion_que_dejo_su_ticket_no_toma_despues_el_que_otra_sesion_marco():
+    with Escenario() as e:
+        assert e.correr("12", "uno", "--raiz", str(e.raiz), entorno=como("s1"))[0] == 0
+        assert e.correr("--desactivar", "12", "--raiz", str(e.raiz), entorno=como("s1"))[0] == 0
+        assert de_la_sesion(e, "s1") == b"\n"
+        assert e.correr("13", "dos", "--raiz", str(e.raiz), entorno=como("s2"))[0] == 0
+        assert e.correr("--activo", "--raiz", str(e.raiz), entorno=como("s1")) == (0, "sin ticket activo\n", "")
+        assert e.correr("--activo", "--raiz", str(e.raiz), entorno=como("s3")) == (0, "ticket activo: tickets/13-dos\n", ""), "sin guardar"
+        assert e.correr("--activar", "12", "--raiz", str(e.raiz), entorno=como("s1"))[0] == 0
+        assert e.correr("--activo", "--raiz", str(e.raiz), entorno=como("s1")) == (0, "ticket activo: tickets/12-uno\n", "")
+
+
+AVISO_DE_LA_SESION = ("ticket: aviso: no se pudo escribir .claude/estado/sesiones/{}/ticket (", "), así que el ticket de esta sesión no cambió\n")
+
+
+def con_aviso_de_la_sesion(errores, sesion):
+    inicio, fin = AVISO_DE_LA_SESION
+    return errores.startswith(inicio.format(sesion)) and errores.endswith(fin) and errores.count("\n") == 1
+
+
+def test_si_no_puede_escribir_el_ticket_de_la_sesion_crear_activar_y_desactivar_igual_terminan_y_lo_avisan():
+    with Escenario() as e:
+        sesiones = e.raiz / ".claude" / "estado" / "sesiones"
+        sesiones.parent.mkdir(parents=True)
+        sesiones.write_bytes(b"")
+        codigo, salida, errores = e.correr("12", "uno", "--raiz", str(e.raiz), entorno=como("s1"))
+        assert codigo == 0 and con_aviso_de_la_sesion(errores, "s1"), (codigo, errores)
+        assert salida == "\n".join([*lineas_creadas("12-uno"), "resumen: 3 creados, 0 ya existían",
+                                    f"ticket: {ruta_absoluta(e, 'tickets/12-uno')}"]) + "\n", salida
+        assert activo(e) == "tickets/12-uno\n" and sesiones.read_bytes() == b""
+        codigo, salida, errores = e.correr("--activar", "12", "--raiz", str(e.raiz), entorno=como("s1"))
+        assert (codigo, salida) == (0, "ticket activo: tickets/12-uno\n") and con_aviso_de_la_sesion(errores, "s1"), (codigo, salida, errores)
+        sesiones.unlink()
+        (sesiones / "s1" / "ticket").mkdir(parents=True)
+        codigo, salida, errores = e.correr("--activar", "12", "--raiz", str(e.raiz), entorno=como("s1"))
+        assert (codigo, salida) == (0, "ticket activo: tickets/12-uno\n") and con_aviso_de_la_sesion(errores, "s1"), (codigo, salida, errores)
+        assert sorted(p.name for p in (sesiones / "s1").iterdir()) == ["ticket"], "sin temporales"
+        codigo, salida, errores = e.correr("--desactivar", "12", "--raiz", str(e.raiz), entorno=como("s1"))
+        assert (codigo, salida) == (0, "marca de la instancia: quitada (era tickets/12-uno)\nticket de esta sesión: ninguno\n"), salida
+        assert con_aviso_de_la_sesion(errores, "s1") and activo(e) is None, errores
+        if os.name == "nt":
+            codigo, salida, errores = e.correr("--activar", "12", "--raiz", str(e.raiz), entorno=como("nul"))
+            assert (codigo, salida) == (0, "ticket activo: tickets/12-uno\n") and con_aviso_de_la_sesion(errores, "nul"), (codigo, salida, errores)
+
+
+def test_desactivar_con_la_sesion_dice_que_hizo_con_la_marca_de_la_instancia_y_con_el_ticket_de_la_sesion():
     with Escenario() as e:
         assert e.correr("12", "uno", "--raiz", str(e.raiz), entorno=como("s1"))[0] == 0
         assert e.correr("13", "dos", "--raiz", str(e.raiz), entorno=como("s2"))[0] == 0
         assert e.correr("--desactivar", "13", "--raiz", str(e.raiz), entorno=como("s1")) == (
-            0, "ticket activo: tickets/12-uno (no es el 13)\n", "")
+            0, "marca de la instancia: quitada (era tickets/13-dos)\nticket de esta sesión: tickets/12-uno (no es el 13)\n", "")
         assert (activo(e), de_la_sesion(e, "s1"), de_la_sesion(e, "s2")) == (None, b"tickets/12-uno\n", b"tickets/13-dos\n")
-        assert e.correr("--desactivar", "12", "--raiz", str(e.raiz), entorno=como("s1")) == (0, "sin ticket activo\n", "")
-        assert (activo(e), de_la_sesion(e, "s1"), de_la_sesion(e, "s2")) == (None, None, b"tickets/13-dos\n")
+        assert e.correr("--desactivar", "12", "--raiz", str(e.raiz), entorno=como("s1")) == (
+            0, "marca de la instancia: ninguna\nticket de esta sesión: quitado (era tickets/12-uno)\n", "")
+        assert (activo(e), de_la_sesion(e, "s1"), de_la_sesion(e, "s2")) == (None, b"\n", b"tickets/13-dos\n")
         assert e.correr("--activar", "12", "--raiz", str(e.raiz), entorno=como("s1"))[0] == 0
         assert e.correr("--desactivar", "13", "--raiz", str(e.raiz), entorno=como("s2")) == (
-            0, "ticket activo: tickets/12-uno (no es el 13)\n", ""), "s2 deja el suyo y sigue la marca de la instancia"
-        assert (activo(e), de_la_sesion(e, "s1"), de_la_sesion(e, "s2")) == ("tickets/12-uno\n", b"tickets/12-uno\n", None)
+            0, "marca de la instancia: tickets/12-uno (no es el 13)\nticket de esta sesión: quitado (era tickets/13-dos)\n", "")
+        assert (activo(e), de_la_sesion(e, "s1"), de_la_sesion(e, "s2")) == ("tickets/12-uno\n", b"tickets/12-uno\n", b"\n")
+        assert e.correr("--desactivar", "12", "--raiz", str(e.raiz), entorno=como("s2")) == (
+            0, "marca de la instancia: quitada (era tickets/12-uno)\nticket de esta sesión: ninguno\n", ""), "s2 no toma el de s1"
+        assert (activo(e), de_la_sesion(e, "s1"), de_la_sesion(e, "s2")) == (None, b"tickets/12-uno\n", b"\n")
+        assert e.correr("--activar", "12", "--raiz", str(e.raiz), entorno=como("s1"))[0] == 0
+        assert e.correr("--desactivar", "12", "--raiz", str(e.raiz), entorno=como("s3")) == (
+            0, "marca de la instancia: quitada (era tickets/12-uno)\nticket de esta sesión: quitado (era tickets/12-uno)\n", ""), "sin guardar"
+        assert (activo(e), de_la_sesion(e, "s1"), de_la_sesion(e, "s3")) == (None, b"tickets/12-uno\n", b"\n")
 
 
 def test_renombrar_sigue_el_ticket_en_cada_sesion_que_lo_guardo_y_no_toca_las_demas():

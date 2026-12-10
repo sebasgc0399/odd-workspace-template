@@ -7,6 +7,7 @@ from odd_ws.comun import id_valido
 
 ESPERA = 1.0
 PAUSA = 0.01
+NINGUNO = ""
 
 
 def carpeta(raiz, sesion):
@@ -34,24 +35,58 @@ def _leer(ruta):
             return archivo.read()
 
     try:
-        return _con_paciencia(leer).strip() or None
+        return _con_paciencia(leer).strip()
     except (OSError, UnicodeDecodeError):
         return None
 
 
-def ticket_guardado(raiz, sesion):
+def ticket_propio(raiz, sesion):
     if not id_valido(sesion):
         return None
     return _leer(_ruta(raiz, sesion))
 
 
+def ticket_guardado(raiz, sesion):
+    return ticket_propio(raiz, sesion) or None
+
+
 def marca_de_la_instancia(raiz):
-    return _leer(os.path.join(str(raiz), capas.TICKET_ACTIVO))
+    return _leer(os.path.join(str(raiz), capas.TICKET_ACTIVO)) or None
 
 
 def ticket_activo(raiz, sesion):
-    propio = ticket_guardado(raiz, sesion)
-    return marca_de_la_instancia(raiz) if propio is None else propio
+    propio = ticket_propio(raiz, sesion)
+    return marca_de_la_instancia(raiz) if propio is None else propio or None
+
+
+def documento_del_ticket(raiz, relativa):
+    partes = relativa.split("/")
+    if len(partes) < 2 or partes[0] != capas.TICKETS or any(p in ("", ".", "..") for p in partes) or "\\" in relativa or ":" in relativa:
+        return None
+    ruta = os.path.join(str(raiz), *partes, "CLAUDE.md")
+    tickets = os.path.realpath(os.path.join(str(raiz), capas.TICKETS))
+    if not os.path.isfile(ruta) or not os.path.realpath(ruta).startswith(tickets + os.sep):
+        return None
+    return ruta
+
+
+def ticket_de_la_carpeta(raiz, cwd):
+    if not cwd:
+        return None
+    try:
+        relativa = os.path.relpath(os.path.realpath(cwd), os.path.realpath(os.path.join(str(raiz), capas.TICKETS)))
+    except ValueError:
+        return None
+    nombre = relativa.split(os.sep)[0]
+    if nombre in (os.curdir, os.pardir, os.path.basename(capas.TICKET_PLANTILLA_DIR)):
+        return None
+    candidata = capas.TICKETS + "/" + nombre
+    return candidata if documento_del_ticket(raiz, candidata) else None
+
+
+def ticket_vigente(raiz, sesion):
+    relativa = ticket_activo(raiz, sesion)
+    return relativa if relativa is not None and documento_del_ticket(raiz, relativa) else None
 
 
 def guardar_ticket(raiz, sesion, relativa):
