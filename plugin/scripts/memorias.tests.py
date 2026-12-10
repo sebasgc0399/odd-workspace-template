@@ -1061,11 +1061,12 @@ def test_s1_cerrar_sigue_pidiendo_el_si_antes_de_escribir_y_commitea_como_antes(
     assert "1. **Nada se escribe antes del sí** a la propuesta del paso 4." in seccion_de(nucleo, "## Reglas duras")
     assert "Después pide un sí explícito: sin sí, no se escribe nada." in seccion_de(nucleo, "## 4.")
     commit = " ".join(texto_de_cerrar("## 9.").split())
-    for pedazo in ("git -c status.relativePaths=false status --short", "nunca `-A`", "git add -- ':/<ruta>' ':/<ruta>' …",
-                   "git reset -q -- ':/<ruta>'", "entra entero solo si estuvo en la propuesta", "**commitea sin volver a preguntar**",
-                   '"ask_before_commit": true', "Nunca hagas push", 'git commit -m "chore(<id>): cierre e hidratación"',
-                   "no lo saltees con `--no-verify`", 'ticket.py" --desactivar <id>'):
+    for pedazo in ("git -c status.relativePaths=false status --short", "nunca `-A`",
+                   "git add -- ':/<ruta>' ':/<ruta>' … && git commit -m \"chore(<id>): cierre e hidratación\" -- ':/<ruta>' ':/<ruta>' …",
+                   "entra entero solo si estuvo en la propuesta", "**commitea sin volver a preguntar**",
+                   '"ask_before_commit": true', "Nunca hagas push", "no lo saltees con `--no-verify`", 'ticket.py" --desactivar <id>'):
         assert pedazo in commit, pedazo
+    assert "git reset" not in commit, "lo que otra sesión stageó se queda en el índice: el commit va por ruta"
 
 
 def test_cada_commit_sin_preguntar_de_cerrar_nombra_la_excepcion_de_ask_before_commit():

@@ -14,7 +14,7 @@ Ritual de apertura de un ticket: que el trabajo arranque con el alcance entendid
 
 1. **Nada se escribe antes del sí.** La carpeta se crea con el sí del paso 2, y el contenido del ticket se escribe con el sí del paso 8. Mostrar primero, escribir después.
 2. **Nada se asume.** Si algo del pedido no está claro, queda como pregunta en el ticket. En particular, todo «X o Y» del pedido es una pregunta por fijar con el líder antes de codear, no una elección tuya.
-3. **Los repos del equipo no se tocan.** Esta skill no corre `git` sobre ellos: los comandos que pide (el worktree, un `fetch`) los corre el usuario. La única lectura es la de `ticket.py --cobertura` (paso 8), que lista lo versionado sin cambiar nada. Lo único que escribe es, en la instancia, la carpeta del ticket, el `.code-workspace` si le suma el worktree, lo que mueven `ticket.py --renombrar` y `--partir` si el alcance cambia, y el commit de eso (paso 8). La excepción es un repo con `"own": true` en `workspace.config.json`, que es del usuario: ahí la skill corre ella misma el `fetch`, crea el worktree y enlaza sus archivos locales (paso 6). Ni ahí commitea ni hace push.
+3. **Los repos del equipo no se tocan.** Esta skill no corre `git` sobre ellos: los comandos que pide (el worktree, un `fetch`) los corre el usuario. La única lectura es la de `ticket.py --cobertura` (paso 8), que lista lo versionado sin cambiar nada. Lo único que escribe es, en la instancia, la carpeta del ticket con su `.code-workspace` (paso 6), el `.code-workspace` de la raíz si le suma el worktree, lo que mueven `ticket.py --renombrar` y `--partir` si el alcance cambia, y el commit de eso (paso 8). La excepción es un repo con `"own": true` en `workspace.config.json`, que es del usuario: ahí la skill corre ella misma el `fetch`, crea el worktree y enlaza sus archivos locales (paso 6). Ni ahí commitea ni hace push.
 4. **No hay contrato con el tracker.** Si esta sesión tiene una herramienta (MCP) del tracker del usuario, se usa para leer el pedido; si no, el usuario lo pega.
 5. **Cuando el glob de un id encuentra más de una carpeta, muestras la lista y preguntas.** Nunca eliges una tú. Con ids que llevan guion, la carpeta de `AB-CD-x` también aparece en el glob del id `AB`.
 
@@ -109,7 +109,20 @@ La ruta de `<repo>` sale de `workspace.local.json` (`repos.<repo>.path`). Propó
 
 **Los archivos locales.** Si el repo declara `repos.<repo>.local_files` en `workspace.config.json` (los que git ignora y el repo necesita para correr, como un `.env`), propón enlazarlos al worktree: lee `references/archivos-locales.md`. Solo sus nombres, nunca su contenido, y nunca se commitean.
 
-**Si la raíz tiene un `.code-workspace`** (el usuario trabaja desde VS Code), suma el worktree como carpeta, después de la raíz, con Edit y sin tocar el resto, y avisa que VS Code lo toma al recargar la ventana. Así la sesión de la raíz puede editarlo sin pedir permiso.
+**La ventana del ticket.** Si el ticket lleva al menos un worktree, escribe `<ticket>/<id>.code-workspace` con la carpeta del ticket primero y después cada worktree, con su ruta de «Worktree y rama»:
+
+```json
+{
+  "folders": [
+    { "path": "." },
+    { "path": "<ruta del worktree>" }
+  ]
+}
+```
+
+Si ya existe (un ticket que se retoma), suma el worktree con Edit, sin tocar el resto. Abierto en VS Code, la carpeta del ticket es el directorio principal, con su `CLAUDE.md` y su `.claude/settings.json`, y los worktrees entran como directorios adicionales: una ventana por ticket. Sigue la regla del bootstrap, como el de la raíz: con rutas relativas en todas sus carpetas, entra al commit con el ticket; con alguna absoluta (una letra de unidad, `/`, `\` o `uri`), solo vale en esta máquina y queda sin trackear, así que el commit del paso 8.4 lo deja afuera.
+
+**Si la raíz tiene un `.code-workspace`** (el usuario trabaja desde VS Code), suma el worktree como carpeta, después de la raíz, con Edit y sin tocar el resto, y avisa que VS Code lo toma al recargar la ventana. Así la sesión de la raíz puede editarlo sin pedir permiso. `/odd-ws:cerrar` lo saca al cerrar el ticket.
 
 La respuesta va a «Contexto técnico», en `Worktree y rama:`: la ruta y la rama, o «árbol principal» y la rama, y la `<base>` entre backticks con su prefijo, `base: <base>` (por ejemplo, `base: origin/main`). `/odd-ws:cerrar` la lee con `quitado.py --ticket`, para no contar como del ticket los commits de su base. Con varios repos, una línea por repo, con la carpeta del repo o del worktree entre backticks y su base.
 
@@ -132,17 +145,19 @@ No lo llenes con suposiciones: se completa al explorar los repos y lo usa el rev
    - **Si es chico**, di que vas a quitar esas dos secciones.
 2. **Pide el sí.** Sin sí, no se escribe nada. Cada punto de «Lo que decidí yo» pide su propio sí: un «sí» suelto al borrador no los aprueba, y el que no lo tiene sale del ticket o queda como pregunta. Si el usuario corrige algo, ajusta y vuelve a mostrar.
 3. **Con el sí**, edita `<ticket>/CLAUDE.md` con Edit, sección por sección, sin tocar las demás (Seguimientos, Gotchas, Candidatos a graduar y Cierre quedan como los trae la plantilla). Escribe exactamente lo que mostraste: un criterio que cambió o apareció después del sí vuelve a mostrarse y pide su sí antes del commit. «Decisiones» lleva las líneas pendientes del paso 7 y cada punto aprobado de «Lo que decidí yo», con las palabras del usuario: `- <fecha> — <el punto> — «<lo que dijo el usuario>»`; sin ninguna, queda como la trae la plantilla. En un ticket chico, quita `## Specs` y `## Tareas`; `## Seguimientos` queda, porque ahí van los hallazgos que una revisión derivó y los pendientes, también en un ticket chico. La primera entrada de la bitácora lleva el pedido tal cual, porque la bitácora hace de Log: `<fecha> — el pedido, tal cual: «<…>»; abierto desde <fuente>; preguntas por fijar: <n>`.
-4. **Commitea el ticket en la raíz de la instancia**, sin volver a preguntar: el sí del paso 2 ya lo cubre, y en la instancia el agente commitea sin pedir aprobación. Solo si `workspace.config.json` dice `"ask_before_commit": true`, pide el sí antes. Así el ticket tiene historia desde el primer día, y el commit de `cerrar` no se lleva todo de una vez: en un ticket real, el cierre barrió 151 archivos. `git add` explícito, nunca `-A`: la carpeta del ticket y, si este `abrir` le sumó el worktree, el `.code-workspace`. Nunca hagas push.
+4. **Commitea el ticket en la raíz de la instancia**, sin volver a preguntar: el sí del paso 2 ya lo cubre, y en la instancia el agente commitea sin pedir aprobación. Solo si `workspace.config.json` dice `"ask_before_commit": true`, pide el sí antes. Así el ticket tiene historia desde el primer día, y el commit de `cerrar` no se lleva todo de una vez: en un ticket real, el cierre barrió 151 archivos. `git add` explícito, nunca `-A`, y en el mismo comando `git commit` con las mismas rutas: la carpeta del ticket, sin su `.code-workspace` si quedó sin trackear (paso 6), y el `.code-workspace` de la raíz si este `abrir` le sumó el worktree y git ya lo sigue (`git ls-files -- ':/<archivo>.code-workspace'` lo imprime); si no lo sigue, queda así, como lo dejó el bootstrap. Nunca hagas push.
 
    ```bash
-   git add -- ':/<ticket>' [':/<archivo>.code-workspace']
-   git commit -m "chore(<id>): abre el ticket"
+   git add -- ':/<ticket>' [':!/<ticket>/<id>.code-workspace'] [':/<archivo>.code-workspace'] && git commit -m "chore(<id>): abre el ticket" -- ':/<ticket>' [':!/<ticket>/<id>.code-workspace'] [':/<archivo>.code-workspace']
    ```
 
-   Si el pre-commit de la instancia falla, muestra su salida: no lo saltees con `--no-verify`.
+   - **Por ruta, en un solo comando.** `git commit -- <rutas>` lleva solo esas rutas: lo que otra sesión tenga stageado se queda en el índice y no entra con tu mensaje, así que no saques nada del índice.
+   - **Si git no puede crear `index.lock`** (otra sesión está usando el índice), espera unos segundos y reintenta el mismo comando una vez. Si vuelve a fallar, muestra el error y detente, sin borrar el lock aunque git lo sugiera.
+   - **«Nada para commitear» es un aviso** (`nothing to commit` o `no changes added to commit`): dilo en una línea, con lo que respondió git, y no digas que commiteaste.
+   - Si el pre-commit de la instancia falla, muestra su salida: no lo saltees con `--no-verify`.
 5. **Di qué quedó escrito** y qué sigue:
    - las dos formas de trabajar el ticket, con las rutas reales:
-     - **desde su carpeta**, con `claude --add-dir <ruta>` por cada repo o worktree de «Worktree y rama». Sin eso, Claude Code pide permiso para leer o editar fuera de la carpeta del ticket;
+     - **desde su carpeta**, con `claude --add-dir <ruta>` por cada repo o worktree de «Worktree y rama», o en VS Code abriendo `<ticket>/<id>.code-workspace` (paso 6), que ya suma sus worktrees. Sin eso, Claude Code pide permiso para leer o editar fuera de la carpeta del ticket;
      - **desde la raíz**, que es lo cómodo en VS Code: `ticket.py` ya lo dejó como ticket activo (uno de backlog no: se marca al retomarlo), así que un resumen de su `CLAUDE.md` (objetivo, specs, tareas, seguimientos y la bitácora reciente) llega al arrancar y después de cada `/compact`;
    - las preguntas por fijar con el líder, que van primero;
    - el Paso 0, antes de cualquier código;

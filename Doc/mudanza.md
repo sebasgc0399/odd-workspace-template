@@ -78,7 +78,7 @@ odd-ws no copia la memoria ni escribe fuera de la instancia para eso: la copias 
 3. **Instala el plugin** desde la raíz de la instancia, como en [Al clonar la instancia](equipo.md#al-clonar-la-instancia); en Codex o en Pi, como dice el [README](../README.md#instalación).
 4. **Copia la memoria y su registro** a su lugar, y confirma el proyecto de engram con `mem_current_project`. Si la instancia quedó sin remoto, mira que sea el mismo de antes.
 5. **En Codex, confía el proyecto y los hooks** en `/hooks`; en Pi, el proyecto con `/trust`.
-6. **Recrea los worktrees** con el comando de `/odd-ws:abrir`, y corrige la línea «Worktree y rama» del ticket y el `.code-workspace` si las rutas cambiaron.
+6. **Recrea los worktrees** con el comando de `/odd-ws:abrir`, y corrige la línea «Worktree y rama» del ticket, el `.code-workspace` de la raíz y el del ticket (`<ticket>/<id>.code-workspace`) si las rutas cambiaron.
 7. **Marca el ticket en curso:** `ticket.py --activar <id>`. En su primera revisión, pasa la base que anotaste: `--repo <ruta>#<base>`.
 8. **Comprueba que cada ruta sea la raíz de su repo,** porque el doctor solo mira que la carpeta exista: `git -C <ruta> rev-parse --show-toplevel` tiene que devolver esa misma ruta.
 9. **Corre `/odd-ws:doctor`** (en Codex, `$doctor`; en Pi, `/skill:doctor`) y aplica sus arreglos de a uno: `--arreglar plugin-root`, las rutas a mano en `workspace.local.json` y `--arreglar instancia-hooks`. Si apagaste el RDD de gentle-ai en la instancia, el ítem `rdd` te dice si sigue así. Repite hasta que no quede ninguna FALTA.

@@ -69,8 +69,16 @@ Muestra la línea nueva de la regla. Con todo su legado confirmado dice `puede b
 En la raíz de la instancia, nunca en un repo del equipo:
 
 1. Muestra el estado: `git -c status.relativePaths=false status --short`.
-2. `git add` explícito, nunca `-A`, solo de lo que esta skill tocó, anclado con `:/`: `git add -- ':/<ruta>' ':/<ruta>' …`. Son la matriz, el destino, `evidencia.md` y, si calibraste, `.claude/registro/calibracion.json` y, si existe, `.claude/registro/linea-base.json`: calibrar la recalcula aunque no confirmes legado.
-3. Commitea sin volver a preguntar, salvo con `"ask_before_commit": true` en `workspace.config.json`, con el mensaje `chore(reglas): gradúa una corrección`. Nunca hagas push. Si el pre-commit de la instancia falla, muestra su salida y no lo saltees con `--no-verify`.
+2. Las rutas, explícitas, nunca `-A`, solo de lo que esta skill tocó, ancladas con `:/`. Son la matriz, el destino, `evidencia.md` y, si calibraste, `.claude/registro/calibracion.json` y, si existe, `.claude/registro/linea-base.json`: calibrar la recalcula aunque no confirmes legado.
+3. Commitea sin volver a preguntar, salvo con `"ask_before_commit": true` en `workspace.config.json`, con el `git add` y el `git commit` en el mismo comando y con las mismas rutas. Nunca hagas push. Si el pre-commit de la instancia falla, muestra su salida y no lo saltees con `--no-verify`.
+
+   ```bash
+   git add -- ':/<ruta>' ':/<ruta>' … && git commit -m "chore(reglas): gradúa una corrección" -- ':/<ruta>' ':/<ruta>' …
+   ```
+
+   - **Por ruta, en un solo comando.** `git commit -- <rutas>` lleva solo esas rutas: lo que otra sesión tenga stageado se queda en el índice y no entra con tu mensaje, así que no saques nada del índice.
+   - **Si git no puede crear `index.lock`** (otra sesión está usando el índice), espera unos segundos y reintenta el mismo comando una vez. Si vuelve a fallar, muestra el error y detente, sin borrar el lock aunque git lo sugiera.
+   - **«Nada para commitear» es un aviso** (`nothing to commit` o `no changes added to commit`): dilo en una línea, con lo que respondió git, y no digas que commiteaste.
 
 ## Sin incidente
 

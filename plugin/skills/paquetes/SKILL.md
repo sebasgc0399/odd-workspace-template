@@ -73,11 +73,14 @@ En Windows con Codex, los comandos van con `python` en lugar de `python3`. En Co
 4. Ofrece el commit con las rutas exactas y un mensaje convencional, y córrelo **solo con un segundo sí:**
 
    ```bash
-   git add -- ':/.claude/reglas/paquetes/<nombre>' ':/.claude/reglas/paquetes.json'
-   git commit -m "chore(reglas): importa el paquete <nombre> en <etiqueta>"
+   git add -- ':/.claude/reglas/paquetes/<nombre>' ':/.claude/reglas/paquetes.json' && git commit -m "chore(reglas): importa el paquete <nombre> en <etiqueta>" -- ':/.claude/reglas/paquetes/<nombre>' ':/.claude/reglas/paquetes.json'
    ```
 
-   Si calibraste en el paso 2, suma `':/.claude/registro/calibracion.json'` al `git add`, y también `':/.claude/registro/linea-base.json'` si existe: calibrar la recalcula aunque no confirmes legado.
+   Si calibraste en el paso 2, suma `':/.claude/registro/calibracion.json'` a las rutas, en el `git add` y en el `git commit`, y también `':/.claude/registro/linea-base.json'` si existe: calibrar la recalcula aunque no confirmes legado.
+
+   - **Por ruta, en un solo comando.** `git commit -- <rutas>` lleva solo esas rutas: lo que otra sesión tenga stageado se queda en el índice y no entra con tu mensaje, así que no saques nada del índice.
+   - **Si git no puede crear `index.lock`** (otra sesión está usando el índice), espera unos segundos y reintenta el mismo comando una vez. Si vuelve a fallar, muestra el error y detente, sin borrar el lock aunque git lo sugiera.
+   - **«Nada para commitear» es un aviso** (`nothing to commit` o `no changes added to commit`): dilo en una línea, con lo que respondió git, y no digas que commiteaste.
 
    Para `actualizar`, el mensaje es `chore(reglas): lleva el paquete <nombre> a <etiqueta>`. El pre-commit corre `reglas.py --test`, que también corre la suite del paquete, en su propio proceso. Si queda en rojo, el commit no pasa: muestra la salida y no lo saltees con `--no-verify`.
 
@@ -85,7 +88,7 @@ En Windows con Codex, los comandos van con `python` en lugar de `python3`. En Co
 
 1. Confirma el nombre con `listar`.
 2. Di qué va a borrar: `.claude/reglas/paquetes/<nombre>` y su entrada del lock, o el lock entero si era el último paquete. Pide un sí explícito.
-3. Corre `quitar <nombre>` y muestra `git status --short`. Ofrece el commit con las mismas rutas del paso de arriba y `chore(reglas): quita el paquete <nombre>`, también con un segundo sí.
+3. Corre `quitar <nombre>` y muestra `git status --short`. Ofrece el commit con las mismas rutas y el mismo comando de un paso de arriba y `chore(reglas): quita el paquete <nombre>`, también con un segundo sí.
 
 ## Listar
 

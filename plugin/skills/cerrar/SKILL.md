@@ -86,7 +86,7 @@ En el `CLAUDE.md` del ticket, lo que mostró la propuesta:
 
 ## 7. Desarmar el worktree
 
-Si el ticket usó un worktree («Worktree y rama»), lee «El worktree» en `references/entrega.md` antes de tocarlo: en un repo con `"own": true` lo desarmas tú, con dos comprobaciones, y en uno del equipo lo desarma el usuario. **La rama no se borra.**
+Si el ticket usó un worktree («Worktree y rama»), lee «El worktree» en `references/entrega.md` antes de tocarlo: en un repo con `"own": true` lo desarmas tú, con dos comprobaciones, y en uno del equipo lo desarma el usuario. Sale del `.code-workspace` de la raíz aunque se quede. **La rama no se borra.**
 
 ## 8. El conocimiento
 

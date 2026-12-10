@@ -48,12 +48,11 @@ Cuando el alcance se reencuadra y cambia el slug, la carpeta se mueve con `ticke
    - **1:** el pedido no se puede cumplir, y el mensaje dice por qué: el id no tiene carpeta o tiene varias (lístalas y pregunta, como en el paso 2), el id o el slug es inválido, la carpeta ya se llama así, el destino ya existe u otro renombre quedó a medias (el mensaje dice con qué comando terminarlo).
    - **2:** error de uso o de entorno. Si la carpeta no se pudo mover, el mensaje dice qué cerrar (una sesión, un editor o una terminal abiertos en ella). Si se movió y quedaron pasos sin hacer, los lista como `pendiente:`: corrige la causa y vuelve a correr el mismo comando, que retoma lo que falta.
 4. **La rama la renombra el usuario**, en cualquier repo, también en uno con `"own": true`. Pásale tal cual el comando de la línea `rama: renómbrala tú, ticket.py no corre git: git -C "<repo>" branch -m <vieja> <nueva>`. Con `rama: <rama> no lleva «<slug>»: se queda como está`, no hay nada que hacer. Cuando el usuario diga que lo corrió, cambia la rama en la línea «Worktree y rama» del ticket con Edit: sin eso, el aviso de lo que quedó sin subir deja de seguirla.
-5. **Lo que el script no toca:** el `CLAUDE.md` raíz y el `.code-workspace`. Búscales la carpeta vieja con Grep y, si la nombran, muéstrale al usuario el cambio y, con su sí, corrígelo con Edit.
-6. **El commit**, como en el paso 8.4. Si el ticket todavía no tenía commit (lo renombraste antes del paso 8), el commit del paso 8 ya lleva la carpeta nueva. Si lo tenía, van la carpeta vieja, la nueva, cada archivo `reescrito` y lo que corregiste en el paso 5:
+5. **Lo que el script no toca:** el `CLAUDE.md` raíz y el `.code-workspace` de la raíz; el del ticket se mueve con su carpeta y no cambia. Búscales la carpeta vieja con Grep y, si la nombran, muéstrale al usuario el cambio y, con su sí, corrígelo con Edit.
+6. **El commit**, como en el paso 8.4: por ruta y en un solo comando. Si el ticket todavía no tenía commit (lo renombraste antes del paso 8), el commit del paso 8 ya lleva la carpeta nueva. Si lo tenía, van la carpeta vieja, la nueva (sin su `.code-workspace` si quedó sin trackear), cada archivo `reescrito` y lo que corregiste en el paso 5:
 
    ```bash
-   git add -- ':/<carpeta vieja>' ':/<carpeta nueva>' [':/<reescrito>' …]
-   git commit -m "chore(<id>): renombra el ticket a <slug>"
+   git add -- ':/<carpeta vieja>' ':/<carpeta nueva>' [':!/<carpeta nueva>/<id>.code-workspace'] [':/<reescrito>' …] && git commit -m "chore(<id>): renombra el ticket a <slug>" -- ':/<carpeta vieja>' ':/<carpeta nueva>' [':!/<carpeta nueva>/<id>.code-workspace'] [':/<reescrito>' …]
    ```
 
 ## Partir un ticket
@@ -70,9 +69,8 @@ python3 "<S>/ticket.py" --partir <id> <id-nuevo> <slug>
    - **en el de origen**, una línea en «Seguimientos», `- <fecha>: <lo que se separó> → <su enlace>`, y lo que se separó sale de su Alcance y de sus criterios;
    - **en el nuevo**, la cabecera con `Estado: nuevo` y el Objetivo con lo que se separó, con `Fuente:` su enlace al de origen. Lo demás queda como lo trae la plantilla hasta que se retome.
 3. **Con el sí**, corre el comando sin `--ensayo` y escribe con Edit lo que mostraste, con los enlaces que imprimió esa corrida. Los códigos de salida son los del paso 2, y también sale con 1 si el id nuevo es el de origen.
-4. **El commit**, como en el paso 8.4. Si el de origen todavía no pasó por el paso 8, su línea va al borrador y ese commit lleva las dos carpetas. Si ya estaba escrito:
+4. **El commit**, como en el paso 8.4: por ruta y en un solo comando. Si el de origen todavía no pasó por el paso 8, su línea va al borrador y ese commit lleva las dos carpetas. Si ya estaba escrito:
 
    ```bash
-   git add -- ':/<carpeta de origen>/CLAUDE.md' ':/<carpeta nueva>'
-   git commit -m "chore(<id>): separa <id-nuevo>"
+   git add -- ':/<carpeta de origen>/CLAUDE.md' ':/<carpeta nueva>' && git commit -m "chore(<id>): separa <id-nuevo>" -- ':/<carpeta de origen>/CLAUDE.md' ':/<carpeta nueva>'
    ```

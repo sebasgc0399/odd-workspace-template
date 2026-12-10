@@ -104,10 +104,10 @@ Después pide un sí explícito. Si el usuario aprueba solo algunos, descarta ot
 
 ### M5. El commit
 
-Como en el paso 9: el `status`, el `git add` explícito y anclado con `:/` de lo que tocó este modo (la matriz, los destinos y `evidencia.md`), y el commit sin volver a preguntar, salvo con `"ask_before_commit": true`. El registro local está fuera del repo y no entra.
+Como en el paso 9, según «El commit de cierre» de `references/entrega.md`: el `status` y, en un solo comando, el `git add` y el `git commit` con las mismas rutas, explícitas y ancladas con `:/`, de lo que tocó este modo (la matriz, los destinos y `evidencia.md`), sin volver a preguntar, salvo con `"ask_before_commit": true`. El registro local está fuera del repo y no entra.
 
 ```bash
-git commit -m "chore(reglas): gradúa memorias del proyecto"
+git add -- ':/<ruta>' … && git commit -m "chore(reglas): gradúa memorias del proyecto" -- ':/<ruta>' …
 ```
 
 ### Qué decir al final del modo

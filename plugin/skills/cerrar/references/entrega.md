@@ -22,14 +22,22 @@ git -C <repo> worktree prune
 
 **La rama no se borra** en este paso: su merge lo decide quien lo autoriza, no el cierre. Si la entrega todavía no está, el worktree se queda: se desarma en «La entrega después del cierre», abajo.
 
+**El `.code-workspace` de la raíz.** Si la raíz tiene uno y lista un worktree de este ticket, sácalo con Edit, sin tocar el resto, aunque el worktree se quede: así el de la raíz no acumula los worktrees de los tickets cerrados. Ese cambio va en la propuesta del paso 4 y en el commit de cierre. La ventana del ticket, `<ticket>/<id>.code-workspace`, se queda como está, con la carpeta del ticket: desde ahí se sigue la entrega pendiente.
+
 ## El commit de cierre
 
 Paso 9 del `SKILL.md`, después de la poda:
 
 1. **Muestra el estado antes de commitear:** `git -c status.relativePaths=false status --short`.
-2. **`git add` explícito, nunca `-A`**, que barre la instancia entera con los tickets de otros y los cambios ajenos: solo lo que **este cierre** tocó, anclado a la raíz con `:/`, que vale desde cualquier profundidad: `git add -- ':/<ruta>' ':/<ruta>' …`.
-3. **Lo ajeno se saca del índice** con `git reset -q -- ':/<ruta>'`, y se avisa: lo stageado que el cierre no tocó (un ticket de otro, un archivo del ambiente local). Un archivo que ya venía modificado entra entero solo si estuvo en la propuesta, para que el sí lo cubra; si aparece recién aquí, sácalo y avísalo.
-4. Muestra el `status` otra vez, con lo stageado a la izquierda, y **commitea sin volver a preguntar**: el sí del paso 4 ya cubrió el commit en la raíz de la instancia; solo con `"ask_before_commit": true` en `workspace.config.json`, pide el sí antes. Nunca hagas push. Un mensaje convencional: `git commit -m "chore(<id>): cierre e hidratación"`. Si el pre-commit de la instancia falla, muestra su salida y no lo saltees con `--no-verify`.
+2. **Las rutas, explícitas, nunca `-A`**, que barre la instancia entera con los tickets de otros y los cambios ajenos: solo lo que **este cierre** tocó, anclado a la raíz con `:/`, que vale desde cualquier profundidad. Si la poda borró algo, va la carpeta `revision/` del ticket, `':/<ticket>/revision'`, para que entren sus borrados de `git rm`; si la poda la vació entera, `git add` no la encuentra (`did not match any files`): esa ruta va solo después de `git commit --`, porque `git rm` ya stageó sus borrados. Si sacaste el worktree del `.code-workspace` de la raíz, ese archivo, solo si git ya lo sigue (`git ls-files -- ':/<archivo>.code-workspace'` lo imprime). Un archivo que ya venía modificado entra entero solo si estuvo en la propuesta, para que el sí lo cubra; si aparece recién aquí, déjalo fuera de las rutas y avísalo.
+3. **`git add` y `git commit` en el mismo comando, con las mismas rutas**, y **commitea sin volver a preguntar**: el sí del paso 4 ya cubrió el commit en la raíz de la instancia; solo con `"ask_before_commit": true` en `workspace.config.json`, pide el sí antes. Nunca hagas push. Un mensaje convencional:
+
+   ```bash
+   git add -- ':/<ruta>' ':/<ruta>' … && git commit -m "chore(<id>): cierre e hidratación" -- ':/<ruta>' ':/<ruta>' …
+   ```
+
+   `git commit -- <rutas>` lleva solo esas rutas: lo que otra sesión tenga stageado se queda en el índice y no entra con tu mensaje, así que no saques nada del índice. Si el pre-commit de la instancia falla, muestra su salida y no lo saltees con `--no-verify`.
+4. **Si git no puede crear `index.lock`** (otra sesión está usando el índice), espera unos segundos y reintenta el mismo comando una vez. Si vuelve a fallar, muestra el error y detente, sin borrar el lock aunque git lo sugiera. **«Nada para commitear» es un aviso** (`nothing to commit` o `no changes added to commit`): dilo en una línea, con lo que respondió git, y no digas que commiteaste.
 
 ## La entrega después del cierre
 
@@ -38,7 +46,7 @@ El cierre gradúa cuando el conocimiento está verificado, no cuando el código 
 1. **Comprueba la entrega** con git de solo lectura, como en «La foto de la entrega», arriba: la rama o el merge con su hash, y `git -C <repo> branch -r --contains <hash>`. El `fetch` previo, con el sí del usuario si es un repo del equipo.
 2. **Si la entrega cambió código después de la revisión**, ese cambio pasa antes por `/odd-ws:revisar`: el cierre no lo cubre.
 3. **En el `CLAUDE.md` del ticket:** `Estado` pasa a `listo`, la `Nota de estado` se vacía o dice lo que quede, y una entrada nueva de la bitácora trae la foto nueva de la entrega y lo que cambió desde el cierre.
-4. **Commitea en la raíz de la instancia**, con `git add` por ruta, sin preguntar salvo `"ask_before_commit": true`, y sin push: `git commit -m "chore(<id>): entrega"`.
+4. **Commitea en la raíz de la instancia**, por ruta y en un solo comando, como en «El commit de cierre», sin preguntar salvo `"ask_before_commit": true`, y sin push: `git add -- ':/<ruta>' … && git commit -m "chore(<id>): entrega" -- ':/<ruta>' …`.
 5. **Sácale la marca de ticket activo** (`ticket.py --desactivar <id>`) y, en un repo propio, desarma el worktree como en el paso 7.
 
 ## Un doc de un repo no es un destino

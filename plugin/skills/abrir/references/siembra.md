@@ -53,7 +53,7 @@ Con el sí, en `<ticket>/CLAUDE.md`:
 - **La bitácora:** la respuesta de la persona tal cual y, después, una entrada por regla, en una sola línea: «sembrada: <la regla> (`<ubicación>`)» para una vigente, y «descartada: <la regla> (`<ubicación>`), <su porqué>» para una vieja. Una línea por regla, porque la fila de la matriz cita esa línea como su `origen`, con el commit de la instancia: `tickets/<id>-<slug>/CLAUDE.md@<hash>:<n>-<n>`. Las viejas no van a la matriz, porque un `descarte` es el retiro de una regla que estuvo viva: quedan en la bitácora para que otra siembra no las vuelva a proponer.
 - **«Candidatos a graduar»:** una línea por vigente, `- <la regla> (sembrada de <ubicación>) → la matriz, capa <capa>`, o `→ la raíz` si es de metodología. El `destino` de la fila y su porqué no van aquí: los decide `/odd-ws:cerrar`, con las cinco razones de «Por qué no es chequeo» de su `references/matriz.md`.
 - **Una última entrada** con lo que falta al cerrar: proponer cómo dejar el `CLAUDE.md` de cada repo sembrado (abajo).
-- **El commit,** en la instancia y como en el paso 8, sin push: `git add -- ':/<ticket>'` y `git commit -m "chore(<id>): siembra de las reglas escritas"`. Así la bitácora tiene un hash cuando `cerrar` la cite.
+- **El commit,** en la instancia y como en el paso 8.4, por ruta y en un solo comando, sin push: `git add -- ':/<ticket>' [':!/<ticket>/<id>.code-workspace'] && git commit -m "chore(<id>): siembra de las reglas escritas" -- ':/<ticket>' [':!/<ticket>/<id>.code-workspace']`, sin el `.code-workspace` del ticket si quedó sin trackear. Así la bitácora tiene un hash cuando `cerrar` la cite.
 
 ## La evidencia
 
