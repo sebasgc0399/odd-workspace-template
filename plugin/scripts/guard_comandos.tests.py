@@ -2577,7 +2577,7 @@ def test_capa_no_ve_un_enlace_en_codigo_literal_de_otro_lenguaje_ni_hacia_una_ru
                  ('python3 -c "from pathlib import Path; Path(\'$TMPDIR/x\').symlink_to(\'/c/repo/db\')"; echo x > "$TMPDIR/x/a.sql"',
                   "Bash"),
                  ('node -e "require(\'fs\').linkSync(\'db/a.sql\', \'$TMPDIR/a.sql\')"; echo x > "$TMPDIR/a.sql"', "Bash"),
-                 ("ln db/a.sql /c/tmp/a.sql; echo x > /c/tmp/a.sql", "Bash")]
+                 ("ln db/a.sql /tmp/a.sql; echo x > /tmp/a.sql", "Bash")]
         assert not frenados_en(inst, repo, no_ve, entorno)
         assert frenados_en(inst, repo, [("echo x > db/a.sql", "Bash")], entorno), "control"
 
