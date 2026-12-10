@@ -215,7 +215,7 @@ def _entrada(ruta, destino, tope):
     return {"ruta": ruta, "foto": nombre}
 
 
-def _sacar_foto(raiz, sesion, turno, archivos, cabezas, raices):
+def _sacar_foto(raiz, sesion, turno, archivos, cabezas, raices, ticket):
     carpeta = carpeta_del_turno(raiz, sesion)
     padre = os.path.dirname(carpeta)
     os.makedirs(padre, exist_ok=True)
@@ -226,7 +226,7 @@ def _sacar_foto(raiz, sesion, turno, archivos, cabezas, raices):
         entradas = [entrada for entrada in (_entrada(ruta, temporal, tope) for ruta in archivos) if entrada is not None]
         datos = {"sesion": sesion, "turno": turno if isinstance(turno, str) else None,
                  "momento": time.strftime("%Y-%m-%dT%H:%M:%S"), "cabezas": cabezas, "archivos": entradas,
-                 "raices": [config_loader.canonica(carpeta) for carpeta in raices]}
+                 "raices": [config_loader.canonica(carpeta) for carpeta in raices], "ticket": ticket}
         with open(os.path.join(temporal, MANIFIESTO), "w", encoding="utf-8") as f:
             json.dump(datos, f, ensure_ascii=False, indent=2)
         os.rename(temporal, carpeta)
@@ -258,6 +258,7 @@ def _inicio(evento, raiz, limite):
     sesiones.tocar(config["raiz"], evento.sesion)
     if os.path.isdir(carpeta_del_turno(config["raiz"], evento.sesion)):
         return
+    ticket = sesiones.ticket_guardado(config["raiz"], evento.sesion)
     arboles = _arboles_del_ticket(config, evento.sesion)
     raices = [carpeta for carpeta in _raices(config) if arboles is None or config_loader.canonica(carpeta) in arboles]
     marca = _en_curso(config["raiz"], evento.sesion)
@@ -268,7 +269,7 @@ def _inicio(evento, raiz, limite):
     os.makedirs(marca)
     try:
         candidatos, cabezas = _candidatos(config, raices, {}, limite)
-        _sacar_foto(config["raiz"], evento.sesion, evento.turno, [ruta for ruta, _ in candidatos], cabezas, raices)
+        _sacar_foto(config["raiz"], evento.sesion, evento.turno, [ruta for ruta, _ in candidatos], cabezas, raices, ticket)
     except (Exception, SystemExit):
         _marcar_anotada(marca)
         raise
@@ -304,13 +305,21 @@ def _en_manos_de_un_writer(raiz, sesion):
     return claves
 
 
+def _sumadas(config, sesion, manifiesto):
+    if "ticket" not in manifiesto or sesiones.ticket_guardado(config["raiz"], sesion) == manifiesto["ticket"]:
+        return set()
+    arboles = _arboles_del_ticket(config, sesion)
+    return {config_loader.canonica(carpeta) for carpeta in _raices(config)} if arboles is None else arboles
+
+
 def _cambiados(config, carpeta, limite, segundo_plano):
     with open(os.path.join(carpeta, MANIFIESTO), encoding="utf-8") as f:
         manifiesto = json.load(f)
     sin_foto = {clave_foto(entrada["ruta"]) for entrada in manifiesto["archivos"] if not entrada.get("foto")}
     cabezas, del_inicio = manifiesto.get("cabezas"), manifiesto.get("raices")
-    raices = [carpeta for carpeta in _raices(config)
-              if not isinstance(del_inicio, list) or config_loader.canonica(carpeta) in del_inicio]
+    sumadas = _sumadas(config, os.path.basename(carpeta), manifiesto)
+    raices = [carpeta for carpeta in _raices(config) if not isinstance(del_inicio, list)
+              or config_loader.canonica(carpeta) in del_inicio or config_loader.canonica(carpeta) in sumadas]
     candidatos, _ = _candidatos(config, raices, cabezas if isinstance(cabezas, dict) else {}, limite)
     ocupados = _en_manos_de_un_writer(config["raiz"], os.path.basename(carpeta)) if segundo_plano else set()
     cambiados = []

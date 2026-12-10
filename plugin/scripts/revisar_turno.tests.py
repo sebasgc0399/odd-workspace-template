@@ -1239,6 +1239,33 @@ def test_un_ticket_que_nombra_el_arbol_principal_mira_ese_arbol_y_no_los_worktre
         assert nombrados(texto, tocados) == ["principal", "taller"], texto
 
 
+def test_si_la_sesion_cambia_de_ticket_a_mitad_del_turno_el_fin_suma_los_arboles_del_nuevo():
+    with temporal() as base:
+        repo, propio, ajeno, inst = escenario_con_tickets(base)
+        ticket(inst, "T-4-rama", "`propia`")
+        casos = (("tickets/T-1-propio", ["propio", "taller"]), ("tickets/T-2-ajeno", ["ajeno", "propio", "taller"]),
+                 ("tickets/T-4-rama", TODOS), (sesiones.NINGUNO, TODOS))
+        for nuevo, esperados in casos:
+            sesiones.guardar_ticket(str(inst), "s1", "tickets/T-1-propio")
+            assert inicio(inst) == Permitir(), nuevo
+            sesiones.guardar_ticket(str(inst), "s1", nuevo)
+            tocados = tocar_todo(repo, propio, ajeno, inst)
+            texto = motivo(fin(inst))
+            assert nombrados(texto, tocados) == esperados, (nuevo, texto)
+            assert fin(inst, continuado=True) == Permitir() and not foto(inst).exists(), nuevo
+            deshacer(repo, propio, ajeno, tocados)
+        sesiones.guardar_ticket(str(inst), "s1", "tickets/T-1-propio")
+        assert inicio(inst) == Permitir()
+        manifiesto = foto(inst) / R.MANIFIESTO
+        datos = json.loads(manifiesto.read_text(encoding="utf-8"))
+        del datos["ticket"]
+        manifiesto.write_text(json.dumps(datos), encoding="utf-8")
+        sesiones.guardar_ticket(str(inst), "s1", "tickets/T-2-ajeno")
+        tocados = tocar_todo(repo, propio, ajeno, inst)
+        texto = motivo(fin(inst))
+        assert nombrados(texto, tocados) == ["propio", "taller"], "una foto de antes, sin «ticket», mira lo del inicio: %s" % texto
+
+
 def test_sin_ticket_guardado_el_turno_mira_todo_como_antes():
     with temporal() as base:
         repo, propio, ajeno, inst = escenario_con_tickets(base)
