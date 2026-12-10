@@ -227,9 +227,11 @@ def escenario(base, nuevo_texto="a\nB\nc\ny = MALO BLOQ;\n", extra=None, modulo=
     return repo, repo / "Core" / "A" / "B.cs", instancia(base, modulo, calibrada)
 
 
-def hook(entrada, inst=None, args=("--plazo", "50")):
+def hook(entrada, inst=None, args=("--plazo", "50"), sesion=None):
     env = _entorno_sin_git()
     env.pop("CLAUDE_PROJECT_DIR", None)
+    if sesion is not None:
+        env[SESION_DEL_HOST] = sesion
     if inst is not None:
         env["CLAUDE_PROJECT_DIR"] = str(inst)
     return subprocess.run([sys.executable, str(_RUTA), *args], input=entrada, capture_output=True, env=env,
@@ -1332,9 +1334,15 @@ def test_una_falla_que_se_traga_correr_queda_anotada_sin_el_payload():
         assert [anotada[k] for k in ("hook", "evento", "tipo", "mensaje")] == ["writer_stop", "SubagentStop", "RuntimeError", "se rompió"]
 
 
-def solapes(cwd, *args):
+SESION_DEL_HOST = "CLAUDE_CODE_SESSION_ID"
+
+
+def solapes(cwd, *args, sesion=None):
     env = _entorno_sin_git()
     env.pop("CLAUDE_PROJECT_DIR", None)
+    env.pop(SESION_DEL_HOST, None)
+    if sesion is not None:
+        env[SESION_DEL_HOST] = sesion
     r = subprocess.run([sys.executable, str(_RUTA), "--solapes", *args], stdin=subprocess.DEVNULL, capture_output=True, env=env,
                        cwd=str(cwd), timeout=120, text=True, encoding="utf-8")
     return r.returncode, r.stdout, r.stderr
@@ -1592,6 +1600,178 @@ def test_solapes_el_modo_hook_sigue_leyendo_stdin_con_su_salida_de_antes():
             assert r.returncode == 0 and r.stderr == b"", (args, r)
             assert razon.startswith("writer-stop: todavía no puedes cerrar.") and "T-02" in razon and razon.endswith(W.PLANTILLA), razon
             assert estado_escrito(inst)["archivos"] == [str(archivo)], args
+
+
+SIN_DATOS = "Sin datos (se cortaron o siguen trabajando; revisa a mano lo que tocaron):\n"
+SIN_COMPARAR = "Sin comparar (ruta relativa de un comando de shell, sin la carpeta donde corrió):\n"
+
+
+def sin_datos_de_otra(sesion):
+    return "Sin datos de otra sesión, %s (siguen trabajando allá o se cortaron; no cambian el código de salida):\n" % sesion
+
+
+def lote_de_dos_sesiones(base):
+    inst = instancia(base, modulo=None)
+    a, b = codigo_fuente(base, "repo/a.py", "repo/b.py")
+    sidecar(inst, "s1", "w1", [a], momento="2026-11-28T10:00:00")
+    sidecar(inst, "s2", "w2", [b], momento="2026-11-28T10:05:00")
+    sidecar(inst, "s2", "w3", [b], escritos=["src/c.py"], momento="2026-11-28T10:06:00", writer="writer-sql")
+    (inst / convencion.ESTADO_WRITERS / "s2" / "w4.fotos").mkdir()
+    return inst, a, b
+
+
+def test_solapes_con_la_sesion_propia_lo_que_es_solo_de_otra_sesion_sale_marcado_y_no_sale_con_1():
+    with temporal() as base:
+        inst, _, b = lote_de_dos_sesiones(base)
+        codigo, salida, error = solapes(inst, sesion="s1")
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert salida == ("writer_stop --solapes: 1 archivo lo tocó más de un writer (3 writers leídos):\n"
+                          "- %s (solo writers de otras sesiones; no cambia el código de salida)\n"
+                          "  - writer-web s2/w2, 2026-11-28T10:05:00 (de otra sesión)\n"
+                          "  - writer-sql s2/w3, 2026-11-28T10:06:00 (de otra sesión)\n" % os.path.realpath(b)
+                          + SIN_COMPARAR + "- writer-sql s2/w3, 2026-11-28T10:06:00 (de otra sesión): src/c.py\n"
+                          + sin_datos_de_otra("s2") + "- s2/w4 (sin archivo de estado)\n"), salida
+
+
+def test_solapes_con_la_sesion_propia_agrupa_los_sin_datos_por_sesion_con_la_propia_primero():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        [a] = codigo_fuente(base, "repo/a.py")
+        sidecar(inst, "s1", "w1", [a])
+        writers = inst / convencion.ESTADO_WRITERS
+        for sesion, agente in (("s0", "viejo"), ("s1", "cortado"), ("s2", "otro"), ("s2", "otro2")):
+            (writers / sesion / (agente + ".fotos")).mkdir(parents=True)
+        (writers / "s3").mkdir()
+        (writers / "s3" / "roto.json").write_text("{", encoding="utf-8")
+        codigo, salida, error = solapes(inst, sesion="s1")
+        assert (codigo, error) == (1, ""), "un «sin datos» de esta sesión sale con 1: %r" % ((codigo, salida, error),)
+        assert salida == ("writer_stop --solapes: ningún archivo lo tocó más de un writer (1 writer leído).\n"
+                          + SIN_DATOS + "- s1/cortado (sin archivo de estado)\n"
+                          + sin_datos_de_otra("s0") + "- s0/viejo (sin archivo de estado)\n"
+                          + sin_datos_de_otra("s2") + "- s2/otro (sin archivo de estado)\n- s2/otro2 (sin archivo de estado)\n"
+                          + sin_datos_de_otra("s3") + "- s3/roto (archivo de estado ilegible)\n"), salida
+        (writers / "s1" / "cortado.fotos").rmdir()
+        codigo, salida, error = solapes(inst, sesion="s1")
+        assert (codigo, error) == (0, ""), "solo «sin datos» de otras sesiones: %r" % ((codigo, salida, error),)
+        assert SIN_DATOS not in salida and salida.startswith("writer_stop --solapes: ningún archivo lo tocó más de un writer "
+                                                             "(1 writer leído).\n" + sin_datos_de_otra("s0")), salida
+
+
+def test_solapes_con_la_sesion_propia_un_solape_con_un_writer_de_esta_sesion_sale_con_1():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        [a] = codigo_fuente(base, "repo/a.py")
+        sidecar(inst, "s1", "w1", [a], momento="2026-11-28T10:00:00")
+        sidecar(inst, "s2", "w2", [a], momento="2026-11-28T10:05:00")
+        cabecera = "writer_stop --solapes: 1 archivo lo tocó más de un writer (2 writers leídos):\n"
+        assert solapes(inst, sesion="s1") == (1, cabecera + "- %s\n  - writer-web w1, 2026-11-28T10:00:00\n"
+                                              "  - writer-web s2/w2, 2026-11-28T10:05:00 (de otra sesión)\n"
+                                              % os.path.realpath(a), "")
+        assert solapes(inst, sesion="s2") == (1, cabecera + "- %s\n  - writer-web s1/w1, 2026-11-28T10:00:00 (de otra sesión)\n"
+                                              "  - writer-web w2, 2026-11-28T10:05:00\n" % os.path.realpath(a), "")
+        codigo, salida, error = solapes(inst, sesion="s3")
+        assert (codigo, error) == (0, "") and "- %s (solo writers de otras sesiones; no cambia el código de salida)\n" % (
+            os.path.realpath(a)) in salida, (codigo, salida, error)
+
+
+def test_solapes_sin_la_sesion_propia_o_con_un_id_invalido_sale_como_antes():
+    with temporal() as base:
+        inst, _, b = lote_de_dos_sesiones(base)
+        antes = (1, "writer_stop --solapes: 1 archivo lo tocó más de un writer (3 writers leídos):\n- %s\n"
+                    "  - writer-web w2, 2026-11-28T10:05:00\n  - writer-sql w3, 2026-11-28T10:06:00\n" % os.path.realpath(b)
+                    + SIN_COMPARAR + "- writer-sql w3, 2026-11-28T10:06:00: src/c.py\n"
+                    + SIN_DATOS + "- s2/w4 (sin archivo de estado)\n", "")
+        for sesion in (None, "", "../s1", "s 1", "s1/w1"):
+            assert solapes(inst, sesion=sesion) == antes, repr(sesion)
+
+
+def test_solapes_con_sesion_explicita_lee_esa_carpeta_como_antes_aunque_se_sepa_la_propia():
+    with temporal() as base:
+        inst, _, b = lote_de_dos_sesiones(base)
+        antes = (1, "writer_stop --solapes: 1 archivo lo tocó más de un writer (2 writers leídos):\n- %s\n"
+                    "  - writer-web w2, 2026-11-28T10:05:00\n  - writer-sql w3, 2026-11-28T10:06:00\n" % os.path.realpath(b)
+                    + SIN_COMPARAR + "- writer-sql w3, 2026-11-28T10:06:00: src/c.py\n"
+                    + SIN_DATOS + "- s2/w4 (sin archivo de estado)\n", "")
+        assert solapes(inst, "--sesion", "s2") == antes, "control: sin la sesión propia"
+        assert solapes(inst, "--sesion", "s2", sesion="s1") == antes
+
+
+def test_solapes_con_todo_de_esta_sesion_o_sin_sesiones_la_salida_es_la_de_antes():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        vacio = (0, "writer_stop --solapes: ningún archivo lo tocó más de un writer (0 writers leídos).\n", "")
+        assert solapes(inst) == vacio and solapes(inst, sesion="s1") == vacio
+        [a] = codigo_fuente(base, "repo/a.py")
+        sidecar(inst, "s1", "w1", [a], momento="2026-11-28T10:00:00")
+        sidecar(inst, "s1", "w2", [a], momento="2026-11-28T10:05:00")
+        (inst / convencion.ESTADO_WRITERS / "s1" / "w3.fotos").mkdir()
+        for args in ((), ("--desde", "2026-11-28T09:00")):
+            antes = solapes(inst, *args)
+            assert antes[0] == 1 and "\n- s1/w3 (sin archivo de estado)\n" in antes[1], antes
+            assert solapes(inst, *args, sesion="s1") == antes, args
+
+
+def foto_de_writers(inst):
+    carpeta = inst / convencion.ESTADO_WRITERS
+    return {ruta.relative_to(carpeta).as_posix(): ruta.read_bytes() if ruta.is_file() else None for ruta in carpeta.rglob("*")}
+
+
+def test_solapes_despues_de_clear_lo_de_antes_sale_de_otra_sesion_y_con_sesion_vieja_sale_como_antes():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        [a] = codigo_fuente(base, "repo/a.py")
+        sidecar(inst, "viejo", "w1", [a], momento="2026-11-28T10:00:00")
+        sidecar(inst, "viejo", "w2", [a], momento="2026-11-28T10:05:00")
+        (inst / convencion.ESTADO_WRITERS / "viejo" / "w3.fotos").mkdir()
+        foto = foto_de_writers(inst)
+        cabecera = "writer_stop --solapes: 1 archivo lo tocó más de un writer (2 writers leídos):\n- %s" % os.path.realpath(a)
+        antes = (1, cabecera + "\n  - writer-web w1, 2026-11-28T10:00:00\n  - writer-web w2, 2026-11-28T10:05:00\n"
+                 + SIN_DATOS + "- viejo/w3 (sin archivo de estado)\n", "")
+        assert solapes(inst, sesion="viejo") == antes, "control: la sesión de antes de /clear"
+        assert solapes(inst, sesion="nuevo") == (0, cabecera + " (solo writers de otras sesiones; no cambia el código de salida)\n"
+                                                 "  - writer-web viejo/w1, 2026-11-28T10:00:00 (de otra sesión)\n"
+                                                 "  - writer-web viejo/w2, 2026-11-28T10:05:00 (de otra sesión)\n"
+                                                 + sin_datos_de_otra("viejo") + "- viejo/w3 (sin archivo de estado)\n", "")
+        assert solapes(inst, "--sesion", "viejo", sesion="nuevo") == antes, "con --sesion <id de antes> sale lo de antes de /clear"
+        assert foto_de_writers(inst) == foto, "el modo --solapes no cambia los archivos de estado"
+
+
+def test_solapes_con_la_config_rota_y_la_sesion_propia_compara_todo_y_marca_lo_de_otra_sesion():
+    with temporal() as base:
+        inst = instancia(base, modulo=None)
+        [a] = codigo_fuente(base, "repo/a.py")
+        (inst / "workspace.config.json").write_text("{", encoding="utf-8")
+        sidecar(inst, "s1", "w1", [a], momento="2026-11-28T10:00:00")
+        sidecar(inst, "s2", "w2", [a], momento="2026-11-28T10:05:00")
+        sidecar(inst, "s2", "w3", [a], momento="2026-11-28T10:06:00")
+        foto = foto_de_writers(inst)
+        cabecera = "writer_stop --solapes: 1 archivo lo tocó más de un writer (3 writers leídos):\n- %s" % os.path.realpath(a)
+        assert solapes(inst, sesion="s1") == (1, cabecera + "\n  - writer-web w1, 2026-11-28T10:00:00\n"
+                                              "  - writer-web s2/w2, 2026-11-28T10:05:00 (de otra sesión)\n"
+                                              "  - writer-web s2/w3, 2026-11-28T10:06:00 (de otra sesión)\n", "")
+        assert solapes(inst, sesion="s9") == (0, cabecera + " (solo writers de otras sesiones; no cambia el código de salida)\n"
+                                              "  - writer-web s1/w1, 2026-11-28T10:00:00 (de otra sesión)\n"
+                                              "  - writer-web s2/w2, 2026-11-28T10:05:00 (de otra sesión)\n"
+                                              "  - writer-web s2/w3, 2026-11-28T10:06:00 (de otra sesión)\n", "")
+        assert foto_de_writers(inst) == foto, "el modo --solapes no cambia los archivos de estado"
+
+
+def test_el_modo_hook_con_la_variable_de_otra_sesion_decide_y_escribe_con_la_sesion_del_evento():
+    with temporal() as base:
+        repo, archivo, inst = escenario(base)
+        t = transcript(base, [("Edit", {"file_path": str(archivo)})])
+        r = hook(json.dumps(evento(t, "sin formato")).encode("utf-8"), inst, sesion="s-otra")
+        razon = bloqueo(r.stdout.decode("ascii")) or ""
+        assert r.returncode == 0 and r.stderr == b"", r
+        assert razon.startswith("writer-stop: todavía no puedes cerrar.") and "T-02" in razon and razon.endswith(W.PLANTILLA), razon
+        assert {ruta.split("/")[0] for ruta in foto_de_writers(inst)} == {"sesion1"}, sorted(foto_de_writers(inst))
+        assert estado_escrito(inst)["archivos"] == [str(archivo)]
+        limpio = escribir(repo, "Core/A/Limpio.cs", "uno\n")
+        t2 = transcript(base, [("Write", {"file_path": str(limpio)})], nombre="agent-2.jsonl")
+        r = hook(json.dumps(evento(t2, resultado("ok"), agente="w2")).encode("utf-8"), inst, sesion="s-otra")
+        assert (r.returncode, r.stdout, r.stderr) == (0, b"", b""), r
+        assert estado_escrito(inst, agente="w2")["archivos"] == [str(limpio)]
+        assert {ruta.split("/")[0] for ruta in foto_de_writers(inst)} == {"sesion1"}, sorted(foto_de_writers(inst))
 
 
 def main():

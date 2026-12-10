@@ -368,12 +368,18 @@ DESCRIPCION_SOLAPES = ("Con --solapes, después de un lote de writers en paralel
                        "uno de sus worktrees o en la raíz de la instancia: un auxiliar en un scratchpad no es un solape. Con la config "
                        "rota no se saben los repos, y cuentan todos. Un "
                        "writer que dejó su carpeta de fotos sin archivo de estado "
-                       "sale como «sin datos». Sin --solapes, writer_stop.py es el hook de cierre de los writers y lee el evento de "
-                       "stdin." % convencion.ESTADO_WRITERS)
+                       "sale como «sin datos». Sin --sesion y con la sesión que corre el comando en CLAUDE_CODE_SESSION_ID, lo de "
+                       "otra sesión sale marcado y sus «sin datos», agrupados por sesión. Sin --solapes, writer_stop.py es el hook "
+                       "de cierre de los writers y lee el evento de stdin." % convencion.ESTADO_WRITERS)
 CODIGOS_SOLAPES = ("Sale con 0 si ningún archivo lo tocó más de un writer y ninguno sale «sin datos», con 1 si hay solapes o algún "
-                   "«sin datos», y con 2 por un error de uso o de entorno.")
+                   "«sin datos», y con 2 por un error de uso o de entorno. Con la sesión que corre el comando, el 1 es solo por "
+                   "un solape con algún writer de ella o por uno de sus «sin datos»: lo que es solo de otras sesiones no lo cambia.")
 SESION_SIN_CARPETA = ("writer_stop --solapes: aviso: no hay carpeta %s/%s: el id no es el de una sesión de esta instancia, o esa "
                       "sesión no tuvo writers.")
+SIN_DATOS = "Sin datos (se cortaron o siguen trabajando; revisa a mano lo que tocaron):"
+SIN_DATOS_DE_OTRA = "Sin datos de otra sesión, %s (siguen trabajando allá o se cortaron; no cambian el código de salida):"
+SOLO_DE_OTRAS = " (solo writers de otras sesiones; no cambia el código de salida)"
+DE_OTRA = " (de otra sesión)"
 
 Leido = namedtuple("Leido", "sesion agente tipo momento cuando rutas")
 
@@ -511,12 +517,32 @@ def _ids_repetidos(leidos, sin_datos):
     return {agente for agente, vistas in sesiones.items() if len(vistas) > 1}
 
 
-def _quien(leido, repetidos):
-    agente = "%s/%s" % (leido.sesion, leido.agente) if leido.agente in repetidos else leido.agente
-    return "%s %s, %s" % (leido.tipo, agente, leido.momento)
+def _de_otra(sesion, propia):
+    return propia is not None and sesion != propia
 
 
-def informe(leidos, sin_datos, solapes, sin_comparar, desde):
+def _quien(leido, repetidos, propia=None):
+    otra = _de_otra(leido.sesion, propia)
+    agente = "%s/%s" % (leido.sesion, leido.agente) if otra or leido.agente in repetidos else leido.agente
+    return "%s %s, %s%s" % (leido.tipo, agente, leido.momento, DE_OTRA if otra else "")
+
+
+def _es_de_otras(quienes, propia):
+    return all(_de_otra(leido.sesion, propia) for leido in quienes)
+
+
+def _sin_datos_por_sesion(sin_datos, propia):
+    grupos = {}
+    for dato in sin_datos:
+        grupos.setdefault(dato[0] if _de_otra(dato[0], propia) else None, []).append(dato)
+    lineas = []
+    for sesion, datos in sorted(grupos.items(), key=lambda grupo: (grupo[0] is not None, grupo[0] or "")):
+        lineas.append(SIN_DATOS if sesion is None else SIN_DATOS_DE_OTRA % sesion)
+        lineas.extend("- %s/%s (%s)" % dato for dato in datos)
+    return lineas
+
+
+def informe(leidos, sin_datos, solapes, sin_comparar, desde, propia=None):
     contados = "%d %s%s" % (len(leidos), "writer leído" if len(leidos) == 1 else "writers leídos",
                             " desde " + desde.strftime(MOMENTO) if desde is not None else "")
     repetidos = _ids_repetidos(leidos, sin_datos)
@@ -524,17 +550,20 @@ def informe(leidos, sin_datos, solapes, sin_comparar, desde):
         cuantos = "1 archivo lo tocó" if len(solapes) == 1 else "%d archivos los tocó" % len(solapes)
         lineas = ["writer_stop --solapes: %s más de un writer (%s):" % (cuantos, contados)]
         for real, quienes in solapes:
-            lineas.append("- " + real)
-            lineas.extend("  - " + _quien(leido, repetidos) for leido in quienes)
+            lineas.append("- " + real + (SOLO_DE_OTRAS if _es_de_otras(quienes, propia) else ""))
+            lineas.extend("  - " + _quien(leido, repetidos, propia) for leido in quienes)
     else:
         lineas = ["writer_stop --solapes: ningún archivo lo tocó más de un writer (%s)." % contados]
     if sin_comparar:
         lineas.append("Sin comparar (ruta relativa de un comando de shell, sin la carpeta donde corrió):")
-        lineas.extend("- %s: %s" % (_quien(leido, repetidos), ruta) for leido, ruta in sin_comparar)
-    if sin_datos:
-        lineas.append("Sin datos (se cortaron o siguen trabajando; revisa a mano lo que tocaron):")
-        lineas.extend("- %s/%s (%s)" % dato for dato in sin_datos)
+        lineas.extend("- %s: %s" % (_quien(leido, repetidos, propia), ruta) for leido, ruta in sin_comparar)
+    lineas.extend(_sin_datos_por_sesion(sin_datos, propia))
     return "\n".join(lineas)
+
+
+def sale_con_1(solapes, sin_datos, propia=None):
+    return (any(not _es_de_otras(quienes, propia) for _, quienes in solapes)
+            or any(not _de_otra(dato[0], propia) for dato in sin_datos))
 
 
 def _raiz(argumento):
@@ -553,6 +582,14 @@ def _config(raiz):
         return config_loader.cargar(raiz)
     except config_loader.ConfigRota:
         return None
+
+
+def _sesion_propia():
+    try:
+        sesion = os.environ.get(_verificar_capa().SESION_DEL_HOST)
+    except (Exception, SystemExit):
+        return None
+    return sesion if id_valido(sesion) else None
 
 
 def main_solapes(argv):
@@ -574,9 +611,10 @@ def main_solapes(argv):
     try:
         raiz = _raiz(args.raiz)
         config = _config(raiz)
+        propia = _sesion_propia() if args.sesion is None else None
         leidos, sin_datos = leer_lote(raiz, args.desde, args.sesion)
         solapes, sin_comparar = solapes_del_lote(leidos, config)
-        print(informe(leidos, sin_datos, solapes, sin_comparar, args.desde))
+        print(informe(leidos, sin_datos, solapes, sin_comparar, args.desde, propia))
         if args.sesion is not None and not os.path.isdir(_carpeta(raiz, args.sesion)):
             print(SESION_SIN_CARPETA % (convencion.ESTADO_WRITERS, args.sesion), file=sys.stderr)
     except ErrorDeEntorno as exc:
@@ -585,7 +623,7 @@ def main_solapes(argv):
     except Exception as exc:
         print("writer_stop --solapes: error interno (%r)" % exc, file=sys.stderr)
         return 2
-    return 1 if solapes or sin_datos else 0
+    return 1 if sale_con_1(solapes, sin_datos, propia) else 0
 
 
 def main():
