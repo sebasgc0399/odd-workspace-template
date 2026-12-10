@@ -197,7 +197,7 @@ def motivo(decision):
 
 
 def nombra(texto, ruta):
-    return os.path.normcase(str(ruta)) in os.path.normcase(texto)
+    return any(os.path.normcase(forma) in os.path.normcase(texto) for forma in (str(ruta), os.path.realpath(str(ruta))))
 
 
 def test_el_inicio_de_un_subagente_no_saca_foto():
