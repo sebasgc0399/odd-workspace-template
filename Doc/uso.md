@@ -98,6 +98,17 @@ cd tickets/T-123-mi-cambio
 claude --add-dir D:/code/mi-repo
 ```
 
+### Varios tickets a la vez
+
+Para avanzar dos o tres tickets en paralelo, cada uno con su worktree y su rama:
+
+- **Una sesión por ticket, abierta desde su carpeta**, como en el ejemplo de arriba, o desde la ventana del ticket (`<ticket>/<id>.code-workspace`, que escribe `/odd-ws:abrir`). Esa sesión carga el `CLAUDE.md` del ticket y lo recupera después de `/compact`, guarda su ticket, y la revisión del fin del turno mira solo sus árboles.
+- **La raíz, para orquestar:** ver cómo va cada ticket, abrir y cerrar. Si trabajas un ticket desde la raíz, en Claude Code cada sesión recuerda el suyo, y el aviso del inicio marca «(en otra sesión)» lo que trabaja otra sesión abierta.
+- **Dos o tres frentes como mucho.** Cada sesión carga la máquina: con más, las suites y los revisores compiten por el mismo tiempo, los hooks se pasan de plazo y el límite de uso de la cuenta llega antes.
+- **Las decisiones, en tandas.** Contesta las preguntas pendientes de un frente juntas, cada una con su opción recomendada, en vez de saltar de ventana en cada mensaje.
+- **Superficies que no se pisen.** Cada ticket en su worktree; dos tickets que tocan el mismo archivo no van a la vez, y lo compartido (los docs, el CHANGELOG) tiene un solo dueño. Los commits de la instancia van por ruta, así que lo que stageó otra sesión no entra en el tuyo.
+- **Nunca `claude --worktree` desde la raíz:** crearía un worktree de la instancia misma, no del repo del ticket. El worktree del ticket lo crea `/odd-ws:abrir` en el repo de código.
+
 ### Varios writers en paralelo
 
 Al terminar un lote de writers en paralelo, `writer_stop.py --solapes` lista los archivos que tocó más de uno, para revisarlos antes del commit. Córrelo desde la raíz de la instancia, o pásala con `--raiz`:

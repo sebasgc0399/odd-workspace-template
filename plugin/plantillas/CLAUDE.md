@@ -27,6 +27,16 @@ cada `/compact`: objetivo, specs, tareas, seguimientos y la bitácora reciente. 
 **El idioma de la conversación** es el idioma en que escribe el usuario, también después de un `/compact`
 cuyo resumen quedó en otro idioma.
 
+## Varios tickets a la vez
+
+Para avanzar varios tickets en paralelo, **una sesión por ticket, abierta desde su carpeta** (o desde su
+`<id>.code-workspace`), y la raíz solo para orquestar: ver cómo va cada uno, abrir y cerrar. **Dos o tres
+frentes como mucho**, con las decisiones en tandas: junta las preguntas pendientes de un frente, cada una
+con su opción recomendada, en vez de una por mensaje. Que las superficies no se pisen: cada ticket en su
+worktree, dos tickets que tocan el mismo archivo no van a la vez y lo compartido tiene un solo dueño.
+**Nunca `claude --worktree` desde la raíz:** crearía un worktree de la instancia misma, no del repo del
+ticket; el worktree del ticket lo crea `/odd-ws:abrir`.
+
 ## Ciclo de un ticket
 
 1. **Abrir** con `/odd-ws:abrir`: crea `{{tickets}}/<id>-<slug>/` desde la plantilla
@@ -69,7 +79,8 @@ El código vive en los repos declarados en `workspace.config.json`; sus rutas en
 `workspace.local.json` (ignorado por git).
 
 - **Autoridad de commit, asimétrica a propósito.** En esta raíz (repo propio, reversible) el agente
-  commitea sin preguntar, con `git add` por ruta explícita y nunca push, salvo que la config diga
+  commitea sin preguntar, por ruta explícita y en un solo paso (`git add -- <rutas>` y `git commit -- <rutas>`,
+  que deja en el índice lo que otra sesión stageó), y nunca push, salvo que la config diga
   `"ask_before_commit": true`. **Nunca se extiende a los repos del equipo:** ahí cada commit y cada push
   se autorizan puntualmente, aunque se haya dicho antes en la sesión. El default es que los commitea el
   usuario a mano. El merge a la rama principal lo autoriza un líder.
