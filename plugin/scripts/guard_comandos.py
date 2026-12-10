@@ -855,7 +855,10 @@ def _sustituciones_del_cuerpo(cuerpo):
 def _es_operador(comando, m, desde):
     if COMENTARIO_ANTES.search(comando, comando.rfind("\n", 0, m.start()) + 1, m.start()):
         return False
-    return any(o.start() == m.start() and (o.group(2) or o.group(3)) for o in OPERADOR_DE_HEREDOC.finditer(comando, desde, m.end()))
+    for o in OPERADOR_DE_HEREDOC.finditer(comando, desde):
+        if o.start() >= m.start():
+            return o.start() == m.start() and bool(o.group(2) or o.group(3))
+    return False
 
 
 def _cuerpo_de_datos(comando, m, desde):

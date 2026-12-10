@@ -2217,6 +2217,8 @@ def test_un_heredoc_de_mentira_o_un_parentesis_dentro_de_una_expansion_no_tapan_
                 "echo hola # cat <<'EOF' > out.txt\n" + EMPUJE + "\nEOF",
                 "echo \"<<git\" > notas.md\n" + EMPUJE,
                 "printf '%s\\n' 'cat <<EOF' > ejemplo.txt\n" + EMPUJE + "\nEOF",
+                "echo \"uno\n<<EOF > x.txt\ndos\"\n" + EMPUJE + "\nEOF",
+                "echo 'uno\n<<EOF > x.txt\ndos'\n" + EMPUJE + "\nEOF",
                 "cat > x.md <<EOF\n$(echo ${a%)} ; " + EMPUJE + ")\nEOF",
                 "cat > x.md <<EOF\n$(echo ${a:-)} ; " + EMPUJE + ")\nEOF")
     for comando in bloquean:
