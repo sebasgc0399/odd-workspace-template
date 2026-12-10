@@ -84,7 +84,7 @@ En la raíz de la instancia, nunca en un repo del equipo:
 
 Sin líneas reales que atar, esta skill no gradúa: no inventa un `origen` ni un sembrado. Dilo en una línea y deriva a `/odd-ws:cerrar`, donde la regla nace con el sembrado de texto de siempre:
 
-- **Con un ticket activo,** propón anotar la corrección en sus «Candidatos a graduar», y con el sí se gradúa al cerrarlo con `/odd-ws:cerrar`.
+- **Con un ticket activo** (`python3 "<S>/ticket.py" --activo`: el de esta sesión o, si no guardó uno, el de la marca de la instancia), propón anotar la corrección en sus «Candidatos a graduar», y con el sí se gradúa al cerrarlo con `/odd-ws:cerrar`.
 - **Sin ticket, y siempre en `controles`,** con `/odd-ws:cerrar memorias`, si la corrección quedó en una memoria del proyecto.
 
 Termina con la línea exacta que el usuario tiene que escribir: no la lanzas tú.

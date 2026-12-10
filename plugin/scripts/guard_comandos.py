@@ -2370,12 +2370,11 @@ def _escrito_en(recibo, comando, cwd, dialecto, clave_top):
     return None
 
 
-def _ticket_activo(raiz):
-    try:
-        with open(os.path.join(str(raiz), convencion.TICKET_ACTIVO), encoding="utf-8") as archivo:
-            partes = archivo.read().strip().split("/")
-    except (OSError, UnicodeDecodeError):
-        return None
+def _ticket_activo(raiz, sesion):
+    from odd_ws import sesiones
+
+    relativa = sesiones.ticket_activo(raiz, sesion)
+    partes = relativa.split("/") if relativa is not None else []
     return partes[1] if len(partes) == 2 and partes[0] == convencion.TICKETS else None
 
 
@@ -2474,7 +2473,7 @@ def _firma(pasos):
                   tuple((isinstance(a, PalabraOpaca), a) for a in paso.args), paso.ilegible, paso.incierto) for paso in pasos)
 
 
-def _revisar_los_commits(comando, codigo, cwd, entorno, raiz, dialecto):
+def _revisar_los_commits(comando, codigo, cwd, entorno, raiz, dialecto, sesion):
     if os.name == "nt":
         entorno = {k.upper(): v for k, v in entorno.items()}
     variable = (lambda nombre: entorno.get(nombre.upper())) if os.name == "nt" else entorno.get
@@ -2485,7 +2484,7 @@ def _revisar_los_commits(comando, codigo, cwd, entorno, raiz, dialecto):
         raise
     except Exception as error:
         falla = error
-    nota = _primera_nota(comando, codigo, cwd, variable, raiz, dialecto, lecturas)
+    nota = _primera_nota(comando, codigo, cwd, variable, raiz, dialecto, lecturas, sesion)
     if nota is None and falla is not None:
         raise falla
     return nota
@@ -2513,7 +2512,7 @@ def _sin_plazo_con_recibo(comando, raiz, crudo):
     return _preguntar(SIN_PLAZO_CON_RECIBO % de, comando)
 
 
-def _primera_nota(comando, codigo, cwd, variable, raiz, dialecto, lecturas):
+def _primera_nota(comando, codigo, cwd, variable, raiz, dialecto, lecturas, sesion):
     vistos, commits = set(), []
     for pasos in lecturas:
         for indice in [i for i, paso in enumerate(pasos) if paso.sub == "commit"]:
@@ -2528,7 +2527,7 @@ def _primera_nota(comando, codigo, cwd, variable, raiz, dialecto, lecturas):
         return None
     import recibo
 
-    contexto = (cwd, variable, dialecto, recibo._clave_ruta(str(raiz)), _ticket_activo(raiz))
+    contexto = (cwd, variable, dialecto, recibo._clave_ruta(str(raiz)), _ticket_activo(raiz, sesion))
     try:
         with recibo.plazo(_LIMITE):
             for pasos, indice in commits:
@@ -2543,7 +2542,7 @@ def _primera_nota(comando, codigo, cwd, variable, raiz, dialecto, lecturas):
     return None
 
 
-def _entrega(comando, cwd, entorno, raiz, dialecto):
+def _entrega(comando, cwd, entorno, raiz, dialecto, sesion):
     if not COMMIT.search(comando):
         return None, False
     try:
@@ -2551,7 +2550,7 @@ def _entrega(comando, cwd, entorno, raiz, dialecto):
         codigo = _sin_cuerpos_de_texto(base) if "<<" in base else base
         if not (COMMIT.search(codigo) and GIT.search(codigo)):
             return None, False
-        return _revisar_los_commits(comando, codigo, cwd or os.getcwd(), entorno, raiz, dialecto), False
+        return _revisar_los_commits(comando, codigo, cwd or os.getcwd(), entorno, raiz, dialecto, sesion), False
     except _SinTiempo:
         return None, True
 
@@ -2767,7 +2766,7 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
         if capa:
             return Bloquear(_mensaje_de_capa(*capa, comando))
         try:
-            nota, vencido = _entrega(comando, cwd, entorno, raiz, evento.dialecto)
+            nota, vencido = _entrega(comando, cwd, entorno, raiz, evento.dialecto, evento.sesion)
         except Exception as error:
             fallas.anotar("guard_comandos", crudo, error, raiz)
             nota, vencido = None, False

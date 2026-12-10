@@ -34,6 +34,7 @@ CARPETA_VERDAD = "revision"
 CARPETA_OCULTA = "oculto"
 ESTADO = ".claude/estado"
 TICKET_ACTIVO = ESTADO + "/ticket-activo"
+ESTADO_SESIONES = ESTADO + "/sesiones"
 FALLAS_DE_HOOKS = ESTADO + "/fallas-de-hooks.jsonl"
 FALLAS_VISTAS = ESTADO + "/fallas-de-hooks.vista"
 ENTREGAS = ESTADO + "/entregas.json"
@@ -64,6 +65,10 @@ def prueba(capa):
 
 def paquete(nombre):
     return "%s/%s" % (PAQUETES, nombre)
+
+
+def ticket_de_la_sesion(sesion):
+    return "%s/%s/ticket" % (ESTADO_SESIONES, sesion)
 
 
 def skill(capa):

@@ -12,7 +12,7 @@ from pathlib import Path
 import bootstrap
 import config_loader
 import verificar_capa
-from odd_ws import abridor, capas, enlaces, entregas
+from odd_ws import abridor, capas, enlaces, entregas, sesiones
 from odd_ws.archivos import reemplazar
 from odd_ws.comun import decodificar, entorno_git, id_valido, raiz_de_instancia
 
@@ -22,12 +22,13 @@ USO = ("uso: ticket.py <id> <slug> [--raiz <carpeta>] [--ensayo] [--backlog]\n"
        "     ticket.py --siguiente [<prefijo>] [--raiz <carpeta>]\n"
        "     ticket.py --activar <id> [--raiz <carpeta>]\n"
        "     ticket.py --desactivar <id> [--raiz <carpeta>]\n"
+       "     ticket.py --activo [--raiz <carpeta>]\n"
        "     ticket.py --cobertura [--raiz <carpeta>]\n"
        "     ticket.py --enlaces <id> [--raiz <carpeta>] [--copiar | --abrir <n>]\n"
        "     ticket.py --enlaces <ruta a un .md> [--copiar | --abrir <n>]")
 NUMERO_RE = re.compile(r"-?[0-9]+")
-MODOS = {"--siguiente": "siguiente", "--activar": "activar", "--desactivar": "desactivar", "--cobertura": "cobertura", "--enlaces": "enlaces",
-         "--renombrar": "renombrar", "--partir": "partir"}
+MODOS = {"--siguiente": "siguiente", "--activar": "activar", "--desactivar": "desactivar", "--activo": "activo", "--cobertura": "cobertura",
+         "--enlaces": "enlaces", "--renombrar": "renombrar", "--partir": "partir"}
 DOCUMENTO_DEL_TICKET = Path(capas.TICKET_PLANTILLA).name
 COPIAR_CON_POWERSHELL = ("$m = New-Object System.IO.MemoryStream; [Console]::OpenStandardInput().CopyTo($m); "
                          "Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString($m.ToArray()))")
@@ -41,6 +42,7 @@ AVISO_SIN_SETTINGS = (
     "completa la instancia con /odd-ws:bootstrap y vuelve a correr ticket.py"
 )
 BACKLOG = "backlog: no queda como ticket activo"
+SIN_TICKET_ACTIVO = "sin ticket activo"
 ENSAYO_DEL_RENOMBRE = "ensayo: no se movió ni se escribió nada"
 SIN_RAMA = ("rama: el ticket no nombra una rama que exista en los repos; si tiene una con «{}», renómbrala tú: "
             "git branch -m <rama> <rama-nueva>")
@@ -136,16 +138,35 @@ def aviso_de_id_mas_largo(carpeta, id):
 
 
 def ticket_activo(raiz):
-    try:
-        return (Path(raiz) / capas.TICKET_ACTIVO).read_text(encoding="utf-8").strip() or None
-    except (OSError, UnicodeDecodeError):
-        return None
+    return sesiones.marca_de_la_instancia(raiz)
 
 
 def marcar_activo(raiz, relativa):
     ruta = Path(raiz) / capas.TICKET_ACTIVO
     ruta.parent.mkdir(parents=True, exist_ok=True)
     ruta.write_bytes((relativa + "\n").encode("utf-8"))
+
+
+def sesion_del_host():
+    sesion = os.environ.get(verificar_capa.SESION_DEL_HOST)
+    return sesion if id_valido(sesion) else None
+
+
+def activar(raiz, relativa):
+    marcar_activo(raiz, relativa)
+    sesion = sesion_del_host()
+    if sesion is not None and sesiones.guardar_ticket(raiz, sesion, relativa):
+        verificar_capa._podar(os.path.join(str(raiz), capas.ESTADO_SESIONES), sesion)
+
+
+def _es_del_id(relativa, id):
+    return Path(relativa).name.casefold().startswith(f"{id}-".casefold())
+
+
+def _seguir_en_la_sesion(raiz, sesion, vieja, nueva):
+    guardado = sesiones.ticket_guardado(raiz, sesion)
+    if guardado is not None and _misma_relativa(guardado, vieja):
+        sesiones.guardar_ticket(raiz, sesion, nueva)
 
 
 def siguiente(raiz, prefijo):
@@ -291,6 +312,11 @@ def planificar_renombre(raiz, config, id, slug):
     if activo is not None and activo != nueva and _misma_relativa(activo, vieja):
         pasos.append(Paso(f"actualizado {capas.TICKET_ACTIVO}: {nueva}", f"actualizaría {capas.TICKET_ACTIVO}: {nueva}",
                           lambda: marcar_activo(raiz, nueva)))
+    for sesion, guardado in sesiones.guardados(raiz):
+        if guardado != nueva and _misma_relativa(guardado, vieja):
+            ruta = capas.ticket_de_la_sesion(sesion)
+            pasos.append(Paso(f"actualizado {ruta}: {nueva}", f"actualizaría {ruta}: {nueva}",
+                              lambda sesion=sesion: _seguir_en_la_sesion(raiz, sesion, vieja, nueva)))
     if entregas.renombrar(raiz, nombre_viejo, nombre_nuevo, ensayo=True):
         texto = f"{capas.ENTREGAS}: {nombre_viejo} -> {nombre_nuevo}"
         pasos.append(Paso(f"actualizado {texto}", f"actualizaría {texto}", lambda: entregas.renombrar(raiz, nombre_viejo, nombre_nuevo)))
@@ -370,10 +396,10 @@ def _argumentos(argv):
         if ensayo or len(posicionales) > 1:
             return None
         return "siguiente", (posicionales[0] if posicionales else None), raiz
-    if modo == "cobertura":
+    if modo in ("cobertura", "activo"):
         if ensayo or posicionales:
             return None
-        return "cobertura", raiz
+        return modo, raiz
     if modo is not None:
         if ensayo or len(posicionales) != 1:
             return None
@@ -435,24 +461,41 @@ def _marcar(modo, id, texto_de_raiz):
                 raise Rechazo(f"el id {id} no tiene carpeta en {capas.TICKETS}/")
             if len(carpetas) > 1:
                 raise Rechazo(f"el id {id} tiene varias carpetas: {', '.join(carpetas)}; activa la que corresponde a mano o renombra las otras")
-            marcar_activo(raiz, carpetas[0])
+            activar(raiz, carpetas[0])
             print(f"ticket activo: {carpetas[0]}")
             return 0
+        sesion = sesion_del_host()
+        propio = sesiones.ticket_guardado(raiz, sesion)
+        if propio is not None and _es_del_id(propio, id):
+            sesiones.olvidar_ticket(raiz, sesion)
+            propio = None
         actual = ticket_activo(raiz)
-        if actual is not None and not Path(actual).name.casefold().startswith(f"{id}-".casefold()):
-            print(f"ticket activo: {actual} (no es el {id})")
-            return 0
-        try:
-            (raiz / capas.TICKET_ACTIVO).unlink()
-        except FileNotFoundError:
-            pass
-        print("sin ticket activo")
+        if actual is None or _es_del_id(actual, id):
+            try:
+                (raiz / capas.TICKET_ACTIVO).unlink()
+            except FileNotFoundError:
+                pass
+            actual = None
+        queda = actual if propio is None else propio
+        print(SIN_TICKET_ACTIVO if queda is None else f"ticket activo: {queda} (no es el {id})")
     except ErrorDeEntorno as error:
         return _error(str(error), 2)
     except Rechazo as error:
         return _error(str(error), 1)
     except Exception as error:
         return _error(f"error interno: {type(error).__name__}: {error}", 2)
+    return 0
+
+
+def _activo(texto_de_raiz):
+    try:
+        raiz = _raiz(texto_de_raiz)
+        actual = sesiones.ticket_activo(raiz, sesion_del_host())
+    except ErrorDeEntorno as error:
+        return _error(str(error), 2)
+    except Exception as error:
+        return _error(f"error interno: {type(error).__name__}: {error}", 2)
+    print(SIN_TICKET_ACTIVO if actual is None else f"ticket activo: {actual}")
     return 0
 
 
@@ -631,6 +674,8 @@ def principal(argv):
         return _siguiente(*argumentos[1:])
     if argumentos[0] == "cobertura":
         return _cobertura(argumentos[1])
+    if argumentos[0] == "activo":
+        return _activo(argumentos[1])
     if argumentos[0] in ("activar", "desactivar"):
         return _marcar(*argumentos)
     if argumentos[0] == "renombrar":
@@ -740,7 +785,7 @@ def _crear(id, slug, texto_de_raiz, ensayo, backlog, origen=None):
         else:
             lineas = bootstrap.informe(plan, bootstrap.aplicar(plan, raiz), raiz, False)
             if not backlog:
-                marcar_activo(raiz, carpeta_del_ticket(id, slug))
+                activar(raiz, carpeta_del_ticket(id, slug))
     except ErrorDeEntorno as error:
         return _error(str(error), 2)
     except (Rechazo, bootstrap.ErrorDePlan) as error:

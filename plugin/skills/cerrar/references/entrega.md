@@ -47,7 +47,7 @@ El cierre gradúa cuando el conocimiento está verificado, no cuando el código 
 2. **Si la entrega cambió código después de la revisión**, ese cambio pasa antes por `/odd-ws:revisar`: el cierre no lo cubre.
 3. **En el `CLAUDE.md` del ticket:** `Estado` pasa a `listo`, la `Nota de estado` se vacía o dice lo que quede, y una entrada nueva de la bitácora trae la foto nueva de la entrega y lo que cambió desde el cierre.
 4. **Commitea en la raíz de la instancia**, por ruta y en un solo comando, como en «El commit de cierre», sin preguntar salvo `"ask_before_commit": true`, y sin push: `git add -- ':/<ruta>' … && git commit -m "chore(<id>): entrega" -- ':/<ruta>' …`.
-5. **Sácale la marca de ticket activo** (`ticket.py --desactivar <id>`) y, en un repo propio, desarma el worktree como en el paso 7.
+5. **Sácale la marca de ticket activo** (`ticket.py --desactivar <id>`, que también quita el de esta sesión si es el suyo) y, en un repo propio, desarma el worktree como en el paso 7.
 
 ## Un doc de un repo no es un destino
 

@@ -26,6 +26,7 @@ from odd_ws import paquetes
 from odd_ws import plantillas_instancia
 from odd_ws import porque
 from odd_ws import raiz_del_plugin
+from odd_ws import sesiones
 from odd_ws.capacidades import INICIO, POST, PRE
 from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, _aislada, cargar_por_ruta, clave_foto, combinar, correr_hook,
                           decodificar, entorno_git, host_de, id_valido, lineas, plazo_de, por_ruta, raiz_de_instancia)
@@ -37,6 +38,7 @@ TOPE_DE_RUTAS_DEL_RENOMBRE = 16000
 TOPE_BYTES = 2000000
 DIAS_PODA = 7
 SESION_DEL_HOST = "CLAUDE_CODE_SESSION_ID"
+HOST_CON_LA_SESION = HOST_POR_DEFECTO
 DUENO_DE_LOS_AVISOS = "aviso"
 AVISO_DEL_PORQUE = "porque-%s"
 REMOTO_HEAD = "refs/remotes/origin/HEAD"
@@ -50,16 +52,21 @@ BITACORA = "Bitácora"
 ENTRADAS_DE_LA_BITACORA = 5
 CIERRE_DEL_RESUMEN = ("El resto (alcance, criterios de aceptación, contexto técnico, decisiones, gotchas y candidatos) "
                       "está en el archivo completo: ")
-RESUMEN_DEL_TICKET = ("odd-ws: el ticket activo de esta instancia es %s. La sesión corre en la raíz, así que Claude Code no carga su "
-                      "CLAUDE.md solo; este es su resumen, de %s:\n\n%s")
+TICKET_DE_LA_INSTANCIA = "odd-ws: el ticket activo de esta instancia es %s."
+TICKET_DE_LA_SESION = ("odd-ws: el ticket activo de esta sesión es %s y lo sigue siendo, aunque %s (para cambiarlo, corre "
+                       "`ticket.py --activar <id>`, o `ticket.py --desactivar <id>` para dejarlo).")
+MARCA_CAMBIADA = "la marca de ticket activo de la instancia ahora es %s, tal vez de otra sesión"
+MARCA_QUITADA = "la instancia ya no tiene una marca de ticket activo válida, tal vez porque otra sesión la quitó"
+ORIGENES_QUE_GUARDAN = ("startup", "resume")
+RESUMEN_DEL_TICKET = ("%s La sesión corre en la raíz, así que Claude Code no carga su CLAUDE.md solo; este es su resumen, de %s:\n\n%s")
 ORDEN_DEL_RECORTE = (None, "Tareas", "Seguimientos", "Objetivo", "Specs", BITACORA)
 SE_CORTAN = (None, "Tareas")
 MARCA_DEL_CORTE = "\n[...]"
 RECORTE_DEL_RESUMEN = ("El resumen entero pasa el tope de lo que el host acepta de un hook al iniciar, así que van primero la nota "
                        "de estado y las Tareas, y quedaron afuera %s. ")
 ENLACES_AFUERA = "los enlaces rotos del ticket (`ticket.py --enlaces %s`)"
-SIN_LUGAR_PARA_EL_TICKET = ("odd-ws: el ticket activo de esta instancia es %s. Su resumen no entra, junto a los avisos de arriba, en "
-                            "el tope de lo que el host acepta de un hook al iniciar: léelo en %s.")
+SIN_LUGAR_PARA_EL_TICKET = ("%s Su resumen no entra, junto a los avisos de arriba, en el tope de lo que el host acepta de un hook al "
+                            "iniciar: léelo en %s.")
 CORTE_DEL_INICIO = ("\n[...] odd-ws: lo que sigue no entra en el tope de lo que el host acepta de un hook al iniciar; "
                     "/odd-ws:doctor muestra las fallas anotadas.")
 ENLACES_A_DEPURAR = "Enlaces del ticket rotos o no portables (una ruta de la máquina se rompe en el clon de otra persona):"
@@ -1191,15 +1198,11 @@ def _enlaces_a_depurar(texto, carpeta, destino):
     return "\n".join(lineas)
 
 
-def _ticket_activo(evento, config, tope):
-    raiz = config["raiz"]
-    if not evento.cwd or config_loader.canonica(evento.cwd) != config_loader.canonica(raiz):
-        return None
-    try:
-        with open(os.path.join(raiz, convencion.TICKET_ACTIVO), encoding="utf-8") as archivo:
-            relativa = archivo.read().strip()
-    except (OSError, UnicodeDecodeError):
-        return None
+def _en_la_raiz(evento, raiz):
+    return bool(evento.cwd) and config_loader.canonica(evento.cwd) == config_loader.canonica(raiz)
+
+
+def _documento_del_ticket(raiz, relativa):
     partes = relativa.split("/")
     if len(partes) < 2 or partes[0] != convencion.TICKETS or any(p in ("", ".", "..") for p in partes) or "\\" in relativa or ":" in relativa:
         return None
@@ -1207,6 +1210,46 @@ def _ticket_activo(evento, config, tope):
     tickets = os.path.realpath(os.path.join(raiz, convencion.TICKETS))
     if not os.path.isfile(ruta) or not os.path.realpath(ruta).startswith(tickets + os.sep):
         return None
+    return ruta
+
+
+def _ticket_de_la_sesion(evento, raiz, de_la_instancia):
+    sesion = evento.sesion
+    if not id_valido(sesion):
+        return None
+    guardado = sesiones.ticket_guardado(raiz, sesion)
+    if not (_HOST == HOST_CON_LA_SESION and evento.origen in ORIGENES_QUE_GUARDAN and _en_la_raiz(evento, raiz)
+            and (guardado is None or evento.origen == "startup")):
+        if guardado is not None:
+            try:
+                os.utime(sesiones.carpeta(raiz, sesion))
+            except OSError:
+                pass
+        return guardado
+    nuevo = de_la_instancia if de_la_instancia is not None and _documento_del_ticket(raiz, de_la_instancia) else None
+    try:
+        if nuevo is None:
+            sesiones.olvidar_ticket(raiz, sesion)
+        elif sesiones.guardar_ticket(raiz, sesion, nuevo):
+            _podar(os.path.join(raiz, convencion.ESTADO_SESIONES), sesion)
+    except OSError:
+        pass
+    return nuevo
+
+
+def _ticket_activo(evento, config, tope, de_la_instancia, propio):
+    raiz = config["raiz"]
+    relativa = de_la_instancia if propio is None else propio
+    if not _en_la_raiz(evento, raiz) or relativa is None:
+        return None
+    ruta = _documento_del_ticket(raiz, relativa)
+    if ruta is None:
+        return None
+    if propio is None or propio == de_la_instancia:
+        encabezado = TICKET_DE_LA_INSTANCIA % relativa
+    else:
+        marca = de_la_instancia if de_la_instancia is not None and _documento_del_ticket(raiz, de_la_instancia) else None
+        encabezado = TICKET_DE_LA_SESION % (relativa, MARCA_QUITADA if marca is None else MARCA_CAMBIADA % marca)
     try:
         with open(ruta, encoding="utf-8", errors="replace") as archivo:
             texto = archivo.read()
@@ -1219,14 +1262,14 @@ def _ticket_activo(evento, config, tope):
     depurar = _enlaces_a_depurar(texto, os.path.dirname(ruta), destino)
     if depurar:
         resumen += SEPARADOR + depurar
-    entero = RESUMEN_DEL_TICKET % (relativa, destino, resumen)
+    entero = RESUMEN_DEL_TICKET % (encabezado, destino, resumen)
     if _medida(entero) <= tope:
         return Contexto(entero)
-    libre = tope - _medida(RESUMEN_DEL_TICKET % (relativa, destino, ""))
-    recortado = RESUMEN_DEL_TICKET % (relativa, destino, _resumen_recortado(partes, destino, depurar, libre))
+    libre = tope - _medida(RESUMEN_DEL_TICKET % (encabezado, destino, ""))
+    recortado = RESUMEN_DEL_TICKET % (encabezado, destino, _resumen_recortado(partes, destino, depurar, libre))
     if _medida(recortado) <= tope:
         return Contexto(recortado)
-    return Contexto(SIN_LUGAR_PARA_EL_TICKET % (relativa, destino))
+    return Contexto(SIN_LUGAR_PARA_EL_TICKET % (encabezado, destino))
 
 
 def _entregas_pendientes(evento, config):
@@ -1257,13 +1300,15 @@ def _session_start(evento, config):
                         os.remove(os.path.join(carpeta, nombre))
                     except OSError:
                         pass
+    de_la_instancia = sesiones.marca_de_la_instancia(config["raiz"])
+    propio = _ticket_de_la_sesion(evento, config["raiz"], de_la_instancia)
     aviso = raiz_del_plugin.seguir_al_vigente(config["raiz"])
     plantillas = _plantillas_cambiadas(config) if aviso else None
     anotadas = (fallas.aviso_sin_marcar if evento.id_agente else fallas.aviso_de_inicio)(config["raiz"])
     pendientes = _entregas_pendientes(evento, config)
     avisos = [texto for texto in (aviso, plantillas, anotadas, pendientes) if texto]
     libre = TOPE_DEL_INICIO - (_medida(SEPARADOR.join(avisos) + SEPARADOR) if avisos else 0)
-    ticket = _ticket_activo(evento, config, libre)
+    ticket = _ticket_activo(evento, config, libre, de_la_instancia, propio)
     partes = avisos + ([ticket.texto] if ticket else [])
     return Contexto(_dentro_del_tope(SEPARADOR.join(partes))) if partes else Permitir()
 

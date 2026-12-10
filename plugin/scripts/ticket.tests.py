@@ -39,6 +39,7 @@ USO = ("uso: ticket.py <id> <slug> [--raiz <carpeta>] [--ensayo] [--backlog]\n"
        "     ticket.py --siguiente [<prefijo>] [--raiz <carpeta>]\n"
        "     ticket.py --activar <id> [--raiz <carpeta>]\n"
        "     ticket.py --desactivar <id> [--raiz <carpeta>]\n"
+       "     ticket.py --activo [--raiz <carpeta>]\n"
        "     ticket.py --cobertura [--raiz <carpeta>]\n"
        "     ticket.py --enlaces <id> [--raiz <carpeta>] [--copiar | --abrir <n>]\n"
        "     ticket.py --enlaces <ruta a un .md> [--copiar | --abrir <n>]\n")
@@ -1715,6 +1716,139 @@ def test_los_modos_nuevos_mal_formados_dan_la_linea_de_uso_y_dos():
         for argv in casos:
             rechazado(e, 2, USO.strip(), *argv)
             assert e.correr(*argv)[2] == USO, argv
+
+
+def de_la_sesion(e, sesion):
+    ruta = e.raiz / ".claude" / "estado" / "sesiones" / sesion / "ticket"
+    return ruta.read_bytes() if ruta.is_file() else None
+
+
+def como(sesion):
+    return {SESION: sesion}
+
+
+def test_crear_o_activar_con_la_sesion_guarda_el_ticket_en_la_sesion_y_en_la_instancia_sin_pisar_el_de_otra():
+    with Escenario() as e:
+        antes = arbol(e.base)
+        codigo, salida, errores = e.correr("12", "uno", "--raiz", str(e.raiz), entorno=como("s1"))
+        assert (codigo, errores) == (0, ""), (codigo, errores)
+        assert salida == "\n".join([*lineas_creadas("12-uno"), "resumen: 3 creados, 0 ya existían",
+                                    f"ticket: {ruta_absoluta(e, 'tickets/12-uno')}"]) + "\n", "la salida no cambia con la sesión"
+        nuevas = {k for k in arbol(e.base) if k not in antes and not k.startswith("instancia/tickets/")}
+        assert nuevas == {"instancia/.claude", "instancia/.claude/estado", "instancia/.claude/estado/ticket-activo",
+                          "instancia/.claude/estado/sesiones", "instancia/.claude/estado/sesiones/s1",
+                          "instancia/.claude/estado/sesiones/s1/ticket"}, nuevas
+        assert (activo(e), de_la_sesion(e, "s1")) == ("tickets/12-uno\n", b"tickets/12-uno\n")
+        assert e.correr("13", "dos", "--raiz", str(e.raiz), entorno=como("s2"))[0] == 0
+        assert (activo(e), de_la_sesion(e, "s1"), de_la_sesion(e, "s2")) == ("tickets/13-dos\n", b"tickets/12-uno\n", b"tickets/13-dos\n")
+        assert e.correr("--activar", "12", "--raiz", str(e.raiz), entorno=como("s2")) == (0, "ticket activo: tickets/12-uno\n", "")
+        assert (activo(e), de_la_sesion(e, "s1"), de_la_sesion(e, "s2")) == ("tickets/12-uno\n", b"tickets/12-uno\n", b"tickets/12-uno\n")
+        assert e.correr("14", "tres", "--raiz", str(e.raiz), "--backlog", entorno=como("s1"))[0] == 0
+        assert e.correr("15", "cuatro", "--raiz", str(e.raiz), "--ensayo", entorno=como("s1"))[0] == 0
+        assert e.correr("--partir", "13", "16", "parte", "--raiz", str(e.raiz), entorno=como("s1"))[0] == 0
+        rechazado(e, 1, "99", "--activar", "99", "--raiz", str(e.raiz), entorno=como("s1"))
+        assert (activo(e), de_la_sesion(e, "s1")) == ("tickets/12-uno\n", b"tickets/12-uno\n"), "ni backlog, ni ensayo, ni partir, ni un rechazo"
+        assert sorted(p.name for p in (e.raiz / ".claude" / "estado" / "sesiones").iterdir()) == ["s1", "s2"]
+
+
+def test_la_primera_escritura_de_una_sesion_poda_las_carpetas_de_sesiones_viejas():
+    import time
+
+    with Escenario() as e:
+        assert e.correr("12", "uno", "--raiz", str(e.raiz))[0] == 0
+        sesiones = e.raiz / ".claude" / "estado" / "sesiones"
+        for nombre in ("vieja", "reciente"):
+            (sesiones / nombre).mkdir(parents=True)
+            (sesiones / nombre / "ticket").write_bytes(b"tickets/12-uno\n")
+        hace_ocho_dias = time.time() - 8 * 86400
+        os.utime(sesiones / "vieja", (hace_ocho_dias, hace_ocho_dias))
+        assert e.correr("--activar", "12", "--raiz", str(e.raiz), entorno=como("s1"))[0] == 0
+        assert sorted(p.name for p in sesiones.iterdir()) == ["reciente", "s1"]
+        os.utime(sesiones / "reciente", (hace_ocho_dias, hace_ocho_dias))
+        assert e.correr("--activar", "12", "--raiz", str(e.raiz), entorno=como("s1"))[0] == 0
+        assert sorted(p.name for p in sesiones.iterdir()) == ["reciente", "s1"], "solo poda la sesión que estrena carpeta"
+
+
+def test_activo_dice_el_ticket_de_la_sesion_y_si_no_guardo_uno_la_marca_de_la_instancia_sin_escribir_nada():
+    with Escenario() as e:
+        assert e.correr("--activo", "--raiz", str(e.raiz)) == (0, "sin ticket activo\n", "")
+        assert e.correr("--activo", "--raiz", str(e.raiz), entorno=como("s1")) == (0, "sin ticket activo\n", "")
+        assert e.correr("12", "uno", "--raiz", str(e.raiz), entorno=como("s1"))[0] == 0
+        assert e.correr("13", "dos", "--raiz", str(e.raiz), entorno=como("s2"))[0] == 0
+        antes = arbol(e.base)
+        assert e.correr("--activo", "--raiz", str(e.raiz), entorno=como("s1")) == (0, "ticket activo: tickets/12-uno\n", "")
+        assert e.correr("--activo", "--raiz", str(e.raiz), entorno=como("s2")) == (0, "ticket activo: tickets/13-dos\n", "")
+        assert e.correr("--activo", "--raiz", str(e.raiz), entorno=como("s3")) == (0, "ticket activo: tickets/13-dos\n", ""), "sin guardar"
+        assert e.correr("--activo", "--raiz", str(e.raiz)) == (0, "ticket activo: tickets/13-dos\n", ""), "sin sesión"
+        assert e.correr("--activo", "--raiz", str(e.raiz), entorno=como("../s1")) == (0, "ticket activo: tickets/13-dos\n", ""), "id inválido"
+        assert e.correr("--activo", cwd=e.raiz / "tickets" / "12-uno", entorno=como("s1")) == (0, "ticket activo: tickets/12-uno\n", "")
+        assert arbol(e.base) == antes, "--activo solo lee"
+        (e.raiz / ".claude" / "estado" / "ticket-activo").unlink()
+        assert e.correr("--activo", "--raiz", str(e.raiz), entorno=como("s1")) == (0, "ticket activo: tickets/12-uno\n", "")
+        assert e.correr("--activo", "--raiz", str(e.raiz), entorno=como("s3")) == (0, "sin ticket activo\n", "")
+        (e.raiz / ".claude" / "estado" / "sesiones" / "s1" / "ticket").write_bytes(b"\xff\xfe\n")
+        assert e.correr("--activo", "--raiz", str(e.raiz), entorno=como("s1")) == (0, "sin ticket activo\n", ""), "ilegible: como sin guardar"
+        rechazado(e, 2, "workspace.config.json", "--activo", cwd=e.base, entorno=como("s1"))
+
+
+def test_activo_mal_formado_da_la_linea_de_uso_y_dos():
+    with Escenario() as e:
+        for argv in (["--activo", "12"], ["--activo", "--ensayo"], ["--activo", "--backlog"], ["--activo", "--activo"],
+                     ["--activo", "--siguiente"], ["12", "a", "--activo"], ["--activo", "--copiar"], ["--activo", "--raiz"]):
+            rechazado(e, 2, USO.strip(), *argv)
+            assert e.correr(*argv)[2] == USO, argv
+
+
+def test_desactivar_con_la_sesion_quita_el_suyo_y_la_marca_de_la_instancia_solo_si_son_de_ese_ticket():
+    with Escenario() as e:
+        assert e.correr("12", "uno", "--raiz", str(e.raiz), entorno=como("s1"))[0] == 0
+        assert e.correr("13", "dos", "--raiz", str(e.raiz), entorno=como("s2"))[0] == 0
+        assert e.correr("--desactivar", "13", "--raiz", str(e.raiz), entorno=como("s1")) == (
+            0, "ticket activo: tickets/12-uno (no es el 13)\n", "")
+        assert (activo(e), de_la_sesion(e, "s1"), de_la_sesion(e, "s2")) == (None, b"tickets/12-uno\n", b"tickets/13-dos\n")
+        assert e.correr("--desactivar", "12", "--raiz", str(e.raiz), entorno=como("s1")) == (0, "sin ticket activo\n", "")
+        assert (activo(e), de_la_sesion(e, "s1"), de_la_sesion(e, "s2")) == (None, None, b"tickets/13-dos\n")
+        assert e.correr("--activar", "12", "--raiz", str(e.raiz), entorno=como("s1"))[0] == 0
+        assert e.correr("--desactivar", "13", "--raiz", str(e.raiz), entorno=como("s2")) == (
+            0, "ticket activo: tickets/12-uno (no es el 13)\n", ""), "s2 deja el suyo y sigue la marca de la instancia"
+        assert (activo(e), de_la_sesion(e, "s1"), de_la_sesion(e, "s2")) == ("tickets/12-uno\n", b"tickets/12-uno\n", None)
+
+
+def test_renombrar_sigue_el_ticket_en_cada_sesion_que_lo_guardo_y_no_toca_las_demas():
+    with Escenario() as e:
+        assert e.correr("13", "otro", "--raiz", str(e.raiz), entorno=como("s2"))[0] == 0
+        assert e.correr("12", "viejo", "--raiz", str(e.raiz), entorno=como("s1"))[0] == 0
+        assert e.correr("--activar", "12", "--raiz", str(e.raiz), entorno=como("s3"))[0] == 0
+        antes = arbol(e.base)
+        pasos = [".claude/estado/ticket-activo: tickets/12-nuevo", ".claude/estado/sesiones/s1/ticket: tickets/12-nuevo",
+                 ".claude/estado/sesiones/s3/ticket: tickets/12-nuevo"]
+        codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--ensayo", "--raiz", str(e.raiz), entorno=como("s2"))
+        assert (codigo, errores) == (0, "") and arbol(e.base) == antes, (codigo, errores)
+        assert salida == "\n".join(["movería tickets/12-viejo -> tickets/12-nuevo", *("actualizaría " + p for p in pasos), SIN_RAMA,
+                                    "ensayo: no se movió ni se escribió nada", f"ticket: {ruta_absoluta(e, 'tickets/12-nuevo')}"]) + "\n", salida
+        codigo, salida, errores = e.correr("--renombrar", "12", "nuevo", "--raiz", str(e.raiz), entorno=como("s2"))
+        assert (codigo, errores) == (0, ""), (codigo, errores)
+        assert salida == "\n".join(["movido tickets/12-viejo -> tickets/12-nuevo", *("actualizado " + p for p in pasos), SIN_RAMA,
+                                    f"ticket: {ruta_absoluta(e, 'tickets/12-nuevo')}"]) + "\n", salida
+        assert (activo(e), de_la_sesion(e, "s1"), de_la_sesion(e, "s2"), de_la_sesion(e, "s3")) == (
+            "tickets/12-nuevo\n", b"tickets/12-nuevo\n", b"tickets/13-otro\n", b"tickets/12-nuevo\n")
+        assert e.correr("--activo", "--raiz", str(e.raiz), entorno=como("s1")) == (0, "ticket activo: tickets/12-nuevo\n", "")
+
+
+def test_sin_un_id_de_sesion_valido_crear_activar_desactivar_y_renombrar_no_tocan_las_sesiones():
+    for entorno in ({}, como(""), como("../s1"), como("x" * 129)):
+        with Escenario() as e:
+            assert e.correr("12", "viejo", "--raiz", str(e.raiz), entorno=entorno)[0] == 0
+            assert e.correr("13", "dos", "--raiz", str(e.raiz), entorno=entorno)[0] == 0
+            assert e.correr("--activar", "12", "--raiz", str(e.raiz), entorno=entorno) == (0, "ticket activo: tickets/12-viejo\n", "")
+            codigo, salida, _ = e.correr("--renombrar", "12", "nuevo", "--raiz", str(e.raiz), entorno=entorno)
+            assert codigo == 0 and salida.splitlines()[:2] == ["movido tickets/12-viejo -> tickets/12-nuevo",
+                                                               "actualizado .claude/estado/ticket-activo: tickets/12-nuevo"], salida
+            assert e.correr("--desactivar", "13", "--raiz", str(e.raiz), entorno=entorno) == (
+                0, "ticket activo: tickets/12-nuevo (no es el 13)\n", "")
+            assert e.correr("--desactivar", "12", "--raiz", str(e.raiz), entorno=entorno) == (0, "sin ticket activo\n", "")
+            assert activo(e) is None
+            assert not (e.raiz / ".claude" / "estado" / "sesiones").exists(), entorno
 
 
 def main():

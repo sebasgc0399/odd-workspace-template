@@ -2919,6 +2919,39 @@ def test_entrega_elige_el_recibo_mas_nuevo_de_cada_ticket_y_ante_un_empate_el_de
         assert u.pregunta_en_claude("git commit -m x") is None, "un recibo más nuevo gana aunque sea de otro ticket"
 
 
+def test_entrega_ante_un_empate_gana_el_ticket_de_la_sesion_y_sin_el_la_marca_de_la_instancia():
+    with unidad(con_recibo=False) as u:
+        otro = u.inst / "tickets" / "T-2-dos"
+        otro.mkdir()
+        (otro / "CLAUDE.md").write_text("# T-2\n", encoding="utf-8")
+        u.escribir({"c.txt": "tocado\n"})
+        u.escribir_recibo(u.app, u.inicial, ["a.sql", "nuevo.sql"])
+        u.escribir_recibo(u.app, u.inicial, ["a.sql", "nuevo.sql", "c.txt"], ticket=otro)
+        u.git("add", "a.sql", "nuevo.sql", "c.txt")
+        estado = u.inst / ".claude" / "estado"
+        for sesion, relativa in (("s2", "tickets/T-2-dos"), ("s3", "tickets/archivo/T-2-dos")):
+            (estado / "sesiones" / sesion).mkdir(parents=True)
+            (estado / "sesiones" / sesion / "ticket").write_text(relativa + "\n", encoding="utf-8")
+        (estado / "ticket-activo").write_text("tickets/T-1-uno\n", encoding="utf-8")
+        comando = "git commit -m x"
+
+        def en_claude(**sesion):
+            return _pregunta(correr(evento(comando, cwd=str(u.app), **sesion), entorno=u.entorno))
+
+        sin_sesion = en_claude()
+        assert sin_sesion and "(recibo abierto de T-1-uno)" in sin_sesion, "sin sesión, la marca de la instancia, como antes"
+        assert en_claude(session_id="s1") == sin_sesion, "una sesión que no guardó ticket sigue la marca de la instancia"
+        assert en_claude(session_id="../s2") == sin_sesion, "un id inválido no cuenta"
+        assert en_claude(session_id="s2") is None, "s2 guardó T-2: gana su recibo, que cubre c.txt"
+        assert en_claude(session_id="s3") is None, "s3 guardó un ticket archivado: el empate queda sin preferencia, sin volver a la marca"
+        assert correr(evento(comando, cwd=str(u.app), session_id="s2"), entorno=u.entorno, host="codex") == (0, "", b"")
+        pi = evento_pi(comando, u.app)
+        pi["ctx"]["sessionId"] = "s2"
+        assert correr(pi, entorno=u.entorno, host="pi") == (0, "", b"")
+        (estado / "sesiones" / "s2" / "ticket").write_bytes(b"\xff\xfe\n")
+        assert en_claude(session_id="s2") == sin_sesion, "un archivo ilegible es como no haber guardado nada"
+
+
 def test_entrega_un_commit_fuera_de_la_unidad_o_un_ensayo_calla():
     with unidad() as u:
         u.escribir({"c.txt": "tocado\n"})

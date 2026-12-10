@@ -113,6 +113,15 @@ def test_rutas_de_la_instancia_para_el_bootstrap():
     assert m().ESTADO_WRITERS.startswith(m().ESTADO + "/")
 
 
+def test_rutas_del_ticket_activo_de_la_instancia_y_de_cada_sesion():
+    assert m().TICKET_ACTIVO == ".claude/estado/ticket-activo"
+    assert m().ESTADO_SESIONES == ".claude/estado/sesiones"
+    assert m().ticket_de_la_sesion("s1") == ".claude/estado/sesiones/s1/ticket"
+    for ruta in (m().TICKET_ACTIVO, m().ESTADO_SESIONES, m().ticket_de_la_sesion("s1")):
+        assert ruta.startswith(m().ESTADO + "/"), "el bootstrap ya ignora el estado en git: %s" % ruta
+        assert not ruta.startswith("/") and "\\" not in ruta and ":" not in ruta, ruta
+
+
 def test_rutas_de_los_textos_del_bootstrap():
     import config_loader
 
