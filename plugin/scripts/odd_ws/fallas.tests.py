@@ -292,6 +292,190 @@ def test_con_el_candado_tomado_recoger_espera_poco_y_deja_la_marca_y_anotar_anot
         assert i.mensajes() == ["con el candado ajeno", m().SIN_TERMINAR], i.mensajes()
 
 
+def test_un_corte_que_el_registro_ya_tiene_no_se_anota_otra_vez_y_su_marca_se_borra():
+    with Instancia() as i:
+        identidad = "7" * 12
+        abierta = marca(i.raiz, identidad, contenido_de_marca(identidad, 0), 2 * m().VIDA_DE_UNA_CORRIDA)
+        original = m().cerrar_corrida
+        m().cerrar_corrida = lambda _marca: None
+        try:
+            assert m().recoger_cortes(str(i.raiz)) == 1
+        finally:
+            m().cerrar_corrida = original
+        assert abierta.exists(), "control: la marca quedó, como si no se hubiera podido borrar"
+        assert m().recoger_cortes(str(i.raiz)) == 0, "ya estaba anotado"
+        assert [e["id"] for e in m().leer(str(i.raiz))] == [identidad] and not abierta.exists()
+
+
+CAMPOS = ["evento", "hook", "id", "mensaje", "momento", "tipo"]
+
+
+def anotar_en(raiz, mensaje, sesion=None):
+    payload = {"hook_event_name": "PostToolUse"}
+    if sesion is not None:
+        payload["session_id"] = sesion
+    m().anotar("verificar_capa", payload, RuntimeError(mensaje), str(raiz))
+
+
+def mostradas(texto):
+    return [] if texto is None else [linea.split(": RuntimeError: ", 1)[1] for linea in texto.splitlines() if ": RuntimeError: " in linea]
+
+
+def vista_de(raiz):
+    ruta = Path(raiz).joinpath(*VISTA)
+    return ruta.read_bytes() if ruta.exists() else None
+
+
+def test_cada_falla_anota_el_id_de_sesion_de_su_payload_en_los_tres_cli_y_sin_uno_valido_queda_como_antes():
+    with Instancia() as i:
+        raiz = str(i.raiz)
+        m().anotar("verificar_capa", {"hook_event_name": "PostToolUse", "session_id": "s-claude"}, RuntimeError("claude"), raiz)
+        m().anotar("guard_comandos", json.dumps({"hook_event_name": "PreToolUse", "session_id": "s-codex"}).encode("ascii"),
+                   RuntimeError("codex"), raiz)
+        m().anotar("writer_guard", {"type": "tool_call", "ctx": {"sessionId": "s-pi", "cwd": raiz}}, RuntimeError("pi"), raiz)
+        malos = (None, "", "con espacio", 7, ["s1"], "x" * 129, "../afuera")
+        for malo in malos:
+            m().anotar("writer_stop", {"hook_event_name": "SubagentStop", "session_id": malo}, RuntimeError("mala"), raiz)
+        m().anotar("revisar_turno", {"hook_event_name": "Stop"}, RuntimeError("sin"), raiz)
+        entradas = m().leer(raiz)
+        assert [e.get("sesion") for e in entradas] == ["s-claude", "s-codex", "s-pi"] + [None] * (len(malos) + 1), entradas
+        assert all(sorted(e) == sorted(CAMPOS + ["sesion"]) for e in entradas[:3]), entradas[:3]
+        assert all(sorted(e) == CAMPOS for e in entradas[3:]), "sin un id válido, la línea es la de antes"
+        crudas = i.raiz.joinpath(*FALLAS).read_bytes().splitlines()
+        assert crudas[0].endswith(b', "sesion": "s-claude"}') and b"sesion" not in b"".join(crudas[3:]), crudas
+        forma = dict(entradas[0])
+        with open(i.raiz.joinpath(*FALLAS), "ab") as registro:
+            for malo in ("con espacio", 7, ["s1"], ""):
+                registro.write(json.dumps(dict(forma, id="%012x" % len(str(malo)), sesion=malo)).encode("ascii") + b"\n")
+            registro.write(json.dumps(dict(forma, id="c" * 12, sesion=None)).encode("ascii") + b"\n")
+        assert [e["id"] for e in m().leer(raiz)][len(entradas):] == ["c" * 12], "una sesión con otra forma no se cree"
+
+
+def test_el_corte_de_un_hook_lleva_la_sesion_de_su_corrida():
+    with Instancia() as i:
+        entorno = {"CLAUDE_PROJECT_DIR": str(i.raiz)}
+        con = m().abrir_corrida("writer_guard", json.dumps({"hook_event_name": "PreToolUse", "session_id": "s-a"}).encode("ascii"),
+                                entorno)
+        sin = m().abrir_corrida("guard_comandos", json.dumps({"hook_event_name": "PreToolUse"}).encode("ascii"), entorno)
+        pi = m().abrir_corrida("verificar_capa", {"type": "tool_result", "ctx": {"sessionId": "s-pi"}}, entorno)
+        assert json.loads(Path(con).read_bytes())["sesion"] == "s-a" and "sesion" not in json.loads(Path(sin).read_bytes())
+        viejo = time.time() - 2 * m().VIDA_DE_UNA_CORRIDA
+        for abierta in (con, sin, pi):
+            os.utime(abierta, (viejo, viejo))
+        rara = marca(i.raiz, "9" * 12, json.dumps({"momento": "2026-12-09T10:00:00Z", "hook": "x", "evento": "PreToolUse",
+                                                    "sesion": "con espacio"}).encode("ascii"), 2 * m().VIDA_DE_UNA_CORRIDA)
+        assert m().recoger_cortes(str(i.raiz)) == 4 and not rara.exists()
+        sesiones = {e["hook"]: e.get("sesion") for e in m().leer(str(i.raiz))}
+        assert sesiones == {"writer_guard": "s-a", "guard_comandos": None, "verificar_capa": "s-pi", "x": None}, sesiones
+
+
+def test_cada_sesion_ve_una_vez_sus_fallas_y_las_sin_sesion_y_nunca_las_de_otra():
+    with Instancia() as i:
+        raiz = str(i.raiz)
+        anotar_en(raiz, "vieja sin sesión")
+        anotar_en(raiz, "de a 1", "s-a")
+        anotar_en(raiz, "de b", "s-b")
+        anotar_en(raiz, "de a 2", "s-a")
+        assert mostradas(m().aviso_sin_marcar(raiz, "s-b")) == ["vieja sin sesión", "de b"], "un subagente de b las ve"
+        texto = m().aviso_de_inicio(raiz, "s-b")
+        assert mostradas(texto) == ["vieja sin sesión", "de b"] and "hubo 2 fallas" in texto, texto
+        ids = [e["id"] for e in m().leer(raiz)]
+        assert vista_de(raiz) == ("%s\n%s" % (ids[0], ids[2])).encode("ascii"), "las de a, sin ver, cortan el tramo visto"
+        assert m().aviso_de_inicio(raiz, "s-b") is None and m().aviso_de_inicio(raiz, "s-c") is None
+        assert mostradas(m().aviso_de_inicio(raiz, "s-a")) == ["de a 1", "de a 2"], "la sin sesión ya la vio b"
+        assert vista_de(raiz) == ids[-1].encode("ascii"), "todo visto: vuelve a ser el id de la última, como antes"
+        anotar_en(raiz, "de a 3", "s-a")
+        assert m().aviso_de_inicio(raiz, "s-b") is None
+        assert mostradas(m().aviso_de_inicio(raiz, "s-a")) == ["de a 3"] and m().aviso_de_inicio(raiz, "s-a") is None
+
+
+def test_sin_un_id_de_sesion_valido_el_aviso_muestra_todas_las_que_no_se_vieron_y_la_vista_es_la_de_antes():
+    for sesion in (None, "", "con espacio", 7):
+        with Instancia() as i:
+            raiz = str(i.raiz)
+            anotar_en(raiz, "uno", "s-a")
+            anotar_en(raiz, "dos")
+            anotar_en(raiz, "tres", "s-b")
+            esperado = m().aviso_sin_marcar(raiz)
+            assert mostradas(esperado) == ["uno", "dos", "tres"] and m().aviso_de_inicio(raiz, sesion) == esperado, sesion
+            assert vista_de(raiz) == m().leer(raiz)[-1]["id"].encode("ascii"), sesion
+            assert m().aviso_de_inicio(raiz, "s-a") is None and m().aviso_de_inicio(raiz, sesion) is None, sesion
+
+
+def foto_del_estado(raiz):
+    base = Path(raiz) / ".claude" / "estado"
+    return {str(ruta.relative_to(base)): ruta.read_bytes() for ruta in base.rglob("*") if ruta.is_file()}
+
+
+def test_un_inicio_sin_nada_que_mostrar_no_toca_el_estado():
+    with Instancia() as i:
+        raiz = str(i.raiz)
+        payload = {"hook_event_name": "SessionStart", "session_id": "s-a"}
+        m().cerrar_corrida(m().abrir_corrida("verificar_capa", payload, {"CLAUDE_PROJECT_DIR": raiz}))
+        assert (i.raiz / ".claude" / "estado" / "hooks-en-curso").is_dir(), "control: la carpeta del candado existe"
+        for caso in ("sin fallas", "solo las de otra sesión"):
+            antes = foto_del_estado(raiz)
+            assert m().aviso_de_inicio(raiz, "s-a") is None and foto_del_estado(raiz) == antes, caso
+            anotar_en(raiz, "de b", "s-b")
+
+
+def test_una_vista_de_antes_cuenta_hasta_su_id_y_la_vista_solo_guarda_ids_del_registro():
+    with Instancia() as i:
+        raiz = str(i.raiz)
+        for numero in range(3):
+            anotar_en(raiz, "previa %d" % numero, "s-a")
+        i.raiz.joinpath(*VISTA).write_bytes(m().leer(raiz)[1]["id"].encode("ascii"))
+        assert mostradas(m().aviso_de_inicio(raiz, "s-a")) == ["previa 2"], "una vista de la 0.43 marca vistas hasta su id"
+        anotar_en(raiz, "pendiente de b", "s-b")
+        for numero in range(m().TOPE + 3):
+            anotar_en(raiz, "de a %d" % numero, "s-a")
+            assert mostradas(m().aviso_de_inicio(raiz, "s-a")) == ["de a %d" % numero], numero
+            lineas = vista_de(raiz).decode("ascii").split("\n")
+            presentes = [e["id"] for e in m().leer(raiz)]
+            assert set(lineas) - {""} <= set(presentes) and len(lineas) <= m().TOPE + 1, (numero, lineas)
+        assert m().aviso_de_inicio(raiz, "s-b") is None, "la de b salió del registro por el tope, como cualquier vieja"
+
+
+AVISA_A_LA_VEZ = """import sys
+import time
+sys.dont_write_bytecode = True
+sys.path.insert(0, %r)
+from odd_ws import fallas
+objetivo = float(sys.argv[1])
+payload = {"hook_event_name": "SessionStart", "session_id": sys.argv[3]}
+corrida = fallas.abrir_corrida("verificar_capa", payload, {"CLAUDE_PROJECT_DIR": sys.argv[2]})
+while time.time() < objetivo:
+    pass
+texto = fallas.aviso_de_inicio(sys.argv[2], sys.argv[3])
+fallas.cerrar_corrida(corrida)
+sys.stdout.buffer.write(b"" if texto is None else texto.encode("utf-8"))
+"""
+
+
+def test_varias_sesiones_que_arrancan_a_la_vez_ven_cada_una_lo_suyo_y_la_sin_sesion_una_sola_vez():
+    import subprocess
+    sesiones = ["s-%d" % numero for numero in range(6)]
+    with Instancia() as i:
+        raiz = str(i.raiz)
+        anotar_en(raiz, "sin sesión")
+        for sesion in sesiones:
+            anotar_en(raiz, "de " + sesion, sesion)
+        codigo = AVISA_A_LA_VEZ % str(AQUI.parent)
+        entorno = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        objetivo = time.time() + 3
+        procesos = {sesion: subprocess.Popen([sys.executable, "-c", codigo, repr(objetivo), raiz, sesion], stdout=subprocess.PIPE,
+                                             stderr=subprocess.PIPE, cwd=raiz, env=entorno) for sesion in sesiones}
+        vistas = {}
+        for sesion, proceso in procesos.items():
+            salida, error = proceso.communicate(timeout=120)
+            assert proceso.returncode == 0 and error == b"", (sesion, proceso.returncode, error)
+            vistas[sesion] = mostradas(salida.decode("utf-8"))
+        assert all([mensaje for mensaje in vistas[s] if mensaje != "sin sesión"] == ["de " + s] for s in sesiones), vistas
+        assert sum("sin sesión" in v for v in vistas.values()) == 1, ("la sin sesión, a una sola", vistas)
+        assert all(m().aviso_de_inicio(raiz, sesion) is None for sesion in sesiones), "cada una quedó vista"
+        assert vista_de(raiz) == m().leer(raiz)[-1]["id"].encode("ascii")
+
+
 def test_la_vida_de_una_corrida_pasa_el_timeout_mas_largo_de_los_tres_cli():
     hooks = AQUI.parent.parent / "hooks"
     timeouts = []

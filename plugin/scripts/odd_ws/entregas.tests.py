@@ -339,6 +339,36 @@ def test_renombrar_mueve_la_confirmacion_a_la_carpeta_nueva_y_deja_las_demas_tal
             assert m().renombrar(str(raiz), "12-viejo", "12-nuevo") is False and ruta.read_text(encoding="utf-8") == rota, rota
 
 
+def _pendientes(*tickets):
+    return m().Revision([(ticket, [(m().Entrega("web", "feat/" + ticket, None), m().NUNCA)]) for ticket in tickets], 0, 0)
+
+
+def test_el_aviso_marca_en_otra_sesion_los_tickets_de_otra_sesion_viva_y_su_cierre_no_propone_confirmarlos():
+    from odd_ws import sesiones
+    uno, dos = "- T-1-a: en web, la rama feat/T-1-a nunca se empujó.", "- T-2-b: en web, la rama feat/T-2-b nunca se empujó."
+    uno_en_otra = "- T-1-a (en otra sesión): en web, la rama feat/T-1-a nunca se empujó."
+    dos_en_otra = "- T-2-b (en otra sesión): en web, la rama feat/T-2-b nunca se empujó."
+    original = m().revisar
+    m().revisar = lambda config, limite, tope=None: _pendientes("T-1-a", "T-2-b")
+    try:
+        with Carpeta() as raiz:
+            config = _config(raiz)
+            antes = "\n".join([m().ENCABEZADO, uno, dos, m().CIERRE])
+            assert m().aviso_de_inicio(config, 0) == antes and m().aviso_de_inicio(config, 0, "s1") == antes
+            sesiones.guardar_ticket(raiz, "s2", "tickets/T-2-b")
+            sesiones.guardar_ticket(raiz, "s3", "tickets/archivo/T-1-a")
+            sesiones.guardar_ticket(raiz, "s4", sesiones.NINGUNO)
+            assert m().aviso_de_inicio(config, 0, "s2") == antes, "el ticket de la misma sesión sale como antes"
+            marcado = "\n".join([m().ENCABEZADO, uno, dos_en_otra, m().CIERRE, m().DE_OTRAS_SESIONES])
+            assert m().aviso_de_inicio(config, 0, "s1") == marcado and m().aviso_de_inicio(config, 0) == marcado
+            sesiones.guardar_ticket(raiz, "s5", "tickets/T-1-a")
+            todos = m().aviso_de_inicio(config, 0, "s1")
+            assert todos == "\n".join([m().ENCABEZADO, uno_en_otra, dos_en_otra, m().DE_OTRAS_SESIONES]) and "--confirmar" not in todos, todos
+            assert "--confirmar" in m().CIERRE and "--confirmar" not in m().DE_OTRAS_SESIONES
+    finally:
+        m().revisar = original
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

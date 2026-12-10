@@ -211,6 +211,22 @@ def test_el_inicio_de_un_subagente_no_saca_foto():
         assert foto(inst).is_dir(), "el inicio del principal sí saca la foto"
 
 
+def test_cada_mensaje_mantiene_viva_la_sesion_que_guarda_un_ticket_y_el_de_un_subagente_no():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        escribir(repo, "db/a.sql", "uno\ndos\nsucio\n")
+        raiz = str(inst)
+        sesiones.guardar_ticket(raiz, "s1", "tickets/T-1-x")
+        viejo = time.time() - sesiones.VIDA - 60
+        for extra in ({"agente": "Explore"}, {"id_agente": "a1"}, {}, {}):
+            os.utime(sesiones.carpeta(raiz, "s1"), (viejo, viejo))
+            pendiente = foto(inst).is_dir()
+            assert inicio(inst, **extra) == Permitir(), extra
+            viva = sesiones.vivas(raiz) == [("s1", "tickets/T-1-x")]
+            assert viva == (not extra), (extra, pendiente)
+        assert pendiente, "control: el último mensaje encontró la foto del anterior y no la pisó"
+
+
 def test_la_foto_guarda_solo_los_archivos_de_capa_sucios_con_su_contenido():
     with temporal() as base:
         repo, inst = escenario(base, {"db/a.sql": "uno\n", "db/b.sql": "dos\n", "b.sql": "raiz\n", "README.md": "hola\n"})

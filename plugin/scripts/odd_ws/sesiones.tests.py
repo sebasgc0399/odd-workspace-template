@@ -8,6 +8,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -208,6 +209,34 @@ def test_escrituras_y_lecturas_a_la_vez_no_fallan_ni_dejan_un_archivo_a_medias()
         assert salidas == [(0, "")] * 2, salidas
         assert leidos <= {"tickets/T-7-algo", "tickets/T-8-otro"}, leidos
         assert archivos(raiz) == [".claude/estado/sesiones/s1/ticket"], archivos(raiz)
+
+
+def envejecer(raiz, sesion, segundos):
+    momento = time.time() - segundos
+    os.utime(m().carpeta(raiz, sesion), (momento, momento))
+
+
+def test_vivas_son_las_sesiones_con_ticket_tocadas_dentro_de_la_vida_y_tocar_o_guardar_las_revive():
+    with Instancia() as raiz:
+        assert m().vivas(raiz) == [], "sin la carpeta de las sesiones"
+        m().guardar_ticket(raiz, "s1", "tickets/T-7-algo")
+        m().guardar_ticket(raiz, "s2", "tickets/T-8-otro")
+        m().guardar_ticket(raiz, "s3", m().NINGUNO)
+        m().guardar_ticket(raiz, "s4", "tickets/T-9-viejo")
+        m().guardar_ticket(raiz, "s5", "tickets/T-5-cinco")
+        envejecer(raiz, "s2", m().VIDA - 60)
+        envejecer(raiz, "s4", m().VIDA + 60)
+        envejecer(raiz, "s5", m().VIDA + 60)
+        assert m().vivas(raiz) == [("s1", "tickets/T-7-algo"), ("s2", "tickets/T-8-otro")], "s3 no tiene ticket; s4 y s5 pasaron la vida"
+        m().tocar(raiz, "s4")
+        m().guardar_ticket(raiz, "s5", "tickets/T-6-seis")
+        assert m().vivas(str(raiz)) == [("s1", "tickets/T-7-algo"), ("s2", "tickets/T-8-otro"), ("s4", "tickets/T-9-viejo"),
+                                        ("s5", "tickets/T-6-seis")], "tocarla o guardarle un ticket la revive"
+        antes = archivos(raiz)
+        for sesion in ("s9", "", None, 7, "../afuera", "con espacio"):
+            m().tocar(raiz, sesion)
+        assert archivos(raiz) == antes and sorted(os.listdir(raiz / ".claude" / "estado" / "sesiones")) == ["s1", "s2", "s3", "s4", "s5"], \
+            "tocar una sesión sin carpeta o con un id inválido no crea nada"
 
 
 def main():

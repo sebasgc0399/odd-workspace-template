@@ -73,6 +73,23 @@ def _cwd(payload):
     return cwd if isinstance(cwd, str) and cwd else None
 
 
+def _sesion_valida(valor):
+    from odd_ws.comun import id_valido
+
+    return valor if id_valido(valor) else None
+
+
+def _sesion(payload):
+    contexto = payload.get("ctx")
+    return _sesion_valida(payload.get("session_id", contexto.get("sessionId") if isinstance(contexto, dict) else None))
+
+
+def _con_sesion(entrada, sesion):
+    if sesion is not None:
+        entrada["sesion"] = sesion
+    return entrada
+
+
 def _raiz(inicio, entorno, payload):
     import config_loader
     from odd_ws.comun import raiz_de_instancia
@@ -151,8 +168,8 @@ def anotar(hook, crudo, error, inicio=None, entorno=None):
         payload = _payload(crudo)
         raiz = _raiz(inicio, entorno, payload)
         if raiz is not None:
-            _agregar(raiz, {"id": uuid.uuid4().hex[:12], "momento": _hora(), "hook": hook, "evento": _evento(payload),
-                            "tipo": type(error).__name__, "mensaje": _mensaje(error)})
+            _agregar(raiz, _con_sesion({"id": uuid.uuid4().hex[:12], "momento": _hora(), "hook": hook, "evento": _evento(payload),
+                                        "tipo": type(error).__name__, "mensaje": _mensaje(error)}, _sesion(payload)))
     except (Exception, SystemExit):
         pass
 
@@ -168,7 +185,7 @@ def abrir_corrida(hook, crudo, entorno=None):
         os.makedirs(carpeta, exist_ok=True)
         identidad = uuid.uuid4().hex[:12]
         marca = os.path.join(carpeta, identidad + ".json")
-        contenido = {"id": identidad, "momento": _hora(), "hook": hook, "evento": _evento(payload)}
+        contenido = _con_sesion({"id": identidad, "momento": _hora(), "hook": hook, "evento": _evento(payload)}, _sesion(payload))
         descriptor = os.open(marca, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o644)
         try:
             os.write(descriptor, json.dumps(contenido, ensure_ascii=True).encode("ascii"))
@@ -198,10 +215,10 @@ def _corte(identidad, crudo, desde):
         datos = None
     datos = datos if isinstance(datos, dict) else {}
     momento, hook, evento = datos.get("momento"), datos.get("hook"), datos.get("evento")
-    return {"id": identidad, "momento": momento if isinstance(momento, str) and MOMENTO_RE.fullmatch(momento) else _hora(desde),
-            "hook": hook if isinstance(hook, str) and EVENTO_RE.fullmatch(hook) else SIN_NOMBRE,
-            "evento": evento if isinstance(evento, str) and EVENTO_RE.fullmatch(evento) else None,
-            "tipo": CORTE, "mensaje": SIN_TERMINAR}
+    return _con_sesion({"id": identidad, "momento": momento if isinstance(momento, str) and MOMENTO_RE.fullmatch(momento) else _hora(desde),
+                        "hook": hook if isinstance(hook, str) and EVENTO_RE.fullmatch(hook) else SIN_NOMBRE,
+                        "evento": evento if isinstance(evento, str) and EVENTO_RE.fullmatch(evento) else None,
+                        "tipo": CORTE, "mensaje": SIN_TERMINAR}, _sesion_valida(datos.get("sesion")))
 
 
 def _reclamar(marca, limite):
@@ -268,8 +285,9 @@ def recoger_cortes(raiz):
 def _valida(entrada):
     if not isinstance(entrada, dict) or not all(isinstance(entrada.get(campo), str) for campo in TEXTOS):
         return False
-    identidad, evento = entrada.get("id"), entrada.get("evento")
-    return isinstance(identidad, str) and ID_RE.fullmatch(identidad) is not None and (evento is None or isinstance(evento, str))
+    identidad, evento, sesion = entrada.get("id"), entrada.get("evento"), entrada.get("sesion")
+    return (isinstance(identidad, str) and ID_RE.fullmatch(identidad) is not None and (evento is None or isinstance(evento, str))
+            and (sesion is None or _sesion_valida(sesion) is not None))
 
 
 def leer(raiz):
@@ -299,9 +317,25 @@ def linea(entrada):
 def _vista(raiz):
     try:
         with open(_ruta(raiz, capas.FALLAS_VISTAS), "rb") as archivo:
-            return archivo.read().decode("ascii").strip()
+            ultima, *sueltas = archivo.read().decode("ascii").split("\n")
     except (OSError, ValueError):
-        return None
+        return None, set()
+    return ultima.strip(), {identidad.strip() for identidad in sueltas}
+
+
+def _vistas(ids, ultima, sueltas):
+    return set(ids[:ids.index(ultima) + 1] if ultima in ids else ()) | sueltas
+
+
+def _marca(ids, vistas):
+    hasta = 0
+    while hasta < len(ids) and ids[hasta] in vistas:
+        hasta += 1
+    return "\n".join([ids[hasta - 1] if hasta else ""] + [identidad for identidad in ids[hasta:] if identidad in vistas])
+
+
+def _le_toca(entrada, sesion):
+    return sesion is None or entrada.get("sesion") in (None, sesion)
 
 
 def _texto(nuevas):
@@ -314,30 +348,37 @@ def _texto(nuevas):
     return "\n".join(partes)
 
 
-def _aviso(raiz, marcar):
+def _sin_ver(raiz, sesion):
+    entradas = leer(raiz) or []
+    ids = [entrada["id"] for entrada in entradas]
+    vistas = _vistas(ids, *_vista(raiz))
+    return ids, vistas, [entrada for entrada in entradas if entrada["id"] not in vistas and _le_toca(entrada, sesion)]
+
+
+def _aviso(raiz, marcar, sesion):
     try:
-        entradas = leer(raiz) or []
-        ids = [entrada["id"] for entrada in entradas]
-        vista = _vista(raiz)
-        nuevas = entradas[ids.index(vista) + 1:] if vista in ids else entradas
-        if not nuevas:
-            return None
-        if marcar:
-            try:
-                archivos.reemplazar(_ruta(raiz, capas.FALLAS_VISTAS), nuevas[-1]["id"].encode("ascii"))
-            except OSError:
-                pass
-        return _texto(nuevas)
+        sesion = _sesion_valida(sesion)
+        ids, vistas, nuevas = _sin_ver(raiz, sesion)
+        if nuevas and marcar:
+            with _candado(raiz):
+                ids, vistas, nuevas = _sin_ver(raiz, sesion)
+                if nuevas:
+                    try:
+                        archivos.reemplazar(_ruta(raiz, capas.FALLAS_VISTAS),
+                                            _marca(ids, vistas | {entrada["id"] for entrada in nuevas}).encode("ascii"))
+                    except OSError:
+                        pass
+        return _texto(nuevas) if nuevas else None
     except Exception:
         return None
 
 
-def aviso_de_inicio(raiz):
-    return _aviso(raiz, True)
+def aviso_de_inicio(raiz, sesion=None):
+    return _aviso(raiz, True, sesion)
 
 
-def aviso_sin_marcar(raiz):
-    return _aviso(raiz, False)
+def aviso_sin_marcar(raiz, sesion=None):
+    return _aviso(raiz, False, sesion)
 
 
 def vaciar(raiz):

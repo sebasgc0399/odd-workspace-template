@@ -253,7 +253,10 @@ def _inicio(evento, raiz, limite):
     if evento.agente or evento.id_agente:
         return
     config = _config(evento, raiz)
-    if config is None or os.path.isdir(carpeta_del_turno(config["raiz"], evento.sesion)):
+    if config is None:
+        return
+    sesiones.tocar(config["raiz"], evento.sesion)
+    if os.path.isdir(carpeta_del_turno(config["raiz"], evento.sesion)):
         return
     arboles = _arboles_del_ticket(config, evento.sesion)
     raices = [carpeta for carpeta in _raices(config) if arboles is None or config_loader.canonica(carpeta) in arboles]

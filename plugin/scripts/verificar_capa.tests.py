@@ -2177,7 +2177,7 @@ def test_un_ticket_activo_que_no_entra_detras_de_los_avisos_queda_nombrado_en_un
     aviso = "AVISO-LARGO\n" + "y" * (TOPE_CON_MARGEN - 300 - len("AVISO-LARGO\n"))
     with Toque() as w:
         original = M.fallas.aviso_de_inicio
-        M.fallas.aviso_de_inicio = lambda raiz: aviso
+        M.fallas.aviso_de_inicio = lambda raiz, sesion=None: aviso
         try:
             texto = resumen_del_ticket(w, TICKET_ACTIVO)
         finally:
@@ -2192,7 +2192,7 @@ def test_un_inicio_cuyos_avisos_pasan_el_tope_se_corta_en_una_linea_y_lo_dice():
     aviso = "\n".join("linea %04d de un aviso enorme" % i for i in range(600))
     with Toque() as w:
         original = M.fallas.aviso_de_inicio
-        M.fallas.aviso_de_inicio = lambda raiz: aviso
+        M.fallas.aviso_de_inicio = lambda raiz, sesion=None: aviso
         try:
             texto = resumen_del_ticket(w, TICKET_ACTIVO)
         finally:
@@ -2407,6 +2407,66 @@ def test_inicio_una_falla_del_aviso_de_entregas_no_calla_el_resto_del_inicio():
             M.entregas.aviso_de_inicio = original
         assert codigo == 0 and err == b"", (codigo, err)
         assert aviso_de(out) == "%s# T-7-algo\n\n## Objetivo\n\nhacer algo concreto\n\n%s" % (ENCABEZADO_DEL_RESUMEN, CIERRE_DEL_TICKET)
+
+
+DE_OTRAS_SESIONES = ("\nLos que dicen «(en otra sesión)» los tiene guardados otra sesión viva de esta instancia, que sigue con ellos: "
+                     "no propongas confirmarlos desde esta.")
+T7_EN_OTRA = "- T-7-algo (en otra sesión): en web, la rama feat/T-7 nunca se empujó."
+T8_SIN_EMPUJAR = "- T-8-otro: en web, la rama feat/T-8 nunca se empujó."
+T9_SIN_EMPUJAR = "- T-9-mas: en web, la rama feat/T-9 nunca se empujó."
+
+
+def guardada_hace(raiz, sesion, relativa, segundos):
+    M.sesiones.guardar_ticket(raiz, sesion, relativa)
+    momento = time.time() - segundos
+    os.utime(M.sesiones.carpeta(raiz, sesion), (momento, momento))
+
+
+def tres_tickets_sin_empujar(w):
+    con_origin(w.web)
+    for numero, nombre in ((7, "T-7-algo"), (8, "T-8-otro"), (9, "T-9-mas")):
+        git(w.web, "branch", "feat/T-%d" % numero)
+        ticket_con_rama(w.raiz, nombre, "`feat/T-%d`" % numero)
+
+
+def test_inicio_marca_en_otra_sesion_el_ticket_que_guarda_otra_sesion_viva_y_no_propone_confirmarlo():
+    with git_aislado(), Toque() as w:
+        tres_tickets_sin_empujar(w)
+        propio = w.correr(inicio_en("startup", w.raiz / "tickets" / "T-7-algo", "s2"))
+        assert aviso_de(propio[1]) == entregas_pendientes(T7_SIN_EMPUJAR, T8_SIN_EMPUJAR, T9_SIN_EMPUJAR), "el suyo sale como antes"
+        guardada_hace(w.raiz, "s3", "tickets/T-9-mas", M.sesiones.VIDA + 60)
+        guardada_hace(w.raiz, "s4", M.sesiones.NINGUNO, 0)
+        texto = aviso_de(w.correr(inicio("startup", "s1"))[1])
+        assert texto == entregas_pendientes(T7_EN_OTRA, T8_SIN_EMPUJAR, T9_SIN_EMPUJAR) + DE_OTRAS_SESIONES, texto
+        assert w.correr(inicio("resume", "s2")) == propio, "en la sesión que lo guardó, como antes"
+        for ticket in ("T-8-otro", "T-9-mas"):
+            assert confirmar_entrega(w.raiz, ticket) == 0
+        texto = aviso_de(w.correr(inicio("fork", "s1"))[1])
+        assert texto == ENCABEZADO_DE_ENTREGAS + T7_EN_OTRA + DE_OTRAS_SESIONES and "--confirmar" not in texto, texto
+        guardada_hace(w.raiz, "s2", "tickets/T-7-algo", M.sesiones.VIDA + 60)
+        assert aviso_de(w.correr(inicio("startup", "s1"))[1]) == entregas_pendientes(T7_SIN_EMPUJAR), "pasada la vida, como antes"
+
+
+def test_inicio_en_codex_pi_o_sin_id_sin_sesiones_guardadas_el_aviso_de_entregas_es_el_de_antes_y_con_una_viva_la_marca():
+    with git_aislado(), Toque() as w:
+        tres_tickets_sin_empujar(w)
+        antes = entregas_pendientes(T7_SIN_EMPUJAR, T8_SIN_EMPUJAR, T9_SIN_EMPUJAR)
+        dentro = w.raiz / "tickets" / "T-7-algo"
+        pi = {"type": "session_start", "reason": "startup", "ctx": {"cwd": str(dentro), "sessionId": "p1"}}
+        codex = M.correr(inicio_en("startup", dentro, "c1"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
+        assert codex[0] == 0 and aviso_de(codex[1]) == antes, codex
+        salida = M.correr(pi, raiz=w.raiz, plazo=PLAZO_HOLGADO, host="pi")
+        assert salida[0] == 0 and json.loads(salida[1])["texto"] == antes, salida
+        assert w.correr({"hook_event_name": "SessionStart", "source": "startup"}) == codex, "sin id de sesión, igual"
+        assert not (w.raiz / ".claude" / "estado" / "sesiones").exists(), "Codex y Pi no guardan"
+        guardada_hace(w.raiz, "s2", "tickets/T-8-otro", 0)
+        marcado = entregas_pendientes(T7_SIN_EMPUJAR, "- T-8-otro (en otra sesión): en web, la rama feat/T-8 nunca se empujó.",
+                                      T9_SIN_EMPUJAR) + DE_OTRAS_SESIONES
+        codex = M.correr(inicio("startup", "c1"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
+        assert codex[0] == 0 and aviso_de(codex[1]) == marcado, codex
+        salida = M.correr(pi, raiz=w.raiz, plazo=PLAZO_HOLGADO, host="pi")
+        assert salida[0] == 0 and json.loads(salida[1])["texto"] == marcado, salida
+        assert aviso_de(w.correr({"hook_event_name": "SessionStart", "source": "startup"})[1]) == marcado, "sin id, todas son de otra"
 
 
 def test_inicio_con_la_config_rota_en_compact_clear_u_otro_origen_sigue_callando():
@@ -3896,7 +3956,7 @@ def test_una_falla_que_se_traga_correr_queda_anotada_sin_el_payload():
             assert w.correr(evento(w.db / "src" / (secreto + ".sql"))) == (0, "", b"")
         assert secreto.encode("utf-8") not in (w.raiz / FALLAS).read_bytes()
         [anotada] = fallas_anotadas(w.raiz)
-        assert set(anotada) == {"id", "momento", "hook", "evento", "tipo", "mensaje"}, anotada
+        assert set(anotada) == {"id", "momento", "hook", "evento", "tipo", "mensaje", "sesion"} and anotada["sesion"] == "s1", anotada
         assert (anotada["hook"], anotada["evento"], anotada["tipo"]) == ("verificar_capa", "PostToolUse", "RuntimeError"), anotada
         assert anotada["mensaje"].startswith("se rompió xxx") and anotada["mensaje"].endswith("...") and len(anotada["mensaje"]) == 203, anotada
         assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", anotada["momento"]), anotada
@@ -3924,6 +3984,53 @@ def test_las_fallas_anotadas_tienen_tope_y_quedan_las_ultimas():
             with decidir_que_falla(RuntimeError("falla %d" % numero)):
                 w.correr(evento(w.sql))
         assert [a["mensaje"] for a in fallas_anotadas(w.raiz)] == ["falla %d" % n for n in range(5, fallas.TOPE + 5)]
+
+
+def falla_en(w, sesion, mensaje):
+    with decidir_que_falla(RuntimeError(mensaje)):
+        assert w.correr(leer(w.sql, sesion=sesion)) == (0, "", b"")
+
+
+def test_inicio_cada_sesion_recibe_una_vez_las_fallas_de_sus_hooks_y_las_sin_sesion_y_no_las_de_otra():
+    with Toque() as w:
+        falla_en(w, "s1", "de s1")
+        falla_en(w, "s2", "de s2")
+        M.fallas.anotar("guard_comandos", {"hook_event_name": "PreToolUse"}, RuntimeError("sin sesión"), str(w.raiz))
+        assert [a.get("sesion") for a in fallas_anotadas(w.raiz)] == ["s1", "s2", None], fallas_anotadas(w.raiz)
+        texto = aviso_de(w.correr(inicio("compact", "s2"))[1])
+        assert "hubo 2 fallas" in texto and "RuntimeError: de s2" in texto and "RuntimeError: sin sesión" in texto, texto
+        assert "de s1" not in texto, texto
+        assert w.correr(inicio("clear", "s2")) == (0, "", b"") and w.correr(inicio("startup", "s3")) == (0, "", b"")
+        texto = aviso_de(w.correr(inicio("resume", "s1"))[1])
+        assert "hubo 1 falla de los hooks" in texto and "RuntimeError: de s1" in texto and "de s2" not in texto and "sin sesión" not in texto, texto
+        assert w.correr(inicio("compact", "s1")) == (0, "", b"")
+
+
+def test_inicio_sin_id_de_sesion_recibe_todas_las_fallas_que_no_se_vieron_como_antes():
+    with Toque() as w:
+        falla_en(w, "s1", "de s1")
+        falla_en(w, "s2", "de s2")
+        sin_id = {"hook_event_name": "SessionStart", "source": "compact"}
+        texto = aviso_de(w.correr(sin_id)[1])
+        assert "hubo 2 fallas" in texto and "RuntimeError: de s1" in texto and "RuntimeError: de s2" in texto, texto
+        assert w.correr(sin_id) == (0, "", b"") and w.correr(inicio("compact", "s1")) == (0, "", b"")
+        vista = (w.raiz / ".claude" / "estado" / "fallas-de-hooks.vista").read_bytes()
+        assert vista == fallas_anotadas(w.raiz)[-1]["id"].encode("ascii"), vista
+
+
+def test_inicio_en_codex_y_pi_la_falla_la_ve_la_sesion_donde_paso():
+    with Toque() as w:
+        pi = {"type": "session_start", "reason": "startup", "ctx": {"cwd": str(w.raiz), "sessionId": "p1"}}
+        with decidir_que_falla(RuntimeError("de codex")):
+            assert M.correr(inicio("startup", "c1"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")[0] == 0
+        with decidir_que_falla(RuntimeError("de pi")):
+            assert M.correr(pi, raiz=w.raiz, plazo=PLAZO_HOLGADO, host="pi")[0] == 0
+        assert [a.get("sesion") for a in fallas_anotadas(w.raiz)] == ["c1", "p1"], fallas_anotadas(w.raiz)
+        assert M.correr(inicio("startup", "c2"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex") == (0, "", b"")
+        codex = aviso_de(M.correr(inicio("resume", "c1"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")[1])
+        assert "RuntimeError: de codex" in codex and "de pi" not in codex, codex
+        texto = json.loads(M.correr(pi, raiz=w.raiz, plazo=PLAZO_HOLGADO, host="pi")[1])["texto"]
+        assert "RuntimeError: de pi" in texto and "de codex" not in texto, texto
 
 
 PORQUE_DE_LA_DIAN = "La DIAN rechaza tres decimales, así que se redondea"
@@ -4356,6 +4463,30 @@ def test_inicio_una_falla_del_aviso_de_plantillas_queda_anotada_y_los_demas_avis
         assert -1 not in posiciones and posiciones == sorted(posiciones), (posiciones, texto)
         assert "cambiaron plantillas" not in texto and texto.endswith(CIERRE_DEL_TICKET), texto
         assert anotada_de(w.raiz) == ("verificar_capa", "SessionStart", "RuntimeError", "las plantillas se rompieron")
+
+
+def test_las_fallas_que_anota_el_propio_verificar_capa_llevan_la_sesion_de_su_evento():
+    with git_aislado(), Toque() as w:
+        escribir(w.db, "src/Proc_X.sql", "a\n")
+        with que_falle(M.porque, "pausa"):
+            w.correr(editar(w.sql, "a", nombre="PreToolUse", session_id="s2"))
+            w.correr(editar(w.sql, "a", nombre="PreToolUse", session_id="con espacio"))
+        assert [(a["evento"], a.get("sesion")) for a in fallas_anotadas(w.raiz)] == [("PreToolUse", "s2"), ("PreToolUse", None)]
+        assert "el porqué se rompió" in aviso_de(w.correr(inicio("compact", "s2"))[1])
+    with git_aislado(), Toque() as w, plugin_actualizado(w.raiz) as (local, datos, vieja, vigente):
+        con_plantillas_del_salto(w.raiz, vigente, "viejas")
+        original = M.plantillas_instancia.aviso_de_inicio
+
+        def rota(*_a, **_k):
+            raise RuntimeError("las plantillas se rompieron")
+
+        M.plantillas_instancia.aviso_de_inicio = rota
+        try:
+            texto = aviso_de(w.correr(inicio_en("startup", w.raiz, "s5"))[1])
+        finally:
+            M.plantillas_instancia.aviso_de_inicio = original
+        assert [(a["evento"], a.get("sesion")) for a in fallas_anotadas(w.raiz)] == [("SessionStart", "s5")], fallas_anotadas(w.raiz)
+        assert "RuntimeError: las plantillas se rompieron" in texto, texto
 
 
 def test_porque_en_codex_la_pausa_bloquea_con_el_texto_de_una_edicion_y_el_contexto_llega_en_post():

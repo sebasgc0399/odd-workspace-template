@@ -12,7 +12,7 @@ import time
 from collections import namedtuple
 
 import config_loader
-from odd_ws import capas
+from odd_ws import capas, sesiones
 from odd_ws.archivos import reemplazar
 from odd_ws.comun import entorno_git
 
@@ -34,6 +34,9 @@ NADA = "nada pendiente"
 ENCABEZADO = "odd-ws: hay trabajo de los tickets que todavía no llegó a origin (mirado con las refs locales, sin fetch):"
 CIERRE = ("Cuéntaselo al usuario. Si ya llegó por otro camino o no va a subirse, con su sí corre `entregas.py --confirmar <ticket>`: "
           "ese ticket calla hasta que cambien sus ramas o sus archivos.")
+EN_OTRA_SESION = "%s (en otra sesión)"
+DE_OTRAS_SESIONES = ("Los que dicen «(en otra sesión)» los tiene guardados otra sesión viva de esta instancia, que sigue con ellos: "
+                     "no propongas confirmarlos desde esta.")
 NUNCA = "nunca se empujó"
 SIN_COMMITEAR = "cambios sin commitear"
 SIN_EMPUJAR = "%d commits sin empujar"
@@ -413,11 +416,24 @@ def sin_revisar(revision, tope=TOPE_DEL_INICIO):
     return QUEDO % motivo if cuantos == 1 else QUEDARON % (cuantos, motivo)
 
 
-def aviso_de_inicio(config, limite):
+def _en_otras_sesiones(raiz, propia):
+    otras = set()
+    for sesion, relativa in sesiones.vivas(raiz):
+        partes = relativa.split("/")
+        if sesion != propia and len(partes) == 2 and partes[0] == capas.TICKETS:
+            otras.add(partes[1])
+    return otras
+
+
+def aviso_de_inicio(config, limite, sesion=None):
     revision = revisar(config, limite, TOPE_DEL_INICIO)
     lineas = []
     if revision.pendientes:
-        lineas += [ENCABEZADO] + ["- " + linea(ticket, pendiente) for ticket, pendiente in revision.pendientes] + [CIERRE]
+        otras = _en_otras_sesiones(config["raiz"], sesion)
+        propios = [ticket for ticket, _ in revision.pendientes if ticket not in otras]
+        lineas += [ENCABEZADO] + ["- " + linea(EN_OTRA_SESION % ticket if ticket in otras else ticket, pendiente)
+                                  for ticket, pendiente in revision.pendientes]
+        lineas += ([CIERRE] if propios else []) + ([DE_OTRAS_SESIONES] if len(propios) < len(revision.pendientes) else [])
     quedaron = sin_revisar(revision)
     if quedaron:
         lineas.append(AL_INICIO % quedaron)

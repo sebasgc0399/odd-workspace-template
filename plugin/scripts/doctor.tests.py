@@ -2090,6 +2090,24 @@ def test_hooks_fallas_es_ok_sin_fallas_aviso_con_las_ultimas_y_arreglar_las_vaci
         assert r.estado == "AVISO" and r.detalle.startswith("no se puede leer") and r.arreglo is None and r.ayuda, r
 
 
+def test_hooks_fallas_lista_las_fallas_de_todas_las_sesiones_y_las_sin_sesion_sin_nombrar_la_sesion():
+    from odd_ws import fallas
+    with Escenario() as e:
+        raiz = e.instancia()
+        ctx = Falso(e.base, cwd=raiz)
+        fallas.anotar("verificar_capa", {"hook_event_name": "PostToolUse", "session_id": "sesion-a"}, RuntimeError("de a"), raiz)
+        fallas.anotar("guard_comandos", {"hook_event_name": "PreToolUse"}, RuntimeError("sin sesión"), raiz)
+        fallas.anotar("writer_guard", {"type": "tool_call", "ctx": {"sessionId": "sesion-b"}}, RuntimeError("de b"), raiz)
+        assert fallas.aviso_de_inicio(raiz, "sesion-a") is not None, "que la sesión a ya las haya visto no cambia el doctor"
+        r = por_id(ctx)["hooks-fallas"]
+        assert r.estado == "AVISO" and r.detalle.startswith("3 fallas anotadas en .claude/estado/fallas-de-hooks.jsonl: "), r
+        assert "writer_guard (tool_call): RuntimeError: de b" in r.detalle and "RuntimeError: sin sesión" in r.detalle, r
+        assert "RuntimeError: de a" in r.detalle and "sesion-" not in r.detalle, r
+        codigo, salida = correr(["--arreglar", "hooks-fallas"], ctx)
+        assert codigo == 0 and "hooks-fallas: OK" in salida, salida
+        assert not (raiz / ".claude" / "estado" / "fallas-de-hooks.vista").exists()
+
+
 def test_hooks_fallas_informa_el_corte_de_un_hook_que_ninguna_corrida_recogio():
     from odd_ws import fallas
     with Escenario() as e:

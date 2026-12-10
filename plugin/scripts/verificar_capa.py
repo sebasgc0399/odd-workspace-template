@@ -659,8 +659,15 @@ def _verificar_ruta(evento, config):
     return _salida(*resultado, [error for error in errores if error.startswith(SIN_LA_LINEA_BASE)], convencion.es_writer(evento.agente))
 
 
+def _crudo_de_la_falla(nombre, sesion):
+    crudo = {"hook_event_name": nombre}
+    if id_valido(sesion):
+        crudo["session_id"] = sesion
+    return crudo
+
+
 def _al_fallar(evento, config):
-    crudo = {"hook_event_name": NOMBRE_DE_LA_FASE.get(evento.fase)}
+    crudo = _crudo_de_la_falla(NOMBRE_DE_LA_FASE.get(evento.fase), evento.sesion)
     return lambda falla: fallas.anotar("verificar_capa", crudo, falla, config["raiz"])
 
 
@@ -1220,10 +1227,7 @@ def _ticket_de_la_sesion(evento, raiz, de_la_instancia):
     nuevo = _ticket_a_guardar(evento, raiz, guardado, de_la_instancia)
     if nuevo is None:
         if guardado is not None:
-            try:
-                os.utime(sesiones.carpeta(raiz, sesion))
-            except OSError:
-                pass
+            sesiones.tocar(raiz, sesion)
         return guardado
     try:
         if sesiones.guardar_ticket(raiz, sesion, nuevo):
@@ -1272,16 +1276,16 @@ def _entregas_pendientes(evento, config):
     if evento.origen not in ORIGENES_DEL_AVISO:
         return None
     try:
-        return entregas.aviso_de_inicio(config, porque.hasta(_restante(entregas.PLAZO_DEL_INICIO)))
+        return entregas.aviso_de_inicio(config, porque.hasta(_restante(entregas.PLAZO_DEL_INICIO)), evento.sesion)
     except Exception:
         return None
 
 
-def _plantillas_cambiadas(config):
+def _plantillas_cambiadas(evento, config):
     try:
         return plantillas_instancia.aviso_de_inicio(config["raiz"], raiz_del_plugin.vigente())
     except Exception as falla:
-        fallas.anotar("verificar_capa", {"hook_event_name": "SessionStart"}, falla, config["raiz"])
+        fallas.anotar("verificar_capa", _crudo_de_la_falla("SessionStart", evento.sesion), falla, config["raiz"])
         return None
 
 
@@ -1299,8 +1303,8 @@ def _session_start(evento, config):
     de_la_instancia = sesiones.marca_de_la_instancia(config["raiz"])
     propio = _ticket_de_la_sesion(evento, config["raiz"], de_la_instancia)
     aviso = raiz_del_plugin.seguir_al_vigente(config["raiz"])
-    plantillas = _plantillas_cambiadas(config) if aviso else None
-    anotadas = (fallas.aviso_sin_marcar if evento.id_agente else fallas.aviso_de_inicio)(config["raiz"])
+    plantillas = _plantillas_cambiadas(evento, config) if aviso else None
+    anotadas = (fallas.aviso_sin_marcar if evento.id_agente else fallas.aviso_de_inicio)(config["raiz"], evento.sesion)
     pendientes = _entregas_pendientes(evento, config)
     avisos = [texto for texto in (aviso, plantillas, anotadas, pendientes) if texto]
     libre = TOPE_DEL_INICIO - (_medida(SEPARADOR.join(avisos) + SEPARADOR) if avisos else 0)

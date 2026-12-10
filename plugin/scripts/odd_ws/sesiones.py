@@ -8,6 +8,7 @@ from odd_ws.comun import id_valido
 ESPERA = 1.0
 PAUSA = 0.01
 NINGUNO = ""
+VIDA = 4 * 3600
 
 
 def carpeta(raiz, sesion):
@@ -114,3 +115,24 @@ def guardados(raiz):
     except OSError:
         return []
     return [(nombre, ticket) for nombre, ticket in ((nombre, ticket_guardado(raiz, nombre)) for nombre in nombres) if ticket is not None]
+
+
+def tocar(raiz, sesion):
+    if not id_valido(sesion):
+        return
+    try:
+        os.utime(carpeta(raiz, sesion))
+    except OSError:
+        pass
+
+
+def _viva(raiz, sesion, limite):
+    try:
+        return os.path.getmtime(carpeta(raiz, sesion)) >= limite
+    except OSError:
+        return False
+
+
+def vivas(raiz):
+    limite = time.time() - VIDA
+    return [(sesion, ticket) for sesion, ticket in guardados(raiz) if _viva(raiz, sesion, limite)]
