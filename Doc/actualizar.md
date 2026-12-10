@@ -25,7 +25,7 @@ Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. `/odd-ws:doctor
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.42.0
+gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.43.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
@@ -39,6 +39,10 @@ En la `0.41.0`:
 - **`instancia-eol` sale en AVISO en una instancia de antes,** porque su `.gitattributes` dejaba en LF solo el hook. `--arreglar instancia-eol` suma `* text=auto eol=lf` al principio y, si tienes gentle-ai, `.atl/` al `.gitignore`. Si después `git status` muestra como modificados archivos que no tocaste, corre `git add --renormalize .`, y commitea eso con `.gitattributes` y `.gitignore`.
 - **`instancia-remoto` es un ítem nuevo:** si la instancia tiene tickets y ningún remoto, sale en AVISO, sin arreglo. Súbela a un remoto privado o guarda un `git bundle`, como dice [Mudar la instancia](mudanza.md).
 - **Si antes sumaste `.rules` o `.rego` a `sin_capa`,** sácalas de ahí y dales una capa propia. Son reglas de seguridad: el `cómo:` de `capas-cobertura` ya no te las propone para esa lista, pero tampoco avisa de las que ya están.
+
+En la `0.43.0`:
+
+- **Tres ítems nuevos, que solo leen:** `hooks-usuario` (los hooks de tu `settings.json` de usuario que comparten evento con odd-ws), `hooks-arranque` (cuánto tarda en arrancar un proceso nuevo de un hook) y `plugin-prueba` (solo si corres el doctor desde una copia de prueba con la instalada habilitada). Un AVISO de `hooks-arranque` con la máquina cargada puede ser pasajero: mira qué la carga (compilaciones, el antivirus) y vuelve a correr el doctor.
 
 ## Después de actualizar: las plantillas de la instancia
 
@@ -133,6 +137,11 @@ En la `0.41.0`:
 En la `0.42.0`:
 
 - **El `CLAUDE.md` de la raíz**, desde `plugin/plantillas/CLAUDE.md`: en «Si también usas gentle-ai», la frase del espejo del ticket en engram (`odd/<id>/tasks`) suma que se actualiza al cerrar cada tarea, no en cada edición. El doctor detecta la copia vieja y te ofrece fusionarla.
+
+En la `0.43.0`:
+
+- **El `CLAUDE.md` reducido del perfil `controles`**, desde `plugin/plantillas/CLAUDE.controles.md`: suma «Los repos de código», que apunta al `CLAUDE.md` (o `AGENTS.md`) de cada repo y dice cómo dar con su proyecto de engram y guardar ahí desde la instancia. El doctor detecta la copia vieja y te ofrece reemplazarla o fusionarla.
+- **La skill de cada capa no se regenera.** En `controles`, si la descripción de una `.claude/skills/capa-<capa>/SKILL.md` dice «La precargan writer-<capa> y revisor-<capa>», cámbiala a mano por «La lee quien edita un archivo de la capa»: ahí no hay writers ni revisores, y el registro de skills de gentle-ai copia esa descripción a sus subagentes.
 
 ## Después de actualizar: regenerar los writers
 
