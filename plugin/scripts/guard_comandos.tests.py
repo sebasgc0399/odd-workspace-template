@@ -2209,6 +2209,25 @@ def test_un_heredoc_con_algo_despues_del_delimitador_no_se_lee_si_su_cuerpo_qued
             assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", PUSH_FORZADO), (comando, herramienta)
 
 
+def test_un_heredoc_de_mentira_o_un_parentesis_dentro_de_una_expansion_no_tapan_un_push():
+    bloquean = ("echo '<<EOF' > x.txt\n" + EMPUJE + "\nEOF",
+                "echo \"<<EOF\" > x.txt\n" + EMPUJE + "\nEOF",
+                "# ejemplo: cat <<EOF > out.txt\n" + EMPUJE + "\nEOF",
+                "echo hola\n# ejemplo: cat <<EOF > out.txt\n" + EMPUJE + "\nEOF",
+                "echo hola # cat <<'EOF' > out.txt\n" + EMPUJE + "\nEOF",
+                "echo \"<<git\" > notas.md\n" + EMPUJE,
+                "printf '%s\\n' 'cat <<EOF' > ejemplo.txt\n" + EMPUJE + "\nEOF",
+                "cat > x.md <<EOF\n$(echo ${a%)} ; " + EMPUJE + ")\nEOF",
+                "cat > x.md <<EOF\n$(echo ${a:-)} ; " + EMPUJE + ")\nEOF")
+    for comando in bloquean:
+        for herramienta in (None, "Bash"):
+            assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", PUSH_FORZADO), (comando, herramienta)
+    pasan = ("cat <<'EOF' > nota.md\n# " + EMPUJE + "\nEOF",
+             "cat > x.md <<EOF\nSe llama ${nombre:-nadie}\n" + EMPUJE + "\nEOF")
+    for comando in pasan:
+        assert G.analizar(comando, None, ENTORNO, None, "Bash") == (None, None), comando
+
+
 def test_un_marcador_armado_en_el_texto_no_rompe_la_lectura():
     comando = "bash -c 'git push --force'; bash -c 'echo \x00%s\x00'" % ("9" * 5000)
     assert G.analizar(comando, None, ENTORNO, None, "Bash")[0] == "block"

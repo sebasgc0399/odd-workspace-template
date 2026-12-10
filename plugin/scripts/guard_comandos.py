@@ -22,7 +22,8 @@ HEREDOC_ABRE = re.compile(r"(?s)^(.*?)<<-?\s*['\"]?\w+['\"]?\r?\n")
 ALIMENTA_SHELL = re.compile(r"(?i)\b(bash|sh|zsh|pwsh|powershell|python|node)\b[^\n]*$")
 CORRE_EN_EL_CUERPO = re.compile(r"\$\(|`")
 ABRE_SUSTITUCION = re.compile(r"\\.|`|\$\(", re.S)
-SUSTITUCION_INCIERTA = re.compile(r"<<|\$'|\bcase\b|[\s;&|(`]#")
+SUSTITUCION_INCIERTA = re.compile(r"<<|\$'|\$\{|\bcase\b|[\s;&|(`]#")
+COMENTARIO_ANTES = re.compile(r"(?m)(?:^|[\s;&|(])#")
 SOLO_REDIRECCIONES = re.compile(r"(?:\s+|\d*>&\d*-?|(?:\d*>>?|&>>?|>\|)\s*[^\s|&;<>()$`'\"\\]+|\|\s*tee\b(?:\s+[^\s|&;<>()$`'\"\\]+)*)*")
 OPERADOR_DE_HEREDOC = re.compile(r"\\.|\$'(?:\\.|[^'\\])*'|'[^']*'|\"(?:\\.|[^\"\\])*\"|\$?\(\((?:[^()\n]|\([^()\n]*\))*\)\)|<<<"
                                  r"|<<-?[ \t]*(?:(['\"])(\w+)\1|(\w+))", re.S)
@@ -851,8 +852,15 @@ def _sustituciones_del_cuerpo(cuerpo):
         i = fin
 
 
+def _es_operador(comando, m, desde):
+    if COMENTARIO_ANTES.search(comando, comando.rfind("\n", 0, m.start()) + 1, m.start()):
+        return False
+    return any(o.start() == m.start() and (o.group(2) or o.group(3)) for o in OPERADOR_DE_HEREDOC.finditer(comando, desde, m.end()))
+
+
 def _cuerpo_de_datos(comando, m, desde):
-    return RELEE_EL_MENSAJE.search(comando[desde:m.start()]) is None and SOLO_REDIRECCIONES.fullmatch(m.group(2)) is not None
+    return (RELEE_EL_MENSAJE.search(comando[desde:m.start()]) is None and SOLO_REDIRECCIONES.fullmatch(m.group(2)) is not None
+            and _es_operador(comando, m, desde))
 
 
 def _base(comando):
