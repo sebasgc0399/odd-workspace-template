@@ -534,6 +534,179 @@ def test_el_corredor_les_dice_a_sus_suites_que_ya_tienen_lugar_en_el_cupo():
         assert r.registro() == ["1"], ("un corredor que una suite lance por dentro no debe pedir otro lugar", r.registro())
 
 
+BLOQUEADA = suite("entrar()\nesperar(lambda: (MARCAS / 'soltar').is_file())\nmarcar()\n")
+AVISO = "suites: los %d lugares del cupo de la máquina están ocupados; espero a que se libere uno"
+AVISO_SUELTA = "suites: los %d lugares del cupo de la máquina que no son del pre-commit están ocupados; espero a que se libere uno"
+
+
+def _vivas(repo):
+    carpeta = repo.marcas / "vivas"
+    return len(list(carpeta.iterdir())) if carpeta.is_dir() else 0
+
+
+def _leer(ruta):
+    return ruta.read_text(encoding="utf-8", errors="replace") if ruta.is_file() else ""
+
+
+def _ocupar(modulo, carpeta, numeros):
+    carpeta.mkdir(parents=True, exist_ok=True)
+    ocupados = {}
+    for numero in numeros:
+        archivo = open(carpeta / ("lugar-%d.lock" % numero), "a+b")
+        try:
+            modulo._bloquear(archivo)
+        except OSError:
+            archivo.close()
+            raise AssertionError("el lugar %d ya estaba ocupado" % numero)
+        ocupados[numero] = archivo
+    return ocupados
+
+
+def _soltar(modulo, ocupados):
+    for archivo in ocupados.values():
+        modulo._desbloquear(archivo)
+        archivo.close()
+    ocupados.clear()
+
+
+def _cerrar(corredor, limite=ESPERA):
+    try:
+        return corredor.communicate(timeout=limite)
+    except subprocess.TimeoutExpired:
+        _matar_arbol(corredor)
+        if corredor.poll() is None:
+            corredor.kill()
+        return corredor.communicate()
+
+
+def test_el_pre_commit_tiene_su_lugar_aunque_las_corridas_sueltas_ocupen_los_demas():
+    compartida = Path(os.path.realpath(tempfile.mkdtemp(prefix="suites-cupo-")))
+    try:
+        cupo, marcas = compartida / "cupo", compartida / "marcas"
+        with Repo({"s%d.tests.py" % n: BLOQUEADA for n in range(3)}, cupo=cupo, marcas=marcas) as suelta, \
+                Repo({"a.tests.py": VERDE, "fuera.txt": "x\n"}, cupo=cupo, marcas=marcas) as commit:
+            del_agente, del_commit = suelta.base / "errores.txt", commit.base / "errores.txt"
+            with open(del_agente, "wb") as errores_del_agente, open(del_commit, "wb") as errores_del_commit:
+                agente = suelta.lanzar(cupo=3, hilos=3, errores=errores_del_agente)
+                gate = None
+                try:
+                    assert esperar(lambda: "espero a que se libere uno" in _leer(del_agente) or _vivas(suelta) >= 3), _leer(del_agente)
+                    gate = commit.lanzar("--pre-commit", cupo=3, hilos=1, errores=errores_del_commit)
+                    assert esperar(lambda: gate.poll() is not None or "espero a que se libere uno" in _leer(del_commit))
+                    assert gate.poll() == 0 and "espero" not in _leer(del_commit), (
+                        "el pre-commit esperó detrás de las corridas sueltas", gate.poll(), _leer(del_commit), _vivas(suelta))
+                    assert "a.tests.py" in suelta.marcadas() and _vivas(suelta) == 2, (suelta.marcadas(), _vivas(suelta))
+                finally:
+                    marcas.mkdir(parents=True, exist_ok=True)
+                    (marcas / "soltar").write_text("", encoding="utf-8")
+                    salidas = [_cerrar(corredor) for corredor in (agente, gate) if corredor is not None]
+                assert agente.returncode == 0, (agente.returncode, salidas)
+    finally:
+        _borrar(compartida)
+
+
+def test_con_las_sueltas_en_los_demas_lugares_el_pre_commit_con_varios_hilos_corre_de_a_una_en_el_suyo():
+    compartida = Path(os.path.realpath(tempfile.mkdtemp(prefix="suites-cupo-")))
+    try:
+        cupo, marcas = compartida / "cupo", compartida / "marcas"
+        cuenta = suite("entrar()\nanotar(str(vivas()))\ntime.sleep(0.3)\nanotar(str(vivas()))\nsalir()\nmarcar()\n")
+        with Repo({"s%d.tests.py" % n: BLOQUEADA for n in range(2)}, cupo=cupo, marcas=marcas) as suelta, \
+                Repo({"a.tests.py": cuenta, "b.tests.py": cuenta}, cupo=cupo, marcas=marcas) as commit:
+            del_commit = commit.base / "errores.txt"
+            with open(del_commit, "wb") as errores_del_commit:
+                agente, gate = suelta.lanzar(cupo=3, hilos=2), None
+                try:
+                    assert esperar(lambda: _vivas(suelta) >= 2), _vivas(suelta)
+                    gate = commit.lanzar("--pre-commit", cupo=3, hilos=2, errores=errores_del_commit)
+                    assert esperar(lambda: gate.poll() is not None), ("el pre-commit esperó detrás de las corridas sueltas",
+                                                                      _leer(del_commit))
+                    salida = _cerrar(gate)[0].decode("utf-8", "replace")
+                    assert gate.returncode == 0 and resumen(salida) == [("verde", "a.tests.py"), ("verde", "b.tests.py")], (
+                        gate.returncode, salida, _leer(del_commit))
+                    assert commit.registro() == ["3"] * 4, ("con 2 de los 3 lugares tomados, el pre-commit corre de a una",
+                                                            commit.registro())
+                    assert _leer(del_commit).splitlines() in ([], [AVISO % 3]), _leer(del_commit)
+                    assert commit.marcadas() == ["a.tests.py", "b.tests.py"] and _vivas(suelta) == 2, (commit.marcadas(), _vivas(suelta))
+                finally:
+                    marcas.mkdir(parents=True, exist_ok=True)
+                    (marcas / "soltar").write_text("", encoding="utf-8")
+                    salidas = [_cerrar(corredor) for corredor in (agente, gate) if corredor is not None]
+                assert agente.returncode == 0, (agente.returncode, salidas)
+    finally:
+        _borrar(compartida)
+
+
+def test_una_corrida_suelta_no_toma_el_lugar_del_pre_commit_aunque_este_libre():
+    modulo = _modulo()
+    with Repo({"s%d.tests.py" % n: BLOQUEADA for n in range(4)}) as r:
+        registro = r.base / "errores.txt"
+        ocupados = _ocupar(modulo, r.cupo, [0])
+        with open(registro, "wb") as errores:
+            corredor = r.lanzar(cupo=4, hilos=4, errores=errores)
+            try:
+                assert esperar(lambda: _vivas(r) >= 3 or ("espero a que se libere uno" in _leer(registro) and _vivas(r) >= 2)), (
+                    _leer(registro), _vivas(r))
+                assert _vivas(r) == 2, ("con 4 lugares y uno ocupado, una corrida suelta usa 2 y deja el último", _vivas(r))
+                assert _leer(registro).splitlines() == [AVISO_SUELTA % 3], _leer(registro)
+                libre = _ocupar(modulo, r.cupo, [3])
+                _soltar(modulo, libre)
+            finally:
+                _soltar(modulo, ocupados)
+                r.marcas.mkdir(parents=True, exist_ok=True)
+                (r.marcas / "soltar").write_text("", encoding="utf-8")
+                salida, _ = _cerrar(corredor)
+        assert corredor.returncode == 0, (corredor.returncode, salida, _leer(registro))
+        assert resumen(salida.decode("utf-8", "replace")) == [("verde", "s%d.tests.py" % n) for n in range(4)], salida
+
+
+def test_con_corredores_viejos_en_todos_los_lugares_el_nuevo_espera_y_corre_cuando_uno_se_libera():
+    modulo = _modulo()
+    with Repo({"a.tests.py": VERDE}) as r:
+        ocupados = _ocupar(modulo, r.cupo, range(3))
+        try:
+            for args, libera, aviso in ((("--pre-commit",), 2, AVISO % 3), ((), 0, AVISO_SUELTA % 2)):
+                registro = r.base / "errores.txt"
+                with open(registro, "wb") as errores:
+                    corredor = r.lanzar(*args, cupo=3, errores=errores)
+                    try:
+                        assert esperar(lambda: "espero a que se libere uno" in _leer(registro)), (args, _leer(registro))
+                        assert _leer(registro).splitlines() == [aviso], (args, _leer(registro))
+                        assert r.marcadas() == [], (args, "corrió sin lugar", r.marcadas())
+                        _soltar(modulo, {libera: ocupados.pop(libera)})
+                        salida, _ = _cerrar(corredor)
+                    finally:
+                        _cerrar(corredor, 0)
+                assert corredor.returncode == 0 and r.marcadas() == ["a.tests.py"], (args, corredor.returncode, salida)
+                ocupados.update(_ocupar(modulo, r.cupo, [libera]))
+                _borrar(r.marcas)
+        finally:
+            _soltar(modulo, ocupados)
+
+
+def test_con_cupo_1_una_corrida_suelta_usa_el_unico_lugar_como_antes():
+    modulo = _modulo()
+    cuenta = suite("entrar()\nanotar(str(vivas()))\ntime.sleep(0.3)\nanotar(str(vivas()))\nsalir()\nmarcar()\n")
+    with Repo({"a.tests.py": cuenta, "b.tests.py": cuenta}) as r:
+        codigo, salida, errores = r.correr(hilos=2, cupo=1)
+        assert codigo == 0 and r.registro() == ["1"] * 4, (codigo, salida, errores, r.registro())
+        assert errores.splitlines() in ([], [AVISO % 1]), errores
+        _borrar(r.marcas)
+        ocupados = _ocupar(modulo, r.cupo, [0])
+        registro = r.base / "errores.txt"
+        try:
+            with open(registro, "wb") as archivo:
+                corredor = r.lanzar(hilos=2, cupo=1, errores=archivo)
+                try:
+                    assert esperar(lambda: "espero a que se libere uno" in _leer(registro)), _leer(registro)
+                    assert _leer(registro).splitlines() == [AVISO % 1], _leer(registro)
+                finally:
+                    _soltar(modulo, ocupados)
+                    salida, _ = _cerrar(corredor)
+        finally:
+            _soltar(modulo, ocupados)
+        assert corredor.returncode == 0 and r.marcadas() == ["a.tests.py", "b.tests.py"], (corredor.returncode, salida)
+
+
 def _path_sin_node(base):
     git = shutil.which("git")
     assert git, "hace falta git en el PATH"

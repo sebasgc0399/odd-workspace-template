@@ -24,7 +24,8 @@ USO = ("uso: suites.py [--pre-commit] [--plazo <segundos>] [--cupo <lugares>] [-
        "  sin suites, corre todas las *.tests.py y *.test.ts de git ls-files; ODD_WS_HILOS dice cuántas a la vez (%d por defecto)\n"
        "  --pre-commit: si todo lo stageado está bajo odd/, no corre ninguna\n"
        "  --plazo: los segundos que puede tardar cada suite antes de cortarla (%d por defecto)\n"
-       "  --cupo y --carpeta-del-cupo: los lugares que comparten todos los corredores de la máquina (%d, en %s)"
+       "  --cupo y --carpeta-del-cupo: los lugares que comparten todos los corredores de la máquina (%d, en %s);\n"
+       "    una corrida sin --pre-commit deja el último para el pre-commit, salvo con --cupo 1"
        % (HILOS, PLAZO, CUPO, CARPETA_DEL_CUPO))
 
 
@@ -33,16 +34,17 @@ class Uso(Exception):
 
 
 class Cupo:
-    def __init__(self, carpeta, lugares, al_esperar=None):
+    def __init__(self, carpeta, lugares, al_esperar=None, suelta=False):
         self.carpeta = Path(carpeta)
         self.lugares = lugares
         self.al_esperar = al_esperar
+        self.usables = lugares - 1 if suelta and lugares > 1 else lugares
 
     def tomar(self, cortar=None):
         self.carpeta.mkdir(parents=True, exist_ok=True)
         avisado = False
         while cortar is None or not cortar.is_set():
-            for numero in range(self.lugares):
+            for numero in range(self.usables):
                 archivo = open(self.carpeta / ("lugar-%d.lock" % numero), "a+b")
                 try:
                     _bloquear(archivo)
@@ -50,7 +52,7 @@ class Cupo:
                 except OSError:
                     archivo.close()
             if not avisado and self.al_esperar is not None:
-                self.al_esperar(self.lugares)
+                self.al_esperar(self.usables, self.usables < self.lugares)
                 avisado = True
             time.sleep(0.2)
         return None
@@ -278,12 +280,13 @@ class Corrida:
         if self.senal is None:
             self.senal = senal
 
-    def esperando(self, lugares):
+    def esperando(self, lugares, sin_el_del_pre_commit):
         with self.candado:
             if self.avisado:
                 return
             self.avisado = True
-        self.avisar(error="suites: los %d lugares del cupo de la máquina están ocupados; espero a que se libere uno" % lugares)
+        self.avisar(error="suites: los %d lugares del cupo de la máquina%s están ocupados; espero a que se libere uno"
+                    % (lugares, " que no son del pre-commit" if sin_el_del_pre_commit else ""))
 
     def correr(self, ruta):
         lugar = self.cupo.tomar(self.cortar) if self.cupo is not None else None
@@ -399,7 +402,7 @@ def main(argv=None):
             return 1
     corrida = Corrida(raiz, node, None, opciones["plazo"])
     if not os.environ.get(DENTRO_DEL_CUPO):
-        corrida.cupo = Cupo(opciones["carpeta"], opciones["cupo"], corrida.esperando)
+        corrida.cupo = Cupo(opciones["carpeta"], opciones["cupo"], corrida.esperando, suelta=not opciones["pre_commit"])
     archivo = _archivo_de_duraciones(raiz)
     hilos = max(1, min(hilos, len(suites)))
     inicio = time.monotonic()
