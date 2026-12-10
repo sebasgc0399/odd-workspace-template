@@ -365,6 +365,9 @@ def test_el_aviso_marca_en_otra_sesion_los_tickets_de_otra_sesion_viva_y_su_cier
             todos = m().aviso_de_inicio(config, 0, "s1")
             assert todos == "\n".join([m().ENCABEZADO, uno_en_otra, dos_en_otra, m().DE_OTRAS_SESIONES]) and "--confirmar" not in todos, todos
             assert "--confirmar" in m().CIERRE and "--confirmar" not in m().DE_OTRAS_SESIONES
+            sesiones.guardar_ticket(raiz, "s6", "tickets/T-1-a")
+            mismo = "\n".join([m().ENCABEZADO, uno, dos_en_otra, m().CIERRE, m().DE_OTRAS_SESIONES])
+            assert m().aviso_de_inicio(config, 0, "s6") == mismo, "otra sesión viva con el mismo ticket no marca el de esta"
     finally:
         m().revisar = original
 

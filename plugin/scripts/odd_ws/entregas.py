@@ -417,10 +417,11 @@ def sin_revisar(revision, tope=TOPE_DEL_INICIO):
 
 
 def _en_otras_sesiones(raiz, propia):
+    mio = sesiones.ticket_guardado(raiz, propia)
     otras = set()
     for sesion, relativa in sesiones.vivas(raiz):
         partes = relativa.split("/")
-        if sesion != propia and len(partes) == 2 and partes[0] == capas.TICKETS:
+        if sesion != propia and relativa != mio and len(partes) == 2 and partes[0] == capas.TICKETS:
             otras.add(partes[1])
     return otras
 
