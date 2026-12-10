@@ -11,8 +11,10 @@ import uuid
 
 import config_loader
 from odd_ws import capas as convencion
+from odd_ws import entregas
 from odd_ws import fallas
 from odd_ws import hosts
+from odd_ws import sesiones
 from odd_ws.capacidades import FIN_TURNO
 from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, cargar_por_ruta, clave_foto, correr_hook, host_de, id_valido,
                           plazo_de, raiz_de_instancia)
@@ -153,6 +155,18 @@ def _raices(config):
     return [carpeta for carpeta in todas if any(_se_tocan(config_loader.canonica(carpeta), otra) for otra in vigiladas)]
 
 
+def _arboles_del_ticket(config, sesion):
+    relativa = sesiones.ticket_guardado(config["raiz"], sesion)
+    partes = relativa.split("/") if relativa is not None else []
+    if len(partes) != 2 or partes[0] != convencion.TICKETS or partes[1] not in entregas.activos(config["raiz"]):
+        return None
+    texto = entregas._texto_del_ticket(config["raiz"], partes[1])
+    carpetas = (entregas._carpeta(fragmento) for fragmento in entregas.fragmentos(texto))
+    duenos = (config_loader.repo_de(carpeta, config) for carpeta in carpetas if carpeta)
+    arboles = {config_loader.canonica(dueno.arbol) for dueno in duenos if dueno is not None}
+    return arboles | {config_loader.canonica(config["raiz"])} if arboles else None
+
+
 def _candidatos(config, raices, cabezas, limite):
     vistos, candidatos, actuales = set(), [], {}
     for carpeta in raices:
@@ -241,7 +255,8 @@ def _inicio(evento, raiz, limite):
     config = _config(evento, raiz)
     if config is None or os.path.isdir(carpeta_del_turno(config["raiz"], evento.sesion)):
         return
-    raices = _raices(config)
+    arboles = _arboles_del_ticket(config, evento.sesion)
+    raices = [carpeta for carpeta in _raices(config) if arboles is None or config_loader.canonica(carpeta) in arboles]
     marca = _en_curso(config["raiz"], evento.sesion)
     shutil.rmtree(marca, ignore_errors=True)
     if not raices:
@@ -327,6 +342,13 @@ def _revisar(config, carpeta, limite, host, segundo_plano):
     return Seguir(_razon(bloqueos, avisos, host)) if bloqueos else Permitir()
 
 
+def _payload(evento, nombre):
+    payload = {"hook_event_name": nombre, "cwd": getattr(evento, "cwd", None)}
+    if id_valido(getattr(evento, "sesion", None)):
+        payload["session_id"] = evento.sesion
+    return payload
+
+
 def _sin_foto(evento, raiz):
     marca = _en_curso(raiz, evento.sesion)
     if not os.path.isdir(marca):
@@ -334,7 +356,7 @@ def _sin_foto(evento, raiz):
     anotada = os.path.exists(os.path.join(marca, YA_ANOTADA))
     shutil.rmtree(marca, ignore_errors=True)
     if not anotada:
-        fallas.anotar("revisar_turno", {"hook_event_name": InicioTurno.__name__, "cwd": evento.cwd}, RuntimeError(CORTADA), raiz)
+        fallas.anotar("revisar_turno", _payload(evento, InicioTurno.__name__), RuntimeError(CORTADA), raiz)
     return Permitir() if evento.continuado else Seguir(SIN_FOTO)
 
 
@@ -364,7 +386,7 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
         elif isinstance(evento, FinTurno):
             return _fin(evento, raiz, limite, host)
     except (Exception, SystemExit) as error:
-        fallas.anotar("revisar_turno", {"hook_event_name": type(evento).__name__, "cwd": getattr(evento, "cwd", None)}, error, raiz)
+        fallas.anotar("revisar_turno", _payload(evento, type(evento).__name__), error, raiz)
     return Permitir()
 
 

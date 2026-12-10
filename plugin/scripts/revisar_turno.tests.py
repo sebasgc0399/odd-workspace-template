@@ -31,6 +31,7 @@ def tope_con_carga(segundos, referencia):
 
 from odd_ws import capas as convencion  # noqa: E402
 from odd_ws import comun  # noqa: E402
+from odd_ws import sesiones  # noqa: E402
 from odd_ws.capacidades import FIN_TURNO  # noqa: E402
 from odd_ws.eventos import FinTurno, InicioTurno, Permitir, Seguir  # noqa: E402
 
@@ -1152,6 +1153,149 @@ def test_un_OSError_al_sacar_la_foto_queda_anotado_una_vez_y_el_turno_siguiente_
         assert motivo(fin(inst)) == SIN_FOTO and len(fallas_anotadas(inst)) == 1
         assert inicio(inst, turno="t2") == Permitir() and foto(inst).exists()
         assert fin(inst) == Permitir() and len(fallas_anotadas(inst)) == 1 and not foto(inst).exists()
+
+
+TODOS = ["ajeno", "principal", "propio", "taller"]
+
+
+def ticket(inst, nombre, worktree_y_rama):
+    return escribir(inst, "tickets/%s/CLAUDE.md" % nombre, "# %s\n\n## Contexto técnico\n\n- Worktree y rama: %s, `base: main`\n"
+                    "- Paso 0 de diseño: `x`\n" % (nombre, worktree_y_rama))
+
+
+def escenario_con_tickets(base):
+    repo, inst = escenario(base)
+    propio, ajeno = Path(base) / "equipo" / "app-propio", Path(base) / "equipo" / "app-ajeno"
+    git(repo, "worktree", "add", "-q", str(propio), "-b", "propia")
+    git(repo, "worktree", "add", "-q", str(ajeno), "-b", "ajena")
+    ticket(inst, "T-1-propio", "`%s` con `propia`" % propio.as_posix())
+    ticket(inst, "T-2-ajeno", "`%s` con `ajena`" % ajeno.as_posix())
+    return repo, propio, ajeno, inst
+
+
+def tocar_todo(repo, propio, ajeno, inst):
+    tocados = {"principal": repo / "db" / "a.sql", "propio": propio / "db" / "a.sql", "ajeno": ajeno / "db" / "a.sql",
+               "taller": escribir(inst, "taller/t.sql", "t\n")}
+    for ruta in tocados.values():
+        agregar(ruta, "x MALO BLOQ\n")
+    return tocados
+
+
+def deshacer(repo, propio, ajeno, tocados):
+    for arbol in (repo, propio, ajeno):
+        git(arbol, "checkout", "--", "db/a.sql")
+    tocados["taller"].unlink()
+
+
+def nombrados(texto, tocados):
+    return sorted(nombre for nombre, ruta in tocados.items() if nombra(texto, ruta))
+
+
+def marcar_la_instancia(inst, relativa):
+    escribir(inst, convencion.TICKET_ACTIVO, relativa + "\n")
+
+
+def test_con_un_ticket_guardado_el_turno_mira_solo_la_raiz_y_los_worktrees_de_ese_ticket():
+    with temporal() as base:
+        repo, propio, ajeno, inst = escenario_con_tickets(base)
+        sesiones.guardar_ticket(str(inst), "s1", "tickets/T-1-propio")
+        empezar, terminar, continuacion = _turno_por_host("claude-code", inst)
+        with gits_contados() as carpetas:
+            assert R.correr(empezar, raiz=str(inst), plazo=60) == SILENCIO
+        assert set(carpetas) == {canonica(inst), canonica(propio)}, carpetas
+        tocados = tocar_todo(repo, propio, ajeno, inst)
+        with gits_contados() as carpetas:
+            texto = _motivo_de_la_salida("claude-code", R.correr(terminar, raiz=str(inst), plazo=60))
+        assert set(carpetas) == {canonica(inst), canonica(propio)}, carpetas
+        assert nombrados(texto, tocados) == ["propio", "taller"], texto
+        assert FRASE in texto and "línea 3" in texto and "línea 2" in texto, texto
+        assert R.correr(continuacion, raiz=str(inst), plazo=60) == SILENCIO and not foto(inst).exists()
+
+
+def test_un_ticket_que_nombra_el_arbol_principal_mira_ese_arbol_y_no_los_worktrees_de_otros_tickets():
+    with temporal() as base:
+        repo, propio, ajeno, inst = escenario_con_tickets(base)
+        ticket(inst, "T-3-principal", "árbol principal, `%s` con `main`" % repo.as_posix())
+        sesiones.guardar_ticket(str(inst), "s1", "tickets/T-3-principal")
+        assert inicio(inst) == Permitir()
+        tocados = tocar_todo(repo, propio, ajeno, inst)
+        texto = motivo(fin(inst))
+        assert nombrados(texto, tocados) == ["principal", "taller"], texto
+
+
+def test_sin_ticket_guardado_el_turno_mira_todo_como_antes():
+    with temporal() as base:
+        repo, propio, ajeno, inst = escenario_con_tickets(base)
+        sesiones.guardar_ticket(str(inst), "otra", "tickets/T-1-propio")
+        marcar_la_instancia(inst, "tickets/T-1-propio")
+        assert inicio(inst) == Permitir()
+        tocados = tocar_todo(repo, propio, ajeno, inst)
+        texto = motivo(fin(inst))
+        assert nombrados(texto, tocados) == TODOS, "ni el ticket de otra sesión ni la marca de la instancia cambian lo que mira: %s" % texto
+        assert FRASE in texto, texto
+        assert fin(inst, continuado=True) == Permitir() and not foto(inst).exists()
+
+
+def test_un_ticket_guardado_que_no_existe_o_no_nombra_sus_carpetas_deja_mirar_todo_como_antes():
+    with temporal() as base:
+        repo, propio, ajeno, inst = escenario_con_tickets(base)
+        fuera = base / "fuera"
+        fuera.mkdir()
+        ticket(inst, "T-4-rama", "`propia`")
+        ticket(inst, "T-5-principal", "árbol principal")
+        ticket(inst, "T-6-fuera", "`%s` con `propia`" % fuera.as_posix())
+        ticket(inst, "_plantilla", "`%s` con `propia`" % propio.as_posix())
+        ticket(inst, "archivo/T-7-viejo", "`%s` con `propia`" % propio.as_posix())
+        (inst / "tickets" / "T-8-sin-indice").mkdir()
+        casos = ("tickets/T-9-borrado", "tickets/T-4-rama", "tickets/T-5-principal", "tickets/T-6-fuera", "tickets/_plantilla",
+                 "tickets/archivo/T-7-viejo", "tickets/T-8-sin-indice", "T-1-propio", "otros/T-1-propio",
+                 "tickets/T-1-propio/../T-1-propio")
+        for relativa in casos:
+            sesiones.guardar_ticket(str(inst), "s1", relativa)
+            assert inicio(inst) == Permitir(), relativa
+            tocados = tocar_todo(repo, propio, ajeno, inst)
+            texto = motivo(fin(inst))
+            assert nombrados(texto, tocados) == TODOS, (relativa, texto)
+            assert fin(inst, continuado=True) == Permitir() and not foto(inst).exists(), relativa
+            deshacer(repo, propio, ajeno, tocados)
+
+
+def test_de_punta_a_punta_codex_y_pi_no_guardan_ticket_y_miran_todo_como_antes():
+    for host in ("codex", "pi"):
+        with temporal() as base:
+            repo, propio, ajeno, inst = escenario_con_tickets(base)
+            sesiones.guardar_ticket(str(inst), "otra", "tickets/T-1-propio")
+            marcar_la_instancia(inst, "tickets/T-1-propio")
+            empezar, terminar, continuacion = _turno_por_host(host, inst)
+            assert R.correr(empezar, raiz=str(inst), plazo=60, host=host) == SILENCIO, host
+            tocados = tocar_todo(repo, propio, ajeno, inst)
+            texto = _motivo_de_la_salida(host, R.correr(terminar, raiz=str(inst), plazo=60, host=host))
+            assert nombrados(texto, tocados) == TODOS, (host, texto)
+            assert R.correr(continuacion, raiz=str(inst), plazo=60, host=host) == SILENCIO and not foto(inst).exists(), host
+
+
+def test_las_fallas_que_anota_el_hook_llevan_la_sesion_del_evento_si_es_valida():
+    with temporal() as base:
+        _repo, inst = escenario(base)
+        anotadas, original, inicio_original = [], R.fallas.anotar, R._inicio
+        R.fallas.anotar = lambda hook, crudo, error, *_resto: anotadas.append((hook, crudo, type(error).__name__))
+        try:
+            (turnos(inst) / "s1.inicio").mkdir(parents=True)
+            assert fin(inst, continuado=True) == Permitir()
+            assert inicio(inst) == Permitir()
+            (foto(inst) / "manifiesto.json").write_text("{roto", encoding="utf-8")
+            assert fin(inst) == Permitir()
+            R._inicio = lambda *_args: (_ for _ in ()).throw(RuntimeError("boom"))
+            for sesion in (None, "../s1", "s2"):
+                assert R.decidir(InicioTurno(sesion=sesion, cwd=str(inst)), raiz=str(inst)) == Permitir(), sesion
+        finally:
+            R.fallas.anotar, R._inicio = original, inicio_original
+        cwd = str(inst)
+        assert anotadas == [("revisar_turno", {"hook_event_name": "InicioTurno", "cwd": cwd, "session_id": "s1"}, "RuntimeError"),
+                            ("revisar_turno", {"hook_event_name": "FinTurno", "cwd": cwd, "session_id": "s1"}, "JSONDecodeError"),
+                            ("revisar_turno", {"hook_event_name": "InicioTurno", "cwd": cwd}, "RuntimeError"),
+                            ("revisar_turno", {"hook_event_name": "InicioTurno", "cwd": cwd}, "RuntimeError"),
+                            ("revisar_turno", {"hook_event_name": "InicioTurno", "cwd": cwd, "session_id": "s2"}, "RuntimeError")], anotadas
 
 
 def main():
