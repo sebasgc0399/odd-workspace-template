@@ -25,7 +25,7 @@ Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. `/odd-ws:doctor
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.43.0
+gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.44.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
@@ -142,6 +142,11 @@ En la `0.43.0`:
 
 - **El `CLAUDE.md` reducido del perfil `controles`**, desde `plugin/plantillas/CLAUDE.controles.md`: suma «Los repos de código», que apunta al `CLAUDE.md` (o `AGENTS.md`) de cada repo y dice cómo dar con su proyecto de engram y guardar ahí desde la instancia. El doctor detecta la copia vieja y te ofrece reemplazarla o fusionarla.
 - **La skill de cada capa no se regenera.** En `controles`, si la descripción de una `.claude/skills/capa-<capa>/SKILL.md` dice «La precargan writer-<capa> y revisor-<capa>», cámbiala a mano por «La lee quien edita un archivo de la capa»: ahí no hay writers ni revisores, y el registro de skills de gentle-ai copia esa descripción a sus subagentes.
+
+En la `0.44.0`:
+
+- **El `CLAUDE.md` de la raíz**, desde `plugin/plantillas/CLAUDE.md`: suma «Varios tickets a la vez» antes de «Ciclo de un ticket» (una sesión por ticket desde su carpeta, la raíz para orquestar, dos o tres frentes como mucho y nunca `claude --worktree` desde la raíz), y en «Repos del equipo» los commits de la instancia van por ruta y en un solo paso (`git add -- <rutas>` y `git commit -- <rutas>`), sin llevarse lo que otra sesión stageó. El doctor detecta la copia vieja y te ofrece fusionarla.
+- **Los tickets que ya existen no llevan su `.code-workspace`.** `/odd-ws:abrir` lo escribe al crear un ticket con worktree. Para uno que ya tienes abierto, crea a mano `tickets/<carpeta>/<id>.code-workspace` con la carpeta del ticket primero y después cada worktree, o sigue abriéndolo desde su carpeta.
 
 ## Después de actualizar: regenerar los writers
 
