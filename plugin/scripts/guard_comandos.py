@@ -20,8 +20,10 @@ from odd_ws.eventos import POSIX, POWERSHELL, Bloquear, Herramienta, Permitir, P
 EMITE = {PRE: (Bloquear, Preguntar)}
 HEREDOC_ABRE = re.compile(r"(?s)^(.*?)<<-?\s*['\"]?\w+['\"]?\r?\n")
 ALIMENTA_SHELL = re.compile(r"(?i)\b(bash|sh|zsh|pwsh|powershell|python|node)\b[^\n]*$")
-HEREDOC = re.compile(r"(?<!<)<<-?\s*['\"]?(\w+)['\"]?\r?\n")
 CORRE_EN_EL_CUERPO = re.compile(r"\$\(|`")
+ABRE_SUSTITUCION = re.compile(r"\\.|`|\$\(", re.S)
+SUSTITUCION_INCIERTA = re.compile(r"<<|\$'|\bcase\b|[\s;&|(`]#")
+SOLO_REDIRECCIONES = re.compile(r"(?:\s+|\d*>&\d*-?|(?:\d*>>?|&>>?|>\|)\s*[^\s|&;<>()$`'\"\\]+|\|\s*tee\b(?:\s+[^\s|&;<>()$`'\"\\]+)*)*")
 OPERADOR_DE_HEREDOC = re.compile(r"\\.|\$'(?:\\.|[^'\\])*'|'[^']*'|\"(?:\\.|[^\"\\])*\"|\$?\(\((?:[^()\n]|\([^()\n]*\))*\)\)|<<<"
                                  r"|<<-?[ \t]*(?:(['\"])(\w+)\1|(\w+))", re.S)
 DOBLES = re.compile(r'"[^"]*"')
@@ -306,7 +308,7 @@ OPCION_DE_MENSAJE = re.compile(r"-[A-Za-z]*F|--file")
 RELEE_EL_MENSAJE = re.compile(r"(?i)`|[$<>]\(|(?<![\w.-])(?:bash|sh|zsh|dash|ksh|fish|pwsh|powershell|cmd|eval|iex|invoke-expression|wsl|"
                               r"start-process|source|exec|xargs|parallel|watch|env|python[\d.]*|py|node|perl|ruby)(?:\.exe)?(?![\w.-])"
                               r"|(?:^|[;&|(\r\n])\s*\.\s")
-PasoDeGit = namedtuple("PasoDeGit", "carpeta propias malas sub args ilegible incierto")
+PasoDeGit = namedtuple("PasoDeGit", "carpeta propias malas sub args ilegible incierto variables")
 CommitLeido = namedtuple("CommitLeido", "todo incluye solo amend rutas")
 AddLeido = namedtuple("AddLeido", "todo rastreado rutas")
 NotaDelRecibo = namedtuple("NotaDelRecibo", "repo porque detalle")
@@ -799,18 +801,81 @@ def _tapado(texto, desde, hasta, tapar):
     return "".join(partes) + texto[desde:hasta]
 
 
+def _fin_de_la_sustitucion(texto, i):
+    pila, j = (["`"], i + 1) if texto[i] == "`" else (["("], i + 2)
+    while pila:
+        if j >= len(texto):
+            return None
+        c, cima = texto[j], pila[-1]
+        if c == "\\":
+            j += 1
+        elif cima == "`":
+            if c == "`":
+                pila.pop()
+        elif c == "`":
+            pila.append(c)
+        elif texto.startswith("$(", j):
+            pila.append("(")
+            j += 1
+        elif cima == '"':
+            if c == '"':
+                pila.pop()
+        elif c == '"':
+            pila.append(c)
+        elif c == "'":
+            j = texto.find("'", j + 1)
+            if j < 0:
+                return None
+        elif c == "(":
+            pila.append(c)
+        elif c == ")":
+            pila.pop()
+        j += 1
+    return j
+
+
+def _sustituciones_del_cuerpo(cuerpo):
+    partes, i = [], 0
+    while True:
+        m = ABRE_SUSTITUCION.search(cuerpo, i)
+        if m is None:
+            return partes
+        i = m.end()
+        if m.group().startswith("\\"):
+            continue
+        _vigente()
+        fin = _fin_de_la_sustitucion(cuerpo, m.start())
+        if fin is None or SUSTITUCION_INCIERTA.search(cuerpo, m.start(), fin):
+            return None
+        partes.append(cuerpo[m.start():fin])
+        i = fin
+
+
+def _cuerpo_de_datos(comando, m, desde):
+    return RELEE_EL_MENSAJE.search(comando[desde:m.start()]) is None and SOLO_REDIRECCIONES.fullmatch(m.group(2)) is not None
+
+
 def _base(comando):
     m = HEREDOC_ABRE.match(comando)
     if m is not None and ALIMENTA_SHELL.search(m.group(1)) is not None:
         return comando
-    salida, i = [], 0
+    salida, i, j = [], 0, 0
     while True:
-        m = HEREDOC.search(comando, i)
+        m = HEREDOC_LINEA.search(comando, j)
         fin, inerte, exacto, tapar = _fin_del_cuerpo(comando, m, re.I, i) if m else (None, False, False, [])
+        if m is not None and m.group(2) and (fin is None or not _cuerpo_de_datos(comando, m, i)):
+            j = m.start() + 1
+            continue
         if fin is None:
             break
-        salida.append(_tapado(comando, i, m.start(), tapar) + " " if inerte else comando[i:fin])
-        i = fin
+        if inerte:
+            salida.append(_tapado(comando, i, m.start(), tapar) + " " + _tapado(comando, m.start(2), m.end(2), tapar))
+        else:
+            cierre = comando.rfind("\n", 0, fin)
+            sustituciones = _sustituciones_del_cuerpo(comando[m.end():cierre]) if _cuerpo_de_datos(comando, m, i) else None
+            salida.append(comando[i:fin] if sustituciones is None
+                          else comando[i:m.end()] + "\n".join(sustituciones) + comando[cierre:fin])
+        i = j = fin
         if not exacto:
             break
     return "".join(salida) + comando[i:]
@@ -2235,6 +2300,15 @@ def _sustituciones(tokens, base):
     return salida
 
 
+def _variables_del_repo(tokens):
+    salida = []
+    for t, _ in tokens:
+        m = VARIABLE_DEL_REPO.match(getattr(t, "valor", t))
+        if m and m.group(1):
+            salida.append(("--git-dir" if m.group(0).split("=", 1)[0].upper().endswith("_DIR") else "--work-tree", m.group(1)))
+    return salida
+
+
 def _dialecto_del_shell(nombre, dialecto):
     if dialecto is None or nombre == "cmd":
         return None
@@ -2273,7 +2347,8 @@ def _pasos_de_git(texto, cwd, variable, profundidad=0, dialecto=None):
             if dialecto is not None and any(isinstance(t, PalabraOpaca) for t in av):
                 incierto = SUSTITUCION_SIN_COMILLAS
                 propias = [(opcion, texto) for opcion, texto in propias if not isinstance(texto, PalabraOpaca)]
-            pasos.append(PasoDeGit(carpeta, propias, malas, sub.lower(), av[a:], ilegible, incierto))
+            variables = _variables_del_repo(tokens[:inicio]) if inicio == k else []
+            pasos.append(PasoDeGit(carpeta, propias, malas, sub.lower(), av[a:], ilegible, incierto, variables))
         if k >= len(tokens) or k in inicios:
             continue
         t = tokens[k][0]
@@ -2288,7 +2363,7 @@ def _pasos_de_git(texto, cwd, variable, profundidad=0, dialecto=None):
         elif _palabra(t).lower() in CAMBIA_CARPETA and not aparte:
             carpeta = _carpeta_del_cd(tokens[k + 1:], carpeta, variable)
     if (sin_cerrar or segmentos.trago) and COMMIT.search(texto) and not any(paso.sub == "commit" and paso.ilegible for paso in pasos):
-        pasos.append(PasoDeGit(carpeta, [], [], "commit", [], ESCAPE_ILEGIBLE, None))
+        pasos.append(PasoDeGit(carpeta, [], [], "commit", [], ESCAPE_ILEGIBLE, None, []))
     return pasos
 
 
@@ -2696,7 +2771,7 @@ def _secretos_que_entran(comando, cwd, entorno, raiz, config, dialecto, crudo=No
     import pre_commit
 
     hallados, vistos, arboles, stageados, por_leer, sin_revisar = {}, set(), {}, {}, [], {}
-    for paso in pasos:
+    for paso in pasos + [paso._replace(propias=paso.variables + paso.propias) for paso in pasos if paso.variables]:
         firma = _firma([paso])
         if paso.sub not in ("add", "stage", "commit") or firma in vistos:
             continue

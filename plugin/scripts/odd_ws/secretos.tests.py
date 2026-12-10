@@ -218,6 +218,7 @@ def test_cuenta_de_servicio_es_un_json_de_ese_tipo_con_su_clave_privada_y_no_un_
         assert m().cuenta_de_servicio(texto) is True, texto[:60]
     nombre = '"type": "service_' + 'account"'
     for texto in (cuenta(private_key=""), cuenta(private_key=None), cuenta(type="authorized_user", private_key=BASE64),
+                  cuenta(type="authorized_user", private_key=BASE64, origen="convertida de una service_" + "account"),
                   "En la consola, la credencial trae %s y una private_key." % nombre, "{" + nombre + ', "private_key": "x"',
                   json.dumps([json.loads(cuenta(private_key=BASE64))]), "", None, b"bytes"):
         assert m().cuenta_de_servicio(texto) is False, texto

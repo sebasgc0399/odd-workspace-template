@@ -484,8 +484,8 @@ def test_los_hooks_del_usuario_salen_por_evento_y_nombran_los_que_comparten_con_
         nombre = os.path.join("~", ".claude", "settings.json")
         assert (r.estado, r.detalle, r.arreglo, r.comando) == (
             "OK", f"4 hooks tuyos de {nombre} corren también en esta instancia: PreToolUse (3), Notification (1); en PreToolUse "
-                  "comparten el evento con los de odd-ws: corren a la vez, la llamada espera a todos y, con la máquina cargada, "
-                  "compiten por el mismo tiempo", None, None), r
+                  "comparten el evento con los de odd-ws: si su matcher toma la misma herramienta, corren a la vez, la llamada "
+                  "espera a todos y, con la máquina cargada, compiten por el mismo tiempo", None, None), r
         escribir_settings(ctx.home / ".claude" / "settings.json", hooks_de(("Notification", 1)))
         r = hooks_del_usuario(ctx)
         assert r.detalle == f"1 hook tuyo de {nombre} corre también en esta instancia: Notification (1); ninguno en los eventos de odd-ws", r

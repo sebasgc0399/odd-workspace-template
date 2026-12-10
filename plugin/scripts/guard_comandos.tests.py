@@ -2059,11 +2059,11 @@ def test_el_cuerpo_de_un_heredoc_que_no_recibe_un_shell_no_se_lee_como_shell():
     for comando in ("cat <<'EOF' > nota.md\nbash -c 'git push --force'\nEOF", "cat <<EOF > x.md\nUsa eval 'git reset --hard' solo a mano.\nEOF",
                     "cat <<'EOF' >> notas.md\n- iex 'git push --force' ahora bloquea\nEOF", "cat <<'EOF' | tee nota.md\nsh -c 'git clean -fd'\nEOF",
                     "cat <<'EOF' > nota.md\n& \"C:\\Program Files\\Git\\cmd\\git.exe\" push --force\nEOF",
-                    "cat <<'EOF' > nota.md\n\"/usr/bin/git\" reset --hard\nEOF"):
+                    "cat <<'EOF' > nota.md\n\"/usr/bin/git\" reset --hard\nEOF", "cat <<'EOF' > script.sh\ngit push --force\nEOF"):
         for herramienta in (None, "Bash", "PowerShell"):
             assert G.analizar(comando, None, ENTORNO, None, herramienta)[0] is None, (comando, herramienta)
     for comando in ("bash <<'EOF'\nbash -c 'git push --force'\nEOF", "cat <<'EOF' | bash\nsh -c 'git push --force'\nEOF",
-                    "cat <<'EOF' > script.sh\ngit push --force\nEOF"):
+                    "cat <<'EOF' | bash\ngit push --force\nEOF"):
         for herramienta in (None, "Bash"):
             assert G.analizar(comando, None, ENTORNO, None, herramienta)[0] == "block", (comando, herramienta)
 
@@ -2108,8 +2108,6 @@ def test_un_heredoc_de_texto_sigue_sin_leerse_y_uno_casi_cerrado_sigue_leyendose
               "cat > n.md <<EOF\n" + EMPUJE + "\n")
     for comando in siguen:
         assert G.analizar(comando, None, ENTORNO, None, None) == ("block", PUSH_FORZADO), comando
-    con_codigo = "cat > n.md <<EOF\nVersión $(date)\n" + EMPUJE + "\nEOF"
-    assert G.analizar(con_codigo, None, ENTORNO, None, None) == ("block", PUSH_FORZADO), "un cuerpo que corre código se lee entero"
 
 
 def test_un_heredoc_citado_sigue_sin_leerse_aunque_su_linea_traiga_otro_doble_menor_que():
@@ -2125,6 +2123,87 @@ def test_un_heredoc_citado_sigue_sin_leerse_aunque_su_linea_traiga_otro_doble_me
                 "echo $((1<<3)) && cat <<EOF\n$(" + EMPUJE + ")\nEOF",
                 "cat > a.md <<'A'; cat > b.md <<'B'\nx\nA\ny\nB\n" + EMPUJE,
                 "cat > a.md <<'A'; cat > b.md <<'B'\nx\n  A\n" + EMPUJE + "\nA\ny\nB")
+    for comando in bloquean:
+        for herramienta in (None, "Bash"):
+            assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", PUSH_FORZADO), (comando, herramienta)
+
+
+def test_un_heredoc_sin_comillas_que_corre_codigo_lee_sus_sustituciones_y_no_su_texto():
+    pasan = ("cat > x.md <<EOF\nFecha: $(date)\nNunca corras git reset --hard\nEOF",
+             "cat > n.md <<EOF\nVersión $(date)\n" + EMPUJE + "\nEOF",
+             "cat > n.md <<EOF\nUsa `ls -la` y nunca " + EMPUJE + "\nEOF",
+             "cat > n.md <<EOF\nNunca \\$(" + EMPUJE + ") ni \\`" + EMPUJE + "\\` en $(date)\nEOF",
+             "cat > n.md <<EOF\nHoy $(date \"+%F\") en $(basename \"$(pwd)\")\nNunca " + EMPUJE + "\nEOF",
+             "cat > n.md <<EOF\nNunca \"" + EMPUJE + "\" ni '" + EMPUJE + "' en $(date)\nEOF")
+    for comando in pasan:
+        for herramienta in (None, "Bash"):
+            assert G.analizar(comando, None, ENTORNO, None, herramienta) == (None, None), (comando, herramienta)
+    bloquean = ("cat > n.md <<EOF\nFecha: $(date)\n$(" + EMPUJE + ")\nEOF",
+                "cat > n.md <<EOF\nFecha: `date`\nx `" + EMPUJE + "` y\nEOF",
+                "cat > n.md <<EOF\n$(\n" + EMPUJE + "\n)\nEOF",
+                "cat > n.md <<EOF\n$(echo \")\"; " + EMPUJE + ")\nEOF",
+                "cat > n.md <<EOF\n$(echo ')'; " + EMPUJE + ")\nEOF",
+                "cat > n.md <<EOF\n$(x=\"$(echo ')')\"; " + EMPUJE + ")\nEOF",
+                "cat > n.md <<EOF\n$(echo `echo )`; " + EMPUJE + ")\nEOF",
+                "cat > n.md <<EOF\n$(echo \\); " + EMPUJE + ")\nEOF",
+                "cat > n.md <<EOF\n$(echo \"$(echo \")\")\" ; " + EMPUJE + ")\nEOF",
+                "cat > n.md <<EOF\n${X:-$(" + EMPUJE + ")}\nEOF",
+                "cat > n.md <<EOF\n$(echo hola # )\n" + EMPUJE + "\n)\nEOF",
+                "cat > n.md <<EOF\n$(case a in a) " + EMPUJE + ";; esac)\nEOF",
+                "cat > n.md <<EOF\n$(cat <<'X'\n)\nX\n" + EMPUJE + ")\nEOF",
+                "cat > n.md <<EOF\n$(echo $'\\')' ; " + EMPUJE + ")\nEOF",
+                "cat > n.md <<EOF\n$(echo sin cerrar\n" + EMPUJE + "\nEOF",
+                "cat > n.md <<EOF\nFecha: $(date)\nEOF\n" + EMPUJE,
+                "cat <<EOF | bash\nFecha: $(date)\n" + EMPUJE + "\nEOF",
+                "bash <<EOF\nFecha: $(date)\n" + EMPUJE + "\nEOF",
+                "cat > a.md <<'A'\nx\nA\nbash <<EOF\nFecha: $(date)\n" + EMPUJE + "\nEOF",
+                "cat > a.md <<'A'\nx\nA\nsudo sh <<EOF\nFecha: $(date)\n" + EMPUJE + "\nEOF")
+    for comando in bloquean:
+        for herramienta in (None, "Bash"):
+            assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", PUSH_FORZADO), (comando, herramienta)
+
+
+def test_un_heredoc_con_algo_despues_del_delimitador_no_se_lee_si_su_cuerpo_queda_como_texto():
+    pasan = ("cat <<'EOF' > a.txt\n" + EMPUJE + "\nEOF",
+             "cat <<'EOF' | tee a.txt\n" + EMPUJE + "\nEOF",
+             "cat <<'EOF' >> a.txt\nrm -rf /\nEOF",
+             "cat <<EOF > a.md\n" + EMPUJE + "\nEOF",
+             "cat <<-'EOF' > a.md\n\t" + EMPUJE + "\n\tEOF",
+             "cat <<'EOF' 2>&1 | tee -a nota.md >/dev/null\n" + EMPUJE + "\nEOF",
+             "cat <<'EOF'   \n" + EMPUJE + "\nEOF",
+             "cat <<EOF > a.md\nFecha: $(date)\n" + EMPUJE + "\nEOF",
+             "cat <<'A' > a.md; cat <<'B' > b.md\n" + EMPUJE + "\nA\n" + EMPUJE + "\nB")
+    for comando in pasan:
+        for herramienta in (None, "Bash"):
+            assert G.analizar(comando, None, ENTORNO, None, herramienta) == (None, None), (comando, herramienta)
+    bloquean = ("cat <<'EOF' | sudo bash\n" + EMPUJE + "\nEOF",
+                "cat <<'EOF' |& bash\n" + EMPUJE + "\nEOF",
+                "cat <<'EOF' | tee a.txt | sh\n" + EMPUJE + "\nEOF",
+                "cat <<'EOF' | tee >(bash)\n" + EMPUJE + "\nEOF",
+                "cat <<'EOF' > >(bash)\n" + EMPUJE + "\nEOF",
+                "cat <<'EOF' | xargs -0 git\n" + EMPUJE[4:] + "\nEOF",
+                "bash <<'EOF' > salida.txt\n" + EMPUJE + "\nEOF",
+                "sudo bash <<'EOF' > salida.txt\n" + EMPUJE + "\nEOF",
+                "bash \\\n<<'EOF' > salida.txt\n" + EMPUJE + "\nEOF",
+                "bash <<'EOF'   \n" + EMPUJE + "\nEOF",
+                "cat <<'EOF' > a.md && " + EMPUJE + "\nx\nEOF",
+                "cat <<'EOF' > a.md\nx\nEOF\n" + EMPUJE,
+                "cat <<'EOF' > a.md\nx\n  EOF\n" + EMPUJE + "\nEOF",
+                "cat <<EOF > a.md\n$(" + EMPUJE + ")\nEOF",
+                "cat <<'A' > a.md; bash <<'B' > b.md\nx\nA\n" + EMPUJE + "\nB",
+                "cat <<'A' > a.md; bash <<'B'\nx\nA\n" + EMPUJE + "\nB",
+                "cat <<'EOF' > a.md && git status\n" + EMPUJE + "\nEOF",
+                "cat <<'EOF' > x.sh && bash x.sh\n" + EMPUJE + "\nEOF",
+                "cat <<'EOF' > x.sh; . x.sh\n" + EMPUJE + "\nEOF",
+                "cat <<'EOF' > x.sh && ./x.sh\n" + EMPUJE + "\nEOF",
+                "cat <<'EOF' > a.md && $(cat a.md)\n" + EMPUJE + "\nEOF",
+                "sudo <<'EOF' bash\n" + EMPUJE + "\nEOF",
+                "env <<'EOF' bash > salida.txt\n" + EMPUJE + "\nEOF",
+                "parallel <<'EOF' > salida.txt\n" + EMPUJE + "\nEOF",
+                "source /dev/stdin <<'EOF' 2>&1\n" + EMPUJE + "\nEOF",
+                "eval \"$(cat)\" <<'EOF' > salida.txt\n" + EMPUJE + "\nEOF",
+                "cat <<'A' > a.md\nx\nA\n. /dev/stdin <<'B' > salida.txt\n" + EMPUJE + "\nB",
+                "parallel <<EOF\nFecha: $(date)\n" + EMPUJE + "\nEOF")
     for comando in bloquean:
         for herramienta in (None, "Bash"):
             assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", PUSH_FORZADO), (comando, herramienta)
@@ -2944,6 +3023,9 @@ def test_entrega_ante_un_empate_gana_el_ticket_de_la_sesion_y_sin_el_la_marca_de
         assert en_claude(session_id="../s2") == sin_sesion, "un id inválido no cuenta"
         assert en_claude(session_id="s2") is None, "s2 guardó T-2: gana su recibo, que cubre c.txt"
         assert en_claude(session_id="s3") is None, "s3 guardó un ticket archivado: el empate queda sin preferencia, sin volver a la marca"
+        (estado / "sesiones" / "s4").mkdir(parents=True)
+        (estado / "sesiones" / "s4" / "ticket").write_bytes(b"\n")
+        assert en_claude(session_id="s4") is None, "s4 guardó ninguno: el empate queda sin preferencia, sin volver a la marca"
         assert correr(evento(comando, cwd=str(u.app), session_id="s2"), entorno=u.entorno, host="codex") == (0, "", b"")
         pi = evento_pi(comando, u.app)
         pi["ctx"]["sessionId"] = "s2"
@@ -4306,6 +4388,110 @@ def test_secretos_si_el_plazo_no_alcanza_para_leer_todo_pregunta_y_dice_cuantos_
         assert motivo == secreto_esperado(comando, "app", CON_CLAVE % "zzz/admin.json").replace(
             cita(comando), "\n" + SIN_REVISAR % ("7 archivos que entran", "app") + cita(comando)), motivo
         assert fallas_del_guard(u) == [(e, SIN_REVISAR_ANOTADO % ("7 archivos", "app")) for e in ("PreToolUse", "PreToolUse", "tool_call")]
+
+
+def test_secretos_tienen_a_lo_sumo_la_mitad_del_plazo_que_queda():
+    original, restos = G._clave_pegada, []
+
+    def mide(camino):
+        restos.append(G._LIMITE - time.monotonic())
+        return original(camino)
+
+    with unidad(con_recibo=False) as u:
+        u.escribir({"zz/admin.json": "{}\n"})
+        G._clave_pegada = mide
+        try:
+            assert correr(evento("git add -A", cwd=str(u.app)), entorno=u.entorno) == (0, "", b"")
+        finally:
+            G._clave_pegada = original
+    assert restos and max(restos) <= PLAZO_HOLGADO / 2, restos
+
+
+def test_secretos_git_dir_y_git_work_tree_delante_de_git_valen_como_sus_opciones():
+    with unidad(con_recibo=False) as u:
+        u.escribir({"zz/admin.json": cuenta_de_servicio("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC")})
+        app, inst, hallazgo = fw(u.app), fw(u.inst), CON_CLAVE % "zz/admin.json"
+        for comando in ("git --git-dir=%s/.git --work-tree=%s add -A" % (app, app), "git --git-dir %s/.git add -A" % app,
+                        "git --work-tree=%s add -A" % app, "GIT_DIR=%s/.git GIT_WORK_TREE=%s git add -A" % (app, app),
+                        "GIT_WORK_TREE=%s GIT_DIR=%s/.git git stage -A" % (app, app), "GIT_DIR=%s/.git git add -A" % app,
+                        "GIT_WORK_TREE=%s git add -A" % app, "env GIT_DIR=%s/.git GIT_WORK_TREE=%s git add -A" % (app, app),
+                        "GIT_DIR=../equipo/app/.git GIT_WORK_TREE=../equipo/app git add -A",
+                        "cd .. && GIT_DIR=equipo/app/.git GIT_WORK_TREE=equipo/app git add -A"):
+            assert u.pregunta(comando, cwd=u.inst) == secreto_esperado(comando, "app", hallazgo), comando
+        for comando in ("GIT_DIR=%s/.git GIT_WORK_TREE=%s git status" % (app, app), "GIT_DIR=%s/.git GIT_WORK_TREE=%s git add -n -A" % (app, app),
+                        "GIT_DIR=%s/.git git --git-dir=%s/.git --work-tree=%s add -A" % (app, inst, inst),
+                        "GIT_DIR=%s/.git GIT_WORK_TREE=%s git add -A" % (inst, inst), "echo GIT_DIR=%s/.git git add -A" % app,
+                        "'GIT_DIR=%s/.git' git add -A" % app):
+            u.calla(comando, cwd=u.inst)
+        otro = u.base / "otro"
+        otro.mkdir()
+        u.git("init", "-q", cwd=otro)
+        comando = "GIT_DIR=%s/.git GIT_WORK_TREE=%s git add -A" % (fw(otro), fw(otro))
+        assert u.pregunta(comando) == secreto_esperado(comando, "app", hallazgo), "desde el repo de código se mira como antes"
+
+
+def test_secretos_el_texto_de_un_heredoc_no_es_un_git_add():
+    with unidad(con_recibo=False) as u:
+        u.escribir({".env": "TOKEN=abc\n"})
+        app = fw(u.app)
+        for comando in ("cat <<'EOF' > notas.md\ngit -C %s add -A\nEOF" % app, "cat > notas.md <<EOF\nFecha: $(date)\ngit -C %s add -A\nEOF" % app):
+            u.calla(comando, cwd=u.inst)
+        for comando in ("cat <<'EOF' | bash\ngit -C %s add -A\nEOF" % app, "cat > notas.md <<EOF\n$(git -C %s add -A)\nEOF" % app):
+            assert u.pregunta(comando, cwd=u.inst) == secreto_esperado(comando, "app", POR_NOMBRE % ".env"), comando
+
+
+def test_secretos_un_enlace_no_se_sigue_y_el_archivo_que_lo_reemplaza_si_se_lee():
+    with unidad(con_recibo=False) as u:
+        u.git("config", "core.symlinks", "true")
+        clave = u.base / "clave.json"
+        clave.write_text(cuenta_de_servicio("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"), encoding="utf-8")
+        enlace = u.app / "config" / "sa.json"
+        enlace.parent.mkdir()
+        try:
+            os.symlink(clave, enlace)
+        except OSError:
+            print("      (este sistema no deja crear enlaces: lo prueba el CI)")
+            return
+        u.calla("git add -A")
+        u.git("add", "config/sa.json")
+        u.git("commit", "-q", "-m", "el enlace")
+        enlace.unlink()
+        enlace.write_text(clave.read_text(encoding="utf-8"), encoding="utf-8")
+        assert u.git("status", "--porcelain", "--", "config") == "T config/sa.json"
+        comando = "git add -A"
+        assert u.pregunta(comando) == secreto_esperado(comando, "app", CON_CLAVE % "config/sa.json")
+
+
+def test_secretos_un_submodulo_stageado_no_se_lee_como_un_archivo():
+    with unidad(con_recibo=False) as u:
+        u.escribir({"vendor/lib": "era un archivo\n"})
+        u.git("add", "vendor/lib")
+        u.git("commit", "-q", "-m", "el archivo")
+        lib = u.app / "vendor" / "lib"
+        lib.unlink()
+        lib.mkdir()
+        u.git("init", "-q", cwd=lib)
+        u.escribir({"x.txt": "x\n"}, en=lib)
+        u.git("add", "x.txt", cwd=lib)
+        u.git("commit", "-q", "-m", "la biblioteca", cwd=lib)
+        u.git("add", "vendor/lib")
+        assert u.git("diff", "--cached", "--raw", "--", "vendor").split()[1] == "160000"
+        u.calla("git commit -m x")
+        assert fallas_del_guard(u) == []
+
+
+def test_secretos_un_repo_de_la_config_dentro_de_la_instancia_no_se_mira():
+    with unidad(con_recibo=False) as u:
+        config = json.loads((u.inst / "workspace.config.json").read_text(encoding="utf-8"))
+        config["repos"]["raiz"] = {}
+        (u.inst / "workspace.config.json").write_text(json.dumps(config), encoding="utf-8")
+        (u.inst / "workspace.local.json").write_text(json.dumps({"repos": {"app": {"path": str(u.app)}, "raiz": {"path": str(u.inst)}}}),
+                                                     encoding="utf-8")
+        u.git("init", "-q", cwd=u.inst)
+        (u.inst / ".env").write_text("TOKEN=abc\n", encoding="utf-8")
+        u.calla("git add -A", cwd=u.inst)
+        u.escribir({".env": "TOKEN=abc\n"})
+        assert u.pregunta("git add -A") == secreto_esperado("git add -A", "app", POR_NOMBRE % ".env")
 
 
 def test_red_un_subagente_que_commitea_y_sale_a_la_red_recibe_la_pregunta_del_recibo():

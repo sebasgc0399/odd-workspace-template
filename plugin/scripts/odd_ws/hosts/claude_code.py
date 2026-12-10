@@ -283,8 +283,8 @@ def _hooks_del_usuario(ctx, raiz, nucleo):
     detalle = (f"{cuantos} hook{plural} tuyo{plural} de {nombre} corre{'' if cuantos == 1 else 'n'} también en esta instancia: "
                + ", ".join(f"{evento} ({n})" for evento, n in eventos.items()))
     if comunes:
-        detalle += (f"; en {', '.join(comunes)} comparten el evento con los de odd-ws: corren a la vez, la llamada espera a todos y, con "
-                    "la máquina cargada, compiten por el mismo tiempo")
+        detalle += (f"; en {', '.join(comunes)} comparten el evento con los de odd-ws: si su matcher toma la misma herramienta, "
+                    "corren a la vez, la llamada espera a todos y, con la máquina cargada, compiten por el mismo tiempo")
     else:
         detalle += "; ninguno en los eventos de odd-ws"
     return nucleo.resultado(id, nucleo.OK, detalle)
