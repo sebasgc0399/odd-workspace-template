@@ -32,12 +32,20 @@ Paso 9 del `SKILL.md`, después de la poda:
 2. **Las rutas, explícitas, nunca `-A`**, que barre la instancia entera con los tickets de otros y los cambios ajenos: solo lo que **este cierre** tocó, anclado a la raíz con `:/`, que vale desde cualquier profundidad. Si la poda borró algo, va la carpeta `revision/` del ticket, `':/<ticket>/revision'`, para que entren sus borrados de `git rm`; si la poda la vació entera, `git add` no la encuentra (`did not match any files`): esa ruta va solo después de `git commit --`, porque `git rm` ya stageó sus borrados. Si sacaste el worktree del `.code-workspace` de la raíz, ese archivo, solo si git ya lo sigue (`git ls-files -- ':/<archivo>.code-workspace'` lo imprime). Un archivo que ya venía modificado entra entero solo si estuvo en la propuesta, para que el sí lo cubra; si aparece recién aquí, déjalo fuera de las rutas y avísalo.
 3. **`git add` y `git commit` en el mismo comando, con las mismas rutas**, y **commitea sin volver a preguntar**: el sí del paso 4 ya cubrió el commit en la raíz de la instancia; solo con `"ask_before_commit": true` en `workspace.config.json`, pide el sí antes. Nunca hagas push. Un mensaje convencional:
 
+   **macOS, Linux, WSL o Git Bash:**
+
    ```bash
    git add -- ':/<ruta>' ':/<ruta>' … && git commit -m "chore(<id>): cierre e hidratación" -- ':/<ruta>' ':/<ruta>' …
    ```
 
+   **Windows, en PowerShell**, que no acepta `&&`:
+
+   ```powershell
+   git add -- ':/<ruta>' ':/<ruta>' …; if ($LASTEXITCODE -eq 0) { git commit -m "chore(<id>): cierre e hidratación" -- ':/<ruta>' ':/<ruta>' … }
+   ```
+
    `git commit -- <rutas>` lleva solo esas rutas: lo que otra sesión tenga stageado se queda en el índice y no entra con tu mensaje, así que no saques nada del índice. Si el pre-commit de la instancia falla, muestra su salida y no lo saltees con `--no-verify`.
-4. **Si git no puede crear `index.lock`** (otra sesión está usando el índice), espera unos segundos y reintenta el mismo comando una vez. Si vuelve a fallar, muestra el error y detente, sin borrar el lock aunque git lo sugiera. **«Nada para commitear» es un aviso** (`nothing to commit` o `no changes added to commit`): dilo en una línea, con lo que respondió git, y no digas que commiteaste.
+4. **Si git no puede crear `index.lock`**, otra sesión está usando el índice, casi siempre con un commit, y su pre-commit corre las pruebas de las reglas, que pueden tardar: espera a que ese commit termine, que es cuando git borra el lock (no más de un par de minutos), y reintenta el mismo comando una vez. Si vuelve a fallar, muestra el error y detente, sin borrar el lock aunque git lo sugiera. **«Nada para commitear» es un aviso** (`nothing to commit` o `no changes added to commit`): dilo en una línea, con lo que respondió git, y no digas que commiteaste.
 
 ## La entrega después del cierre
 
@@ -46,7 +54,7 @@ El cierre gradúa cuando el conocimiento está verificado, no cuando el código 
 1. **Comprueba la entrega** con git de solo lectura, como en «La foto de la entrega», arriba: la rama o el merge con su hash, y `git -C <repo> branch -r --contains <hash>`. El `fetch` previo, con el sí del usuario si es un repo del equipo.
 2. **Si la entrega cambió código después de la revisión**, ese cambio pasa antes por `/odd-ws:revisar`: el cierre no lo cubre.
 3. **En el `CLAUDE.md` del ticket:** `Estado` pasa a `listo`, la `Nota de estado` se vacía o dice lo que quede, y una entrada nueva de la bitácora trae la foto nueva de la entrega y lo que cambió desde el cierre.
-4. **Commitea en la raíz de la instancia**, por ruta y en un solo comando, como en «El commit de cierre», sin preguntar salvo `"ask_before_commit": true`, y sin push: `git add -- ':/<ruta>' … && git commit -m "chore(<id>): entrega" -- ':/<ruta>' …`.
+4. **Commitea en la raíz de la instancia**, por ruta y en un solo comando, como en «El commit de cierre», sin preguntar salvo `"ask_before_commit": true`, y sin push. En macOS, Linux, WSL o Git Bash: `git add -- ':/<ruta>' … && git commit -m "chore(<id>): entrega" -- ':/<ruta>' …`. **Windows, en PowerShell**, que no acepta `&&`: `git add -- ':/<ruta>' …; if ($LASTEXITCODE -eq 0) { git commit -m "chore(<id>): entrega" -- ':/<ruta>' … }`.
 5. **Sácale la marca de ticket activo** (`ticket.py --desactivar <id>`, que también quita el de esta sesión si es el suyo) y, en un repo propio, desarma el worktree como en el paso 7.
 
 ## Un doc de un repo no es un destino

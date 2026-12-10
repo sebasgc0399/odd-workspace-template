@@ -72,14 +72,22 @@ En Windows con Codex, los comandos van con `python` en lugar de `python3`. En Co
    Los archivos de un paquete recién importado son nuevos: salen en `git status` y no en `git diff --stat`, que solo muestra lo que ya estaba commiteado (el lock, si había otro paquete).
 4. Ofrece el commit con las rutas exactas y un mensaje convencional, y córrelo **solo con un segundo sí:**
 
+   **macOS, Linux, WSL o Git Bash:**
+
    ```bash
    git add -- ':/.claude/reglas/paquetes/<nombre>' ':/.claude/reglas/paquetes.json' && git commit -m "chore(reglas): importa el paquete <nombre> en <etiqueta>" -- ':/.claude/reglas/paquetes/<nombre>' ':/.claude/reglas/paquetes.json'
+   ```
+
+   **Windows, en PowerShell**, que no acepta `&&`:
+
+   ```powershell
+   git add -- ':/.claude/reglas/paquetes/<nombre>' ':/.claude/reglas/paquetes.json'; if ($LASTEXITCODE -eq 0) { git commit -m "chore(reglas): importa el paquete <nombre> en <etiqueta>" -- ':/.claude/reglas/paquetes/<nombre>' ':/.claude/reglas/paquetes.json' }
    ```
 
    Si calibraste en el paso 2, suma `':/.claude/registro/calibracion.json'` a las rutas, en el `git add` y en el `git commit`, y también `':/.claude/registro/linea-base.json'` si existe: calibrar la recalcula aunque no confirmes legado.
 
    - **Por ruta, en un solo comando.** `git commit -- <rutas>` lleva solo esas rutas: lo que otra sesión tenga stageado se queda en el índice y no entra con tu mensaje, así que no saques nada del índice.
-   - **Si git no puede crear `index.lock`** (otra sesión está usando el índice), espera unos segundos y reintenta el mismo comando una vez. Si vuelve a fallar, muestra el error y detente, sin borrar el lock aunque git lo sugiera.
+   - **Si git no puede crear `index.lock`**, otra sesión está usando el índice, casi siempre con un commit, y su pre-commit corre las pruebas de las reglas, que pueden tardar: espera a que ese commit termine, que es cuando git borra el lock (no más de un par de minutos), y reintenta el mismo comando una vez. Si vuelve a fallar, muestra el error y detente, sin borrar el lock aunque git lo sugiera.
    - **«Nada para commitear» es un aviso** (`nothing to commit` o `no changes added to commit`): dilo en una línea, con lo que respondió git, y no digas que commiteaste.
 
    Para `actualizar`, el mensaje es `chore(reglas): lleva el paquete <nombre> a <etiqueta>`. El pre-commit corre `reglas.py --test`, que también corre la suite del paquete, en su propio proceso. Si queda en rojo, el commit no pasa: muestra la salida y no lo saltees con `--no-verify`.

@@ -87,9 +87,17 @@ python3 "<S>/tapar.py" "<ticket>/revision/<fecha>-<modo>/entrada/*.diff" ["<tick
 
 Con `--sellar` en 0, la revisión de la unidad entra al historial de la instancia, sin el material de medición que la poda de `/odd-ws:cerrar` va a borrar:
 
+**macOS, Linux, WSL o Git Bash:**
+
 ```bash
 python3 "<S>/podar_revision.py" "<ticket>" --quedan "<ronda>"
 git add -- ':/<ruta>' [':/<ruta>' …] && git commit -m "chore(<id>): sella la revisión <ronda>" -- ':/<ruta>' [':/<ruta>' …]
+```
+
+**Windows, en PowerShell**, que no acepta `&&`: el `python3` es el mismo, y el commit va así:
+
+```powershell
+git add -- ':/<ruta>' [':/<ruta>' …]; if ($LASTEXITCODE -eq 0) { git commit -m "chore(<id>): sella la revisión <ronda>" -- ':/<ruta>' [':/<ruta>' …] }
 ```
 
 - `<ronda>` es el nombre de la ronda sellada, `<fecha>-<modo>[-<n>]`: la última carpeta de la ruta que pasaste a `--sellar`, sin el resto. `--quedan` no toma una ruta.
@@ -97,7 +105,7 @@ git add -- ':/<ruta>' [':/<ruta>' …] && git commit -m "chore(<id>): sella la r
 - `--quedan` sale con 0 si listó, y con 2 por un error de uso o de entorno (la ronda o un recibo de su cadena no existen o no se leen, o el ticket no está en un repo git): muestra el mensaje y no commitees.
 - **`git add` explícito, nunca `-A`, y en el mismo comando `git commit` con las mismas rutas:** cada línea de la salida, anclada a la raíz con `:/`, que vale desde cualquier profundidad. `git commit -- <rutas>` lleva solo esas rutas: lo que otra sesión tenga stageado se queda en el índice y no entra con tu mensaje, así que no saques nada del índice.
 - Es un commit de la raíz de la instancia, nunca de los repos del equipo. Commitea sin volver a preguntar, como `/odd-ws:abrir` y `/odd-ws:cerrar`; solo con `"ask_before_commit": true` en `workspace.config.json`, pide el sí antes, y sin el sí la revisión queda sin commitear hasta el cierre. Nunca hagas push. Si el pre-commit de la instancia falla, muestra su salida y no lo saltees con `--no-verify`.
-- **Si git no puede crear `index.lock`** (otra sesión está usando el índice), espera unos segundos y reintenta el mismo comando una vez. Si vuelve a fallar, muestra el error y detente, sin borrar el lock aunque git lo sugiera.
+- **Si git no puede crear `index.lock`**, otra sesión está usando el índice, casi siempre con un commit, y su pre-commit corre las pruebas de las reglas, que pueden tardar: espera a que ese commit termine, que es cuando git borra el lock (no más de un par de minutos), y reintenta el mismo comando una vez. Si vuelve a fallar, muestra el error y detente, sin borrar el lock aunque git lo sugiera.
 - **«Nada para commitear» es un aviso** (`nothing to commit` o `no changes added to commit`, por ejemplo porque ya se commiteó): dilo en una línea, con lo que respondió git, y no digas que commiteaste.
 - **El `Estado` del ticket** pasa a `en revisión` solo si el cambio va a un líder (lo respondió el usuario en el paso 2) o a un PR (lo dice el usuario): si el `CLAUDE.md` del ticket dice `nuevo` o `en progreso`, cámbialo con Edit y dilo en una línea. Si no va, no lo toques: un commit revisado no es una entrega. Ese cambio no entra al commit del sello: queda con lo demás que la revisión anotó en el ticket, para el próximo commit que lo lleve, como el de cierre.
 

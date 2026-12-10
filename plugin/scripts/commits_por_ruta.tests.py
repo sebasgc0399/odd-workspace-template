@@ -21,11 +21,15 @@ GRADUAR = SKILLS / "graduar" / "SKILL.md"
 PAQUETES = SKILLS / "paquetes" / "SKILL.md"
 SOBRANTES = []
 UN_PASO_RE = re.compile(r'git add -- (?P<rutas>[^`\n]+?) && git commit -m "(?P<mensaje>[^"\n]+)" -- (?P<mismas>[^`\n]+)')
+UN_PASO_PS_RE = re.compile(r'git add -- (?P<rutas>[^`\n]+?); if \(\$LASTEXITCODE -eq 0\) \{ '
+                           r'git commit -m "(?P<mensaje>[^"\n]+)" -- (?P<mismas>[^`\n]+?) \}')
+POWERSHELL = shutil.which("powershell.exe")
 GIT_ADD_RE = re.compile(r"git add -- ")
 COMMIT_CON_MENSAJE_RE = re.compile(r"git commit -m ")
 BLOQUE_JSON_RE = re.compile(r"```json\n(.*?)\n\s*```", re.S)
 SIN_NADA_QUE_COMMITEAR = ("nothing to commit", "no changes added to commit")
-PIDEN_LOS_CINCO = ("`index.lock`", "reintenta el mismo comando una vez", "sin borrar el lock",
+PIDEN_LOS_CINCO = ("`index.lock`", "espera a que ese commit termine", "cuando git borra el lock",
+                   "su pre-commit corre las pruebas de las reglas", "reintenta el mismo comando una vez", "sin borrar el lock",
                    "«Nada para commitear» es un aviso", "`nothing to commit`", "`no changes added to commit`",
                    "no digas que commiteaste", "se queda en el índice")
 TICKET = "tickets/T-1-algo"
@@ -160,17 +164,38 @@ def correr_en_un_paso(base, cwd, linea):
     return r
 
 
+def en_powershell(base, cwd, linea):
+    return subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", linea], cwd=str(cwd), capture_output=True,
+                          text=True, encoding="utf-8", errors="replace", env=entorno(base))
+
+
+def con_rutas(texto, paso, rutas):
+    return (texto[paso.start():paso.start("rutas")] + rutas + texto[paso.end("rutas"):paso.start("mismas")] + rutas
+            + texto[paso.end("mismas"):paso.end()])
+
+
 # ---------------------------------------------------------------- S2: el texto de los cinco flujos
 
 def test_s2_cada_flujo_agrega_y_commitea_por_las_mismas_rutas_en_un_solo_comando():
     for nombre, texto in todos_los_commits().items():
         pasos = list(UN_PASO_RE.finditer(texto))
+        en_ps = list(UN_PASO_PS_RE.finditer(texto))
         assert pasos, (nombre, "falta el git add -- <rutas> && git commit -m \"…\" -- <rutas>", texto)
-        assert len(GIT_ADD_RE.findall(texto)) == len(pasos), (nombre, "un git add -- suelto, sin su commit en el mismo comando")
-        for paso in pasos:
+        assert len(GIT_ADD_RE.findall(texto)) == len(pasos) + len(en_ps), (nombre, "un git add -- suelto, sin su commit en el mismo comando")
+        for paso in pasos + en_ps:
             assert paso.group("rutas").strip() == paso.group("mismas").strip(), (nombre, paso.group(0))
             assert paso.group("mensaje").startswith("chore("), (nombre, paso.group(0))
-        assert not COMMIT_CON_MENSAJE_RE.search(UN_PASO_RE.sub("", texto)), (nombre, "un git commit -m que commitea todo el índice")
+        sin_pasos = UN_PASO_PS_RE.sub("", UN_PASO_RE.sub("", texto))
+        assert not COMMIT_CON_MENSAJE_RE.search(sin_pasos), (nombre, "un git commit -m que commitea todo el índice")
+
+
+def test_s2_cada_comando_de_un_paso_tiene_su_forma_de_powershell_con_las_mismas_rutas_y_el_mismo_mensaje():
+    for nombre, texto in todos_los_commits().items():
+        en_bash = [(p.group("rutas"), p.group("mensaje")) for p in UN_PASO_RE.finditer(texto)]
+        en_ps = [(p.group("rutas"), p.group("mensaje")) for p in UN_PASO_PS_RE.finditer(texto)]
+        assert en_bash == en_ps, (nombre, "cada comando de un paso, también en PowerShell", en_bash, en_ps)
+        assert "Windows, en PowerShell" in texto and "no acepta `&&`" in plano(texto), (nombre, plano(texto))
+        assert "if ($?)" not in texto, (nombre, "$? sale en falso si git escribe un aviso por stderr: se mira $LASTEXITCODE")
 
 
 def test_s2_ningun_flujo_saca_del_indice_lo_ajeno():
@@ -185,6 +210,8 @@ def test_s2_los_cinco_flujos_reintentan_una_vez_ante_un_index_lock_y_avisan_si_n
     for nombre, (texto, remite) in commits_que_remiten().items():
         assert remite in plano(texto), (nombre, remite, plano(texto))
     assert "porque ya se commiteó, sigue" not in plano(commits()["el sello de revisar"]), "«nada para commitear» ya no es un «sigue»"
+    for nombre, texto in commits().items():
+        assert "unos segundos" not in texto, (nombre, "la espera es la del commit de la otra sesión, no unos segundos")
 
 
 def test_s2_cerrar_sigue_pidiendo_el_si_antes_de_su_commit_y_su_paso_9_manda_a_la_receta_por_ruta():
@@ -219,6 +246,33 @@ def test_s2_git_commit_por_ruta_deja_en_el_indice_lo_que_stageo_otra_sesion_y_co
         assert del_ultimo_commit(base, raiz) == [TICKET + "/CLAUDE.md", TICKET + "/nuevo.md"], del_ultimo_commit(base, raiz)
         assert git(base, raiz, "log", "-1", "--format=%s").strip() == "chore(T-1): por ruta"
         assert stageado(base, raiz) == ["otra.md"], "lo de la otra sesión sigue stageado"
+
+
+def test_s2_la_forma_de_powershell_de_cada_flujo_commitea_solo_sus_rutas_y_la_de_bash_ahi_no_corre():
+    if POWERSHELL is None:
+        print("      (sin powershell.exe: se salta)")
+        return
+    rutas = "':/%s'" % TICKET
+    with temporal() as base:
+        raiz = instancia(base, {TICKET + "/CLAUDE.md": "# T-1\n", "otra.md": "o\n"})
+        escribir(raiz, "otra.md", "o2\n")
+        git(base, raiz, "add", "--", "otra.md")
+        escribir(raiz, TICKET + "/CLAUDE.md", "# T-1\ncontrol\n")
+        bash = con_rutas(commit_de_abrir(), next(UN_PASO_RE.finditer(commit_de_abrir())), rutas)
+        r = en_powershell(base, raiz, bash)
+        assert r.returncode != 0 and "ParserError" in r.stderr, ("control: PowerShell 5.1 no acepta &&", bash, r.returncode, r.stderr)
+        assert git(base, raiz, "log", "-1", "--format=%s").strip() == "base", "control: con el ParserError no corre nada"
+        for nombre, texto in todos_los_commits().items():
+            en_ps = list(UN_PASO_PS_RE.finditer(texto))
+            assert len(en_ps) == len(UN_PASO_RE.findall(texto)), (nombre, "falta la forma de PowerShell que se corre aquí")
+            for i, paso in enumerate(en_ps):
+                escribir(raiz, TICKET + "/CLAUDE.md", "# T-1\n%s %d\n" % (nombre, i))
+                linea = con_rutas(texto, paso, rutas)
+                r = en_powershell(base, raiz, linea)
+                assert r.returncode == 0, (nombre, linea, r.stdout, r.stderr)
+                assert git(base, raiz, "log", "-1", "--format=%s").strip() == paso.group("mensaje"), (nombre, linea)
+                assert del_ultimo_commit(base, raiz) == [TICKET + "/CLAUDE.md"], (nombre, del_ultimo_commit(base, raiz))
+                assert stageado(base, raiz) == ["otra.md"], (nombre, "lo de la otra sesión sigue stageado")
 
 
 def test_s2_los_borrados_de_la_poda_y_de_un_renombre_entran_por_ruta():
@@ -278,6 +332,9 @@ def test_s6_abrir_escribe_la_ventana_del_ticket_con_el_ticket_primero_y_despues_
     for pedazo in ("`<ticket>/<id>.code-workspace`", "la carpeta del ticket primero", "después cada worktree", "«Worktree y rama»",
                    "rutas relativas", "queda sin trackear", "como el de la raíz", "paso 8.4"):
         assert pedazo in texto, (pedazo, texto)
+    for pedazo in ("que se resuelva desde la carpeta del ticket", "desde la carpeta del `.code-workspace`", "no la copies tal cual",
+                   "absoluta y con `/` como separador", "una `\\` sin escapar", "relativa, calculada desde la carpeta del ticket"):
+        assert pedazo in texto, (pedazo, texto)
     bloques = BLOQUE_JSON_RE.findall(worktree)
     assert len(bloques) == 1, bloques
     carpetas = json.loads(bloques[0])["folders"]
@@ -289,12 +346,22 @@ def test_s6_abrir_escribe_la_ventana_del_ticket_con_el_ticket_primero_y_despues_
 def test_s6_el_commit_de_abrir_deja_afuera_la_ventana_con_una_ruta_absoluta_y_suma_el_workspace_de_la_raiz_que_git_ya_sigue():
     commit = commit_de_abrir()
     assert "git ya lo sigue" in plano(commit), plano(commit)
-    pasos = list(UN_PASO_RE.finditer(commit))
-    assert len(pasos) == 1, [p.group(0) for p in pasos]
-    linea = pasos[0].group(0).replace("[", "").replace("]", "")
-    for marcador, valor in SUSTITUTOS.items():
-        linea = linea.replace(marcador, valor)
-    assert "<" not in linea, linea
+    formas = [(UN_PASO_RE, lambda base, cwd, linea: correr_en_un_paso(base, cwd, linea))]
+    if POWERSHELL is None:
+        print("      (sin powershell.exe: se salta la forma de PowerShell)")
+    else:
+        formas.append((UN_PASO_PS_RE, en_powershell))
+    for forma, correr_la in formas:
+        pasos = list(forma.finditer(commit))
+        assert len(pasos) == 1, [p.group(0) for p in pasos]
+        linea = pasos[0].group(0).replace("[", "").replace("]", "")
+        for marcador, valor in SUSTITUTOS.items():
+            linea = linea.replace(marcador, valor)
+        assert "<" not in linea, linea
+        _commit_de_abrir_en_una_instancia(linea, correr_la)
+
+
+def _commit_de_abrir_en_una_instancia(linea, correr_la):
     with temporal() as base:
         raiz = instancia(base, {"instancia.code-workspace": json.dumps({"folders": [{"path": "."}]}), "otra.md": "o\n"})
         afuera = (base / "worktree").as_posix()
@@ -303,7 +370,7 @@ def test_s6_el_commit_de_abrir_deja_afuera_la_ventana_con_una_ruta_absoluta_y_su
         escribir(raiz, TICKET + "/T-1.code-workspace", json.dumps({"folders": [{"path": "."}, {"path": afuera}]}))
         escribir(raiz, "otra.md", "o2\n")
         git(base, raiz, "add", "--", "otra.md")
-        r = correr_en_un_paso(base, raiz / TICKET, linea)
+        r = correr_la(base, raiz / TICKET, linea)
         assert r.returncode == 0, (linea, r.stdout, r.stderr)
         assert del_ultimo_commit(base, raiz) == ["instancia.code-workspace", TICKET + "/CLAUDE.md"], del_ultimo_commit(base, raiz)
         assert git(base, raiz, "log", "-1", "--format=%s").strip() == "chore(T-1): abre el ticket"

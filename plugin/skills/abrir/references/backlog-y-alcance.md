@@ -51,8 +51,16 @@ Cuando el alcance se reencuadra y cambia el slug, la carpeta se mueve con `ticke
 5. **Lo que el script no toca:** el `CLAUDE.md` raíz y el `.code-workspace` de la raíz; el del ticket se mueve con su carpeta y no cambia. Búscales la carpeta vieja con Grep y, si la nombran, muéstrale al usuario el cambio y, con su sí, corrígelo con Edit.
 6. **El commit**, como en el paso 8.4: por ruta y en un solo comando. Si el ticket todavía no tenía commit (lo renombraste antes del paso 8), el commit del paso 8 ya lleva la carpeta nueva. Si lo tenía, van la carpeta vieja, la nueva (sin su `.code-workspace` si quedó sin trackear), cada archivo `reescrito` y lo que corregiste en el paso 5:
 
+   **macOS, Linux, WSL o Git Bash:**
+
    ```bash
    git add -- ':/<carpeta vieja>' ':/<carpeta nueva>' [':!/<carpeta nueva>/<id>.code-workspace'] [':/<reescrito>' …] && git commit -m "chore(<id>): renombra el ticket a <slug>" -- ':/<carpeta vieja>' ':/<carpeta nueva>' [':!/<carpeta nueva>/<id>.code-workspace'] [':/<reescrito>' …]
+   ```
+
+   **Windows, en PowerShell**, que no acepta `&&`:
+
+   ```powershell
+   git add -- ':/<carpeta vieja>' ':/<carpeta nueva>' [':!/<carpeta nueva>/<id>.code-workspace'] [':/<reescrito>' …]; if ($LASTEXITCODE -eq 0) { git commit -m "chore(<id>): renombra el ticket a <slug>" -- ':/<carpeta vieja>' ':/<carpeta nueva>' [':!/<carpeta nueva>/<id>.code-workspace'] [':/<reescrito>' …] }
    ```
 
 ## Partir un ticket
@@ -71,6 +79,14 @@ python3 "<S>/ticket.py" --partir <id> <id-nuevo> <slug>
 3. **Con el sí**, corre el comando sin `--ensayo` y escribe con Edit lo que mostraste, con los enlaces que imprimió esa corrida. Los códigos de salida son los del paso 2, y también sale con 1 si el id nuevo es el de origen.
 4. **El commit**, como en el paso 8.4: por ruta y en un solo comando. Si el de origen todavía no pasó por el paso 8, su línea va al borrador y ese commit lleva las dos carpetas. Si ya estaba escrito:
 
+   **macOS, Linux, WSL o Git Bash:**
+
    ```bash
    git add -- ':/<carpeta de origen>/CLAUDE.md' ':/<carpeta nueva>' && git commit -m "chore(<id>): separa <id-nuevo>" -- ':/<carpeta de origen>/CLAUDE.md' ':/<carpeta nueva>'
+   ```
+
+   **Windows, en PowerShell**, que no acepta `&&`:
+
+   ```powershell
+   git add -- ':/<carpeta de origen>/CLAUDE.md' ':/<carpeta nueva>'; if ($LASTEXITCODE -eq 0) { git commit -m "chore(<id>): separa <id-nuevo>" -- ':/<carpeta de origen>/CLAUDE.md' ':/<carpeta nueva>' }
    ```

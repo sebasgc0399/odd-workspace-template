@@ -109,7 +109,7 @@ La ruta de `<repo>` sale de `workspace.local.json` (`repos.<repo>.path`). Propó
 
 **Los archivos locales.** Si el repo declara `repos.<repo>.local_files` en `workspace.config.json` (los que git ignora y el repo necesita para correr, como un `.env`), propón enlazarlos al worktree: lee `references/archivos-locales.md`. Solo sus nombres, nunca su contenido, y nunca se commitean.
 
-**La ventana del ticket.** Si el ticket lleva al menos un worktree, escribe `<ticket>/<id>.code-workspace` con la carpeta del ticket primero y después cada worktree, con su ruta de «Worktree y rama»:
+**La ventana del ticket.** Si el ticket lleva al menos un worktree, escribe `<ticket>/<id>.code-workspace` con la carpeta del ticket primero y después cada worktree, con su ruta de «Worktree y rama» escrita para que se resuelva desde la carpeta del ticket. VS Code resuelve una ruta relativa desde la carpeta del `.code-workspace`, no desde el repo ni desde la raíz, así que no la copies tal cual: escríbela absoluta y con `/` como separador (`D:/repos/app-T-1`, porque en JSON una `\` sin escapar rompe el archivo), o relativa, calculada desde la carpeta del ticket.
 
 ```json
 {
@@ -147,12 +147,20 @@ No lo llenes con suposiciones: se completa al explorar los repos y lo usa el rev
 3. **Con el sí**, edita `<ticket>/CLAUDE.md` con Edit, sección por sección, sin tocar las demás (Seguimientos, Gotchas, Candidatos a graduar y Cierre quedan como los trae la plantilla). Escribe exactamente lo que mostraste: un criterio que cambió o apareció después del sí vuelve a mostrarse y pide su sí antes del commit. «Decisiones» lleva las líneas pendientes del paso 7 y cada punto aprobado de «Lo que decidí yo», con las palabras del usuario: `- <fecha> — <el punto> — «<lo que dijo el usuario>»`; sin ninguna, queda como la trae la plantilla. En un ticket chico, quita `## Specs` y `## Tareas`; `## Seguimientos` queda, porque ahí van los hallazgos que una revisión derivó y los pendientes, también en un ticket chico. La primera entrada de la bitácora lleva el pedido tal cual, porque la bitácora hace de Log: `<fecha> — el pedido, tal cual: «<…>»; abierto desde <fuente>; preguntas por fijar: <n>`.
 4. **Commitea el ticket en la raíz de la instancia**, sin volver a preguntar: el sí del paso 2 ya lo cubre, y en la instancia el agente commitea sin pedir aprobación. Solo si `workspace.config.json` dice `"ask_before_commit": true`, pide el sí antes. Así el ticket tiene historia desde el primer día, y el commit de `cerrar` no se lleva todo de una vez: en un ticket real, el cierre barrió 151 archivos. `git add` explícito, nunca `-A`, y en el mismo comando `git commit` con las mismas rutas: la carpeta del ticket, sin su `.code-workspace` si quedó sin trackear (paso 6), y el `.code-workspace` de la raíz si este `abrir` le sumó el worktree y git ya lo sigue (`git ls-files -- ':/<archivo>.code-workspace'` lo imprime); si no lo sigue, queda así, como lo dejó el bootstrap. Nunca hagas push.
 
+   **macOS, Linux, WSL o Git Bash:**
+
    ```bash
    git add -- ':/<ticket>' [':!/<ticket>/<id>.code-workspace'] [':/<archivo>.code-workspace'] && git commit -m "chore(<id>): abre el ticket" -- ':/<ticket>' [':!/<ticket>/<id>.code-workspace'] [':/<archivo>.code-workspace']
    ```
 
+   **Windows, en PowerShell**, que no acepta `&&`:
+
+   ```powershell
+   git add -- ':/<ticket>' [':!/<ticket>/<id>.code-workspace'] [':/<archivo>.code-workspace']; if ($LASTEXITCODE -eq 0) { git commit -m "chore(<id>): abre el ticket" -- ':/<ticket>' [':!/<ticket>/<id>.code-workspace'] [':/<archivo>.code-workspace'] }
+   ```
+
    - **Por ruta, en un solo comando.** `git commit -- <rutas>` lleva solo esas rutas: lo que otra sesión tenga stageado se queda en el índice y no entra con tu mensaje, así que no saques nada del índice.
-   - **Si git no puede crear `index.lock`** (otra sesión está usando el índice), espera unos segundos y reintenta el mismo comando una vez. Si vuelve a fallar, muestra el error y detente, sin borrar el lock aunque git lo sugiera.
+   - **Si git no puede crear `index.lock`**, otra sesión está usando el índice, casi siempre con un commit, y su pre-commit corre las pruebas de las reglas, que pueden tardar: espera a que ese commit termine, que es cuando git borra el lock (no más de un par de minutos), y reintenta el mismo comando una vez. Si vuelve a fallar, muestra el error y detente, sin borrar el lock aunque git lo sugiera.
    - **«Nada para commitear» es un aviso** (`nothing to commit` o `no changes added to commit`): dilo en una línea, con lo que respondió git, y no digas que commiteaste.
    - Si el pre-commit de la instancia falla, muestra su salida: no lo saltees con `--no-verify`.
 5. **Di qué quedó escrito** y qué sigue:
