@@ -349,7 +349,7 @@ Convierte en regla una corrección de la sesión, sin abrir ni cerrar un ticket,
 - **Lee el código antes del commit.** Lo copiado corre en tus hooks. La skill te ofrece el commit con las rutas exactas, con un segundo sí, y el pre-commit corre la suite del paquete.
 - **La fuente,** mejor una URL: una ruta local solo sirve en tu máquina. Un repo privado se autentica antes con git; una URL con credenciales se rechaza.
 
-Cómo se escribe un paquete, qué revisa el doctor y por qué funciona así: [Paquetes de reglas](capas-y-reglas.md#paquetes-de-reglas).
+Cómo se escribe un paquete, qué revisa el doctor y por qué funciona así: [Paquetes de reglas](capas-y-reglas.md#paquetes-de-reglas). Para correr sus reglas en el CI de tu repo, sin el agente: [Los chequeos en el CI](ci.md).
 
 ## Qué genera el bootstrap
 

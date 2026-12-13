@@ -216,6 +216,7 @@ El CI (`.github/workflows/pruebas.yml`) corre todas las suites en Ubuntu, Window
 | Entender en corto por qué odd-ws funciona así, con sus principios y la calibración | [Doc/porque.md](Doc/porque.md) |
 | Entender por qué el agente frenó una edición o un comando | [Doc/hooks.md](Doc/hooks.md) |
 | Escribir reglas para tu stack, o traerlas de otro repo como paquete | [Doc/capas-y-reglas.md](Doc/capas-y-reglas.md) |
+| Correr las reglas de un paquete en el CI de tu repo, sin el agente | [Doc/ci.md](Doc/ci.md) |
 | Compartir una instancia con tu equipo | [Doc/equipo.md](Doc/equipo.md) |
 | Mudar la instancia a otro computador | [Doc/mudanza.md](Doc/mudanza.md) |
 | Actualizar el plugin | [Doc/actualizar.md](Doc/actualizar.md) |
