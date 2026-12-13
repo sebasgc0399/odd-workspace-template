@@ -2480,6 +2480,18 @@ def test_inicio_en_codex_y_pi_guarda_su_ticket_y_el_aviso_de_entregas_marca_el_d
         assert aviso_de(w.correr({"hook_event_name": "SessionStart", "source": "startup"})[1]) == sin_id, "sin id, todas son de otra"
 
 
+def test_el_resumen_del_ticket_nombra_al_host_que_no_carga_su_claude_md():
+    with Toque() as w:
+        escribir(w.raiz, "tickets/T-7-algo/CLAUDE.md", "# T-7 — algo\n\n## Objetivo\n\nOBJETIVO-DEL-TICKET\n")
+        marcar_activo(w.raiz, "tickets/T-7-algo")
+        codex = M.correr(inicio_en("startup", w.raiz, "c1"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
+        pi = {"type": "session_start", "reason": "startup", "ctx": {"cwd": str(w.raiz), "sessionId": "p1"}}
+        salida = M.correr(pi, raiz=w.raiz, plazo=PLAZO_HOLGADO, host="pi")
+        for nombre, texto in (("Codex", aviso_de(codex[1])), ("Pi", json.loads(salida[1])["texto"])):
+            assert texto.startswith(ENCABEZADO_DEL_RESUMEN.replace("Claude Code", nombre)), texto
+            assert "OBJETIVO-DEL-TICKET" in texto and "Claude Code" not in texto, texto
+
+
 def test_inicio_con_la_config_rota_en_compact_clear_u_otro_origen_sigue_callando():
     with Mundo() as w:
         escribir(w.raiz, "workspace.config.json", "{rota")

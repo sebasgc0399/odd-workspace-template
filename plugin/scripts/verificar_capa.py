@@ -59,7 +59,8 @@ MARCA_QUITADA = "la instancia ya no tiene una marca de ticket activo válida, ta
 SIN_TICKET_DE_LA_SESION = ("odd-ws: esta sesión no tiene ticket activo, aunque %s (para trabajar en él desde esta sesión, corre "
                            "`ticket.py --activar <id>`).")
 ORIGENES_QUE_GUARDAN = ("startup", "resume")
-RESUMEN_DEL_TICKET = ("%s La sesión corre en la raíz, así que Claude Code no carga su CLAUDE.md solo; este es su resumen, de %s:\n\n%s")
+RESUMEN_DEL_TICKET = ("%s La sesión corre en la raíz, así que %s no carga su CLAUDE.md solo; este es su resumen, de %s:\n\n%s")
+NOMBRE_DEL_HOST = {"claude-code": "Claude Code", "codex": "Codex", "pi": "Pi"}
 ORDEN_DEL_RECORTE = (None, "Tareas", "Seguimientos", "Objetivo", "Specs", BITACORA)
 SE_CORTAN = (None, "Tareas")
 MARCA_DEL_CORTE = "\n[...]"
@@ -1269,11 +1270,12 @@ def _ticket_activo(evento, config, tope, de_la_instancia, propio):
     depurar = _enlaces_a_depurar(texto, os.path.dirname(ruta), destino)
     if depurar:
         resumen += SEPARADOR + depurar
-    entero = RESUMEN_DEL_TICKET % (encabezado, destino, resumen)
+    host = NOMBRE_DEL_HOST.get(_HOST, _HOST)
+    entero = RESUMEN_DEL_TICKET % (encabezado, host, destino, resumen)
     if _medida(entero) <= tope:
         return Contexto(entero)
-    libre = tope - _medida(RESUMEN_DEL_TICKET % (encabezado, destino, ""))
-    recortado = RESUMEN_DEL_TICKET % (encabezado, destino, _resumen_recortado(partes, destino, depurar, libre))
+    libre = tope - _medida(RESUMEN_DEL_TICKET % (encabezado, host, destino, ""))
+    recortado = RESUMEN_DEL_TICKET % (encabezado, host, destino, _resumen_recortado(partes, destino, depurar, libre))
     if _medida(recortado) <= tope:
         return Contexto(recortado)
     return Contexto(SIN_LUGAR_PARA_EL_TICKET % (encabezado, destino))
