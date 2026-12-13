@@ -14,8 +14,10 @@ from pathlib import Path
 
 from odd_ws import secretos
 from odd_ws.capas import TICKETS
+from odd_ws.comandos_de_codex import alcances_de_codex
 from odd_ws.hosts import codex, pi
-from odd_ws.transcripcion import HANDBACK, LECTURA, _instante, bloques, comandos, costo, costo_codex, en_serie, lanzamientos, leer
+from odd_ws.transcripcion import (CACHE_ESCRITA, CACHE_LEIDA, ENTRADA, HANDBACK, LECTURA, SALIDA, USO_DE_CODEX, _instante, bloques,
+                                  comandos, costo, costo_codex, en_serie, lanzamientos, leer)
 
 HOSTS = ("claude-code", "pi", "codex")
 CLAUDE_CODE, PI, CODEX = HOSTS
@@ -34,6 +36,11 @@ SIN_HERRAMIENTA_CODEX = (MENSAJE_CODEX, "UserMessage", "Reasoning")
 SIN_PROMPT_CODEX = "  (sin .prompt.txt: en Codex el prompt viaja cifrado y lo guarda el orquestador antes de lanzar)"
 CARPETAS = {CLAUDE_CODE: "subagentes", PI: "tareas de gentle-shell", CODEX: "sesiones de Codex"}
 USO_PI = {"salida": "output", "cache_escrita": "cacheWrite", "cache_leida": "cacheRead"}
+USO_DE_LA_SESION_PI = {ENTRADA: "input", CACHE_ESCRITA: "cacheWrite", CACHE_LEIDA: "cacheRead", SALIDA: "output"}
+LANZAR_PI = "subagent_run"
+LANZADO_CODEX = "SubAgentActivity"
+HILO_DEL_ORQUESTADOR = "CODEX_THREAD_ID"
+SESION_DEL_ORQUESTADOR = "PI_SESSION_FILE"
 CAMPOS_DE_TOKENS = ("contexto_inicial", "contexto_final", "salida", "cache_escrita", "cache_leida", "tokens_total")
 CAMPOS_DEL_ANUNCIO = (("contexto final", "contexto_final"), ("salida", "salida"), ("caché escrita", "cache_escrita"),
                       ("caché leída", "cache_leida"))
@@ -358,8 +365,16 @@ def _sin_el_veredicto(texto):
     return texto, None
 
 
+def _comando_sin_interpretar(item):
+    salida = item.get("aggregated_output")
+    salida = salida[:MAX_SALIDA] if isinstance(salida, str) else None
+    codigo = item.get("exit_code") if _es_entero(item.get("exit_code")) else None
+    return {"tool": LECTURA_CODEX, "comando": _comando_de_codex(item), "exit": codigo,
+            "error": salida if codigo not in (None, 0) else None, "salida": salida}
+
+
 def _corrida_de_rollout(registros, salteadas):
-    lecturas, no_auditadas, textos, final, modelo = [], {}, [], None, None
+    lecturas, comandos, no_auditadas, textos, final, modelo = [], [], {}, [], None, None
     for registro in registros:
         carga = registro.get("payload") if isinstance(registro.get("payload"), dict) else {}
         if registro.get("type") == "turn_context" and isinstance(carga.get("model"), str):
@@ -376,7 +391,12 @@ def _corrida_de_rollout(registros, salteadas):
         if tipo == MENSAJE_CODEX:
             textos.append(_texto_codex(item))
         elif tipo == LECTURA_CODEX:
-            lecturas.append({"tool": tipo, "input": {"command": item.get("command"), "cwd": item.get("cwd")}, "exit": item.get("exit_code")})
+            entrada = {"command": item.get("command"), "cwd": item.get("cwd")}
+            if alcances_de_codex(entrada) is None:
+                no_auditadas[tipo] = no_auditadas.get(tipo, 0) + 1
+                comandos.append(_comando_sin_interpretar(item))
+            else:
+                lecturas.append({"tool": tipo, "input": entrada, "exit": item.get("exit_code")})
             textos = []
         elif tipo not in SIN_HERRAMIENTA_CODEX:
             no_auditadas[tipo] = no_auditadas.get(tipo, 0) + 1
@@ -387,7 +407,7 @@ def _corrida_de_rollout(registros, salteadas):
         previos = [t for t in textos if t.strip() and t.strip() != final.strip() and not es_veredicto(t)]
         reporte = "\n\n".join(_sin_el_veredicto(t)[0] for t in previos) or None
         origen = "texto_previo" if reporte else "solo_veredicto"
-    return {"prompt": None, "reporte": reporte, "origen": origen, "veredicto": veredicto, "lecturas": lecturas, "comandos": [],
+    return {"prompt": None, "reporte": reporte, "origen": origen, "veredicto": veredicto, "lecturas": lecturas, "comandos": comandos,
             "no_auditadas": no_auditadas, "salteadas": salteadas, "costo": costo_codex(registros),
             "rol": _rol_codex(registros[0].get("payload")), "modelo": modelo}
 
@@ -500,26 +520,127 @@ def _sin_orquestador(faltas, motivo):
     faltas.append(motivo)
 
 
+def _tramo(registros, lanzados, llamadas, medir, agentes, ruta, faltas):
+    primero = min((lanzados[a] for a in agentes if a in lanzados), default=None)
+    if primero is None:
+        return _sin_orquestador(faltas, "no se encontro el lanzamiento de ninguna corrida en %s" % ruta)
+    triajes = [i for i, c in llamadas if i < primero and TRIAJE_RE.search(c)]
+    if not triajes:
+        return _sin_orquestador(faltas, "no hay un triaje.py antes del primer lanzamiento de las corridas en %s" % ruta)
+    recibos = [i for i, c in llamadas if i > primero and RECIBO_RE.search(c) and ESCRIBIR_RE.search(c)]
+    medida = medir(registros[triajes[-1]:recibos[0] + 1 if recibos else None])
+    if medida is None:
+        return _sin_orquestador(faltas, "el tramo de %s no tiene datos de uso" % ruta)
+    medida["contexto_dejado"] = medida["contexto_final"] - medida["contexto_inicial"]
+    return medida
+
+
 def costo_del_orquestador(sub, agentes, faltas):
     ruta = transcript_principal(sub)
     leidos = leer(ruta)
     if leidos is None:
         return _sin_orquestador(faltas, "no hay transcript de la sesion principal en %s" % ruta)
     registros = leidos[0]
-    lanzados = lanzamientos(registros)
-    primero = min((lanzados[a] for a in agentes if a in lanzados), default=None)
-    if primero is None:
-        return _sin_orquestador(faltas, "no se encontro el lanzamiento de ninguna corrida en %s" % ruta)
-    llamadas = list(comandos(registros))
-    triajes = [i for i, c in llamadas if i < primero and TRIAJE_RE.search(c)]
-    if not triajes:
-        return _sin_orquestador(faltas, "no hay un triaje.py antes del primer lanzamiento de las corridas en %s" % ruta)
-    recibos = [i for i, c in llamadas if i > primero and RECIBO_RE.search(c) and ESCRIBIR_RE.search(c)]
-    medida = costo(registros[triajes[-1]:recibos[0] + 1 if recibos else None])
-    if medida is None:
-        return _sin_orquestador(faltas, "el tramo de %s no tiene datos de uso" % ruta)
-    medida["contexto_dejado"] = medida["contexto_final"] - medida["contexto_inicial"]
+    return _tramo(registros, lanzamientos(registros), list(comandos(registros)), costo, agentes, ruta, faltas)
+
+
+def _comando_de_codex(item):
+    comando = item.get("command")
+    if isinstance(comando, list):
+        comando = " ".join(parte for parte in comando if isinstance(parte, str))
+    return comando if isinstance(comando, str) else None
+
+
+def _orquestador_de_codex(registros):
+    lanzados, llamadas, respuesta = {}, [], None
+    for i, registro in enumerate(registros):
+        if registro.get("type") == USO_DE_CODEX:
+            respuesta = i
+            continue
+        carga = registro.get("payload") if isinstance(registro.get("payload"), dict) else {}
+        item = carga.get("item")
+        if registro.get("type") != "event_msg" or carga.get("type") != "item_completed" or not isinstance(item, dict):
+            continue
+        if item.get("type") == LANZADO_CODEX and item.get("kind") == "started" and isinstance(item.get("agent_thread_id"), str):
+            lanzados.setdefault(item["agent_thread_id"], i)
+        elif item.get("type") == LECTURA_CODEX and _comando_de_codex(item) is not None:
+            llamadas.append((i if respuesta is None else respuesta, _comando_de_codex(item)))
+    return lanzados, llamadas
+
+
+def costo_del_orquestador_codex(sesiones, agentes, faltas):
+    hilo = os.environ.get(HILO_DEL_ORQUESTADOR)
+    if not hilo:
+        return _sin_orquestador(faltas, "no hay %s en el entorno (el costo del orquestador se mide en la sesion de Codex que "
+                                        "corre el rescate)" % HILO_DEL_ORQUESTADOR)
+    if not HILO_RE.fullmatch(hilo):
+        return _sin_orquestador(faltas, "%s no es un thread_id de Codex (%r)" % (HILO_DEL_ORQUESTADOR, hilo))
+    rollouts = sorted(Path(sesiones).glob(ROLLOUT_CODEX % hilo))
+    if not rollouts:
+        return _sin_orquestador(faltas, "no hay rollout-*-%s.jsonl de la sesion principal en %s" % (hilo, sesiones))
+    leidos = leer(rollouts[-1])
+    if leidos is None or not leidos[0] or leidos[0][0].get("type") != "session_meta":
+        return _sin_orquestador(faltas, "%s no es un rollout de Codex que se pueda leer" % rollouts[-1])
+    registros = leidos[0]
+    return _tramo(registros, *_orquestador_de_codex(registros), costo_codex, agentes, rollouts[-1], faltas)
+
+
+def _mensaje_pi(registro):
+    mensaje = registro.get("message") if registro.get("type") == "message" else None
+    return mensaje if isinstance(mensaje, dict) else {}
+
+
+def _orquestador_de_pi(registros):
+    llamadas, lanzamientos_, lanzados = [], {}, {}
+    for i, registro in enumerate(registros):
+        mensaje = _mensaje_pi(registro)
+        if mensaje.get("role") == "toolResult" and mensaje.get("toolName") == LANZAR_PI:
+            detalles = mensaje.get("details") if isinstance(mensaje.get("details"), dict) else {}
+            agentes = detalles.get("gentleAgents") if isinstance(detalles.get("gentleAgents"), dict) else {}
+            if isinstance(agentes.get("taskId"), str):
+                lanzados.setdefault(agentes["taskId"], lanzamientos_.get(mensaje.get("toolCallId"), i))
+        if mensaje.get("role") != "assistant" or not isinstance(mensaje.get("content"), list):
+            continue
+        for b in mensaje["content"]:
+            if not isinstance(b, dict) or b.get("type") != "toolCall":
+                continue
+            argumentos = b.get("arguments")
+            if b.get("name") in SHELL_PI and isinstance(argumentos, dict) and isinstance(argumentos.get("command"), str):
+                llamadas.append((i, argumentos["command"]))
+            elif b.get("name") == LANZAR_PI and isinstance(b.get("id"), str):
+                lanzamientos_.setdefault(b["id"], i)
+    return lanzados, llamadas
+
+
+def costo_de_la_sesion_pi(registros):
+    como_claude_code, totales, costos_usd = [], [], []
+    for registro in registros:
+        mensaje = _mensaje_pi(registro)
+        uso = mensaje.get("usage") if mensaje.get("role") == "assistant" and isinstance(mensaje.get("usage"), dict) else None
+        if uso is None:
+            como_claude_code.append({"timestamp": registro.get("timestamp")})
+            continue
+        como_claude_code.append({"type": "assistant", "timestamp": registro.get("timestamp"), "message": {
+            "id": registro.get("id"), "usage": {clave: uso.get(clave_pi) for clave, clave_pi in USO_DE_LA_SESION_PI.items()}}})
+        totales += [uso["totalTokens"]] if _es_entero(uso.get("totalTokens")) else []
+        gasto = uso.get("cost").get("total") if isinstance(uso.get("cost"), dict) else None
+        costos_usd += [gasto] if _es_numero(gasto) else []
+    medida = costo(como_claude_code)
+    if medida is not None:
+        medida.update({"tokens_total": sum(totales) if totales else None, "costo_usd": sum(costos_usd) if costos_usd else None})
     return medida
+
+
+def costo_del_orquestador_pi(agentes, faltas):
+    ruta = os.environ.get(SESION_DEL_ORQUESTADOR)
+    if not ruta:
+        return _sin_orquestador(faltas, "no hay %s en el entorno (el costo del orquestador se mide en la sesion de Pi que corre "
+                                        "el rescate)" % SESION_DEL_ORQUESTADOR)
+    leidos = leer(ruta)
+    if leidos is None:
+        return _sin_orquestador(faltas, "no hay transcript de la sesion principal en %s" % ruta)
+    registros = leidos[0]
+    return _tramo(registros, *_orquestador_de_pi(registros), costo_de_la_sesion_pi, agentes, ruta, faltas)
 
 
 def escribir_costo(destino, costos, sub, agentes, host=CLAUDE_CODE):
@@ -535,8 +656,12 @@ def escribir_costo(destino, costos, sub, agentes, host=CLAUDE_CODE):
     datos = {"modo": CARPETA_RE.fullmatch(revision.name).group(2), "motivos": _motivos(entrada, avisos),
              "corridas": list(por_agente.values()), "lineas_diff": _lineas_de_la_entrada(entrada, avisos)}
     faltas = []
-    medido = (costo_del_orquestador(sub, agentes, faltas) if host == CLAUDE_CODE
-              else _sin_orquestador(faltas, "el costo del orquestador solo se mide en Claude Code"))
+    if host == CODEX:
+        medido = costo_del_orquestador_codex(sub, agentes, faltas)
+    elif host == PI:
+        medido = costo_del_orquestador_pi(agentes, faltas)
+    else:
+        medido = costo_del_orquestador(sub, agentes, faltas)
     datos["orquestador"] = orquestador_previo if medido is None else medido
     queda = "queda en null" if datos["orquestador"] is None else "se queda con la medicion anterior"
     avisos += ["%s; orquestador %s" % (falta, queda) for falta in faltas]
@@ -757,8 +882,9 @@ def _parser():
     parser.add_argument("--costo", action="store_true",
                         help="escribe tambien costo.json en --destino, que tiene que ser %s: el modo de la carpeta, "
                              "los motivos de entrada/triaje.json, el costo de cada corrida, las lineas de entrada/*.diff, "
-                             "el costo del orquestador desde el ultimo triaje.py, leido de <sesion>.jsonl (en Pi y en Codex no se "
-                             "mide: queda en null, o con la medicion anterior si costo.json ya tenia una), y si las corridas corrieron en serie" % DESTINO_DE_COSTO)
+                             "el costo del orquestador desde el ultimo triaje.py, leido de <sesion>.jsonl en Claude Code, del "
+                             "rollout de CODEX_THREAD_ID en Codex y de PI_SESSION_FILE en Pi (sin ellos queda en null, o con la "
+                             "medicion anterior si costo.json ya tenia una), y si las corridas corrieron en serie" % DESTINO_DE_COSTO)
     parser.add_argument("--ultimo-costo", metavar="TICKET",
                         help="imprime en una linea el ultimo costo medido del ticket o, si no tiene, de la instancia; "
                              "sale con 1 si no hay ninguno")
@@ -827,7 +953,8 @@ def main(argv=None):
                 extra = "  (herramientas NO auditadas: %s)" % ", ".join(
                     "%s x%d" % kv for kv in sorted(r["no_auditadas"].items()))
             if r["comandos"]:
-                extra += "  (comandos Bash/PowerShell: %d en %s.comandos.json)" % (r["comandos"], r["corrida"])
+                extra += "  (comandos %s: %d en %s.comandos.json)" % (
+                    "sin interpretar" if args.host == CODEX else "Bash/PowerShell", r["comandos"], r["corrida"])
             if r.get("tapados"):
                 extra += "  (%d secreto(s) tapado(s) antes de guardar)" % r["tapados"]
             if args.host == CODEX:

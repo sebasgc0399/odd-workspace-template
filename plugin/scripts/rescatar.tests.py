@@ -1094,7 +1094,8 @@ USO_PI = {"input": 900, "output": 1200, "cacheRead": 50000, "cacheWrite": 8000, 
 COSTO_PI = {"turnos": 3, "contexto_inicial": None, "contexto_final": None, "salida": 1200, "cache_escrita": 8000,
             "cache_leida": 50000, "inicio": "2026-11-18T10:00:00.250Z", "fin": "2026-11-18T10:04:30.007Z", "pausa_mayor": None,
             "tokens_total": 60100, "costo_usd": 0.42}
-SIN_ORQUESTADOR_PI = "aviso costo: el costo del orquestador solo se mide en Claude Code; orquestador queda en null\n"
+SIN_SESION_PI = ("aviso costo: no hay PI_SESSION_FILE en el entorno (el costo del orquestador se mide en la sesion de Pi que corre "
+                 "el rescate); orquestador queda en null\n")
 AUSENTE = object()
 
 
@@ -1134,7 +1135,7 @@ def guardar_tarea(home, datos):
 
 
 def cli_pi(base, *args, entorno=None):
-    env = {k: v for k, v in os.environ.items() if k not in ("GENTLE_PI_AGENT_HOME", "PI_CODING_AGENT_DIR")}
+    env = {k: v for k, v in os.environ.items() if k not in ("GENTLE_PI_AGENT_HOME", "PI_CODING_AGENT_DIR", "PI_SESSION_FILE", "PI_SESSION_ID")}
     env.update({"HOME": str(base / "casa"), "USERPROFILE": str(base / "casa")})
     env.update(entorno if entorno is not None else {"GENTLE_PI_AGENT_HOME": str(base / "agente")})
     r = subprocess.run([sys.executable, "-W", "error", str(SCRIPT), "--host", "pi", *map(str, args)], capture_output=True, env=env)
@@ -1251,13 +1252,13 @@ def test_pi_una_tarea_que_no_existe_o_no_se_lee_es_un_fail_y_sin_carpeta_o_con_u
             "rescatar.py: error: the following arguments are required: --destino, --corrida"), error
 
 
-def test_pi_costo_escribe_el_costo_de_la_revision_sin_orquestador_y_el_anuncio_no_inventa_lo_que_falta():
+def test_pi_costo_escribe_el_costo_de_la_revision_sin_pi_session_file_deja_al_orquestador_en_null_y_el_anuncio_no_inventa_lo_que_falta():
     with Temporal() as base:
         rev = revision(base)
         guardar_tarea(base / "agente", tarea_pi())
         guardar_tarea(base / "agente", tarea_pi(id_="t2", agente_="revisor-capa-a", uso=None, inicio=1794996300000, fin=1794996360999))
         codigo, salida, error = cli_pi(base, "--destino", rev / "corridas", "--corrida", "c1=t1", "--corrida", "c2=t2", "--costo")
-        assert (codigo, error) == (0, SIN_ORQUESTADOR_PI), (codigo, salida, error)
+        assert (codigo, error) == (0, SIN_SESION_PI), (codigo, salida, error)
         assert salida.splitlines()[-1] == "costo: 2 corrida(s) en %s" % (rev / "corridas" / "costo.json"), salida
         segunda = dict(COSTO_PI, salida=None, cache_escrita=None, cache_leida=None, inicio="2026-11-18T10:05:00.000Z",
                        fin="2026-11-18T10:06:00.999Z")
@@ -1273,6 +1274,136 @@ def test_pi_costo_escribe_el_costo_de_la_revision_sin_orquestador_y_el_anuncio_n
             "leída 50 000 tokens; las corridas corrieron en serie\n"), "")
 
 
+def uso_pi(entrada, salida, leida, escrita, costo_usd):
+    return {"input": entrada, "output": salida, "cacheRead": leida, "cacheWrite": escrita, "reasoning": 0,
+            "totalTokens": entrada + salida + leida + escrita, "cost": {"input": 0, "output": 0, "total": costo_usd}}
+
+
+def asistente_pi(usado, *bloques):
+    mensaje = {"role": "assistant", "content": list(bloques), "provider": "proveedor", "model": "modelo-x", "stopReason": "toolUse"}
+    if usado is not None:
+        mensaje["usage"] = usado
+    return mensaje
+
+
+def llamada_pi(id_, nombre, argumentos):
+    return {"type": "toolCall", "id": id_, "name": nombre, "arguments": argumentos}
+
+
+def resultado_pi(id_, nombre, texto, tarea=None):
+    detalles = {"gentleAgents": {"taskId": tarea, "agent": "revisor-diseno", "status": "queued", "mode": "background"}} if tarea else {}
+    return {"role": "toolResult", "toolCallId": id_, "toolName": nombre, "content": [{"type": "text", "text": texto}],
+            "details": detalles, "isError": False}
+
+
+def lanzar_pi(id_, tarea):
+    return resultado_pi(id_, "subagent_run", "Started revisor-diseno in the background as task %s." % tarea, tarea)
+
+
+def sesion_pi(tareas=("t1", "t2"), triajes=(TRIAJE_DEL_ANUNCIO, TRIAJE_DE_LA_ENTRADA), recibo=False, con_uso=True):
+    def uso_(*valores):
+        return uso_pi(*valores) if con_uso else None
+
+    mensajes = [{"role": "user", "content": [{"type": "text", "text": "Revisa el cambio."}]},
+                asistente_pi(uso_(5, 40, 10000, 2000, 0.5), llamada_pi("l0", "subagent_run", {"agent": "otro", "task": "x"})),
+                lanzar_pi("l0", "viejo")]
+    for i, comando in enumerate(triajes):
+        mensajes += [asistente_pi(uso_(4, 80, 12000 + i, 3000, 0.25), {"type": "text", "text": "triaje"},
+                                  llamada_pi("x%d" % i, "bash", {"command": comando})),
+                     resultado_pi("x%d" % i, "bash", "modo completo")]
+    mensajes.append(asistente_pi(uso_(3, 900, 16000, 2500, 0.5), *[llamada_pi("l%d" % (i + 1), "subagent_run", {
+        "agent": "revisor-diseno", "task": "r", "mode": "background"}) for i in range(len(tareas))]))
+    mensajes += [lanzar_pi("l%d" % (i + 1), tarea) for i, tarea in enumerate(tareas)]
+    mensajes += [asistente_pi(uso_(2, 30, 18500, 1500, 0.125), llamada_pi("x9", "bash", {"command": TRIAJE_DEL_ANUNCIO})),
+                 resultado_pi("x9", "bash", "modo completo"),
+                 asistente_pi(uso_(2, 120, 20000, 600, 0.0625), llamada_pi("r1", "powershell", {
+                     "command": "python rescatar.py --host pi --costo"}))]
+    if recibo:
+        mensajes += [resultado_pi("r1", "powershell", "ok"),
+                     asistente_pi(uso_(2, 200, 20600, 400, 0.03125), llamada_pi("w1", "bash", {"command": RECIBO})),
+                     resultado_pi("w1", "bash", "escrito"),
+                     asistente_pi(uso_(2, 70, 21000, 300, 0.015625), {"type": "text", "text": "listo"})]
+    entradas = [{"type": "session", "version": 3, "id": "sesion-pi", "timestamp": "2026-11-18T10:00:00.000Z", "cwd": "C:\\inst"},
+                {"type": "model_change", "id": "m0", "parentId": None, "timestamp": "2026-11-18T10:00:01.000Z",
+                 "provider": "proveedor", "modelId": "modelo-x"}]
+    for mensaje in mensajes:
+        entradas.append({"type": "message", "id": "e%02d" % len(entradas), "parentId": entradas[-1]["id"],
+                         "timestamp": "2026-11-18T10:00:%02d.000Z" % len(entradas), "message": mensaje})
+    return entradas
+
+
+def guardar_sesion_pi(base, entradas):
+    ruta = base / "pi-sesiones" / "2026-11-18T10-00-00-000Z_sesion-pi.jsonl"
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_bytes(("\n".join(e if isinstance(e, str) else json.dumps(e, ensure_ascii=False) for e in entradas) + "\n").encode("utf-8"))
+    return ruta
+
+
+ORQUESTADOR_PI = {"turnos": 4, "contexto_inicial": 15005, "contexto_final": 20602, "salida": 1130, "cache_escrita": 7600,
+                  "cache_leida": 66501, "inicio": "2026-11-18T10:00:07.000Z", "fin": "2026-11-18T10:00:14.000Z", "pausa_mayor": 1.0,
+                  "tokens_total": 75242, "costo_usd": 0.9375, "contexto_dejado": 5597}
+
+
+def cli_pi_con_sesion(base, rev, sesion, *corridas):
+    entorno = {"GENTLE_PI_AGENT_HOME": str(base / "agente"), "PI_SESSION_FILE": str(sesion)}
+    return cli_pi(base, "--destino", rev / "corridas", *[x for c in corridas for x in ("--corrida", c)], "--costo", entorno=entorno)
+
+
+def test_pi_costo_mide_al_orquestador_desde_la_sesion_de_pi_y_el_ultimo_triaje_antes_del_lanzamiento():
+    with Temporal() as base:
+        rev = revision(base)
+        guardar_tarea(base / "agente", tarea_pi())
+        guardar_tarea(base / "agente", tarea_pi(id_="t2", inicio=INICIO_T2, fin=FIN_T2))
+        sesion = guardar_sesion_pi(base, sesion_pi())
+        codigo, salida, error = cli_pi_con_sesion(base, rev, sesion, "c1=t1", "c2=t2")
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert salida.splitlines()[-1] == "costo: 2 corrida(s) en %s" % (rev / "corridas" / "costo.json"), salida
+        costo = leer_json(rev / "corridas" / "costo.json")
+        assert list(costo) == ["modo", "motivos", "corridas", "lineas_diff", "orquestador", "en_serie"], list(costo)
+        assert costo["orquestador"] == ORQUESTADOR_PI, costo["orquestador"]
+        assert list(costo["orquestador"]) == list(ORQUESTADOR_PI), list(costo["orquestador"])
+        assert [c["costo"] for c in costo["corridas"]][0] == COSTO_PI, costo["corridas"]
+
+
+def test_pi_costo_corta_el_tramo_del_orquestador_en_el_recibo_de_la_ronda():
+    with Temporal() as base:
+        rev = revision(base)
+        guardar_tarea(base / "agente", tarea_pi())
+        sesion = guardar_sesion_pi(base, sesion_pi(recibo=True))
+        codigo, salida, error = cli_pi_con_sesion(base, rev, sesion, "c1=t1")
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert leer_json(rev / "corridas" / "costo.json")["orquestador"] == dict(
+            ORQUESTADOR_PI, turnos=5, contexto_final=21002, salida=1330, cache_escrita=8000, cache_leida=87101,
+            fin="2026-11-18T10:00:16.000Z", tokens_total=96444, costo_usd=0.96875, contexto_dejado=5997)
+
+
+def test_pi_costo_sin_la_sesion_del_orquestador_o_sin_su_tramo_deja_null_o_la_medicion_anterior_y_lo_avisa():
+    with Temporal() as base:
+        guardar_tarea(base / "agente", tarea_pi())
+        ruta = base / "pi-sesiones" / "2026-11-18T10-00-00-000Z_sesion-pi.jsonl"
+        casos = ((None, "no hay transcript de la sesion principal en %s" % ruta),
+                 (sesion_pi(tareas=()), "no se encontro el lanzamiento de ninguna corrida en %s" % ruta),
+                 (sesion_pi(tareas=("otra",)), "no se encontro el lanzamiento de ninguna corrida en %s" % ruta),
+                 (sesion_pi(triajes=()), "no hay un triaje.py antes del primer lanzamiento de las corridas en %s" % ruta),
+                 (sesion_pi(con_uso=False), "el tramo de %s no tiene datos de uso" % ruta))
+        for i, (entradas, aviso) in enumerate(casos):
+            if ruta.exists():
+                ruta.unlink()
+            if entradas is not None:
+                guardar_sesion_pi(base, entradas)
+            rev = revision(base, carpeta="2026-11-1%d-completo" % i)
+            codigo, salida, error = cli_pi_con_sesion(base, rev, ruta, "c1=t1")
+            assert (codigo, error) == (0, "aviso costo: %s; orquestador queda en null\n" % aviso), (i, codigo, salida, error)
+            assert leer_json(rev / "corridas" / "costo.json")["orquestador"] is None, i
+        rev = revision(base, carpeta="2026-11-18-rapido")
+        guardar_tarea(base / "agente", tarea_pi(id_="t2", inicio=INICIO_T2, fin=FIN_T2))
+        guardar_sesion_pi(base, sesion_pi())
+        assert cli_pi_con_sesion(base, rev, ruta, "c1=t1", "c2=t2")[::2] == (0, "")
+        codigo, salida, error = cli_pi(base, "--destino", rev / "corridas", "--corrida", "c1=t1", "--costo")
+        assert (codigo, error) == (0, SIN_SESION_PI.replace("queda en null", "se queda con la medicion anterior")), (codigo, error)
+        assert leer_json(rev / "corridas" / "costo.json")["orquestador"] == ORQUESTADOR_PI
+
+
 TICKET_T1 = ("inst", "tickets", "T1-a")
 INICIO_T2, FIN_T2 = 1794996300000, 1794996360999
 
@@ -1284,7 +1415,7 @@ def test_pi_una_tarea_real_sin_usage_guarda_sus_totales_cuenta_como_medida_y_el_
         guardar_tarea(base / "agente", tarea_pi(id_="t2", uso=None, usage=None, tokens=2804, cost=0.0058, turns=2, toolCalls=1,
                                                 inicio=INICIO_T2, fin=FIN_T2))
         codigo, salida, error = cli_pi(base, "--destino", rev / "corridas", "--corrida", "c1=t1", "--corrida", "c2=t2", "--costo")
-        assert (codigo, error) == (0, SIN_ORQUESTADOR_PI), (codigo, salida, error)
+        assert (codigo, error) == (0, SIN_SESION_PI), (codigo, salida, error)
         assert salida.splitlines()[-1] == "costo: 2 corrida(s) en %s" % (rev / "corridas" / "costo.json"), salida
         totales = dict(COSTO_PI, turnos=4, salida=None, cache_escrita=None, cache_leida=None, tokens_total=7196, costo_usd=0.0142)
         assert list(totales)[-2:] == ["tokens_total", "costo_usd"]
@@ -1303,7 +1434,7 @@ def test_pi_una_tarea_sin_usage_tokens_ni_costo_cuenta_sin_datos_de_uso():
         guardar_tarea(base / "agente", tarea_pi())
         guardar_tarea(base / "agente", tarea_pi(id_="t2", uso=None, tokens=AUSENTE, cost=AUSENTE, inicio=INICIO_T2, fin=FIN_T2))
         codigo, salida, error = cli_pi(base, "--destino", rev / "corridas", "--corrida", "c1=t1", "--corrida", "c2=t2", "--costo")
-        assert (codigo, error) == (0, SIN_ORQUESTADOR_PI), (codigo, salida, error)
+        assert (codigo, error) == (0, SIN_SESION_PI), (codigo, salida, error)
         assert salida.splitlines()[-1] == "costo: 2 corrida(s) en %s (1 sin datos de uso)" % (rev / "corridas" / "costo.json"), salida
         assert leer_json(rev / "corridas" / "costo.json")["corridas"][1]["costo"] == dict(
             COSTO_PI, salida=None, cache_escrita=None, cache_leida=None, tokens_total=None, costo_usd=None,
@@ -1436,7 +1567,7 @@ def guardar_rollout(home, lineas, hilo=HILO_CODEX, dia=("2026", "11", "26"), hor
 
 
 def cli_codex(base, *args, entorno=None):
-    env = {k: v for k, v in os.environ.items() if k != "CODEX_HOME"}
+    env = {k: v for k, v in os.environ.items() if k not in ("CODEX_HOME", "CODEX_THREAD_ID")}
     env.update({"HOME": str(base / "casa"), "USERPROFILE": str(base / "casa")})
     env.update(entorno if entorno is not None else {"CODEX_HOME": str(base / "codex")})
     r = subprocess.run([sys.executable, "-W", "error", str(SCRIPT), "--host", "codex", *map(str, args)], capture_output=True, env=env)
@@ -1491,12 +1622,12 @@ def test_codex_tapa_los_secretos_del_prompt_que_guardo_el_orquestador_y_no_toca_
         assert not (base / "d" / "c3.prompt.txt").exists()
 
 
-def test_codex_costo_cuenta_la_cache_leida_dentro_de_la_entrada_y_deja_al_orquestador_en_null():
+def test_codex_costo_cuenta_la_cache_leida_dentro_de_la_entrada_y_sin_codex_thread_id_deja_al_orquestador_en_null():
     with Temporal() as base:
         rev = revision(base)
         guardar_rollout(base / "codex", rollout_codex())
         codigo, salida, error = cli_codex(base, "--destino", rev / "corridas", "--corrida", "c1=" + HILO_CODEX, "--costo")
-        assert (codigo, error) == (0, SIN_ORQUESTADOR_PI), (codigo, salida, error)
+        assert (codigo, error) == (0, SIN_HILO_CODEX % "queda en null"), (codigo, salida, error)
         assert salida.splitlines()[-1] == "costo: 1 corrida(s) en %s" % (rev / "corridas" / "costo.json"), salida
         assert leer_json(rev / "corridas" / "costo.json") == {"modo": "completo", "motivos": TRIAJE["motivos"], "corridas": [
             {"corrida": "c1", "agente": HILO_CODEX, "estado": "ok", "agentType": "revisor-capa-a", "model": MODELO_CODEX,
@@ -1505,6 +1636,97 @@ def test_codex_costo_cuenta_la_cache_leida_dentro_de_la_entrada_y_deja_al_orques
             "último costo medido, del ticket: tickets/T1-a/revision/2026-11-18-completo: los revisores tardaron menos de 1 "
             "minuto; modo completo, 1 corrida(s), 4 líneas de diff; por corrida, en promedio: 3 turnos, contexto final 29 649, salida 440, caché escrita 0 y caché leída "
             "50 176 tokens\n"), "")
+
+
+SIN_HILO_CODEX = ("aviso costo: no hay CODEX_THREAD_ID en el entorno (el costo del orquestador se mide en la sesion de Codex que "
+                  "corre el rescate); orquestador %s\n")
+ORQUESTADOR_DE_CODEX = hilo_de("orquestador")
+
+
+def lanzado_codex(hilo):
+    return item_codex({"type": "SubAgentActivity", "model": MODELO_CODEX, "reasoning_effort": "low", "id": "call_" + hilo[:8],
+                       "kind": "started", "agent_thread_id": hilo, "agent_path": "/root/revisor_" + hilo[:4]})
+
+
+def orquestador_codex(hilos=(HILO_CODEX,), triajes=(TRIAJE_DEL_ANUNCIO, TRIAJE_DE_LA_ENTRADA), recibo=False):
+    meta = dict(meta_codex(subagente=False)[1], id=ORQUESTADOR_DE_CODEX, session_id=ORQUESTADOR_DE_CODEX)
+    lineas = [("session_meta", meta), ("turn_context", {"turn_id": TURNO_CODEX, "cwd": "C:\\inst", "model": MODELO_CODEX}),
+              uso_codex("o0", 1000, 0, 10), lanzado_codex(hilo_de("viejo"))]
+    for i, comando in enumerate(triajes):
+        lineas += [uso_codex("o1-%d" % i, 2000 + i, 1000, 20), comando_codex(comando, "modo completo")]
+    lineas += [uso_codex("o2", 3000, 2000, 300), *[lanzado_codex(h) for h in hilos],
+               uso_codex("o3", 4000, 3000, 30), comando_codex(TRIAJE_DEL_ANUNCIO, "modo completo"), uso_codex("o4", 5000, 4000, 40)]
+    if recibo:
+        lineas += [comando_codex("python3 rescatar.py --host codex --costo", "ok"), uso_codex("o5", 6000, 5000, 50),
+                   comando_codex(RECIBO, "escrito"), uso_codex("o6", 7000, 6000, 60), mensaje_codex("listo", "final_answer")]
+    return lineas
+
+
+ORQUESTADOR_CODEX = {"turnos": 4, "contexto_inicial": 2001, "contexto_final": 5000, "salida": 390, "cache_escrita": 0,
+                     "cache_leida": 10000, "inicio": "2026-11-26T16:23:46.000Z", "fin": "2026-11-26T16:23:52.000Z",
+                     "pausa_mayor": 1.0, "tokens_total": 14391, "costo_usd": None, "contexto_dejado": 2999}
+
+
+def cli_codex_con_hilo(base, rev, *corridas, hilo=ORQUESTADOR_DE_CODEX):
+    entorno = {"CODEX_HOME": str(base / "codex"), "CODEX_THREAD_ID": hilo}
+    return cli_codex(base, "--destino", rev / "corridas", *[x for c in corridas for x in ("--corrida", c)], "--costo", entorno=entorno)
+
+
+def test_codex_costo_mide_al_orquestador_desde_su_rollout_y_el_ultimo_triaje_antes_del_lanzamiento():
+    with Temporal() as base:
+        rev = revision(base)
+        guardar_rollout(base / "codex", rollout_codex())
+        guardar_rollout(base / "codex", orquestador_codex(), hilo=ORQUESTADOR_DE_CODEX, hora="11-20-00")
+        codigo, salida, error = cli_codex_con_hilo(base, rev, "c1=" + HILO_CODEX)
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert salida.splitlines()[-1] == "costo: 1 corrida(s) en %s" % (rev / "corridas" / "costo.json"), salida
+        costo = leer_json(rev / "corridas" / "costo.json")
+        assert list(costo) == ["modo", "motivos", "corridas", "lineas_diff", "orquestador", "en_serie"], list(costo)
+        assert costo["orquestador"] == ORQUESTADOR_CODEX, costo["orquestador"]
+        assert list(costo["orquestador"]) == list(ORQUESTADOR_CODEX), list(costo["orquestador"])
+        assert costo["corridas"][0]["costo"] == COSTO_CODEX, costo["corridas"]
+
+
+def test_codex_costo_corta_el_tramo_del_orquestador_en_el_recibo_de_la_ronda():
+    with Temporal() as base:
+        rev = revision(base)
+        guardar_rollout(base / "codex", rollout_codex())
+        guardar_rollout(base / "codex", orquestador_codex(recibo=True), hilo=ORQUESTADOR_DE_CODEX, hora="11-20-00")
+        codigo, salida, error = cli_codex_con_hilo(base, rev, "c1=" + HILO_CODEX)
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert leer_json(rev / "corridas" / "costo.json")["orquestador"] == dict(
+            ORQUESTADOR_CODEX, turnos=5, contexto_final=6000, salida=440, cache_leida=15000, fin="2026-11-26T16:23:54.000Z",
+            tokens_total=20441, contexto_dejado=3999)
+
+
+def test_codex_costo_sin_el_hilo_del_orquestador_o_sin_su_tramo_deja_null_o_la_medicion_anterior_y_lo_avisa():
+    with Temporal() as base:
+        guardar_rollout(base / "codex", rollout_codex())
+        sesiones = base / "codex" / "sessions"
+        roto, sin_lanzar, sin_triaje = hilo_de("roto"), hilo_de("sin-lanzar"), hilo_de("sin-triaje")
+        guardar_rollout(base / "codex", ["{roto"], hilo=roto)
+        guardar_rollout(base / "codex", orquestador_codex(hilos=()), hilo=sin_lanzar)
+        guardar_rollout(base / "codex", orquestador_codex(triajes=()), hilo=sin_triaje)
+
+        def rollout_de(hilo):
+            return next(sesiones.glob("*/*/*/rollout-*-%s.jsonl" % hilo))
+
+        casos =(("nada", "CODEX_THREAD_ID no es un thread_id de Codex ('nada')"),
+                 (hilo_de("ausente"), "no hay rollout-*-%s.jsonl de la sesion principal en %s" % (hilo_de("ausente"), sesiones)),
+                 (roto, "%s no es un rollout de Codex que se pueda leer" % rollout_de(roto)),
+                 (sin_lanzar, "no se encontro el lanzamiento de ninguna corrida en %s" % rollout_de(sin_lanzar)),
+                 (sin_triaje, "no hay un triaje.py antes del primer lanzamiento de las corridas en %s" % rollout_de(sin_triaje)))
+        for i, (hilo, aviso) in enumerate(casos):
+            rev = revision(base, carpeta="2026-11-1%d-completo" % i)
+            codigo, salida, error = cli_codex_con_hilo(base, rev, "c1=" + HILO_CODEX, hilo=hilo)
+            assert (codigo, error) == (0, "aviso costo: %s; orquestador queda en null\n" % aviso), (i, codigo, salida, error)
+            assert leer_json(rev / "corridas" / "costo.json")["orquestador"] is None, i
+        rev = revision(base, carpeta="2026-11-18-rapido")
+        guardar_rollout(base / "codex", orquestador_codex(), hilo=ORQUESTADOR_DE_CODEX, hora="11-20-00")
+        assert cli_codex_con_hilo(base, rev, "c1=" + HILO_CODEX)[::2] == (0, "")
+        codigo, salida, error = cli_codex(base, "--destino", rev / "corridas", "--corrida", "c1=" + HILO_CODEX, "--costo")
+        assert (codigo, error) == (0, SIN_HILO_CODEX % "se queda con la medicion anterior"), (codigo, salida, error)
+        assert leer_json(rev / "corridas" / "costo.json")["orquestador"] == ORQUESTADOR_CODEX
 
 
 def test_codex_un_hilo_que_no_es_de_un_revisor_falla_y_no_escribe_nada():
@@ -1574,6 +1796,27 @@ def test_codex_lo_que_no_es_un_comando_ni_un_mensaje_sale_como_no_auditado():
         assert salida == "ok   c1: %d car., 2 lecturas, revisor-capa-a/%s  (herramientas NO auditadas: FileChange x1, sin tipo x1)%s\n" % (
             len(REPORTE_CODEX), MODELO_CODEX, SIN_PROMPT_CODEX), repr(salida)
         assert leer_json(base / "d" / "c1.lecturas.json")["no_auditadas"] == {"FileChange": 1, "sin tipo": 1}
+
+
+def test_codex_un_comando_que_la_auditoria_no_interpreta_va_a_comandos_json_con_los_secretos_tapados():
+    with Temporal() as base:
+        items = items_codex()
+        curl = "curl -H 'Authorization: token %s' x"
+        items[3:3] = [comando_codex("git log -p", "commit abc"), comando_codex(curl % GITHUB, "AWS=" + AWS, 7)]
+        guardar_rollout(base / "codex", rollout_codex(items=items))
+        codigo, salida, error = cli_codex(base, "--destino", base / "d", "--corrida", "c1=" + HILO_CODEX)
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert salida == ("ok   c1: %d car., 2 lecturas, revisor-capa-a/%s  (herramientas NO auditadas: CommandExecution x2)  (comandos "
+                          "sin interpretar: 2 en c1.comandos.json)  (3 secreto(s) tapado(s) antes de guardar)%s\n" % (
+                              len(REPORTE_CODEX), MODELO_CODEX, SIN_PROMPT_CODEX)), repr(salida)
+        lecturas = leer_json(base / "d" / "c1.lecturas.json")
+        assert (lecturas["lecturas"], lecturas["no_auditadas"]) == (LECTURAS_CODEX, {"CommandExecution": 2}), lecturas
+        assert leer_json(base / "d" / "c1.comandos.json") == {
+            "agente": HILO_CODEX, "meta": {"agentType": "revisor-capa-a", "model": MODELO_CODEX}, "comandos": [
+                {"tool": "CommandExecution", "comando": POWERSHELL_CODEX + " -Command git log -p", "exit": 0, "error": None,
+                 "salida": "commit abc"},
+                {"tool": "CommandExecution", "comando": POWERSHELL_CODEX + " -Command " + curl % "<GITHUB_TOKEN>", "exit": 7,
+                 "error": "AWS=<AWS_ACCESS_KEY_ID>", "salida": "AWS=<AWS_ACCESS_KEY_ID>"}]}
 
 
 def test_codex_busca_el_hilo_en_el_codex_home_y_sesion_lo_reemplaza():

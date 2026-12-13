@@ -505,7 +505,8 @@ def test_lo_que_rescatar_guarda_llega_al_informe_de_auditar():
         assert codigo == 0 and json.loads(salida)["archivos"][0]["no_auditadas"] == {"Bash": 2}, (codigo, salida)
 
 
-COMANDO_DE_CODEX = {"tool": "CommandExecution", "input": {"command": ["powershell.exe", "-Command", "Get-Content -Raw secreto/x.md"],
+COMANDO_ILEGIBLE = {"tool": "CommandExecution", "input": {"command": ["powershell.exe", "-Command",
+                                                                      "Get-Content -Raw secreto/x.md | ForEach-Object { $_ }"],
                                                           "cwd": "file:///C:/inst"}, "exit": 0}
 RECORDATORIO = ["Recordatorio: EXPOSICION es «pudo ver», no «vio» -- se resuelve leyendo el reporte (¿cito algo",
                 "de esa ruta?). CONTAMINADO descarta la corrida de la medicion salvo prueba en contrario."]
@@ -513,9 +514,9 @@ RECORDATORIO = ["Recordatorio: EXPOSICION es «pudo ver», no «vio» -- se resu
 
 def test_cli_las_lecturas_que_no_sabe_auditar_no_cuentan_como_auditadas_y_salen_como_no_auditadas():
     with Temporal() as base:
-        de_codex = lecturas_json(base, "codex.lecturas.json", [COMANDO_DE_CODEX, dict(COMANDO_DE_CODEX, exit=1)], agente="hilo",
+        de_codex = lecturas_json(base, "codex.lecturas.json", [COMANDO_ILEGIBLE, dict(COMANDO_ILEGIBLE, exit=1)], agente="hilo",
                                  no_auditadas={})
-        mezcla = lecturas_json(base, "mezcla.lecturas.json", [lectura("Read", file_path=SECRETO + "\\x.md"), COMANDO_DE_CODEX],
+        mezcla = lecturas_json(base, "mezcla.lecturas.json", [lectura("Read", file_path=SECRETO + "\\x.md"), COMANDO_ILEGIBLE],
                                no_auditadas={"Bash": 1})
         codigo, salida, error = cli(de_codex, mezcla, "--prohibida", SECRETO, "--cwd", CWD, "--json")
         assert (codigo, error) == (1, ""), (codigo, salida, error)
@@ -527,7 +528,7 @@ def test_cli_las_lecturas_que_no_sabe_auditar_no_cuentan_como_auditadas_y_salen_
 
 def test_cli_un_archivo_sin_ninguna_lectura_auditada_y_con_no_auditadas_queda_sin_auditar_y_sale_con_1():
     with Temporal() as base:
-        de_codex = lecturas_json(base, "codex.lecturas.json", [COMANDO_DE_CODEX, dict(COMANDO_DE_CODEX, exit=1)], agente="hilo",
+        de_codex = lecturas_json(base, "codex.lecturas.json", [COMANDO_ILEGIBLE, dict(COMANDO_ILEGIBLE, exit=1)], agente="hilo",
                                  no_auditadas={})
         vacio = lecturas_json(base, "vacio.lecturas.json", [], agente="v", no_auditadas={})
         solo_bash = lecturas_json(base, "bash.lecturas.json", [], agente="b", no_auditadas={"Bash": 2})
@@ -621,6 +622,169 @@ def test_cli_las_lecturas_de_claude_code_se_clasifican_como_antes():
                 for h in json.loads(salida)["archivos"][0]["hallazgos"]] == [
             (0, "Read", "contaminado", None, SECRETO + "\\x.md"), (2, "Grep", "exposicion", "contenido", CWD),
             (3, "Glob", "exposicion", "nombres", SECRETO), (4, "Glob", "exposicion", "nombres", "(cwd %s)" % CWD)], salida
+
+
+SHELLS_DE_CODEX = {"powershell": ["C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-Command"], "bash": ["/bin/bash", "-lc"]}
+
+
+def comando(script, shell="powershell", cwd="file:///C:/inst"):
+    return {"tool": "CommandExecution", "input": {"command": SHELLS_DE_CODEX[shell] + [script], "cwd": cwd}, "exit": 0}
+
+
+def hallazgos_de_comandos(archivo):
+    return [(h["indice"], h["tool"], h["nivel"], h.get("revela"), h["alcance"]) for h in archivo["hallazgos"]]
+
+
+def test_cli_un_comando_de_codex_que_lee_una_ruta_prohibida_es_contaminado():
+    with Temporal() as base:
+        f = lecturas_json(base, "codex.lecturas.json", [
+            comando("Get-Content -Raw secreto/x.md"), comando("type C:\\inst\\secreto\\x.md"), comando("more secreto\\x.md"),
+            comando("cat -n secreto/x.md", "bash"), comando("sed -n '1,20p' secreto/x.md", "bash"),
+            comando("head -n 5 secreto/x.md", "bash"), comando("tail -20 /c/inst/secreto/x.md", "bash"),
+            comando("less secreto/x.md", "bash"), comando("Get-Content secreto/*.md"),
+            comando("Get-Content secreto/x.md | Select-Object -First 5"), comando("Get-Content -Raw docs/a.md; Get-Location")],
+            agente="hilo")
+        codigo, salida, error = cli(f, "--prohibida", SECRETO, "--cwd", CWD, "--json")
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        a = json.loads(salida)["archivos"][0]
+        assert (a["total"], a["estado"], a["no_auditadas"]) == (11, "contaminado", {}), a
+        assert hallazgos_de_comandos(a) == [
+            (0, "Get-Content", "contaminado", None, "secreto/x.md"), (1, "type", "contaminado", None, SECRETO + "\\x.md"),
+            (2, "more", "contaminado", None, "secreto\\x.md"), (3, "cat", "contaminado", None, "secreto/x.md"),
+            (4, "sed", "contaminado", None, "secreto/x.md"), (5, "head", "contaminado", None, "secreto/x.md"),
+            (6, "tail", "contaminado", None, "/c/inst/secreto/x.md"), (7, "less", "contaminado", None, "secreto/x.md"),
+            (8, "Get-Content", "contaminado", None, "secreto/*.md"), (9, "Get-Content", "contaminado", None, "secreto/x.md")], a
+        assert a["hallazgos"][0]["entrada"] == {"comando": "Get-Content -Raw secreto/x.md", "file_path": "secreto/x.md"}, a
+        codigo, salida, _ = cli(f, "--prohibida", SECRETO, "--cwd", CWD)
+        assert codigo == 1 and salida.splitlines()[2:5] == [
+            "[CONTAMINADO] %s  (agente hilo, 11 lecturas auditadas)" % f, "   #0 Get-Content CONTAMINADO secreto/x.md",
+            "        regla: %s" % SECRETO], salida
+
+
+def test_cli_un_comando_de_codex_que_busca_o_lista_sobre_una_ruta_prohibida_es_exposicion():
+    with Temporal() as base:
+        f = lecturas_json(base, "codex.lecturas.json", [
+            comando("rg -n total ."), comando("rg --files"), comando("Get-ChildItem -Recurse | Select-String -Pattern total"),
+            comando("Get-ChildItem -Force secreto"), comando("Select-String -Path secreto\\*.md -Pattern x"),
+            comando('git grep -n "total" -- secreto'), comando("ls -R /c/inst", "bash"), comando("find . -name '*.md'", "bash"),
+            comando("dir C:\\inst"), comando("grep -rn total", "bash"), comando("rg -n total src"),
+            comando("Get-ChildItem -Recurse src | Select-String total"), comando("rg total .", cwd="file:///C:/otra")],
+            agente="hilo")
+        codigo, salida, error = cli(f, "--prohibida", SECRETO, "--cwd", CWD, "--json")
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        a = json.loads(salida)["archivos"][0]
+        assert (a["total"], a["estado"], a["no_auditadas"]) == (13, "exposicion", {}), a
+        assert hallazgos_de_comandos(a) == [
+            (0, "rg", "exposicion", "contenido", "."), (1, "rg", "exposicion", "nombres", "(cwd C:/inst)"),
+            (2, "Select-String", "exposicion", "contenido", "(cwd C:/inst)"), (3, "Get-ChildItem", "exposicion", "nombres", "secreto"),
+            (4, "Select-String", "exposicion", "contenido", "secreto\\*.md"), (5, "git grep", "exposicion", "contenido", "secreto"),
+            (6, "ls", "exposicion", "nombres", "/c/inst"), (7, "find", "exposicion", "nombres", "."),
+            (8, "dir", "exposicion", "nombres", CWD), (9, "grep", "exposicion", "contenido", "(cwd C:/inst)")], a
+        assert a["hallazgos"][2]["entrada"] == {"comando": "Get-ChildItem -Recurse | Select-String -Pattern total"}, a
+
+
+def test_cli_git_show_y_git_cat_file_leen_la_ruta_desde_la_raiz_del_repo_del_cwd():
+    with Temporal() as base:
+        repo = base / "repo"
+        (repo / ".git").mkdir(parents=True)
+        (repo / "sub").mkdir()
+        sub, fuera = (repo / "sub").as_uri(), base.as_uri()
+        f = lecturas_json(base, "codex.lecturas.json", [
+            comando("git show HEAD:tickets/T1/revision/consolidado.md", cwd=sub),
+            comando("git cat-file -p main:tickets/T1/revision/consolidado.md", cwd=sub),
+            comando("git show HEAD~1:tickets/T1/revision/a.md :0:tickets/T1/revision/b.md", "bash", cwd=sub),
+            comando("git show HEAD:./x.md HEAD:src/a.md", cwd=sub),
+            comando("git show HEAD", cwd=sub), comando("git diff", cwd=sub), comando("git cat-file -p HEAD", cwd=sub),
+            comando("git show :/arreglo", cwd=sub), comando("git show HEAD:tickets/T1/revision/consolidado.md", cwd=fuera)],
+            agente="hilo")
+        codigo, salida, error = cli(f, "--prohibida", str(repo / "tickets" / "T1" / "revision"), "--cwd", str(repo), "--json")
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        a = json.loads(salida)["archivos"][0]
+        assert (a["total"], a["estado"], a["no_auditadas"]) == (4, "contaminado", {"CommandExecution": 5}), a
+        revision = repo.as_posix() + "/tickets/T1/revision/"
+        assert hallazgos_de_comandos(a) == [
+            (0, "git show", "contaminado", None, revision + "consolidado.md"),
+            (1, "git cat-file", "contaminado", None, revision + "consolidado.md"),
+            (2, "git show", "contaminado", None, revision + "a.md"), (2, "git show", "contaminado", None, revision + "b.md")], a
+
+
+def test_cli_los_prefijos_de_ruta_larga_o_de_proveedor_y_sort_exe_no_esconden_la_lectura():
+    with Temporal() as base:
+        f = lecturas_json(base, "codex.lecturas.json", [
+            comando("Get-Content \\\\?\\C:\\inst\\secreto\\x.md"), comando("Get-Content //?/C:/inst/secreto/*.md"),
+            comando("Get-Content -LiteralPath \\\\?\\UNC\\srv\\share\\secreto\\x.md"),
+            comando("Get-Content secreto/x.md", cwd="\\\\?\\C:\\inst"), comando("Get-Content FileSystem::C:\\inst\\secreto\\x.md"),
+            comando("Get-Content -Path Microsoft.PowerShell.Core\\FileSystem::C:\\inst\\secreto\\x.md"),
+            comando("Get-ChildItem filesystem::C:\\inst"), comando("sort.exe secreto\\x.md"),
+            comando("Get-Content docs/a.md | sort")], agente="hilo")
+        codigo, salida, error = cli(f, "--prohibida", SECRETO, "--prohibida", "\\\\srv\\share\\secreto", "--cwd", CWD, "--json")
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        a = json.loads(salida)["archivos"][0]
+        assert (a["total"], a["estado"], a["no_auditadas"]) == (9, "contaminado", {}), a
+        assert hallazgos_de_comandos(a) == [
+            (0, "Get-Content", "contaminado", None, SECRETO + "\\x.md"),
+            (1, "Get-Content", "contaminado", None, "C:/inst/secreto/*.md"),
+            (2, "Get-Content", "contaminado", None, "\\\\srv\\share\\secreto\\x.md"),
+            (3, "Get-Content", "contaminado", None, "secreto/x.md"), (4, "Get-Content", "contaminado", None, SECRETO + "\\x.md"),
+            (5, "Get-Content", "contaminado", None, SECRETO + "\\x.md"), (6, "Get-ChildItem", "exposicion", "nombres", CWD),
+            (7, "sort.exe", "contaminado", None, "secreto\\x.md")], a
+
+
+HILO = "0000aaaa-1111-7222-8333-444455556666"
+
+
+def rescatar_de_codex(base, comandos):
+    carpeta = base / "codex" / "sessions" / "2026" / "11" / "26"
+    carpeta.mkdir(parents=True)
+    meta = {"id": HILO, "source": {"subagent": {"thread_spawn": {"agent_role": "revisor-capa-a"}}}}
+    final = "Sin hallazgos.\n\nVEREDICTO: 0 CRITICAL, 0 WARNING, 0 SUGGESTION"
+    lineas = [{"type": "session_meta", "payload": meta}]
+    lineas += [{"type": "event_msg", "payload": {"type": "item_completed", "item": dict(c["input"], type="CommandExecution", exit_code=0)}}
+               for c in comandos]
+    lineas.append({"type": "event_msg", "payload": {"type": "task_complete", "last_agent_message": final}})
+    (carpeta / ("rollout-2026-11-26T10-00-00-%s.jsonl" % HILO)).write_bytes(
+        ("\n".join(json.dumps(l) for l in lineas) + "\n").encode("utf-8"))
+    r = subprocess.run([sys.executable, "-W", "error", str(RESCATAR), "--host", "codex", "--sesion", str(base / "codex"),
+                        "--destino", str(base / "c"), "--corrida", "c1=" + HILO], capture_output=True)
+    return r, base / "c"
+
+
+NO_SE_INTERPRETAN = [comando("$n = 0; Get-ChildItem -Recurse | ForEach-Object { $n++ }"), comando("python3 -c 'print(1)'", "bash"),
+                     comando("cd secreto && cat x.md", "bash"), comando("Get-Content secreto/x.md > copia.md"),
+                     comando("rg --pre cat total ."), comando("git log -p"), comando("git grep total HEAD"),
+                     {"tool": "CommandExecution", "input": {"command": "cat secreto/x.md", "cwd": "file:///C:/inst"}, "exit": 0}]
+
+
+def test_cli_un_comando_de_codex_que_no_sabe_interpretar_queda_no_auditado_y_solo_con_esos_la_corrida_sigue_sin_auditar():
+    with Temporal() as base:
+        ilegibles = lecturas_json(base, "ilegibles.lecturas.json", NO_SE_INTERPRETAN, agente="hilo")
+        codigo, salida, error = cli(ilegibles, "--prohibida", SECRETO, "--cwd", CWD, "--json")
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        a = json.loads(salida)["archivos"][0]
+        assert (a["total"], a["estado"], a["hallazgos"], a["no_auditadas"]) == (0, "sin_auditar", [], {"CommandExecution": 8}), a
+
+
+def test_una_corrida_de_codex_con_un_comando_sin_interpretar_sale_limpia_con_el_aviso_y_el_comando_en_comandos_json():
+    with Temporal() as base:
+        r, destino = rescatar_de_codex(base, [comando("Get-Content -Raw docs/a.md"), comando("git log -p")])
+        assert r.returncode == 0 and r.stdout.decode("utf-8").replace("\r\n", "\n").endswith(
+            "(herramientas NO auditadas: CommandExecution x1)  (comandos sin interpretar: 1 en c1.comandos.json)"
+            "  (sin .prompt.txt: en Codex el prompt viaja cifrado y lo guarda el orquestador antes de lanzar)\n"), r
+        comandos = json.loads((destino / "c1.comandos.json").read_text(encoding="utf-8"))["comandos"]
+        assert [c["comando"] for c in comandos] == [" ".join(SHELLS_DE_CODEX["powershell"] + ["git log -p"])], comandos
+        codigo, salida, error = cli(destino / "c1.lecturas.json", "--prohibida", SECRETO, "--cwd", CWD)
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert salida.splitlines()[2:4] == ["[LIMPIO] %s  (agente %s, 1 lecturas auditadas)" % (destino / "c1.lecturas.json", HILO),
+                                            "   aviso: herramientas NO auditadas: CommandExecution x1"], salida
+
+
+def test_lo_que_rescatar_guarda_de_un_revisor_de_codex_llega_auditado_al_informe():
+    with Temporal() as base:
+        r, destino = rescatar_de_codex(base, [comando("Get-Content -Raw secreto/x.md")])
+        assert r.returncode == 0, r
+        codigo, salida, _ = cli(destino / "c1.lecturas.json", "--prohibida", SECRETO, "--cwd", CWD, "--json")
+        a = json.loads(salida)["archivos"][0]
+        assert (codigo, a["estado"], a["total"], a["no_auditadas"]) == (1, "contaminado", 1, {}), (codigo, a)
 
 
 def main():

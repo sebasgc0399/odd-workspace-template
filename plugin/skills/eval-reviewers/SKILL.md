@@ -13,7 +13,7 @@ Mide a los revisores LLM de la instancia contra la revisión real de un líder, 
 
 1. **La ceguera tiene que ser física.** Pedir «no leas X» no alcanza: un `Grep` con exclusiones sobre la carpeta del ticket puede devolver la verdad de terreno. Mientras corren los revisores, la verdad de terreno (la carpeta `revision/` del ticket) tiene que estar fuera del alcance de sus herramientas. Hoy eso se hace a mano, porque el armado automático del fixture está en espera.
 2. **Los repos se leen de una copia en el commit base**, nunca del clon vivo, que puede estar en la rama con el código ya corregido. El clon vivo va entre las rutas prohibidas.
-3. **Auditar siempre** con `auditar_lecturas.py`, que mira la huella real de `Read`, `Grep` y `Glob`. El autorreporte del revisor no cuenta.
+3. **Auditar siempre** con `auditar_lecturas.py`, que mira la huella real de `Read`, `Grep` y `Glob` (en Codex, de los comandos del shell que sabe interpretar). El autorreporte del revisor no cuenta.
 4. **Corridas por fase, nunca todas juntas.** Antes de lanzar, dar el pronóstico (`N corridas × el costo de una corrida`) y esperar el sí del usuario.
 5. **Mismo número de corridas y misma agregación en los dos brazos** de una comparación. Una corrida suelta es anécdota.
 6. **No ajustar prompts mirando el caso sombra.** Si la aceptación no se cumple, se reporta tal cual.
@@ -36,7 +36,7 @@ Mide a los revisores LLM de la instancia contra la revisión real de un líder, 
    ```
 
    - Un revisor cortado no deja reporte: sale como `FAIL` (exit 1) y se informa; no se reintenta en silencio.
-   - Un `Bash` o un `PowerShell` aparece entre las herramientas no auditadas, y sus comandos quedan en `<nombre>.comandos.json`.
+   - Un `Bash` o un `PowerShell` aparece entre las herramientas no auditadas, y sus comandos quedan en `<nombre>.comandos.json`. En Codex, lo mismo pasa con cada comando que la auditoría no sabe interpretar (`CommandExecution`).
 5. **Devolver la verdad de terreno a su lugar**, aunque falte puntuar, y mover las corridas a `revision/<fixture>/corridas/` del ticket.
 6. **Auditar las lecturas** de cada corrida:
 
@@ -44,9 +44,9 @@ Mide a los revisores LLM de la instancia contra la revisión real de un líder, 
    python3 "<S>/auditar_lecturas.py" <corridas>/*.lecturas.json --manifest <manifest.json> --scratch <scratch> [--ceguera-fisica]
    ```
 
-   - **CONTAMINADO** (un `Read` bajo una ruta prohibida): la corrida no cuenta, salvo que se demuestre que ese archivo no traía la verdad de terreno. Se puntúa `contaminado`.
-   - **EXPOSICIÓN** (un `Grep` o un `Glob` cuyo alcance toca una ruta prohibida): significa «pudo ver», no «vio». Se resuelve leyendo el reporte. Un `Glob` solo revela nombres.
-   - **SIN AUDITAR** (ninguna lectura auditada y alguna herramienta «NO auditada»): no se miró nada, así que la ceguera no está probada y la corrida no cuenta como limpia; sale con 1. Pasa en Codex, donde las lecturas son comandos del shell (`CommandExecution`) que la auditoría no sabe mirar. Al puntuarla, se dice que su ceguera no se auditó.
+   - **CONTAMINADO** (un `Read` bajo una ruta prohibida, o en Codex un comando que lee ahí, como `Get-Content`, `cat` o `git show <rev>:<ruta>`): la corrida no cuenta, salvo que se demuestre que ese archivo no traía la verdad de terreno. Se puntúa `contaminado`.
+   - **EXPOSICIÓN** (un `Grep` o un `Glob` cuyo alcance toca una ruta prohibida, o en Codex un comando que busca o lista ahí, como `rg` o `Get-ChildItem`): significa «pudo ver», no «vio». Se resuelve leyendo el reporte. Un `Glob` solo revela nombres.
+   - **SIN AUDITAR** (ninguna lectura auditada y alguna herramienta «NO auditada»): no se miró nada, así que la ceguera no está probada y la corrida no cuenta como limpia; sale con 1. Pasa en Codex cuando ninguno de sus comandos del shell (`CommandExecution`) se pudo interpretar: con variables, bloques, subexpresiones, una redirección a un archivo, `cd`, otro programa o una opción que no conoce, el comando queda «NO auditado». Al puntuarla, se dice que su ceguera no se auditó.
    - **`--ceguera-fisica`** baja a info solo lo que estaba fuera del disco (las rutas que pasan por una carpeta `revision`). Úsalo solo si la verdad de terreno estuvo de verdad fuera del disco.
 7. **Puntuar.** Un veredicto por celda (corrida × observación), con la cita del reporte, en `puntajes.json`. La escala es fija:
 
@@ -108,5 +108,5 @@ Mide a los revisores LLM de la instancia contra la revisión real de un líder, 
 | Script | Para qué | Salidas |
 |---|---|---|
 | `rescatar.py` | reporte, prompt, lecturas y comandos desde el `.jsonl` del subagente | 0 ok · 1 corrida sin reporte · 2 error |
-| `auditar_lecturas.py` | cruza `Read`, `Grep` y `Glob` con las rutas prohibidas | 0 limpio · 1 exposición, contaminado o sin auditar · 2 error |
+| `auditar_lecturas.py` | cruza `Read`, `Grep` y `Glob` (y en Codex, los comandos que leen, buscan o listan) con las rutas prohibidas | 0 limpio · 1 exposición, contaminado o sin auditar · 2 error |
 | `puntuar.py` | puntaje, brazos, tabla pareada y ratificación | 0 ok · 1 filas pendientes · 2 error |

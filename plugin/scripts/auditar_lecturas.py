@@ -11,6 +11,7 @@ from pathlib import Path
 
 import config_loader
 from odd_ws import capas as convencion
+from odd_ws.comandos_de_codex import COMODINES, LECTURA_DE_CODEX, alcances_de_codex, carpeta_de_codex, sin_prefijos
 from odd_ws.comun import raiz_de_instancia
 from odd_ws.hosts import pi
 from odd_ws.transcripcion import HANDBACK, LECTURA, bloques, leer
@@ -157,9 +158,44 @@ def clasificar(indice, tool, entrada, reglas, cwd, ceguera_fisica):
     return base
 
 
+def clasificar_comando(indice, entrada, reglas, cwd, ceguera_fisica):
+    leidos = alcances_de_codex(entrada, cwd)
+    if leidos is None:
+        return []
+    texto, alcances = leidos
+    carpeta = carpeta_de_codex(entrada.get("cwd")) or cwd
+    hallazgos = []
+    for nombre, tipo, ruta in alcances:
+        ruta = sin_prefijos(ruta) if ruta is not None else None
+        literal = _prefijo_literal(ruta) if ruta is not None else ""
+        con_comodin = ruta is not None and any(c in ruta for c in COMODINES)
+        donde = {"path": literal} if literal else {}
+        if tipo == "lee" and not con_comodin:
+            h = clasificar(indice, "Read", {"file_path": ruta}, reglas, carpeta, ceguera_fisica)
+        elif tipo in ("lee", "lee_todo"):
+            h = (clasificar(indice, "Read", {"file_path": literal or carpeta}, reglas, carpeta, ceguera_fisica)
+                 or clasificar(indice, "Grep", donde, reglas, carpeta, ceguera_fisica))
+        else:
+            h = clasificar(indice, "Grep" if tipo == "busca" else "Glob", dict(donde, pattern="**") if tipo == "lista" else donde,
+                           reglas, carpeta, ceguera_fisica)
+        if h is None:
+            continue
+        entrada_h = {"comando": texto}
+        if ruta is not None:
+            entrada_h["file_path" if tipo.startswith("lee") else "path"] = ruta
+        h.update({"tool": nombre, "entrada": entrada_h, "alcance": ruta if ruta is not None else "(cwd %s)" % carpeta})
+        if h["nivel"] == "contaminado":
+            h["motivo"] = "el comando lee un archivo bajo una ruta prohibida"
+        hallazgos.append(h)
+    return hallazgos
+
+
 def auditar(lecturas, reglas, cwd, ceguera_fisica=False):
     hallazgos = []
     for i, lec in enumerate(lecturas):
+        if lec.get("tool") == LECTURA_DE_CODEX:
+            hallazgos += clasificar_comando(i, lec.get("input") or {}, reglas, cwd, ceguera_fisica)
+            continue
         h = clasificar(i, lec.get("tool"), lec.get("input") or {}, reglas, cwd, ceguera_fisica)
         if h:
             hallazgos.append(h)
@@ -173,7 +209,7 @@ def auditar(lecturas, reglas, cwd, ceguera_fisica=False):
     return {"total": len(lecturas), "estado": estado, "hallazgos": hallazgos}
 
 
-def leer_lecturas(ruta):
+def leer_lecturas(ruta, cwd=None):
     ruta = Path(ruta)
     if ruta.suffix.lower() == ".jsonl":
         leidos = leer(ruta)
@@ -200,7 +236,8 @@ def leer_lecturas(ruta):
     lecturas, no_auditadas = [], dict(previas) if isinstance(previas, dict) else {}
     for lectura in datos["lecturas"]:
         herramienta = lectura.get("tool") if isinstance(lectura, dict) else None
-        if herramienta in EQUIVALENTES:
+        if herramienta in EQUIVALENTES or (herramienta == LECTURA_DE_CODEX
+                                            and alcances_de_codex(lectura.get("input"), cwd) is not None):
             lecturas.append(lectura)
         else:
             no_auditadas[str(herramienta)] = no_auditadas.get(str(herramienta), 0) + 1
@@ -268,8 +305,9 @@ def _imprimir(informe, ver):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Audita las lecturas (Read/Grep/Glob de Claude Code, read/grep/find de Pi) de corridas a ciegas contra las "
-                    "rutas prohibidas.")
+        description="Audita las lecturas (Read/Grep/Glob de Claude Code, read/grep/find de Pi y, de Codex, los comandos del shell "
+                    "que sabe interpretar: los que leen, buscan o listan archivos) de corridas a ciegas contra las rutas "
+                    "prohibidas; un comando que no sabe interpretar queda como NO auditado.")
     parser.add_argument("archivos", nargs="+", help="*.lecturas.json o agent-<id>.jsonl")
     parser.add_argument("--manifest", help="manifest.json del caso (prohibidas / permitidas)")
     parser.add_argument("--scratch", help="carpeta scratch de la corrida: sustituye {scratch} en permitidas")
@@ -310,7 +348,7 @@ def main(argv=None):
     archivos = []
     for fuente in args.archivos:
         try:
-            datos = leer_lecturas(fuente)
+            datos = leer_lecturas(fuente, cwd)
         except (OSError, ValueError) as exc:
             print("auditar_lecturas: no pude leer %s (%s)" % (fuente, exc))
             return 2
