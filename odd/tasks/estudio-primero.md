@@ -21,11 +21,11 @@ Entrega: primero los estudios, de solo lectura, y las decisiones del autor que s
 | T4 | todas | las decisiones del autor que salgan de los estudios, de a una; después, las tareas de construcción | hecha (L5 a L7 y L10) | |
 | T5 | S1 | la búsqueda desde el repo: `config_loader` y `comun.raiz_de_instancia`, el registro `~/.odd-ws/instancias.json` con doble vía y los hooks de punta a punta en los tres hosts (T-a y T-b del L4). Riesgo: ítems 2 y 3, con verificador independiente. Delegada al writer A, en su propio worktree y en paralelo con T7 (Writer trigger a) | hecha y verificada (L11, L15) | `72f13d9` |
 | T6 | S1 | el bootstrap registra y deja el paso exacto por host, con el scope local en Claude Code; el doctor avisa con el comando; la documentación (T-c a T-e del L4), más los avisos A1 y A2 del verificador de T5 (L15). Riesgo: ítems 2 y 3. Delegada al writer D, en su propio worktree y en paralelo con T8 y T13 (Writer trigger a) | en curso | |
-| T7 | S2 | los bloqueos de `guard_comandos` anotados en `.claude/medicion/bloqueos.jsonl` y la línea «proponer graduar» al final del turno en `revisar_turno` y `CLAUDE.controles.md` (U1 y U2 del L3). Riesgo: ítem 2. Delegada al writer B, en su propio worktree y en paralelo con T5 | hecha (L13); falta el verificador | `d6684e3` |
-| T8 | S5 | los guards propios: el destino `guard` en la matriz y `.claude/reglas/guards.json`, que `guard_comandos` lee para lo que entra a un repo (U3 del L3). Riesgo: ítems 2 y 3. Delegada al writer E, en su propio worktree desde `d6684e3` (después de T7, que toca el mismo archivo) y en paralelo con T6 y T13 | hecha (L16); falta el verificador | |
+| T7 | S2 | los bloqueos de `guard_comandos` anotados en `.claude/medicion/bloqueos.jsonl` y la línea «proponer graduar» al final del turno en `revisar_turno` y `CLAUDE.controles.md` (U1 y U2 del L3). Riesgo: ítem 2. Delegada al writer B, en su propio worktree y en paralelo con T5 | hecha y verificada (L13, L16, L17) | `d6684e3` y la corrección de L17 |
+| T8 | S5 | los guards propios: el destino `guard` en la matriz y `.claude/reglas/guards.json`, que `guard_comandos` lee para lo que entra a un repo (U3 del L3). Riesgo: ítems 2 y 3. Delegada al writer E, en su propio worktree desde `d6684e3` (después de T7, que toca el mismo archivo) y en paralelo con T6 y T13 | hecha (L16); falta el verificador | `0fe0978` |
 | T9 | S4 | la guía del CI en `Doc/` y la idea de O2 y O3 (U4 del L3). Delegada al writer F, en paralelo con T8, porque cada comando de la guía se prueba en un repo descartable | hecha (L15) | `43e5d36` |
 | T10 | S3 | después de un `Read` no se bloquea: se quita el `onFailure` del `Read` en Claude Code y Pi deja de marcar `isError` en `read` (U1 del L8). Riesgo: ninguno, porque el cambio de contrato es justo lo que pide S3. Inline, porque son unas 60 líneas | hecha (L9) | `21d1926` |
-| T12 | S3 | un solo despachador para los grupos de PreToolUse con dos o más chequeos, en los tres hosts (U2 del L8). Riesgo: ítems 2, 3 y 4, con verificador independiente. Delegada al writer C, en su propio worktree y en paralelo con T5 y T7 | hecha (L14); falta el verificador | `abe1e9c` |
+| T12 | S3 | un solo despachador para los grupos de PreToolUse con dos o más chequeos, en los tres hosts (U2 del L8). Riesgo: ítems 2, 3 y 4, con verificador independiente. Delegada al writer C, en su propio worktree y en paralelo con T5 y T7 | hecha y verificada (L14, L16) | `abe1e9c` |
 | T13 | S3 | el bytecode y la importación perezosa (U3 del L8), decidida en L10. Va después de integrar T5, T7 y T12, porque toca sus mismos módulos. Delegada al writer G, desde `abe1e9c` y en paralelo con T6 y T8; suma la búsqueda de la instancia una sola vez por proceso (A3 del verificador de T5) | en curso | |
 | T11 | todas | la versión `0.47.0`, el Auditor y la publicación | pendiente | |
 
@@ -125,3 +125,11 @@ Entrega: primero los estudios, de solo lectura, y las decisiones del autor que s
     - A1: dos sesiones en paralelo comparten los commits del turno, porque git no sabe de sesiones.
     - A3: un turno sin Stop pasa su inicio al siguiente, igual que la foto de antes.
   - **Los que siguen L8:** A2, A6 y A7.
+- **L17** (2026-12-13) T8 queda en `0fe0978` (85/85). La corrección de T7 es inline, y hago el lote yo.
+  - **Qué cambia.**
+    - `_anotar_el_bloqueo` ya no guarda el comando.
+    - El registro rota a `bloqueos.1.jsonl` en el tope de los disparos (`BLOQUEOS_ANTERIORES` en `odd_ws/capas.py`). `_bloqueos_repetidos` ya lee desde 0 si el archivo quedó más corto que su marca.
+    - La línea de un bloqueo repetido propone dejarlo como memoria del proyecto, y que `cerrar memorias` la gradúe.
+    - `Doc/hooks.md` lo explica, junto con los límites A1 y A3.
+  - **Las sondas del verificador quedan como pruebas.** Ninguno de los cuatro secretos de B1 llega al registro. Un comando bloqueado solo toca la medición. La clave es la misma en otras formas del comando. El registro rota.
+  - **Evidencia.** Con la base `43e5d36`, la prueba de los secretos, la de la rotación y la del registro sin el comando dan RED; las otras dos ya pasaban, porque fijan conducta que existía. Con el cambio, las cinco dan GREEN, y también `revisar_turno` (2 min 42 s) y `capas`. La recheck se limita a B1.

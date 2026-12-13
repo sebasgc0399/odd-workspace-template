@@ -1673,14 +1673,18 @@ def _clave_del_motivo(motivo):
 
 def _anotar_el_bloqueo(clave, evento, raiz, host, crudo):
     try:
-        from odd_ws import disparos, secretos
-        tapado, _, error = secretos.intentar_tapar(evento.comando)
-        linea = {"momento": time.strftime("%Y-%m-%dT%H:%M:%S"), "clave": clave, "host": host,
-                 "comando": None if error is not None else _recortado(tapado)}
+        from odd_ws import disparos
+        linea = {"momento": time.strftime("%Y-%m-%dT%H:%M:%S"), "clave": clave, "host": host}
         if id_valido(evento.sesion):
             linea["sesion"] = evento.sesion
         disparos._carpeta(raiz)
-        fallas._anexar(os.path.join(raiz, *convencion.BLOQUEOS.split("/")), linea)
+        ruta = os.path.join(raiz, *convencion.BLOQUEOS.split("/"))
+        try:
+            if os.path.getsize(ruta) >= disparos.TOPE_BYTES:
+                os.replace(ruta, os.path.join(raiz, *convencion.BLOQUEOS_ANTERIORES.split("/")))
+        except OSError:
+            pass
+        fallas._anexar(ruta, linea)
     except (Exception, SystemExit) as falla:
         fallas.anotar("guard_comandos", crudo, falla, raiz)
 

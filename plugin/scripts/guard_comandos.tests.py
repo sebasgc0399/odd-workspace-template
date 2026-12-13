@@ -1459,7 +1459,7 @@ def bloqueos_anotados(inst):
     return [json.loads(linea) for linea in ruta.read_bytes().splitlines()] if ruta.exists() else None
 
 
-def test_cada_bloqueo_queda_anotado_con_su_clave_estable_el_host_y_el_comando_tapado():
+def test_cada_bloqueo_queda_anotado_con_su_clave_estable_el_host_y_la_sesion_sin_el_comando():
     token = "ghp_" + "a1B2" * 9
     largo = "git reset --hard HEAD~1 && echo " + "x" * 400
     with carpeta() as base:
@@ -1489,14 +1489,82 @@ def test_cada_bloqueo_queda_anotado_con_su_clave_estable_el_host_y_el_comando_ta
         lineas = bloqueos_anotados(inst)
         assert [(linea["clave"], linea["host"]) for linea in lineas] == [(clave, host) for *_, host, clave in casos], lineas
         for linea, (comando, *_) in zip(lineas, casos):
-            assert set(linea) == {"momento", "clave", "host", "comando", "sesion"}, linea
+            assert set(linea) == {"momento", "clave", "host", "sesion"}, linea
             assert MOMENTO_DE_LA_MEDICION.fullmatch(linea["momento"]) and linea["sesion"] == "s1", linea
-        tapado = "git push --force https://x:<GITHUB_TOKEN>@github.com/o/r main"
-        assert [linea["comando"] for linea in lineas[:2]] == [tapado, tapado], lineas[:2]
-        assert [linea["comando"] for linea in lineas[2:-1]] == [comando for comando, *_ in casos[2:-1]], lineas
-        assert lineas[-1]["comando"] == largo[:300] + "…", "el comando se corta como su cita: %r" % lineas[-1]["comando"]
         assert token.encode("ascii") not in (medicion(inst) / "bloqueos.jsonl").read_bytes(), "el secreto no llega al disco"
         assert (medicion(inst) / ".gitignore").read_bytes() == b"*\n", "la medición queda fuera de git, como los disparos"
+
+
+def test_ningun_secreto_de_un_comando_bloqueado_llega_al_registro():
+    clave = "Sup3r" + "S3cr3t" + "Passw0rd"
+    gitlab = "glpat-" + "AbCd" * 5
+    portador = "eyJhbGciOi" + "JIUzI1NiJ9" + ".e30.firma"
+    aws = "wJalrXUtnFEMI" + "K7MDENGbPxRfiCY" + "EJEMPLO"
+    casos = [("git push --force https://usuario:%s@github.com/o/r.git main" % clave, "push-forzado"),
+             ("git push --force https://oauth2:%s@gitlab.com/o/r.git main" % gitlab, "push-forzado"),
+             ('curl -H "Authorization: Bearer %s" https://api.example.com && git reset --hard' % portador, "reset-hard"),
+             ("AWS_SECRET_ACCESS_KEY=%s git clean -fd" % aws, "clean-f"),
+             ("PGPASSWORD=%s git reset --hard" % clave, "reset-hard")]
+    with carpeta() as base:
+        inst, _ = instancia_con_capa(base)
+        entorno = entorno_de(inst)
+        for comando, _ in casos:
+            codigo, texto, error = correr(evento(comando, cwd=str(inst), session_id="s1"), entorno=entorno)
+            assert (codigo, texto) == (2, "") and error.decode("utf-8").startswith("guard-comandos bloqueó el comando: "), (comando, error)
+        assert [linea["clave"] for linea in bloqueos_anotados(inst)] == [c for _, c in casos], bloqueos_anotados(inst)
+        crudo = (medicion(inst) / "bloqueos.jsonl").read_bytes()
+        for secreto in (clave, gitlab, portador, aws):
+            assert secreto.encode("ascii") not in crudo, (secreto, crudo)
+
+
+def _foto_de(raiz):
+    foto = {}
+    for carpeta_actual, carpetas, archivos in os.walk(raiz):
+        carpetas[:] = [c for c in carpetas if c != ".git"]
+        for nombre in archivos:
+            ruta = Path(carpeta_actual) / nombre
+            foto[ruta.relative_to(raiz).as_posix()] = ruta.read_bytes()
+    return foto
+
+
+def test_un_comando_bloqueado_solo_toca_la_medicion_de_la_instancia():
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        entorno = entorno_de(inst)
+        antes_inst, antes_repo = _foto_de(inst), _foto_de(repo)
+        codigo, _, _ = correr(evento("git reset --hard HEAD~1", cwd=str(inst), session_id="s1"), entorno=entorno)
+        assert codigo == 2
+        despues = _foto_de(inst)
+        cambiados = {ruta for ruta in set(antes_inst) | set(despues) if antes_inst.get(ruta) != despues.get(ruta)}
+        assert cambiados == {".claude/medicion/.gitignore", ".claude/medicion/bloqueos.jsonl"}, cambiados
+        assert _foto_de(repo) == antes_repo
+
+
+def test_la_clave_es_la_misma_en_otras_formas_del_comando():
+    casos = [("bash -c 'git reset --hard'", "Bash", "reset-hard"),
+             ("git reset --hard", "PowerShell", "reset-hard"),
+             ("git -c alias.x='reset --hard' x", "Bash", "reset-hard"),
+             (_r('sh -c "rm -rf C:/fuera/x"'), "Bash", "rm-rf")]
+    with carpeta() as base:
+        inst, _ = instancia_con_capa(base)
+        entorno = entorno_de(inst)
+        for comando, herramienta, _ in casos:
+            codigo, _, error = correr(evento(comando, cwd=str(inst), herramienta=herramienta, session_id="s1"), entorno=entorno)
+            assert codigo == 2, (comando, error)
+        assert [linea["clave"] for linea in bloqueos_anotados(inst)] == [c for *_, c in casos], bloqueos_anotados(inst)
+
+
+def test_el_registro_de_bloqueos_rota_al_tope_como_el_de_los_disparos():
+    from odd_ws import disparos
+    with carpeta() as base:
+        inst, _ = instancia_con_capa(base)
+        entorno = entorno_de(inst)
+        medicion(inst).mkdir(parents=True)
+        viejo = b"x" * disparos.TOPE_BYTES
+        (medicion(inst) / "bloqueos.jsonl").write_bytes(viejo)
+        assert correr(evento("git reset --hard", cwd=str(inst), session_id="s1"), entorno=entorno)[0] == 2
+        assert (medicion(inst) / "bloqueos.1.jsonl").read_bytes() == viejo
+        assert [linea["clave"] for linea in bloqueos_anotados(inst)] == ["reset-hard"]
 
 
 def test_cada_bloqueo_de_los_casos_del_origen_sale_con_la_clave_de_su_regla():
