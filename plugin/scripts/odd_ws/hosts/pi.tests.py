@@ -1027,6 +1027,17 @@ def test_sin_el_cli_de_pi_lo_de_la_maquina_no_aplica_y_no_se_corre_nada():
         assert (m().PYTHON, m().PYTHON_EN_WINDOWS) == ("python3", "python")
 
 
+def test_las_skills_que_cambian_python3_por_python_en_windows_nombran_a_pi_como_a_codex():
+    assert m().PYTHON_EN_WINDOWS == "python" and importlib.import_module("odd_ws.hosts.codex").PYTHON_EN_WINDOWS == "python"
+    con_la_linea = []
+    for skill in sorted((PLUGIN / "skills").glob("*/SKILL.md")):
+        texto = skill.read_text(encoding="utf-8")
+        for linea in re.findall(r"En Windows con [^,]+, los comandos van con `python`", texto):
+            con_la_linea.append(skill.parent.name)
+            assert linea == "En Windows con Codex o Pi, los comandos van con `python`", (skill.parent.name, linea)
+    assert len(con_la_linea) == 10, con_la_linea
+
+
 def test_la_version_corre_pi_y_sin_pi_en_el_path_pregunta_a_gentle_shell():
     nucleo = nucleo_del_doctor()
     with temporal() as base:

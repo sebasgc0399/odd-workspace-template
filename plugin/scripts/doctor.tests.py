@@ -28,6 +28,8 @@ DESTINOS_QUE_SE_SALTAN = ("C:\\Program Files\\WindowsApps\\PythonSoftwareFoundat
                           "C:\\Program Files\\WindowsApps\\Otro.Paquete_1.0_x64__x\\python3.exe", None)
 SIN_PYTHON = "Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut.\n"
 STATUS_DE_UN_REPO = ("gentle-ai", "review", "mode", "status", "--cwd")
+for _variable in ("CODEX_THREAD_ID", "PI_SESSION_ID"):
+    os.environ.pop(_variable, None)
 
 
 def estado_del_rdd(efectivo, fuente, global_="", clon=""):
@@ -498,6 +500,37 @@ def test_el_item_de_la_copia_de_prueba_no_sale_fuera_de_una_instancia_ni_sin_cla
         assert "plugin-prueba" not in por_id(con_hooks_del_plugin(ctx))
         con_hosts(raiz, ["claude-code"])
         poner_instalada(ctx, "project", e.base / "otra-instancia")
+        assert "plugin-prueba" not in por_id(ctx)
+
+
+def test_desde_una_copia_de_prueba_con_odd_ws_habilitado_en_codex_dice_que_codex_corre_el_de_su_cache():
+    with Escenario() as e:
+        raiz, ctx = instancia_codex_sana(e)
+        de_codex = (f"en Codex, odd-ws está habilitado en {os.path.join('~', '.codex', 'config.toml')} con 0.3.0 en su caché: Codex "
+                    "corre la de su caché, no esta copia")
+        r = por_id(ctx)["plugin-prueba"]
+        assert (r.estado, r.arreglo, r.comando, r.ayuda) == ("OK", None, None, ""), r
+        assert r.detalle == f"el doctor corre desde una copia de prueba en {ctx.plugin}, y {de_codex}", r
+        ids = [r.id for r in d().diagnosticar(ctx)]
+        assert ids[ids.index("plugin-root") + 1] == "plugin-prueba", ids
+        con_hosts(raiz, ["claude-code", "codex"])
+        poner_instalada(ctx)
+        poner(ctx.home, ".claude/settings.json", json.dumps({"enabledPlugins": {CLAVE_PLUGIN: True}}))
+        de_claude = (f"la instalada 0.41.0 está habilitada en {os.path.join('~', '.claude', 'settings.json')}: si esta sesión cargó la "
+                     "copia con --plugin-dir, la instalada no carga en ella, porque Claude Code deja una sola copia por nombre; si no, sus "
+                     "hooks son los de la instalada")
+        r = por_id(ctx)["plugin-prueba"]
+        assert r.detalle == f"el doctor corre desde una copia de prueba en {ctx.plugin}, y {de_claude}; y {de_codex}", r
+        poner_config_de_codex(ctx, plugin="false", proyecto=(raiz, "trusted"))
+        r = por_id(ctx)["plugin-prueba"]
+        assert r.detalle == f"el doctor corre desde una copia de prueba en {ctx.plugin}, y {de_claude}", r
+        con_hosts(raiz, ["codex"])
+        assert "plugin-prueba" not in por_id(ctx), "deshabilitado en Codex no carga"
+
+
+def test_en_pi_la_copia_de_prueba_la_cuenta_pi_plugin_y_no_sale_plugin_prueba():
+    with Escenario() as e:
+        _, ctx = instancia_pi_sana(e)
         assert "plugin-prueba" not in por_id(ctx)
 
 
@@ -3006,16 +3039,60 @@ def test_hooks_de_repos_avisa_los_repos_de_la_config_con_hooks_propios_y_no_tien
         assert codigo == 2 and "no tiene arreglo automático" in salida, salida
 
 
-def test_hooks_de_repos_no_aplica_si_la_instancia_no_declara_claude_code():
+def test_hooks_de_repos_en_codex_y_en_pi_avisa_los_hooks_que_cada_cli_corre_desde_el_repo():
     with Escenario() as e:
-        raiz = instancia_con_repo_versionado(e, {"a.sql": "x"})
-        ruta = raiz / "workspace.config.json"
-        config = json.loads(ruta.read_text(encoding="utf-8"))
-        config["hosts"] = ["codex"]
-        ruta.write_text(json.dumps(config), encoding="utf-8")
+        raiz = con_hosts(instancia_con_repo_versionado(e, {"a.sql": "x"}), ["codex"])
+        repo = e.base / "db"
+        ctx = Falso(e.base, cwd=raiz, git_real=True)
+        poner_hooks_en(repo)
+        poner(repo, ".codex/config.toml", 'model = "x"\n')
+        r = por_id(ctx)["hooks-de-repos"]
+        assert (r.estado, r.detalle, r.arreglo) == ("OK", "ningún repo trae hooks en .codex/hooks.json ni en .codex/config.toml", None), r
+        poner(repo, ".codex/hooks.json", json.dumps({"hooks": {"PostToolUse": [{"hooks": [{"type": "command", "command": "x"}]}]}}))
+        poner(repo, ".codex/config.toml", '[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ntype = "command"\ncommand = "x"\n')
+        r = por_id(ctx)["hooks-de-repos"]
+        assert (r.estado, r.arreglo, r.comando) == ("AVISO", None, None), r
+        assert r.detalle == "repos con hooks propios: db (.codex/hooks.json, .codex/config.toml)", r
+        assert r.ayuda == d().config_loader.AYUDA_HOOKS_DE_REPOS + " En Codex, además, corren solo con el repo en confianza.", r
+        con_hosts(raiz, ["pi"])
+        r = por_id(ctx)["hooks-de-repos"]
+        assert (r.estado, r.detalle) == ("OK", "ningún repo trae hooks en .pi/extensions ni en .pi/settings.json"), r
+        poner(repo, ".pi/settings.json", json.dumps({"extensions": ["./guard.ts"]}))
+        r = por_id(ctx)["hooks-de-repos"]
+        assert (r.estado, r.detalle) == ("AVISO", "repos con hooks propios: db (.pi/settings.json)"), r
+        assert r.ayuda == d().config_loader.AYUDA_HOOKS_DE_REPOS + " En Pi, además, corren solo con el repo en confianza.", r
+        poner(repo, ".pi/extensions/guard.ts", "export default function () {}\n")
+        r = por_id(ctx)["hooks-de-repos"]
+        assert (r.estado, r.detalle) == ("AVISO", "repos con hooks propios: db (.pi/extensions, .pi/settings.json)"), r
+        con_hosts(raiz, ["claude-code", "codex", "pi"])
+        r = por_id(ctx)["hooks-de-repos"]
+        assert r.detalle == ("repos con hooks propios: db (.claude/settings.json, .codex/hooks.json, .codex/config.toml, .pi/extensions, "
+                             ".pi/settings.json)"), r
+        assert r.ayuda == d().config_loader.AYUDA_HOOKS_DE_REPOS + " En Codex y Pi, además, corren solo con el repo en confianza.", r
+        codigo, salida = correr(["--arreglar", "hooks-de-repos"], ctx)
+        assert codigo == 2 and "no tiene arreglo automático" in salida, salida
+
+
+def test_hooks_de_repos_con_hosts_invalido_no_aplica_y_lo_dice_el_item_hosts():
+    with Escenario() as e:
+        raiz = con_hosts(instancia_con_repo_versionado(e, {"a.sql": "x"}), ["gemini"])
         poner_hooks_en(e.base / "db")
-        r = por_id(Falso(e.base, cwd=raiz, git_real=True))["hooks-de-repos"]
-        assert r.estado == "NO APLICA" and "Claude Code" in r.detalle and r.arreglo is None, r
+        ctx = con_hooks_del_plugin(Falso(e.base, cwd=raiz, git_real=True))
+        r = por_id(ctx)["hooks-de-repos"]
+        assert (r.estado, r.detalle, r.arreglo) == ("NO APLICA", "no se sabe qué CLI corre la instancia: lo dice el ítem hosts", None), r
+
+def test_hooks_de_repos_con_solo_claude_code_sigue_mirando_solo_sus_settings():
+    with Escenario() as e:
+        raiz = con_hosts(instancia_con_repo_versionado(e, {"a.sql": "x"}), ["claude-code"])
+        poner(e.base / "db", ".codex/hooks.json", json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "x"}]}]}}))
+        poner(e.base / "db", ".pi/extensions/guard.ts", "export default function () {}\n")
+        ctx = Falso(e.base, cwd=raiz, git_real=True)
+        r = por_id(ctx)["hooks-de-repos"]
+        assert (r.estado, r.detalle) == ("OK", "ningún repo trae hooks en .claude/settings.json ni en .claude/settings.local.json"), r
+        poner_hooks_en(e.base / "db")
+        r = por_id(ctx)["hooks-de-repos"]
+        assert (r.estado, r.detalle, r.ayuda) == ("AVISO", "repos con hooks propios: db (.claude/settings.json)",
+                                                  d().config_loader.AYUDA_HOOKS_DE_REPOS), r
 
 
 def test_hooks_de_repos_calla_con_un_settings_ilegible_o_sin_hooks_y_no_aplica_sin_repos_o_con_la_config_rota():
@@ -3277,7 +3354,7 @@ CLAVES_DE_CODEX = [CLAVE_PLUGIN + ":hooks/hooks.codex.json:" + clave for clave i
     "session_start:0:0", "pre_tool_use:0:0", "pre_tool_use:1:0", "pre_tool_use:2:0", "post_tool_use:0:0", "subagent_stop:0:0",
     "user_prompt_submit:0:0", "stop:0:0")]
 ITEMS_DE_CODEX = ["codex", "codex-plugin", "codex-hooks", "codex-proyecto", "codex-config", "codex-agentes"]
-ITEMS_DE_CLAUDE = {"claude", "marketplace", "hooks-usuario", "instancia-plugin", "agentes-skills", "agentes-hooks"}
+ITEMS_DE_CLAUDE = {"claude", "marketplace", "hooks-usuario", "instancia-plugin"}
 
 
 def ba():
@@ -3355,6 +3432,8 @@ def resellar_toml(texto):
 def instancia_codex_sana(e, hosts=("codex",)):
     raiz = con_hosts(e.instancia(json.dumps({"plugin_root": str(e.base / "plugin-instalado")})), list(hosts))
     poner_agentes(raiz)
+    poner(raiz, ".claude/skills/criterios/SKILL.md", skill_con("criterios"))
+    poner(raiz, ".claude/skills/capa-sql/SKILL.md", skill_con("capa-sql"))
     for nombre in ("writer-sql", "revisor-sql", "revisor-diseno"):
         poner(raiz, ".codex/agents/%s.toml" % nombre, toml_de_la_plantilla(nombre))
     poner(raiz, ".codex/config.toml", cx().CONFIG_DEL_PROYECTO)
@@ -4620,6 +4699,8 @@ def test_con_pi_declarado_en_windows_python_revisa_el_python_de_pi_y_lo_nombra()
         r, sondas = item_python_con_hosts(e, ["pi"], which={"python3": PYTHON3_SANO, "python": None},
                                           respuestas={(PYTHON3_SANO, "-c"): (0, "Python 3.12.4\n")})
         assert (r.estado, r.detalle) == ("FALTA", "python no está en el PATH: los hooks de pi lo llaman por nombre"), r
+        assert r.ayuda == ("Instala Python con el Python install manager de python.org, desde la Microsoft Store o con el instalador "
+                           "clásico marcando «Add python.exe to PATH»: en Windows, los hooks de Codex y de Pi lanzan python."), r
         assert sondas == [], sondas
     with Escenario() as e:
         r, _ = item_python_con_hosts(e, ["codex", "pi"], which={"python3": PYTHON3_SANO, "python": None})
@@ -4832,14 +4913,75 @@ def test_con_los_dos_hosts_y_solo_codex_instalado_claude_es_aviso_y_no_hace_fall
         r = por_id(ctx)
         assert r["codex"].estado == "OK", r["codex"]
         assert r["claude"].estado == "AVISO" and r["claude"].detalle.startswith("claude no está instalado") and "codex" in r["claude"].detalle, r["claude"]
-        for item in ("marketplace", "agentes-skills"):
-            assert (r[item].estado, r[item].detalle) == ("NO APLICA", "claude no está instalado"), r[item]
-            assert r[item].arreglo is None and r[item].comando is None, r[item]
+        assert (r["marketplace"].estado, r["marketplace"].detalle) == ("NO APLICA", "claude no está instalado"), r["marketplace"]
+        assert r["marketplace"].arreglo is None and r["marketplace"].comando is None, r["marketplace"]
+        assert (r["agentes-skills"].estado, r["agentes-skills"].detalle) == (
+            "OK", "5 skills que los agentes de Codex leen de la instancia, todas en disco"), r["agentes-skills"]
         assert r["agentes-hooks"].estado == "OK" and r["instancia-plugin"].estado == "AVISO", (r["agentes-hooks"], r["instancia-plugin"])
         codigo, salida = correr([], ctx)
         assert codigo == 0, salida
         codigo, salida = correr(["--arreglar", "marketplace"], ctx)
         assert codigo == 0 and "NO APLICA" in salida and not [l for l in ctx.llamadas if l[:4] == ("claude", "plugin", "marketplace", "add")], salida
+
+
+def test_en_codex_y_en_pi_agentes_skills_revisa_en_la_instancia_las_skills_que_leen_sus_agentes_y_agentes_hooks_no_aplica():
+    for sana, nombre in ((instancia_codex_sana, "Codex"), (instancia_pi_sana, "Pi")):
+        with Escenario() as e:
+            raiz, ctx = sana(e)
+            poner(raiz, ".claude/agents/mio.md", agente_con("mio", "skills: [personal]\nhooks:\n  Stop: []\n"))
+            r = por_id(ctx)
+            assert (r["agentes-skills"].estado, r["agentes-skills"].detalle, r["agentes-skills"].arreglo) == (
+                "OK", f"5 skills que los agentes de {nombre} leen de la instancia, todas en disco", None), (nombre, r["agentes-skills"])
+            assert (r["agentes-hooks"].estado, r["agentes-hooks"].detalle, r["agentes-hooks"].ayuda) == (
+                "NO APLICA", f"en {nombre}, los agentes salen de la plantilla sin el hooks: de su frontmatter", ""), (nombre, r["agentes-hooks"])
+            assert correr([], ctx)[0] == 0
+            (raiz / ".claude" / "skills" / "capa-sql" / "SKILL.md").unlink()
+            poner(ctx.home, ".claude/skills/capa-sql/SKILL.md", skill_con("capa-sql"))
+            r = por_id(ctx)["agentes-skills"]
+            assert (r.estado, r.arreglo, r.comando) == ("FALTA", None, None), (nombre, r)
+            assert r.detalle == ("revisor-sql.md lee capa-sql y no existe .claude/skills/capa-sql/SKILL.md; writer-sql.md lee capa-sql y no "
+                                 "existe .claude/skills/capa-sql/SKILL.md"), (nombre, r)
+            assert r.ayuda == d().AYUDA_AGENTES_SKILLS_DE_LA_INSTANCIA.format(nombre), (nombre, r)
+            assert correr([], ctx)[0] == 1
+            codigo, salida = correr(["--arreglar", "agentes-skills"], ctx)
+            assert codigo == 2 and "no tiene arreglo automático" in salida, salida
+
+
+def test_con_claude_code_y_codex_agentes_skills_pide_en_la_instancia_lo_que_leen_los_de_codex_y_agentes_hooks_lo_dice():
+    with Escenario() as e:
+        raiz, ctx = instancia_de_los_dos(e)
+        r = por_id(ctx)["agentes-skills"]
+        assert (r.estado, r.detalle) == ("OK", "5 skills precargadas, todas en disco y sin nada que las saltee; los agentes de Codex las "
+                                               "leen de la instancia"), r
+        (raiz / ".claude" / "skills" / "capa-sql" / "SKILL.md").unlink()
+        poner(ctx.home, ".claude/skills/capa-sql/SKILL.md", skill_con("capa-sql"))
+        r = por_id(ctx)["agentes-skills"]
+        assert r.estado == "FALTA" and r.detalle == (
+            "revisor-sql.md: capa-sql está solo en el home, y los agentes de Codex la leen de .claude/skills/capa-sql/SKILL.md de la "
+            "instancia; writer-sql.md: capa-sql está solo en el home, y los agentes de Codex la leen de .claude/skills/capa-sql/SKILL.md "
+            "de la instancia"), r
+        assert r.ayuda.count("Crea la skill") == 1 and r.ayuda == (
+            d().AYUDA_AGENTES_SKILLS + " En Codex, el agente de la plantilla la lee de .claude/skills/<skill>/SKILL.md de la instancia "
+                                       "al arrancar, no del home: sin ella, el writer cierra blocked y el revisor no revisa."), r
+        poner(raiz, ".claude/agents/revisor.md", agente_con("revisor", "hooks:\n  PreToolUse: []\n"))
+        r = por_id(ctx)["agentes-hooks"]
+        assert (r.estado, r.detalle) == ("AVISO", "revisor.md: hooks: en el frontmatter, que Claude Code saltea en silencio sin la "
+                                                  "confianza de la carpeta"), r
+        assert r.ayuda == d().AYUDA_AGENTES_HOOKS + " Ese .claude/settings.json solo lo corre Claude Code: en Codex, el agente no tiene esos hooks.", r
+
+
+def test_con_solo_claude_code_agentes_skills_y_agentes_hooks_dicen_lo_de_siempre():
+    with Escenario() as e:
+        raiz = con_hosts(instancia_sana(e), ["claude-code"])
+        poner(raiz, ".claude/agents/revisor.md", agente_con("revisor", "hooks:\n  PreToolUse: []\n"))
+        r = por_id(Falso(e.base, cwd=raiz))
+        assert (r["agentes-skills"].estado, r["agentes-skills"].detalle, r["agentes-skills"].ayuda) == (
+            "OK", "2 skills precargadas, todas en disco y sin nada que las saltee", ""), r["agentes-skills"]
+        assert (r["agentes-hooks"].estado, r["agentes-hooks"].ayuda) == ("AVISO", d().AYUDA_AGENTES_HOOKS), r["agentes-hooks"]
+        (raiz / ".claude" / "skills" / "capa-sql" / "SKILL.md").unlink()
+        r = por_id(Falso(e.base, cwd=raiz))["agentes-skills"]
+        assert (r.estado, r.detalle, r.ayuda) == ("FALTA", "writer-sql.md precarga capa-sql y no existe .claude/skills/capa-sql/SKILL.md",
+                                                  d().AYUDA_AGENTES_SKILLS), r
 
 
 def test_lo_de_claude_que_depende_del_cli_sigue_como_hoy_si_claude_esta_o_si_no_hay_ningun_cli():

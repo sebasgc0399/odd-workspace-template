@@ -710,10 +710,21 @@ def declara_claude_code(raiz):
         return False
 
 
-def hooks_de_los_repos(config):
+def _hooks_del_repo(carpeta, host):
+    if host == registro_de_hosts.FUENTE:
+        return [nombre for nombre in SETTINGS_DE_UN_REPO if _declara_hooks(Path(carpeta) / nombre)]
+    return registro_de_hosts.adaptador(host).hooks_del_repo(carpeta)
+
+
+def archivos_de_hooks_de_un_repo(hosts):
+    return [nombre for host in hosts
+            for nombre in (SETTINGS_DE_UN_REPO if host == registro_de_hosts.FUENTE else registro_de_hosts.adaptador(host).HOOKS_DE_UN_REPO)]
+
+
+def hooks_de_los_repos(config, hosts=(registro_de_hosts.FUENTE,)):
     con_hooks = []
     for clave, repo in config["repos"].items():
-        archivos = [nombre for nombre in SETTINGS_DE_UN_REPO if _declara_hooks(Path(repo["path"]) / nombre)]
+        archivos = [nombre for host in hosts for nombre in _hooks_del_repo(repo["path"], host)]
         if archivos:
             con_hooks.append(f"{clave} ({', '.join(archivos)})")
     return "repos con hooks propios: " + ", ".join(con_hooks) if con_hooks else None

@@ -241,6 +241,16 @@ def test_session_start_en_cada_origen_con_fork():
     assert m().leer({"hook_event_name": "SessionStart"}) == ev().InicioSesion()
 
 
+def test_el_inicio_de_hooks_codex_json_corre_en_cada_origen_que_manda_codex_tambien_fork():
+    datos = json.loads((PLUGIN / "hooks" / "hooks.codex.json").read_text(encoding="utf-8"))
+    grupos = datos["hooks"]["SessionStart"]
+    assert len(grupos) == 1, grupos
+    origenes = grupos[0]["matcher"].split("|")
+    assert origenes == ["startup", "resume", "compact", "clear", "fork"], origenes
+    for origen in origenes:
+        assert origen in m().MANIFIESTO["P1"][1], (origen, m().MANIFIESTO["P1"])
+
+
 def test_session_start_dentro_de_un_subagente_trae_su_agent_id():
     subagente = m().leer(dict(inicio("compact"), agent_id="a1", agent_type="worker"))
     assert subagente == ev().InicioSesion(origen="compact", sesion="s1", cwd=CWD, id_agente="a1"), subagente

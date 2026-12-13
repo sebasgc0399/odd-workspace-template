@@ -258,6 +258,21 @@ Un plugin no puede quitar un hook en un solo proyecto, así que se apaga desde l
 - **Apagar `guard_comandos` es el riesgo mayor:** nada frena un force push, un `reset --hard`, un `clean -f`, un borrado recursivo fuera del scratch ni la escritura por shell de un archivo de capa, el git de escritura y el `gh` fuera de la lista de lecturas en un repo con `agent_readonly: true` ya no preguntan, un commit ya no se compara con su recibo y un subagente que no es writer sale a la red sin preguntar. Apágalo solo si otra herramienta cumple ese papel, por ejemplo el sandbox de tu CLI.
 - **El perfil `controles` no apaga ninguno.** Una instancia con `"profile": "controles"` corre los mismos cinco hooks, que no dependen de tickets, recibos ni de `/odd-ws:revisar`. Como no tiene writers, `writer_guard` y `writer_stop` quedan dormidos; ver [el perfil `controles`](uso.md#el-perfil-controles).
 
+## Lo que cada CLI no permite
+
+Lo que funciona en Claude Code funciona igual en Codex y en Pi, salvo donde el CLI no da la forma de hacerlo. Ahí odd-ws hace lo más cercano que el CLI permite, y esta tabla dice qué cambia y por qué:
+
+| Qué | Claude Code | Codex | Pi | Por qué |
+|---|---|---|---|---|
+| Un hook que no arranca | Frena la acción | La acción sigue | Frena la acción | Si el hook no arranca, Codex sigue: no tiene un `onFailure` que lo frene. Claude Code frena con `onFailure: block` (desde 2.1.295) y el shim de Pi trata el arranque fallido como una falla. |
+| Los hooks en Windows sin Git Bash | No arranca ninguno: se frenan `Edit`, `Write`, `Bash`, `PowerShell` y `Read`, y los demás no corren | Corren | Corren | Cada hook de `hooks.json` es `sh ".../odd-python"`, y sin Git Bash Claude Code corre los hooks con PowerShell, donde no hay `sh`; los que frenan llevan `onFailure: block`. Codex lanza `odd-python.cmd` con `cmd.exe`, y el shim de Pi lanza `python` sin pasar por `sh`. Instala Git for Windows, que ya era requisito, y abre una sesión nueva. El doctor no lo detecta: `hooks-arranque` lanza Python directo. |
+| Un comando que el guard pregunta | Te pregunta | Se bloquea, con el pedido de que lo corras tú | Te pregunta si Pi tiene pantalla; sin pantalla, se bloquea | Un hook de Codex no puede pedir confirmación. Pi pregunta con `ctx.ui.confirm`, que solo existe con pantalla. |
+| El hook de la primera lectura | Corre | No corre: los no negociables llegan con el bloqueo de la primera edición | Corre | Codex no tiene herramienta de lectura: lee por la shell. |
+| Las skills de un writer o de un revisor | Llegan cargadas | El agente lee sus `SKILL.md` de la instancia al arrancar | El agente lee sus `SKILL.md` de la instancia al arrancar | Solo Claude Code precarga las `skills:` del frontmatter de un agente. En Codex y Pi, sin el `SKILL.md` en `.claude/skills/` de la instancia, el writer cierra `blocked` y el revisor no revisa; el doctor lo revisa en `agentes-skills`. |
+| La compuerta de cierre del writer | Corre | Corre | Corre solo con gentle-shell | Pi a secas no tiene subagentes. Con gentle-shell, la compuerta corre en `agent_before_settle`, que existe desde Pi 0.87.0; el doctor avisa si falta. |
+| El prompt de cada revisor en el rescate | Se rescata | Se guarda antes de lanzar, en `corridas/<nombre>.prompt.txt` | Se rescata | Codex manda el prompt cifrado y el rescate no lo puede reconstruir. |
+| Las memorias del proyecto (`/odd-ws:cerrar memorias`) | Se leen | No disponible | No disponible | `memorias.py` lee la memoria en archivos de Claude Code. La de Codex no tiene un formato documentado y Pi no documenta una memoria en archivos. |
+
 ## En Code Mode de Claude Code
 
 Code Mode es experimental: Claude escribe JavaScript que hace varias llamadas a herramientas en un paso, y Claude Code lo corre. Para los hooks de odd-ws no cambia nada:

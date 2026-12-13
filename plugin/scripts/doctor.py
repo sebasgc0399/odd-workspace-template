@@ -11,6 +11,7 @@ import types
 from collections import namedtuple
 from pathlib import Path
 
+import bootstrap_agentes
 import config_loader
 import paquetes as importador_de_paquetes
 import plantilla_writer
@@ -44,7 +45,7 @@ AYUDA_PYTHON = ("Desactiva el alias de ejecución de {}.exe (Configuración > Ap
 AYUDA_PYTHON3_WINDOWS = ("Instala Python con el Python install manager de python.org o desde la Microsoft Store: los dos crean python3. "
                          "El instalador clásico, winget y choco no lo crean, y entonces python3 cae en el alias de la Store, que no corre.")
 AYUDA_PYTHON_WINDOWS = ("Instala Python con el Python install manager de python.org, desde la Microsoft Store o con el instalador clásico "
-                        "marcando «Add python.exe to PATH»: en Windows, los hooks de Codex lanzan python.")
+                        "marcando «Add python.exe to PATH»: en Windows, los hooks de Codex y de Pi lanzan python.")
 SUFIJO_WINDOWS = " (commandWindows)"
 AYUDA_PYTHON3 = "Instala Python 3 (3.7 o más) y deja python3 en el PATH."
 SONDA_PYTHON = "import sys; print('Python %d.%d.%d' % sys.version_info[:3])"
@@ -94,6 +95,12 @@ AYUDA_AGENTES_SKILLS = ("Crea la skill en .claude/skills/<skill>/SKILL.md o sác
                         "línea suelta CENTINELA <skill> <fecha>: sin ella, el writer cree que no vino y la vuelve a leer del disco.")
 AYUDA_AGENTES_HOOKS = ("Pasa esos hooks al .claude/settings.json de la instancia y filtra por agent_type en el script: los del frontmatter de "
                        "un agente del proyecto solo corren si la carpeta aceptó el diálogo de confianza, y nunca en una sesión -p.")
+AYUDA_AGENTES_SKILLS_DE_LA_INSTANCIA = ("Crea la skill en .claude/skills/<skill>/SKILL.md de la instancia: en {}, el agente de la plantilla "
+                                        "la lee de ahí al arrancar y, sin ella, el writer cierra blocked y el revisor no revisa.")
+AYUDA_AGENTES_SKILLS_TAMBIEN_EN = ("En {}, el agente de la plantilla la lee de .claude/skills/<skill>/SKILL.md de la instancia al arrancar, "
+                                   "no del home: sin ella, el writer cierra blocked y el revisor no revisa.")
+AYUDA_HOOKS_DE_REPOS_CON_CONFIANZA = " En {}, además, corren solo con el repo en confianza."
+AYUDA_AGENTES_HOOKS_SOLO_EN_CLAUDE = " Ese .claude/settings.json solo lo corre Claude Code: en {}, el agente no tiene esos hooks."
 AYUDA_RUTAS = (f"Pon en {config_loader.NOMBRE_LOCAL} la ruta de cada repo de {config_loader.NOMBRE} (repos.<repo>.path, una carpeta que "
                "exista en esta máquina) o corrige lo que diga el detalle. Después, otra vez el doctor.")
 AYUDA_CAPA_RESERVADA = (f"Renombra esa capa en {config_loader.NOMBRE} y mueve sus archivos al nombre nuevo, con los pasos de "
@@ -163,6 +170,8 @@ AYUDA_PLUGIN_ROOT_DE_PRUEBA = ("Elige qué copia corre el pre-commit de la insta
                                "la anotada, no cambies nada, y este aviso sigue mientras el doctor corra desde la otra. Cuando dejes de "
                                "probar, vuelve a correr el doctor: el inicio de sesión no devuelve plugin_root a la instalada.")
 COPIA_DE_PRUEBA = "plugin-prueba"
+INSTALADA_EN_CLAUDE_CODE = ("la instalada {version} está habilitada en {donde}: si esta sesión cargó la copia con --plugin-dir, la instalada "
+                            "no carga en ella, porque Claude Code deja una sola copia por nombre; si no, sus hooks son los de la instalada")
 ARRANQUE = "hooks-arranque"
 HOOK_DE_MUESTRA = "verificar_capa.py"
 CORRIDAS_DEL_ARRANQUE = 3
@@ -364,16 +373,21 @@ def copias_mezcladas(anotado, plugin):
 
 def chequear_copia_de_prueba(ctx):
     raiz = raiz_de_instancia(ctx)
-    if raiz is None or version_instalada(ctx.plugin) is not None or not declara_claude_code(raiz):
+    declarados, _ = hosts_declarados(raiz)
+    if raiz is None or version_instalada(ctx.plugin) is not None or not declarados:
         return []
-    instalada = registro_de_hosts.adaptador(CLAUDE_CODE).instalada_habilitada(ctx, raiz, NUCLEO)
-    if instalada is None:
+    partes = []
+    for nombre in declarados:
+        adaptador = registro_de_hosts.adaptador(nombre)
+        instalada = adaptador.instalada_habilitada(ctx, raiz, NUCLEO) if hasattr(adaptador, "instalada_habilitada") else None
+        if instalada is None:
+            continue
+        version, donde = instalada
+        texto = INSTALADA_EN_CLAUDE_CODE if nombre == CLAUDE_CODE else adaptador.COPIA_DE_PRUEBA
+        partes.append(texto.format(plugin=PLUGIN, version=version, donde=desde_el_home(donde, ctx.home)))
+    if not partes:
         return []
-    version, donde = instalada
-    return [resultado(COPIA_DE_PRUEBA, OK, f"el doctor corre desde una copia de prueba en {ctx.plugin}, y la instalada {version} está "
-                                           f"habilitada en {desde_el_home(donde, ctx.home)}: si esta sesión cargó la copia con "
-                                           "--plugin-dir, la instalada no carga en ella, porque Claude Code deja una sola copia por "
-                                           "nombre; si no, sus hooks son los de la instalada")]
+    return [resultado(COPIA_DE_PRUEBA, OK, f"el doctor corre desde una copia de prueba en {ctx.plugin}, y " + "; y ".join(partes))]
 
 
 def hosts_declarados(raiz):
@@ -476,12 +490,15 @@ def chequear_hooks_de_repos(ctx):
         return [resultado(id, NO_APLICA, "la config está rota: lo dice el ítem config")]
     if not config["repos"]:
         return [resultado(id, NO_APLICA, "la instancia no declara repos")]
-    if not config_loader.declara_claude_code(raiz):
-        return [resultado(id, NO_APLICA, "la instancia no declara Claude Code, el único CLI que corre los hooks de .claude/settings.json")]
-    detalle = config_loader.hooks_de_los_repos(config)
+    declarados, _ = hosts_declarados(raiz)
+    if declarados is None:
+        return [resultado(id, NO_APLICA, "no se sabe qué CLI corre la instancia: lo dice el ítem hosts")]
+    detalle = config_loader.hooks_de_los_repos(config, declarados)
     if detalle is None:
-        return [resultado(id, OK, f"ningún repo trae hooks en {' ni en '.join(config_loader.SETTINGS_DE_UN_REPO)}")]
-    return [resultado(id, AVISO, detalle, None, config_loader.AYUDA_HOOKS_DE_REPOS)]
+        return [resultado(id, OK, f"ningún repo trae hooks en {' ni en '.join(config_loader.archivos_de_hooks_de_un_repo(declarados))}")]
+    con_confianza = [nombre for nombre in declarados if nombre != CLAUDE_CODE]
+    ayuda = config_loader.AYUDA_HOOKS_DE_REPOS + (AYUDA_HOOKS_DE_REPOS_CON_CONFIANZA.format(nombres_de(con_confianza)) if con_confianza else "")
+    return [resultado(id, AVISO, detalle, None, ayuda)]
 
 
 def chequear_fallas_de_hooks(ctx):
@@ -897,68 +914,102 @@ def declara(cabecera, patron):
 
 def chequear_agentes(ctx, versiones=None):
     raiz = raiz_de_instancia(ctx)
-    if raiz is None or not declara_claude_code(raiz):
+    declarados, _ = hosts_declarados(raiz)
+    if raiz is None or not declarados:
+        return []
+    con_claude = CLAUDE_CODE in declarados
+    lectores = [nombre for nombre in declarados if not registro_de_hosts.adaptador(nombre).PRECARGA_SKILLS]
+    if not con_claude and not lectores:
         return []
     carpeta = raiz / convencion.AGENTES
     agentes = [(ruta, leer_texto(ruta)) for ruta in sorted(carpeta.glob("*.md"))] if carpeta.is_dir() else []
-    if (versiones or {}).get(CLAUDE_CODE, (None, None))[1] == CLI_DE_OTRO_HOST:
+    precarga = con_claude and (versiones or {}).get(CLAUDE_CODE, (None, None))[1] != CLI_DE_OTRO_HOST
+    if con_claude and not precarga and not lectores:
         skills = resultado("agentes-skills", NO_APLICA, SIN_CLAUDE)
     else:
-        skills = chequear_skills_precargadas(ctx, raiz, agentes)
-    return [skills, chequear_hooks_de_agentes(agentes)]
+        skills = chequear_skills_precargadas(ctx, raiz, agentes, lectores, precarga)
+    return [skills, chequear_hooks_de_agentes(agentes, lectores, con_claude)]
 
 
-def problemas_de_skill(nombre, ruta):
+def nombres_de(hosts):
+    return " y ".join(verificar_capa.NOMBRE_DEL_HOST.get(nombre, nombre) for nombre in hosts)
+
+
+def agentes_de_la_plantilla(raiz):
+    try:
+        return set(bootstrap_agentes.nombres_de_agentes(config_loader.capas(raiz)))
+    except config_loader.ConfigRota:
+        return set()
+
+
+def problemas_de_skill(nombre, ruta, precarga=True):
     texto = leer_texto(ruta)
     if texto is None:
         return [(FALTA, f"{nombre} no se puede leer como UTF-8")]
     cabecera, problemas = frontmatter(texto), []
-    if declara(cabecera, r"paths\s*:"):
+    if precarga and declara(cabecera, r"paths\s*:"):
         problemas.append((FALTA, f"{nombre} tiene paths: en el frontmatter y Claude Code no la precarga"))
-    if declara(cabecera, SIN_INVOCACION):
+    if precarga and declara(cabecera, SIN_INVOCACION):
         problemas.append((FALTA, f"{nombre} tiene disable-model-invocation: true y Claude Code no la precarga"))
     if CON_CENTINELA.fullmatch(nombre) and not re.search(r"(?m)^CENTINELA %s(?=\s|$)" % re.escape(nombre), texto):
         problemas.append((AVISO, f"{nombre} no tiene su línea CENTINELA {nombre}"))
     return problemas
 
 
-def chequear_skills_precargadas(ctx, raiz, agentes):
+def chequear_skills_precargadas(ctx, raiz, agentes, lectores=(), precarga=True):
     id = "agentes-skills"
     if not agentes:
         return resultado(id, NO_APLICA, f"la instancia no tiene agentes en {convencion.AGENTES}")
-    problemas, revisadas, de_plugins = [], 0, 0
+    quienes = nombres_de(lectores)
+    de_la_plantilla = agentes_de_la_plantilla(raiz) if lectores else set()
+    problemas, revisadas, de_plugins, leidos = [], 0, 0, 0
     for ruta, texto in agentes:
+        la_leen = ruta.stem in de_la_plantilla
+        if not precarga and not la_leen:
+            continue
+        leidos += la_leen
         if texto is None:
             problemas.append((FALTA, f"{ruta.name} no se puede leer como UTF-8"))
             continue
         for nombre in verificar_capa.skills_del_frontmatter(texto) or []:
             if ":" in nombre:
-                de_plugins += 1
+                de_plugins += precarga
                 continue
             revisadas += 1
             relativa = convencion.skill_de(nombre)
-            skill = next((base / relativa for base in (raiz, ctx.home) if (base / relativa).is_file()), None)
+            skill = next((base / relativa for base in ((raiz, ctx.home) if precarga else (raiz,)) if (base / relativa).is_file()), None)
             if skill is None:
-                problemas.append((FALTA, f"{ruta.name} precarga {nombre} y no existe {relativa}"))
+                problemas.append((FALTA, f"{ruta.name} {'precarga' if precarga else 'lee'} {nombre} y no existe {relativa}"))
                 continue
-            problemas += [(estado, f"{ruta.name}: {detalle}") for estado, detalle in problemas_de_skill(nombre, skill)]
+            if la_leen and skill != raiz / relativa:
+                problemas.append((FALTA, f"{ruta.name}: {nombre} está solo en el home, y los agentes de {quienes} la leen de {relativa} de "
+                                         "la instancia"))
+            problemas += [(estado, f"{ruta.name}: {detalle}") for estado, detalle in problemas_de_skill(nombre, skill, precarga)]
     if problemas:
         estado = FALTA if any(estado == FALTA for estado, _ in problemas) else AVISO
-        return resultado(id, estado, "; ".join(detalle for _, detalle in problemas), None, AYUDA_AGENTES_SKILLS)
+        de_los_lectores = AYUDA_AGENTES_SKILLS_TAMBIEN_EN if precarga else AYUDA_AGENTES_SKILLS_DE_LA_INSTANCIA
+        ayudas = ([AYUDA_AGENTES_SKILLS] if precarga else []) + ([de_los_lectores.format(quienes)] if lectores else [])
+        return resultado(id, estado, "; ".join(detalle for _, detalle in problemas), None, " ".join(ayudas))
     if not revisadas + de_plugins:
-        return resultado(id, NO_APLICA, "ningún agente precarga skills")
+        return resultado(id, NO_APLICA, "ningún agente precarga skills" if precarga else "ningún agente de la plantilla lee skills")
+    if not precarga:
+        return resultado(id, OK, f"{revisadas} skills que los agentes de {quienes} leen de la instancia, todas en disco")
     sin_verificar = f"; {de_plugins} de plugins, sin verificar" if de_plugins else ""
-    return resultado(id, OK, f"{revisadas} skills precargadas, todas en disco y sin nada que las saltee{sin_verificar}")
+    de_la_instancia = f"; los agentes de {quienes} las leen de la instancia" if leidos else ""
+    return resultado(id, OK, f"{revisadas} skills precargadas, todas en disco y sin nada que las saltee{sin_verificar}{de_la_instancia}")
 
 
-def chequear_hooks_de_agentes(agentes):
+def chequear_hooks_de_agentes(agentes, lectores=(), con_claude=True):
     id = "agentes-hooks"
+    if not con_claude:
+        return resultado(id, NO_APLICA, f"en {nombres_de(lectores)}, los agentes salen de la plantilla sin el hooks: de su frontmatter")
     if not agentes:
         return resultado(id, NO_APLICA, f"la instancia no tiene agentes en {convencion.AGENTES}")
     con_hooks = [ruta.name for ruta, texto in agentes if texto is not None and declara(frontmatter(texto), r"hooks\s*:")]
     if con_hooks:
+        ayuda = AYUDA_AGENTES_HOOKS + (AYUDA_AGENTES_HOOKS_SOLO_EN_CLAUDE.format(nombres_de(lectores)) if lectores else "")
         return resultado(id, AVISO, f"{', '.join(con_hooks)}: hooks: en el frontmatter, que Claude Code saltea en silencio sin la confianza "
-                                    "de la carpeta", None, AYUDA_AGENTES_HOOKS)
+                                    "de la carpeta", None, ayuda)
     return resultado(id, OK, "ningún agente declara hooks: en el frontmatter")
 
 

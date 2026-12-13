@@ -3,7 +3,7 @@
   "hooks": {
     "SessionStart": [
       {
-        "matcher": "startup|resume|compact|clear",
+        "matcher": "startup|resume|compact|clear|fork",
         "hooks": [
           { "type": "command", "command": "python3 \"${PLUGIN_ROOT}/scripts/verificar_capa.py\" --plazo 8 --host codex", "commandWindows": "cmd.exe /d /c call \"${PLUGIN_ROOT}/scripts/odd-python.cmd\" verificar_capa.py --plazo 8 --host codex", "timeout": 30 }
         ]

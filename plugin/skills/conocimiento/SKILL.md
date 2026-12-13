@@ -15,7 +15,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/conocimiento.py" [--v]
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/conocimiento.py" --cruce
 ```
 
-En Windows con Codex, los comandos van con `python` en lugar de `python3`.
+En Windows con Codex o Pi, los comandos van con `python` en lugar de `python3`.
 
 ## Niveles
 

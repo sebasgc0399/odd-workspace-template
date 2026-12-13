@@ -131,6 +131,9 @@ AYUDA_PROYECTO = ("Abre Codex en la raíz de la instancia y acepta confiar en la
                   "distinguir mayúsculas). El doctor no escribe en la carpeta de Codex.")
 ASCII_MINUSCULAS = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 HOOKS_DEL_PROYECTO = capas.CODEX + "/hooks.json"
+HOOKS_DE_UN_REPO = (HOOKS_DEL_PROYECTO, capas.CODEX_CONFIG)
+COPIA_DE_PRUEBA = ("en Codex, {plugin} está habilitado en {donde} con {version} en su caché: Codex corre la de su caché, no "
+                   "esta copia")
 AYUDA_CONFIG = ("Agrega a .codex/config.toml la línea %s, o suma \"CLAUDE.md\" a esa lista si ya la tiene. El doctor no pisa un "
                 "archivo que ya existe.")
 AYUDA_AGENTES = ("El .md de .claude/agents es la fuente de su TOML: pasa tu cambio al .md (a la description o a un bloque "
@@ -452,6 +455,22 @@ def _versiones(carpeta):
         return sorted(entrada.name for entrada in carpeta.iterdir() if entrada.is_dir())
     except OSError:
         return []
+
+
+def instalada_habilitada(ctx, raiz, nucleo):
+    usuario = carpeta_de_codex(ctx) / "config.toml"
+    datos, error = leer_toml(usuario)
+    plugins = datos.get("plugins") if error is None else None
+    entrada = plugins.get(nucleo.CLAVE_PLUGIN) if isinstance(plugins, dict) else None
+    versiones = _versiones(carpeta_de_codex(ctx) / "plugins" / "cache" / nucleo.MARKETPLACE / nucleo.PLUGIN)
+    if not isinstance(entrada, dict) or entrada.get("enabled") is False or not versiones:
+        return None
+    return ", ".join(versiones), usuario
+
+
+def hooks_del_repo(carpeta):
+    lectores = {HOOKS_DEL_PROYECTO: leer_hooks, capas.CODEX_CONFIG: lambda ruta: leer_toml(ruta)[0]}
+    return [nombre for nombre in HOOKS_DE_UN_REPO if any(manejadores(lectores[nombre](Path(carpeta) / nombre)))]
 
 
 def _plugin(ctx, nucleo, usuario, datos, error):

@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # /odd-ws:graduar
 
-Para que el agente no vuelva a cometer un error que le corregiste en esta sesión: la corrección se vuelve una fila de la matriz y su regla, sin abrir ni cerrar un ticket. Corre igual en el perfil `completo` y en `controles`, desde la raíz de la instancia. En los comandos, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts` y `<repo>` es la clave de un repo en `workspace.config.json`. En Windows con Codex, los comandos van con `python` en vez de `python3`. En Codex la skill es `$graduar`, y en Pi, `/skill:graduar`.
+Para que el agente no vuelva a cometer un error que le corregiste en esta sesión: la corrección se vuelve una fila de la matriz y su regla, sin abrir ni cerrar un ticket. Corre igual en el perfil `completo` y en `controles`, desde la raíz de la instancia. En los comandos, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts` y `<repo>` es la clave de un repo en `workspace.config.json`. En Windows con Codex o Pi, los comandos van con `python` en vez de `python3`. En Codex la skill es `$graduar`, y en Pi, `/skill:graduar`.
 
 La fila, su regla, el sembrado, la calibración y el registro se arman como dice `references/matriz.md` de la skill `cerrar`: `${CLAUDE_PLUGIN_ROOT}/skills/cerrar/references/matriz.md` (desde la carpeta de este archivo, `../cerrar/references/matriz.md`). Léela antes del paso 3. Ahí, «la propuesta del paso 4» es el paso 3 de esta skill, y «el commit de cierre», su paso 5.
 

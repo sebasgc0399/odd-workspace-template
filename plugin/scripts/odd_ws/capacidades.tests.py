@@ -24,6 +24,7 @@ EVENTOS_DE_HERRAMIENTA = ("PreToolUse", "PostToolUse")
 SIN_MATCHER = ("UserPromptSubmit", "Stop")
 MATCHERS_DE_CODEX = {"Edit|Write": "apply_patch", "Bash|PowerShell": "Bash", "Bash|PowerShell|Edit|Write": "Bash|apply_patch",
                      "Read": None}
+ORIGENES_DE_CODEX = {"startup|resume|compact|clear": "startup|resume|compact|clear|fork"}
 COMANDO_DE_CLAUDE = re.compile(r'sh "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/odd-python" ([a-z_]+)\.py --plazo (\d+)')
 COMANDO_DE_CODEX = re.compile(r'python3 "\$\{PLUGIN_ROOT\}/scripts/([a-z_]+)\.py" --plazo (\d+) --host codex')
 COMANDO_WINDOWS_DE_CODEX = re.compile(r'cmd\.exe /d /c call "\$\{PLUGIN_ROOT\}/scripts/odd-python\.cmd" ([a-z_]+)\.py --plazo (\d+) --host codex')
@@ -373,6 +374,9 @@ def par_de_codex(evento, grupo, hook):
         matcher = MATCHERS_DE_CODEX[matcher]
         if matcher is None:
             return None
+    elif evento == "SessionStart":
+        assert matcher in ORIGENES_DE_CODEX, "el matcher %r de Claude Code no tiene su traducción a Codex" % matcher
+        matcher = ORIGENES_DE_CODEX[matcher]
     return evento, matcher, script, plazo, hook["timeout"]
 
 

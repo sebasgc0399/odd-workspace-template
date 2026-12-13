@@ -236,6 +236,7 @@ SIN_AUTOLOAD = "autoload: false sin patrones en extensions no carga nada del paq
 INDECIDIBLE = "una entrada que el doctor no sabe leer como Pi"
 RECURSOS_CON_CONFIANZA = ("settings.json", "mcp.json", "extensions", "skills", "prompts", "themes", "SYSTEM.md", "APPEND_SYSTEM.md")
 SETTINGS = "settings.json"
+HOOKS_DE_UN_REPO = (capas.PI + "/extensions", capas.PI + "/" + SETTINGS)
 CONFIANZA = "trust.json"
 ENCABEZADO = "# Lo genera odd-ws desde %s, que es la fuente: los cambios van en ese .md, no acá."
 CLAVE_VERSION = "# odd-ws-plantilla:"
@@ -770,6 +771,14 @@ def _auto(carpeta):
         elif ruta.is_dir():
             hallados += _entradas_de_extension(ruta) or []
     return hallados
+
+
+def hooks_del_repo(carpeta):
+    propia = Path(carpeta) / capas.PI
+    datos, _ = _objeto_json(propia / SETTINGS)
+    extensiones = (datos or {}).get("extensions")
+    hallados = (bool(_auto(propia / "extensions")), isinstance(extensiones, list) and bool(extensiones))
+    return [nombre for nombre, hay in zip(HOOKS_DE_UN_REPO, hallados) if hay]
 
 
 def _de_las_entradas(raiz, entradas):
