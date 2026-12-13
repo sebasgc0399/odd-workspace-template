@@ -19,12 +19,12 @@ Entrega: primero los estudios, de solo lectura, y las decisiones del autor que s
 | T2 | S3 | delegada: un explorador de solo lectura, en paralelo con T1 y T3 (estudio) | hecha (L8) | |
 | T3 | S2, S4, S5 | delegada: un explorador de solo lectura, en paralelo con T1 y T2 (estudio) | hecha (L3) | |
 | T4 | todas | las decisiones del autor que salgan de los estudios, de a una; después, las tareas de construcción | hecha (L5 a L7 y L10) | |
-| T5 | S1 | la búsqueda desde el repo: `config_loader` y `comun.raiz_de_instancia`, el registro `~/.odd-ws/instancias.json` con doble vía y los hooks de punta a punta en los tres hosts (T-a y T-b del L4). Riesgo: ítems 2 y 3, con verificador independiente. Delegada al writer A, en su propio worktree y en paralelo con T7 (Writer trigger a) | pendiente | |
+| T5 | S1 | la búsqueda desde el repo: `config_loader` y `comun.raiz_de_instancia`, el registro `~/.odd-ws/instancias.json` con doble vía y los hooks de punta a punta en los tres hosts (T-a y T-b del L4). Riesgo: ítems 2 y 3, con verificador independiente. Delegada al writer A, en su propio worktree y en paralelo con T7 (Writer trigger a) | hecha (L11); falta el verificador | |
 | T6 | S1 | el bootstrap registra y deja el paso exacto por host, con el scope local en Claude Code; el doctor avisa con el comando; la documentación (T-c a T-e del L4). Inline, después de T5 | pendiente | |
 | T7 | S2 | los bloqueos de `guard_comandos` anotados en `.claude/medicion/bloqueos.jsonl` y la línea «proponer graduar» al final del turno en `revisar_turno` y `CLAUDE.controles.md` (U1 y U2 del L3). Riesgo: ítem 2. Delegada al writer B, en su propio worktree y en paralelo con T5 | pendiente | |
 | T8 | S5 | los guards propios: el destino `guard` en la matriz y `.claude/reglas/guards.json`, que `guard_comandos` lee para lo que entra a un repo (U3 del L3). Riesgo: ítems 2 y 3. Después de T7, porque toca el mismo archivo | pendiente | |
 | T9 | S4 | la guía del CI en `Doc/` y la idea de O2 y O3 (U4 del L3). Inline | pendiente | |
-| T10 | S3 | después de un `Read` no se bloquea: se quita el `onFailure` del `Read` en Claude Code y Pi deja de marcar `isError` en `read` (U1 del L8). Riesgo: ninguno, porque el cambio de contrato es justo lo que pide S3. Inline, porque son unas 60 líneas | hecha (L9) | |
+| T10 | S3 | después de un `Read` no se bloquea: se quita el `onFailure` del `Read` en Claude Code y Pi deja de marcar `isError` en `read` (U1 del L8). Riesgo: ninguno, porque el cambio de contrato es justo lo que pide S3. Inline, porque son unas 60 líneas | hecha (L9) | `21d1926` |
 | T12 | S3 | un solo despachador para los grupos de PreToolUse con dos o más chequeos, en los tres hosts (U2 del L8). Riesgo: ítems 2, 3 y 4, con verificador independiente. Delegada al writer C, en su propio worktree y en paralelo con T5 y T7 | pendiente | |
 | T13 | S3 | el bytecode y la importación perezosa (U3 del L8), decidida en L10. Va después de integrar T5, T7 y T12, porque toca sus mismos módulos | pendiente | |
 | T11 | todas | la versión `0.47.0`, el Auditor y la publicación | pendiente | |
@@ -68,3 +68,20 @@ Entrega: primero los estudios, de solo lectura, y las decisiones del autor que s
   - Consecuencia para quien actualiza: en Codex, la confianza va por handler, así que tras la `0.47.0` hay que volver a confiar en `/hooks`. U3 suma alcance que S3 no pide, así que se le pregunta al autor.
 - **L9** (2026-12-13) La `0.46.0` salió mientras tanto, sobre `111bcd3`. T10 se hizo inline. RED: `test_los_hooks_de_claude_code_arrancan_por_odd_python_y_los_de_herramienta_bloquean_si_no_arrancan` falló, porque el `Read` tenía `onFailure`, y la prueba nueva del shim («despues de un read, una falla…») falló con `isError: true`. GREEN: las dos pasan, y `node --test plugin/shim/*.test.ts` da 126 pruebas, 125 en verde y 1 omitida, que ya se omitía antes. Tres pruebas del shim pasaban por `read` para probar el post con error; ahora pasan por `edit` o `bash`, con la misma intención. Docs: la tabla de `Doc/hooks.md` y tres párrafos de `Doc/diseno.md`.
 - **L10** (2026-12-13) Decisión del autor sobre U3 del L8, a si se suma a la `0.47.0` el bytecode cacheado y las importaciones perezosas: «Sí, súmalo (Recomendado)». Queda como T13. En T10, el primer pre-commit dio rojo en `capacidades.tests.py`: `par_de_codex` también fija las claves de cada handler y esperaba `onFailure` en todo evento de herramienta. La regla pasa a un solo helper, `bloquea_si_falla`, que usan las dos pruebas: 38/38.
+- **L11** (2026-12-13) T10 queda en `21d1926` (84/84). Entra T5, del writer A, con 555 líneas en 7 archivos:
+  - `config_loader` suma `raiz_principal`, `registrar_instancia` y `buscar_instancia`;
+  - `comun.raiz_de_instancia` usa la búsqueda;
+  - el SessionStart de `verificar_capa` suma la línea del registro (en todo origen) y el aviso de una entrada sin confirmar (en startup, resume y fork).
+  Evidencia:
+  - RED y GREEN en las 18 pruebas nuevas, por ejemplo `git reset --hard` desde el repo: antes salía con 0 y ahora bloquea en los tres hosts;
+  - el diferencial contra `e207dce` dio 200 casos sin diferencias;
+  - mi chequeo puntual dio verde.
+  Huecos que deja el writer:
+  - las skills también encuentran la instancia desde un repo registrado, porque usan el mismo punto: es lo esperado, y lo documenta T6;
+  - el doctor y el bootstrap siguen subiendo solos (T6);
+  - desde un repo registrado, cada hook lee la instancia hasta tres veces, sin procesos nuevos: lo mide T13;
+  - las suites que no aíslan HOME leen el registro real, pero sin efecto, porque sus repos temporales nunca están registrados.
+- **L12** (2026-12-13) El commit de T5 dio rojo dos veces en el pre-commit (`guard_comandos.tests.py`), y en verde cuando corría sola con 3.12 y con 3.14.
+  - La causa: git exporta `GIT_DIR` y `GIT_INDEX_FILE` a sus hooks, y la prueba nueva `test_desde_el_repo_reset_hard_bloquea_gracias_al_registro_en_los_tres_hosts` hacía `git init` con `os.environ` sin limpiarlas. Dentro del pre-commit, ese `git init` reinicializaba el repo real y dejaba `core.bare = true` en su config compartida. El repo `<repo>` de la prueba quedaba sin `.git`, y la búsqueda no lo encontraba.
+  - Lo reproduje con `GIT_DIR` puesto. Restauré `core.bare = false`, porque la carpeta principal tiene working tree, y la prueba ahora quita las `GIT_*` salvo `AISLAMIENTO_GIT`, como las demás del archivo. Verificado con un `GIT_DIR` falso en el scratch: la prueba pasa y la config de ese repo falso queda intacta.
+  - Las otras pruebas nuevas de T5 ya usaban helpers que limpian `GIT_*`. Idea nueva para la hoja de ruta: una prueba de las suites que marque un `git` lanzado con un entorno heredado sin limpiar.

@@ -389,6 +389,30 @@ def test_raiz_de_instancia_prefiere_claude_project_dir():
         assert m().raiz_de_instancia({}, str(otra)) is None
 
 
+def test_raiz_de_instancia_desde_un_repo_usa_el_registro_solo_si_la_instancia_lo_reclama():
+    with Temporal() as base:
+        instancia = base / "instancia"
+        instancia.mkdir()
+        repo = base / "repo"
+        repo.mkdir()
+        git(repo, "init", "-q")
+        otra = base / "otra"
+        otra.mkdir()
+        config = {"schema_version": 1, "repos": {"app": {}}, "layers": {"doc": {"extensions": [".x"], "repos": ["app"]}}}
+        (instancia / "workspace.config.json").write_text(json.dumps(config), encoding="utf-8")
+        (instancia / "workspace.local.json").write_text(json.dumps({"repos": {"app": {"path": str(repo)}}}), encoding="utf-8")
+        home = base / "home"
+        (home / ".odd-ws").mkdir(parents=True)
+        entorno = {"USERPROFILE": str(home), "HOME": str(home)}
+        assert m().raiz_de_instancia(entorno, str(repo)) is None, "sin registro, como hoy"
+        registro = {"version": 1, "repos": {str(repo): str(instancia)}}
+        (home / ".odd-ws" / "instancias.json").write_text(json.dumps(registro), encoding="utf-8")
+        assert m().raiz_de_instancia(entorno, str(repo)) == instancia
+        assert m().raiz_de_instancia(dict(entorno, CLAUDE_PROJECT_DIR=str(otra)), str(repo)) is None, "CLAUDE_PROJECT_DIR gana"
+        (instancia / "workspace.local.json").write_text(json.dumps({"repos": {"app": {"path": str(otra)}}}), encoding="utf-8")
+        assert m().raiz_de_instancia(entorno, str(repo)) is None, "la instancia ya no reclama el repo"
+
+
 def test_plazo_de_lee_el_argumento_sin_poder_fallar():
     assert m().PLAZO_POR_DEFECTO == 8
     assert m().plazo_de([]) == 8

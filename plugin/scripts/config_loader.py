@@ -60,10 +60,21 @@ SETTINGS_DE_UN_REPO = (".claude/settings.json", ".claude/settings.local.json")
 ID_HOOKS_DE_REPOS = "hooks-de-repos"
 AYUDA_HOOKS_DE_REPOS = ("Esos hooks corren solo si la sesión arranca en el repo: una sesión abierta en la instancia no los corre. Si los "
                         "necesitas, como un guard o un formateador, abre la sesión en el repo o corre a mano lo que hacen.")
+WINDOWS = os.name == "nt"
+CARPETA_DEL_REGISTRO = (".odd-ws", "instancias.json")
+REGISTRO_A_LA_VISTA = "~/" + "/".join(CARPETA_DEL_REGISTRO)
+VERSION_DEL_REGISTRO = 1
+MARCA_DE_GIT = ".git"
+PREFIJO_DEL_GITDIR = "gitdir: "
+NO_ES_INSTANCIA = f"esa carpeta no es una instancia (no tiene {NOMBRE})"
+NO_RECLAMA = f"esa instancia no reclama este repo en su {NOMBRE_LOCAL}"
+CONFIG_ROTA = "su configuración está rota: %s"
 
 Estado = namedtuple("Estado", "tipo raiz config razon")
 Cobertura = namedtuple("Cobertura", "aviso detalle ayuda")
 Dueno = namedtuple("Dueno", "repo arbol")
+Busqueda = namedtuple("Busqueda", "raiz por_registro candidata motivo")
+NADA = Busqueda(None, False, None, None)
 
 
 class ConfigRota(Exception):
@@ -71,6 +82,10 @@ class ConfigRota(Exception):
 
 
 class CapaReservada(ConfigRota):
+    pass
+
+
+class RegistroRoto(Exception):
     pass
 
 
@@ -88,6 +103,149 @@ def encontrar_raiz(inicio):
         if (carpeta / NOMBRE).is_file():
             return carpeta
     return None
+
+
+def _leer_texto_de_git(ruta):
+    try:
+        return ruta.read_bytes().decode("utf-8").rstrip("\r\n")
+    except (OSError, ValueError):
+        return None
+
+
+def _gitdir_de(marca):
+    if marca.is_file():
+        texto = _leer_texto_de_git(marca)
+        if texto is None or not texto.startswith(PREFIJO_DEL_GITDIR):
+            return None
+        nombrada = texto[len(PREFIJO_DEL_GITDIR):]
+        return Path(os.path.normpath(nombrada if os.path.isabs(nombrada) else os.path.join(marca.parent, nombrada)))
+    return marca if (marca / "HEAD").is_file() else None
+
+
+def _carpeta_comun(gitdir):
+    commondir = gitdir / "commondir"
+    if not commondir.is_file():
+        return gitdir
+    texto = _leer_texto_de_git(commondir)
+    if texto is None:
+        return None
+    nombrada = texto.split("\0")[0]
+    return Path(os.path.normpath(nombrada if os.path.isabs(nombrada) else os.path.join(gitdir, nombrada)))
+
+
+def raiz_principal(inicio):
+    actual = Path(os.path.abspath(inicio))
+    for carpeta in (actual, *actual.parents):
+        marca = carpeta / MARCA_DE_GIT
+        if not marca.is_file() and not (marca / "HEAD").is_file():
+            continue
+        gitdir = _gitdir_de(marca)
+        comun = None if gitdir is None else _carpeta_comun(gitdir)
+        if comun is None:
+            return None
+        return comun.parent if comun.name.lower() == MARCA_DE_GIT else carpeta
+    return None
+
+
+def home_de(entorno):
+    valor = entorno.get("USERPROFILE" if WINDOWS else "HOME")
+    return Path(valor) if valor else Path.home()
+
+
+def ruta_del_registro(entorno):
+    return home_de(entorno).joinpath(*CARPETA_DEL_REGISTRO)
+
+
+def _leer_registro(ruta):
+    try:
+        crudo = ruta.read_bytes()
+    except FileNotFoundError:
+        return {}
+    except OSError as error:
+        raise RegistroRoto(f"no se puede leer el registro {ruta} ({error.strerror or error})")
+    try:
+        datos = json.loads(crudo.decode("utf-8-sig"))
+    except ValueError:
+        raise RegistroRoto(f"el registro {ruta} es ilegible: no es JSON en UTF-8; corrígelo o bórralo")
+    completo = isinstance(datos, dict) and set(datos) == {"version", "repos"}
+    version, repos = (datos["version"], datos["repos"]) if completo else (None, None)
+    if (type(version) is not int or version != VERSION_DEL_REGISTRO or not isinstance(repos, dict)
+            or not all(os.path.isabs(clave) and isinstance(valor, str) and os.path.isabs(valor) for clave, valor in repos.items())):
+        raise RegistroRoto(f'el registro {ruta} es ilegible: no tiene la forma {{"version": {VERSION_DEL_REGISTRO}, "repos": '
+                           '{"<raíz principal del repo>": "<raíz de la instancia>"}}; corrígelo o bórralo')
+    return repos
+
+
+def _escribir_registro(ruta, repos):
+    import tempfile
+
+    texto = json.dumps({"version": VERSION_DEL_REGISTRO, "repos": repos}, ensure_ascii=False, indent=2) + "\n"
+    temporal = None
+    try:
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporal = tempfile.mkstemp(prefix=ruta.name + ".", suffix=".tmp", dir=ruta.parent)
+        with os.fdopen(descriptor, "wb") as archivo:
+            archivo.write(texto.encode("utf-8"))
+        os.replace(temporal, ruta)
+    except OSError as error:
+        if temporal is not None:
+            try:
+                os.unlink(temporal)
+            except OSError:
+                pass
+        raise RegistroRoto(f"no se puede escribir el registro {ruta} ({error.strerror or error})")
+
+
+def registrar_instancia(entorno, repo, instancia):
+    principal = raiz_principal(repo)
+    if principal is None:
+        raise RegistroRoto(f"{repo} no está en un repo de git, así que no se puede registrar su instancia")
+    ruta = ruta_del_registro(entorno)
+    repos = _leer_registro(ruta)
+    clave = str(principal)
+    propia = canonica(clave)
+    repos = {otra: valor for otra, valor in repos.items() if canonica(otra) != propia}
+    repos[clave] = os.path.abspath(instancia)
+    _escribir_registro(ruta, repos)
+    return clave
+
+
+def _candidata(inicio, entorno):
+    repos = _leer_registro(ruta_del_registro(entorno))
+    if not repos:
+        return None
+    principal = raiz_principal(inicio)
+    if principal is None:
+        return None
+    propia = canonica(principal)
+    return next((valor for clave, valor in repos.items() if canonica(clave) == propia), None)
+
+
+def _confirmar(candidata, inicio):
+    if not (Path(candidata) / NOMBRE).is_file():
+        return NO_ES_INSTANCIA
+    try:
+        config = cargar(candidata)
+    except ConfigRota as error:
+        return CONFIG_ROTA % error
+    return None if repo_de(inicio, config) is not None else NO_RECLAMA
+
+
+def buscar_instancia(entorno, cwd):
+    inicio = inicio_de_sesion(entorno, cwd)
+    raiz = encontrar_raiz(inicio)
+    if raiz is not None:
+        return Busqueda(raiz, False, None, None)
+    try:
+        candidata = _candidata(inicio, entorno)
+        if candidata is None:
+            return NADA
+        motivo = _confirmar(candidata, inicio)
+    except Exception:
+        return NADA
+    if motivo is None:
+        return Busqueda(Path(os.path.abspath(candidata)), True, None, None)
+    return Busqueda(None, False, candidata, motivo)
 
 
 def _leer_objeto(ruta):

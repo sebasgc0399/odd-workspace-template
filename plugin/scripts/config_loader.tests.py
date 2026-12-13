@@ -1613,6 +1613,216 @@ def test_abrir_propone_enlazar_al_worktree_los_archivos_locales_que_git_ignora_s
         assert pedazo in receta, (pedazo, receta)
 
 
+def home_con_registro(base, repos=None, crudo=None):
+    home = base / "home"
+    (home / ".odd-ws").mkdir(parents=True, exist_ok=True)
+    if repos is not None:
+        crudo = json.dumps({"version": 1, "repos": {str(clave): str(valor) for clave, valor in repos.items()}}).encode("utf-8")
+    if crudo is not None:
+        (home / ".odd-ws" / "instancias.json").write_bytes(crudo)
+    return {"USERPROFILE": str(home), "HOME": str(home)}
+
+
+def registro_de(entorno):
+    return Path(entorno["USERPROFILE" if EN_WINDOWS else "HOME"]) / ".odd-ws" / "instancias.json"
+
+
+def nada(busqueda):
+    return tuple(busqueda) == (None, False, None, None)
+
+
+def por_el_registro(busqueda, raiz):
+    return busqueda.raiz is not None and mismo(busqueda.raiz, raiz) and busqueda.por_registro is True and busqueda.candidata is None \
+        and busqueda.motivo is None
+
+
+def test_desde_el_repo_la_busqueda_encuentra_la_instancia_por_el_registro():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        entorno = home_con_registro(i.base, {i.repo: i.raiz})
+        suelta = i.base / "suelta"
+        suelta.mkdir()
+        assert mismo(m().raiz_principal(i.repo), i.repo)
+        busqueda = m().buscar_instancia(entorno, str(i.repo))
+        assert por_el_registro(busqueda, i.raiz), busqueda
+        assert isinstance(busqueda.raiz, Path), busqueda
+        assert por_el_registro(m().buscar_instancia(dict(entorno, CLAUDE_PROJECT_DIR=str(i.repo)), str(suelta)), i.raiz)
+
+
+def test_desde_un_worktree_enlazado_fuera_del_repo_la_busqueda_va_por_su_repo_principal():
+    for extra in ([], ["--relative-paths"]):
+        with Instancia() as i:
+            repo_con_commit(i.repo)
+            arbol = i.base / "worktrees" / "db--rama"
+            _git(i.repo, "worktree", "add", "-q", *extra, "-b", "rama", str(arbol))
+            (arbol / "sp").mkdir()
+            entorno = home_con_registro(i.base, {i.repo: i.raiz})
+            for desde in (arbol, arbol / "sp"):
+                assert mismo(m().raiz_principal(desde), i.repo), (extra, desde)
+                assert por_el_registro(m().buscar_instancia(entorno, str(desde)), i.raiz), (extra, desde)
+
+
+def test_desde_una_subcarpeta_del_repo_la_busqueda_sube_a_su_raiz():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        sub = i.repo / "sp" / "sub"
+        sub.mkdir(parents=True)
+        entorno = home_con_registro(i.base, {i.repo: i.raiz})
+        assert mismo(m().raiz_principal(sub), i.repo)
+        assert por_el_registro(m().buscar_instancia(entorno, str(sub)), i.raiz)
+
+
+def test_un_repo_sin_entrada_en_el_registro_o_una_carpeta_sin_git_no_encuentran_nada_y_callan():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        otro = i.base / "repos" / "OTRO"
+        otro.mkdir()
+        _git(otro, "init", "-q")
+        suelta = i.base / "suelta"
+        suelta.mkdir()
+        entorno = home_con_registro(i.base, {otro: i.raiz})
+        assert nada(m().buscar_instancia(entorno, str(i.repo))), "el repo no tiene entrada"
+        assert m().raiz_principal(suelta) is None
+        assert nada(m().buscar_instancia(entorno, str(suelta))), "una carpeta sin git"
+        assert nada(m().buscar_instancia(home_con_registro(i.base / "sin"), str(i.repo))), "sin registro"
+
+
+def test_un_repo_que_la_config_de_la_instancia_no_declara_queda_sin_confirmar():
+    with Instancia() as i:
+        otro = i.base / "repos" / "OTRO"
+        otro.mkdir()
+        _git(otro, "init", "-q")
+        entorno = home_con_registro(i.base, {otro: i.raiz})
+        busqueda = m().buscar_instancia(entorno, str(otro))
+        assert busqueda.raiz is None and busqueda.por_registro is False, busqueda
+        assert mismo(busqueda.candidata, i.raiz) and busqueda.motivo == m().NO_RECLAMA, busqueda
+
+
+def test_una_instancia_que_no_reclama_el_repo_queda_sin_confirmar():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        otra_copia = i.base / "otra-copia"
+        otra_copia.mkdir()
+        (i.raiz / "workspace.local.json").write_text(json.dumps({"repos": {"db": {"path": str(otra_copia)}}}), encoding="utf-8")
+        entorno = home_con_registro(i.base, {i.repo: i.raiz})
+        busqueda = m().buscar_instancia(entorno, str(i.repo))
+        assert busqueda.raiz is None and busqueda.por_registro is False, busqueda
+        assert mismo(busqueda.candidata, i.raiz) and busqueda.motivo == m().NO_RECLAMA, busqueda
+
+
+def test_una_entrada_que_no_es_una_instancia_queda_sin_confirmar_con_su_motivo():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        vacia = i.base / "vacia"
+        vacia.mkdir()
+        for destino in (vacia, i.base / "no-existe"):
+            busqueda = m().buscar_instancia(home_con_registro(i.base, {i.repo: destino}), str(i.repo))
+            assert busqueda.raiz is None and busqueda.por_registro is False, (destino, busqueda)
+            assert busqueda.candidata == str(destino) and busqueda.motivo == m().NO_ES_INSTANCIA, (destino, busqueda)
+        (i.raiz / "workspace.config.json").write_text("{rota", encoding="utf-8")
+        busqueda = m().buscar_instancia(home_con_registro(i.base, {i.repo: i.raiz}), str(i.repo))
+        assert busqueda.raiz is None and mismo(busqueda.candidata, i.raiz), busqueda
+        assert busqueda.motivo.startswith(m().CONFIG_ROTA % "") and "workspace.config.json" in busqueda.motivo, busqueda
+
+
+def test_la_busqueda_hacia_arriba_gana_al_registro():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        arriba = i.base / "repos"
+        (arriba / "workspace.config.json").write_text(json.dumps(config_valida()), encoding="utf-8")
+        entorno = home_con_registro(i.base, {i.repo: i.raiz})
+        busqueda = m().buscar_instancia(entorno, str(i.repo))
+        assert tuple(busqueda) == (arriba, False, None, None), busqueda
+        assert busqueda.raiz == m().encontrar_raiz(i.repo)
+
+
+def test_claude_project_dir_sigue_ganando_al_cwd_como_hoy():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        suelta = i.base / "suelta"
+        suelta.mkdir()
+        entorno = home_con_registro(i.base, {i.repo: i.raiz})
+        assert tuple(m().buscar_instancia(dict(entorno, CLAUDE_PROJECT_DIR=str(i.ticket)), str(i.repo))) == (i.raiz, False, None, None)
+        assert nada(m().buscar_instancia(dict(entorno, CLAUDE_PROJECT_DIR=str(suelta)), str(i.repo))), "el cwd no entra al registro"
+        assert por_el_registro(m().buscar_instancia(dict(entorno, CLAUDE_PROJECT_DIR=""), str(i.repo)), i.raiz), "vacía es como sin ella"
+
+
+def test_un_registro_roto_o_ilegible_no_encuentra_nada_y_nunca_lanza():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        clave = json.dumps(str(i.repo))
+        valor = json.dumps(str(i.raiz))
+        rotos = [b"{roto", b"\xff\xfe\x00", b"[]", b"null", b'{"version": 1}', b'{"repos": {}}',
+                 ('{"version": 2, "repos": {%s: %s}}' % (clave, valor)).encode("utf-8"),
+                 ('{"version": true, "repos": {%s: %s}}' % (clave, valor)).encode("utf-8"),
+                 ('{"version": 1, "repos": [%s]}' % valor).encode("utf-8"),
+                 ('{"version": 1, "repos": {%s: 3}}' % clave).encode("utf-8"),
+                 ('{"version": 1, "repos": {%s: "instancia"}}' % clave).encode("utf-8"),
+                 ('{"version": 1, "repos": {"DB": %s}}' % valor).encode("utf-8"),
+                 ('{"version": 1, "repos": {%s: %s}, "otra": 1}' % (clave, valor)).encode("utf-8")]
+        for crudo in rotos:
+            entorno = home_con_registro(i.base, crudo=crudo)
+            assert nada(m().buscar_instancia(entorno, str(i.repo))), crudo
+        entorno = home_con_registro(i.base / "carpeta")
+        registro_de(entorno).mkdir()
+        assert nada(m().buscar_instancia(entorno, str(i.repo))), "el registro es una carpeta"
+        sano = ('\ufeff{"version": 1, "repos": {%s: %s}}' % (clave, valor)).encode("utf-8")
+        assert por_el_registro(m().buscar_instancia(home_con_registro(i.base, crudo=sano), str(i.repo)), i.raiz), "control: con BOM sí lee"
+
+
+def test_registrar_escribe_la_raiz_principal_del_repo_y_conserva_las_demas_entradas():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        arbol = i.base / "worktrees" / "db--rama"
+        _git(i.repo, "worktree", "add", "-q", "-b", "rama", str(arbol))
+        ajena = {str(i.base / "ajeno"): str(i.base / "inst-ajena")}
+        entorno = home_con_registro(i.base, ajena)
+        clave = m().registrar_instancia(entorno, arbol, i.raiz)
+        assert mismo(clave, i.repo), clave
+        datos = json.loads(registro_de(entorno).read_text(encoding="utf-8"))
+        assert datos == {"version": 1, "repos": {**ajena, clave: str(i.raiz)}}, datos
+        assert por_el_registro(m().buscar_instancia(entorno, str(arbol)), i.raiz)
+        otra = i.base / "otra-instancia"
+        assert m().registrar_instancia(entorno, i.repo / ".", otra) == clave
+        datos = json.loads(registro_de(entorno).read_text(encoding="utf-8"))
+        assert datos == {"version": 1, "repos": {**ajena, clave: str(otra)}}, "la misma raíz principal se reescribe, no se duplica"
+        assert [p.name for p in registro_de(entorno).parent.iterdir()] == ["instancias.json"], "sin temporales"
+
+
+def test_registrar_crea_la_carpeta_y_rechaza_un_registro_roto_o_una_ruta_sin_git_sin_tocar_nada():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        home = i.base / "home-nuevo"
+        entorno = {"USERPROFILE": str(home), "HOME": str(home)}
+        clave = m().registrar_instancia(entorno, i.repo, i.raiz)
+        assert json.loads(registro_de(entorno).read_text(encoding="utf-8")) == {"version": 1, "repos": {clave: str(i.raiz)}}
+        roto = b'{"version": 1, "repos": {"x": 3}}'
+        entorno = home_con_registro(i.base, crudo=roto)
+        try:
+            m().registrar_instancia(entorno, i.repo, i.raiz)
+            raise AssertionError("un registro roto no se pisa")
+        except m().RegistroRoto as error:
+            assert str(registro_de(entorno)) in str(error), error
+        assert registro_de(entorno).read_bytes() == roto
+        suelta = i.base / "suelta"
+        suelta.mkdir()
+        entorno = home_con_registro(i.base / "otro-home")
+        try:
+            m().registrar_instancia(entorno, suelta, i.raiz)
+            raise AssertionError("una carpeta sin git no se registra")
+        except m().RegistroRoto as error:
+            assert str(suelta) in str(error), error
+        assert not registro_de(entorno).exists()
+
+
+def test_el_home_del_registro_sale_como_en_memorias():
+    if EN_WINDOWS:
+        assert m().ruta_del_registro({"USERPROFILE": "C:\\u", "HOME": "C:\\h"}) == Path("C:\\u") / ".odd-ws" / "instancias.json"
+    else:
+        assert m().ruta_del_registro({"USERPROFILE": "/u", "HOME": "/h"}) == Path("/h") / ".odd-ws" / "instancias.json"
+    assert m().ruta_del_registro({}) == Path.home() / ".odd-ws" / "instancias.json"
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

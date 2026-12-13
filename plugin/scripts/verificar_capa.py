@@ -29,7 +29,7 @@ from odd_ws import raiz_del_plugin
 from odd_ws import sesiones
 from odd_ws.capacidades import INICIO, POST, PRE
 from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, _aislada, cargar_por_ruta, clave_foto, combinar, correr_hook,
-                          decodificar, entorno_git, host_de, id_valido, lineas, plazo_de, por_ruta, raiz_de_instancia)
+                          decodificar, entorno_git, host_de, id_valido, lineas, plazo_de, por_ruta)
 from odd_ws.eventos import Bloquear, Contexto, Herramienta, InicioSesion, Permitir, Preguntar
 
 EMITE = {PRE: (Bloquear, Preguntar), POST: (Bloquear, Contexto), INICIO: (Contexto,)}
@@ -42,6 +42,11 @@ DUENO_DE_LOS_AVISOS = "aviso"
 AVISO_DEL_PORQUE = "porque-%s"
 REMOTO_HEAD = "refs/remotes/origin/HEAD"
 ORIGENES_DEL_AVISO = ("startup", "resume", "fork")
+LINEA_DEL_REGISTRO = ("odd-ws: este repo es de la instancia %s, con el perfil %s; la encontró el registro "
+                      + config_loader.REGISTRO_A_LA_VISTA + ".")
+AVISO_SIN_CONFIRMAR = ("odd-ws: el registro " + config_loader.REGISTRO_A_LA_VISTA + " apunta este repo a %s, pero %s, así que los "
+                       "hooks no verifican nada en esta sesión. Si el repo es de esa instancia, corrígela; si no, borra la entrada del "
+                       "registro.")
 TOPE_DEL_MOTIVO = 200
 LARGO_DE_LA_CITA = 120
 TOPE_DEL_INICIO = 9000
@@ -1313,7 +1318,7 @@ def _plantillas_cambiadas(evento, config):
         return None
 
 
-def _session_start(evento, config):
+def _session_start(evento, config, registro=None):
     sesion = evento.sesion
     if evento.origen in ("compact", "clear") and id_valido(sesion):
         carpeta = os.path.join(_marcas_dir(config["raiz"]), sesion)
@@ -1331,7 +1336,7 @@ def _session_start(evento, config):
     anotadas = (fallas.aviso_sin_marcar if evento.id_agente else fallas.aviso_de_inicio)(config["raiz"], evento.sesion)
     pendientes = _entregas_pendientes(evento, config)
     pesado = _ticket_pesado(evento, config, de_la_instancia, propio)
-    avisos = [texto for texto in (aviso, plantillas, anotadas, pendientes, pesado) if texto]
+    avisos = [texto for texto in (registro, aviso, plantillas, anotadas, pendientes, pesado) if texto]
     libre = TOPE_DEL_INICIO - (_medida(SEPARADOR.join(avisos) + SEPARADOR) if avisos else 0)
     ticket = _ticket_activo(evento, config, libre, de_la_instancia, propio)
     partes = avisos + ([ticket.texto] if ticket else [])
@@ -1353,11 +1358,27 @@ def _post_tool_use_o_read(evento, config):
 def _aviso_de_config_rota(evento, razon):
     if not isinstance(evento, InicioSesion) or evento.origen not in ORIGENES_DEL_AVISO:
         return Permitir()
-    motivo = " ".join(str(razon).split())
-    if len(motivo) > TOPE_DEL_MOTIVO:
-        motivo = motivo[:TOPE_DEL_MOTIVO] + "..."
     return Contexto("odd-ws: la configuración de esta instancia está rota y los hooks no verifican nada hasta arreglarla "
-                    "(%s). Correr /odd-ws:doctor." % motivo)
+                    "(%s). Correr /odd-ws:doctor." % _motivo_corto(razon))
+
+
+def _motivo_corto(razon):
+    motivo = " ".join(str(razon).split())
+    return motivo[:TOPE_DEL_MOTIVO] + "..." if len(motivo) > TOPE_DEL_MOTIVO else motivo
+
+
+def _aviso_sin_confirmar(evento, busqueda):
+    if busqueda is None or busqueda.candidata is None:
+        return Permitir()
+    if not isinstance(evento, InicioSesion) or evento.origen not in ORIGENES_DEL_AVISO:
+        return Permitir()
+    return Contexto(AVISO_SIN_CONFIRMAR % (busqueda.candidata, _motivo_corto(busqueda.motivo)))
+
+
+def _linea_del_registro(busqueda, raiz):
+    if busqueda is None or not busqueda.por_registro:
+        return None
+    return LINEA_DEL_REGISTRO % (raiz, config_loader.CONTROLES if config_loader.es_controles(raiz) else config_loader.COMPLETO)
 
 
 def _manejador(evento):
@@ -1376,10 +1397,12 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
         if manejador is None:
             return Permitir()
         _LIMITE = time.monotonic() + plazo
+        busqueda = None
         if raiz is None:
-            raiz = raiz_de_instancia(os.environ, evento.cwd or os.getcwd())
+            busqueda = config_loader.buscar_instancia(os.environ, evento.cwd or os.getcwd())
+            raiz = busqueda.raiz
         if raiz is None:
-            return Permitir()
+            return _aviso_sin_confirmar(evento, busqueda)
         estado = config_loader.estado(raiz)
         if config_loader.hook_apagado(estado.raiz, "verificar_capa"):
             return Permitir()
@@ -1387,6 +1410,8 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
             return _aviso_de_config_rota(evento, estado.razon)
         if estado.tipo != "ok":
             return Permitir()
+        if manejador is _session_start:
+            return _session_start(evento, estado.config, _linea_del_registro(busqueda, estado.raiz))
         return manejador(evento, estado.config)
     finally:
         _LIMITE = None

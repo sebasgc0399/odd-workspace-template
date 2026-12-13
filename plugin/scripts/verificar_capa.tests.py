@@ -2660,6 +2660,92 @@ def test_main_en_startup_avisa_por_stdout_con_la_config_rota_y_calla_sin_instanc
         assert (sin.returncode, sin.stdout, sin.stderr) == (0, b"", b""), sin
 
 
+def registro_en_el_home(w, repos):
+    home = w.base / "home"
+    (home / ".odd-ws").mkdir(parents=True, exist_ok=True)
+    registro = {"version": 1, "repos": {str(repo): str(instancia) for repo, instancia in repos.items()}}
+    (home / ".odd-ws" / "instancias.json").write_text(json.dumps(registro), encoding="utf-8")
+    return home
+
+
+def entorno_desde_el_repo(home):
+    entorno = {k: v for k, v in _entorno_sin_git().items() if k != "CLAUDE_PROJECT_DIR"}
+    entorno.update(USERPROFILE=str(home), HOME=str(home))
+    return entorno
+
+
+def hook_en(entorno, payload, cwd, *args):
+    r = subprocess.run([sys.executable, str(_RUTA), "--plazo", str(PLAZO_HOLGADO), *args], input=json.dumps(payload).encode("utf-8"),
+                       capture_output=True, timeout=ESPERA_DEL_PROCESO, env=entorno, cwd=str(cwd))
+    return r.returncode, r.stdout.decode("utf-8"), r.stderr
+
+
+def inicio_pi(cwd, razon="startup"):
+    return {"type": "session_start", "reason": razon, "ctx": {"cwd": str(cwd), "sessionId": "p1"}}
+
+
+def test_desde_el_repo_una_regla_de_capa_aplica_gracias_al_registro():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")
+        entorno = entorno_desde_el_repo(w.base / "home")
+        editado = evento(ruta, cwd=str(w.web))
+        assert hook_en(entorno, editado, w.web) == (0, "", b""), "sin registro calla, como hoy"
+        registro_en_el_home(w, {w.web: w.raiz})
+        desde_la_instancia = hook_en(dict(entorno, CLAUDE_PROJECT_DIR=str(w.raiz)), editado, w.web)
+        assert desde_la_instancia[0] == 2 and "MALO" in desde_la_instancia[2].decode("utf-8"), desde_la_instancia
+        assert hook_en(entorno, editado, w.web) == desde_la_instancia
+
+
+def test_inicio_desde_el_repo_dice_en_una_linea_que_instancia_es_y_su_perfil_en_los_tres_hosts():
+    with git_aislado(), Mundo() as w:
+        entorno = entorno_desde_el_repo(registro_en_el_home(w, {w.web: w.raiz}))
+        for perfil in ("completo", "controles"):
+            if perfil == "controles":
+                config = json.loads((w.raiz / "workspace.config.json").read_text(encoding="utf-8"))
+                escribir(w.raiz, "workspace.config.json", json.dumps(dict(config, profile="controles")))
+            linea = M.LINEA_DEL_REGISTRO % (w.raiz, perfil)
+            for source in ("startup", "resume", "compact", "clear"):
+                codigo, out, err = hook_en(entorno, inicio_en(source, w.web), w.web)
+                assert (codigo, err, aviso_de(out)) == (0, b"", linea), (perfil, source, codigo, out, err)
+            codigo, out, err = hook_en(entorno, inicio_en("startup", w.web), w.web, "--host", "codex")
+            assert (codigo, err, aviso_de(out)) == (0, b"", linea), (perfil, "codex", codigo, out, err)
+            codigo, out, err = hook_en(entorno, inicio_pi(w.web), w.web, "--host", "pi")
+            assert (codigo, err, json.loads(out)) == (0, b"", {"accion": "contexto", "texto": linea}), (perfil, "pi", codigo, out, err)
+        assert "con el perfil controles" in linea and str(w.raiz) in linea and "~/.odd-ws/instancias.json" in linea, linea
+        desde_la_instancia = hook_en(dict(entorno, CLAUDE_PROJECT_DIR=str(w.raiz)), inicio_en("startup", w.raiz), w.raiz)
+        assert desde_la_instancia == (0, "", b""), "la instancia hallada al subir no lleva la línea"
+
+
+def test_inicio_con_una_entrada_sin_confirmar_avisa_una_vez_y_los_hooks_dejan_pasar():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")
+        vacia = w.base / "vacia"
+        vacia.mkdir()
+        otra_copia = w.base / "otra-copia"
+        otra_copia.mkdir()
+        local = {"repos": {"web": {"path": str(otra_copia)}, "db": {"path": str(w.db)}}}
+        casos = ((vacia, "esa carpeta no es una instancia (no tiene workspace.config.json)"),
+                 (w.raiz, "esa instancia no reclama este repo en su workspace.local.json"))
+        for destino, motivo in casos:
+            if destino == w.raiz:
+                escribir(w.raiz, "workspace.local.json", json.dumps(local))
+            entorno = entorno_desde_el_repo(registro_en_el_home(w, {w.web: destino}))
+            aviso = ("odd-ws: el registro ~/.odd-ws/instancias.json apunta este repo a %s, pero %s, así que los hooks no verifican "
+                     "nada en esta sesión. Si el repo es de esa instancia, corrígela; si no, borra la entrada del registro."
+                     % (destino, motivo))
+            for source in ("startup", "resume"):
+                codigo, out, err = hook_en(entorno, inicio_en(source, w.web), w.web)
+                assert (codigo, err, aviso_de(out)) == (0, b"", aviso), (destino, source, codigo, out, err)
+            for source in ("compact", "clear"):
+                assert hook_en(entorno, inicio_en(source, w.web), w.web) == (0, "", b""), (destino, source)
+            assert hook_en(entorno, evento(ruta, cwd=str(w.web)), w.web) == (0, "", b""), destino
+            assert hook_en(entorno, dict(a_escribir(ruta), cwd=str(w.web)), w.web) == (0, "", b""), destino
+
+
 def test_sin_skill_sin_bloque_o_sin_marca_falla_abierto_y_nunca_bloquea():
     casos = {
         "sin skill": None,

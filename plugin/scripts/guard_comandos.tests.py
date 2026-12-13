@@ -2273,6 +2273,48 @@ def instancia_con_capa(base):
     return inst, repo
 
 
+def test_desde_el_repo_reset_hard_bloquea_gracias_al_registro_en_los_tres_hosts():
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        sin_git = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_") or k.upper() in AISLAMIENTO_GIT}
+        aislado = dict(sin_git, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(base / "gitconfig"),
+                       GIT_CONFIG_SYSTEM=str(base / "gitconfig-sistema"))
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True, env=aislado)
+        home = base / "home"
+        (home / ".odd-ws").mkdir(parents=True)
+        proceso = {k: v for k, v in aislado.items() if k not in ("CLAUDE_PROJECT_DIR", "CODEX_THREAD_ID", "PI_SESSION_ID",
+                                                                  "PYTHONDONTWRITEBYTECODE")}
+        proceso.update(USERPROFILE=str(home), HOME=str(home))
+
+        def hook(host, entorno=proceso):
+            e = evento_pi("git reset --hard", repo) if host == "pi" else evento("git reset --hard", cwd=str(repo))
+            r = subprocess.run([sys.executable, str(_RUTA), "--plazo", str(PLAZO_HOLGADO), "--host", host],
+                               input=json.dumps(e).encode("utf-8"), capture_output=True, env=entorno, cwd=str(repo),
+                               timeout=ESPERA_DEL_PROCESO)
+            return r.returncode, r.stdout.decode("utf-8"), r.stderr
+
+        hosts = ("claude-code", "codex", "pi")
+        for host in hosts:
+            assert hook(host) == (0, "", b""), (host, "sin registro sale con 0, como hoy")
+        registro = {"version": 1, "repos": {str(repo): str(inst)}}
+        (home / ".odd-ws" / "instancias.json").write_text(json.dumps(registro), encoding="utf-8")
+        reset = "git reset --hard descarta sin vuelta atrás el trabajo sin commitear"
+        for host in hosts:
+            desde_la_instancia = hook(host, dict(proceso, CLAUDE_PROJECT_DIR=str(inst)))
+            assert hook(host) == desde_la_instancia, (host, hook(host), desde_la_instancia)
+        codigo, salida, error = hook("claude-code")
+        assert codigo == 2 and salida == "" and reset in error.decode("utf-8"), (codigo, salida, error)
+        negado = negado_en_codex(hook("codex")) or ""
+        assert negado.startswith("guard-comandos bloqueó") and reset in negado, negado
+        bloqueo = accion_pi(hook("pi")) or {}
+        assert bloqueo.get("accion") == "bloquear" and reset in bloqueo.get("texto", ""), bloqueo
+        otra = base / "otra"
+        otra.mkdir()
+        (inst / "workspace.local.json").write_text(json.dumps({"repos": {"app": {"path": str(otra)}}}), encoding="utf-8")
+        for host in hosts:
+            assert hook(host) == (0, "", b""), (host, "una entrada sin confirmar deja pasar, como hoy")
+
+
 def por_la_shell(comando, inst, cwd, herramienta="Bash", **extra):
     return correr(evento(comando, cwd=str(cwd), herramienta=herramienta, **extra), entorno=entorno_de(inst))
 

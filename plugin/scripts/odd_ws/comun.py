@@ -292,9 +292,9 @@ def cargar_por_ruta(ruta, nombre):
 
 
 def raiz_de_instancia(entorno, cwd):
-    from config_loader import encontrar_raiz, inicio_de_sesion
+    from config_loader import buscar_instancia
 
-    return encontrar_raiz(inicio_de_sesion(entorno, cwd))
+    return buscar_instancia(entorno, cwd).raiz
 
 
 def correr_con_plazo(argumentos, plazo, **opciones):
