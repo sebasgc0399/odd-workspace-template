@@ -49,13 +49,13 @@ En los comandos, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts` y `<ticket>` es la car
 3. **Pregunta si el cambio va a un líder antes del commit** (salvo con `propio:`), que el triaje no puede detectar: si va, el modo es `completo` aunque todo saliera en negativo.
 4. Los archivos «fuera de la unidad» (generados sin trackear, como `__pycache__/` o `*.pyc`) no entran a la revisión ni al recibo: díselo al usuario en una línea, porque puede borrarlos o ignorarlos. Muestra la lista «el triaje NO detecta» y aplica tu criterio (consumidores fuera de los repos declarados, la forma de un resultado que consume otra capa, constantes compartidas).
 5. **Anuncia, antes de lanzar nada,** el modo y las señales que lo decidieron (o «va a un líder»), las capas tocadas, de la columna `[capa]` (un archivo `sin capa` lo lee el de diseño, y se avisa), y el costo en corridas, sin inventar cifras: `0` son 0; `rapido`, `1 + <capas tocadas>`; `completo`, `3 + <capas tocadas>`. Salvo en modo `0`, cita tal cual la línea de `python3 "<S>/rescatar.py" --ultimo-costo "<ticket>"`, sin multiplicarla ni ajustarla a este diff; si sale con 1, anuncia solo las corridas.
-6. **Espera el sí explícito del usuario:** sin él no se lanza ni se escribe nada, salvo en modo `0` (sección 5) o en un rechequeo aprobado con su lote de corrección. Si el triaje termina con «corregir antes de lanzar», propón corregir primero; lanzar sin corregir pide un sí aparte: lee `references/chequeos.md`.
+6. **Espera el sí explícito del usuario:** sin él no se lanza ni se escribe nada, salvo en modo `0` o en un rechequeo aprobado con su lote. Si el triaje termina con «corregir antes de lanzar», propón corregir primero; lanzar sin corregir pide un sí aparte: lee `references/chequeos.md`.
 
 **La bajada**, de `completo` a `rapido`, la pide el usuario con su motivo, y su pedido es el sí de `rapido`; nunca si el cambio va a un líder. Si el triaje la ofrece (la línea `bajada:`, o `bajada` en `--json`), junta en una línea la pregunta del paso 3 y la oferta, sin recomendarla; antes, lee «La bajada» en `references/recibo.md`.
 
 ## 3. La entrada de los revisores
 
-**La carpeta de la revisión** es `<ticket>/revision/<fecha>-<modo>/`, con la fecha de hoy (`AAAA-MM-DD`) fijada para toda la revisión. Si ya existe (otra ronda del mismo día y modo), no la pises ni la muevas: esta ronda va en `<fecha>-<modo>-2`, o en el siguiente número libre, que de aquí en adelante es `<fecha>-<modo>`, y su recibo lleva `--ronda <n>`. Con el sí, guarda en su `entrada/` un diff por repo, `<repo>.diff`, solo con los archivos del ticket, y el triaje:
+**La carpeta de la revisión** es `<ticket>/revision/<fecha>-<modo>/`, con la fecha de hoy (`AAAA-MM-DD`) fijada para toda la revisión. Si ya existe (otra ronda del mismo día y modo), no la pises ni la muevas: esta ronda va en `<fecha>-<modo>-2`, o en el siguiente número libre, que de aquí en adelante es `<fecha>-<modo>`, y su recibo lleva `--ronda <n>`. En un ticket con `## Tareas`, al usuario nómbrala por su tarea («T5, revisión», «T5, rechequeo 1»), no por ese número: lee «La tarea» en `references/recibo.md`. Con el sí, guarda en su `entrada/` un diff por repo, `<repo>.diff`, solo con los archivos del ticket, y el triaje:
 
 ```bash
 git -C <repo> diff --no-color <base> -- <archivo> [<archivo>…] > "<entrada>/<repo>.diff"
@@ -75,7 +75,7 @@ Son las del costo anunciado: `revisor-diseno` ×1 en `rapido` y ×3 en `completo
 
 Al lanzarlas, guarda la tabla `nombre de corrida → agentId` (en Pi, `task_id`; en Codex, `thread_id`), con nombres `<revisor>-r<i>`, en `corridas/tabla.json` de la ronda (`references/rescate.md`); tras compactar, léela de ahí. **No leas reportes parciales:** espera a que terminen todas.
 
-**Un lanzamiento que el host rechaza por su límite de concurrencia no es una corrida cortada.** Ante ese rechazo, espera a que termine una corrida en marcha, ciérrala (en Codex, `close_agent` libera su lugar), relanza la rechazada y dile al usuario que la revisión va por tandas. La regla es la misma en todos los hosts.
+**Un lanzamiento que el host rechaza por su límite de concurrencia no es una corrida cortada.** Ante ese rechazo, espera a que termine una corrida en marcha, ciérrala (en Codex, `close_agent` libera su lugar), relanza la rechazada y dile al usuario que la revisión va por tandas.
 
 ## 5. El modo 0
 
@@ -96,7 +96,7 @@ python3 "<S>/rescatar.py" --host pi --destino "<ticket>/revision/<fecha>-<modo>/
 ```
 
 - Deja cada reporte en `corridas/<nombre>.md` y, con `--costo`, `corridas/costo.json`, el que lee `--ultimo-costo`. Si avisa que le falta algo, lee `references/rescate.md`.
-- Sale con 0, con 1 si alguna corrida no dejó reporte (`FAIL …`) o con 2 por error de uso. **Una corrida cortada se informa y no se reintenta en silencio:** dile al usuario cuál falló y pregunta si se relanza solo esa o se sigue sin ella; si se sigue, la frecuencia es sobre las que sí hay (k/2), y se dice. Un rechazo por el límite de concurrencia no es una corrida cortada (paso 4).
+- Sale con 0, con 1 si alguna corrida no dejó reporte (`FAIL …`) o con 2 por error de uso. **Una corrida cortada se informa y no se reintenta en silencio:** dile al usuario cuál falló y pregunta si se relanza solo esa o se sigue sin ella; si se sigue, la frecuencia es sobre las que sí hay (k/2), y se dice.
 - Una herramienta «NO auditada» (`Bash`, `PowerShell`) en un revisor que solo debería leer se informa: no es una corrida limpia.
 
 ## 7. La consolidación
@@ -121,10 +121,10 @@ La hace el orquestador, en prosa, con los reportes de `corridas/`, en `consolida
 2. **Escribe el recibo** al cerrar la revisión, con los archivos revisados **explícitos**, nunca el working tree entero: `--archivo` es obligatorio y, con más de un `--repo`, va con ruta absoluta.
 
    ```bash
-   python3 "<S>/recibo.py" --write --ticket "<ticket>" --repo <repo>#<base> [--repo …] --archivo <ruta absoluta> [--archivo …] --modo <0|rapido|completo> --fecha <AAAA-MM-DD> [--ronda <n>] --reviewer <agente> [--reviewer …] --verificacion "<comando>: <resultado>" [--verificacion …] --estado <limpio|con-hallazgos|pendiente> [--derivado "<hallazgo>=<destino>" …] [--bajada "<motivo>" --va-a-lider no]
+   python3 "<S>/recibo.py" --write --ticket "<ticket>" --repo <repo>#<base> [--repo …] --archivo <ruta absoluta> [--archivo …] --modo <0|rapido|completo> --fecha <AAAA-MM-DD> [--ronda <n>] [--tarea T<n>] --reviewer <agente> [--reviewer …] --verificacion "<comando>: <resultado>" [--verificacion …] --estado <limpio|con-hallazgos|pendiente> [--derivado "<hallazgo>=<destino>" …] [--bajada "<motivo>" --va-a-lider no]
    ```
 
-   **Antes de usar `--bajada`, `--derivado` o `--ronda`, de reescribir un recibo, o si `recibo.py` sale con 1 o 2, lee `references/recibo.md`.** `<base>` es la base completa del triaje; `--fecha`, la de la carpeta (sin ella, la de hoy); `--reviewer`, los agentes que corrieron, y `--verificacion`, lo que se corrió de verdad. `--estado` es `limpio` sin hallazgos, `pendiente` si el usuario todavía no los resolvió y `con-hallazgos` si ya los corrigió o los descartó con su motivo; un `pendiente` resuelto sin tocar lo revisado se reescribe con `con-hallazgos`, y si se tocó, es un rechequeo (sección 9).
+   **Antes de usar `--bajada`, `--derivado`, `--ronda` o `--tarea`, de reescribir un recibo, o si `recibo.py` sale con 1 o 2, lee `references/recibo.md`.** `--fecha` es la de la carpeta; `--reviewer`, los agentes que corrieron, y `--verificacion`, lo que se corrió de verdad. `--estado` es `limpio` sin hallazgos, `pendiente` si el usuario todavía no los resolvió y `con-hallazgos` si ya los corrigió o los descartó con su motivo; un `pendiente` resuelto sin tocar lo revisado se reescribe con `con-hallazgos`, y si se tocó, es un rechequeo (sección 9).
 
    **Completa el destino** en la línea de rendimiento de `consolidado.md` cuando el recibo queda `con-hallazgos` o `limpio`: `destino: corregidos <c>, derivados <d>, descartados <e>`. En un rechequeo, también el de la ronda anterior, donde lo que el rechequeo vio resuelto cuenta como corregido.
 

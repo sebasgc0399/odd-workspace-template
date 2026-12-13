@@ -30,6 +30,7 @@ python3 "<S>/recibo.py" --write --ticket "<ticket>" --repo <repo>#<base> [--repo
 
 - `--archivo` lista solo lo rechequeado, y el recibo cubre la unidad entera: lo rechequeado, con su hash de ahora, y cada archivo del recibo anterior que no se pasó, que tiene que estar igual que entonces. Un repo del recibo anterior sin nada rechequeado no se pasa: se hereda entero. Un `--repo` sin `#<base>` toma la base del recibo anterior.
 - Un archivo nuevo de la unidad que la corrección quitó se pasa con `--archivo`: queda en `retirados`, fuera del recibo.
+- En un ticket con `## Tareas`, el rechequeo hereda la tarea de su `--previo` sin volver a pasarla, y `recibo.py` le pone su número, el mismo que dio `--proxima-ronda` (por ejemplo, «T5, rechequeo 1»). Lee «La tarea» en `references/recibo.md`.
 - **Exit 1**, sin escribir nada: un archivo del recibo anterior cambió y no está en `--archivo` (rechequéalo), o la base no es la del recibo anterior.
 - **Exit 2:** `--previo` no es un recibo de este ticket, `--modo` es más bajo que el suyo, o el rechequeo no queda después de él: tiene que ir en la misma fecha y modo con una `--ronda` más alta, o en una fecha posterior.
 - Con eso, `--check` y `--sellar` valen para la unidad entera.

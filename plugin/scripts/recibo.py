@@ -26,10 +26,11 @@ MODOS = ("0", "rapido", "completo")
 FECHA_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 CARPETA_RE = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})-(0|rapido|completo)(?:-([2-9]|[1-9][0-9]+))?")
 RONDA_RE = re.compile(r"[1-9][0-9]*")
+TAREA_RE = re.compile(r"T[1-9][0-9]*[a-z]?")
 ESTADOS = ("limpio", "con-hallazgos", "pendiente")
 AJENAS_A_SELLAR = ("ticket", "repo", "archivo", "modo", "recibo", "reviewer", "verificacion", "estado", "fecha", "ronda",
-                   "previo", "derivado", "bajada", "va_a_lider")
-SOLO_DE_WRITE = ("previo", "derivado", "bajada", "va_a_lider")
+                   "previo", "derivado", "bajada", "va_a_lider", "tarea")
+SOLO_DE_WRITE = ("previo", "derivado", "bajada", "va_a_lider", "tarea")
 BAJADA = ("completo", "rapido")
 TRIAJE = ("entrada", "triaje.json")
 MODOS_DEL_TRIAJE = ("sin-cambios",) + MODOS
@@ -526,7 +527,7 @@ def armar_rechequeo(args, carpeta):
         entrada.update(rechequeados=rechequeados, heredados=heredados, retirados=retirados)
         entradas.append(entrada)
     return {"version": VERSION, "fecha": args.fecha, "ticket": os.path.basename(os.path.abspath(args.ticket)),
-            "previo": nombre, "repos": entradas}, 0, previo.get("bajada")
+            "previo": nombre, "repos": entradas}, 0, previo
 
 
 def es_doc(ruta):
@@ -813,6 +814,56 @@ def _guardar(destino, datos):
     return cuantos
 
 
+def _tarea_de(datos):
+    tarea = datos.get("tarea") if isinstance(datos, dict) else None
+    return tarea if isinstance(tarea, str) and TAREA_RE.fullmatch(tarea) else None
+
+
+def rechequeos_de_la_tarea(ticket, tarea, carpeta=None):
+    revision = os.path.join(ticket, "revision")
+    if not os.path.isdir(revision):
+        return 0
+    cuenta = 0
+    for _, _, _, archivo in _recibos_del_ticket(revision):
+        if carpeta is not None and os.path.basename(os.path.dirname(archivo)) == os.path.basename(carpeta):
+            continue
+        try:
+            cuenta += _tarea_de(cargar_recibo(archivo)) == tarea
+        except ErrorUso:
+            continue
+    return cuenta
+
+
+def nombre_de_la_ronda(tarea, rechequeo):
+    return "%s, revisión" % tarea if rechequeo == 0 else "%s, rechequeo %d" % (tarea, rechequeo)
+
+
+def _nombre_guardado(datos):
+    tarea, rechequeo = _tarea_de(datos), datos.get("rechequeo")
+    if tarea is None or not isinstance(rechequeo, int) or isinstance(rechequeo, bool) or rechequeo < 0:
+        return None
+    return nombre_de_la_ronda(tarea, rechequeo)
+
+
+def _con_la_tarea(datos, tarea, rechequeo):
+    nuevos = {}
+    for clave, valor in datos.items():
+        if clave not in ("tarea", "rechequeo"):
+            nuevos[clave] = valor
+        if clave == "ticket":
+            nuevos.update(tarea=tarea, rechequeo=rechequeo)
+    return nuevos
+
+
+def _la_tarea(args, carpeta, guardado, del_previo):
+    tarea = args.tarea or _tarea_de(guardado) or _tarea_de(del_previo)
+    if tarea is None:
+        return None
+    if guardado is not None and _tarea_de(guardado) == tarea and _nombre_guardado(guardado) is not None:
+        return tarea, guardado["rechequeo"]
+    return tarea, rechequeos_de_la_tarea(args.ticket, tarea, carpeta)
+
+
 def _detalle(datos):
     detalle = ""
     if "previo" in datos:
@@ -824,6 +875,8 @@ def _detalle(datos):
         detalle += "; %d derivado(s)" % len(datos["derivados"])
     if "bajada" in datos:
         detalle += "; bajado de %s a %s" % (datos["bajada"]["de"], datos["bajada"]["a"])
+    if "tarea" in datos:
+        detalle += "; %s" % nombre_de_la_ronda(datos["tarea"], datos["rechequeo"])
     return detalle
 
 
@@ -834,11 +887,12 @@ def escribir_recibo(args):
     guardado = _recibo_guardado(destino)
     if guardado is not None:
         args = _con_las_bases_del_recibo(args, guardado)
-    heredada = None
+    heredada = del_previo = None
     if args.previo is not None:
-        datos, codigo, heredada = armar_rechequeo(args, carpeta)
+        datos, codigo, del_previo = armar_rechequeo(args, carpeta)
         if datos is None:
             return codigo
+        heredada = del_previo.get("bajada")
     else:
         datos = armar_recibo(args)
     if guardado is not None:
@@ -855,6 +909,9 @@ def escribir_recibo(args):
             datos["derivados"] = list(args.derivado)
         if bajada is not None:
             datos["bajada"] = bajada
+    tarea = _la_tarea(args, carpeta, guardado, del_previo)
+    if tarea is not None:
+        datos = _con_la_tarea(datos, *tarea)
     os.makedirs(carpeta, exist_ok=True)
     tapados = _guardar(destino, datos)
     print("recibo escrito: %s (%d repo(s), %d archivo(s)%s%s)" % (
@@ -937,7 +994,8 @@ def _resumen(datos, modo):
     modo = modo or ", ".join(dict.fromkeys(str(e.get("modo")) for e in entradas))
     bajada = datos.get("bajada")
     texto = "de %s a %s (%s)" % (bajada.get("de"), bajada.get("a"), bajada.get("motivo")) if isinstance(bajada, dict) else "no"
-    return "  estado: %s; modo: %s; bajada: %s" % (estados, modo, texto)
+    nombre = _nombre_guardado(datos)
+    return "  estado: %s; modo: %s; bajada: %s%s" % (estados, modo, texto, "; ronda: %s" % nombre if nombre else "")
 
 
 def _estado_del_arbol(raiz):
@@ -1305,6 +1363,12 @@ def _ronda(texto):
     return int(texto)
 
 
+def _tarea(texto):
+    if not TAREA_RE.fullmatch(texto):
+        raise argparse.ArgumentTypeError("la tarea es el ID de la tabla de Tareas del ticket (T<n>, como T5 o T12b), no %r" % texto)
+    return texto
+
+
 def _derivado(texto):
     hallazgo, igual, destino = texto.rpartition("=")
     if not igual or not hallazgo.strip() or not destino.strip():
@@ -1329,6 +1393,9 @@ def _parser():
     modo.add_argument("--check", metavar="RUTA", help="recalcula y compara: recibo.json, carpeta de la revision o del ticket")
     modo.add_argument("--sellar", metavar="RUTA",
                       help="con lo revisado ya commiteado, anota el HEAD de cada repo en el recibo (recibo.json, carpeta de la revision o del ticket)")
+    modo.add_argument("--proxima-ronda", dest="proxima_ronda", type=_tarea, metavar="TAREA",
+                      help="con --ticket: imprime el nombre de la ronda siguiente de esa tarea (T5, revision o T5, rechequeo <n>), sin "
+                           "escribir nada")
     p.add_argument("--ticket", help="carpeta del ticket (con --write); un --repo sin #BASE parte del commit mas nuevo que sellaron sus "
                                     "recibos (--sellar), como en triaje.py --ticket")
     p.add_argument("--repo", action="append", metavar="RUTA[#BASE]",
@@ -1356,6 +1423,9 @@ def _parser():
                         "archivos, sin cambios desde el triaje; el motivo queda en el recibo")
     p.add_argument("--va-a-lider", dest="va_a_lider", choices=("si", "no"), default=None,
                    help="con --bajada, obligatorio: si el cambio va a un lider antes del commit; con si, no se baja")
+    p.add_argument("--tarea", type=_tarea, metavar="TAREA",
+                   help="con --write: la tarea del ticket que cubre la ronda (T5); el recibo guarda la tarea y su rechequeo, que "
+                        "cuenta los recibos de esa tarea que ya hay en el ticket; un rechequeo la hereda de su --previo")
     return p
 
 
@@ -1367,6 +1437,16 @@ def main(argv=None):
             if sobran:
                 raise ErrorUso("--sellar solo toma la ruta del recibo, de su carpeta o del ticket: sobra %s" % ", ".join(sobran))
             return sellar_recibo(args.sellar)
+        if args.proxima_ronda:
+            sobran = [_opcion(o) for o in AJENAS_A_SELLAR if o != "ticket" and getattr(args, o) is not None]
+            if sobran:
+                raise ErrorUso("--proxima-ronda solo toma la tarea y --ticket: sobra %s" % ", ".join(sobran))
+            if not args.ticket:
+                raise ErrorUso("--proxima-ronda necesita --ticket")
+            if not os.path.isdir(args.ticket):
+                raise ErrorUso("la carpeta del ticket no existe: %s" % args.ticket)
+            print(nombre_de_la_ronda(args.proxima_ronda, rechequeos_de_la_tarea(args.ticket, args.proxima_ronda)))
+            return 0
         if args.check:
             if args.ronda is not None:
                 raise ErrorUso("--ronda es de --write: --check toma la ronda mas alta, o la de --recibo")

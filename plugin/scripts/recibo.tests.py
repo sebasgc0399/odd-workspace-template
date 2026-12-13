@@ -2745,6 +2745,131 @@ def test_p12_lo_que_entra_al_commit_modelado_tampoco_cuenta_lo_que_trajo_la_base
             assert (calculo.fuera, calculo.movidos.rutas) == esperado, (nombre, calculo)
 
 
+# ---------------------------------------------------------------- las rondas por tarea (S4 de R48, I163)
+
+def ronda_de_tarea(ticket, repo, archivos, ronda, extra=()):
+    return args_write(ticket, [repo], archivos, ["--fecha", "2026-10-21", "--modo", "completo", "--ronda", str(ronda), *extra])
+
+
+def proxima(ticket, tarea):
+    return correr(["--proxima-ronda", tarea, "--ticket", str(ticket)])
+
+
+def recibo_en(carpeta):
+    return json.loads((carpeta / "recibo.json").read_text(encoding="utf-8"))
+
+
+def test_r48_cada_ronda_de_una_tarea_se_numera_por_su_tarea_y_no_por_la_carpeta():
+    with git_aislado(), temporal() as t:
+        repo, _ = repo_con_principal(t, ARCHIVOS)
+        escribir(repo, UNIDAD)
+        ticket = Path(t) / "T-40-t"
+        ticket.mkdir()
+        revision = ticket / "revision"
+        assert proxima(ticket, "T5") == (0, "T5, revisión\n", "")
+        assert not revision.exists(), "--proxima-ronda solo lee"
+        codigo, salida, error = correr(ronda_de_tarea(ticket, repo, [repo / a for a in sorted(UNIDAD)], 1,
+                                                      ["--tarea", "T5", "--estado", "pendiente"]))
+        primera = revision / "2026-10-21-completo"
+        assert (codigo, error) == (0, ""), (salida, error)
+        assert salida == "recibo escrito: %s (1 repo(s), 3 archivo(s); T5, revisión)\n" % (primera / "recibo.json").as_posix(), salida
+        datos = recibo_en(primera)
+        assert list(datos) == ["version", "fecha", "ticket", "tarea", "rechequeo", "repos"], list(datos)
+        assert (datos["tarea"], datos["rechequeo"]) == ("T5", 0), datos
+        codigo, salida, _ = correr(["--check", str(primera)])
+        assert codigo == 0 and salida.split("\n")[1] == "  estado: pendiente; modo: completo; bajada: no; ronda: T5, revisión", salida
+        assert proxima(ticket, "T5") == (0, "T5, rechequeo 1\n", "")
+        assert proxima(ticket, "T6") == (0, "T6, revisión\n", "")
+        codigo, salida, error = correr(ronda_de_tarea(ticket, repo, [repo / "b.cs"], 2, ["--tarea", "T6", "--estado", "limpio"]))
+        assert codigo == 0 and salida.endswith("; T6, revisión)\n"), (salida, error)
+        assert proxima(ticket, "T5") == (0, "T5, rechequeo 1\n", ""), "la ronda de otra tarea no cuenta"
+        escribir(repo, {"a.sql": "linea 1\nCORREGIDO\nlinea 3\n"})
+        codigo, salida, error = correr(ronda_de_tarea(ticket, repo, [repo / "a.sql"], 3, ["--previo", str(primera), "--estado", "limpio"]))
+        tercera = revision / "2026-10-21-completo-3"
+        assert codigo == 0 and salida.endswith("de revision/2026-10-21-completo; T5, rechequeo 1)\n"), (salida, error)
+        datos = recibo_en(tercera)
+        assert list(datos) == ["version", "fecha", "ticket", "tarea", "rechequeo", "previo", "repos"], list(datos)
+        assert (datos["tarea"], datos["rechequeo"]) == ("T5", 1), "el rechequeo hereda la tarea de su previo: %r" % datos
+        codigo, salida, _ = correr(["--check", str(tercera)])
+        assert codigo == 0 and salida.split("\n")[1] == "  estado: limpio; modo: completo; bajada: no; ronda: T5, rechequeo 1", salida
+        assert proxima(ticket, "T5") == (0, "T5, rechequeo 2\n", "")
+        escribir(repo, {"a.sql": "linea 1\nOTRA VEZ\nlinea 3\n"})
+        codigo, salida, error = correr(ronda_de_tarea(ticket, repo, [repo / "a.sql"], 4,
+                                                      ["--previo", str(tercera), "--tarea", "T5", "--estado", "limpio"]))
+        assert codigo == 0 and salida.endswith("; T5, rechequeo 2)\n"), (salida, error)
+        assert (recibo_en(revision / "2026-10-21-completo-4")["tarea"], recibo_en(revision / "2026-10-21-completo-4")["rechequeo"]) == ("T5", 2)
+
+
+def test_r48_un_recibo_sin_tarea_se_lee_como_siempre_y_no_cuenta_para_ninguna_tarea():
+    with git_aislado(), temporal() as t:
+        repo, _, ticket, primera = primera_ronda(t, "T-41-t")
+        datos = recibo_en(primera)
+        assert "tarea" not in datos and "rechequeo" not in datos, datos
+        codigo, salida, _ = correr(["--check", str(primera)])
+        assert codigo == 0 and salida.split("\n")[1] == "  estado: pendiente; modo: completo; bajada: no", salida
+        assert proxima(ticket, "T5") == (0, "T5, revisión\n", "")
+        escribir(repo, {"a.sql": "linea 1\nCORREGIDO\nlinea 3\n"})
+        codigo, salida, error = correr(rechequeo(ticket, [repo], [repo / "a.sql"], primera, ["--estado", "limpio"]))
+        assert codigo == 0 and salida.endswith("de revision/2026-10-21-completo)\n"), (salida, error)
+        assert list(recibo_en(ticket / "revision" / "2026-10-21-completo-2")) == ["version", "fecha", "ticket", "previo", "repos"]
+
+
+def test_r48_reescribir_una_ronda_conserva_su_tarea_y_su_numero_y_otra_tarea_la_renumera():
+    with git_aislado(), temporal() as t:
+        repo, _ = repo_con_principal(t, ARCHIVOS)
+        escribir(repo, UNIDAD)
+        ticket = Path(t) / "T-42-t"
+        ticket.mkdir()
+        revision = ticket / "revision"
+        unidad = [repo / a for a in sorted(UNIDAD)]
+        assert correr(ronda_de_tarea(ticket, repo, unidad, 1, ["--tarea", "T5", "--estado", "pendiente"]))[0] == 0
+        assert correr(ronda_de_tarea(ticket, repo, unidad, 2, ["--tarea", "T5", "--estado", "pendiente"]))[0] == 0
+        assert recibo_en(revision / "2026-10-21-completo-2")["rechequeo"] == 1
+        for extra in ([], ["--tarea", "T5"]):
+            codigo, salida, error = correr(ronda_de_tarea(ticket, repo, unidad, 1, [*extra, "--estado", "con-hallazgos"]))
+            assert codigo == 0 and salida.endswith("; T5, revisión)\n"), (extra, salida, error)
+            datos = recibo_en(revision / "2026-10-21-completo")
+            assert (datos["tarea"], datos["rechequeo"], datos["repos"][0]["estado"]) == ("T5", 0, "con-hallazgos"), (extra, datos)
+        codigo, salida, error = correr(ronda_de_tarea(ticket, repo, unidad, 2, ["--tarea", "T6", "--estado", "limpio"]))
+        assert codigo == 0 and salida.endswith("; T6, revisión)\n"), (salida, error)
+        datos = recibo_en(revision / "2026-10-21-completo-2")
+        assert list(datos)[:5] == ["version", "fecha", "ticket", "tarea", "rechequeo"] and (datos["tarea"], datos["rechequeo"]) == ("T6", 0)
+        assert proxima(ticket, "T5") == (0, "T5, rechequeo 1\n", "")
+
+
+def test_r48_la_tarea_mal_escrita_o_fuera_de_su_modo_es_error_de_uso_y_no_escribe_nada():
+    with git_aislado(), temporal() as t:
+        repo, _ = repo_con_principal(t, ARCHIVOS)
+        ticket = Path(t) / "T-43-t"
+        ticket.mkdir()
+        for malo in ("5", "t5", "T0", "T05", "T5 ", "T-5", "T5B", ""):
+            codigo, salida, error = correr(base_de_ronda(ticket, repo) + ["--tarea", malo])
+            assert codigo == 2 and salida == "" and "tabla de Tareas" in error, (malo, codigo, salida, error)
+            codigo, salida, error = proxima(ticket, malo)
+            assert codigo == 2 and salida == "" and "tabla de Tareas" in error, (malo, codigo, salida, error)
+        assert not (ticket / "revision").exists()
+        assert correr(base_de_ronda(ticket, repo) + ["--tarea", "T12b"])[0] == 0, "una subtarea como T12b es una tarea"
+        recibo = ticket / "revision" / "2026-10-21-completo"
+        crudo = (recibo / "recibo.json").read_bytes()
+        for modo in (["--check", str(recibo)], ["--sellar", str(recibo)]):
+            codigo, salida, error = correr(modo + ["--tarea", "T5"])
+            assert codigo == 2 and salida == "" and "--tarea" in error, (modo, codigo, salida, error)
+        for extra, nombrada in (([], "--ticket"), (["--ticket", str(Path(t) / "no-existe")], "no-existe"),
+                                (["--ticket", str(ticket), "--modo", "rapido"], "--modo"),
+                                (["--ticket", str(ticket), "--tarea", "T5"], "--tarea")):
+            codigo, salida, error = correr(["--proxima-ronda", "T5", *extra])
+            assert codigo == 2 and salida == "" and nombrada in error, (extra, codigo, salida, error)
+        assert (recibo / "recibo.json").read_bytes() == crudo
+
+
+def test_r48_revisar_nombra_la_ronda_de_una_tarea_por_su_tarea_y_el_recibo_la_guarda():
+    carpeta = texto_de_revisar("## 3.")
+    for frase in ("`## Tareas`", "«T5, revisión»", "«T5, rechequeo 1»", "no por ese número"):
+        assert frase in carpeta, (frase, carpeta)
+    assert "--proxima-ronda" in opciones_de_recibo_en(carpeta), sorted(opciones_de_recibo_en(carpeta))
+    assert "--tarea" in opciones_de_recibo_en(texto_de_revisar("## 8.")), sorted(opciones_de_recibo_en(texto_de_revisar("## 8.")))
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")
