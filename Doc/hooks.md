@@ -239,6 +239,8 @@ odd-ws: el chequeo writer_guard no pudo correr (ModuleNotFoundError: No module n
 
 `hooks-arranque` del doctor mide justo eso: cuánto tarda `despachar.py` en cargar `verificar_capa` y `writer_guard` en un proceso nuevo, en Claude Code por `sh` y `odd-python`, como lo corre su hook, y si uno no carga, lo dice con la última línea del error.
 
+La primera vez que corre cada hook después de instalar o actualizar el plugin, guarda el bytecode de los módulos del plugin que usó, en `__pycache__`, junto a ellos y dentro de la carpeta del plugin; desde la segunda, arranca más rápido. Nunca escribe bytecode en tu instancia ni en tus repos. Si la carpeta del plugin es de solo lectura, o si tienes `PYTHONDONTWRITEBYTECODE`, no guarda nada y el hook corre igual, sin el ahorro.
+
 ## Si un hook falla
 
 Un hook que arranca pero falla por dentro, con un error que no esperaba, no frena nada: deja pasar lo que le tocaba revisar, como siempre. Lo que cambia es que la falla deja rastro:

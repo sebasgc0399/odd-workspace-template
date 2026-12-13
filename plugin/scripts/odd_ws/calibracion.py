@@ -1,10 +1,8 @@
 import copy
 import functools
-import hashlib
 import json
 import os
 import re
-import shutil
 import sys
 from collections import namedtuple
 
@@ -54,6 +52,8 @@ class RegistroRoto(Exception):
 
 
 def huella(contenido):
+    import hashlib
+
     return "sha256:" + hashlib.sha256(contenido.replace(b"\r\n", b"\n")).hexdigest()
 
 
@@ -338,6 +338,8 @@ def _entre_comillas(ruta):
 
 @functools.lru_cache(maxsize=8)
 def _interprete(path, ejecutable):
+    import shutil
+
     for nombre in PYTHONS_DEL_PATH:
         if shutil.which(nombre, path=path):
             return nombre

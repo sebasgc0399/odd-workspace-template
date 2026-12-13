@@ -2,7 +2,6 @@ import sys
 
 sys.dont_write_bytecode = True
 
-import argparse
 import datetime
 import json
 import os
@@ -390,6 +389,8 @@ class ErrorDeEntorno(Exception):
 
 
 def _desde(texto):
+    import argparse
+
     valor = texto.strip()
     if valor[-1:] in ("Z", "z"):
         valor = valor[:-1] + "+00:00"
@@ -402,6 +403,8 @@ def _desde(texto):
 
 
 def _sesion(texto):
+    import argparse
+
     if not id_valido(texto):
         raise argparse.ArgumentTypeError("no es el id de una sesión (letras, números, _ y -): %r" % texto)
     return texto
@@ -594,6 +597,8 @@ def _sesion_propia():
 
 
 def main_solapes(argv):
+    import argparse
+
     for flujo in (sys.stdout, sys.stderr):
         try:
             flujo.reconfigure(encoding="utf-8", errors="replace")

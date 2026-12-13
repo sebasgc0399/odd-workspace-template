@@ -5,8 +5,6 @@ sys.dont_write_bytecode = True
 import json
 import os
 import re
-import subprocess
-import tempfile
 from collections import namedtuple
 from pathlib import Path
 
@@ -229,6 +227,9 @@ def preparar_fusion(raiz, plugin, revisada, base, actual, tabla):
 
 
 def fusion_de_3_vias(fusion):
+    import subprocess
+    import tempfile
+
     with tempfile.TemporaryDirectory(prefix="odd-ws-fusion-") as carpeta:
         rutas = []
         for nombre, texto in (("copia", fusion.copia), ("base", fusion.base), ("nueva", fusion.nueva)):

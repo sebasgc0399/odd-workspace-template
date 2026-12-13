@@ -144,15 +144,16 @@ def main(argv=None):
     corren = activos(nombres, entrada)
     if not corren:
         return 0
-    from odd_ws.comun import host_de, plazo_de
+    from odd_ws.comun import con_una_busqueda, guardar_bytecode, host_de, plazo_de
 
-    codigo, texto, crudo = correr(entrada, corren, plazo_de(argv), host_de(argv))
+    codigo, texto, crudo = con_una_busqueda(correr, entrada, corren, plazo_de(argv), host_de(argv))
     if texto:
         sys.stdout.write(texto)
         sys.stdout.flush()
     if crudo:
         sys.stderr.buffer.write(crudo)
         sys.stderr.buffer.flush()
+    guardar_bytecode()
     return codigo
 
 

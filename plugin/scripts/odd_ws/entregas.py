@@ -2,7 +2,6 @@ import sys
 
 sys.dont_write_bytecode = True
 
-import hashlib
 import json
 import os
 import re
@@ -228,6 +227,8 @@ def sin_herramientas(salida):
 
 
 def _contenido(ruta):
+    import hashlib
+
     try:
         datos = os.stat(ruta)
     except OSError:
@@ -406,6 +407,8 @@ class _Revisor:
         return " y ".join(partes)
 
     def _huella_de_la_carpeta(self, entrega):
+        import hashlib
+
         estado = self._estado_de(entrega)
         if not estado:
             return None if estado is None else ""
@@ -416,6 +419,8 @@ class _Revisor:
         return suma.hexdigest()
 
     def huella(self, entregas_):
+        import hashlib
+
         datos = []
         for entrega in entregas_:
             refs = self.refs_de(entrega.repo)

@@ -450,6 +450,175 @@ def test_el_arranque_importa_los_chequeos_sin_leer_la_entrada_ni_dejar_bytecode(
         assert r.returncode == 1 and lineas[-1] == "ImportError: roto en el arranque", r
 
 
+CONTADOR = """import runpy
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import config_loader
+
+real, cuenta = config_loader.buscar_instancia, sys.argv[2]
+
+
+def contar(entorno, cwd):
+    with open(cuenta, "a", encoding="utf-8") as archivo:
+        archivo.write(cwd + "\\n")
+    return real(entorno, cwd)
+
+
+config_loader.buscar_instancia = contar
+sys.argv = sys.argv[3:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+def instancia_registrada(base):
+    instancia = Instancia(base)
+    home = base / "home"
+    registro = home / ".odd-ws" / "instancias.json"
+    registro.parent.mkdir(parents=True)
+    registro.write_text(json.dumps({"version": 1, "repos": {str(instancia.web): str(instancia.raiz)}}), encoding="utf-8")
+    instancia.env.update(USERPROFILE=str(home), HOME=str(home))
+    return instancia
+
+
+def inicio_de_sesion(cwd):
+    return {"hook_event_name": "SessionStart", "source": "startup", "session_id": sesion_nueva(), "cwd": cwd}
+
+
+def corridas_de_cada_hook(cwd, ruta):
+    plazo = ["--plazo", str(PLAZO_HOLGADO)]
+    edicion = payload("claude-code", "Edit", sesion_nueva(), cwd, ruta=ruta)
+    posterior = dict(payload("claude-code", "Edit", edicion["session_id"], cwd, ruta=ruta, evento="PostToolUse"), tool_response={})
+    escritor = payload("claude-code", "Edit", sesion_nueva(), cwd, agente="writer-sql", ruta=ruta)
+    sesion = escritor["session_id"]
+    fin = {"session_id": sesion, "cwd": cwd, "stop_hook_active": False, "last_assistant_message": "listo"}
+    return [
+        ("verificar_capa.py", plazo, inicio_de_sesion(cwd)),
+        ("revisar_turno.py", plazo, {"hook_event_name": "UserPromptSubmit", "prompt": "hola", "session_id": sesion, "cwd": cwd}),
+        ("despachar.py", [*plazo, *EDICION], edicion),
+        ("despachar.py", [*plazo, *SHELL], payload("claude-code", "Bash", sesion_nueva(), cwd, comando="git status")),
+        ("verificar_capa.py", plazo, posterior),
+        ("writer_stop.py", plazo, dict(fin, hook_event_name="SubagentStop", agent_type="writer-sql", agent_id=escritor["agent_id"])),
+        ("revisar_turno.py", plazo, dict(fin, hook_event_name="Stop")),
+    ]
+
+
+def test_cada_hook_busca_la_instancia_una_sola_vez_por_proceso_desde_un_repo_registrado():
+    with temporal() as base:
+        instancia = instancia_registrada(base)
+        contador = base / "contador.py"
+        contador.write_text(CONTADOR, encoding="utf-8")
+        for indice, (script, args, entrada) in enumerate(corridas_de_cada_hook(str(instancia.web), str(instancia.web / "a.sql"))):
+            cuenta = base / ("cuenta-%d.txt" % indice)
+            r = subprocess.run([sys.executable, str(contador), str(AQUI), str(cuenta), str(AQUI / script), *args],
+                               input=json.dumps(entrada).encode("utf-8"), capture_output=True, env=instancia.env, cwd=str(instancia.web),
+                               timeout=ESPERA)
+            assert r.returncode in (0, 2) and b"Traceback" not in r.stderr, (script, entrada["hook_event_name"], r)
+            assert cuenta.read_text(encoding="utf-8").splitlines() == [str(instancia.web)], (script, entrada["hook_event_name"],
+                                                                                              cuenta.read_text(encoding="utf-8"))
+        assert instancia.fallas() == [], instancia.fallas()
+
+
+PRIMER_TOQUE = "primer toque (capa-sql): no negociables de capa-sql cargados.".encode("utf-8")
+
+
+def bytecode_de(scripts):
+    return {p.relative_to(scripts).as_posix(): p.stat().st_mtime_ns for p in scripts.rglob("*.pyc")}
+
+
+def test_un_hook_guarda_el_bytecode_del_plugin_junto_a_sus_modulos_y_nada_fuera_del_plugin():
+    with temporal() as base:
+        scripts = copia_de_scripts(base, {})
+        instancia = Instancia(base, scripts=scripts)
+        args = ["--plazo", str(PLAZO_HOLGADO), *EDICION]
+
+        def editar():
+            return instancia.correr("despachar.py", args, payload("claude-code", "Edit", sesion_nueva(), str(instancia.raiz),
+                                                                  ruta=str(instancia.web / "a.sql")))
+
+        primera = editar()
+        assert primera[:2] == (2, b"") and primera[2].startswith(PRIMER_TOQUE), primera
+        guardado = bytecode_de(scripts)
+        etiqueta = sys.implementation.cache_tag
+        for modulo in ("config_loader", "verificar_capa", "odd_ws/comun", "odd_ws/fallas", "odd_ws/hosts/claude_code"):
+            carpeta, nombre = os.path.split(modulo)
+            esperado = "/".join(filter(None, (carpeta, "__pycache__", "%s.%s.pyc" % (nombre, etiqueta))))
+            assert esperado in guardado, (esperado, sorted(guardado))
+        assert not [ruta for ruta in guardado if ruta.startswith("__pycache__/despachar.")], "el script que corre como __main__ no se guarda"
+        assert not [ruta for ruta in base.rglob("__pycache__") if scripts not in ruta.parents], "nada fuera de la carpeta del plugin"
+        assert editar() == primera
+        assert bytecode_de(scripts) == guardado, "con el bytecode vigente no lo reescribe"
+        fuente = scripts / "odd_ws" / "eventos.py"
+        fuente.write_bytes(fuente.read_bytes() + b"\n")
+        assert editar() == primera
+        cambiado = {ruta for ruta, momento in bytecode_de(scripts).items() if guardado.get(ruta) != momento}
+        assert cambiado == {"odd_ws/__pycache__/eventos.%s.pyc" % etiqueta}, cambiado
+
+
+def test_si_no_puede_guardar_el_bytecode_el_hook_decide_igual_y_no_deja_rastro():
+    with temporal() as base:
+        scripts = copia_de_scripts(base, {})
+        instancia = Instancia(base, scripts=scripts)
+        args = ["--plazo", str(PLAZO_HOLGADO), *EDICION]
+
+        def editar():
+            return instancia.correr("despachar.py", args, payload("claude-code", "Edit", sesion_nueva(), str(instancia.raiz),
+                                                                  ruta=str(instancia.web / "a.sql")))
+
+        tapones = [carpeta / "__pycache__" for carpeta in (scripts, scripts / "odd_ws", scripts / "odd_ws" / "hosts")]
+        for tapon in tapones:
+            tapon.write_bytes(b"")
+        antes = sorted(scripts.rglob("*"))
+        tapado = editar()
+        assert tapado[:2] == (2, b"") and tapado[2].startswith(PRIMER_TOQUE), tapado
+        assert all(tapon.is_file() for tapon in tapones) and sorted(scripts.rglob("*")) == antes, "no deja nada en el plugin"
+        for tapon in tapones:
+            tapon.unlink()
+        instancia.env["PYTHONDONTWRITEBYTECODE"] = "1"
+        assert editar() == tapado
+        assert not list(scripts.rglob("__pycache__")), "PYTHONDONTWRITEBYTECODE manda"
+        del instancia.env["PYTHONDONTWRITEBYTECODE"]
+        assert editar() == tapado
+        assert bytecode_de(scripts), "control: sin tapones ni la variable, sí lo guarda"
+
+
+SIN_USO_EN_NINGUN_CAMINO = {"hashlib", "shutil", "difflib", "tempfile"}
+SIN_USO_EN_UN_COMANDO = SIN_USO_EN_NINGUN_CAMINO | {"subprocess", "threading", "argparse"}
+
+
+def importados_por(instancia, script, args, entrada):
+    r = subprocess.run([sys.executable, "-X", "importtime", str(instancia.scripts / script), *args],
+                       input=json.dumps(entrada).encode("utf-8"), capture_output=True, env=instancia.env, cwd=str(instancia.raiz),
+                       timeout=ESPERA)
+    assert r.returncode in (0, 2) and b"Traceback" not in r.stderr, r
+    return {linea.rsplit("|", 1)[1].strip() for linea in r.stderr.decode("utf-8", "replace").splitlines()
+            if linea.startswith("import time:") and linea.count("|") == 2}
+
+
+def test_cada_camino_importa_solo_los_modulos_que_usa():
+    with temporal() as base:
+        instancia = Instancia(base)
+        cwd, ruta = str(instancia.raiz), str(instancia.web / "a.sql")
+        plazo = str(PLAZO_HOLGADO)
+        caminos = [
+            ("verificar_capa.py", ["--plazo", plazo], inicio_de_sesion(cwd), SIN_USO_EN_NINGUN_CAMINO),
+            ("despachar.py", ["--plazo", plazo, *EDICION], payload("claude-code", "Edit", sesion_nueva(), cwd, ruta=ruta),
+             SIN_USO_EN_NINGUN_CAMINO),
+            ("despachar.py", ["--plazo", plazo, *SHELL], payload("claude-code", "Bash", sesion_nueva(), cwd, comando="git status"),
+             SIN_USO_EN_UN_COMANDO),
+            ("despachar.py", [*solo("pi"), *SHELL], payload("pi", "bash", sesion_nueva(), cwd, comando="git status"),
+             SIN_USO_EN_UN_COMANDO | {"urllib.parse"}),
+        ]
+        sondeo = subprocess.run([sys.executable, "-c", "import pathlib, sys; print('urllib.parse' in sys.modules)"], capture_output=True,
+                                env=instancia.env, timeout=ESPERA)
+        de_pathlib = {"urllib.parse"} if sondeo.stdout.strip() == b"True" else set()
+        for script, args, entrada, ausentes in caminos:
+            importados = importados_por(instancia, script, args, entrada)
+            assert {"config_loader", "odd_ws.comun"} <= importados, "control: el instrumento ve las importaciones del hook"
+            assert not importados & (ausentes - de_pathlib), (script, args, sorted(importados & ausentes))
+
+
 def test_los_chequeos_son_los_argumentos_que_no_son_opciones():
     import despachar
 

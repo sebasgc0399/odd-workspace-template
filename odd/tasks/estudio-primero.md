@@ -26,7 +26,7 @@ Entrega: primero los estudios, de solo lectura, y las decisiones del autor que s
 | T9 | S4 | la guía del CI en `Doc/` y la idea de O2 y O3 (U4 del L3). Delegada al writer F, en paralelo con T8, porque cada comando de la guía se prueba en un repo descartable | hecha (L15) | `43e5d36` |
 | T10 | S3 | después de un `Read` no se bloquea: se quita el `onFailure` del `Read` en Claude Code y Pi deja de marcar `isError` en `read` (U1 del L8). Riesgo: ninguno, porque el cambio de contrato es justo lo que pide S3. Inline, porque son unas 60 líneas | hecha (L9) | `21d1926` |
 | T12 | S3 | un solo despachador para los grupos de PreToolUse con dos o más chequeos, en los tres hosts (U2 del L8). Riesgo: ítems 2, 3 y 4, con verificador independiente. Delegada al writer C, en su propio worktree y en paralelo con T5 y T7 | hecha y verificada (L14, L16) | `abe1e9c` |
-| T13 | S3 | el bytecode y la importación perezosa (U3 del L8), decidida en L10. Va después de integrar T5, T7 y T12, porque toca sus mismos módulos. Delegada al writer G, desde `abe1e9c` y en paralelo con T6 y T8; suma la búsqueda de la instancia una sola vez por proceso (A3 del verificador de T5) | en curso | |
+| T13 | S3 | el bytecode y la importación perezosa (U3 del L8), decidida en L10. Va después de integrar T5, T7 y T12, porque toca sus mismos módulos. Delegada al writer G, desde `abe1e9c` y en paralelo con T6 y T8; suma la búsqueda de la instancia una sola vez por proceso (A3 del verificador de T5). Riesgo: ítems 3 y 6 | hecha (L18); falta el verificador | |
 | T11 | todas | la versión `0.47.0`, el Auditor y la publicación | pendiente | |
 
 ## Log
@@ -133,3 +133,34 @@ Entrega: primero los estudios, de solo lectura, y las decisiones del autor que s
     - `Doc/hooks.md` lo explica, junto con los límites A1 y A3.
   - **Las sondas del verificador quedan como pruebas.** Ninguno de los cuatro secretos de B1 llega al registro. Un comando bloqueado solo toca la medición. La clave es la misma en otras formas del comando. El registro rota.
   - **Evidencia.** Con la base `43e5d36`, la prueba de los secretos, la de la rotación y la del registro sin el comando dan RED; las otras dos ya pasaban, porque fijan conducta que existía. Con el cambio, las cinco dan GREEN, y también `revisar_turno` (2 min 42 s) y `capas`. La recheck se limita a B1.
+- **L18** (2026-12-13) La corrección de T7 queda en `5586a32` (85/85). El verificador la volvió a comprobar solo para B1 y quedó cerrado: 24 comandos bloqueados en los tres hosts, Pi con y sin pantalla; el registro rotó byte a byte; cada línea tiene solo `momento`, `clave`, `host` y `sesion`; y ningún secreto aparece en ningún archivo de la instancia.
+  - **Entra T13**, del writer G: 404 líneas en 16 archivos. Medianas de 11 corridas intercaladas, con la máquina cargada:
+
+    | Caso | Antes | Después |
+    |---|---|---|
+    | SessionStart | 628 ms | 399 ms |
+    | `despachar` con un Edit | 608 ms | 363 ms |
+    | `despachar` con un Bash | 617 ms | 364 ms |
+    | PostToolUse de un Edit | 1154 ms | 867 ms |
+    | `writer_stop` | 623 ms | 378 ms |
+    | Stop de `revisar_turno` | 443 ms | 334 ms |
+
+    - **El bytecode.** Va en el `__pycache__` de los módulos del plugin. Lo escribe `comun.guardar_bytecode` al final de la corrida, después de responder, y solo si el `.pyc` está viejo y la carpeta se puede escribir.
+      - Nunca escribe en la instancia, la biblioteca estándar, los repos ni el script principal, y respeta `-B`.
+      - Con la carpeta del plugin de solo lectura queda de 2 a 8 % más rápido que antes. La primera versión, sin ese chequeo, era más lenta.
+      - El `sys.dont_write_bytecode` venía de `recibo.py` (`17157de`), sin un porqué anotado.
+    - **Las importaciones perezosas.**
+      - `hashlib` queda solo donde se calcula la huella.
+      - `shutil` queda solo en los Stop; en 3.14 trae `bz2`, `lzma` y `zstd`.
+      - `subprocess` y `threading` salen del camino del Bash.
+      - `difflib` y `tempfile` salen de todos los caminos.
+    - **A3.** `comun.con_una_busqueda` recuerda la búsqueda de la instancia durante una corrida, con clave en el cwd pedido, el del proceso y el entorno: de 2 búsquedas por proceso a 1.
+  - **Evidencia.**
+    - RED y GREEN: `comun` pasó de 68/70 a 70/70; las 4 pruebas nuevas de `despachar` fallan en la base y pasan con el cambio.
+    - El diferencial corrió 65 payloads de los tres hosts, en frío, en caliente y con 3.12. Fuera de la hora y los ids, no dio diferencias ni en las salidas ni en los 274 archivos del mundo.
+    - Al integrar, sobre T8 y la corrección de T7, `comun` y `despachar` dan verde.
+  - **Lo que queda.**
+    - `dataclasses` sigue en cada camino, porque las pruebas de `eventos` fijan su contrato.
+    - `pathlib` también, porque la búsqueda de T6 lo usa.
+    - El script principal se compila siempre: evitarlo cambia el comando de los hooks, y en Codex obliga a confiar otra vez.
+  - **Riesgo:** ítems 3 y 6. Lo revisa el verificador independiente de T6, T8 y T13, al final.

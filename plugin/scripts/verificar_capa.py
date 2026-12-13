@@ -4,10 +4,8 @@ sys.dont_write_bytecode = True
 
 import collections
 import copy
-import difflib
 import os
 import re
-import shutil
 import subprocess
 import time
 from dataclasses import replace
@@ -28,8 +26,8 @@ from odd_ws import porque
 from odd_ws import raiz_del_plugin
 from odd_ws import sesiones
 from odd_ws.capacidades import INICIO, POST, PRE
-from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, _aislada, cargar_por_ruta, clave_foto, combinar, correr_hook,
-                          decodificar, entorno_git, host_de, id_valido, lineas, plazo_de, por_ruta)
+from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, _aislada, buscar_instancia, cargar_por_ruta, clave_foto, combinar,
+                          correr_hook, decodificar, entorno_git, host_de, id_valido, lineas, plazo_de, por_ruta)
 from odd_ws.eventos import Bloquear, Contexto, Herramienta, InicioSesion, Permitir, Preguntar
 
 EMITE = {PRE: (Bloquear, Preguntar), POST: (Bloquear, Contexto), INICIO: (Contexto,)}
@@ -162,6 +160,8 @@ def _hunks_del_diff(salida):
 
 
 def _hunks_contra(base, actual):
+    import difflib
+
     a = [t for _, t in lineas(base)]
     b = [t for _, t in lineas(actual)]
     hunks = []
@@ -804,6 +804,8 @@ def _podar(base, actual):
         for nombre in os.listdir(base):
             ruta = os.path.join(base, nombre)
             if nombre != actual and os.path.isdir(ruta) and os.path.getmtime(ruta) < limite:
+                import shutil
+
                 shutil.rmtree(ruta, ignore_errors=True)
     except OSError:
         pass
@@ -1399,7 +1401,7 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
         _LIMITE = time.monotonic() + plazo
         busqueda = None
         if raiz is None:
-            busqueda = config_loader.buscar_instancia(os.environ, evento.cwd or os.getcwd())
+            busqueda = buscar_instancia(os.environ, evento.cwd or os.getcwd())
             raiz = busqueda.raiz
         if raiz is None:
             return _aviso_sin_confirmar(evento, busqueda)

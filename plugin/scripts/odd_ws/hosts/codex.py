@@ -1,4 +1,3 @@
-import hashlib
 import json
 import os
 import re
@@ -324,6 +323,8 @@ def _con_texto(valor, clave):
 
 
 def huella(texto):
+    import hashlib
+
     lineas = texto.lstrip("﻿").replace("\r\n", "\n").split("\n")
     esqueleto, en_cabecera = [], True
     for linea in lineas:

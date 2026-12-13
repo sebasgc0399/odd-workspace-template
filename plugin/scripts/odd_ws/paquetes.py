@@ -1,4 +1,3 @@
-import hashlib
 import json
 import os
 import re
@@ -191,6 +190,8 @@ def presentes(carpeta_del_paquete):
 
 
 def huella(carpeta_del_paquete):
+    import hashlib
+
     suma = hashlib.sha256()
     for nombre in presentes(carpeta_del_paquete):
         ruta = os.path.join(str(carpeta_del_paquete), nombre)

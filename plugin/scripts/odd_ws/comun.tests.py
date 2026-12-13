@@ -413,6 +413,79 @@ def test_raiz_de_instancia_desde_un_repo_usa_el_registro_solo_si_la_instancia_lo
         assert m().raiz_de_instancia(entorno, str(repo)) is None, "la instancia ya no reclama el repo"
 
 
+@contextlib.contextmanager
+def busquedas_contadas():
+    config_loader = importlib.import_module("config_loader")
+    real, llamadas = config_loader.buscar_instancia, []
+
+    def contar(entorno, cwd):
+        llamadas.append(cwd)
+        return real(entorno, cwd)
+
+    config_loader.buscar_instancia = contar
+    try:
+        yield llamadas
+    finally:
+        config_loader.buscar_instancia = real
+
+
+@contextlib.contextmanager
+def en_carpeta(carpeta):
+    previa = os.getcwd()
+    os.chdir(carpeta)
+    try:
+        yield
+    finally:
+        os.chdir(previa)
+
+
+def test_una_corrida_de_hook_busca_la_instancia_una_sola_vez_aunque_la_pidan_la_marca_y_el_hook():
+    with Temporal() as base, sin_claude_project_dir(), busquedas_contadas() as llamadas:
+        inst = instancia_en(base)
+        vistas = []
+
+        def manejador(_crudo):
+            vistas.extend(m().raiz_de_instancia(os.environ, str(inst)) for _ in range(2))
+            return 0, "", b""
+
+        assert m().correr_hook(manejador, io.BytesIO(evento_en(inst)), Flujo(), Flujo(), hook="verificar_capa") == 0
+        assert vistas == [inst, inst], vistas
+        assert llamadas == [str(inst)], "la marca de la corrida y el hook comparten una sola búsqueda: %r" % llamadas
+
+
+def test_la_busqueda_recordada_no_cruza_corridas_ni_entradas_distintas():
+    with Temporal() as base, sin_claude_project_dir(), busquedas_contadas() as llamadas:
+        inst, otra, home = base / "inst", base / "otra", base / "home"
+        for carpeta in (inst, otra, home):
+            carpeta.mkdir()
+        entorno = {"USERPROFILE": str(home), "HOME": str(home)}
+        assert [m().raiz_de_instancia(entorno, str(inst)) for _ in range(2)] == [None, None]
+        assert len(llamadas) == 2, "fuera de una corrida no recuerda nada"
+        vistas = []
+
+        def manejador(_crudo):
+            vistas.append(m().raiz_de_instancia(entorno, str(inst)))
+            vistas.append(m().raiz_de_instancia(entorno, str(inst)))
+            vistas.append(m().raiz_de_instancia(entorno, str(otra)))
+            vistas.append(m().raiz_de_instancia(dict(entorno, CLAUDE_PROJECT_DIR=str(otra)), str(inst)))
+            vistas.append(m().raiz_de_instancia(dict(entorno, USERPROFILE=str(otra), HOME=str(otra)), str(inst)))
+            with en_carpeta(inst):
+                vistas.append(m().raiz_de_instancia(entorno, "."))
+            with en_carpeta(otra):
+                vistas.append(m().raiz_de_instancia(entorno, "."))
+            return 0, "", b""
+
+        del llamadas[:]
+        (inst / "workspace.config.json").write_text("{}", encoding="utf-8")
+        assert m().correr_hook(manejador, io.BytesIO(b"{}"), Flujo(), Flujo()) == 0
+        assert vistas == [inst, inst, None, None, inst, inst, None], vistas
+        assert len(llamadas) == 6, "cada entrada distinta, incluida la carpeta del proceso, busca por su cuenta: %r" % llamadas
+        (inst / "workspace.config.json").unlink()
+        del vistas[:], llamadas[:]
+        assert m().correr_hook(manejador, io.BytesIO(b"{}"), Flujo(), Flujo()) == 0
+        assert vistas[:2] == [None, None], "la corrida siguiente vuelve a buscar: %r" % vistas
+
+
 def test_plazo_de_lee_el_argumento_sin_poder_fallar():
     assert m().PLAZO_POR_DEFECTO == 8
     assert m().plazo_de([]) == 8

@@ -1,4 +1,3 @@
-import hashlib
 import json
 import math
 import ntpath
@@ -7,7 +6,6 @@ import posixpath
 import re
 from collections import namedtuple
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
 
 from odd_ws import capas
 from odd_ws.capacidades import DEGRADADO, FIN_SUBAGENTE, FIN_TURNO, INICIO, INICIO_TURNO, NO_DISPONIBLE, POST, PRE, SOPORTADO
@@ -300,6 +298,8 @@ def _de_git_bash(ruta):
 
 
 def _de_url(ruta):
+    from urllib.parse import unquote, urlsplit
+
     ruta = TAB_O_SALTO.sub("", ruta.strip(CONTROL_O_ESPACIO)).replace("\\", "/")
     partes = urlsplit(ruta)
     servidor, camino = partes.netloc.lower(), partes.path
@@ -482,6 +482,8 @@ def _herramientas(agente):
 
 
 def huella(texto):
+    import hashlib
+
     lineas = texto.lstrip("\ufeff").replace("\r\n", "\n").split("\n")
     esqueleto, en_cabecera = [], lineas[0] == DELIMITADOR
     for indice, linea in enumerate(lineas):

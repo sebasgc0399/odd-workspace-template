@@ -1,4 +1,3 @@
-import hashlib
 import json
 import os
 import re
@@ -46,6 +45,8 @@ def ruta_guardable(ruta):
 
 
 def grupo(fragmento):
+    import hashlib
+
     return hashlib.sha256(fragmento.encode("utf-8")).hexdigest()[:LARGO_DEL_GRUPO]
 
 

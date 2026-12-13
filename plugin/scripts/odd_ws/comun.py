@@ -1,13 +1,10 @@
-import hashlib
 import importlib.util
 import json
 import math
 import os
 import posixpath
 import re
-import subprocess
 import sys
-import threading
 from collections import namedtuple
 from dataclasses import replace
 
@@ -26,6 +23,8 @@ PLAZO_POR_DEFECTO = 8
 MARGEN_DEL_PLAZO = 0.5
 HOST_POR_DEFECTO = "claude-code"
 PRECEDENCIA = (Bloquear, Preguntar, Contexto)
+CABECERA_DEL_BYTECODE = 16
+_BUSQUEDAS = None
 
 VARIABLES_DE_REPO_GIT = (
     "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
@@ -152,6 +151,8 @@ def id_valido(valor):
 
 
 def clave_foto(ruta):
+    import hashlib
+
     return hashlib.sha1(os.path.normcase(os.path.abspath(ruta)).encode("utf-8")).hexdigest()
 
 
@@ -291,13 +292,95 @@ def cargar_por_ruta(ruta, nombre):
     return modulo
 
 
-def raiz_de_instancia(entorno, cwd):
-    from config_loader import buscar_instancia
+def con_una_busqueda(funcion, *argumentos):
+    global _BUSQUEDAS
+    previas, _BUSQUEDAS = _BUSQUEDAS, {}
+    try:
+        return funcion(*argumentos)
+    finally:
+        _BUSQUEDAS = previas
 
+
+def _clave_de_busqueda(entorno, cwd):
+    try:
+        clave = cwd, os.getcwd(), frozenset(entorno.items())
+        hash(clave)
+    except Exception:
+        return None
+    return clave
+
+
+def buscar_instancia(entorno, cwd):
+    import config_loader
+
+    clave = None if _BUSQUEDAS is None else _clave_de_busqueda(entorno, cwd)
+    if clave is None:
+        return config_loader.buscar_instancia(entorno, cwd)
+    if clave not in _BUSQUEDAS:
+        _BUSQUEDAS[clave] = config_loader.buscar_instancia(entorno, cwd)
+    return _BUSQUEDAS[clave]
+
+
+def raiz_de_instancia(entorno, cwd):
     return buscar_instancia(entorno, cwd).raiz
 
 
+def _del_plugin(modulo, scripts):
+    fuente, destino = getattr(modulo, "__file__", None), getattr(modulo, "__cached__", None)
+    if not (isinstance(fuente, str) and isinstance(destino, str) and fuente.endswith(".py")):
+        return None
+    if not (os.path.isabs(fuente) and os.path.isabs(destino)):
+        return None
+    return (fuente, destino) if os.path.normcase(os.path.abspath(fuente)).startswith(scripts) else None
+
+
+def _vigente(fuente, destino):
+    try:
+        estado = os.stat(fuente)
+        with open(destino, "rb") as archivo:
+            cabecera = archivo.read(CABECERA_DEL_BYTECODE)
+    except OSError:
+        return False
+    marca = (int(estado.st_mtime) & 0xFFFFFFFF).to_bytes(4, "little") + (estado.st_size & 0xFFFFFFFF).to_bytes(4, "little")
+    return cabecera == importlib.util.MAGIC_NUMBER + bytes(4) + marca
+
+
+def _escribible(carpeta):
+    sonda = os.path.join(carpeta, "sonda.%d" % os.getpid())
+    try:
+        os.makedirs(carpeta, exist_ok=True)
+        os.close(os.open(sonda, os.O_WRONLY | os.O_CREAT | os.O_EXCL))
+        os.remove(sonda)
+    except OSError:
+        return False
+    return True
+
+
+def guardar_bytecode():
+    if sys.flags.dont_write_bytecode:
+        return
+    try:
+        scripts = os.path.normcase(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) + os.sep
+        pendientes = [par for par in (_del_plugin(modulo, scripts) for modulo in list(sys.modules.values()))
+                      if par is not None and not _vigente(*par)]
+        escribibles = {carpeta for carpeta in {os.path.dirname(destino) for _, destino in pendientes} if _escribible(carpeta)}
+        pendientes = [(fuente, destino) for fuente, destino in pendientes if os.path.dirname(destino) in escribibles]
+        if not pendientes:
+            return
+        import py_compile
+    except Exception:
+        return
+    for fuente, destino in pendientes:
+        try:
+            py_compile.compile(fuente, cfile=destino, doraise=True, invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+        except Exception:
+            pass
+
+
 def correr_con_plazo(argumentos, plazo, **opciones):
+    import subprocess
+    import threading
+
     resultado = []
 
     def correr():
@@ -318,6 +401,13 @@ def correr_con_plazo(argumentos, plazo, **opciones):
 
 
 def correr_hook(manejador, entrada=None, salida=None, error=None, hook=None):
+    try:
+        return con_una_busqueda(_correr_hook, manejador, entrada, salida, error, hook)
+    finally:
+        guardar_bytecode()
+
+
+def _correr_hook(manejador, entrada, salida, error, hook):
     entrada = entrada or sys.stdin.buffer
     salida = salida or sys.stdout
     error = error or sys.stderr

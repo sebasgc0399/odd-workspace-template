@@ -1,5 +1,4 @@
 import os
-import shutil
 import stat
 import time
 
@@ -38,7 +37,7 @@ def reemplazar(ruta, contenido):
         with open(temporal, "wb") as archivo:
             archivo.write(contenido)
         try:
-            shutil.copymode(destino, temporal)
+            os.chmod(temporal, stat.S_IMODE(os.stat(destino).st_mode))
         except FileNotFoundError:
             pass
         os.replace(temporal, destino)
