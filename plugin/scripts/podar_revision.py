@@ -54,7 +54,7 @@ def se_va(relativa):
     return partes[0] == CORRIDAS and len(partes) == 2 and partes[1].endswith(DE_CADA_REVISOR)
 
 
-def _se_poda(carpeta, relativa):
+def se_poda(carpeta, relativa):
     return bool(CARPETA_RE.fullmatch(carpeta)) and se_va(relativa)
 
 
@@ -166,7 +166,7 @@ def planear(ticket):
             sueltos += 1
             continue
         carpeta = carpetas.setdefault(partes[1], {"van": [], "quedan": 0})
-        if _se_poda(partes[1], partes[2]):
+        if se_poda(partes[1], partes[2]):
             commiteado = ruta in en_head and en_el_indice.get(ruta) == en_head[ruta]
             limpio = commiteado and (ruta not in cambiados or ruta not in en_disco)
             carpeta["van"].append(SeVa(ruta, ruta in en_el_indice, limpio, not limpio))
@@ -219,7 +219,7 @@ def quedan(ticket, ronda):
     salida = []
     for relativa in archivos:
         partes = relativa.split("/", 1)
-        if len(partes) == 2 and partes[0] in cadena and not _se_poda(*partes):
+        if len(partes) == 2 and partes[0] in cadena and not se_poda(*partes):
             salida.append("%s%s/%s" % (prefijo, REVISION, relativa))
     return sorted(salida)
 

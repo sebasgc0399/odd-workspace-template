@@ -35,6 +35,25 @@ MEDIR = ("import os, runpy, sys, tracemalloc\n"
          "except SystemExit as salida:\n"
          "    codigo = salida.code\n"
          "print('pico=%d codigo=%s' % (tracemalloc.get_traced_memory()[1], codigo), file=sys.stderr)\n")
+CARGADOS = ("import os, runpy, sys\n"
+            "script = sys.argv[1]\n"
+            "sys.path.insert(0, os.path.dirname(script))\n"
+            "sys.argv = sys.argv[1:]\n"
+            "codigo = None\n"
+            "try:\n"
+            "    runpy.run_path(script, run_name='__main__')\n"
+            "except SystemExit as salida:\n"
+            "    codigo = salida.code\n"
+            "cargados = ','.join(m for m in ('podar_revision', 'recibo') if m in sys.modules)\n"
+            "print('cargados=%s codigo=%s' % (cargados, codigo), file=sys.stderr)\n")
+PODAR = AQUI / "podar_revision.py"
+TICKET = "tickets/T1-algo"
+RONDA = TICKET + "/revision/2026-12-01-rapido"
+DE_MEDICION = ("corridas/revisor-sql.comandos.json", "corridas/revisor-sql.lecturas.json", "corridas/revisor-sql.prompt.txt",
+               "entrada/app.diff", "entrada/unidad/app.diff")
+LO_QUE_QUEDA = ("consolidado.md", "corridas/costo.json", "corridas/revisor-sql.md", "corridas/sub/r.prompt.txt",
+                "entrada/app.diff.orig", "entrada/triaje.json", "notas.md", "recibo.json")
+DE_MEDICION_EN = ": es material de medición de una revisión"
 SOBRANTES = []
 
 
@@ -115,6 +134,19 @@ class Repo:
         errores = r.stderr.decode("utf-8", "replace").replace("\r\n", "\n")
         campos = dict(campo.split("=", 1) for campo in errores.strip().splitlines()[-1].split())
         return campos["codigo"], int(campos["pico"]), errores
+
+    def cargados(self):
+        r = subprocess.run([sys.executable, "-c", CARGADOS, str(PRE_COMMIT), "--raiz", str(self.raiz)], cwd=self.raiz,
+                           capture_output=True, env=self.env)
+        errores = r.stderr.decode("utf-8", "replace").replace("\r\n", "\n")
+        campos = dict(campo.split("=", 1) for campo in errores.strip().splitlines()[-1].split())
+        return campos["codigo"], campos["cargados"], errores
+
+    def podar(self, *args):
+        r = subprocess.run([sys.executable, str(PODAR), str(self.raiz / TICKET), *args], cwd=self.raiz, capture_output=True,
+                           env=self.env)
+        assert r.returncode == 0, (args, r.stdout, r.stderr)
+        return r.stdout.decode("utf-8").splitlines()
 
     def __exit__(self, *_):
         shutil.rmtree(self.base, onexc=_quitar)
@@ -307,6 +339,97 @@ def test_un_archivo_grande_se_lee_por_tramos_sin_cargarlo_entero_en_memoria():
         assert codigo == "0", (codigo, errores)
         assert pico < 12 * MIB, "pico de %d bytes: tiene que quedar bajo la mitad del archivo de 24 MiB" % pico
         assert "pre-commit: 1 grande o binario: solo se buscó la clave privada\n" in errores, errores
+
+
+def frenadas_por_medicion(errores):
+    return [linea[2:-len(DE_MEDICION_EN)] for linea in errores.splitlines() if linea.endswith(DE_MEDICION_EN)]
+
+
+def test_un_diff_de_entrada_de_una_ronda_frena_con_el_remedio_y_las_reglas_no_corren():
+    rutas = (RONDA + "/entrada/app.diff", RONDA + "/entrada/unidad/app.diff",
+             "tickets/archivo/T0-viejo/revision/2026-11-02-completo-2/entrada/db.diff")
+    with Repo() as r:
+        for ruta in rutas:
+            r.stagear(ruta, "diff --git a/x b/x\n")
+        codigo, salida, errores = r.correr()
+        assert (codigo, salida) == (1, ""), (codigo, salida, errores)
+        assert errores == ("pre-commit: commit frenado. Esto no debe salir de tu máquina:\n"
+                           + "".join("  %s%s\n" % (ruta, DE_MEDICION_EN) for ruta in rutas)
+                           + "Sácalos del stage; los archivos siguen en tu disco:\n"
+                           + "".join("  git restore --staged %s\n" % ruta for ruta in rutas)
+                           + "El material de medición (los diffs de entrada/ y el prompt, las lecturas y los comandos de cada "
+                             "revisor) no entra al historial: de una revisión se commitea lo que lista podar_revision.py --quedan "
+                             "<ronda>, y la poda de /odd-ws:cerrar borra el resto.\n"), errores
+        assert r.stageados() == sorted(rutas), r.stageados()
+
+
+def test_el_prompt_las_lecturas_y_los_comandos_de_un_revisor_frenan():
+    with Repo() as r:
+        rutas = [RONDA + "/corridas/revisor-sql" + fin for fin in (".comandos.json", ".lecturas.json", ".prompt.txt")]
+        for ruta in rutas:
+            r.stagear(ruta, "{}\n")
+        r.stagear("notas.md", "una nota\n")
+        codigo, salida, errores = r.correr()
+        assert codigo == 1 and "suite sql corrio" not in salida, (codigo, salida, errores)
+        assert frenadas_por_medicion(errores) == rutas, errores
+        for ruta in rutas:
+            assert "  git restore --staged %s\n" % ruta in errores, (ruta, errores)
+        assert "notas.md" not in errores, errores
+
+
+def test_lo_que_lista_quedan_pasa_y_lo_demas_de_la_ronda_es_justo_lo_que_frena():
+    with Repo() as r:
+        for relativa in DE_MEDICION + LO_QUE_QUEDA:
+            r.poner(RONDA + "/" + relativa, "{}\n")
+        quedan = r.podar("--quedan", RONDA.rsplit("/", 1)[1])
+        assert quedan == [RONDA + "/" + relativa for relativa in LO_QUE_QUEDA], quedan
+        r.git("add", "--", *quedan)
+        codigo, salida, errores = r.correr()
+        assert codigo == 0 and "commit frenado" not in errores and "suite sql corrio" in salida, (codigo, salida, errores)
+        r.git("add", "--", TICKET)
+        codigo, salida, errores = r.correr()
+        assert codigo == 1 and "suite sql corrio" not in salida, (codigo, salida, errores)
+        assert frenadas_por_medicion(errores) == [RONDA + "/" + relativa for relativa in DE_MEDICION], errores
+
+
+def test_una_carpeta_sombra_o_sin_la_forma_de_una_ronda_se_commitea_entera():
+    with Repo() as r:
+        for carpeta in ("2026-12-01-sombra", "2026-11-18-completo-1", "notas"):
+            for relativa in DE_MEDICION + LO_QUE_QUEDA:
+                r.stagear("%s/revision/%s/%s" % (TICKET, carpeta, relativa), "{}\n")
+        r.stagear(TICKET + "/revision/no-reemitir.md")
+        codigo, salida, errores = r.correr()
+        assert codigo == 0 and "commit frenado" not in errores and "suite sql corrio" in salida, (codigo, salida, errores)
+
+
+def test_la_poda_de_cerrar_pasa_porque_sus_bajas_no_frenan_y_cambiar_lo_commiteado_si():
+    with Repo() as r:
+        for relativa in DE_MEDICION + LO_QUE_QUEDA:
+            r.stagear(RONDA + "/" + relativa, "{}\n")
+        r.git("commit", "-q", "-m", "una ronda commiteada entera, como con una version anterior")
+        r.stagear(RONDA + "/entrada/app.diff", "diff tapado\n")
+        codigo, salida, errores = r.correr()
+        assert codigo == 1 and frenadas_por_medicion(errores) == [RONDA + "/entrada/app.diff"], (codigo, salida, errores)
+        r.podar("--aplicar")
+        r.git("add", "--", ":/" + TICKET + "/revision")
+        assert sorted(r.git("diff", "--cached", "--name-only", "--diff-filter=D").stdout.decode("utf-8").split()) == \
+            [RONDA + "/" + relativa for relativa in DE_MEDICION], r.git("status", "--porcelain").stdout
+        codigo, salida, errores = r.correr()
+        assert codigo == 0 and "commit frenado" not in errores and "suite sql corrio" in salida, (codigo, salida, errores)
+
+
+def test_un_commit_sin_material_de_una_ronda_no_carga_la_poda_y_sale_como_antes():
+    with Repo() as r:
+        r.stagear(TICKET + "/CLAUDE.md", "# T1\n")
+        r.stagear(TICKET + "/revision.md")
+        r.stagear(TICKET + "/revision/no-reemitir.md")
+        r.stagear("docs/revision/2026-12-01-rapido/entrada/app.diff")
+        assert r.correr()[0] == 0
+        codigo, cargados, errores = r.cargados()
+        assert (codigo, cargados) == ("0", ""), errores
+        r.stagear(RONDA + "/consolidado.md")
+        codigo, cargados, errores = r.cargados()
+        assert (codigo, cargados) == ("0", "podar_revision,recibo"), "control positivo: una ruta de una ronda carga la poda: %s" % errores
 
 
 def test_las_pruebas_de_las_reglas_corren_despues_con_el_mismo_resultado_que_reglas_test():

@@ -11,9 +11,10 @@ import tempfile
 from collections import namedtuple
 from fnmatch import fnmatchcase
 
-from odd_ws import secretos
+from odd_ws import capas, secretos
 
 REGLAS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reglas.py")
+REVISION = "revision"
 SIN_TOCAR_EL_INDICE = ("--no-optional-locks", "-c", "diff.autoRefreshIndex=false")
 LO_STAGEADO = ("diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", "--no-color", "--diff-filter=ACMRT")
 SUBMODULO = "160000"
@@ -198,10 +199,29 @@ def texto(datos):
     return datos.decode("utf-8", "replace")
 
 
+def en_rondas(ruta):
+    partes = ruta.split("/")
+    if partes[0] != capas.TICKETS:
+        return []
+    return [(partes[i + 1], "/".join(partes[i + 2:])) for i in range(2, len(partes) - 2) if partes[i] == REVISION]
+
+
+def de_medicion(rutas):
+    candidatas = [(ruta, en_rondas(ruta)) for ruta in rutas]
+    candidatas = [(ruta, rondas) for ruta, rondas in candidatas if rondas]
+    if not candidatas:
+        return []
+    import podar_revision
+    return [ruta for ruta, rondas in candidatas if any(podar_revision.se_poda(*ronda) for ronda in rondas)]
+
+
 def revisar(raiz):
     archivos = stageados(raiz)
+    medicion = de_medicion([archivo.ruta for archivo in archivos])
+    sin_leer = set(medicion)
     nombres = [archivo.ruta for archivo in archivos if es_secreto(archivo.ruta)]
-    a_leer = [archivo for archivo in archivos if archivo.modo != SUBMODULO and not es_secreto(archivo.ruta)]
+    a_leer = [archivo for archivo in archivos
+              if archivo.modo != SUBMODULO and not es_secreto(archivo.ruta) and archivo.ruta not in sin_leer]
     por_blob = hallazgos(raiz, list(dict.fromkeys(archivo.blob for archivo in a_leer)))
     claves, rutas, grandes = [], [], []
     for archivo in a_leer:
@@ -212,20 +232,26 @@ def revisar(raiz):
             grandes.append(archivo.ruta)
         else:
             rutas += [(archivo.ruta, linea, fragmento) for linea, fragmento in hallazgo.rutas]
-    return nombres, claves, rutas, grandes
+    return nombres, claves, rutas, grandes, medicion
 
 
-def explicar_frenado(nombres, claves):
+def explicar_frenado(nombres, claves, medicion):
+    frenadas = nombres + claves + medicion
     lineas = ["pre-commit: commit frenado. Esto no debe salir de tu máquina:"]
     lineas += ["  %s: su nombre es de un archivo de secretos (.env, una clave o un credentials*.json)" % ruta for ruta in nombres]
     lineas += ["  %s: tiene una clave privada pegada" % ruta for ruta in claves]
-    lineas.append("Sácalo del stage; el archivo sigue en tu disco:" if len(nombres + claves) == 1 else
+    lineas += ["  %s: es material de medición de una revisión" % ruta for ruta in medicion]
+    lineas.append("Sácalo del stage; el archivo sigue en tu disco:" if len(frenadas) == 1 else
                   "Sácalos del stage; los archivos siguen en tu disco:")
-    lineas += ["  git restore --staged %s" % shlex.quote(ruta) for ruta in nombres + claves]
+    lineas += ["  git restore --staged %s" % shlex.quote(ruta) for ruta in frenadas]
     if nombres:
         lineas.append("Si es un ejemplo sin secretos, nómbralo con .example, .sample o .template (como .env.example).")
     if claves:
         lineas.append("Si la clave no va en el repo, bórrala del archivo y vuelve a stagearlo.")
+    if medicion:
+        lineas.append("El material de medición (los diffs de entrada/ y el prompt, las lecturas y los comandos de cada revisor) "
+                      "no entra al historial: de una revisión se commitea lo que lista podar_revision.py --quedan <ronda>, y la "
+                      "poda de /odd-ws:cerrar borra el resto.")
     return "\n".join(lineas)
 
 
@@ -249,16 +275,18 @@ def correr_reglas(raiz):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="pre_commit.py", allow_abbrev=False,
-                                     description="El pre-commit de la instancia: frena los archivos de secretos y las claves "
-                                     "privadas stageadas, avisa de las rutas personales y corre reglas.py --test. En un archivo de "
-                                     "más de 5 MiB o binario solo busca la clave privada, también en UTF-16.")
+                                     description="El pre-commit de la instancia: frena los archivos de secretos, las claves "
+                                     "privadas y el material de medición de una revisión stageados, avisa de las rutas "
+                                     "personales y corre reglas.py --test. En un archivo de más de 5 MiB o binario solo busca la "
+                                     "clave privada, también en UTF-16. Del material de medición frena lo que la poda de "
+                                     "/odd-ws:cerrar borra (podar_revision.py), nunca una baja.")
     parser.add_argument("--raiz", required=True, help="raíz de la instancia (la del repo que commitea)")
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
     try:
-        nombres, claves, rutas, grandes = revisar(args.raiz)
+        nombres, claves, rutas, grandes, medicion = revisar(args.raiz)
     except GitNoRespondio as error:
         print("pre-commit: no se pudo revisar lo stageado (%s); el commit no sigue." % error, file=sys.stderr)
         return 1
@@ -266,8 +294,8 @@ def main(argv=None):
         print(explicar_rutas(rutas), file=sys.stderr)
     if grandes:
         print(explicar_grandes(grandes), file=sys.stderr)
-    if nombres or claves:
-        print(explicar_frenado(nombres, claves), file=sys.stderr)
+    if nombres or claves or medicion:
+        print(explicar_frenado(nombres, claves, medicion), file=sys.stderr)
         return 1
     return correr_reglas(args.raiz)
 
