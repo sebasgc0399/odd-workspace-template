@@ -28,6 +28,11 @@ const CON_OTRA_INSTANCIA = "ahí sus guards y su compuerta de cierre usarían la
 const ESPACIOS_DE_GENTLE_PI = /[  -   　]/g;
 const TIPO_DEL_MENSAJE = "odd-ws";
 const MARCA = /^<!-- odd-ws:agente (\S+) -->$/;
+const MARCA_DE_OTRO = /^<!-- odd-ws:subagente (\S+) -->$/;
+const ENCABEZADO = /^ {0,3}#{1,6}(?:[ \t]|$)/m;
+const SALTO_RARO = /\r(?!\n)|[\u2028\u2029]/;
+const VISIBLE = /[^\s\p{Cc}]/u;
+const CONTROLES = "controles";
 const MARCAS = /<!--\s*odd-ws[\s\S]*?-->[ \t]*(?:\r?\n)?/gi;
 const TITULO = "odd-ws pide confirmación";
 const FALLA_EN_PRE = "Como un guard de odd-ws no pudo correr, esta herramienta queda bloqueada.";
@@ -183,6 +188,52 @@ function marca(nombre: string): string {
   return `<!-- odd-ws:agente ${nombre} -->`;
 }
 
+function marcaDeOtro(nombre: string): string {
+  return `<!-- odd-ws:subagente ${nombre} -->`;
+}
+
+function esControles(raiz: string): boolean {
+  try {
+    const datos: unknown = JSON.parse(UTF8_ESTRICTO.decode(readFileSync(join(raiz, CONFIG_DE_LA_INSTANCIA))).replace(/^\uFEFF/, ""));
+    return esObjeto(datos) && datos.schema_version === 1 && datos.profile === CONTROLES;
+  } catch {
+    return false;
+  }
+}
+
+function leeElNombre(entrada: Lanzamiento, desde: unknown): boolean {
+  if (typeof desde !== "string" || desde === "") {
+    return false;
+  }
+  try {
+    const raiz = raizDeLaInstancia(desde);
+    if (raiz === null || esControles(raiz)) {
+      return false;
+    }
+    const canonicaDeLaRaiz = canonica(raiz);
+    const delHijo = raizDeLaInstancia(cwdDelHijo(entrada, desde, canonicaDeLaRaiz).cwd);
+    return delHijo !== null && comparable(canonica(delHijo)) === comparable(canonicaDeLaRaiz);
+  } catch {
+    return false;
+  }
+}
+
+function conMarcaDeOtro(tarea: string, linea: string): string {
+  const donde = SALTO_RARO.test(tarea) ? 0 : tarea.search(ENCABEZADO);
+  const antes = donde === -1 ? tarea : tarea.slice(0, donde);
+  if (!VISIBLE.test(antes)) {
+    return tarea;
+  }
+  return donde === -1 ? `${tarea}\n${linea}` : `${antes}${linea}\n${tarea.slice(donde)}`;
+}
+
+function marcarOtro(entrada: unknown, desde: unknown): void {
+  if (sabeMarcar(entrada) && !entrada.task.trimStart().startsWith("/")
+    && MARCA_DE_OTRO.exec(marcaDeOtro(entrada.agent))?.[1] === entrada.agent && leeElNombre(entrada, desde)) {
+    entrada.task = conMarcaDeOtro(entrada.task, marcaDeOtro(entrada.agent));
+  }
+}
+
 function noSeMarca(nombre: string): string {
   return `odd-ws: este subagent_run lanza un writer (${nombre}), pero su entrada no tiene la forma que odd-ws sabe marcar (agent y task `
     + "de texto, context opcional de texto y ningún otro writer), así que queda bloqueado: sin la marca, el writer correría sin sus "
@@ -252,6 +303,7 @@ function marcar(evento: EventoDePi, hooks: ListaDeHooks, ctx: ContextoDePi): Blo
   const entrada = limpiar(evento.input);
   const writers = nombresDeAgente(entrada).filter((nombre) => regex.test(nombre));
   if (writers.length === 0) {
+    marcarOtro(entrada, ctx.cwd);
     return undefined;
   }
   if (!sabeMarcar(entrada) || writers.length !== 1 || writers[0] !== entrada.agent) {
@@ -296,9 +348,13 @@ function primerPrompt(evento: EventoDePi, ctx: ContextoDePi): string {
   return typeof evento.prompt === "string" ? evento.prompt : "";
 }
 
-function nombreMarcado(texto: string): string | null {
-  const marcas = texto.split("\n").map((linea) => MARCA.exec(linea.replace(/\r$/, ""))).filter((encontrada) => encontrada !== null);
-  return marcas.length === 1 ? marcas[0][1] : null;
+function nombreMarcado(texto: string): { nombre: string; otro: boolean } | null {
+  const marcas = texto.split("\n").map((linea) => linea.replace(/\r$/, "")).flatMap((linea) => {
+    const delWriter = MARCA.exec(linea);
+    const deOtro = MARCA_DE_OTRO.exec(linea);
+    return delWriter !== null ? [{ nombre: delWriter[1], otro: false }] : deOtro !== null ? [{ nombre: deOtro[1], otro: true }] : [];
+  });
+  return marcas.length === 1 ? marcas[0] : null;
 }
 
 function sinComillasComoGentlePi(valor: string): string {
@@ -363,7 +419,7 @@ function herramientasDelWriter(agente: string, cwd: string | null): Herramientas
   return declaradas.length === 0 ? cerradas(agente, `${relativa} no declara tools`, PARA_REGENERARLO) : { declaradas: new Set(declaradas) };
 }
 
-function herramientasDe(plugin: string, agente: string | null, ctx: ContextoDePi): Herramientas | null {
+function herramientasDe(plugin: string, agente: string | null, ctx: ContextoDePi, otro: boolean): Herramientas | null {
   if (agente === null) {
     return null;
   }
@@ -371,7 +427,7 @@ function herramientasDe(plugin: string, agente: string | null, ctx: ContextoDePi
   try {
     esWriter = writerDe(lista(plugin)).test(agente);
   } catch (error) {
-    return cerradas(agente, `el shim de Pi no pudo leer la regex de los writers (${mensaje(error)})`);
+    return otro ? null : cerradas(agente, `el shim de Pi no pudo leer la regex de los writers (${mensaje(error)})`);
   }
   return esWriter ? herramientasDelWriter(agente, cwdDe(ctx)) : null;
 }
@@ -402,13 +458,14 @@ function fijarIdentidad(plugin: string, estado: Estado, evento: EventoDePi, ctx:
     return;
   }
   estado.fijada = true;
-  let agent: string | null = null;
+  let marcado: { nombre: string; otro: boolean } | null = null;
   let agentId: string | null = null;
   try {
-    agent = nombreMarcado(primerPrompt(evento, ctx));
+    marcado = nombreMarcado(primerPrompt(evento, ctx));
   } catch {
-    agent = null;
+    marcado = null;
   }
+  const agent = marcado === null ? null : marcado.nombre;
   try {
     const sesion = ctx.sessionManager.getSessionId();
     agentId = typeof sesion === "string" ? sesion : null;
@@ -416,7 +473,7 @@ function fijarIdentidad(plugin: string, estado: Estado, evento: EventoDePi, ctx:
     agentId = null;
   }
   estado.identidad = { agent, agentId };
-  estado.herramientas = herramientasDe(plugin, agent, ctx);
+  estado.herramientas = herramientasDe(plugin, agent, ctx, marcado !== null && marcado.otro);
 }
 
 function conTexto(evento: EventoDePi, texto: string): unknown[] {

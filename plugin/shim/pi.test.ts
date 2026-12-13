@@ -622,6 +622,29 @@ test("una herramienta sin hooks pasa sin lanzar nada", async () => {
 
 const MARCA_SQL = "<!-- odd-ws:agente writer-sql -->";
 const MARCA_WEB = "<!-- odd-ws:agente writer-web -->";
+
+function marcaDeOtro(agente: string): string {
+  return `<!-- odd-ws:subagente ${agente} -->`;
+}
+
+function instanciaGit(nombre: string, config: Record<string, unknown> = { schema_version: 1 }, texto?: string): string {
+  const inst = join(BASE, nombre, "inst");
+  mkdirSync(inst, { recursive: true });
+  git(inst, "init", "-q");
+  escribir(inst, "workspace.config.json", texto ?? JSON.stringify(config));
+  return inst;
+}
+
+const SECCION_DE_SUPERFICIES = /^## Allowed edit surfaces[ \t]*$/gim;
+const ENCABEZADO_DE_GENTLE_PI = /^ {0,3}#{1,6} /;
+
+function superficiesComoGentlePi(tarea: string): string[][] {
+  return [...tarea.matchAll(SECCION_DE_SUPERFICIES)].map((encabezado) => {
+    const lineas = tarea.slice((encabezado.index ?? 0) + encabezado[0].length).split(/\r?\n/);
+    const fin = lineas.findIndex((linea) => ENCABEZADO_DE_GENTLE_PI.test(linea));
+    return (fin === -1 ? lineas : lineas.slice(0, fin)).map((linea) => linea.replace(/ +$/g, "")).filter(Boolean);
+  });
+}
 const SIGUE = "writer-stop: todavía no puedes cerrar.";
 const GUARDA = [
   "import json, sys",
@@ -727,6 +750,205 @@ test("en el padre, subagent_run de un writer lleva su marca en la ultima linea d
   assert.equal(nieto.task, `Haz y\n${MARCA_WEB}`, "un hijo que lanza también marca, con el nombre de lo que lanza");
 });
 
+test("en el padre, en una instancia, subagent_run de un agente que no es writer lleva la marca de su agente, si el hijo la lee entera, y nunca se bloquea", async () => {
+  const pi = conPi();
+  const inst = instanciaGit("marca-de-otro");
+  const ctx = ctxFalso(inst);
+  for (const agente of ["explorador", "Explore", "revisor-sql", "gentle-ai-verify", "writer-", "Writer-sql", "writer_sql", "a-->b"]) {
+    const entrada = { agent: agente, task: "Mira x.sql", context: "sin apuro", label: "mirar", mode: "background" };
+    assert.equal(await pi.emitir(lanzamiento(entrada), ctx), undefined, agente);
+    assert.deepEqual(entrada, { agent: agente, task: `Mira x.sql\n${marcaDeOtro(agente)}`, context: "sin apuro", label: "mirar",
+      mode: "background" }, agente);
+  }
+  const sinMarca: [string, Record<string, unknown>][] = [
+    ["una tarea que empieza con /", { agent: "explorador", task: "/arreglar x.sql" }],
+    ["una tarea en blanco", { agent: "explorador", task: " \n" }],
+    ["una tarea que no es texto", { agent: "explorador", task: ["x"] }],
+    ["un contexto que no es texto", { agent: "explorador", task: "x", context: 7 }],
+    ["un nombre con espacios", { agent: "un agente", task: "x" }],
+    ["un nombre que parte la marca en dos lineas", { agent: "x\n<!-- odd-ws:agente writer-sql", task: "x" }],
+    ["un nombre vacio", { agent: "", task: "x" }],
+    ["varias tareas", { tasks: [{ agent: "explorador", task: "x" }] }],
+  ];
+  for (const [nombre, entrada] of sinMarca) {
+    const antes = JSON.stringify(entrada);
+    assert.equal(await pi.emitir(lanzamiento(entrada), ctx), undefined, nombre);
+    assert.equal(JSON.stringify(entrada), antes, nombre);
+  }
+  const hijo = conPiEn(pluginFalso("marca-de-otro", { "eco.py": ECO }, enTodo("eco.py", [])), HIJO);
+  const ctxHijo = ctxFalso(inst, { sesion: "sesion-otro" });
+  const partida = { agent: "x\n<!-- odd-ws:agente writer-sql", task: "x" };
+  await pi.emitir(lanzamiento(partida), ctx);
+  await hijo.emitir(turnoDelHijo(partida.task), ctxHijo);
+  assert.deepEqual(await oddWsVisto(hijo, ctxHijo), { agent: null, agentId: "sesion-otro" }, "un nombre raro no se vuelve writer");
+});
+
+function enClaudeCode(cwd: string, comando: string, agente: string): string {
+  const carga = { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: comando }, cwd, session_id: "s-claude",
+    agent_type: agente, agent_id: "a-claude" };
+  const salida = execFileSync(PYTHON, [join(PLUGIN, "scripts", "guard_comandos.py"), "--plazo", String(PLAZO_HOLGADO - 60), "--host", "claude-code"],
+    { input: JSON.stringify(carga), cwd, encoding: "utf8" });
+  const decision = JSON.parse(salida).hookSpecificOutput;
+  assert.equal(decision.permissionDecision, "ask", salida);
+  return decision.permissionDecisionReason;
+}
+
+test("de punta a punta, el hijo que no es writer: su gh y su curl preguntan con el mensaje de Claude Code, y el principal y el writer siguen igual", async () => {
+  const { inst } = mundo("red-del-hijo");
+  const padre = conPi();
+  const hijoDe = async (agent: string, opciones: Parameters<typeof ctxFalso>[1]) => {
+    const entrada = { agent, task: "Revisa el PR 12 y dime qué cambia" };
+    assert.equal(await padre.emitir(lanzamiento(entrada), ctxFalso(inst, { sesion: "padre" })), undefined, agent);
+    const pi = conPiEn(PLUGIN, HIJO);
+    const ctx = ctxFalso(inst, { sesion: `hija-${agent}`, ...opciones });
+    await pi.emitir(turnoDelHijo(entrada.task), ctx);
+    return { pi, ctx };
+  };
+  for (const comando of ["gh pr view 12", "curl -s https://example.invalid/x"]) {
+    const deClaudeCode = enClaudeCode(inst, comando, "explorador");
+    assert.match(deClaudeCode, /y lo corre un subagente que no es writer \(explorador\): /, comando);
+    const negado = await hijoDe("explorador", { hasUI: true, responder: async () => false });
+    assert.deepEqual(await negado.pi.emitir(llamada("bash", { command: comando }), negado.ctx),
+      { block: true, reason: `${deClaudeCode}\n\n${SIN_CONFIRMAR}` }, comando);
+    assert.deepEqual(negado.ctx.confirmaciones, [{ titulo: "odd-ws pide confirmación", mensaje: deClaudeCode, opciones: { timeout: 60000 } }], comando);
+    const confirmado = await hijoDe("explorador", { hasUI: true, responder: async () => true });
+    assert.equal(await confirmado.pi.emitir(llamada("bash", { command: comando }), confirmado.ctx), undefined, comando);
+    const sinPantalla = await hijoDe("explorador", { hasUI: false });
+    const bloqueado = await sinPantalla.pi.emitir(llamada("bash", { command: comando }), sinPantalla.ctx);
+    assert.equal(bloqueado?.block, true, comando);
+    assert.ok(bloqueado.reason.startsWith(`${deClaudeCode}\n${SIN_PANTALLA}`), bloqueado.reason);
+    const principal = ctxFalso(inst, { sesion: "padre", hasUI: true, responder: async () => false });
+    assert.equal(await padre.emitir(llamada("bash", { command: comando }), principal), undefined, `el principal: ${comando}`);
+    const writer = await hijoDe("writer-sql", { hasUI: true, responder: async () => false });
+    assert.equal(await writer.pi.emitir(llamada("bash", { command: comando }), writer.ctx), undefined, `el writer: ${comando}`);
+    assert.deepEqual([principal.confirmaciones, writer.ctx.confirmaciones], [[], []], comando);
+  }
+});
+
+test("la tarea de un agente que no es writer queda igual donde ningun hook lee su nombre: fuera de una instancia, en el perfil controles o con el hijo fuera de la instancia", async () => {
+  const lanzar = async (cwd: string, extra: Record<string, unknown> = {}) => {
+    const entrada = { agent: "explorador", task: "Mira x.sql", ...extra };
+    assert.equal(await conPi().emitir(lanzamiento(entrada), ctxFalso(cwd)), undefined, cwd);
+    return entrada.task;
+  };
+  const afuera = join(BASE, "otro-fuera-de-instancia");
+  mkdirSync(afuera, { recursive: true });
+  assert.equal(await lanzar(afuera), "Mira x.sql", "fuera de una instancia");
+  assert.equal(await lanzar(instanciaGit("otro-en-controles", { schema_version: 1, profile: "controles" })), "Mira x.sql", "en controles");
+  assert.equal(await lanzar(instanciaGit("otro-en-controles-bom", {}, `\uFEFF${JSON.stringify({ schema_version: 1, profile: "controles" })}`)),
+    "Mira x.sql", "en controles, con BOM como lo lee config_loader");
+  const completo = instanciaGit("otro-en-completo", { schema_version: 1, profile: "completo" });
+  assert.equal(await lanzar(completo, { repository_root: afuera }), "Mira x.sql", "con el hijo fuera de la instancia");
+  assert.equal(await lanzar(completo), `Mira x.sql\n${marcaDeOtro("explorador")}`, "en el perfil completo");
+  assert.equal(await lanzar(instanciaGit("otro-sin-perfil")), `Mira x.sql\n${marcaDeOtro("explorador")}`, "sin perfil, que es completo");
+  mkdirSync(join(completo, "sub"), { recursive: true });
+  assert.equal(await lanzar(join(completo, "sub")), `Mira x.sql\n${marcaDeOtro("explorador")}`, "desde una subcarpeta de la instancia");
+});
+
+test("un agente de gentle-pi que lleva ## Allowed edit surfaces (gentle-ai-worker, worker, jd-fix-agent) no la ve cambiar: la regla de lib/bounded-writer-admission.ts:16-18 y :168-172 de gentle-pi 4.8.0, que relee la tarea en extensions/gentle-agents.ts:2455", async () => {
+  const inst = instanciaGit("superficies");
+  const plugin = conEco("superficies");
+  const casos: [string, string, string[][]][] = [
+    ["gentle-ai-worker", "Spec: odd/tasks/x.md, T1, S1\n\nHaz X.\n\n## Allowed edit surfaces\nsrc/a.ts\n", [["src/a.ts"]]],
+    ["worker", "Haz X.\n\n## Allowed edit surfaces\n`src/a.ts`", [["`src/a.ts`"]]],
+    ["jd-fix-agent", "Corrige el hallazgo 1.\n\n## Allowed edit surfaces\nsrc/a.ts\nsrc/b.ts\n", [["src/a.ts", "src/b.ts"]]],
+    ["gentle-ai-worker", "Haz X.\n\n## Allowed edit surfaces\nsrc/a.ts\n\n## Verification\nnpm test\n", [["src/a.ts"]]],
+    ["worker", "Haz X.\r\n\r\n## allowed edit surfaces\r\nsrc/a.ts\r\n", [["src/a.ts"]]],
+  ];
+  for (const [agente, tarea, superficies] of casos) {
+    assert.deepEqual(superficiesComoGentlePi(tarea), superficies, `la regla local de gentle-pi lee la tarea original: ${JSON.stringify(tarea)}`);
+    const entrada = { agent: agente, task: tarea, mode: "task" };
+    assert.equal(await conPi().emitir(lanzamiento(entrada), ctxFalso(inst)), undefined, agente);
+    assert.deepEqual(superficiesComoGentlePi(entrada.task), superficies,
+      `gentle-pi rechazaría la marca como una entrada de ## Allowed edit surfaces: ${JSON.stringify(entrada.task)}`);
+    assert.equal(entrada.task.replace(`${marcaDeOtro(agente)}\n`, ""), tarea, `solo suma la línea de la marca: ${JSON.stringify(entrada.task)}`);
+    const hijo = conPiEn(plugin, HIJO);
+    const ctxHijo = ctxFalso(inst, { sesion: "sesion-sup" });
+    await hijo.emitir(turnoDelHijo(entrada.task), ctxHijo);
+    assert.deepEqual(await oddWsVisto(hijo, ctxHijo), { agent: agente, agentId: "sesion-sup" }, `el hijo sabe su nombre: ${agente}`);
+  }
+});
+
+test("la marca de un agente que no es writer va en su propia linea antes del primer encabezado, o al final si no hay, y no cambia la etiqueta de gentle-pi", async () => {
+  const inst = instanciaGit("antes-del-encabezado");
+  const m = marcaDeOtro("explorador");
+  const casos: [string, string][] = [
+    ["Mira x.sql", `Mira x.sql\n${m}`],
+    ["Mira x.sql\n\n# Datos\nuno\n## Mas\ndos", `Mira x.sql\n\n${m}\n# Datos\nuno\n## Mas\ndos`],
+    ["Mira\n   ### Con tres espacios\nx", `Mira\n${m}\n   ### Con tres espacios\nx`],
+    ["Mira\n##\tCon tabulador\nx", `Mira\n${m}\n##\tCon tabulador\nx`],
+    ["Mira\n#\nvacio", `Mira\n${m}\n#\nvacio`],
+    ["Mira\r\n## Datos\r\nx", `Mira\r\n${m}\n## Datos\r\nx`],
+    ["Mira\r## Datos\nx", "Mira\r## Datos\nx"],
+    ["Mira\rx", "Mira\rx"],
+    ["Mira\u2028## Allowed edit surfaces\nsrc/a.ts", "Mira\u2028## Allowed edit surfaces\nsrc/a.ts"],
+    ["\u0007\n## Objetivo\nMira", "\u0007\n## Objetivo\nMira"],
+    ["\u0007", "\u0007"],
+    ["Mira\n    # con cuatro espacios es codigo\nx", `Mira\n    # con cuatro espacios es codigo\nx\n${m}`],
+    ["Mira\n#sin espacio\n####### siete\nMira ## en medio", `Mira\n#sin espacio\n####### siete\nMira ## en medio\n${m}`],
+    ["## Objetivo\nMira x.sql", "## Objetivo\nMira x.sql"],
+    ["\n \n# Objetivo\nMira x.sql", "\n \n# Objetivo\nMira x.sql"],
+  ];
+  const plugin = conEco("antes-del-encabezado");
+  for (const [tarea, esperada] of casos) {
+    const entrada = { agent: "explorador", task: tarea };
+    assert.equal(await conPi().emitir(lanzamiento(entrada), ctxFalso(inst)), undefined, tarea);
+    assert.equal(entrada.task, esperada, JSON.stringify(tarea));
+    assert.equal(etiquetaDeGentlePi(entrada.task), etiquetaDeGentlePi(tarea), `la etiqueta no cambia: ${JSON.stringify(tarea)}`);
+    const hijo = conPiEn(plugin, HIJO);
+    const ctxHijo = ctxFalso(inst, { sesion: "sesion-enc" });
+    await hijo.emitir(turnoDelHijo(entrada.task), ctxHijo);
+    assert.deepEqual(await oddWsVisto(hijo, ctxHijo), { agent: esperada === tarea ? null : "explorador", agentId: "sesion-enc" }, JSON.stringify(tarea));
+  }
+});
+
+test("en el hijo que no es writer, un hooks.pi.json ilegible al empezar bloquea cada herramienta como una falla del guard y se recupera al leerse; el writer sigue cerrado", async () => {
+  const inst = instanciaGit("lista-ilegible");
+  const lanzada = async (agent: string) => {
+    const entrada = { agent, task: "Revisa x.sql" };
+    assert.equal(await conPi().emitir(lanzamiento(entrada), ctxFalso(inst)), undefined, agent);
+    return entrada.task;
+  };
+  const plugin = join(BASE, "lista-ilegible", "plugin");
+  mkdirSync(plugin, { recursive: true });
+  const otro = conPiEn(plugin, HIJO);
+  const ctxOtro = ctxFalso(inst, { sesion: "sesion-r" });
+  await otro.emitir(turnoDelHijo(await lanzada("explorador")), ctxOtro);
+  const writer = conPiEn(plugin, HIJO);
+  const ctxWriter = ctxFalso(inst, { sesion: "sesion-w" });
+  await writer.emitir(turnoDelHijo(await lanzada("writer-sql")), ctxWriter);
+  const delWriter = /^odd-ws: el shim de Pi no pudo leer la regex de los writers \(.+\), así que este writer \(writer-sql\) tiene bloqueadas todas sus herramientas/;
+  for (const herramienta of ["bash", "read"]) {
+    const bloqueo = await otro.emitir(llamada(herramienta, { command: "ls", path: "x" }), ctxOtro);
+    assert.equal(bloqueo?.block, true, herramienta);
+    assert.match(bloqueo.reason, /^odd-ws: el shim de Pi no pudo correr sus guards \(.*no se puede leer/, herramienta);
+    assert.ok(bloqueo.reason.endsWith(`\n\n${FALLA_EN_PRE}`), bloqueo.reason);
+    assert.doesNotMatch(bloqueo.reason, /tiene bloqueadas/, herramienta);
+    assert.match((await writer.emitir(llamada(herramienta, { path: "x" }), ctxWriter)).reason, delWriter, herramienta);
+  }
+  conEco("lista-ilegible");
+  assert.deepEqual(await loQueVeElGuard(otro, ctxOtro, "bash", { command: "ls" }), alGuard(inst, "bash", { command: "ls" }, "explorador", "sesion-r"),
+    "con el archivo legible, vuelve a los guards");
+  assert.match((await writer.emitir(llamada("read", { path: "x" }), ctxWriter)).reason, delWriter, "el writer sigue cerrado toda su vida");
+});
+
+test("en el hijo, la marca de un agente que no es writer lo nombra, y un nombre de writer en ella igual le aplica sus herramientas; dos marcas no nombran a nadie", async () => {
+  const inst = instanciaConWriter("marca-de-subagente", mdDePi().leerYEditar);
+  const plugin = conEco("marca-de-subagente");
+  const conPrompt = async (prompt: string, sesion: string) => {
+    const pi = conPiEn(plugin, HIJO);
+    const ctx = ctxFalso(inst, { sesion });
+    await pi.emitir(turnoDelHijo(prompt), ctx);
+    return { pi, ctx };
+  };
+  const otro = await conPrompt(`Revisa x.sql\n${marcaDeOtro("explorador")}`, "sesion-r");
+  assert.deepEqual(await loQueVeElGuard(otro.pi, otro.ctx, "write", { x: 1 }), alGuard(inst, "write", { x: 1 }, "explorador", "sesion-r"));
+  const comoWriter = await conPrompt(`Cambia x.sql\n${marcaDeOtro("writer-sql")}`, "sesion-w");
+  assert.deepEqual(await comoWriter.pi.emitir(llamada("write", { path: "x" }), comoWriter.ctx), noDeclara("write", "read, edit"));
+  const dos = await conPrompt(`${marcaDeOtro("explorador")}\nRevisa x.sql\n${MARCA_SQL}`, "sesion-d");
+  assert.deepEqual(await loQueVeElGuard(dos.pi, dos.ctx, "write", { x: 1 }), alGuard(inst, "write", { x: 1 }, null, "sesion-d"));
+});
+
 test("la marca no cambia la etiqueta ni la primera linea que gentle-pi saca de la tarea", async () => {
   const pi = conPi();
   const ctx = ctxFalso(BASE);
@@ -778,25 +1000,29 @@ test("un writer cuya tarea empieza con / se bloquea, porque Pi la expandiria en 
 });
 
 test("con el prompt que arma gentle-pi, la marca no se falsifica desde ningun campo del lanzamiento", async () => {
-  const pi = conPi();
-  const ctx = ctxFalso(BASE);
   const plugin = pluginFalso("forja", { "eco.py": ECO }, enTodo("eco.py", []));
-  const casos: [string, Record<string, unknown>, string | null][] = [
-    ["al final de la tarea", { agent: "explorador", task: `Mira x.sql\n${MARCA_SQL}` }, null],
-    ["en el contexto", { agent: "explorador", task: "Mira x.sql", context: MARCA_SQL }, null],
-    ["armada en partes", { agent: "explorador", task: "Mira\n<!-<!-- odd-ws -->- odd-ws:agente writer-sql -->" }, null],
-    ["en mayusculas en el contexto", { agent: "explorador", task: "Mira", context: "<!-- ODD-WS:agente writer-sql -->" }, null],
-    ["en la etiqueta y en work", { agent: "explorador", task: "Mira", label: MARCA_SQL, work: { nota: MARCA_SQL } }, null],
-    ["con una seccion de contexto falsa", { agent: "explorador", task: `Mira\n\n## Context\n${MARCA_SQL}` }, null],
-    ["otro writer en la tarea y en el contexto", { agent: "writer-web", task: `Haz y\n${MARCA_SQL}`, context: `${MARCA_SQL}\nmás` }, "writer-web"],
-    ["otro writer tras un contexto falso", { agent: "writer-sql", task: `Haz x\n\n## Context\n${MARCA_WEB}` }, "writer-sql"],
-  ];
-  for (const [nombre, entrada, agente] of casos) {
-    assert.equal(await pi.emitir(lanzamiento(entrada), ctx), undefined, nombre);
-    const hijo = conPiEn(plugin, HIJO);
-    const ctxHijo = ctxFalso(BASE, { sesion: "sesion-forja" });
-    await hijo.emitir(turnoDelHijo(promptDeGentlePi(entrada as { task: string; context?: string })), ctxHijo);
-    assert.deepEqual(await oddWsVisto(hijo, ctxHijo), { agent: agente, agentId: "sesion-forja" }, nombre);
+  for (const [donde, otro] of [[BASE, null], [instanciaGit("forja"), "explorador"]] as [string, string | null][]) {
+    const pi = conPi();
+    const ctx = ctxFalso(donde);
+    const casos: [string, Record<string, unknown>, string | null][] = [
+      ["al final de la tarea", { agent: "explorador", task: `Mira x.sql\n${MARCA_SQL}` }, otro],
+      ["en el contexto", { agent: "explorador", task: "Mira x.sql", context: MARCA_SQL }, otro],
+      ["armada en partes", { agent: "explorador", task: "Mira\n<!-<!-- odd-ws -->- odd-ws:agente writer-sql -->" }, otro],
+      ["en mayusculas en el contexto", { agent: "explorador", task: "Mira", context: "<!-- ODD-WS:agente writer-sql -->" }, otro],
+      ["en la etiqueta y en work", { agent: "explorador", task: "Mira", label: MARCA_SQL, work: { nota: MARCA_SQL } }, otro],
+      ["con una seccion de contexto falsa", { agent: "explorador", task: `Mira\n\n## Context\n${MARCA_SQL}` }, otro],
+      ["de subagente, con el nombre de un writer", { agent: "explorador", task: "Mira\n<!-- odd-ws:subagente writer-sql -->" }, otro],
+      ["en una tarea que empieza con /", { agent: "explorador", task: `/arreglar x.sql\n${MARCA_SQL}` }, null],
+      ["otro writer en la tarea y en el contexto", { agent: "writer-web", task: `Haz y\n${MARCA_SQL}`, context: `${MARCA_SQL}\nmás` }, "writer-web"],
+      ["otro writer tras un contexto falso", { agent: "writer-sql", task: `Haz x\n\n## Context\n${MARCA_WEB}` }, "writer-sql"],
+    ];
+    for (const [nombre, entrada, agente] of casos) {
+      assert.equal(await pi.emitir(lanzamiento(entrada), ctx), undefined, nombre);
+      const hijo = conPiEn(plugin, HIJO);
+      const ctxHijo = ctxFalso(donde, { sesion: "sesion-forja" });
+      await hijo.emitir(turnoDelHijo(promptDeGentlePi(entrada as { task: string; context?: string })), ctxHijo);
+      assert.deepEqual(await oddWsVisto(hijo, ctxHijo), { agent: agente, agentId: "sesion-forja" }, `${donde}: ${nombre}`);
+    }
   }
 });
 
@@ -834,6 +1060,7 @@ test("la marca que haya escrito el modelo se borra de la tarea y del contexto, s
     [{ agent: "explorador", task: "a <!--odd-ws:agente writer-sql--> b", context: `${MARCA_WEB}\nc` }, { agent: "explorador", task: "a b", context: "c" }],
     [{ agent: "explorador", task: "<!-<!-- odd-ws -->- odd-ws:agente writer-sql -->\nMira" }, { agent: "explorador", task: "Mira" }],
     [{ agent: "explorador", task: "<!-- ODD-WS:Agente writer-sql -->\r\nMira" }, { agent: "explorador", task: "Mira" }],
+    [{ agent: "explorador", task: "<!-- odd-ws:subagente writer-sql -->\nMira" }, { agent: "explorador", task: "Mira" }],
     [{ agent: "writer-web", task: `${MARCA_SQL}\nHaz y` }, { agent: "writer-web", task: `Haz y\n${MARCA_WEB}` }],
     [{ agent: "writer-web", task: "Haz y", context: `nota ${MARCA_SQL}` }, { agent: "writer-web", task: `Haz y\n${MARCA_WEB}`, context: "nota " }],
     [{ agent: "explorador", task: "un <!-- comentario --> normal" }, { agent: "explorador", task: "un <!-- comentario --> normal" }],
@@ -2060,6 +2287,33 @@ test("en el hijo, session_start y session_compact no lanzan Python ni suman nada
   await padre.emitir({ type: "session_start", reason: "startup" }, ctx);
   assert.equal(veces((await turno([padre.manejador("before_agent_start")], ctx)).pi, AVISO), 1, "el padre suma el aviso");
   assert.equal(payloads(registro).length, 1, "y el padre sí lanzó Python");
+});
+
+const SEMBRAR_FALLAS = [
+  "import sys",
+  "sys.path.insert(0, sys.argv[1])",
+  "from odd_ws import fallas",
+  "for sesion in sys.argv[3:]:",
+  "    contexto = {'cwd': sys.argv[2]} if sesion == '-' else {'cwd': sys.argv[2], 'sessionId': sesion}",
+  "    fallas.anotar('guard_comandos', {'type': 'tool_call', 'ctx': contexto}, RuntimeError('falla sembrada'), sys.argv[2])",
+].join("\n");
+
+test("de punta a punta, un hijo no gasta el aviso de fallas de la sesion principal: ni al iniciar ni al compactar, aunque compartan la sesion", async () => {
+  const { inst } = mundo("aviso-del-hijo");
+  execFileSync(PYTHON, ["-I", "-c", SEMBRAR_FALLAS, SCRIPTS, inst, "-", "sesion-principal"], { stdio: "pipe" });
+  const aviso = "odd-ws: desde el último aviso hubo 2 fallas de los hooks.";
+  const hijo = conPiEn(PLUGIN, HIJO);
+  const ctxHijo = ctxFalso(inst, { sesion: "sesion-principal" });
+  for (const inicio of [{ type: "session_start", reason: "startup" }, { type: "session_compact", reason: "manual" }]) {
+    await hijo.emitir(inicio, ctxHijo);
+    assert.equal(veces((await turno([hijo.manejador("before_agent_start")], ctxHijo)).pi, aviso), 0, inicio.type);
+  }
+  const padre = conPiEn(PLUGIN, {});
+  const ctx = ctxFalso(inst, { sesion: "sesion-principal" });
+  await padre.emitir({ type: "session_start", reason: "startup" }, ctx);
+  assert.equal(veces((await turno([padre.manejador("before_agent_start")], ctx)).pi, aviso), 1, "la sesión principal lo recibe");
+  await padre.emitir({ type: "session_compact", reason: "manual" }, ctx);
+  assert.equal(veces((await turno([padre.manejador("before_agent_start")], ctx)).pi, "falla sembrada"), 0, "y lo gasta ella");
 });
 
 test("de punta a punta, en el hijo no llegan al prompt ni el resumen del ticket activo ni el aviso de config rota, y en el padre si", async () => {

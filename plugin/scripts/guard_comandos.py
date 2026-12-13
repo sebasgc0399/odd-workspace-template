@@ -124,7 +124,6 @@ TUBO_A_SHELL = re.compile(r"(?i)\|\s*(bash|sh|zsh|dash|pwsh|powershell|python|no
 MAX_PROFUNDIDAD_SHELL = 2
 RED = ("gh", "curl", "wget", "invoke-webrequest", "iwr", "invoke-restmethod", "irm")
 MENCIONA_RED = re.compile(r"(?i)(?<![\w-])(%s)(?![\w-])" % "|".join(map(re.escape, RED)))
-HOSTS_CON_SUBAGENTES = ("claude-code", "codex")
 GH_LECTURAS = {"pr": ("view", "checks", "list", "diff"), "run": ("view", "list")}
 GH_API_ESCRIBE = re.compile(r"^(?:-[A-Za-z]*[fFX]|--(?:field|raw-field|method|input)(?:=|$))")
 GH_REPO_POR_NOMBRE = re.compile(r"^(?:--repo(?:=|$)|-[A-Za-z]*R)")
@@ -1663,8 +1662,8 @@ def _mensaje_de_capa(ruta, capa, comando):
             % (ruta, capa) + _cita(comando))
 
 
-def _subagente_sin_writer(evento, host, raiz):
-    return (host in HOSTS_CON_SUBAGENTES and isinstance(evento, Herramienta) and bool(evento.id_agente)
+def _subagente_sin_writer(evento, raiz):
+    return (isinstance(evento, Herramienta) and bool(evento.id_agente)
             and not convencion.es_writer(evento.agente) and not config_loader.es_controles(raiz))
 
 
@@ -1930,8 +1929,8 @@ def _gh_de_la_sesion_principal(comando, cwd, entorno, prot, dialecto):
     return None
 
 
-def _sin_lectura_de_un_subagente(evento, host, comando, porque, raiz):
-    que = _sin_lectura(comando, porque) if _subagente_sin_writer(evento, host, raiz) else None
+def _sin_lectura_de_un_subagente(evento, comando, porque, raiz):
+    que = _sin_lectura(comando, porque) if _subagente_sin_writer(evento, raiz) else None
     return Permitir() if que is None else _preguntar(_motivo_de_red(que, evento.agente), comando)
 
 
@@ -2879,7 +2878,7 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
         motivo = None
         if protegidos.activa and not evento.id_agente:
             motivo = _gh_de_la_sesion_principal(comando, cwd, entorno, protegidos, evento.dialecto)
-        if motivo is None and _subagente_sin_writer(evento, host, raiz):
+        if motivo is None and _subagente_sin_writer(evento, raiz):
             motivo = _red_de_un_subagente(evento, comando)
         motivo = _con(motivo, secreto)
         return _preguntar(motivo, comando) if motivo else Permitir()
@@ -2888,12 +2887,12 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
             return _preguntar(_pregunta(protegidos, "(el análisis no terminó dentro del plazo)", "no se puede leer qué git corre",
                                         ROTA if protegidos.rota is not None else None), comando)
         return (_sin_plazo_con_recibo(comando, raiz, crudo)
-                or _sin_lectura_de_un_subagente(evento, host, comando, "el análisis no terminó dentro del plazo", raiz))
+                or _sin_lectura_de_un_subagente(evento, comando, "el análisis no terminó dentro del plazo", raiz))
     except (Exception, SystemExit) as error:
         if protegidos is not None and protegidos.activa:
             return _preguntar(_pregunta(protegidos, "(el guard falló al leerlo)", "error interno: %s" % error,
                                         ROTA if protegidos.rota is not None else None), comando)
-        return _sin_lectura_de_un_subagente(evento, host, comando, "el guard falló al leerlo: %s" % error, raiz)
+        return _sin_lectura_de_un_subagente(evento, comando, "el guard falló al leerlo: %s" % error, raiz)
     finally:
         _LIMITE = None
 

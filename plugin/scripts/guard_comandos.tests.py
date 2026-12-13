@@ -4153,17 +4153,54 @@ def test_red_una_asignacion_entre_comillas_delante_del_programa_no_lo_esconde():
             assert correr(revisor(comando, inst), entorno=entorno) == (0, "", b""), comando
 
 
-def test_red_pi_sigue_igual_aunque_el_hijo_traiga_agent_id():
+def revisor_pi(comando, cwd, agente="Explore", pantalla=True):
+    e = evento_pi(comando, cwd)
+    e["ctx"]["hasUI"] = pantalla
+    e["oddWs"].update({"agent": agente, "agentId": "s-hijo"})
+    return e
+
+
+def accion_pi(salida):
+    codigo, texto, error = salida
+    return json.loads(texto) if (codigo, error) == (0, b"") and texto else None
+
+
+def test_red_en_pi_un_hijo_que_no_es_writer_pregunta_con_el_mensaje_de_claude_code():
     with carpeta() as base:
         inst = instancia(base)
         entorno = entorno_de(inst)
-        libre = correr(evento_pi("ls", inst), entorno=entorno, host="pi")
-        for comando, _ in DE_RED:
-            assert correr(evento_pi(comando, inst), entorno=entorno, host="pi") == libre, comando
-            for identidad in ({"agent": None, "agentId": "s-hijo"}, {"agent": "Explore", "agentId": "s-hijo"}):
-                e = evento_pi(comando, inst)
-                e["oddWs"].update(identidad)
-                assert correr(e, entorno=entorno, host="pi") == libre, (identidad, comando)
+        for comando, palabra in DE_RED:
+            motivo = _pregunta(correr(revisor(comando, inst), entorno=entorno))
+            assert motivo == red_esperada("%s sale a la red" % palabra, comando), (comando, motivo)
+            con_pantalla = accion_pi(correr(revisor_pi(comando, inst), entorno=entorno, host="pi"))
+            assert con_pantalla == {"accion": "preguntar", "texto": motivo}, (comando, con_pantalla)
+            sin_pantalla = accion_pi(correr(revisor_pi(comando, inst, pantalla=False), entorno=entorno, host="pi"))
+            assert sin_pantalla == {"accion": "bloquear", "texto": motivo + NOTA_PI}, (comando, sin_pantalla)
+        sin_nombre = dict(revisor("gh pr view 12", inst))
+        del sin_nombre["agent_type"]
+        motivo = _pregunta(correr(sin_nombre, entorno=entorno))
+        sin_marca = accion_pi(correr(revisor_pi("gh pr view 12", inst, agente=None), entorno=entorno, host="pi"))
+        assert sin_marca == {"accion": "preguntar", "texto": motivo}, sin_marca
+        comando = DE_RED[0][0]
+        vencido = _pregunta(correr(revisor(comando, inst), entorno=entorno, plazo=-1))
+        assert vencido, "el plazo vencido pregunta en Claude Code"
+        assert accion_pi(correr(revisor_pi(comando, inst), entorno=entorno, plazo=-1, host="pi")) == {"accion": "preguntar", "texto": vencido}
+
+
+def test_red_en_pi_el_principal_un_writer_y_un_hijo_en_controles_siguen_igual():
+    for perfil in ("completo", "controles"):
+        with carpeta() as base:
+            inst = instancia(base, dict(CONFIG_MINIMA, profile=perfil))
+            entorno = entorno_de(inst)
+            libre = correr(evento_pi("ls", inst), entorno=entorno, host="pi")
+            assert libre == (0, "", b""), libre
+            for comando, _ in DE_RED:
+                assert correr(evento_pi(comando, inst), entorno=entorno, host="pi") == libre, (perfil, comando)
+                assert correr(revisor_pi(comando, inst, agente="writer-sql"), entorno=entorno, host="pi") == libre, (perfil, comando)
+                if perfil == "controles":
+                    for plazo in (PLAZO_HOLGADO, -1):
+                        salida = correr(revisor_pi(comando, inst), entorno=entorno, host="pi", plazo=plazo)
+                        assert salida == libre, (perfil, plazo, comando, salida)
 
 
 def test_red_si_no_se_puede_leer_un_subagente_pregunta_solo_si_el_comando_nombra_la_red():
