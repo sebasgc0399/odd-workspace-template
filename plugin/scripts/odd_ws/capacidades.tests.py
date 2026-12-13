@@ -364,8 +364,12 @@ def de_claude(hook):
     return comando.groups()
 
 
+def bloquea_si_falla(evento, grupo):
+    return evento in EVENTOS_DE_HERRAMIENTA and not (evento == "PostToolUse" and grupo.get("matcher") == "Read")
+
+
 def par_de_codex(evento, grupo, hook):
-    claves = {"type", "command", "timeout"} | ({"onFailure"} if evento in EVENTOS_DE_HERRAMIENTA else set())
+    claves = {"type", "command", "timeout"} | ({"onFailure"} if bloquea_si_falla(evento, grupo) else set())
     assert set(hook) == claves and hook["type"] == "command", hook
     script, plazo = de_claude(hook)
     matcher = con_matcher(evento, grupo)
@@ -394,12 +398,14 @@ def de_codex(evento, grupo, hook):
 
 def test_los_hooks_de_claude_code_arrancan_por_odd_python_y_los_de_herramienta_bloquean_si_no_arrancan():
     revisados = 0
-    for evento, _, hook in entradas(leer_json(HOOKS_CLAUDE)):
+    for evento, grupo, hook in entradas(leer_json(HOOKS_CLAUDE)):
         revisados += 1
         assert "args" not in hook and COMANDO_DE_CLAUDE.fullmatch(hook["command"]), (
             "en forma de shell, por el lanzador que salta el alias de WindowsApps y lanza python3: %r" % hook)
-        if evento in EVENTOS_DE_HERRAMIENTA:
+        if bloquea_si_falla(evento, grupo):
             assert hook.get("onFailure") == "block", "sin onFailure, un hook que no arranca deja pasar la herramienta: %r" % hook
+        elif evento == "PostToolUse":
+            assert "onFailure" not in hook, "despues de un Read el contenido ya llego: una falla no bloquea: %r" % hook
         else:
             assert "onFailure" not in hook, "en %s, onFailure no bloquea: %r" % (evento, hook)
     assert revisados == 9, revisados

@@ -578,7 +578,7 @@ test("una accion fuera de lugar falla cerrada: contexto o seguir en el pre bloqu
     assert.deepEqual(bloqueo, { block: true, reason: "fuera de lugar" }, accion);
   }
   const plugin = pluginFalso("fuera-preguntar", { "x.py": RESPONDE }, enTodo("x.py", [JSON.stringify({ accion: "preguntar", texto: "en post" })]));
-  const post = await conPi(plugin).emitir(resultado("read", { path: "a" }), ctxFalso(BASE));
+  const post = await conPi(plugin).emitir(resultado("edit", { path: "a", edits: [] }), ctxFalso(BASE));
   assert.equal(post.isError, true);
   assert.equal(deOddWs(post.content[1].text), "en post");
 });
@@ -589,7 +589,7 @@ test("un error del propio shim cierra el pre, marca el post como error y deja el
   const bloqueo = await pi.emitir(llamada("edit", { path: "a.sql", edits: [] }), roto);
   assert.equal(bloqueo.block, true);
   assert.equal(bloqueo.reason, `odd-ws: el shim de Pi no pudo correr sus guards (sesion ilegible).\n\n${FALLA_EN_PRE}`);
-  const post = await pi.emitir(resultado("read", { path: "a.sql" }), roto);
+  const post = await pi.emitir(resultado("edit", { path: "a.sql", edits: [] }), roto);
   assert.equal(post.isError, true);
   assert.equal(deOddWs(post.content[1].text), `odd-ws: el shim de Pi no pudo correr sus guards (sesion ilegible).\n\n${FALLA_EN_POST}`);
   await pi.emitir({ type: "session_start", reason: "startup" }, roto);
@@ -606,10 +606,26 @@ test("sin hooks.pi.json, o con uno roto, el pre se cierra y el post es error", a
     assert.equal(bloqueo.block, true);
     assert.match(bloqueo.reason, /^odd-ws: el shim de Pi no pudo correr sus guards \(/);
     assert.match(bloqueo.reason, motivo);
-    const post = await pi.emitir(resultado("read", { path: "a" }), ctxFalso(BASE));
+    const post = await pi.emitir(resultado("bash", { command: "ls" }), ctxFalso(BASE));
     assert.equal(post.isError, true);
     assert.match(post.content[1].text, motivo);
   }
+});
+
+test("despues de un read, una falla o un error del shim suman su motivo sin marcar el resultado como error, porque el contenido ya llego", async () => {
+  const plugin = pluginFalso("read-falla", { "x.py": "import sys\nsys.exit(3)\n" }, enTodo("x.py", []));
+  const leido = await conPi(plugin).emitir(resultado("read", { path: "a" }), ctxFalso(BASE));
+  assert.equal(leido.isError, undefined);
+  assert.equal(leido.content.length, 2);
+  assert.deepEqual(leido.content[0], { type: "text", text: "salida de la herramienta" });
+  assert.match(leido.content[1].text, /salió con 3/);
+  assert.ok(leido.content[1].text.endsWith(`\n\n${FALLA_EN_POST}`), leido.content[1].text);
+  const editado = await conPi(plugin).emitir(resultado("edit", { path: "a", edits: [] }), ctxFalso(BASE));
+  assert.equal(editado.isError, true, "despues de un edit, la falla sigue marcando el resultado");
+  const roto = { ...ctxFalso(BASE), sessionManager: { getSessionId: () => { throw new Error("sesion ilegible"); } } };
+  const leidoRoto = await conPi().emitir(resultado("read", { path: "a.sql" }), roto);
+  assert.equal(leidoRoto.isError, undefined);
+  assert.equal(deOddWs(leidoRoto.content[1].text), `odd-ws: el shim de Pi no pudo correr sus guards (sesion ilegible).\n\n${FALLA_EN_POST}`);
 });
 
 test("una herramienta sin hooks pasa sin lanzar nada", async () => {

@@ -16,15 +16,17 @@ Entrega: primero los estudios, de solo lectura, y las decisiones del autor que s
 | ID | Specs | Ruta | Estado | Commit |
 |---|---|---|---|---|
 | T1 | S1 | delegada: un explorador de solo lectura, en paralelo con T2 y T3 (estudio, por el volumen de lectura) | hecha (L4) | |
-| T2 | S3 | delegada: un explorador de solo lectura, en paralelo con T1 y T3 (estudio) | en curso | |
+| T2 | S3 | delegada: un explorador de solo lectura, en paralelo con T1 y T3 (estudio) | hecha (L8) | |
 | T3 | S2, S4, S5 | delegada: un explorador de solo lectura, en paralelo con T1 y T2 (estudio) | hecha (L3) | |
-| T4 | todas | las decisiones del autor que salgan de los estudios, de a una; después, las tareas de construcción | en curso (L5 a L7; faltan las de T2) | |
+| T4 | todas | las decisiones del autor que salgan de los estudios, de a una; después, las tareas de construcción | hecha (L5 a L7 y L10) | |
 | T5 | S1 | la búsqueda desde el repo: `config_loader` y `comun.raiz_de_instancia`, el registro `~/.odd-ws/instancias.json` con doble vía y los hooks de punta a punta en los tres hosts (T-a y T-b del L4). Riesgo: ítems 2 y 3, con verificador independiente. Delegada al writer A, en su propio worktree y en paralelo con T7 (Writer trigger a) | pendiente | |
 | T6 | S1 | el bootstrap registra y deja el paso exacto por host, con el scope local en Claude Code; el doctor avisa con el comando; la documentación (T-c a T-e del L4). Inline, después de T5 | pendiente | |
 | T7 | S2 | los bloqueos de `guard_comandos` anotados en `.claude/medicion/bloqueos.jsonl` y la línea «proponer graduar» al final del turno en `revisar_turno` y `CLAUDE.controles.md` (U1 y U2 del L3). Riesgo: ítem 2. Delegada al writer B, en su propio worktree y en paralelo con T5 | pendiente | |
 | T8 | S5 | los guards propios: el destino `guard` en la matriz y `.claude/reglas/guards.json`, que `guard_comandos` lee para lo que entra a un repo (U3 del L3). Riesgo: ítems 2 y 3. Después de T7, porque toca el mismo archivo | pendiente | |
 | T9 | S4 | la guía del CI en `Doc/` y la idea de O2 y O3 (U4 del L3). Inline | pendiente | |
-| T10 | S3 | lo que defina el estudio T2 | pendiente | |
+| T10 | S3 | después de un `Read` no se bloquea: se quita el `onFailure` del `Read` en Claude Code y Pi deja de marcar `isError` en `read` (U1 del L8). Riesgo: ninguno, porque el cambio de contrato es justo lo que pide S3. Inline, porque son unas 60 líneas | hecha (L9) | |
+| T12 | S3 | un solo despachador para los grupos de PreToolUse con dos o más chequeos, en los tres hosts (U2 del L8). Riesgo: ítems 2, 3 y 4, con verificador independiente. Delegada al writer C, en su propio worktree y en paralelo con T5 y T7 | pendiente | |
+| T13 | S3 | el bytecode y la importación perezosa (U3 del L8), decidida en L10. Va después de integrar T5, T7 y T12, porque toca sus mismos módulos | pendiente | |
 | T11 | todas | la versión `0.47.0`, el Auditor y la publicación | pendiente | |
 
 ## Log
@@ -50,3 +52,19 @@ Entrega: primero los estudios, de solo lectura, y las decisiones del autor que s
   - aplica también a `completo`.
 - **L6** (2026-12-13) Decisión del autor sobre I204, a si los guards graduados cubren solo lo que entra a un repo o también patrones de comandos: «Solo lo que entra (Recomendado)». Queda G1, que siempre pide `Preguntar` y nunca relaja un guard del plugin. El formato lo decido yo: B, un destino `guard` en la matriz que escribe `.claude/reglas/guards.json`, porque guarda el origen y la evidencia igual que una regla de capa. Para S4 queda O1, una guía en `Doc/`, y O2 y O3 van como idea nueva: el spec pide solo el estudio.
 - **L7** (2026-12-13) Decisión del autor sobre I184, a si la línea «proponer graduar» sale con cualquier `fix(` del turno o solo donde el host muestra el informe del verificador: «Cualquier fix( (Recomendado)». Sale como máximo una vez por turno, sin contar merges ni commits de solo docs, y nunca en un turno que ya se continuó.
+- **L8** (2026-12-13) Estudio T2 (I188), sobre `111bcd3`, de solo lectura. Las mediciones quedaron en el scratch del estudio (`%TEMP%\claude\i188-*`), fuera del repo.
+  - Lo que más pesa en cada hook es la importación (0,4 a 0,9 s por proceso), sobre todo la biblioteca estándar que trae `config_loader`: pathlib, dataclasses con inspect y urllib.parse. Arrancar el proceso cuesta unos 0,2 s: Python solo son 74 ms, y `sh` con el lanzador suman unos 125. Cada hook pone `sys.dont_write_bytecode = True`, así que recompila en cada lanzamiento. Los tres hosts corren en paralelo los hooks de un mismo evento. Bash lanza 2 procesos y Edit 3, en los tres hosts.
+  - Propuestas:
+    - U1: el `Read` sin bloqueo. Hoy solo «bloquea» una falla, y el contenido ya llegó.
+    - U2: `despachar.py`, solo en los dos grupos de PreToolUse con dos chequeos (`Edit|Write`: `verificar_capa` y `writer_guard`; `Bash|PowerShell`: `writer_guard` y `guard_comandos`). Corre uno tras otro, sin cortocircuito y sin hilos. Abre la marca de `hooks-en-curso` de cada chequeo y lo importa de forma perezosa. Un chequeo que no importa bloquea en la fase pre, y una excepción interna deja pasar con el nombre del chequeo. Combina con `comun.combinar` y responde una vez con `hosts.atender`.
+    - U3: el bytecode y la importación perezosa, la palanca más grande, sin contratos.
+    - Fijar el intérprete ahorraría solo unos 60 ms.
+  - Lo técnico lo decido yo, con lo que propone el estudio:
+    - el despachador va solo en los grupos con dos o más chequeos, y en orden, uno tras otro;
+    - cada host muestra lo mismo que hoy: Claude Code y Codex, el ganador; Pi, todos;
+    - Pi también usa el despachador, por la paridad de la R52;
+    - el PostToolUse de Edit/Write sigue bloqueando, porque es la única señal de que las reglas no corrieron;
+    - «Fijar el intérprete» ya quedó cumplido con el lanzador de la R52, sin caché, salvo que `hooks-arranque` muestre que el recorrido del PATH pesa.
+  - Consecuencia para quien actualiza: en Codex, la confianza va por handler, así que tras la `0.47.0` hay que volver a confiar en `/hooks`. U3 suma alcance que S3 no pide, así que se le pregunta al autor.
+- **L9** (2026-12-13) La `0.46.0` salió mientras tanto, sobre `111bcd3`. T10 se hizo inline. RED: `test_los_hooks_de_claude_code_arrancan_por_odd_python_y_los_de_herramienta_bloquean_si_no_arrancan` falló, porque el `Read` tenía `onFailure`, y la prueba nueva del shim («despues de un read, una falla…») falló con `isError: true`. GREEN: las dos pasan, y `node --test plugin/shim/*.test.ts` da 126 pruebas, 125 en verde y 1 omitida, que ya se omitía antes. Tres pruebas del shim pasaban por `read` para probar el post con error; ahora pasan por `edit` o `bash`, con la misma intención. Docs: la tabla de `Doc/hooks.md` y tres párrafos de `Doc/diseno.md`.
+- **L10** (2026-12-13) Decisión del autor sobre U3 del L8, a si se suma a la `0.47.0` el bytecode cacheado y las importaciones perezosas: «Sí, súmalo (Recomendado)». Queda como T13. En T10, el primer pre-commit dio rojo en `capacidades.tests.py`: `par_de_codex` también fija las claves de cada handler y esperaba `onFailure` en todo evento de herramienta. La regla pasa a un solo helper, `bloquea_si_falla`, que usan las dos pruebas: 38/38.

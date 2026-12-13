@@ -529,10 +529,15 @@ async function despuesDeLaHerramienta(plugin: string, evento: EventoDePi, ctx: C
     if (decision.tipo === "contexto") {
       return { content: conTexto(evento, decision.texto) };
     }
-    return { isError: true, content: conTexto(evento, decision.tipo === "falla" ? conLinea(decision.texto, FALLA_EN_POST) : decision.texto) };
+    return revisado(evento, decision.tipo === "falla" ? conLinea(decision.texto, FALLA_EN_POST) : decision.texto);
   } catch (error) {
-    return { isError: true, content: conTexto(evento, conLinea(sinCorrer(error), FALLA_EN_POST)) };
+    return revisado(evento, conLinea(sinCorrer(error), FALLA_EN_POST));
   }
+}
+
+function revisado(evento: EventoDePi, texto: string): Revision {
+  const content = conTexto(evento, texto);
+  return evento.toolName === "read" ? { content } : { isError: true, content };
 }
 
 async function alIniciar(plugin: string, evento: EventoDePi, ctx: ContextoDePi, estado: Estado): Promise<string> {
