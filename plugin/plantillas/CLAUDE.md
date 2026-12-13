@@ -56,9 +56,11 @@ ticket; el worktree del ticket lo crea `/odd-ws:abrir`.
    convenciones de sus hermanos; lo existente que difiere no se toca de paso. Las reglas de cada capa
    están en las skills `criterios` y `capa-<capa>`.
 5. **Escribir.** Un ajuste mínimo se hace en la sesión. Más que eso en una capa ⇒ el agente
-   `writer-<capa>` (`.claude/agents/`), con el brief completo: archivos autorizados, Paso 0 y comandos de
-   verificación. Si lanzas varios writers en paralelo, anota la fecha y la hora local del lanzamiento y,
-   al terminar el lote, corre
+   `writer-<capa>` (`.claude/agents/`), con el brief completo: archivos autorizados, Paso 0, comandos de
+   verificación y el sí al diseño que implementa, `Diseño aprobado: «<frase>» (<hora>)`. La frase es la
+   respuesta del usuario a un mensaje donde mostraste ese diseño: un «sigue» a otra cosa no lo aprueba, y
+   sin ese sí no lanzas el writer. Un mismo sí cubre a todos los writers de ese diseño. Si lanzas varios
+   writers en paralelo, anota la fecha y la hora local del lanzamiento y, al terminar el lote, corre
    `python3 "<plugin_root>/scripts/writer_stop.py" --solapes --desde <fecha y hora del lanzamiento>`, con
    la fecha completa en ISO 8601 (por ejemplo, `--desde 2026-11-28T14:30`; la hora sola no vale).
    `plugin_root` está en `workspace.local.json`. Lista los archivos que tocó más de uno, para revisarlos

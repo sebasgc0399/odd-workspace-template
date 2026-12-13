@@ -23,21 +23,23 @@ HUELLAS_POR_VERSION = {1: "e20a7bdca2eba9d355a04ebd6faca3758fad17b686b3477933c5b
                        2: "8ce9f66810aeed120833901f5c31152bfa95df7d217796046c9cf7604d3843b7",
                        3: "340a2a02ff75c692831b81641591f9854168700666985ad728a370fff7975dba",
                        4: "5e14ec65c7227d301f4da5269e5d8a2797a6c16529ae67bda53fe490db0fbcf0",
-                       5: "83b0d8e0f0695dae07a6059e128ef05a1baf76d9728b26577fea25d14b5895d1"}
+                       5: "83b0d8e0f0695dae07a6059e128ef05a1baf76d9728b26577fea25d14b5895d1",
+                       6: "71a5a31fda42982bccf69d7cc451a8ba8c1c6371f6e78e947bed3db9eb64e203"}
 GOLDEN_DEL_WRITER = {
-    "sql": "cc3f515b379c1e4672caa14938cf5e7338ad39c7fc2309554b578e5bbfb1d815",
-    "web": "d9bcea13be40ce629faf07e7e783a9736e17013c1f02f28766d172f36e59c21f",
-    "movil": "732508436b55ca4b780fca825757d4004230deb3857b18357abb38269ad80894",
-    "a": "79a67605307b449e670b241fb2bc971b26da80a4305eb5dcd545b9f3c1d81a7e",
-    "x-y-1": "c8a1947ab265de8175179ed54a403ca8d572234fd6b878d0cea2201dd508511e",
-    "capa-larga-con-guiones": "5cf9708a7aa016f2d9047975457edd8db9f98b0bb958c647aa56ad18db7089dd",
+    "sql": "1c871e3bd907c05a600a3e8bdea2b45c17e31b890cdcb0ca06225309ca6f90ed",
+    "web": "4a2ad5a2809f4517fc8d952ffffe757de39a9023f59ab97761ceea5b5134ff83",
+    "movil": "22034eab4c3452e396a57f9ee57412e039827223a3f653df19511aab83e28af9",
+    "a": "1dbf5aabc30c1240d28b1d51a0c6a6e2e74af3294301c85cc5a99e1b2fe171fc",
+    "x-y-1": "94f37a60ba41eaa7c0201577ab8c63baf35096bf070af1664f14707a57da5c2c",
+    "capa-larga-con-guiones": "c5c6339825a34fcb7f425f8d48d406152fd28024fbb549c44d1ba05360b578a5",
 }
 DESCRIPCION_RARA = 'Capa "rara": C:\\ruta\\x, # no es comentario, ## Verification y ñ al final'
 PLANTILLAS_DE_AGENTES = ("writer.md", "revisor.md", "revisor-diseno.md", "writer-generico.md")
 HUELLAS_DEL_SIN_CAPA_POR_VERSION = {1: "02c9b52cb28129a90557ef7e4d71c9fbb95dce0d2c93343d62cbb84b8e270216",
                                     2: "5308dc9aceb7829dee0df4c068cdd017a9066dd6ae6b79f81587ca7955ca51e1",
                                     3: "799c22a89694e4300ea62bc002bb4c8c514aef61ab93c2e3fecf72e6065687e7",
-                                    4: "d30f565b0ba334e0229aa0c307b33ecfdea1479e7cd902a814b584510c023673"}
+                                    4: "d30f565b0ba334e0229aa0c307b33ecfdea1479e7cd902a814b584510c023673",
+                                    5: "3a07abe91524bb48c97055338575169ece5961fb1d164c809e8c77e0398bf3dd"}
 TEXTOS_DEL_SIN_CAPA_POR_HOST = {
     "claude-code": ("Edit o Write", "CENTINELA criterios", "con Read", "del transcript", "por Bash", "ya están en tu contexto"),
     "codex": ("`apply_patch`", "con la herramienta de shell", "de la bitácora que anota el guard", "por la shell",
@@ -508,7 +510,7 @@ def test_el_writer_sin_capa_sale_de_su_plantilla_en_cada_host_con_el_cierre_de_l
     for host, frases in TEXTOS_DEL_SIN_CAPA_POR_HOST.items():
         generado = p().generar(convencion.CAPA_SIN_CAPA, host=host)
         cabecera = frontmatter(generado).splitlines()
-        assert "name: writer-sin-capa" in cabecera and "odd-ws-plantilla: 4" in cabecera, (host, cabecera)
+        assert "name: writer-sin-capa" in cabecera and "odd-ws-plantilla: 5" in cabecera, (host, cabecera)
         assert "odd-ws-hash: %s" % p().huella(generado) in cabecera, host
         assert "{{" not in generado and "}}" not in generado, (host, re.findall(r"\{\{[^}]*\}\}", generado))
         assert writer_stop.PLANTILLA in generado, host
@@ -533,18 +535,18 @@ def test_el_writer_sin_capa_conserva_lo_de_la_instancia_y_su_version_es_la_de_su
         derivado = p().generar(convencion.CAPA_SIN_CAPA, propio, host=host)
         assert bloque(derivado, "verificacion") == "- `npm run lint`\n" and descripcion(derivado)[1] == "Mía: # propia", host
     assert p().generar(convencion.CAPA_SIN_CAPA, p().generar(convencion.CAPA_SIN_CAPA, propio)) == p().generar(convencion.CAPA_SIN_CAPA, propio)
-    assert p().version_de(convencion.CAPA_SIN_CAPA) == 4 and p().version_de("sql") == p().version() == 5
+    assert p().version_de(convencion.CAPA_SIN_CAPA) == 5 and p().version_de("sql") == p().version() == 6
     with Instancia() as i:
         assert p().revisar(i.raiz, convencion.CAPA_SIN_CAPA).codigo == "falta"
         ruta = p().escribir(i.raiz, convencion.CAPA_SIN_CAPA)
         assert ruta == i.raiz / convencion.WRITER_SIN_CAPA and ruta.read_bytes() == generado.encode("utf-8")
-        assert p().revisar(i.raiz, convencion.CAPA_SIN_CAPA) == p().Revision("ok", 4)
+        assert p().revisar(i.raiz, convencion.CAPA_SIN_CAPA) == p().Revision("ok", 5)
         i.poner(convencion.CAPA_SIN_CAPA, generado.replace("Nunca reviertas", "Revierte", 1))
         assert p().revisar(i.raiz, convencion.CAPA_SIN_CAPA).codigo == "editado"
         i.poner(convencion.CAPA_SIN_CAPA, p().generar(convencion.CAPA_SIN_CAPA, plantilla=plantilla_vieja()))
         assert p().revisar(i.raiz, convencion.CAPA_SIN_CAPA) == p().Revision("atrasado", 0)
         p().escribir(i.raiz, convencion.CAPA_SIN_CAPA)
-        assert p().revisar(i.raiz, convencion.CAPA_SIN_CAPA) == p().Revision("ok", 4)
+        assert p().revisar(i.raiz, convencion.CAPA_SIN_CAPA) == p().Revision("ok", 5)
 
 
 def test_la_unica_correccion_pide_el_presupuesto_antes_de_editar_en_cada_writer_y_cada_host():
@@ -648,13 +650,23 @@ def test_la_compuerta_de_cierre_frena_al_writer_sin_capa_como_a_un_writer_de_cap
         assert cierre("revisor-sin-capa", "r1") == (0, "", b""), "un agente que no es writer no pasa por la compuerta"
 
 
-def test_los_writers_de_capa_siguen_en_la_v5_de_writer_md_byte_a_byte_en_cada_host():
-    assert p().version() == 5 and p().RUTA.name == "writer.md"
+def test_los_writers_de_capa_siguen_en_la_v6_de_writer_md_byte_a_byte_en_cada_host():
+    assert p().version() == 6 and p().RUTA.name == "writer.md"
     for capa, esperado in GOLDEN_DEL_WRITER.items():
         assert sha(p().generar(capa)) == esperado, capa
         for host in TEXTOS_DEL_SIN_CAPA_POR_HOST:
-            assert "odd-ws-plantilla: 5" in frontmatter(p().generar(capa, host=host)).splitlines(), (capa, host)
+            assert "odd-ws-plantilla: 6" in frontmatter(p().generar(capa, host=host)).splitlines(), (capa, host)
             assert "capa-%s" % capa in p().generar(capa, host=host), (capa, host)
+
+
+def test_un_writer_sin_el_si_al_diseno_no_arranca_en_cada_host():
+    for capa in ("sql", convencion.CAPA_SIN_CAPA):
+        for host in TEXTOS_DEL_SIN_CAPA_POR_HOST:
+            texto = " ".join(p().generar(capa, host=host).split())
+            for pedazo in ("el sí al diseño que implementas (`Diseño aprobado: «<frase>» (<hora>)`)",
+                           "Sin esa línea no arrancas: cierras con `estado: blocked`, la regla `sin diseño aprobado` y "
+                           "`arbol: sin cambios`."):
+                assert pedazo in texto, (capa, host, pedazo)
 
 
 def main():

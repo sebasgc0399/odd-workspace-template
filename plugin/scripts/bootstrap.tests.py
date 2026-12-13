@@ -3119,6 +3119,14 @@ def test_lo_que_decide_el_agente_pide_su_propio_si_en_abrir_y_en_la_raiz():
         assert pedazo in ciclo, (pedazo, ciclo)
 
 
+def test_el_brief_de_un_writer_cita_el_si_al_diseno_que_implementa():
+    ciclo = " ".join(seccion(PLANTILLA_DE_LA_RAIZ, "## Ciclo de un ticket", "## Repos del equipo").split())
+    for pedazo in ("`Diseño aprobado: «<frase>» (<hora>)`", "un mensaje donde mostraste ese diseño",
+                   "un «sigue» a otra cosa no lo aprueba", "sin ese sí no lanzas el writer",
+                   "cubre a todos los writers de ese diseño"):
+        assert pedazo in ciclo, (pedazo, ciclo)
+
+
 def test_el_espejo_de_engram_se_actualiza_al_cerrar_cada_tarea_en_abrir_y_en_la_raiz():
     mostrar = " ".join(seccion(SKILL_ABRIR, "## 8. Mostrar, escribir y cerrar", "## Cuando el alcance cambia").split())
     raiz = " ".join(seccion(PLANTILLA_DE_LA_RAIZ, "## Si también usas gentle-ai", "## Skills del plugin").split())

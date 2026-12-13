@@ -16,9 +16,9 @@ Entrega: un commit por unidad y el de la versión, por la cadena de versiones; p
 
 | ID | Specs | Ruta | Estado | Commit |
 |---|---|---|---|---|
-| T1 | S5 | inline: las plantillas del writer y del brief (`plantillas/writer.md`, `writer-generico.md`, `plantillas/CLAUDE.md`), con sus huellas | pendiente | |
-| T2 | S1 | delegada: un writer en el worktree aparte `r48-t2`, en paralelo con T3 (superficies distintas: `pre_commit.py` y sus docs) | pendiente | |
-| T3 | S3 | delegada: un writer en el worktree aparte `r48-t3`, en paralelo con T2 (superficies distintas: `odd_ws/entregas.py` y sus docs) | pendiente | |
+| T1 | S5 | inline: las plantillas del writer y del brief (`plantillas/writer.md`, `writer-generico.md`, `plantillas/CLAUDE.md`), con sus huellas | hecha (L5) | |
+| T2 | S1 | delegada: un writer en el worktree aparte `r48-t2`, en paralelo con T3 (superficies distintas: `pre_commit.py` y sus docs) | en curso | |
+| T3 | S3 | delegada: un writer en el worktree aparte `r48-t3`, en paralelo con T2 (superficies distintas: `odd_ws/entregas.py` y sus docs) | en curso | |
 | T4 | S2 | inline o delegada según el tamaño; después de que la T4 de la R52 entre (`revisar/SKILL.md`, `references/hosts.md`, `rescatar.py`) | pendiente | |
 | T5 | S4 | después de T4 y de la T4 de la R52 (`rescatar.py`, `recibo.py`) | pendiente | |
 | T6 | S6 | después de la T2 de la R52 (`doctor.py`) | pendiente | |
@@ -34,3 +34,4 @@ Entrega: un commit por unidad y el de la versión, por la cadena de versiones; p
   - S1: rechaza (la idea dice «rechaza»), con el remedio en el mensaje (`git restore --staged <ruta>`); las bajas pasan, para que el `git rm` de `cerrar` siga funcionando; una carpeta que la poda deja entera se commitea entera.
   - S3: `listo` es la entrega hecha (`cerrar/SKILL.md:101`, `Doc/uso.md:267`) y `nuevo` es el backlog, así que el aviso los salta. Un ticket sin worktree no tiene árbol que mirar, pero si su rama tiene commits sin pushear, el aviso los sigue diciendo: eso es justo lo que el aviso existe para atrapar, y la idea apunta a los avisos falsos. Las carpetas de herramientas son una lista fija que reusa `capas.CARPETA_ATL`. El filtro de estados vale solo para el aviso del inicio; `.atl/` no es trabajo de entrega en ningún comando.
   - S5: la línea del brief es `Diseño aprobado: «<frase>» (<hora>)`; la frase tiene que responder a un mensaje donde el diseño se mostró, así que un «sigue» a otra cosa no cuenta; una aprobación cubre a todos los writers que implementan ese diseño; el writer sin capa sigue la misma regla; un ajuste que hace el orquestador en línea no es un writer.
+- **L5** (2026-12-12) T1: RED observado en `test_el_brief_de_un_writer_cita_el_si_al_diseno_que_implementa` (`bootstrap.tests.py`) y en `test_un_writer_sin_el_si_al_diseno_no_arranca_en_cada_host` (`plantilla_writer.tests.py`, los dos writers en cada host); GREEN tras el cambio. `writer.md` sube a la v6 y `writer-generico.md` a la v5, con sus huellas y goldens en `plantilla_writer.tests.py`, `bootstrap_agentes.tests.py` y dos líneas de `doctor.tests.py`. Suites enfocadas en verde: `plantilla_writer`, `bootstrap_agentes`, `bootstrap`, `bootstrap_e2e` y `doctor`.

@@ -5,7 +5,7 @@ tools: Read, Glob, Grep, Edit, Write, Bash
 skills:
   - criterios
   - capa-{{capa}}
-odd-ws-plantilla: 5
+odd-ws-plantilla: 6
 odd-ws-hash: {{hash}}
 ---
 <!-- Lo genera odd-ws desde su plantilla de writer (/odd-ws:doctor --arreglar writer-{{capa}}). Son de la instancia la description, en una sola línea, y lo que va dentro de los bloques instancia: regenerar los conserva. El resto es del plugin; si se edita, el doctor lo marca y no lo regenera. El guard y la compuerta de cierre del writer los cablea el plugin, no este frontmatter. -->
@@ -45,8 +45,9 @@ parafrasees) y los hooks de la capa te marcan lo mecánico en cada {{host:edicio
 ## Ciclo ODD: anuncia cada etapa en una línea
 
 El brief del orquestador trae: el worktree, la base (el commit contra el que trabajas), los archivos
-autorizados, lo que no viaja y las fallas conocidas del ambiente. Trabajas en ese worktree; nunca cambias
-de rama.
+autorizados, lo que no viaja, las fallas conocidas del ambiente y el sí al diseño que implementas
+(`Diseño aprobado: «<frase>» (<hora>)`). Sin esa línea no arrancas: cierras con `estado: blocked`, la
+regla `sin diseño aprobado` y `arbol: sin cambios`. Trabajas en ese worktree; nunca cambias de rama.
 
 1. **Explorando.** Lee la tarea y el brief. Abre el molde que nombra la skill de la capa y los archivos de
    referencia que nombre el brief.
