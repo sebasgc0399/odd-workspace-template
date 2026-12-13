@@ -2483,6 +2483,45 @@ def test_desde_el_repo_reset_hard_bloquea_gracias_al_registro_en_los_tres_hosts(
             assert hook(host) == (0, "", b""), (host, "una entrada sin confirmar deja pasar, como hoy")
 
 
+
+def test_un_valor_del_registro_por_junction_o_en_otra_grafia_da_lo_mismo_que_claude_project_dir_igual_escrito():
+    if os.name != "nt":
+        print("      (sin junctions ni grafías de mayúsculas fuera de Windows: prueba omitida)")
+        return
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        sin_git = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_") or k.upper() in AISLAMIENTO_GIT}
+        aislado = dict(sin_git, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(base / "gitconfig"),
+                       GIT_CONFIG_SYSTEM=str(base / "gitconfig-sistema"))
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True, env=aislado)
+        home = base / "home"
+        (home / ".odd-ws").mkdir(parents=True)
+        proceso = {k: v for k, v in aislado.items() if k not in ("CLAUDE_PROJECT_DIR", "CODEX_THREAD_ID", "PI_SESSION_ID",
+                                                                  "PYTHONDONTWRITEBYTECODE")}
+        proceso.update(USERPROFILE=str(home), HOME=str(home))
+        enlace = base / "enlace-inst"
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(enlace), str(inst)], capture_output=True, check=True)
+
+        def hook(host, comando, entorno=proceso):
+            e = evento_pi(comando, repo) if host == "pi" else evento(comando, cwd=str(repo))
+            r = subprocess.run([sys.executable, str(_RUTA), "--plazo", str(PLAZO_HOLGADO), "--host", host],
+                               input=json.dumps(e).encode("utf-8"), capture_output=True, env=entorno, cwd=str(repo),
+                               timeout=ESPERA_DEL_PROCESO)
+            return r.returncode, r.stdout.decode("utf-8"), r.stderr
+
+        try:
+            for valor in (enlace, Path(str(inst).upper())):
+                registro = {"version": 1, "repos": {str(repo): str(valor)}}
+                (home / ".odd-ws" / "instancias.json").write_text(json.dumps(registro), encoding="utf-8")
+                for host in ("claude-code", "codex", "pi"):
+                    for comando in ("git reset --hard", "echo x > db/a.sql", "git status"):
+                        desde_el_repo = hook(host, comando)
+                        assert desde_el_repo == hook(host, comando, dict(proceso, CLAUDE_PROJECT_DIR=str(valor))), (valor, host, comando)
+                codigo, salida, error = hook("claude-code", "git reset --hard")
+                assert codigo == 2 and "git reset --hard" in error.decode("utf-8"), (valor, codigo, salida, error)
+        finally:
+            os.rmdir(enlace)
+
 def por_la_shell(comando, inst, cwd, herramienta="Bash", **extra):
     return correr(evento(comando, cwd=str(cwd), herramienta=herramienta, **extra), entorno=entorno_de(inst))
 

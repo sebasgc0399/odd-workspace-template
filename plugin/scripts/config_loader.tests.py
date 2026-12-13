@@ -1798,14 +1798,18 @@ def test_registrar_escribe_la_raiz_principal_del_repo_y_conserva_las_demas_entra
         assert [p.name for p in registro_de(entorno).parent.iterdir()] == ["instancias.json"], "sin temporales"
 
 
-def test_registrar_crea_la_carpeta_y_rechaza_un_registro_roto_o_una_ruta_sin_git_sin_tocar_nada():
+def test_registrar_crea_la_carpeta_conserva_las_entradas_invalidas_y_rechaza_un_registro_roto_o_una_ruta_sin_git():
     with Instancia() as i:
         repo_con_commit(i.repo)
         home = i.base / "home-nuevo"
         entorno = {"USERPROFILE": str(home), "HOME": str(home)}
         clave = m().registrar_instancia(entorno, i.repo, i.raiz)
         assert json.loads(registro_de(entorno).read_text(encoding="utf-8")) == {"version": 1, "repos": {clave: str(i.raiz)}}
-        roto = b'{"version": 1, "repos": {"x": 3}}'
+        entorno = home_con_registro(i.base / "con-invalidas", crudo=b'{"version": 1, "repos": {"x": 3, "relativa": "y"}}')
+        clave = m().registrar_instancia(entorno, i.repo, i.raiz)
+        datos = json.loads(registro_de(entorno).read_text(encoding="utf-8"))
+        assert datos == {"version": 1, "repos": {"x": 3, "relativa": "y", clave: str(i.raiz)}}, datos
+        roto = b'{"version": 1, "repos": ["x"]}'
         entorno = home_con_registro(i.base, crudo=roto)
         try:
             m().registrar_instancia(entorno, i.repo, i.raiz)
@@ -1830,6 +1834,128 @@ def test_el_home_del_registro_sale_como_en_memorias():
     else:
         assert m().ruta_del_registro({"USERPROFILE": "/u", "HOME": "/h"}) == Path("/h") / ".odd-ws" / "instancias.json"
     assert m().ruta_del_registro({}) == Path.home() / ".odd-ws" / "instancias.json"
+
+
+def _busquedas_contando_realpath(entorno, *desde):
+    real = os.path.realpath
+    llamadas = []
+
+    def contada(ruta, *args, **kwargs):
+        llamadas.append(os.fspath(ruta))
+        return os.path.abspath(ruta) if os.fspath(ruta).startswith(AJENA) else real(ruta, *args, **kwargs)
+
+    os.path.realpath = contada
+    try:
+        busquedas = [m().buscar_instancia(entorno, str(ruta)) for ruta in desde]
+    finally:
+        os.path.realpath = real
+    return busquedas, llamadas
+
+
+AJENA = "\\\\servidor-inalcanzable.invalid\\c$\\repo-" if EN_WINDOWS else "/inalcanzable.invalid/repo-"
+
+
+def test_las_claves_ajenas_del_registro_nunca_pasan_por_realpath_y_el_costo_no_crece_con_ellas():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        otro = i.base / "repos" / "OTRO"
+        otro.mkdir()
+        _git(otro, "init", "-q")
+        cuentas = []
+        for n in (1, 25):
+            ajenas = {f"{AJENA}{k}": str(i.base / f"inst-{k}") for k in range(n)}
+            entorno = home_con_registro(i.base / f"home-{n}", {**ajenas, i.repo: i.raiz})
+            (sin_entrada, con_entrada), llamadas = _busquedas_contando_realpath(entorno, otro, i.repo)
+            assert nada(sin_entrada), sin_entrada
+            assert por_el_registro(con_entrada, i.raiz), con_entrada
+            assert [ruta for ruta in llamadas if ruta.startswith(AJENA)] == [], (n, llamadas)
+            cuentas.append(len(llamadas))
+        assert cuentas[0] == cuentas[1], cuentas
+
+
+def test_una_entrada_invalida_se_salta_y_las_validas_siguen_valiendo():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        repos = {"relativa": str(i.raiz), str(i.base / "x"): 3, str(i.base / "y"): "instancia", str(i.repo): str(i.raiz)}
+        entorno = home_con_registro(i.base, crudo=json.dumps({"version": 1, "repos": repos}).encode("utf-8"))
+        assert por_el_registro(m().buscar_instancia(entorno, str(i.repo)), i.raiz)
+        aviso = m().aviso_del_registro(entorno, str(i.repo))
+        assert aviso.startswith(f"el registro {registro_de(entorno)} tiene 3 entradas inválidas, que se saltan: "), aviso
+        for clave in ("relativa", str(i.base / "x"), str(i.base / "y")):
+            assert json.dumps(clave, ensure_ascii=False) in aviso, (clave, aviso)
+        assert m().FORMA_DE_UNA_ENTRADA in aviso and json.dumps(str(i.repo), ensure_ascii=False) not in aviso, aviso
+
+
+def test_el_aviso_del_registro_nombra_hasta_tres_entradas_y_calla_donde_el_registro_no_se_consulta():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        suelta = i.base / "suelta"
+        suelta.mkdir()
+        repos = {f"rel-{n}": str(i.raiz) for n in range(5)}
+        entorno = home_con_registro(i.base, crudo=json.dumps({"version": 1, "repos": repos}).encode("utf-8"))
+        aviso = m().aviso_del_registro(entorno, str(i.repo))
+        assert '"rel-0", "rel-1", "rel-2" y 2 más.' in aviso and "rel-3" not in aviso, aviso
+        uno = home_con_registro(i.base / "uno", crudo=b'{"version": 1, "repos": {"rel": "x"}}')
+        assert "tiene 1 entrada inválida, que se salta: \"rel\"." in m().aviso_del_registro(uno, str(i.repo))
+        for desde in (i.ticket, suelta):
+            assert m().aviso_del_registro(entorno, str(desde)) is None, desde
+        assert m().aviso_del_registro(home_con_registro(i.base / "sano", {i.repo: i.raiz}), str(i.repo)) is None
+        assert m().aviso_del_registro(home_con_registro(i.base / "sin"), str(i.repo)) is None, "sin registro no hay nada que avisar"
+        roto = home_con_registro(i.base / "roto", crudo=b"{roto")
+        aviso = m().aviso_del_registro(roto, str(i.repo))
+        assert aviso.startswith(f"el registro {registro_de(roto)} es ilegible") and aviso.endswith(m().SIN_EL_REGISTRO), aviso
+
+
+def test_un_git_falso_en_una_carpeta_ajena_queda_sin_confirmar():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        ajena = i.base / "ajena"
+        ajena.mkdir()
+        (ajena / ".git").write_text(f"gitdir: {i.repo / '.git'}\n", encoding="utf-8")
+        entorno = home_con_registro(i.base, {i.repo: i.raiz})
+        busqueda = m().buscar_instancia(entorno, str(ajena))
+        assert busqueda.raiz is None and busqueda.por_registro is False, busqueda
+        assert mismo(busqueda.candidata, i.raiz) and busqueda.motivo == m().NO_RECLAMA, busqueda
+
+
+def test_un_worktree_de_otro_repo_dentro_del_repo_registrado_no_encuentra_nada():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        otro = i.base / "repos" / "OTRO"
+        otro.mkdir()
+        repo_con_commit(otro)
+        dentro = i.repo / "wt-otro"
+        _git(otro, "worktree", "add", "-q", "-b", "rama", str(dentro))
+        entorno = home_con_registro(i.base, {i.repo: i.raiz})
+        assert mismo(m().raiz_principal(dentro), otro)
+        assert nada(m().buscar_instancia(entorno, str(dentro)))
+        assert por_el_registro(m().buscar_instancia(entorno, str(i.repo)), i.raiz), "control"
+
+
+def test_una_clave_igual_a_un_worktree_enlazado_no_encuentra_nada():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        arbol = i.base / "worktrees" / "db--rama"
+        _git(i.repo, "worktree", "add", "-q", "-b", "rama", str(arbol))
+        entorno = home_con_registro(i.base, {arbol: i.raiz})
+        for desde in (arbol, i.repo):
+            assert nada(m().buscar_instancia(entorno, str(desde))), desde
+        assert por_el_registro(m().buscar_instancia(home_con_registro(i.base / "bien", {i.repo: i.raiz}), str(arbol)), i.raiz)
+
+
+def test_registrar_desde_un_junction_guarda_la_raiz_real_y_la_encuentran_las_dos_rutas():
+    if not EN_WINDOWS:
+        print("      (sin junctions fuera de Windows: prueba omitida)")
+        return
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        por_enlace = i.junction("enlace-repos", i.base / "repos") / "DB"
+        entorno = home_con_registro(i.base)
+        clave = m().registrar_instancia(entorno, por_enlace, i.raiz)
+        assert clave == os.path.realpath(i.repo), clave
+        for desde in (por_enlace, i.repo):
+            assert por_el_registro(m().buscar_instancia(entorno, str(desde)), i.raiz), desde
+        assert por_el_registro(m().buscar_instancia(home_con_registro(i.base / "abs", {por_enlace: i.raiz}), str(por_enlace)), i.raiz)
 
 
 def main():

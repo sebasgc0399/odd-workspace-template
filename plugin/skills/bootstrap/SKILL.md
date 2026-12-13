@@ -153,7 +153,7 @@ Muéstralo **agrupado**, no línea por línea, con los grupos fijos de la parte 
 - por capa: su writer, su revisor, su skill, su regla y la prueba de la regla;
 - lo común: la config, `.gitignore`, `.gitattributes`, el `CLAUDE.md`, la plantilla del ticket, el revisor de diseño, los criterios, la tabla de reglas (la matriz) y la evidencia de cada regla, los `settings.json` y el `pre-commit`. En `controles` no salen los writers, los revisores, el revisor de diseño, los criterios ni la plantilla del ticket, ni sus derivados de Codex y Pi, y el `CLAUDE.md` es el reducido;
 - git: `git init` si hace falta, `core.hooksPath` y el primer commit;
-- **aparte y tal cual**, bajo «Lo que pide atención», las líneas que piden atención: `ya existe …`, `falta en .gitignore: …`, `no se tocó …`, `git init: no se hizo; …`, `commit: no se hizo; …`, la de `commit:` que suma lo que ya existía (`…; entrarían también los que ya existían: …`), `no entraría al commit …` y `no se crearía …`. No piden atención, y no van, `ya existe .claude/settings.json, igual al que escribe el bootstrap` (lo deja la instalación del plugin) ni la de `commit:` cuando lo que suma es solo ese `.claude/settings.json`, el `.code-workspace` de la raíz o los dos: entran al commit como parte de la instancia.
+- **aparte y tal cual**, bajo «Lo que pide atención», las líneas que piden atención: `ya existe …`, `falta en .gitignore: …`, `no se tocó …`, `git init: no se hizo; …`, `commit: no se hizo; …`, la de `commit:` que suma lo que ya existía (`…; entrarían también los que ya existían: …`), `no entraría al commit …`, `no se crearía …`, `registraría …` y `no se registraría …`. Las dos del registro piden atención porque la aplicación escribe fuera de la instancia, en `~/.odd-ws/instancias.json`: es lo que deja a los hooks encontrar la instancia desde un repo de git que no está dentro de ella. No piden atención, y no van, `ya existe .claude/settings.json, igual al que escribe el bootstrap` (lo deja la instalación del plugin) ni la de `commit:` cuando lo que suma es solo ese `.claude/settings.json`, el `.code-workspace` de la raíz o los dos: entran al commit como parte de la instancia.
 
 ### Lo que decides
 
@@ -185,7 +185,7 @@ Con el sí, corre lo mismo sin `--ensayo` (con `--commitear`).
 
 Si sale con 0, la respuesta empieza directamente con el título `**La aplicación**`, sin ninguna frase antes (ni «Listo», ni un resumen de lo que se hizo), y muestra la salida siempre igual, sin parafrasearla y sin agregar un resumen propio:
 
-1. un bloque de código `text` con sus líneas tal cual y en su orden, menos las de cada archivo (`creado …` y `ya existía …`): quedan las de git (`git init`, `core.hooksPath`, `commit:` y `no entró al commit …`), las que piden atención (como `falta en .gitignore: …`, `no se pudo borrar …` o `no se creó …`) y la última, `resumen:`;
+1. un bloque de código `text` con sus líneas tal cual y en su orden, menos las de cada archivo (`creado …` y `ya existía …`): quedan las de git (`git init`, `core.hooksPath`, `commit:` y `no entró al commit …`), las del registro (`registrado …`, `no se registró …` y `paso de …`), las que piden atención (como `falta en .gitignore: …`, `no se pudo borrar …` o `no se creó …`) y la última, `resumen:`;
 2. debajo, un comentario de una línea solo para las que lo piden abajo, en el orden del bloque. Las demás no se comentan.
 
 Cómo leer la salida:
@@ -199,6 +199,10 @@ Cómo leer la salida:
 - **`no entró al commit …`:** un `.claude/settings.json` con otro contenido, o un `.code-workspace` con alguna ruta absoluta o que no se pudo leer. Quedan sin trackear y la línea trae el motivo: no la comentes ni los commitees tú.
 - **`falta en .gitignore: …`** y **`no se pudo borrar …`:** comenta cada una en su línea: qué falta ignorar, o que esa copia se borra a mano antes de commitear.
 - **`no se creó … ya existía, así que lo deriva de ahí el doctor`**: el agente de otro CLI que ya tenía su `.md`. No es un error: lo genera el doctor del paso 5, desde ese `.md`, con su arreglo. Dilo así en su línea.
+- **`registrado …`** no se comenta: desde ese repo, los hooks ya encuentran la instancia. Si termina con `antes apuntaba a <otra>`, díselo al usuario: desde ese repo, los hooks ya no encuentran esa otra instancia. La clave del registro es la raíz principal del repo, nunca un worktree enlazado.
+- **`no se registró …`:** trae el motivo. Comenta en su línea que, desde ese repo, los hooks dejan pasar todo, y qué hacer: con el registro ilegible, que el usuario lo corrija o lo borre a mano y después corra `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/bootstrap.py" --registrar --raiz "<raíz>"`; con otra instancia arriba del repo, nada, porque ese repo ya es de esa.
+- **`paso de claude-code: …`:** es el único paso para que Claude Code cargue odd-ws en una sesión abierta en ese repo. Ofrécelo antes que los arreglos del paso 5, de a un repo y con la misma regla: solo con un sí del usuario para ese repo. Con el sí, corre `claude plugin install odd-ws@odd-workspace-template --scope local` con la carpeta de trabajo en ese repo: escribe su `.claude/settings.local.json`, que git no versiona, así que no planta nada en el repo. Después, `/reload-plugins` lo corre el usuario en la sesión que ya tenga abierta ahí, porque tú no puedes. Sin el sí, no lo corras.
+- **`paso de codex: ninguno; …`** y **`paso de pi: ninguno; …`** no se comentan: el plugin de Codex y el paquete de Pi son del usuario, y sus hooks ya encuentran la instancia por el registro.
 
 ## 5. El doctor
 
@@ -210,13 +214,13 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.py"
 
 Preséntalo bajo el título `**El doctor**`, solo con lo que pide atención: en un bloque de código `text`, las filas en FALTA y en AVISO, tal cual y cada una con sus líneas `arreglo:` y `cómo:`, y la línea de resumen, sin los encabezados de grupo ni las filas `OK` y `NO APLICA`, que en una instancia recién creada son casi todo el informe. Debajo, un comentario de una línea por cada una (qué rompe y qué hacer), como dice `/odd-ws:doctor` en «Cómo presentarlo». Si no hay ninguna, el bloque no va y queda solo la línea `Todo en orden: nada falta y no hay avisos.`, tal cual y como texto normal. No agregues un resumen propio.
 
-Los arreglos se ofrecen de a uno, como dice el doctor, y se corren solo con un sí para ese ítem. Si hay alguno que ofrecer, la respuesta termina con la pregunta del primero, y el cierre del paso 6 va cuando ya no quede ninguno por responder.
+Los arreglos se ofrecen de a uno, como dice el doctor, y se corren solo con un sí para ese ítem. El paso de Claude Code del paso 4, si salió, va antes que ellos. Si hay alguno que ofrecer, la respuesta termina con la pregunta del primero, y el cierre del paso 6 va cuando ya no quede ninguno por responder.
 
 En la línea de `capas-cobertura`, si sale en AVISO, vale la regla del paso 3: solo ofrece sumar a una capa las extensiones de su grupo de `mismo_lenguaje`; las demás quedan con el aviso, salvo las que van sin capa a propósito (imágenes, recursos, archivos de build), que el usuario reconoce en la clave `sin_capa`, como dice el `cómo:` del aviso. Las reglas de seguridad (como `.rules`) nunca van a `sin_capa`: el `cómo:` lo dice y, en `controles`, propone darles una capa propia.
 
 ## 6. El siguiente paso
 
-El cierre va al final de la respuesta, después del doctor, y es un texto fijo según el perfil: pégalo tal cual, sin cambiar ni agregar nada, salvo la viñeta de la siembra (abajo). Su bloque de código solo lo delimita: en la respuesta va como texto normal, con sus negritas, sin el bloque de código. Lo que depende de esta corrida va antes del texto fijo, en una línea aparte, y solo cuando ocurre: si la raíz es la carpeta aparte del paso 2 y no la de la sesión, la línea es «Abre `claude` en `<raíz>`: la instancia se trabaja desde ahí».
+El cierre va al final de la respuesta, después del doctor, y es un texto fijo según el perfil: pégalo tal cual, sin cambiar ni agregar nada, salvo la viñeta de la siembra (abajo). Su bloque de código solo lo delimita: en la respuesta va como texto normal, con sus negritas, sin el bloque de código. Lo que depende de esta corrida va antes del texto fijo, en una línea aparte, y solo cuando ocurre: si la raíz es la carpeta aparte del paso 2 y no la de la sesión, la línea es «Abre `claude` en `<raíz>`: la instancia se trabaja desde ahí»; si corriste el paso de Claude Code en un repo, «En la sesión que tengas abierta en `<repo>`, corre `/reload-plugins`: solo tú puedes»; y si el usuario no quiso ese paso, «Desde `<repo>`, Claude Code no carga odd-ws hasta que instales el plugin ahí con `--scope local`».
 
 ### Con `completo`
 
@@ -250,4 +254,5 @@ No hay `/odd-ws:abrir` ni cierre de tickets: no los propongas. Antes, mira engra
 - No edites a mano lo que generó el script ni un archivo que ya existía. Si algo no te convence, díselo al usuario.
 - El primer commit lo hace el script con `--commitear`, no tú: no corras `git add` ni `git commit` por tu cuenta. Con `"ask_before_commit": true` en la config, el script no commitea y el commit es del usuario.
 - `git init` y `core.hooksPath` los decide el script. No los corras por tu cuenta.
+- El registro `~/.odd-ws/instancias.json` lo escribe el script, nunca tú a mano.
 - `--confirmar-repo` va solo con el sí del usuario a usar la raíz de su repo de código como instancia (paso 2), nunca para que el script deje de salir con 2.

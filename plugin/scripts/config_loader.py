@@ -69,12 +69,17 @@ PREFIJO_DEL_GITDIR = "gitdir: "
 NO_ES_INSTANCIA = f"esa carpeta no es una instancia (no tiene {NOMBRE})"
 NO_RECLAMA = f"esa instancia no reclama este repo en su {NOMBRE_LOCAL}"
 CONFIG_ROTA = "su configuración está rota: %s"
+FORMA_DE_UNA_ENTRADA = ("Cada entrada va de la raíz principal de un repo, no de un worktree enlazado, a la raíz de su instancia, las dos "
+                        "con ruta absoluta")
+SIN_EL_REGISTRO = "Mientras tanto, los hooks no encuentran ninguna instancia por el registro"
+TOPE_DE_INVALIDAS_A_LA_VISTA = 3
 
 Estado = namedtuple("Estado", "tipo raiz config razon")
 Cobertura = namedtuple("Cobertura", "aviso detalle ayuda")
 Dueno = namedtuple("Dueno", "repo arbol")
 Busqueda = namedtuple("Busqueda", "raiz por_registro candidata motivo")
 NADA = Busqueda(None, False, None, None)
+Registro = namedtuple("Registro", "ruta repos invalidas roto")
 
 
 class ConfigRota(Exception):
@@ -169,11 +174,59 @@ def _leer_registro(ruta):
         raise RegistroRoto(f"el registro {ruta} es ilegible: no es JSON en UTF-8; corrígelo o bórralo")
     completo = isinstance(datos, dict) and set(datos) == {"version", "repos"}
     version, repos = (datos["version"], datos["repos"]) if completo else (None, None)
-    if (type(version) is not int or version != VERSION_DEL_REGISTRO or not isinstance(repos, dict)
-            or not all(os.path.isabs(clave) and isinstance(valor, str) and os.path.isabs(valor) for clave, valor in repos.items())):
+    if type(version) is not int or version != VERSION_DEL_REGISTRO or not isinstance(repos, dict):
         raise RegistroRoto(f'el registro {ruta} es ilegible: no tiene la forma {{"version": {VERSION_DEL_REGISTRO}, "repos": '
                            '{"<raíz principal del repo>": "<raíz de la instancia>"}}; corrígelo o bórralo')
     return repos
+
+
+def _entrada_valida(clave, valor):
+    return os.path.isabs(clave) and isinstance(valor, str) and os.path.isabs(valor)
+
+
+def leer_registro(entorno):
+    ruta = ruta_del_registro(entorno)
+    try:
+        crudos = _leer_registro(ruta)
+    except RegistroRoto as error:
+        return Registro(ruta, {}, [], str(error))
+    validas = {clave: valor for clave, valor in crudos.items() if _entrada_valida(clave, valor)}
+    return Registro(ruta, validas, [clave for clave in crudos if clave not in validas], None)
+
+
+def entradas_invalidas(registro):
+    if not registro.invalidas:
+        return None
+    vistas = [json.dumps(clave, ensure_ascii=False) for clave in registro.invalidas[:TOPE_DE_INVALIDAS_A_LA_VISTA]]
+    sobran = len(registro.invalidas) - len(vistas)
+    lista = ", ".join(vistas) + (f" y {sobran} más" if sobran else "")
+    if len(registro.invalidas) == 1:
+        return f"el registro {registro.ruta} tiene 1 entrada inválida, que se salta: {lista}. {FORMA_DE_UNA_ENTRADA}; corrígela o bórrala"
+    return (f"el registro {registro.ruta} tiene {len(registro.invalidas)} entradas inválidas, que se saltan: {lista}. "
+            f"{FORMA_DE_UNA_ENTRADA}; corrígelas o bórralas")
+
+
+def aviso_del_registro(entorno, cwd):
+    inicio = inicio_de_sesion(entorno, cwd)
+    if encontrar_raiz(inicio) is not None or raiz_principal(inicio) is None:
+        return None
+    registro = leer_registro(entorno)
+    if registro.roto is not None:
+        return f"{registro.roto}. {SIN_EL_REGISTRO}"
+    return entradas_invalidas(registro)
+
+
+def _plegada(ruta):
+    return rutas.plegar(os.path.normcase(os.path.abspath(ruta)))
+
+
+def entrada_del_registro(repos, principal):
+    claves = {_plegada(clave): clave for clave in repos}
+    for forma in (_plegada, canonica):
+        clave = claves.get(forma(principal))
+        if clave is not None:
+            return clave, repos[clave]
+    return None
 
 
 def _escribir_registro(ruta, repos):
@@ -202,23 +255,25 @@ def registrar_instancia(entorno, repo, instancia):
         raise RegistroRoto(f"{repo} no está en un repo de git, así que no se puede registrar su instancia")
     ruta = ruta_del_registro(entorno)
     repos = _leer_registro(ruta)
-    clave = str(principal)
-    propia = canonica(clave)
-    repos = {otra: valor for otra, valor in repos.items() if canonica(otra) != propia}
+    clave = os.path.realpath(principal)
+    propias = {_plegada(principal), _plegada(clave)}
+    repos = {otra: valor for otra, valor in repos.items() if not os.path.isabs(otra) or _plegada(otra) not in propias}
     repos[clave] = os.path.abspath(instancia)
     _escribir_registro(ruta, repos)
     return clave
 
 
 def _candidata(inicio, entorno):
-    repos = _leer_registro(ruta_del_registro(entorno))
-    if not repos:
+    registro = leer_registro(entorno)
+    if registro.roto is not None:
+        raise RegistroRoto(registro.roto)
+    if not registro.repos:
         return None
     principal = raiz_principal(inicio)
     if principal is None:
         return None
-    propia = canonica(principal)
-    return next((valor for clave, valor in repos.items() if canonica(clave) == propia), None)
+    entrada = entrada_del_registro(registro.repos, principal)
+    return None if entrada is None else entrada[1]
 
 
 def _confirmar(candidata, inicio):

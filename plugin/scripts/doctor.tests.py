@@ -2014,8 +2014,8 @@ def test_leer_version():
     assert d().leer_version("sin numeros") is None
 
 
-NUEVOS = ("config", "instancia-hooks", "instancia-eol", "instancia-remoto", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos", "hooks-fallas",
-          "plantillas", "desviaciones", "carga-entera")
+NUEVOS = ("config", "instancia-hooks", "instancia-eol", "instancia-remoto", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos",
+          "registro-repos", "hooks-fallas", "plantillas", "desviaciones", "carga-entera")
 CLAVE_PLUGIN = "odd-ws@odd-workspace-template"
 ANTES_EN_INSTANCIA = ["repo-hooks", "lista-negra", "plugin-root", "writer-sql", "writer-sin-capa", "paquetes", "scriptdom", "linea-base", "agentes-skills",
                       "agentes-hooks", "python", "hooks-arranque", "git-credenciales", "claude", "marketplace", "hooks-usuario", "gentle-ai", "rdd",
@@ -2073,8 +2073,8 @@ PLANTILLA, MAQUINA, INSTANCIA = ENCABEZADOS = ("La plantilla (solo en un clon de
 RESUMEN = re.compile(r"\d+ FALTA, \d+ AVISO")
 DE_LA_MAQUINA = ["plugin-root", "python", "hooks-arranque", "git-credenciales", "claude", "marketplace", "hooks-usuario", "gentle-ai", "rdd", "telemetria",
                  "engram", "jq"]
-DE_LA_INSTANCIA = ["config", "instancia-hooks", "instancia-eol", "instancia-remoto", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos", "hooks-fallas",
-                   "plantillas", "desviaciones", "carga-entera", "writer-sql", "writer-sin-capa",
+DE_LA_INSTANCIA = ["config", "instancia-hooks", "instancia-eol", "instancia-remoto", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos",
+                   "registro-repos", "hooks-fallas", "plantillas", "desviaciones", "carga-entera", "writer-sql", "writer-sin-capa",
                    "paquetes", "scriptdom", "linea-base", "agentes-skills", "agentes-hooks"]
 
 
@@ -3206,6 +3206,108 @@ def test_hooks_de_repos_calla_con_un_settings_ilegible_o_sin_hooks_y_no_aplica_s
         r = por_id(Falso(e.base, cwd=raiz))["hooks-de-repos"]
         assert r.estado == "NO APLICA" and "config" in r.detalle, r
 
+
+
+def instancia_con_repos_de_git(e, *claves):
+    raiz = instancia_sana(e)
+    rutas = con_repos(e, raiz, *claves)
+    for ruta in rutas.values():
+        subprocess.run(["git", "init", "-q"], cwd=ruta, env=entorno_sin_git(), check=True)
+    return raiz, rutas
+
+
+def poner_registro(ctx, repos=None, crudo=None):
+    ruta = ctx.home / ".odd-ws" / "instancias.json"
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    if crudo is None:
+        crudo = json.dumps({"version": 1, "repos": {str(clave): str(valor) for clave, valor in repos.items()}}).encode("utf-8")
+    ruta.write_bytes(crudo)
+    return ruta
+
+
+def comando_de_registro(ctx, raiz):
+    return f'{importlib.import_module("odd_ws.calibracion").interprete()} "{ctx.plugin / "scripts" / "bootstrap.py"}" --registrar --raiz "{raiz}"'
+
+
+def test_instancias_registro_avisa_los_repos_sin_entrada_con_el_comando_exacto_y_nunca_escribe_el_registro():
+    with Escenario() as e:
+        raiz, rutas = instancia_con_repos_de_git(e, "db", "app")
+        ctx = Falso(e.base, cwd=raiz)
+        r = por_id(ctx)["registro-repos"]
+        assert r.estado == "AVISO" and r.comando is None and r.arreglo is None, r
+        assert r.detalle == ("desde estos repos, los hooks no encuentran esta instancia y dejan pasar todo: db no tiene entrada; app no tiene "
+                             "entrada"), r.detalle
+        assert comando_de_registro(ctx, raiz) in r.ayuda and "no escribe fuera de la instancia" in r.ayuda, r.ayuda
+        lineas = correr([], ctx)[1].splitlines()
+        i = next(i for i, linea in enumerate(lineas) if linea.startswith("registro-repos "))
+        assert lineas[i].split()[:2] == ["registro-repos", "AVISO"] and lineas[i + 1].strip() == "cómo: " + r.ayuda, lineas[i:i + 2]
+        codigo, salida = correr(["--arreglar", "registro-repos"], ctx)
+        assert codigo == 2 and "no tiene arreglo automático" in salida, salida
+        assert not (ctx.home / ".odd-ws").exists(), "el doctor no escribe fuera de la instancia"
+        poner_registro(ctx, {rutas["db"]: raiz, rutas["app"]: raiz})
+        r = por_id(ctx)["registro-repos"]
+        assert (r.estado, r.detalle) == ("OK", "2 repos con su entrada en ~/.odd-ws/instancias.json: desde ahí, los hooks encuentran esta "
+                                               "instancia"), r
+        poner_registro(ctx, {rutas["db"]: raiz})
+        r = por_id(ctx)["registro-repos"]
+        assert r.estado == "AVISO" and r.detalle.endswith(": app no tiene entrada"), r
+
+
+def test_instancias_registro_nombra_las_entradas_sin_confirmar_o_invalidas_y_el_registro_ilegible():
+    with Escenario() as e:
+        raiz, rutas = instancia_con_repos_de_git(e, "db")
+        ctx = Falso(e.base, cwd=raiz)
+        vacia = e.base / "vacia"
+        registro = poner_registro(ctx, {rutas["db"]: vacia})
+        r = por_id(ctx)["registro-repos"]
+        assert r.estado == "AVISO" and r.detalle == (f"desde estos repos, los hooks no encuentran esta instancia y dejan pasar todo: db apunta a "
+                                                     f"{vacia}, pero esa carpeta no es una instancia (no tiene workspace.config.json)"), r
+        assert comando_de_registro(ctx, raiz) in r.ayuda, r.ayuda
+        poner_registro(ctx, crudo=json.dumps({"version": 1, "repos": {"relativa": "x", str(rutas["db"]): str(raiz)}}).encode("utf-8"))
+        r = por_id(ctx)["registro-repos"]
+        assert r.estado == "AVISO" and r.comando is None and r.arreglo is None, r
+        assert r.detalle == (f'el registro {registro} tiene 1 entrada inválida, que se salta: "relativa". Cada entrada va de la raíz principal '
+                             "de un repo, no de un worktree enlazado, a la raíz de su instancia, las dos con ruta absoluta; corrígela o "
+                             "bórrala"), r.detalle
+        assert r.ayuda == f"Corrige o borra a mano esas entradas de {registro}: el doctor no escribe fuera de la instancia.", r.ayuda
+        poner_registro(ctx, crudo=b"{roto")
+        r = por_id(ctx)["registro-repos"]
+        assert r.estado == "AVISO" and r.detalle == (f"el registro {registro} es ilegible: no es JSON en UTF-8; corrígelo o bórralo. Mientras "
+                                                     "tanto, los hooks no encuentran ninguna instancia por el registro"), r.detalle
+        assert r.ayuda.startswith("Corrígelo o bórralo a mano") and r.ayuda.endswith(comando_de_registro(ctx, raiz)), r.ayuda
+        assert registro.read_bytes() == b"{roto", "el doctor no toca el registro"
+
+
+def test_instancias_registro_no_aplica_sin_repos_o_con_la_config_rota_y_da_ok_si_ningun_repo_lo_necesita():
+    with Escenario() as e:
+        assert "registro-repos" not in por_id(Falso(e.base)), "fuera de una instancia no sale"
+        r = por_id(Falso(e.base, cwd=e.instancia()))["registro-repos"]
+        assert r.estado == "NO APLICA" and "no declara repos" in r.detalle, r
+    with Escenario() as e:
+        raiz = instancia_con_repos(e, {"repos": {}})
+        r = por_id(Falso(e.base, cwd=raiz))["registro-repos"]
+        assert r.estado == "NO APLICA" and "config" in r.detalle, r
+    with Escenario() as e:
+        raiz = instancia_sana(e)
+        con_repos(e, raiz, "db")
+        r = por_id(Falso(e.base, cwd=raiz))["registro-repos"]
+        assert (r.estado, r.detalle) == ("OK", "ningún repo de la config necesita entrada en ~/.odd-ws/instancias.json: los hooks encuentran "
+                                               "la instancia al subir desde ellos, o no son repos de git"), r
+
+
+def test_el_doctor_desde_un_repo_registrado_encuentra_su_instancia_como_los_hooks():
+    with Escenario() as e:
+        raiz, rutas = instancia_con_repos_de_git(e, "db")
+        sub = rutas["db"] / "sp"
+        sub.mkdir()
+        ctx = Falso(e.base, cwd=sub)
+        assert "config" not in por_id(ctx), "sin registro, el repo no tiene instancia"
+        poner_registro(ctx, {rutas["db"]: raiz})
+        resultados = por_id(ctx)
+        assert resultados["config"].estado == "OK" and resultados["registro-repos"].estado == "OK", resultados
+        desde_la_instancia = por_id(Falso(e.base, cwd=raiz))
+        assert {i: (r.estado, r.detalle) for i, r in resultados.items()} == {i: (r.estado, r.detalle) for i, r in desde_la_instancia.items()}
+        assert INSTANCIA in correr([], ctx)[1].splitlines()
 
 def test_las_extensiones_de_docs_del_doctor_son_las_del_triaje():
     import config_loader

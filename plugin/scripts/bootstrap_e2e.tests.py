@@ -57,6 +57,9 @@ class Caja:
         self.sistema.write_bytes(b"")
         self.entorno = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "CLAUDE_PROJECT_DIR"}
         self.entorno.update(GIT_CONFIG_GLOBAL=str(self.global_), GIT_CONFIG_SYSTEM=str(self.sistema), GIT_CONFIG_NOSYSTEM="1", PYTHONDONTWRITEBYTECODE="1")
+        self.home = self.base / "home"
+        self.home.mkdir()
+        self.entorno.update(USERPROFILE=str(self.home), HOME=str(self.home))
         self.repo = self.base / "repo-a"
         self.repo.mkdir()
         self.git(self.repo, "init", "-q")
@@ -194,6 +197,21 @@ def test_toda_la_instancia_nueva_queda_en_lf_y_el_hook_conserva_su_linea():
     sin_lf = [fila for fila in filas if "eol=lf" not in fila.split("\t")[0]]
     assert sin_lf == [], sin_lf
     assert (nueva.caja.raiz / ".gitattributes").read_bytes() == b"* text=auto eol=lf\n.githooks/* text eol=lf\n"
+
+
+PASO_DE_CLAUDE_CODE = ("paso de claude-code: claude plugin install odd-ws@odd-workspace-template --scope local, corrido en {}; después, "
+                       "/reload-plugins en la sesión que ya esté abierta ahí")
+
+
+def test_la_instancia_nueva_registra_su_repo_y_da_el_paso_de_claude_code():
+    nueva = instancia_nueva()
+    lineas = nueva.cli[1].splitlines()
+    repo = nueva.caja.repo
+    registradas = [linea for linea in lineas if linea.startswith(("registr", "no se registr", "paso de "))]
+    assert registradas == [f"registrado repo-a en ~/.odd-ws/instancias.json: desde {repo}, los hooks encuentran esta instancia",
+                           PASO_DE_CLAUDE_CODE.format(repo)], lineas
+    registro = json.loads((nueva.caja.home / ".odd-ws" / "instancias.json").read_text(encoding="utf-8"))
+    assert registro == {"version": 1, "repos": {os.path.realpath(repo): str(nueva.caja.raiz)}}, registro
 
 
 def test_el_doctor_da_ok_en_los_items_de_la_instancia_nueva():
@@ -682,6 +700,10 @@ def test_una_instancia_de_controles_trae_solo_los_controles_en_los_tres_hosts_y_
     assert "git init: repo creado" in lineas and "core.hooksPath = .githooks: configurado (--local)" in lineas, lineas
     commit = lineas_de_commit(salida)
     assert len(commit) == 1 and commit[0].endswith(f"con {len(creados) - 1} archivos (el pre-commit, marcado como ejecutable)"), commit
+    pasos = [linea for linea in lineas if linea.startswith("paso de ")]
+    assert [paso.split(":")[0] for paso in pasos] == ["paso de claude-code", "paso de codex", "paso de pi"], lineas
+    assert pasos[0] == PASO_DE_CLAUDE_CODE.format(caja.repo) and all(paso.startswith(f"{nombre}: ninguno; ") for paso, nombre in
+                                                                     zip(pasos[1:], ("paso de codex", "paso de pi"))), pasos
     doctor = caja.doctor()
     for id in ("plugin-root", "config", "instancia-hooks", "instancia-eol", "instancia-plugin"):
         assert doctor[id][0] == "OK", (id, doctor[id])

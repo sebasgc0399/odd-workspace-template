@@ -45,6 +45,7 @@ LINEA_DEL_REGISTRO = ("odd-ws: este repo es de la instancia %s, con el perfil %s
 AVISO_SIN_CONFIRMAR = ("odd-ws: el registro " + config_loader.REGISTRO_A_LA_VISTA + " apunta este repo a %s, pero %s, así que los "
                        "hooks no verifican nada en esta sesión. Si el repo es de esa instancia, corrígela; si no, borra la entrada del "
                        "registro.")
+AVISO_DEL_REGISTRO = "odd-ws: %s."
 TOPE_DEL_MOTIVO = 200
 LARGO_DE_LA_CITA = 120
 TOPE_DEL_INICIO = 9000
@@ -1320,7 +1321,7 @@ def _plantillas_cambiadas(evento, config):
         return None
 
 
-def _session_start(evento, config, registro=None):
+def _session_start(evento, config, registro=()):
     sesion = evento.sesion
     if evento.origen in ("compact", "clear") and id_valido(sesion):
         carpeta = os.path.join(_marcas_dir(config["raiz"]), sesion)
@@ -1338,7 +1339,7 @@ def _session_start(evento, config, registro=None):
     anotadas = (fallas.aviso_sin_marcar if evento.id_agente else fallas.aviso_de_inicio)(config["raiz"], evento.sesion)
     pendientes = _entregas_pendientes(evento, config)
     pesado = _ticket_pesado(evento, config, de_la_instancia, propio)
-    avisos = [texto for texto in (registro, aviso, plantillas, anotadas, pendientes, pesado) if texto]
+    avisos = [texto for texto in (*registro, aviso, plantillas, anotadas, pendientes, pesado) if texto]
     libre = TOPE_DEL_INICIO - (_medida(SEPARADOR.join(avisos) + SEPARADOR) if avisos else 0)
     ticket = _ticket_activo(evento, config, libre, de_la_instancia, propio)
     partes = avisos + ([ticket.texto] if ticket else [])
@@ -1369,18 +1370,29 @@ def _motivo_corto(razon):
     return motivo[:TOPE_DEL_MOTIVO] + "..." if len(motivo) > TOPE_DEL_MOTIVO else motivo
 
 
-def _aviso_sin_confirmar(evento, busqueda):
-    if busqueda is None or busqueda.candidata is None:
-        return Permitir()
-    if not isinstance(evento, InicioSesion) or evento.origen not in ORIGENES_DEL_AVISO:
-        return Permitir()
-    return Contexto(AVISO_SIN_CONFIRMAR % (busqueda.candidata, _motivo_corto(busqueda.motivo)))
-
-
-def _linea_del_registro(busqueda, raiz):
-    if busqueda is None or not busqueda.por_registro:
+def _aviso_del_registro(evento, busqueda):
+    if busqueda is None or not isinstance(evento, InicioSesion) or evento.origen not in ORIGENES_DEL_AVISO:
         return None
-    return LINEA_DEL_REGISTRO % (raiz, config_loader.CONTROLES if config_loader.es_controles(raiz) else config_loader.COMPLETO)
+    try:
+        texto = config_loader.aviso_del_registro(os.environ, evento.cwd or os.getcwd())
+    except Exception:
+        return None
+    return None if texto is None else AVISO_DEL_REGISTRO % " ".join(texto.split())
+
+
+def _aviso_sin_instancia(evento, busqueda):
+    if busqueda is None or not isinstance(evento, InicioSesion) or evento.origen not in ORIGENES_DEL_AVISO:
+        return Permitir()
+    textos = [AVISO_SIN_CONFIRMAR % (busqueda.candidata, _motivo_corto(busqueda.motivo))] if busqueda.candidata is not None else []
+    textos += [texto for texto in (_aviso_del_registro(evento, busqueda),) if texto]
+    return Contexto(SEPARADOR.join(textos)) if textos else Permitir()
+
+
+def _lineas_del_registro(evento, busqueda, raiz):
+    if busqueda is None or not busqueda.por_registro:
+        return ()
+    perfil = config_loader.CONTROLES if config_loader.es_controles(raiz) else config_loader.COMPLETO
+    return (LINEA_DEL_REGISTRO % (raiz, perfil), _aviso_del_registro(evento, busqueda))
 
 
 def _manejador(evento):
@@ -1404,7 +1416,7 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
             busqueda = buscar_instancia(os.environ, evento.cwd or os.getcwd())
             raiz = busqueda.raiz
         if raiz is None:
-            return _aviso_sin_confirmar(evento, busqueda)
+            return _aviso_sin_instancia(evento, busqueda)
         estado = config_loader.estado(raiz)
         if config_loader.hook_apagado(estado.raiz, "verificar_capa"):
             return Permitir()
@@ -1413,7 +1425,7 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
         if estado.tipo != "ok":
             return Permitir()
         if manejador is _session_start:
-            return _session_start(evento, estado.config, _linea_del_registro(busqueda, estado.raiz))
+            return _session_start(evento, estado.config, _lineas_del_registro(evento, busqueda, estado.raiz))
         return manejador(evento, estado.config)
     finally:
         _LIMITE = None

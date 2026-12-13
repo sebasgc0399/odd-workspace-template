@@ -20,13 +20,13 @@ Entrega: primero los estudios, de solo lectura, y las decisiones del autor que s
 | T3 | S2, S4, S5 | delegada: un explorador de solo lectura, en paralelo con T1 y T2 (estudio) | hecha (L3) | |
 | T4 | todas | las decisiones del autor que salgan de los estudios, de a una; después, las tareas de construcción | hecha (L5 a L7 y L10) | |
 | T5 | S1 | la búsqueda desde el repo: `config_loader` y `comun.raiz_de_instancia`, el registro `~/.odd-ws/instancias.json` con doble vía y los hooks de punta a punta en los tres hosts (T-a y T-b del L4). Riesgo: ítems 2 y 3, con verificador independiente. Delegada al writer A, en su propio worktree y en paralelo con T7 (Writer trigger a) | hecha y verificada (L11, L15) | `72f13d9` |
-| T6 | S1 | el bootstrap registra y deja el paso exacto por host, con el scope local en Claude Code; el doctor avisa con el comando; la documentación (T-c a T-e del L4), más los avisos A1 y A2 del verificador de T5 (L15). Riesgo: ítems 2 y 3. Delegada al writer D, en su propio worktree y en paralelo con T8 y T13 (Writer trigger a) | en curso | |
+| T6 | S1 | el bootstrap registra y deja el paso exacto por host, con el scope local en Claude Code; el doctor avisa con el comando; la documentación (T-c a T-e del L4), más los avisos A1 y A2 del verificador de T5 (L15). Riesgo: ítems 2 y 3. Delegada al writer D, en su propio worktree y en paralelo con T8 y T13 (Writer trigger a) | hecha (L19); falta el verificador | |
 | T7 | S2 | los bloqueos de `guard_comandos` anotados en `.claude/medicion/bloqueos.jsonl` y la línea «proponer graduar» al final del turno en `revisar_turno` y `CLAUDE.controles.md` (U1 y U2 del L3). Riesgo: ítem 2. Delegada al writer B, en su propio worktree y en paralelo con T5 | hecha y verificada (L13, L16, L17) | `d6684e3` y la corrección de L17 |
 | T8 | S5 | los guards propios: el destino `guard` en la matriz y `.claude/reglas/guards.json`, que `guard_comandos` lee para lo que entra a un repo (U3 del L3). Riesgo: ítems 2 y 3. Delegada al writer E, en su propio worktree desde `d6684e3` (después de T7, que toca el mismo archivo) y en paralelo con T6 y T13 | hecha (L16); falta el verificador | `0fe0978` |
 | T9 | S4 | la guía del CI en `Doc/` y la idea de O2 y O3 (U4 del L3). Delegada al writer F, en paralelo con T8, porque cada comando de la guía se prueba en un repo descartable | hecha (L15) | `43e5d36` |
 | T10 | S3 | después de un `Read` no se bloquea: se quita el `onFailure` del `Read` en Claude Code y Pi deja de marcar `isError` en `read` (U1 del L8). Riesgo: ninguno, porque el cambio de contrato es justo lo que pide S3. Inline, porque son unas 60 líneas | hecha (L9) | `21d1926` |
 | T12 | S3 | un solo despachador para los grupos de PreToolUse con dos o más chequeos, en los tres hosts (U2 del L8). Riesgo: ítems 2, 3 y 4, con verificador independiente. Delegada al writer C, en su propio worktree y en paralelo con T5 y T7 | hecha y verificada (L14, L16) | `abe1e9c` |
-| T13 | S3 | el bytecode y la importación perezosa (U3 del L8), decidida en L10. Va después de integrar T5, T7 y T12, porque toca sus mismos módulos. Delegada al writer G, desde `abe1e9c` y en paralelo con T6 y T8; suma la búsqueda de la instancia una sola vez por proceso (A3 del verificador de T5). Riesgo: ítems 3 y 6 | hecha (L18); falta el verificador | |
+| T13 | S3 | el bytecode y la importación perezosa (U3 del L8), decidida en L10. Va después de integrar T5, T7 y T12, porque toca sus mismos módulos. Delegada al writer G, desde `abe1e9c` y en paralelo con T6 y T8; suma la búsqueda de la instancia una sola vez por proceso (A3 del verificador de T5). Riesgo: ítems 3 y 6 | hecha (L18); falta el verificador | `e42b3f1` |
 | T11 | todas | la versión `0.47.0`, el Auditor y la publicación | pendiente | |
 
 ## Log
@@ -164,3 +164,24 @@ Entrega: primero los estudios, de solo lectura, y las decisiones del autor que s
     - `pathlib` también, porque la búsqueda de T6 lo usa.
     - El script principal se compila siempre: evitarlo cambia el comando de los hooks, y en Codex obliga a confiar otra vez.
   - **Riesgo:** ítems 3 y 6. Lo revisa el verificador independiente de T6, T8 y T13, al final.
+- **L19** (2026-12-13) T13 queda en `e42b3f1` (85/85). Entra T6, del writer D: 887 líneas en 19 archivos.
+  - **Qué cambia.**
+    - **El registro.** Al aplicar, el bootstrap registra cada repo de git de la config que no está dentro de la instancia, y en una instancia que ya existe lo hace `bootstrap.py --registrar --raiz <instancia>`. Sale con 1 si un repo no se registró, y con 2 si la raíz no es una instancia.
+    - **El paso por host.** En Claude Code, `claude plugin install odd-ws@odd-workspace-template --scope local` en el repo, con el sí del usuario, y después `/reload-plugins`. En Codex y en Pi, ninguno: la confianza de Codex es por handler y de usuario, y el shim de Pi les pasa `ctx.cwd` a los hooks.
+    - **El doctor.** Encuentra la instancia como los hooks y suma un chequeo que avisa con el comando exacto, sin escribir fuera de la instancia.
+    - **A1.** La búsqueda ya no hace `realpath` de ninguna clave: la clave se escribe con la ruta real.
+    - **A2.** Se saltan solo las entradas inválidas, y el inicio avisa si el registro no se puede leer o trae entradas inválidas, nunca en compact ni en clear.
+    - **Las sondas 1 a 5 del verificador de T5** quedan como pruebas.
+  - **Evidencia.**
+    - El writer escribió el código antes que las pruebas, así que el RED lo observó después, contra una copia de `abe1e9c`: cada regla nueva falla ahí y pasa con el cambio, y las sondas 1 a 4 fijan conducta que ya existía.
+    - Con 3.12 dan verde `config_loader` (151), `bootstrap` (250), `doctor` (333), `verificar_capa` (271), `guard_comandos` (231) y `writer_guard` (136).
+    - Su diferencial de 130 casos dio 30 diferencias, todas pedidas salvo una: el id que propuso el estudio, `instancias-registro`, ensanchaba la columna de cada fila del doctor de 17 a 20 caracteres.
+  - **Al integrar.**
+    - El chequeo pasa a llamarse `registro-repos`, así que ninguna fila cambia de ancho.
+    - Registrar un repo que apuntaba a otra instancia la reemplazaba en silencio. Ahora la línea termina con `antes apuntaba a <otra>`, y la skill se lo dice al usuario. RED sin el ajuste y GREEN con él.
+    - `bootstrap`, `doctor`, `config_loader`, `verificar_capa` y `bootstrap_textos` dan verde.
+  - **Huecos.**
+    - Una clave escrita a mano por un junction solo la encuentra una sesión que entre por ese mismo junction.
+    - Desde un repo con el registro ilegible, el doctor no dice nada; el inicio sí avisa.
+    - El shim de Pi en TS sigue subiendo solo, como decidió L5.
+  - **Riesgo:** ítems 1 y 3. El bootstrap escribe y reescribe `~/.odd-ws/instancias.json`, y la lectura del registro pasa a ser entrada por entrada. Lo revisa el verificador de T6, T8 y T13.

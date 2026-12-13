@@ -17,7 +17,8 @@ from odd_ws.comun import COMANDO_RUTAS_DE_HOOKS, decidir_hooks, entorno_git
 
 VERSION_DE_SPEC = 1
 USO = ("uso: bootstrap.py --spec <ruta.json> [--raiz <carpeta>] [--ensayo] [--commitear] [--confirmar-repo]\n"
-       "     bootstrap.py --proponer [--raiz <carpeta>]")
+       "     bootstrap.py --proponer [--raiz <carpeta>]\n"
+       "     bootstrap.py --registrar [--raiz <carpeta>]")
 REPO_DE_CODIGO = ("la raíz {} es la raíz de un repo de código (tiene archivos versionados y no tiene workspace.config.json): "
                   "la instancia quedaría en su git, con el hook y el primer commit. Conviene una carpeta aparte, al lado del repo; "
                   "si igual la quieres aquí, confírmalo con --confirmar-repo")
@@ -71,6 +72,15 @@ NOMBRES_DE_REGLAS = frozenset({"claude.md", "agents.md"})
 CARPETAS_DE_REGLAS = (".claude/agents/", ".claude/skills/", ".claude/commands/")
 CARPETAS_DE_GOTCHAS = frozenset({"gotchas", "pitfalls", "lecciones"})
 TOPE_DE_REGLAS_ESCRITAS = 10
+REGISTRADO = ("registrado {repo} en {registro}: desde {ruta}, los hooks encuentran esta instancia",
+              "registraría {repo} en {registro}: desde {ruta}, los hooks encontrarían esta instancia")
+ANTES_APUNTABA = "; antes apuntaba a {otra}"
+PREFIJO_SIN_REGISTRAR = "no se registró "
+SIN_REGISTRAR = (PREFIJO_SIN_REGISTRAR + "{repo}: {motivo}", "no se registraría {repo}: {motivo}")
+CON_OTRA_INSTANCIA = "desde {ruta}, los hooks ya encuentran otra instancia al subir, {otra}"
+NO_ES_INSTANCIA = "la raíz {} no es una instancia: no tiene " + config_loader.NOMBRE
+NADA_QUE_REGISTRAR = ("registro: ningún repo de la instancia necesita entrada; los hooks la encuentran al subir desde ellos, o no son "
+                      "repos de git")
 
 Accion = namedtuple("Accion", "ruta contenido modo permisos fuente arreglo", defaults=(None, None, None))
 AccionDeGit = namedtuple("AccionDeGit", "tipo valor")
@@ -78,7 +88,7 @@ AccionDerivada = namedtuple("AccionDerivada", "ruta contenido fuente arreglo", d
 PasoDeGit = namedtuple("PasoDeGit", "tipo valor modo motivo")
 Resultado = namedtuple("Resultado", "ruta estado")
 Generador = namedtuple("Generador", "nombre funcion claves validar")
-Opciones = namedtuple("Opciones", "spec raiz ensayo commitear proponer confirmar_repo")
+Opciones = namedtuple("Opciones", "spec raiz ensayo commitear proponer confirmar_repo registrar", defaults=(False,))
 
 GENERADORES = []
 
@@ -87,6 +97,7 @@ class Plan(list):
     raiz_real = None
     acciones_git = ()
     pasos_git = ()
+    registro = ()
 
 
 class Resultados(list):
@@ -94,6 +105,7 @@ class Resultados(list):
         super().__init__(*argumentos)
         self.sobrantes = []
         self.git = []
+        self.registro = []
 
 
 class SpecInvalida(Exception):
@@ -1050,8 +1062,10 @@ def informe(plan, resultados, raiz, ensayo, con_resumen=True, aviso_de_permisos=
         lineas.append(f"no se pudo borrar {temporal}: bórralo a mano (es una copia de {destino})")
     if ensayo:
         lineas.extend(paso.motivo for paso in getattr(plan, "pasos_git", ()))
+        lineas.extend(getattr(plan, "registro", ()))
     else:
         lineas.extend(getattr(resultados, "git", ()))
+        lineas.extend(getattr(resultados, "registro", ()))
     if con_resumen:
         derivados = sum(1 for _, _, derivado in hechos if derivado)
         nuevos = sum(1 for _, existe, derivado in hechos if not existe and not derivado)
@@ -1071,6 +1085,7 @@ def _argumentos(argv):
     commitear_pedido = False
     proponer_pedido = False
     confirmar_repo = False
+    registrar_pedido = False
     i = 0
     while i < len(argv):
         argumento = argv[i]
@@ -1086,11 +1101,18 @@ def _argumentos(argv):
         elif argumento == "--confirmar-repo" and not confirmar_repo:
             confirmar_repo = True
             i += 1
+        elif argumento == "--registrar" and not registrar_pedido:
+            registrar_pedido = True
+            i += 1
         elif argumento in ("--spec", "--raiz") and argumento not in valores and i + 1 < len(argv) and argv[i + 1] and not argv[i + 1].startswith("--"):
             valores[argumento] = argv[i + 1]
             i += 2
         else:
             return None
+    if registrar_pedido:
+        if "--spec" in valores or ensayo or commitear_pedido or confirmar_repo or proponer_pedido:
+            return None
+        return Opciones(None, valores.get("--raiz"), False, False, False, False, True)
     if proponer_pedido:
         if "--spec" in valores or ensayo or commitear_pedido or confirmar_repo:
             return None
@@ -1118,6 +1140,68 @@ def _error(mensaje):
     return 2
 
 
+def repos_de_la_spec(spec):
+    rutas = (spec.get("local") or {}).get("repos") or {}
+    return [(clave, (rutas.get(clave) or {}).get("path")) for clave in spec["config"].get("repos") or {}]
+
+
+def _registrar_uno(clave, ruta, raiz, ensayo):
+    arriba = config_loader.encontrar_raiz(ruta)
+    if arriba is not None:
+        if config_loader.canonica(arriba) == config_loader.canonica(raiz):
+            return None, False
+        return SIN_REGISTRAR[ensayo].format(repo=clave, motivo=CON_OTRA_INSTANCIA.format(ruta=ruta, otra=arriba)), False
+    if config_loader.raiz_principal(ruta) is None:
+        return None, False
+    registro = config_loader.leer_registro(os.environ)
+    roto = registro.roto if ensayo else None
+    previa = _apuntaba_a_otra(registro, ruta, raiz)
+    try:
+        if roto is not None:
+            raise config_loader.RegistroRoto(roto)
+        if not ensayo:
+            config_loader.registrar_instancia(os.environ, ruta, raiz)
+    except config_loader.RegistroRoto as error:
+        return SIN_REGISTRAR[ensayo].format(repo=clave, motivo=error), False
+    linea = REGISTRADO[ensayo].format(repo=clave, registro=config_loader.REGISTRO_A_LA_VISTA, ruta=ruta)
+    return linea + (ANTES_APUNTABA.format(otra=previa) if previa else ""), True
+
+
+def _apuntaba_a_otra(registro, ruta, raiz):
+    if registro.roto is not None or not registro.repos:
+        return None
+    principal = config_loader.raiz_principal(ruta)
+    entrada = config_loader.entrada_del_registro(registro.repos, principal) if principal else None
+    if entrada is None or config_loader.canonica(entrada[1]) == config_loader.canonica(raiz):
+        return None
+    return entrada[1]
+
+
+def registrar_repos(repos, raiz, hosts, ensayo=False):
+    import bootstrap_instalacion
+
+    lineas, registrados = [], []
+    for clave, ruta in repos:
+        linea, registrado = _registrar_uno(clave, ruta, raiz, ensayo) if ruta else (None, False)
+        lineas += [linea] if linea else []
+        registrados += [ruta] if registrado else []
+    if registrados and not ensayo:
+        lineas += bootstrap_instalacion.pasos_desde_los_repos(hosts, registrados)
+    return lineas
+
+
+def registrar(texto, cwd):
+    raiz = resolver_raiz(texto, cwd)
+    if not (raiz / config_loader.NOMBRE).is_file():
+        raise ErrorDePlan(NO_ES_INSTANCIA.format(raiz))
+    try:
+        config = config_loader.cargar(raiz)
+        hosts = config_loader.hosts(raiz)
+    except config_loader.ConfigRota as error:
+        raise ErrorDePlan(f"la config de la instancia está rota ({error}): arréglala y vuelve a correr --registrar")
+    return registrar_repos([(clave, repo["path"]) for clave, repo in config["repos"].items()], raiz, hosts)
+
+
 def principal(argv):
     for flujo in (sys.stdout, sys.stderr):
         if hasattr(flujo, "reconfigure"):
@@ -1136,6 +1220,15 @@ def principal(argv):
         except Exception as error:
             return _error(f"error interno: {type(error).__name__}: {error}")
         return 0
+    if opciones.registrar:
+        try:
+            lineas = registrar(opciones.raiz, Path(os.getcwd()))
+        except ErrorDePlan as error:
+            return _error(f"el plan no es válido: {error}")
+        except Exception as error:
+            return _error(f"error interno: {type(error).__name__}: {error}")
+        print("\n".join(lineas) if lineas else NADA_QUE_REGISTRAR)
+        return 1 if any(linea.startswith(PREFIJO_SIN_REGISTRAR) for linea in lineas) else 0
     try:
         raiz = resolver_raiz(opciones.raiz, Path(os.getcwd()))
         if not opciones.confirmar_repo and es_repo_de_codigo(raiz):
@@ -1149,6 +1242,7 @@ def principal(argv):
                 pasos = pasos_de_commit(spec, plan, raiz)
                 plan.pasos_git = (*plan.pasos_git, *pasos)
                 commitearia = pasos[0].modo == "hacer"
+            plan.registro = registrar_repos(repos_de_la_spec(spec), raiz, config_loader.hosts_de(spec["config"]), ensayo=True)
             print("\n".join(informe(plan, None, raiz, True, aviso_de_permisos=not commitearia)))
             return 0
         resultados = aplicar(plan, raiz)
@@ -1156,6 +1250,7 @@ def principal(argv):
         if opciones.commitear:
             lineas, commiteado = commitear(spec, plan, resultados, raiz)
             resultados.git.extend(lineas)
+        resultados.registro.extend(registrar_repos(repos_de_la_spec(spec), raiz, config_loader.hosts_de(spec["config"])))
     except SpecInvalida as error:
         return _error(str(error))
     except ErrorDePlan as error:

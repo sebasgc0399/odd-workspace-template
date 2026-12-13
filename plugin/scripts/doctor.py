@@ -173,6 +173,15 @@ AYUDA_PLUGIN_ROOT_DE_PRUEBA = ("Elige qué copia corre el pre-commit de la insta
 COPIA_DE_PRUEBA = "plugin-prueba"
 INSTALADA_EN_CLAUDE_CODE = ("la instalada {version} está habilitada en {donde}: si esta sesión cargó la copia con --plugin-dir, la instalada "
                             "no carga en ella, porque Claude Code deja una sola copia por nombre; si no, sus hooks son los de la instalada")
+ID_REGISTRO = "registro-repos"
+DESDE_ESOS_REPOS = "desde estos repos, los hooks no encuentran esta instancia y dejan pasar todo"
+SIN_REPOS_QUE_REGISTRAR = ("ningún repo de la config necesita entrada en " + config_loader.REGISTRO_A_LA_VISTA + ": los hooks encuentran la "
+                           "instancia al subir desde ellos, o no son repos de git")
+AYUDA_REGISTRO = ("El registro lo escribe el bootstrap, no el doctor, que no escribe fuera de la instancia. Regístralos con: {comando}. "
+                  "Después, para Claude Code, haz el paso que te da esa salida.")
+AYUDA_REGISTRO_INVALIDAS = "Corrige o borra a mano esas entradas de {ruta}: el doctor no escribe fuera de la instancia."
+AYUDA_REGISTRO_ROTO = ("Corrígelo o bórralo a mano (el doctor no escribe fuera de la instancia), y después registra los repos de esta "
+                       "instancia con: {comando}")
 ARRANQUE = "hooks-arranque"
 DESPACHADOR = "despachar.py"
 HOOK_DE_MUESTRA = DESPACHADOR
@@ -314,8 +323,13 @@ anotar_plugin_root = raiz_del_plugin.anotar
 misma_carpeta = raiz_del_plugin.misma_carpeta
 
 
+def entorno_del_registro(ctx):
+    home = getattr(ctx, "home", None)
+    return {} if home is None else {"USERPROFILE": str(home), "HOME": str(home)}
+
+
 def raiz_de_instancia(ctx):
-    return config_loader.encontrar_raiz(config_loader.inicio_de_sesion(ctx.entorno, str(ctx.cwd)))
+    return config_loader.buscar_instancia({**ctx.entorno, **entorno_del_registro(ctx)}, str(ctx.cwd)).raiz
 
 
 def desde_el_home(ruta, home):
@@ -479,6 +493,58 @@ def chequear_hooks_apagados(ctx):
         return [resultado(id, OK, f"los {len(config_loader.HOOKS)} hooks del plugin corren en esta instancia")]
     ayuda = AYUDA_HOOKS_APAGADOS + (AYUDA_GUARD_APAGADO if "guard_comandos" in apagados else "")
     return [resultado(id, AVISO, f"apagados en {config_loader.NOMBRE}: {', '.join(apagados)}", None, ayuda)]
+
+
+def comando_para_registrar(ctx, raiz):
+    return f'{calibracion.interprete()} "{Path(ctx.plugin) / "scripts" / "bootstrap.py"}" --registrar --raiz "{raiz}"'
+
+
+def pendiente_del_registro(clave, ruta, raiz, entorno):
+    if config_loader.encontrar_raiz(ruta) is not None or config_loader.raiz_principal(ruta) is None:
+        return None, False
+    busqueda = config_loader.buscar_instancia(entorno, ruta)
+    if busqueda.por_registro and misma_carpeta(busqueda.raiz, raiz):
+        return None, True
+    if busqueda.por_registro:
+        return f"{clave} apunta a otra instancia, {busqueda.raiz}", False
+    if busqueda.candidata is not None:
+        return f"{clave} apunta a {busqueda.candidata}, pero {busqueda.motivo}", False
+    return f"{clave} no tiene entrada", False
+
+
+def chequear_registro(ctx):
+    raiz = raiz_de_instancia(ctx)
+    if raiz is None:
+        return []
+    try:
+        config = config_loader.cargar(raiz)
+    except config_loader.ConfigRota:
+        return [resultado(ID_REGISTRO, NO_APLICA, "la config está rota: lo dice el ítem config")]
+    if not config["repos"]:
+        return [resultado(ID_REGISTRO, NO_APLICA, "la instancia no declara repos")]
+    entorno = entorno_del_registro(ctx)
+    registro = config_loader.leer_registro(entorno)
+    comando = comando_para_registrar(ctx, raiz)
+    if registro.roto is not None:
+        return [resultado(ID_REGISTRO, AVISO, f"{registro.roto}. {config_loader.SIN_EL_REGISTRO}", None,
+                          AYUDA_REGISTRO_ROTO.format(comando=comando))]
+    pendientes, registrados = [], 0
+    for clave, repo in config["repos"].items():
+        pendiente, registrado = pendiente_del_registro(clave, repo["path"], raiz, entorno)
+        registrados += registrado
+        if pendiente is not None:
+            pendientes.append(pendiente)
+    invalidas = config_loader.entradas_invalidas(registro)
+    if not pendientes and invalidas is None:
+        if not registrados:
+            return [resultado(ID_REGISTRO, OK, SIN_REPOS_QUE_REGISTRAR)]
+        cuantos = "1 repo" if registrados == 1 else f"{registrados} repos"
+        return [resultado(ID_REGISTRO, OK, f"{cuantos} con su entrada en {config_loader.REGISTRO_A_LA_VISTA}: desde ahí, los hooks "
+                                           "encuentran esta instancia")]
+    detalle = "; ".join(filter(None, (f"{DESDE_ESOS_REPOS}: {'; '.join(pendientes)}" if pendientes else None, invalidas)))
+    ayuda = " ".join(filter(None, (AYUDA_REGISTRO.format(comando=comando) if pendientes else None,
+                                   AYUDA_REGISTRO_INVALIDAS.format(ruta=registro.ruta) if invalidas else None)))
+    return [resultado(ID_REGISTRO, AVISO, detalle, None, ayuda)]
 
 
 def chequear_hooks_de_repos(ctx):
@@ -1456,6 +1522,7 @@ def diagnosticar(ctx):
         *chequear_hooks_apagados(ctx),
         *chequear_perfil(ctx),
         *chequear_hooks_de_repos(ctx),
+        *chequear_registro(ctx),
         *chequear_fallas_de_hooks(ctx),
         *chequear_plantillas(ctx),
         *chequear_desviaciones(ctx),

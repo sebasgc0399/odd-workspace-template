@@ -17,6 +17,7 @@ sys.path.insert(0, str(AQUI))
 EJEMPLO = AQUI.parent / "plantillas" / "bootstrap.ejemplo.json"
 GITIGNORE_ESPERADO = "workspace.local.json\n.claude/estado/\n.atl/\n"
 VARIABLES_DE_GIT_AISLADAS = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
+VARIABLES_DEL_HOME = ("USERPROFILE", "HOME")
 
 
 def b():
@@ -42,7 +43,9 @@ class Escenario:
         self.git_global.write_bytes(b"")
         self.git_sistema = self.base / "gitconfig-sistema"
         self.git_sistema.write_bytes(b"")
-        self.entorno_previo = {c: os.environ.get(c) for c in VARIABLES_DE_GIT_AISLADAS}
+        self.home = self.base / "home"
+        self.entorno_previo = {c: os.environ.get(c) for c in VARIABLES_DE_GIT_AISLADAS + VARIABLES_DEL_HOME}
+        os.environ.update(dict.fromkeys(VARIABLES_DEL_HOME, str(self.home)))
         os.environ["GIT_CONFIG_GLOBAL"] = str(self.git_global)
         os.environ["GIT_CONFIG_SYSTEM"] = str(self.git_sistema)
         os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
@@ -4157,6 +4160,163 @@ def test_la_descripcion_del_doctor_dice_que_hace_sin_jerga_interna_y_conserva_cu
     assert descripcion.startswith("description: Revisa tu máquina y esta instancia"), descripcion
     assert "Usar cuando un hook no corre" in descripcion and "después de actualizar el plugin" in descripcion, descripcion
 
+
+
+def registro_del_home(e):
+    return e.home / ".odd-ws" / "instancias.json"
+
+
+def registrado(repo, ruta, ensayo=False):
+    if ensayo:
+        return f"registraría {repo} en ~/.odd-ws/instancias.json: desde {ruta}, los hooks encontrarían esta instancia"
+    return f"registrado {repo} en ~/.odd-ws/instancias.json: desde {ruta}, los hooks encuentran esta instancia"
+
+
+PASOS_POR_HOST = {
+    "claude-code": ("paso de claude-code: claude plugin install odd-ws@odd-workspace-template --scope local, corrido en {}; después, "
+                    "/reload-plugins en la sesión que ya esté abierta ahí"),
+    "codex": ("paso de codex: ninguno; el plugin es de usuario y sus hooks, con su confianza en /hooks, ya corren en {} y encuentran esta "
+              "instancia por el registro"),
+    "pi": "paso de pi: ninguno; el paquete es global y sus hooks ya corren en {} y encuentran esta instancia por el registro",
+}
+
+
+def lineas_del_registro(salida):
+    return [linea for linea in salida.splitlines() if linea.startswith(("registr", "no se registr", "paso de ", "registro:"))]
+
+
+def test_aplicar_registra_los_repos_de_git_y_deja_un_paso_por_host_en_los_dos_perfiles():
+    for perfil in ("completo", "controles"):
+        for hosts in (None, ["claude-code", "codex", "pi"]):
+            with Escenario() as e:
+                spec = e.spec()
+                if perfil == "controles":
+                    spec["config"]["profile"] = "controles"
+                if hosts:
+                    spec["config"]["hosts"] = hosts
+                assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
+                codigo, salida, errores = correr(["--spec", str(e.archivo_spec(spec)), "--raiz", str(e.raiz)])
+                assert codigo == 0 and errores == "", (perfil, hosts, codigo, errores)
+                esperadas = [registrado("repo-a", e.repo)] + [PASOS_POR_HOST[host].format(e.repo) for host in hosts or ["claude-code"]]
+                assert lineas_del_registro(salida) == esperadas, (perfil, hosts, salida)
+                assert salida.splitlines()[-1].startswith("resumen: "), salida
+                datos = json.loads(registro_del_home(e).read_text(encoding="utf-8"))
+                assert datos == {"version": 1, "repos": {os.path.realpath(e.repo): str(e.raiz)}}, datos
+                busqueda = importlib.import_module("config_loader").buscar_instancia(dict(os.environ), str(e.repo))
+                assert busqueda.por_registro and busqueda.raiz == e.raiz, busqueda
+
+
+def test_aplicar_con_repos_que_no_son_de_git_no_registra_ni_cambia_su_salida():
+    with Escenario() as e:
+        codigo, salida, errores = correr(["--spec", str(e.archivo_spec()), "--raiz", str(e.raiz)])
+        assert codigo == 0 and errores == "", (codigo, errores)
+        assert lineas_del_registro(salida) == [] and "registr" not in salida, salida
+        assert not (e.home / ".odd-ws").exists()
+
+
+def test_el_ensayo_dice_que_registraria_sin_escribir_el_registro_ni_dar_pasos():
+    with Escenario() as e:
+        assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
+        spec = e.spec()
+        spec["config"]["hosts"] = ["claude-code", "codex"]
+        codigo, salida, errores = correr(["--spec", str(e.archivo_spec(spec)), "--raiz", str(e.raiz), "--ensayo"])
+        assert codigo == 0 and errores == "", (codigo, errores)
+        assert lineas_del_registro(salida) == [registrado("repo-a", e.repo, ensayo=True)], salida
+        assert salida.splitlines()[-1].startswith("ensayo:"), salida
+        assert not (e.home / ".odd-ws").exists() and not e.raiz.exists()
+
+
+def test_un_registro_ilegible_no_rompe_el_bootstrap_lo_dice_y_no_se_pisa():
+    with Escenario() as e:
+        assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
+        registro = registro_del_home(e)
+        registro.parent.mkdir(parents=True)
+        registro.write_bytes(b"{roto")
+        motivo = f"el registro {registro} es ilegible: no es JSON en UTF-8; corrígelo o bórralo"
+        codigo, salida, errores = correr(["--spec", str(e.archivo_spec()), "--raiz", str(e.raiz), "--ensayo"])
+        assert codigo == 0 and lineas_del_registro(salida) == [f"no se registraría repo-a: {motivo}"], (codigo, salida, errores)
+        codigo, salida, errores = correr(["--spec", str(e.archivo_spec()), "--raiz", str(e.raiz)])
+        assert codigo == 0 and errores == "", (codigo, errores)
+        assert lineas_del_registro(salida) == [f"no se registró repo-a: {motivo}"], salida
+        assert (e.raiz / "workspace.config.json").is_file() and registro.read_bytes() == b"{roto"
+
+
+def instancia_aplicada(e, hosts=None):
+    spec = e.spec()
+    if hosts:
+        spec["config"]["hosts"] = hosts
+    assert correr(["--spec", str(e.archivo_spec(spec)), "--raiz", str(e.raiz)])[0] == 0
+    return e.raiz
+
+
+def test_registrar_registra_los_repos_de_una_instancia_que_ya_existe_y_da_los_pasos():
+    with Escenario() as e:
+        raiz = instancia_aplicada(e, ["claude-code", "pi"])
+        codigo, salida, errores = correr(["--registrar", "--raiz", str(raiz)])
+        assert (codigo, salida, errores) == (0, "registro: ningún repo de la instancia necesita entrada; los hooks la encuentran al subir "
+                                                "desde ellos, o no son repos de git\n", ""), (codigo, salida, errores)
+        assert not (e.home / ".odd-ws").exists()
+        assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
+        codigo, salida, errores = correr(["--registrar", "--raiz", str(raiz)])
+        assert (codigo, errores) == (0, ""), (codigo, errores)
+        assert salida.splitlines() == [registrado("repo-a", e.repo), PASOS_POR_HOST["claude-code"].format(e.repo),
+                                       PASOS_POR_HOST["pi"].format(e.repo)], salida
+        assert json.loads(registro_del_home(e).read_text(encoding="utf-8"))["repos"] == {os.path.realpath(e.repo): str(raiz)}
+        anterior = os.getcwd()
+        os.chdir(raiz)
+        try:
+            assert correr(["--registrar"])[:2] == (0, salida), "sin --raiz, la raíz es la carpeta actual"
+        finally:
+            os.chdir(anterior)
+
+
+def test_registrar_un_repo_que_apuntaba_a_otra_instancia_dice_a_cual_apuntaba():
+    with Escenario() as e:
+        raiz = instancia_aplicada(e, ["claude-code"])
+        assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
+        otra = e.base / "otra-instancia"
+        registro_del_home(e).parent.mkdir(parents=True, exist_ok=True)
+        registro_del_home(e).write_text(json.dumps({"version": 1, "repos": {os.path.realpath(e.repo): str(otra)}}), encoding="utf-8")
+        codigo, salida, errores = correr(["--registrar", "--raiz", str(raiz)])
+        assert (codigo, errores) == (0, ""), (codigo, errores)
+        assert salida.splitlines()[0] == registrado("repo-a", e.repo) + "; antes apuntaba a %s" % otra, salida
+        assert json.loads(registro_del_home(e).read_text(encoding="utf-8"))["repos"] == {os.path.realpath(e.repo): str(raiz)}
+        codigo, salida, errores = correr(["--registrar", "--raiz", str(raiz)])
+        assert salida.splitlines()[0] == registrado("repo-a", e.repo), "si ya apunta a esta instancia, no dice nada más: %r" % salida
+
+
+def test_registrar_avisa_y_sale_con_uno_si_el_registro_esta_roto_o_el_repo_ya_es_de_otra_instancia():
+    with Escenario() as e:
+        raiz = instancia_aplicada(e)
+        assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
+        registro = registro_del_home(e)
+        registro.parent.mkdir(parents=True)
+        registro.write_bytes(b"[]")
+        codigo, salida, errores = correr(["--registrar", "--raiz", str(raiz)])
+        assert codigo == 1 and errores == "" and salida.startswith(f"no se registró repo-a: el registro {registro} es ilegible: "), salida
+        assert registro.read_bytes() == b"[]"
+        registro.unlink()
+        (e.repo / "workspace.config.json").write_text("{}", encoding="utf-8")
+        codigo, salida, errores = correr(["--registrar", "--raiz", str(raiz)])
+        assert (codigo, salida, errores) == (1, f"no se registró repo-a: desde {e.repo}, los hooks ya encuentran otra instancia al subir, "
+                                                f"{e.repo}\n", ""), (codigo, salida, errores)
+        assert not registro.exists()
+
+
+def test_registrar_rechaza_una_raiz_sin_instancia_o_con_la_config_rota_y_no_se_combina():
+    with Escenario() as e:
+        raiz = e.crear_raiz()
+        codigo, salida, errores = correr(["--registrar", "--raiz", str(raiz)])
+        assert codigo == 2 and salida == "" and f"la raíz {raiz} no es una instancia: no tiene workspace.config.json" in errores, errores
+        (raiz / "workspace.config.json").write_text("{roto", encoding="utf-8")
+        codigo, salida, errores = correr(["--registrar", "--raiz", str(raiz)])
+        assert codigo == 2 and salida == "" and "la config de la instancia está rota" in errores and "--registrar" in errores, errores
+        spec = str(e.archivo_spec())
+        for argv in (["--registrar", "--spec", spec], ["--registrar", "--ensayo"], ["--registrar", "--commitear"], ["--registrar", "--proponer"],
+                     ["--registrar", "--confirmar-repo"], ["--registrar", "--registrar"]):
+            codigo, salida, errores = correr(argv)
+            assert codigo == 2 and salida == "" and "bootstrap.py --registrar [--raiz <carpeta>]" in errores, (argv, errores)
+        assert not (e.home / ".odd-ws").exists()
 
 if __name__ == "__main__":
     sys.exit(main())

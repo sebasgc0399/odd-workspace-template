@@ -2746,6 +2746,92 @@ def test_inicio_con_una_entrada_sin_confirmar_avisa_una_vez_y_los_hooks_dejan_pa
             assert hook_en(entorno, dict(a_escribir(ruta), cwd=str(w.web)), w.web) == (0, "", b""), destino
 
 
+
+def registro_crudo_en_el_home(w, crudo):
+    home = w.base / "home"
+    (home / ".odd-ws").mkdir(parents=True, exist_ok=True)
+    (home / ".odd-ws" / "instancias.json").write_bytes(crudo)
+    return home
+
+
+def aviso_del_registro_esperado(texto):
+    return "odd-ws: %s." % texto
+
+
+def test_inicio_con_el_registro_ilegible_avisa_una_vez_desde_un_repo_y_calla_donde_no_se_consulta():
+    with git_aislado(), Mundo() as w:
+        home = registro_crudo_en_el_home(w, b"{roto")
+        entorno = entorno_desde_el_repo(home)
+        registro = home / ".odd-ws" / "instancias.json"
+        aviso = aviso_del_registro_esperado("el registro %s es ilegible: no es JSON en UTF-8; corrígelo o bórralo. Mientras tanto, los hooks "
+                                            "no encuentran ninguna instancia por el registro" % registro)
+        for source in ("startup", "resume", "fork"):
+            codigo, out, err = hook_en(entorno, inicio_en(source, w.web), w.web)
+            assert (codigo, err, aviso_de(out)) == (0, b"", aviso), (source, codigo, out, err)
+        for source in ("compact", "clear"):
+            assert hook_en(entorno, inicio_en(source, w.web), w.web) == (0, "", b""), source
+        codigo, out, err = hook_en(entorno, inicio_en("startup", w.web), w.web, "--host", "codex")
+        assert (codigo, err, aviso_de(out)) == (0, b"", aviso), ("codex", codigo, out, err)
+        vacia = w.base / "vacia"
+        vacia.mkdir()
+        assert hook_en(entorno, inicio_en("startup", vacia), vacia) == (0, "", b""), "sin git, el registro no se consulta"
+        desde_la_instancia = hook_en(dict(entorno, CLAUDE_PROJECT_DIR=str(w.raiz)), inicio_en("startup", w.raiz), w.raiz)
+        assert desde_la_instancia == (0, "", b""), "la instancia hallada al subir no consulta el registro"
+
+
+def test_una_entrada_invalida_se_salta_las_validas_siguen_y_el_inicio_la_nombra():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")
+        crudo = json.dumps({"version": 1, "repos": {"relativa": str(w.raiz), str(w.web): str(w.raiz)}}).encode("utf-8")
+        home = registro_crudo_en_el_home(w, crudo)
+        entorno = entorno_desde_el_repo(home)
+        invalidas = aviso_del_registro_esperado(
+            'el registro %s tiene 1 entrada inválida, que se salta: "relativa". Cada entrada va de la raíz principal de un repo, no de '
+            "un worktree enlazado, a la raíz de su instancia, las dos con ruta absoluta; corrígela o bórrala" % (home / ".odd-ws" / "instancias.json"))
+        linea = M.LINEA_DEL_REGISTRO % (w.raiz, "completo")
+        for source in ("startup", "resume", "fork"):
+            codigo, out, err = hook_en(entorno, inicio_en(source, w.web), w.web)
+            assert (codigo, err, aviso_de(out)) == (0, b"", linea + "\n\n" + invalidas), (source, codigo, out, err)
+        for source in ("compact", "clear"):
+            codigo, out, err = hook_en(entorno, inicio_en(source, w.web), w.web)
+            assert (codigo, err, aviso_de(out)) == (0, b"", linea), (source, codigo, out, err)
+        bloqueo = hook_en(entorno, evento(ruta, cwd=str(w.web)), w.web)
+        assert bloqueo[0] == 2 and "MALO" in bloqueo[2].decode("utf-8"), bloqueo
+        codigo, out, err = hook_en(entorno, inicio_en("startup", w.db), w.db)
+        assert (codigo, err, aviso_de(out)) == (0, b"", invalidas), "un repo sin entrada solo oye de las inválidas"
+        sin_confirmar = json.dumps({"version": 1, "repos": {"relativa": "x", str(w.db): str(w.base / "vacia")}}).encode("utf-8")
+        entorno = entorno_desde_el_repo(registro_crudo_en_el_home(w, sin_confirmar))
+        texto = aviso_de(hook_en(entorno, inicio_en("startup", w.db), w.db)[1])
+        partes = texto.split("\n\n")
+        assert len(partes) == 2 and partes[0].startswith("odd-ws: el registro ~/.odd-ws/instancias.json apunta este repo a "), texto
+        assert partes[1] == invalidas, texto
+
+
+def test_un_valor_del_registro_por_junction_o_en_otra_grafia_da_lo_mismo_que_claude_project_dir_igual_escrito():
+    if os.name != "nt":
+        print("      (sin junctions ni grafías de mayúsculas fuera de Windows: prueba omitida)")
+        return
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")
+        enlace = w.base / "enlace-inst"
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(enlace), str(w.raiz)], capture_output=True, check=True)
+        try:
+            for valor in (enlace, Path(str(w.raiz).upper())):
+                entorno = entorno_desde_el_repo(registro_en_el_home(w, {w.web: valor}))
+                igual_escrito = dict(entorno, CLAUDE_PROJECT_DIR=str(valor))
+                editado = evento(ruta, cwd=str(w.web))
+                desde_el_repo = hook_en(entorno, editado, w.web)
+                assert desde_el_repo[0] == 2 and "MALO" in desde_el_repo[2].decode("utf-8"), (valor, desde_el_repo)
+                assert desde_el_repo == hook_en(igual_escrito, editado, w.web), valor
+                codigo, out, err = hook_en(entorno, inicio_en("startup", w.web), w.web)
+                assert (codigo, err, aviso_de(out)) == (0, b"", M.LINEA_DEL_REGISTRO % (valor, "completo")), (valor, out, err)
+        finally:
+            os.rmdir(enlace)
+
 def test_sin_skill_sin_bloque_o_sin_marca_falla_abierto_y_nunca_bloquea():
     casos = {
         "sin skill": None,

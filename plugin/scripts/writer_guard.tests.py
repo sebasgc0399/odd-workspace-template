@@ -2396,6 +2396,35 @@ def test_disabled_hooks_invalido_o_con_otros_hooks_no_apaga_writer_guard():
             assert correr(evento_bash("git commit -m x", cwd=str(raiz)), raiz)[0] == 2, valor
 
 
+
+def test_un_valor_del_registro_por_junction_o_en_otra_grafia_da_lo_mismo_que_claude_project_dir_igual_escrito():
+    if not NT:
+        print("      (sin junctions ni grafías de mayúsculas fuera de Windows: prueba omitida)")
+        return
+    d = Path(tempfile.mkdtemp(prefix="guarda-registro-"))
+    home = d / "home"
+    (home / ".odd-ws").mkdir(parents=True)
+    enlace = d / "enlace-inst"
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(enlace), str(INST)], capture_output=True, check=True)
+    proceso = {k: v for k, v in _entorno_sin_git().items() if k != "CLAUDE_PROJECT_DIR"}
+    proceso.update(USERPROFILE=str(home), HOME=str(home))
+    eventos = [evento_bash(comando, cwd=str(DB)) for comando in ("git -C d commit -m x", "git status")]
+    eventos.append(dict(evento_bash(""), cwd=str(DB), tool_name="Write", tool_input={"file_path": SQL, "content": "x"}))
+    try:
+        for valor in (enlace, Path(str(INST).upper())):
+            registro = {"version": 1, "repos": {str(DB): str(valor)}}
+            (home / ".odd-ws" / "instancias.json").write_text(json.dumps(registro), encoding="utf-8")
+            for evento in eventos:
+                desde_el_repo = _hook(evento, "--plazo", str(PLAZO_HOLGADO), entorno=proceso)
+                igual_escrito = _hook(evento, "--plazo", str(PLAZO_HOLGADO), entorno=dict(proceso, CLAUDE_PROJECT_DIR=str(valor)))
+                obtenido = (desde_el_repo.returncode, desde_el_repo.stdout, desde_el_repo.stderr)
+                assert obtenido == (igual_escrito.returncode, igual_escrito.stdout, igual_escrito.stderr), (valor, evento, obtenido)
+            commit = _hook(eventos[0], "--plazo", str(PLAZO_HOLGADO), entorno=proceso)
+            assert commit.returncode == 2 and "git commit" in commit.stderr.decode("utf-8", "replace"), (valor, commit)
+    finally:
+        os.rmdir(enlace)
+        _borrar(d)
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

@@ -62,7 +62,7 @@ Con Claude Code, en tres pasos:
    claude plugin install odd-ws@odd-workspace-template --scope project
    ```
 
-2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Te muestra la propuesta completa y solo escribe después de tu sí.
+2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Te muestra la propuesta completa y solo escribe después de tu sí. Registra tus repos de git en `~/.odd-ws/instancias.json`, para que los hooks también corran en una sesión abierta en el repo, y te deja un solo paso por repo: instalar el plugin ahí con `--scope local` (lo corre el agente, con tu sí) y `/reload-plugins` (lo corres tú).
 3. **Abre tu primer ticket con `/odd-ws:abrir`.** El bootstrap termina con el doctor; vuelve a correrlo (`/odd-ws:doctor`) si quedó una FALTA.
 
 ¿Usas Codex o gentle-shell? Sigue la guía de [Codex CLI](#con-codex-cli) o la de [gentle-shell (Pi)](#con-gentle-shell-pi).
@@ -70,7 +70,7 @@ Con Claude Code, en tres pasos:
 ## Qué te da
 
 - **Cada ticket tiene su carpeta,** con su objetivo, sus criterios de aceptación y su alcance. `/odd-ws:abrir`, `/odd-ws:cerrar` y el sello de `/odd-ws:revisar` commitean en la instancia; con `ask_before_commit` en la config, te preguntan antes.
-- **Los hooks revisan cada edición y cada comando.** Corren las reglas de la capa del archivo y frenan los comandos peligrosos, también cuando el agente escribe por la shell. Frenan errores y atajos, no a un agente que los esquiva a propósito (para eso está el sandbox de tu sistema). Fuera de una instancia, dejan pasar todo.
+- **Los hooks revisan cada edición y cada comando.** Corren las reglas de la capa del archivo y frenan los comandos peligrosos, también cuando el agente escribe por la shell. Frenan errores y atajos, no a un agente que los esquiva a propósito (para eso está el sandbox de tu sistema). Fuera de una instancia, o de un repo de código que el bootstrap registró para ella, dejan pasar todo.
 - **Los cambios grandes los escriben agentes con compuerta,** y los revisores dejan un recibo atado al diff. La revisión mide cuánto cuesta y explica por qué eligió su modo.
 - **Lo aprendido en un ticket sube** a reglas y docs verificables.
 - **Puedes apagar un hook puntual** con `disabled_hooks` en la config, sin desinstalar el plugin ([Hooks](Doc/hooks.md)).
@@ -120,7 +120,7 @@ En Windows, `python3` lo crean el Python install manager de python.org y la Micr
 
    **`--scope project` es obligatorio:** sin él, los hooks correrían en todos tus proyectos. Si `marketplace add` falla con «its source doesn't match its extraKnownMarketplaces entry», el marketplace ya está registrado con otra fuente (por ejemplo, la URL git completa). No hace falta registrarlo de nuevo: sigue con `plugin install`.
 
-2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Toma tus repos del `.code-workspace` o te pregunta cuáles son, te muestra la propuesta completa (proyecto, repos y capas) junto con el plan y solo escribe después de tu sí, con el primer commit incluido.
+2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Toma tus repos del `.code-workspace` o te pregunta cuáles son, te muestra la propuesta completa (proyecto, repos y capas) junto con el plan y solo escribe después de tu sí, con el primer commit incluido. También registra tus repos de git, y por cada uno te da el paso de instalar el plugin ahí con `--scope local` ([Desde un repo de código](Doc/hooks.md#desde-un-repo-de-código)).
 3. **Arregla lo que el doctor marque FALTA** y abre tu primer ticket con `/odd-ws:abrir`. El bootstrap termina con el doctor; vuelve a correrlo (`/odd-ws:doctor`) después de cada arreglo hasta que no quede ninguna FALTA.
 
 Antes de tu primer ticket, lee las [reglas de la instalación](Doc/uso.md#reglas-de-la-instalación): cada ticket lleva su `.claude/settings.json` y su sesión se abre con `--add-dir`.

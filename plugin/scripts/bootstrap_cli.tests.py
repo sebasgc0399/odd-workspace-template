@@ -412,6 +412,27 @@ def test_un_hosts_invalido_sale_dos_por_la_cli_sin_crear_nada():
         assert not e.raiz.exists()
 
 
+
+def test_registrar_por_la_cli_escribe_el_registro_del_home_y_da_el_paso_por_host():
+    with Escenario() as e:
+        if not sin_repo(e):
+            return
+        spec = spec_completa(e)
+        spec["config"]["hosts"] = ["codex"]
+        assert cli(e, spec, e.raiz)[0] == 0
+        assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
+        entorno = {**os.environ, "GIT_CONFIG_GLOBAL": str(e.git_global), "GIT_CONFIG_SYSTEM": str(e.git_sistema), "GIT_CONFIG_NOSYSTEM": "1",
+                   "PYTHONDONTWRITEBYTECODE": "1", "USERPROFILE": str(e.home), "HOME": str(e.home)}
+        resultado = subprocess.run([sys.executable, "-W", "error", str(SCRIPT), "--registrar", "--raiz", str(e.raiz)], capture_output=True,
+                                   env=entorno, timeout=300)
+        salida = resultado.stdout.decode("utf-8").replace("\r\n", "\n").splitlines()
+        assert (resultado.returncode, resultado.stderr) == (0, b""), (resultado.returncode, resultado.stderr)
+        assert salida == [f"registrado repo-a en ~/.odd-ws/instancias.json: desde {e.repo}, los hooks encuentran esta instancia",
+                          f"paso de codex: ninguno; el plugin es de usuario y sus hooks, con su confianza en /hooks, ya corren en {e.repo} y "
+                          "encuentran esta instancia por el registro"], salida
+        datos = json.loads((e.home / ".odd-ws" / "instancias.json").read_text(encoding="utf-8"))
+        assert datos == {"version": 1, "repos": {os.path.realpath(e.repo): str(e.raiz)}}, datos
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

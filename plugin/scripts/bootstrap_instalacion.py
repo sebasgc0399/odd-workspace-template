@@ -12,6 +12,18 @@ CLAVES = ()
 PLANTILLAS = Path(__file__).resolve().parent.parent / "plantillas"
 PLANTILLA_PRE_COMMIT = "pre-commit"
 PERMISOS_DEL_PRE_COMMIT = 0o755
+PASOS_DESDE_LOS_REPOS = {
+    "claude-code": ("paso de claude-code: claude plugin install " + CLAVE_PLUGIN + " --scope local, corrido en {rutas}; después, "
+                    "/reload-plugins en la sesión que ya esté abierta ahí"),
+    "codex": ("paso de codex: ninguno; el plugin es de usuario y sus hooks, con su confianza en /hooks, ya corren en {rutas} y "
+              "encuentran esta instancia por el registro"),
+    "pi": "paso de pi: ninguno; el paquete es global y sus hooks ya corren en {rutas} y encuentran esta instancia por el registro",
+}
+
+
+def pasos_desde_los_repos(hosts, rutas):
+    unidas = " y en ".join(str(ruta) for ruta in rutas)
+    return [PASOS_DESDE_LOS_REPOS[host].format(rutas=unidas) for host in hosts if host in PASOS_DESDE_LOS_REPOS]
 
 
 def generar(spec):
