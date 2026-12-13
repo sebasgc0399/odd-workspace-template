@@ -2,11 +2,9 @@ import os
 import time
 
 from odd_ws import capas
-from odd_ws.archivos import reemplazar
+from odd_ws.archivos import con_paciencia, reemplazar
 from odd_ws.comun import id_valido
 
-ESPERA = 1.0
-PAUSA = 0.01
 NINGUNO = ""
 VIDA = 4 * 3600
 
@@ -19,24 +17,13 @@ def _ruta(raiz, sesion):
     return os.path.join(str(raiz), capas.ticket_de_la_sesion(sesion))
 
 
-def _con_paciencia(accion):
-    limite = time.monotonic() + ESPERA
-    while True:
-        try:
-            return accion()
-        except PermissionError:
-            if time.monotonic() >= limite:
-                raise
-            time.sleep(PAUSA)
-
-
 def _leer(ruta):
     def leer():
         with open(ruta, encoding="utf-8") as archivo:
             return archivo.read()
 
     try:
-        return _con_paciencia(leer).strip()
+        return con_paciencia(leer).strip()
     except (OSError, UnicodeDecodeError):
         return None
 
@@ -96,7 +83,7 @@ def guardar_ticket(raiz, sesion, relativa):
     destino = carpeta(raiz, sesion)
     nueva = not os.path.isdir(destino)
     os.makedirs(destino, exist_ok=True)
-    _con_paciencia(lambda: reemplazar(_ruta(raiz, sesion), (relativa + "\n").encode("utf-8")))
+    con_paciencia(lambda: reemplazar(_ruta(raiz, sesion), (relativa + "\n").encode("utf-8")))
     return nueva
 
 
@@ -104,7 +91,7 @@ def olvidar_ticket(raiz, sesion):
     if not id_valido(sesion):
         return
     try:
-        _con_paciencia(lambda: os.remove(_ruta(raiz, sesion)))
+        con_paciencia(lambda: os.remove(_ruta(raiz, sesion)))
     except FileNotFoundError:
         pass
 

@@ -1,6 +1,10 @@
 import os
 import shutil
 import stat
+import time
+
+ESPERA = 1.0
+PAUSA = 0.01
 
 
 def _borrar(ruta):
@@ -14,6 +18,17 @@ def _borrar(ruta):
             os.remove(ruta)
         except OSError:
             pass
+
+
+def con_paciencia(accion):
+    limite = time.monotonic() + ESPERA
+    while True:
+        try:
+            return accion()
+        except PermissionError:
+            if time.monotonic() >= limite:
+                raise
+            time.sleep(PAUSA)
 
 
 def reemplazar(ruta, contenido):

@@ -476,6 +476,33 @@ def test_varias_sesiones_que_arrancan_a_la_vez_ven_cada_una_lo_suyo_y_la_sin_ses
         assert vista_de(raiz) == m().leer(raiz)[-1]["id"].encode("ascii")
 
 
+def test_con_la_vista_abierta_por_otro_lector_el_aviso_espera_y_no_pierde_lo_que_marco():
+    with Instancia() as i:
+        raiz = str(i.raiz)
+        anotar_en(raiz, "primera", "s-1")
+        assert mostradas(m().aviso_de_inicio(raiz, "s-1")) == ["primera"]
+        anotar_en(raiz, "segunda", "s-1")
+        lector = open(Path(raiz).joinpath(*VISTA), "rb")
+        modulo = archivos()
+        original = modulo.reemplazar
+
+        def suelta_al_chocar(ruta, contenido):
+            try:
+                return original(ruta, contenido)
+            except PermissionError:
+                lector.close()
+                raise
+
+        modulo.reemplazar = suelta_al_chocar
+        try:
+            assert mostradas(m().aviso_de_inicio(raiz, "s-1")) == ["segunda"]
+        finally:
+            modulo.reemplazar = original
+            lector.close()
+        assert m().aviso_de_inicio(raiz, "s-1") is None, "lo que vio mientras otro leía la vista quedó marcado"
+        assert vista_de(raiz) == m().leer(raiz)[-1]["id"].encode("ascii")
+
+
 def test_la_vida_de_una_corrida_pasa_el_timeout_mas_largo_de_los_tres_cli():
     hooks = AQUI.parent.parent / "hooks"
     timeouts = []

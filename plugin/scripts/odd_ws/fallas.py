@@ -364,8 +364,8 @@ def _aviso(raiz, marcar, sesion):
                 ids, vistas, nuevas = _sin_ver(raiz, sesion)
                 if nuevas:
                     try:
-                        archivos.reemplazar(_ruta(raiz, capas.FALLAS_VISTAS),
-                                            _marca(ids, vistas | {entrada["id"] for entrada in nuevas}).encode("ascii"))
+                        marca = _marca(ids, vistas | {entrada["id"] for entrada in nuevas}).encode("ascii")
+                        archivos.con_paciencia(lambda: archivos.reemplazar(_ruta(raiz, capas.FALLAS_VISTAS), marca))
                     except OSError:
                         pass
         return _texto(nuevas) if nuevas else None
