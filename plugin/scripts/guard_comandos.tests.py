@@ -1840,7 +1840,8 @@ def _hooks_del_plugin():
     for evento_, grupos in datos["hooks"].items():
         for grupo in grupos:
             for h in grupo["hooks"]:
-                yield evento_, grupo.get("matcher") or "", h
+                _, _, script, *resto = h["command"].split()
+                yield evento_, grupo.get("matcher") or "", dict(h, args=["${CLAUDE_PLUGIN_ROOT}/scripts/" + script, *resto])
 
 
 def test_esta_cableado_en_pre_tool_use_de_bash_y_powershell_con_8_s():
@@ -1848,7 +1849,7 @@ def test_esta_cableado_en_pre_tool_use_de_bash_y_powershell_con_8_s():
     assert len(cableados) == 1, cableados
     evento_, matcher, h = cableados[0]
     assert evento_ == "PreToolUse" and set(matcher.split("|")) == {"Bash", "PowerShell"}, (evento_, matcher)
-    assert h["type"] == "command" and h["command"] == "python3" and h.get("onFailure") == "block", h
+    assert h["type"] == "command" and h["command"].startswith('sh "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python" ') and h.get("onFailure") == "block", h
     assert (h["timeout"], plazo_de(h["args"][1:])) == (30, 8), h
 
 

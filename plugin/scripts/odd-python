@@ -1,0 +1,44 @@
+nombre=python3
+raiz=${CLAUDE_PLUGIN_ROOT:-${0%/*}/..}
+script=$raiz/scripts/$1
+shift
+case ${OSTYPE:-} in
+    msys* | cygwin*) ;;
+    *) exec "$nombre" "$script" "$@" ;;
+esac
+alias='*[\\/][Mm][Ii][Cc][Rr][Oo][Ss][Oo][Ff][Tt][\\/][Ww][Ii][Nn][Dd][Oo][Ww][Ss][Aa][Pp][Pp][Ss][\\/]*'
+paquete='*[\\/][Ww][Ii][Nn][Dd][Oo][Ww][Ss][Aa][Pp][Pp][Ss][\\/]*'
+store='*[\\/][Ww][Ii][Nn][Dd][Oo][Ww][Ss][Aa][Pp][Pp][Ss][\\/]PythonSoftwareFoundation.Python.*'
+cr=$(printf '\r')
+set -f
+ifs=$IFS
+IFS=:
+for carpeta in $PATH; do
+    IFS=$ifs
+    candidato=$carpeta/$nombre.exe
+    case $carpeta in "") continue ;; esac
+    [ -f "$candidato" ] || continue
+    destino=
+    if [ -h "$candidato" ]; then
+        destino=$(readlink "$candidato")
+    fi
+    case $destino in
+        $store) ;;
+        $paquete) continue ;;
+        *) case $candidato in $alias) continue ;; esac ;;
+    esac
+    exec "$candidato" "$script" "$@"
+done
+IFS=$ifs
+real=
+objetivo=${LOCALAPPDATA:-}/Python/bin/$nombre.exe.__target__
+if [ -n "${LOCALAPPDATA:-}" ] && [ -f "$objetivo" ]; then
+    IFS= read -r real < "$objetivo"
+    real=${real%"$cr"}
+fi
+case $real in
+    "" | $alias) ;;
+    *) [ -f "$real" ] && exec "$real" "$script" "$@" ;;
+esac
+printf '%s\n' "odd-python: no hay un $nombre fuera del alias de WindowsApps, ni en el PATH ni en %LOCALAPPDATA%\\Python\\bin; /odd-ws:doctor lo revisa (item python)" >&2
+exit 1

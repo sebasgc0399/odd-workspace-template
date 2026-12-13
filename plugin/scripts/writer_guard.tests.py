@@ -1327,7 +1327,8 @@ def _hooks_del_plugin():
     for evento_, grupos in datos["hooks"].items():
         for grupo in grupos:
             for h in grupo["hooks"]:
-                yield evento_, grupo.get("matcher") or "", h
+                _, _, script, *resto = h["command"].split()
+                yield evento_, grupo.get("matcher") or "", dict(h, args=["${CLAUDE_PLUGIN_ROOT}/scripts/" + script, *resto])
 
 
 def test_esta_cableado_en_pre_tool_use_con_8_s():

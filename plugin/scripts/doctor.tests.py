@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -18,7 +19,13 @@ sys.path.insert(0, str(AQUI))
 
 PYTHON_PATH = "C:/py/bin/python.exe"
 PYTHON_REAL = "C:/py/core/python.exe"
+PYTHON3_ROTO = "C:/roto/bin/python3.exe"
+PYTHON_DEL_MANAGER = "C:/Users/u/AppData/Local/Python/bin/python3.exe"
 ALIAS_DE_LA_STORE = "C:/Users/u/AppData/Local/Microsoft/WindowsApps/python3.exe"
+PYTHON_DE_LA_STORE = "C:\\Program Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.12_3.12.2032.0_x64__qbz5n2kfra8p0\\python3.12.exe"
+DESTINOS_QUE_SE_SALTAN = ("C:\\Program Files\\WindowsApps\\PythonSoftwareFoundation.PythonManager_26.5.240.0_x64__x\\python3.exe",
+                          "C:\\Program Files\\WindowsApps\\Microsoft.DesktopAppInstaller_1.0_x64__x\\AppInstallerPythonRedirector.exe",
+                          "C:\\Program Files\\WindowsApps\\Otro.Paquete_1.0_x64__x\\python3.exe", None)
 SIN_PYTHON = "Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut.\n"
 STATUS_DE_UN_REPO = ("gentle-ai", "review", "mode", "status", "--cwd")
 
@@ -59,8 +66,11 @@ def _forzar_borrado(funcion, ruta, _error):
 
 
 class Falso:
-    def __init__(self, base, respuestas=None, which=None, tiempos=None, git_real=False, cwd=None, marketplace=True, arranques=None):
+    def __init__(self, base, respuestas=None, which=None, tiempos=None, git_real=False, cwd=None, marketplace=True, arranques=None,
+                 interpretes=None):
         self.arranques = list(arranques or [])
+        self.interpretes = interpretes or {}
+        self.medidas = []
         self.cronometradas = []
         propias = respuestas or {}
         tapadas = [clave for clave in RESPUESTAS_OK if any(isinstance(p, tuple) and clave[:len(p)] == p for p in propias)]
@@ -101,7 +111,17 @@ class Falso:
     def which(self, nombre):
         return self.rutas.get(nombre)
 
+    def interprete(self, nombre):
+        if nombre in self.interpretes:
+            return self.interpretes[nombre]
+        ruta = self.rutas.get(nombre)
+        return None if ruta and self.es_alias(ruta) else ruta
+
+    def es_alias(self, ruta):
+        return d().es_alias_de_windows(ruta)
+
     def medir(self, ruta):
+        self.medidas.append(ruta)
         return self.tiempos.get(ruta, 50.0)
 
     def cronometrar(self, args, limite):
@@ -1135,17 +1155,171 @@ def test_en_mac_y_linux_la_ayuda_de_python3_es_instalar_python_3():
         assert r.estado == "FALTA" and "Python 3" in r.ayuda and "install manager" not in r.ayuda, r
 
 
-def test_python3_que_no_corre_con_argumentos_es_falta_como_el_alias_de_la_store():
+def test_python3_que_no_corre_con_argumentos_es_falta():
     with Escenario() as e:
-        ctx = Falso(e.base, which={"python3": ALIAS_DE_LA_STORE}, respuestas={(ALIAS_DE_LA_STORE,): (9009, SIN_PYTHON)})
+        ctx = Falso(e.base, which={"python3": PYTHON3_ROTO}, respuestas={(PYTHON3_ROTO,): (9009, SIN_PYTHON)})
         r = por_id(ctx)["python"]
-        assert r.estado == "FALTA" and ALIAS_DE_LA_STORE in r.detalle and "no corre" in r.detalle, r
+        assert r.estado == "FALTA" and PYTHON3_ROTO in r.detalle and "no corre" in r.detalle, r
         assert "install manager" in r.ayuda, r
-        assert [llamada[1] for llamada in ctx.llamadas if llamada[0] == ALIAS_DE_LA_STORE] == ["-c"], ctx.llamadas
-        sin_version = Falso(e.base / "b", which={"python3": ALIAS_DE_LA_STORE}, respuestas={(ALIAS_DE_LA_STORE,): (0, SIN_PYTHON)})
+        assert [llamada[1] for llamada in ctx.llamadas if llamada[0] == PYTHON3_ROTO] == ["-c"], ctx.llamadas
+        sin_version = Falso(e.base / "b", which={"python3": PYTHON3_ROTO}, respuestas={(PYTHON3_ROTO,): (0, SIN_PYTHON)})
         assert por_id(sin_version)["python"].estado == "FALTA"
-        sin_ejecutar = por_id(Falso(e.base / "c", which={"python3": ALIAS_DE_LA_STORE}, respuestas={(ALIAS_DE_LA_STORE,): None}))["python"]
-        assert (sin_ejecutar.estado, sin_ejecutar.detalle) == ("FALTA", f"{ALIAS_DE_LA_STORE} no corre: no se pudo ejecutar"), sin_ejecutar
+        sin_ejecutar = por_id(Falso(e.base / "c", which={"python3": PYTHON3_ROTO}, respuestas={(PYTHON3_ROTO,): None}))["python"]
+        assert (sin_ejecutar.estado, sin_ejecutar.detalle) == ("FALTA", f"{PYTHON3_ROTO} no corre: no se pudo ejecutar"), sin_ejecutar
+
+
+def lanzados_con(ctx, ruta):
+    return ([llamada for llamada in ctx.llamadas if llamada and llamada[0] == ruta] + [args for args, _ in ctx.cronometradas if args[0] == ruta]
+            + [medida for medida in ctx.medidas if medida == ruta])
+
+
+def test_en_windows_python3_que_es_el_alias_con_otro_python_real_es_aviso_con_las_dos_rutas_y_no_arranca_el_alias():
+    with Escenario() as e:
+        ctx = Falso(e.base, which={"python3": ALIAS_DE_LA_STORE}, interpretes={"python3": PYTHON_DEL_MANAGER},
+                    respuestas={(PYTHON_DEL_MANAGER, "-c"): (0, "Python 3.14.3\n")})
+        resultados = por_id(ctx)
+        r = resultados["python"]
+        assert r.estado == "AVISO" and ALIAS_DE_LA_STORE in r.detalle and PYTHON_DEL_MANAGER in r.detalle, r
+        assert r.detalle.startswith("Python 3.14.3 (%s): python3 del PATH es el alias de WindowsApps" % PYTHON_DEL_MANAGER), r
+        assert r.ayuda == d().AYUDA_PYTHON.format("python3") and "Python\\bin" in r.ayuda and "Alias de ejecución" in r.ayuda, r
+        arranque = resultados["hooks-arranque"]
+        assert arranque.estado == "OK" and arranque.detalle.endswith(f"; salta el alias de WindowsApps ({ALIAS_DE_LA_STORE})"), arranque
+        assert [args[0] for args, _ in ctx.cronometradas] == [PYTHON_DEL_MANAGER] * 3, ctx.cronometradas
+        assert lanzados_con(ctx, ALIAS_DE_LA_STORE) == [], "el doctor no arranca el alias: %r" % lanzados_con(ctx, ALIAS_DE_LA_STORE)
+
+
+def test_en_windows_python3_que_es_el_alias_sin_otro_python_es_falta_con_el_arreglo_y_no_arranca_el_alias():
+    with Escenario() as e:
+        ctx = Falso(e.base, which={"python3": ALIAS_DE_LA_STORE}, respuestas={(ALIAS_DE_LA_STORE,): (0, "Python 3.14.3\n")})
+        resultados = por_id(ctx)
+        r = resultados["python"]
+        assert (r.estado, r.detalle) == ("FALTA", f"python3 del PATH es el alias de WindowsApps ({ALIAS_DE_LA_STORE}) y no queda otro "
+                                                  "python3, ni en el PATH ni en %LOCALAPPDATA%\\Python\\bin"), r
+        assert "install manager" in r.ayuda and "Alias de ejecución" in r.ayuda, r
+        assert resultados["hooks-arranque"].estado == "NO APLICA", resultados["hooks-arranque"]
+        assert lanzados_con(ctx, ALIAS_DE_LA_STORE) == [], "el doctor no arranca el alias: %r" % lanzados_con(ctx, ALIAS_DE_LA_STORE)
+
+
+def test_fuera_de_windows_el_python3_del_path_se_revisa_aunque_su_ruta_diga_windowsapps():
+    with Escenario() as e:
+        ctx = Falso(e.base, which={"python3": ALIAS_DE_LA_STORE}, respuestas={(ALIAS_DE_LA_STORE, "-c"): (0, "Python 3.12.4\n")})
+        ctx.windows = False
+        r = por_id(ctx)["python"]
+        assert r.estado == "OK" and "alias" not in r.detalle, r
+
+
+def archivo_vacio(ruta):
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_bytes(b"")
+    return str(ruta)
+
+
+def test_interprete_sin_alias_salta_windowsapps_por_su_ruta_y_toma_el_siguiente_del_path():
+    with Escenario() as e:
+        for alias in (Path("Microsoft", "WindowsApps"), Path("MICROSOFT", "windowsapps")):
+            archivo_vacio(e.base / alias / "python3.exe")
+            real = archivo_vacio(e.base / "real" / "python3.exe")
+            carpetas = ["", '"%s"' % (e.base / alias), str(e.base / "vacia"), str(e.base / "real")]
+            entorno = {"PATH": os.pathsep.join(carpetas), "LOCALAPPDATA": str(e.base / "local")}
+            assert d().interprete_sin_alias("python3", entorno) == real, alias
+
+
+def test_interprete_sin_alias_sin_otro_toma_el_target_del_install_manager_y_si_no_hay_nada_es_none():
+    with Escenario() as e:
+        alias = archivo_vacio(e.base / "local" / "Microsoft" / "WindowsApps" / "python3.exe")
+        real = archivo_vacio(e.base / "fuera-del-path" / "python3.exe")
+        objetivo = e.base / "local" / "Python" / "bin" / "python3.exe.__target__"
+        objetivo.parent.mkdir(parents=True)
+        objetivo.write_text(real, encoding="utf-8")
+        entorno = {"PATH": str(Path(alias).parent), "LOCALAPPDATA": str(e.base / "local")}
+        assert d().interprete_sin_alias("python3", entorno) == real
+        for malo in ("", alias, str(e.base / "no-existe" / "python3.exe")):
+            objetivo.write_text(malo, encoding="utf-8")
+            assert d().interprete_sin_alias("python3", entorno) is None, malo
+        assert d().interprete_sin_alias("python3", {"PATH": str(Path(alias).parent)}) is None
+
+
+def test_es_alias_de_windows_por_la_ruta_o_por_la_etiqueta_appexeclink():
+    alias = d().es_alias_de_windows
+    assert alias(ALIAS_DE_LA_STORE) and alias("c:\\users\\u\\appdata\\local\\MICROSOFT\\WINDOWSAPPS\\python3.exe")
+    assert not alias(PYTHON_DEL_MANAGER) and not alias("C:/WindowsApps-no/python3.exe")
+    with Escenario() as e:
+        copia = archivo_vacio(e.base / "otra" / "python3.exe")
+        assert not alias(copia)
+        lstat_real = d().os.lstat
+        d().os.lstat = lambda ruta: types.SimpleNamespace(st_reparse_tag=0x8000001B) if str(ruta) == copia else lstat_real(ruta)
+        try:
+            assert alias(copia), "una copia de un APPEXECLINK fuera de WindowsApps es el alias igual"
+        finally:
+            d().os.lstat = lstat_real
+
+
+@contextlib.contextmanager
+def destinos(tabla):
+    real = d().destino_del_enlace
+    d().destino_del_enlace = lambda ruta: tabla[str(ruta)] if str(ruta) in tabla else real(ruta)
+    try:
+        yield
+    finally:
+        d().destino_del_enlace = real
+
+
+def test_el_alias_de_un_python_de_la_store_no_se_salta_y_el_del_install_manager_el_del_instalador_y_uno_ilegible_si():
+    alias = d().es_alias_de_windows
+    with destinos({ALIAS_DE_LA_STORE: PYTHON_DE_LA_STORE}):
+        assert not alias(ALIAS_DE_LA_STORE)
+    for destino in DESTINOS_QUE_SE_SALTAN:
+        with destinos({ALIAS_DE_LA_STORE: destino}):
+            assert alias(ALIAS_DE_LA_STORE), destino
+    with Escenario() as e:
+        for destino, se_salta in ((PYTHON_DE_LA_STORE, False), (DESTINOS_QUE_SE_SALTAN[0], True)):
+            enlace = e.base / ("salta" if se_salta else "store") / "python3.exe"
+            enlace.parent.mkdir(parents=True)
+            try:
+                os.symlink(destino.replace("\\", os.sep), enlace)
+            except OSError:
+                print("  salteada: crear un enlace simbólico en este Windows pide el modo desarrollador")
+                return
+            assert alias(str(enlace)) is se_salta, (destino, d().destino_del_enlace(str(enlace)))
+
+
+def test_en_windows_python3_que_es_el_alias_de_un_python_de_la_store_es_ok_y_los_hooks_lo_usan():
+    with Escenario() as e, destinos({ALIAS_DE_LA_STORE: PYTHON_DE_LA_STORE}):
+        ctx = Falso(e.base, which={"python3": ALIAS_DE_LA_STORE}, interpretes={"python3": ALIAS_DE_LA_STORE},
+                    respuestas={(ALIAS_DE_LA_STORE, "-c"): (0, "Python 3.12.10\n")})
+        resultados = por_id(ctx)
+        r = resultados["python"]
+        assert r.estado == "OK" and "alias" not in r.detalle and r.detalle.startswith("Python 3.12.10"), r
+        arranque = resultados["hooks-arranque"]
+        assert arranque.estado == "OK" and "alias" not in arranque.detalle, arranque
+        assert [args[0] for args, _ in ctx.cronometradas] == [ALIAS_DE_LA_STORE] * 3, ctx.cronometradas
+
+
+def test_interprete_sin_alias_toma_el_alias_de_un_python_de_la_store_en_su_orden_del_path():
+    with Escenario() as e:
+        alias = archivo_vacio(e.base / "local" / "Microsoft" / "WindowsApps" / "python3.exe")
+        real = archivo_vacio(e.base / "real" / "python3.exe")
+        entorno = {"PATH": os.pathsep.join([str(Path(alias).parent), str(Path(real).parent)]), "LOCALAPPDATA": str(e.base / "local")}
+        with destinos({alias: PYTHON_DE_LA_STORE}):
+            assert d().interprete_sin_alias("python3", entorno) == alias
+        for destino in DESTINOS_QUE_SE_SALTAN:
+            with destinos({alias: destino}):
+                assert d().interprete_sin_alias("python3", entorno) == real, destino
+
+
+def test_el_destino_de_un_appexeclink_se_lee_de_sus_datos_sin_arrancarlo():
+    if os.name != "nt":
+        print("  salteada: solo Windows tiene APPEXECLINK")
+        return
+    carpeta = Path(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WindowsApps")
+    vinculos = [ruta for ruta in (carpeta.iterdir() if carpeta.is_dir() else [])
+                if getattr(os.lstat(ruta), "st_reparse_tag", 0) == d().ETIQUETA_DEL_ALIAS]
+    if not vinculos:
+        print("  salteada: esta máquina no tiene un APPEXECLINK en %LOCALAPPDATA%\\Microsoft\\WindowsApps")
+        return
+    for ruta in vinculos[:5]:
+        destino = d().destino_del_enlace(str(ruta))
+        assert destino and re.fullmatch(r"[A-Za-z]:\\.+\.exe", destino, re.IGNORECASE), (str(ruta), destino)
 
 
 def test_python3_que_da_la_version_pero_sale_con_error_es_falta():
@@ -1201,9 +1375,10 @@ def test_en_windows_con_los_dos_hosts_revisa_python3_y_python_y_nombra_al_host_q
                                      respuestas={(PYTHON3_SANO, "-c"): (0, "Python 3.14.3\n")})
         assert r.estado == "FALTA" and "python no está en el PATH: los hooks de codex" in r.detalle and "claude-code" not in r.detalle, r
     with Escenario() as e:
-        r, _ = item_python_con_hosts(e, ["claude-code", "codex"], which={"python3": ALIAS_DE_LA_STORE, "python": PYTHON_CLASICO},
-                                     respuestas={(ALIAS_DE_LA_STORE,): (9009, SIN_PYTHON), (PYTHON_CLASICO, "-c"): (0, "Python 3.12.4\n")})
+        r, sondas = item_python_con_hosts(e, ["claude-code", "codex"], which={"python3": ALIAS_DE_LA_STORE, "python": PYTHON_CLASICO},
+                                          respuestas={(PYTHON_CLASICO, "-c"): (0, "Python 3.12.4\n")})
         assert r.estado == "FALTA" and "los hooks de claude-code no arrancan" in r.detalle and "codex" not in r.detalle, r
+        assert sondas == [PYTHON_CLASICO], sondas
         assert "python: Python 3.12.4" in r.detalle and "install manager" in r.ayuda, r
 
 
@@ -1245,13 +1420,14 @@ def test_el_arranque_en_frio_de_un_hook_se_mide_en_procesos_nuevos_con_el_python
 
 def test_el_arranque_nombra_el_alias_de_windowsapps_solo_en_windows():
     with Escenario() as e:
-        respuestas = {(ALIAS_DE_LA_STORE, "-c"): (0, "Python 3.14.3\n")}
-        ctx = Falso(e.base, which={"python3": ALIAS_DE_LA_STORE}, respuestas=respuestas)
+        respuestas = {(ALIAS_DE_LA_STORE, "-c"): (0, "Python 3.14.3\n"), (PYTHON_DEL_MANAGER, "-c"): (0, "Python 3.14.3\n")}
+        ctx = Falso(e.base, which={"python3": ALIAS_DE_LA_STORE}, interpretes={"python3": PYTHON_DEL_MANAGER}, respuestas=respuestas)
         r = arranque(ctx)
-        assert r.estado == "OK" and r.detalle.endswith(f"; python3 es el alias de WindowsApps ({ALIAS_DE_LA_STORE})"), r
+        assert r.estado == "OK" and r.detalle.endswith(f"; salta el alias de WindowsApps ({ALIAS_DE_LA_STORE})"), r
         ctx = Falso(e.base / "b", which={"python3": ALIAS_DE_LA_STORE}, respuestas=respuestas)
         ctx.windows = False
         assert "WindowsApps" not in arranque(ctx).detalle
+        assert [args[0] for args, _ in ctx.cronometradas] == [ALIAS_DE_LA_STORE] * 3, ctx.cronometradas
         assert "WindowsApps" not in arranque(Falso(e.base / "c")).detalle
 
 
@@ -3607,7 +3783,7 @@ def test_hooks_host_revisa_los_archivos_de_hooks_del_plugin_de_cada_host_declara
         archivo.write_text(original, encoding="utf-8")
         claude = ctx.plugin / "hooks" / "hooks.json"
         datos = json.loads(claude.read_text(encoding="utf-8"))
-        datos["hooks"]["PostToolUse"][1]["hooks"][0]["args"] += ["--host", "codex"]
+        datos["hooks"]["PostToolUse"][1]["hooks"][0]["command"] += " --host codex"
         claude.write_text(json.dumps(datos), encoding="utf-8")
         r = por_id(ctx)["hooks-host"]
         assert r.estado == "FALTA" and "hooks/hooks.json PostToolUse[1]" in r.detalle and "verificar_capa.py" in r.detalle, r

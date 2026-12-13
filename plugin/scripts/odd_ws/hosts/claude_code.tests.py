@@ -592,12 +592,12 @@ def test_los_hooks_registrados_de_claude_code_son_command_y_args_de_hooks_json()
     with Temporal() as base:
         registrados = list(m().hooks_registrados(Ctx(base), None))
         assert len(registrados) == 9 and all(propio for _, _, propio in registrados), registrados
-        argumentos = ["${CLAUDE_PLUGIN_ROOT}/scripts/revisar_turno.py", "--plazo"]
-        assert [(origen, tokens) for origen, tokens, _ in registrados if tokens[1:3] == argumentos] == [
-            ("hooks/hooks.json UserPromptSubmit[0][0]", ["python3", *argumentos, "8"]),
-            ("hooks/hooks.json Stop[0][0]", ["python3", *argumentos, "50"])], registrados
-        assert registrados[0] == ("hooks/hooks.json SessionStart[0][0]",
-                                  ["python3", "${CLAUDE_PLUGIN_ROOT}/scripts/verificar_capa.py", "--plazo", "8"], True), registrados[0]
+        lanzador = ["sh", "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python"]
+        argumentos = ["revisar_turno.py", "--plazo"]
+        assert [(origen, tokens) for origen, tokens, _ in registrados if tokens[2:4] == argumentos] == [
+            ("hooks/hooks.json UserPromptSubmit[0][0]", [*lanzador, *argumentos, "8"]),
+            ("hooks/hooks.json Stop[0][0]", [*lanzador, *argumentos, "50"])], registrados
+        assert registrados[0] == ("hooks/hooks.json SessionStart[0][0]", [*lanzador, "verificar_capa.py", "--plazo", "8"], True), registrados[0]
         ctx = Ctx(base)
         ctx.plugin = base / "sin-plugin"
         assert list(m().hooks_registrados(ctx, None)) == [("hooks/hooks.json", None, True)]

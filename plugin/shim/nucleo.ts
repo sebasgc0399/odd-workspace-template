@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export interface Hook { script: string; args: string[]; timeout: number }
@@ -24,6 +24,10 @@ const SCRIPT = /^[A-Za-z0-9_]+\.py$/;
 const ACCIONES: readonly string[] = ["bloquear", "preguntar", "contexto", "seguir"];
 const PRECEDENCIA: readonly Tipo[] = ["falla", "bloquear", "seguir", "preguntar", "contexto"];
 const RECORTE = 200;
+const ALIAS_DE_WINDOWS = /[\\/]microsoft[\\/]windowsapps(?:[\\/]|$)/i;
+const PAQUETE_DE_WINDOWS = /[\\/]windowsapps[\\/]/i;
+const PYTHON_DE_LA_STORE = /[\\/]windowsapps[\\/]PythonSoftwareFoundation\.Python\./i;
+const resueltos = new Map<string, string | undefined>();
 
 function esObjeto(valor: unknown): valor is Record<string, unknown> {
   return typeof valor === "object" && valor !== null && !Array.isArray(valor);
@@ -104,6 +108,68 @@ export function pythonDe(lista: ListaDeHooks, plataforma: string = process.platf
   return plataforma === "win32" ? lista.pythonWindows : lista.python;
 }
 
+function variable(entorno: Record<string, string | undefined>, nombre: string): string {
+  const clave = Object.keys(entorno).find((candidata) => candidata.toUpperCase() === nombre);
+  return clave === undefined ? "" : entorno[clave] ?? "";
+}
+
+function destinoDe(ruta: string): string {
+  try {
+    return lstatSync(ruta).isSymbolicLink() ? readlinkSync(ruta) : "";
+  } catch {
+    return "";
+  }
+}
+
+function esAlias(ruta: string, destino: string): boolean {
+  return ALIAS_DE_WINDOWS.test(ruta) || PAQUETE_DE_WINDOWS.test(destino);
+}
+
+function esArchivo(ruta: string): boolean {
+  try {
+    return statSync(ruta).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function objetivoDe(local: string, archivo: string): string {
+  if (local === "") {
+    return "";
+  }
+  try {
+    return readFileSync(join(local, "Python", "bin", `${archivo}.__target__`), "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
+export function interpreteDe(nombre: string, entorno: Record<string, string | undefined> = process.env,
+  plataforma: string = process.platform): string | undefined {
+  if (plataforma !== "win32") {
+    return nombre;
+  }
+  const archivo = `${nombre}.exe`;
+  for (const carpeta of variable(entorno, "PATH").split(";").map((parte) => parte.replace(/"/g, ""))) {
+    const candidato = join(carpeta, archivo);
+    const destino = carpeta === "" ? "" : destinoDe(candidato);
+    if (carpeta !== "" && (PYTHON_DE_LA_STORE.test(destino) || (!esAlias(candidato, destino) && esArchivo(candidato)))) {
+      return candidato;
+    }
+  }
+  const objetivo = objetivoDe(variable(entorno, "LOCALAPPDATA"), archivo);
+  return objetivo !== "" && !esAlias(objetivo, destinoDe(objetivo)) && esArchivo(objetivo) ? objetivo : undefined;
+}
+
+export function interpreteDeLaSesion(nombre: string, entorno: Record<string, string | undefined> = process.env,
+  plataforma: string = process.platform): string | undefined {
+  const clave = [nombre, plataforma, variable(entorno, "PATH"), variable(entorno, "LOCALAPPDATA")].join("\0");
+  if (!resueltos.has(clave)) {
+    resueltos.set(clave, interpreteDe(nombre, entorno, plataforma));
+  }
+  return resueltos.get(clave);
+}
+
 export function hooksDe(lista: ListaDeHooks, evento: string, herramienta?: string, agente?: string): Hook[] {
   const grupos = Object.hasOwn(lista.hooks, evento) ? lista.hooks[evento] : [];
   return grupos.filter((grupo) => grupo.tools === undefined || (herramienta !== undefined && grupo.tools.includes(herramienta)))
@@ -182,8 +248,13 @@ export async function correrEvento(corrida: Corrida): Promise<Resultado[]> {
   if (hooks.length === 0) {
     return [];
   }
+  const nombre = pythonDe(corrida.lista);
+  const python = interpreteDeLaSesion(nombre);
+  if (python === undefined) {
+    return hooks.map((hook) => falla(hook.script, `no hay un ${nombre} fuera del alias de WindowsApps, ni en el PATH ni en `
+      + "%LOCALAPPDATA%\\Python\\bin; /odd-ws:doctor lo revisa"));
+  }
   const entrada = JSON.stringify(corrida.entrada);
-  const python = pythonDe(corrida.lista);
   return Promise.all(hooks.map((hook) => correrHook(python, corrida.plugin, hook, entrada, corrida.cwd)));
 }
 

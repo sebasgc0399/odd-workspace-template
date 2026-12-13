@@ -545,7 +545,8 @@ test("el JSON por stdin lleva el evento y el ctx, sin oddWs, y el hook corre en 
 
 test("cada falla del nucleo cierra el pre, y en el post marca el resultado como error", async () => {
   const casos: [string, string, Record<string, string>, unknown, RegExp][] = [
-    ["python inexistente", "python-que-no-existe-odd-ws", { "x.py": RESPONDE }, enTodo("x.py", [""]), /no se pudo lanzar python-que-no-existe-odd-ws \(ENOENT\)/],
+    ["python inexistente", "python-que-no-existe-odd-ws", { "x.py": RESPONDE }, enTodo("x.py", [""]), process.platform === "win32"
+      ? /no hay un python-que-no-existe-odd-ws fuera del alias de WindowsApps/ : /no se pudo lanzar python-que-no-existe-odd-ws \(ENOENT\)/],
     ["timeout", PYTHON, { "x.py": "import time\ntime.sleep(60)\n" }, enTodo("x.py", [], 1), /se pasó de 1 s y se cortó/],
     ["exit 3", PYTHON, { "x.py": "import sys\nsys.exit(3)\n" }, enTodo("x.py", []), /salió con 3/],
     ["no JSON", PYTHON, { "x.py": RESPONDE }, enTodo("x.py", ["no es json"]), /su salida no es JSON/],

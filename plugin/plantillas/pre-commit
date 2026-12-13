@@ -1,5 +1,30 @@
 #!/bin/sh
 raiz=$(git rev-parse --show-toplevel) || exit 1
+camino=$PATH
+limpio=
+set -f
+ifs=$IFS
+IFS=:
+for carpeta in $camino; do
+    IFS=$ifs
+    case $carpeta in
+        "") continue ;;
+        *[\\/][Mm][Ii][Cc][Rr][Oo][Ss][Oo][Ff][Tt][\\/][Ww][Ii][Nn][Dd][Oo][Ww][Ss][Aa][Pp][Pp][Ss] | *[\\/][Mm][Ii][Cc][Rr][Oo][Ss][Oo][Ff][Tt][\\/][Ww][Ii][Nn][Dd][Oo][Ww][Ss][Aa][Pp][Pp][Ss][\\/]*)
+            de_la_store=1
+            for ejecutable in python3 python py; do
+                [ -e "$carpeta/$ejecutable" ] || [ -h "$carpeta/$ejecutable" ] || continue
+                case $(readlink "$carpeta/$ejecutable" 2>/dev/null) in
+                    *[\\/][Ww][Ii][Nn][Dd][Oo][Ww][Ss][Aa][Pp][Pp][Ss][\\/]PythonSoftwareFoundation.Python.*) ;;
+                    *) de_la_store= ;;
+                esac
+            done
+            [ -n "$de_la_store" ] || continue ;;
+    esac
+    limpio=${limpio:+$limpio:}$carpeta
+done
+IFS=$ifs
+set +f
+PATH=$limpio
 python=
 for candidato in python3 python py; do
     if "$candidato" -c "" 2>/dev/null; then
@@ -11,6 +36,8 @@ if [ -z "$python" ]; then
     echo "${0##*/}: python no corre desde el PATH (se probaron python3, python y py); /odd-ws:doctor lo revisa (item python)" >&2
     exit 1
 fi
+python=$(command -v "$python")
+PATH=$camino
 if [ -f "$raiz/.claude/plugin/scripts/reglas.py" ]; then
     plugin="$raiz/.claude/plugin"
 else

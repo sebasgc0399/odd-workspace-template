@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import statistics
+import struct
 import subprocess
 import sys
 import time
@@ -168,7 +169,11 @@ CORRIDAS_DEL_ARRANQUE = 3
 MARGEN_DEL_ARRANQUE = 5
 SONDA_ARRANQUE = ("import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import runpy; "
                   "runpy.run_path(sys.argv[2], run_name='odd_ws_arranque')")
-ALIAS_DE_WINDOWS = "windowsapps"
+ALIAS_DE_WINDOWS = re.compile(r"[\\/]microsoft[\\/]windowsapps(?:[\\/]|$)", re.IGNORECASE)
+PAQUETE_DE_WINDOWS = re.compile(r"[\\/]windowsapps[\\/]", re.IGNORECASE)
+PYTHON_DE_LA_STORE = re.compile(r"[\\/]windowsapps[\\/]PythonSoftwareFoundation\.Python\.", re.IGNORECASE)
+ETIQUETA_DEL_ALIAS = 0x8000001B
+LEER_EL_ENLACE = 0x000900A8
 AYUDA_ARRANQUE = (f"{MARGEN_DEL_ARRANQUE} s es el margen más corto entre el plazo de un hook de odd-ws y el timeout de su CLI (el "
                   "PostToolUse de Edit y Write: plazo de 25 s, timeout de 30 s): si el arranque se lo come, el CLI corta el hook antes "
                   "de que decida. Mira qué carga la máquina (compilaciones, el antivirus) y vuelve a correr el doctor; si el detalle "
@@ -234,6 +239,12 @@ class Contexto:
 
     def which(self, nombre):
         return shutil.which(nombre)
+
+    def interprete(self, nombre):
+        return interprete_sin_alias(nombre, self.entorno)
+
+    def es_alias(self, ruta):
+        return es_alias_de_windows(ruta)
 
     def medir(self, ruta):
         tiempos = []
@@ -967,10 +978,95 @@ def ayuda_para_instalar(ctx, python):
     return AYUDA_PYTHON3_WINDOWS if python == "python3" else AYUDA_PYTHON_WINDOWS
 
 
+def destino_del_appexeclink(ruta):
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                                     wintypes.DWORD, wintypes.HANDLE]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+                                         wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+    kernel32.DeviceIoControl.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    manija = kernel32.CreateFileW(str(ruta), 0, 7, None, 3, 0x00200000 | 0x02000000, None)
+    if manija is None or manija == ctypes.c_void_p(-1).value:
+        return None
+    try:
+        datos = ctypes.create_string_buffer(16 * 1024)
+        leidos = wintypes.DWORD()
+        if not kernel32.DeviceIoControl(manija, LEER_EL_ENLACE, None, 0, datos, len(datos), ctypes.byref(leidos), None):
+            return None
+        crudo = datos.raw[:leidos.value]
+    finally:
+        kernel32.CloseHandle(manija)
+    if len(crudo) < 12 or struct.unpack_from("<I", crudo)[0] != ETIQUETA_DEL_ALIAS:
+        return None
+    largo = struct.unpack_from("<H", crudo, 4)[0]
+    textos = crudo[12:8 + largo].decode("utf-16-le", "replace").split("\0")
+    return textos[2] if len(textos) > 2 and textos[2] else None
+
+
+def destino_del_enlace(ruta):
+    try:
+        return os.readlink(ruta)
+    except (OSError, ValueError, NotImplementedError):
+        pass
+    if os.name != "nt":
+        return None
+    try:
+        if getattr(os.lstat(ruta), "st_reparse_tag", 0) != ETIQUETA_DEL_ALIAS:
+            return None
+    except (OSError, ValueError):
+        return None
+    return destino_del_appexeclink(ruta)
+
+
+def es_alias_de_windows(ruta):
+    destino = destino_del_enlace(ruta)
+    if destino and PYTHON_DE_LA_STORE.search(destino):
+        return False
+    if ALIAS_DE_WINDOWS.search(str(ruta)) or (destino and PAQUETE_DE_WINDOWS.search(destino)):
+        return True
+    try:
+        return getattr(os.lstat(ruta), "st_reparse_tag", 0) == ETIQUETA_DEL_ALIAS
+    except (OSError, ValueError):
+        return False
+
+
+def interprete_sin_alias(nombre, entorno):
+    archivo = nombre + ".exe"
+    for carpeta in (entorno.get("PATH") or "").split(os.pathsep):
+        carpeta = carpeta.replace('"', "")
+        candidato = os.path.join(carpeta, archivo)
+        if carpeta and not es_alias_de_windows(candidato) and os.path.isfile(candidato):
+            return candidato
+    local = entorno.get("LOCALAPPDATA")
+    if not local:
+        return None
+    try:
+        objetivo = Path(local, "Python", "bin", archivo + ".__target__").read_text(encoding="utf-8-sig").strip()
+    except (OSError, ValueError):
+        return None
+    return objetivo if objetivo and not es_alias_de_windows(objetivo) and os.path.isfile(objetivo) else None
+
+
+def interprete_de_los_hooks(ctx, python):
+    ruta = ctx.which(python)
+    if not ctx.windows:
+        return ruta, None
+    return ctx.interprete(python), ruta if ruta and ctx.es_alias(ruta) else None
+
+
 def chequear_un_python(ctx, python, hosts):
     quien = f"los hooks de {', '.join(hosts)}" if hosts else "los hooks"
     ayuda = ayuda_para_instalar(ctx, python)
-    ruta = ctx.which(python)
+    ruta, alias = interprete_de_los_hooks(ctx, python)
+    if not ruta and alias:
+        sin_arranque = f"; {quien} no arrancan" if hosts else ""
+        return resultado("python", FALTA, f"{python} del PATH es el alias de WindowsApps ({alias}) y no queda otro {python}, ni en el "
+                                          f"PATH ni en %LOCALAPPDATA%\\Python\\bin{sin_arranque}", None,
+                         f"{ayuda} {AYUDA_PYTHON.format(python)}")
     if not ruta:
         return resultado("python", FALTA, f"{python} no está en el PATH: {quien} lo llaman por nombre", None, ayuda)
     codigo, salida = ctx.ejecutar([ruta, "-c", SONDA_PYTHON])
@@ -983,6 +1079,9 @@ def chequear_un_python(ctx, python, hosts):
         return resultado("python", FALTA, f"{python} ({ruta}) es {texto_version(numero)} y {quien} piden {texto_version(PYTHON_MINIMO)} o más",
                          None, ayuda)
     version = f"Python {texto_version(numero)}"
+    if alias:
+        return resultado("python", AVISO, f"{version} ({ruta}): {python} del PATH es el alias de WindowsApps ({alias}); los hooks lo "
+                                          f"saltan, pero un comando que lo llama por nombre lo arranca", None, AYUDA_PYTHON.format(python))
     if os.path.normcase(os.path.abspath(ruta)) == os.path.normcase(os.path.abspath(ctx.ejecutable)):
         return resultado("python", OK, f"{version} ({ruta})")
     del_path, real = ctx.medir(ruta), ctx.medir(ctx.ejecutable)
@@ -1003,15 +1102,12 @@ def chequear_python(ctx):
     return resultado("python", estado, detalle, None, ayuda)
 
 
-def es_el_alias_de_windows(ruta):
-    return Path(ruta).parent.name.lower() == ALIAS_DE_WINDOWS
-
-
 def arranque_con(ctx, python):
-    ruta = ctx.which(python)
+    ruta, saltado = interprete_de_los_hooks(ctx, python)
     if not ruta:
-        return NO_APLICA, f"{python} no está en el PATH: lo dice el ítem python", ""
-    alias = f"; {python} es el alias de WindowsApps ({ruta})" if ctx.windows and es_el_alias_de_windows(ruta) else ""
+        motivo = f"{python} del PATH es el alias de WindowsApps y no queda otro" if saltado else f"{python} no está en el PATH"
+        return NO_APLICA, f"{motivo}: lo dice el ítem python", ""
+    alias = f"; salta el alias de WindowsApps ({saltado})" if saltado else ""
     hook = Path(ctx.plugin) / "scripts" / HOOK_DE_MUESTRA
     args = [ruta, "-c", SONDA_ARRANQUE, str(hook.parent), str(hook)]
     tiempos, quedan = [], MARGEN_DEL_ARRANQUE

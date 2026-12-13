@@ -602,17 +602,17 @@ def test_los_hooks_registrados_salen_del_plugin_y_de_cada_config_toml_de_codex()
         ctx = Ctx(PLUGIN, base / "home")
         propios = list(m().hooks_registrados(ctx, None))
         assert len(propios) == PROPIOS and all(propio for _, _, propio in propios), propios
-        argumentos = ["${PLUGIN_ROOT}/scripts/writer_stop.py", "--plazo", "50", "--host", "codex"]
-        assert propios[-4:-2] == [("hooks/hooks.codex.json SubagentStop[0][0]", ["python3", *argumentos], True),
-                                  ("hooks/hooks.codex.json SubagentStop[0][0] (commandWindows)", ["python", *argumentos], True)], propios
-        del_turno = [(origen, tokens) for origen, tokens, _ in propios if "revisar_turno" in tokens[1]]
+        argumentos = ["--plazo", "50", "--host", "codex"]
+        lanzador = ["cmd.exe", "/d", "/c", "call", "${PLUGIN_ROOT}/scripts/odd-python.cmd"]
+        assert propios[-4:-2] == [
+            ("hooks/hooks.codex.json SubagentStop[0][0]", ["python3", "${PLUGIN_ROOT}/scripts/writer_stop.py", *argumentos], True),
+            ("hooks/hooks.codex.json SubagentStop[0][0] (commandWindows)", [*lanzador, "writer_stop.py", *argumentos], True)], propios
+        del_turno = [(origen, tokens) for origen, tokens, _ in propios if any("revisar_turno" in token for token in tokens)]
         assert del_turno == [
             ("hooks/hooks.codex.json UserPromptSubmit[0][0]", ["python3", "${PLUGIN_ROOT}/scripts/revisar_turno.py", "--plazo", "8", "--host", "codex"]),
-            ("hooks/hooks.codex.json UserPromptSubmit[0][0] (commandWindows)",
-             ["python", "${PLUGIN_ROOT}/scripts/revisar_turno.py", "--plazo", "8", "--host", "codex"]),
+            ("hooks/hooks.codex.json UserPromptSubmit[0][0] (commandWindows)", [*lanzador, "revisar_turno.py", "--plazo", "8", "--host", "codex"]),
             ("hooks/hooks.codex.json Stop[0][0]", ["python3", "${PLUGIN_ROOT}/scripts/revisar_turno.py", "--plazo", "50", "--host", "codex"]),
-            ("hooks/hooks.codex.json Stop[0][0] (commandWindows)",
-             ["python", "${PLUGIN_ROOT}/scripts/revisar_turno.py", "--plazo", "50", "--host", "codex"])], del_turno
+            ("hooks/hooks.codex.json Stop[0][0] (commandWindows)", [*lanzador, "revisar_turno.py", "--plazo", "50", "--host", "codex"])], del_turno
         usuario = base / "home" / ".codex" / "config.toml"
         usuario.parent.mkdir(parents=True)
         usuario.write_text('[hooks.state."x"]\ntrusted_hash = "h"\n\n[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ntype = "command"\n'

@@ -24,9 +24,10 @@ EVENTOS_DE_HERRAMIENTA = ("PreToolUse", "PostToolUse")
 SIN_MATCHER = ("UserPromptSubmit", "Stop")
 MATCHERS_DE_CODEX = {"Edit|Write": "apply_patch", "Bash|PowerShell": "Bash", "Bash|PowerShell|Edit|Write": "Bash|apply_patch",
                      "Read": None}
-SCRIPT_DE_CLAUDE = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/scripts/([a-z_]+)\.py")
+COMANDO_DE_CLAUDE = re.compile(r'sh "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/odd-python" ([a-z_]+)\.py --plazo (\d+)')
 COMANDO_DE_CODEX = re.compile(r'python3 "\$\{PLUGIN_ROOT\}/scripts/([a-z_]+)\.py" --plazo (\d+) --host codex')
-COMANDO_WINDOWS_DE_CODEX = re.compile(r'python "\$\{PLUGIN_ROOT\}/scripts/([a-z_]+)\.py" --plazo (\d+) --host codex')
+COMANDO_WINDOWS_DE_CODEX = re.compile(r'cmd\.exe /d /c call "\$\{PLUGIN_ROOT\}/scripts/odd-python\.cmd" ([a-z_]+)\.py --plazo (\d+) --host codex')
+NOMBRE_DEL_LANZADOR = re.compile(r'^(?:set ")?nombre=([a-z0-9]+)"?$', re.MULTILINE)
 EVENTOS_DE_PI = {"SessionStart": ("session_start", "session_compact"), "UserPromptSubmit": ("before_agent_start",),
                  "PreToolUse": ("tool_call",), "PostToolUse": ("tool_result",), "SubagentStop": ("agent_before_settle",),
                  "Stop": ("agent_before_settle",)}
@@ -356,19 +357,23 @@ def con_matcher(evento, grupo):
     return grupo.get("matcher")
 
 
+def de_claude(hook):
+    comando = COMANDO_DE_CLAUDE.fullmatch(hook["command"])
+    assert comando, '%r no es sh "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python" <script>.py --plazo N' % hook["command"]
+    return comando.groups()
+
+
 def par_de_codex(evento, grupo, hook):
-    claves = {"type", "command", "args", "timeout"} | ({"onFailure"} if evento in EVENTOS_DE_HERRAMIENTA else set())
-    assert set(hook) == claves and (hook["type"], hook["command"]) == ("command", "python3"), hook
-    ruta, bandera, plazo = hook["args"]
-    script = SCRIPT_DE_CLAUDE.fullmatch(ruta)
-    assert script and bandera == "--plazo", hook
+    claves = {"type", "command", "timeout"} | ({"onFailure"} if evento in EVENTOS_DE_HERRAMIENTA else set())
+    assert set(hook) == claves and hook["type"] == "command", hook
+    script, plazo = de_claude(hook)
     matcher = con_matcher(evento, grupo)
     if evento in EVENTOS_DE_HERRAMIENTA:
         assert matcher in MATCHERS_DE_CODEX, "el matcher %r de Claude Code no tiene su traducción a Codex" % matcher
         matcher = MATCHERS_DE_CODEX[matcher]
         if matcher is None:
             return None
-    return evento, matcher, script.group(1), plazo, hook["timeout"]
+    return evento, matcher, script, plazo, hook["timeout"]
 
 
 def de_codex(evento, grupo, hook):
@@ -379,15 +384,16 @@ def de_codex(evento, grupo, hook):
     assert comando, '%r no es python3 "${PLUGIN_ROOT}/scripts/<script>.py" --plazo N --host codex' % hook["command"]
     en_windows = COMANDO_WINDOWS_DE_CODEX.fullmatch(hook["commandWindows"])
     assert en_windows and en_windows.groups() == comando.groups(), (
-        "commandWindows es el mismo comando con python, que es lo que hay en Windows: %r" % hook)
+        "commandWindows es el mismo comando por odd-python.cmd, que busca python sin el alias de WindowsApps: %r" % hook)
     return evento, grupo.get("matcher"), comando.group(1), comando.group(2), hook["timeout"]
 
 
-def test_los_hooks_de_claude_code_lanzan_python3_y_los_de_herramienta_bloquean_si_no_arrancan():
+def test_los_hooks_de_claude_code_arrancan_por_odd_python_y_los_de_herramienta_bloquean_si_no_arrancan():
     revisados = 0
     for evento, _, hook in entradas(leer_json(HOOKS_CLAUDE)):
         revisados += 1
-        assert hook["command"] == "python3", "macOS, Ubuntu y Debian no traen python, y entonces el hook no arranca: %r" % hook
+        assert "args" not in hook and COMANDO_DE_CLAUDE.fullmatch(hook["command"]), (
+            "en forma de shell, por el lanzador que salta el alias de WindowsApps y lanza python3: %r" % hook)
         if evento in EVENTOS_DE_HERRAMIENTA:
             assert hook.get("onFailure") == "block", "sin onFailure, un hook que no arranca deja pasar la herramienta: %r" % hook
         else:
@@ -406,8 +412,7 @@ def test_revisar_turno_corre_al_empezar_y_al_terminar_el_turno_del_principal_en_
     def de(ruta, lector):
         return [lector(*entrada) for entrada in entradas(leer_json(ruta)) if entrada[0] in SIN_MATCHER]
 
-    claude = de(HOOKS_CLAUDE, lambda evento, grupo, hook: (evento, con_matcher(evento, grupo), SCRIPT_DE_CLAUDE.fullmatch(
-        hook["args"][0]).group(1), hook["args"][2], hook["timeout"]))
+    claude = de(HOOKS_CLAUDE, lambda evento, grupo, hook: (evento, con_matcher(evento, grupo), *de_claude(hook), hook["timeout"]))
     assert claude == [("UserPromptSubmit", None, "revisar_turno", "8", 30), ("Stop", None, "revisar_turno", "50", 60)], claude
     assert de(HOOKS_CODEX, de_codex) == claude, de(HOOKS_CODEX, de_codex)
     turno = [par for par in (de_pi(*entrada) for entrada in entradas(leer_json(HOOKS_PI))) if par[3] == "revisar_turno"]
@@ -425,8 +430,7 @@ def test_los_hooks_de_codex_solo_traen_description_y_hooks():
 
 
 def pares_de_pi(evento, grupo, hook):
-    ruta, _, plazo = hook["args"]
-    script = SCRIPT_DE_CLAUDE.fullmatch(ruta).group(1)
+    script, plazo = de_claude(hook)
     herramientas = None
     if evento in EVENTOS_DE_HERRAMIENTA:
         nombres = grupo["matcher"].split("|")
@@ -493,8 +497,7 @@ def test_los_tres_archivos_de_hooks_corren_los_mismos_scripts_con_el_mismo_plazo
     def juego(pares):
         return sorted({(script, plazo, timeout) for script, plazo, timeout in pares})
 
-    claude = juego((SCRIPT_DE_CLAUDE.fullmatch(hook["args"][0]).group(1), hook["args"][2], hook["timeout"])
-                   for _, _, hook in entradas(leer_json(HOOKS_CLAUDE)))
+    claude = juego((*de_claude(hook), hook["timeout"]) for _, _, hook in entradas(leer_json(HOOKS_CLAUDE)))
     codex = juego(de_codex(*entrada)[2:] for entrada in entradas(leer_json(HOOKS_CODEX)))
     pi = juego(de_pi(*entrada)[3:] for entrada in entradas(leer_json(HOOKS_PI)))
     assert claude == codex == pi, (claude, codex, pi)
@@ -514,8 +517,7 @@ def test_los_tres_archivos_de_hooks_corren_los_mismos_scripts_con_el_mismo_plazo
 
 
 def test_los_hooks_de_plazo_8_llevan_un_timeout_de_30_s_en_los_tres_hosts():
-    claude = [(SCRIPT_DE_CLAUDE.fullmatch(hook["args"][0]).group(1), hook["args"][2], hook["timeout"])
-              for _, _, hook in entradas(leer_json(HOOKS_CLAUDE))]
+    claude = [(*de_claude(hook), hook["timeout"]) for _, _, hook in entradas(leer_json(HOOKS_CLAUDE))]
     codex = [de_codex(*entrada)[2:] for entrada in entradas(leer_json(HOOKS_CODEX))]
     pi = [de_pi(*entrada)[3:] for entrada in entradas(leer_json(HOOKS_PI))]
     for archivo, pares, cuantos in (("hooks.json", claude, 6), ("hooks.codex.json", codex, 5), ("hooks.pi.json", pi, 7)):
@@ -542,7 +544,7 @@ def test_la_cobertura_que_revisa_el_doctor_de_pi_es_la_paridad_con_claude_code()
     pi = importlib.import_module("odd_ws.hosts.pi")
     esperada = {}
     for evento, grupo, hook in entradas(leer_json(HOOKS_CLAUDE)):
-        script = SCRIPT_DE_CLAUDE.fullmatch(hook["args"][0]).group(1) + ".py"
+        script = de_claude(hook)[0] + ".py"
         herramientas = ([herramienta for nombre in grupo["matcher"].split("|") for herramienta in HERRAMIENTAS_DE_PI[nombre]]
                         if evento in EVENTOS_DE_HERRAMIENTA else [AGENTES_DE_PI.get(evento)])
         for evento_de_pi in EVENTOS_DE_PI[evento]:
@@ -600,6 +602,14 @@ def test_cada_adaptador_tiene_su_puerto_de_generacion_con_los_mismos_marcadores(
     assert importlib.import_module("odd_ws.hosts").FUENTE == "claude-code"
 
 
+def interprete_de(tokens):
+    for token in tokens:
+        nombre = token.rsplit("/", 1)[-1]
+        if nombre in ("odd-python", "odd-python.cmd"):
+            return NOMBRE_DEL_LANZADOR.search((PLUGIN / "scripts" / nombre).read_text(encoding="utf-8")).group(1)
+    return tokens[0]
+
+
 def test_cada_adaptador_declara_el_python_que_lanzan_sus_hooks_en_cada_sistema():
     lanzados = {}
     for nombre, adaptador in adaptadores():
@@ -607,8 +617,8 @@ def test_cada_adaptador_declara_el_python_que_lanzan_sus_hooks_en_cada_sistema()
             ctx = types.SimpleNamespace(plugin=PLUGIN, home=PLUGIN / "sin-home", entorno={}, windows=windows)
             propios = [(origen, tokens) for origen, tokens, propio in adaptador.hooks_registrados(ctx, None) if propio]
             assert propios and all(tokens for _, tokens in propios), (nombre, windows, propios)
-            en_windows = {tokens[0] for origen, tokens in propios if origen.endswith(" (commandWindows)")}
-            comunes = {tokens[0] for origen, tokens in propios if not origen.endswith(" (commandWindows)")}
+            en_windows = {interprete_de(tokens) for origen, tokens in propios if origen.endswith(" (commandWindows)")}
+            comunes = {interprete_de(tokens) for origen, tokens in propios if not origen.endswith(" (commandWindows)")}
             if windows:
                 assert (en_windows or comunes) == {adaptador.PYTHON_EN_WINDOWS}, (nombre, en_windows, comunes, adaptador.PYTHON_EN_WINDOWS)
             else:

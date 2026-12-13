@@ -18,11 +18,11 @@ Entrega: un commit por unidad y el de la versión, por la cadena de versiones; p
 | ID | Specs | Ruta | Estado | Commit |
 |---|---|---|---|---|
 | T1 | S1 | inline: la sesión del host en un solo lugar (`verificar_capa.sesion_del_host()`), sin la compuerta `HOST_CON_LA_SESION`; `ticket.py`, el aviso de cobertura y `writer_stop` la usan, y `entregas` y `revisar_turno` siguen al ticket guardado | hecha (L6) | `ae4bdc6` |
-| T2 | S7 | delegada: un writer en el worktree aparte `r52-t2` (rama `feat/r52-t2-interprete`), en paralelo con T1 (superficies distintas; aparte porque el pre-commit prueba el árbol de trabajo y las dos tocan los mismos archivos de pruebas); el lanzador de los tres hosts y del pre-commit, y el aviso del doctor (L5) | en curso | |
-| T3 | S2 | inline: el shim de Pi (`plugin/shim/`) y `hosts/pi.py` | pendiente | |
+| T2 | S7 | delegada: un writer en el worktree aparte `r52-t2` (rama `feat/r52-t2-interprete`), en paralelo con T1 (superficies distintas; aparte porque el pre-commit prueba el árbol de trabajo y las dos tocan los mismos archivos de pruebas); el lanzador de los tres hosts y del pre-commit, y el aviso del doctor (L5) | hecha (L8) | |
+| T3 | S2 | delegada: un writer en el worktree aparte `r52-t3` (rama `feat/r52-t3-subagentes-pi`, desde `d5bd70c` con la T2 aplicada), por el límite de contexto de la sesión larga; el shim de Pi (`plugin/shim/`) y `hosts/pi.py` | en curso | |
 | T4 | S3, S4 | delegada: un writer en el worktree aparte `r52-t4` (rama `feat/r52-t4-costo-y-auditoria`), en paralelo con T1 y T2 (superficies distintas: `rescatar`, `auditar_lecturas` y sus docs); el autor pidió trabajar en paralelo | en curso | |
 | T5 | S5 | inline: el doctor, `hooks.codex.json`, la regla de TMPDIR y las skills; después de T1 | en curso: el resumen del inicio y la regla de TMPDIR (L7), hechos; el doctor, `fork` y las skills, después de T2 y T4 | `d5bd70c` (parte 1) |
-| T9 | (L9) | inline: la marca de vistas de `fallas.py` que se perdía con otro lector en Windows, porque frenaba el pre-commit | hecha (L9) | |
+| T9 | (L9) | inline: la marca de vistas de `fallas.py` que se perdía con otro lector en Windows, porque frenaba el pre-commit | hecha (L9) | `e251b8c` |
 | T6 | S6 | inline: `Doc/hooks.md` y el doctor; al final | pendiente | |
 | T7 | todas | inline: los docs y la versión | pendiente | |
 | T8 | todas | la auditoría y publicar | pendiente | |

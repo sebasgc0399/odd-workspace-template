@@ -101,13 +101,13 @@ En video: [la instalación con Claude Code, paso a paso](https://youtu.be/-92eWj
 | Herramienta | Versión |
 |---|---|
 | Python, invocable como `python3` | 3.7 o más. El doctor pide 3.11 o más para leer la config de Codex |
-| Git | En Windows, Git for Windows |
+| Git | En Windows, Git for Windows: su `sh` lanza los hooks de Claude Code |
 | Claude Code | 2.1.284 o más; se recomienda 2.1.295 o más |
 | Codex CLI, si lo usas | 0.144 o más; 0.167 o más para los writers. En Windows, sus hooks lanzan `python` |
 | Pi, si lo usas | 1.5.0 o más. En Windows, sus hooks lanzan `python` |
 | gentle-shell, para los writers en Pi | El de `npm i -g gentle-pi`. Sin él, Pi corre los guards, pero no los writers |
 
-En Windows, `python3` lo crean el Python install manager de python.org y la Microsoft Store, no el instalador clásico. El detalle y las herramientas opcionales están en [Requisitos de la máquina](Doc/uso.md#requisitos-de-la-máquina).
+En Windows, `python3` lo crean el Python install manager de python.org y la Microsoft Store, no el instalador clásico. Los hooks no lanzan el alias de WindowsApps que no es un Python (el que abre la Store o el del install manager): buscan el siguiente en el PATH y, si no hay, el del install manager. El alias de un Python instalado desde la Store sí lo usan. El detalle y las herramientas opcionales están en [Requisitos de la máquina](Doc/uso.md#requisitos-de-la-máquina).
 
 ### Con Claude Code
 

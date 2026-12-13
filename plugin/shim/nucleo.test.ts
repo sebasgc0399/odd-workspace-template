@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { combinar, contexto, correrEvento, hooksDe, leerLista, pythonDe, writerDe } from "./nucleo.ts";
+import { combinar, contexto, correrEvento, hooksDe, interpreteDe, interpreteDeLaSesion, leerLista, pythonDe, writerDe } from "./nucleo.ts";
 import type { Hook, ListaDeHooks, Resultado } from "./nucleo.ts";
 import { AGENTES_POR_EVENTO } from "./pi.ts";
 
@@ -22,6 +22,9 @@ const ECO = [
 const SALE_CON_3 = "import sys\nsys.stdin.read()\nsys.stderr.write('primera linea\\nalgo se rompio\\n')\nsys.exit(3)\n";
 const DUERME = "import os, sys, time\nopen(sys.argv[1], 'w').write(str(os.getpid()))\ntime.sleep(600)\n";
 const FACTOR_DE_CARGA = 10;
+const SIN_PYTHON = process.platform === "win32"
+  ? /no hay un python-que-no-existe-odd-ws fuera del alias de WindowsApps, ni en el PATH ni en %LOCALAPPDATA%\\Python\\bin/
+  : /no se pudo lanzar python-que-no-existe-odd-ws \(ENOENT\)/;
 const ESPERA = [
   "import os, sys, time",
   "sys.stdin.read()",
@@ -181,6 +184,110 @@ test("pythonDe lanza pythonWindows en Windows y python en lo demas, los dos de l
   assert.equal(pythonDe(propia), process.platform === "win32" ? "python-de-windows" : "python-de-unix");
 });
 
+function ejecutable(carpeta: string, nombre: string): string {
+  mkdirSync(carpeta, { recursive: true });
+  const ruta = join(carpeta, nombre);
+  writeFileSync(ruta, "");
+  return ruta;
+}
+
+function entornoDe(carpetas: string[], local: string): Record<string, string> {
+  return { Path: carpetas.join(";"), LocalAppData: local };
+}
+
+test("en Windows, interpreteDe salta el python de WindowsApps por su ruta, sin distinguir mayusculas, y toma el siguiente del PATH",
+  conTemporal(async (base) => {
+    for (const alias of [join("Microsoft", "WindowsApps"), join("MICROSOFT", "windowsapps")]) {
+      const carpeta = join(base, alias);
+      ejecutable(carpeta, "python.exe");
+      const real = ejecutable(join(base, "real"), "python.exe");
+      assert.equal(interpreteDe("python", entornoDe(["", `"${carpeta}"`, join(base, "vacia"), join(base, "real")], join(base, "local")),
+        "win32"), real, alias);
+    }
+  }));
+
+test("en Windows, interpreteDe salta un enlace al paquete de WindowsApps aunque viva en otra carpeta",
+  { skip: process.platform === "win32" ? "crear un enlace en Windows pide el modo desarrollador" : false }, conTemporal(async (base) => {
+    const paquete = ejecutable(join(base, "Program Files", "WindowsApps", "Paquete_1.0_x64__abc"), "python.exe");
+    mkdirSync(join(base, "enlaces"));
+    symlinkSync(paquete, join(base, "enlaces", "python.exe"));
+    const real = ejecutable(join(base, "real"), "python.exe");
+    assert.equal(interpreteDe("python", entornoDe([join(base, "enlaces"), join(base, "real")], join(base, "local")), "win32"), real);
+  }));
+
+function puedoEnlazar(): boolean {
+  const base = mkdtempSync(join(tmpdir(), "odd-ws-enlace-"));
+  try {
+    writeFileSync(join(base, "a"), "");
+    symlinkSync(join(base, "a"), join(base, "b"));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+
+test("en Windows, interpreteDe usa el alias de un Python de la Store en su orden del PATH y salta el del install manager y el del instalador",
+  { skip: puedoEnlazar() ? false : "crear un enlace en este Windows pide el modo desarrollador" }, conTemporal(async (base) => {
+    const casos: [string, boolean][] = [["PythonSoftwareFoundation.Python.3.12_x", true], ["PythonSoftwareFoundation.PythonManager_x", false],
+      ["Microsoft.DesktopAppInstaller_x", false]];
+    for (const [paquete, deLaStore] of casos) {
+      const destino = ejecutable(join(base, paquete, "Program Files", "WindowsApps", paquete), "python.exe");
+      const alias = join(base, paquete, "local", "Microsoft", "WindowsApps", "python.exe");
+      mkdirSync(dirname(alias), { recursive: true });
+      symlinkSync(destino, alias);
+      const real = ejecutable(join(base, paquete, "real"), "python.exe");
+      assert.equal(interpreteDe("python", entornoDe([dirname(alias), dirname(real)], join(base, "local")), "win32"),
+        deLaStore ? alias : real, paquete);
+    }
+  }));
+
+test("en Windows, sin otro python fuera del alias, interpreteDe toma el __target__ del Python install manager", conTemporal(async (base) => {
+  const local = join(base, "local");
+  const alias = ejecutable(join(local, "Microsoft", "WindowsApps"), "python.exe");
+  const real = ejecutable(join(base, "fuera-del-path"), "python.exe");
+  mkdirSync(join(local, "Python", "bin"), { recursive: true });
+  writeFileSync(join(local, "Python", "bin", "python.exe.__target__"), real);
+  assert.equal(interpreteDe("python", entornoDe([dirname(alias)], local), "win32"), real);
+  for (const objetivo of ["", alias, join(base, "no-existe", "python.exe")]) {
+    writeFileSync(join(local, "Python", "bin", "python.exe.__target__"), objetivo);
+    assert.equal(interpreteDe("python", entornoDe([dirname(alias)], local), "win32"), undefined, objetivo);
+  }
+  assert.equal(interpreteDe("python", entornoDe([dirname(alias)], ""), "win32"), undefined);
+}));
+
+test("fuera de Windows, interpreteDe deja el nombre de la lista, como antes, aunque el PATH traiga una carpeta WindowsApps",
+  conTemporal(async (base) => {
+    const carpeta = join(base, "Microsoft", "WindowsApps");
+    ejecutable(carpeta, "python3.exe");
+    for (const plataforma of ["linux", "darwin"]) {
+      assert.equal(interpreteDe("python3", entornoDe([carpeta], join(base, "local")), plataforma), "python3", plataforma);
+    }
+  }));
+
+test("interpreteDeLaSesion resuelve una vez por sesion: lo que cambia despues en el disco no lo mueve", conTemporal(async (base) => {
+  const real = ejecutable(join(base, "real"), "python.exe");
+  const entorno = entornoDe([join(base, "real")], join(base, "sesion-unica"));
+  assert.equal(interpreteDeLaSesion("python", entorno, "win32"), real);
+  unlinkSync(real);
+  assert.equal(interpreteDe("python", entorno, "win32"), undefined);
+  assert.equal(interpreteDeLaSesion("python", entorno, "win32"), real);
+}));
+
+test("en Windows, correrEvento no lanza nada si solo queda el alias de WindowsApps y cada hook cuenta la falla",
+  { skip: process.platform !== "win32" ? "correrEvento resuelve con la plataforma real" : false }, conTemporal(async (base) => {
+    const plugin = pluginFalso(base, { "a.py": RESPONDE, "b.py": RESPONDE });
+    const resultados = await correrEvento({
+      lista: lista({ tool_call: [{ hooks: [hook("a.py", [""]), hook("b.py", [""])] }] }, "python-que-no-existe-odd-ws"),
+      plugin, evento: "tool_call", herramienta: "bash", entrada: {}, cwd: base,
+    });
+    assert.deepEqual(resultados.map((r) => [r.tipo, r.script]), [["falla", "a.py"], ["falla", "b.py"]]);
+    for (const resultado of resultados) {
+      assert.match(resultado.texto, /^odd-ws: el hook [ab]\.py no pudo correr \(no hay un python-que-no-existe-odd-ws fuera del alias/);
+    }
+  }));
+
 test("hooksDe elige los hooks del evento que matchean la herramienta, en el orden del archivo", () => {
   const [a, b, c] = [hook("a.py"), hook("b.py"), hook("c.py")];
   const propia = lista({ tool_call: [{ tools: ["edit", "write"], hooks: [a] }, { tools: ["bash", "edit"], hooks: [b] }, { hooks: [c] }] });
@@ -243,8 +350,7 @@ test("un exit 0 con stdout vacio es permitir, y un JSON valido es su accion con 
 test("cada falla del nucleo es una falla con su motivo: python inexistente, exit distinto de 0, salida no JSON y accion desconocida",
   conTemporal(async (base) => {
     const casos: [string, () => Promise<Resultado>, RegExp][] = [
-      ["python inexistente", () => correrUno(base, RESPONDE, [""], 20, "python-que-no-existe-odd-ws"),
-        /no se pudo lanzar python-que-no-existe-odd-ws \(ENOENT\)/],
+      ["python inexistente", () => correrUno(base, RESPONDE, [""], 20, "python-que-no-existe-odd-ws"), SIN_PYTHON],
       ["exit 3", () => correrUno(base, SALE_CON_3), /salió con 3: algo se rompio\)\.$/],
       ["no JSON", () => correrUno(base, RESPONDE, ["esto no es json"]), /su salida no es JSON: esto no es json\)\.$/],
       ["solo un salto", () => correrUno(base, RESPONDE, ["\n"]), /su salida no es JSON/],
