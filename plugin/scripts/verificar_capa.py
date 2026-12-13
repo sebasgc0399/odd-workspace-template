@@ -58,7 +58,7 @@ MARCA_CAMBIADA = "la marca de ticket activo de la instancia ahora es %s, tal vez
 MARCA_QUITADA = "la instancia ya no tiene una marca de ticket activo válida, tal vez porque otra sesión la quitó"
 SIN_TICKET_DE_LA_SESION = ("odd-ws: esta sesión no tiene ticket activo, aunque %s (para trabajar en él desde esta sesión, corre "
                            "`ticket.py --activar <id>`).")
-ORIGENES_QUE_GUARDAN = ("startup", "resume")
+ORIGENES_QUE_GUARDAN = ("startup", "resume", "fork")
 RESUMEN_DEL_TICKET = ("%s La sesión corre en la raíz, así que %s no carga su CLAUDE.md solo; este es su resumen, de %s:\n\n%s")
 NOMBRE_DEL_HOST = {"claude-code": "Claude Code", "codex": "Codex", "pi": "Pi"}
 ORDEN_DEL_RECORTE = (None, "Tareas", "Seguimientos", "Objetivo", "Specs", BITACORA)

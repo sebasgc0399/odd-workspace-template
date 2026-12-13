@@ -1701,6 +1701,15 @@ def test_compactar_y_limpiar_no_guardan_y_codex_y_pi_guardan_al_arrancar_como_cl
         assert salida[0] == 0 and json.loads(salida[1])["texto"].startswith(MARCA_CAMBIADA_A_T8), "y Pi también: %s" % (salida,)
 
 
+def test_codex_con_fork_guarda_el_ticket_de_su_sesion_como_con_resume():
+    with Toque() as w:
+        dos_tickets(w)
+        for source, sesion in (("resume", "s5"), ("fork", "s6")):
+            codex = M.correr(inicio_en(source, w.raiz, sesion), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
+            assert codex[0] == 0, (source, codex)
+        assert (ticket_de_la_sesion(w.raiz, "s5"), ticket_de_la_sesion(w.raiz, "s6")) == (b"tickets/T-7-algo\n",) * 2
+
+
 def test_sin_un_id_de_sesion_valido_el_inicio_inyecta_la_marca_de_la_instancia_y_no_guarda_nada():
     with Toque() as w:
         dos_tickets(w)

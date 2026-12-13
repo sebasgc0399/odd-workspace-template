@@ -264,7 +264,7 @@ Lo que funciona en Claude Code funciona igual en Codex y en Pi, salvo donde el C
 
 | Qué | Claude Code | Codex | Pi | Por qué |
 |---|---|---|---|---|
-| Un hook que no arranca | Frena la acción | La acción sigue | Frena la acción | Si el hook no arranca, Codex sigue: no tiene un `onFailure` que lo frene. Claude Code frena con `onFailure: block` (desde 2.1.295) y el shim de Pi trata el arranque fallido como una falla. |
+| Un hook que no arranca | Frena la acción, si es de antes o de después de una herramienta | La acción sigue | Frena la acción | Si el hook no arranca, Codex sigue: no tiene un `onFailure` que lo frene. Claude Code frena con `onFailure: block` (desde 2.1.295) y el shim de Pi trata el arranque fallido como una falla. |
 | Los hooks en Windows sin Git Bash | No arranca ninguno: se frenan `Edit`, `Write`, `Bash`, `PowerShell` y `Read`, y los demás no corren | Corren | Corren | Cada hook de `hooks.json` es `sh ".../odd-python"`, y sin Git Bash Claude Code corre los hooks con PowerShell, donde no hay `sh`; los que frenan llevan `onFailure: block`. Codex lanza `odd-python.cmd` con `cmd.exe`, y el shim de Pi lanza `python` sin pasar por `sh`. Instala Git for Windows, que ya era requisito, y abre una sesión nueva. El doctor no lo detecta: `hooks-arranque` lanza Python directo. |
 | Un comando que el guard pregunta | Te pregunta | Se bloquea, con el pedido de que lo corras tú | Te pregunta si Pi tiene pantalla; sin pantalla, se bloquea | Un hook de Codex no puede pedir confirmación. Pi pregunta con `ctx.ui.confirm`, que solo existe con pantalla. |
 | El hook de la primera lectura | Corre | No corre: los no negociables llegan con el bloqueo de la primera edición | Corre | Codex no tiene herramienta de lectura: lee por la shell. |

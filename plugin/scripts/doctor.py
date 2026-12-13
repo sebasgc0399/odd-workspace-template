@@ -951,7 +951,7 @@ def problemas_de_skill(nombre, ruta, precarga=True):
         problemas.append((FALTA, f"{nombre} tiene paths: en el frontmatter y Claude Code no la precarga"))
     if precarga and declara(cabecera, SIN_INVOCACION):
         problemas.append((FALTA, f"{nombre} tiene disable-model-invocation: true y Claude Code no la precarga"))
-    if CON_CENTINELA.fullmatch(nombre) and not re.search(r"(?m)^CENTINELA %s(?=\s|$)" % re.escape(nombre), texto):
+    if precarga and CON_CENTINELA.fullmatch(nombre) and not re.search(r"(?m)^CENTINELA %s(?=\s|$)" % re.escape(nombre), texto):
         problemas.append((AVISO, f"{nombre} no tiene su línea CENTINELA {nombre}"))
     return problemas
 

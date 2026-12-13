@@ -4947,6 +4947,16 @@ def test_en_codex_y_en_pi_agentes_skills_revisa_en_la_instancia_las_skills_que_l
             assert codigo == 2 and "no tiene arreglo automático" in salida, salida
 
 
+def test_en_codex_y_en_pi_agentes_skills_no_pide_la_linea_centinela_que_solo_lee_un_agente_de_claude_code():
+    for sana, nombre in ((instancia_codex_sana, "Codex"), (instancia_pi_sana, "Pi")):
+        with Escenario() as e:
+            raiz, ctx = sana(e)
+            poner(raiz, ".claude/skills/capa-sql/SKILL.md", skill_con("capa-sql", cuerpo="Sin la línea."))
+            r = por_id(ctx)["agentes-skills"]
+            assert (r.estado, r.detalle, r.ayuda) == (
+                "OK", f"5 skills que los agentes de {nombre} leen de la instancia, todas en disco", ""), (nombre, r)
+
+
 def test_con_claude_code_y_codex_agentes_skills_pide_en_la_instancia_lo_que_leen_los_de_codex_y_agentes_hooks_lo_dice():
     with Escenario() as e:
         raiz, ctx = instancia_de_los_dos(e)
