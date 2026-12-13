@@ -4695,6 +4695,162 @@ def test_secretos_un_repo_de_la_config_dentro_de_la_instancia_no_se_mira():
         assert u.pregunta("git add -A") == secreto_esperado("git add -A", "app", POR_NOMBRE % ".env")
 
 
+SERVICIOS = "el google-services.json no entra al repo"
+ADMIN = "la cuenta de Firebase Admin no entra al repo"
+DE_LA_CONFIG = "lo de config/ con la clave de Firebase Admin no entra"
+GUARDS_ROTOS = ("tus guards de .claude/reglas/guards.json no se pueden leer (%s), así que lo que entra al repo «%s» no se revisó contra "
+                "ellos. Confirmar solo si sabes que no entra nada que ellos frenarían.")
+GUARDS_ROTOS_ANOTADO = "ValueError: tus guards de .claude/reglas/guards.json no se pueden leer (%s); el guard preguntó"
+SIN_REVISAR_CON_GUARDS = ("el plazo no alcanzó para revisar %s al repo «%s» por una clave privada pegada ni contra tus guards de "
+                          "contenido. Confirmar solo si sabes que no hay ninguna clave ni nada que ellos frenarían.")
+
+
+def guards_propios(u, *guards, crudo=None):
+    ruta = u.inst / ".claude" / "reglas" / "guards.json"
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_text(json.dumps({"version": 1, "guards": list(guards)}) if crudo is None else crudo, encoding="utf-8")
+
+
+def linea_de_secreto(repo, *hallazgos):
+    return secreto_esperado("", repo, *hallazgos)[len("guard-comandos pregunta antes de correr el comando: "):-len(cita(""))]
+
+
+def linea_de_guard(repo, id_, mensaje, *rutas):
+    return ("lo que entra al repo «%s» cae en tu guard %s (%s): %s. Confirmar solo si es deliberado y autorizado; si no, déjalo fuera: "
+            "súmalo al .gitignore o sácalo del stage con `git restore --staged <archivo>`." % (repo, id_, mensaje, ", ".join(rutas)))
+
+
+def pregunta_de(comando, *lineas):
+    return "guard-comandos pregunta antes de correr el comando: " + "\n".join(lineas) + cita(comando)
+
+
+def test_guards_propios_uno_por_nombre_pregunta_en_los_tres_hosts_por_lo_que_entra_a_un_repo_de_codigo_y_no_anota_un_bloqueo():
+    with unidad(con_recibo=False) as u:
+        u.escribir({"google-services.json": "{}\n", "android/google-services.json": "{}\n", "b.sql": "x\n"})
+        u.calla("git add -A")
+        guards_propios(u, {"id": "DOC-01", "nombre": "(^|/)google-services\\.json$", "mensaje": SERVICIOS})
+        todos = ("android/google-services.json", "google-services.json")
+        for comando, rutas in (("git add -A", todos), ("git add .", todos), ("git stage google-services.json", todos[1:]),
+                               ("git add android", todos[:1]), ("git add -A && git commit -m x", todos)):
+            assert u.pregunta(comando) == pregunta_de(comando, linea_de_guard("app", "DOC-01", SERVICIOS, *rutas)), comando
+        for comando in ("git add b.sql a.sql", "git add -n -A", "git status", "echo git add -A", "git commit -m x", "ls"):
+            u.calla(comando)
+        (u.inst / "google-services.json").write_text("{}\n", encoding="utf-8")
+        u.calla("git add -A", cwd=u.inst)
+        u.git("add", "google-services.json")
+        assert u.pregunta("git commit -m x") == pregunta_de("git commit -m x", linea_de_guard("app", "DOC-01", SERVICIOS, todos[1]))
+        assert not (u.inst / ".claude" / "medicion" / "bloqueos.jsonl").exists(), "un guard propio pregunta: no es un bloqueo"
+        assert fallas_del_guard(u) == []
+
+
+def test_guards_propios_por_contenido_por_repo_y_con_nombre_y_contenido_a_la_vez_tambien_desde_el_indice():
+    with unidad(con_recibo=False) as u:
+        u.escribir({"config/admin.txt": "firebase-adminsdk-abc@demo\n", "config/otro.txt": "nada\n", "docs/nota.md": "firebase-adminsdk\n"})
+        guards_propios(u, {"id": "DOC-02", "contenido": "firebase-adminsdk", "mensaje": ADMIN},
+                       {"id": "DOC-03", "repos": ["otro"], "nombre": "\\.txt$", "mensaje": "solo en el repo otro"},
+                       {"id": "DOC-04", "repos": ["app"], "nombre": "^config/", "contenido": "adminsdk-abc", "mensaje": DE_LA_CONFIG})
+        comando = "git add -A"
+        assert u.pregunta(comando) == pregunta_de(comando, linea_de_guard("app", "DOC-02", ADMIN, "config/admin.txt", "docs/nota.md"),
+                                                  linea_de_guard("app", "DOC-04", DE_LA_CONFIG, "config/admin.txt")), comando
+        u.calla("git add config/otro.txt")
+        u.git("add", "config/admin.txt")
+        u.escribir({"config/admin.txt": "limpio\n"})
+        comando = "git commit -m x"
+        assert u.pregunta(comando) == pregunta_de(comando, linea_de_guard("app", "DOC-02", ADMIN, "config/admin.txt"),
+                                                  linea_de_guard("app", "DOC-04", DE_LA_CONFIG, "config/admin.txt")), comando
+        u.git("restore", "--staged", "config/admin.txt")
+        u.calla("git add config/admin.txt")
+
+
+def test_guards_propios_se_suman_a_los_secretos_del_plugin_y_ninguna_clave_los_relaja():
+    with unidad(con_recibo=False) as u:
+        u.escribir({".env": "TOKEN=abc\n"})
+        guards_propios(u, {"id": "DOC-01", "nombre": "\\.env$", "mensaje": "el .env no entra"})
+        comando = "git add -A"
+        assert u.pregunta(comando) == pregunta_de(comando, linea_de_secreto("app", POR_NOMBRE % ".env"),
+                                                  linea_de_guard("app", "DOC-01", "el .env no entra", ".env"))
+        guards_propios(u, {"id": "DOC-01", "nombre": "\\.env$", "mensaje": "el .env no entra", "permitir": True})
+        motivo = "guards[0].permitir no es una clave conocida (id, repos, nombre, contenido, mensaje)"
+        assert u.pregunta(comando) == pregunta_de(comando, linea_de_secreto("app", POR_NOMBRE % ".env"), GUARDS_ROTOS % (motivo, "app"))
+
+
+def test_guards_propios_un_guards_json_roto_no_tumba_el_hook_pregunta_por_lo_que_entra_y_queda_en_las_fallas():
+    try:
+        json.loads("{no es json")
+    except ValueError as error:
+        motivo = "no se puede leer como JSON: %s" % error
+    with unidad(con_recibo=False) as u:
+        guards_propios(u, crudo="{no es json")
+        for comando in ("git status", "ls", "git add -n -A", "git push origin main"):
+            u.calla(comando)
+        assert fallas_del_guard(u) == []
+        comando = "git add -A"
+        assert u.pregunta(comando) == pregunta_de(comando, GUARDS_ROTOS % (motivo, "app"))
+        assert fallas_del_guard(u) == [(e, GUARDS_ROTOS_ANOTADO % motivo) for e in ("PreToolUse", "PreToolUse", "tool_call")]
+        u.escribir({".env": "TOKEN=abc\n"})
+        assert u.pregunta(comando) == pregunta_de(comando, linea_de_secreto("app", POR_NOMBRE % ".env"), GUARDS_ROTOS % (motivo, "app"))
+        u.git("add", "-A")
+        u.git("commit", "-q", "-m", "todo")
+        u.calla(comando)
+
+
+def test_guards_propios_con_uno_valido_que_no_toca_nada_los_secretos_y_lo_demas_salen_igual_que_sin_el_archivo():
+    with unidad(con_recibo=False) as u:
+        u.escribir({".env": "TOKEN=abc\n", "config/firebase.json": cuenta_de_servicio(CLAVE_EN_JSON), "b.sql": "x\n"})
+        comandos = ("git add -A", "git add config", "git add b.sql", "git status", "git commit -m x", "git add -n -A", "ls")
+        sin_archivo = [u.en_los_tres(comando) for comando in comandos]
+        guards_propios(u, {"id": "DOC-01", "nombre": "nunca\\.coincide$", "mensaje": "m"},
+                       {"id": "DOC-02", "contenido": "nunca-coincide", "mensaje": "m"})
+        assert [u.en_los_tres(comando) for comando in comandos] == sin_archivo
+        guards_propios(u)
+        assert [u.en_los_tres(comando) for comando in comandos] == sin_archivo
+
+
+def test_guards_propios_solo_se_leen_cuando_algo_entra_a_un_repo_de_codigo():
+    original, leidos = G.convencion.leer_guards, []
+
+    def cuenta(raiz):
+        leidos.append(raiz)
+        return original(raiz)
+
+    G.convencion.leer_guards = cuenta
+    try:
+        with unidad(con_recibo=False) as u:
+            guards_propios(u, {"id": "DOC-01", "nombre": "nuevo\\.sql$", "mensaje": "m"})
+            for comando, cwd in (("ls", u.app), ("git status", u.app), ("git log -1", u.app), ("echo git add -A", u.app),
+                                 ("git add -n -A", u.app), ("git add -A", u.inst), ("git diff", u.app)):
+                correr(evento(comando, cwd=str(cwd)), entorno=u.entorno)
+            assert leidos == [], leidos
+            correr(evento("git add -A", cwd=str(u.app)), entorno=u.entorno)
+            assert len(leidos) == 1, leidos
+    finally:
+        G.convencion.leer_guards = original
+
+
+def test_guards_propios_si_el_plazo_no_alcanza_lo_dicen_tambien_por_los_guards_de_contenido():
+    original, leidos = G._clave_pegada, []
+
+    def vence_en_la_segunda(camino):
+        leidos.append(camino)
+        if len(leidos) % 2 == 0:
+            G._LIMITE = time.monotonic() - 1
+        return original(camino)
+
+    with unidad(con_recibo=False) as u:
+        u.escribir({"nuevo/n%d.txt" % i: "x\n" for i in range(5)})
+        u.escribir({"zzz/admin.json": cuenta_de_servicio("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC")})
+        guards_propios(u, {"id": "DOC-02", "contenido": "nunca-coincide", "mensaje": "m"})
+        comando = "git add -A"
+        G._clave_pegada = vence_en_la_segunda
+        try:
+            motivo = u.pregunta(comando)
+        finally:
+            G._clave_pegada = original
+        assert motivo == pregunta_de(comando, linea_de_secreto("app", CON_CLAVE % "zzz/admin.json"),
+                                     SIN_REVISAR_CON_GUARDS % ("7 archivos que entran", "app")), motivo
+        assert fallas_del_guard(u) == [(e, SIN_REVISAR_ANOTADO % ("7 archivos", "app")) for e in ("PreToolUse", "PreToolUse", "tool_call")]
+
+
 def test_red_un_subagente_que_commitea_y_sale_a_la_red_recibe_la_pregunta_del_recibo():
     with unidad() as u:
         u.git("add", "a.sql", "nuevo.sql")

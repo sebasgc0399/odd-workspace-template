@@ -16,7 +16,7 @@ Esta guía es para quien ya instaló el plugin y lo usa en su proyecto: los conc
 | Revisores | Los agentes `revisor-<capa>` y `revisor-diseno`, que leen el diff antes del commit. |
 | Recibo | `recibo.json`: ata la revisión al diff exacto que se revisó. Si el diff cambia, el recibo deja de valer. |
 | No-negociables | Las reglas de una capa que Claude tiene que tener cargadas antes de su primera edición en esa capa (el «primer toque», que también le lista los chequeos de la capa). |
-| Matriz de reglas | `.claude/reglas/matriz.csv`: cada convención aprendida, con su origen y su destino (un chequeo, una skill, un revisor…). |
+| Matriz de reglas | `.claude/reglas/matriz.csv`: cada convención aprendida, con su origen y su destino (un chequeo, una skill, un revisor, un guard de lo que entra a un repo…). |
 | Graduar | Subir lo aprendido en un ticket a la capa durable: los docs del proyecto, el `CLAUDE.md` de la raíz o la matriz. Lo hace `/odd-ws:cerrar`. |
 
 ## Requisitos de la máquina
@@ -322,6 +322,7 @@ Convierte en regla una corrección de la sesión, sin abrir ni cerrar un ticket,
 - **Tú eliges el bloque** que tiene el error. Si las líneas que muestra git no lo tienen, porque el error del agente se corrigió antes de llegar a un commit, no hay incidente que atar.
 - **La ubicación es el sembrado y el origen.** Si la regla es un chequeo que bloquea, su `sembrado` es esa ubicación, así que la calibración le pasa las líneas reales del incidente (ver [Las formas del `sembrado`](capas-y-reglas.md#cuándo-bloquea-una-regla)). El `origen` de la fila es la misma ubicación sin el repo, y la evidencia la cita entera.
 - **La fila, la regla, la evidencia y la calibración** se arman como en `/odd-ws:cerrar`, con la propuesta antes y tu sí. Al final commitea en la instancia, sin push.
+- **Lo que no debía entrar a un repo** (un archivo de configuración con claves, un JSON de credenciales) se gradúa como guard: el destino `guard` escribe su entrada en `.claude/reglas/guards.json`, y desde ahí `guard_comandos` pregunta antes del `git add` o el `git commit` que lo mete, por su nombre o por su contenido. Nunca bloquea ni relaja un guard del plugin. Ver [Tus guards de lo que entra a un repo](hooks.md#tus-guards-de-lo-que-entra-a-un-repo).
 - **Sin incidente,** no gradúa: te deriva a `/odd-ws:cerrar`, donde la regla nace con un sembrado de texto. Con un ticket activo, va a sus «Candidatos a graduar»; sin ticket, y siempre en `controles`, por `/odd-ws:cerrar memorias`, si la corrección quedó en una memoria.
 
 ### `/odd-ws:conocimiento`

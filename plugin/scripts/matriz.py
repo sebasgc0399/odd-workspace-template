@@ -5,6 +5,7 @@ sys.dont_write_bytecode = True
 import argparse
 import csv
 import io
+import json
 import os
 import re
 from pathlib import Path
@@ -17,7 +18,7 @@ from odd_ws.comun import raiz_de_instancia
 
 ENCABEZADO = ["id", "origen", "tipo", "destino", "severidad", "numeros", "resumen", "motivo"]
 TIPOS = ("CE", "CC", "PR", "CR", "MT", "META")
-DESTINOS = ("chequeo", "pasiva", "skill", "reviewer-PR", "criterios", "evidencia", "descarte")
+DESTINOS = ("chequeo", "pasiva", "skill", "reviewer-PR", "criterios", "evidencia", "descarte", "guard")
 DESTINOS_DE_PAQUETE = ("chequeo", "pasiva", "evidencia", "descarte")
 ARCHIVO_DE_PAQUETE = {"chequeo": paquetes.MODULO, "pasiva": paquetes.NO_NEGOCIABLES, "evidencia": paquetes.EVIDENCIA}
 SEVERIDADES = ("CRITICAL", "WARNING", "SUGGESTION")
@@ -186,6 +187,9 @@ def archivos_destino(destino, capa, archivos, paquete=None):
     elif destino == "evidencia":
         canon = convencion.EVIDENCIA
         cand = [canon]
+    elif destino == "guard":
+        canon = convencion.GUARDS
+        cand = [canon]
     elif destino == "criterios":
         canon = convencion.CRITERIOS_SKILL
         refs = convencion.CRITERIOS_REFS
@@ -198,15 +202,28 @@ def archivos_destino(destino, capa, archivos, paquete=None):
 
 def todos_los_destinos(capa, archivos, paquete=None):
     res = []
-    for d in ("chequeo", "pasiva", "skill", "reviewer-PR", "criterios", "evidencia"):
+    for d in ("chequeo", "pasiva", "skill", "reviewer-PR", "criterios", "evidencia", "guard"):
         for r in archivos_destino(d, capa, archivos, paquete)[0]:
             if r not in res:
                 res.append(r)
     return res
 
 
+def _guards_rotos(texto):
+    try:
+        convencion.guards_de(json.loads(texto.lstrip("﻿")))
+    except ValueError as exc:
+        return "no se puede leer como JSON: %s" % exc
+    except convencion.GuardsRotos as exc:
+        return str(exc)
+    return None
+
+
 def _alcance(destino, ruta, archivos, paquete=None):
     ls = lineas_de(archivos[ruta])
+    roto = _guards_rotos(archivos[ruta]) if destino == "guard" and paquete is None else None
+    if roto:
+        return [], "%s esta roto: %s" % (ruta, roto)
     if destino not in ("pasiva", "skill") or paquete is not None:
         return ls, None
     dentro, fuera, estado = partir_bloque(ls)
@@ -357,7 +374,7 @@ def leer_texto(ruta):
 
 def cargar_archivos(raiz, nombres_de_capas):
     raiz = Path(raiz)
-    rutas = [convencion.EVIDENCIA, convencion.CRITERIOS_SKILL]
+    rutas = [convencion.EVIDENCIA, convencion.CRITERIOS_SKILL, convencion.GUARDS]
     for capa in nombres_de_capas:
         rutas += [convencion.chequeo(capa), convencion.skill(capa), convencion.revisor(capa)]
     carpeta = raiz / convencion.CRITERIOS_REFS

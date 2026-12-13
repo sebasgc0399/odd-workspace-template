@@ -970,6 +970,64 @@ def test_reemplazo_en_el_paquete_se_valida_contra_su_propia_matriz():
     ], (codigo, out, err)
 
 
+GUARDS = ".claude/reglas/guards.json"
+
+
+def guards_json(*guards):
+    return json.dumps({"version": 1, "guards": list(guards)}, indent=2, ensure_ascii=False) + "\n"
+
+
+def guard(id_, mensaje="no entra al repo", **otros):
+    return dict({"id": id_, "nombre": "(^|/)google-services\\.json$", "mensaje": mensaje}, **otros)
+
+
+def test_guard_es_un_destino_de_la_instancia_y_no_de_un_paquete():
+    assert not cargar([fila(destino="guard")])[1]
+    _, errores = M.cargar_matriz(csv_texto([fila("SQL-01", destino="guard")]), PREFIJOS, M.DESTINOS_DE_PAQUETE)
+    assert errores == [(2, "destino 'guard' no es chequeo|pasiva|evidencia|descarte")], errores
+
+
+def test_guard_aparece_una_vez_en_guards_json_y_sin_el_archivo_queda_pendiente():
+    filas = [fila("SQL-01", destino="guard"), fila("SQL-02", destino="evidencia")]
+    resultado = correr_matriz(filas, {GUARDS: guards_json(guard("SQL-01")), EVID: "SQL-01 y SQL-02\n"})
+    assert resultado == (0, ["RESUMEN destinos: filas=2 esquema=0 fallas=0 pendientes=0"], ""), resultado
+    resultado = correr_matriz(filas, {EVID: "SQL-02\n"})
+    assert resultado == (0, ["PENDIENTE SQL-01: %s no existe todavia" % GUARDS,
+                             "RESUMEN destinos: filas=2 esquema=0 fallas=0 pendientes=1"], ""), resultado
+    for guards, falla in ((guards_json(guard("SQL-09")), "no aparece en %s" % GUARDS),
+                          (guards_json(guard("SQL-01"), guard("SQL-03", "como SQL-01")),
+                           "aparece 2 veces en %s (debe ser exactamente 1)" % GUARDS)):
+        resultado = correr_matriz(filas, {GUARDS: guards, EVID: "SQL-02\n"})
+        assert resultado == (1, ["FALLA SQL-01: " + falla, "RESUMEN destinos: filas=2 esquema=0 fallas=1 pendientes=0"], ""), resultado
+
+
+def test_guard_con_guards_json_roto_falla_con_el_motivo():
+    roto = json.dumps({"version": 1, "guards": [{"id": "SQL-01", "mensaje": "m"}]})
+    for modo in ("--destinos", "--severidad"):
+        resultado = correr_matriz([fila("SQL-01", destino="guard", severidad="WARNING")], {GUARDS: roto}, modo=modo)
+        assert resultado == (1, ["FALLA SQL-01: %s esta roto: guards[0] necesita nombre, contenido o los dos" % GUARDS,
+                                 "RESUMEN %s: filas=1 esquema=0 fallas=1 pendientes=0" % modo[2:]], ""), (modo, resultado)
+
+
+def test_guard_un_descarte_no_aparece_en_guards_json_y_la_severidad_va_en_su_segmento():
+    resultado = correr_matriz([fila("SQL-01")], {GUARDS: guards_json(guard("SQL-01"))})
+    assert resultado == (1, ["FALLA SQL-01: descarte aparece en %s" % GUARDS,
+                             "RESUMEN destinos: filas=1 esquema=0 fallas=1 pendientes=0"], ""), resultado
+    filas = [fila("SQL-01", destino="guard", severidad="WARNING"), fila("SQL-02", destino="guard", severidad="CRITICAL")]
+    guards = guards_json(guard("SQL-01", "WARNING: no entra"), guard("SQL-02", "no entra"))
+    resultado = correr_matriz(filas, {GUARDS: guards}, modo="--severidad")
+    assert resultado == (1, ["FALLA SQL-02: el segmento en %s no contiene severidad CRITICAL" % GUARDS,
+                             "RESUMEN severidad: filas=2 esquema=0 fallas=1 pendientes=0"], ""), resultado
+
+
+def test_guard_cargar_archivos_lee_guards_json_y_los_destinos_de_siempre_no_cambian():
+    with temporal() as raiz:
+        escribir(raiz, {P_SQL: "a\n", EVID: "f\n", GUARDS: "{}\n"})
+        assert set(M.cargar_archivos(raiz, ["sql"])) == {P_SQL, EVID, GUARDS}
+    for destino in ("chequeo", "pasiva", "skill", "reviewer-PR", "criterios", "evidencia"):
+        assert GUARDS not in M.archivos_destino(destino, "sql", {GUARDS: "SQL-01\n"})[0], destino
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

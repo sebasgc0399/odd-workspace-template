@@ -1,5 +1,6 @@
 import os
 import re
+from collections import namedtuple
 
 MARCA_ABRE = "<!-- no-negociables -->"
 MARCA_CIERRA = "<!-- /no-negociables -->"
@@ -13,6 +14,12 @@ EVIDENCIA = REGLAS + "/evidencia.md"
 SENALES = REGLAS + "/senales.py"
 PAQUETES_LOCK = REGLAS + "/paquetes.json"
 PAQUETES = REGLAS + "/paquetes"
+GUARDS = REGLAS + "/guards.json"
+VERSION_DE_LOS_GUARDS = 1
+CLAVES_DE_LOS_GUARDS = ("version", "guards")
+CLAVES_DE_UN_GUARD = ("id", "repos", "nombre", "contenido", "mensaje")
+ID_DE_UN_GUARD = re.compile(r"[A-Z][A-Z0-9]*-[0-9]{2,}")
+Guard = namedtuple("Guard", CLAVES_DE_UN_GUARD)
 REGISTRO = ".claude/registro"
 CALIBRACION = REGISTRO + "/calibracion.json"
 CRITERIOS_SKILL = ".claude/skills/criterios/SKILL.md"
@@ -127,6 +134,80 @@ PLANTILLA_CAPA = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os
 
 def sin_espacios(texto):
     return " ".join(texto.split())
+
+
+class GuardsRotos(Exception):
+    pass
+
+
+def leer_guards(raiz):
+    ruta = os.path.join(str(raiz), *GUARDS.split("/"))
+    if not os.path.lexists(ruta):
+        return []
+    import json
+
+    try:
+        with open(ruta, encoding="utf-8-sig") as f:
+            datos = json.loads(f.read())
+    except (OSError, ValueError) as error:
+        raise GuardsRotos("no se puede leer como JSON: %s" % error)
+    return guards_de(datos)
+
+
+def _sin_desconocidas(datos, conocidas, donde):
+    desconocidas = sorted(set(datos) - set(conocidas))
+    if desconocidas:
+        raise GuardsRotos("%s%s no es una clave conocida (%s)" % (donde, desconocidas[0], ", ".join(conocidas)))
+
+
+def _patron(guard, clave, donde):
+    patron = guard.get(clave)
+    if patron is None:
+        return None
+    if not isinstance(patron, str) or not patron:
+        raise GuardsRotos("%s.%s debe ser un patrón no vacío" % (donde, clave))
+    try:
+        return re.compile(patron)
+    except re.error as error:
+        raise GuardsRotos("%s.%s no es una expresión regular válida: %s" % (donde, clave, error))
+
+
+def _guard(datos, donde):
+    if not isinstance(datos, dict):
+        raise GuardsRotos("%s debe ser un objeto" % donde)
+    _sin_desconocidas(datos, CLAVES_DE_UN_GUARD, donde + ".")
+    if not isinstance(datos.get("id"), str) or not ID_DE_UN_GUARD.fullmatch(datos["id"]):
+        raise GuardsRotos("%s.id debe ser un ID de la matriz, como EJ-01" % donde)
+    if not isinstance(datos.get("mensaje"), str) or not datos["mensaje"].strip():
+        raise GuardsRotos("%s.mensaje debe ser un texto no vacío" % donde)
+    if datos.get("nombre") is None and datos.get("contenido") is None:
+        raise GuardsRotos("%s necesita nombre, contenido o los dos" % donde)
+    repos = datos.get("repos")
+    if repos is not None and (not isinstance(repos, list) or not repos or not all(isinstance(r, str) and r for r in repos)):
+        raise GuardsRotos("%s.repos debe ser una lista no vacía de claves de repo" % donde)
+    return Guard(datos["id"], None if repos is None else tuple(repos), _patron(datos, "nombre", donde),
+                 _patron(datos, "contenido", donde), " ".join(datos["mensaje"].split()))
+
+
+def guards_de(datos):
+    if not isinstance(datos, dict):
+        raise GuardsRotos("debe ser un objeto JSON")
+    _sin_desconocidas(datos, CLAVES_DE_LOS_GUARDS, "")
+    for clave in CLAVES_DE_LOS_GUARDS:
+        if clave not in datos:
+            raise GuardsRotos("falta %s" % clave)
+    if isinstance(datos["version"], bool) or datos["version"] != VERSION_DE_LOS_GUARDS:
+        raise GuardsRotos("version %r no es la que entiende este plugin (%d)" % (datos["version"], VERSION_DE_LOS_GUARDS))
+    if not isinstance(datos["guards"], list):
+        raise GuardsRotos("guards debe ser una lista")
+    guards, vistos = [], {}
+    for n, crudo in enumerate(datos["guards"]):
+        guard = _guard(crudo, "guards[%d]" % n)
+        if guard.id in vistos:
+            raise GuardsRotos("el id %s se repite en guards[%d] y guards[%d]" % (guard.id, vistos[guard.id], n))
+        vistos[guard.id] = n
+        guards.append(guard)
+    return guards
 
 
 def relleno_de_la_plantilla(capa):

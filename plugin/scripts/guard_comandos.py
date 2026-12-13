@@ -286,6 +286,13 @@ CON_SU_CLAVE = "%s (tiene una clave privada pegada)"
 SIN_REVISAR_EN_EL_REPO = ("el plazo no alcanzó para revisar %s al repo «%s» por una clave privada pegada. Confirmar solo si sabes que no "
                           "hay ninguna.")
 SIN_REVISAR_ANOTADO = "el plazo se venció con %s sin revisar en el repo «%s»; el guard preguntó"
+SIN_REVISAR_CON_GUARDS = ("el plazo no alcanzó para revisar %s al repo «%s» por una clave privada pegada ni contra tus guards de "
+                          "contenido. Confirmar solo si sabes que no hay ninguna clave ni nada que ellos frenarían.")
+GUARD_PROPIO = ("lo que entra al repo «%s» cae en tu guard %s (%s): %s. Confirmar solo si es deliberado y autorizado; si no, déjalo "
+                "fuera: súmalo al .gitignore o sácalo del stage con `git restore --staged <archivo>`.")
+GUARDS_ROTOS = ("tus guards de " + convencion.GUARDS + " no se pueden leer (%s), así que lo que entra al repo «%s» no se revisó contra "
+                "ellos. Confirmar solo si sabes que no entra nada que ellos frenarían.")
+GUARDS_ROTOS_ANOTADO = "tus guards de " + convencion.GUARDS + " no se pueden leer (%s); el guard preguntó"
 ARCHIVO_PROBABLE = re.compile(r"(?i)\.json$|key|secret|cred|token|account|private|firebase|cert")
 TEMPORALES =("TMPDIR", "TMP", "TEMP")
 RUTA_TEMPORAL_SH = re.compile(r"^\$(?:\{(\w+)\}|(\w+))(/[^$`]*)?$")
@@ -2715,19 +2722,86 @@ def _el_arbol(arbol):
     return top, [(e[:2], e[3:]) for e in estado.split("\0") if len(e) > 3]
 
 
-def _clave_pegada(camino):
+def _del_disco(camino):
     import pre_commit
-    from odd_ws import secretos
 
     _vigente()
     try:
         if os.path.islink(camino):
-            return False
+            return None
         with open(camino, "rb") as archivo:
-            datos = archivo.read(pre_commit.TOPE_DE_TEXTO)
+            return archivo.read(pre_commit.TOPE_DE_TEXTO)
     except OSError:
-        return False
-    return pre_commit.tiene_clave(datos) or secretos.cuenta_de_servicio(pre_commit.texto(datos))
+        return None
+
+
+def _clave_pegada(camino):
+    import pre_commit
+    from odd_ws import secretos
+
+    datos = _del_disco(camino)
+    return datos is not None and (pre_commit.tiene_clave(datos) or secretos.cuenta_de_servicio(pre_commit.texto(datos)))
+
+
+def _del_blob(lector, blob, tamano):
+    import pre_commit
+
+    _vigente()
+    lector.pedir(blob, tamano)
+    datos = lector.leer(blob, min(tamano, pre_commit.TOPE_DE_TEXTO))
+    lector.descartar(blob, tamano - len(datos))
+    lector.terminar(blob)
+    return datos
+
+
+class _Propios:
+    def __init__(self, raiz):
+        self.raiz, self.guards, self.roto = raiz, None, None
+        self.hallados, self.con_contenido, self.sin_leer = {}, set(), []
+
+    def _leidos(self):
+        if self.guards is None:
+            try:
+                self.guards = convencion.leer_guards(self.raiz)
+            except convencion.GuardsRotos as error:
+                self.guards, self.roto = [], str(error)
+            except Exception as error:
+                self.guards, self.roto = [], "%s: %s" % (type(error).__name__, error)
+        return self.guards
+
+    def de_lo_que_entra(self, clave, ruta):
+        de_contenido = []
+        for guard in self._leidos():
+            if (guard.repos is None or clave in guard.repos) and (guard.nombre is None or guard.nombre.search(ruta)):
+                if guard.contenido is None:
+                    self.cae(clave, guard, ruta)
+                else:
+                    de_contenido.append(guard)
+        if self.roto is not None and clave not in self.sin_leer:
+            self.sin_leer.append(clave)
+        if de_contenido:
+            self.con_contenido.add(clave)
+        return tuple(de_contenido)
+
+    def cae(self, clave, guard, ruta):
+        self.hallados.setdefault(clave, {}).setdefault(guard.id, {}).setdefault(os.path.normcase(ruta), ruta)
+
+    def revisar(self, clave, guards, ruta, datos):
+        import pre_commit
+
+        texto = None if datos is None else pre_commit.texto(datos)
+        for guard in guards:
+            if texto is not None and guard.contenido.search(texto):
+                self.cae(clave, guard, ruta)
+
+    def lineas(self):
+        lineas = []
+        for clave, por_guard in self.hallados.items():
+            for guard in self.guards:
+                rutas_ = por_guard.get(guard.id)
+                if rutas_:
+                    lineas.append(GUARD_PROPIO % (clave, guard.id, guard.mensaje, ", ".join(rutas_[r] for r in sorted(rutas_))))
+        return lineas + [GUARDS_ROTOS % (self.roto, clave) for clave in self.sin_leer]
 
 
 def _lo_stageado(top):
@@ -2764,7 +2838,7 @@ def _lo_que_entra(paso, carpeta, top, entradas, variable, stageado):
             + [(r, stageado.get(r, "")) for r in dict.fromkeys(indice)])
 
 
-def _leer_lo_que_entra(pendientes, hallados, sin_revisar):
+def _leer_lo_que_entra(pendientes, hallados, sin_revisar, propios):
     import contextlib
 
     import pre_commit
@@ -2772,22 +2846,27 @@ def _leer_lo_que_entra(pendientes, hallados, sin_revisar):
 
     lectores, tamanos, entorno = {}, {}, entorno_git()
     with contextlib.ExitStack() as pila:
-        for n, (clave, top, ruta, blob) in enumerate(pendientes):
+        def lector(top):
+            if top not in lectores:
+                tamanos.update(pre_commit.tamanos(top, list(dict.fromkeys(e[3] for e in pendientes if e[1] == top and e[3])), entorno))
+                lectores[top] = pila.enter_context(pre_commit.Lector(top, entorno))
+            return lectores[top]
+
+        for n, (clave, top, ruta, blob, secreto, guards) in enumerate(pendientes):
             try:
-                if os.path.normcase(ruta) in hallados.get(clave, {}):
-                    continue
-                if blob is None:
-                    pegada = _clave_pegada(os.path.join(top, ruta))
-                else:
-                    _vigente()
-                    if top not in lectores:
-                        tamanos.update(pre_commit.tamanos(top, list(dict.fromkeys(b for _, t, _, b in pendientes if t == top and b)), entorno))
-                        lectores[top] = pila.enter_context(pre_commit.Lector(top, entorno))
-                    pegada = pre_commit.revisar_blob(lectores[top], blob, tamanos[blob]).clave
-                if pegada:
-                    hallados.setdefault(clave, {})[os.path.normcase(ruta)] = CON_SU_CLAVE % ruta
+                if secreto and os.path.normcase(ruta) not in hallados.get(clave, {}):
+                    if blob is None:
+                        pegada = _clave_pegada(os.path.join(top, ruta))
+                    else:
+                        _vigente()
+                        pegada = pre_commit.revisar_blob(lector(top), blob, tamanos[blob]).clave
+                    if pegada:
+                        hallados.setdefault(clave, {})[os.path.normcase(ruta)] = CON_SU_CLAVE % ruta
+                if guards:
+                    datos = _del_disco(os.path.join(top, ruta)) if blob is None else _del_blob(lector(top), blob, tamanos[blob])
+                    propios.revisar(clave, guards, ruta, datos)
             except _SinTiempo:
-                for clave_, _, ruta_, _ in pendientes[n:]:
+                for clave_, _, ruta_, *_ in pendientes[n:]:
                     if os.path.normcase(ruta_) not in hallados.get(clave_, {}):
                         sin_revisar.setdefault(clave_, set()).add(os.path.normcase(ruta_))
                 return
@@ -2819,6 +2898,7 @@ def _secretos_que_entran(comando, cwd, entorno, raiz, config, dialecto, crudo=No
     import pre_commit
 
     hallados, vistos, arboles, stageados, por_leer, sin_revisar = {}, set(), {}, {}, [], {}
+    propios = _Propios(raiz)
     for paso in pasos + [paso._replace(propias=paso.variables + paso.propias) for paso in pasos if paso.variables]:
         firma = _firma([paso])
         if paso.sub not in ("add", "stage", "commit") or firma in vistos:
@@ -2835,15 +2915,21 @@ def _secretos_que_entran(comando, cwd, entorno, raiz, config, dialecto, crudo=No
         if top and paso.sub == "commit" and top not in stageados:
             stageados[top] = _lo_stageado(top)
         for ruta, blob in _lo_que_entra(paso, carpeta, top, entradas, variable, stageados.get(top, {})) if top else []:
-            if pre_commit.es_secreto(ruta):
+            secreto = pre_commit.es_secreto(ruta)
+            if secreto:
                 hallados.setdefault(clave, {}).setdefault(os.path.normcase(ruta), POR_SU_NOMBRE % ruta)
-            elif blob != "":
-                por_leer.append((clave, top, ruta, blob))
+            de_contenido = propios.de_lo_que_entra(clave, ruta)
+            if blob != "" and (not secreto or de_contenido):
+                por_leer.append((clave, top, ruta, blob, not secreto, de_contenido))
     pendientes = sorted(dict.fromkeys(por_leer), key=lambda e: ARCHIVO_PROBABLE.search(e[2].rsplit("/", 1)[-1]) is None)
-    _leer_lo_que_entra(pendientes, hallados, sin_revisar)
+    _leer_lo_que_entra(pendientes, hallados, sin_revisar, propios)
     lineas =[SECRETO_EN_EL_REPO % (clave, ", ".join(rutas_[r] for r in sorted(rutas_))) for clave, rutas_ in hallados.items()]
+    lineas += propios.lineas()
+    if propios.sin_leer:
+        fallas.anotar("guard_comandos", crudo, ValueError(GUARDS_ROTOS_ANOTADO % propios.roto), raiz)
     for clave, rutas_ in sin_revisar.items():
-        lineas.append(SIN_REVISAR_EN_EL_REPO % (_cuantos_sin_revisar(rutas_, True), clave))
+        sin_revisar_ = SIN_REVISAR_CON_GUARDS if clave in propios.con_contenido else SIN_REVISAR_EN_EL_REPO
+        lineas.append(sin_revisar_ % (_cuantos_sin_revisar(rutas_, True), clave))
         fallas.anotar("guard_comandos", crudo, TimeoutError(SIN_REVISAR_ANOTADO % (_cuantos_sin_revisar(rutas_), clave)), raiz)
     return "\n".join(lineas)
 

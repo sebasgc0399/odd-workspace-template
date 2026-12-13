@@ -170,6 +170,77 @@ def test_rutas_de_la_plantilla_del_ticket():
         assert not ruta.startswith("/") and "\\" not in ruta and ":" not in ruta, ruta
 
 
+def guards_en(raiz, texto):
+    ruta = Path(raiz) / m().GUARDS
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_bytes(texto.encode("utf-8") if isinstance(texto, str) else texto)
+
+
+def roto(raiz):
+    try:
+        m().leer_guards(raiz)
+    except m().GuardsRotos as error:
+        return str(error)
+    return None
+
+
+def test_los_guards_propios_viven_en_las_reglas_de_la_instancia():
+    assert m().GUARDS == ".claude/reglas/guards.json"
+    assert m().GUARDS.startswith(m().REGLAS + "/")
+
+
+def test_sin_guards_json_no_hay_guards_propios_y_uno_valido_se_lee_con_sus_patrones():
+    import json
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="capas-guards-") as raiz:
+        assert m().leer_guards(raiz) == []
+        datos = {"version": 1, "guards": [{"id": "EJ-01", "nombre": "(^|/)google-services\\.json$", "mensaje": "no entra"},
+                                          {"id": "EJ-02", "repos": ["app"], "contenido": "firebase-adminsdk", "mensaje": "tampoco"}]}
+        guards_en(raiz, b"\xef\xbb\xbf" + json.dumps(datos).encode("utf-8"))
+        uno, dos = m().leer_guards(raiz)
+        assert (uno.id, uno.repos, uno.contenido, uno.mensaje) == ("EJ-01", None, None, "no entra")
+        assert uno.nombre.search("app/google-services.json") and not uno.nombre.search("google-services.json.bak")
+        assert (dos.id, dos.repos, dos.nombre, dos.mensaje) == ("EJ-02", ("app",), None, "tampoco")
+        assert dos.contenido.search('"client_email": "firebase-adminsdk-x@demo"')
+        guards_en(raiz, json.dumps({"version": 1, "guards": []}))
+        assert m().leer_guards(raiz) == []
+
+
+def test_un_guards_json_roto_dice_por_que_y_nunca_trae_una_clave_que_relaje():
+    import json
+    import tempfile
+
+    bueno = {"id": "EJ-01", "nombre": "x", "mensaje": "m"}
+    casos = (("{no es json", "no se puede leer como JSON: "),
+             ([], "debe ser un objeto JSON"),
+             ({"guards": []}, "falta version"),
+             ({"version": 2, "guards": []}, "version 2 no es la que entiende este plugin (1)"),
+             ({"version": 1}, "falta guards"),
+             ({"version": 1, "guards": {}}, "guards debe ser una lista"),
+             ({"version": 1, "guards": [], "otra": 1}, "otra no es una clave conocida (version, guards)"),
+             ({"version": 1, "guards": ["x"]}, "guards[0] debe ser un objeto"),
+             ({"version": 1, "guards": [dict(bueno, permitir=True)]},
+              "guards[0].permitir no es una clave conocida (id, repos, nombre, contenido, mensaje)"),
+             ({"version": 1, "guards": [dict(bueno, id="ej-1")]}, "guards[0].id debe ser un ID de la matriz, como EJ-01"),
+             ({"version": 1, "guards": [bueno, bueno]}, "el id EJ-01 se repite en guards[0] y guards[1]"),
+             ({"version": 1, "guards": [dict(bueno, mensaje=" ")]}, "guards[0].mensaje debe ser un texto no vacío"),
+             ({"version": 1, "guards": [{"id": "EJ-01", "mensaje": "m"}]}, "guards[0] necesita nombre, contenido o los dos"),
+             ({"version": 1, "guards": [dict(bueno, nombre="")]}, "guards[0].nombre debe ser un patrón no vacío"),
+             ({"version": 1, "guards": [dict(bueno, contenido="(")]}, "guards[0].contenido no es una expresión regular válida: "),
+             ({"version": 1, "guards": [dict(bueno, repos=[])]}, "guards[0].repos debe ser una lista no vacía de claves de repo"),
+             ({"version": 1, "guards": [dict(bueno, repos="app")]}, "guards[0].repos debe ser una lista no vacía de claves de repo"))
+    with tempfile.TemporaryDirectory(prefix="capas-guards-") as raiz:
+        for datos, motivo in casos:
+            guards_en(raiz, datos if isinstance(datos, str) else json.dumps(datos))
+            obtenido = roto(raiz)
+            assert obtenido is not None and obtenido.startswith(motivo), (datos, obtenido)
+            assert obtenido == motivo or motivo.endswith(": "), (datos, obtenido)
+        (Path(raiz) / m().GUARDS).unlink()
+        (Path(raiz) / m().GUARDS).mkdir()
+        assert roto(raiz).startswith("no se puede leer como JSON: "), roto(raiz)
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")
