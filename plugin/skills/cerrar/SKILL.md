@@ -25,7 +25,7 @@ Ritual de cierre de un ticket: que lo aprendido no quede atrapado en su carpeta.
 ## 1. Leer el ticket
 
 - La carpeta se encuentra con el glob recursivo `tickets/**/<id>-*` (un ticket archivado puede estar en una subcarpeta); como Glob lista archivos, no carpetas, usa `tickets/**/<id>-*/CLAUDE.md`. Si encuentra más de una carpeta, lístalas y pregunta cuál es; nunca elijas tú, porque con ids que llevan guion el glob de un id puede traer otro ticket.
-- Lee su `CLAUDE.md`: Decisiones, Gotchas, **Candidatos a graduar** y Bitácora. Si falta marcar algún criterio de aceptación, dilo antes de seguir.
+- Lee su `CLAUDE.md`: Decisiones, Gotchas, **Candidatos a graduar** y Bitácora, con `bitacora/*.md`. Si falta marcar algún criterio de aceptación, dilo antes de seguir.
 - **Comprueba cada `Fuente:` externa** (una transcripción, un documento, una ruta fuera de la instancia): si ya no resuelve, se corrige o se anota **antes** de promover, porque lo destilado no vale si su fuente dejó de ser localizable.
 - **Revisa sus enlaces** con `python3 "<S>/ticket.py" --enlaces <id>` (con varias carpetas, la ruta del `CLAUDE.md` elegido). Si están todos bien, no digas nada. Los rotos y los que llevan una ruta de la máquina (`C:\…`, `/home/…`, `~/…`), que se rompen en el clon de otra persona, van a la propuesta del paso 4 con su arreglo (un enlace relativo a la carpeta del ticket, o sacarlo si ya no sirve), y se escriben con su sí, nunca antes.
 

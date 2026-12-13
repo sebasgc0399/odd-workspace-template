@@ -2765,6 +2765,29 @@ def test_carga_entera_mide_solo_lo_que_la_instancia_carga_entero():
         assert r.estado == "OK" and r.detalle.startswith("ningún archivo que se carga entero"), r
 
 
+def test_carga_entera_toma_el_tope_del_ticket_de_capas_el_mismo_del_hook_del_inicio():
+    import importlib.util
+    from odd_ws import capas
+    assert d().TOPE_DEL_TICKET == capas.TOPE_DEL_TICKET == TOPES_DE_CARGA["tickets/T-2/CLAUDE.md"]
+    previo = capas.TOPE_DEL_TICKET
+    capas.TOPE_DEL_TICKET = 2048
+    try:
+        especificacion = importlib.util.spec_from_file_location("doctor_con_otro_tope", AQUI / "doctor.py")
+        copia = importlib.util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(copia)
+    finally:
+        capas.TOPE_DEL_TICKET = previo
+    with Escenario() as e:
+        raiz = e.instancia()
+        ctx = Falso(e.base, cwd=raiz)
+        poner(raiz, "tickets/T-2/CLAUDE.md", "x" * 2048)
+        assert {r.id: r for r in copia.diagnosticar(ctx)}["carga-entera"].estado == "OK"
+        poner(raiz, "tickets/T-2/CLAUDE.md", "x" * 2049)
+        r = {r.id: r for r in copia.diagnosticar(ctx)}["carga-entera"]
+        assert r.estado == "AVISO" and r.detalle == pasado_de("tickets/T-2/CLAUDE.md", 2048, 2049), r
+        assert por_id(ctx)["carga-entera"].estado == "OK", "el doctor de siempre sigue con 32 KiB"
+
+
 def test_instancia_hooks_no_aplica_si_la_raiz_no_esta_en_un_repo_git():
     for git_real in (False, True):
         with Escenario() as e:

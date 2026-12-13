@@ -289,6 +289,20 @@ def test_las_secciones_de_odd_del_ticket_dicen_cuando_se_usan_y_como():
     assert "tal cual" in bitacora and "Log" in bitacora, bitacora
 
 
+def test_la_bitacora_de_cada_tarea_cerrada_pasa_a_su_archivo_y_cerrar_la_lee():
+    ticket = textos()["tickets/_plantilla/CLAUDE.md"]
+    bitacora = " ".join(ticket.split("## Bitácora")[1].split("\n## ")[0].split())
+    assert "`bitacora/<ID>.md`" in bitacora and "`- <ID>: bitacora/<ID>.md`" in bitacora and "pedido" in bitacora, bitacora
+    assert "](" not in bitacora, "sin enlaces en el molde: uno a un archivo que no existe sale roto en el inicio"
+    raiz = textos()["CLAUDE.md"]
+    ciclo = " ".join(raiz.split("## Ciclo de un ticket")[1].split("\n## ")[0].split())
+    paso = ciclo.split("6. **Revisar antes del commit**")[1].split(" 7. ")[0]
+    assert "Al cerrar una tarea" in paso and "`bitacora/<ID>.md`" in paso, paso
+    cerrar = (AQUI.parent / "skills" / "cerrar" / "SKILL.md").read_text(encoding="utf-8")
+    lectura = next(linea for linea in cerrar.split("\n") if linea.startswith("- Lee su `CLAUDE.md`"))
+    assert "Bitácora" in lectura and "`bitacora/*.md`" in lectura, lectura
+
+
 def test_los_seguimientos_del_ticket_siguen_a_las_tareas_y_quedan_en_un_ticket_chico():
     texto = textos()["tickets/_plantilla/CLAUDE.md"]
     seccion = " ".join(texto.split("## Seguimientos")[1].split("\n## ")[0].split())

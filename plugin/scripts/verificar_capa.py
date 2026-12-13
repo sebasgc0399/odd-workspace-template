@@ -58,6 +58,8 @@ MARCA_CAMBIADA = "la marca de ticket activo de la instancia ahora es %s, tal vez
 MARCA_QUITADA = "la instancia ya no tiene una marca de ticket activo válida, tal vez porque otra sesión la quitó"
 SIN_TICKET_DE_LA_SESION = ("odd-ws: esta sesión no tiene ticket activo, aunque %s (para trabajar en él desde esta sesión, corre "
                            "`ticket.py --activar <id>`).")
+TICKET_PESADO = ("odd-ws: %s/CLAUDE.md, el ticket activo, pesa %d bytes y su tope es %d (%d KiB): pasa la bitácora de cada tarea cerrada "
+                 "a `bitacora/<ID>.md`, en la carpeta del ticket, y deja en `## Bitácora` una línea por tarea que apunte a su archivo.")
 ORIGENES_QUE_GUARDAN = ("startup", "resume", "fork")
 RESUMEN_DEL_TICKET = ("%s La sesión corre en la raíz, así que %s no carga su CLAUDE.md solo; este es su resumen, de %s:\n\n%s")
 NOMBRE_DEL_HOST = {"claude-code": "Claude Code", "codex": "Codex", "pi": "Pi"}
@@ -1281,6 +1283,19 @@ def _ticket_activo(evento, config, tope, de_la_instancia, propio):
     return Contexto(SIN_LUGAR_PARA_EL_TICKET % (encabezado, destino))
 
 
+def _ticket_pesado(evento, config, de_la_instancia, propio):
+    relativa = de_la_instancia if propio is None else propio
+    if evento.id_agente or not relativa:
+        return None
+    ruta = sesiones.documento_del_ticket(config["raiz"], relativa)
+    try:
+        tamano = os.path.getsize(ruta) if ruta else 0
+    except OSError:
+        return None
+    tope = convencion.TOPE_DEL_TICKET
+    return TICKET_PESADO % (relativa, tamano, tope, tope // 1024) if tamano > tope else None
+
+
 def _entregas_pendientes(evento, config):
     if evento.origen not in ORIGENES_DEL_AVISO:
         return None
@@ -1315,7 +1330,8 @@ def _session_start(evento, config):
     plantillas = _plantillas_cambiadas(evento, config) if aviso else None
     anotadas = (fallas.aviso_sin_marcar if evento.id_agente else fallas.aviso_de_inicio)(config["raiz"], evento.sesion)
     pendientes = _entregas_pendientes(evento, config)
-    avisos = [texto for texto in (aviso, plantillas, anotadas, pendientes) if texto]
+    pesado = _ticket_pesado(evento, config, de_la_instancia, propio)
+    avisos = [texto for texto in (aviso, plantillas, anotadas, pendientes, pesado) if texto]
     libre = TOPE_DEL_INICIO - (_medida(SEPARADOR.join(avisos) + SEPARADOR) if avisos else 0)
     ticket = _ticket_activo(evento, config, libre, de_la_instancia, propio)
     partes = avisos + ([ticket.texto] if ticket else [])

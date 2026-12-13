@@ -145,7 +145,7 @@ AYUDA_DESVIACIONES = (f"Corrige esas filas en {desviaciones.ARCHIVO} (es tu arch
                       f"{config_loader.NOMBRE}, o la <ruta> de un archivo de la instancia; fecha, AAAA-MM-DD, y cada id va una sola "
                       "vez. Mientras tanto, /odd-ws:revisar les pasa a los revisores solo las filas sanas.")
 CARGA_ENTERA = "carga-entera"
-TOPE_DEL_INDICE, TOPE_DEL_TICKET, TOPE_DE_UNA_SKILL = 16 * 1024, 32 * 1024, 17 * 1024
+TOPE_DEL_INDICE, TOPE_DEL_TICKET, TOPE_DE_UNA_SKILL = 16 * 1024, convencion.TOPE_DEL_TICKET, 17 * 1024
 LOS_TOPES = (f"{TOPE_DEL_INDICE // 1024} KiB el CLAUDE.md raíz, {TOPE_DEL_TICKET // 1024} KiB el de cada ticket activo y "
              f"{TOPE_DE_UNA_SKILL // 1024} KiB cada SKILL.md de .claude/skills")
 SIN_CARGA_ENTERA = "ningún archivo que se carga entero: ni el CLAUDE.md raíz, ni el de un ticket activo, ni un SKILL.md de .claude/skills"

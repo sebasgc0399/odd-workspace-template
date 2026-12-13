@@ -70,7 +70,9 @@ ticket; el worktree del ticket lo crea `/odd-ws:abrir`.
    Más que un ajuste mínimo en un archivo que no es de ninguna capa ⇒ el agente `writer-sin-capa`.
 6. **Revisar antes del commit** con `/odd-ws:revisar`: el agente `revisor-<capa>` de cada capa tocada y
    `revisor-diseno` (el diseño entre capas, siempre) leen el diff. Lo que se aplica a un ambiente
-   compartido o se muestra a un líder queda ese mismo día en la rama del ticket.
+   compartido o se muestra a un líder queda ese mismo día en la rama del ticket. Al cerrar una tarea de
+   un ticket grande, sus entradas de `## Bitácora` pasan a `bitacora/<ID>.md`, en la carpeta del ticket,
+   y en la Bitácora queda una línea que lo apunta: el `CLAUDE.md` del ticket no crece con cada tarea.
 7. **Cerrar** con `/odd-ws:cerrar`. Triaje de aprendizajes: lo verificado y general sube a la capa durable
    (los docs del proyecto o este archivo); lo de un solo ticket se queda en su carpeta. Los
    candidatos a graduar se anotan en el ticket apenas aparecen, no al final. Dentro de un ticket, una
