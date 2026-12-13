@@ -25,7 +25,7 @@ Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. `/odd-ws:doctor
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.45.0
+gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.46.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
@@ -152,6 +152,12 @@ En la `0.45.0`:
 
 - **El `.githooks/pre-commit`**: cópialo encima desde `plugin/plantillas/pre-commit`. El nuevo saca del PATH las carpetas de WindowsApps antes de probar `python3`, `python` y `py`, salvo la que tiene el alias de un Python de la Microsoft Store, así que no arranca Python por el alias del Instalador de aplicaciones ni por el del Python install manager. Si lo editaste, copia el bloque que arma `limpio` y las dos líneas que vuelven a poner el `PATH` después de elegir el intérprete.
 - **Claude Code en Windows corre sus hooks con Git Bash.** Cada hook de `hooks.json` es ahora `sh ".../odd-python" <script>.py`: sin Git Bash no arranca ninguno y se frenan las herramientas. Si usas Claude Code sin Git para Windows, instálalo y abre una sesión nueva (ver [Lo que cada CLI no permite](hooks.md#lo-que-cada-cli-no-permite)).
+
+En la `0.46.0`:
+
+- **El `CLAUDE.md` de la raíz y la plantilla de los tickets**, desde `plugin/plantillas/CLAUDE.md` y `plugin/plantillas/ticket.md`: el ciclo de un ticket pide que el brief de cada writer cite tu sí al diseño que implementa y copie el `## Verificación` del ticket, y que la bitácora de cada tarea cerrada de un ticket grande pase a `bitacora/<ID>.md`; la plantilla del ticket suma `## Verificación` después de «Contexto técnico». El doctor detecta las copias viejas: las reemplaza si no las tocaste, o te ofrece fusionarlas.
+- **Los tickets que ya existen no traen `## Verificación`.** Agrégalo a mano después de «Contexto técnico», con los comandos que verifican el ticket, si quieres que los briefs lo copien; si no, el orquestador te los pide una vez y los anota ahí.
+- **Los writers** (`writer.md` v6, `writer-generico.md` v5) no arrancan sin la línea `Diseño aprobado` en su brief: regenéralos como dice la sección siguiente.
 
 ## Después de actualizar: regenerar los writers
 
