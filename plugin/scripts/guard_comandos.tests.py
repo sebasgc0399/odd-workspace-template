@@ -1447,6 +1447,105 @@ def test_lo_que_no_bloquea_pasa_en_silencio():
             assert correr(evento(comando), entorno=entorno_de(inst)) == (0, "", b""), comando
 
 
+MOMENTO_DE_LA_MEDICION = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")
+
+
+def medicion(inst):
+    return Path(inst) / ".claude" / "medicion"
+
+
+def bloqueos_anotados(inst):
+    ruta = medicion(inst) / "bloqueos.jsonl"
+    return [json.loads(linea) for linea in ruta.read_bytes().splitlines()] if ruta.exists() else None
+
+
+def test_cada_bloqueo_queda_anotado_con_su_clave_estable_el_host_y_el_comando_tapado():
+    token = "ghp_" + "a1B2" * 9
+    largo = "git reset --hard HEAD~1 && echo " + "x" * 400
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        entorno = entorno_de(inst)
+        empuje = "git push --force https://x:%s@github.com/o/r main" % token
+        casos = [(empuje, "Bash", inst, "claude-code", "push-forzado"),
+                 (empuje, "Bash", inst, "codex", "push-forzado"),
+                 ("git reset --hard HEAD~1", "Bash", inst, "pi", "reset-hard"),
+                 ("git clean -fd", "Bash", inst, "claude-code", "clean-f"),
+                 (_r("rm -rf C:/fuera/x"), "Bash", inst, "claude-code", "rm-rf"),
+                 (_r("Remove-Item -Recurse -Force C:/fuera/x"), "PowerShell", inst, "claude-code", "remove-item-recurse-force"),
+                 (_r("rm -r C:/fuera/x"), "Bash", inst, "claude-code", "borrado-recursivo"),
+                 ("codex --codex-run-as-apply-patch x", "Bash", inst, "claude-code", "parche-de-codex"),
+                 ("bash -c 'git push -f origin main'", "Bash", inst, "claude-code", "push-forzado"),
+                 ("echo x > db/a.sql", "Bash", repo, "claude-code", "escritura-de-capa"),
+                 (largo, "Bash", inst, "claude-code", "reset-hard")]
+        for comando, herramienta, cwd, host, _ in casos:
+            payload = evento_pi(comando, cwd) if host == "pi" else evento(comando, cwd=str(cwd), herramienta=herramienta, session_id="s1")
+            codigo, texto, error = correr(payload, entorno=entorno, host=host)
+            if host == "claude-code":
+                assert (codigo, texto) == (2, "") and error.decode("utf-8").startswith("guard-comandos bloqueó el comando: "), (comando, error)
+            elif host == "codex":
+                assert negado_en_codex((codigo, texto, error)).startswith("guard-comandos bloqueó el comando: "), (comando, texto)
+            else:
+                assert (codigo, error) == (0, b"") and json.loads(texto)["accion"] == "bloquear", (comando, texto)
+        lineas = bloqueos_anotados(inst)
+        assert [(linea["clave"], linea["host"]) for linea in lineas] == [(clave, host) for *_, host, clave in casos], lineas
+        for linea, (comando, *_) in zip(lineas, casos):
+            assert set(linea) == {"momento", "clave", "host", "comando", "sesion"}, linea
+            assert MOMENTO_DE_LA_MEDICION.fullmatch(linea["momento"]) and linea["sesion"] == "s1", linea
+        tapado = "git push --force https://x:<GITHUB_TOKEN>@github.com/o/r main"
+        assert [linea["comando"] for linea in lineas[:2]] == [tapado, tapado], lineas[:2]
+        assert [linea["comando"] for linea in lineas[2:-1]] == [comando for comando, *_ in casos[2:-1]], lineas
+        assert lineas[-1]["comando"] == largo[:300] + "…", "el comando se corta como su cita: %r" % lineas[-1]["comando"]
+        assert token.encode("ascii") not in (medicion(inst) / "bloqueos.jsonl").read_bytes(), "el secreto no llega al disco"
+        assert (medicion(inst) / ".gitignore").read_bytes() == b"*\n", "la medición queda fuera de git, como los disparos"
+
+
+def test_cada_bloqueo_de_los_casos_del_origen_sale_con_la_clave_de_su_regla():
+    with mundo() as m:
+        tabla, prot = valores(m.equipo), m.protegidos()
+        claves = {}
+        for nombre, comando, cwd, _ in CASOS:
+            resultado, motivo = G.analizar(_r(comando, tabla), _cwd(cwd, tabla), ENTORNO, prot)
+            if resultado == "block":
+                claves[nombre] = G._clave_del_motivo(motivo)
+    assert len(claves) >= 90 and G.CLAVE_SIN_REGLA not in claves.values(), sorted(n for n, c in claves.items() if c == G.CLAVE_SIN_REGLA)
+    assert {"push-forzado", "reset-hard", "clean-f", "rm-rf", "borrado-recursivo"} <= set(claves.values()) <= {
+        clave for _, clave in G.CLAVES_DE_BLOQUEO}, set(claves.values())
+
+
+def test_lo_que_pasa_o_pregunta_no_anota_ningun_bloqueo():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        for comando in ("git status", "rm -rf %s/tmp" % SCR, "git push origin main", "ls -la"):
+            assert correr(evento(comando, cwd=str(inst), session_id="s1"), entorno=entorno) == (0, "", b""), comando
+        commit = "git -C %s commit -m x" % fw(db)
+        razon = _razon(correr(evento(commit, cwd=str(inst), session_id="s1"), entorno=entorno))
+        assert razon.startswith("guard-comandos pregunta antes de correr el comando: git commit en el repo «db»"), razon
+        assert not medicion(inst).exists(), list(medicion(inst).iterdir())
+
+
+def test_sin_poder_escribir_la_medicion_el_bloqueo_sale_igual_y_la_falla_queda_anotada_sin_el_comando():
+    with carpeta() as base:
+        salidas = {}
+        for nombre in ("sana", "rota"):
+            (base / nombre).mkdir()
+            inst = instancia(base / nombre)
+            if nombre == "rota":
+                (inst / ".claude").mkdir()
+                (inst / ".claude" / "medicion").write_bytes(b"no es una carpeta")
+            salidas[nombre] = [correr(evento(comando, session_id="s1"), entorno=entorno_de(inst))
+                               for comando in ("git push --force origin rama-secreta", "git status")]
+        assert salidas["rota"] == salidas["sana"], salidas
+        assert [salida[0] for salida in salidas["rota"]] == [2, 0], salidas["rota"]
+        rota = base / "rota" / "inst"
+        assert (medicion(rota)).read_bytes() == b"no es una carpeta"
+        crudo = (rota / ".claude" / "estado" / "fallas-de-hooks.jsonl").read_bytes()
+        assert b"rama-secreta" not in crudo and b"push" not in crudo, crudo
+        anotadas = [(a["hook"], a["evento"], a["sesion"]) for a in map(json.loads, crudo.splitlines())]
+        assert anotadas == [("guard_comandos", "PreToolUse", "s1")], anotadas
+        assert not (base / "sana" / "inst" / ".claude" / "estado").exists(), "con la medición sana no anota ninguna falla"
+
+
 def test_una_entrada_rota_o_ajena_calla():
     with carpeta() as base:
         inst = instancia(base)

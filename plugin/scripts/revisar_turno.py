@@ -2,6 +2,7 @@ import sys
 
 sys.dont_write_bytecode = True
 
+import collections
 import json
 import os
 import re
@@ -15,6 +16,7 @@ from odd_ws import entregas
 from odd_ws import fallas
 from odd_ws import hosts
 from odd_ws import sesiones
+from odd_ws.archivos import reemplazar
 from odd_ws.capacidades import FIN_TURNO
 from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, cargar_por_ruta, clave_foto, correr_hook, host_de, id_valido,
                           plazo_de, raiz_de_instancia)
@@ -37,6 +39,16 @@ SIN_FOTO = ("revisar-turno: este turno no tiene la foto de su inicio (el hook de
             "archivos de capa quedaron sin revisar; el detalle sale en /odd-ws:doctor, en el ítem hooks-fallas. Díselo al usuario en "
             "una línea y termina el turno.")
 CORTADA = "la foto del inicio del turno no terminó: el hook se cortó antes de completarla"
+GRADUAR = ".graduar"
+INICIO_DEL_TURNO = "inicio.json"
+CORRECCION = "fix("
+REPETIDO = 2
+PROPUESTA_DE_CORRECCION = ("revisar-turno: en este turno entró una corrección que se puede graduar a regla con /odd-ws:graduar, para "
+                           "que el error no se repita: %s.")
+PROPUESTA_DE_BLOQUEO = ("revisar-turno: en este turno guard-comandos bloqueó lo mismo más de una vez: %s. Se puede graduar con "
+                        "/odd-ws:cerrar memorias, no con /odd-ws:graduar, que manda un bloqueo sin diff a «Sin incidente».")
+CIERRE_DE_LA_PROPUESTA = ("Propónselo al usuario en una línea al final de tu respuesta y no corras ninguna skill: solo las invoca el "
+                          "usuario.")
 
 _CIERRE = []
 
@@ -256,6 +268,11 @@ def _inicio(evento, raiz, limite):
     if config is None:
         return
     sesiones.tocar(config["raiz"], evento.sesion)
+    _foto_del_inicio(config, evento, limite)
+    _anotar_el_inicio(config, evento.sesion, limite)
+
+
+def _foto_del_inicio(config, evento, limite):
     if os.path.isdir(carpeta_del_turno(config["raiz"], evento.sesion)):
         return
     ticket = sesiones.ticket_guardado(config["raiz"], evento.sesion)
@@ -274,6 +291,132 @@ def _inicio(evento, raiz, limite):
         _marcar_anotada(marca)
         raise
     shutil.rmtree(marca, ignore_errors=True)
+
+
+def _registro_del_inicio(raiz, sesion):
+    return os.path.join(raiz, TURNOS, sesion + GRADUAR)
+
+
+def _bloqueos(raiz):
+    return os.path.join(raiz, *convencion.BLOQUEOS.split("/"))
+
+
+def _cabeza(carpeta, limite):
+    if not os.path.isdir(carpeta):
+        return None
+    r = _cierre()._git(carpeta, "rev-parse", "--verify", "--quiet", "HEAD^{commit}", limite=limite)
+    oid = r.stdout.decode("ascii", "replace").strip()
+    return oid if r.returncode == 0 and COMMIT_RE.fullmatch(oid) else None
+
+
+def _anotar_el_inicio(config, sesion, limite):
+    if not config_loader.es_controles(config["raiz"]):
+        return
+    archivo = os.path.join(_registro_del_inicio(config["raiz"], sesion), INICIO_DEL_TURNO)
+    if os.path.isfile(archivo):
+        return
+    arboles = []
+    for clave, repo in config["repos"].items():
+        for arbol in _arboles(repo):
+            cabeza = _cabeza(arbol, limite)
+            if cabeza:
+                arboles.append({"repo": clave, "ruta": arbol, "cabeza": cabeza})
+    try:
+        tamano = os.path.getsize(_bloqueos(config["raiz"]))
+    except OSError:
+        tamano = 0
+    datos = {"momento": time.time(), "arboles": arboles, "bloqueos": tamano}
+    os.makedirs(os.path.dirname(archivo), exist_ok=True)
+    reemplazar(archivo, json.dumps(datos, ensure_ascii=True).encode("ascii"))
+
+
+def _tomar_el_inicio(raiz, sesion):
+    carpeta = _registro_del_inicio(raiz, sesion)
+    if not os.path.isdir(carpeta):
+        return None
+    try:
+        with open(os.path.join(carpeta, INICIO_DEL_TURNO), "rb") as f:
+            datos = json.loads(f.read())
+    except (OSError, ValueError):
+        datos = None
+    shutil.rmtree(carpeta, ignore_errors=True)
+    return datos if isinstance(datos, dict) else None
+
+
+def _toca_codigo(carpeta, commit, limite):
+    r = _cierre()._git(carpeta, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--root", commit, limite=limite)
+    rutas = [os.fsdecode(ruta) for ruta in r.stdout.split(b"\0") if ruta] if r.returncode == 0 else []
+    return any(os.path.splitext(ruta)[1].lower() not in config_loader.EXTENSIONES_DE_DOCS for ruta in rutas)
+
+
+def _correcciones(inicio, limite):
+    momento = inicio.get("momento")
+    if not isinstance(momento, (int, float)) or isinstance(momento, bool):
+        return []
+    vistos, salida = set(), []
+    for arbol in inicio.get("arboles") or []:
+        if not isinstance(arbol, dict) or not isinstance(arbol.get("ruta"), str):
+            continue
+        ruta, viejo = arbol["ruta"], arbol.get("cabeza")
+        nuevo = _cabeza(ruta, limite)
+        if not _avanzo(ruta, viejo, nuevo, limite):
+            continue
+        r = _cierre()._git(ruta, "log", "--no-merges", "--reverse", "--format=%H%x00%ct%x00%s", "%s..%s" % (viejo, nuevo),
+                           limite=limite)
+        for registro in r.stdout.decode("utf-8", "replace").splitlines() if r.returncode == 0 else []:
+            partes = registro.split("\0")
+            if len(partes) != 3 or partes[0] in vistos:
+                continue
+            commit, cuando, asunto = partes
+            vistos.add(commit)
+            if asunto.startswith(CORRECCION) and cuando.isdigit() and int(cuando) >= int(momento) and _toca_codigo(ruta, commit, limite):
+                salida.append("%s en %s: «%s»" % (commit[:7], arbol.get("repo"), asunto))
+    return salida
+
+
+def _bloqueos_repetidos(raiz, sesion, desde):
+    desde = desde if isinstance(desde, int) and not isinstance(desde, bool) and desde > 0 else 0
+    try:
+        with open(_bloqueos(raiz), "rb") as f:
+            if os.fstat(f.fileno()).st_size >= desde:
+                f.seek(desde)
+            crudo = f.read()
+    except FileNotFoundError:
+        return []
+    cuenta = collections.Counter()
+    for texto in crudo.splitlines():
+        try:
+            linea = json.loads(texto)
+        except ValueError:
+            continue
+        if isinstance(linea, dict) and linea.get("sesion") == sesion and isinstance(linea.get("clave"), str) and linea["clave"]:
+            cuenta[linea["clave"]] += 1
+    return sorted((clave, n) for clave, n in cuenta.items() if n >= REPETIDO)
+
+
+def _propuestas(config, sesion, inicio, limite):
+    lineas = []
+    correcciones = _correcciones(inicio, limite)
+    if correcciones:
+        lineas.append(PROPUESTA_DE_CORRECCION % "; ".join(correcciones))
+    repetidos = _bloqueos_repetidos(config["raiz"], sesion, inicio.get("bloqueos"))
+    if repetidos:
+        lineas.append(PROPUESTA_DE_BLOQUEO % ", ".join("%s %d veces" % par for par in repetidos))
+    return lineas + [CIERRE_DE_LA_PROPUESTA] if lineas else []
+
+
+def _con_la_propuesta(decision, config, evento, inicio, limite):
+    if inicio is None or evento.continuado or not config_loader.es_controles(config["raiz"]):
+        return decision
+    try:
+        lineas = _propuestas(config, evento.sesion, inicio, limite)
+    except (Exception, SystemExit) as error:
+        fallas.anotar("revisar_turno", _payload(evento, FinTurno.__name__), error, config["raiz"])
+        return decision
+    if not lineas:
+        return decision
+    texto = "\n".join(lineas)
+    return Seguir(decision.motivo + "\n" + texto) if isinstance(decision, Seguir) else Seguir(texto)
 
 
 def _chequear(archivos, config, limite):
@@ -376,6 +519,11 @@ def _fin(evento, raiz, limite, host):
     config = _config(evento, raiz)
     if config is None:
         return Permitir()
+    inicio = _tomar_el_inicio(config["raiz"], evento.sesion)
+    return _con_la_propuesta(_revision_del_fin(config, evento, limite, host), config, evento, inicio, limite)
+
+
+def _revision_del_fin(config, evento, limite, host):
     carpeta = carpeta_del_turno(config["raiz"], evento.sesion)
     if not os.path.isdir(carpeta):
         return _sin_foto(evento, config["raiz"])

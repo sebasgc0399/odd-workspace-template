@@ -13,7 +13,7 @@ from odd_ws import capas as convencion
 from odd_ws import fallas
 from odd_ws import hosts, rutas
 from odd_ws.capacidades import PRE
-from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, carpeta_scratch, correr_hook, host_de, plazo_de,
+from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, carpeta_scratch, correr_hook, host_de, id_valido, plazo_de,
                           raiz_de_instancia)
 from odd_ws.eventos import POSIX, POWERSHELL, Bloquear, Herramienta, Permitir, Preguntar
 
@@ -88,6 +88,18 @@ PUSH_FORZADAS = ("force", "force-with-lease", "force-if-includes", "mirror")
 PUSH_FORZADO = ("git push forzado (no lo corras tú: un lease sin `ref:sha` lo satisface cualquier `fetch`; para forzar con "
                 "seguridad, el usuario mira `git log <remoto>/<rama>` y corre "
                 "`git push --force-with-lease=<rama>:<sha que esperas> <remoto> <rama>`)")
+RESET_HARD = "git reset --hard descarta sin vuelta atrás el trabajo sin commitear"
+CLEAN_FORZADO = "git clean -f borra sin vuelta atrás los archivos sin trackear"
+PARCHE_POR_LA_SHELL = ("codex --codex-run-as-apply-patch, que escribe archivos por la shell y se saltea los chequeos de capa "
+                       "(usa la herramienta de edición)")
+RM_RF = "rm -rf fuera del scratch"
+REMOVE_ITEM_FORZADO = "Remove-Item -Recurse -Force fuera del scratch"
+BORRADO_RECURSIVO = "borrado recursivo (rm -r, Remove-Item -Recurse, rd /s) fuera del scratch"
+CLAVES_DE_BLOQUEO = ((PUSH_FORZADO, "push-forzado"), (RESET_HARD, "reset-hard"), (CLEAN_FORZADO, "clean-f"),
+                     (PARCHE_POR_LA_SHELL, "parche-de-codex"), (RM_RF, "rm-rf"), (REMOVE_ITEM_FORZADO, "remove-item-recurse-force"),
+                     (BORRADO_RECURSIVO, "borrado-recursivo"))
+CLAVE_SIN_REGLA = "otro"
+CLAVE_DE_CAPA = "escritura-de-capa"
 
 GIT_LECTURA = ("status", "log", "diff", "show", "grep", "ls-tree", "ls-files", "ls-remote", "rev-parse", "rev-list",
                "cat-file", "blame", "annotate", "describe", "shortlog", "merge-base", "name-rev", "for-each-ref", "show-ref",
@@ -1044,9 +1056,9 @@ def _reglas_de_git(texto):
     if motivo:
         return motivo
     if GIT.search(scan) and RESET.search(scan) and HARD.search(scan):
-        return "git reset --hard descarta sin vuelta atrás el trabajo sin commitear"
+        return RESET_HARD
     if GIT.search(scan) and CLEAN.search(scan) and CLEAN_F.search(scan):
-        return "git clean -f borra sin vuelta atrás los archivos sin trackear"
+        return CLEAN_FORZADO
     return None
 
 
@@ -1095,8 +1107,7 @@ def _capa_1(base, entorno, powershell=False, profundidad=0):
         return motivo
     scan = SIMPLES.sub(" ", DOBLES.sub(" ", base))
     if PARCHE_DE_CODEX.search(scan):
-        return ("codex --codex-run-as-apply-patch, que escribe archivos por la shell y se saltea los chequeos de capa "
-                "(usa la herramienta de edición)")
+        return PARCHE_POR_LA_SHELL
     carpeta = carpeta_scratch(entorno)
     scratch = config_loader.canonica(carpeta) if carpeta else None
     casa = entorno.get("HOME") or entorno.get("USERPROFILE")
@@ -1118,9 +1129,9 @@ def _capa_1(base, entorno, powershell=False, profundidad=0):
             return False
 
     if RM.search(scan) and BANDERA_R.search(scan) and BANDERA_F.search(scan) and not solo_scratch(("rm",)):
-        return "rm -rf fuera del scratch" + pista
+        return RM_RF + pista
     if REMOVE_ITEM.search(scan) and RECURSE.search(scan) and FORCE_PS.search(scan) and not solo_scratch(("remove-item", "ri", "del")):
-        return "Remove-Item -Recurse -Force fuera del scratch" + pista
+        return REMOVE_ITEM_FORZADO + pista
     if BORRA_PALABRA.search(base) and BORRA_BANDERA.search(base):
         try:
             borra = _borrado_recursivo(segmentos())
@@ -1129,7 +1140,7 @@ def _capa_1(base, entorno, powershell=False, profundidad=0):
         except Exception:
             borra = True
         if borra and not solo_scratch(BORRAN):
-            return "borrado recursivo (rm -r, Remove-Item -Recurse, rd /s) fuera del scratch" + pista
+            return BORRADO_RECURSIVO + pista
     if profundidad < MAX_PROFUNDIDAD_SHELL and NOMBRA_SHELL.search(codigo):
         for interno, dialecto in _codigo_de_shells(codigo):
             motivo = _capa_1(interno, entorno, dialecto, profundidad + 1)
@@ -1639,10 +1650,37 @@ def analizar(comando, cwd=None, entorno=None, protegidos=None, herramienta=None)
     return None, None
 
 
+def _recortado(comando):
+    return comando if len(comando) <= MAX_CITA else comando[:MAX_CITA] + "…"
+
+
 def _cita(comando):
     if not isinstance(comando, str):
         return ""
-    return "\nComando: «%s»" % (comando if len(comando) <= MAX_CITA else comando[:MAX_CITA] + "…")
+    return "\nComando: «%s»" % _recortado(comando)
+
+
+def _clave_del_motivo(motivo):
+    return next((clave for inicio, clave in CLAVES_DE_BLOQUEO if motivo.startswith(inicio)), CLAVE_SIN_REGLA)
+
+
+def _anotar_el_bloqueo(clave, evento, raiz, host, crudo):
+    try:
+        from odd_ws import disparos, secretos
+        tapado, _, error = secretos.intentar_tapar(evento.comando)
+        linea = {"momento": time.strftime("%Y-%m-%dT%H:%M:%S"), "clave": clave, "host": host,
+                 "comando": None if error is not None else _recortado(tapado)}
+        if id_valido(evento.sesion):
+            linea["sesion"] = evento.sesion
+        disparos._carpeta(raiz)
+        fallas._anexar(os.path.join(raiz, *convencion.BLOQUEOS.split("/")), linea)
+    except (Exception, SystemExit) as falla:
+        fallas.anotar("guard_comandos", crudo, falla, raiz)
+
+
+def _bloquear(mensaje, clave, evento, raiz, host, crudo):
+    _anotar_el_bloqueo(clave, evento, raiz, host, crudo)
+    return Bloquear(mensaje)
 
 
 def _mensaje(motivo, comando):
@@ -2846,10 +2884,10 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
             return Permitir()
         resultado, motivo = analizar(comando, cwd, entorno, protegidos, evento.dialecto)
         if resultado == "block":
-            return Bloquear(_mensaje(motivo, comando))
+            return _bloquear(_mensaje(motivo, comando), _clave_del_motivo(motivo), evento, raiz, host, crudo)
         capa = _escritura_de_capa(evento, comando, cwd, protegidos, entorno, host)
         if capa:
-            return Bloquear(_mensaje_de_capa(*capa, comando))
+            return _bloquear(_mensaje_de_capa(*capa, comando), CLAVE_DE_CAPA, evento, raiz, host, crudo)
         try:
             nota, vencido = _entrega(comando, cwd, entorno, raiz, evento.dialecto, evento.sesion)
         except Exception as error:

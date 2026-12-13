@@ -16,7 +16,8 @@ reemplaza ni trae los suyos.
   cargaron, la primera edición se bloquea y los recibe; después de cada edición corren las reglas de la capa
   (`.claude/reglas/verificar_<capa>.py`).
 - **El fin del turno** (`revisar_turno`): las reglas corren sobre los archivos de capa que cambiaron en el
-  turno, aunque se hayan escrito por la terminal o con un script.
+  turno, aunque se hayan escrito por la terminal o con un script. Si entró un commit `fix(` o se repitió un
+  bloqueo de `guard_comandos`, una línea propone graduarlo: díselo al usuario y no corras la skill.
 - **El commit de la instancia** (`.githooks/pre-commit`): corre las pruebas de las reglas de cada capa.
 - **La instalación** (`/odd-ws:doctor`): los hooks, la config, los CLI declarados y las extensiones de tus
   repos que ninguna capa cubre.
@@ -39,10 +40,10 @@ Una regla de capa se gana con origen y evidencia: entra como fila a `.claude/reg
 evidencia en `.claude/reglas/evidencia.md`, y se cumple en su chequeo (`verificar_<capa>.py`) o en los
 no-negociables de `capa-<capa>`. Aquí no hay tickets que cerrar, así que nacen por tres caminos:
 
-- **`/odd-ws:graduar`** convierte en regla una corrección de la sesión: el incidente sale del diff de la
-  corrección, leído de git.
+- **`/odd-ws:graduar`** convierte en regla una corrección de la sesión, como un commit `fix(`: el incidente
+  sale del diff de la corrección, leído de git.
 - **`/odd-ws:cerrar memorias`** lee las memorias del proyecto (las de la instancia y las de cada repo) y
-  propone cuáles graduar a la matriz.
+  propone cuáles graduar a la matriz; ahí va también un bloqueo repetido, que no deja diff.
 - **`/odd-ws:paquetes`** trae las reglas de una capa desde otro repo git, fijadas a una etiqueta.
 
 ## Lo que no aplica
