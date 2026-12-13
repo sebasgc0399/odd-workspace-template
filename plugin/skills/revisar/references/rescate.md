@@ -1,6 +1,23 @@
 # El rescate: qué escribe y qué se mide
 
-Detalle de la sección 6 del `SKILL.md` de `/odd-ws:revisar`. `<S>` es la carpeta `scripts` del plugin, como en el `SKILL.md`.
+Detalle de la tabla de corridas de la sección 4 y de la sección 6 del `SKILL.md` de `/odd-ws:revisar`. `<S>` es la carpeta `scripts` del plugin, como en el `SKILL.md`.
+
+## La tabla de corridas
+
+La tabla va en `corridas/tabla.json` de la ronda y no solo en la conversación, porque una compactación se la lleva: en un ticket grande, el agente la guardó en la memoria «por si se compacta» y después parseó su propio transcript para recuperar lo que necesitaba. La escribes tú al lanzar las corridas, antes de esperarlas, con todas las del costo anunciado:
+
+```json
+{"corridas": [
+ {"nombre": "revisor-diseno-r1", "agentId": "<agentId>"},
+ {"nombre": "revisor-capa-a-r1", "agentId": "<agentId>"}
+]}
+```
+
+- `nombre` es el de la corrida, `<revisor>-r<i>`: el de `--corrida` y el de los archivos que deja el rescate.
+- La clave del id es la del host: `agentId` en Claude Code, `task_id` en Pi y, en Codex, `task_name`, el que le diste a `spawn_agent`, más `thread_id` (`references/hosts.md`): `{"nombre": "revisor-diseno-r1", "task_name": "t1_a_revisor_diseno_r1_ronda1", "thread_id": null}`. Un id que todavía no tienes va en `null`: el de un lanzamiento que el host rechazó por su límite de concurrencia, hasta que lo relanzas, y en Codex el `thread_id`, hasta que lo encuentras.
+- Reescríbela cuando cambie un id: al relanzar una corrida, rechazada o cortada, con el mismo nombre, y al encontrar un `thread_id`. No lleva nada más: ni la carpeta de la sesión, que se encuentra con el id, ni el prompt.
+- La lee cada paso que necesita las corridas: la espera (cuáles faltan), el rescate y su costo (cada `--corrida <nombre>=<id>`) y la consolidación (qué corridas son de diseño y sobre cuántas va la frecuencia). Después de una compactación, las corridas salen de este archivo, nunca de la memoria ni del transcript.
+- No es material de medición: la poda de `/odd-ws:cerrar` la deja y `podar_revision.py --quedan` la lista, así que entra al commit del sello.
 
 ## Lo que escribe
 

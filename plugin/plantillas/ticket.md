@@ -36,6 +36,13 @@
 - Dependencias o bloqueos: <…>
 - Paso 0 de diseño: <hermano vigente y consumidor de cada dato nuevo, antes de escribir código>
 
+## Verificación
+
+Los comandos que prueban un cambio de este ticket (typecheck, pruebas, build o lo que use el
+proyecto), uno por línea. Cada brief de writer los copia tal cual en su `## Verification`.
+
+- `<comando>`
+
 ## Specs
 
 Solo para un ticket grande: el que no cabe en una sesión, espera algo externo o trae entregas separadas.

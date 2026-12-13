@@ -729,6 +729,42 @@ def test_el_estado_del_ticket_pasa_a_en_progreso_al_abrir_y_a_en_revision_solo_s
     assert "no entra al commit del sello" in " ".join(seccion(RECIBO_DE_REVISAR.read_text(encoding="utf-8"), "## El commit del sello").split())
 
 
+def test_la_tabla_de_corridas_queda_en_la_poda_y_quedan_la_lista_para_el_commit_del_sello():
+    assert M.se_poda(UNIDAD, "corridas/revisor-sql.prompt.txt"), "control positivo"
+    assert not M.se_poda(UNIDAD, "corridas/tabla.json"), "la tabla de corridas no es material de medición"
+    with temporal() as raiz:
+        inst, ticket = instancia(raiz)
+        rutas = ronda(ticket, UNIDAD)
+        tabla = "revision/%s/corridas/tabla.json" % UNIDAD
+        escribir(ticket, {tabla: json.dumps({"corridas": [{"nombre": "revisor-diseno-r1", "agentId": "a1"}]}) + "\n"})
+        recibo(ticket, UNIDAD)
+        codigo, salida, error = correr(raiz, ticket, "--quedan", UNIDAD)
+        assert (codigo, error) == (0, "") and "%s/%s\n" % (TICKET, tabla) in salida, (codigo, salida, error)
+        codigo, salida, error = correr(raiz, ticket, "--aplicar")
+        assert (codigo, error) == (0, ""), (codigo, salida, error)
+        assert (ticket / tabla).is_file(), en_disco(ticket)
+        assert not any((ticket / r).exists() for r in se_van(rutas)), "control positivo: la poda sí corrió"
+
+
+def test_revisar_guarda_la_tabla_de_corridas_en_la_ronda_al_lanzarlas_y_la_lee_de_ahi_tras_compactar():
+    nucleo = SKILL_REVISAR.read_text(encoding="utf-8")
+    corridas = " ".join(seccion(nucleo, "## 4.").split())
+    for pedazo in ("Al lanzarlas, guarda la tabla", "en `corridas/tabla.json` de la ronda (`references/rescate.md`)",
+                   "tras compactar, léela de ahí"):
+        assert pedazo in corridas, (pedazo, corridas)
+    assert "`--corrida` sale de la tabla" in seccion(nucleo, "## 6."), "el rescate no toma las corridas de la tabla"
+    tabla = seccion((SKILL_REVISAR.parent / "references" / "rescate.md").read_text(encoding="utf-8"), "## La tabla de corridas")
+    ejemplo = json.loads(tabla.split("```json\n", 1)[1].split("```", 1)[0])
+    assert [sorted(c) for c in ejemplo["corridas"]] == [["agentId", "nombre"]] * 2, ejemplo
+    texto = " ".join(tabla.split())
+    for pedazo in ("antes de esperarlas", "`task_id` en Pi", "`task_name`", "`thread_id`", "va en `null`",
+                   "Reescríbela cuando cambie un id", "el rescate y su costo", "la consolidación",
+                   "nunca de la memoria ni del transcript", "`podar_revision.py --quedan` la lista"):
+        assert pedazo in texto, (pedazo, texto)
+    sello = " ".join(seccion(RECIBO_DE_REVISAR.read_text(encoding="utf-8"), "## El commit del sello").split())
+    assert "`corridas/costo.json`, `corridas/tabla.json`" in sello, sello
+
+
 def test_el_item_5_de_cerrar_dice_lee_y_la_9_1_de_revisar_nombra_cuando_no_va_el_diff_de_la_unidad():
     propuesta = seccion(SKILL_CERRAR.read_text(encoding="utf-8"), "## 4.")
     item = next(linea for linea in propuesta.split("\n") if linea.startswith("5. "))

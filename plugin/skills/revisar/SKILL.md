@@ -73,9 +73,9 @@ Son las del costo anunciado: `revisor-diseno` ×1 en `rapido` y ×3 en `completo
 
 **El prompt** de cada corrida sale de la plantilla de `references/prompt.md`, con el orden de lectura de cada corrida de diseño: léela antes de lanzar. Lleva copiadas las decisiones del ticket y pide el ID de la regla, pero nunca un ID de ejemplo.
 
-Anota la tabla `nombre de corrida → agentId` (en Pi, `task_id`; en Codex, `thread_id`), con nombres `<revisor>-r<i>` (`revisor-diseno-r1`, `revisor-capa-a-r1`…). **No leas reportes parciales:** espera a que terminen todas.
+Al lanzarlas, guarda la tabla `nombre de corrida → agentId` (en Pi, `task_id`; en Codex, `thread_id`), con nombres `<revisor>-r<i>`, en `corridas/tabla.json` de la ronda (`references/rescate.md`); tras compactar, léela de ahí. **No leas reportes parciales:** espera a que terminen todas.
 
-**Un lanzamiento que el host rechaza por su límite de concurrencia no es una corrida cortada.** En Codex dice «agent thread limit reached». Ante ese rechazo, espera a que termine una corrida en marcha, ciérrala (en Codex, `close_agent` libera su lugar), relanza la rechazada y dile al usuario que la revisión va por tandas. La regla es la misma en todos los hosts, y sus límites están en `references/hosts.md`.
+**Un lanzamiento que el host rechaza por su límite de concurrencia no es una corrida cortada.** Ante ese rechazo, espera a que termine una corrida en marcha, ciérrala (en Codex, `close_agent` libera su lugar), relanza la rechazada y dile al usuario que la revisión va por tandas. La regla es la misma en todos los hosts.
 
 ## 5. El modo 0
 
@@ -89,7 +89,7 @@ Cuando terminan todas las corridas:
 python3 "<S>/rescatar.py" --sesion "<carpeta subagents de esta sesión>" --destino "<ticket>/revision/<fecha>-<modo>/corridas" --corrida <nombre>=<agentId> --corrida … --costo
 ```
 
-`--sesion` es `~/.claude/projects/<proyecto>/<sesión>/subagents` (si no la encuentras, lee `references/rescate.md`). **En Pi**, antes de rescatar, lee «Pi» en `references/hosts.md` (en Codex, «Codex»):
+`--corrida` sale de la tabla y `--sesion` es `~/.claude/projects/<proyecto>/<sesión>/subagents` (si no la encuentras, lee `references/rescate.md`). **En Pi**, antes de rescatar, lee «Pi» en `references/hosts.md` (en Codex, «Codex»):
 
 ```bash
 python3 "<S>/rescatar.py" --host pi --destino "<ticket>/revision/<fecha>-<modo>/corridas" --corrida <nombre>=<task_id> --corrida … --costo

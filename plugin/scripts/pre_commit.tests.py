@@ -392,6 +392,17 @@ def test_lo_que_lista_quedan_pasa_y_lo_demas_de_la_ronda_es_justo_lo_que_frena()
         assert frenadas_por_medicion(errores) == [RONDA + "/" + relativa for relativa in DE_MEDICION], errores
 
 
+def test_la_tabla_de_corridas_de_una_ronda_pasa_y_el_prompt_de_la_misma_corrida_frena():
+    with Repo() as r:
+        r.stagear(RONDA + "/corridas/tabla.json", '{"corridas": [{"nombre": "revisor-sql-r1", "agentId": "a1"}]}\n')
+        codigo, salida, errores = r.correr()
+        assert codigo == 0 and "commit frenado" not in errores and "suite sql corrio" in salida, (codigo, salida, errores)
+        r.stagear(RONDA + "/corridas/revisor-sql-r1.prompt.txt", "prompt\n")
+        codigo, salida, errores = r.correr()
+        assert codigo == 1 and frenadas_por_medicion(errores) == [RONDA + "/corridas/revisor-sql-r1.prompt.txt"], (
+            "control positivo", codigo, errores)
+
+
 def test_una_carpeta_sombra_o_sin_la_forma_de_una_ronda_se_commitea_entera():
     with Repo() as r:
         for carpeta in ("2026-12-01-sombra", "2026-11-18-completo-1", "notas"):

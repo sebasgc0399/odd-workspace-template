@@ -20,6 +20,8 @@ SECCIONES_DEL_TICKET = (
     "## Objetivo",
     "## Criterios de aceptación",
     "## Alcance y no-goals",
+    "## Contexto técnico",
+    "## Verificación",
     "## Specs",
     "## Tareas",
     "## Seguimientos",
@@ -330,6 +332,17 @@ def test_la_plantilla_del_ticket_trae_todas_sus_secciones_en_orden():
     assert posiciones == sorted(posiciones)
     assert re.match(r"# ", texto)
     assert "../../CLAUDE.md" in texto
+
+
+def test_el_brief_de_un_writer_copia_el_bloque_de_verificacion_del_ticket_y_lo_pide_una_vez_si_falta():
+    raiz = textos()["CLAUDE.md"]
+    ciclo = raiz[raiz.index("## Ciclo de un ticket"):]
+    ciclo = re.sub(r"\s+", " ", ciclo[:ciclo.index("\n## ", 1)])
+    assert "`## Verification` el bloque `## Verificación` del ticket copiado tal cual" in ciclo
+    assert "pídelos al usuario una vez y anótalos ahí" in ciclo
+    ticket = textos()["tickets/_plantilla/CLAUDE.md"]
+    bloque = ticket[ticket.index("## Verificación"):ticket.index("## Specs")]
+    assert "## Verification" in re.sub(r"\s+", " ", bloque)
 
 
 def test_la_plantilla_del_ticket_no_trae_tracker_ni_el_nombre_del_proyecto():
