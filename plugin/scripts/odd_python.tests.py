@@ -216,7 +216,8 @@ def test_el_lanzador_de_claude_code_usa_el_alias_de_un_python_de_la_store_y_salt
             else:
                 destino = interprete_de_posix(programas, "python3.exe", "alias", registro)
                 real = interprete_de_posix(base / "real", "python3.exe", "real", registro)
-                extra, sistema = {"OSTYPE": "msys"}, [os.path.dirname(shutil.which("readlink"))]
+                extra = {"OSTYPE": "msys"}
+                sistema = list(dict.fromkeys([os.path.dirname(shutil.which("readlink")), os.path.dirname(localizar_sh())]))
             if not enlazar(destino, alias):
                 print("  salteada: " + SIN_ENLACES)
                 return
@@ -325,7 +326,7 @@ def test_el_lanzador_de_codex_en_windows_sin_otro_python_usa_el_target_del_insta
         assert mismo(leido(salida)["ejecutable"], real), salida
 
 
-def test_el_lanzador_de_codex_en_windows_con_un_target_que_cmd_no_lee_corre_el_lanzador_del_install_manager():
+def test_el_lanzador_de_codex_en_windows_con_un_perfil_no_ascii_corre_un_python_y_con_un_target_que_no_existe_el_del_install_manager():
     if not EN_WINDOWS:
         print("  salteada: " + SOLO_WINDOWS)
         return
@@ -339,8 +340,12 @@ def test_el_lanzador_de_codex_en_windows_con_un_target_que_cmd_no_lee_corre_el_l
         codigo, salida, errores = correr_hook_de_codex(base, [alias_de(local)], local, salida="3")
         assert codigo == 3, (codigo, salida, errores)
         datos = leido(salida)
-        assert mismo(datos["ejecutable"], lanzador), "el target en UTF-8 no pasa por set /p: corre el lanzador de al lado: %r" % datos
+        assert mismo(datos["ejecutable"], real) or mismo(datos["ejecutable"], lanzador), "el target en UTF-8 deja al hook sin Python: %r" % datos
         assert (datos["argv"], datos["entrada"]) == (["--plazo", "8", "--host", "codex"], ENTRADA), datos
+        objetivo.write_bytes(str(base / "no-existe" / "python.exe").encode("ascii"))
+        codigo, salida, errores = correr_hook_de_codex(base, [alias_de(local)], local, salida="3")
+        assert codigo == 3, (codigo, salida, errores)
+        assert mismo(leido(salida)["ejecutable"], lanzador), "un target que no existe no cae al lanzador de al lado: %r" % salida
         objetivo.write_bytes(str(alias_de(local) / "python.exe").encode("utf-8"))
         codigo, salida, errores = correr_hook_de_codex(base, [alias_de(local)], local)
         assert (codigo, salida) == (1, ""), "un target en el alias no cae al lanzador: %r" % ((codigo, salida, errores),)
