@@ -156,7 +156,7 @@ def marcar_activo(raiz, relativa):
 
 
 def sesion_del_host():
-    sesion = os.environ.get(verificar_capa.SESION_DEL_HOST)
+    sesion = verificar_capa.sesion_del_host()
     return sesion if id_valido(sesion) else None
 
 

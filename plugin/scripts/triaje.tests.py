@@ -206,6 +206,8 @@ def indice(repo):
 
 
 SESION = "CLAUDE_CODE_SESSION_ID"
+for _variable in ("CODEX_THREAD_ID", "PI_SESSION_ID"):
+    os.environ.pop(_variable, None)
 
 
 def correr(argv, sesion=None):

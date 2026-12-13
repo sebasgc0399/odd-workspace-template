@@ -18,6 +18,8 @@ SCRIPT = AQUI / "ticket.py"
 sys.path.insert(0, str(AQUI))
 VARIABLES_DE_GIT_AISLADAS = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
 SESION = "CLAUDE_CODE_SESSION_ID"
+for _variable in ("CODEX_THREAD_ID", "PI_SESSION_ID"):
+    os.environ.pop(_variable, None)
 
 
 def _cargar(nombre):
@@ -1749,6 +1751,37 @@ def test_crear_o_activar_con_la_sesion_guarda_el_ticket_en_la_sesion_y_en_la_ins
         rechazado(e, 1, "99", "--activar", "99", "--raiz", str(e.raiz), entorno=como("s1"))
         assert (activo(e), de_la_sesion(e, "s1")) == ("tickets/12-uno\n", b"tickets/12-uno\n"), "ni backlog, ni ensayo, ni partir, ni un rechazo"
         assert sorted(p.name for p in (e.raiz / ".claude" / "estado" / "sesiones").iterdir()) == ["s1", "s2"]
+
+
+def test_en_codex_y_en_pi_la_sesion_sale_de_su_variable_y_con_varias_manda_la_de_claude_code():
+    with Escenario() as e:
+        codex, pi = {"CODEX_THREAD_ID": "c1"}, {"PI_SESSION_ID": "p1"}
+        assert e.correr("12", "uno", "--raiz", str(e.raiz), entorno=codex)[0] == 0
+        assert e.correr("13", "dos", "--raiz", str(e.raiz), entorno=pi)[0] == 0
+        assert (activo(e), de_la_sesion(e, "c1"), de_la_sesion(e, "p1")) == ("tickets/13-dos\n", b"tickets/12-uno\n", b"tickets/13-dos\n")
+        assert e.correr("--activo", "--raiz", str(e.raiz), entorno=codex) == (0, "ticket activo: tickets/12-uno\n", "")
+        assert e.correr("--activo", "--raiz", str(e.raiz), entorno=pi) == (0, "ticket activo: tickets/13-dos\n", "")
+        assert e.correr("--desactivar", "12", "--raiz", str(e.raiz), entorno=codex) == (
+            0, "marca de la instancia: tickets/13-dos (no es el 12)\nticket de esta sesión: quitado (era tickets/12-uno)\n", "")
+        assert e.correr("--activar", "12", "--raiz", str(e.raiz), entorno={**como("s1"), **codex, **pi})[0] == 0
+        assert (de_la_sesion(e, "s1"), de_la_sesion(e, "c1"), de_la_sesion(e, "p1")) == (
+            b"tickets/12-uno\n", b"\n", b"tickets/13-dos\n"), "con las tres, la de Claude Code"
+        assert e.correr("--activar", "12", "--raiz", str(e.raiz), entorno={**codex, **pi})[0] == 0
+        assert (de_la_sesion(e, "c1"), de_la_sesion(e, "p1")) == (b"tickets/12-uno\n", b"tickets/13-dos\n"), "con dos, la de Codex"
+
+
+def test_cobertura_avisa_completo_una_vez_por_sesion_tambien_en_codex_y_en_pi():
+    import config_loader
+    with Escenario() as e:
+        versionar(e, {"a.ext": b"x", "scripts/x.mjs": b"x"})
+        completo = (0, "aviso capas-cobertura: extensiones versionadas sin capa: .mjs (1)\n"
+                       "  cómo: " + config_loader.ayuda_de_cobertura({".mjs": 1}) + "\n", "")
+        repetido = (0, "capas-cobertura: extensiones versionadas sin capa: .mjs (1); "
+                       "ya avisado en esta sesión; el cómo lo repite /odd-ws:doctor\n", "")
+        for variable, sesion in (("CODEX_THREAD_ID", "c1"), ("PI_SESSION_ID", "p1")):
+            assert e.correr("--cobertura", "--raiz", str(e.raiz), entorno={variable: sesion}) == completo, variable
+            assert e.correr("--cobertura", "--raiz", str(e.raiz), entorno={variable: sesion}) == repetido, variable
+            assert (e.raiz / ".claude" / "estado" / "primer-toque" / sesion / "aviso.capas-cobertura").is_file(), variable
 
 
 def test_la_primera_escritura_de_una_sesion_poda_las_carpetas_de_sesiones_viejas():

@@ -1335,14 +1335,16 @@ def test_una_falla_que_se_traga_correr_queda_anotada_sin_el_payload():
 
 
 SESION_DEL_HOST = "CLAUDE_CODE_SESSION_ID"
+SESIONES_DE_LOS_HOSTS = (SESION_DEL_HOST, "CODEX_THREAD_ID", "PI_SESSION_ID")
 
 
-def solapes(cwd, *args, sesion=None):
+def solapes(cwd, *args, sesion=None, variable=SESION_DEL_HOST):
     env = _entorno_sin_git()
     env.pop("CLAUDE_PROJECT_DIR", None)
-    env.pop(SESION_DEL_HOST, None)
+    for otra in SESIONES_DE_LOS_HOSTS:
+        env.pop(otra, None)
     if sesion is not None:
-        env[SESION_DEL_HOST] = sesion
+        env[variable] = sesion
     r = subprocess.run([sys.executable, str(_RUTA), "--solapes", *args], stdin=subprocess.DEVNULL, capture_output=True, env=env,
                        cwd=str(cwd), timeout=120, text=True, encoding="utf-8")
     return r.returncode, r.stdout, r.stderr
@@ -1631,6 +1633,15 @@ def test_solapes_con_la_sesion_propia_lo_que_es_solo_de_otra_sesion_sale_marcado
                           "  - writer-sql s2/w3, 2026-11-28T10:06:00 (de otra sesión)\n" % os.path.realpath(b)
                           + SIN_COMPARAR + "- writer-sql s2/w3, 2026-11-28T10:06:00 (de otra sesión): src/c.py\n"
                           + sin_datos_de_otra("s2") + "- s2/w4 (sin archivo de estado)\n"), salida
+
+
+def test_solapes_en_codex_y_en_pi_la_sesion_propia_sale_de_su_variable():
+    with temporal() as base:
+        inst, _, _ = lote_de_dos_sesiones(base)
+        propia = solapes(inst, sesion="s1")
+        assert propia[0] == 0 and "(de otra sesión)" in propia[1], propia
+        for variable in ("CODEX_THREAD_ID", "PI_SESSION_ID"):
+            assert solapes(inst, sesion="s1", variable=variable) == propia, variable
 
 
 def test_solapes_con_la_sesion_propia_agrupa_los_sin_datos_por_sesion_con_la_propia_primero():

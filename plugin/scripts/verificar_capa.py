@@ -37,8 +37,7 @@ TIMEOUT_GIT = 5
 TOPE_DE_RUTAS_DEL_RENOMBRE = 16000
 TOPE_BYTES = 2000000
 DIAS_PODA = 7
-SESION_DEL_HOST = "CLAUDE_CODE_SESSION_ID"
-HOST_CON_LA_SESION = HOST_POR_DEFECTO
+SESIONES_DEL_HOST = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "PI_SESSION_ID")
 DUENO_DE_LOS_AVISOS = "aviso"
 AVISO_DEL_PORQUE = "porque-%s"
 REMOTO_HEAD = "refs/remotes/origin/HEAD"
@@ -816,8 +815,16 @@ def _marcar(raiz, sesion, agente, capa):
         return False
 
 
+def sesion_del_host():
+    for variable in SESIONES_DEL_HOST:
+        sesion = os.environ.get(variable)
+        if sesion:
+            return sesion
+    return None
+
+
 def primera_vez_en_la_sesion(raiz, aviso, sesion=None):
-    sesion = os.environ.get(SESION_DEL_HOST) if sesion is None else sesion
+    sesion = sesion_del_host() if sesion is None else sesion
     if not id_valido(sesion):
         return True
     if os.path.exists(os.path.join(_marcas_dir(raiz), sesion, "%s.%s" % (DUENO_DE_LOS_AVISOS, aviso))):
@@ -1212,7 +1219,7 @@ def _en_la_raiz(evento, raiz):
 
 
 def _ticket_a_guardar(evento, raiz, guardado, de_la_instancia):
-    if not (_HOST == HOST_CON_LA_SESION and evento.origen in ORIGENES_QUE_GUARDAN and (guardado is None or evento.origen == "startup")):
+    if not (evento.origen in ORIGENES_QUE_GUARDAN and (guardado is None or evento.origen == "startup")):
         return None
     if _en_la_raiz(evento, raiz):
         return de_la_instancia if de_la_instancia is not None and sesiones.documento_del_ticket(raiz, de_la_instancia) else sesiones.NINGUNO

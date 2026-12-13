@@ -1303,17 +1303,16 @@ def test_un_ticket_guardado_que_no_existe_o_no_nombra_sus_carpetas_deja_mirar_to
             deshacer(repo, propio, ajeno, tocados)
 
 
-def test_de_punta_a_punta_codex_y_pi_no_guardan_ticket_y_miran_todo_como_antes():
+def test_de_punta_a_punta_en_codex_y_pi_con_el_ticket_de_su_sesion_el_turno_mira_solo_lo_de_ese_ticket():
     for host in ("codex", "pi"):
         with temporal() as base:
             repo, propio, ajeno, inst = escenario_con_tickets(base)
-            sesiones.guardar_ticket(str(inst), "otra", "tickets/T-1-propio")
-            marcar_la_instancia(inst, "tickets/T-1-propio")
+            sesiones.guardar_ticket(str(inst), "s1", "tickets/T-1-propio")
             empezar, terminar, continuacion = _turno_por_host(host, inst)
             assert R.correr(empezar, raiz=str(inst), plazo=60, host=host) == SILENCIO, host
             tocados = tocar_todo(repo, propio, ajeno, inst)
             texto = _motivo_de_la_salida(host, R.correr(terminar, raiz=str(inst), plazo=60, host=host))
-            assert nombrados(texto, tocados) == TODOS, (host, texto)
+            assert nombrados(texto, tocados) == ["propio", "taller"], (host, texto)
             assert R.correr(continuacion, raiz=str(inst), plazo=60, host=host) == SILENCIO and not foto(inst).exists(), host
 
 

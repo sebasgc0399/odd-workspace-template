@@ -368,7 +368,8 @@ DESCRIPCION_SOLAPES = ("Con --solapes, después de un lote de writers en paralel
                        "uno de sus worktrees o en la raíz de la instancia: un auxiliar en un scratchpad no es un solape. Con la config "
                        "rota no se saben los repos, y cuentan todos. Un "
                        "writer que dejó su carpeta de fotos sin archivo de estado "
-                       "sale como «sin datos». Sin --sesion y con la sesión que corre el comando en CLAUDE_CODE_SESSION_ID, lo de "
+                       "sale como «sin datos». Sin --sesion y con la sesión que corre el comando (CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID o "
+                       "PI_SESSION_ID), lo de "
                        "otra sesión sale marcado y sus «sin datos», agrupados por sesión. Sin --solapes, writer_stop.py es el hook "
                        "de cierre de los writers y lee el evento de stdin." % convencion.ESTADO_WRITERS)
 CODIGOS_SOLAPES = ("Sale con 0 si ningún archivo lo tocó más de un writer y ninguno sale «sin datos», con 1 si hay solapes o algún "
@@ -586,7 +587,7 @@ def _config(raiz):
 
 def _sesion_propia():
     try:
-        sesion = os.environ.get(_verificar_capa().SESION_DEL_HOST)
+        sesion = _verificar_capa().sesion_del_host()
     except (Exception, SystemExit):
         return None
     return sesion if id_valido(sesion) else None

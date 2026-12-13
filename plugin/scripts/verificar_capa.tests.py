@@ -1370,6 +1370,10 @@ def a_escribir(ruta, herramienta="Write", sesion="s1", agente=None):
     return e
 
 
+for _variable in ("CODEX_THREAD_ID", "PI_SESSION_ID"):
+    os.environ.pop(_variable, None)
+
+
 def inicio(source, sesion="s1"):
     return {"hook_event_name": "SessionStart", "source": source, "session_id": sesion}
 
@@ -1672,7 +1676,7 @@ def test_retomar_una_sesion_que_ya_guardo_su_ticket_lo_conserva_aunque_la_marca_
         assert ticket_de_la_sesion(w.raiz, "s1") == b"tickets/T-7-algo\n"
 
 
-def test_sin_guardar_al_arrancar_compactar_limpiar_y_los_otros_hosts_siguen_la_marca_de_la_instancia_como_antes():
+def test_compactar_y_limpiar_no_guardan_y_codex_y_pi_guardan_al_arrancar_como_claude_code():
     with Toque() as w:
         dos_tickets(w)
         for source in ("compact", "clear"):
@@ -1683,10 +1687,17 @@ def test_sin_guardar_al_arrancar_compactar_limpiar_y_los_otros_hosts_siguen_la_m
         pi = {"type": "session_start", "reason": "startup", "ctx": {"cwd": str(w.raiz), "sessionId": "s4"}}
         salida = M.correr(pi, raiz=w.raiz, plazo=PLAZO_HOLGADO, host="pi")
         assert salida[0] == 0 and json.loads(salida[1])["texto"].startswith(DE_LA_INSTANCIA_T7), salida
-        assert not (w.raiz / ".claude" / "estado" / "sesiones").exists(), "en Codex y Pi ticket.py no sabe la sesión: no se guarda"
+        guardadas = sorted(p.name for p in (w.raiz / ".claude" / "estado" / "sesiones").iterdir())
+        assert guardadas == ["s3", "s4"], "compactar y limpiar no guardan: %s" % guardadas
+        assert (ticket_de_la_sesion(w.raiz, "s3"), ticket_de_la_sesion(w.raiz, "s4")) == (b"tickets/T-7-algo\n",) * 2
         marcar_activo(w.raiz, "tickets/T-8-otro")
         for source in ("compact", "clear"):
             assert aviso_de(w.correr(inicio_en(source, w.raiz, "s1"))[1]).startswith(DE_LA_INSTANCIA_T8), source
+        codex = M.correr(inicio_en("compact", w.raiz, "s3"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
+        assert codex[0] == 0 and aviso_de(codex[1]).startswith(MARCA_CAMBIADA_A_T8), "después de compactar, Codex sigue con el suyo"
+        pi = {"type": "session_compact", "ctx": {"cwd": str(w.raiz), "sessionId": "s4"}}
+        salida = M.correr(pi, raiz=w.raiz, plazo=PLAZO_HOLGADO, host="pi")
+        assert salida[0] == 0 and json.loads(salida[1])["texto"].startswith(MARCA_CAMBIADA_A_T8), "y Pi también: %s" % (salida,)
 
 
 def test_sin_un_id_de_sesion_valido_el_inicio_inyecta_la_marca_de_la_instancia_y_no_guarda_nada():
@@ -1728,7 +1739,7 @@ def test_una_sesion_que_arranca_o_se_retoma_dentro_de_un_ticket_guarda_ese_ticke
         codex = M.correr(inicio_en("startup", otro, "s11"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
         pi = {"type": "session_start", "reason": "startup", "ctx": {"cwd": str(otro), "sessionId": "s12"}}
         assert (codex[0], M.correr(pi, raiz=w.raiz, plazo=PLAZO_HOLGADO, host="pi")[0]) == (0, 0)
-        assert (ticket_de_la_sesion(w.raiz, "s11"), ticket_de_la_sesion(w.raiz, "s12")) == (None, None), "en Codex y Pi no se guarda"
+        assert (ticket_de_la_sesion(w.raiz, "s11"), ticket_de_la_sesion(w.raiz, "s12")) == (b"tickets/T-8-otro\n",) * 2, "como en Claude Code"
 
 
 def sin_ticket_de_la_sesion(marca):
@@ -2447,7 +2458,7 @@ def test_inicio_marca_en_otra_sesion_el_ticket_que_guarda_otra_sesion_viva_y_no_
         assert aviso_de(w.correr(inicio("startup", "s1"))[1]) == entregas_pendientes(T7_SIN_EMPUJAR), "pasada la vida, como antes"
 
 
-def test_inicio_en_codex_pi_o_sin_id_sin_sesiones_guardadas_el_aviso_de_entregas_es_el_de_antes_y_con_una_viva_la_marca():
+def test_inicio_en_codex_y_pi_guarda_su_ticket_y_el_aviso_de_entregas_marca_el_de_otra_sesion_viva_como_en_claude_code():
     with git_aislado(), Toque() as w:
         tres_tickets_sin_empujar(w)
         antes = entregas_pendientes(T7_SIN_EMPUJAR, T8_SIN_EMPUJAR, T9_SIN_EMPUJAR)
@@ -2456,17 +2467,17 @@ def test_inicio_en_codex_pi_o_sin_id_sin_sesiones_guardadas_el_aviso_de_entregas
         codex = M.correr(inicio_en("startup", dentro, "c1"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
         assert codex[0] == 0 and aviso_de(codex[1]) == antes, codex
         salida = M.correr(pi, raiz=w.raiz, plazo=PLAZO_HOLGADO, host="pi")
-        assert salida[0] == 0 and json.loads(salida[1])["texto"] == antes, salida
-        assert w.correr({"hook_event_name": "SessionStart", "source": "startup"}) == codex, "sin id de sesión, igual"
-        assert not (w.raiz / ".claude" / "estado" / "sesiones").exists(), "Codex y Pi no guardan"
+        assert salida[0] == 0 and json.loads(salida[1])["texto"] == antes, "el T-7 de c1 también es el de p1: %s" % (salida,)
+        assert (ticket_de_la_sesion(w.raiz, "c1"), ticket_de_la_sesion(w.raiz, "p1")) == (b"tickets/T-7-algo\n",) * 2
         guardada_hace(w.raiz, "s2", "tickets/T-8-otro", 0)
-        marcado = entregas_pendientes(T7_SIN_EMPUJAR, "- T-8-otro (en otra sesión): en web, la rama feat/T-8 nunca se empujó.",
-                                      T9_SIN_EMPUJAR) + DE_OTRAS_SESIONES
-        codex = M.correr(inicio("startup", "c1"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
+        t8_en_otra = "- T-8-otro (en otra sesión): en web, la rama feat/T-8 nunca se empujó."
+        marcado = entregas_pendientes(T7_SIN_EMPUJAR, t8_en_otra, T9_SIN_EMPUJAR) + DE_OTRAS_SESIONES
+        codex = M.correr(inicio_en("startup", dentro, "c1"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
         assert codex[0] == 0 and aviso_de(codex[1]) == marcado, codex
         salida = M.correr(pi, raiz=w.raiz, plazo=PLAZO_HOLGADO, host="pi")
         assert salida[0] == 0 and json.loads(salida[1])["texto"] == marcado, salida
-        assert aviso_de(w.correr({"hook_event_name": "SessionStart", "source": "startup"})[1]) == marcado, "sin id, todas son de otra"
+        sin_id = entregas_pendientes(T7_EN_OTRA, t8_en_otra, T9_SIN_EMPUJAR) + DE_OTRAS_SESIONES
+        assert aviso_de(w.correr({"hook_event_name": "SessionStart", "source": "startup"})[1]) == sin_id, "sin id, todas son de otra"
 
 
 def test_inicio_con_la_config_rota_en_compact_clear_u_otro_origen_sigue_callando():
