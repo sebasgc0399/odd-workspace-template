@@ -79,7 +79,7 @@ Lee con `gh`, de solo lectura y solo en GitHub, el PR de la rama actual del repo
 
 ## El aviso de lo que quedó sin subir
 
-Mientras un ticket activo tenga la entrega pendiente (cambios sin commitear en la carpeta de su rama, commits que no están en `origin/<rama>` o una rama que nunca se empujó), cada sesión arranca con una línea que lo dice. Solo mira las refs locales, así que no reemplaza la comprobación de arriba. La misma lista sale con:
+Mientras un ticket activo tenga la entrega pendiente (cambios sin commitear en la carpeta de su rama, commits que no están en `origin/<rama>` o una rama que nunca se empujó), cada sesión arranca con una línea que lo dice. Solo mira las refs locales, así que no reemplaza la comprobación de arriba. Al arrancar salta los tickets en `listo` y los `nuevo`, y uno sin worktree salvo que su rama tenga commits que no llegaron a `origin`; lo que está en una carpeta `.atl/` no cuenta. La lista de todos sale con:
 
 ```bash
 python3 "<S>/entregas.py"

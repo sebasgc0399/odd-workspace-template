@@ -16,10 +16,12 @@ from odd_ws.comun import raiz_de_instancia
 
 DESCRIPCION = ("Lista los tickets activos con la entrega pendiente: por cada repo de su «Worktree y rama», cambios sin commitear en la "
                "carpeta de la rama, commits que no están en origin/<rama> o una rama que nunca se empujó. Mira solo las refs locales, "
-               "sin fetch. Con --confirmar, anota la huella del ticket en %s y el aviso de inicio de sesión calla hasta que cambien sus "
-               "ramas o sus archivos." % capas.ENTREGAS)
-CODIGOS = ("Sale con 0 si no hay nada pendiente o si confirmó; con 1 si lista algo pendiente o si quedaron tickets sin revisar; con 2 "
-           "por un error de uso o de entorno.")
+               "sin fetch. Lo que está en una carpeta .atl/, que genera una herramienta, no cuenta. Lista todos los tickets activos, "
+               "también los que el aviso de inicio de sesión salta (en listo, nuevos, o sin worktree y sin commits por empujar). Con "
+               "--confirmar, anota la huella del ticket en %s y el aviso de inicio de sesión calla hasta que cambien sus ramas o sus "
+               "archivos." % capas.ENTREGAS)
+CODIGOS = ("Sale con 0 si no hay nada pendiente o si confirmó; con 1 si lista algo pendiente o si quedaron tickets sin comprobar; con "
+           "2 por un error de uso o de entorno.")
 
 
 class ErrorEntorno(Exception):
@@ -44,7 +46,7 @@ def _confirmar(config, nombre, limite):
         print("entregas: %s" % exc, file=sys.stderr)
         return 2
     except subprocess.TimeoutExpired:
-        print("entregas: %s para revisar %s, así que no se confirmó nada" % (entregas.SIN_TIEMPO, nombre), file=sys.stderr)
+        print("entregas: %s para comprobar %s, así que no se confirmó nada" % (entregas.SIN_TIEMPO, nombre), file=sys.stderr)
         return 2
     if guardado:
         print("%s: confirmado. Calla hasta que cambien sus ramas o sus archivos." % ticket)

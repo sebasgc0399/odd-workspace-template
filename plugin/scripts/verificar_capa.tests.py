@@ -2308,6 +2308,11 @@ def con_origin(repo):
     git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
 
 
+def rama_sin_empujar(repo, nombre):
+    arbol = git(repo, "rev-parse", "HEAD^{tree}")
+    git(repo, "branch", nombre, git(repo, "commit-tree", arbol, "-p", "HEAD", "-m", "propio"))
+
+
 def ticket_con_rama(raiz, nombre, worktree_y_rama):
     escribir(raiz, "tickets/%s/CLAUDE.md" % nombre, "# %s\n\n## Objetivo\n\nhacer algo concreto\n\n## Contexto técnico\n\n"
              "- Worktree y rama: %s\n" % (nombre, worktree_y_rama))
@@ -2322,7 +2327,7 @@ def confirmar_entrega(raiz, ticket):
 def test_inicio_avisa_de_cada_ticket_con_la_entrega_pendiente_en_startup_resume_y_fork():
     with git_aislado(), Toque() as w:
         con_origin(w.web)
-        git(w.web, "branch", "feat/T-7")
+        rama_sin_empujar(w.web, "feat/T-7")
         ticket_con_rama(w.raiz, "T-7-algo", "árbol principal, rama `feat/T-7`")
         for source in ("startup", "resume", "fork"):
             codigo, out, err = w.correr(inicio(source))
@@ -2356,9 +2361,9 @@ def test_inicio_sin_entregas_pendientes_calla_del_todo_y_con_el_ticket_activo_in
 def test_inicio_un_ticket_confirmado_calla_hasta_que_cambia_su_huella():
     with git_aislado(), Toque() as w:
         con_origin(w.web)
-        git(w.web, "branch", "feat/T-7")
+        rama_sin_empujar(w.web, "feat/T-7")
         ticket_con_rama(w.raiz, "T-7-algo", "`feat/T-7`")
-        git(w.web, "branch", "feat/T-8")
+        rama_sin_empujar(w.web, "feat/T-8")
         ticket_con_rama(w.raiz, "T-8-otro", "`feat/T-8`")
         t8 = "- T-8-otro: en web, la rama feat/T-8 nunca se empujó."
         assert aviso_de(w.correr(inicio("startup"))[1]) == entregas_pendientes(T7_SIN_EMPUJAR, t8)
@@ -2375,7 +2380,7 @@ def test_inicio_un_ticket_confirmado_calla_hasta_que_cambia_su_huella():
 def test_inicio_el_aviso_de_entregas_va_despues_de_las_fallas_anotadas_y_antes_del_ticket_activo():
     with git_aislado(), Toque() as w:
         con_origin(w.web)
-        git(w.web, "branch", "feat/T-7")
+        rama_sin_empujar(w.web, "feat/T-7")
         ticket_con_rama(w.raiz, "T-7-algo", "`feat/T-7`")
         marcar_activo(w.raiz, "tickets/T-7-algo")
         M.fallas.anotar("guard_comandos", {"hook_event_name": "PreToolUse"}, RuntimeError("rota"), str(w.raiz))
@@ -2390,12 +2395,12 @@ def test_inicio_con_mas_de_20_tickets_revisa_los_20_primeros_y_dice_en_una_linea
     with git_aislado(), Toque() as w:
         con_origin(w.web)
         for n in range(1, 23):
-            git(w.web, "branch", "feat/T-%d" % n)
+            rama_sin_empujar(w.web, "feat/T-%d" % n)
             ticket_con_rama(w.raiz, "T-%02d-x" % n, "`feat/T-%d`" % n)
         texto = aviso_de(w.correr(inicio("startup"))[1])
         lineas = ["- T-%02d-x: en web, la rama feat/T-%d nunca se empujó." % (n, n) for n in range(1, 21)]
-        quedaron = ("\nodd-ws: quedaron 2 tickets sin revisar (el inicio revisa hasta 20), así que no cuentan como limpios: "
-                    "`entregas.py` los revisa todos.")
+        quedaron = ("\nodd-ws: quedaron 2 tickets sin comprobar (el inicio comprueba hasta 20), así que no cuentan como limpios: "
+                    "`entregas.py` los comprueba todos.")
         assert texto == entregas_pendientes(*lineas) + quedaron, texto
 
 
@@ -2406,8 +2411,8 @@ def test_inicio_sin_plazo_lo_dice_en_una_linea_solo_si_habia_algo_que_chequear()
         assert w.correr(inicio("startup"), plazo=-1) == (0, "", b""), "nada que chequear"
         ticket_con_rama(w.raiz, "T-8-otro", "`feat/T-8`")
         texto = aviso_de(w.correr(inicio("startup"), plazo=-1)[1])
-        assert texto == ("odd-ws: quedó 1 ticket sin revisar (no alcanzó el tiempo), así que no cuenta como limpio: "
-                         "`entregas.py` los revisa todos."), texto
+        assert texto == ("odd-ws: quedó 1 ticket sin comprobar (no alcanzó el tiempo), así que no cuenta como limpio: "
+                         "`entregas.py` los comprueba todos."), texto
 
 
 def test_inicio_una_falla_del_aviso_de_entregas_no_calla_el_resto_del_inicio():
@@ -2446,7 +2451,7 @@ def guardada_hace(raiz, sesion, relativa, segundos):
 def tres_tickets_sin_empujar(w):
     con_origin(w.web)
     for numero, nombre in ((7, "T-7-algo"), (8, "T-8-otro"), (9, "T-9-mas")):
-        git(w.web, "branch", "feat/T-%d" % numero)
+        rama_sin_empujar(w.web, "feat/T-%d" % numero)
         ticket_con_rama(w.raiz, nombre, "`feat/T-%d`" % numero)
 
 

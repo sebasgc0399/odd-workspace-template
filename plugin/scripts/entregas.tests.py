@@ -317,12 +317,49 @@ def test_sin_tiempo_lo_dice_en_una_linea_no_cuenta_como_limpio_y_no_confirma():
         original = m().entregas.PLAZO_DEL_CLI
         m().entregas.PLAZO_DEL_CLI = -1
         try:
-            assert w.correr() == (1, "quedaron 2 tickets sin revisar (no alcanzó el tiempo), así que no cuentan como limpios.\n", "")
+            assert w.correr() == (1, "quedaron 2 tickets sin comprobar (no alcanzó el tiempo), así que no cuentan como limpios.\n", "")
             codigo, salida, error = w.correr("--confirmar", "T-7-algo")
-            assert codigo == 2 and salida == "" and "no alcanzó el tiempo" in error, (codigo, salida, error)
+            assert (codigo, salida, error) == (2, "", "entregas: no alcanzó el tiempo para comprobar T-7-algo, así que no se confirmó nada\n"), \
+                (codigo, salida, error)
         finally:
             m().entregas.PLAZO_DEL_CLI = original
         assert w.confirmadas() is None
+
+
+def test_una_carpeta_atl_sola_no_es_una_entrega_pendiente_y_no_cambia_la_huella():
+    with Instancia() as w:
+        carpeta = w.rama("web", "feat/T-7", worktree=True)
+        w.empujar("web", "feat/T-7")
+        w.ticket("T-7-algo", "`%s`, rama `feat/T-7`" % carpeta)
+        escribir(carpeta, ".atl/skill-registry.md", "uno\n")
+        escribir(carpeta, "docs/.atl/otro.md", "uno\n")
+        assert w.correr() == (0, NADA, ""), "solo .atl/"
+        codigo, salida, error = w.correr("--confirmar", "T-7-algo")
+        assert (codigo, error) == (0, "") and salida.startswith("T-7-algo: no tiene nada pendiente"), (codigo, salida, error)
+        escribir(carpeta, "a.txt", "editado\n")
+        assert w.correr() == (1, "T-7-algo: en web, la rama feat/T-7 tiene cambios sin commitear.\n", ""), "control positivo"
+        assert w.correr("--confirmar", "T-7-algo")[0] == 0 and w.correr() == (0, NADA, "")
+        escribir(carpeta, ".atl/skill-registry.md", "dos\n")
+        escribir(carpeta, ".atl/nuevo.md", "uno\n")
+        shutil.rmtree(carpeta / "docs", onexc=_quitar)
+        assert w.correr() == (0, NADA, ""), "cambiar .atl/ no cambia la huella del ticket confirmado"
+        escribir(carpeta, "a.txt", "editado otra vez\n")
+        assert w.correr()[0] == 1, "lo de afuera de .atl/ sí la cambia"
+
+
+def test_la_lista_sigue_dando_los_tickets_en_listo_los_nuevos_y_los_que_no_tienen_worktree():
+    with Instancia() as w:
+        carpeta = w.rama("web", "feat/T-1", worktree=True)
+        w.empujar("web", "feat/T-1")
+        escribir(carpeta, "nuevo.txt", "x\n")
+        w.rama("web", "feat/T-2")
+        w.rama("web", "feat/T-3")
+        for nombre, rama, estado in (("T-1-listo", "feat/T-1", "listo"), ("T-2-nuevo", "feat/T-2", "nuevo"),
+                                     ("T-3-sin-worktree", "feat/T-3", "en progreso")):
+            escribir(w.raiz, "tickets/%s/CLAUDE.md" % nombre, "# %s\n\n- **Estado:** %s\n\n" % (nombre, estado) + ticket_con("`%s`" % rama))
+        assert w.correr() == (1, "T-1-listo: en web, la rama feat/T-1 tiene cambios sin commitear.\n"
+                                 "T-2-nuevo: en web, la rama feat/T-2 nunca se empujó.\n"
+                                 "T-3-sin-worktree: en web, la rama feat/T-3 nunca se empujó.\n", "")
 
 
 def test_la_cli_como_proceso_sale_con_su_codigo_y_escribe_utf8_aunque_la_consola_no_lo_sea():

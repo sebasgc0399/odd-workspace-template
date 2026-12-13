@@ -23,6 +23,9 @@ HILOS = 4
 TOPE_BYTES = 2000000
 VERSION = 1
 CAMPO = "worktree y rama"
+CAMPO_DEL_ESTADO = "estado:"
+CALLA_AL_INICIO = re.compile(r"(listo|nuevo)\s*(?:[.,;:(—–-].*)?")
+CARPETAS_DE_HERRAMIENTAS = (capas.CARPETA_ATL,)
 FRAGMENTO = re.compile(r"`([^`\n]+)`")
 VINETA = re.compile(r"([ \t]*)[-*+][ \t]+(.*)")
 RAMAS = "refs/heads/"
@@ -30,6 +33,7 @@ ORIGEN = "refs/remotes/origin/"
 FORMATO = "--format=%(refname)%00%(objectname)%00%(worktreepath)"
 CAMPOS_ANTES_DE_LA_RUTA = {b"1": 8, b"2": 9, b"u": 10, b"?": 1}
 RENOMBRE = b"2"
+PROPIOS = "propios"
 NADA = "nada pendiente"
 ENCABEZADO = "odd-ws: hay trabajo de los tickets que todavía no llegó a origin (mirado con las refs locales, sin fetch):"
 CIERRE = ("Cuéntaselo al usuario. Si ya llegó por otro camino o no va a subirse, con su sí corre `entregas.py --confirmar <ticket>`: "
@@ -44,10 +48,10 @@ UN_COMMIT_SIN_EMPUJAR = "1 commit sin empujar"
 COMMITS_SIN_CONTAR = "commits sin empujar"
 ILEGIBLE = "su carpeta no se pudo leer con git status"
 SIN_TIEMPO = "no alcanzó el tiempo"
-FUERA_DEL_TOPE = "el inicio revisa hasta %d"
-QUEDO = "quedó 1 ticket sin revisar (%s), así que no cuenta como limpio"
-QUEDARON = "quedaron %d tickets sin revisar (%s), así que no cuentan como limpios"
-AL_INICIO = "odd-ws: %s: `entregas.py` los revisa todos."
+FUERA_DEL_TOPE = "el inicio comprueba hasta %d"
+QUEDO = "quedó 1 ticket sin comprobar (%s), así que no cuenta como limpio"
+QUEDARON = "quedaron %d tickets sin comprobar (%s), así que no cuentan como limpios"
+AL_INICIO = "odd-ws: %s: `entregas.py` los comprueba todos."
 
 Entrega = namedtuple("Entrega", "repo rama carpeta")
 Revision = namedtuple("Revision", "pendientes sin_tiempo fuera_del_tope")
@@ -101,6 +105,23 @@ def fragmentos(texto):
             if fragmento and fragmento not in hallados:
                 hallados.append(fragmento)
     return hallados
+
+
+def estado_del_ticket(texto):
+    for linea in texto.splitlines():
+        vineta = VINETA.fullmatch(linea)
+        if not vineta:
+            continue
+        contenido = vineta.group(2).replace("*", "").replace("_", "").strip()
+        if contenido.casefold().startswith(CAMPO_DEL_ESTADO):
+            valor = contenido[len(CAMPO_DEL_ESTADO):].replace("`", "").strip().casefold()
+            return None if "|" in valor or not valor else valor
+    return None
+
+
+def _calla_al_inicio(texto):
+    valor = estado_del_ticket(texto)
+    return valor is not None and CALLA_AL_INICIO.fullmatch(valor) is not None
 
 
 def _texto_del_ticket(raiz, ticket):
@@ -172,20 +193,38 @@ def _carpeta(fragmento):
     return ruta if os.path.isabs(ruta) and os.path.isdir(ruta) else None
 
 
-def _rutas(salida):
-    campos, rutas, i = salida.split(b"\0"), [], 0
+def _registros(salida):
+    campos, i = salida.split(b"\0"), 0
     while i < len(campos):
-        registro = campos[i]
+        registro = campos[i:i + 1]
         i += 1
-        antes = CAMPOS_ANTES_DE_LA_RUTA.get(registro[:1])
+        antes = CAMPOS_ANTES_DE_LA_RUTA.get(registro[0][:1])
         if antes is None:
+            yield registro, None
             continue
-        if registro[:1] == RENOMBRE:
+        if registro[0][:1] == RENOMBRE:
+            registro += campos[i:i + 1]
             i += 1
-        trozos = registro.split(b" ", antes)
-        if len(trozos) > antes and trozos[antes]:
-            rutas.append(trozos[antes])
-    return rutas
+        trozos = registro[0].split(b" ", antes)
+        yield registro, (trozos[antes] if len(trozos) > antes and trozos[antes] else None)
+
+
+def _rutas(salida):
+    return [ruta for _, ruta in _registros(salida) if ruta]
+
+
+def _de_herramientas(ruta):
+    return any(b"/" + carpeta.encode("ascii") in b"/" + ruta for carpeta in CARPETAS_DE_HERRAMIENTAS)
+
+
+def sin_herramientas(salida):
+    quedan, quito = [], False
+    for registro, ruta in _registros(salida):
+        if ruta and all(_de_herramientas(otra) for otra in [ruta] + registro[1:]):
+            quito = True
+        else:
+            quedan += registro
+    return b"\0".join(quedan) if quito else salida
 
 
 def _contenido(ruta):
@@ -207,9 +246,9 @@ def _contenido(ruta):
 
 
 class _Revisor:
-    def __init__(self, config, limite):
-        self.config, self.limite = config, limite
-        self.refs, self.estados, self.adelante, self.resueltas, self.lecturas = {}, {}, {}, {}, {}
+    def __init__(self, config, limite, inicio=False):
+        self.config, self.limite, self.inicio = config, limite, inicio
+        self.refs, self.estados, self.adelante, self.resueltas, self.lecturas, self.propios_leidos = {}, {}, {}, {}, {}, {}
 
     def _ruta(self, repo):
         return self.config["repos"][repo]["path"]
@@ -277,7 +316,7 @@ class _Revisor:
 
     def _leer_estado(self, carpeta):
         r = _git(carpeta, self.limite, "status", "--porcelain=v2", "-z", "-uall")
-        return r.stdout if r.returncode == 0 else None
+        return sin_herramientas(r.stdout) if r.returncode == 0 else None
 
     def estado(self, carpeta):
         clave = config_loader.canonica(carpeta)
@@ -296,17 +335,41 @@ class _Revisor:
             self.adelante[clave] = self._leida(clave, self._contar, repo, rama)
         return self.adelante[clave]
 
+    def _contar_propios(self, repo, rama):
+        r = _git(self._ruta(repo), self.limite, "rev-list", "--count", RAMAS + rama, "--not", "--remotes=origin")
+        texto = r.stdout.decode("ascii", errors="replace").strip()
+        return int(texto) if r.returncode == 0 and texto.isdigit() else None
+
+    def commits_propios(self, repo, rama):
+        clave = (repo, rama, PROPIOS)
+        if clave not in self.propios_leidos:
+            self.propios_leidos[clave] = self._leida(clave, self._contar_propios, repo, rama)
+        return self.propios_leidos[clave]
+
     def _con_carpeta(self, entrega):
         return entrega.carpeta is not None and os.path.isdir(entrega.carpeta)
+
+    def _sin_arbol(self, entregas_):
+        return self.inicio and not any(self._con_carpeta(entrega) for entrega in entregas_)
 
     def _adelantada(self, entrega):
         refs = self.refs_de(entrega.repo)
         origen = refs.origen.get(entrega.rama)
         return origen is not None and origen != refs.ramas[entrega.rama][0]
 
+    def _nunca_empujada(self, entrega):
+        return entrega.rama not in self.refs_de(entrega.repo).origen
+
+    def _con_commits_sin_empujar(self, entrega):
+        if self._nunca_empujada(entrega):
+            return self.commits_propios(entrega.repo, entrega.rama) != 0
+        return self._adelantada(entrega) and self.sin_empujar(entrega.repo, entrega.rama) != 0
+
     def precargar(self, pool, fragmentos_por_ticket):
         for fragmentos_ in fragmentos_por_ticket:
-            for entrega in self.resueltas_de(fragmentos_):
+            entregas_ = self.resueltas_de(fragmentos_)
+            sin_arbol = self._sin_arbol(entregas_)
+            for entrega in entregas_:
                 if self._con_carpeta(entrega):
                     clave = config_loader.canonica(entrega.carpeta)
                     if clave not in self.estados and clave not in self.lecturas:
@@ -314,6 +377,9 @@ class _Revisor:
                 clave = (entrega.repo, entrega.rama)
                 if self._adelantada(entrega) and clave not in self.adelante and clave not in self.lecturas:
                     self.lecturas[clave] = pool.submit(self._contar, entrega.repo, entrega.rama)
+                clave = (entrega.repo, entrega.rama, PROPIOS)
+                if sin_arbol and self._nunca_empujada(entrega) and clave not in self.propios_leidos and clave not in self.lecturas:
+                    self.lecturas[clave] = pool.submit(self._contar_propios, entrega.repo, entrega.rama)
 
     def _estado_de(self, entrega):
         if not self._con_carpeta(entrega):
@@ -360,6 +426,8 @@ class _Revisor:
     def ticket(self, fragmentos_, confirmada):
         entregas_ = self.resueltas_de(fragmentos_)
         pendientes = [(entrega, faltas) for entrega in entregas_ for faltas in [self.faltas(entrega)] if faltas]
+        if self._sin_arbol(entregas_):
+            pendientes = [(entrega, faltas) for entrega, faltas in pendientes if self._con_commits_sin_empujar(entrega)]
         if not pendientes or (confirmada is not None and confirmada == self.huella(entregas_)):
             return None
         return pendientes
@@ -371,22 +439,27 @@ def entregas_de(config, tickets, limite):
         yield ticket, revisor.entregas(fragmentos(_texto_del_ticket(config["raiz"], ticket)))
 
 
-def _con_algo_que_chequear(config):
+def _con_algo_que_chequear(config, inicio=False):
     if not config["repos"]:
         return []
-    return [(ticket, hallados) for ticket in activos(config["raiz"]) for hallados in [fragmentos(_texto_del_ticket(config["raiz"], ticket))]
-            if hallados]
+    tickets = []
+    for ticket in activos(config["raiz"]):
+        texto = _texto_del_ticket(config["raiz"], ticket)
+        hallados = [] if inicio and _calla_al_inicio(texto) else fragmentos(texto)
+        if hallados:
+            tickets.append((ticket, hallados))
+    return tickets
 
 
-def revisar(config, limite, tope=None):
-    tickets = _con_algo_que_chequear(config)
+def revisar(config, limite, tope=None, inicio=False):
+    tickets = _con_algo_que_chequear(config, inicio)
     fuera = max(0, len(tickets) - tope) if tope is not None else 0
     tickets = tickets[:len(tickets) - fuera]
     if not tickets:
         return Revision([], 0, fuera)
     from concurrent.futures import ThreadPoolExecutor
 
-    revisor, previas, pendientes = _Revisor(config, limite), confirmadas(config["raiz"]), []
+    revisor, previas, pendientes = _Revisor(config, limite, inicio), confirmadas(config["raiz"]), []
     with ThreadPoolExecutor(max_workers=HILOS) as pool:
         try:
             revisor.precargar(pool, [hallados for _, hallados in tickets])
@@ -427,7 +500,7 @@ def _en_otras_sesiones(raiz, propia):
 
 
 def aviso_de_inicio(config, limite, sesion=None):
-    revision = revisar(config, limite, TOPE_DEL_INICIO)
+    revision = revisar(config, limite, TOPE_DEL_INICIO, inicio=True)
     lineas = []
     if revision.pendientes:
         otras = _en_otras_sesiones(config["raiz"], sesion)
