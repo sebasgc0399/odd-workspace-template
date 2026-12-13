@@ -1,0 +1,160 @@
+import sys
+
+sys.dont_write_bytecode = True
+
+import importlib
+
+PREFILTROS = {"writer_guard": b"writer-"}
+PRE_POR_DEFECTO = {"verificar_capa": False, "writer_guard": True, "guard_comandos": True}
+CON_VALOR = ("--plazo", "--host")
+ARRANQUE = "--arranque"
+PROPIOS = ("odd_ws.fallas", "odd_ws.hosts", "odd_ws.hosts.base", "odd_ws.comun", "odd_ws.eventos")
+TOPE_DEL_MOTIVO = 200
+NO_PUDO_CORRER = ("odd-ws: el chequeo %s no pudo correr (%s). Como un guard de odd-ws no pudo correr, esta herramienta queda "
+                  "bloqueada.")
+AJENO = "%s no es un chequeo del despachador, que corre %s"
+
+
+def _verificar_capa(modulo, evento, crudo, plazo, host):
+    return modulo.decidir(evento, None, plazo, host)
+
+
+def _writer_guard(modulo, evento, crudo, plazo, host):
+    from odd_ws import hosts
+
+    return modulo.decidir(evento, None, plazo, hosts.necesita_bitacora(host))
+
+
+def _guard_comandos(modulo, evento, crudo, plazo, host):
+    return modulo.decidir(evento, None, plazo, host, crudo=crudo)
+
+
+LLAMADAS = {"verificar_capa": _verificar_capa, "writer_guard": _writer_guard, "guard_comandos": _guard_comandos}
+
+
+def chequeos_de(argv):
+    nombres, es_valor = [], False
+    for argumento in argv:
+        if es_valor:
+            es_valor = False
+        elif argumento in CON_VALOR:
+            es_valor = True
+        elif not argumento.startswith("--"):
+            nombres.append(argumento)
+    return nombres
+
+
+def activos(nombres, entrada):
+    return [nombre for nombre in nombres if nombre not in PREFILTROS or (entrada is not None and PREFILTROS[nombre] in entrada)]
+
+
+def importar(nombre):
+    if nombre not in LLAMADAS:
+        raise ImportError(AJENO % (nombre, ", ".join(LLAMADAS)))
+    return importlib.import_module(nombre)
+
+
+def _motivo(error):
+    texto = " ".join(("%s: %s" % (type(error).__name__, error)).split())
+    return texto if len(texto) <= TOPE_DEL_MOTIVO else texto[:TOPE_DEL_MOTIVO] + "..."
+
+
+def _no_pudo_correr(nombre, evento, error):
+    from odd_ws.eventos import Bloquear, Herramienta, Permitir
+
+    if isinstance(evento, Herramienta) and evento.fase == "pre":
+        return Bloquear(NO_PUDO_CORRER % (nombre, _motivo(error)))
+    return Permitir()
+
+
+def _uno(nombre, evento, entrada, plazo, host, nombrado):
+    from odd_ws import fallas
+    from odd_ws.eventos import Permitir
+
+    if not (nombrado or PRE_POR_DEFECTO.get(nombre, True)):
+        return Permitir()
+    marca = fallas.abrir_corrida(nombre, entrada)
+    try:
+        try:
+            modulo = importar(nombre)
+        except BaseException as error:
+            return _no_pudo_correr(nombre, evento, error)
+        try:
+            return LLAMADAS[nombre](modulo, evento, entrada, plazo, host)
+        except BaseException as error:
+            fallas.anotar(nombre, entrada, error)
+            return Permitir()
+    finally:
+        fallas.cerrar_corrida(marca)
+
+
+def combinar_para(host, entrada, evento, decisiones):
+    from odd_ws import hosts
+    from odd_ws.comun import combinar
+    from odd_ws.hosts.base import cargar
+
+    propia = getattr(hosts.adaptador(host), "combinar_decisiones", None)
+    if propia is not None:
+        return propia(cargar(entrada), evento, decisiones)
+    ganadora = combinar(decisiones)
+    return combinar([decision for decision in decisiones if type(decision) is type(ganadora)])
+
+
+def correr(entrada, nombres, plazo, host):
+    from odd_ws import fallas, hosts
+    from odd_ws.comun import SILENCIO
+    from odd_ws.hosts.base import cargar
+
+    def decidir(evento):
+        nombrado = hosts.adaptador(host).leer(cargar(entrada), False) is not None
+        decisiones = [_uno(nombre, evento, entrada, plazo, host, nombrado) for nombre in nombres]
+        return combinar_para(host, entrada, evento, decisiones)
+
+    try:
+        return hosts.atender(host, entrada, decidir, pre_por_defecto=True)
+    except BaseException as error:
+        for nombre in nombres:
+            fallas.anotar(nombre, entrada, error)
+        return SILENCIO
+
+
+def arrancar(nombres):
+    for modulo in PROPIOS:
+        importlib.import_module(modulo)
+    for nombre in nombres:
+        importar(nombre)
+    return 0
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    nombres = chequeos_de(argv)
+    if ARRANQUE in argv:
+        return arrancar(nombres)
+    try:
+        entrada = sys.stdin.buffer.read()
+    except Exception as error:
+        sin_prefiltro = [nombre for nombre in nombres if nombre not in PREFILTROS]
+        if sin_prefiltro:
+            from odd_ws import fallas
+
+            for nombre in sin_prefiltro:
+                fallas.anotar(nombre, None, error)
+        return 0
+    corren = activos(nombres, entrada)
+    if not corren:
+        return 0
+    from odd_ws.comun import host_de, plazo_de
+
+    codigo, texto, crudo = correr(entrada, corren, plazo_de(argv), host_de(argv))
+    if texto:
+        sys.stdout.write(texto)
+        sys.stdout.flush()
+    if crudo:
+        sys.stderr.buffer.write(crudo)
+        sys.stderr.buffer.flush()
+    return codigo
+
+
+if __name__ == "__main__":
+    sys.exit(main())

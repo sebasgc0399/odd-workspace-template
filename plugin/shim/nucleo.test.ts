@@ -441,6 +441,8 @@ const SCRIPTS = join(PLUGIN, "scripts");
 const REAL = readFileSync(join(PLUGIN, "hooks", "hooks.pi.json"), "utf8");
 const HERRAMIENTAS_VIGILADAS = ["edit", "write", "read", "bash", "powershell"];
 const EVENTOS_DE_HERRAMIENTA = ["tool_call", "tool_result"];
+const DESPACHADOR = "despachar.py";
+const CON_VALOR = ["--plazo", "--host"];
 const SONDA_DEL_DOCTOR = [
   "import json, sys",
   "sys.path.insert(0, sys.argv[1])",
@@ -449,7 +451,8 @@ const SONDA_DEL_DOCTOR = [
   "cobertura = {e: {h or '': list(s) for h, s in t.items()} for e, t in pi.COBERTURA.items()}",
   "agentes = {e: list(a) for e, a in pi.AGENTES_POR_EVENTO.items()}",
   "veredictos = [sorted({clave for clave, _ in pi.revisar_lista(ruta)}) for ruta in rutas]",
-  "sys.stdout.write(json.dumps({'cobertura': cobertura, 'agentes': agentes, 'writer': pi.REGEX_DE_WRITER, 'veredictos': veredictos}))",
+  "sys.stdout.write(json.dumps({'cobertura': cobertura, 'agentes': agentes, 'writer': pi.REGEX_DE_WRITER, 'veredictos': veredictos,",
+  "                             'despachador': pi.DESPACHADOR}))",
   "",
 ].join("\n");
 
@@ -458,6 +461,7 @@ interface DelDoctor {
   agentes: Record<string, string[]>;
   writer: string;
   veredictos: string[][];
+  despachador: string;
 }
 interface Caso { nombre: string; texto: string | Buffer; dialecto?: true }
 
@@ -467,6 +471,13 @@ function delDoctor(rutas: string[]): DelDoctor {
   });
   assert.equal(corrida.status, 0, `${corrida.error ?? ""}${corrida.stderr}`);
   return JSON.parse(corrida.stdout) as DelDoctor;
+}
+
+function corridos(corre: Hook): string[] {
+  if (corre.script !== DESPACHADOR) {
+    return [corre.script];
+  }
+  return corre.args.filter((arg, indice) => !arg.startsWith("--") && !CON_VALOR.includes(corre.args[indice - 1])).map((chequeo) => `${chequeo}.py`);
 }
 
 function delShim(ruta: string, doctor: DelDoctor): string[] {
@@ -498,7 +509,7 @@ function delShim(ruta: string, doctor: DelDoctor): string[] {
     for (const [clave, scripts] of Object.entries(porClave)) {
       const filtro = clave === "" ? undefined : clave;
       const corren = (EVENTOS_DE_HERRAMIENTA.includes(evento) ? hooksDe(leida, evento, filtro) : hooksDe(leida, evento, undefined, filtro))
-        .map((corre) => corre.script);
+        .flatMap(corridos);
       for (const script of scripts.filter((esperado) => !corren.includes(esperado))) {
         claves.add(`cobertura ${evento} ${clave === "" ? "-" : clave} ${script}`);
       }
@@ -568,13 +579,14 @@ function corpus(): Caso[] {
     { nombre: "timeout true", texto: delHook({ timeout: true }) },
     { nombre: "timeout null", texto: delHook({ timeout: null }) },
     { nombre: "timeout con decimales", texto: delHook({ timeout: 0.5 }) },
-    { nombre: "tools vacía en el guard de shell", texto: variante((datos) => { datos.hooks.tool_call[2].tools = []; }) },
+    { nombre: "tools vacía en el guard de shell", texto: variante((datos) => { datos.hooks.tool_call[1].tools = []; }) },
     { nombre: "un grupo de más con tools vacía", texto: variante((datos) => { datos.hooks.tool_call.push({ tools: [], hooks: [hook("guard_comandos.py")] }); }) },
     { nombre: "un grupo de más sin hooks", texto: variante((datos) => { datos.hooks.tool_call.push({ tools: ["bash"], hooks: [] }); }) },
     { nombre: "tools en un evento sin herramienta", texto: variante((datos) => { datos.hooks.session_start[0].tools = ["bash"]; }) },
     { nombre: "sin session_compact", texto: variante((datos) => { delete datos.hooks.session_compact; }) },
     { nombre: "la lectura con otra herramienta", texto: variante((datos) => { datos.hooks.tool_result[1].tools = ["grep"]; }) },
     { nombre: "otro script en el guard del writer", texto: delHook({ script: "otro.py" }) },
+    { nombre: "el despachador sin un chequeo", texto: delHook({ args: ["--plazo", "8", "writer_guard", "--host", "pi"] }) },
     { nombre: "sin la compuerta", texto: variante((datos) => { datos.hooks.agent_before_settle = []; }) },
     { nombre: "sin la revisión del turno", texto: variante((datos) => { datos.hooks.agent_before_settle.pop(); }) },
     { nombre: "sin la foto del turno", texto: variante((datos) => { delete datos.hooks.before_agent_start; }) },
@@ -608,6 +620,7 @@ test("el doctor de Pi rechaza lo mismo que el shim sobre el mismo corpus de hook
   assert.deepEqual(Object.keys(doctor.cobertura).sort(), ["agent_before_settle", "before_agent_start", "session_compact", "session_start",
     "tool_call", "tool_result"]);
   assert.deepEqual(doctor.agentes, AGENTES_POR_EVENTO, "el doctor sabe en qué agente corre el shim cada evento");
+  assert.equal(doctor.despachador, DESPACHADOR, "el doctor y el shim cuentan los chequeos del mismo despachador");
   assert.deepEqual(doctor.cobertura.agent_before_settle, { writer: ["writer_stop.py"], principal: ["revisar_turno.py"] });
   assert.deepEqual(doctor.cobertura.before_agent_start, { principal: ["revisar_turno.py"] });
   const aceptados: string[] = [];
@@ -627,9 +640,10 @@ test("el doctor de Pi rechaza lo mismo que el shim sobre el mismo corpus de hook
     "un grupo de más sin hooks", "un grupo de más del writer", "un grupo sin tools corre en todas", "un evento de más"]);
   const veredicto = (nombre: string) => doctor.veredictos[casos.findIndex((caso) => caso.nombre === nombre)];
   assert.deepEqual(veredicto("un cierre sin agente"), ["cobertura agent_before_settle writer writer_stop.py", "muerto agent_before_settle 0"]);
-  assert.deepEqual(veredicto("agente en un guard"), ["cobertura tool_call bash writer_guard.py", "cobertura tool_call bash_background writer_guard.py",
-    "cobertura tool_call edit writer_guard.py", "cobertura tool_call monitor writer_guard.py", "cobertura tool_call powershell writer_guard.py",
-    "cobertura tool_call write writer_guard.py", "muerto tool_call 1"]);
+  assert.deepEqual(veredicto("agente en un guard"), ["bash", "bash_background", "monitor", "powershell"].flatMap((herramienta) => [
+    `cobertura tool_call ${herramienta} guard_comandos.py`, `cobertura tool_call ${herramienta} writer_guard.py`]).concat("muerto tool_call 1"));
+  assert.deepEqual(veredicto("el despachador sin un chequeo"), ["bash", "bash_background", "monitor", "powershell"].map((herramienta) =>
+    `cobertura tool_call ${herramienta} guard_comandos.py`));
   const rechazos = new Set(casos.flatMap((_, indice) => doctor.veredictos[indice].map((clave) => clave.split(" ")[0])));
   assert.deepEqual([...rechazos].sort(), ["cobertura", "forma", "muerto", "writer"]);
 }));

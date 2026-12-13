@@ -1,0 +1,486 @@
+import contextlib
+import json
+import os
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+AQUI = Path(__file__).resolve().parent
+PLUGIN = AQUI.parent
+HOOKS = PLUGIN / "hooks"
+sys.path.insert(0, str(AQUI))
+SOBRANTES = []
+NT = os.name == "nt"
+SILENCIO = (0, b"", b"")
+PLAZO_HOLGADO = 120
+ESPERA = 2 * PLAZO_HOLGADO + 60
+HILOS = 4
+SKILL_SQL = "---\nname: capa-sql\n---\n# capa-sql\n\n<!-- no-negociables -->\n- NN-SQL: no usar SELECT *\n<!-- /no-negociables -->\n"
+SIN_PANTALLA = "Esta sesión de Pi no tiene pantalla para pedir confirmación"
+NO_ARRANCO = "Como un guard de odd-ws no pudo correr, esta herramienta queda bloqueada."
+EDICION, SHELL = ("verificar_capa", "writer_guard"), ("writer_guard", "guard_comandos")
+HOY = {
+    "claude-code": {"Edit": EDICION, "Write": EDICION, "Bash": SHELL, "PowerShell": SHELL},
+    "codex": {"apply_patch": EDICION, "Bash": SHELL},
+    "pi": {"edit": EDICION, "write": EDICION, "bash": SHELL, "bash_background": SHELL, "monitor": SHELL, "powershell": SHELL},
+}
+ARCHIVOS = {"claude-code": "hooks.json", "codex": "hooks.codex.json", "pi": "hooks.pi.json"}
+PRE = {"claude-code": "PreToolUse", "codex": "PreToolUse", "pi": "tool_call"}
+
+
+def _quitar(func, ruta, _exc):
+    try:
+        os.chmod(ruta, stat.S_IWRITE)
+        func(ruta)
+    except Exception:
+        pass
+
+
+def _borrar(carpeta):
+    shutil.rmtree(carpeta, onexc=_quitar)
+    if Path(carpeta).exists():
+        SOBRANTES.append(str(carpeta))
+
+
+@contextlib.contextmanager
+def temporal():
+    base = Path(tempfile.mkdtemp(prefix="despachar-test-"))
+    try:
+        yield base
+    finally:
+        _borrar(base)
+
+
+def entorno(base):
+    propio = {k: v for k, v in os.environ.items() if not k.upper().startswith(("GIT_", "CLAUDE_", "CODEX_", "PI_", "ODD_WS_"))}
+    config = base / "gitconfig"
+    config.write_text("", encoding="utf-8")
+    tmp = base / "tmp"
+    tmp.mkdir(exist_ok=True)
+    propio.update(GIT_CONFIG_GLOBAL=str(config), GIT_CONFIG_SYSTEM=str(config), GIT_CONFIG_NOSYSTEM="1", TEMP=str(tmp), TMP=str(tmp),
+                  TMPDIR=str(tmp))
+    return propio
+
+
+class Instancia:
+    def __init__(self, base, disabled=None, scripts=None):
+        self.base = base
+        self.raiz = base / "inst"
+        self.db, self.web = base / "equipo" / "db", base / "equipo" / "web"
+        self.scripts = scripts or AQUI
+        self.env = entorno(base)
+        for repo in (self.db, self.web):
+            repo.mkdir(parents=True)
+            subprocess.run(["git", "init", "-q", str(repo)], env=self.env, check=True, capture_output=True)
+        self.raiz.mkdir()
+        config = {"schema_version": 1, "repos": {"db": {"agent_readonly": True}, "web": {}},
+                  "layers": {"sql": {"extensions": [".sql"], "repos": ["db", "web"]}}}
+        if disabled is not None:
+            config["disabled_hooks"] = disabled
+        (self.raiz / "workspace.config.json").write_text(json.dumps(config), encoding="utf-8")
+        local = {"repos": {"db": {"path": str(self.db)}, "web": {"path": str(self.web)}}}
+        (self.raiz / "workspace.local.json").write_text(json.dumps(local), encoding="utf-8")
+        skill = self.raiz / ".claude" / "skills" / "capa-sql"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(SKILL_SQL, encoding="utf-8")
+
+    def estado(self, *partes):
+        return self.raiz.joinpath(".claude", "estado", *partes)
+
+    def marcas_abiertas(self):
+        carpeta = self.estado("hooks-en-curso")
+        return sorted(nombre for nombre in os.listdir(carpeta) if nombre.endswith(".json")) if carpeta.is_dir() else []
+
+    def fallas(self):
+        ruta = self.estado("fallas-de-hooks.jsonl")
+        if not ruta.is_file():
+            return []
+        return [json.loads(linea) for linea in ruta.read_text(encoding="utf-8").splitlines() if linea.strip()]
+
+    def tocado(self, sesion, agente):
+        carpeta = self.estado("primer-toque", sesion)
+        carpeta.mkdir(parents=True, exist_ok=True)
+        (carpeta / ("%s.sql" % agente)).write_text("", encoding="utf-8")
+
+    def correr(self, script, args, entrada):
+        datos = entrada if isinstance(entrada, bytes) else json.dumps(entrada).encode("utf-8")
+        r = subprocess.run([sys.executable, str(self.scripts / script), *args], input=datos, capture_output=True, env=self.env,
+                           cwd=str(self.raiz), timeout=ESPERA)
+        return r.returncode, r.stdout, r.stderr
+
+
+def copia_de_scripts(base, cambios):
+    destino = base / "plugin" / "scripts"
+    shutil.copytree(AQUI, destino, ignore=shutil.ignore_patterns("__pycache__", "*.tests.py"))
+    for nombre, cambio in cambios.items():
+        ruta = destino / nombre
+        ruta.write_text(cambio(ruta.read_text(encoding="utf-8")), encoding="utf-8")
+    return destino
+
+
+def con_plazo(args, plazo=PLAZO_HOLGADO):
+    return [str(plazo) if previo == "--plazo" else argumento for previo, argumento in zip([None, *args], args)]
+
+
+def solo(host, plazo=PLAZO_HOLGADO):
+    return ["--plazo", str(plazo), *([] if host == "claude-code" else ["--host", host])]
+
+
+def manejadores_pre(host):
+    datos = json.loads((HOOKS / ARCHIVOS[host]).read_text(encoding="utf-8"))
+    for grupo in datos["hooks"].get(PRE[host], []):
+        herramientas = grupo["tools"] if host == "pi" else grupo["matcher"].split("|")
+        for hook in grupo["hooks"]:
+            if host == "pi":
+                script, args = hook["script"], list(hook["args"])
+            else:
+                tokens = shlex.split(hook["command"])
+                posicion = 2 if host == "claude-code" else 1
+                script, args = os.path.basename(tokens[posicion]), tokens[posicion + 1:]
+            yield herramientas, script, args
+
+
+def corren(host, herramienta):
+    chequeos, comandos = [], []
+    for herramientas, script, args in manejadores_pre(host):
+        if herramienta in herramientas:
+            comandos.append((script, args))
+            chequeos += __import__("despachar").chequeos_de(args) if script == "despachar.py" else [script[:-3]]
+    return chequeos, comandos
+
+
+def payload(host, herramienta, sesion, cwd, agente=None, ruta=None, comando=None, ui=False, evento=None):
+    identidad = "a" + sesion[1:] if agente else None
+    if host == "pi":
+        entrada = {"command": comando} if comando is not None else (
+            {"path": ruta, "content": "x\n"} if herramienta == "write" else {"path": ruta, "edits": [{"oldText": "a", "newText": "b"}]})
+        return {"type": evento or "tool_call", "toolName": herramienta, "input": entrada,
+                "ctx": {"cwd": cwd, "sessionId": sesion, "hasUI": ui, "mode": "rpc"},
+                "oddWs": {"agent": agente, "agentId": identidad, "lastAssistantMessage": "", "continued": False}}
+    if comando is not None:
+        entrada = {"command": comando}
+    elif herramienta == "apply_patch":
+        entrada = {"command": "*** Begin Patch\n*** Update File: %s\n@@\n-a\n+b\n*** End Patch\n" % Path(ruta).as_posix()}
+    elif herramienta == "Write":
+        entrada = {"file_path": ruta, "content": "x\n"}
+    else:
+        entrada = {"file_path": ruta, "old_string": "a", "new_string": "b"}
+    datos = {"hook_event_name": evento or "PreToolUse", "tool_name": herramienta, "tool_input": entrada, "session_id": sesion, "cwd": cwd}
+    if agente:
+        datos.update(agent_type=agente, agent_id=identidad)
+    return datos
+
+
+def sesion_nueva():
+    return "s" + uuid.uuid4().hex[:12]
+
+
+def decision_de_pi(salida):
+    codigo, texto, error = salida
+    assert codigo == 0 and error == b"", salida
+    return json.loads(texto.decode("utf-8")) if texto else None
+
+
+def razon_de_codex(salida):
+    codigo, texto, error = salida
+    assert codigo == 0 and error == b"", salida
+    decision = json.loads(texto.decode("utf-8"))["hookSpecificOutput"]
+    assert decision["permissionDecision"] == "deny", decision
+    return decision["permissionDecisionReason"]
+
+
+def bloqueo_de_claude(salida):
+    codigo, texto, error = salida
+    assert codigo == 2 and texto == b"" and error.endswith(b"\n"), salida
+    return error.decode("utf-8")[:-1]
+
+
+CASOS_DE_EDICION = (
+    ("el primer toque de una capa lo frena verificar_capa", None, "db/a.sql", False, "verificar_capa"),
+    ("el writer edita su capa ya cargada y writer_guard saca la foto", "writer-sql", "web/a.sql", True, None),
+    ("writer-sin-capa en un archivo de capa lo frena writer_guard", "writer-sin-capa", "web/a.sql", True, "writer_guard"),
+    ("un archivo sin capa pasa", None, "inst/notas.txt", False, None),
+)
+CASOS_DE_SHELL = (
+    ("un push forzado lo frena guard_comandos", None, "git push --force origin main", "guard_comandos"),
+    ("git de escritura de un writer lo frena writer_guard", "writer-sql", "git -C {web} stash", "writer_guard"),
+    ("un comando libre pasa", None, "echo ok", None),
+)
+
+
+def _ruta(instancia, relativa):
+    carpeta, nombre = relativa.split("/")
+    return str({"db": instancia.db, "web": instancia.web, "inst": instancia.raiz}[carpeta] / nombre)
+
+
+def _caso(instancia, host, herramienta, caso, edicion):
+    hoy, comandos = corren(host, herramienta)
+    assert len(comandos) == 1 and comandos[0][0] == "despachar.py", (host, herramienta, comandos)
+    script, args = comandos[0]
+    if edicion:
+        nombre, agente, relativa, tocado, decide = caso
+        extra = {"ruta": _ruta(instancia, relativa)}
+    else:
+        nombre, agente, comando, decide = caso
+        extra = {"comando": comando.format(web=instancia.web.as_posix())}
+    salidas = []
+    for _ in range(len(hoy) + 1):
+        sesion = sesion_nueva()
+        if edicion and tocado:
+            instancia.tocado(sesion, "a" + sesion[1:])
+        salidas.append((sesion, payload(host, herramienta, sesion, str(instancia.raiz), agente=agente, **extra)))
+    solos = [instancia.correr(chequeo + ".py", solo(host), entrada) for chequeo, (_, entrada) in zip(hoy, salidas)]
+    junto = instancia.correr(script, con_plazo(args), salidas[-1][1])
+    deciden = [chequeo for chequeo, salida in zip(hoy, solos) if salida != SILENCIO]
+    problemas = []
+    if deciden != ([decide] if decide else []):
+        problemas.append("%s %s, %s: hoy deciden %s y el caso espera %s" % (host, herramienta, nombre, deciden, decide))
+    esperado = solos[hoy.index(decide)] if decide else SILENCIO
+    if junto != esperado:
+        problemas.append("%s %s, %s: el despachador da %r y hoy %r" % (host, herramienta, nombre, junto, esperado))
+    if edicion and agente == "writer-sql":
+        fotos = [instancia.estado("writers", sesion, "a" + sesion[1:] + ".fotos").is_dir() for sesion, _ in salidas]
+        if fotos != [chequeo == "writer_guard" for chequeo in hoy] + [True]:
+            problemas.append("%s %s, %s: las fotos de writer_guard son %r" % (host, herramienta, nombre, fotos))
+    return problemas
+
+
+def test_la_cobertura_de_pre_tool_use_de_cada_host_es_la_de_hoy():
+    for host, herramientas in HOY.items():
+        for herramienta, chequeos in herramientas.items():
+            corridos, comandos = corren(host, herramienta)
+            assert tuple(corridos) == chequeos, (host, herramienta, corridos, chequeos)
+            assert [script for script, _ in comandos] == ["despachar.py"], (
+                "un solo proceso por herramienta, el despachador: %s %s %r" % (host, herramienta, comandos))
+        todas = {herramienta for herramientas_, _, _ in manejadores_pre(host) for herramienta in herramientas_}
+        assert todas == set(herramientas), (host, todas)
+
+
+def test_cada_guard_corre_y_bloquea_como_hoy_en_cada_host_y_herramienta():
+    with temporal() as base:
+        instancia = Instancia(base)
+        trabajos = [(host, herramienta, caso, edicion) for host, herramientas in HOY.items() for herramienta, chequeos in herramientas.items()
+                    for edicion, casos in ((True, CASOS_DE_EDICION), (False, CASOS_DE_SHELL)) if (chequeos == EDICION) == edicion
+                    for caso in casos]
+        with ThreadPoolExecutor(HILOS) as grupo:
+            problemas = [p for lista in grupo.map(lambda t: _caso(instancia, *t), trabajos) for p in lista]
+        assert len(trabajos) == 41, len(trabajos)
+        assert problemas == [], "\n".join(problemas)
+        assert instancia.marcas_abiertas() == [] and instancia.fallas() == [], (instancia.marcas_abiertas(), instancia.fallas())
+
+
+def _dos_decisiones(instancia, host, ui=False):
+    herramientas = list(HOY[host])
+    edicion, shell = herramientas[0], herramientas[-1]
+    _, ((_, args_edicion),) = corren(host, edicion)
+    _, ((_, args_shell),) = corren(host, shell)
+
+    def tres(herramienta, args, chequeos, **extra):
+        salidas = []
+        for chequeo in (*chequeos, None):
+            entrada = payload(host, herramienta, sesion_nueva(), str(instancia.raiz), ui=ui, **extra)
+            salidas.append(instancia.correr("despachar.py", con_plazo(args), entrada) if chequeo is None else
+                           instancia.correr(chequeo + ".py", solo(host), entrada))
+        return salidas
+
+    bloqueos = tres(edicion, args_edicion, EDICION, agente="writer-sin-capa", ruta=str(instancia.web / "a.sql"))
+    mezcla = tres(shell, args_shell, SHELL, agente="writer-sql", comando="git -C %s commit -m x" % instancia.db.as_posix())
+    return bloqueos, mezcla
+
+
+def test_se_combinan_dos_decisiones_como_las_muestra_cada_host():
+    with temporal() as base:
+        instancia = Instancia(base)
+        (vc, wg, claude), (wg2, gc, claude2) = _dos_decisiones(instancia, "claude-code")
+        assert claude == (2, b"", (bloqueo_de_claude(vc) + "\n\n" + bloqueo_de_claude(wg) + "\n").encode("utf-8")), claude
+        assert json.loads(gc[1].decode("utf-8"))["hookSpecificOutput"]["permissionDecision"] == "ask", gc
+        assert claude2 == wg2, "en Claude Code gana bloquear, y se muestra solo el motivo de writer_guard: %r" % (claude2,)
+
+        (vc, wg, codex), (wg2, gc, codex2) = _dos_decisiones(instancia, "codex")
+        assert razon_de_codex(codex) == razon_de_codex(vc) + "\n\n" + razon_de_codex(wg), codex
+        assert "guard-comandos" in razon_de_codex(gc) and codex2 == wg2, "en Codex gana bloquear: %r" % (codex2,)
+
+        for ui, ultima in ((False, SIN_PANTALLA), (True, None)):
+            (vc, wg, pi), (wg2, gc, pi2) = _dos_decisiones(instancia, "pi", ui=ui)
+            assert decision_de_pi(pi) == {"accion": "bloquear", "texto": decision_de_pi(vc)["texto"] + "\n\n" + decision_de_pi(wg)["texto"]}, pi
+            assert decision_de_pi(gc)["accion"] == ("preguntar" if ui else "bloquear"), gc
+            assert decision_de_pi(pi2) == {"accion": "bloquear", "texto": decision_de_pi(wg2)["texto"] + "\n\n" + decision_de_pi(gc)["texto"]}, (
+                "en Pi salen todos los motivos, como los juntaba el shim: %r" % (pi2,))
+            assert (ultima is None) or ultima in decision_de_pi(pi2)["texto"], pi2
+        assert instancia.marcas_abiertas() == [] and instancia.fallas() == []
+
+
+def test_un_chequeo_que_no_importa_bloquea_en_la_fase_pre_y_los_demas_corren():
+    with temporal() as base:
+        scripts = copia_de_scripts(base, {"writer_guard.py": lambda _: "raise ImportError('writer_guard roto a propósito')\n"})
+        instancia = Instancia(base, scripts=scripts)
+        mensaje = "odd-ws: el chequeo writer_guard no pudo correr (ImportError: writer_guard roto a propósito). " + NO_ARRANCO
+        for host, herramienta in (("claude-code", "Bash"), ("codex", "Bash"), ("pi", "bash")):
+            _, ((_, args),) = corren(host, herramienta)
+            entrada = payload(host, herramienta, sesion_nueva(), str(instancia.raiz), agente="writer-sql", comando="echo ok")
+            salida = instancia.correr("despachar.py", con_plazo(args), entrada)
+            if host == "claude-code":
+                assert bloqueo_de_claude(salida) == mensaje, salida
+            elif host == "codex":
+                assert razon_de_codex(salida) == mensaje, salida
+            else:
+                assert decision_de_pi(salida) == {"accion": "bloquear", "texto": mensaje}, salida
+            forzado = payload(host, herramienta, sesion_nueva(), str(instancia.raiz), agente="writer-sql", comando="git push --force origin main")
+            salida = instancia.correr("despachar.py", con_plazo(args), forzado)
+            texto = (bloqueo_de_claude(salida) if host == "claude-code" else razon_de_codex(salida) if host == "codex"
+                     else decision_de_pi(salida)["texto"])
+            assert texto.startswith(mensaje + "\n\nguard-comandos bloqueó el comando: git push forzado"), (
+                "sin cortocircuito: guard_comandos corre después del que no importó: %r" % texto)
+            despues = payload(host, herramienta, sesion_nueva(), str(instancia.raiz), agente="writer-sql", comando="echo ok",
+                              evento="tool_result" if host == "pi" else "PostToolUse")
+            assert instancia.correr("despachar.py", con_plazo(args), despues) == SILENCIO, "fuera de la fase pre, no bloquea"
+        desconocido = instancia.correr("despachar.py", ["--plazo", "60", "otro_chequeo"],
+                                       payload("claude-code", "Bash", sesion_nueva(), str(instancia.raiz), comando="echo ok"))
+        assert bloqueo_de_claude(desconocido).startswith("odd-ws: el chequeo otro_chequeo no pudo correr (ImportError: otro_chequeo no es "
+                                                         "un chequeo del despachador"), desconocido
+        assert instancia.marcas_abiertas() == [] and instancia.fallas() == [], (instancia.marcas_abiertas(), instancia.fallas())
+
+
+def test_una_excepcion_interna_deja_pasar_y_la_anota_con_el_nombre_del_chequeo():
+    sembrada = "\n\ndef decidir(*args, **kwargs):\n    raise RuntimeError('falla sembrada en decidir')\n"
+    for roto, decide in (("writer_guard", "guard_comandos"), ("guard_comandos", "writer_guard")):
+        with temporal() as base:
+            scripts = copia_de_scripts(base, {roto + ".py": lambda texto: texto.replace("\nif __name__ == \"__main__\":\n    sys.exit(main())",
+                                                                                        sembrada + "\n\nif __name__ == \"__main__\":\n    sys.exit(main())")})
+            assert "falla sembrada" in (scripts / (roto + ".py")).read_text(encoding="utf-8")
+            instancia = Instancia(base, scripts=scripts)
+            comando = "git push --force origin main" if decide == "guard_comandos" else "git -C %s stash" % instancia.web.as_posix()
+            entrada = payload("claude-code", "Bash", sesion_nueva(), str(instancia.raiz), agente="writer-sql", comando=comando)
+            esperado = instancia.correr(decide + ".py", solo("claude-code"), entrada)
+            assert esperado[0] == 2, esperado
+            _, ((_, args),) = corren("claude-code", "Bash")
+            entrada = payload("claude-code", "Bash", sesion_nueva(), str(instancia.raiz), agente="writer-sql", comando=comando)
+            assert instancia.correr("despachar.py", con_plazo(args), entrada) == esperado, roto
+            fallas = [(falla["hook"], falla["evento"], falla["tipo"], falla["mensaje"]) for falla in instancia.fallas()]
+            assert fallas == [(roto, "PreToolUse", "RuntimeError", "falla sembrada en decidir")], fallas
+            assert instancia.fallas()[0]["sesion"] == entrada["session_id"], instancia.fallas()
+            assert instancia.marcas_abiertas() == []
+
+
+def test_disabled_hooks_apaga_solo_su_chequeo():
+    for apagado, decide in ((["guard_comandos"], "writer_guard"), (["writer_guard"], "guard_comandos"), ([], None)):
+        with temporal() as base:
+            instancia = Instancia(base, disabled=apagado)
+            _, ((_, args),) = corren("claude-code", "Bash")
+            solos = []
+            for chequeo in SHELL:
+                entrada = payload("claude-code", "Bash", sesion_nueva(), str(instancia.raiz), agente="writer-sql",
+                                  comando="git push --force origin main")
+                solos.append(instancia.correr(chequeo + ".py", solo("claude-code"), entrada))
+            entrada = payload("claude-code", "Bash", sesion_nueva(), str(instancia.raiz), agente="writer-sql",
+                              comando="git push --force origin main")
+            junto = instancia.correr("despachar.py", con_plazo(args), entrada)
+            if decide is None:
+                assert junto == (2, b"", (bloqueo_de_claude(solos[0]) + "\n\n" + bloqueo_de_claude(solos[1]) + "\n").encode("utf-8")), junto
+            else:
+                assert solos[SHELL.index(apagado[0])] == SILENCIO, solos
+                assert junto == solos[SHELL.index(decide)], (apagado, junto)
+
+
+def test_el_prefiltro_writer_sigue_igual():
+    with temporal() as base:
+        scripts = copia_de_scripts(base, {"writer_guard.py": lambda _: "raise ImportError('roto')\n"})
+        instancia = Instancia(base, scripts=scripts)
+        _, ((_, args),) = corren("claude-code", "Bash")
+        sin_writer = payload("claude-code", "Bash", sesion_nueva(), str(instancia.raiz), agente="revisor-sql", comando="git status")
+        hoy = instancia.correr("guard_comandos.py", solo("claude-code"), sin_writer)
+        sin_writer = dict(sin_writer, session_id=sesion_nueva())
+        junto = instancia.correr("despachar.py", con_plazo(args), sin_writer)
+        assert junto == hoy and b"no pudo correr" not in junto[1] + junto[2], (
+            "sin writer- en la entrada, el despachador ni importa writer_guard: %r, hoy %r" % (junto, hoy))
+        con_writer = payload("claude-code", "Bash", sesion_nueva(), str(instancia.raiz), agente="writer-sql", comando="echo ok")
+        assert b"el chequeo writer_guard no pudo correr" in instancia.correr("despachar.py", con_plazo(args), con_writer)[2]
+    for crudo, anotan in ((b"{no es json", ["guard_comandos"]), (b"{writer-x no es json", ["writer_guard", "guard_comandos"])):
+        with temporal() as base:
+            instancia = Instancia(base)
+            for chequeo in SHELL:
+                assert instancia.correr(chequeo + ".py", solo("claude-code"), crudo) == SILENCIO
+            hoy = sorted((falla["hook"], falla["tipo"]) for falla in instancia.fallas())
+            instancia.estado("fallas-de-hooks.jsonl").unlink(missing_ok=True)
+            assert instancia.correr("despachar.py", con_plazo(args), crudo) == SILENCIO
+            junto = sorted((falla["hook"], falla["tipo"]) for falla in instancia.fallas())
+            assert [hook for hook, _ in hoy] == sorted(anotan) and junto == hoy, (crudo, hoy, junto)
+
+
+def test_la_marca_de_cada_chequeo_se_abre_antes_de_importarlo():
+    with temporal() as base:
+        scripts = copia_de_scripts(base, {"writer_guard.py": lambda _: "import time\ntime.sleep(300)\n"})
+        instancia = Instancia(base, scripts=scripts)
+        _, ((_, args),) = corren("claude-code", "Bash")
+        entrada = payload("claude-code", "Bash", sesion_nueva(), str(instancia.raiz), agente="writer-sql", comando="echo ok")
+        proceso = subprocess.Popen([sys.executable, str(scripts / "despachar.py"), *con_plazo(args)], stdin=subprocess.PIPE,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=instancia.env, cwd=str(instancia.raiz))
+        try:
+            proceso.stdin.write(json.dumps(entrada).encode("utf-8"))
+            proceso.stdin.close()
+            limite, marcas = time.monotonic() + ESPERA, []
+            while time.monotonic() < limite and not marcas and proceso.poll() is None:
+                time.sleep(0.2)
+                carpeta = instancia.estado("hooks-en-curso")
+                marcas = [json.loads((carpeta / nombre).read_text(encoding="ascii")) for nombre in instancia.marcas_abiertas()]
+        finally:
+            proceso.kill()
+            proceso.wait()
+        assert [(marca["hook"], marca["evento"], marca["sesion"]) for marca in marcas] == [
+            ("writer_guard", "PreToolUse", entrada["session_id"])], marcas
+
+
+def test_el_arranque_importa_los_chequeos_sin_leer_la_entrada_ni_dejar_bytecode():
+    with temporal() as base:
+        scripts = copia_de_scripts(base, {})
+        args = [sys.executable, str(scripts / "despachar.py"), "--arranque", "verificar_capa", "writer_guard", "guard_comandos"]
+        r = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, env=entorno(base), cwd=str(base), timeout=ESPERA)
+        assert (r.returncode, r.stdout, r.stderr) == (0, b"", b""), r
+        assert not list(scripts.rglob("__pycache__")), "el arranque no deja bytecode en la carpeta del plugin"
+        (scripts / "writer_guard.py").write_text("raise ImportError('roto en el arranque')\n", encoding="utf-8")
+        r = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, env=entorno(base), cwd=str(base), timeout=ESPERA)
+        lineas = r.stderr.decode("utf-8", "replace").strip().splitlines()
+        assert r.returncode == 1 and lineas[-1] == "ImportError: roto en el arranque", r
+
+
+def test_los_chequeos_son_los_argumentos_que_no_son_opciones():
+    import despachar
+
+    assert despachar.chequeos_de(["--plazo", "8", "verificar_capa", "writer_guard", "--host", "codex"]) == ["verificar_capa", "writer_guard"]
+    assert despachar.chequeos_de(["writer_guard", "--host=pi", "--plazo", "x", "guard_comandos", "--arranque"]) == ["writer_guard", "guard_comandos"]
+    assert despachar.chequeos_de([]) == [] and despachar.chequeos_de(["--plazo"]) == []
+    assert despachar.PREFILTROS == {"writer_guard": __import__("writer_guard").PREFILTRO}, despachar.PREFILTROS
+    assert set(despachar.LLAMADAS) == {"verificar_capa", "writer_guard", "guard_comandos"}
+
+
+def main():
+    for flujo in (sys.stdout, sys.stderr):
+        flujo.reconfigure(encoding="utf-8", errors="replace")
+    pruebas = [(nombre, funcion) for nombre, funcion in globals().items() if nombre.startswith("test_") and callable(funcion)]
+    fallas = 0
+    for nombre, prueba in pruebas:
+        try:
+            prueba()
+            print(f"ok    {nombre}")
+        except AssertionError as error:
+            fallas += 1
+            print(f"FALLA {nombre}: {error}")
+        except Exception as error:
+            fallas += 1
+            print(f"ERROR {nombre}: {type(error).__name__}: {error}")
+    if SOBRANTES:
+        fallas += 1
+        print("TEMPORALES SIN BORRAR: %s" % ", ".join(SOBRANTES))
+    print(f"{len(pruebas) - fallas}/{len(pruebas)} pruebas en verde")
+    return 1 if fallas else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

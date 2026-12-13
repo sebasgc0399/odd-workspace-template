@@ -13,6 +13,7 @@ from pathlib import Path
 
 import bootstrap_agentes
 import config_loader
+import despachar
 import paquetes as importador_de_paquetes
 import plantilla_writer
 import verificar_capa
@@ -173,11 +174,12 @@ COPIA_DE_PRUEBA = "plugin-prueba"
 INSTALADA_EN_CLAUDE_CODE = ("la instalada {version} está habilitada en {donde}: si esta sesión cargó la copia con --plugin-dir, la instalada "
                             "no carga en ella, porque Claude Code deja una sola copia por nombre; si no, sus hooks son los de la instalada")
 ARRANQUE = "hooks-arranque"
-HOOK_DE_MUESTRA = "verificar_capa.py"
+DESPACHADOR = "despachar.py"
+HOOK_DE_MUESTRA = DESPACHADOR
+CHEQUEOS_DE_MUESTRA = ("verificar_capa", "writer_guard")
+LANZADOR = "odd-python"
 CORRIDAS_DEL_ARRANQUE = 3
 MARGEN_DEL_ARRANQUE = 5
-SONDA_ARRANQUE = ("import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import runpy; "
-                  "runpy.run_path(sys.argv[2], run_name='odd_ws_arranque')")
 ALIAS_DE_WINDOWS = re.compile(r"[\\/]microsoft[\\/]windowsapps(?:[\\/]|$)", re.IGNORECASE)
 PAQUETE_DE_WINDOWS = re.compile(r"[\\/]windowsapps[\\/]", re.IGNORECASE)
 PYTHON_DE_LA_STORE = re.compile(r"[\\/]windowsapps[\\/]PythonSoftwareFoundation\.Python\.", re.IGNORECASE)
@@ -263,11 +265,11 @@ class Contexto:
             tiempos.append((time.perf_counter() - inicio) * 1000)
         return statistics.median(tiempos)
 
-    def cronometrar(self, args, limite):
+    def cronometrar(self, args, limite, entorno=None):
         inicio = time.perf_counter()
         try:
             completado = subprocess.run(args, cwd=self.cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=limite,
-                                        env=entorno_de_subprocesos())
+                                        env={**entorno_de_subprocesos(), **(entorno or {})})
         except subprocess.TimeoutExpired:
             return None, 124, ""
         except OSError:
@@ -1153,36 +1155,56 @@ def chequear_python(ctx):
     return resultado("python", estado, detalle, None, ayuda)
 
 
-def arranque_con(ctx, python):
+def sh_de(ctx):
+    encontrado = ctx.which("sh")
+    git = ctx.which("git") if ctx.windows and not encontrado else None
+    if not git:
+        return encontrado
+    instalacion = Path(git).resolve().parents[1]
+    for relativa in (("bin", "sh.exe"), ("usr", "bin", "sh.exe")):
+        candidato = instalacion.joinpath(*relativa)
+        if candidato.is_file():
+            return str(candidato)
+    return None
+
+
+def arranque_con(ctx, python, hosts=()):
     ruta, saltado = interprete_de_los_hooks(ctx, python)
     if not ruta:
         motivo = f"{python} del PATH es el alias de WindowsApps y no queda otro" if saltado else f"{python} no está en el PATH"
         return NO_APLICA, f"{motivo}: lo dice el ítem python", ""
     alias = f"; salta el alias de WindowsApps ({saltado})" if saltado else ""
-    hook = Path(ctx.plugin) / "scripts" / HOOK_DE_MUESTRA
-    args = [ruta, "-c", SONDA_ARRANQUE, str(hook.parent), str(hook)]
+    scripts = Path(ctx.plugin) / "scripts"
+    sonda = [despachar.ARRANQUE, *CHEQUEOS_DE_MUESTRA]
+    sh = sh_de(ctx) if CLAUDE_CODE in hosts else None
+    if sh:
+        args, cadena = [sh, str(scripts / LANZADOR), HOOK_DE_MUESTRA, *sonda], f" por sh y {LANZADOR}"
+        entorno = {"CLAUDE_PLUGIN_ROOT": str(ctx.plugin)}
+    else:
+        args, entorno, cadena = [ruta, str(scripts / HOOK_DE_MUESTRA), *sonda], None, ""
+    muestra = f"{HOOK_DE_MUESTRA} ({' y '.join(CHEQUEOS_DE_MUESTRA)})"
     tiempos, quedan = [], MARGEN_DEL_ARRANQUE
     while len(tiempos) < CORRIDAS_DEL_ARRANQUE and quedan > 0:
-        milisegundos, codigo, salida = ctx.cronometrar(args, quedan)
+        milisegundos, codigo, salida = ctx.cronometrar(args, quedan, entorno)
         if milisegundos is None and codigo == 124:
             if tiempos:
                 break
-            return AVISO, f"{HOOK_DE_MUESTRA} no arrancó con {python} en {MARGEN_DEL_ARRANQUE} s{alias}", AYUDA_ARRANQUE
+            return AVISO, f"{muestra} no arrancó con {python}{cadena} en {MARGEN_DEL_ARRANQUE} s{alias}", AYUDA_ARRANQUE
         if codigo != 0:
             lineas = [linea.strip() for linea in (salida or "").splitlines() if linea.strip()]
             motivo = lineas[-1][:120] if lineas else ("no se pudo ejecutar" if codigo is None else f"sale con {codigo}")
-            return AVISO, f"{HOOK_DE_MUESTRA} no arranca con {python}: {motivo}", AYUDA_ARRANQUE_ROTO
+            return AVISO, f"{muestra} no arranca con {python}{cadena}: {motivo}", AYUDA_ARRANQUE_ROTO
         tiempos.append(milisegundos)
         quedan -= milisegundos / 1000
     procesos = "1 proceso nuevo" if len(tiempos) == 1 else f"mediana de {len(tiempos)} procesos nuevos"
-    return OK, (f"{HOOK_DE_MUESTRA} arranca con {python} en {statistics.median(tiempos):.0f} ms ({procesos}; el más lento, "
+    return OK, (f"{muestra} arranca con {python}{cadena} en {statistics.median(tiempos):.0f} ms ({procesos}; el más lento, "
                 f"{max(tiempos):.0f} ms){alias}"), ""
 
 
 def chequear_arranque(ctx, python):
     if python.estado == FALTA:
         return resultado(ARRANQUE, NO_APLICA, "los hooks no arrancan: lo dice el ítem python")
-    medidos = [(nombre, *arranque_con(ctx, nombre)) for nombre in pythons_de_los_hosts(ctx)[0]]
+    medidos = [(nombre, *arranque_con(ctx, nombre, hosts)) for nombre, hosts in pythons_de_los_hosts(ctx)[0].items()]
     estados = {estado for _, estado, _, _ in medidos}
     estado = AVISO if AVISO in estados else OK if OK in estados else NO_APLICA
     ayuda = " ".join(dict.fromkeys(ayuda for _, _, _, ayuda in medidos if ayuda))
@@ -1307,6 +1329,15 @@ def chequear_telemetria(ctx, hay_gentle):
     return resultado("telemetria", AVISO, estado or "no se pudo leer el estado de la telemetría", None, AYUDA_TELEMETRIA)
 
 
+def _scripts_de(tokens):
+    for posicion, token in enumerate(tokens):
+        if token.endswith(".py"):
+            script = os.path.basename(token.replace("\\", "/"))
+            yield script
+            if script == DESPACHADOR:
+                yield from (chequeo + ".py" for chequeo in despachar.chequeos_de(tokens[posicion + 1:]))
+
+
 def _argumentos_del_script(tokens, scripts):
     for posicion, token in enumerate(tokens):
         script = os.path.basename(token.replace("\\", "/"))
@@ -1340,8 +1371,7 @@ def chequear_hooks_host(ctx, raiz, declarados):
     id = "hooks-host"
     registrados = [(nombre, *registrado) for nombre in declarados
                    for registrado in registro_de_hosts.adaptador(nombre).hooks_registrados(ctx, raiz)]
-    scripts = {os.path.basename(token.replace("\\", "/")) for _, _, tokens, propio in registrados if propio and tokens
-               for token in tokens if token.endswith(".py")}
+    scripts = {script for _, _, tokens, propio in registrados if propio and tokens for script in _scripts_de(tokens)}
     malos, avisos, revisados, handlers = [], [], 0, set()
     for nombre, origen, tokens, propio in registrados:
         if tokens is None:

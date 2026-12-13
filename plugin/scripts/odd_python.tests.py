@@ -145,7 +145,7 @@ def correr_hook_de_claude(base, carpetas, local=None, script="verificar_capa.py"
     return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
 
-def correr_hook_de_codex(base, carpetas, local=None, script="guard_comandos.py", salida="0"):
+def correr_hook_de_codex(base, carpetas, local=None, script="revisar_turno.py", salida="0"):
     raiz = plugin_falso(base, {script: HOOK})
     comando = comando_de_codex(script).replace("${PLUGIN_ROOT}", str(raiz))
     env = entorno(base, [*carpetas, *sistema_de_windows()], local, ODD_WS_SALIDA=salida)

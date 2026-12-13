@@ -1423,9 +1423,18 @@ CINCO_HOOKS = ["verificar_capa", "guard_comandos", "revisar_turno", "writer_guar
 
 def test_los_hooks_que_se_pueden_apagar_son_los_cinco_scripts_registrados_en_los_tres_hosts():
     assert list(m().HOOKS) == CINCO_HOOKS, m().HOOKS
+    despachar = importlib.import_module("despachar")
     for archivo in ("hooks.json", "hooks.codex.json", "hooks.pi.json"):
-        texto = (AQUI.parent / "hooks" / archivo).read_text(encoding="utf-8")
-        registrados = {Path(nombre).stem for nombre in re.findall(r"[a-z_]+\.py", texto)}
+        datos = json.loads((AQUI.parent / "hooks" / archivo).read_text(encoding="utf-8"))
+        registrados = set()
+        for grupos in datos["hooks"].values():
+            for grupo in grupos:
+                for hook in grupo["hooks"]:
+                    tokens = [hook["script"], *hook["args"]] if "script" in hook else [t.strip('"') for t in hook["command"].split()]
+                    for posicion, token in enumerate(tokens):
+                        if re.fullmatch(r"(?:.*/)?[a-z_]+\.py", token):
+                            nombre = Path(token).stem
+                            registrados.update(despachar.chequeos_de(tokens[posicion + 1:]) if nombre == "despachar" else [nombre])
         assert registrados == set(CINCO_HOOKS), (archivo, registrados)
 
 

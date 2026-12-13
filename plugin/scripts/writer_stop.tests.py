@@ -887,9 +887,10 @@ def _hooks_del_plugin():
 
 
 def test_s21_hooks_json_cablea_el_guard_y_la_compuerta():
-    guard = [(e, m, h) for e, m, h in _hooks_del_plugin() if h["args"][0] == "${CLAUDE_PLUGIN_ROOT}/scripts/writer_guard.py"]
-    assert len(guard) == 1 and guard[0][0] == "PreToolUse", guard
-    assert set(guard[0][1].split("|")) == {"Bash", "PowerShell", "Edit", "Write"} and guard[0][2]["timeout"] == 30, guard
+    guard = [(e, m, h) for e, m, h in _hooks_del_plugin()
+             if h["args"][0] == "${CLAUDE_PLUGIN_ROOT}/scripts/despachar.py" and "writer_guard" in h["args"][1:]]
+    assert {e for e, _, _ in guard} == {"PreToolUse"} and {h["timeout"] for _, _, h in guard} == {30}, guard
+    assert {nombre for _, m, _ in guard for nombre in m.split("|")} == {"Bash", "PowerShell", "Edit", "Write"}, guard
     stop = [(e, m, h) for e, m, h in _hooks_del_plugin() if h["args"][0] == "${CLAUDE_PLUGIN_ROOT}/scripts/writer_stop.py"]
     assert len(stop) == 1 and stop[0][0] == "SubagentStop", stop
     evento_, matcher, h = stop[0]

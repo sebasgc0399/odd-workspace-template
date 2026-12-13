@@ -1944,7 +1944,8 @@ def _hooks_del_plugin():
 
 
 def test_esta_cableado_en_pre_tool_use_de_bash_y_powershell_con_8_s():
-    cableados = [(e, m, h) for e, m, h in _hooks_del_plugin() if h["args"][0] == "${CLAUDE_PLUGIN_ROOT}/scripts/guard_comandos.py"]
+    cableados = [(e, m, h) for e, m, h in _hooks_del_plugin()
+                 if h["args"][0] == "${CLAUDE_PLUGIN_ROOT}/scripts/despachar.py" and "guard_comandos" in h["args"][1:]]
     assert len(cableados) == 1, cableados
     evento_, matcher, h = cableados[0]
     assert evento_ == "PreToolUse" and set(matcher.split("|")) == {"Bash", "PowerShell"}, (evento_, matcher)

@@ -463,11 +463,11 @@ def test_el_writer_de_codex_sale_de_la_bitacora_y_no_del_transcript():
 CONFIG_MINIMA = {"schema_version": 1, "repos": {}, "layers": {"doc": {"extensions": [".x"]}}}
 
 
-def comando_registrado(script):
+def comando_registrado(script, chequeo=None):
     campo = "commandWindows" if os.name == "nt" else "command"
     datos = json.loads((PLUGIN / "hooks" / "hooks.codex.json").read_text(encoding="utf-8"))
     comandos = [h[campo] for grupos in datos["hooks"].values() for grupo in grupos for h in grupo["hooks"]
-                if "/scripts/%s.py" % script in h["command"]]
+                if "/scripts/%s.py" % script in h["command"] and (chequeo is None or chequeo in h["command"].split())]
     assert len(comandos) == 1, comandos
     return comandos[0]
 
@@ -497,7 +497,7 @@ def test_de_punta_a_punta_el_shell_de_codex_entrega_el_bloqueo_con_exit_0():
         inst = base / "inst"
         inst.mkdir()
         (inst / "workspace.config.json").write_text(json.dumps(CONFIG_MINIMA), encoding="utf-8")
-        comando = comando_registrado("guard_comandos").replace("${PLUGIN_ROOT}", str(raiz))
+        comando = comando_registrado("despachar", "guard_comandos").replace("${PLUGIN_ROOT}", str(raiz))
         entorno = entorno_de_codex(base)
 
         def hook(linea):
@@ -550,7 +550,7 @@ def test_las_claves_de_confianza_son_las_de_codex_para_cada_handler_de_hooks_cod
     datos = json.loads((PLUGIN / "hooks" / "hooks.codex.json").read_text(encoding="utf-8"))
     prefijo = "odd-ws@odd-workspace-template:hooks/hooks.codex.json:"
     assert m().claves_de_confianza(datos, "odd-ws@odd-workspace-template") == [prefijo + clave for clave in (
-        "session_start:0:0", "user_prompt_submit:0:0", "pre_tool_use:0:0", "pre_tool_use:1:0", "pre_tool_use:2:0", "post_tool_use:0:0",
+        "session_start:0:0", "user_prompt_submit:0:0", "pre_tool_use:0:0", "pre_tool_use:1:0", "post_tool_use:0:0",
         "subagent_stop:0:0", "stop:0:0")]
     dos = {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "a"}, {"type": "command", "command": "b"}]}],
                      "UserPromptSubmit": [{"hooks": []}, {"hooks": [{"type": "command", "command": "c"}]}]}}
@@ -565,7 +565,7 @@ def test_el_archivo_de_hooks_es_el_que_declara_el_manifiesto_de_codex():
     assert (PLUGIN / m().ARCHIVO_DE_HOOKS).is_file()
 
 
-PROPIOS = 16
+PROPIOS = 14
 
 
 class Ctx:

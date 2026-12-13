@@ -591,7 +591,7 @@ def test_la_raiz_de_plugins_sale_de_claude_code_plugin_cache_dir_o_de_la_carpeta
 def test_los_hooks_registrados_de_claude_code_son_command_y_args_de_hooks_json():
     with Temporal() as base:
         registrados = list(m().hooks_registrados(Ctx(base), None))
-        assert len(registrados) == 9 and all(propio for _, _, propio in registrados), registrados
+        assert len(registrados) == 8 and all(propio for _, _, propio in registrados), registrados
         lanzador = ["sh", "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python"]
         argumentos = ["revisar_turno.py", "--plazo"]
         assert [(origen, tokens) for origen, tokens, _ in registrados if tokens[2:4] == argumentos] == [

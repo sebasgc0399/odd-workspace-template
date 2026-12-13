@@ -20,19 +20,13 @@
       {
         "matcher": "apply_patch",
         "hooks": [
-          { "type": "command", "command": "python3 \"${PLUGIN_ROOT}/scripts/verificar_capa.py\" --plazo 8 --host codex", "commandWindows": "cmd.exe /d /c call \"${PLUGIN_ROOT}/scripts/odd-python.cmd\" verificar_capa.py --plazo 8 --host codex", "timeout": 30 }
-        ]
-      },
-      {
-        "matcher": "Bash|apply_patch",
-        "hooks": [
-          { "type": "command", "command": "python3 \"${PLUGIN_ROOT}/scripts/writer_guard.py\" --plazo 8 --host codex", "commandWindows": "cmd.exe /d /c call \"${PLUGIN_ROOT}/scripts/odd-python.cmd\" writer_guard.py --plazo 8 --host codex", "timeout": 30 }
+          { "type": "command", "command": "python3 \"${PLUGIN_ROOT}/scripts/despachar.py\" --plazo 8 verificar_capa writer_guard --host codex", "commandWindows": "cmd.exe /d /c call \"${PLUGIN_ROOT}/scripts/odd-python.cmd\" despachar.py --plazo 8 verificar_capa writer_guard --host codex", "timeout": 30 }
         ]
       },
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "python3 \"${PLUGIN_ROOT}/scripts/guard_comandos.py\" --plazo 8 --host codex", "commandWindows": "cmd.exe /d /c call \"${PLUGIN_ROOT}/scripts/odd-python.cmd\" guard_comandos.py --plazo 8 --host codex", "timeout": 30 }
+          { "type": "command", "command": "python3 \"${PLUGIN_ROOT}/scripts/despachar.py\" --plazo 8 writer_guard guard_comandos --host codex", "commandWindows": "cmd.exe /d /c call \"${PLUGIN_ROOT}/scripts/odd-python.cmd\" despachar.py --plazo 8 writer_guard guard_comandos --host codex", "timeout": 30 }
         ]
       }
     ],

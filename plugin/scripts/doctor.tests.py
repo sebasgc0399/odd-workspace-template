@@ -71,6 +71,7 @@ class Falso:
     def __init__(self, base, respuestas=None, which=None, tiempos=None, git_real=False, cwd=None, marketplace=True, arranques=None,
                  interpretes=None):
         self.arranques = list(arranques or [])
+        self.entornos_cronometrados = []
         self.interpretes = interpretes or {}
         self.medidas = []
         self.cronometradas = []
@@ -126,8 +127,9 @@ class Falso:
         self.medidas.append(ruta)
         return self.tiempos.get(ruta, 50.0)
 
-    def cronometrar(self, args, limite):
+    def cronometrar(self, args, limite, entorno=None):
         self.cronometradas.append((tuple(args), limite))
+        self.entornos_cronometrados.append(entorno)
         return self.arranques.pop(0) if self.arranques else (120.0, 0, "")
 
 
@@ -1435,6 +1437,10 @@ def test_solo_con_claude_code_o_con_hosts_invalido_el_item_python_es_el_de_fuera
             assert r.detalle == "python3 no está en el PATH: los hooks lo llaman por nombre", r
 
 
+SONDA_DEL_DESPACHADOR = ("--arranque", "verificar_capa", "writer_guard")
+MUESTRA = "despachar.py (verificar_capa y writer_guard)"
+
+
 def arranque(ctx):
     return por_id(ctx)["hooks-arranque"]
 
@@ -1444,11 +1450,43 @@ def test_el_arranque_en_frio_de_un_hook_se_mide_en_procesos_nuevos_con_el_python
         ctx = Falso(e.base, arranques=[(700.0, 0, ""), (650.0, 0, ""), (900.4, 0, "")])
         r = arranque(ctx)
         assert (r.estado, r.detalle, r.ayuda, r.arreglo, r.comando) == (
-            "OK", "verificar_capa.py arranca con python3 en 700 ms (mediana de 3 procesos nuevos; el más lento, 900 ms)", "", None, None), r
-        hook = ctx.plugin / "scripts" / "verificar_capa.py"
-        assert [args for args, _ in ctx.cronometradas] == [(PYTHON_PATH, "-c", d().SONDA_ARRANQUE, str(hook.parent), str(hook))] * 3
+            "OK", f"{MUESTRA} arranca con python3 en 700 ms (mediana de 3 procesos nuevos; el más lento, 900 ms)", "", None, None), r
+        hook = ctx.plugin / "scripts" / "despachar.py"
+        assert [args for args, _ in ctx.cronometradas] == [(PYTHON_PATH, str(hook), *SONDA_DEL_DESPACHADOR)] * 3
+        assert ctx.entornos_cronometrados == [None] * 3, ctx.entornos_cronometrados
         assert [round(limite, 3) for _, limite in ctx.cronometradas] == [5, 4.3, 3.65], ctx.cronometradas
-        assert not [llamada for llamada in ctx.llamadas if d().SONDA_ARRANQUE in llamada], "la sonda va cronometrada, no por ejecutar"
+        assert not [llamada for llamada in ctx.llamadas if "--arranque" in llamada], "la sonda va cronometrada, no por ejecutar"
+
+
+def test_con_claude_code_el_arranque_se_mide_por_sh_y_el_lanzador_como_lo_corre_su_hook():
+    with Escenario() as e:
+        ctx = Falso(e.base, which={"sh": "/usr/bin/sh"}, arranques=[(700.0, 0, ""), (650.0, 0, ""), (900.4, 0, "")])
+        r = arranque(ctx)
+        assert (r.estado, r.detalle) == (
+            "OK", f"{MUESTRA} arranca con python3 por sh y odd-python en 700 ms (mediana de 3 procesos nuevos; el más lento, 900 ms)"), r
+        scripts = ctx.plugin / "scripts"
+        assert [args for args, _ in ctx.cronometradas] == [("/usr/bin/sh", str(scripts / "odd-python"), "despachar.py",
+                                                            *SONDA_DEL_DESPACHADOR)] * 3, ctx.cronometradas
+        assert ctx.entornos_cronometrados == [{"CLAUDE_PLUGIN_ROOT": str(ctx.plugin)}] * 3, ctx.entornos_cronometrados
+        comando = [h["command"] for g in json.loads((AQUI.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+                   for h in g["hooks"] if "despachar.py" in h["command"]]
+        assert 'sh "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python" despachar.py --plazo 8 verificar_capa writer_guard' in comando, comando
+    with Escenario() as e:
+        git = e.base / "Git" / "cmd" / "git.exe"
+        poner(e.base, "Git/cmd/git.exe", "")
+        poner(e.base, "Git/bin/sh.exe", "")
+        ctx = Falso(e.base, which={"git": str(git)}, arranques=[(100.0, 0, "")] * 3)
+        assert "por sh y odd-python" in arranque(ctx).detalle
+        assert {args[0] for args, _ in ctx.cronometradas} == {str((e.base / "Git" / "bin" / "sh.exe").resolve())}, ctx.cronometradas
+        ctx = Falso(e.base / "b", which={"git": str(git)}, arranques=[(100.0, 0, "")] * 3)
+        ctx.windows = False
+        assert "por sh" not in arranque(ctx).detalle and {args[0] for args, _ in ctx.cronometradas} == {PYTHON_PATH}
+    with Escenario() as e:
+        raiz = con_hosts(e.instancia(), ["codex"])
+        ctx = Falso(e.base, cwd=raiz, which={"sh": "/usr/bin/sh"}, arranques=[(100.0, 0, "")] * 3)
+        r = arranque(con_hooks_del_plugin(ctx))
+        assert r.estado == "OK" and "por sh" not in r.detalle, r
+        assert {args[:2] for args, _ in ctx.cronometradas} == {(PYTHON_PATH, str(ctx.plugin / "scripts" / "despachar.py"))}, ctx.cronometradas
 
 
 def test_el_arranque_nombra_el_alias_de_windowsapps_solo_en_windows():
@@ -1468,19 +1506,19 @@ def test_un_arranque_que_no_cabe_en_el_margen_es_aviso_y_el_doctor_no_espera_de_
     with Escenario() as e:
         ctx = Falso(e.base, arranques=[(None, 124, "")])
         r = arranque(ctx)
-        assert (r.estado, r.detalle) == ("AVISO", "verificar_capa.py no arrancó con python3 en 5 s"), r
+        assert (r.estado, r.detalle) == ("AVISO", f"{MUESTRA} no arrancó con python3 en 5 s"), r
         assert r.ayuda == d().AYUDA_ARRANQUE and "25 s" in r.ayuda and "30 s" in r.ayuda and r.arreglo is None, r
         assert len(ctx.cronometradas) == 1, ctx.cronometradas
     with Escenario() as e:
         ctx = Falso(e.base, arranques=[(2000.0, 0, ""), (2500.0, 0, ""), (None, 124, "")])
         r = arranque(ctx)
-        assert (r.estado, r.detalle) == ("OK", "verificar_capa.py arranca con python3 en 2250 ms (mediana de 2 procesos nuevos; el más "
+        assert (r.estado, r.detalle) == ("OK", f"{MUESTRA} arranca con python3 en 2250 ms (mediana de 2 procesos nuevos; el más "
                                                "lento, 2500 ms)"), r
         assert [round(limite, 3) for _, limite in ctx.cronometradas] == [5, 3, 0.5], ctx.cronometradas
     with Escenario() as e:
         ctx = Falso(e.base, arranques=[(5000.0, 0, ""), (300.0, 0, "")])
         r = arranque(ctx)
-        assert (r.estado, r.detalle) == ("OK", "verificar_capa.py arranca con python3 en 5000 ms (1 proceso nuevo; el más lento, 5000 ms)"), r
+        assert (r.estado, r.detalle) == ("OK", f"{MUESTRA} arranca con python3 en 5000 ms (1 proceso nuevo; el más lento, 5000 ms)"), r
         assert len(ctx.cronometradas) == 1, "sin margen no se lanza otro proceso"
 
 
@@ -1491,7 +1529,7 @@ def test_un_hook_que_no_arranca_es_aviso_con_la_ultima_linea_de_python():
         with Escenario() as e:
             ctx = Falso(e.base, arranques=[respuesta])
             r = arranque(ctx)
-            assert (r.estado, r.detalle, r.ayuda) == ("AVISO", f"verificar_capa.py no arranca con python3: {motivo}", d().AYUDA_ARRANQUE_ROTO), r
+            assert (r.estado, r.detalle, r.ayuda) == ("AVISO", f"{MUESTRA} no arranca con python3: {motivo}", d().AYUDA_ARRANQUE_ROTO), r
             assert len(ctx.cronometradas) == 1, ctx.cronometradas
 
 
@@ -1510,10 +1548,16 @@ def test_con_los_dos_hosts_en_windows_el_arranque_se_mide_con_python3_y_con_pyth
                     respuestas={(PYTHON3_SANO, "-c"): (0, "Python 3.14.3\n"), (PYTHON_CLASICO, "-c"): (0, "Python 3.12.4\n")},
                     arranques=[(100.0, 0, "")] * 3 + [(None, 124, "")])
         r = arranque(con_hooks_del_plugin(ctx))
-        assert (r.estado, r.detalle) == ("AVISO", "verificar_capa.py arranca con python3 en 100 ms (mediana de 3 procesos nuevos; el más "
-                                                  "lento, 100 ms); verificar_capa.py no arrancó con python en 5 s"), r
+        assert (r.estado, r.detalle) == ("AVISO", f"{MUESTRA} arranca con python3 en 100 ms (mediana de 3 procesos nuevos; el más "
+                                                  f"lento, 100 ms); {MUESTRA} no arrancó con python en 5 s"), r
         assert r.ayuda == d().AYUDA_ARRANQUE, r
         assert [args[0] for args, _ in ctx.cronometradas] == [PYTHON3_SANO] * 3 + [PYTHON_CLASICO], ctx.cronometradas
+
+
+def chequeos_en_serie(manejador):
+    args = manejador["args"] if manejador.get("script") == "despachar.py" else [a.strip('"') for a in manejador.get("command", "").split()]
+    despachador = [i for i, arg in enumerate(args) if arg.endswith("despachar.py")]
+    return len(importlib.import_module("despachar").chequeos_de(args[despachador[0] + 1:])) if despachador else 1
 
 
 def con_timeout(nodo):
@@ -1533,8 +1577,8 @@ def test_el_margen_del_arranque_es_el_mas_corto_entre_el_plazo_y_el_timeout_de_l
         for manejador in con_timeout(json.loads((AQUI.parent / "hooks" / archivo).read_text(encoding="utf-8"))):
             plazos = [int(plazo) for plazo in re.findall(r"--plazo\D+?(\d+)", json.dumps(manejador))]
             assert plazos, (archivo, manejador)
-            margenes.append(manejador["timeout"] - max(plazos))
-    assert len(margenes) >= 27 and min(margenes) == d().MARGEN_DEL_ARRANQUE, margenes
+            margenes.append(manejador["timeout"] - max(plazos) * chequeos_en_serie(manejador))
+    assert len(margenes) >= 24 and min(margenes) == d().MARGEN_DEL_ARRANQUE, margenes
     hooks = json.loads((AQUI.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))
     assert d().HOOK_DE_MUESTRA in json.dumps(hooks) and (AQUI / d().HOOK_DE_MUESTRA).is_file()
 
@@ -1548,16 +1592,43 @@ def test_el_cronometro_real_mide_un_proceso_nuevo_y_lo_corta_en_su_limite():
     assert ctx.cronometrar([str(Path(tempfile.gettempdir()) / "no-existe-odd-ws.exe")], 5) == (None, None, "")
 
 
-def test_la_sonda_del_arranque_carga_el_hook_sin_correrlo_y_sin_escribir_bytecode():
+def python3_de_prueba(carpeta):
+    carpeta.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        ruta = carpeta / "python3"
+        ruta.write_bytes(('#!/bin/sh\nexec "%s" "$@"\n' % Path(sys.executable).as_posix()).encode("utf-8"))
+        ruta.chmod(0o755)
+        return
+    origen = Path(sys.base_prefix)
+    for archivo in [origen / "python.exe", *origen.glob("*.dll")]:
+        destino = carpeta / ("python3.exe" if archivo.name == "python.exe" else archivo.name)
+        try:
+            os.link(archivo, destino)
+        except OSError:
+            shutil.copy2(archivo, destino)
+
+
+def test_la_cadena_real_del_arranque_carga_el_despachador_y_sus_chequeos_sin_leer_la_entrada_ni_escribir_bytecode():
     with Escenario() as e:
-        scripts = e.base / "scripts"
-        poner(scripts, "vecino.py", "CARGADO = True\n")
-        poner(scripts, "hook.py", "import sys\nimport vecino\nprint('cargado', vecino.CARGADO)\n"
-                                  "if __name__ == '__main__':\n    print('corrio')\n")
-        milisegundos, codigo, salida = d().Contexto().cronometrar(
-            [sys.executable, "-c", d().SONDA_ARRANQUE, str(scripts), str(scripts / "hook.py")], 30)
-        assert codigo == 0 and salida.split() == ["cargado", "True"], salida
-        assert not (scripts / "__pycache__").exists(), "la sonda no deja bytecode en la carpeta del plugin"
+        sh = d().sh_de(d().Contexto())
+        assert sh, "no hay un sh para correr el lanzador"
+        ctx = Falso(e.base, which={"sh": sh}, arranques=[(100.0, 0, "")] * 3)
+        ctx.plugin = e.base / "plugin"
+        shutil.copytree(AQUI, ctx.plugin / "scripts", ignore=shutil.ignore_patterns("*.tests.py", "__pycache__"))
+        assert "por sh y odd-python" in arranque(ctx).detalle
+        args, entorno = ctx.cronometradas[0][0], ctx.entornos_cronometrados[0]
+        python3_de_prueba(e.base / "bin")
+        carpetas = [str(e.base / "bin"), os.path.dirname(sh), *([os.path.join(os.environ["SystemRoot"], "System32")] if os.name == "nt" else [])]
+        propio = {**entorno, "PATH": os.pathsep.join(carpetas), "LOCALAPPDATA": str(e.base / "local-vacio"),
+                  **({"PYTHONHOME": sys.base_prefix} if os.name == "nt" else {})}
+        milisegundos, codigo, salida = d().Contexto().cronometrar(list(args), 30, propio)
+        assert (codigo, salida) == (0, ""), (codigo, salida)
+        assert milisegundos > 0
+        assert not list((ctx.plugin / "scripts").rglob("__pycache__")), "la sonda no deja bytecode en la carpeta del plugin"
+        roto = ctx.plugin / "scripts" / "writer_guard.py"
+        roto.write_text("import no_existe_odd_ws\n", encoding="utf-8", newline="\n")
+        _, codigo, salida = d().Contexto().cronometrar(list(args), 30, propio)
+        assert codigo == 1 and salida.strip().splitlines()[-1] == "ModuleNotFoundError: No module named 'no_existe_odd_ws'", (codigo, salida)
 
 
 def test_sin_credential_helper_es_aviso_opcional_y_sin_git_es_falta():
@@ -3374,7 +3445,7 @@ def test_instancia_plugin_con_settings_roto_es_falta_sin_arreglo():
 
 CLAVE_PLUGIN = "odd-ws@odd-workspace-template"
 CLAVES_DE_CODEX = [CLAVE_PLUGIN + ":hooks/hooks.codex.json:" + clave for clave in (
-    "session_start:0:0", "pre_tool_use:0:0", "pre_tool_use:1:0", "pre_tool_use:2:0", "post_tool_use:0:0", "subagent_stop:0:0",
+    "session_start:0:0", "pre_tool_use:0:0", "pre_tool_use:1:0", "post_tool_use:0:0", "subagent_stop:0:0",
     "user_prompt_submit:0:0", "stop:0:0")]
 ITEMS_DE_CODEX = ["codex", "codex-plugin", "codex-hooks", "codex-proyecto", "codex-config", "codex-agentes"]
 ITEMS_DE_CLAUDE = {"claude", "marketplace", "hooks-usuario", "instancia-plugin"}
@@ -3541,10 +3612,10 @@ def test_una_instancia_codex_sana_da_ok_en_todos_sus_items():
 def test_hooks_host_cuenta_handlers_y_aparte_los_comandos_cuando_un_handler_trae_command_windows():
     with Escenario() as e:
         _, ctx = instancia_codex_sana(e)
-        assert por_id(ctx)["hooks-host"].detalle == "8 hooks de codex (16 comandos), cada uno con el --host de su archivo"
+        assert por_id(ctx)["hooks-host"].detalle == "7 hooks de codex (14 comandos), cada uno con el --host de su archivo"
     with Escenario() as e:
         _, ctx = instancia_codex_sana(e, hosts=("claude-code", "codex"))
-        assert por_id(ctx)["hooks-host"].detalle == "17 hooks de claude-code, codex (25 comandos), cada uno con el --host de su archivo"
+        assert por_id(ctx)["hooks-host"].detalle == "15 hooks de claude-code, codex (22 comandos), cada uno con el --host de su archivo"
 
 
 def test_hooks_host_ve_el_host_de_revisar_turno_al_empezar_y_al_terminar_el_turno():
@@ -3621,7 +3692,7 @@ def test_codex_hooks_pide_la_clave_exacta_de_cada_handler_con_trusted_hash():
         for falta in CLAVES_DE_CODEX:
             poner_config_de_codex(ctx, claves=[c for c in CLAVES_DE_CODEX if c != falta], proyecto=(raiz, "trusted"))
             r = por_id(ctx)["codex-hooks"]
-            assert r.estado == "AVISO" and "1 de 8" in r.detalle and falta.split("json:")[1] in r.detalle, (falta, r)
+            assert r.estado == "AVISO" and "1 de 7" in r.detalle and falta.split("json:")[1] in r.detalle, (falta, r)
             assert "/hooks" in r.ayuda and r.arreglo is None and "no se verifica" in r.detalle, r
         claves = [c for c in CLAVES_DE_CODEX if c != CLAVES_DE_CODEX[2]]
         poner_config_de_codex(ctx, claves=claves, proyecto=(raiz, "trusted"),
@@ -3943,7 +4014,7 @@ def home_de_la_maquina(e):
 
 
 MANIFIESTO_DE_F2F = {"name": "odd-ws", "pi": {"extensions": ["shim/pi.ts"]}}
-SCRIPTS_DE_LOS_HOOKS = ("verificar_capa.py", "writer_guard.py", "guard_comandos.py", "writer_stop.py", "revisar_turno.py")
+SCRIPTS_DE_LOS_HOOKS = ("despachar.py", "verificar_capa.py", "writer_guard.py", "guard_comandos.py", "writer_stop.py", "revisar_turno.py")
 
 
 def como_paquete_de_pi(carpeta, manifiesto=MANIFIESTO_DE_F2F):
@@ -3986,9 +4057,9 @@ def arbol_de(*carpetas):
 
 
 def test_una_instancia_pi_sana_da_ok_en_todos_sus_items_en_su_orden():
-    for hosts, items, hooks in ((("pi",), ITEMS_DE_PI, "10 hooks de pi, cada uno con el --host de su archivo"),
+    for hosts, items, hooks in ((("pi",), ITEMS_DE_PI, "9 hooks de pi, cada uno con el --host de su archivo"),
                                 (("claude-code", "pi"), ["claude", "marketplace", "hooks-usuario", *ITEMS_DE_PI],
-                                 "19 hooks de claude-code, pi, cada uno con el --host de su archivo")):
+                                 "17 hooks de claude-code, pi, cada uno con el --host de su archivo")):
         with Escenario() as e:
             raiz, ctx = instancia_pi_sana(e, hosts)
             r = por_id(ctx)
@@ -4770,10 +4841,12 @@ def test_hooks_host_de_pi_es_falta_con_un_hooks_pi_json_que_el_shim_rechaza():
 
 
 def test_hooks_host_de_pi_es_falta_con_lo_que_el_shim_acepta_pero_apaga_un_guard():
-    casos = ((lambda d: d["hooks"]["tool_call"][2].update(tools=[]),
-              ("tool_call[2] tiene tools vacía", "tool_call de bash no corre guard_comandos.py", "tool_call de powershell no corre guard_comandos.py")),
+    casos = ((lambda d: d["hooks"]["tool_call"][1].update(tools=[]),
+              ("tool_call[1] tiene tools vacía", "tool_call de bash no corre guard_comandos.py", "tool_call de powershell no corre guard_comandos.py")),
              (lambda d: d["hooks"]["tool_call"].append({"tools": [], "hooks": [{"script": "guard_comandos.py", "args": [], "timeout": 1}]}),
-              ("tool_call[3] tiene tools vacía",)),
+              ("tool_call[2] tiene tools vacía",)),
+             (lambda d: d["hooks"]["tool_call"][0]["hooks"][0].update(args=["--plazo", "8", "verificar_capa", "--host", "pi"]),
+              ("tool_call de edit no corre writer_guard.py", "tool_call de write no corre writer_guard.py")),
              (lambda d: d["hooks"]["session_start"][0].update(tools=["bash"]),
               ("session_start[0] tiene tools", "session_start no corre verificar_capa.py")),
              (lambda d: d["hooks"].pop("session_compact"), ("session_compact no corre verificar_capa.py",)),
@@ -4816,6 +4889,9 @@ def test_hooks_host_de_pi_revisa_que_cada_script_exista_y_que_la_compuerta_pueda
     casos = ((lambda d: d["hooks"]["agent_before_settle"][0]["hooks"][0].update(timeout=50),
               ("agent_before_settle[0][0]", "timeout 50", "--plazo 50")),
              (lambda d: d["hooks"]["tool_call"][1]["hooks"][0].update(timeout=5), ("tool_call[1][0]", "timeout 5", "--plazo 8")),
+             (lambda d: d["hooks"]["tool_call"][1]["hooks"][0].update(timeout=16),
+              ("tool_call[1][0]: timeout 16 no es mayor que su --plazo 8 por sus 2 chequeos en serie, así que el shim corta el hook antes de "
+               "su plazo",)),
              (lambda d: d["hooks"]["agent_before_settle"].append({"agente": "writer", "hooks": [otro]}),
               ("agent_before_settle", "verificar_capa.py", "seguir")),
              (lambda d: d["hooks"]["agent_before_settle"][0]["hooks"].append(dict(otro, script="writer_stop.py", args=["--plazo", "50", "--host", "pi"],
@@ -4833,6 +4909,12 @@ def test_hooks_host_de_pi_revisa_que_cada_script_exista_y_que_la_compuerta_pueda
         (ctx.plugin / "scripts" / "writer_stop.py").unlink()
         r = por_id(ctx)["hooks-host"]
         assert r.estado == "FALTA" and "agent_before_settle[0][0]: writer_stop.py no existe en" in r.detalle, r
+        poner(ctx.plugin, "scripts/writer_stop.py", "")
+        (ctx.plugin / "scripts" / "writer_guard.py").unlink()
+        r = por_id(ctx)["hooks-host"]
+        assert r.estado == "FALTA" and "tool_call[0][0]: writer_guard.py no existe en" in r.detalle, r
+        assert "tool_call[1][0]: writer_guard.py no existe en" in r.detalle and "despachar.py no existe" not in r.detalle, r
+        poner(ctx.plugin, "scripts/writer_guard.py", "")
         escribir_hooks_de_pi(ctx, lambda d: d["hooks"]["tool_call"][1]["hooks"][0].update(timeout=0))
         r = por_id(ctx)["hooks-host"]
         assert "writer_stop.py no existe" not in r.detalle and "el shim no puede leer" in r.detalle, "con la forma rota basta el motivo del shim"
@@ -4881,11 +4963,11 @@ def test_hooks_host_revisa_que_cada_hook_de_hooks_pi_json_lleve_host_pi():
                                (["--host", "codex"], "con --host codex"), (["--host="], "con --host vacío"),
                                (["--host", "claude-code"], "con --host claude-code")):
             datos = json.loads(json.dumps(original))
-            datos["hooks"]["tool_call"][2]["hooks"][0]["args"] = ["--plazo", "8", *cambio]
+            datos["hooks"]["tool_call"][1]["hooks"][0]["args"] = ["--plazo", "8", "writer_guard", "guard_comandos", *cambio]
             archivo.write_text(json.dumps(datos), encoding="utf-8")
             r = por_id(ctx)["hooks-host"]
             assert r.estado == "FALTA" and r.ayuda and r.arreglo is None, (cambio, r)
-            assert "hooks/hooks.pi.json tool_call[2][0]: guard_comandos.py %s, y el hook es de pi" % rastro in r.detalle, (cambio, r)
+            assert "hooks/hooks.pi.json tool_call[1][0]: despachar.py %s, y el hook es de pi" % rastro in r.detalle, (cambio, r)
         datos = json.loads(json.dumps(original))
         datos["hooks"]["tool_result"][1]["hooks"][0] = {"script": 7}
         archivo.write_text(json.dumps(datos), encoding="utf-8")

@@ -1130,7 +1130,8 @@ def test_revisar_lista_sabe_en_que_agente_corre_cada_grupo_del_inicio_y_del_cier
             "muerto agent_before_settle 1", "cobertura agent_before_settle principal revisar_turno.py"]
         muerto = con(lambda d: d["hooks"]["tool_call"][0].update(agente="principal"))
         assert [clave for clave, _ in muerto] == ["muerto tool_call 0", "cobertura tool_call edit verificar_capa.py",
-                                                  "cobertura tool_call write verificar_capa.py"], muerto
+                                                  "cobertura tool_call edit writer_guard.py", "cobertura tool_call write verificar_capa.py",
+                                                  "cobertura tool_call write writer_guard.py"], muerto
         assert "agente" in muerto[0][1] and "no corre nunca" in muerto[0][1], muerto
         assert [clave for clave, _ in con(lambda d: d["hooks"]["session_start"][0].update(agente="principal"))] == [
             "muerto session_start 0", "cobertura session_start - verificar_capa.py"]
@@ -1143,10 +1144,43 @@ def test_revisar_lista_sabe_en_que_agente_corre_cada_grupo_del_inicio_y_del_cier
         assert "no tiene agente" in sin_agente[0][1], sin_agente
 
 
+def test_revisar_lista_cuenta_cada_chequeo_del_despachador_como_el_script_que_corre():
+    original = json.loads((PLUGIN / "hooks" / "hooks.pi.json").read_text(encoding="utf-8"))
+    with temporal() as base:
+        ruta = base / "hooks.pi.json"
+        ruta.write_text(json.dumps(original), encoding="utf-8")
+        assert m().revisar_lista(ruta) == []
+        datos = json.loads(json.dumps(original))
+        datos["hooks"]["tool_call"][1]["hooks"][0]["args"] = ["--plazo", "8", "writer_guard", "--host", "pi"]
+        ruta.write_text(json.dumps(datos), encoding="utf-8")
+        sin_guard = m().revisar_lista(ruta)
+        assert [clave for clave, _ in sin_guard] == ["cobertura tool_call %s guard_comandos.py" % herramienta
+                                                     for herramienta in ("bash", "bash_background", "monitor", "powershell")], sin_guard
+        assert sin_guard[0][1] == "tool_call de bash no corre guard_comandos.py", sin_guard
+        datos["hooks"]["tool_call"][1]["hooks"][0]["args"] = ["--plazo", "8", "guard_comandos", "writer_guard", "--host", "pi"]
+        ruta.write_text(json.dumps(datos), encoding="utf-8")
+        assert m().revisar_lista(ruta) == [], "el orden de los chequeos no cambia la cobertura"
+
+
+def test_combinar_decisiones_de_pi_degrada_cada_pregunta_sin_pantalla_antes_de_combinar():
+    from odd_ws.eventos import Bloquear, Contexto, Preguntar
+    bash = m().leer({"type": "tool_call", "toolName": "bash", "input": {"command": "ls"}})
+    edicion = m().leer({"type": "tool_call", "toolName": "edit", "input": {"path": "a.sql"}})
+    despues = m().leer({"type": "tool_result", "toolName": "bash", "input": {"command": "ls"}})
+    con, sin = {"ctx": {"hasUI": True}}, {"ctx": {"hasUI": False}}
+    assert m().combinar_decisiones(con, bash, [Preguntar("primero"), Preguntar("segundo")]) == Preguntar("primero\n\nsegundo")
+    assert m().combinar_decisiones(sin, bash, [Preguntar("primero"), Preguntar("segundo")]) == Bloquear(
+        "primero\n%s\n\nsegundo\n%s" % (m().SIN_PANTALLA, m().SIN_PANTALLA))
+    assert m().combinar_decisiones(con, bash, [Bloquear("primero"), Preguntar("segundo")]) == Bloquear("primero\n\nsegundo")
+    assert m().combinar_decisiones(sin, edicion, [Contexto("nota"), Preguntar("segundo")]) == Bloquear(
+        "nota\n\nsegundo\n%s" % m().SIN_PANTALLA_DE_EDICION)
+    assert m().combinar_decisiones(sin, despues, [Preguntar("primero")]) == Preguntar("primero"), "fuera de la fase pre no se degrada"
+
+
 HOOKS_DE_PI = [("session_start[0][0]", "verificar_capa", "8"), ("session_compact[0][0]", "verificar_capa", "8"),
                ("before_agent_start[0][0]", "revisar_turno", "8"),
-               ("tool_call[0][0]", "verificar_capa", "8"), ("tool_call[1][0]", "writer_guard", "8"),
-               ("tool_call[2][0]", "guard_comandos", "8"), ("tool_result[0][0]", "verificar_capa", "25"),
+               ("tool_call[0][0]", "despachar", "8", "verificar_capa", "writer_guard"),
+               ("tool_call[1][0]", "despachar", "8", "writer_guard", "guard_comandos"), ("tool_result[0][0]", "verificar_capa", "25"),
                ("tool_result[1][0]", "verificar_capa", "8"), ("agent_before_settle[0][0]", "writer_stop", "50"),
                ("agent_before_settle[1][0]", "revisar_turno", "50")]
 
@@ -1158,7 +1192,7 @@ def test_hooks_registrados_lee_hooks_pi_json_con_el_python_que_lanza_el_shim_en_
             registrados = list(m().hooks_registrados(ctx_, None))
             assert registrados == list(m().hooks_registrados(ctx_, base)), "la instancia no suma hooks de Pi"
             esperados = [("hooks/hooks.pi.json " + origen, [python, str(PLUGIN / "scripts" / (script + ".py")), "--plazo", plazo,
-                                                           "--host", "pi"], True) for origen, script, plazo in HOOKS_DE_PI]
+                                                           *chequeos, "--host", "pi"], True) for origen, script, plazo, *chequeos in HOOKS_DE_PI]
             assert registrados == esperados, (windows, registrados)
 
 
@@ -1176,10 +1210,10 @@ def test_hooks_registrados_no_finge_un_ok_con_hooks_pi_json_ausente_o_roto():
         for malo in ({"script": 7, "args": [], "timeout": 10}, {"script": "x.py", "args": "--host pi", "timeout": 10},
                      {"script": "x.py", "args": ["--host", 7], "timeout": 10}, "verificar_capa.py --host pi"):
             datos = json.loads(json.dumps(original))
-            datos["hooks"]["tool_call"][2]["hooks"][0] = malo
+            datos["hooks"]["tool_call"][1]["hooks"][0] = malo
             archivo.write_text(json.dumps(datos), encoding="utf-8")
             registrados = list(m().hooks_registrados(ctx_, None))
-            assert ("hooks/hooks.pi.json tool_call[2][0]", None, True) in registrados and len(registrados) == len(HOOKS_DE_PI), (malo, registrados)
+            assert ("hooks/hooks.pi.json tool_call[1][0]", None, True) in registrados and len(registrados) == len(HOOKS_DE_PI), (malo, registrados)
 
 
 def test_archivos_da_un_md_de_pi_agents_por_agente_derivado_de_su_md_y_nada_mas():

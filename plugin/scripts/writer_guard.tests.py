@@ -1333,11 +1333,10 @@ def _hooks_del_plugin():
 
 def test_esta_cableado_en_pre_tool_use_con_8_s():
     from odd_ws.comun import plazo_de
-    cableados = [(e, m, h) for e, m, h in _hooks_del_plugin() if h["args"][0] == "${CLAUDE_PLUGIN_ROOT}/scripts/writer_guard.py"]
-    assert len(cableados) == 1, cableados
-    evento_, matcher, h = cableados[0]
-    assert evento_ == "PreToolUse" and set(matcher.split("|")) >= {"Bash", "PowerShell", "Edit", "Write"}, (evento_, matcher)
-    assert (h["timeout"], plazo_de(h["args"][1:])) == (30, 8), h
+    cableados = [(e, m, h) for e, m, h in _hooks_del_plugin()
+                 if h["args"][0] == "${CLAUDE_PLUGIN_ROOT}/scripts/despachar.py" and "writer_guard" in h["args"][1:]]
+    assert [(e, m) for e, m, _ in cableados] == [("PreToolUse", "Edit|Write"), ("PreToolUse", "Bash|PowerShell")], cableados
+    assert {(h["timeout"], plazo_de(h["args"][1:])) for _, _, h in cableados} == {(30, 8)}, cableados
 
 
 def evento_escritura(ruta, herramienta="Edit", sesion="s1", agente="a1", **extra):

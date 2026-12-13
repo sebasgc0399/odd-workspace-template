@@ -22,12 +22,13 @@ MANIFIESTO_CODEX = PLUGIN / ".codex-plugin" / "plugin.json"
 PAQUETE_DE_PI = PLUGIN.parent / "package.json"
 EVENTOS_DE_HERRAMIENTA = ("PreToolUse", "PostToolUse")
 SIN_MATCHER = ("UserPromptSubmit", "Stop")
-MATCHERS_DE_CODEX = {"Edit|Write": "apply_patch", "Bash|PowerShell": "Bash", "Bash|PowerShell|Edit|Write": "Bash|apply_patch",
-                     "Read": None}
+MATCHERS_DE_CODEX = {"Edit|Write": "apply_patch", "Bash|PowerShell": "Bash", "Read": None}
 ORIGENES_DE_CODEX = {"startup|resume|compact|clear": "startup|resume|compact|clear|fork"}
-COMANDO_DE_CLAUDE = re.compile(r'sh "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/odd-python" ([a-z_]+)\.py --plazo (\d+)')
-COMANDO_DE_CODEX = re.compile(r'python3 "\$\{PLUGIN_ROOT\}/scripts/([a-z_]+)\.py" --plazo (\d+) --host codex')
-COMANDO_WINDOWS_DE_CODEX = re.compile(r'cmd\.exe /d /c call "\$\{PLUGIN_ROOT\}/scripts/odd-python\.cmd" ([a-z_]+)\.py --plazo (\d+) --host codex')
+DESPACHADOR = "despachar"
+COMANDO_DE_CLAUDE = re.compile(r'sh "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/odd-python" ([a-z_]+)\.py --plazo (\d+)((?: [a-z_]+)*)')
+COMANDO_DE_CODEX = re.compile(r'python3 "\$\{PLUGIN_ROOT\}/scripts/([a-z_]+)\.py" --plazo (\d+)((?: [a-z_]+)*) --host codex')
+COMANDO_WINDOWS_DE_CODEX = re.compile(
+    r'cmd\.exe /d /c call "\$\{PLUGIN_ROOT\}/scripts/odd-python\.cmd" ([a-z_]+)\.py --plazo (\d+)((?: [a-z_]+)*) --host codex')
 NOMBRE_DEL_LANZADOR = re.compile(r'^(?:set ")?nombre=([a-z0-9]+)"?$', re.MULTILINE)
 EVENTOS_DE_PI = {"SessionStart": ("session_start", "session_compact"), "UserPromptSubmit": ("before_agent_start",),
                  "PreToolUse": ("tool_call",), "PostToolUse": ("tool_result",), "SubagentStop": ("agent_before_settle",),
@@ -358,10 +359,23 @@ def con_matcher(evento, grupo):
     return grupo.get("matcher")
 
 
+def nombre_del_hook(script, chequeos):
+    chequeos = chequeos.split()
+    assert (script == DESPACHADOR) == (len(chequeos) >= 2), (
+        "solo el despachador lleva chequeos, y lleva dos o más, que corren en serie: %r" % ([script, *chequeos],))
+    assert all(chequeo in HOOKS for chequeo in chequeos), chequeos
+    return " ".join([script, *chequeos])
+
+
+def corridos(nombre):
+    script, *chequeos = nombre.split()
+    return chequeos if script == DESPACHADOR else [script]
+
+
 def de_claude(hook):
     comando = COMANDO_DE_CLAUDE.fullmatch(hook["command"])
     assert comando, '%r no es sh "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python" <script>.py --plazo N' % hook["command"]
-    return comando.groups()
+    return nombre_del_hook(comando.group(1), comando.group(3)), comando.group(2)
 
 
 def bloquea_si_falla(evento, grupo):
@@ -393,7 +407,7 @@ def de_codex(evento, grupo, hook):
     en_windows = COMANDO_WINDOWS_DE_CODEX.fullmatch(hook["commandWindows"])
     assert en_windows and en_windows.groups() == comando.groups(), (
         "commandWindows es el mismo comando por odd-python.cmd, que busca python sin el alias de WindowsApps: %r" % hook)
-    return evento, grupo.get("matcher"), comando.group(1), comando.group(2), hook["timeout"]
+    return evento, grupo.get("matcher"), nombre_del_hook(comando.group(1), comando.group(3)), comando.group(2), hook["timeout"]
 
 
 def test_los_hooks_de_claude_code_arrancan_por_odd_python_y_los_de_herramienta_bloquean_si_no_arrancan():
@@ -408,14 +422,14 @@ def test_los_hooks_de_claude_code_arrancan_por_odd_python_y_los_de_herramienta_b
             assert "onFailure" not in hook, "despues de un Read el contenido ya llego: una falla no bloquea: %r" % hook
         else:
             assert "onFailure" not in hook, "en %s, onFailure no bloquea: %r" % (evento, hook)
-    assert revisados == 9, revisados
+    assert revisados == 8, revisados
 
 
 def test_cada_hook_de_claude_code_tiene_su_par_en_codex():
     esperados = [par for par in (par_de_codex(*entrada) for entrada in entradas(leer_json(HOOKS_CLAUDE))) if par is not None]
     registrados = [de_codex(*entrada) for entrada in entradas(leer_json(HOOKS_CODEX))]
     assert registrados == esperados, "\nCodex:  %r\nespera: %r" % (registrados, esperados)
-    assert {script for _, _, script, _, _ in esperados} == set(HOOKS), "los cinco hooks corren en Codex"
+    assert {script for _, _, nombre, _, _ in esperados for script in corridos(nombre)} == set(HOOKS), "los cinco hooks corren en Codex"
 
 
 def test_revisar_turno_corre_al_empezar_y_al_terminar_el_turno_del_principal_en_los_tres_hosts():
@@ -463,11 +477,12 @@ def de_pi(evento, grupo, hook):
     script = SCRIPT_DE_PI.fullmatch(hook["script"])
     assert script, "script es el nombre del .py en scripts/: %r" % hook
     argumentos = hook["args"]
-    assert (len(argumentos), argumentos[0], argumentos[2:]) == (4, "--plazo", ["--host", "pi"]) and argumentos[1].isdigit(), (
-        "los args de Pi son --plazo N --host pi: %r" % hook)
-    assert isinstance(hook["timeout"], int) and int(argumentos[1]) <= hook["timeout"] - 2, (
-        "el timeout va en segundos, con el plazo a 2 s o más de él (P6): %r" % hook)
-    return evento, grupo.get("tools"), grupo.get("agente"), script.group(1), argumentos[1], hook["timeout"]
+    assert (argumentos[0], argumentos[-2:]) == ("--plazo", ["--host", "pi"]) and argumentos[1].isdigit(), (
+        "los args de Pi son --plazo N, los chequeos del despachador y --host pi: %r" % hook)
+    nombre = nombre_del_hook(script.group(1), " ".join(argumentos[2:-2]))
+    assert isinstance(hook["timeout"], int) and int(argumentos[1]) * len(corridos(nombre)) <= hook["timeout"] - 2, (
+        "el timeout va en segundos, con el plazo de cada chequeo en serie a 2 s o más de él (P6): %r" % hook)
+    return evento, grupo.get("tools"), grupo.get("agente"), nombre, argumentos[1], hook["timeout"]
 
 
 def paridad_con_pi(claude, pi):
@@ -484,7 +499,7 @@ def test_cada_hook_de_claude_code_tiene_su_par_en_pi():
     esperados = [par for entrada in entradas(leer_json(HOOKS_CLAUDE)) for par in pares_de_pi(*entrada)]
     registrados = [de_pi(*entrada) for entrada in entradas(leer_json(HOOKS_PI))]
     assert paridad_con_pi(leer_json(HOOKS_CLAUDE), leer_json(HOOKS_PI)) == [], paridad_con_pi(leer_json(HOOKS_CLAUDE), leer_json(HOOKS_PI))
-    assert {par[3] for par in esperados} == set(HOOKS), "los cinco hooks corren en Pi"
+    assert {script for par in esperados for script in corridos(par[3])} == set(HOOKS), "los cinco hooks corren en Pi"
     cierre = [par for par in registrados if par[0] == "agent_before_settle"]
     assert cierre == [("agent_before_settle", None, "writer", "writer_stop", "50", 60),
                       ("agent_before_settle", None, "principal", "revisar_turno", "50", 60)], cierre
@@ -522,7 +537,8 @@ def test_los_tres_archivos_de_hooks_corren_los_mismos_scripts_con_el_mismo_plazo
         "tool_result de verificar_capa: el timeout de Pi, 28, no es el de Claude Code, 30"]
     assert con(lambda hooks: hooks["session_start"][0]["hooks"][0].update(timeout=40)) == [
         "session_start de verificar_capa: el timeout de Pi, 40, no es el de Claude Code, 30"]
-    otro_plazo = con(lambda hooks: hooks["tool_call"][2]["hooks"][0].update(args=["--plazo", "7", "--host", "pi"]))
+    otro_plazo = con(lambda hooks: hooks["tool_call"][1]["hooks"][0].update(args=["--plazo", "7", "writer_guard", "guard_comandos", "--host",
+                                                                                 "pi"]))
     assert len(otro_plazo) == 1 and otro_plazo[0].startswith("Pi no corre los mismos hooks con el mismo --plazo:"), otro_plazo
 
 
@@ -530,7 +546,7 @@ def test_los_hooks_de_plazo_8_llevan_un_timeout_de_30_s_en_los_tres_hosts():
     claude = [(*de_claude(hook), hook["timeout"]) for _, _, hook in entradas(leer_json(HOOKS_CLAUDE))]
     codex = [de_codex(*entrada)[2:] for entrada in entradas(leer_json(HOOKS_CODEX))]
     pi = [de_pi(*entrada)[3:] for entrada in entradas(leer_json(HOOKS_PI))]
-    for archivo, pares, cuantos in (("hooks.json", claude, 6), ("hooks.codex.json", codex, 5), ("hooks.pi.json", pi, 7)):
+    for archivo, pares, cuantos in (("hooks.json", claude, 5), ("hooks.codex.json", codex, 4), ("hooks.pi.json", pi, 6)):
         de_8 = [par for par in pares if par[1] == "8"]
         assert len(de_8) == cuantos and {timeout for _, _, timeout in de_8} == {30}, (
             "%s: un hook de --plazo 8 lleva 30 s de timeout, así decide su plazo y no el timeout del CLI, aunque Python tarde en "
@@ -554,12 +570,12 @@ def test_la_cobertura_que_revisa_el_doctor_de_pi_es_la_paridad_con_claude_code()
     pi = importlib.import_module("odd_ws.hosts.pi")
     esperada = {}
     for evento, grupo, hook in entradas(leer_json(HOOKS_CLAUDE)):
-        script = de_claude(hook)[0] + ".py"
+        scripts = [script + ".py" for script in corridos(de_claude(hook)[0])]
         herramientas = ([herramienta for nombre in grupo["matcher"].split("|") for herramienta in HERRAMIENTAS_DE_PI[nombre]]
                         if evento in EVENTOS_DE_HERRAMIENTA else [AGENTES_DE_PI.get(evento)])
         for evento_de_pi in EVENTOS_DE_PI[evento]:
             for herramienta in herramientas:
-                esperada.setdefault(evento_de_pi, {}).setdefault(herramienta, set()).add(script)
+                esperada.setdefault(evento_de_pi, {}).setdefault(herramienta, set()).update(scripts)
     cobertura = {evento: {herramienta: set(scripts) for herramienta, scripts in tabla.items()} for evento, tabla in pi.COBERTURA.items()}
     assert cobertura == esperada, "\ndoctor: %r\nespera: %r" % (cobertura, esperada)
     assert pi.EVENTOS_DE_HERRAMIENTA == EVENTOS_DE_HERRAMIENTA_DE_PI, pi.EVENTOS_DE_HERRAMIENTA

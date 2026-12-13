@@ -11,7 +11,7 @@ from urllib.parse import unquote, urlsplit
 
 from odd_ws import capas
 from odd_ws.capacidades import DEGRADADO, FIN_SUBAGENTE, FIN_TURNO, INICIO, INICIO_TURNO, NO_DISPONIBLE, POST, PRE, SOPORTADO
-from odd_ws.comun import SILENCIO, archivos_de_la_bitacora, comandos_de_la_bitacora, plazo_de
+from odd_ws.comun import SILENCIO, archivos_de_la_bitacora, combinar, comandos_de_la_bitacora, plazo_de
 from odd_ws.eventos import (POSIX, POWERSHELL, Bloquear, Contexto, FinSubagente, FinTurno, Herramienta, InicioSesion, InicioTurno,
                             Permitir, Preguntar, Seguir)
 from odd_ws.hosts import Archivo, base, leer_hooks, manejadores
@@ -201,6 +201,7 @@ SCRIPT_DEL_SHIM = re.compile(r"[A-Za-z0-9_]+\.py")
 REGEX_DE_WRITER = "^%s$" % capas.WRITER_RE.pattern
 WRITER = "writer"
 PRINCIPAL = "principal"
+DESPACHADOR = "despachar.py"
 COBERTURA = {
     "session_start": {None: ("verificar_capa.py",)},
     "session_compact": {None: ("verificar_capa.py",)},
@@ -415,12 +416,18 @@ def _accion(accion, texto):
     return 0, json.dumps({"accion": accion, "texto": _limpio(texto)}), b""
 
 
+def _sin_pantalla(evento, decision):
+    if isinstance(evento, Herramienta) and isinstance(decision, Preguntar) and evento.fase == "pre":
+        return Bloquear(decision.motivo + "\n" + (SIN_PANTALLA_DE_EDICION if evento.tipo == "edicion" else SIN_PANTALLA))
+    return decision
+
+
 def responder(evento, decision, pantalla=False):
     if isinstance(evento, Herramienta):
         if isinstance(decision, Preguntar) and evento.fase == "pre":
             if pantalla:
                 return _accion("preguntar", decision.motivo)
-            decision = Bloquear(decision.motivo + "\n" + (SIN_PANTALLA_DE_EDICION if evento.tipo == "edicion" else SIN_PANTALLA))
+            decision = _sin_pantalla(evento, decision)
         if isinstance(decision, Bloquear):
             return _accion("bloquear", decision.motivo)
         if isinstance(decision, Contexto) and evento.fase == "post":
@@ -443,6 +450,10 @@ def atender(crudo, decidir, pre_por_defecto=False):
         return responder(evento, decision, pantallas[-1])
 
     return base.atender(leer_y_mirar_la_pantalla, responder_con_la_pantalla, crudo, decidir, pre_por_defecto)
+
+
+def combinar_decisiones(payload, evento, decisiones):
+    return combinar(decisiones if con_pantalla(payload) else [_sin_pantalla(evento, decision) for decision in decisiones])
 
 
 def archivos_del_writer(evento, fotos):
@@ -1361,9 +1372,17 @@ def _corre(grupo, herramienta, agente):
     return con_la_herramienta and grupo.get("agente") == agente
 
 
+def _chequeos(hook):
+    if hook["script"] != DESPACHADOR:
+        return [hook["script"]]
+    import despachar
+    return ["%s.py" % chequeo for chequeo in despachar.chequeos_de(hook["args"])]
+
+
 def _scripts(eventos, evento, filtro):
     herramienta, agente = (filtro, None) if evento in EVENTOS_DE_HERRAMIENTA else (None, filtro)
-    return [hook["script"] for grupo in eventos.get(evento, []) if _corre(grupo, herramienta, agente) for hook in grupo["hooks"]]
+    return [script for grupo in eventos.get(evento, []) if _corre(grupo, herramienta, agente) for hook in grupo["hooks"]
+            for script in _chequeos(hook)]
 
 
 def _muerto(evento, grupo, lugar):
@@ -1423,12 +1442,15 @@ def _de_la_compuerta(datos, plugin):
         for grupo, entrada in enumerate(grupos):
             for orden, hook in enumerate(entrada["hooks"]):
                 lugar = "%s[%d][%d]" % (evento, grupo, orden)
-                if not (scripts / hook["script"]).is_file():
-                    problemas.append("%s: %s no existe en %s, así que el hook falla" % (lugar, hook["script"], scripts))
+                chequeos = _chequeos(hook)
+                for script in dict.fromkeys([hook["script"], *chequeos]):
+                    if not (scripts / script).is_file():
+                        problemas.append("%s: %s no existe en %s, así que el hook falla" % (lugar, script, scripts))
                 plazo = plazo_de(hook["args"])
-                if hook["timeout"] <= plazo:
-                    problemas.append("%s: timeout %s no es mayor que su --plazo %s, así que el shim corta el hook antes de su plazo" % (
-                        lugar, hook["timeout"], "%g" % plazo))
+                if hook["timeout"] <= plazo * len(chequeos):
+                    en_serie = " por sus %d chequeos en serie" % len(chequeos) if hook["script"] == DESPACHADOR else ""
+                    problemas.append("%s: timeout %s no es mayor que su --plazo %s%s, así que el shim corta el hook antes de su plazo" % (
+                        lugar, hook["timeout"], "%g" % plazo, en_serie))
     for agente, esperados in COBERTURA[FIN].items():
         cierre = _scripts(datos["hooks"], FIN, agente)
         if len(cierre) > 1 or set(cierre) - set(esperados):

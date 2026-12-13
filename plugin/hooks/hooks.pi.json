@@ -30,19 +30,13 @@
       {
         "tools": ["edit", "write"],
         "hooks": [
-          { "script": "verificar_capa.py", "args": ["--plazo", "8", "--host", "pi"], "timeout": 30 }
-        ]
-      },
-      {
-        "tools": ["bash", "bash_background", "monitor", "powershell", "edit", "write"],
-        "hooks": [
-          { "script": "writer_guard.py", "args": ["--plazo", "8", "--host", "pi"], "timeout": 30 }
+          { "script": "despachar.py", "args": ["--plazo", "8", "verificar_capa", "writer_guard", "--host", "pi"], "timeout": 30 }
         ]
       },
       {
         "tools": ["bash", "bash_background", "monitor", "powershell"],
         "hooks": [
-          { "script": "guard_comandos.py", "args": ["--plazo", "8", "--host", "pi"], "timeout": 30 }
+          { "script": "despachar.py", "args": ["--plazo", "8", "writer_guard", "guard_comandos", "--host", "pi"], "timeout": 30 }
         ]
       }
     ],

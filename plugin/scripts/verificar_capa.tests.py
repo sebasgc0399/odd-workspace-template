@@ -2886,7 +2886,8 @@ def test_skills_del_frontmatter_formas_de_yaml_validas():
 def test_cada_evento_del_primer_toque_esta_cableado():
     cableados = {}
     for e, m, h in _hooks_del_plugin():
-        if h["args"][0].endswith("/scripts/verificar_capa.py"):
+        despachado = h["args"][0].endswith("/scripts/despachar.py") and "verificar_capa" in h["args"][1:]
+        if h["args"][0].endswith("/scripts/verificar_capa.py") or despachado:
             for parte in m.split("|"):
                 cableados[(e, parte)] = (h["timeout"], M.plazo_de(h["args"][1:]))
     for clave in (("PostToolUse", "Edit"), ("PostToolUse", "Write"), ("PostToolUse", "Read"), ("PreToolUse", "Edit"),
