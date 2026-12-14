@@ -27,7 +27,7 @@ Entrega: primero los estudios, de solo lectura, y las decisiones del autor que s
 | T10 | S3 | después de un `Read` no se bloquea: se quita el `onFailure` del `Read` en Claude Code y Pi deja de marcar `isError` en `read` (U1 del L8). Riesgo: ninguno, porque el cambio de contrato es justo lo que pide S3. Inline, porque son unas 60 líneas | hecha (L9) | `21d1926` |
 | T12 | S3 | un solo despachador para los grupos de PreToolUse con dos o más chequeos, en los tres hosts (U2 del L8). Riesgo: ítems 2, 3 y 4, con verificador independiente. Delegada al writer C, en su propio worktree y en paralelo con T5 y T7 | hecha y verificada (L14, L16) | `abe1e9c` |
 | T13 | S3 | el bytecode y la importación perezosa (U3 del L8), decidida en L10. Va después de integrar T5, T7 y T12, porque toca sus mismos módulos. Delegada al writer G, desde `abe1e9c` y en paralelo con T6 y T8; suma la búsqueda de la instancia una sola vez por proceso (A3 del verificador de T5). Riesgo: ítems 3 y 6 | hecha y verificada (L18, L21) | `e42b3f1` |
-| T11 | todas | la versión `0.47.0`, el Auditor y la publicación | en curso (L20, L22) | `8edd72c` |
+| T11 | todas | la versión `0.47.0`, el Auditor y la publicación | hecha (L20, L22, L23) | `9ccbf57`, tag `odd-ws--v0.47.0` |
 
 ## Log
 
@@ -215,3 +215,4 @@ Entrega: primero los estudios, de solo lectura, y las decisiones del autor que s
     - A3: el script de `Doc/ci.md` registraba el repo en el `~/.odd-ws/instancias.json` de quien lo corre, apuntando a una instancia temporal. Ahora el bootstrap del script corre con `HOME` y `USERPROFILE` en su carpeta temporal. Probado en el scratch con un HOME falso: con la línea vieja escribía ahí, con la nueva no, y la instancia queda armada igual.
     - A4: una clave escrita a mano que no es la ruta real no se encuentra desde un worktree. `Doc/hooks.md` lo dice junto al contrato de la clave.
   - **Riesgo:** ninguno nuevo. Las pruebas no cambian el producto; el script de la guía solo cambia dónde escribe el registro, y es documentación.
+- **L23** (2026-12-14) La `0.47.0` salió con el ok final del Auditor sobre `9ccbf57`: main pasó de `111bcd3` a `9ccbf57`, con el tag anotado `odd-ws--v0.47.0`, y gh-pages de `66b2320` a `7392fe6`. Antes del ok, `9ccbf57` corrigió el A5 del Auditor: las notas decían que el rojo del CI fue solo en macOS, y fue en macOS y en Windows. En verde: la release (corrida `49205326421`), el CI de main en los tres sistemas (`49205326850`) y el deploy de la página (`49205342737`). La poscomprobación del Auditor salió limpia, sin hallazgos.
