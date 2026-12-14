@@ -43,7 +43,7 @@ no-negociables de `capa-<capa>`. Aquí no hay tickets que cerrar, así que nacen
 - **`/odd-ws:graduar`** convierte en regla una corrección de la sesión, como un commit `fix(`: el incidente
   sale del diff de la corrección, leído de git.
 - **`/odd-ws:cerrar memorias`** lee las memorias del proyecto (las de la instancia y las de cada repo) y
-  propone cuáles graduar a la matriz; ahí va también un bloqueo repetido, que no deja diff.
+  propone cuáles graduar a la matriz; un bloqueo repetido llega ahí una vez guardado como memoria.
 - **`/odd-ws:paquetes`** trae las reglas de una capa desde otro repo git, fijadas a una etiqueta.
 
 ## Lo que no aplica

@@ -502,6 +502,19 @@ def test_un_comando_sin_el_numero_de_la_version_bloquea_en_el_readme_los_docs_y_
         assert "README.md:" not in resultado[2] and "Doc/actualizar.md" not in resultado[2] and "gh-pages" not in resultado[2], resultado
 
 
+def test_la_guia_del_ci_con_otra_version_bloquea_la_entrega():
+    with Escenario() as e:
+        e.entrega_inicial("0.2.0")
+        ci = "# CI\n\ngit clone --depth 1 --branch odd-ws--v0.1.0 https://example.com/r.git plugin\n"
+        sha = e.commit({**docs_al_dia("0.2.0"), "Doc/ci.md": ci})
+        e.pagina(pagina_de("0.2.0"))
+        asegurar(e.correr([a_main(sha)]), 1, "", "ENTREGA BLOQUEADA", "Doc/ci.md:3 tiene odd-ws--v0.1.0: cámbialo por odd-ws--v0.2.0")
+        sha = e.commit({**docs_al_dia("0.2.0"), "Doc/uso.md": uso_de("0.1.0"), "Doc/ci.md": ci.replace("0.1.0", "0.2.0")})
+        resultado = e.correr([a_main(sha)])
+        asegurar(resultado, 1, "", "ENTREGA BLOQUEADA", f"Doc/uso.md:{linea(uso_de('0.1.0'), 'odd-ws--v')} tiene odd-ws--v0.1.0")
+        assert "Doc/ci.md" not in resultado[2], resultado
+
+
 def test_la_tabla_de_requisitos_distinta_entre_el_readme_y_la_pagina_bloquea_y_dice_que_fila_o_celda_difiere():
     with Escenario() as e:
         sha = e.entrega_inicial("0.2.0")

@@ -25,7 +25,7 @@ Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. `/odd-ws:doctor
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.46.0
+gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.47.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
@@ -158,6 +158,12 @@ En la `0.46.0`:
 - **El `CLAUDE.md` de la raíz y la plantilla de los tickets**, desde `plugin/plantillas/CLAUDE.md` y `plugin/plantillas/ticket.md`: el ciclo de un ticket pide que el brief de cada writer cite tu sí al diseño que implementa y copie el `## Verificación` del ticket, y que la bitácora de cada tarea cerrada de un ticket grande pase a `bitacora/<ID>.md`; la plantilla del ticket suma `## Verificación` después de «Contexto técnico». El doctor detecta las copias viejas: las reemplaza si no las tocaste, o te ofrece fusionarlas.
 - **Los tickets que ya existen no traen `## Verificación`.** Agrégalo a mano después de «Contexto técnico», con los comandos que verifican el ticket, si quieres que los briefs lo copien; si no, el orquestador te los pide una vez y los anota ahí.
 - **Los writers** (`writer.md` v6, `writer-generico.md` v5) no arrancan sin la línea `Diseño aprobado` en su brief: regenéralos como dice la sección siguiente.
+
+En la `0.47.0`:
+
+- **Codex: confía de nuevo en los hooks de antes de editar y de un comando.** En `PreToolUse`, los tres handlers de antes (`verificar_capa`, `writer_guard` y `guard_comandos`) pasan a ser dos, y los dos corren `despachar.py`. Codex guarda la confianza por handler (`pre_tool_use:<grupo>:<índice>` en `[hooks.state]` de `~/.codex/config.toml`), así que hasta que entres a `/hooks` y los confíes no corre ninguno de los guards de antes de editar ni de antes de un comando. Quedan `pre_tool_use:0:0` (`apply_patch`) y `pre_tool_use:1:0` (`Bash`). La entrada de `pre_tool_use:2:0` ya no corresponde a ningún handler y la puedes borrar. `/odd-ws:doctor` lo avisa en `codex-hooks` mientras falte.
+- **El `CLAUDE.md` de `controles`**, desde `plugin/plantillas/CLAUDE.controles.md`: dice que el fin del turno propone graduar un commit `fix(` o un bloqueo repetido de `guard_comandos`. El doctor detecta la copia vieja: la reemplaza si no la tocaste, o te ofrece fusionarla.
+- **Tus repos de código, en el registro.** Para que los hooks encuentren la instancia cuando abres la sesión en un repo de la config, corre `/odd-ws:doctor`: `registro-repos` te da el comando de `bootstrap.py --registrar` con la ruta de tu instancia. En Claude Code, instala además el plugin en ese repo con `claude plugin install odd-ws@odd-workspace-template --scope local` y corre `/reload-plugins` en la sesión que tengas abierta ahí. En Codex y en Pi no hace falta nada más.
 
 ## Después de actualizar: regenerar los writers
 

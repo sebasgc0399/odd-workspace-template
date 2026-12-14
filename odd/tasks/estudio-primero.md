@@ -20,14 +20,14 @@ Entrega: primero los estudios, de solo lectura, y las decisiones del autor que s
 | T3 | S2, S4, S5 | delegada: un explorador de solo lectura, en paralelo con T1 y T2 (estudio) | hecha (L3) | |
 | T4 | todas | las decisiones del autor que salgan de los estudios, de a una; después, las tareas de construcción | hecha (L5 a L7 y L10) | |
 | T5 | S1 | la búsqueda desde el repo: `config_loader` y `comun.raiz_de_instancia`, el registro `~/.odd-ws/instancias.json` con doble vía y los hooks de punta a punta en los tres hosts (T-a y T-b del L4). Riesgo: ítems 2 y 3, con verificador independiente. Delegada al writer A, en su propio worktree y en paralelo con T7 (Writer trigger a) | hecha y verificada (L11, L15) | `72f13d9` |
-| T6 | S1 | el bootstrap registra y deja el paso exacto por host, con el scope local en Claude Code; el doctor avisa con el comando; la documentación (T-c a T-e del L4), más los avisos A1 y A2 del verificador de T5 (L15). Riesgo: ítems 2 y 3. Delegada al writer D, en su propio worktree y en paralelo con T8 y T13 (Writer trigger a) | hecha (L19); falta el verificador | |
+| T6 | S1 | el bootstrap registra y deja el paso exacto por host, con el scope local en Claude Code; el doctor avisa con el comando; la documentación (T-c a T-e del L4), más los avisos A1 y A2 del verificador de T5 (L15). Riesgo: ítems 2 y 3. Delegada al writer D, en su propio worktree y en paralelo con T8 y T13 (Writer trigger a) | hecha y verificada (L19, L21) | `13e469d` y `868d046` |
 | T7 | S2 | los bloqueos de `guard_comandos` anotados en `.claude/medicion/bloqueos.jsonl` y la línea «proponer graduar» al final del turno en `revisar_turno` y `CLAUDE.controles.md` (U1 y U2 del L3). Riesgo: ítem 2. Delegada al writer B, en su propio worktree y en paralelo con T5 | hecha y verificada (L13, L16, L17) | `d6684e3` y la corrección de L17 |
-| T8 | S5 | los guards propios: el destino `guard` en la matriz y `.claude/reglas/guards.json`, que `guard_comandos` lee para lo que entra a un repo (U3 del L3). Riesgo: ítems 2 y 3. Delegada al writer E, en su propio worktree desde `d6684e3` (después de T7, que toca el mismo archivo) y en paralelo con T6 y T13 | hecha (L16); falta el verificador | `0fe0978` |
+| T8 | S5 | los guards propios: el destino `guard` en la matriz y `.claude/reglas/guards.json`, que `guard_comandos` lee para lo que entra a un repo (U3 del L3). Riesgo: ítems 2 y 3. Delegada al writer E, en su propio worktree desde `d6684e3` (después de T7, que toca el mismo archivo) y en paralelo con T6 y T13 | hecha y verificada (L16, L21) | `0fe0978` |
 | T9 | S4 | la guía del CI en `Doc/` y la idea de O2 y O3 (U4 del L3). Delegada al writer F, en paralelo con T8, porque cada comando de la guía se prueba en un repo descartable | hecha (L15) | `43e5d36` |
 | T10 | S3 | después de un `Read` no se bloquea: se quita el `onFailure` del `Read` en Claude Code y Pi deja de marcar `isError` en `read` (U1 del L8). Riesgo: ninguno, porque el cambio de contrato es justo lo que pide S3. Inline, porque son unas 60 líneas | hecha (L9) | `21d1926` |
 | T12 | S3 | un solo despachador para los grupos de PreToolUse con dos o más chequeos, en los tres hosts (U2 del L8). Riesgo: ítems 2, 3 y 4, con verificador independiente. Delegada al writer C, en su propio worktree y en paralelo con T5 y T7 | hecha y verificada (L14, L16) | `abe1e9c` |
-| T13 | S3 | el bytecode y la importación perezosa (U3 del L8), decidida en L10. Va después de integrar T5, T7 y T12, porque toca sus mismos módulos. Delegada al writer G, desde `abe1e9c` y en paralelo con T6 y T8; suma la búsqueda de la instancia una sola vez por proceso (A3 del verificador de T5). Riesgo: ítems 3 y 6 | hecha (L18); falta el verificador | `e42b3f1` |
-| T11 | todas | la versión `0.47.0`, el Auditor y la publicación | pendiente | |
+| T13 | S3 | el bytecode y la importación perezosa (U3 del L8), decidida en L10. Va después de integrar T5, T7 y T12, porque toca sus mismos módulos. Delegada al writer G, desde `abe1e9c` y en paralelo con T6 y T8; suma la búsqueda de la instancia una sola vez por proceso (A3 del verificador de T5). Riesgo: ítems 3 y 6 | hecha y verificada (L18, L21) | `e42b3f1` |
+| T11 | todas | la versión `0.47.0`, el Auditor y la publicación | en curso (L20) | |
 
 ## Log
 
@@ -185,3 +185,25 @@ Entrega: primero los estudios, de solo lectura, y las decisiones del autor que s
     - Desde un repo con el registro ilegible, el doctor no dice nada; el inicio sí avisa.
     - El shim de Pi en TS sigue subiendo solo, como decidió L5.
   - **Riesgo:** ítems 1 y 3. El bootstrap escribe y reescribe `~/.odd-ws/instancias.json`, y la lectura del registro pasa a ser entrada por entrada. Lo revisa el verificador de T6, T8 y T13.
+- **L20** (2026-12-13) T11: la entrega `0.47.0` se prepara en un worktree aparte desde `13e469d`, mientras corre el verificador de T6, T8 y T13.
+  - **Qué entra.**
+    - La versión en `package.json`, los dos `plugin.json`, el README, `Doc/uso.md`, `Doc/actualizar.md` y `Doc/ci.md`.
+    - `tools/entrega.py` revisa también la versión de `Doc/ci.md`. RED sin el cambio (la guía con otra versión daba «entrega limpia») y GREEN con él.
+    - La línea de `CLAUDE.controles.md` que decía cómo graduar un bloqueo ahora dice que llega a la matriz una vez guardado como memoria; sigue en 60 líneas. `tools/huellas.py` suma su texto al historial.
+    - El bloque «En la `0.47.0`» de `Doc/actualizar.md`: volver a confiar los hooks de Codex, la plantilla de controles y registrar los repos.
+    - La hoja de ruta: la R49 hecha, I178, I184, I188, I196, I202 e I204 al día, e I224 e I225 nuevas.
+    - La sección `## 0.47.0` del CHANGELOG, con el resultado del verificador por llenar.
+  - **Evidencia.** `entrega`, `huellas`, `bootstrap_textos`, `barrido` y `registro` dan verde.
+- **L21** (2026-12-13) El verificador de T6, T8 y T13, sobre `43e5d36..13e469d`, no encontró bloqueantes: S1, S3 y S5 se cumplen.
+  - **Lo que midió.**
+    - Diferenciales contra la base: 135 casos de hooks con el registro (27 diferencias, todas pedidas), 240 de guards propios en los tres hosts (60, todas un `git add` o un `commit` con un guard que aplica o un `guards.json` roto), el doctor y el bootstrap.
+    - Un `SessionStart` desde un repo sin registrar tardaba 21,42 s con una clave en una ruta de red caída en la base, y 0,26 s con el cambio.
+    - Las 80 suites con 3.12 dan 4055 de 4057; las dos que faltan piden un checkout de git, y en uno pasan.
+  - **Advertencias.**
+    - **A1, corregida en `868d046`.** Cuatro `bootstrap.py --registrar` a la vez dejaron 2 de 4 entradas en una de 6 rondas, y los cuatro salieron con 0. `registrar_instancia` ahora lee y reescribe con el candado de `fallas`, que expone el candado por ruta (`fallas.candado`), sobre `instancias.json.candado`; si no lo toma en 2 s, lanza `RegistroRoto` y el bootstrap dice `no se registró`. RED: con el candado tomado, registrar escribía igual. Tras el cambio, 10 rondas de la misma carrera: 0 entradas perdidas y 0 salidas con error.
+    - **A2, corregida en `868d046`.** `--scope local` vale por carpeta: la skill del bootstrap, `Doc/uso.md` y `Doc/hooks.md` dicen que un worktree enlazado necesita su propia instalación.
+    - **A3, A5 y A8** pasan a la hoja de ruta como I226, I227 e I228. **A6** ya era I225.
+    - **A4** (un registro anidado 100.000 veces da `RecursionError` al registrar y silencio al arrancar) queda fuera del dominio: el archivo no se pisa y el hook sale con 0.
+    - **A7** (un `.pyc` con el mismo segundo y el mismo tamaño que un fuente editado) es la regla de CPython, y solo pesa con `--plugin-dir` en un clon.
+  - **Las sondas, como pruebas (`b50781a`).** El `-B` y 12 hooks a la vez sin bytecode, en `despachar`; la búsqueda recordada vuelve a `None` también tras una excepción, en `comun`; las entradas que se conservan con la del repo escrita de otra forma y las seis formas de registro ilegible, en `bootstrap`. La sonda 6 ya la fijaba `test_una_entrada_invalida_se_salta_las_validas_siguen_y_el_inicio_la_nombra`, y la 7 es el RED del candado.
+  - **Riesgo:** ítem 1 por el candado del registro, con su RED y la carrera repetida; ítem 3 por `fallas.candado`, que deja igual las llamadas de `fallas` (su suite da verde).

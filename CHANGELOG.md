@@ -2,6 +2,79 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.47.0
+
+**Los hooks encuentran tu instancia desde el repo de código, el fin del turno te propone graduar, una corrección puede volverse un guard de lo que entra a un repo, y los hooks arrancan más rápido: un solo proceso por herramienta, bytecode cacheado y ningún bloqueo después de un `Read`.**
+
+### Lo que cambia para ti
+
+- **La instancia, desde tu repo.** El bootstrap anota cada repo de git de la config en `~/.odd-ws/instancias.json`, de la raíz principal del repo a la instancia. Desde ese repo, los hooks y las skills encuentran la instancia aunque abras la sesión ahí; antes dejaban pasar todo. La entrada vale solo si la instancia también reclama el repo en su `workspace.local.json`; si no, los hooks dejan pasar y avisan al arrancar.
+  - En Claude Code queda un paso por carpeta: el plugin se instala en el repo con `--scope local` (el agente lo corre con tu sí) y después corres `/reload-plugins`; un worktree enlazado del repo necesita el suyo. En Codex y en Pi, ninguno.
+  - En una instancia que ya existe, `bootstrap.py --registrar` lo hace, y `/odd-ws:doctor` te lo avisa en `registro-repos` con el comando.
+  - Una entrada inválida ya no apaga las demás, y una clave en una ruta de red caída no frena los hooks.
+- **El fin del turno propone graduar** (perfil `controles`). Una línea, una vez por turno como máximo:
+  - si en el turno entró un commit `fix(`, te propone `/odd-ws:graduar`;
+  - si `guard_comandos` bloqueó lo mismo dos veces, te propone dejarlo como memoria del proyecto, para que `/odd-ws:cerrar memorias` lo gradúe.
+  - Los bloqueos quedan anotados en `.claude/medicion/bloqueos.jsonl`, con la regla, el CLI y la sesión, nunca el comando.
+- **Un guard propio de lo que entra a un repo.** `graduar` y `cerrar memorias` pueden graduar una corrección como guard: un archivo que no debe entrar a un repo de código, por su nombre o por su contenido. Vive en `.claude/reglas/guards.json`. `guard_comandos` lo mira en cada `git add` o `git commit` hacia un repo de la config y te pregunta; nunca bloquea ni relaja un guard del plugin.
+- **Los hooks, más livianos.**
+  - Antes de editar y antes de un comando corre un solo proceso con los dos chequeos (`despachar.py`), en los tres CLI.
+  - Cada hook guarda su bytecode, y las importaciones pesadas se cargan solo donde se usan: los hooks arrancan entre un 25 y un 41 % más rápido.
+  - Después de un `Read` ya no se bloquea: el contenido ya llegó.
+- **Una guía para el CI.** [Doc/ci.md](Doc/ci.md) arma, con lo que el plugin ya tiene, un paso que corre en el CI de tu repo las reglas de un paquete sobre el diff y sale con 1 si encuentra algo, y dice sus límites.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md).
+  - En Codex, vuelve a confiar los hooks en `/hooks`: los de antes de editar y de un comando cambiaron.
+  - Registra tus repos con el comando que te da `/odd-ws:doctor` en `registro-repos`.
+  - La plantilla `CLAUDE.controles.md` cambia, y el doctor te lo dice.
+
+### Detalle técnico
+
+- **La búsqueda desde el repo (S1, I178; `72f13d9`).**
+  - `config_loader.buscar_instancia` primero sube como antes. Si no encuentra nada, mira el registro, y la candidata vale solo si su `workspace.local.json` reclama el repo; `comun.raiz_de_instancia` la usa en los tres CLI.
+  - `CLAUDE_PROJECT_DIR` sigue ganando. El aviso de una entrada sin confirmar sale en `startup`, `resume` y `fork`, nunca en `compact` ni en `clear`.
+  - Sin registro, todo queda igual.
+- **El registro (S1, I178; `13e469d` y `868d046`).**
+  - El bootstrap escribe con `config_loader.registrar_instancia`, de forma atómica, y si el registro no se puede leer no lo pisa.
+  - Lee y reescribe con el candado de `fallas`, tomado al lado del registro: dos bootstrap a la vez ya no se pierden una entrada, y si no lo toma en 2 s dice `no se registró` con el motivo.
+  - Si un repo apuntaba a otra instancia, la línea termina con `antes apuntaba a <otra>`.
+  - La clave se escribe con la ruta real, y la búsqueda nunca hace `realpath` de una clave: una ruta de red caída costaba unos 21 s por hook.
+  - El doctor encuentra la instancia como los hooks y nunca escribe fuera de ella.
+- **Proponer graduar (S2, I184; `d6684e3` y `5586a32`).**
+  - `revisar_turno` guarda el `HEAD` de cada repo al empezar el turno, en `.claude/estado/turnos/<sesion>.graduar/`. Al terminar, solo en `controles`, da un `Seguir`, sin contar merges ni commits de solo docs, y nunca en un turno que ya siguió.
+  - Los bloqueos se cuentan por sesión; los commits, no, porque git no sabe de sesiones.
+  - El registro de bloqueos rota a `bloqueos.1.jsonl` en el tope de los disparos.
+- **El despachador (S3, I188; `abe1e9c`).**
+  - `despachar.py` corre en orden y sin cortocircuito los dos chequeos de `Edit|Write` (`verificar_capa` y `writer_guard`) y de `Bash|PowerShell` (`writer_guard` y `guard_comandos`).
+  - Un chequeo que no se puede importar bloquea en la fase pre; una excepción interna deja pasar y nombra el chequeo.
+  - Claude Code y Codex muestran el ganador, como antes. En Pi se ven todos, y una pregunta sin pantalla pasa a bloqueo.
+  - `hooks-arranque` del doctor mide el despachador por la cadena real.
+- **El `Read` (S3; `21d1926`).** El handler del `PostToolUse` de `Read` ya no lleva `onFailure: block`, y Pi deja de marcar `isError` en `read`. El de `Edit|Write` sigue bloqueando, porque es la única señal de que las reglas no corrieron.
+- **El arranque (S3; `e42b3f1`).**
+  - `comun.guardar_bytecode` escribe, después de responder, el `.pyc` de los módulos del plugin que estén viejos, en su `__pycache__` y solo si la carpeta se puede escribir. Nunca escribe en la instancia, los repos ni la biblioteca estándar, y respeta `-B`.
+  - `hashlib`, `shutil`, `subprocess`, `threading`, `difflib` y `tempfile` se importan donde se usan.
+  - `comun.con_una_busqueda` hace una sola búsqueda de la instancia por proceso, en vez de dos.
+- **Los guards propios (S5, I204; `0fe0978`).**
+  - `matriz.py` suma el destino `guard`, y `capas.leer_guards` valida `guards.json` de forma estricta: una clave que no conoce lo deja roto.
+  - `guard_comandos` mira los guards dentro de `_secretos_que_entran`, con los mismos lectores de `add` y `commit`, y solo pregunta.
+  - Un `guards.json` roto pregunta en cada repo donde algo entra (en Codex, un bloqueo) y deja una falla que el doctor muestra.
+- **La guía del CI (S4, I196; `43e5d36`).** Es solo el estudio, como pidió el autor: el modo `ci` y la acción quedan como I222 e I223. `tools/entrega.py` revisa también la versión de `Doc/ci.md`.
+- **Lo verificado.**
+  - Cada unidad tiene el RED de sus reglas en la base, pines de lo de antes y un diferencial contra la base que solo mostró las diferencias pedidas.
+  - Las unidades con un ítem de riesgo pasaron por un verificador independiente:
+    - T5 no tuvo bloqueantes.
+    - T7 y T12 tuvieron uno: el registro de bloqueos guardaba en claro una contraseña en una URL, un `Bearer` o un `NOMBRE=valor`. Se corrigió quitando el comando, y la recomprobación lo cerró.
+    - T6, T8 y T13 no tuvieron bloqueantes. De sus advertencias se corrigieron dos: cuatro bootstrap a la vez dejaban 2 de 4 entradas en el registro y salían con 0, y el paso de Claude Code no decía que un worktree enlazado necesita su instalación. Sus sondas quedaron como pruebas.
+  - Cada commit pasó el pre-commit completo, 85 suites.
+- **Riesgo:**
+  - ítem 1: el bootstrap escribe `~/.odd-ws/instancias.json`;
+  - ítem 2: guards y registro de bloqueos;
+  - ítem 3: el registro se lee entrada por entrada, cambian los handlers de Codex y `comun` tiene nombres nuevos;
+  - ítem 4: el despachador;
+  - ítem 6: el bytecode.
+
+  Todo pasó por el verificador independiente.
+- **Seguimientos:** ver [estudio-primero](odd/tasks/estudio-primero.md) y la hoja de ruta: I222 (un modo `ci` de los chequeos), I223 (una GitHub Action), I224 (las pruebas, sin un git con el entorno heredado), I225 (un tope de tiempo para la regex de un guard propio), I226 (el aviso del registro, solo donde importa), I227 (los guards propios, en el doctor) e I228 (un repo de la config dentro de un repo más grande).
+
 ## 0.46.0
 
 **Un ticket grande ya no mete la medición de una revisión en el historial, no pierde lo que necesita al compactar, no avisa entregas falsas al arrancar, numera sus rondas por tarea, no lanza un writer sin tu sí al diseño y te avisa cuando pasa su tope.**
