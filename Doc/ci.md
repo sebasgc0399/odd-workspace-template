@@ -50,7 +50,7 @@ spec = {
 with open(salida, "w", encoding="utf-8") as f:
     json.dump(spec, f)
 EOF
-"$PY" "$ODD/plugin/scripts/bootstrap.py" --spec "$TMP/spec.json" --raiz "$INST" > /dev/null
+HOME="$TMP/home" USERPROFILE="$TMP/home" "$PY" "$ODD/plugin/scripts/bootstrap.py" --spec "$TMP/spec.json" --raiz "$INST" > /dev/null
 
 "$PY" "$ODD/plugin/scripts/paquetes.py" importar "$PAQUETE" --etiqueta "$ETIQUETA" --capa py --raiz "$INST" > /dev/null
 grep -q "\"commit\": \"$COMMIT\"" "$INST/.claude/reglas/paquetes.json" || {
@@ -77,7 +77,7 @@ EOF
 Lo que hace, en orden:
 
 1. **Trae el plugin** en una versión fija, a una carpeta temporal fuera del repo. Git puede avisar que la etiqueta no es un commit (`is not a commit!`): es una etiqueta anotada, y el clon queda en su commit.
-2. **Arma la instancia** con el perfil `controles` y una sola capa, con la ruta del repo. El JSON lo escribe Python para que una ruta de Windows quede bien escrita.
+2. **Arma la instancia** con el perfil `controles` y una sola capa, con la ruta del repo. El JSON lo escribe Python para que una ruta de Windows quede bien escrita. El bootstrap registra el repo en `~/.odd-ws/instancias.json`, así que corre con `HOME` y `USERPROFILE` en la carpeta temporal: no toca el registro del runner, ni el tuyo si corres el script en tu máquina.
 3. **Importa el paquete** y comprueba que su etiqueta siga en el commit que esperas. El código del paquete corre con los permisos del CI, también con sus secretos: si alguien mueve la etiqueta, el script para antes de correrlo.
 4. **Corre el triaje** contra `BASE` y deja el JSON fuera del repo.
 5. **Decide:** muestra cada hallazgo, cada marcador de conflicto y lo que no se pudo chequear, y sale con 1 si hay alguno. Si algo falla antes, sale con lo que devolvió ese paso, nunca con 0.

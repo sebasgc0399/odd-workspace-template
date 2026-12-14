@@ -16,7 +16,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
   - si en el turno entró un commit `fix(`, te propone `/odd-ws:graduar`;
   - si `guard_comandos` bloqueó lo mismo dos veces, te propone dejarlo como memoria del proyecto, para que `/odd-ws:cerrar memorias` lo gradúe.
   - Los bloqueos quedan anotados en `.claude/medicion/bloqueos.jsonl`, con la regla, el CLI y la sesión, nunca el comando.
-- **Un guard propio de lo que entra a un repo.** `graduar` y `cerrar memorias` pueden graduar una corrección como guard: un archivo que no debe entrar a un repo de código, por su nombre o por su contenido. Vive en `.claude/reglas/guards.json`. `guard_comandos` lo mira en cada `git add` o `git commit` hacia un repo de la config y te pregunta; nunca bloquea ni relaja un guard del plugin.
+- **Un guard propio de lo que entra a un repo.** `graduar` y `cerrar memorias` pueden graduar una corrección como guard: un archivo que no debe entrar a un repo de código, por su nombre o por su contenido. Vive en `.claude/reglas/guards.json`. `guard_comandos` lo mira en cada `git add` o `git commit` hacia un repo de la config y te pregunta; en Codex, y en Pi sin pantalla, la pregunta sale como un bloqueo. Nunca relaja un guard del plugin.
 - **Los hooks, más livianos.**
   - Antes de editar y antes de un comando corre un solo proceso con los dos chequeos (`despachar.py`), en los tres CLI.
   - Cada hook guarda su bytecode, y las importaciones pesadas se cargan solo donde se usan: los hooks arrancan entre un 25 y un 41 % más rápido.
@@ -55,14 +55,15 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
   - `comun.con_una_busqueda` hace una sola búsqueda de la instancia por proceso, en vez de dos.
 - **Los guards propios (S5, I204; `0fe0978`).**
   - `matriz.py` suma el destino `guard`, y `capas.leer_guards` valida `guards.json` de forma estricta: una clave que no conoce lo deja roto.
-  - `guard_comandos` mira los guards dentro de `_secretos_que_entran`, con los mismos lectores de `add` y `commit`, y solo pregunta.
+  - `guard_comandos` mira los guards dentro de `_secretos_que_entran`, con los mismos lectores de `add` y `commit`, y solo pregunta (en Codex, y en Pi sin pantalla, un bloqueo, como toda pregunta del guard).
   - Un `guards.json` roto pregunta en cada repo donde algo entra (en Codex, un bloqueo) y deja una falla que el doctor muestra.
-- **La guía del CI (S4, I196; `43e5d36`).** Es solo el estudio, como pidió el autor: el modo `ci` y la acción quedan como I222 e I223. `tools/entrega.py` revisa también la versión de `Doc/ci.md`.
+- **La guía del CI (S4, I196; `43e5d36`).** Es solo el estudio, como pidió el autor: el modo `ci` y la acción quedan como I222 e I223. El bootstrap del script corre con `HOME` y `USERPROFILE` en su carpeta temporal, para no tocar el registro de instancias del runner ni el de quien lo corre en su máquina. `tools/entrega.py` revisa también la versión de `Doc/ci.md`.
 - **Lo verificado.**
   - Cada unidad tiene el RED de sus reglas en la base, pines de lo de antes y un diferencial contra la base que solo mostró las diferencias pedidas.
   - Las unidades con un ítem de riesgo pasaron por un verificador independiente:
     - T5 no tuvo bloqueantes.
     - T7 y T12 tuvieron uno: el registro de bloqueos guardaba en claro una contraseña en una URL, un `Bearer` o un `NOMBRE=valor`. Se corrigió quitando el comando, y la recomprobación lo cerró.
+    - La auditoría encontró el CI de macOS en rojo en tres pruebas del registro, no en el producto: dos escribían a mano la clave con la ruta del temporal sin resolver (`/var/...`), y git da la real (`/private/var/...`); la tercera comparaba lo que sale de `os.getcwd()` contra la base sin resolver. Pasan a la ruta real, como la escribe el bootstrap, con una prueba nueva del flujo real (`f6b0732`).
     - T6, T8 y T13 no tuvieron bloqueantes. De sus advertencias se corrigieron dos: cuatro bootstrap a la vez dejaban 2 de 4 entradas en el registro y salían con 0, y el paso de Claude Code no decía que un worktree enlazado necesita su instalación. Sus sondas quedaron como pruebas.
   - Cada commit pasó el pre-commit completo, 85 suites.
 - **Riesgo:**

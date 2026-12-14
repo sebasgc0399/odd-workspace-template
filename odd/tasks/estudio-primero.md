@@ -27,7 +27,7 @@ Entrega: primero los estudios, de solo lectura, y las decisiones del autor que s
 | T10 | S3 | después de un `Read` no se bloquea: se quita el `onFailure` del `Read` en Claude Code y Pi deja de marcar `isError` en `read` (U1 del L8). Riesgo: ninguno, porque el cambio de contrato es justo lo que pide S3. Inline, porque son unas 60 líneas | hecha (L9) | `21d1926` |
 | T12 | S3 | un solo despachador para los grupos de PreToolUse con dos o más chequeos, en los tres hosts (U2 del L8). Riesgo: ítems 2, 3 y 4, con verificador independiente. Delegada al writer C, en su propio worktree y en paralelo con T5 y T7 | hecha y verificada (L14, L16) | `abe1e9c` |
 | T13 | S3 | el bytecode y la importación perezosa (U3 del L8), decidida en L10. Va después de integrar T5, T7 y T12, porque toca sus mismos módulos. Delegada al writer G, desde `abe1e9c` y en paralelo con T6 y T8; suma la búsqueda de la instancia una sola vez por proceso (A3 del verificador de T5). Riesgo: ítems 3 y 6 | hecha y verificada (L18, L21) | `e42b3f1` |
-| T11 | todas | la versión `0.47.0`, el Auditor y la publicación | en curso (L20) | |
+| T11 | todas | la versión `0.47.0`, el Auditor y la publicación | en curso (L20, L22) | `8edd72c` |
 
 ## Log
 
@@ -207,3 +207,11 @@ Entrega: primero los estudios, de solo lectura, y las decisiones del autor que s
     - **A7** (un `.pyc` con el mismo segundo y el mismo tamaño que un fuente editado) es la regla de CPython, y solo pesa con `--plugin-dir` en un clon.
   - **Las sondas, como pruebas (`b50781a`).** El `-B` y 12 hooks a la vez sin bytecode, en `despachar`; la búsqueda recordada vuelve a `None` también tras una excepción, en `comun`; las entradas que se conservan con la del repo escrita de otra forma y las seis formas de registro ilegible, en `bootstrap`. La sonda 6 ya la fijaba `test_una_entrada_invalida_se_salta_las_validas_siguen_y_el_inicio_la_nombra`, y la 7 es el RED del candado.
   - **Riesgo:** ítem 1 por el candado del registro, con su RED y la carrera repetida; ítem 3 por `fallas.candado`, que deja igual las llamadas de `fallas` (su suite da verde).
+- **L22** (2026-12-13) La entrega queda en `8edd72c` (85/85), con un reintento: el filtro de guards pidió que I225 e I227 dijeran por qué quedan abiertas. El CI de la rama dio verde en Ubuntu y rojo en macOS y en Windows, y el Auditor lo confirmó.
+  - **El rojo, en las pruebas y no en el producto.** Dos pruebas de `config_loader` escribían a mano la clave del registro con la ruta del temporal sin resolver: `/var/...` en macOS y `C:/Users/RUNNER~1/...` en Windows. Desde un worktree, git da la ruta real, y la búsqueda no resuelve claves (A1 de T5). Una de `comun` comparaba lo que sale de `os.getcwd()`, real en macOS, contra la base sin resolver. En `f6b0732` las claves pasan a la ruta real, como las escribe el bootstrap; la base de la de `comun` se resuelve; y una prueba nueva registra desde la ruta sin resolver y busca desde el repo y sus worktrees. Con TEMP por un junction, Windows reproduce en local el rojo de las dos de `config_loader` antes del cambio, y pasan con él.
+  - **Avisos del Auditor.**
+    - A1: la prueba del bytecode no quitaba `PYTHONDONTWRITEBYTECODE` del entorno, como sus hermanas. Fallaba con la variable heredada y pasa sin ella (`f6b0732`).
+    - A2: las notas, `Doc/capas-y-reglas.md` y la skill `graduar` decían que un guard propio nunca bloquea; en Codex, y en Pi sin pantalla, la pregunta sale como un bloqueo. Corregido.
+    - A3: el script de `Doc/ci.md` registraba el repo en el `~/.odd-ws/instancias.json` de quien lo corre, apuntando a una instancia temporal. Ahora el bootstrap del script corre con `HOME` y `USERPROFILE` en su carpeta temporal. Probado en el scratch con un HOME falso: con la línea vieja escribía ahí, con la nueva no, y la instancia queda armada igual.
+    - A4: una clave escrita a mano que no es la ruta real no se encuentra desde un worktree. `Doc/hooks.md` lo dice junto al contrato de la clave.
+  - **Riesgo:** ninguno nuevo. Las pruebas no cambian el producto; el script de la guía solo cambia dónde escribe el registro, y es documentación.

@@ -50,7 +50,7 @@ Muestra, **antes de escribir nada**:
 4. **Si es un chequeo que tiene que bloquear,** su `sembrado` es el incidente: `{"ubicacion": "<repo>:<ruta>@<hash>:<ini>-<fin>"}`, la misma ubicación que dio el script, o una lista con una por bloque. Así la calibración le pasa a la regla las líneas reales, y no un texto escrito para ella.
 5. **El commit** (paso 5): los archivos y el mensaje.
 
-**Si la corrección es de algo que no debía entrar a un repo de código**, por su nombre o por su contenido (un archivo de configuración con claves, un JSON de credenciales), propón el destino `guard`: su regla es una entrada de `.claude/reglas/guards.json`, armada como dice «Un guard de lo que entra a un repo» en `matriz.md`, y en vez del punto 4 di que el guard pregunta antes del `add` o el `commit` y nunca bloquea. Un patrón de comando no se gradúa como guard.
+**Si la corrección es de algo que no debía entrar a un repo de código**, por su nombre o por su contenido (un archivo de configuración con claves, un JSON de credenciales), propón el destino `guard`: su regla es una entrada de `.claude/reglas/guards.json`, armada como dice «Un guard de lo que entra a un repo» en `matriz.md`, y en vez del punto 4 di que el guard pregunta antes del `add` o el `commit` (en Codex, y en Pi sin pantalla, la pregunta sale como un bloqueo). Un patrón de comando no se gradúa como guard.
 
 Después pide un sí explícito. Si el usuario corrige una línea, ajusta la propuesta y vuelve a mostrarla.
 
