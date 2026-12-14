@@ -2685,6 +2685,33 @@ def test_porque_al_editar_invalido_rechaza_la_spec_sin_escribir_nada_y_el_valido
 
 
 SKILL_BOOTSTRAP = AQUI.parent / "skills" / "bootstrap" / "SKILL.md"
+REFERENCIAS_DEL_BOOTSTRAP = SKILL_BOOTSTRAP.parent / "references"
+REFERENCIA_RE = re.compile(r"references/([\w.-]+\.md)")
+
+
+def con_sus_references(parte):
+    referencias = [(REFERENCIAS_DEL_BOOTSTRAP / nombre).read_text(encoding="utf-8")
+                   for nombre in sorted(set(REFERENCIA_RE.findall(parte)))]
+    return "\n\n".join([parte, *referencias])
+
+
+def bootstrap_entero():
+    return con_sus_references(SKILL_BOOTSTRAP.read_text(encoding="utf-8"))
+
+
+def test_cada_reference_del_bootstrap_existe_la_nombra_la_skill_y_usa_el_marcador_de_los_scripts():
+    assert REFERENCIA_RE.findall("lee `references/a-b.md` y references/c.md") == ["a-b.md", "c.md"], "control positivo"
+    nombradas = set(REFERENCIA_RE.findall(SKILL_BOOTSTRAP.read_text(encoding="utf-8")))
+    archivos = {r.name for r in REFERENCIAS_DEL_BOOTSTRAP.glob("*.md")}
+    assert nombradas and nombradas == archivos, "nombradas sin archivo: %s; archivos que la skill no nombra: %s" % (
+        sorted(nombradas - archivos), sorted(archivos - nombradas))
+    for nombre in sorted(archivos):
+        crudo = (REFERENCIAS_DEL_BOOTSTRAP / nombre).read_bytes()
+        assert b"\r" not in crudo and not crudo.startswith(b"\xef\xbb\xbf") and crudo.endswith(b"\n"), (nombre, "LF, sin BOM y con salto final")
+        texto = crudo.decode("utf-8")
+        assert "${CLAUDE_PLUGIN_ROOT}" not in texto, "%s usa ${CLAUDE_PLUGIN_ROOT}, que solo se reemplaza en el SKILL.md" % nombre
+        comandos = [linea for linea in texto.split("\n") if re.search(r"python3? \"", linea)]
+        assert all('"<S>/' in linea for linea in comandos), (nombre, comandos)
 
 
 def paso_3_del_bootstrap():
@@ -2692,8 +2719,18 @@ def paso_3_del_bootstrap():
     return texto[texto.index("## 3. La propuesta y el ensayo"):texto.index("## 4. La aplicación")]
 
 
+def parte_del_paso_3(desde, hasta=None):
+    paso = paso_3_del_bootstrap()
+    return con_sus_references(paso[paso.index(desde) if desde else 0:paso.index(hasta) if hasta else None])
+
+
 def lo_que_decides(paso):
     return paso[paso.index("### Lo que decides"):]
+
+
+def vinetas_de_lo_que_decides(paso):
+    bloque = lo_que_decides(paso)
+    return [l for l in con_sus_references(bloque)[len(bloque):].split("\n") if l.startswith("- **")]
 
 
 def esqueleto_de_lo_que_decides(paso):
@@ -2704,12 +2741,12 @@ def esqueleto_de_lo_que_decides(paso):
 
 def test_la_skill_del_bootstrap_propone_el_perfil_y_dice_como_pasar_a_completo():
     texto = SKILL_BOOTSTRAP.read_text(encoding="utf-8")
-    vinetas = [l for l in lo_que_decides(paso_3_del_bootstrap()).split("\n") if l.startswith("- **")]
+    vinetas = vinetas_de_lo_que_decides(paso_3_del_bootstrap())
     linea = vinetas[0]
     assert linea.startswith("- **El perfil**"), vinetas
     for pedazo in ('"profile": "controles"', "`completo`", "`controles`", "orquestación", "revisión"):
         assert pedazo in linea, (pedazo, linea)
-    raiz = texto[texto.index("## 1. La raíz"):texto.index("## 2. Detectar")]
+    raiz = con_sus_references(texto[texto.index("## 1. La raíz"):texto.index("## 2. Detectar")])
     for pedazo in (importlib.import_module("doctor").MARCA_CONTROLES, "borr", "completo", "no se soporta"):
         assert pedazo in raiz, (pedazo, raiz)
     siguiente = texto[texto.index("## 6. El siguiente paso"):texto.index("## Reglas")]
@@ -2726,12 +2763,12 @@ def test_la_propuesta_del_bootstrap_muestra_lo_detectado_y_el_ensayo_y_cierra_co
     for linea, pedazo in zip(orden, ("detectado", "ensayo", "«Lo que decides»", "pregunta")):
         assert pedazo in linea, (pedazo, linea)
     assert "24 filas" in detectado and "Cada término que aparezca lleva su explicación en una línea" in detectado, detectado
-    vinetas = [l for l in detectado.split("\n") if l.startswith("- **")]
+    vinetas = [l for l in con_sus_references(detectado).split("\n") if l.startswith("- **")]
     for vineta in ("- **El nombre del proyecto**", "- **Los repos:**", "- **Las capas.**", "- **El molde**", "- **Los commits.**"):
         assert any(l.startswith(vineta) for l in vinetas), (vineta, vinetas)
     for vineta in vinetas:
         assert not vineta.startswith(("- **El perfil**", "- **Los tickets")) and "`own`" not in vineta, vineta
-    ensayo = paso[paso.index("### El ensayo"):paso.index("### Lo que decides")]
+    ensayo = parte_del_paso_3("### El ensayo", "### Lo que decides")
     assert "las líneas que piden atención" in ensayo and "pregunta" not in ensayo, ensayo
     esqueleto = esqueleto_de_lo_que_decides(paso)
     assert esqueleto[0] == "**Lo que decides**", esqueleto
@@ -2742,7 +2779,7 @@ def test_la_propuesta_del_bootstrap_muestra_lo_detectado_y_el_ensayo_y_cierra_co
 
 def test_lo_que_decides_lleva_el_perfil_primero_despues_los_tickets_y_own_en_filas_cortas():
     paso = paso_3_del_bootstrap()
-    vinetas = [l for l in lo_que_decides(paso).split("\n") if l.startswith("- **")]
+    vinetas = vinetas_de_lo_que_decides(paso)
     assert len(vinetas) >= 3 and vinetas[0].startswith("- **El perfil**") and vinetas[1].startswith("- **Los tickets"), vinetas
     assert "`own`" in vinetas[2] and '"own": true' in vinetas[2] and "agent_readonly" in vinetas[2], vinetas[2]
     filas = esqueleto_de_lo_que_decides(paso)[1:-1]
@@ -2764,14 +2801,14 @@ def test_la_fila_del_perfil_lo_explica_en_una_linea_llana():
 
 def test_con_gentle_ai_la_propuesta_es_controles_y_saca_las_filas_que_no_aplican():
     paso = paso_3_del_bootstrap()
-    perfil = next(l for l in lo_que_decides(paso).split("\n") if l.startswith("- **El perfil**"))
+    perfil = next(l for l in parte_del_paso_3("### Lo que decides").split("\n") if l.startswith("- **El perfil**"))
     for pedazo in ("Propón `controles` si `--proponer` da `gentle_ai` en `true`, y `completo` si no",
                    "las filas de los tickets y de los repos tuyos no van, ni sus claves en la spec",
                    "el ensayo nuevo trae o saca esas filas"):
         assert pedazo in perfil, (pedazo, perfil)
     fila = re.search(r"la fila del perfil es «(- \*\*Perfil:\*\* `controles`[^»]+)»", perfil)
     assert fila and len(fila.group(1)) <= 150 and "gentle-ai" in fila.group(1) and "`completo`" in fila.group(1), perfil
-    detectado = paso[:paso.index("### La spec")]
+    detectado = parte_del_paso_3(None, "### La spec")
     controles = next(l for l in detectado.split("\n") if l.startswith("- **En `controles`,**"))
     for pedazo in ("la fila «Molde» no va", "«Ninguna capa las cubre: ninguna regla de capa las chequea.»",
                    "«Una por tecnología. Cuesta mantener su skill y su regla.»", "«su skill, su regla y la prueba de la regla.»"):
@@ -2785,7 +2822,7 @@ def test_la_fila_de_own_propone_lo_que_leyo_proponer_y_nombra_los_repos_sin_sabe
     paso = paso_3_del_bootstrap()
     propio = esqueleto_de_lo_que_decides(paso)[3]
     assert propio.startswith("- **Repos tuyos** (`own`): <tuyos>. <duda>") and "/odd-ws:abrir" in propio, propio
-    vineta = next(l for l in lo_que_decides(paso).split("\n") if l.startswith("- **Los repos propios**"))
+    vineta = next(l for l in parte_del_paso_3("### Lo que decides").split("\n") if l.startswith("- **Los repos propios**"))
     for pedazo in ("`--proponer` da con `own` en `true`", "en los que el usuario diga que son suyos", "`null`", "«ninguno»",
                    "«No sé si `<repo>` es tuyo: si lo es, dímelo; con un sí a secas, queda del equipo. »", "`own_por`",
                    "No lo infieras", "local", "remoto", "lo haya creado él", "su nombre", "`agent_readonly`"):
@@ -2793,7 +2830,7 @@ def test_la_fila_de_own_propone_lo_que_leyo_proponer_y_nombra_los_repos_sin_sabe
 
 
 def test_en_un_repo_propio_un_cambio_fuera_de_un_ticket_se_commitea_en_su_rama_con_el_diff_y_el_si_y_nunca_con_push():
-    vineta = next(l for l in lo_que_decides(paso_3_del_bootstrap()).split("\n") if l.startswith("- **Los repos propios**"))
+    vineta = next(l for l in parte_del_paso_3("### Lo que decides").split("\n") if l.startswith("- **Los repos propios**"))
     for pedazo in ("no es de ningún ticket", "en la rama donde está el repo", "mostrando el diff", "con el sí del usuario", "nunca con push"):
         assert pedazo in vineta, (pedazo, vineta)
     plantilla = PLANTILLA_DE_LA_RAIZ.read_text(encoding="utf-8")
@@ -2813,7 +2850,7 @@ def test_el_paso_2_dice_de_donde_salen_own_y_las_reglas_escritas_de_cada_repo():
 
 
 def paso_2_del_bootstrap():
-    return seccion(SKILL_BOOTSTRAP, "## 2. Detectar", "## 3. La propuesta y el ensayo")
+    return con_sus_references(seccion(SKILL_BOOTSTRAP, "## 2. Detectar", "## 3. La propuesta y el ensayo"))
 
 
 def pregunta_de_la_raiz():
@@ -2853,7 +2890,7 @@ def parte_de_arriba():
     detectado = paso[:paso.index("### La spec")]
     esqueletos = [lineas for lenguaje, lineas in bloques_de_codigo(detectado) if lenguaje == "text"]
     assert len(esqueletos) == 1, esqueletos
-    return detectado, esqueletos[0]
+    return con_sus_references(detectado), esqueletos[0]
 
 
 def tabla_de_lo_detectado(esqueleto):
@@ -2921,9 +2958,9 @@ def test_la_propuesta_habla_sin_jerga_de_modos_ni_de_la_matriz_suelta():
     assert "modo" not in sin_capa[2] and "con más revisores" in sin_capa[2], sin_capa
     comun = next(l for l in esqueleto if l.startswith("- **Lo común:**"))
     assert "la tabla de reglas (la matriz) y la evidencia de cada regla" in comun, comun
-    texto = SKILL_BOOTSTRAP.read_text(encoding="utf-8")
+    texto = bootstrap_entero()
     assert "la matriz, la evidencia" not in texto and texto.count("la tabla de reglas (la matriz) y la evidencia de cada regla") == 3
-    aplicacion = seccion(SKILL_BOOTSTRAP, "## 4. La aplicación", "## 5. El doctor")
+    aplicacion = con_sus_references(seccion(SKILL_BOOTSTRAP, "## 4. La aplicación", "## 5. El doctor"))
     assert "(el hook, ejecutable)" not in texto and "`commit: <hash> con N archivos" + b().CON_EL_HOOK + "`" in aplicacion, aplicacion
 
 
@@ -2944,16 +2981,14 @@ def test_las_lineas_que_piden_atencion_van_bajo_su_titulo_fijo_justo_antes_de_lo
     assert esqueleto[-4:] == ["**Lo que pide atención**", "```text", "<las líneas que piden atención, tal cual y en su orden>", "```"], esqueleto
     for pedazo in ("justo antes de «Lo que decides»", "Si no hay ninguna, el título y su bloque no van", "sin comentarios"):
         assert pedazo in detectado, (pedazo, detectado)
-    paso = paso_3_del_bootstrap()
-    ensayo = paso[paso.index("### El ensayo"):paso.index("### Lo que decides")]
+    ensayo = parte_del_paso_3("### El ensayo", "### Lo que decides")
     for pedazo in ("«Lo que pide atención»", "`ya existe …`", "`git init: no se hizo; …`", "`commit: no se hizo; …`",
                    "`…; entrarían también los que ya existían: …`"):
         assert pedazo in ensayo, (pedazo, ensayo)
 
 
 def test_lo_que_pide_atencion_deja_afuera_el_settings_que_dejo_la_instalacion_del_plugin():
-    paso = paso_3_del_bootstrap()
-    ensayo = " ".join(paso[paso.index("### El ensayo"):paso.index("### Lo que decides")].split())
+    ensayo = " ".join(parte_del_paso_3("### El ensayo", "### Lo que decides").split())
     aparte = ensayo[ensayo.index("**aparte y tal cual**"):]
     for pedazo in ("No piden atención", "`ya existe .claude/settings.json" + b().SETTINGS_IGUAL + "`", "la instalación del plugin",
                    "la de `commit:` cuando lo que suma es solo ese `.claude/settings.json`, el `.code-workspace` de la raíz o los dos"):
@@ -3033,7 +3068,7 @@ def test_las_reglas_del_doctor_dicen_el_rdd_de_un_repo_en_controles_y_las_reglas
 
 
 def test_el_paso_5_del_bootstrap_muestra_del_doctor_solo_lo_que_pide_atencion():
-    paso = seccion(SKILL_BOOTSTRAP, "## 5. El doctor", "## 6. El siguiente paso")
+    paso = con_sus_references(seccion(SKILL_BOOTSTRAP, "## 5. El doctor", "## 6. El siguiente paso"))
     for pedazo in ("`**El doctor**`", "solo con lo que pide atención", "bloque de código `text`", "las filas en FALTA y en AVISO, tal cual",
                    "sus líneas `arreglo:` y `cómo:`", "la línea de resumen", "sin los encabezados de grupo ni las filas `OK` y `NO APLICA`",
                    "un comentario de una línea por cada una", "/odd-ws:doctor", "«Cómo presentarlo»", "el bloque no va", "de a uno"):
@@ -4129,12 +4164,12 @@ def test_despues_del_si_la_respuesta_empieza_directo_con_la_aplicacion_sin_frase
 
 
 def test_las_extensiones_sin_capa_se_escriben_como_las_da_proponer_con_los_parentesis():
-    paso3 = seccion(SKILL_BOOTSTRAP, "## 3. La propuesta y el ensayo", "## 4. La aplicación")
+    paso3 = con_sus_references(seccion(SKILL_BOOTSTRAP, "## 3. La propuesta y el ensayo", "## 4. La aplicación"))
     assert "escritas como las da `--proponer`" in paso3 and "`(sin extensión)`, con los paréntesis" in paso3, paso3[:400]
 
 
 def test_el_que_significa_de_cada_repo_lleva_el_nombre_del_repo_y_no_un_repo_literal():
-    paso3 = seccion(SKILL_BOOTSTRAP, "## 3. La propuesta y el ensayo", "## 4. La aplicación")
+    paso3 = con_sus_references(seccion(SKILL_BOOTSTRAP, "## 3. La propuesta y el ensayo", "## 4. La aplicación"))
     assert "| Repo | `<repo>` → `<ruta>` |" in paso3 and "`local.repos.<repo>.path`" in paso3, paso3[:400]
     assert ("La columna «Qué significa» va tal cual, salvo el `<repo>` de la fila «Repo», que lleva el nombre corto de ese repo, "
             "como en «Propuesta»") in paso3, paso3[:400]

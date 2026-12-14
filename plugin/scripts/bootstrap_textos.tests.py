@@ -255,6 +255,20 @@ def test_los_rituales_de_la_raiz_son_las_skills_que_solo_invoca_el_usuario_y_cad
     assert listadas == {carpeta.name for carpeta in skills.iterdir() if (carpeta / "SKILL.md").is_file()}, listadas
 
 
+def pasan_del_tope(tamanos, tope):
+    return [(nombre, tamano) for nombre, tamano in tamanos if tamano > tope]
+
+
+def test_cada_skill_del_plugin_cabe_en_el_tope_que_el_doctor_vigila_en_las_skills_de_una_instancia():
+    tope = importlib.import_module("doctor").TOPE_DE_UNA_SKILL
+    assert pasan_del_tope([("justa", tope), ("de-mas", tope + 1)], tope) == [("de-mas", tope + 1)], "control: el tope justo pasa, como en el doctor"
+    skills = sorted((AQUI.parent / "skills").glob("*/SKILL.md"))
+    assert skills, "control positivo: no encontró ningún SKILL.md"
+    pasadas = pasan_del_tope([(ruta.parent.name, len(ruta.read_bytes())) for ruta in skills], tope)
+    assert not pasadas, "; ".join(f"el SKILL.md de {nombre} pesa {tamano} bytes y el tope es {tope} ({tope // 1024} KiB): el detalle va a "
+                                  "references/" for nombre, tamano in pasadas)
+
+
 def test_la_raiz_dice_quien_commitea_en_la_instancia_y_que_hace_el_agente_en_un_repo_propio():
     texto = textos()["CLAUDE.md"]
     seccion = " ".join(texto.split("## Repos del equipo")[1].split("\n## ")[0].split())

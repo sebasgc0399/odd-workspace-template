@@ -1701,7 +1701,6 @@ def test_sellar_mira_cada_ruta_como_literal_con_la_huella_por_lotes():
 SKILL_REVISAR =AQUI.parent / "skills" / "revisar" / "SKILL.md"
 REFERENCIAS_DE_REVISAR = SKILL_REVISAR.parent / "references"
 REFERENCIA_RE = re.compile(r"references/([\w.-]+\.md)")
-NUCLEO_MAXIMO = 17 * 1024
 ID_LITERAL_RE = re.compile(r"\b[A-Z][A-Z0-9]*-[0-9]{2,}\b")
 FORMATO_CON_ID = "[SEVERIDAD] <ID de la regla | sin ID> ruta:línea — qué viola — cómo debe quedar"
 RENDIMIENTO = ("Rendimiento: <n> hallazgos · acuerdo 3/3 <a>, 2/3 <b>, 1/3 <c> · "
@@ -1745,12 +1744,6 @@ def bloques_de_codigo(texto):
         elif actual is not None:
             actual.append(linea.strip())
     return bloques
-
-
-def test_s3_el_nucleo_de_revisar_cabe_en_lo_que_claude_code_vuelve_a_adjuntar_tras_compactar():
-    tamano = len(SKILL_REVISAR.read_bytes())
-    assert tamano < NUCLEO_MAXIMO, "el SKILL.md de revisar pesa %d bytes, %d o más: el detalle va a references/" % (
-        tamano, NUCLEO_MAXIMO)
 
 
 def test_s3_cada_reference_de_revisar_existe_la_nombra_el_nucleo_y_usa_el_marcador_de_los_scripts():
