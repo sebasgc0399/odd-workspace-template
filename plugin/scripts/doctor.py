@@ -50,7 +50,7 @@ AYUDA_PYTHON3_WINDOWS = ("Instala Python con el Python install manager de python
 AYUDA_PYTHON_WINDOWS = ("Instala Python con el Python install manager de python.org, desde la Microsoft Store o con el instalador clásico "
                         "marcando «Add python.exe to PATH»: en Windows, los hooks de Codex y de Pi lanzan python.")
 SUFIJO_WINDOWS = " (commandWindows)"
-AYUDA_PYTHON3 = "Instala Python 3 (3.7 o más) y deja python3 en el PATH."
+AYUDA_PYTHON3 = "Instala Python 3 (3.10 o más) y deja python3 en el PATH."
 SONDA_PYTHON = "import sys; print('Python %d.%d.%d' % sys.version_info[:3])"
 SONDA_SCRIPTDOM = ("import sys; sys.stdout.reconfigure(encoding='utf-8'); sys.path.insert(0, sys.argv[1]); "
                    "from odd_ws import tsql; m = tsql.estado_del_helper(); print('ok' if m is None else m)")
@@ -61,7 +61,7 @@ AYUDA_LINEA_BASE_ILEGIBLE = ("Mientras no se pueda leer, es como no tener línea
 AYUDA_LINEA_BASE_OTRA = ("Esa línea base no vale hasta que recalibres su capa con reglas.py --calibrar <capa> <carpeta> --guardar, sin "
                          "--legado: con el mismo corpus, la vuelve a atar a la calibración sin reconfirmar el legado. Después, commitea "
                          ".claude/registro/.")
-PYTHON_MINIMO = (3, 7, 0)
+PYTHON_MINIMO = (3, 10, 0)
 AYUDA_CREDENCIALES = "Instala Git for Windows con Git Credential Manager, o corre git config --global credential.helper manager."
 AYUDA_GENTLE = "Instala o actualiza gentle-ai (en Windows: go install github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@latest) y corre sync con Claude Code cerrado."
 AYUDA_RDD = ("D3: el RDD nativo no ve el dominio (su reviewer corre sin herramientas); la plantilla trae el propio. Se apaga solo en el clon "

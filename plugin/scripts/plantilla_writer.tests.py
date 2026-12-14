@@ -77,7 +77,10 @@ class Instancia:
         return ruta
 
     def __exit__(self, *_):
-        shutil.rmtree(self.raiz, onexc=_forzar_borrado)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(self.raiz, onexc=_forzar_borrado)
+        else:
+            shutil.rmtree(self.raiz, onerror=_forzar_borrado)
 
 
 def frontmatter(texto):

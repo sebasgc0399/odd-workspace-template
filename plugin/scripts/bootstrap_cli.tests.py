@@ -362,7 +362,11 @@ def test_con_hosts_claude_code_la_cli_hace_lo_mismo_que_sin_la_clave():
 
 
 def test_con_codex_la_cli_crea_los_toml_y_la_config_de_codex_y_la_segunda_corrida_no_los_toca():
-    import tomllib
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        print("      (sin tomllib, que llega con Python 3.11: prueba omitida)")
+        return
 
     with Escenario() as e:
         if not sin_repo(e):

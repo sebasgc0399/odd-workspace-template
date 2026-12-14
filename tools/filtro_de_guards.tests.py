@@ -38,7 +38,10 @@ class Carpeta:
         return self.ruta
 
     def __exit__(self, *_):
-        shutil.rmtree(self.ruta, onexc=_forzar_borrado)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(self.ruta, onexc=_forzar_borrado)
+        else:
+            shutil.rmtree(self.ruta, onerror=_forzar_borrado)
 
 
 def correr(argv, cwd):

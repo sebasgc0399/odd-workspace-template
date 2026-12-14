@@ -9,8 +9,12 @@ import shutil
 import stat
 import sys
 import tempfile
-import tomllib
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    tomllib = None
 
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
@@ -57,7 +61,10 @@ class Temporal:
         return self
 
     def __exit__(self, *_):
-        shutil.rmtree(self.raiz, onexc=_forzar_borrado)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(self.raiz, onexc=_forzar_borrado)
+        else:
+            shutil.rmtree(self.raiz, onerror=_forzar_borrado)
 
 
 def spec_de(*nombres):
@@ -528,6 +535,12 @@ def instrucciones(texto):
     return tomllib.loads(texto)["developer_instructions"]
 
 
+def falta_tomllib():
+    if tomllib is None:
+        print("      (sin tomllib, que llega con Python 3.11: prueba omitida)")
+    return tomllib is None
+
+
 def test_sin_hosts_y_con_claude_code_sale_byte_a_byte_lo_de_antes():
     sin = a().generar(spec_de(*CAPAS), HOY)
     assert a().generar(con_hosts(["claude-code"], *CAPAS), HOY) == sin
@@ -567,6 +580,8 @@ def test_sin_codex_declarado_no_sale_nada_de_codex_ni_un_agents_md():
 
 
 def test_el_toml_es_valido_y_solo_trae_name_description_y_developer_instructions():
+    if falta_tomllib():
+        return
     generados, por_agente = tomls(*CAPAS)
     for nombre, texto in por_agente.items():
         datos = tomllib.loads(texto)
@@ -580,6 +595,8 @@ def test_el_toml_es_valido_y_solo_trae_name_description_y_developer_instructions
 
 
 def test_los_writers_de_codex_cumplen_el_matcher_de_su_compuerta():
+    if falta_tomllib():
+        return
     datos = json.loads(HOOKS_CODEX.read_text(encoding="utf-8"))
     matcher = next(grupo["matcher"] for grupo in datos["hooks"]["SubagentStop"])
     _, por_agente = tomls(*CAPAS)
@@ -590,6 +607,8 @@ def test_los_writers_de_codex_cumplen_el_matcher_de_su_compuerta():
 
 
 def test_el_toml_lleva_su_version_y_su_huella_en_un_comentario_y_no_como_clave():
+    if falta_tomllib():
+        return
     _, por_agente = tomls("sql")
     revisor, diseno = (plantilla_writer.version(plantilla_writer.leer_plantilla(ruta))
                        for ruta in (a().PLANTILLA_REVISOR, a().PLANTILLA_REVISOR_DISENO))
@@ -607,6 +626,8 @@ def test_el_toml_lleva_su_version_y_su_huella_en_un_comentario_y_no_como_clave()
 
 
 def test_las_instrucciones_de_codex_traen_las_herramientas_y_las_skills_del_frontmatter():
+    if falta_tomllib():
+        return
     _, por_agente = tomls("sql")
     writer, revisor, diseno = (instrucciones(por_agente[n]) for n in ("writer-sql", "revisor-sql", "revisor-diseno"))
     assert "Read, Glob, Grep, Edit, Write, Bash" in writer
@@ -617,6 +638,8 @@ def test_las_instrucciones_de_codex_traen_las_herramientas_y_las_skills_del_fron
 
 
 def test_las_instrucciones_de_codex_describen_su_realidad_y_no_la_de_claude_code():
+    if falta_tomllib():
+        return
     _, por_agente = tomls(*CAPAS)
     for nombre, texto in por_agente.items():
         cuerpo = instrucciones(texto)
@@ -633,12 +656,16 @@ def test_las_instrucciones_de_codex_describen_su_realidad_y_no_la_de_claude_code
 
 
 def test_la_config_de_codex_es_el_fallback_a_claude_md():
+    if falta_tomllib():
+        return
     generados, _ = tomls("sql")
     assert generados[capas.CODEX_CONFIG] == 'project_doc_fallback_filenames = ["CLAUDE.md"]\n'
     assert tomllib.loads(generados[capas.CODEX_CONFIG]) == {"project_doc_fallback_filenames": ["CLAUDE.md"]}
 
 
 def test_el_toml_deriva_del_md_con_los_bloques_y_la_description_de_la_instancia():
+    if falta_tomllib():
+        return
     rara = "Mía: ''' y \"\"\" con C:\\x\\y, ñ y # no es comentario"
     propia = "Identidad '''propia''' con \"\"\"comillas\"\"\", una \\ barra al final\\\n\tcon tab y \x7f.\n"
     claude = plantilla_writer.generar("sql")
@@ -765,6 +792,8 @@ def con_perfil(spec, perfil):
 
 
 def test_en_el_perfil_completo_sale_el_writer_sin_capa_una_vez_en_cada_host_y_en_controles_no():
+    if falta_tomllib():
+        return
     sin_capa = plantilla_writer.generar(capas.CAPA_SIN_CAPA)
     regex_de_pi = json.loads(HOOKS_PI.read_text(encoding="utf-8"))["writer"]
     matcher_de_codex = next(grupo["matcher"] for grupo in json.loads(HOOKS_CODEX.read_text(encoding="utf-8"))["hooks"]["SubagentStop"])

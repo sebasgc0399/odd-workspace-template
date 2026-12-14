@@ -363,6 +363,17 @@ def test_el_abridor_solo_se_busca_en_carpetas_absolutas_del_path_y_nunca_en_la_a
             os.chdir(previa)
 
 
+def test_en_windows_el_abridor_se_encuentra_con_las_extensiones_de_pathext_en_cualquier_version():
+    if not NT:
+        print("      (PATHEXT solo existe en Windows: prueba omitida)")
+        return
+    with Caja() as c:
+        c.falsos("explorer", "explorer.exe")
+        for nombre, falso in (("explorer", "explorer.cmd"), ("explorer.exe", "explorer.exe.cmd")):
+            encontrado = m().buscar(nombre, {"PATH": str(c.bin)})
+            assert encontrado is not None and os.path.normcase(encontrado) == os.path.normcase(str(c.bin / falso)), (nombre, encontrado)
+
+
 def test_el_modulo_solo_usa_la_biblioteca_estandar_y_no_importa_config_loader():
     arbol = ast.parse((AQUI / "abridor.py").read_text(encoding="utf-8"))
     importados = {alias.name for nodo in ast.walk(arbol) if isinstance(nodo, ast.Import) for alias in nodo.names}

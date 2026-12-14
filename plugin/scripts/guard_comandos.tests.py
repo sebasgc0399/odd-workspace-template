@@ -53,14 +53,21 @@ def _quitar(func, ruta, _exc):
         pass
 
 
+def _borrar_arbol(ruta):
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(ruta, onexc=_quitar)
+    else:
+        shutil.rmtree(ruta, onerror=_quitar)
+
+
 def _borrar(carpeta):
     for actual, carpetas, _ in os.walk(carpeta):
         for nombre in list(carpetas):
             ruta = os.path.join(actual, nombre)
-            if os.path.islink(ruta) or os.path.isjunction(ruta):
+            if os.path.islink(ruta) or (hasattr(os.path, "isjunction") and os.path.isjunction(ruta)):
                 carpetas.remove(nombre)
                 (os.rmdir if NT else os.unlink)(ruta)
-    shutil.rmtree(carpeta, onexc=_quitar)
+    _borrar_arbol(carpeta)
     if Path(carpeta).exists():
         SOBRANTES.append(str(carpeta))
 
@@ -1040,7 +1047,7 @@ def test_un_worktree_registrado_cuenta_como_su_repo_y_una_copia_no():
         m.git(copia, "init", "-q")
         assert capa_2(m, "git commit -m x", copia) == (None, None)
         assert capa_2(m, "git -C %s commit -m x" % fw(copia), m.repos["db"]) == (None, None)
-        shutil.rmtree(m.repos["db"] / ".git" / "worktrees", onexc=_quitar)
+        _borrar_arbol(m.repos["db"] / ".git" / "worktrees")
         assert capa_2(m, "git commit -m x", m.fuera) == (None, None), "control: sin el registro de git, el worktree no se reconoce"
 
 

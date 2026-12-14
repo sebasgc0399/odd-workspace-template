@@ -106,7 +106,10 @@ class Escenario:
         for ruta in sorted(self.base.rglob("*"), reverse=True):
             if ruta.is_symlink() or (hasattr(os.path, "isjunction") and os.path.isjunction(ruta)):
                 os.rmdir(ruta) if os.name == "nt" and ruta.is_dir() else os.unlink(ruta)
-        shutil.rmtree(self.base, onexc=lambda f, r, _e: (os.chmod(r, 0o700), f(r)))
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(self.base, onexc=lambda f, r, _e: (os.chmod(r, 0o700), f(r)))
+        else:
+            shutil.rmtree(self.base, onerror=lambda f, r, _e: (os.chmod(r, 0o700), f(r)))
 
 
 def carpeta(e, nombre="12-mi-ticket"):

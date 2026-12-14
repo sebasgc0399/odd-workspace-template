@@ -35,6 +35,13 @@ def _quitar(func, ruta, _exc):
         pass
 
 
+def _borrar_arbol(ruta):
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(ruta, onexc=_quitar)
+    else:
+        shutil.rmtree(ruta, onerror=_quitar)
+
+
 def _entorno_sin_git():
     return {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in AISLAMIENTO_GIT}
 
@@ -110,7 +117,7 @@ class Instancia:
         return json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else None
 
     def __exit__(self, *_):
-        shutil.rmtree(self.base, onexc=_quitar)
+        _borrar_arbol(self.base)
         if self.base.exists():
             SOBRANTES.append(str(self.base))
 
@@ -341,7 +348,7 @@ def test_una_carpeta_atl_sola_no_es_una_entrega_pendiente_y_no_cambia_la_huella(
         assert w.correr("--confirmar", "T-7-algo")[0] == 0 and w.correr() == (0, NADA, "")
         escribir(carpeta, ".atl/skill-registry.md", "dos\n")
         escribir(carpeta, ".atl/nuevo.md", "uno\n")
-        shutil.rmtree(carpeta / "docs", onexc=_quitar)
+        _borrar_arbol(carpeta / "docs")
         assert w.correr() == (0, NADA, ""), "cambiar .atl/ no cambia la huella del ticket confirmado"
         escribir(carpeta, "a.txt", "editado otra vez\n")
         assert w.correr()[0] == 1, "lo de afuera de .atl/ sí la cambia"
@@ -390,7 +397,7 @@ def git_aislado():
                 os.environ.pop(clave, None)
             else:
                 os.environ[clave] = valor
-        shutil.rmtree(carpeta, onexc=_quitar)
+        _borrar_arbol(carpeta)
         if carpeta.exists():
             SOBRANTES.append(str(carpeta))
 

@@ -100,7 +100,7 @@ En video: [la instalación con Claude Code, paso a paso](https://youtu.be/-92eWj
 
 | Herramienta | Versión |
 |---|---|
-| Python, invocable como `python3` | 3.7 o más. El doctor pide 3.11 o más para leer la config de Codex |
+| Python, invocable como `python3` | 3.10 o más. El doctor pide 3.11 o más para leer la config de Codex |
 | Git | En Windows, Git for Windows: su `sh` lanza los hooks de Claude Code |
 | Claude Code | 2.1.284 o más; se recomienda 2.1.295 o más |
 | Codex CLI, si lo usas | 0.144 o más; 0.167 o más para los writers. En Windows, sus hooks lanzan `python` |

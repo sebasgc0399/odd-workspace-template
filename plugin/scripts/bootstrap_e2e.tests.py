@@ -40,7 +40,10 @@ def _forzar_borrado(funcion, ruta, _error):
 
 def _limpiar():
     while LIMPIEZA:
-        shutil.rmtree(LIMPIEZA.pop(), onexc=_forzar_borrado)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(LIMPIEZA.pop(), onexc=_forzar_borrado)
+        else:
+            shutil.rmtree(LIMPIEZA.pop(), onerror=_forzar_borrado)
 
 
 atexit.register(_limpiar)
@@ -332,7 +335,11 @@ def test_agregando_el_prefijo_a_mano_la_misma_cli_completa_la_instancia_anterior
 
 
 def test_una_instancia_con_codex_declarado_suma_sus_toml_validos_y_la_segunda_corrida_no_cambia_ningun_byte():
-    import tomllib
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        print("      (sin tomllib, que llega con Python 3.11: prueba omitida)")
+        return
 
     caja = Caja()
     spec = caja.spec()

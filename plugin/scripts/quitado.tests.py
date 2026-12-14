@@ -49,7 +49,10 @@ def temporal():
         (raiz / "gitconfig-system").write_bytes(b"")
         yield raiz
     finally:
-        shutil.rmtree(raiz, onexc=_quitar)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(raiz, onexc=_quitar)
+        else:
+            shutil.rmtree(raiz, onerror=_quitar)
         if raiz.exists():
             SOBRANTES.append(str(raiz))
 
@@ -415,7 +418,18 @@ def test_requirements_lista_lo_que_salio_de_cada_requirements_txt():
     _probar_manifiesto("requirements")
 
 
+def falta_tomllib():
+    try:
+        import tomllib  # noqa: F401
+    except ModuleNotFoundError:
+        print("      (sin tomllib, que llega con Python 3.11: prueba omitida)")
+        return True
+    return False
+
+
 def test_pyproject_lista_lo_que_salio_de_dependencies_y_optional_dependencies():
+    if falta_tomllib():
+        return
     _probar_manifiesto("pyproject")
 
 
@@ -436,6 +450,8 @@ def test_build_gradle_kts_lista_la_dependencia_que_salio():
 
 
 def test_cargo_toml_lista_lo_que_salio_de_dependencies_y_dev_dependencies():
+    if falta_tomllib():
+        return
     _probar_manifiesto("cargo")
 
 
@@ -448,6 +464,8 @@ def test_requirements_la_linea_es_la_del_nombre_exacto_y_no_la_de_uno_parecido()
 
 
 def test_pyproject_la_linea_es_la_del_arreglo_de_dependencias_y_no_la_del_nombre_o_la_descripcion():
+    if falta_tomllib():
+        return
     _probar_manifiesto("pyproject", PARECIDOS)
 
 
@@ -464,10 +482,14 @@ def test_build_gradle_la_linea_es_la_de_la_declaracion_y_no_la_de_un_comentario_
 
 
 def test_cargo_toml_la_linea_es_la_de_su_tabla_y_no_la_de_features():
+    if falta_tomllib():
+        return
     _probar_manifiesto("cargo", PARECIDOS)
 
 
 def test_una_subida_de_version_o_un_cambio_de_seccion_no_es_una_baja():
+    if falta_tomllib():
+        return
     base = {ruta: texto for b, _, _ in MANIFIESTOS.values() for ruta, texto in b.items()}
     subidas = {
         "web/package.json": PACKAGE_BASE.replace("^4.17.21", "^4.18.0").replace('"react": "^17.0.2"', '"react": "^18.2.0"')

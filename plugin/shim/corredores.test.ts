@@ -236,3 +236,15 @@ test("CI: instala Node 24 antes de las suites, en los tres sistemas", () => {
   assert.ok(node > texto.indexOf("- uses: actions/setup-python@v5"), "setup-node con node-version \"24\", después de setup-python");
   assert.ok(node < texto.indexOf("- name: Todas las suites"), "y antes de las suites");
 });
+
+test("CI: corre las suites con Python 3.12 en los tres sistemas y con el mínimo del doctor en ubuntu-latest", () => {
+  const doctor = readFileSync(join(REPO, "plugin", "scripts", "doctor.py"), "utf8");
+  const minimo = /^PYTHON_MINIMO = \((\d+), (\d+), \d+\)$/m.exec(doctor);
+  assert.ok(minimo, "doctor.py declara PYTHON_MINIMO");
+  const texto = readFileSync(PRUEBAS, "utf8").replace(/\r\n/g, "\n");
+  const matriz = "        os: [ubuntu-latest, windows-latest, macos-latest]\n        python: [\"3.12\"]\n        include:\n" +
+    `          - os: ubuntu-latest\n            python: "${minimo[1]}.${minimo[2]}"\n`;
+  assert.ok(texto.includes(matriz), `la matriz suma ubuntu-latest con Python ${minimo[1]}.${minimo[2]} a la de 3.12`);
+  const python = texto.indexOf("- uses: actions/setup-python@v5\n        with:\n          python-version: ${{ matrix.python }}\n");
+  assert.ok(python >= 0 && python < texto.indexOf("- name: Todas las suites"), "setup-python instala el Python de la matriz antes de las suites");
+});

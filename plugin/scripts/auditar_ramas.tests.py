@@ -38,6 +38,13 @@ def _quitar(func, ruta, _exc):
         pass
 
 
+def _borrar_arbol(ruta):
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(ruta, onexc=_quitar)
+    else:
+        shutil.rmtree(ruta, onerror=_quitar)
+
+
 def _entorno_sin_git():
     return {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in AISLAMIENTO_GIT}
 
@@ -159,7 +166,7 @@ class Instancia:
         return correr(["--raiz", self.raiz, *argv])
 
     def __exit__(self, *_):
-        shutil.rmtree(self.base, onexc=_quitar)
+        _borrar_arbol(self.base)
         if self.base.exists():
             SOBRANTES.append(str(self.base))
 
@@ -599,7 +606,7 @@ def git_aislado():
                 os.environ.pop(clave, None)
             else:
                 os.environ[clave] = valor
-        shutil.rmtree(carpeta, onexc=_quitar)
+        _borrar_arbol(carpeta)
         if carpeta.exists():
             SOBRANTES.append(str(carpeta))
 
@@ -621,7 +628,7 @@ def main():
                 fallas += 1
                 print(f"ERROR {nombre}: {type(error).__name__}: {error}")
         for plantilla in PLANTILLA:
-            shutil.rmtree(plantilla, onexc=_quitar)
+            _borrar_arbol(plantilla)
             if plantilla.exists():
                 SOBRANTES.append(str(plantilla))
     if SOBRANTES:

@@ -53,7 +53,10 @@ class Instancia:
         return sorted(p.name for p in (self.raiz / ".claude" / "estado").iterdir())
 
     def __exit__(self, *_):
-        shutil.rmtree(self.raiz, onexc=_quitar)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(self.raiz, onexc=_quitar)
+        else:
+            shutil.rmtree(self.raiz, onerror=_quitar)
         if self.raiz.exists():
             SOBRANTES.append(str(self.raiz))
 

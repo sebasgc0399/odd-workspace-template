@@ -33,6 +33,13 @@ def _forzar_borrado(funcion, ruta, _error):
     funcion(ruta)
 
 
+def _borrar_arbol(ruta):
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(ruta, onexc=_forzar_borrado)
+    else:
+        shutil.rmtree(ruta, onerror=_forzar_borrado)
+
+
 class Instancia:
     def __init__(self, config=None, local=None):
         self.config = config_valida() if config is None else config
@@ -64,7 +71,7 @@ class Instancia:
     def __exit__(self, *_):
         for enlace in self.junctions:
             os.rmdir(enlace)
-        shutil.rmtree(self.base, onexc=_forzar_borrado)
+        _borrar_arbol(self.base)
 
 
 def mismo(a, b):
@@ -755,7 +762,7 @@ def test_control_sin_registro_de_git_el_worktree_no_se_reconoce():
         repo_con_commit(i.repo)
         arbol = i.base / "worktrees" / "db--rama"
         _git(i.repo, "worktree", "add", "-q", "-b", "rama", str(arbol))
-        shutil.rmtree(i.repo / ".git" / "worktrees", onexc=_forzar_borrado)
+        _borrar_arbol(i.repo / ".git" / "worktrees")
         cargada = m().cargar(i.raiz)
         assert m().clasificar(arbol / "sp" / "Uno.sql", cargada) is None
 
@@ -765,7 +772,7 @@ def test_worktree_borrado_o_registro_ilegible_no_rompe_la_carga():
         repo_con_commit(i.repo)
         arbol = i.base / "worktrees" / "db--rama"
         _git(i.repo, "worktree", "add", "-q", "-b", "rama", str(arbol))
-        shutil.rmtree(arbol, onexc=_forzar_borrado)
+        _borrar_arbol(arbol)
         roto = i.repo / ".git" / "worktrees" / "roto"
         roto.mkdir()
         (roto / "gitdir").write_bytes(b"\xff\xfe\x00")

@@ -37,7 +37,10 @@ class Temporal:
         return self.base
 
     def __exit__(self, *_):
-        shutil.rmtree(self.base, onexc=_quitar)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(self.base, onexc=_quitar)
+        else:
+            shutil.rmtree(self.base, onerror=_quitar)
         if self.base.exists():
             SOBRANTES.append(str(self.base))
 

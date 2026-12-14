@@ -84,7 +84,10 @@ class Escenario:
                 os.environ[clave] = valor
         b().GH, b().PLAZO_DE_GH = self.gh_previo
         doctor().VERSION_DE_GENTLE = self.gentle_previo
-        shutil.rmtree(self.base, onexc=_forzar_borrado)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(self.base, onexc=_forzar_borrado)
+        else:
+            shutil.rmtree(self.base, onerror=_forzar_borrado)
 
 
 def arbol(raiz):

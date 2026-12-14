@@ -1,6 +1,7 @@
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 PLAZO = 15
@@ -43,12 +44,21 @@ def se_abre(real, lugar):
     return Path(real).suffix.lower() in ABRIBLES
 
 
+def _candidatos(nombre):
+    if os.name != "nt" or sys.version_info >= (3, 12):
+        return [nombre]
+    extensiones = [extension for extension in (os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC").split(os.pathsep) if extension]
+    directo = [nombre] if nombre.upper().endswith(tuple(extension.upper() for extension in extensiones)) else []
+    return directo + [nombre + extension for extension in extensiones]
+
+
 def buscar(nombre, entorno):
     for carpeta in (entorno.get("PATH") or "").split(os.pathsep):
         if carpeta and os.path.isabs(carpeta):
-            encontrado = shutil.which(os.path.join(carpeta, nombre))
-            if encontrado:
-                return encontrado
+            for candidato in _candidatos(nombre):
+                encontrado = shutil.which(os.path.join(carpeta, candidato))
+                if encontrado:
+                    return encontrado
     return None
 
 

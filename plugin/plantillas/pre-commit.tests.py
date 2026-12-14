@@ -41,6 +41,13 @@ def _quitar(func, ruta, _exc):
         pass
 
 
+def _borrar_arbol(ruta):
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(ruta, onexc=_quitar)
+    else:
+        shutil.rmtree(ruta, onerror=_quitar)
+
+
 def entorno(base):
     for nombre in ("gitconfig-global", "gitconfig-sistema"):
         if not (base / nombre).exists():
@@ -108,7 +115,7 @@ class Temporal:
         return self.base
 
     def __exit__(self, *_):
-        shutil.rmtree(self.base, onexc=_quitar)
+        _borrar_arbol(self.base)
         if self.base.exists():
             SOBRANTES.append(str(self.base))
 
@@ -168,7 +175,7 @@ class Instancia:
         return int(r.stdout) if r.returncode == 0 else 0
 
     def __exit__(self, *_):
-        shutil.rmtree(self.base, onexc=_quitar)
+        _borrar_arbol(self.base)
         if self.base.exists():
             SOBRANTES.append(str(self.base))
 

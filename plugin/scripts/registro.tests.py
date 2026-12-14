@@ -68,7 +68,10 @@ def _quitar(func, ruta, _exc):
 
 
 def _borrar(carpeta):
-    shutil.rmtree(carpeta, onexc=_quitar)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(carpeta, onexc=_quitar)
+    else:
+        shutil.rmtree(carpeta, onerror=_quitar)
     if Path(carpeta).exists():
         SOBRANTES.append(str(carpeta))
 

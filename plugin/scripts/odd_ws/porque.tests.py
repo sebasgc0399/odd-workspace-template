@@ -35,7 +35,10 @@ def carpeta():
     try:
         yield ruta
     finally:
-        shutil.rmtree(ruta, onexc=_quitar)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(ruta, onexc=_quitar)
+        else:
+            shutil.rmtree(ruta, onerror=_quitar)
         if ruta.exists():
             SOBRANTES.append(str(ruta))
 

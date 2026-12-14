@@ -4,7 +4,7 @@ Esta guía es para quien modifica la plantilla misma. Si quieres usar el plugin 
 
 ## Puesta en marcha del clon
 
-Necesitas Python 3.12 o más, porque las suites lo piden, y Node 22.18 o más (el CI usa 24) para las suites del shim de Pi, que el pre-commit también corre.
+Necesitas Python 3.10 o más, el mínimo del plugin, que también corre las suites, y Node 22.18 o más (el CI usa 24) para las suites del shim de Pi, que el pre-commit también corre.
 
 1. Clona el repo (si no eres colaborador, trabaja en un fork y propón el cambio con un pull request) y, desde el clon, corre `python3 plugin/scripts/doctor.py`. Muestra qué falta, con el arreglo de cada ítem.
 2. `python3 plugin/scripts/doctor.py --arreglar repo-hooks` (o `git config core.hooksPath .githooks`). **Obligatorio:** git no instala hooks solo, y un clon sin este paso no corre ningún barrido.
@@ -45,7 +45,7 @@ odd-ws corre con la biblioteca estándar de Python, los módulos `node:` de Node
 
 ## Las pruebas
 
-No hay pytest: cada `*.tests.py` es un script que se corre solo. Las suites del shim de Pi son `*.test.ts` y corren con `node --test`, sin flags. `.github/workflows/pruebas.yml` corre todas en Ubuntu, Windows y macOS, con Python 3.12 (los tests usan `shutil.rmtree(onexc=)` y `os.path.isjunction`) y Node 24.
+No hay pytest: cada `*.tests.py` es un script que se corre solo. Las suites del shim de Pi son `*.test.ts` y corren con `node --test`, sin flags. `.github/workflows/pruebas.yml` corre todas en Ubuntu, Windows y macOS con Python 3.12 y Node 24, y otra vez en Ubuntu con Python 3.10. Una suite no puede pedir lo que 3.10 no trae: lo de 3.11 o 3.12 se elige por versión, como el borrado con `shutil.rmtree(onexc=)` desde 3.12 y con `onerror` antes, y una prueba que necesita `tomllib` se omite con 3.10 y lo imprime.
 
 ```text
 python3 plugin/scripts/<script>.tests.py

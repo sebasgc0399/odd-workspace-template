@@ -51,7 +51,10 @@ def temporal():
         (raiz / "gitconfig-system").write_bytes(b"")
         yield raiz
     finally:
-        shutil.rmtree(raiz, onexc=_quitar)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(raiz, onexc=_quitar)
+        else:
+            shutil.rmtree(raiz, onerror=_quitar)
         if raiz.exists():
             SOBRANTES.append(str(raiz))
 

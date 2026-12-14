@@ -11,7 +11,7 @@ Esta guía es para quien quiere que las reglas de sus capas corran también en e
 ## Antes de empezar
 
 - **Las reglas de la capa, publicadas como un paquete,** con su etiqueta: ver [Publicar un paquete](capas-y-reglas.md#publicar-un-paquete). Si ya lo importaste en tu instancia, el commit de la etiqueta es el `commit` de su entrada en `.claude/reglas/paquetes.json`.
-- **En el CI:** git, Python 3.7 o más, red hacia GitHub y hacia el repo del paquete, y el historial hasta la base. En GitHub Actions, `fetch-depth: 0`: con el clon de un solo commit, la base no existe y el triaje sale con 2.
+- **En el CI:** git, Python 3.10 o más, red hacia GitHub y hacia el repo del paquete, y el historial hasta la base. En GitHub Actions, `fetch-depth: 0`: con el clon de un solo commit, la base no existe y el triaje sale con 2.
 
 ## El script
 

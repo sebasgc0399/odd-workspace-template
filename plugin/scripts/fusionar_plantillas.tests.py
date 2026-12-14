@@ -81,7 +81,10 @@ class Escenario:
         return self
 
     def __exit__(self, *_):
-        shutil.rmtree(self.base, onexc=_quitar)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(self.base, onexc=_quitar)
+        else:
+            shutil.rmtree(self.base, onerror=_quitar)
 
     def correr(self, *args):
         resultado = subprocess.run([sys.executable, str(SCRIPT), *args, "--raiz", str(self.raiz), "--plugin", str(self.plugin)],

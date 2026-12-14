@@ -45,6 +45,13 @@ def _quitar(func, ruta, _exc):
         pass
 
 
+def _borrar_arbol(ruta):
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(ruta, onexc=_quitar)
+    else:
+        shutil.rmtree(ruta, onerror=_quitar)
+
+
 def _entorno():
     return {k: v for k, v in os.environ.items() if (not k.startswith("GIT_") or k in AISLAMIENTO) and k != "CLAUDE_PROJECT_DIR"}
 
@@ -203,7 +210,7 @@ class Mundo:
                 os.environ.pop(clave, None)
             else:
                 os.environ[clave] = valor
-        shutil.rmtree(self.base, onexc=_quitar)
+        _borrar_arbol(self.base)
         if self.base.exists():
             SOBRANTES.append(str(self.base))
 
@@ -604,7 +611,7 @@ def paquete_suelto(**cambios):
         escribir(carpeta, {**archivos("regla"), **cambios})
         yield base, carpeta
     finally:
-        shutil.rmtree(base, onexc=_quitar)
+        _borrar_arbol(base)
         if base.exists():
             SOBRANTES.append(str(base))
 

@@ -33,7 +33,10 @@ def _quitar(func, ruta, _exc):
 
 
 def _borrar(carpeta):
-    shutil.rmtree(carpeta, onexc=_quitar)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(carpeta, onexc=_quitar)
+    else:
+        shutil.rmtree(carpeta, onerror=_quitar)
     if Path(carpeta).exists():
         SOBRANTES.append(str(carpeta))
 
@@ -528,6 +531,15 @@ def toml_de(texto):
     return tomllib.loads(texto)
 
 
+def falta_tomllib():
+    try:
+        import tomllib  # noqa: F401
+    except ModuleNotFoundError:
+        print("      (sin tomllib, que llega con Python 3.11: prueba omitida)")
+        return True
+    return False
+
+
 def test_archivos_da_un_toml_por_agente_y_la_config_del_proyecto_al_final():
     capas = importlib.import_module("odd_ws.capas")
     archivo = importlib.import_module("odd_ws.hosts").Archivo
@@ -574,6 +586,8 @@ class Ctx:
 
 
 def test_los_hooks_json_de_codex_home_y_de_la_instancia_tambien_se_registran():
+    if falta_tomllib():
+        return
     with temporal() as base:
         hook = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python w.py --host codex"}]}]}}
         raiz = base / "instancia"
@@ -591,6 +605,8 @@ def test_los_hooks_json_de_codex_home_y_de_la_instancia_tambien_se_registran():
 
 
 def test_los_comandos_de_windows_se_parten_sin_comerse_las_barras_y_command_windows_es_alias():
+    if falta_tomllib():
+        return
     with temporal() as base:
         usuario = base / "home" / ".codex" / "config.toml"
         usuario.parent.mkdir(parents=True)
@@ -608,6 +624,8 @@ def test_los_comandos_de_windows_se_parten_sin_comerse_las_barras_y_command_wind
 
 
 def test_los_hooks_registrados_salen_del_plugin_y_de_cada_config_toml_de_codex():
+    if falta_tomllib():
+        return
     with temporal() as base:
         ctx = Ctx(PLUGIN, base / "home")
         propios = list(m().hooks_registrados(ctx, None))
@@ -646,6 +664,8 @@ def test_los_hooks_registrados_salen_del_plugin_y_de_cada_config_toml_de_codex()
 
 
 def test_el_toml_de_un_agente_tiene_solo_sus_tres_claves_y_un_encabezado_comentado():
+    if falta_tomllib():
+        return
     texto = m().toml(agente())
     datos = toml_de(texto)
     assert datos == {
@@ -664,6 +684,8 @@ def test_el_toml_de_un_agente_tiene_solo_sus_tres_claves_y_un_encabezado_comenta
 
 
 def test_el_toml_es_valido_con_cualquier_texto():
+    if falta_tomllib():
+        return
     raros = ["'''", '"""', "\\", "\\\n", "a\tb", "\r", "\x00\x01\x1b\x1f", "\x7f", "  y \u0085", "termina en \"",
              "termina en '", "termina en \\", "\ud800 suelto", "ñ y 😀", "]]\n[tabla]\nname = \"x\""]
     for raro in raros:
@@ -675,6 +697,8 @@ def test_el_toml_es_valido_con_cualquier_texto():
 
 
 def test_el_toml_sin_herramientas_ni_skills_no_inventa_esas_lineas():
+    if falta_tomllib():
+        return
     cuerpo = toml_de(m().toml(agente(herramientas=(), skills=())))["developer_instructions"]
     assert "Herramientas" not in cuerpo and "Skills" not in cuerpo and cuerpo == "Primera línea.\n\nÚltima línea.\n", cuerpo
     assert "`.claude/skills/criterios/SKILL.md`." in toml_de(m().toml(agente(skills=("criterios",))))["developer_instructions"]
@@ -790,6 +814,8 @@ def repo_con_alias():
 
 
 def test_codex_proyecto_acepta_la_raiz_del_repo_escrita_con_el_alias_por_el_que_se_llega_a_la_instancia():
+    if falta_tomllib():
+        return
     with repo_con_alias() as (ctx, repo, alias):
         raiz = alias / "inst"
         r = confianza_del_proyecto_en(ctx, raiz, (str(alias), "trusted"))
@@ -801,6 +827,8 @@ def test_codex_proyecto_acepta_la_raiz_del_repo_escrita_con_el_alias_por_el_que_
 
 
 def test_codex_proyecto_con_un_alias_sigue_dando_la_misma_respuesta_a_la_clave_canonica_y_a_las_que_codex_no_reconoce():
+    if falta_tomllib():
+        return
     with repo_con_alias() as (ctx, repo, alias):
         raiz = alias / "inst"
         canonica = os.path.realpath(repo)

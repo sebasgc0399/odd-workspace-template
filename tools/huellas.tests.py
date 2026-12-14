@@ -43,7 +43,10 @@ class Repo:
         return self
 
     def __exit__(self, *_):
-        shutil.rmtree(self.dir, onexc=_forzar_borrado)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(self.dir, onexc=_forzar_borrado)
+        else:
+            shutil.rmtree(self.dir, onerror=_forzar_borrado)
 
     def git(self, *args):
         return subprocess.run(["git", *args], cwd=self.obra, env=self.env, capture_output=True, check=True)

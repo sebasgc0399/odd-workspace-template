@@ -107,7 +107,10 @@ def temporal():
         (base / "gitconfig-system").write_bytes(b"")
         yield base
     finally:
-        shutil.rmtree(base, onexc=_forzar_borrado)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(base, onexc=_forzar_borrado)
+        else:
+            shutil.rmtree(base, onerror=_forzar_borrado)
         if base.exists():
             SOBRANTES.append(str(base))
 

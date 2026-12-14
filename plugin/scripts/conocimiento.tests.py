@@ -29,6 +29,13 @@ def _forzar_borrado(funcion, ruta, _error):
     funcion(ruta)
 
 
+def _borrar_arbol(ruta):
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(ruta, onexc=_forzar_borrado)
+    else:
+        shutil.rmtree(ruta, onerror=_forzar_borrado)
+
+
 def escribir(raiz, archivos):
     for rel, contenido in archivos.items():
         ruta = Path(raiz) / rel
@@ -114,7 +121,7 @@ class Arbol:
     def __exit__(self, *_):
         os.environ.clear()
         os.environ.update(self.previo)
-        shutil.rmtree(self.base, onexc=_forzar_borrado)
+        _borrar_arbol(self.base)
 
 
 def pares(hallazgos):
@@ -844,7 +851,7 @@ def test_cli_sin_instancia_sale_con_dos_y_un_mensaje_claro():
         entorno = {c: v for c, v in os.environ.items() if c != "CLAUDE_PROJECT_DIR"}
         completado = subprocess.run([sys.executable, "-B", str(SCRIPT)], cwd=base, capture_output=True, env=entorno, timeout=120)
     finally:
-        shutil.rmtree(base, onexc=_forzar_borrado)
+        _borrar_arbol(base)
     assert completado.returncode == 2, completado.returncode
     assert completado.stdout == b""
     mensaje = completado.stderr.decode("utf-8")
@@ -858,7 +865,7 @@ def test_cli_usa_claude_project_dir_para_hallar_la_instancia():
             entorno = {**a.entorno(), "CLAUDE_PROJECT_DIR": str(a.raiz)}
             completado = subprocess.run([sys.executable, "-B", str(SCRIPT)], cwd=base, capture_output=True, env=entorno, timeout=120)
         finally:
-            shutil.rmtree(base, onexc=_forzar_borrado)
+            _borrar_arbol(base)
         assert completado.returncode == 0, completado.stderr
         assert "DIAGNÓSTICO".encode("utf-8") in completado.stdout
 

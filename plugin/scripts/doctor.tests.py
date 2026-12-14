@@ -67,6 +67,13 @@ def _forzar_borrado(funcion, ruta, _error):
     funcion(ruta)
 
 
+def _borrar_arbol(ruta):
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(ruta, onexc=_forzar_borrado)
+    else:
+        shutil.rmtree(ruta, onerror=_forzar_borrado)
+
+
 class Falso:
     def __init__(self, base, respuestas=None, which=None, tiempos=None, git_real=False, cwd=None, marketplace=True, arranques=None,
                  interpretes=None):
@@ -165,7 +172,7 @@ class Escenario:
         return raiz
 
     def __exit__(self, *_):
-        shutil.rmtree(self.base, onexc=_forzar_borrado)
+        _borrar_arbol(self.base)
 
 
 def correr(argv, ctx):
@@ -272,7 +279,7 @@ def test_plugin_root_viejo_o_de_otra_copia_es_falta_y_arreglar_lo_corrige():
             codigo, salida = correr(["--arreglar", "plugin-root"], ctx)
             assert codigo == 0, salida
             assert json.loads(leer_local(raiz).decode("utf-8")) == {"plugin_root": str(ctx.plugin)}
-            shutil.rmtree(raiz, onexc=_forzar_borrado)
+            _borrar_arbol(raiz)
 
 
 def enlazar(enlace, destino):
@@ -301,7 +308,7 @@ def test_plugin_root_que_apunta_al_mismo_plugin_con_otra_forma_es_ok():
                 ctx.cwd = raiz
                 r = por_id(ctx)["plugin-root"]
                 assert r.estado == "OK", (forma, r)
-                shutil.rmtree(raiz, onexc=_forzar_borrado)
+                _borrar_arbol(raiz)
         finally:
             if os.path.lexists(enlace):
                 (os.rmdir if os.name == "nt" else os.unlink)(enlace)
@@ -378,7 +385,7 @@ def test_plugin_root_bajo_el_home_se_muestra_desde_la_virgulilla_y_el_archivo_no
             assert r.estado == "OK" and r.detalle == esperado and str(ctx.home) not in r.detalle, (anotado, r)
             assert linea_del_doctor(ctx, "plugin-root").split(None, 2)[1:] == ["OK", esperado]
             assert leer_local(raiz) == local.encode("utf-8")
-            shutil.rmtree(raiz, onexc=_forzar_borrado)
+            _borrar_arbol(raiz)
 
 
 def test_plugin_root_fuera_del_home_se_muestra_absoluta_como_antes():
@@ -394,7 +401,7 @@ def test_plugin_root_fuera_del_home_se_muestra_absoluta_como_antes():
             r = por_id(ctx)["plugin-root"]
             assert r.estado == "OK" and r.detalle == f"plugin_root = {plugin}", r
             assert linea_del_doctor(ctx, "plugin-root").split(None, 2)[1:] == ["OK", f"plugin_root = {plugin}"]
-            shutil.rmtree(raiz, onexc=_forzar_borrado)
+            _borrar_arbol(raiz)
 
 
 def test_bajo_el_home_los_falta_de_plugin_root_y_su_arreglo_siguen_con_la_ruta_absoluta():
@@ -417,7 +424,7 @@ def test_bajo_el_home_los_falta_de_plugin_root_y_su_arreglo_siguen_con_la_ruta_a
                 f"escribiendo: plugin_root = {plugin} en {local}",
                 "plugin-root: OK — plugin_root = " + os.path.join("~", *DEL_CACHE)], salida
             assert json.loads(leer_local(raiz).decode("utf-8")) == {"plugin_root": str(plugin)}
-            shutil.rmtree(raiz, onexc=_forzar_borrado)
+            _borrar_arbol(raiz)
         raiz = e.instancia()
         ctx.cwd = raiz
         r = por_id(ctx)["plugin-root"]
@@ -457,7 +464,7 @@ def test_plugin_root_con_una_copia_de_prueba_y_una_instalada_dice_cual_es_cual_y
         assert "arreglo: --arreglar plugin-root" in salida and "cómo: Elige qué copia corre el pre-commit" in salida, salida
         codigo, salida = correr(["--arreglar", "plugin-root"], ctx)
         assert codigo == 0 and json.loads(leer_local(raiz).decode("utf-8")) == {"plugin_root": str(prueba)}, salida
-        shutil.rmtree(raiz, onexc=_forzar_borrado)
+        _borrar_arbol(raiz)
         clon = e.base / "clon" / "plugin"
         (clon / "scripts").mkdir(parents=True)
         (clon / "scripts" / "reglas.py").write_text("", encoding="utf-8")
@@ -513,6 +520,8 @@ def test_el_item_de_la_copia_de_prueba_no_sale_fuera_de_una_instancia_ni_sin_cla
 
 
 def test_desde_una_copia_de_prueba_con_odd_ws_habilitado_en_codex_dice_que_codex_corre_el_de_su_cache():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         raiz, ctx = instancia_codex_sana(e)
         de_codex = (f"en Codex, odd-ws está habilitado en {os.path.join('~', '.codex', 'config.toml')} con 0.3.0 en su caché: Codex "
@@ -1371,11 +1380,15 @@ def test_python3_que_da_la_version_pero_sale_con_error_es_falta():
         assert r.estado == "FALTA" and PYTHON_PATH in r.detalle and "no corre" in r.detalle, r
 
 
-def test_python3_anterior_a_3_7_es_falta_y_3_7_alcanza():
+def test_python3_anterior_a_3_10_es_falta_y_3_10_alcanza():
     with Escenario() as e:
-        r = por_id(Falso(e.base, respuestas={(PYTHON_PATH, "-c"): (0, "Python 3.6.9\n")}))["python"]
-        assert r.estado == "FALTA" and "3.6.9" in r.detalle and "3.7" in r.detalle, r
-        assert por_id(Falso(e.base / "b", respuestas={(PYTHON_PATH, "-c"): (0, "Python 3.7.0\n")}))["python"].estado == "OK"
+        r = por_id(Falso(e.base, respuestas={(PYTHON_PATH, "-c"): (0, "Python 3.9.6\n")}))["python"]
+        assert (r.estado, r.detalle) == ("FALTA", "python3 (%s) es 3.9.6 y los hooks piden 3.10.0 o más" % PYTHON_PATH), r
+        assert por_id(Falso(e.base / "b", respuestas={(PYTHON_PATH, "-c"): (0, "Python 3.10.0\n")}))["python"].estado == "OK"
+        ctx = Falso(e.base / "c", respuestas={(PYTHON_PATH, "-c"): (0, "Python 3.9.6\n")})
+        ctx.windows = False
+        r = por_id(ctx)["python"]
+        assert (r.estado, r.ayuda) == ("FALTA", "Instala Python 3 (3.10 o más) y deja python3 en el PATH."), r
 
 
 PYTHON_CLASICO = "C:/Python312/python.exe"
@@ -1427,7 +1440,7 @@ def test_en_windows_con_los_dos_hosts_revisa_python3_y_python_y_nombra_al_host_q
 def test_fuera_de_windows_con_codex_declarado_se_sigue_revisando_solo_python3():
     with Escenario() as e:
         r, sondas = item_python_con_hosts(e, ["codex"], windows=False, which={"python3": PYTHON3_SANO, "python": None},
-                                          respuestas={(PYTHON3_SANO, "-c"): (0, "Python 3.9.6\n")})
+                                          respuestas={(PYTHON3_SANO, "-c"): (0, "Python 3.10.12\n")})
         assert (r.estado, sondas) == ("OK", [PYTHON3_SANO]), (r, sondas)
     with Escenario() as e:
         r, sondas = item_python_con_hosts(e, ["claude-code", "codex"], windows=False, which={"python3": None, "python": PYTHON_CLASICO})
@@ -3141,6 +3154,8 @@ def test_hooks_de_repos_avisa_los_repos_de_la_config_con_hooks_propios_y_no_tien
 
 
 def test_hooks_de_repos_en_codex_y_en_pi_avisa_los_hooks_que_cada_cli_corre_desde_el_repo():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         raiz = con_hosts(instancia_con_repo_versionado(e, {"a.sql": "x"}), ["codex"])
         repo = e.base / "db"
@@ -3947,6 +3962,8 @@ def test_con_hosts_claude_code_la_salida_es_la_misma_que_sin_la_clave():
 
 
 def test_sin_claude_code_declarado_sus_items_no_salen_y_claude_ausente_no_hace_fallar():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         raiz, ctx = instancia_codex_sana(e)
         ctx.respuestas[("claude", "--version")] = None
@@ -3994,6 +4011,8 @@ def test_config_ilegible_sigue_con_los_items_de_claude_code_como_antes():
 
 
 def test_una_instancia_codex_sana_da_ok_en_todos_sus_items():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         raiz, ctx = instancia_codex_sana(e)
         r = por_id(ctx)
@@ -4005,6 +4024,8 @@ def test_una_instancia_codex_sana_da_ok_en_todos_sus_items():
 
 
 def test_hooks_host_cuenta_handlers_y_aparte_los_comandos_cuando_un_handler_trae_command_windows():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         _, ctx = instancia_codex_sana(e)
         assert por_id(ctx)["hooks-host"].detalle == "7 hooks de codex (14 comandos), cada uno con el --host de su archivo"
@@ -4014,6 +4035,8 @@ def test_hooks_host_cuenta_handlers_y_aparte_los_comandos_cuando_un_handler_trae
 
 
 def test_hooks_host_ve_el_host_de_revisar_turno_al_empezar_y_al_terminar_el_turno():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         _, ctx = instancia_codex_sana(e, hosts=("claude-code", "codex"))
         archivo = ctx.plugin / "hooks" / "hooks.codex.json"
@@ -4031,6 +4054,8 @@ def test_hooks_host_ve_el_host_de_revisar_turno_al_empezar_y_al_terminar_el_turn
 
 
 def test_codex_por_version_ausente_o_vieja_y_sin_codex_lo_de_la_maquina_no_aplica():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         raiz, _ = instancia_codex_sana(e)
         r = por_id(falso_de_codex(e, raiz, version="codex-cli 0.143.9\n"))["codex"]
@@ -4053,6 +4078,8 @@ def test_codex_se_corre_por_la_ruta_que_da_which_para_alcanzar_un_cmd():
 
 
 def test_codex_plugin_sale_del_cache_y_de_plugins_y_respeta_codex_home():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         raiz, ctx = instancia_codex_sana(e)
         cache = ctx.home / ".codex" / "plugins" / "cache"
@@ -4081,6 +4108,8 @@ def test_codex_plugin_sale_del_cache_y_de_plugins_y_respeta_codex_home():
 
 
 def test_codex_hooks_pide_la_clave_exacta_de_cada_handler_con_trusted_hash():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         raiz, ctx = instancia_codex_sana(e)
         assert por_id(ctx)["codex-hooks"].estado == "OK"
@@ -4100,6 +4129,8 @@ def test_codex_hooks_pide_la_clave_exacta_de_cada_handler_con_trusted_hash():
 
 
 def test_codex_proyecto_busca_la_raiz_y_su_repo_en_projects():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         raiz, ctx = instancia_codex_sana(e)
         assert por_id(ctx)["codex-proyecto"].estado == "OK"
@@ -4112,6 +4143,8 @@ def test_codex_proyecto_busca_la_raiz_y_su_repo_en_projects():
 
 
 def test_codex_proyecto_compara_la_clave_como_codex_sin_normalizar_barras_ni_la_barra_final():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         raiz, ctx = instancia_codex_sana(e)
         malas = [str(raiz) + os.sep] + ([str(raiz).replace("\\", "/"), str(raiz).replace("\\", "/") + "/"] if os.name == "nt" else [])
@@ -4136,7 +4169,11 @@ def test_codex_proyecto_solo_ignora_las_mayusculas_ascii_como_codex():
 
 
 def test_la_ayuda_de_codex_proyecto_da_una_tabla_toml_que_codex_reconoce():
-    import tomllib
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        print("      (sin tomllib, que llega con Python 3.11: prueba omitida)")
+        return
 
     with Escenario() as e:
         raiz, ctx = instancia_codex_sana(e)
@@ -4151,6 +4188,8 @@ def test_la_ayuda_de_codex_proyecto_da_una_tabla_toml_que_codex_reconoce():
 
 
 def test_codex_proyecto_acepta_la_confianza_del_repo_que_contiene_la_instancia():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         repo = e.base / "repo"
         repo.mkdir()
@@ -4169,6 +4208,8 @@ def test_codex_proyecto_acepta_la_confianza_del_repo_que_contiene_la_instancia()
 
 
 def test_codex_config_que_falta_se_crea_y_la_que_existe_no_se_pisa():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         raiz, ctx = instancia_codex_sana(e)
         ruta = raiz / ".codex" / "config.toml"
@@ -4233,6 +4274,8 @@ def test_codex_agentes_compara_contra_la_derivacion_y_no_contra_la_version():
 
 
 def test_codex_agentes_editado_a_mano_es_aviso_y_arreglar_no_lo_pisa():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         raiz, ctx = instancia_codex_sana(e)
         editado = toml_en(raiz, "revisor-sql").read_text(encoding="utf-8").replace("description = \"", "description = \"Mío: ", 1)
@@ -4319,6 +4362,8 @@ def agregar_hook_de_codex(ctx, linea, campo="command"):
 
 
 def test_hooks_host_marca_un_host_desconocido_vacio_o_ausente_en_los_hooks_de_codex():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         raiz, ctx = instancia_codex_sana(e)
         assert por_id(ctx)["hooks-host"].estado == "OK"
@@ -4340,6 +4385,8 @@ def test_hooks_host_marca_un_host_desconocido_vacio_o_ausente_en_los_hooks_de_co
 
 
 def test_hooks_host_revisa_los_archivos_de_hooks_del_plugin_de_cada_host_declarado():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         raiz, ctx = instancia_codex_sana(e, hosts=("claude-code", "codex"))
         assert por_id(ctx)["hooks-host"].estado == "OK"
@@ -5196,7 +5243,7 @@ def test_con_pi_declarado_en_windows_python_revisa_el_python_de_pi_y_lo_nombra()
         assert r.estado == "FALTA" and "los hooks de codex, pi lo llaman por nombre" in r.detalle, r
     with Escenario() as e:
         r, sondas = item_python_con_hosts(e, ["pi"], windows=False, which={"python3": PYTHON3_SANO, "python": None},
-                                          respuestas={(PYTHON3_SANO, "-c"): (0, "Python 3.9.6\n")})
+                                          respuestas={(PYTHON3_SANO, "-c"): (0, "Python 3.10.12\n")})
         assert (r.estado, sondas) == ("OK", [PYTHON3_SANO]), (r, sondas)
 
 
@@ -5386,6 +5433,8 @@ def instancia_de_los_dos(e, claude=True, codex=True, marketplace=True):
 
 
 def test_con_los_dos_hosts_y_los_dos_cli_instalados_sus_versiones_son_ok():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         _, ctx = instancia_de_los_dos(e)
         r = por_id(ctx)
@@ -5394,6 +5443,8 @@ def test_con_los_dos_hosts_y_los_dos_cli_instalados_sus_versiones_son_ok():
 
 
 def test_con_los_dos_hosts_y_solo_claude_instalado_codex_es_aviso_y_no_hace_fallar():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         _, ctx = instancia_de_los_dos(e, codex=False)
         r = por_id(ctx)
@@ -5407,6 +5458,8 @@ def test_con_los_dos_hosts_y_solo_claude_instalado_codex_es_aviso_y_no_hace_fall
 
 
 def test_con_los_dos_hosts_y_solo_codex_instalado_claude_es_aviso_y_no_hace_fallar():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         raiz, ctx = instancia_de_los_dos(e, claude=None, marketplace=False)
         poner(raiz, ".claude/agents/revisor.md", agente_con("revisor", "skills: [personal]\n"))
@@ -5425,6 +5478,8 @@ def test_con_los_dos_hosts_y_solo_codex_instalado_claude_es_aviso_y_no_hace_fall
 
 
 def test_en_codex_y_en_pi_agentes_skills_revisa_en_la_instancia_las_skills_que_leen_sus_agentes_y_agentes_hooks_no_aplica():
+    if falta_tomllib():
+        return
     for sana, nombre in ((instancia_codex_sana, "Codex"), (instancia_pi_sana, "Pi")):
         with Escenario() as e:
             raiz, ctx = sana(e)
@@ -5547,6 +5602,8 @@ def test_con_un_solo_host_declarado_el_cli_que_falta_sigue_en_falta_como_hoy():
 
 
 def test_hooks_host_revisa_tambien_los_hooks_json_que_carga_codex():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         raiz, ctx = instancia_codex_sana(e)
         hook = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
@@ -5563,6 +5620,8 @@ def test_hooks_host_revisa_tambien_los_hooks_json_que_carga_codex():
 
 
 def test_hooks_host_ve_el_alias_command_windows_y_las_rutas_de_windows_sin_comillas():
+    if falta_tomllib():
+        return
     with Escenario() as e:
         raiz, ctx = instancia_codex_sana(e)
         base = (ctx.home / ".codex" / "config.toml").read_text(encoding="utf-8")
@@ -5573,6 +5632,15 @@ def test_hooks_host_ve_el_alias_command_windows_y_las_rutas_de_windows_sin_comil
         agregar_hook_de_codex(ctx, r"python C:\x\scripts\writer_stop.py --host=", campo="command_windows")
         r = por_id(ctx)["hooks-host"]
         assert r.estado == "FALTA" and "PreToolUse[0][0] (commandWindows)" in r.detalle and "writer_stop.py con --host vacío" in r.detalle, r
+
+
+def falta_tomllib():
+    try:
+        import tomllib  # noqa: F401
+    except ModuleNotFoundError:
+        print("      (sin tomllib, que llega con Python 3.11: prueba omitida)")
+        return True
+    return False
 
 
 @contextlib.contextmanager
@@ -5694,7 +5762,7 @@ def test_paquetes_cada_inconsistencia_es_falta_con_su_detalle_y_sin_arreglo():
 
     def sin_carpeta(raiz):
         poner_lock(raiz, {"alfa": poner_paquete(raiz)})
-        shutil.rmtree(raiz / ".claude" / "reglas" / "paquetes" / "alfa", onexc=_forzar_borrado)
+        _borrar_arbol(raiz / ".claude" / "reglas" / "paquetes" / "alfa")
 
     def sin_un_archivo(raiz):
         entrada = poner_paquete(raiz)

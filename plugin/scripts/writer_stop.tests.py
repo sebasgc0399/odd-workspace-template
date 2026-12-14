@@ -79,7 +79,10 @@ def temporal():
     try:
         yield base
     finally:
-        shutil.rmtree(base, onexc=_quitar)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(base, onexc=_quitar)
+        else:
+            shutil.rmtree(base, onerror=_quitar)
         if base.exists():
             SOBRANTES.append(str(base))
 

@@ -116,7 +116,10 @@ class Escenario:
         return self
 
     def __exit__(self, *_):
-        shutil.rmtree(self.dir, onexc=_forzar_borrado)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(self.dir, onexc=_forzar_borrado)
+        else:
+            shutil.rmtree(self.dir, onerror=_forzar_borrado)
 
     def git(self, *args, cwd=None, entrada=None):
         return subprocess.run(["git", *args], cwd=cwd or self.obra, env=self.env, capture_output=True, check=True, input=entrada)

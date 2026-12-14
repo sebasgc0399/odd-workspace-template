@@ -46,6 +46,13 @@ def _quitar(func, ruta, _exc):
         pass
 
 
+def _borrar_arbol(ruta):
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(ruta, onexc=_quitar)
+    else:
+        shutil.rmtree(ruta, onerror=_quitar)
+
+
 AISLAMIENTO_GIT = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
 
 
@@ -185,7 +192,7 @@ class Mundo:
     def __exit__(self, *_):
         for modulo, nombre, valor in reversed(self.plazos_internos):
             setattr(modulo, nombre, valor)
-        shutil.rmtree(self.base, onexc=_quitar)
+        _borrar_arbol(self.base)
         if self.base.exists():
             SOBRANTES.append(str(self.base))
 
@@ -1820,7 +1827,7 @@ def plugin_actualizado(raiz):
         yield local, datos, vieja, vigente
     finally:
         M.raiz_del_plugin.vigente = original
-        shutil.rmtree(base, onexc=_quitar)
+        _borrar_arbol(base)
         if Path(base).exists():
             SOBRANTES.append(str(base))
 
@@ -3000,7 +3007,7 @@ def git_aislado():
                 os.environ.pop(clave, None)
             else:
                 os.environ[clave] = valor
-        shutil.rmtree(carpeta, onexc=_quitar)
+        _borrar_arbol(carpeta)
         if carpeta.exists():
             SOBRANTES.append(str(carpeta))
 
@@ -5517,7 +5524,7 @@ def test_con_la_instancia_dentro_de_un_repo_sus_archivos_callan_y_el_taller_y_un
                 salida = M.correr(a_escribir(ruta, sesion=sesion), raiz=raiz, plazo=PLAZO_HOLGADO)
                 assert bloqueo_de_claude(salida) == antes_del_codigo("Write"), ("el taller, un worktree en la instancia y el repo", ruta)
     finally:
-        shutil.rmtree(base, onexc=_quitar)
+        _borrar_arbol(base)
         if base.exists():
             SOBRANTES.append(str(base))
 

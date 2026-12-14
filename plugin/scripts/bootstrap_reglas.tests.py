@@ -72,7 +72,10 @@ class Escenario:
         return spec
 
     def __exit__(self, *_):
-        shutil.rmtree(self.base, onexc=_forzar_borrado)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(self.base, onexc=_forzar_borrado)
+        else:
+            shutil.rmtree(self.base, onerror=_forzar_borrado)
 
 
 def entorno_limpio():

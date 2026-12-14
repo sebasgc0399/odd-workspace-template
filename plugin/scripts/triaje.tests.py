@@ -65,6 +65,13 @@ def _quitar(func, ruta, _exc):
         pass
 
 
+def _borrar_arbol(ruta):
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(ruta, onexc=_quitar)
+    else:
+        shutil.rmtree(ruta, onerror=_quitar)
+
+
 AISLAMIENTO_GIT = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
 
 
@@ -130,7 +137,7 @@ _PLANTILLA = []
 
 def _borrar(ruta):
     if ruta.exists():
-        shutil.rmtree(ruta, onexc=_quitar)
+        _borrar_arbol(ruta)
     if ruta.exists():
         SOBRANTES.append(str(ruta))
 
@@ -188,7 +195,7 @@ class Mundo:
         return self.raiz / rel
 
     def __exit__(self, *_):
-        shutil.rmtree(self.base, onexc=_quitar)
+        _borrar_arbol(self.base)
         if self.base.exists():
             SOBRANTES.append(str(self.base))
 

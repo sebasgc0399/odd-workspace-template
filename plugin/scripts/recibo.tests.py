@@ -37,13 +37,20 @@ def _quitar(func, ruta, _exc):
         pass
 
 
+def _borrar_arbol(ruta):
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(ruta, onexc=_quitar)
+    else:
+        shutil.rmtree(ruta, onerror=_quitar)
+
+
 @contextlib.contextmanager
 def temporal():
     raiz = Path(os.path.realpath(tempfile.mkdtemp(prefix="recibo-test-")))
     try:
         yield raiz
     finally:
-        shutil.rmtree(raiz, onexc=_quitar)
+        _borrar_arbol(raiz)
         if raiz.exists():
             SOBRANTES.append(str(raiz))
 
@@ -70,7 +77,7 @@ def git_aislado(config=""):
                 os.environ.pop(clave, None)
             else:
                 os.environ[clave] = valor
-        shutil.rmtree(carpeta, onexc=_quitar)
+        _borrar_arbol(carpeta)
         if carpeta.exists():
             SOBRANTES.append(str(carpeta))
 
@@ -755,7 +762,7 @@ def test_check_recibo_de_otra_version_es_error_de_uso():
 def test_check_repo_que_ya_no_existe_es_error_de_entorno():
     with temporal() as t:
         repo, ticket, recibo = preparar_recibo(t)
-        shutil.rmtree(repo, onexc=_quitar)
+        _borrar_arbol(repo)
         codigo, _, error = correr(["--check", str(recibo)])
         assert codigo == 2 and error
 
@@ -1892,7 +1899,7 @@ LIMPIO = dict(positivas=(), invalidas=(), sin_capa=False)
 
 def vaciar_revision(ticket):
     for vieja in (Path(ticket) / "revision").glob("*") if (Path(ticket) / "revision").is_dir() else []:
-        shutil.rmtree(vieja, onexc=_quitar)
+        _borrar_arbol(vieja)
 
 
 def test_s1_la_bajada_compara_los_archivos_y_la_huella_del_triaje_y_si_difieren_no_escribe_nada():
@@ -2220,7 +2227,7 @@ def test_una_bajada_que_no_vale_es_error_de_uso_y_no_escribe_nada():
         for nombre, triaje, modo, extra, esperado, *resto in casos:
             archivos, capas = resto[0] if resto else (["a.sql"], None)
             for vieja in (ticket / "revision").glob("*") if (ticket / "revision").is_dir() else []:
-                shutil.rmtree(vieja, onexc=_quitar)
+                _borrar_arbol(vieja)
             if triaje is not None:
                 guardar_triaje(ticket / "revision" / ("2026-10-21-" + modo[-1]), triaje, repos=[(repo, base, archivos, capas)])
             antes = bytes_de(ticket)
@@ -2347,7 +2354,7 @@ def test_una_bajada_con_el_triaje_de_otro_diff_sale_con_2_y_no_escribe_nada():
         ]
         for nombre, argv, repos, esperado in casos:
             for vieja in (ticket / "revision").glob("*") if (ticket / "revision").is_dir() else []:
-                shutil.rmtree(vieja, onexc=_quitar)
+                _borrar_arbol(vieja)
             guardar_triaje(carpeta, triaje_con(), repos=repos)
             antes = bytes_de(ticket)
             codigo, salida, error = correr(argv)
@@ -2502,7 +2509,7 @@ def avanzar_origin(t, repo, archivos=OTRO_TICKET, desde="refs/remotes/origin/mai
     _git(arriba, "checkout", "-q", "-B", "arriba", _git(repo, "rev-parse", desde))
     commitear(arriba, archivos, "otro ticket")
     _git(repo, "fetch", "-q", str(arriba), "+HEAD:refs/remotes/origin/main")
-    shutil.rmtree(arriba, onexc=_quitar)
+    _borrar_arbol(arriba)
     return _git(repo, "rev-parse", "refs/remotes/origin/main")
 
 
