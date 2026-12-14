@@ -2,6 +2,42 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.48.0
+
+**Las skills vuelven enteras después de compactar: cada skill del plugin queda bajo 17 KiB y una prueba lo vigila. El Python mínimo es 3.10 y el CI lo prueba, e `instancia-eol` ya no repite su línea y renormaliza solo con un segundo sí.**
+
+### Lo que cambia para ti
+
+- **Las skills vuelven enteras después de `/compact`.** Claude Code vuelve a adjuntar cada skill que invocaste hasta 20 000 caracteres y corta el resto, y `bootstrap` ya se cortaba en uso real. `bootstrap`, `abrir` y el doctor llevan el detalle de cada paso a `references/`, que la skill lee al llegar a ese paso, y quedan bajo 17 KiB.
+- **Python 3.10 o más.** El doctor da FALTA con un `python3` anterior a la 3.10 (antes, a la 3.7): el código ya usaba cosas de la 3.10. Si tu `python3` es más viejo, actualízalo.
+- **Abrir un ticket en Windows con Python 3.10 o 3.11** ya no falla con «no encontré explorer en el PATH», y `ticket.py --copiar` encuentra `powershell`.
+- **`--arreglar instancia-eol`** ya no suma `* text=auto eol=lf` si la línea ya está, y respeta una regla tuya posterior que la pise. Renormalizar es un segundo sí, `--arreglar instancia-eol --renormalizar`: reescribe en el índice los archivos de texto con CRLF, sin stagear lo que editaste.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md).
+
+### Detalle técnico
+
+- **La calibración (S1, I197; `7d46b16`).** [El estudio](odd/estudios/skills-al-compactar.md) mide en 30 transcripts de sesiones reales lo que Claude Code vuelve a adjuntar al compactar: cada skill hasta 20 000 caracteres, con la marca de corte después. `claude -p` con `/compact` no vuelve a adjuntar ninguna, así que no sirve para medir. El tope es 17 KiB en bytes (`TOPE_DE_UNA_SKILL` del doctor), que deja al menos 2592 caracteres para la línea de la carpeta y los argumentos.
+- **El tope (S1, I197; `1fbc160`, `eaf63d9` y `c25a827`).**
+  - `abrir` pasa de 25 549 a 16 295 bytes, con cinco references; el doctor, de 18 961 a 16 332, con `references/items.md`; `bootstrap`, de 31 443 a 16 256, con ocho.
+  - Las references usan el marcador `<S>` que define cada `SKILL.md`, porque `${CLAUDE_PLUGIN_ROOT}` solo se expande en el `SKILL.md`.
+  - La prueba del tope (`bootstrap_textos.tests.py`) recorre todas las skills del plugin con el tope del doctor y reemplaza la de `revisar`; `cerrar` conserva la suya de 13 KiB. Otra exige que cada reference de `bootstrap` exista, que la skill la nombre y que use el marcador.
+- **El Python mínimo (S2, I198; `702e527`).**
+  - `PYTHON_MINIMO` pasa a `(3, 10, 0)`. Con 3.10, 65 de 82 suites fallaban: `shutil.rmtree(onexc=)` y `os.path.isjunction` son de la 3.12 y `tomllib` de la 3.11. Las limpiezas eligen `onexc` u `onerror` por versión, `isjunction` va con `hasattr`, y las pruebas que necesitan `tomllib` se omiten con 3.10 y lo imprimen.
+  - `abridor.buscar` prueba en Windows las extensiones de `PATHEXT` antes de la 3.12, porque hasta entonces `shutil.which` no las agrega a una ruta con carpeta.
+  - `pruebas.yml` suma un job con 3.10 en Ubuntu, y `corredores.test.ts` exige que use el `PYTHON_MINIMO` del doctor.
+  - `fallas` arma el id de una corrida y de una falla con `os.urandom(6).hex()`, el mismo formato, y ya no importa `uuid` (`4c69e7a`). En Linux, `uuid` carga `platform`, y el de la 3.10 carga `subprocess` y `threading`: cada hook los cargaba. `despachar.tests.py` suma `uuid` a lo que ningún camino del hook importa.
+- **`instancia-eol` (S3, I199; `eaf63d9`).** El arreglo no antepone la línea si ya está, y con una regla posterior del usuario la parte de LF es OK. `--renormalizar` reescribe solo el índice: las entradas `i/crlf` o `i/mixed` de texto pasan por `cat-file`, `\r\n` a `\n` y `hash-object -w --no-filters`, y un solo `update-index -z --index-info`; los conflictos y las entradas `skip-worktree` o `assume-unchanged` quedan igual. La primera versión usaba `git add --renormalize`, que implica `-u` y stageaba las ediciones del usuario.
+- **Lo verificado.**
+  - Cada unidad tiene el RED de sus reglas en la base y pines de lo de antes, y un diferencial contra la base que solo mostró las diferencias pedidas.
+  - Las 82 suites pasan con 3.10 y con 3.12; con 3.12 no se omite ninguna prueba.
+  - Las unidades con un ítem de riesgo pasaron por un verificador independiente:
+    - T4 no tuvo bloqueantes. De sus avisos, `Doc/actualizar.md` todavía decía `git add --renormalize .` y se corrigió; tres quedan como I229 a I231.
+    - T5 no tuvo bloqueantes. Corrió las 85 suites con 3.10 y con 3.12, las seis que omiten pruebas otra vez con un `tomllib` copiado (sin omitir ninguna) y 810 casos de `abridor.buscar` contra el `shutil.which` de la 3.12. De sus avisos se corrigieron dos: la página todavía decía 3.7 y `CONTRIBUTING.md` describía el borrado solo con `onexc`.
+  - El job nuevo de Ubuntu con 3.10 encontró en su primera corrida que, en Linux con 3.10, cada hook cargaba `subprocess` y `threading`, y se corrigió (ver arriba).
+  - Cada commit pasó el pre-commit completo, 85 suites.
+- **Riesgo:** ítem 1, `--renormalizar` reescribe entradas del índice; ítem 5, el CI. Los dos pasaron por el verificador independiente.
+- **Seguimientos:** ver [skills-caben](odd/tasks/skills-caben.md) y la hoja de ruta: I229 (renormalizar con un proceso de git, no dos por archivo), I230 (el mensaje de un archivo forzado a texto que git ve como binario) e I231 (`instancia-eol` y una línea equivalente escrita de otra forma).
+
 ## 0.47.0
 
 **Los hooks encuentran tu instancia desde el repo de código, el fin del turno te propone graduar, una corrección puede volverse un guard de lo que entra a un repo, y los hooks arrancan más rápido: un solo proceso por herramienta, bytecode cacheado y ningún bloqueo después de un `Read`.**

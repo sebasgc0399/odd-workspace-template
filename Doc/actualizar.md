@@ -25,7 +25,7 @@ Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. `/odd-ws:doctor
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.47.0
+gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.48.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
@@ -36,7 +36,7 @@ Corre `/odd-ws:doctor` (en Codex, `$doctor`; en Pi, `/skill:doctor`). La ruta de
 
 En la `0.41.0`:
 
-- **`instancia-eol` sale en AVISO en una instancia de antes,** porque su `.gitattributes` dejaba en LF solo el hook. `--arreglar instancia-eol` suma `* text=auto eol=lf` al principio y, si tienes gentle-ai, `.atl/` al `.gitignore`. Si después `git status` muestra como modificados archivos que no tocaste, corre `git add --renormalize .`, y commitea eso con `.gitattributes` y `.gitignore`.
+- **`instancia-eol` sale en AVISO en una instancia de antes,** porque su `.gitattributes` dejaba en LF solo el hook. `--arreglar instancia-eol` suma `* text=auto eol=lf` al principio y, si tienes gentle-ai, `.atl/` al `.gitignore`. Si después `git status` muestra como modificados archivos que no tocaste, corre `--arreglar instancia-eol --renormalizar` (desde la `0.48.0`; `git add --renormalize .` stagea también lo que editaste), y commitea eso con `.gitattributes` y `.gitignore`.
 - **`instancia-remoto` es un ítem nuevo:** si la instancia tiene tickets y ningún remoto, sale en AVISO, sin arreglo. Súbela a un remoto privado o guarda un `git bundle`, como dice [Mudar la instancia](mudanza.md).
 - **Si antes sumaste `.rules` o `.rego` a `sin_capa`,** sácalas de ahí y dales una capa propia. Son reglas de seguridad: el `cómo:` de `capas-cobertura` ya no te las propone para esa lista, pero tampoco avisa de las que ya están.
 
@@ -164,6 +164,11 @@ En la `0.47.0`:
 - **Codex: confía de nuevo en los hooks de antes de editar y de un comando.** En `PreToolUse`, los tres handlers de antes (`verificar_capa`, `writer_guard` y `guard_comandos`) pasan a ser dos, y los dos corren `despachar.py`. Codex guarda la confianza por handler (`pre_tool_use:<grupo>:<índice>` en `[hooks.state]` de `~/.codex/config.toml`), así que hasta que entres a `/hooks` y los confíes no corre ninguno de los guards de antes de editar ni de antes de un comando. Quedan `pre_tool_use:0:0` (`apply_patch`) y `pre_tool_use:1:0` (`Bash`). La entrada de `pre_tool_use:2:0` ya no corresponde a ningún handler y la puedes borrar. `/odd-ws:doctor` lo avisa en `codex-hooks` mientras falte.
 - **El `CLAUDE.md` de `controles`**, desde `plugin/plantillas/CLAUDE.controles.md`: dice que el fin del turno propone graduar un commit `fix(` o un bloqueo repetido de `guard_comandos`. El doctor detecta la copia vieja: la reemplaza si no la tocaste, o te ofrece fusionarla.
 - **Tus repos de código, en el registro.** Para que los hooks encuentren la instancia cuando abres la sesión en un repo de la config, corre `/odd-ws:doctor`: `registro-repos` te da el comando de `bootstrap.py --registrar` con la ruta de tu instancia. En Claude Code, instala además el plugin en ese repo con `claude plugin install odd-ws@odd-workspace-template --scope local` y corre `/reload-plugins` en la sesión que tengas abierta ahí. En Codex y en Pi no hace falta nada más.
+
+En la `0.48.0`:
+
+- **Python 3.10 o más.** El ítem `python` del doctor da FALTA con un `python3` anterior a la 3.10 (antes, a la 3.7). Si es tu caso, actualízalo antes de seguir: los hooks y los scripts ya usaban cosas de la 3.10.
+- **`instancia-eol` renormaliza con su propio sí.** `--arreglar instancia-eol` ya no repite `* text=auto eol=lf` y respeta una regla tuya que la pise; renormalizar pasa a `--arreglar instancia-eol --renormalizar`, que reescribe en el índice los archivos de texto con CRLF sin stagear lo que editaste.
 
 ## Después de actualizar: regenerar los writers
 
