@@ -531,6 +531,7 @@ def test_un_hook_guarda_el_bytecode_del_plugin_junto_a_sus_modulos_y_nada_fuera_
     with temporal() as base:
         scripts = copia_de_scripts(base, {})
         instancia = Instancia(base, scripts=scripts)
+        instancia.env.pop("PYTHONDONTWRITEBYTECODE", None)
         args = ["--plazo", str(PLAZO_HOLGADO), *EDICION]
 
         def editar():

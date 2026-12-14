@@ -1665,7 +1665,7 @@ def test_desde_un_worktree_enlazado_fuera_del_repo_la_busqueda_va_por_su_repo_pr
             arbol = i.base / "worktrees" / "db--rama"
             _git(i.repo, "worktree", "add", "-q", *extra, "-b", "rama", str(arbol))
             (arbol / "sp").mkdir()
-            entorno = home_con_registro(i.base, {i.repo: i.raiz})
+            entorno = home_con_registro(i.base, {os.path.realpath(i.repo): i.raiz})
             for desde in (arbol, arbol / "sp"):
                 assert mismo(m().raiz_principal(desde), i.repo), (extra, desde)
                 assert por_el_registro(m().buscar_instancia(entorno, str(desde)), i.raiz), (extra, desde)
@@ -1797,6 +1797,18 @@ def test_registrar_escribe_la_raiz_principal_del_repo_y_conserva_las_demas_entra
         assert datos == {"version": 1, "repos": {**ajena, clave: str(otra)}}, "la misma raíz principal se reescribe, no se duplica"
         assert sorted(p.name for p in registro_de(entorno).parent.iterdir()) == ["instancias.json", "instancias.json.candado"], "sin temporales"
 
+
+def test_registrar_desde_la_ruta_sin_resolver_la_encuentran_el_repo_y_sus_worktrees():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        arbol = i.base / "worktrees" / "db--rama"
+        _git(i.repo, "worktree", "add", "-q", "-b", "rama", str(arbol))
+        (arbol / "sp").mkdir()
+        entorno = home_con_registro(i.base)
+        clave = m().registrar_instancia(entorno, i.repo, i.raiz)
+        assert clave == os.path.realpath(clave), clave
+        for desde in (i.repo, arbol, arbol / "sp"):
+            assert por_el_registro(m().buscar_instancia(entorno, str(desde)), i.raiz), desde
 
 def test_registrar_espera_el_candado_del_registro_y_si_no_lo_toma_falla_sin_escribir():
     fallas = importlib.import_module("odd_ws.fallas")
@@ -1960,10 +1972,11 @@ def test_una_clave_igual_a_un_worktree_enlazado_no_encuentra_nada():
         repo_con_commit(i.repo)
         arbol = i.base / "worktrees" / "db--rama"
         _git(i.repo, "worktree", "add", "-q", "-b", "rama", str(arbol))
-        entorno = home_con_registro(i.base, {arbol: i.raiz})
+        entorno = home_con_registro(i.base, {os.path.realpath(arbol): i.raiz})
         for desde in (arbol, i.repo):
             assert nada(m().buscar_instancia(entorno, str(desde))), desde
-        assert por_el_registro(m().buscar_instancia(home_con_registro(i.base / "bien", {i.repo: i.raiz}), str(arbol)), i.raiz)
+        bien = home_con_registro(i.base / "bien", {os.path.realpath(i.repo): i.raiz})
+        assert por_el_registro(m().buscar_instancia(bien, str(arbol)), i.raiz)
 
 
 def test_registrar_desde_un_junction_guarda_la_raiz_real_y_la_encuentran_las_dos_rutas():

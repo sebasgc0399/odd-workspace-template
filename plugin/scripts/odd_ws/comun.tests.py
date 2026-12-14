@@ -455,6 +455,7 @@ def test_una_corrida_de_hook_busca_la_instancia_una_sola_vez_aunque_la_pidan_la_
 
 def test_la_busqueda_recordada_no_cruza_corridas_ni_entradas_distintas():
     with Temporal() as base, sin_claude_project_dir(), busquedas_contadas() as llamadas:
+        base = Path(os.path.realpath(base))
         inst, otra, home = base / "inst", base / "otra", base / "home"
         for carpeta in (inst, otra, home):
             carpeta.mkdir()
