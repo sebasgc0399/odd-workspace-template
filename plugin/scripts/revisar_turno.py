@@ -11,6 +11,7 @@ import time
 import uuid
 
 import config_loader
+from odd_ws import bloqueos as registro_de_bloqueos
 from odd_ws import capas as convencion
 from odd_ws import entregas
 from odd_ws import fallas
@@ -376,22 +377,8 @@ def _correcciones(inicio, limite):
 
 
 def _bloqueos_repetidos(raiz, sesion, desde):
-    desde = desde if isinstance(desde, int) and not isinstance(desde, bool) and desde > 0 else 0
-    try:
-        with open(_bloqueos(raiz), "rb") as f:
-            if os.fstat(f.fileno()).st_size >= desde:
-                f.seek(desde)
-            crudo = f.read()
-    except FileNotFoundError:
-        return []
-    cuenta = collections.Counter()
-    for texto in crudo.splitlines():
-        try:
-            linea = json.loads(texto)
-        except ValueError:
-            continue
-        if isinstance(linea, dict) and linea.get("sesion") == sesion and isinstance(linea.get("clave"), str) and linea["clave"]:
-            cuenta[linea["clave"]] += 1
+    cuenta = collections.Counter(linea["clave"] for linea in registro_de_bloqueos.del_turno(raiz, desde)
+                                 if linea.get("sesion") == sesion and registro_de_bloqueos.es_bloqueo(linea))
     return sorted((clave, n) for clave, n in cuenta.items() if n >= REPETIDO)
 
 

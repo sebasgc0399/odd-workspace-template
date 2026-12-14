@@ -16,6 +16,7 @@ from odd_ws.capacidades import PRE
 from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, carpeta_scratch, correr_hook, host_de, id_valido, plazo_de,
                           raiz_de_instancia)
 from odd_ws.eventos import POSIX, POWERSHELL, Bloquear, Herramienta, Permitir, Preguntar
+from odd_ws.hosts.base import cargar
 
 EMITE = {PRE: (Bloquear, Preguntar)}
 HEREDOC_ABRE = re.compile(r"(?s)^(.*?)<<-?\s*['\"]?\w+['\"]?\r?\n")
@@ -100,6 +101,15 @@ CLAVES_DE_BLOQUEO = ((PUSH_FORZADO, "push-forzado"), (RESET_HARD, "reset-hard"),
                      (BORRADO_RECURSIVO, "borrado-recursivo"))
 CLAVE_SIN_REGLA = "otro"
 CLAVE_DE_CAPA = "escritura-de-capa"
+CLAVE_DE_SOLO_LECTURA = "repo-de-solo-lectura"
+CLAVE_DEL_RECIBO = "commit-fuera-del-recibo"
+CLAVE_DEL_RECIBO_SIN_PLAZO = "recibo-sin-comprobar"
+CLAVE_DEL_GH = "gh-en-repo-de-solo-lectura"
+CLAVE_DE_RED = "red-de-un-subagente"
+CLAVE_DE_SECRETO = "secreto-en-el-repo"
+CLAVE_DE_SECRETOS_SIN_REVISAR = "secretos-sin-revisar"
+CLAVE_DE_GUARDS_ROTOS = "guards-rotos"
+CLAVE_DE_GUARD_PROPIO = "guard-%s"
 
 GIT_LECTURA = ("status", "log", "diff", "show", "grep", "ls-tree", "ls-files", "ls-remote", "rev-parse", "rev-list",
                "cat-file", "blame", "annotate", "describe", "shortlog", "merge-base", "name-rev", "for-each-ref", "show-ref",
@@ -1671,12 +1681,19 @@ def _clave_del_motivo(motivo):
     return next((clave for inicio, clave in CLAVES_DE_BLOQUEO if motivo.startswith(inicio)), CLAVE_SIN_REGLA)
 
 
-def _anotar_el_bloqueo(clave, evento, raiz, host, crudo):
+def _lo_que_hizo_el_host(host, crudo):
+    elegido = hosts.adaptador(host)
+    if Preguntar not in getattr(elegido, "DEGRADACIONES", {}).get(PRE, {}):
+        return convencion.PREGUNTA
+    con_pantalla = getattr(elegido, "con_pantalla", None)
+    return convencion.PREGUNTA if con_pantalla is not None and con_pantalla(cargar(crudo)) else convencion.BLOQUEO
+
+
+def _anotar(claves, evento, raiz, host, crudo, pregunta=False):
     try:
         from odd_ws import disparos
-        linea = {"momento": time.strftime("%Y-%m-%dT%H:%M:%S"), "clave": clave, "host": host}
-        if id_valido(evento.sesion):
-            linea["sesion"] = evento.sesion
+        accion = _lo_que_hizo_el_host(host, crudo) if pregunta else convencion.BLOQUEO
+        momento = time.strftime("%Y-%m-%dT%H:%M:%S")
         disparos._carpeta(raiz)
         ruta = os.path.join(raiz, *convencion.BLOQUEOS.split("/"))
         try:
@@ -1684,14 +1701,24 @@ def _anotar_el_bloqueo(clave, evento, raiz, host, crudo):
                 os.replace(ruta, os.path.join(raiz, *convencion.BLOQUEOS_ANTERIORES.split("/")))
         except OSError:
             pass
-        fallas._anexar(ruta, linea)
+        for clave in dict.fromkeys(claves):
+            linea = {"momento": momento, "clave": clave, "host": host, "accion": accion}
+            if id_valido(evento.sesion):
+                linea["sesion"] = evento.sesion
+            fallas._anexar(ruta, linea)
     except (Exception, SystemExit) as falla:
         fallas.anotar("guard_comandos", crudo, falla, raiz)
 
 
 def _bloquear(mensaje, clave, evento, raiz, host, crudo):
-    _anotar_el_bloqueo(clave, evento, raiz, host, crudo)
+    _anotar((clave,), evento, raiz, host, crudo)
     return Bloquear(mensaje)
+
+
+def _anotada(decision, claves, evento, raiz, host, crudo):
+    if isinstance(decision, Preguntar) and raiz is not None:
+        _anotar(claves or (CLAVE_SIN_REGLA,), evento, raiz, host, crudo, pregunta=True)
+    return decision
 
 
 def _mensaje(motivo, comando):
@@ -2807,6 +2834,11 @@ class _Propios:
                     lineas.append(GUARD_PROPIO % (clave, guard.id, guard.mensaje, ", ".join(rutas_[r] for r in sorted(rutas_))))
         return lineas + [GUARDS_ROTOS % (self.roto, clave) for clave in self.sin_leer]
 
+    def claves(self):
+        claves = [CLAVE_DE_GUARD_PROPIO % guard.id for guard in self.guards or ()
+                  if any(por_guard.get(guard.id) for por_guard in self.hallados.values())]
+        return claves + ([CLAVE_DE_GUARDS_ROTOS] if self.sin_leer else [])
+
 
 def _lo_stageado(top):
     import pre_commit
@@ -2883,10 +2915,10 @@ def _cuantos_sin_revisar(rutas, que_entran=False):
 
 def _secretos_que_entran(comando, cwd, entorno, raiz, config, dialecto, crudo=None):
     if not (GIT.search(comando) and ENTRA_AL_REPO.search(comando)):
-        return None
+        return None, []
     repos = _repos_de_codigo(config, raiz)
     if not repos:
-        return None
+        return None, []
     base = _base(comando)
     codigo = _sin_cuerpos_de_texto(base) if "<<" in base else base
     if os.name == "nt":
@@ -2935,7 +2967,8 @@ def _secretos_que_entran(comando, cwd, entorno, raiz, config, dialecto, crudo=No
         sin_revisar_ = SIN_REVISAR_CON_GUARDS if clave in propios.con_contenido else SIN_REVISAR_EN_EL_REPO
         lineas.append(sin_revisar_ % (_cuantos_sin_revisar(rutas_, True), clave))
         fallas.anotar("guard_comandos", crudo, TimeoutError(SIN_REVISAR_ANOTADO % (_cuantos_sin_revisar(rutas_), clave)), raiz)
-    return "\n".join(lineas)
+    claves = ([CLAVE_DE_SECRETO] if hallados else []) + propios.claves()
+    return "\n".join(lineas), claves + ([CLAVE_DE_SECRETOS_SIN_REVISAR] if sin_revisar else [])
 
 
 def _con_medio_plazo(funcion, *argumentos):
@@ -2984,43 +3017,53 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
             fallas.anotar("guard_comandos", crudo, error, raiz)
             nota, vencido = None, False
         try:
-            secreto = _con_medio_plazo(_secretos_que_entran, comando, cwd or os.getcwd(), entorno, raiz, protegidos.config,
-                                       evento.dialecto, crudo)
+            secreto, del_secreto = _con_medio_plazo(_secretos_que_entran, comando, cwd or os.getcwd(), entorno, raiz,
+                                                    protegidos.config, evento.dialecto, crudo)
         except _SinTiempo:
-            secreto = None
+            secreto, del_secreto = None, []
         except Exception as error:
             fallas.anotar("guard_comandos", crudo, error, raiz)
-            secreto = None
+            secreto, del_secreto = None, []
         if resultado == "ask":
+            claves = [CLAVE_DE_SOLO_LECTURA]
             if nota:
                 motivo += "\n" + ADEMAS % nota.porque + ("\n" + nota.detalle if nota.detalle else "")
+                claves.append(CLAVE_DEL_RECIBO)
             elif vencido:
                 motivo += "\n" + SIN_PLAZO_PARA_EL_RECIBO
-            return _preguntar(_con(motivo, secreto), comando)
+                claves.append(CLAVE_DEL_RECIBO_SIN_PLAZO)
+            return _anotada(_preguntar(_con(motivo, secreto), comando), claves + del_secreto, evento, raiz, host, crudo)
         if nota:
-            return _preguntar(_con(COMMIT_EN_EL_REPO % (nota.repo, nota.porque) + ("\n" + nota.detalle if nota.detalle else ""),
-                                   secreto), comando)
+            return _anotada(_preguntar(_con(COMMIT_EN_EL_REPO % (nota.repo, nota.porque) + ("\n" + nota.detalle if nota.detalle else ""),
+                                            secreto), comando), [CLAVE_DEL_RECIBO] + del_secreto, evento, raiz, host, crudo)
         pregunta = _sin_plazo_con_recibo(comando, raiz, crudo) if vencido else None
         if pregunta:
-            return pregunta
-        motivo = None
+            return _anotada(pregunta, (CLAVE_DEL_RECIBO_SIN_PLAZO,), evento, raiz, host, crudo)
+        motivo, clave = None, None
         if protegidos.activa and not evento.id_agente:
-            motivo = _gh_de_la_sesion_principal(comando, cwd, entorno, protegidos, evento.dialecto)
+            motivo, clave = _gh_de_la_sesion_principal(comando, cwd, entorno, protegidos, evento.dialecto), CLAVE_DEL_GH
         if motivo is None and _subagente_sin_writer(evento, raiz):
-            motivo = _red_de_un_subagente(evento, comando)
+            motivo, clave = _red_de_un_subagente(evento, comando), CLAVE_DE_RED
+        claves = ([clave] if motivo else []) + del_secreto
         motivo = _con(motivo, secreto)
-        return _preguntar(motivo, comando) if motivo else Permitir()
+        return _anotada(_preguntar(motivo, comando), claves, evento, raiz, host, crudo) if motivo else Permitir()
     except _SinTiempo:
         if protegidos is not None and protegidos.activa:
-            return _preguntar(_pregunta(protegidos, "(el análisis no terminó dentro del plazo)", "no se puede leer qué git corre",
-                                        ROTA if protegidos.rota is not None else None), comando)
-        return (_sin_plazo_con_recibo(comando, raiz, crudo)
-                or _sin_lectura_de_un_subagente(evento, comando, "el análisis no terminó dentro del plazo", raiz))
+            pregunta = _preguntar(_pregunta(protegidos, "(el análisis no terminó dentro del plazo)", "no se puede leer qué git corre",
+                                            ROTA if protegidos.rota is not None else None), comando)
+            return _anotada(pregunta, (CLAVE_DE_SOLO_LECTURA,), evento, raiz, host, crudo)
+        pregunta = _sin_plazo_con_recibo(comando, raiz, crudo)
+        if pregunta:
+            return _anotada(pregunta, (CLAVE_DEL_RECIBO_SIN_PLAZO,), evento, raiz, host, crudo)
+        return _anotada(_sin_lectura_de_un_subagente(evento, comando, "el análisis no terminó dentro del plazo", raiz), (CLAVE_DE_RED,),
+                        evento, raiz, host, crudo)
     except (Exception, SystemExit) as error:
         if protegidos is not None and protegidos.activa:
-            return _preguntar(_pregunta(protegidos, "(el guard falló al leerlo)", "error interno: %s" % error,
-                                        ROTA if protegidos.rota is not None else None), comando)
-        return _sin_lectura_de_un_subagente(evento, comando, "el guard falló al leerlo: %s" % error, raiz)
+            pregunta = _preguntar(_pregunta(protegidos, "(el guard falló al leerlo)", "error interno: %s" % error,
+                                            ROTA if protegidos.rota is not None else None), comando)
+            return _anotada(pregunta, (CLAVE_DE_SOLO_LECTURA,), evento, raiz, host, crudo)
+        return _anotada(_sin_lectura_de_un_subagente(evento, comando, "el guard falló al leerlo: %s" % error, raiz), (CLAVE_DE_RED,),
+                        evento, raiz, host, crudo)
     finally:
         _LIMITE = None
 

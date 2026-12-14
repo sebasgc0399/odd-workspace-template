@@ -1496,8 +1496,9 @@ def test_cada_bloqueo_queda_anotado_con_su_clave_estable_el_host_y_la_sesion_sin
         lineas = bloqueos_anotados(inst)
         assert [(linea["clave"], linea["host"]) for linea in lineas] == [(clave, host) for *_, host, clave in casos], lineas
         for linea, (comando, *_) in zip(lineas, casos):
-            assert set(linea) == {"momento", "clave", "host", "sesion"}, linea
+            assert set(linea) == {"momento", "clave", "host", "accion", "sesion"}, linea
             assert MOMENTO_DE_LA_MEDICION.fullmatch(linea["momento"]) and linea["sesion"] == "s1", linea
+            assert linea["accion"] == "bloqueo", linea
         assert token.encode("ascii") not in (medicion(inst) / "bloqueos.jsonl").read_bytes(), "el secreto no llega al disco"
         assert (medicion(inst) / ".gitignore").read_bytes() == b"*\n", "la medición queda fuera de git, como los disparos"
 
@@ -1587,16 +1588,120 @@ def test_cada_bloqueo_de_los_casos_del_origen_sale_con_la_clave_de_su_regla():
         clave for _, clave in G.CLAVES_DE_BLOQUEO}, set(claves.values())
 
 
-def test_lo_que_pasa_o_pregunta_no_anota_ningun_bloqueo():
+def test_lo_que_pasa_no_anota_nada_y_una_pregunta_queda_anotada_como_pregunta_sin_el_comando():
     with carpeta() as base:
         inst, app, db = instancia_con_todo(base)
         entorno = entorno_de(inst)
         for comando in ("git status", "rm -rf %s/tmp" % SCR, "git push origin main", "ls -la"):
             assert correr(evento(comando, cwd=str(inst), session_id="s1"), entorno=entorno) == (0, "", b""), comando
-        commit = "git -C %s commit -m x" % fw(db)
+        assert not medicion(inst).exists(), list(medicion(inst).iterdir())
+        commit = "git -C %s commit -m mensaje-secreto" % fw(db)
         razon = _razon(correr(evento(commit, cwd=str(inst), session_id="s1"), entorno=entorno))
         assert razon.startswith("guard-comandos pregunta antes de correr el comando: git commit en el repo «db»"), razon
-        assert not medicion(inst).exists(), list(medicion(inst).iterdir())
+        lineas = bloqueos_anotados(inst)
+        assert [(x["clave"], x["host"], x["accion"], x["sesion"]) for x in lineas] == [
+            ("repo-de-solo-lectura", "claude-code", "pregunta", "s1")], lineas
+        assert set(lineas[0]) == {"momento", "clave", "host", "accion", "sesion"} and MOMENTO_DE_LA_MEDICION.fullmatch(
+            lineas[0]["momento"]), lineas
+        crudo = (medicion(inst) / "bloqueos.jsonl").read_bytes()
+        assert b"mensaje-secreto" not in crudo and b"commit" not in crudo, crudo
+
+
+EN_LOS_TRES = (("claude-code", "pregunta"), ("codex", "bloqueo"), ("pi", "bloqueo"))
+
+
+def claves_anotadas(inst):
+    return [(x["clave"], x["host"], x["accion"]) for x in bloqueos_anotados(inst) or []]
+
+
+def por_el_despachador(payload, entorno, host, cwd):
+    proceso = {k: v for k, v in dict(os.environ, **entorno).items() if k != "PYTHONDONTWRITEBYTECODE"}
+    r = subprocess.run([sys.executable, str(AQUI / "despachar.py"), "--plazo", str(PLAZO_HOLGADO), "writer_guard", "guard_comandos",
+                        "--host", host], input=json.dumps(payload).encode("utf-8"), capture_output=True, env=proceso, cwd=str(cwd),
+                       timeout=ESPERA_DEL_PROCESO)
+    return r.returncode, r.stdout.decode("utf-8"), r.stderr
+
+
+def test_cada_pregunta_anota_lo_que_hizo_el_host_por_el_despachador_de_los_tres_hosts():
+    with carpeta() as base:
+        inst, _, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        comando = "git -C %s commit -m mensaje-secreto" % fw(db)
+        con_pantalla = evento_pi(comando, inst)
+        con_pantalla["ctx"]["hasUI"] = True
+        casos = (("claude-code", evento(comando, cwd=str(inst), session_id="s1"), "pregunta"),
+                 ("codex", evento(comando, cwd=str(inst), session_id="s1"), "bloqueo"),
+                 ("pi", evento_pi(comando, inst), "bloqueo"),
+                 ("pi", con_pantalla, "pregunta"))
+        claude, codex, pi_sin_pantalla, pi_con_pantalla = [por_el_despachador(e, entorno, host, base) for host, e, _ in casos]
+        motivo = _pregunta(claude)
+        assert motivo and motivo.startswith("guard-comandos pregunta antes de correr el comando: git commit en el repo «db»"), claude
+        assert negado_en_codex(codex) == motivo + NOTA_CODEX, codex
+        assert (pi_sin_pantalla[0], pi_sin_pantalla[2]) == (0, b"") and json.loads(pi_sin_pantalla[1]) == {
+            "accion": "bloquear", "texto": motivo + NOTA_PI}, pi_sin_pantalla
+        assert (pi_con_pantalla[0], pi_con_pantalla[2]) == (0, b"") and json.loads(pi_con_pantalla[1]) == {
+            "accion": "preguntar", "texto": motivo}, pi_con_pantalla
+        lineas = bloqueos_anotados(inst)
+        assert [(x["clave"], x["host"], x["accion"], x["sesion"]) for x in lineas] == [
+            ("repo-de-solo-lectura", host, accion, "s1") for host, _, accion in casos], lineas
+        assert b"mensaje-secreto" not in (medicion(inst) / "bloqueos.jsonl").read_bytes()
+
+
+def test_cada_camino_que_pregunta_anota_su_clave_estable_en_los_tres_hosts():
+    with carpeta() as base:
+        inst, _, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        assert gh_pregunta("gh pr create --fill", db, entorno)
+        assert _pregunta(correr(revisor("curl -s https://example.invalid/x", inst), entorno=entorno))
+        assert sorted(claves_anotadas(inst)) == sorted(
+            [("gh-en-repo-de-solo-lectura", h, a) for h, a in EN_LOS_TRES] + [("red-de-un-subagente", "claude-code", "pregunta")]), (
+            claves_anotadas(inst))
+    with unidad() as u:
+        u.escribir({"c.txt": "tocado\n"})
+        u.git("add", "a.sql", "nuevo.sql", "c.txt")
+        assert u.pregunta("git commit -m x")
+        assert u.pregunta("git commit -m x", plazo=-1)
+        guards_propios(u, {"id": "DOC-01", "nombre": "(^|/)google-services\\.json$", "mensaje": SERVICIOS})
+        u.escribir({".env": "TOKEN=abc\n", "google-services.json": "{}\n"})
+        assert u.pregunta("git add -A")
+        assert claves_anotadas(u.inst) == ([("commit-fuera-del-recibo", h, a) for h, a in EN_LOS_TRES]
+                                           + [("recibo-sin-comprobar", h, a) for h, a in EN_LOS_TRES]
+                                           + [(c, h, a) for h, a in EN_LOS_TRES for c in ("secreto-en-el-repo", "guard-DOC-01")]), (
+            claves_anotadas(u.inst))
+        crudo = (u.inst / ".claude" / "medicion" / "bloqueos.jsonl").read_bytes()
+        for parte in (b"google-services", SERVICIOS.encode("utf-8"), b".env", b"TOKEN"):
+            assert parte not in crudo, (parte, crudo)
+    with unidad(con_recibo=False) as u:
+        guards_propios(u, crudo="{no es json")
+        u.escribir({"b.sql": "x\n"})
+        assert u.pregunta("git add -A")
+        assert claves_anotadas(u.inst) == [("guards-rotos", h, a) for h, a in EN_LOS_TRES], claves_anotadas(u.inst)
+
+
+def test_con_el_plazo_vencido_o_una_falla_interna_la_pregunta_tambien_queda_anotada():
+    def revienta(*_a, **_k):
+        raise RuntimeError("falla sembrada")
+
+    original = G._escritura_de_capa
+    with mundo() as m:
+        assert _razon(correr(evento("git status", cwd=str(m.base)), entorno=entorno_de(m.inst), plazo=-1))
+        G._escritura_de_capa = revienta
+        try:
+            assert _razon(correr(evento("ls", cwd=str(m.base)), entorno=entorno_de(m.inst)))
+        finally:
+            G._escritura_de_capa = original
+        assert claves_anotadas(m.inst) == [("repo-de-solo-lectura", "claude-code", "pregunta")] * 2, claves_anotadas(m.inst)
+    with carpeta() as base:
+        inst = instancia(base)
+        comando = "curl -s https://example.invalid/x"
+        assert _pregunta(correr(revisor(comando, inst), entorno=entorno_de(inst), plazo=-1))
+        G._escritura_de_capa = revienta
+        try:
+            assert negado_en_codex(correr(revisor(comando, inst), entorno=entorno_de(inst), host="codex"))
+        finally:
+            G._escritura_de_capa = original
+        assert claves_anotadas(inst) == [("red-de-un-subagente", "claude-code", "pregunta"), ("red-de-un-subagente", "codex", "bloqueo")], (
+            claves_anotadas(inst))
 
 
 def test_sin_poder_escribir_la_medicion_el_bloqueo_sale_igual_y_la_falla_queda_anotada_sin_el_comando():
@@ -1608,16 +1713,20 @@ def test_sin_poder_escribir_la_medicion_el_bloqueo_sale_igual_y_la_falla_queda_a
             if nombre == "rota":
                 (inst / ".claude").mkdir()
                 (inst / ".claude" / "medicion").write_bytes(b"no es una carpeta")
-            salidas[nombre] = [correr(evento(comando, session_id="s1"), entorno=entorno_de(inst))
-                               for comando in ("git push --force origin rama-secreta", "git status")]
+            eventos = [evento(comando, session_id="s1") for comando in ("git push --force origin rama-secreta", "git status")]
+            eventos.append(dict(revisor("curl -s https://example.invalid/ruta-secreta", inst), session_id="s1"))
+            salidas[nombre] = [correr(e, entorno=entorno_de(inst), host=host) for e in eventos for host in ("claude-code", "codex")]
         assert salidas["rota"] == salidas["sana"], salidas
-        assert [salida[0] for salida in salidas["rota"]] == [2, 0], salidas["rota"]
+        assert [salida[0] for salida in salidas["rota"]] == [2, 0, 0, 0, 0, 0], salidas["rota"]
+        assert _pregunta(salidas["rota"][4]) and negado_en_codex(salidas["rota"][5]), "control: el subagente pregunta"
         rota = base / "rota" / "inst"
         assert (medicion(rota)).read_bytes() == b"no es una carpeta"
         crudo = (rota / ".claude" / "estado" / "fallas-de-hooks.jsonl").read_bytes()
-        assert b"rama-secreta" not in crudo and b"push" not in crudo, crudo
+        for parte in (b"rama-secreta", b"push", b"ruta-secreta", b"curl"):
+            assert parte not in crudo, (parte, crudo)
         anotadas = [(a["hook"], a["evento"], a["sesion"]) for a in map(json.loads, crudo.splitlines())]
-        assert anotadas == [("guard_comandos", "PreToolUse", "s1")], anotadas
+        assert anotadas == [("guard_comandos", "PreToolUse", "s1")] * 4, anotadas
+        assert [x["accion"] for x in bloqueos_anotados(base / "sana" / "inst")] == ["bloqueo", "bloqueo", "pregunta", "bloqueo"]
         assert not (base / "sana" / "inst" / ".claude" / "estado").exists(), "con la medición sana no anota ninguna falla"
 
 
@@ -4703,6 +4812,8 @@ def test_secretos_si_el_plazo_no_alcanza_para_leer_todo_pregunta_y_dice_cuantos_
         assert motivo == secreto_esperado(comando, "app", CON_CLAVE % "zzz/admin.json").replace(
             cita(comando), "\n" + SIN_REVISAR % ("7 archivos que entran", "app") + cita(comando)), motivo
         assert fallas_del_guard(u) == [(e, SIN_REVISAR_ANOTADO % ("7 archivos", "app")) for e in ("PreToolUse", "PreToolUse", "tool_call")]
+        assert claves_anotadas(u.inst) == [(c, h, a) for h, a in EN_LOS_TRES for c in ("secreto-en-el-repo", "secretos-sin-revisar")], (
+            claves_anotadas(u.inst))
 
 
 def test_secretos_tienen_a_lo_sumo_la_mitad_del_plazo_que_queda():
@@ -4838,7 +4949,7 @@ def pregunta_de(comando, *lineas):
     return "guard-comandos pregunta antes de correr el comando: " + "\n".join(lineas) + cita(comando)
 
 
-def test_guards_propios_uno_por_nombre_pregunta_en_los_tres_hosts_por_lo_que_entra_a_un_repo_de_codigo_y_no_anota_un_bloqueo():
+def test_guards_propios_uno_por_nombre_pregunta_en_los_tres_hosts_por_lo_que_entra_a_un_repo_de_codigo_y_se_anota_con_su_id():
     with unidad(con_recibo=False) as u:
         u.escribir({"google-services.json": "{}\n", "android/google-services.json": "{}\n", "b.sql": "x\n"})
         u.calla("git add -A")
@@ -4853,7 +4964,9 @@ def test_guards_propios_uno_por_nombre_pregunta_en_los_tres_hosts_por_lo_que_ent
         u.calla("git add -A", cwd=u.inst)
         u.git("add", "google-services.json")
         assert u.pregunta("git commit -m x") == pregunta_de("git commit -m x", linea_de_guard("app", "DOC-01", SERVICIOS, todos[1]))
-        assert not (u.inst / ".claude" / "medicion" / "bloqueos.jsonl").exists(), "un guard propio pregunta: no es un bloqueo"
+        assert claves_anotadas(u.inst) == [("guard-DOC-01", h, a) for h, a in EN_LOS_TRES] * 6, claves_anotadas(u.inst)
+        crudo = (u.inst / ".claude" / "medicion" / "bloqueos.jsonl").read_bytes()
+        assert b"google-services" not in crudo and SERVICIOS.encode("utf-8") not in crudo, "la clave nombra el guard, sin su patrón"
         assert fallas_del_guard(u) == []
 
 

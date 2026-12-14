@@ -1513,6 +1513,41 @@ def test_en_controles_el_mismo_bloqueo_repetido_en_el_turno_propone_cerrar_memor
         assert continuacion == SILENCIO
 
 
+def anotar_a_mano(inst, *lineas):
+    ruta = Path(inst) / ".claude" / "medicion" / "bloqueos.jsonl"
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    with open(ruta, "ab") as archivo:
+        archivo.write(b"".join(json.dumps(linea).encode("ascii") + b"\n" for linea in lineas))
+
+
+def del_guard(clave, host, accion=None):
+    linea = {"momento": "2026-12-14T10:00:00", "clave": clave, "host": host, "sesion": "s1"}
+    if accion is not None:
+        linea["accion"] = accion
+    return linea
+
+
+def test_en_controles_la_propuesta_cuenta_solo_los_bloqueos_y_una_linea_sin_accion_es_un_bloqueo():
+    with temporal() as base:
+        _app, _web, inst = escenario_controles(base)
+
+        def preguntas():
+            anotar_a_mano(inst, *[del_guard("repo-de-solo-lectura", "claude-code", "pregunta")] * 3)
+
+        assert turno("claude-code", inst, preguntas) == (SILENCIO, SILENCIO), "una pregunta del guard no es un bloqueo"
+
+        def mezcla():
+            anotar_a_mano(inst, del_guard("guard-DOC-01", "codex", "bloqueo"), del_guard("guard-DOC-01", "claude-code", "pregunta"),
+                          del_guard("reset-hard", "claude-code"), del_guard("guard-DOC-01", "pi", "bloqueo"),
+                          del_guard("reset-hard", "claude-code"), del_guard("clean-f", "claude-code", "pregunta"),
+                          del_guard("clean-f", "claude-code", "bloqueo"))
+
+        salida, continuacion = turno("claude-code", inst, mezcla)
+        texto = _motivo_de_la_salida("claude-code", salida)
+        assert texto == propuesta(repetidos=[("guard-DOC-01", 2), ("reset-hard", 2)]), texto
+        assert continuacion == SILENCIO
+
+
 def test_en_controles_con_las_dos_senales_sale_un_solo_seguir():
     with temporal() as base:
         app, _web, inst = escenario_controles(base)
