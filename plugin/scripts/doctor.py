@@ -34,7 +34,9 @@ URL_MARKETPLACE = "https://github.com/sebasgc0399/odd-workspace-template.git"
 UMBRAL_MS = 100
 OK, FALTA, AVISO, NO_APLICA = "OK", "FALTA", "AVISO", "NO APLICA"
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
-USO = "uso: doctor.py [--arreglar <id>]"
+ID_EOL = "instancia-eol"
+RENORMALIZAR = "--renormalizar"
+USO = f"uso: doctor.py [--arreglar <id> | --arreglar {ID_EOL} {RENORMALIZAR}]"
 APAGAR_RDD = ["gentle-ai", "review", "mode", "disable"]
 VERSION_DE_GENTLE = ("gentle-ai", "version")
 OPCIONAL = "opcional: ningún script del plugin lo invoca"
@@ -160,8 +162,13 @@ LINEA_EOL = f"{HOOKS_PATH}/* text eol=lf"
 SONDA_LF = "odd-ws-sonda-lf"
 BOM = plantillas_instancia.BOM
 CARPETA_ATL = convencion.CARPETA_ATL
-RENORMALIZAR = ("Si git status muestra como modificados archivos que no tocaste, corre git add --renormalize . y commitea: así queda "
-                "en LF lo que ya estaba versionado.")
+PEDIR_RENORMALIZAR = ("Lo que ya estaba versionado sigue en el índice con sus saltos de línea: para dejarlo en LF, pide aparte "
+                      f"doctor.py --arreglar {ID_EOL} {RENORMALIZAR}, que reescribe con LF solo los saltos de línea de lo que ya está en el "
+                      "índice, sin tocar el directorio de trabajo ni commitear.")
+RENORMALIZADO = ("No se commiteó nada y el directorio de trabajo no se tocó: en el índice cambiaron solo los saltos de línea de esos archivos. "
+                 f"Revisa git diff --cached y commitéalos junto con {GITATTRIBUTES}.")
+SIN_RENORMALIZAR = "el índice no cambió: ningún archivo de texto del índice tiene CRLF"
+EOL_A_RENORMALIZAR = (b"i/crlf", b"i/mixed")
 AYUDA_REMOTO = ("Súbela a un remoto privado que tu organización permita para este contenido (git remote add origin <url> y git push -u "
                 "origin <rama>), o guarda una copia con git bundle create instancia.bundle --all. Los dos caminos están en "
                 "Doc/mudanza.md, en el repo del plugin.")
@@ -256,6 +263,15 @@ class Contexto:
         except OSError:
             return None, ""
         return completado.returncode, completado.stdout.decode("utf-8", "replace") + completado.stderr.decode("utf-8", "replace")
+
+    def ejecutar_en_bytes(self, args, entrada=b""):
+        try:
+            completado = subprocess.run(args, cwd=self.cwd, input=entrada, capture_output=True, timeout=120, env=entorno_de_subprocesos())
+        except subprocess.TimeoutExpired:
+            return 124, b"", "se pasó del tiempo"
+        except OSError:
+            return None, b"", ""
+        return completado.returncode, completado.stdout, completado.stderr.decode("utf-8", "replace")
 
     def which(self, nombre):
         return shutil.which(nombre)
@@ -728,7 +744,7 @@ def chequear_hooks_de_instancia(ctx, raiz):
 
 
 def chequear_eol(ctx, raiz, hay_gentle=False):
-    id = "instancia-eol"
+    id = ID_EOL
     repo = raiz_del_repo_de(ctx, raiz)
     if repo is None:
         return resultado(id, NO_APLICA, "la raíz de la instancia no está en un repo git")
@@ -736,10 +752,9 @@ def chequear_eol(ctx, raiz, hay_gentle=False):
         return resultado(id, NO_APLICA, f"la instancia está dentro del repo {repo} y no es la raíz de uno: el doctor no toca su {GITATTRIBUTES}")
     if not (raiz / PRE_COMMIT).is_file():
         return resultado(id, NO_APLICA, f"no hay {PRE_COMMIT}")
-    codigo, salida = ctx.ejecutar(["git", "-C", str(raiz), "check-attr", "eol", "--", PRE_COMMIT, SONDA_LF])
-    en_lf = {linea.strip() for linea in salida.splitlines()} if codigo == 0 else set()
-    al_principio = [] if f"{SONDA_LF}: eol: lf" in en_lf else [LINEA_LF]
-    al_final = [] if f"{PRE_COMMIT}: eol: lf" in en_lf else [LINEA_EOL]
+    instancia, decide_el_usuario, hook = saltos_de_linea(ctx, raiz)
+    al_principio = [] if instancia else [LINEA_LF]
+    al_final = [] if hook else [LINEA_EOL]
     ignora_atl = not hay_gentle or ctx.ejecutar(["git", "-C", str(raiz), "check-ignore", "-q", CARPETA_ATL])[0] == 0
     problemas = []
     if al_principio:
@@ -753,6 +768,9 @@ def chequear_eol(ctx, raiz, hay_gentle=False):
                          "versionar en cada sesión")
     if not problemas:
         atl = f", y {convencion.GITIGNORE} ignora {CARPETA_ATL}, el registro de skills de gentle-ai" if hay_gentle else ""
+        if decide_el_usuario:
+            return resultado(id, OK, f"una regla tuya pisa {LINEA_LF} de {GITATTRIBUTES} y decide los saltos de línea de la instancia; "
+                                     f"{PRE_COMMIT} queda en LF aunque Git convierta los saltos de línea{atl}")
         return resultado(id, OK, f"la instancia y {PRE_COMMIT} quedan en LF aunque Git convierta los saltos de línea{atl}")
 
     def arreglo():
@@ -763,9 +781,26 @@ def chequear_eol(ctx, raiz, hay_gentle=False):
         if not ignora_atl:
             sumar_lineas(raiz / convencion.GITIGNORE, [], [CARPETA_ATL])
             escritos.append(f"{convencion.GITIGNORE} (+ {CARPETA_ATL})")
-        return ", ".join(escritos) + (f"\n{RENORMALIZAR}" if al_principio else "")
+        return ", ".join(escritos) + (f"\n{PEDIR_RENORMALIZAR}" if al_principio else "")
 
     return resultado(id, AVISO, "; ".join(problemas), arreglo=arreglo)
+
+
+def saltos_de_linea(ctx, raiz):
+    codigo, salida = ctx.ejecutar(["git", "-C", str(raiz), "check-attr", "eol", "--", PRE_COMMIT, SONDA_LF])
+    en_lf = {linea.strip() for linea in salida.splitlines()} if codigo == 0 else set()
+    sonda = f"{SONDA_LF}: eol: lf" in en_lf
+    decide_el_usuario = not sonda and tiene_linea(raiz / GITATTRIBUTES, LINEA_LF)
+    return sonda or decide_el_usuario, decide_el_usuario, f"{PRE_COMMIT}: eol: lf" in en_lf
+
+
+def tiene_linea(ruta, linea):
+    try:
+        previo = ruta.read_bytes() if ruta.is_file() else b""
+    except OSError:
+        return False
+    cuerpo = previo[len(BOM):] if previo.startswith(BOM) else previo
+    return linea in (renglon.strip() for renglon in cuerpo.decode("utf-8", "replace").splitlines())
 
 
 def sumar_lineas(ruta, al_principio, al_final):
@@ -1594,15 +1629,88 @@ def arreglar(ctx, resultados, objetivo):
     return 1 if nuevo.estado == FALTA else 0
 
 
+def renormalizar(ctx, resultados):
+    eol = next((r for r in resultados if r.id == ID_EOL), None)
+    if eol is None:
+        print(f"no existe el ítem «{ID_EOL}». Ítems: {', '.join(r.id for r in resultados)}")
+        return 2
+    if eol.estado == NO_APLICA:
+        print(f"{ID_EOL}: {NO_APLICA}; no hay nada que renormalizar")
+        return 0
+    raiz = raiz_de_instancia(ctx)
+    if not saltos_de_linea(ctx, raiz)[0]:
+        print(f"{ID_EOL}: falta {LINEA_LF} en {GITATTRIBUTES}; primero --arreglar {ID_EOL} y después {RENORMALIZAR}")
+        return 2
+    git = ["git", "-C", str(raiz)]
+    codigo, indice, error = ctx.ejecutar_en_bytes([*git, "ls-files", "-s", "-v", "--eol", "-z"])
+    if codigo != 0:
+        print(f"no se pudo leer el índice: {primera_linea(error)[:200] or '(sin salida)'}")
+        return 1
+    candidatas, sin_tocar = entradas_con_crlf(indice)
+    convertidos, nuevas = {}, []
+    for modo, sha, ruta in candidatas:
+        if sha not in convertidos:
+            codigo, contenido, error = ctx.ejecutar_en_bytes([*git, "cat-file", "blob", sha.decode("ascii")])
+            if codigo == 0:
+                codigo, convertido, error = ctx.ejecutar_en_bytes([*git, "hash-object", "-w", "--no-filters", "--stdin"],
+                                                                   contenido.replace(b"\r\n", b"\n"))
+            if codigo != 0:
+                print(f"no se pudo renormalizar {legible(ruta)}: {primera_linea(error)[:200] or '(sin salida)'}")
+                return 1
+            convertidos[sha] = convertido.strip()
+        nuevas.append(b"%s %s\t%s\0" % (modo, convertidos[sha], ruta))
+    if nuevas:
+        codigo, _, error = ctx.ejecutar_en_bytes([*git, "update-index", "-z", "--index-info"], b"".join(nuevas))
+        if codigo != 0:
+            print(f"no se pudo actualizar el índice: {primera_linea(error)[:200] or '(sin salida)'}")
+            return 1
+        print(f"stageados ({len(candidatas)}): {', '.join(legible(ruta) for _, _, ruta in candidatas)}")
+    else:
+        print(SIN_RENORMALIZAR)
+    if sin_tocar:
+        print(f"sin tocar ({len(sin_tocar)}), en conflicto o con skip-worktree o assume-unchanged: {', '.join(map(legible, sin_tocar))}")
+    if nuevas:
+        print(RENORMALIZADO)
+    return 0
+
+
+def entradas_con_crlf(indice):
+    candidatas, sin_tocar = [], []
+    for registro in indice.split(b"\0"):
+        partes = registro.split(b"\t", 2)
+        if len(partes) != 3:
+            continue
+        (marca, modo, sha, etapa), eol, ruta = partes[0].split(), partes[1].split(), partes[2]
+        atributos = next(([eol[n][len(b"attr/"):], *eol[n + 1:]] for n in range(len(eol)) if eol[n].startswith(b"attr/")), [])
+        if eol[0] not in EOL_A_RENORMALIZAR or not es_texto(atributos):
+            continue
+        if marca == b"H" and etapa == b"0":
+            candidatas.append((modo, sha, ruta))
+        elif ruta not in sin_tocar:
+            sin_tocar.append(ruta)
+    return candidatas, sorted(sin_tocar)
+
+
+def es_texto(atributos):
+    return b"-text" not in atributos and any(a == b"text" or a.startswith((b"text=", b"eol=")) for a in atributos)
+
+
+def legible(ruta):
+    return ruta.decode("utf-8", "replace")
+
+
 def principal(argv, ctx=None):
     for flujo in (sys.stdout, sys.stderr):
         if hasattr(flujo, "reconfigure"):
             flujo.reconfigure(encoding="utf-8", errors="replace")
-    if argv and (argv[0] != "--arreglar" or len(argv) != 2):
+    renormaliza = argv in (["--arreglar", ID_EOL, RENORMALIZAR], [RENORMALIZAR, "--arreglar", ID_EOL])
+    if argv and not renormaliza and (argv[0] != "--arreglar" or len(argv) != 2 or RENORMALIZAR in argv):
         print(USO)
         return 2
     ctx = ctx or Contexto()
     resultados = diagnosticar(ctx)
+    if renormaliza:
+        return renormalizar(ctx, resultados)
     if argv:
         return arreglar(ctx, resultados, argv[1])
     imprimir(resultados)

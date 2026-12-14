@@ -1,0 +1,47 @@
+# Los ítems del doctor
+
+Detalle del `SKILL.md` de `/odd-ws:doctor`: qué revisa cada ítem. Se lee cuando hay que explicar un ítem de la salida; qué hacer con cada uno lo dice «Reglas» del `SKILL.md`.
+
+## En un clon de `odd-workspace-template`
+
+También revisa sus hooks y la lista negra.
+
+## En una instancia
+
+- `plugin-root`: la ruta del plugin que usa su pre-commit, anotada en `workspace.local.json`.
+- `plugin-prueba`: solo si el doctor corre desde una copia de prueba y la instalada está habilitada.
+- `config`: que la config carga entera, rutas locales incluidas.
+- `instancia-hooks`: que su `core.hooksPath` apunte a `.githooks`.
+- `instancia-eol`: que su `.gitattributes` deje en LF toda la instancia y el hook (con gentle-ai instalado, también que su `.gitignore` ignore `.atl/`). Si una regla del usuario pisa `* text=auto eol=lf`, los saltos de línea de la instancia los decide esa regla; el hook tiene que quedar en LF igual.
+- `instancia-remoto`: que la instancia tenga remoto cuando ya tiene tickets.
+- `capas-cobertura`: las extensiones versionadas de sus repos que ninguna capa cubre.
+- `hooks-apagados`: los hooks que apaga `disabled_hooks` en `workspace.config.json`.
+- `perfil`: solo si el `CLAUDE.md` raíz es el reducido del perfil `controles` y la config no lo declara.
+- `hooks-de-repos`: los repos de la config que traen hooks propios de un CLI declarado (como su `.claude/settings.json`).
+- `registro-repos`: que cada repo de git de la config que no está dentro de la instancia tenga su entrada en `~/.odd-ws/instancias.json`, y las entradas inválidas o el registro ilegible.
+- `hooks-fallas`: las fallas de los hooks anotadas en `.claude/estado/fallas-de-hooks.jsonl`.
+- `plantillas`: las copias de las plantillas del plugin (`CLAUDE.md` raíz, `tickets/_plantilla/CLAUDE.md`, `.githooks/pre-commit` y la prueba de las reglas de cada capa) que cambiaron desde la versión anotada en `"plantillas"` de `workspace.config.json`.
+- `desviaciones`: que cada fila de `.claude/reglas/desviaciones.csv`, las desviaciones conocidas de la instancia, esté bien formada (sin el archivo es OK).
+- `carga-entera`: que lo que se carga entero no pase de su tope en bytes (16 KiB el `CLAUDE.md` raíz, 32 KiB el de cada ticket activo y 17 KiB cada `SKILL.md` de `.claude/skills`).
+- `instancia-plugin`: que su `.claude/settings.json` habilite el plugin.
+- Un ítem `writer-<capa>` por cada capa declarada, que revisa `.claude/agents/writer-<capa>.md` contra la plantilla del plugin, y en el perfil completo el ítem `writer-sin-capa`, con su propia plantilla (con `"profile": "controles"`, un solo `writers` en NO APLICA).
+- Dos ítems de sus agentes: `agentes-skills`, que las skills de `skills:` existan y se precarguen de verdad (en Codex y Pi, en la instancia, que es de donde las leen), y `agentes-hooks`, que ningún agente declare `hooks:` en el frontmatter.
+- `scriptdom`: que el análisis de ScriptDom corra si una regla calibrada lo pide con `requiere=("scriptdom",)`.
+- `linea-base`: la deuda por regla: cuántos aciertos confirmados como legado guarda `.claude/registro/linea-base.json` y en cuántos archivos (sin el archivo es NO APLICA).
+- Con gentle-ai instalado, un ítem `rdd-<repo>` por cada repo de la config, con el estado del RDD en ese repo.
+
+## Los ítems de cada CLI
+
+Salen solo para los que declara la instancia en `hosts`. Sin la clave, Claude Code: `claude`, `marketplace` y `hooks-usuario`, los hooks de tu `settings.json` de usuario que también corren aquí, además de `instancia-plugin`.
+
+Con `codex` declarado, suma:
+
+- `codex`: versión ≥ 0.144.
+- `codex-plugin`: instalado en el caché de Codex y habilitado en `[plugins]`.
+- `codex-hooks`: cada hook con su confianza en `[hooks.state]`.
+- `codex-proyecto`: la raíz o su repo con confianza en `[projects]`.
+- `codex-config`: `.codex/config.toml` con el fallback a `CLAUDE.md`.
+- `codex-agentes`: cada `.codex/agents/<agente>.toml` igual al que sale de su `.md`.
+- `hooks-host`: ningún hook con un `--host` desconocido, vacío o de otro host.
+
+Con `hosts` inválido sale un solo ítem `hosts` en FALTA.
