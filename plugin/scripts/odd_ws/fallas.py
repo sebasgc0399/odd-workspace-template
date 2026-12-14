@@ -108,11 +108,15 @@ def _hora(segundos=None):
     return time.strftime(HORA, time.gmtime(segundos))
 
 
-@contextlib.contextmanager
 def _candado(raiz):
+    return candado(_ruta(raiz, CANDADO))
+
+
+@contextlib.contextmanager
+def candado(ruta):
     archivo = None
     try:
-        archivo = open(_ruta(raiz, CANDADO), "a+b")
+        archivo = open(ruta, "a+b")
         limite = time.monotonic() + ESPERA_DEL_CANDADO
         while True:
             try:

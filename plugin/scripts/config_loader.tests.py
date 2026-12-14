@@ -1795,7 +1795,30 @@ def test_registrar_escribe_la_raiz_principal_del_repo_y_conserva_las_demas_entra
         assert m().registrar_instancia(entorno, i.repo / ".", otra) == clave
         datos = json.loads(registro_de(entorno).read_text(encoding="utf-8"))
         assert datos == {"version": 1, "repos": {**ajena, clave: str(otra)}}, "la misma raíz principal se reescribe, no se duplica"
-        assert [p.name for p in registro_de(entorno).parent.iterdir()] == ["instancias.json"], "sin temporales"
+        assert sorted(p.name for p in registro_de(entorno).parent.iterdir()) == ["instancias.json", "instancias.json.candado"], "sin temporales"
+
+
+def test_registrar_espera_el_candado_del_registro_y_si_no_lo_toma_falla_sin_escribir():
+    fallas = importlib.import_module("odd_ws.fallas")
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        ajena = {str(i.base / "ajeno"): str(i.base / "inst-ajena")}
+        entorno = home_con_registro(i.base, ajena)
+        antes = registro_de(entorno).read_bytes()
+        with open(registro_de(entorno).with_name("instancias.json.candado"), "a+b") as candado:
+            fallas._bloquear(candado)
+            try:
+                try:
+                    m().registrar_instancia(entorno, i.repo, i.raiz)
+                    raise AssertionError("con el candado tomado por otro proceso no se registra")
+                except m().RegistroRoto as error:
+                    assert "otro proceso" in str(error) and str(registro_de(entorno)) in str(error), error
+            finally:
+                fallas._desbloquear(candado)
+        assert registro_de(entorno).read_bytes() == antes
+        clave = m().registrar_instancia(entorno, i.repo, i.raiz)
+        datos = json.loads(registro_de(entorno).read_text(encoding="utf-8"))
+        assert datos == {"version": 1, "repos": {**ajena, clave: str(i.raiz)}}, datos
 
 
 def test_registrar_crea_la_carpeta_conserva_las_entradas_invalidas_y_rechaza_un_registro_roto_o_una_ruta_sin_git():

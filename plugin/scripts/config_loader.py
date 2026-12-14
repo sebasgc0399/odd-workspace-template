@@ -250,16 +250,25 @@ def _escribir_registro(ruta, repos):
 
 
 def registrar_instancia(entorno, repo, instancia):
+    from odd_ws import fallas
+
     principal = raiz_principal(repo)
     if principal is None:
         raise RegistroRoto(f"{repo} no está en un repo de git, así que no se puede registrar su instancia")
     ruta = ruta_del_registro(entorno)
-    repos = _leer_registro(ruta)
-    clave = os.path.realpath(principal)
-    propias = {_plegada(principal), _plegada(clave)}
-    repos = {otra: valor for otra, valor in repos.items() if not os.path.isabs(otra) or _plegada(otra) not in propias}
-    repos[clave] = os.path.abspath(instancia)
-    _escribir_registro(ruta, repos)
+    try:
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise RegistroRoto(f"no se puede escribir el registro {ruta} ({error.strerror or error})")
+    with fallas.candado(ruta.with_name(ruta.name + ".candado")) as tomado:
+        if not tomado:
+            raise RegistroRoto(f"no se tomó el candado del registro {ruta}: otro proceso lo está escribiendo, o no se puede escribir ahí")
+        repos = _leer_registro(ruta)
+        clave = os.path.realpath(principal)
+        propias = {_plegada(principal), _plegada(clave)}
+        repos = {otra: valor for otra, valor in repos.items() if not os.path.isabs(otra) or _plegada(otra) not in propias}
+        repos[clave] = os.path.abspath(instancia)
+        _escribir_registro(ruta, repos)
     return clave
 
 

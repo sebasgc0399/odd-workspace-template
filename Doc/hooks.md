@@ -316,7 +316,7 @@ Los hooks buscan la instancia subiendo desde la carpeta de la sesión. Si no la 
 
 Lo que pide cada CLI para que sus hooks corran en una sesión abierta en el repo:
 
-- **Claude Code:** el plugin instalado en el repo con `claude plugin install odd-ws@odd-workspace-template --scope local`, que escribe su `.claude/settings.local.json`, fuera de git, y después `/reload-plugins` en la sesión que ya esté abierta ahí. El bootstrap te da ese paso, y el agente lo corre solo con tu sí; `/reload-plugins` lo corres tú.
+- **Claude Code:** el plugin instalado en el repo con `claude plugin install odd-ws@odd-workspace-template --scope local`, que escribe su `.claude/settings.local.json`, fuera de git, y después `/reload-plugins` en la sesión que ya esté abierta ahí. Vale para esa carpeta: un worktree enlazado del repo necesita su propia instalación. El bootstrap te da ese paso, y el agente lo corre solo con tu sí; `/reload-plugins` lo corres tú.
 - **Codex:** nada más. El plugin es de usuario, y la confianza de sus hooks en `/hooks` es por handler, no por proyecto.
 - **Pi:** nada más. El paquete es global, y su shim pasa a los hooks la carpeta de la sesión.
 
