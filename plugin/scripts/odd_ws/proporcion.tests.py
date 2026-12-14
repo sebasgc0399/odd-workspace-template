@@ -85,10 +85,10 @@ def test_una_fila_viva_es_sembrada_solo_si_evidencia_tiene_su_linea_sembrada_de(
                  "SQL-99: sembrada de `db:src/c.sql@abc1234:2-2`\n")
     with temporal() as raiz:
         escribir(raiz, {MATRIZ: matriz(*filas)})
-        assert m().resumen(raiz, CAPAS, {})[0][2] == "sembradas=0 y de una corrección=6", "sin evidencia.md, ninguna es sembrada"
+        assert m().resumen(raiz, CAPAS, {})[0][2] == "sembradas=0 y sin la marca de sembrada=6", "sin evidencia.md, ninguna es sembrada"
         escribir(raiz, {EVIDENCIA: evidencia})
         assert m().resumen(raiz, CAPAS, {}) == (["filas vivas=6: pasiva=6", "chequeo: 0 de 6 filas vivas (0 %), 0 pueden bloquear y 0 solo avisan",
-                                                 "sembradas=3 y de una corrección=3"], []), m().resumen(raiz, CAPAS, {})
+                                                 "sembradas=3 y sin la marca de sembrada=3"], []), m().resumen(raiz, CAPAS, {})
 
 
 def test_sin_matriz_o_sin_filas_vivas_da_una_sola_linea_y_no_lee_la_evidencia():

@@ -1057,7 +1057,7 @@ def construir_parser():
                       "%s, sumados desde la primera fecha; y == la matriz, las filas vivas de %s (las que no estan en descarte) "
                       "por destino, cuantas son de chequeo y en que proporcion, cuantas de ellas pueden bloquear y cuantas solo "
                       "avisan, como lo decidiria el hook con su calibracion, y cuantas son sembradas (con una linea <ID>: "
-                      "sembrada de ... en %s) y cuantas de una correccion. Las matrices de los paquetes no cuentan. Una capa con "
+                      "sembrada de ... en %s, la marca que cerrar anota desde la 0.40.0) y cuantas no tienen esa marca: las de una correccion, y las sembradas antes de la 0.40.0. Las matrices de los paquetes no cuentan. Una capa con "
                       "filas de chequeo y sin modulo, o con un modulo que no carga, lo avisa por stderr y sus filas solo avisan. "
                       "Sale con 0, y con 2 por un error de uso o de entorno, como una matriz ilegible"
                       % (convencion.BLOQUEOS, escapes.RUTA, convencion.MATRIZ, convencion.EVIDENCIA))

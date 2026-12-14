@@ -81,4 +81,4 @@ def resumen(raiz, capas, repos):
     return ["filas vivas=%d: %s" % (total, destinos),
             "chequeo: %d de %d filas vivas (%d %%), %d pueden bloquear y %d solo avisan"
             % (len(chequeo), total, round(100 * len(chequeo) / total), pueden, len(chequeo) - pueden),
-            "sembradas=%d y de una corrección=%d" % (sembradas, total - sembradas)], avisos
+            "sembradas=%d y sin la marca de sembrada=%d" % (sembradas, total - sembradas)], avisos

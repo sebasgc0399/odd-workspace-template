@@ -3467,7 +3467,7 @@ def test_medir_junta_el_hook_el_guard_los_escapes_y_la_matriz_sin_escribir_nada(
             "repo-de-solo-lectura codex bloqueos=1 preguntas=0",
             "== los escapes", "escapes de cada regla desde 2026-12-03 (%s):" % ESCAPES, "docs DOC-01 escapes=0", "sql SQL-01 escapes=3",
             "== la matriz", "filas vivas=8: chequeo=3 pasiva=2 criterios=1 evidencia=1 guard=1",
-            "chequeo: 3 de 8 filas vivas (38 %), 1 pueden bloquear y 2 solo avisan", "sembradas=2 y de una corrección=6"], out
+            "chequeo: 3 de 8 filas vivas (38 %), 1 pueden bloquear y 2 solo avisan", "sembradas=2 y sin la marca de sembrada=6"], out
         assert instantanea(raiz) == antes, "--medir no escribe nada"
 
 
@@ -3497,7 +3497,7 @@ def test_medir_una_fila_de_chequeo_puede_bloquear_solo_si_el_hook_la_dejaria_blo
             return out.splitlines()[out.splitlines().index("== la matriz") + 1:]
 
         assert la_matriz() == ["filas vivas=4: chequeo=3 pasiva=1", "chequeo: 3 de 4 filas vivas (75 %), 0 pueden bloquear y 3 solo avisan",
-                               "sembradas=0 y de una corrección=4"], "sin calibrar, ninguna bloquea"
+                               "sembradas=0 y sin la marca de sembrada=4"], "sin calibrar, ninguna bloquea"
         assert calibrar_legado(raiz, repo)[0] == 0
         assert la_matriz()[1] == "chequeo: 3 de 4 filas vivas (75 %), 1 pueden bloquear y 2 solo avisan", \
             "SQL-01 atrapa su sembrado y el corpus no la dispara; SQL-02 tiene un acierto en bloqueo sin confirmar y SQL-03 no está en REGLAS"
@@ -3525,7 +3525,7 @@ def test_medir_una_capa_sin_modulo_o_con_un_modulo_que_no_carga_solo_avisa_y_lo_
             assert codigo == 0, (codigo, out, err)
             assert out.splitlines()[-3:] == ["filas vivas=4: chequeo=3 pasiva=1",
                                              "chequeo: 3 de 4 filas vivas (75 %), 0 pueden bloquear y 3 solo avisan",
-                                             "sembradas=0 y de una corrección=4"], out
+                                             "sembradas=0 y sin la marca de sembrada=4"], out
             assert err.splitlines() == [
                 "reglas: aviso, la capa docs no tiene .claude/reglas/verificar_docs.py: sus 1 fila(s) de chequeo solo avisan",
                 "reglas: aviso, la capa sql no carga .claude/reglas/verificar_sql.py (%s): sus 2 fila(s) de chequeo solo avisan" % falla], err
@@ -3542,7 +3542,7 @@ def test_medir_avisa_de_una_fila_mala_de_la_matriz_y_no_la_cuenta():
         codigo, out, err = medir(raiz)
         assert codigo == 0, (codigo, out, err)
         assert out.splitlines()[-3:] == ["filas vivas=1: pasiva=1", "chequeo: 0 de 1 filas vivas (0 %), 0 pueden bloquear y 0 solo avisan",
-                                         "sembradas=0 y de una corrección=1"], out
+                                         "sembradas=0 y sin la marca de sembrada=1"], out
         assert err == "reglas: aviso, matriz fila 3: tipo 'XX' no es CE|CC|PR|CR|MT|META (no cuenta como regla)\n", err
 
 
