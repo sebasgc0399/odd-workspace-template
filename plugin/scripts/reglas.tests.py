@@ -1882,6 +1882,7 @@ def test_friccion_sin_tickets_recorre_los_de_la_instancia_con_los_archivados_y_n
             "fuera de la matriz: SQL-99 rechequeos=1 hallazgos=1",
             "sin ID: rechequeos=1 hallazgos=1",
             POR_RECHEQUEOS,
+            "recaídas: 12 hallazgo(s) citan 3 regla(s) que no están en descarte: SQL-04 5, SQL-02 4, SQL-01 3",
             "tokens por revisor, de la primera revisión y de los rechequeos:",
             "revisor-diseno primera=100 000 rechequeos=0",
             "revisor-sql primera=10 000 rechequeos=13 000 (señalado)",
@@ -1983,6 +1984,7 @@ def test_friccion_con_tickets_lee_solo_esos_y_suma_sus_rechequeos():
             "fuera de la matriz: SQL-99 rechequeos=1 hallazgos=1",
             "sin ID: rechequeos=1 hallazgos=1",
             POR_RECHEQUEOS,
+            "recaídas: 5 hallazgo(s) citan 2 regla(s) que no están en descarte: SQL-01 3, SQL-02 2",
             "tokens por revisor, de la primera revisión y de los rechequeos:",
             "revisor-diseno primera=100 000 rechequeos=0",
             "revisor-sql primera=10 000 rechequeos=13 000 (señalado)",
@@ -1993,6 +1995,7 @@ def test_friccion_con_tickets_lee_solo_esos_y_suma_sus_rechequeos():
             "fricción de 2 ticket(s): 3 ronda(s), 1 rechequeo(s)",
             "SQL-02 rechequeos=1 hallazgos=2",
             "SQL-04 rechequeos=0 hallazgos=5",
+            "recaídas: 7 hallazgo(s) citan 2 regla(s) que no están en descarte: SQL-04 5, SQL-02 2",
             "sin costo medido en sus rondas"], out
 
 
@@ -2023,7 +2026,9 @@ def test_friccion_cuenta_lo_que_pudo_leer_y_sale_con_1_si_alguna_ronda_no_se_pud
         codigo, out, err = friccion(raiz)
         assert codigo == 1, (codigo, out, err)
         assert out.splitlines() == ["fricción de 1 ticket(s): 3 ronda(s), 2 rechequeo(s)", "SQL-01 rechequeos=1 hallazgos=2",
-                                    "SQL-02 rechequeos=0 hallazgos=1", "sin costo medido en sus rondas"], out
+                                    "SQL-02 rechequeos=0 hallazgos=1",
+                                    "recaídas: 3 hallazgo(s) citan 2 regla(s) que no están en descarte: SQL-01 2, SQL-02 1",
+                                    "sin costo medido en sus rondas"], out
         errores = err.splitlines()
         costo = Path(raiz) / "tickets" / "T1-a" / "revision" / "2026-11-18-completo" / "corridas" / "costo.json"
         assert errores[0] == ("reglas: el costo de tickets/T1-a/revision/2026-11-18-completo no se cuenta: se ignora %s "
@@ -2042,8 +2047,50 @@ def test_friccion_avisa_de_una_fila_mala_de_la_matriz_y_su_id_va_fuera_de_la_mat
         codigo, out, err = friccion(raiz)
         assert codigo == 0, (codigo, out, err)
         assert out.splitlines() == ["fricción de 1 ticket(s): 1 ronda(s), 0 rechequeo(s)", "SQL-01 rechequeos=0 hallazgos=1",
-                                    "fuera de la matriz: SQL-05 rechequeos=0 hallazgos=1", "sin costo medido en sus rondas"], out
+                                    "fuera de la matriz: SQL-05 rechequeos=0 hallazgos=1",
+                                    "recaídas: 1 hallazgo(s) citan 1 regla(s) que no están en descarte: SQL-01 1",
+                                    "sin costo medido en sus rondas"], out
         assert err == "reglas: aviso, matriz fila 3: tipo 'XX' no es CE|CC|PR|CR|MT|META (no cuenta como regla)\n", err
+
+
+def matriz_con_destinos(*filas):
+    return ENCABEZADO_DE_LA_MATRIZ + "".join("%s,a.md@abc1234:1-2,CE,%s,,,regla %s,porque\n" % (id_, destino, id_) for id_, destino in filas)
+
+
+def test_friccion_cuenta_y_nombra_las_recaidas_de_las_reglas_vivas_y_no_las_de_un_descarte():
+    with temporal() as raiz:
+        instancia_de_friccion(raiz, matriz_con_destinos(("SQL-01", "chequeo"), ("SQL-02", "pasiva"), ("SQL-03", "descarte")))
+        t1 = ticket(raiz, "tickets/T1-a")
+        ronda(raiz, t1, "2026-11-18-rapido",
+              reportes={"revisor-sql-r1": ["[WARNING] SQL-02 db/a.sql:1 — x — y", "[WARNING] SQL-01 db/a.sql:2 — x — y",
+                                           "[CRITICAL] SQL-01 db/a.sql:3 — x — y", "[WARNING] SQL-03 db/a.sql:4 — x — y",
+                                           "[WARNING] SQL-99 db/a.sql:5 — x — y", "[SUGGESTION] sin ID db/a.sql:6 — x — y"]})
+        codigo, out, err = friccion(raiz)
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert out.splitlines() == [
+            "fricción de 1 ticket(s): 1 ronda(s), 0 rechequeo(s)",
+            "SQL-01 rechequeos=0 hallazgos=2",
+            "SQL-02 rechequeos=0 hallazgos=1",
+            "SQL-03 rechequeos=0 hallazgos=1",
+            "fuera de la matriz: SQL-99 rechequeos=0 hallazgos=1",
+            "sin ID: rechequeos=0 hallazgos=1",
+            "recaídas: 3 hallazgo(s) citan 2 regla(s) que no están en descarte: SQL-01 2, SQL-02 1",
+            "sin costo medido en sus rondas"], out
+
+
+def test_friccion_sin_hallazgos_de_una_regla_viva_no_suma_la_linea_de_recaidas():
+    with temporal() as raiz:
+        instancia_de_friccion(raiz, matriz_con_destinos(("SQL-01", "chequeo"), ("SQL-03", "descarte")))
+        t1 = ticket(raiz, "tickets/T1-a")
+        ronda(raiz, t1, "2026-11-18-rapido",
+              reportes={"revisor-sql-r1": ["[WARNING] SQL-03 db/a.sql:4 — x — y", "[WARNING] SQL-99 db/a.sql:5 — x — y"]})
+        codigo, out, err = friccion(raiz)
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert out.splitlines() == [
+            "fricción de 1 ticket(s): 1 ronda(s), 0 rechequeo(s)",
+            "SQL-03 rechequeos=0 hallazgos=1",
+            "fuera de la matriz: SQL-99 rechequeos=0 hallazgos=1",
+            "sin costo medido en sus rondas"], out
 
 
 def test_friccion_sale_con_2_ante_un_error_de_uso_o_de_entorno():
@@ -2147,6 +2194,7 @@ def test_friccion_sin_primera_revision_medida_o_con_rechequeos_que_cuestan_lo_mi
         codigo, out, err = friccion(raiz)
         assert (codigo, err) == (0, ""), (codigo, out, err)
         assert out.splitlines() == ["fricción de 1 ticket(s): 2 ronda(s), 1 rechequeo(s)", "SQL-01 rechequeos=1 hallazgos=1",
+                                    "recaídas: 1 hallazgo(s) citan 1 regla(s) que no están en descarte: SQL-01 1",
                                     "tokens por revisor, de la primera revisión y de los rechequeos:",
                                     "revisor-diseno primera=0 rechequeos=300",
                                     "revisor-sql primera=1 000 rechequeos=1 000"], out

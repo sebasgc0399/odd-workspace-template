@@ -22,6 +22,7 @@ SEPARADOR = "—"
 REPORTES = "*.md"
 SIN_REVISIONES = "sin revisiones en %d ticket(s): no hay fricción que contar"
 POR_RECHEQUEOS = "señalada: pidió %d rechequeos o más, así que su texto puede ser ambiguo o a su molde le falta un ejemplo"
+RECAIDAS = "recaídas: %d hallazgo(s) citan %d regla(s) que no están en descarte: %s"
 POR_COSTO = "señalado: sus rechequeos cuestan más que su primera revisión, así que hay una regla o un molde que aclarar"
 NO_ES_UN_TICKET = "%%s no es un ticket de la instancia (una carpeta de %s/ con su %s, que no sea %s)" % (
     capas.TICKETS, capas.INDICE, os.path.basename(capas.TICKET_PLANTILLA_DIR))
@@ -92,6 +93,7 @@ def ids_de_la_matriz(raiz, declaradas, lock):
     prefijos = {datos["rule_prefix"]: nombre for nombre, datos in declaradas.items() if "rule_prefix" in datos}
     filas, avisos = _filas(raiz, capas.MATRIZ, prefijos)
     reglas = dict.fromkeys(fila["id"] for fila in filas)
+    vivas = _vivas(filas)
     de_las_capas = [paquete for capa in declaradas for paquete in paquetes.de_la_capa(lock, capa)]
     for paquete in de_las_capas:
         relativa = "%s/%s" % (paquetes.carpeta(paquete.nombre), paquetes.MATRIZ)
@@ -101,8 +103,13 @@ def ids_de_la_matriz(raiz, declaradas, lock):
             avisos.append("paquete %s: %s: sus IDs van fuera de la matriz" % (paquete.nombre, exc))
             continue
         reglas.update((fila["id"], paquete.nombre) for fila in filas)
+        vivas |= _vivas(filas)
         avisos += ["paquete %s: %s" % (paquete.nombre, error) for error in errores]
-    return reglas, avisos
+    return reglas, avisos, vivas
+
+
+def _vivas(filas):
+    return {fila["id"] for fila in filas if fila["destino"] != "descarte"}
 
 
 def tickets_de_la_instancia(raiz):
@@ -275,8 +282,17 @@ def _revisores(friccion):
     return salida + ([POR_COSTO] if senalados else [])
 
 
-def lineas(friccion, ids, por_id, senalar_desde):
+def _recaidas(friccion, vivas):
+    recaidas = sorted(((clave, hallados) for clave, (hallados, _) in friccion.citas.items() if clave in vivas and hallados),
+                      key=lambda par: (-par[1], par[0]))
+    if not recaidas:
+        return []
+    nombradas = ", ".join("%s %d" % par for par in recaidas)
+    return [RECAIDAS % (sum(hallados for _, hallados in recaidas), len(recaidas), nombradas)]
+
+
+def lineas(friccion, ids, por_id, senalar_desde, vivas=frozenset()):
     if not friccion.rondas:
         return [SIN_REVISIONES % friccion.tickets]
     cabecera = "fricción de %d ticket(s): %d ronda(s), %d rechequeo(s)" % (friccion.tickets, friccion.rondas, friccion.rechequeos)
-    return [cabecera] + _reglas(friccion, ids, por_id, senalar_desde) + _revisores(friccion)
+    return [cabecera] + _reglas(friccion, ids, por_id, senalar_desde) + _recaidas(friccion, vivas) + _revisores(friccion)

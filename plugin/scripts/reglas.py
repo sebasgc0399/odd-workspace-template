@@ -971,14 +971,14 @@ def contar_friccion(raiz, tickets):
     try:
         elegidos = friccion.tickets_dados(raiz, tickets) if tickets else friccion.tickets_de_la_instancia(raiz)
         lock, sin_paquetes = _lock_de_la_friccion(raiz, declaradas)
-        ids, avisos = friccion.ids_de_la_matriz(raiz, declaradas, lock)
+        ids, avisos, vivas = friccion.ids_de_la_matriz(raiz, declaradas, lock)
         avisos = sin_paquetes + avisos
     except friccion.ErrorDeEntorno as exc:
         raise ErrorEntorno(str(exc))
     contada = friccion.contar(elegidos)
     for aviso in avisos:
         print("reglas: aviso, %s" % aviso, file=sys.stderr)
-    print("\n".join(friccion.lineas(contada, ids, friccion.disparos_por_id(raiz), SENALAR_DESDE)))
+    print("\n".join(friccion.lineas(contada, ids, friccion.disparos_por_id(raiz), SENALAR_DESDE, vivas)))
     for falla in contada.fallas:
         print("reglas: %s" % falla, file=sys.stderr)
     return 1 if contada.fallas else 0
@@ -1019,7 +1019,9 @@ def construir_parser():
                       "que causo: uno por cada ronda con un hallazgo suyo que otra ronda nombra como previo en su recibo.json. "
                       "Una ronda -sombra no cuenta. La regla de un paquete de %s, de una capa declarada, sale con (paquete "
                       "<nombre>): su ID esta en la matriz.csv del paquete. Un ID que no esta en ninguna matriz va aparte, como "
-                      "fuera de la matriz, y sin ID tambien. Marca las reglas con %d rechequeos o mas, ordenadas por rechequeos y hallazgos; con %s, suma los "
+                      "fuera de la matriz, y sin ID tambien. Los hallazgos que citan una regla que no esta en descarte son "
+                      "recaidas: la regla ya existia y el problema volvio; los cuenta y los nombra por regla en una linea, "
+                      "si hay alguno. Marca las reglas con %d rechequeos o mas, ordenadas por rechequeos y hallazgos; con %s, suma los "
                       "disparos de cada una. Por revisor, suma los tokens de corridas/costo.json de la primera revision y de los "
                       "rechequeos, y lo marca si los rechequeos cuestan mas. Cada TICKET es la carpeta de un ticket de la "
                       "instancia, relativa a la carpeta actual y no a --raiz; uno repetido cuenta una vez. Sin TICKET, lee los "

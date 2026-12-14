@@ -29,7 +29,7 @@ Entrega: un commit por unidad y el de la versión. Pruebas con `tools/suites.py`
 | T2 | S1 | el denominador en `verificar_capa` y `disparos`, y su línea en `--disparos` | writer A, en su worktree, en paralelo con T3 y T4 (tres unidades con superficies separadas, de varios archivos cada una) | hecha (L3); la ayuda de `--disparos` en `reglas.py` va con T7 | este commit |
 | T3 | S2 | las preguntas del guard en `bloqueos.jsonl` y su resumen. Riesgo: ítem 2 (el guard), con verificador independiente | writer B, en su worktree | pendiente | |
 | T4 | S3 | los escapes en la recalibración y `escapes.jsonl` | writer C, en su worktree | hecha (L4) | este commit |
-| T5 | S4 | la recaída en `--friccion` y en la reference de `cerrar` | inline, mientras corren T2 a T4 (unidad chica) | pendiente | |
+| T5 | S4 | la recaída en `--friccion` y en la reference de `cerrar` | inline, después de T4, que tocaba `reglas.py` (unidad chica) | hecha (L5) | este commit |
 | T6 | S5 | el comando de la proporción | inline (unidad chica) | pendiente | |
 | T7 | S6 | `reglas.py --medir`, que junta T2 a T4 y T6 | inline, después de T2 a T6 | pendiente | |
 | T8 | S5 | la proporción medida en las instancias reales, en el README y la página, con el texto que apruebe el autor | inline | pendiente | |
@@ -57,3 +57,8 @@ Entrega: un commit por unidad y el de la versión. Pruebas con `tools/suites.py`
   - RED y luego GREEN en 18 pruebas nuevas (6 de `escapes`, 1 de `linea_base`, 11 de punta a punta); seis mutantes atrapados. Diferencial contra `0c04f79` en 11 pasos: solo cambian las líneas de escapes y el archivo nuevo; stderr, el código de salida, `calibracion.json` y `linea-base.json` son idénticos.
   - Lo de fuera de su superficie lo escribió el orquestador: `escapes.jsonl` en las rutas que commitean `graduar` y `paquetes`, y los escapes en `Doc/capas-y-reglas.md`.
   - Riesgo: ítem 3 (`_corpus` y el anclaje se comparten con `guardar`, y la salida de `--calibrar` que leen las skills suma líneas); lo cubren las pruebas de regresión y el diferencial.
+  - El commit `14788f5` pasó el pre-commit completo: 86 suites en verde (la nueva, `escapes`).
+- **L5** (2026-12-14) T5, inline. `friccion.ids_de_la_matriz` devuelve además las reglas vivas (destino distinto de `descarte`, de la matriz y de la de cada paquete), y `--friccion` suma, tras las líneas de cada regla, `recaídas: N hallazgo(s) citan M regla(s) que no están en descarte: <ID> N, …` si algún hallazgo cita una. La redacción dice «que no están en descarte» y no «de la matriz», porque la regla de un paquete vive en la matriz del paquete.
+  - RED: la prueba nueva falló justo por la línea que faltaba; la de una regla en `descarte` sin recaídas ya pasaba y sigue igual. GREEN: `friccion.tests.py` 18/18 y las 18 de la fricción en `reglas.tests.py`. Las salidas exactas de 16 pruebas existentes suman la línea pedida, y ninguna otra cambia.
+  - `cerrar/references/poda.md` muestra la línea y propone, por regla, un destino más fuerte por el camino que ya existe (retirar con `reemplazada por <ID>`, o calibrar el chequeo para que bloquee), solo con el sí del usuario a ese ítem. El núcleo de `cerrar` no cambia (13 309 bytes).
+  - Riesgo: ninguno (la salida de `--friccion` suma la línea que pide S4; `ids_de_la_matriz` tiene un solo llamador).

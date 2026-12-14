@@ -165,6 +165,7 @@ def test_con_empate_en_rechequeos_y_hallazgos_ordena_por_id():
         comprobar(raiz, (0, ["fricción de 1 ticket(s): 1 ronda(s), 0 rechequeo(s)",
                                       "SQL-01 rechequeos=0 hallazgos=1",
                                       "SQL-02 rechequeos=0 hallazgos=1",
+                                      "recaídas: 2 hallazgo(s) citan 2 regla(s) que no están en descarte: SQL-01 1, SQL-02 1",
                                       SIN_COSTO], []))
 
 
@@ -181,6 +182,7 @@ def test_un_ciclo_de_previo_un_previo_a_una_carpeta_sombra_y_un_recibo_que_no_es
         comprobar(raiz, (1, [
             "fricción de 1 ticket(s): 1 ronda(s), 0 rechequeo(s)",
             "SQL-02 rechequeos=0 hallazgos=1",
+            "recaídas: 1 hallazgo(s) citan 1 regla(s) que no están en descarte: SQL-02 1",
             SIN_COSTO], [
             "reglas: tickets/T1-a/revision/2026-11-18-completo no se cuenta: la cadena previo vuelve a revision/2026-11-18-completo",
             "reglas: tickets/T1-a/revision/2026-11-18-completo-2 no se cuenta: la cadena previo vuelve a revision/2026-11-18-completo-2",
@@ -200,6 +202,7 @@ def test_un_contador_solo_rotado_con_el_id_en_minusculas_muestra_sus_disparos():
         assert not (raiz / ".claude/medicion/disparos.jsonl").exists()
         comprobar(raiz, (0, ["fricción de 1 ticket(s): 1 ronda(s), 0 rechequeo(s)",
                                       "SQL-01 rechequeos=0 hallazgos=1 disparos: bloqueos=2 avisos=0 corregidos=1",
+                                      "recaídas: 1 hallazgo(s) citan 1 regla(s) que no están en descarte: SQL-01 1",
                                       SIN_COSTO], []))
 
 
@@ -209,6 +212,7 @@ def test_una_linea_con_la_severidad_y_el_id_en_negrita_cuenta():
         ronda(raiz, "2026-11-18-rapido", reportes={"revisor-sql-r1": ["**[WARNING] SQL-01** db/a.sql:3 — x — y"]})
         comprobar(raiz, (0, ["fricción de 1 ticket(s): 1 ronda(s), 0 rechequeo(s)",
                                       "SQL-01 rechequeos=0 hallazgos=1",
+                                      "recaídas: 1 hallazgo(s) citan 1 regla(s) que no están en descarte: SQL-01 1",
                                       SIN_COSTO], []))
 
 
@@ -220,6 +224,7 @@ def test_el_mismo_hallazgo_en_las_tres_corridas_de_un_revisor_cuenta_una_vez_y_l
         ronda(raiz, "2026-11-18-completo-2", previo="2026-11-18-completo", reportes={"revisor-diseno-r1": ["Sin hallazgos."]})
         comprobar(raiz, (0, ["fricción de 1 ticket(s): 2 ronda(s), 1 rechequeo(s)",
                                       "SQL-01 rechequeos=1 hallazgos=1",
+                                      "recaídas: 1 hallazgo(s) citan 1 regla(s) que no están en descarte: SQL-01 1",
                                       SIN_COSTO], []))
 
 
@@ -235,6 +240,7 @@ def test_un_hallazgo_es_su_regla_en_su_ruta_y_linea_por_revisor_dentro_de_la_ron
         comprobar(raiz, (0, ["fricción de 1 ticket(s): 2 ronda(s), 0 rechequeo(s)",
                                       "SQL-01 rechequeos=0 hallazgos=4",
                                       "sin ID: rechequeos=0 hallazgos=1",
+                                      "recaídas: 4 hallazgo(s) citan 1 regla(s) que no están en descarte: SQL-01 4",
                                       SIN_COSTO], []))
 
 
@@ -276,6 +282,7 @@ def test_un_recibo_roto_o_ausente_solo_descarta_su_ronda_y_no_las_que_la_rechequ
         assert (codigo, salida) == (1, ["fricción de 1 ticket(s): 3 ronda(s), 3 rechequeo(s)",
                                         "SQL-01 rechequeos=1 hallazgos=1",
                                         "SQL-02 rechequeos=0 hallazgos=2",
+                                        "recaídas: 3 hallazgo(s) citan 2 regla(s) que no están en descarte: SQL-02 2, SQL-01 1",
                                         SIN_COSTO]), (codigo, salida, error)
         assert len(error) == 2, error
         assert error[0].startswith("reglas: tickets/T1-a/revision/2026-11-18-completo no se cuenta: no se pudo leer "
@@ -297,6 +304,7 @@ def test_la_ronda_que_rechequea_un_ciclo_cuenta_y_la_que_nombra_un_previo_que_no
         assert (codigo, salida) == (1, ["fricción de 1 ticket(s): 2 ronda(s), 2 rechequeo(s)",
                                         "SQL-01 rechequeos=1 hallazgos=1",
                                         "SQL-02 rechequeos=0 hallazgos=1",
+                                        "recaídas: 2 hallazgo(s) citan 2 regla(s) que no están en descarte: SQL-01 1, SQL-02 1",
                                         SIN_COSTO]), (codigo, salida, error)
         assert error[:2] == [
             "reglas: tickets/T1-a/revision/2026-11-18-rapido no se cuenta: la cadena previo vuelve a revision/2026-11-18-rapido",
@@ -343,6 +351,7 @@ def test_el_id_de_una_regla_de_un_paquete_instalado_es_su_regla_y_no_va_fuera_de
                              "fuera de la matriz: ALF-09 rechequeos=1 hallazgos=1",
                              "fuera de la matriz: RUS-01 rechequeos=1 hallazgos=1",
                              POR_RECHEQUEOS,
+                             "recaídas: 3 hallazgo(s) citan 2 regla(s) que no están en descarte: ALF-01 2, SQL-01 1",
                              SIN_COSTO], []))
 
 
@@ -358,6 +367,7 @@ def test_un_paquete_con_su_matriz_ilegible_o_una_fila_mala_avisa_y_sus_ids_van_f
                                         "ALF-01 (paquete alfa) rechequeos=0 hallazgos=1",
                                         "fuera de la matriz: ALF-02 rechequeos=0 hallazgos=1",
                                         "fuera de la matriz: BET-01 rechequeos=0 hallazgos=1",
+                                        "recaídas: 1 hallazgo(s) citan 1 regla(s) que no están en descarte: ALF-01 1",
                                         SIN_COSTO]), (codigo, salida, error)
         assert len(error) == 2, error
         assert error[0] == ("reglas: aviso, paquete alfa: matriz fila 3: destino 'criterios' no es chequeo|pasiva|evidencia|descarte "
