@@ -1134,7 +1134,11 @@ def test_la_skill_enlaces_la_puede_invocar_el_modelo_y_abrir_solo_apunta_a_ella(
 
 def test_abrir_y_revisar_dicen_que_hacer_con_el_aviso_de_cobertura_que_ya_salio_en_la_sesion():
     import config_loader
-    abrir = " ".join((SKILLS / "abrir" / "SKILL.md").read_text(encoding="utf-8").split())
+    skill = (SKILLS / "abrir" / "SKILL.md").read_text(encoding="utf-8")
+    paso_8 = skill.split("## 8. Mostrar, escribir y cerrar")[1].split("\n## ")[0]
+    assert "`references/cobertura.md`" in paso_8, paso_8
+    referencias = [ruta.read_text(encoding="utf-8") for ruta in sorted(REFERENCIAS_DE_ABRIR.glob("*.md"))]
+    abrir = " ".join("\n".join([skill, *referencias]).split())
     recibo = " ".join((SKILLS / "revisar" / "references" / "recibo.md").read_text(encoding="utf-8").split())
     corta = "`capas-cobertura: …; %s`" % config_loader.YA_AVISADO
     assert abrir.count(corta) == 2 and corta in recibo, corta
@@ -1173,7 +1177,8 @@ def test_abrir_usa_backlog_renombrar_y_partir_como_los_acepta_ticket_py_y_reconf
     for uso in (("crear", True, True), ("crear", False, True), ("renombrar", True, False), ("renombrar", False, False),
                 ("partir", True, False), ("partir", False, False)):
         assert uso in usados, (uso, sorted(usados))
-    tabla = abrir.split("## Scripts")[1]
+    assert "`references/scripts.md`" in abrir.split("## Scripts")[1], abrir.split("## Scripts")[1]
+    tabla = (REFERENCIAS_DE_ABRIR / "scripts.md").read_text(encoding="utf-8").split("## Los comandos")[1]
     for fila in ("`ticket.py <id> <slug> --backlog`", "`ticket.py --renombrar <id> <slug>`", "`ticket.py --partir <id> <id-nuevo> <slug>`"):
         assert f"\n| {fila} |" in tabla, (fila, tabla)
     una = " ".join(abrir.split("- **Una:**")[1].split("- **Más de una:**")[0].split())

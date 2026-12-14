@@ -62,7 +62,9 @@ def plano(texto):
 
 def commit_de_abrir():
     paso_8 = seccion(leer(ABRIR), "## 8. Mostrar, escribir y cerrar")
-    return paso_8[paso_8.index("4. **Commitea el ticket"):paso_8.index("\n5. **Di qué")]
+    paso_8_4 = paso_8[paso_8.index("4. **Commitea el ticket"):paso_8.index("\n5. **Di qué")]
+    assert "`references/commit.md`" in paso_8_4, paso_8_4
+    return paso_8_4 + "\n" + leer(REFERENCIAS_DE_ABRIR / "commit.md")
 
 
 def commits():
@@ -327,7 +329,9 @@ def test_s2_git_falla_por_el_index_lock_y_avisa_con_las_frases_que_cita_la_skill
 # ---------------------------------------------------------------- S6: la ventana del ticket
 
 def test_s6_abrir_escribe_la_ventana_del_ticket_con_el_ticket_primero_y_despues_sus_worktrees():
-    worktree = seccion(leer(ABRIR), "## 6. El worktree")
+    paso_6 = seccion(leer(ABRIR), "## 6. El worktree")
+    assert "`references/ventana-del-ticket.md`" in paso_6, paso_6
+    worktree = paso_6 + "\n" + leer(REFERENCIAS_DE_ABRIR / "ventana-del-ticket.md")
     texto = plano(worktree)
     for pedazo in ("`<ticket>/<id>.code-workspace`", "la carpeta del ticket primero", "después cada worktree", "«Worktree y rama»",
                    "rutas relativas", "queda sin trackear", "como el de la raíz", "paso 8.4"):
