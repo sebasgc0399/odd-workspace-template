@@ -26,7 +26,7 @@ Entrega: un commit por unidad y el de la versión. Pruebas con `tools/suites.py`
 | ID | Specs | Qué | Ruta | Estado | Commit |
 |---|---|---|---|---|---|
 | T1 | todas | el documento de la feature y el cierre de la R50 | inline | hecha (L1, L2) | `aefbe7b`, este commit |
-| T2 | S1 | el denominador en `verificar_capa` y `disparos`, y su línea en `--disparos` | writer A, en su worktree, en paralelo con T3 y T4 (tres unidades con superficies separadas, de varios archivos cada una) | pendiente | |
+| T2 | S1 | el denominador en `verificar_capa` y `disparos`, y su línea en `--disparos` | writer A, en su worktree, en paralelo con T3 y T4 (tres unidades con superficies separadas, de varios archivos cada una) | hecha (L3); la ayuda de `--disparos` en `reglas.py` va con T7 | este commit |
 | T3 | S2 | las preguntas del guard en `bloqueos.jsonl` y su resumen. Riesgo: ítem 2 (el guard), con verificador independiente | writer B, en su worktree | pendiente | |
 | T4 | S3 | los escapes en la recalibración y `escapes.jsonl` | writer C, en su worktree | pendiente | |
 | T5 | S4 | la recaída en `--friccion` y en la reference de `cerrar` | inline, mientras corren T2 a T4 (unidad chica) | pendiente | |
@@ -45,3 +45,9 @@ Entrega: un commit por unidad y el de la versión. Pruebas con `tools/suites.py`
   - `cerrar` no busca recaídas; `--friccion` ya muestra los hallazgos que citan una regla, sin nombrarlos. Su núcleo pesa 13 309 bytes, con el tope en 13 312.
   - Ningún comando cuenta las filas de la matriz por destino; las sembradas se reconocen solo por la línea «<ID>: sembrada de …» de `evidencia.md`.
   - Las decisiones de S1 a S6 son del orquestador, por ser técnicas; el texto del README y la página (S5) lo decide el autor.
+- **L3** (2026-12-14) T2, del writer A. `disparos.lineas` lleva `host` en cada línea y, con una corrida completa, suma una línea `edicion` con `n` (cuántos IDs dispararon, 0 si quedó limpia). `edicion` no entra en `disparos.EVENTOS`, así que `leer`, `cuentas` y la fricción la saltan. `--disparos` suma por capa `verificadas=N limpias=N`, y un registro anterior lo dice en vez de dar un cero.
+  - RED y luego GREEN en 6 pruebas nuevas; dos mutantes atrapados (anotar `edicion` con una corrida incompleta, contar hallazgos en vez de IDs).
+  - Diferencial contra `0c04f79`: el hook da la misma salida en 10 eventos, y `--friccion` no cambia con el mismo registro. Con un registro de solo líneas `edicion`, `--friccion` muestra `disparos: bloqueos=0 avisos=0 corregidos=0` donde antes no había archivo: el cero ahora es cierto (el hook revisó y no saltó nada), y se deja así.
+  - Sus suites en rojo (`writer_stop`, `writer_guard`, `guard_comandos`, `triaje`) corrieron con `TMP` bajo el scratch que los guards reconocen, o se cortaron por tiempo con la máquina cargada; el pre-commit completo, con el `TMP` por defecto, es la prueba.
+  - La doc de usuario (`Doc/capas-y-reglas.md`) la escribió el orquestador, fuera de la superficie del writer.
+  - Riesgo: ítem 1 (el formato de `disparos.jsonl` gana un campo y un tipo de línea); va al verificador independiente junto con T3.

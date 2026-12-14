@@ -13,6 +13,8 @@ TOPE_BYTES = 10 * 1024 * 1024
 TIMEOUT_GIT = 10
 IGNORAR_TODO = b"*\n"
 EVENTOS = ("bloqueo", "aviso", "corregido")
+EDICION = "edicion"
+DESDE_LA_VERSION = "0.49.0"
 
 
 def _ruta(raiz, relativa):
@@ -24,9 +26,9 @@ def _id_de(hallazgo):
     return id_ if isinstance(id_, str) and id_ else None
 
 
-def lineas(clave, capa, repo, relativa, hallazgos, previos, momento=None):
+def lineas(clave, capa, repo, relativa, host, hallazgos, previos, completa, momento=None):
     base = {"momento": momento or time.strftime("%Y-%m-%dT%H:%M:%S"), "clave": "%s/%s" % clave, "capa": capa,
-            "repo": repo, "ruta": relativa}
+            "repo": repo, "ruta": relativa, "host": host}
     cuenta = collections.Counter()
     for hallazgo in hallazgos:
         id_ = _id_de(hallazgo)
@@ -42,6 +44,8 @@ def lineas(clave, capa, repo, relativa, hallazgos, previos, momento=None):
               for (id_, evento, motivo), n in sorted(cuenta.items())]
     actuales = sorted({id_ for id_, _, _ in cuenta})
     salida += [dict(base, id=id_, evento="corregido") for id_ in previos if id_ not in actuales]
+    if completa:
+        salida.append(dict(base, evento=EDICION, n=len(actuales)))
     return salida, actuales
 
 
@@ -100,7 +104,15 @@ def _valida(linea):
         isinstance(linea.get(clave), str) and linea[clave] for clave in ("id", "capa", "momento")))
 
 
-def leer(raiz):
+def _edicion_valida(linea):
+    if not isinstance(linea, dict) or linea.get("evento") != EDICION:
+        return False
+    n = linea.get("n")
+    return (isinstance(n, int) and not isinstance(n, bool) and n >= 0
+            and all(isinstance(linea.get(clave), str) and linea[clave] for clave in ("capa", "momento")))
+
+
+def _todas(raiz):
     for relativa in (convencion.DISPAROS_ANTERIORES, convencion.DISPAROS):
         try:
             with open(_ruta(raiz, relativa), "rb") as entrada:
@@ -109,11 +121,17 @@ def leer(raiz):
             continue
         for texto in decodificar(crudo).splitlines():
             try:
-                linea = json.loads(texto)
+                yield json.loads(texto)
             except ValueError:
                 continue
-            if _valida(linea):
-                yield linea
+
+
+def leer(raiz):
+    return (linea for linea in _todas(raiz) if _valida(linea))
+
+
+def leer_ediciones(raiz):
+    return (linea for linea in _todas(raiz) if _edicion_valida(linea))
 
 
 def disputas_de_la_historia(raiz):
@@ -154,8 +172,36 @@ def cuentas(raiz):
     return por_regla, desde
 
 
+def ediciones(raiz):
+    por_capa = collections.defaultdict(lambda: {"verificadas": 0, "limpias": 0})
+    desde = None
+    for linea in leer_ediciones(raiz):
+        cuenta = por_capa[linea["capa"]]
+        cuenta["verificadas"] += 1
+        if linea["n"] == 0:
+            cuenta["limpias"] += 1
+        desde = linea["momento"] if desde is None else min(desde, linea["momento"])
+    return por_capa, desde
+
+
 def resumen(raiz):
     por_regla, desde = cuentas(raiz)
+    por_capa, desde_las_ediciones = ediciones(raiz)
+    salida = _de_cada_regla(raiz, por_regla, desde)
+    if por_regla or por_capa:
+        salida += _de_cada_capa(por_capa, desde_las_ediciones)
+    return salida
+
+
+def _de_cada_capa(por_capa, desde):
+    if not por_capa:
+        return ["sin ediciones verificadas anotadas en %s: se anotan desde la %s" % (convencion.DISPAROS, DESDE_LA_VERSION)]
+    salida = ["ediciones verificadas de cada capa desde %s (%s):" % (desde, convencion.DISPAROS)]
+    salida += ["%s verificadas=%d limpias=%d" % (capa, cuenta["verificadas"], cuenta["limpias"]) for capa, cuenta in sorted(por_capa.items())]
+    return salida
+
+
+def _de_cada_regla(raiz, por_regla, desde):
     if not por_regla:
         return ["sin disparos anotados en %s" % convencion.DISPAROS]
     historia = disputas_de_la_historia(raiz)

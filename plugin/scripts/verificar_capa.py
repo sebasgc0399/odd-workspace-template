@@ -641,10 +641,12 @@ def _medir(evento, config, resultado, completa):
     archivo = os.path.join(base, clave[0], clave[1], clave_foto(evento.rutas[0]) + ".json")
     revision_previa, previos = disparos.leer_ultimos(archivo)
     if not resultado[1] and not previos:
+        disparos.agregar(config["raiz"], disparos.lineas(clave, info[0], info[1], resultado[0], _HOST, [], [], completa)[0])
         return
     revision = _revision_de(evento.rutas[0])
     misma_base = revision == revision_previa
-    nuevas, actuales = disparos.lineas(clave, info[0], info[1], resultado[0], resultado[1], previos if misma_base and completa else [])
+    nuevas, actuales = disparos.lineas(clave, info[0], info[1], resultado[0], _HOST, resultado[1],
+                                       previos if misma_base and completa else [], completa)
     disparos.agregar(config["raiz"], nuevas)
     if misma_base and not completa:
         actuales = sorted(set(actuales) | set(previos))

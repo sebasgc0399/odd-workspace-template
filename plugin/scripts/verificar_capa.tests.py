@@ -3722,8 +3722,8 @@ def test_linea_base_una_busqueda_de_renombre_fallida_deja_la_corrida_incompleta_
 
         with subprocess_falso(sin_renombre):
             assert w.correr(evento(ruta))[0] == 2
-        eventos = [(l["id"], l["evento"]) for l in disparos_anotados(w)]
-        assert eventos == [("T-31", "bloqueo"), ("T-30", "bloqueo")], eventos
+        eventos = [(l.get("id"), l["evento"]) for l in disparos_anotados(w)]
+        assert eventos == [("T-31", "bloqueo"), (None, "edicion"), ("T-30", "bloqueo")], eventos
 
 
 def test_linea_base_el_motivo_de_git_diff_m_es_su_primera_linea_fatal_o_error_y_si_no_hay_la_ultima():
@@ -5142,11 +5142,13 @@ def test_cada_disparo_queda_anotado_con_su_clave_lo_que_hizo_y_fuera_de_git():
         assert w.correr(evento(ruta))[0] == 2
         otra = escribir(w.web, "Core/O.cs", "a // MALO BLOQ\n")
         assert w.correr(evento(otra, agent_id="a1", agent_type="writer-web"))[0] == 2
-        base = {"capa": "web", "repo": "web", "id": "T-02"}
+        base = {"capa": "web", "repo": "web", "host": "claude-code"}
         assert sin_momento(disparos_anotados(w)) == [
-            dict(base, clave="s1/principal", ruta="Core/N.cs", evento="aviso", n=1),
-            dict(base, clave="s1/principal", ruta="Core/N.cs", evento="bloqueo", n=2),
-            dict(base, clave="s1/a1", ruta="Core/O.cs", evento="bloqueo", n=1)], disparos_anotados(w)
+            dict(base, clave="s1/principal", ruta="Core/N.cs", id="T-02", evento="aviso", n=1),
+            dict(base, clave="s1/principal", ruta="Core/N.cs", id="T-02", evento="bloqueo", n=2),
+            dict(base, clave="s1/principal", ruta="Core/N.cs", evento="edicion", n=1),
+            dict(base, clave="s1/a1", ruta="Core/O.cs", id="T-02", evento="bloqueo", n=1),
+            dict(base, clave="s1/a1", ruta="Core/O.cs", evento="edicion", n=1)], disparos_anotados(w)
         assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", l["momento"]) for l in disparos_anotados(w))
         assert (w.raiz / ".claude/medicion/.gitignore").read_bytes() == b"*\n"
         estado = git(w.raiz, "status", "--porcelain", "--untracked-files=all")
@@ -5158,8 +5160,9 @@ def test_un_aviso_de_una_regla_que_no_bloquea_se_anota_con_su_motivo():
         w.modulo("web", STUB_MALO)
         ruta = escribir(w.web, "Core/N.cs", "b // MALO BLOQ\n")
         assert w.correr(evento(ruta))[0] == 0
-        assert sin_momento(disparos_anotados(w)) == [{"clave": "s1/principal", "capa": "web", "repo": "web", "ruta": "Core/N.cs",
-                                                     "id": "T-02", "evento": "aviso", "n": 1, "motivo": "sin calibrar"}]
+        base = {"clave": "s1/principal", "capa": "web", "repo": "web", "ruta": "Core/N.cs", "host": "claude-code"}
+        assert sin_momento(disparos_anotados(w)) == [dict(base, id="T-02", evento="aviso", n=1, motivo="sin calibrar"),
+                                                     dict(base, evento="edicion", n=1)], disparos_anotados(w)
 
 
 def test_lo_que_la_edicion_siguiente_del_mismo_archivo_ya_no_dispara_cuenta_como_corregido():
@@ -5174,8 +5177,10 @@ def test_lo_que_la_edicion_siguiente_del_mismo_archivo_ya_no_dispara_cuenta_como
         w.correr(evento(ruta))
         w.correr(evento(ruta))
         anotados = [(l["clave"], l["ruta"], l["evento"]) for l in disparos_anotados(w)]
-        assert anotados == [("s1/principal", "Core/N.cs", "aviso"), ("s1/principal", "Core/O.cs", "aviso"),
-                            ("s1/principal", "Core/N.cs", "corregido")], anotados
+        assert anotados == [("s1/principal", "Core/N.cs", "aviso"), ("s1/principal", "Core/N.cs", "edicion"),
+                            ("s1/principal", "Core/O.cs", "aviso"), ("s1/principal", "Core/O.cs", "edicion"),
+                            ("s1/a1", "Core/N.cs", "edicion"), ("s1/principal", "Core/N.cs", "corregido"),
+                            ("s1/principal", "Core/N.cs", "edicion"), ("s1/principal", "Core/N.cs", "edicion")], anotados
 
 
 def test_un_commit_entre_dos_ediciones_no_cuenta_como_corregido_lo_que_sigue_en_el_archivo():
@@ -5189,8 +5194,8 @@ def test_un_commit_entre_dos_ediciones_no_cuenta_como_corregido_lo_que_sigue_en_
             commitear(w.web, "la unidad con el hallazgo adentro")
             escribir(w.web, "Core/N.cs", linea + "z2\n")
             w.correr(evento(ruta))
-            eventos = [(l["id"], l["evento"]) for l in disparos_anotados(w)]
-            assert eventos == [("T-02", evento_esperado)], (calibrada, eventos)
+            eventos = [(l.get("id"), l["evento"], l["n"]) for l in disparos_anotados(w)]
+            assert eventos == [("T-02", evento_esperado, 1), (None, "edicion", 1), (None, "edicion", 0)], (calibrada, eventos)
 
 
 def test_tras_un_commit_se_guarda_la_revision_nueva_aunque_se_repitan_los_mismos_ids():
@@ -5203,8 +5208,9 @@ def test_tras_un_commit_se_guarda_la_revision_nueva_aunque_se_repitan_los_mismos
         w.correr(evento(ruta))
         escribir(w.web, "Core/N.cs", "a // MALO\n")
         w.correr(evento(ruta))
-        eventos = [(l["id"], l["evento"]) for l in disparos_anotados(w)]
-        assert eventos == [("T-02", "aviso"), ("T-02", "aviso"), ("T-02", "corregido")], eventos
+        eventos = [(l.get("id"), l["evento"]) for l in disparos_anotados(w)]
+        assert eventos == [("T-02", "aviso"), (None, "edicion"), ("T-02", "aviso"), (None, "edicion"), ("T-02", "corregido"),
+                           (None, "edicion")], eventos
 
 
 def test_una_corrida_que_no_pudo_mirar_todo_no_cuenta_como_corregido_y_guarda_lo_de_antes():
@@ -5220,9 +5226,9 @@ def test_una_corrida_que_no_pudo_mirar_todo_no_cuenta_como_corregido_y_guarda_lo
             w.correr(evento(ruta))
         finally:
             tsql.callo = original
-        assert [l["evento"] for l in disparos_anotados(w)] == ["aviso"], disparos_anotados(w)
+        assert [l["evento"] for l in disparos_anotados(w)] == ["aviso", "edicion"], disparos_anotados(w)
         w.correr(evento(ruta))
-        assert [l["evento"] for l in disparos_anotados(w)] == ["aviso", "corregido"], disparos_anotados(w)
+        assert [l["evento"] for l in disparos_anotados(w)] == ["aviso", "edicion", "corregido", "edicion"], disparos_anotados(w)
 
 
 def test_los_errores_de_verificar_archivo_dejan_la_corrida_incompleta_y_no_cuentan_como_corregido():
@@ -5242,14 +5248,14 @@ def test_los_errores_de_verificar_archivo_dejan_la_corrida_incompleta_y_no_cuent
             linea = {"ALF-01": "[ALF-01] linea 1: regla del paquete alfa en verificar_capa_paquete_alfa" + sin_calibrar(w),
                      "T-02": "[T-02 CRITICAL] linea 1 en «MALO»: está mal → así, molde: x/y.cs"}[queda]
             assert contexto_de(w.correr(evento(ruta)))[1:] == [linea], caso
-            eventos = [(l["id"], l["evento"]) for l in disparos_anotados(w)]
-            assert eventos == [("ALF-01", "aviso"), ("T-02", "aviso"), (queda, "aviso")], (caso, eventos)
+            eventos = [(l.get("id"), l["evento"]) for l in disparos_anotados(w)]
+            assert eventos == [("ALF-01", "aviso"), ("T-02", "aviso"), (None, "edicion"), (queda, "aviso")], (caso, eventos)
             w.modulo("web", STUB_MALO)
             poner_paquete(w, "alfa", "ALF")
             escribir(w.web, "Core/N.cs", "a\n")
             w.correr(evento(ruta))
-            eventos = [(l["id"], l["evento"]) for l in disparos_anotados(w)][3:]
-            assert eventos == [("ALF-01", "corregido"), ("T-02", "corregido")], (caso, eventos)
+            eventos = [(l.get("id"), l["evento"]) for l in disparos_anotados(w)][4:]
+            assert eventos == [("ALF-01", "corregido"), ("T-02", "corregido"), (None, "edicion")], (caso, eventos)
 
 
 def test_la_carpeta_de_disparos_de_una_sesion_vieja_se_poda_al_abrir_una_nueva():
@@ -5285,18 +5291,20 @@ def test_si_no_se_puede_rotar_el_contador_la_linea_igual_se_anota():
             w.correr(evento(otra))
         finally:
             M.disparos.TOPE_BYTES, M.disparos.os.replace = original_tope, original_replace
-        assert [l["ruta"] for l in disparos_anotados(w)] == ["Core/N.cs", "Core/O.cs"], disparos_anotados(w)
+        assert [(l["ruta"], l["evento"]) for l in disparos_anotados(w)] == [
+            ("Core/N.cs", "aviso"), ("Core/N.cs", "edicion"), ("Core/O.cs", "aviso"), ("Core/O.cs", "edicion")], disparos_anotados(w)
         assert not (w.raiz / ".claude/medicion/disparos.1.jsonl").exists()
         assert not (w.raiz / ".claude/estado/fallas-de-hooks.jsonl").exists()
 
 
-def test_una_edicion_sin_hallazgos_no_crea_la_carpeta_de_medicion():
+def test_una_edicion_sin_hallazgos_responde_como_antes_y_solo_anota_su_linea_edicion():
     with Mundo() as w:
         w.modulo("web", STUB_MALO)
         ruta = escribir(w.web, "Core/N.cs", "a\n")
         codigo, out, err = w.correr(evento(ruta))
         assert codigo == 0 and not out and not err, (codigo, out, err)
-        assert not (w.raiz / ".claude/medicion").exists()
+        assert sorted(p.name for p in (w.raiz / ".claude/medicion").iterdir()) == [".gitignore", "disparos.jsonl"]
+        assert [(l["evento"], l["n"]) for l in disparos_anotados(w)] == [("edicion", 0)], disparos_anotados(w)
         assert not (w.raiz / ".claude/estado/disparos").exists()
 
 
@@ -5322,9 +5330,11 @@ def test_al_llegar_al_tope_el_archivo_pasa_a_disparos_1_y_el_resumen_lee_los_dos
                 w.correr(evento(escribir(w.web, "Core/%s.cs" % nombre, "a // MALO\n")))
         finally:
             M.disparos.TOPE_BYTES = tope
-        assert [l["ruta"] for l in disparos_anotados(w, ".claude/medicion/disparos.1.jsonl")] == ["Core/O.cs"]
-        assert [l["ruta"] for l in disparos_anotados(w)] == ["Core/P.cs"]
-        assert disparos_de(w.raiz)[1:] == ["web T-02 bloqueos=0 avisos=2 corregidos=0 disputas=0"]
+        assert [(l["ruta"], l["evento"]) for l in disparos_anotados(w, ".claude/medicion/disparos.1.jsonl")] == [
+            ("Core/O.cs", "aviso"), ("Core/O.cs", "edicion")]
+        assert [(l["ruta"], l["evento"]) for l in disparos_anotados(w)] == [("Core/P.cs", "aviso"), ("Core/P.cs", "edicion")]
+        resumen = disparos_de(w.raiz)
+        assert resumen[1] == "web T-02 bloqueos=0 avisos=2 corregidos=0 disputas=0" and resumen[3:] == ["web verificadas=2 limpias=0"], resumen
 
 
 def test_reglas_disparos_resume_cada_regla_con_sus_corregidos_y_sus_disputas():
@@ -5345,11 +5355,108 @@ def test_reglas_disparos_resume_cada_regla_con_sus_corregidos_y_sus_disputas():
         resumen = disparos_de(w.raiz)
         assert re.fullmatch(r"disparos de cada regla desde \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d \(\.claude/medicion/disparos\.jsonl\):",
                             resumen[0]), resumen
-        assert resumen[1:] == ["web T-02 bloqueos=2 avisos=1 (disputada 1) corregidos=1 disputas=1 (abierta)"], resumen
+        assert resumen[1] == "web T-02 bloqueos=2 avisos=1 (disputada 1) corregidos=1 disputas=1 (abierta)", resumen
+        assert resumen[3:] == ["web verificadas=3 limpias=1"], resumen
         fuera = w.base / "fuera-de-git"
         shutil.copytree(w.raiz / ".claude/medicion", fuera / ".claude/medicion")
-        assert disparos_de(fuera)[1:] == ["web T-02 bloqueos=2 avisos=1 (disputada 1) corregidos=1 disputas=?",
-                                          "disputas=?: no se pudo leer la historia de git de .claude/registro/disputas"]
+        assert disparos_de(fuera)[1:3] == ["web T-02 bloqueos=2 avisos=1 (disputada 1) corregidos=1 disputas=?",
+                                           "disputas=?: no se pudo leer la historia de git de .claude/registro/disputas"]
+
+
+def test_cada_edicion_verificada_anota_una_linea_edicion_con_cuantas_reglas_dispararon_y_el_host():
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        ruta = escribir(w.web, "Core/N.cs", "a\n")
+        assert w.correr(evento(ruta)) == (0, "", b"")
+        base = {"clave": "s1/principal", "capa": "web", "repo": "web", "ruta": "Core/N.cs", "host": "claude-code"}
+        assert sin_momento(disparos_anotados(w)) == [dict(base, evento="edicion", n=0)], disparos_anotados(w)
+        assert not (w.raiz / ".claude/estado/disparos").exists(), "una edición limpia no guarda el último juego de IDs"
+        escribir(w.web, "Core/N.cs", "a // MALO\nb // MALO BLOQ\nc // MALO BLOQ\n")
+        assert w.correr(evento(ruta))[0] == 2
+        escribir(w.web, "Core/N.cs", "a\n")
+        assert w.correr(evento(ruta)) == (0, "", b"")
+        assert sin_momento(disparos_anotados(w)) == [
+            dict(base, evento="edicion", n=0),
+            dict(base, id="T-02", evento="aviso", n=1), dict(base, id="T-02", evento="bloqueo", n=2), dict(base, evento="edicion", n=1),
+            dict(base, id="T-02", evento="corregido"), dict(base, evento="edicion", n=0)], disparos_anotados(w)
+        momentos = [l["momento"] for l in disparos_anotados(w)]
+        assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", m) for m in momentos), momentos
+        assert momentos[1] == momentos[2] == momentos[3] and momentos[4] == momentos[5], "las líneas de una edición comparten el momento"
+        assert ".claude/medicion" not in git(w.raiz, "status", "--porcelain", "--untracked-files=all")
+
+
+def test_la_linea_edicion_cuenta_una_vez_cada_regla_que_disparo_en_la_capa_y_en_sus_paquetes():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        poner_paquete(w, "alfa", "ALF")
+        ruta = archivo_con_malo(w, "a // MALO\nb // MALO\n")
+        w.correr(evento(ruta))
+        anotados = [(l.get("id"), l["evento"], l["n"]) for l in disparos_anotados(w)]
+        assert anotados == [("ALF-01", "aviso", 2), ("T-02", "aviso", 2), (None, "edicion", 2)], anotados
+
+
+def test_una_edicion_que_no_se_verifico_entera_no_anota_nada():
+    from odd_ws import tsql
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        sin_capa = escribir(w.web, "build.gradle", "a\n")
+        sin_chequeo = escribir(w.db, "src/a.sql", "select 1;\n")
+        sin_diff = escribir(w.web, "Core/Grande.cs", "a\n" * (M.TOPE_BYTES // 2 + 1))
+        for ruta in (sin_capa, sin_chequeo, sin_diff):
+            assert w.correr(evento(ruta)) == (0, "", b""), ruta
+        limpia = escribir(w.web, "Core/N.cs", "a\n")
+        original = tsql.callo
+        tsql.callo = lambda: True
+        try:
+            assert w.correr(evento(limpia)) == (0, "", b"")
+        finally:
+            tsql.callo = original
+        sin_sesion = {k: v for k, v in evento(limpia).items() if k != "session_id"}
+        for e in (evento(limpia, session_id="../s1"), sin_sesion):
+            assert w.correr(e) == (0, "", b""), e
+        poner_paquete(w, "alfa", "ALF", "def verificar(ctx):\n    raise RuntimeError('boom')\n")
+        w.correr(evento(limpia))
+        assert not (w.raiz / ".claude/medicion").exists(), sorted(p.name for p in (w.raiz / ".claude/medicion").iterdir())
+        assert not (w.raiz / ".claude/estado/disparos").exists()
+
+
+def test_cada_linea_de_disparos_lleva_el_host_que_corrio_el_hook():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.correr(evento(escribir(w.web, "Core/C.cs", "a // MALO\n")))
+        escribir(w.web, "Core/X.cs", "a // MALO\n")
+        M.correr(codex(parche_codex("*** Add File: Core/X.cs", "+a // MALO"), "PostToolUse", cwd=w.web), raiz=w.raiz,
+                 plazo=PLAZO_HOLGADO, host="codex")
+        de_pi = escribir(w.web, "Core/P.cs", "a // MALO\n")
+        M.correr(pi_evento("tool_result", "write", {"path": str(de_pi), "content": "a // MALO\n"}, w.raiz), raiz=w.raiz,
+                 plazo=PLAZO_HOLGADO, host="pi")
+        anotados = [(l["ruta"], l["evento"], l["host"]) for l in disparos_anotados(w)]
+        assert anotados == [("Core/C.cs", "aviso", "claude-code"), ("Core/C.cs", "edicion", "claude-code"),
+                            ("Core/X.cs", "aviso", "codex"), ("Core/X.cs", "edicion", "codex"),
+                            ("Core/P.cs", "aviso", "pi"), ("Core/P.cs", "edicion", "pi")], anotados
+
+
+def test_reglas_disparos_dice_por_capa_cuantas_ediciones_se_verificaron_y_cuantas_quedaron_limpias():
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.modulo("sql", STUB_MALO)
+        ruta = escribir(w.web, "Core/N.cs", "a\n")
+        w.correr(evento(ruta))
+        resumen = disparos_de(w.raiz)
+        assert resumen[0] == "sin disparos anotados en .claude/medicion/disparos.jsonl" and resumen[2:] == ["web verificadas=1 limpias=1"], resumen
+        assert re.fullmatch(r"ediciones verificadas de cada capa desde \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d \(\.claude/medicion/disparos\.jsonl\):",
+                            resumen[1]), resumen
+        escribir(w.web, "Core/N.cs", "a // MALO\n")
+        w.correr(evento(ruta))
+        escribir(w.web, "Core/N.cs", "a\n")
+        w.correr(evento(ruta))
+        w.correr(evento(escribir(w.db, "src/a.sql", "select 1;\n")))
+        resumen = disparos_de(w.raiz)
+        assert resumen[1] == "web T-02 bloqueos=0 avisos=1 corregidos=1 disputas=0", resumen
+        assert re.fullmatch(r"ediciones verificadas de cada capa desde \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d \(\.claude/medicion/disparos\.jsonl\):",
+                            resumen[2]), resumen
+        assert resumen[3:] == ["sql verificadas=1 limpias=1", "web verificadas=3 limpias=2"], resumen
 
 
 BLOQUE_ANTES = "<!-- antes-del-codigo -->\n%s\n<!-- /antes-del-codigo -->\n"

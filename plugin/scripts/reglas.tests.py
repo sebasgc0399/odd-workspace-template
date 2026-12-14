@@ -1908,6 +1908,69 @@ def test_friccion_muestra_los_disparos_de_cada_regla_solo_si_existe_el_contador(
         assert (codigo, err) == (0, "") and "disparos" not in out, (codigo, out, err)
 
 
+LINEAS_DE_CADA_REGLA = ["disparos de cada regla desde 2026-11-18T10:00:00 (%s):" % DISPAROS_RUTA,
+                        "docs SQL-01 bloqueos=0 avisos=1 corregidos=0 disputas=0",
+                        "sql SQL-01 bloqueos=2 avisos=0 corregidos=1 disputas=0",
+                        "sql SQL-02 bloqueos=0 avisos=1 (sin calibrar 1) corregidos=0 disputas=0"]
+EDICION = {"clave": "s1/principal", "repo": "db", "ruta": "a.sql", "host": "codex", "evento": "edicion"}
+
+
+def con_ediciones(raiz):
+    validas = [dict(EDICION, momento="2026-11-19T10:00:00", capa="sql", n=0), dict(EDICION, momento="2026-11-19T11:00:00", capa="sql", n=2),
+               dict(EDICION, momento="2026-11-19T12:00:00", capa="docs", n=1)]
+    rotas = [dict(EDICION, momento="2026-11-16T00:00:00", capa="sql", n=n) for n in (-1, True, "0", None, 1.0)]
+    rotas += [dict(EDICION, momento="2026-11-16T00:00:00", n=0), dict(EDICION, momento="", capa="sql", n=0),
+              dict(EDICION, momento="2026-11-16T00:00:00", capa="sql", n=0, evento="ediciones")]
+    with open(Path(raiz) / DISPAROS_RUTA, "a", encoding="utf-8") as salida:
+        salida.write("".join(json.dumps(l) + "\n" for l in validas + rotas) + "[]\n")
+    escribir(raiz, {".claude/medicion/disparos.1.jsonl": json.dumps(dict(EDICION, momento="2026-11-17T09:00:00", capa="sql", n=0)) + "\n"})
+
+
+def instancia_con_historia(raiz):
+    git_de_prueba(raiz, "init", "-q")
+    escribir(raiz, {"README.md": "x\n"})
+    git_de_prueba(raiz, "add", "-A")
+    git_de_prueba(raiz, "commit", "-q", "-m", "base")
+    instancia_de_friccion(raiz)
+
+
+def test_disparos_de_un_registro_sin_lineas_edicion_lo_dice_en_vez_de_dar_un_cero():
+    with temporal() as raiz, git_aislado(raiz):
+        instancia_con_historia(raiz)
+        con_disparos(raiz)
+        codigo, out, err = correr(["--disparos", "--raiz", str(raiz)])
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert out.splitlines() == LINEAS_DE_CADA_REGLA + [
+            "sin ediciones verificadas anotadas en %s: se anotan desde la 0.49.0" % DISPAROS_RUTA], out
+        (Path(raiz) / DISPAROS_RUTA).unlink()
+        assert correr(["--disparos", "--raiz", str(raiz)]) == (0, "sin disparos anotados en %s\n" % DISPAROS_RUTA, ""), "sin registro, como antes"
+
+
+def test_disparos_suma_por_capa_las_ediciones_verificadas_y_las_limpias_sin_cambiar_las_lineas_de_cada_regla():
+    with temporal() as raiz, git_aislado(raiz):
+        instancia_con_historia(raiz)
+        con_disparos(raiz)
+        con_ediciones(raiz)
+        antes = instantanea(raiz)
+        codigo, out, err = correr(["--disparos", "--raiz", str(raiz)])
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert out.splitlines() == LINEAS_DE_CADA_REGLA + [
+            "ediciones verificadas de cada capa desde 2026-11-17T09:00:00 (%s):" % DISPAROS_RUTA,
+            "docs verificadas=1 limpias=0",
+            "sql verificadas=3 limpias=2"], out
+        assert instantanea(raiz) == antes, "--disparos no escribe nada"
+
+
+def test_friccion_cuenta_los_mismos_disparos_con_las_lineas_edicion():
+    with temporal() as raiz:
+        caso_de_friccion(raiz)
+        con_disparos(raiz)
+        antes = friccion(raiz)
+        assert antes[0] == 0 and "SQL-01 rechequeos=2 hallazgos=3 disparos: bloqueos=2 avisos=1 corregidos=1" in antes[1], antes
+        con_ediciones(raiz)
+        assert friccion(raiz) == antes
+
+
 def test_friccion_con_tickets_lee_solo_esos_y_suma_sus_rechequeos():
     with temporal() as raiz:
         caso_de_friccion(raiz)
