@@ -4285,6 +4285,41 @@ def test_registrar_un_repo_que_apuntaba_a_otra_instancia_dice_a_cual_apuntaba():
         assert salida.splitlines()[0] == registrado("repo-a", e.repo), "si ya apunta a esta instancia, no dice nada más: %r" % salida
 
 
+def test_registrar_conserva_tal_cual_las_demas_entradas_y_reemplaza_la_del_repo_aunque_este_escrita_de_otra_forma():
+    with Escenario() as e:
+        raiz = instancia_aplicada(e, ["claude-code"])
+        assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
+        vieja = e.base / "vieja"
+        variante = str(e.repo).upper() + "\\" if os.name == "nt" else str(e.repo) + "/"
+        ajenas = {str(e.base / "otro" / "repo"): str(e.base / "otra" / "inst"), "relativa": "x", str(e.base / "abs"): 5}
+        registro = registro_del_home(e)
+        registro.parent.mkdir(parents=True, exist_ok=True)
+        registro.write_text(json.dumps({"version": 1, "repos": {**ajenas, variante: str(vieja)}}), encoding="utf-8")
+        codigo, salida, errores = correr(["--registrar", "--raiz", str(raiz)])
+        assert (codigo, errores) == (0, ""), (codigo, errores)
+        assert salida.splitlines()[0] == registrado("repo-a", e.repo) + "; antes apuntaba a %s" % vieja, salida
+        assert json.loads(registro.read_text(encoding="utf-8"))["repos"] == {**ajenas, os.path.realpath(e.repo): str(raiz)}
+
+
+def test_registrar_no_pisa_ninguna_forma_de_registro_ilegible_y_sale_con_uno():
+    with Escenario() as e:
+        raiz = instancia_aplicada(e)
+        assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
+        registro = registro_del_home(e)
+        registro.parent.mkdir(parents=True)
+        valido = {"version": 1, "repos": {}}
+        for crudo in (json.dumps(valido).encode("utf-16"), b"", b"[]", json.dumps(dict(valido, version=2)).encode("utf-8"),
+                      json.dumps(dict(valido, otra=1)).encode("utf-8")):
+            registro.write_bytes(crudo)
+            codigo, salida, errores = correr(["--registrar", "--raiz", str(raiz)])
+            assert codigo == 1 and errores == "" and salida.startswith("no se registró repo-a: "), (crudo, codigo, salida, errores)
+            assert registro.read_bytes() == crudo, crudo
+        registro.unlink()
+        registro.mkdir()
+        codigo, salida, errores = correr(["--registrar", "--raiz", str(raiz)])
+        assert codigo == 1 and errores == "" and salida.startswith("no se registró repo-a: "), (codigo, salida, errores)
+        assert registro.is_dir() and not list(registro.iterdir())
+
 def test_registrar_avisa_y_sale_con_uno_si_el_registro_esta_roto_o_el_repo_ya_es_de_otra_instancia():
     with Escenario() as e:
         raiz = instancia_aplicada(e)

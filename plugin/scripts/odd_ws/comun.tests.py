@@ -486,6 +486,33 @@ def test_la_busqueda_recordada_no_cruza_corridas_ni_entradas_distintas():
         assert vistas[:2] == [None, None], "la corrida siguiente vuelve a buscar: %r" % vistas
 
 
+def test_con_una_busqueda_cada_entrada_da_su_instancia_y_al_salir_no_queda_nada_recordado():
+    with Temporal() as base, sin_claude_project_dir():
+        a, b, home = base / "a", base / "b", base / "home"
+        for carpeta in (a, b, home):
+            carpeta.mkdir()
+        for raiz in (a, b):
+            (raiz / "workspace.config.json").write_text("{}", encoding="utf-8")
+        entorno = {"USERPROFILE": str(home), "HOME": str(home)}
+
+        def buscar():
+            return (m().raiz_de_instancia(entorno, str(a)), m().raiz_de_instancia(entorno, str(b)),
+                    m().raiz_de_instancia(dict(entorno, CLAUDE_PROJECT_DIR=str(b)), str(a)))
+
+        assert m().con_una_busqueda(buscar) == (a, b, b)
+        assert m()._BUSQUEDAS is None
+
+        def con_falla():
+            buscar()
+            raise ValueError("falla adentro")
+
+        try:
+            m().con_una_busqueda(con_falla)
+            raise AssertionError("la excepción sale")
+        except ValueError:
+            pass
+        assert m()._BUSQUEDAS is None, "también después de una excepción"
+
 def test_plazo_de_lee_el_argumento_sin_poder_fallar():
     assert m().PLAZO_POR_DEFECTO == 8
     assert m().plazo_de([]) == 8

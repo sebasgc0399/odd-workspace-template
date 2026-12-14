@@ -583,6 +583,64 @@ def test_si_no_puede_guardar_el_bytecode_el_hook_decide_igual_y_no_deja_rastro()
         assert bytecode_de(scripts), "control: sin tapones ni la variable, sí lo guarda"
 
 
+def test_con_menos_b_el_hook_decide_igual_y_no_guarda_bytecode():
+    with temporal() as base:
+        scripts = copia_de_scripts(base, {})
+        instancia = Instancia(base, scripts=scripts)
+        instancia.env.pop("PYTHONDONTWRITEBYTECODE", None)
+        args = ["--plazo", str(PLAZO_HOLGADO), *EDICION]
+
+        def editar(*banderas):
+            entrada = payload("claude-code", "Edit", sesion_nueva(), str(instancia.raiz), ruta=str(instancia.web / "a.sql"))
+            r = subprocess.run([sys.executable, *banderas, str(scripts / "despachar.py"), *args], input=json.dumps(entrada).encode("utf-8"),
+                               capture_output=True, env=instancia.env, cwd=str(instancia.raiz), timeout=ESPERA)
+            return r.returncode, r.stdout, r.stderr
+
+        con_b = editar("-B")
+        assert con_b[:2] == (2, b"") and con_b[2].startswith(PRIMER_TOQUE), con_b
+        assert not list(scripts.rglob("__pycache__")), "-B manda"
+        assert editar() == con_b
+        assert bytecode_de(scripts), "control: sin -B sí lo guarda"
+
+
+def test_doce_hooks_a_la_vez_sin_bytecode_deciden_como_sin_guardarlo_y_no_dejan_temporales():
+    with temporal() as base:
+        scripts = copia_de_scripts(base, {})
+        instancia = Instancia(base, scripts=scripts)
+        instancia.env.pop("PYTHONDONTWRITEBYTECODE", None)
+        plazo = ["--plazo", str(PLAZO_HOLGADO)]
+        corridas = [
+            ("despachar.py", [*plazo, *SHELL], payload("claude-code", "Bash", sesion_nueva(), str(instancia.raiz), comando="git status")),
+            ("despachar.py", [*plazo, *SHELL], payload("claude-code", "Bash", sesion_nueva(), str(instancia.raiz),
+                                                       comando='git -C "%s" reset --hard' % instancia.web.as_posix())),
+            ("verificar_capa.py", plazo, {"hook_event_name": "SessionStart", "source": "startup", "session_id": sesion_nueva(),
+                                          "cwd": str(instancia.raiz)}),
+        ]
+        sin_guardar = dict(instancia.env, PYTHONDONTWRITEBYTECODE="1")
+        referencia = []
+        for script, args, entrada in corridas:
+            r = subprocess.run([sys.executable, str(scripts / script), *args], input=json.dumps(entrada).encode("utf-8"), capture_output=True,
+                               env=sin_guardar, cwd=str(instancia.raiz), timeout=ESPERA)
+            referencia.append((r.returncode, r.stdout, r.stderr))
+        assert referencia[0] == SILENCIO and referencia[1][0] == 2 and referencia[2][0] == 0, referencia
+        assert not list(scripts.rglob("__pycache__"))
+        procesos = []
+        for indice in range(12):
+            script, args, entrada = corridas[indice % 3]
+            proceso = subprocess.Popen([sys.executable, str(scripts / script), *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, env=instancia.env, cwd=str(instancia.raiz))
+            procesos.append((indice % 3, json.dumps(entrada).encode("utf-8"), proceso))
+        for _, datos, proceso in procesos:
+            proceso.stdin.write(datos)
+            proceso.stdin.close()
+            proceso.stdin = None
+        for caso, _, proceso in procesos:
+            salida, errores = proceso.communicate(timeout=ESPERA)
+            assert (proceso.returncode, salida, errores) == referencia[caso], (caso, proceso.returncode, salida, errores)
+        assert bytecode_de(scripts), "control: guardaron el bytecode"
+        restos = sorted(p.name for p in scripts.rglob("*") if ".pyc." in p.name or p.name.startswith("sonda."))
+        assert restos == [], restos
+
 SIN_USO_EN_NINGUN_CAMINO = {"hashlib", "shutil", "difflib", "tempfile"}
 SIN_USO_EN_UN_COMANDO = SIN_USO_EN_NINGUN_CAMINO | {"subprocess", "threading", "argparse"}
 
