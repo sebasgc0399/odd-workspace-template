@@ -63,7 +63,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
   - Las unidades con un ítem de riesgo pasaron por un verificador independiente:
     - T5 no tuvo bloqueantes.
     - T7 y T12 tuvieron uno: el registro de bloqueos guardaba en claro una contraseña en una URL, un `Bearer` o un `NOMBRE=valor`. Se corrigió quitando el comando, y la recomprobación lo cerró.
-    - La auditoría encontró el CI de macOS en rojo en tres pruebas del registro, no en el producto: dos escribían a mano la clave con la ruta del temporal sin resolver (`/var/...`), y git da la real (`/private/var/...`); la tercera comparaba lo que sale de `os.getcwd()` contra la base sin resolver. Pasan a la ruta real, como la escribe el bootstrap, con una prueba nueva del flujo real (`f6b0732`).
+    - La auditoría encontró el CI de macOS y el de Windows en rojo en pruebas del registro, no en el producto: dos escribían a mano la clave con la ruta del temporal sin resolver (`/var/...` en macOS, con el nombre corto `RUNNER~1` en Windows), y git da la real; una tercera, solo en macOS, comparaba lo que sale de `os.getcwd()` contra la base sin resolver. Pasan a la ruta real, como la escribe el bootstrap, con una prueba nueva del flujo real (`f6b0732`).
     - T6, T8 y T13 no tuvieron bloqueantes. De sus advertencias se corrigieron dos: cuatro bootstrap a la vez dejaban 2 de 4 entradas en el registro y salían con 0, y el paso de Claude Code no decía que un worktree enlazado necesita su instalación. Sus sondas quedaron como pruebas.
   - Cada commit pasó el pre-commit completo, 85 suites.
 - **Riesgo:**
