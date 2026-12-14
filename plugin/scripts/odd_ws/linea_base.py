@@ -77,6 +77,11 @@ def _aceptadas(regla):
     return {(e["ruta"], e["fragmento"]): e["conteo"] for e in regla["entradas"]} if regla else {}
 
 
+def cubiertos(conteo, regla):
+    aceptadas = _aceptadas(regla)
+    return sum(min(n, aceptadas.get(clave, 0)) for clave, n in conteo.items())
+
+
 def _dentro(ruta, carpeta):
     return carpeta == "." or ruta.startswith(carpeta + "/")
 

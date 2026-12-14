@@ -28,7 +28,7 @@ Entrega: un commit por unidad y el de la versión. Pruebas con `tools/suites.py`
 | T1 | todas | el documento de la feature y el cierre de la R50 | inline | hecha (L1, L2) | `aefbe7b`, este commit |
 | T2 | S1 | el denominador en `verificar_capa` y `disparos`, y su línea en `--disparos` | writer A, en su worktree, en paralelo con T3 y T4 (tres unidades con superficies separadas, de varios archivos cada una) | hecha (L3); la ayuda de `--disparos` en `reglas.py` va con T7 | este commit |
 | T3 | S2 | las preguntas del guard en `bloqueos.jsonl` y su resumen. Riesgo: ítem 2 (el guard), con verificador independiente | writer B, en su worktree | pendiente | |
-| T4 | S3 | los escapes en la recalibración y `escapes.jsonl` | writer C, en su worktree | pendiente | |
+| T4 | S3 | los escapes en la recalibración y `escapes.jsonl` | writer C, en su worktree | hecha (L4) | este commit |
 | T5 | S4 | la recaída en `--friccion` y en la reference de `cerrar` | inline, mientras corren T2 a T4 (unidad chica) | pendiente | |
 | T6 | S5 | el comando de la proporción | inline (unidad chica) | pendiente | |
 | T7 | S6 | `reglas.py --medir`, que junta T2 a T4 y T6 | inline, después de T2 a T6 | pendiente | |
@@ -51,3 +51,9 @@ Entrega: un commit por unidad y el de la versión. Pruebas con `tools/suites.py`
   - Sus suites en rojo (`writer_stop`, `writer_guard`, `guard_comandos`, `triaje`) corrieron con `TMP` bajo el scratch que los guards reconocen, o se cortaron por tiempo con la máquina cargada; el pre-commit completo, con el `TMP` por defecto, es la prueba.
   - La doc de usuario (`Doc/capas-y-reglas.md`) la escribió el orquestador, fuera de la superficie del writer.
   - Riesgo: ítem 1 (el formato de `disparos.jsonl` gana un campo y un tipo de línea); va al verificador independiente junto con T3.
+  - El commit `dd75428` pasó el pre-commit completo: 85 suites en verde con el `TMP` por defecto, así que los rojos del writer eran del entorno.
+- **L4** (2026-12-14) T4, del writer C. Nuevo `odd_ws/escapes.py`. Al recalibrar, `guardar` cuenta los escapes de cada regla del módulo ya calibrada y los anota en `.claude/registro/escapes.jsonl` (`fecha`, `capa`, `id`, `escapes`, `desde`, `repo`, `commit`) después de escribir `linea-base.json` y `calibracion.json`, que no cambian de forma. Sin `--guardar` los dice y no escribe nada.
+  - Decisiones técnicas del writer, aceptadas por el orquestador: un escape es un acierto en bloqueo de hoy fuera de la línea base anterior (si estaba atada a la calibración anterior, por `linea_vigente`), menos los que esa calibración ya tenía sin confirmar, para no repetir en cada recalibración el legado de una regla que solo avisa; con otro corpus (repo o carpeta), con `ignora_mayusculas` cambiado, con una regla que falló al calibrar o de un paquete, no hay escapes; `--legado` no los baja.
+  - RED y luego GREEN en 18 pruebas nuevas (6 de `escapes`, 1 de `linea_base`, 11 de punta a punta); seis mutantes atrapados. Diferencial contra `0c04f79` en 11 pasos: solo cambian las líneas de escapes y el archivo nuevo; stderr, el código de salida, `calibracion.json` y `linea-base.json` son idénticos.
+  - Lo de fuera de su superficie lo escribió el orquestador: `escapes.jsonl` en las rutas que commitean `graduar` y `paquetes`, y los escapes en `Doc/capas-y-reglas.md`.
+  - Riesgo: ítem 3 (`_corpus` y el anclaje se comparten con `guardar`, y la salida de `--calibrar` que leen las skills suma líneas); lo cubren las pruebas de regresión y el diferencial.

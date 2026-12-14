@@ -84,7 +84,7 @@ En Windows con Codex o Pi, los comandos van con `python` en lugar de `python3`. 
    git add -- ':/.claude/reglas/paquetes/<nombre>' ':/.claude/reglas/paquetes.json'; if ($LASTEXITCODE -eq 0) { git commit -m "chore(reglas): importa el paquete <nombre> en <etiqueta>" -- ':/.claude/reglas/paquetes/<nombre>' ':/.claude/reglas/paquetes.json' }
    ```
 
-   Si calibraste en el paso 2, suma `':/.claude/registro/calibracion.json'` a las rutas, en el `git add` y en el `git commit`, y también `':/.claude/registro/linea-base.json'` si existe: calibrar la recalcula aunque no confirmes legado.
+   Si calibraste en el paso 2, suma `':/.claude/registro/calibracion.json'` a las rutas, en el `git add` y en el `git commit`, y también `':/.claude/registro/linea-base.json'` si existe (calibrar la recalcula aunque no confirmes legado) y `':/.claude/registro/escapes.jsonl'` si existe.
 
    - **Por ruta, en un solo comando.** `git commit -- <rutas>` lleva solo esas rutas: lo que otra sesión tenga stageado se queda en el índice y no entra con tu mensaje, así que no saques nada del índice.
    - **Si git no puede crear `index.lock`**, otra sesión está usando el índice, casi siempre con un commit, y su pre-commit corre las pruebas de las reglas, que pueden tardar: espera a que ese commit termine, que es cuando git borra el lock (no más de un par de minutos), y reintenta el mismo comando una vez. Si vuelve a fallar, muestra el error y detente, sin borrar el lock aunque git lo sugiera.

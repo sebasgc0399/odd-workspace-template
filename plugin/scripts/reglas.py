@@ -18,6 +18,7 @@ from odd_ws import calibracion
 from odd_ws import capas as convencion
 from odd_ws import desviaciones
 from odd_ws import disparos
+from odd_ws import escapes
 from odd_ws import linea_base
 from odd_ws import paquetes
 from odd_ws import porque
@@ -50,6 +51,7 @@ BLOQUE_DEL_DIFF = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 NUNCA_LLEGO = "el incidente nunca llegó a un commit, así que no hay líneas reales que atar"
 FALLO_AL_CALIBRAR = "solo avisa: falló al calibrar y no se guardó"
 SI_UN_ACIERTO_PIDE = "puede bloquear si un acierto pide bloqueo; su sembrado no pide bloqueo"
+ESCAPES = "escapes de %s: %d aciertos en bloqueo nuevos desde la calibración del %s, fuera de su línea base"
 CORPUS_VACIO = ("reglas: el corpus quedó vacío: sus %d archivos de la capa quedan fuera (los ignora un .gitignore o son un enlace), "
                 "así que ninguna regla se calibró contra código y no se guarda la calibración; calibra la carpeta donde está el código "
                 "de la capa, o una carpeta vacía si el proyecto todavía no tiene código")
@@ -148,22 +150,24 @@ def _commit(carpeta):
     return commit if r.returncode == 0 and calibracion.COMMIT_RE.fullmatch(commit) else None
 
 
-def _corpus(raiz, carpeta):
+def _corpus(raiz, carpeta, avisar=True):
     real = os.path.realpath(carpeta)
     nombre = {"repo": None, "commit": None, "ruta": os.path.basename(real) or "raiz"}
     try:
         repos = config_loader.cargar(raiz)["repos"]
     except config_loader.ConfigRota as exc:
-        print("reglas: aviso, no se pudieron leer los repos declarados (%s): el corpus queda registrado solo por su nombre (%s)"
-              % (exc, nombre["ruta"]), file=sys.stderr)
+        if avisar:
+            print("reglas: aviso, no se pudieron leer los repos declarados (%s): el corpus queda registrado solo por su nombre (%s)"
+                  % (exc, nombre["ruta"]), file=sys.stderr)
         return nombre
     canonica = config_loader.canonica(real)
     arboles = [(len(config_loader.canonica(arbol)), clave, arbol) for clave, repo in repos.items()
                for arbol in [repo["path"], *repo.get("worktrees", [])]
                if config_loader._dentro(canonica, config_loader.canonica(arbol))]
     if not arboles:
-        print("reglas: aviso, %s no esta en ningun repo declarado: el corpus queda registrado solo por su nombre (%s)"
-              % (carpeta, nombre["ruta"]), file=sys.stderr)
+        if avisar:
+            print("reglas: aviso, %s no esta en ningun repo declarado: el corpus queda registrado solo por su nombre (%s)"
+                  % (carpeta, nombre["ruta"]), file=sys.stderr)
         return nombre
     _, clave, arbol = max(arboles)
     return {"repo": clave, "commit": _commit(real), "ruta": Path(os.path.relpath(real, os.path.realpath(arbol))).as_posix()}
@@ -458,6 +462,40 @@ def _conteos(ids, por_regla, anclaje, ignoran):
                                    ignoran.get(id_, False)) + (ignoran.get(id_, False),) for id_ in ids}
 
 
+def _anclado(anclaje, corpus):
+    return anclaje if corpus["repo"] is not None and isinstance(anclaje, Anclaje) and anclaje.prefijo is not None else None
+
+
+def _escapes(capa, ids, caidas, corpus, conteos, anteriores, leida):
+    hallados = []
+    for id_ in dict.fromkeys(ids):
+        if id_ in caidas or id_ not in anteriores:
+            continue
+        n = escapes.contar(anteriores[id_], leida.capas.get(capa, {}).get(id_), corpus, conteos[id_])
+        if n:
+            hallados.append((id_, n, anteriores[id_]["fecha"]))
+    return hallados
+
+
+def _escapes_sin_guardar(raiz, modulo, capa, carpeta, ids, caidas, por_regla, anclaje):
+    try:
+        anteriores = calibracion.cargar(raiz).capas.get(capa)
+    except calibracion.RegistroRoto:
+        return []
+    if not anteriores:
+        return []
+    corpus, leida = _corpus(raiz, carpeta, avisar=False), _leer_linea_base(raiz)
+    if isinstance(anclaje, GitSinLeer) and corpus["repo"] is not None and leida.capas.get(capa):
+        return []
+    conteos = _conteos(ids, por_regla, _anclado(anclaje, corpus), linea_base.ignoran_mayusculas(modulo))
+    return _escapes(capa, ids, caidas, corpus, conteos, anteriores, leida)
+
+
+def _mostrar_escapes(hallados):
+    for id_, n, desde in hallados:
+        print(ESCAPES % (id_, n, desde))
+
+
 def _legado_invalido(legado, capa, ids, caidas, corpus, anclaje, leida, conteos, de_paquetes, por_regla):
     if not legado:
         return None
@@ -569,7 +607,7 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
                   "guarda nada; vuelve a correr cuando git funcione en %s" % (anclaje.motivo, capa, carpeta), file=sys.stderr)
             return 1
         _avisar_que_git_no_leyo(anclaje)
-    anclaje = anclaje if corpus["repo"] is not None and isinstance(anclaje, Anclaje) and anclaje.prefijo is not None else None
+    anclaje = _anclado(anclaje, corpus)
     conteos = _conteos(del_modulo, por_regla, anclaje, ignoran)
     invalido = _legado_invalido(guardado.legado, capa, del_modulo, caidas, corpus, anclaje, leida, conteos,
                                 {id_ for calibrada in calibradas if calibrada[0] is not None for id_ in calibrada[2]}, por_regla)
@@ -582,6 +620,7 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
     except ErrorEntorno as exc:
         print("reglas: %s" % exc, file=sys.stderr)
         return 2
+    hallados = _escapes(capa, del_modulo, caidas, corpus, conteos, previas.capas.get(capa, {}), leida)
     capas, de_paquetes = dict(previas.capas), dict(previas.paquetes)
     capas.pop(capa, None)
     de_paquetes[capa] = {}
@@ -600,6 +639,7 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
     try:
         crudos = [] if base.capas is None else [(linea_base.RUTA, linea_base.serializar(base.capas))]
         crudos.append((calibracion.RUTA, calibracion.serializar(capas, de_paquetes)))
+        anotados = escapes.serializar([escapes.linea(comun["fecha"], capa, id_, n, desde, corpus) for id_, n, desde in hallados])
     except (linea_base.Ilegible, calibracion.RegistroRoto, ValueError) as exc:
         return _no_se_guarda(["no se puede preparar el registro: %s" % exc])
     for relativa, crudo in crudos:
@@ -608,11 +648,20 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
         except OSError as exc:
             print("reglas: no se pudo escribir %s: %s" % (relativa, exc), file=sys.stderr)
             return 1
+    if anotados:
+        try:
+            escapes.anotar(guardado.raiz, anotados)
+        except OSError as exc:
+            print("reglas: no se pudo escribir %s: %s" % (escapes.RUTA, exc), file=sys.stderr)
+            return 1
     print("calibracion guardada en %s" % calibracion.RUTA)
     if base.capas is not None:
         print("línea base guardada en %s" % linea_base.RUTA)
         if base.salen:
             print("%d entradas salen porque el corpus cambió" % base.salen)
+    if anotados:
+        print("escapes anotados en %s" % escapes.RUTA)
+        _mostrar_escapes(hallados)
     if base.aviso is not None:
         print(base.aviso, file=sys.stderr)
     abiertas = _disputas(guardado.raiz)
@@ -644,7 +693,7 @@ def _vacio_por_lo_que_quedo_fuera(recorrido, guardado):
     return True
 
 
-def calibrar(ruta_modulo, capa, carpeta, extensiones, detalle, guardado=None):
+def calibrar(ruta_modulo, capa, carpeta, extensiones, detalle, guardado=None, raiz=None):
     if ruta_modulo is None:
         anclaje, recorrido = _el_corpus(carpeta, extensiones, guardado)
         if _vacio_por_lo_que_quedo_fuera(recorrido, guardado):
@@ -693,6 +742,8 @@ def calibrar(ruta_modulo, capa, carpeta, extensiones, detalle, guardado=None):
     for id_, propios in caidas.items():
         _anotar_caidas(id_, propios)
     if guardado is None:
+        if raiz is not None and ids is not None and not errores:
+            _mostrar_escapes(_escapes_sin_guardar(raiz, modulo, capa, carpeta, ids, caidas, por_regla, anclaje))
         return 1 if errores or caidas else 0
     return guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guardado, detalle, anclaje, caidas)
 
@@ -997,8 +1048,12 @@ def construir_parser():
                    "ruta o un fragmento que no se pueden guardar. "
                    "Si %s existe, lo recalcula aunque no se pase --legado: solo "
                    "baja, y sigue al corpus de esta calibracion; si git no puede leer el estado del corpus y la capa tiene linea "
-                   "base o se pasa --legado, no escribe nada y sale con 1"
-                   % (calibracion.RUTA, paquetes.LOCK, calibracion.DISPUTAS, linea_base.CONTEO_ALTO, linea_base.RUTA))
+                   "base o se pasa --legado, no escribe nada y sale con 1. "
+                   "Al recalibrar la misma carpeta, dice por regla del modulo ya calibrada sus escapes, con la fecha de la "
+                   "calibracion anterior: los aciertos en bloqueo de hoy que no estaban en su linea base, menos los que esa "
+                   "calibracion ya tenia sin confirmar; y los suma al final de %s, una linea por regla, que se commitea con la "
+                   "calibracion. Sin --guardar, dice los mismos escapes sin escribir nada"
+                   % (calibracion.RUTA, paquetes.LOCK, calibracion.DISPUTAS, linea_base.CONTEO_ALTO, linea_base.RUTA, escapes.RUTA))
     p.add_argument("--legado", action="append", metavar="ID=GRUPO[,GRUPO...]",
                    help="con --guardar: confirma como legado esos grupos de la regla ID del modulo de la capa, con el id que da "
                    "--guardar a cada grupo, y guarda en %s cada ruta desde la raiz de git (git rev-parse --show-toplevel) con su "
@@ -1111,7 +1166,7 @@ def main(argv=None):
         return correr_todas(raiz, capas, lock)
     if args.test:
         return correr_todas(raiz, [capa], lock) if paquetes.de_la_capa(lock, capa) else correr_suite(suite)
-    return calibrar(modulo, capa, carpeta, {e.lower() for e in datos["extensions"]}, args.detalle, guardado)
+    return calibrar(modulo, capa, carpeta, {e.lower() for e in datos["extensions"]}, args.detalle, guardado, raiz)
 
 
 if __name__ == "__main__":

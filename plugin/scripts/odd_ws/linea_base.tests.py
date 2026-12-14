@@ -93,6 +93,14 @@ def test_un_conteo_y_no_un_conjunto_una_cuarta_aparicion_igual_es_nueva():
     assert (grupo.fragmento, grupo.aciertos, grupo.archivos, grupo.confirmados) == ("X", 4, 1, 3), grupo
 
 
+def test_cubiertos_son_los_aciertos_de_hoy_que_caben_en_las_entradas_de_la_regla_por_ruta_y_fragmento():
+    previa = regla(("src/sp/a.sql", "X", 2), ("src/sp/b.sql", "X", 1))
+    conteo = Counter({("src/sp/a.sql", "X"): 3, ("src/sp/b.sql", "Y"): 1, ("src/sp/c.sql", "X"): 1})
+    assert m().cubiertos(conteo, previa) == 2, "la tercera X de a.sql, la Y de b.sql y la X de c.sql no caben"
+    assert m().cubiertos(Counter({("src/sp/a.sql", "X"): 1, ("src/sp/b.sql", "X"): 1}), previa) == 2, "cada clave, hasta lo que hay hoy"
+    assert m().cubiertos(conteo, None) == 0 and m().cubiertos(Counter(), previa) == 0, "sin línea base o sin aciertos, nada"
+
+
 def test_solo_baja_una_entrada_que_deja_de_aparecer_se_borra_y_no_vuelve_sin_confirmarse():
     previa = regla(("src/sp/a.sql", "X", 3), ("src/sp/b.sql", "X", 2))
     bajada, salen = m().recalcular(previa, CORPUS, Counter({("src/sp/a.sql", "X"): 1}), False, set(), CALIBRADA)

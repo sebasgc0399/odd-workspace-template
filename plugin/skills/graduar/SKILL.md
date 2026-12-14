@@ -71,7 +71,7 @@ Muestra la línea nueva de la regla. Con todo su legado confirmado dice `puede b
 En la raíz de la instancia, nunca en un repo del equipo:
 
 1. Muestra el estado: `git -c status.relativePaths=false status --short`.
-2. Las rutas, explícitas, nunca `-A`, solo de lo que esta skill tocó, ancladas con `:/`. Son la matriz, el destino, `evidencia.md` y, si calibraste, `.claude/registro/calibracion.json` y, si existe, `.claude/registro/linea-base.json`: calibrar la recalcula aunque no confirmes legado.
+2. Las rutas, explícitas, nunca `-A`, solo de lo que esta skill tocó, ancladas con `:/`. Son la matriz, el destino, `evidencia.md` y, si calibraste, `.claude/registro/calibracion.json` y, si existen, `.claude/registro/linea-base.json` (calibrar la recalcula aunque no confirmes legado) y `.claude/registro/escapes.jsonl`.
 3. Commitea sin volver a preguntar, salvo con `"ask_before_commit": true` en `workspace.config.json`, con el `git add` y el `git commit` en el mismo comando y con las mismas rutas. Nunca hagas push. Si el pre-commit de la instancia falla, muestra su salida y no lo saltees con `--no-verify`.
 
    **macOS, Linux, WSL o Git Bash:**
