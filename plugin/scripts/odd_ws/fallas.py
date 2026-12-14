@@ -3,7 +3,6 @@ import json
 import os
 import re
 import time
-import uuid
 
 from odd_ws import archivos, capas
 
@@ -172,7 +171,7 @@ def anotar(hook, crudo, error, inicio=None, entorno=None):
         payload = _payload(crudo)
         raiz = _raiz(inicio, entorno, payload)
         if raiz is not None:
-            _agregar(raiz, _con_sesion({"id": uuid.uuid4().hex[:12], "momento": _hora(), "hook": hook, "evento": _evento(payload),
+            _agregar(raiz, _con_sesion({"id": os.urandom(6).hex(), "momento": _hora(), "hook": hook, "evento": _evento(payload),
                                         "tipo": type(error).__name__, "mensaje": _mensaje(error)}, _sesion(payload)))
     except (Exception, SystemExit):
         pass
@@ -187,7 +186,7 @@ def abrir_corrida(hook, crudo, entorno=None):
         recoger_cortes(raiz)
         carpeta = _ruta(raiz, CORRIDAS)
         os.makedirs(carpeta, exist_ok=True)
-        identidad = uuid.uuid4().hex[:12]
+        identidad = os.urandom(6).hex()
         marca = os.path.join(carpeta, identidad + ".json")
         contenido = _con_sesion({"id": identidad, "momento": _hora(), "hook": hook, "evento": _evento(payload)}, _sesion(payload))
         descriptor = os.open(marca, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o644)

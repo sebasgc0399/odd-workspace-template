@@ -645,7 +645,7 @@ def test_doce_hooks_a_la_vez_sin_bytecode_deciden_como_sin_guardarlo_y_no_dejan_
         restos = sorted(p.name for p in scripts.rglob("*") if ".pyc." in p.name or p.name.startswith("sonda."))
         assert restos == [], restos
 
-SIN_USO_EN_NINGUN_CAMINO = {"hashlib", "shutil", "difflib", "tempfile"}
+SIN_USO_EN_NINGUN_CAMINO = {"hashlib", "shutil", "difflib", "tempfile", "uuid"}
 SIN_USO_EN_UN_COMANDO = SIN_USO_EN_NINGUN_CAMINO | {"subprocess", "threading", "argparse"}
 
 
