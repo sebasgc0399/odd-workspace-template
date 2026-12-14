@@ -129,6 +129,46 @@ def test_anotar_suma_al_final_sin_tocar_lo_anterior_y_crea_la_carpeta():
         assert sorted(p.name for p in ruta.parent.iterdir()) == ["escapes.jsonl"], "no deja temporales"
 
 
+def escapes(fecha, capa, id_, n):
+    return {"fecha": fecha, "capa": capa, "id": id_, "escapes": n, "desde": "2026-11-20", "repo": "db", "commit": "a" * 40}
+
+
+def test_resumen_suma_los_escapes_de_cada_regla_desde_la_primera_fecha_y_salta_las_lineas_que_no_valen():
+    validas = [escapes("2026-12-05", "sql", "SQL-01", 2), escapes("2026-12-03", "sql", "SQL-01", 1),
+               escapes("2026-12-04", "docs", "DOC-01", 0), escapes("2026-12-06", "sql", "SQL-02", 4)]
+    rotas = [escapes("2026-11-01", "sql", "SQL-09", n) for n in (True, False, -1, "3", 1.5, None)]
+    rotas += [escapes("2026-11-01", "", "SQL-09", 1), escapes("2026-11-01", "sql", "", 1), escapes("", "sql", "SQL-09", 1),
+              escapes(None, "sql", "SQL-09", 1), escapes("2026-11-01", 7, "SQL-09", 1)]
+    rotas += [{clave: valor for clave, valor in escapes("2026-11-01", "sql", "SQL-09", 1).items() if clave != falta}
+              for falta in ("fecha", "capa", "id", "escapes")]
+    crudo = b"\xef\xbb\xbf" + m().serializar(validas[:1]) + b"no es json\r\n[1]\n\n" + m().serializar(validas[1:] + rotas)
+    with temporal() as raiz:
+        (raiz / ".claude" / "registro").mkdir(parents=True)
+        (raiz / RUTA).write_bytes(crudo)
+        assert m().resumen(raiz) == ["escapes de cada regla desde 2026-12-03 (%s):" % RUTA, "docs DOC-01 escapes=0",
+                                     "sql SQL-01 escapes=3", "sql SQL-02 escapes=4"], m().resumen(raiz)
+        assert (raiz / RUTA).read_bytes() == crudo, "resumen no escribe nada"
+
+
+def test_resumen_sin_archivo_o_sin_lineas_validas_lo_dice_en_una_linea():
+    with temporal() as raiz:
+        assert m().resumen(raiz) == ["sin escapes anotados en %s" % RUTA]
+        (raiz / ".claude" / "registro").mkdir(parents=True)
+        for crudo in (b"", b"no es json\n", m().serializar([escapes("2026-12-01", "sql", "SQL-01", True)])):
+            (raiz / RUTA).write_bytes(crudo)
+            assert m().resumen(raiz) == ["sin escapes anotados en %s" % RUTA], crudo
+
+
+def test_resumen_lee_las_lineas_que_anota_la_recalibracion():
+    corpus = {"repo": "db", "commit": "b" * 40, "ruta": "src/sp"}
+    with temporal() as raiz:
+        m().anotar(raiz, m().serializar([m().linea("2026-12-14", "sql", "SQL-01", 2, "2026-12-01", corpus)]))
+        m().anotar(raiz, m().serializar([m().linea("2026-12-15", "sql", "SQL-01", 1, "2026-12-14", corpus),
+                                         m().linea("2026-12-15", "sql", "SQL-02", 1, "2026-12-14", corpus)]))
+        assert m().resumen(raiz) == ["escapes de cada regla desde 2026-12-14 (%s):" % RUTA, "sql SQL-01 escapes=3",
+                                     "sql SQL-02 escapes=1"], m().resumen(raiz)
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

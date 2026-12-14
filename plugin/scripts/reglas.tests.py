@@ -3400,6 +3400,202 @@ def test_el_motivo_de_git_es_su_primera_linea_fatal_o_error_y_si_no_hay_ninguna_
             assert codigo == 1 and "git no pudo leer el estado del corpus (%s): la línea base" % motivo in err, (motivo, codigo, err)
 
 
+CAPAS_DE_MEDIR = {"sql": {"extensions": [".sql"], "rule_prefix": "SQL"}, "docs": {"extensions": [".md"], "rule_prefix": "DOC"}}
+BLOQUEOS_RUTA = ".claude/medicion/bloqueos.jsonl"
+EVIDENCIA_RUTA = ".claude/reglas/evidencia.md"
+SIN_NADA_QUE_MEDIR = ["== el hook", "sin disparos anotados en %s" % DISPAROS_RUTA, "== el guard",
+                      "sin bloqueos ni preguntas anotados en %s" % BLOQUEOS_RUTA, "== los escapes", "sin escapes anotados en %s" % ESCAPES,
+                      "== la matriz", "sin filas vivas en %s" % MATRIZ_RUTA]
+MATRIZ_DE_MEDIR = matriz_con_destinos(("SQL-05", "pasiva"), ("SQL-01", "chequeo"), ("DOC-01", "criterios"), ("SQL-02", "chequeo"),
+                                      ("SQL-03", "descarte"), ("DOC-02", "pasiva"), ("SQL-04", "chequeo"), ("DOC-03", "guard"),
+                                      ("SQL-06", "evidencia"))
+EVIDENCIA_DE_MEDIR = ("# Evidencia\n\nSQL-01: sembrada de `db:src/sp/a.sql@abc1234:1-3`\n- DOC-02: sembrada de `docs:guia.md@abc1234:4-4`\n"
+                      "SQL-03: sembrada de `db:src/sp/b.sql@abc1234:1-1`\n\n## SQL-05\n\nLa medición de SQL-05: sembrada de otra forma.\n")
+LINEAS_DE_LAS_EDICIONES = ["ediciones verificadas de cada capa desde 2026-11-17T09:00:00 (%s):" % DISPAROS_RUTA,
+                           "docs verificadas=1 limpias=0", "sql verificadas=3 limpias=2"]
+
+
+def medir(raiz):
+    return correr(["--medir", "--raiz", str(raiz)])
+
+
+def instancia_de_medir(raiz, modulo=MODULO_CON_SEMBRADO, matriz=MATRIZ_DE_MEDIR):
+    instancia(raiz, modulo=modulo, capas=CAPAS_DE_MEDIR)
+    escribir(raiz, {MATRIZ_RUTA: matriz})
+
+
+def con_bloqueos(raiz):
+    lineas_ = [{"momento": "2026-12-02T09:00:00", "clave": "repo-de-solo-lectura", "host": "codex", "accion": "bloqueo", "sesion": "s1"},
+               {"momento": "2026-12-01T09:00:00", "clave": "repo-de-solo-lectura", "host": "claude-code", "accion": "pregunta"},
+               {"momento": "2026-11-30T09:00:00", "clave": "force-push", "host": "claude-code"}]
+    escribir(raiz, {BLOQUEOS_RUTA: "".join(json.dumps(l) + "\n" for l in lineas_) + "no es json\n"})
+
+
+def con_escapes(raiz):
+    validas = [("2026-12-05", "sql", "SQL-01", 2), ("2026-12-03", "sql", "SQL-01", 1), ("2026-12-04", "docs", "DOC-01", 0)]
+    rotas = [("2026-11-01", "sql", "SQL-09", n) for n in (True, -1, "3", 1.5, None)] + [("2026-11-01", "", "SQL-09", 1), ("", "sql", "SQL-09", 1)]
+    lineas_ = [dict(zip(("fecha", "capa", "id", "escapes"), l), desde="2026-11-20", repo="db", commit="a" * 40) for l in validas + rotas]
+    escribir(raiz, {ESCAPES: "".join(json.dumps(l) + "\n" for l in lineas_) + '[1]\nno es json\n{"fecha": "2026-11-01", "capa": "sql"}\n'})
+
+
+def caso_de_medir(raiz):
+    git_de_prueba(raiz, "init", "-q")
+    escribir(raiz, {"README.md": "x\n"})
+    git_de_prueba(raiz, "add", "-A")
+    git_de_prueba(raiz, "commit", "-q", "-m", "base")
+    instancia_de_medir(raiz)
+    (Path(raiz) / "db").mkdir()
+    codigo, out, err = calibrar(raiz, "--guardar")
+    assert codigo == 0 and "SQL-01 puede bloquear" in out.splitlines(), (codigo, out, err)
+    con_disparos(raiz)
+    con_ediciones(raiz)
+    con_bloqueos(raiz)
+    con_escapes(raiz)
+    escribir(raiz, {EVIDENCIA_RUTA: EVIDENCIA_DE_MEDIR})
+
+
+def test_medir_junta_el_hook_el_guard_los_escapes_y_la_matriz_sin_escribir_nada():
+    with temporal() as raiz, git_aislado(raiz):
+        caso_de_medir(raiz)
+        antes = instantanea(raiz)
+        codigo, out, err = medir(raiz)
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert out.splitlines() == [
+            "== el hook", *LINEAS_DE_CADA_REGLA, *LINEAS_DE_LAS_EDICIONES,
+            "== el guard", "bloqueos y preguntas de guard_comandos desde 2026-11-30T09:00:00 (%s):" % BLOQUEOS_RUTA,
+            "force-push claude-code bloqueos=1 preguntas=0", "repo-de-solo-lectura claude-code bloqueos=0 preguntas=1",
+            "repo-de-solo-lectura codex bloqueos=1 preguntas=0",
+            "== los escapes", "escapes de cada regla desde 2026-12-03 (%s):" % ESCAPES, "docs DOC-01 escapes=0", "sql SQL-01 escapes=3",
+            "== la matriz", "filas vivas=8: chequeo=3 pasiva=2 criterios=1 evidencia=1 guard=1",
+            "chequeo: 3 de 8 filas vivas (38 %), 1 pueden bloquear y 2 solo avisan", "sembradas=2 y de una corrección=6"], out
+        assert instantanea(raiz) == antes, "--medir no escribe nada"
+
+
+def test_medir_sin_nada_anotado_ni_filas_vivas_da_una_linea_por_seccion():
+    with temporal() as raiz:
+        instancia(raiz, modulo=None, capas=CAPAS_DE_MEDIR)
+        vacio = (0, "\n".join(SIN_NADA_QUE_MEDIR) + "\n", "")
+        assert medir(raiz) == vacio, "sin matriz"
+        escribir(raiz, {MATRIZ_RUTA: ENCABEZADO_DE_LA_MATRIZ, ESCAPES: 'no es json\n{"capa": "sql", "id": "SQL-01"}\n'})
+        assert medir(raiz) == vacio, "una matriz sin filas y un escapes.jsonl sin líneas válidas"
+        escribir(raiz, {MATRIZ_RUTA: matriz_con_destinos(("SQL-01", "descarte"), ("DOC-01", "descarte"))})
+        antes = instantanea(raiz)
+        assert medir(raiz) == vacio, "un descarte no es una fila viva"
+        assert instantanea(raiz) == antes
+
+
+def test_medir_una_fila_de_chequeo_puede_bloquear_solo_si_el_hook_la_dejaria_bloquear():
+    with repo_con_legado({"src/sp/a.sql": "SELECT 1\nx ojo\n"}) as (raiz, repo, _):
+        escribir(raiz, {"workspace.config.json": json.dumps({"schema_version": 1, "repos": {"db": {}}, "layers": {
+                            "sql": {"extensions": [".sql"], "repos": ["db"], "rule_prefix": "SQL"}}}),
+                        MATRIZ_RUTA: matriz_con_destinos(("SQL-01", "chequeo"), ("SQL-02", "chequeo"), ("SQL-03", "chequeo"),
+                                                         ("SQL-04", "pasiva"))})
+
+        def la_matriz():
+            codigo, out, err = medir(raiz)
+            assert (codigo, err) == (0, ""), (codigo, out, err)
+            return out.splitlines()[out.splitlines().index("== la matriz") + 1:]
+
+        assert la_matriz() == ["filas vivas=4: chequeo=3 pasiva=1", "chequeo: 3 de 4 filas vivas (75 %), 0 pueden bloquear y 3 solo avisan",
+                               "sembradas=0 y de una corrección=4"], "sin calibrar, ninguna bloquea"
+        assert calibrar_legado(raiz, repo)[0] == 0
+        assert la_matriz()[1] == "chequeo: 3 de 4 filas vivas (75 %), 1 pueden bloquear y 2 solo avisan", \
+            "SQL-01 atrapa su sembrado y el corpus no la dispara; SQL-02 tiene un acierto en bloqueo sin confirmar y SQL-03 no está en REGLAS"
+        escribir(repo, {"src/sp/o.sql": "x OJO\n"})
+        codigo, out, err = correr_el_hook(raiz, repo / "src" / "sp" / "o.sql")
+        contexto = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        assert codigo == 0 and "SQL-02" in contexto and "no pasó la calibración" in contexto, (codigo, out, err)
+        os.remove(repo / "src" / "sp" / "o.sql")
+        assert calibrar_legado(raiz, repo, "--legado", "SQL-02=" + grupo("x ojo"))[0] == 0
+        assert la_matriz()[1] == "chequeo: 3 de 4 filas vivas (75 %), 2 pueden bloquear y 1 solo avisan", \
+            "con su legado confirmado, SQL-02 puede bloquear lo nuevo"
+        escribir(repo, {"src/sp/n.sql": "SELECT MAL\n", "src/sp/o.sql": "x OJO\n"})
+        for nombre, id_ in (("n.sql", "SQL-01"), ("o.sql", "SQL-02")):
+            codigo, out, err = correr_el_hook(raiz, repo / "src" / "sp" / nombre)
+            assert codigo == 2 and "[%s] linea 1" % id_ in err, (nombre, codigo, out, err)
+
+
+def test_medir_una_capa_sin_modulo_o_con_un_modulo_que_no_carga_solo_avisa_y_lo_dice_por_stderr():
+    matriz = matriz_con_destinos(("SQL-01", "chequeo"), ("SQL-02", "chequeo"), ("DOC-01", "chequeo"), ("DOC-02", "pasiva"))
+    for modulo, falla in (('raise ValueError("no carga")\n', "ValueError: no carga"), ('raise SystemExit("sale")\n', "SystemExit: sale")):
+        with temporal() as raiz:
+            instancia_de_medir(raiz, modulo=modulo, matriz=matriz)
+            antes = instantanea(raiz)
+            codigo, out, err = medir(raiz)
+            assert codigo == 0, (codigo, out, err)
+            assert out.splitlines()[-3:] == ["filas vivas=4: chequeo=3 pasiva=1",
+                                             "chequeo: 3 de 4 filas vivas (75 %), 0 pueden bloquear y 3 solo avisan",
+                                             "sembradas=0 y de una corrección=4"], out
+            assert err.splitlines() == [
+                "reglas: aviso, la capa docs no tiene .claude/reglas/verificar_docs.py: sus 1 fila(s) de chequeo solo avisan",
+                "reglas: aviso, la capa sql no carga .claude/reglas/verificar_sql.py (%s): sus 2 fila(s) de chequeo solo avisan" % falla], err
+            assert instantanea(raiz) == antes
+            escribir(raiz, {MATRIZ_RUTA: matriz_con_destinos(("SQL-01", "pasiva"), ("DOC-01", "pasiva"))})
+            codigo, out, err = medir(raiz)
+            assert (codigo, err) == (0, ""), ("una capa sin filas de chequeo no carga su módulo", codigo, out, err)
+
+
+def test_medir_avisa_de_una_fila_mala_de_la_matriz_y_no_la_cuenta():
+    with temporal() as raiz:
+        instancia_de_medir(raiz, modulo=None, matriz=matriz_con_destinos(("DOC-01", "pasiva"))
+                           + "DOC-02,a.md@abc1234:1-2,XX,pasiva,,,regla,porque\n")
+        codigo, out, err = medir(raiz)
+        assert codigo == 0, (codigo, out, err)
+        assert out.splitlines()[-3:] == ["filas vivas=1: pasiva=1", "chequeo: 0 de 1 filas vivas (0 %), 0 pueden bloquear y 0 solo avisan",
+                                         "sembradas=0 y de una corrección=1"], out
+        assert err == "reglas: aviso, matriz fila 3: tipo 'XX' no es CE|CC|PR|CR|MT|META (no cuenta como regla)\n", err
+
+
+def test_medir_sale_con_2_ante_un_error_de_uso_o_de_entorno():
+    with temporal() as raiz:
+        instancia_de_medir(raiz, modulo=None)
+        for extra in (["--disparos"], ["--friccion"], ["--test"], ["--detalle"], ["--guardar"], ["--commit", "abc1234"], ["sobra"]):
+            codigo, out, err = correr(["--medir", *extra, "--raiz", str(raiz)])
+            assert codigo == 2 and out == "" and err, (extra, codigo, out, err)
+        (Path(raiz) / EVIDENCIA_RUTA).mkdir()
+        codigo, out, err = medir(raiz)
+        assert codigo == 2 and out == "" and err.startswith("reglas: no se puede leer %s (" % EVIDENCIA_RUTA), (codigo, out, err)
+        (Path(raiz) / EVIDENCIA_RUTA).rmdir()
+        escribir(raiz, {MATRIZ_RUTA: "id,otra\n"})
+        assert medir(raiz) == (2, "", "reglas: la matriz %s es ilegible: encabezado distinto de %s\n"
+                               % (MATRIZ_RUTA, ENCABEZADO_DE_LA_MATRIZ.strip())), medir(raiz)
+        (Path(raiz) / MATRIZ_RUTA).unlink()
+        (Path(raiz) / MATRIZ_RUTA).mkdir()
+        codigo, out, err = medir(raiz)
+        assert codigo == 2 and out == "" and err.startswith("reglas: no se puede leer la matriz %s (" % MATRIZ_RUTA), (codigo, out, err)
+        escribir(raiz, {"workspace.local.json": "{roto"})
+        codigo, out, err = medir(raiz)
+        assert codigo == 2 and out == "" and err.startswith("reglas: workspace.config.json roto: workspace.local.json no se puede leer"), \
+            (codigo, out, err)
+        sin_config = Path(raiz) / "sin-config"
+        sin_config.mkdir()
+        assert medir(sin_config) == (2, "", "reglas: no hay workspace.config.json en %s\n" % sin_config)
+
+
+def test_la_ayuda_documenta_medir_y_las_ediciones_de_disparos():
+    ayudas = {accion.option_strings[0]: accion.help for accion in M.construir_parser()._actions if accion.option_strings}
+    assert "y por capa, cuantas ediciones verifico el hook y cuantas quedaron limpias (desde la 0.49.0)" in ayudas["--disparos"], \
+        ayudas["--disparos"]
+    medir_ = " ".join(ayudas["--medir"].split())
+    for pedazo in ("sin escribir nada", "== el hook", "--disparos", "== el guard", BLOQUEOS_RUTA, "== los escapes", ESCAPES, "== la matriz",
+                   MATRIZ_RUTA, "descarte", "pueden bloquear", "solo avisan", "<ID>: sembrada de", EVIDENCIA_RUTA, "una correccion",
+                   "paquetes no cuentan", "stderr", "con 2"):
+        assert pedazo in medir_, pedazo
+    assert ayudas["--medir"].isascii() and ayudas["--disparos"].isascii()
+    codigo, out, err = correr(["--help"])
+    assert codigo == 0 and "--medir" in out, (codigo, err)
+
+
+def test_medir_no_cambia_lo_que_dicen_disparos_friccion_y_calibrar():
+    with temporal() as raiz, git_aislado(raiz):
+        caso_de_medir(raiz)
+        assert correr(["--disparos", "--raiz", str(raiz)]) == (0, "\n".join(LINEAS_DE_CADA_REGLA + LINEAS_DE_LAS_EDICIONES) + "\n", "")
+        assert correr(["--friccion", "--raiz", str(raiz)]) == (0, "sin revisiones en 0 ticket(s): no hay fricción que contar\n", "")
+        codigo, out, err = calibrar(raiz)
+        assert (codigo, out) == (0, "SQL-01 archivos=0 aciertos=0\nSQL-02 archivos=0 aciertos=0\nSQL-03 archivos=0 aciertos=0\n"), \
+            (codigo, out, err)
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

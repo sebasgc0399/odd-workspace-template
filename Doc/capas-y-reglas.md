@@ -170,6 +170,21 @@ Los disparos dicen qué hace una regla en el hook; la fricción, cuánto trabajo
 - **Qué tickets.** Los que le pases o, sin ninguno, todos los de `tickets/`, archivados incluidos. Cada uno es la carpeta de un ticket de la instancia; una ruta relativa se resuelve desde la carpeta actual, como la carpeta de `--calibrar`, y no desde `--raiz`. Un ticket repetido, también escrito de otra forma, cuenta una vez. `/odd-ws:cerrar` lo corre con el ticket que cierra, antes de la poda.
 - **Las salidas.** 0, también sin revisiones; 1 si alguna ronda no se pudo leer (las demás se cuentan y lo que falló va a stderr): un `recibo.json` roto o ausente deja fuera solo su ronda, no las que la rechequean; 2 por un error de uso o de entorno, como una carpeta que no es un ticket de la instancia.
 
+### Medir si funciona
+
+Los disparos, los bloqueos del guard, los escapes y la matriz dicen, cada uno por su lado, si las reglas sirven. Desde la `0.49.0`, `reglas.py --medir` los junta en una sola salida, sin escribir nada, en cuatro partes, cada una tras su encabezado:
+
+- **`== el hook`.** Las líneas de `--disparos` (ver [Los disparos de cada regla](#los-disparos-de-cada-regla)): por regla, sus bloqueos, avisos y corregidos; y por capa, `<capa> verificadas=N limpias=N`, cuántas ediciones verificó el hook y en cuántas no saltó ninguna regla. Las verificadas son el denominador de los disparos: sin ellas, no se sabe de cuántas ediciones salieron.
+- **`== el guard`.** Los bloqueos y las preguntas de `guard_comandos`, de `.claude/medicion/bloqueos.jsonl`: una línea por motivo y host, `<clave> <host> bloqueos=N preguntas=N`, desde el primer momento anotado. La clave nombra el motivo (`repo-de-solo-lectura`, `guard-<ID>` para un guard propio…), nunca el comando. Una pregunta que el host no puede mostrar (en Codex, o en Pi sin pantalla) cuenta como bloqueo, porque eso hizo el host.
+- **`== los escapes`.** Lo que anotó cada recalibración en `.claude/registro/escapes.jsonl`, sumado por regla: `<capa> <ID> escapes=N`, desde la primera fecha. Un escape es código que entró al repo con la regla ya puesta (ver «Los escapes» en [Cuándo bloquea una regla](#cuándo-bloquea-una-regla)).
+- **`== la matriz`.** Tres líneas sobre las filas vivas de `.claude/reglas/matriz.csv`, las que no están en `descarte`:
+  - `filas vivas=N: chequeo=N pasiva=N …`: cuántas hay de cada destino, en el orden de la matriz y sin los destinos que no tienen ninguna.
+  - `chequeo: N de M filas vivas (P %), N pueden bloquear y N solo avisan`: cuánto de lo graduado llegó a un chequeo y, de eso, cuánto puede frenar hoy una edición. Una regla de chequeo puede bloquear si cumple las condiciones 2 a 5 de [Cuándo bloquea una regla](#cuándo-bloquea-una-regla): un hallazgo suyo que pide bloqueo, el hook lo bloquea. Las demás solo avisan, también las de una capa sin módulo o con un módulo que no carga, y eso lo dice una línea por capa en stderr. El porcentaje va redondeado al entero.
+  - `sembradas=N y de una corrección=N`: cuántas salieron de la siembra, las que tienen en `.claude/reglas/evidencia.md` su línea `<ID>: sembrada de …` (ver [Una regla sembrada](../plugin/skills/cerrar/references/matriz.md#una-regla-sembrada)), y cuántas de corregir algo en un ticket.
+- **Lo que no cuenta.** Las matrices de los paquetes no entran: la proporción es la de tu instancia. Una fila mala de la matriz no cuenta, y lo avisa en stderr, como `--friccion`.
+- **Sin nada anotado.** Cada parte lo dice en una línea: `sin disparos anotados en …`, `sin bloqueos ni preguntas anotados en …`, `sin escapes anotados en …` y `sin filas vivas en .claude/reglas/matriz.csv`, también sin la matriz.
+- **Las salidas.** 0, también con avisos; 2 por un error de uso o de entorno: sin `workspace.config.json`, o con una matriz o una `evidencia.md` que no se pueden leer.
+
 ## Paquetes de reglas
 
 Un paquete trae las reglas de una capa desde otro repo git, fijadas a una etiqueta: por ejemplo, las de Go o las de SQL que comparten varias instancias. Se copia a la instancia y se commitea con ella, así que corre sin red y llega a cada dev con `git pull`. No es un submódulo.

@@ -984,6 +984,26 @@ def contar_friccion(raiz, tickets):
     return 1 if contada.fallas else 0
 
 
+def medir(raiz):
+    from odd_ws import bloqueos, proporcion
+
+    _declaradas(raiz)
+    try:
+        config = config_loader.cargar(raiz)
+    except config_loader.ConfigRota as exc:
+        raise ErrorEntorno("%s roto: %s" % (config_loader.NOMBRE, exc))
+    try:
+        de_la_matriz, avisos = proporcion.resumen(raiz, config["layers"], config["repos"])
+    except proporcion.ErrorDeEntorno as exc:
+        raise ErrorEntorno(str(exc))
+    salida = ["== el hook", *disparos.resumen(raiz), "== el guard", *bloqueos.resumen(raiz),
+              "== los escapes", *escapes.resumen(raiz), "== la matriz", *de_la_matriz]
+    for aviso in avisos:
+        print("reglas: aviso, %s" % aviso, file=sys.stderr)
+    print("\n".join(salida))
+    return 0
+
+
 def construir_parser():
     p = argparse.ArgumentParser(prog="reglas.py", allow_abbrev=False,
                                 description="Corridas sueltas del modulo de una capa de la instancia: su suite, su calibracion y sus "
@@ -1005,8 +1025,9 @@ def construir_parser():
                       % convencion.chequeo("<capa>"))
     modo.add_argument("--disparos", action="store_true",
                       help="resume %s: por cada regla, cuantas veces bloqueo, aviso (con el motivo) y quedo corregida en la "
-                      "edicion siguiente del mismo archivo, y cuantas disputas se abrieron en la historia de git de %s"
-                      % (convencion.DISPAROS, calibracion.DISPUTAS))
+                      "edicion siguiente del mismo archivo, y cuantas disputas se abrieron en la historia de git de %s; y por "
+                      "capa, cuantas ediciones verifico el hook y cuantas quedaron limpias (desde la %s)"
+                      % (convencion.DISPAROS, calibracion.DISPUTAS, disparos.DESDE_LA_VERSION))
     modo.add_argument("--incidente", metavar="REPO",
                       help="por cada bloque del diff de una correccion en REPO, un repo de %s, imprime la ubicacion de su lado "
                       "viejo, <repo>:<ruta>@<hash>:<ini>-<fin> con 3 lineas de contexto, y debajo esas lineas, con - las que la "
@@ -1029,6 +1050,17 @@ def construir_parser():
                       "no se pudo leer (las demas se cuentan, tambien las que la rechequean, y lo que fallo va a stderr) y con 2 "
                       "por un error de uso o de entorno, como una carpeta que no es un ticket"
                       % (convencion.MATRIZ, paquetes.LOCK, SENALAR_DESDE, convencion.DISPAROS))
+    modo.add_argument("--medir", action="store_true",
+                      help="junta en una salida, sin escribir nada, lo que dice si las reglas funcionan, cada parte tras su "
+                      "encabezado: == el hook, las lineas de --disparos; == el guard, los bloqueos y las preguntas de "
+                      "guard_comandos en %s, por clave y host; == los escapes, los de cada regla que anoto la recalibracion en "
+                      "%s, sumados desde la primera fecha; y == la matriz, las filas vivas de %s (las que no estan en descarte) "
+                      "por destino, cuantas son de chequeo y en que proporcion, cuantas de ellas pueden bloquear y cuantas solo "
+                      "avisan, como lo decidiria el hook con su calibracion, y cuantas son sembradas (con una linea <ID>: "
+                      "sembrada de ... en %s) y cuantas de una correccion. Las matrices de los paquetes no cuentan. Una capa con "
+                      "filas de chequeo y sin modulo, o con un modulo que no carga, lo avisa por stderr y sus filas solo avisan. "
+                      "Sale con 0, y con 2 por un error de uso o de entorno, como una matriz ilegible"
+                      % (convencion.BLOQUEOS, escapes.RUTA, convencion.MATRIZ, convencion.EVIDENCIA))
     p.add_argument("--commit", metavar="COMMIT",
                    help="con --incidente: la correccion es ese commit, que se compara con su padre, y el hash es el del padre")
     p.add_argument("--detalle", action="store_true",
@@ -1139,6 +1171,8 @@ def main(argv=None):
             return incidente(raiz, args.incidente, args.commit)
         if args.friccion is not None:
             return contar_friccion(raiz, args.friccion)
+        if args.medir:
+            return medir(raiz)
         if capa is TODAS:
             declaradas = _declaradas(raiz)
             capas = list(declaradas)
