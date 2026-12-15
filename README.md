@@ -7,7 +7,7 @@
 
 **Funciona con** Claude Code · Codex CLI · gentle-shell (Pi)
 
-**Versión actual:** `0.48.0` ([qué cambió en cada versión](CHANGELOG.md)).
+**Versión actual:** `0.49.0` ([qué cambió en cada versión](CHANGELOG.md)).
 
 [Inicio rápido](#inicio-rápido) · [Instalación](#instalación) · [Guía de uso](Doc/uso.md) · [Página del proyecto](https://sebasgc0399.github.io/odd-workspace-template/) · [La instalación en video](https://youtu.be/-92eWjnwjtw)
 
@@ -84,6 +84,8 @@ Tu agente intenta `git push --force origin main`. El hook de comandos lo frena a
 
 Este guard viene con el plugin y frena desde el primer día, sin calibrarse. En tu stack pasa algo parecido. Si el agente no cargó los no-negociables de una capa, su primera edición ahí se bloquea y los recibe, y después de cada edición corren las reglas de la capa. El detalle está en [Hooks](Doc/hooks.md).
 
+**Qué esperar.** No toda corrección se vuelve un chequeo: muchas solo se pueden escribir como una regla que el agente lee. En dos proyectos reales, el 26 % y el 9 % de las reglas vivas son chequeos. El primer día frenan el guard de comandos y la carga de los no-negociables de cada capa; los chequeos llegan a medida que cierras tickets. [`reglas.py --medir`](Doc/capas-y-reglas.md#medir-si-funciona) te da la proporción de tu instancia.
+
 ## Por dónde empezar
 
 | Si ya usas… | Haz esto |
@@ -149,7 +151,7 @@ gentle-shell es Pi con subagentes, y trabaja sobre la misma instancia: `.claude/
 
    ```text
    npm i -g gentle-pi
-   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.48.0
+   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.49.0
    ```
 
    Desde un clon: `gentle-shell install <ruta del clon>`. La ruta es la raíz del clon, no `plugin/`, porque Pi instala un repo git entero. Con la fuente git, Pi corre `npm install`, así que necesita `npm` en el `PATH`. Si abres gentle-shell con `--link`, instala con `gentle-shell --link install <fuente>`.

@@ -2,6 +2,35 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.49.0
+
+**`reglas.py --medir` dice si tus reglas funcionan: cuántas ediciones verificó el hook y cuántas quedaron limpias, los bloqueos y las preguntas del guard, los escapes de cada regla al recalibrar y cuánto de la matriz llega a chequeo. `--friccion` nombra las recaídas, y el README dice qué esperar el primer día.**
+
+### Lo que cambia para ti
+
+- **`reglas.py --medir`** junta en una salida, sin escribir nada, cuatro partes: el hook, el guard, los escapes y la matriz. Lo explica [Medir si funciona](Doc/capas-y-reglas.md#medir-si-funciona).
+- **El denominador.** El hook anota cada edición que verificó entera, con cuántas reglas saltaron, y `--disparos` suma por capa `<capa> verificadas=N limpias=N`. Cuenta desde esta versión: con un registro anterior, lo dice en vez de dar un cero.
+- **Las preguntas del guard también se anotan.** `.claude/medicion/bloqueos.jsonl` guarda los bloqueos y las preguntas de `guard_comandos`, también las de tus guards de `guards.json`, con lo que hizo el host de verdad y una clave por motivo, nunca el comando. La propuesta del fin del turno sigue contando solo los bloqueos.
+- **Los escapes.** Al recalibrar la misma carpeta con `--guardar`, cada regla que ya estaba calibrada dice cuántos aciertos en bloqueo aparecieron desde la calibración anterior: código que entró al repo con la regla ya puesta. Quedan en `.claude/registro/escapes.jsonl`, que `/odd-ws:cerrar`, `/odd-ws:graduar` y `/odd-ws:paquetes` commitean con la calibración.
+- **Las recaídas.** `--friccion` suma `recaídas: N hallazgo(s) citan M regla(s) que no están en descarte: <ID> N, …` cuando la revisión del ticket encuentra otra vez lo que una regla ya cubría, y `/odd-ws:cerrar` te propone, por regla, un destino más fuerte, solo con tu sí.
+- **Qué esperar.** El README y la página dicen la proporción medida: en dos proyectos reales, el 26 % y el 9 % de las reglas vivas son chequeos, y el primer día frenan el guard de comandos y la carga de los no-negociables de cada capa.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md).
+
+### Detalle técnico
+
+- **El denominador (S1, I200; `dd75428`).** `disparos.lineas` lleva `host` en cada línea y, cuando la corrida del módulo fue completa, suma una línea `edicion` con `n`, cuántos IDs saltaron (0 si quedó limpia). `edicion` no entra en `disparos.EVENTOS`, así que `leer`, `cuentas` y la fricción la saltan. Una edición sin capa, sin módulo o sin diff no se anota. Con un registro de solo líneas `edicion`, `--friccion` muestra `disparos: bloqueos=0 avisos=0 corregidos=0` donde antes no había archivo: el cero ahora es cierto, porque el hook revisó y no saltó nada.
+- **El guard (S2, I200; `f0b2232`).** `guard_comandos` anota sus preguntas con `accion` (`bloqueo` o `pregunta`, lo que hizo el host: en Codex, y en Pi sin pantalla según `ctx.hasUI`, una pregunta es un bloqueo) y una clave estable por motivo (`repo-de-solo-lectura`, `commit-fuera-del-recibo`, `guard-<ID>`…). Una línea anterior, sin `accion`, es un bloqueo. El nuevo `odd_ws/bloqueos.py` es el único lector del registro, con `bloqueos.1.jsonl`, y `revisar_turno` cuenta solo los bloqueos. Cuando `writer_guard` bloquea un comando del que `guard_comandos` preguntó, la línea dice `pregunta`: es un límite documentado en `Doc/diseno.md`, porque corregirlo pide tocar `despachar.py`.
+- **Los escapes (S3, I200; `14788f5`).** Nuevo `odd_ws/escapes.py`. Un escape es un acierto en bloqueo de hoy fuera de la línea base anterior, menos los que la calibración anterior ya tenía sin confirmar, para no repetir en cada vuelta el legado de una regla que solo avisa. Con otro corpus, con `ignora_mayusculas` cambiado, con una regla que falló al calibrar o de un paquete, no hay escapes, y `--legado` no los baja. `calibracion.json` y `linea-base.json` no cambian de forma; `escapes.jsonl` se escribe después de ellos.
+- **Las recaídas (S4, I200; `3d4a40c`).** `friccion.ids_de_la_matriz` devuelve además las reglas vivas (las que no están en `descarte`, de la matriz y de la de cada paquete), y la línea de recaídas va entre las de cada regla y la de los revisores. El núcleo de `cerrar` no crece: el texto va a `references/poda.md`.
+- **`--medir` y la proporción (S5 y S6, I200 e I201; `0a384f5` y `f33cdba`).** Nuevo `odd_ws/proporcion.py`: lee la matriz con `friccion._filas`, carga cada módulo de capa como el hook y le pregunta a `calibracion.modo_efectivo` si un hallazgo que pide bloqueo bloquearía. Las sembradas se reconocen por la línea `<ID>: sembrada de …` de `evidencia.md`, que `cerrar` anota desde la `0.40.0`; en una instancia sembrada antes, sus filas sembradas salen en `sin la marca de sembrada`. La línea de uso de `reglas.py` suma `| --medir`, porque es parte del grupo de modos; los errores de uso salen igual, con 2.
+- **Lo verificado.**
+  - Cada unidad tiene el RED de sus reglas en la base, pines de lo de antes y un diferencial contra la base que solo mostró las diferencias pedidas.
+  - Las unidades con un ítem de riesgo (T2 y T3) pasaron, con T4 y T5, por un verificador independiente en 3.12 y 3.10, sin bloqueantes: el hook responde igual en 11 ediciones de los tres hosts; 120 de 120 decisiones del guard iguales, más 20 de 20 en proceso con el plazo vencido o una falla interna; en 8 pasos de calibración, `calibracion.json` y `linea-base.json` idénticos byte a byte; y `--friccion` cambia solo por la línea de recaídas.
+  - `--medir` corrió en dos instancias reales: de ahí salen las cifras del README, y de ahí salió el arreglo de la etiqueta de las sembradas (`f33cdba`).
+  - Cada commit pasó el pre-commit completo, con 85 a 88 suites.
+- **Riesgo:** ítem 1, `disparos.jsonl` y `bloqueos.jsonl` ganan campos y un tipo de línea; ítem 2, la decisión del guard se envuelve para anotar; ítem 3, la salida de `--calibrar` y `--friccion` suma líneas. Los dos primeros pasaron por el verificador independiente.
+- **Seguimientos:** ver [medir-si-funciona](odd/tasks/medir-si-funciona.md) y la hoja de ruta: I234 (los escapes que se pierden si `escapes.jsonl` no se puede escribir) e I235 (la línea de una pregunta que bloqueó otro guard).
+
 ## 0.48.0
 
 **Las skills vuelven enteras después de compactar: cada skill del plugin queda bajo 17 KiB y una prueba lo vigila. El Python mínimo es 3.10 y el CI lo prueba, e `instancia-eol` ya no repite su línea y renormaliza solo con un segundo sí.**

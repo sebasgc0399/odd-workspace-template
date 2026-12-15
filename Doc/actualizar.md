@@ -25,7 +25,7 @@ Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. `/odd-ws:doctor
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.48.0
+gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.49.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
@@ -169,6 +169,12 @@ En la `0.48.0`:
 
 - **Python 3.10 o más.** El ítem `python` del doctor da FALTA con un `python3` anterior a la 3.10 (antes, a la 3.7). Si es tu caso, actualízalo antes de seguir: los hooks y los scripts ya usaban cosas de la 3.10.
 - **`instancia-eol` renormaliza con su propio sí.** `--arreglar instancia-eol` ya no repite `* text=auto eol=lf` y respeta una regla tuya que la pise; renormalizar pasa a `--arreglar instancia-eol --renormalizar`, que reescribe en el índice los archivos de texto con CRLF sin stagear lo que editaste.
+
+En la `0.49.0`:
+
+- **`.claude/registro/escapes.jsonl` es nuevo y se commitea** con la calibración: `cerrar`, `graduar` y `paquetes` lo suman a su commit. Si recalibras a mano con `reglas.py --calibrar … --guardar`, súmalo tú.
+- **Las cifras por capa cuentan desde esta versión.** `--disparos` y `--medir` dicen `verificadas=N limpias=N` solo con las ediciones que el hook anotó desde la `0.49.0`; con un registro anterior, lo dicen en vez de dar un cero.
+- **Si tu instancia se sembró antes de la `0.40.0`,** sus reglas sembradas no tienen la marca en `evidencia.md`, y `--medir` las cuenta en `sin la marca de sembrada`.
 
 ## Después de actualizar: regenerar los writers
 

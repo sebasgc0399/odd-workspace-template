@@ -32,8 +32,8 @@ Entrega: un commit por unidad y el de la versión. Pruebas con `tools/suites.py`
 | T5 | S4 | la recaída en `--friccion` y en la reference de `cerrar` | inline, después de T4, que tocaba `reglas.py` (unidad chica) | hecha (L5) | `3d4a40c` |
 | T6 | S5 | la proporción, como sección de `--medir` | writer D, con T7, en su worktree (L7) | hecha (L9, L10) | `0a384f5` y el arreglo de L10 |
 | T7 | S6 | `reglas.py --medir`, que junta T2 a T4 y T6 | writer D, con T6 (L7) | hecha (L9) | `0a384f5` |
-| T8 | S5 | la proporción medida en las instancias reales, en el README y la página, con el texto que apruebe el autor | inline | pendiente | |
-| T9 | todas | la versión `0.49.0`, el Auditor y la publicación | inline | pendiente | |
+| T8 | S5 | la proporción medida en las instancias reales, en el README y la página, con el texto que apruebe el autor | inline | hecha (L10, L11) | el de la versión |
+| T9 | todas | la versión `0.49.0`, el Auditor y la publicación | inline | en curso (L11) | el de la versión |
 
 ## Log
 
@@ -85,3 +85,4 @@ Entrega: un commit por unidad y el de la versión. Pruebas con `tools/suites.py`
   - Riesgo: ítem 3 (`escapes.anotar` comparte un ayudante con `resumen`, y la línea de uso del grupo compartido cambia); lo cubren las pruebas de regresión y el diferencial.
 - **L10** (2026-12-14) T8 empieza midiendo con `--medir` en las instancias reales, y la primera corrida destapa un error de T6. En una instancia de prueba real la sección de la matriz dijo `sembradas=0 y de una corrección=31`, pero 33 de sus 34 filas apuntan al ticket de la siembra: la instancia se sembró antes de la `0.40.0`, la versión que empezó a anotar la marca «<ID>: sembrada de» en `evidencia.md`. El comando no puede distinguir una fila sin marca sembrada antes de una de corrección, así que la etiqueta pasa a `sembradas=s y sin la marca de sembrada=c`, y la ayuda, `Doc/capas-y-reglas.md` y `Doc/diseno.md` dicen desde cuándo existe la marca. RED primero (`proporcion` 2/3, `reglas` «medir» 4/8) y GREEN en 3.12 y 3.10.
   - Medición real para S5: en esa instancia, 8 de 31 filas vivas son chequeo (26 %), 7 pueden bloquear y 1 solo avisa; en un proyecto de trabajo, 23 de 251 (9 %). Las otras instancias del autor tienen la matriz vacía.
+- **L11** (2026-12-14) T8 y T9. El autor aprobó el texto del README y la página: «Este texto (Recomendado)». Va después de «Así se ve un bloqueo», con el enlace de `reglas.py --medir` a [Medir si funciona](../../Doc/capas-y-reglas.md#medir-si-funciona). La versión `0.49.0`: `package.json`, los dos `plugin.json`, el README, `Doc/uso.md`, `Doc/actualizar.md` y `Doc/ci.md` (`DESDE_LA_VERSION` de `disparos` ya decía `0.49.0`); la sección del CHANGELOG; el bloque de `Doc/actualizar.md` con `escapes.jsonl`, las cifras por capa desde esta versión y las instancias sembradas antes de la `0.40.0`; `huellas.json`; y la hoja de ruta con la R51 hecha, I200 e I201 hechas e I234 (aviso 1 de L8) e I235 (el límite de L6) nuevas. Los demás avisos de L8 quedan anotados acá, sin idea: el 3 solo pasa al bajar de versión a media sesión, el 4 es por diseño, el 5 es el costo de la línea por edición y el 6 no da un cero falso.
