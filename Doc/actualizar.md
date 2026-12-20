@@ -25,7 +25,7 @@ Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. `/odd-ws:doctor
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.49.0
+gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.50.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
@@ -175,6 +175,11 @@ En la `0.49.0`:
 - **`.claude/registro/escapes.jsonl` es nuevo y se commitea** con la calibración: `cerrar`, `graduar` y `paquetes` lo suman a su commit. Si recalibras a mano con `reglas.py --calibrar … --guardar`, súmalo tú.
 - **Las cifras por capa cuentan desde esta versión.** `--disparos` y `--medir` dicen `verificadas=N limpias=N` solo con las ediciones que el hook anotó desde la `0.49.0`; con un registro anterior, lo dicen en vez de dar un cero.
 - **Si tu instancia se sembró antes de la `0.40.0`,** sus reglas sembradas no tienen la marca en `evidencia.md`, y `--medir` las cuenta en `sin la marca de sembrada`.
+
+En la `0.50.0`:
+
+- **`escapes.jsonl` guarda también los aciertos sin confirmar.** Cada `--guardar` escribe en él una línea por regla que tiene aciertos en bloqueo sin confirmar, aunque no haya escapes, así que puede aparecer tras la primera calibración y cambia en cada una: commitéalo con la calibración, como antes (`cerrar`, `graduar` y `paquetes` ya lo suman). La primera recalibración después de actualizar cuenta los escapes por número; desde la siguiente, uno por uno. Un plugin anterior lo lee igual.
+- **`--renormalizar` pasa los blobs por la carpeta temporal del sistema,** así que necesita poder escribir en ella.
 
 ## Después de actualizar: regenerar los writers
 

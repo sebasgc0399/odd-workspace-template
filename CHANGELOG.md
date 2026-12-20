@@ -2,6 +2,38 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.50.0
+
+**`--renormalizar` corre un número fijo de procesos de git, nombra los archivos que salta y dice si `instancia-eol` sigue en AVISO, e `instancia-eol` reconoce su línea escrita de otra forma. Los escapes se cuentan uno por uno y no se pierden, y `bloqueos.jsonl` dice lo que decidió la pila de guards.**
+
+### Lo que cambia para ti
+
+- **`--arreglar instancia-eol --renormalizar` ya no corre dos procesos de git por archivo.** Lee y escribe todos los blobs con un número fijo de procesos: 3000 archivos pasaron de 348 s a 18 s en Windows.
+- **Los archivos que salta, por nombre.** Un archivo que tu `.gitattributes` fuerza a texto, pero que git ve como binario (un `\r` suelto, un byte nulo), sale nombrado y queda igual, en vez del mensaje de que ningún archivo de texto tiene CRLF.
+- **Si el AVISO sigue, lo dice.** Cuando renormaliza y `instancia-eol` todavía sale en AVISO (por ejemplo, con el hook sin `eol=lf`), termina diciéndolo con el motivo, y el doctor te ofrece `--arreglar instancia-eol` con su propio sí.
+- **`instancia-eol` reconoce `* text=auto eol=lf` escrita de otra forma:** otro orden de atributos, un tab o más de un espacio entre ellos. Ya no la repite.
+- **Los escapes, uno por uno.** Al recalibrar, un acierto viejo que corregiste ya no esconde uno nuevo: se comparan por archivo y fragmento. Para eso, `escapes.jsonl` guarda también los aciertos de cada regla que tiene alguno sin confirmar, así que puede aparecer aunque no haya escapes. La primera recalibración después de actualizar cuenta por número, como antes.
+- **Los escapes no se pierden.** Si `escapes.jsonl` no se puede escribir y hay escapes, `--guardar` no guarda nada, lo dice y sale con 1, y si falla al final, deshace la calibración. Sin escapes, guarda la calibración y lo avisa.
+- **`bloqueos.jsonl` dice lo que decidió la pila.** Dice `bloqueo` cuando `guard_comandos` preguntó y otro guard de la pila, como `writer_guard`, bloqueó el mismo comando; antes decía `pregunta`. Las decisiones de los guards no cambian.
+- **La reference de `plantillas` del doctor** nombra el script con el marcador `<S>`, como las de `bootstrap`: antes llevaba `${CLAUDE_PLUGIN_ROOT}`, que en una reference queda literal.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md).
+
+### Detalle técnico
+
+- **Renormalizar por lotes (S1, I229; `fd19744`).** Un `git cat-file --batch` lee todos los blobs candidatos, un `git hash-object -w --no-filters --stdin-paths` escribe los convertidos, que pasan por una carpeta temporal del sistema fuera del repo, y un `git update-index` los pone en el índice: un proceso de cada uno con 1 archivo o con 40 (antes, dos por archivo). Lee todo antes de escribir; si la escritura falla a mitad, nombra el archivo donde paró y el índice queda igual. Descarta `git fast-import`, que deja un informe dentro de `.git` y no dice qué archivo falló.
+- **Lo que salta y lo que sigue (S2 y S5, I230 e I233; `fd19744`).** `sin tocar (N), con CRLF pero que git ve como binarios …` nombra las entradas limpias que git ve `-text`, que los atributos fuerzan a texto y cuyo blob tiene `\r\n`. Al final, `instancia-eol sigue en AVISO — <detalle>. Su arreglo va aparte: --arreglar instancia-eol`, con cualquier AVISO que quede, también el de `.atl/` con gentle-ai.
+- **La línea por sus atributos (S3, I231; `fd19744`).** La línea se parte solo en espacio, tab, `\r` y `\n`, como en git, y se compara por su patrón y sus atributos; si un atributo se repite, vale el último. Una línea con otro espacio de Unicode entre el patrón y los atributos no cuenta, como para git.
+- **La reference de `plantillas` (S4, I232; `314fb0b`).** Una prueba nueva de `bootstrap_textos` recorre las references de todas las skills: ninguna usa `${CLAUDE_PLUGIN_ROOT}`, y si una usa `<S>`, su `SKILL.md` lo define.
+- **Los escapes (S6 y S8, I234 e I236; `4954081`).** `escapes.jsonl` suma la vuelta, `{"capa", "id", "calibracion", "ignora_mayusculas", "aciertos": [{"ruta", "grupo", "conteo"}]}`, una por regla con aciertos en bloqueo sin confirmar, atada a su entrada de `calibracion.json` por la huella y reemplazada en su lugar al recalibrar la capa; las líneas de escapes y las de otras capas quedan byte por byte, y un plugin anterior salta las vueltas. `escapes.contar` cuenta por ruta y grupo contra la vuelta anterior y, sin ella, por número. Con escapes, `escapes.jsonl` se prepara en un temporal antes de escribir la calibración y se pone en su lugar al final; si eso falla, la calibración y la línea base vuelven a como estaban. `calibracion.escribir_bytes` se parte en `preparar_bytes`, `confirmar_bytes` y `descartar_bytes`, con el mismo comportamiento, y `escapes.anotar` sale. `calibracion.json` y `linea-base.json` no cambian de forma ni de bytes.
+- **La línea de la pila (S7, I235; `9333621`).** Dentro de `despachar`, `guard_comandos` deja su línea en `_DIFERIDAS` y `despachar` la escribe después de combinar la pila: `bloqueo` si la pila bloqueó y, si no, lo que hizo el host. Una falla al escribirla no cambia la decisión. Solo, `guard_comandos.py` anota en el momento, como antes. Si el host corta `despachar` entre los dos chequeos, la línea se pierde.
+- **Lo verificado.**
+  - Cada unidad tiene el RED de sus reglas en la base, pines de lo de antes y un diferencial contra la base que solo mostró las diferencias pedidas.
+  - Las tres unidades con un ítem de riesgo (T2, T4 y T5) pasaron por dos verificadores independientes en 3.12 y 3.10. Encontraron un bloqueante, en S3: la línea se partía en cualquier espacio de Unicode, y git la parte solo en espacio y tab. Se corrigió con su prueba, y la recomprobación dio lo mismo que la base. De sus avisos se corrigieron tres en los escapes: sin escapes, un `escapes.jsonl` que no se escribe ya no frena la calibración; si deshacer falla, para en la primera falla; y la vuelta lee una ruta con U+2028.
+  - El guard: 224 corridas por lado en los cuatro hosts, con las decisiones idénticas a la base; `bloqueos.jsonl` cambia solo en el caso de S7. Los escapes: `calibracion.json` y `linea-base.json` idénticos a la base en cada paso.
+  - Cada commit pasó el pre-commit completo, con 88 suites.
+- **Riesgo:** ítem 1, `--renormalizar` reescribe entradas del índice y `escapes.jsonl` suma una clase de línea; ítem 2, `despachar.py` escribe la línea del guard después de combinar la pila; ítem 3, `calibracion.escribir_bytes`, que comparten tres módulos, se parte en tres pasos. Pasaron por los verificadores independientes.
+- **Seguimientos:** ver [cabos-r50-r51](odd/tasks/cabos-r50-r51.md) y la hoja de ruta: I237 y I238 (`--renormalizar`) e I239 (los escapes).
+
 ## 0.49.0
 
 **`reglas.py --medir` dice si tus reglas funcionan: cuántas ediciones verificó el hook y cuántas quedaron limpias, los bloqueos y las preguntas del guard, los escapes de cada regla al recalibrar y cuánto de la matriz llega a chequeo. `--friccion` nombra las recaídas, y el README dice qué esperar el primer día.**
