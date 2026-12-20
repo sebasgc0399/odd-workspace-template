@@ -343,6 +343,7 @@ AddLeido = namedtuple("AddLeido", "todo rastreado rutas")
 NotaDelRecibo = namedtuple("NotaDelRecibo", "repo porque detalle")
 
 _LIMITE = None
+_DIFERIDAS = None
 
 
 class _SinTiempo(Exception):
@@ -1690,6 +1691,13 @@ def _lo_que_hizo_el_host(host, crudo):
 
 
 def _anotar(claves, evento, raiz, host, crudo, pregunta=False):
+    if _DIFERIDAS is None:
+        _escribir(claves, evento, raiz, host, crudo, pregunta)
+    else:
+        _DIFERIDAS.append(lambda bloqueo_de_la_pila: _escribir(claves, evento, raiz, host, crudo, pregunta and not bloqueo_de_la_pila))
+
+
+def _escribir(claves, evento, raiz, host, crudo, pregunta):
     try:
         from odd_ws import disparos
         accion = _lo_que_hizo_el_host(host, crudo) if pregunta else convencion.BLOQUEO
@@ -2986,11 +2994,12 @@ def _con(motivo, otro):
     return "\n".join(m for m in (motivo, otro) if m)
 
 
-def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO, crudo=None):
-    global _LIMITE
+def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO, crudo=None, anotaciones=None):
+    global _LIMITE, _DIFERIDAS
     protegidos, comando, raiz = None, None, None
     crudo = evento if crudo is None else crudo
     try:
+        _DIFERIDAS = anotaciones
         if not isinstance(evento, Herramienta) or evento.fase != "pre":
             return Permitir()
         comando = evento.comando
@@ -3066,6 +3075,7 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
                         evento, raiz, host, crudo)
     finally:
         _LIMITE = None
+        _DIFERIDAS = None
 
 
 def correr(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):

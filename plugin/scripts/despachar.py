@@ -15,18 +15,18 @@ NO_PUDO_CORRER = ("odd-ws: el chequeo %s no pudo correr (%s). Como un guard de o
 AJENO = "%s no es un chequeo del despachador, que corre %s"
 
 
-def _verificar_capa(modulo, evento, crudo, plazo, host):
+def _verificar_capa(modulo, evento, crudo, plazo, host, anotaciones):
     return modulo.decidir(evento, None, plazo, host)
 
 
-def _writer_guard(modulo, evento, crudo, plazo, host):
+def _writer_guard(modulo, evento, crudo, plazo, host, anotaciones):
     from odd_ws import hosts
 
     return modulo.decidir(evento, None, plazo, hosts.necesita_bitacora(host))
 
 
-def _guard_comandos(modulo, evento, crudo, plazo, host):
-    return modulo.decidir(evento, None, plazo, host, crudo=crudo)
+def _guard_comandos(modulo, evento, crudo, plazo, host, anotaciones):
+    return modulo.decidir(evento, None, plazo, host, crudo=crudo, anotaciones=anotaciones)
 
 
 LLAMADAS = {"verificar_capa": _verificar_capa, "writer_guard": _writer_guard, "guard_comandos": _guard_comandos}
@@ -67,7 +67,7 @@ def _no_pudo_correr(nombre, evento, error):
     return Permitir()
 
 
-def _uno(nombre, evento, entrada, plazo, host, nombrado):
+def _uno(nombre, evento, entrada, plazo, host, nombrado, anotaciones):
     from odd_ws import fallas
     from odd_ws.eventos import Permitir
 
@@ -80,7 +80,7 @@ def _uno(nombre, evento, entrada, plazo, host, nombrado):
         except BaseException as error:
             return _no_pudo_correr(nombre, evento, error)
         try:
-            return LLAMADAS[nombre](modulo, evento, entrada, plazo, host)
+            return LLAMADAS[nombre](modulo, evento, entrada, plazo, host, anotaciones)
         except BaseException as error:
             fallas.anotar(nombre, entrada, error)
             return Permitir()
@@ -100,6 +100,18 @@ def combinar_para(host, entrada, evento, decisiones):
     return combinar([decision for decision in decisiones if type(decision) is type(ganadora)])
 
 
+def _anotar_con_la_pila(anotaciones, entrada, decision):
+    from odd_ws import fallas
+    from odd_ws.eventos import Bloquear
+
+    for nombre, pendientes in anotaciones.items():
+        for anotar in pendientes:
+            try:
+                anotar(isinstance(decision, Bloquear))
+            except BaseException as error:
+                fallas.anotar(nombre, entrada, error)
+
+
 def correr(entrada, nombres, plazo, host):
     from odd_ws import fallas, hosts
     from odd_ws.comun import SILENCIO
@@ -107,8 +119,13 @@ def correr(entrada, nombres, plazo, host):
 
     def decidir(evento):
         nombrado = hosts.adaptador(host).leer(cargar(entrada), False) is not None
-        decisiones = [_uno(nombre, evento, entrada, plazo, host, nombrado) for nombre in nombres]
-        return combinar_para(host, entrada, evento, decisiones)
+        anotaciones, decision = {}, None
+        try:
+            decisiones = [_uno(nombre, evento, entrada, plazo, host, nombrado, anotaciones.setdefault(nombre, [])) for nombre in nombres]
+            decision = combinar_para(host, entrada, evento, decisiones)
+            return decision
+        finally:
+            _anotar_con_la_pila(anotaciones, entrada, decision)
 
     try:
         return hosts.atender(host, entrada, decidir, pre_por_defecto=True)

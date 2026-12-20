@@ -320,6 +320,88 @@ def test_se_combinan_dos_decisiones_como_las_muestra_cada_host():
         assert instancia.marcas_abiertas() == [] and instancia.fallas() == []
 
 
+VARIANTES = (("claude-code", False), ("codex", False), ("pi", False), ("pi", True))
+
+
+def bloqueos_anotados(instancia):
+    ruta = instancia.raiz / ".claude" / "medicion" / "bloqueos.jsonl"
+    return [json.loads(linea) for linea in ruta.read_bytes().splitlines()] if ruta.is_file() else []
+
+
+def _lo_que_anota_la_pila(instancia, agente, comando):
+    salidas, esperadas = [], []
+    for host, ui in VARIANTES:
+        herramienta = list(HOY[host])[-1]
+        _, ((_, args),) = corren(host, herramienta)
+        sesion = sesion_nueva()
+        entrada = payload(host, herramienta, sesion, str(instancia.raiz), agente=agente, ui=ui, comando=comando)
+        salidas.append(instancia.correr("despachar.py", con_plazo(args), entrada))
+        esperadas.append((host, sesion))
+    return salidas, esperadas
+
+
+def test_la_linea_de_una_pregunta_que_bloqueo_writer_guard_dice_bloqueo_en_cada_host():
+    with temporal() as base:
+        instancia = Instancia(base)
+        commit = "git -C %s commit -m x" % instancia.db.as_posix()
+        salidas, esperadas = _lo_que_anota_la_pila(instancia, "writer-sql", commit)
+        assert bloqueo_de_claude(salidas[0]) and razon_de_codex(salidas[1]), salidas
+        assert [decision_de_pi(salida)["accion"] for salida in salidas[2:]] == ["bloquear", "bloquear"], salidas
+        lineas = [(x["clave"], x["host"], x["accion"], x["sesion"]) for x in bloqueos_anotados(instancia)]
+        assert lineas == [("repo-de-solo-lectura", host, "bloqueo", sesion) for host, sesion in esperadas], lineas
+        assert instancia.marcas_abiertas() == [] and instancia.fallas() == [], (instancia.marcas_abiertas(), instancia.fallas())
+
+
+def test_una_pregunta_sola_y_un_bloqueo_de_guard_comandos_se_anotan_como_hoy_por_el_despachador():
+    with temporal() as base:
+        instancia = Instancia(base)
+        commit = "git -C %s commit -m x" % instancia.db.as_posix()
+        preguntas, de_la_pregunta = _lo_que_anota_la_pila(instancia, None, commit)
+        assert json.loads(preguntas[0][1].decode("utf-8"))["hookSpecificOutput"]["permissionDecision"] == "ask", preguntas[0]
+        assert [decision_de_pi(salida)["accion"] for salida in preguntas[2:]] == ["bloquear", "preguntar"], preguntas
+        forzados, del_forzado = _lo_que_anota_la_pila(instancia, "writer-sql", "git push --force origin main")
+        assert bloqueo_de_claude(forzados[0]).count("guard-comandos bloqueó el comando: git push forzado") == 1, forzados[0]
+        lineas = [(x["clave"], x["host"], x["accion"], x["sesion"]) for x in bloqueos_anotados(instancia)]
+        assert lineas == ([("repo-de-solo-lectura", host, accion, sesion)
+                           for (host, sesion), accion in zip(de_la_pregunta, ("pregunta", "bloqueo", "bloqueo", "pregunta"))]
+                          + [("push-forzado", host, "bloqueo", sesion) for host, sesion in del_forzado]), lineas
+        assert instancia.fallas() == [], instancia.fallas()
+
+
+ESCRIBIR = "def _escribir(claves, evento, raiz, host, crudo, pregunta):\n"
+
+
+def _sembrar_al_escribir(texto):
+    assert texto.count(ESCRIBIR) == 1
+    return texto.replace(ESCRIBIR, ESCRIBIR + "    raise KeyboardInterrupt('sembrada al anotar')\n")
+
+
+def test_sin_poder_escribir_la_medicion_la_pila_decide_igual_y_la_falla_queda_anotada_sin_el_comando():
+    salidas, instancias = {}, {}
+    with temporal() as base:
+        for nombre in ("sana", "rota", "sembrada"):
+            (base / nombre).mkdir()
+            scripts = copia_de_scripts(base / nombre, {"guard_comandos.py": _sembrar_al_escribir}) if nombre == "sembrada" else None
+            instancia = instancias[nombre] = Instancia(base / nombre, scripts=scripts)
+            if nombre == "rota":
+                (instancia.raiz / ".claude" / "medicion").write_bytes(b"no es una carpeta")
+            commit = "git -C %s commit -m rama-secreta" % instancia.db.as_posix()
+            ruta = instancia.db.as_posix().encode("utf-8")
+            salidas[nombre] = [(codigo, texto.replace(ruta, b"<db>"), error.replace(ruta, b"<db>")) for agente in ("writer-sql", None)
+                               for codigo, texto, error in _lo_que_anota_la_pila(instancia, agente, commit)[0]]
+        assert salidas["rota"] == salidas["sana"] and salidas["sembrada"] == salidas["sana"], salidas
+        assert (instancias["rota"].raiz / ".claude" / "medicion").read_bytes() == b"no es una carpeta"
+        for nombre in ("rota", "sembrada"):
+            crudo = instancias[nombre].estado("fallas-de-hooks.jsonl").read_bytes()
+            for parte in (b"rama-secreta", b"commit"):
+                assert parte not in crudo, (nombre, parte, crudo)
+            anotadas = [(falla["hook"], falla["evento"]) for falla in map(json.loads, crudo.splitlines())]
+            assert anotadas == [("guard_comandos", PRE[host]) for host, _ in VARIANTES] * 2, (nombre, anotadas)
+            assert bloqueos_anotados(instancias[nombre]) == [] and instancias[nombre].marcas_abiertas() == [], nombre
+        assert {falla["tipo"] for falla in instancias["sembrada"].fallas()} == {"KeyboardInterrupt"}, instancias["sembrada"].fallas()
+        assert len(bloqueos_anotados(instancias["sana"])) == 8 and instancias["sana"].fallas() == [], instancias["sana"].fallas()
+
+
 def test_un_chequeo_que_no_importa_bloquea_en_la_fase_pre_y_los_demas_corren():
     with temporal() as base:
         scripts = copia_de_scripts(base, {"writer_guard.py": lambda _: "raise ImportError('writer_guard roto a propósito')\n"})
