@@ -9,7 +9,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 ### Lo que cambia para ti
 
 - **`--arreglar instancia-eol --renormalizar` ya no corre dos procesos de git por archivo.** Lee y escribe todos los blobs con un número fijo de procesos: 3000 archivos pasaron de 348 s a 18 s en Windows.
-- **Los archivos que salta, por nombre.** Un archivo que tu `.gitattributes` fuerza a texto, pero que git ve como binario (un `\r` suelto, un byte nulo), sale nombrado y queda igual, en vez del mensaje de que ningún archivo de texto tiene CRLF.
+- **Los archivos que salta, por nombre.** Un archivo que tu `.gitattributes` fuerza a texto, pero que git ve como binario (un `\r` suelto, un byte nulo), queda igual y sale nombrado después del mensaje de que ningún archivo de texto tiene CRLF; antes salía solo el mensaje.
 - **Si el AVISO sigue, lo dice.** Cuando renormaliza y `instancia-eol` todavía sale en AVISO (por ejemplo, con el hook sin `eol=lf`), termina diciéndolo con el motivo, y el doctor te ofrece `--arreglar instancia-eol` con su propio sí.
 - **`instancia-eol` reconoce `* text=auto eol=lf` escrita de otra forma:** otro orden de atributos, un tab o más de un espacio entre ellos. Ya no la repite.
 - **Los escapes, uno por uno.** Al recalibrar, un acierto viejo que corregiste ya no esconde uno nuevo: se comparan por archivo y fragmento. Para eso, `escapes.jsonl` guarda también los aciertos de cada regla que tiene alguno sin confirmar, así que puede aparecer aunque no haya escapes. La primera recalibración después de actualizar cuenta por número, como antes.
