@@ -711,6 +711,31 @@ def test_escribir_y_leer_ida_y_vuelta_ordenado_en_lf_sin_bom():
         assert sorted(os.listdir(raiz / ".claude" / "registro")) == ["calibracion.json"], "no deja el temporal"
 
 
+def test_preparar_deja_lo_nuevo_aparte_hasta_confirmarlo_y_descartar_lo_quita_sin_tocar_lo_que_habia():
+    with temporal() as raiz:
+        ruta = str(raiz / "registro" / "escapes.jsonl")
+        m().escribir_bytes(ruta, b"antes\n")
+        m().preparar_bytes(ruta, b"despues\n")
+        assert Path(ruta).read_bytes() == b"antes\n", "preparar no toca el archivo"
+        assert Path(ruta + ".nuevo").read_bytes() == b"despues\n"
+        m().descartar_bytes(ruta)
+        assert sorted(os.listdir(raiz / "registro")) == ["escapes.jsonl"] and Path(ruta).read_bytes() == b"antes\n"
+        m().descartar_bytes(ruta)
+        m().preparar_bytes(ruta, b"despues\n")
+        m().confirmar_bytes(ruta)
+        assert sorted(os.listdir(raiz / "registro")) == ["escapes.jsonl"] and Path(ruta).read_bytes() == b"despues\n"
+        try:
+            m().confirmar_bytes(ruta)
+        except FileNotFoundError:
+            pass
+        else:
+            raise AssertionError("confirmar sin preparar no falla")
+        assert Path(ruta).read_bytes() == b"despues\n"
+        os.mkdir(ruta + ".nuevo")
+        m().descartar_bytes(ruta)
+        assert os.path.isdir(ruta + ".nuevo"), "descartar no borra una carpeta"
+
+
 def test_los_paquetes_van_aparte_de_las_capas_por_capa_y_por_nombre():
     with temporal() as raiz:
         capas = {"sql": {"SQL-01": entrada()}}

@@ -317,15 +317,31 @@ def escribir(raiz, capas, de_paquetes=None):
 
 
 def escribir_bytes(ruta, crudo):
+    preparar_bytes(ruta, crudo)
+    confirmar_bytes(ruta)
+
+
+def preparar_bytes(ruta, crudo):
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
-    temporal = ruta + ".nuevo"
     try:
-        with open(temporal, "wb") as f:
+        with open(ruta + ".nuevo", "wb") as f:
             f.write(crudo)
-        os.replace(temporal, ruta)
+    except BaseException:
+        descartar_bytes(ruta)
+        raise
+
+
+def confirmar_bytes(ruta):
+    try:
+        os.replace(ruta + ".nuevo", ruta)
     finally:
-        if os.path.lexists(temporal) and not os.path.isdir(temporal):
-            os.remove(temporal)
+        descartar_bytes(ruta)
+
+
+def descartar_bytes(ruta):
+    temporal = ruta + ".nuevo"
+    if os.path.lexists(temporal) and not os.path.isdir(temporal):
+        os.remove(temporal)
 
 
 def huella_de_la_regla(regla):

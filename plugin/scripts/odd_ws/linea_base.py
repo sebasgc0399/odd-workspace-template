@@ -82,6 +82,17 @@ def cubiertos(conteo, regla):
     return sum(min(n, aceptadas.get(clave, 0)) for clave, n in conteo.items())
 
 
+def por_grupo(conteo):
+    suma = Counter()
+    for (ruta, fragmento), n in conteo.items():
+        suma[(ruta, grupo(fragmento))] += n
+    return suma
+
+
+def confirmados_por_grupo(regla):
+    return por_grupo(_aceptadas(regla))
+
+
 def _dentro(ruta, carpeta):
     return carpeta == "." or ruta.startswith(carpeta + "/")
 

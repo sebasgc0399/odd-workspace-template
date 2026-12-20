@@ -39,6 +39,7 @@ Anclaje = namedtuple("Anclaje", ("prefijo", "sucios", "ignorados", "ruta_en_git"
 GitSinLeer = namedtuple("GitSinLeer", ("motivo",))
 Recorrido = namedtuple("Recorrido", ("archivos", "ignorados", "enlaces"))
 Nueva = namedtuple("Nueva", ("capas", "capa", "salen", "aviso"))
+Registrados = namedtuple("Registrados", ("crudo", "motivo"))
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 ARRANQUE_DE_UNA_SUITE = ("import runpy, sys\n"
                          "sys.dont_write_bytecode = True\n"
@@ -52,6 +53,11 @@ NUNCA_LLEGO = "el incidente nunca llegó a un commit, así que no hay líneas re
 FALLO_AL_CALIBRAR = "solo avisa: falló al calibrar y no se guardó"
 SI_UN_ACIERTO_PIDE = "puede bloquear si un acierto pide bloqueo; su sembrado no pide bloqueo"
 ESCAPES = "escapes de %s: %d aciertos en bloqueo nuevos desde la calibración del %s, fuera de su línea base"
+SIN_ESCAPES_NO_SE_GUARDA = "reglas: no se guarda nada, para no perder los escapes de esta recalibración: arréglalo y vuelve a correr"
+SE_DESHIZO = "reglas: se deshizo lo guardado (%s), así que los escapes de esta recalibración no se pierden: arréglalo y vuelve a correr"
+SIN_DESHACER = "reglas: no se pudo devolver %s a como estaba: %s; quedó guardado sin los escapes de esta recalibración"
+AVISO_SIN_LA_VUELTA = ("reglas: aviso, no se guardaron en %s los aciertos de esta calibración (%s): la próxima recalibración cuenta "
+                       "los escapes por número")
 CORPUS_VACIO = ("reglas: el corpus quedó vacío: sus %d archivos de la capa quedan fuera (los ignora un .gitignore o son un enlace), "
                 "así que ninguna regla se calibró contra código y no se guarda la calibración; calibra la carpeta donde está el código "
                 "de la capa, o una carpeta vacía si el proyecto todavía no tiene código")
@@ -466,15 +472,41 @@ def _anclado(anclaje, corpus):
     return anclaje if corpus["repo"] is not None and isinstance(anclaje, Anclaje) and anclaje.prefijo is not None else None
 
 
-def _escapes(capa, ids, caidas, corpus, conteos, anteriores, leida):
+def _comparables(corpus, anclado):
+    return corpus["repo"] is None or anclado is not None
+
+
+def _leer_escapes(raiz):
+    try:
+        return Registrados(escapes.leer(raiz), None)
+    except OSError as exc:
+        return Registrados(None, str(exc))
+
+
+def _vueltas_anteriores(registrados, corpus, anclado):
+    return escapes.vueltas(registrados.crudo) if registrados.crudo is not None and _comparables(corpus, anclado) else {}
+
+
+def _escapes(capa, ids, caidas, corpus, conteos, anteriores, leida, vueltas):
     hallados = []
     for id_ in dict.fromkeys(ids):
         if id_ in caidas or id_ not in anteriores:
             continue
-        n = escapes.contar(anteriores[id_], leida.capas.get(capa, {}).get(id_), corpus, conteos[id_])
+        n = escapes.contar(anteriores[id_], leida.capas.get(capa, {}).get(id_), corpus, conteos[id_], vueltas.get((capa, id_), ()))
         if n:
             hallados.append((id_, n, anteriores[id_]["fecha"]))
     return hallados
+
+
+def _vueltas_nuevas(capa, ids, calibradas, de_la_linea_base, conteos):
+    nuevas = []
+    for id_ in dict.fromkeys(ids):
+        calibrada = calibradas.get(id_)
+        if calibrada is None or calibrada["aciertos_en_bloqueo"] <= calibracion.confirmados(de_la_linea_base.get(id_)):
+            continue
+        conteo, _, _, ignora = conteos[id_]
+        nuevas.append(escapes.vuelta(capa, id_, calibracion.huella_de_la_regla(calibrada), ignora, conteo))
+    return nuevas
 
 
 def _escapes_sin_guardar(raiz, modulo, capa, carpeta, ids, caidas, por_regla, anclaje):
@@ -487,8 +519,9 @@ def _escapes_sin_guardar(raiz, modulo, capa, carpeta, ids, caidas, por_regla, an
     corpus, leida = _corpus(raiz, carpeta, avisar=False), _leer_linea_base(raiz)
     if isinstance(anclaje, GitSinLeer) and corpus["repo"] is not None and leida.capas.get(capa):
         return []
-    conteos = _conteos(ids, por_regla, _anclado(anclaje, corpus), linea_base.ignoran_mayusculas(modulo))
-    return _escapes(capa, ids, caidas, corpus, conteos, anteriores, leida)
+    anclado = _anclado(anclaje, corpus)
+    conteos = _conteos(ids, por_regla, anclado, linea_base.ignoran_mayusculas(modulo))
+    return _escapes(capa, ids, caidas, corpus, conteos, anteriores, leida, _vueltas_anteriores(_leer_escapes(raiz), corpus, anclado))
 
 
 def _mostrar_escapes(hallados):
@@ -563,6 +596,73 @@ def _mostrar_grupos(contado, regla):
         print("  sin guardar aciertos=%d: su ruta o su fragmento no se pueden guardar en la línea base" % sin_guardar)
 
 
+def _como_esta(raiz, relativa):
+    try:
+        with open(os.path.join(str(raiz), relativa), "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def _antes_de_escribir(raiz, crudos, nuevo):
+    if nuevo is None:
+        return []
+    antes = []
+    for relativa, _ in crudos:
+        try:
+            antes.append((relativa, _como_esta(raiz, relativa)))
+        except OSError as exc:
+            print("reglas: no se pudo leer %s: %s" % (relativa, exc), file=sys.stderr)
+            print(SIN_ESCAPES_NO_SE_GUARDA, file=sys.stderr)
+            return None
+    try:
+        calibracion.preparar_bytes(escapes.ruta(raiz), nuevo)
+    except OSError as exc:
+        print("reglas: no se pudo escribir %s: %s" % (escapes.RUTA, exc), file=sys.stderr)
+        print(SIN_ESCAPES_NO_SE_GUARDA, file=sys.stderr)
+        return None
+    return antes
+
+
+def _avisar_sin_la_vuelta(motivo):
+    print(AVISO_SIN_LA_VUELTA % (escapes.RUTA, motivo), file=sys.stderr)
+
+
+def _preparar_la_vuelta(raiz, nuevo):
+    if nuevo is None:
+        return None
+    try:
+        calibracion.preparar_bytes(escapes.ruta(raiz), nuevo)
+    except OSError as exc:
+        _avisar_sin_la_vuelta(exc)
+        return None
+    return nuevo
+
+
+def _descartar_escapes(raiz, nuevo):
+    if nuevo is None:
+        return
+    try:
+        calibracion.descartar_bytes(escapes.ruta(raiz))
+    except OSError as exc:
+        print("reglas: aviso, no se pudo borrar %s.nuevo: %s" % (escapes.RUTA, exc), file=sys.stderr)
+
+
+def _deshacer(raiz, antes):
+    for relativa, previo in reversed(antes):
+        ruta = os.path.join(str(raiz), relativa)
+        try:
+            if previo is not None:
+                calibracion.escribir_bytes(ruta, previo)
+            elif os.path.lexists(ruta):
+                os.remove(ruta)
+        except OSError as exc:
+            print(SIN_DESHACER % (relativa, exc), file=sys.stderr)
+            return 1
+    print(SE_DESHIZO % ", ".join(relativa for relativa, _ in antes), file=sys.stderr)
+    return 1
+
+
 def _avisar_que_git_no_leyo(anclaje):
     print("reglas: aviso, git no pudo leer el corpus (%s): los archivos que un .gitignore ignora quedan dentro del corpus" % anclaje.motivo,
           file=sys.stderr)
@@ -620,7 +720,9 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
     except ErrorEntorno as exc:
         print("reglas: %s" % exc, file=sys.stderr)
         return 2
-    hallados = _escapes(capa, del_modulo, caidas, corpus, conteos, previas.capas.get(capa, {}), leida)
+    registrados = _leer_escapes(guardado.raiz)
+    hallados = _escapes(capa, del_modulo, caidas, corpus, conteos, previas.capas.get(capa, {}), leida,
+                        _vueltas_anteriores(registrados, corpus, anclaje))
     capas, de_paquetes = dict(previas.capas), dict(previas.paquetes)
     capas.pop(capa, None)
     de_paquetes[capa] = {}
@@ -639,21 +741,39 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
     try:
         crudos = [] if base.capas is None else [(linea_base.RUTA, linea_base.serializar(base.capas))]
         crudos.append((calibracion.RUTA, calibracion.serializar(capas, de_paquetes)))
-        anotados = escapes.serializar([escapes.linea(comun["fecha"], capa, id_, n, desde, corpus) for id_, n, desde in hallados])
+        anotados = [escapes.linea(comun["fecha"], capa, id_, n, desde, corpus) for id_, n, desde in hallados]
+        nuevas = _vueltas_nuevas(capa, del_modulo, capas.get(capa, {}), base.capa, conteos) if _comparables(corpus, anclaje) else []
+        nuevo = None if registrados.crudo is None else escapes.con_la_vuelta(registrados.crudo, capa, anotados, nuevas)
     except (linea_base.Ilegible, calibracion.RegistroRoto, ValueError) as exc:
         return _no_se_guarda(["no se puede preparar el registro: %s" % exc])
+    if registrados.crudo is None and anotados:
+        print("reglas: no se pudo leer %s: %s" % (escapes.RUTA, registrados.motivo), file=sys.stderr)
+        print(SIN_ESCAPES_NO_SE_GUARDA, file=sys.stderr)
+        return 1
+    if registrados.crudo is None and nuevas:
+        _avisar_sin_la_vuelta(registrados.motivo)
+    if anotados:
+        antes = _antes_de_escribir(guardado.raiz, crudos, nuevo)
+        if antes is None:
+            return 1
+    else:
+        nuevo = _preparar_la_vuelta(guardado.raiz, nuevo)
     for relativa, crudo in crudos:
         try:
             calibracion.escribir_bytes(os.path.join(str(guardado.raiz), relativa), crudo)
         except OSError as exc:
             print("reglas: no se pudo escribir %s: %s" % (relativa, exc), file=sys.stderr)
+            _descartar_escapes(guardado.raiz, nuevo)
             return 1
-    if anotados:
+    if nuevo is not None:
         try:
-            escapes.anotar(guardado.raiz, anotados)
+            calibracion.confirmar_bytes(escapes.ruta(guardado.raiz))
         except OSError as exc:
-            print("reglas: no se pudo escribir %s: %s" % (escapes.RUTA, exc), file=sys.stderr)
-            return 1
+            if not anotados:
+                _avisar_sin_la_vuelta(exc)
+            else:
+                print("reglas: no se pudo escribir %s: %s" % (escapes.RUTA, exc), file=sys.stderr)
+                return _deshacer(guardado.raiz, antes)
     print("calibracion guardada en %s" % calibracion.RUTA)
     if base.capas is not None:
         print("línea base guardada en %s" % linea_base.RUTA)
@@ -1084,9 +1204,12 @@ def construir_parser():
                    "baja, y sigue al corpus de esta calibracion; si git no puede leer el estado del corpus y la capa tiene linea "
                    "base o se pasa --legado, no escribe nada y sale con 1. "
                    "Al recalibrar la misma carpeta, dice por regla del modulo ya calibrada sus escapes, con la fecha de la "
-                   "calibracion anterior: los aciertos en bloqueo de hoy que no estaban en su linea base, menos los que esa "
-                   "calibracion ya tenia sin confirmar; y los suma al final de %s, una linea por regla, que se commitea con la "
-                   "calibracion. Sin --guardar, dice los mismos escapes sin escribir nada"
+                   "calibracion anterior: los aciertos en bloqueo de hoy que no estaban en su linea base ni en esa calibracion, "
+                   "uno por uno, por su ruta y su fragmento normalizado (si esa calibracion no guardo sus aciertos, por numero: "
+                   "los de hoy fuera de la linea base, menos los que ya tenia sin confirmar); y los suma al final de %s, una "
+                   "linea por regla, que se commitea con la calibracion. En el mismo archivo guarda, por cada regla del modulo con "
+                   "aciertos en bloqueo sin confirmar, los de esta calibracion, para compararlos en la siguiente. Si ese archivo no "
+                   "se puede escribir y hay escapes, no guarda nada y sale con 1; sin escapes, guarda la calibracion y lo avisa. Sin --guardar, dice los mismos escapes sin escribir nada"
                    % (calibracion.RUTA, paquetes.LOCK, calibracion.DISPUTAS, linea_base.CONTEO_ALTO, linea_base.RUTA, escapes.RUTA))
     p.add_argument("--legado", action="append", metavar="ID=GRUPO[,GRUPO...]",
                    help="con --guardar: confirma como legado esos grupos de la regla ID del modulo de la capa, con el id que da "

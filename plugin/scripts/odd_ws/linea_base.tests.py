@@ -101,6 +101,16 @@ def test_cubiertos_son_los_aciertos_de_hoy_que_caben_en_las_entradas_de_la_regla
     assert m().cubiertos(conteo, None) == 0 and m().cubiertos(Counter(), previa) == 0, "sin línea base o sin aciertos, nada"
 
 
+def test_por_grupo_suma_los_aciertos_por_ruta_y_grupo_del_fragmento_y_tambien_los_confirmados():
+    conteo = Counter({("src/sp/a.sql", "X"): 2, ("src/sp/a.sql", "Y"): 1, ("src/sp/b.sql", "X"): 1})
+    assert m().por_grupo(conteo) == Counter({("src/sp/a.sql", m().grupo("X")): 2, ("src/sp/a.sql", m().grupo("Y")): 1,
+                                             ("src/sp/b.sql", m().grupo("X")): 1})
+    assert m().por_grupo(Counter()) == Counter()
+    previa = regla(("src/sp/a.sql", "X", 2), ("src/sp/b.sql", "Y", 3))
+    assert m().confirmados_por_grupo(previa) == Counter({("src/sp/a.sql", m().grupo("X")): 2, ("src/sp/b.sql", m().grupo("Y")): 3})
+    assert m().confirmados_por_grupo(None) == Counter(), "sin línea base, nada confirmado"
+
+
 def test_solo_baja_una_entrada_que_deja_de_aparecer_se_borra_y_no_vuelve_sin_confirmarse():
     previa = regla(("src/sp/a.sql", "X", 3), ("src/sp/b.sql", "X", 2))
     bajada, salen = m().recalcular(previa, CORPUS, Counter({("src/sp/a.sql", "X"): 1}), False, set(), CALIBRADA)

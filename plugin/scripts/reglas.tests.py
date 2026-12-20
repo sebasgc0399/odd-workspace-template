@@ -2775,6 +2775,26 @@ def linea_de_escapes(fecha, id_, n, desde, commit):
             % (fecha, id_, n, desde, commit))
 
 
+def linea_de_vuelta(id_, de_la_calibracion, ignora, *aciertos):
+    ordenados = sorted((ruta, grupo(fragmento), n) for ruta, fragmento, n in aciertos)
+    return ('{"capa": "sql", "id": "%s", "calibracion": "%s", "ignora_mayusculas": %s, "aciertos": [%s]}\n'
+            % (id_, de_la_calibracion, "true" if ignora else "false",
+               ", ".join('{"ruta": "%s", "grupo": "%s", "conteo": %d}' % acierto for acierto in ordenados)))
+
+
+def renglones_de_escapes(raiz):
+    ruta = Path(raiz) / ESCAPES
+    return ruta.read_bytes().splitlines(keepends=True) if ruta.exists() else []
+
+
+def escapes_anotados(raiz):
+    return [json.loads(r) for r in renglones_de_escapes(raiz) if "escapes" in json.loads(r)]
+
+
+def vueltas_anotadas(raiz):
+    return [json.loads(r) for r in renglones_de_escapes(raiz) if "aciertos" in json.loads(r)]
+
+
 def calibrada_de_legado(aciertos, archivos, commit, fecha):
     return {"huella": huella_de(LEGADO), "atrapa_su_sembrado": True, "aciertos": aciertos, "aciertos_en_bloqueo": aciertos,
             "archivos_del_corpus": archivos, "corpus": {"repo": "db", "commit": commit, "ruta": "src/sp"}, "fecha": fecha}
@@ -2799,12 +2819,15 @@ def test_recalibrar_dice_por_regla_los_escapes_desde_la_calibracion_anterior_y_l
             "  grupo %s aciertos=1 archivos=1 confirmados=0: «SELECT PEOR MAL»" % g_peor,
             "SQL-02 solo avisa: 1 aciertos en bloqueo sin confirmar en el corpus (1 confirmados en la línea base)",
             "  grupo %s aciertos=2 archivos=2 confirmados=1: «x ojo»" % g_ojo], out
-        assert (Path(raiz) / ESCAPES).read_bytes() == (linea_de_escapes("2026-12-14", "SQL-01", 2, "2026-12-01", cabeza)
-                                                      + linea_de_escapes("2026-12-14", "SQL-02", 1, "2026-12-01", cabeza)).encode("utf-8")
         calibradas = {"SQL-01": calibrada_de_legado(3, 2, cabeza, "2026-12-14"), "SQL-02": calibrada_de_legado(2, 2, cabeza, "2026-12-14")}
+        atada = {id_: M.calibracion.huella_de_la_regla(regla) for id_, regla in calibradas.items()}
+        assert (Path(raiz) / ESCAPES).read_bytes() == (
+            linea_de_escapes("2026-12-14", "SQL-01", 2, "2026-12-01", cabeza) + linea_de_escapes("2026-12-14", "SQL-02", 1, "2026-12-01", cabeza)
+            + linea_de_vuelta("SQL-01", atada["SQL-01"], False, ("src/sp/a.sql", "SELECT MAL", 2), ("src/sp/b.sql", "SELECT PEOR MAL", 1))
+            + linea_de_vuelta("SQL-02", atada["SQL-02"], True, ("src/sp/a.sql", "x ojo", 1), ("src/sp/b.sql", "x ojo", 1))).encode("utf-8"), \
+            (Path(raiz) / ESCAPES).read_bytes()
         assert (Path(raiz) / REGISTRO).read_bytes() == M.calibracion.serializar({"sql": calibradas}), registro(raiz)
         corpus = {"repo": "db", "commit": cabeza, "ruta": "src/sp"}
-        atada = {id_: M.calibracion.huella_de_la_regla(regla) for id_, regla in calibradas.items()}
         assert (Path(raiz) / LINEA_BASE).read_bytes() == M.linea_base.serializar({"sql": {
             "SQL-01": {"calibracion": atada["SQL-01"], "corpus": corpus, "ignora_mayusculas": False,
                        "entradas": [{"ruta": "src/sp/a.sql", "fragmento": "SELECT MAL", "conteo": 1}]},
@@ -2822,7 +2845,7 @@ def test_sin_guardar_dice_los_mismos_escapes_y_no_escribe_nada():
         lineas = [escapes_de("SQL-01", 1, "2026-12-01"), escapes_de("SQL-02", 1, "2026-12-01")]
         assert (codigo, err) == (0, "") and out.splitlines() == ["SQL-01 archivos=2 aciertos=2", "SQL-02 archivos=2 aciertos=2"] + lineas, \
             (codigo, out, err)
-        assert del_registro(raiz) == antes and not (Path(raiz) / ESCAPES).exists(), "sin --guardar no escribe nada"
+        assert del_registro(raiz) == antes, "sin --guardar no escribe nada"
         codigo, out, err = calibrar_legado(raiz, repo)
         assert codigo == 0 and [l for l in out.splitlines() if l.startswith("escapes de ")] == lineas, (codigo, out, err)
 
@@ -2834,7 +2857,7 @@ def test_la_primera_calibracion_y_una_regla_sin_calibracion_previa_no_tienen_esc
         codigo, out, err = calibrar_sin_guardar(raiz, repo)
         assert (codigo, out, err) == (0, "SQL-01 archivos=1 aciertos=1\nSQL-02 archivos=1 aciertos=1\n", ""), (codigo, out, err)
         codigo, out, err = calibrar_legado(raiz, repo)
-        assert (codigo, err) == (0, "") and "escapes" not in out and not (Path(raiz) / ESCAPES).exists(), (codigo, out, err)
+        assert (codigo, err) == (0, "") and "escapes" not in out and escapes_anotados(raiz) == [], (codigo, out, err)
         escribir(raiz, {MODULO_RUTA: con_otra_regla})
         commitear(repo, {"src/sp/b.sql": "SELECT PEOR\n"}, "una regla nueva y su acierto")
         codigo, out, err = calibrar_sin_guardar(raiz, repo)
@@ -2842,7 +2865,7 @@ def test_la_primera_calibracion_y_una_regla_sin_calibracion_previa_no_tienen_esc
                                                                   "SQL-02 archivos=1 aciertos=1"], (codigo, out, err)
         codigo, out, err = calibrar_legado(raiz, repo)
         assert (codigo, err) == (0, "") and "SQL-03 solo avisa: 1 aciertos en bloqueo en el corpus" in out.splitlines(), (codigo, out, err)
-        assert "escapes" not in out and not (Path(raiz) / ESCAPES).exists(), "SQL-03 no estaba calibrada: su acierto no es un escape"
+        assert "escapes" not in out and escapes_anotados(raiz) == [], "SQL-03 no estaba calibrada: su acierto no es un escape"
 
 
 def test_lo_que_ya_estaba_en_el_corpus_o_venia_de_otra_carpeta_no_son_escapes_y_los_nuevos_se_suman_al_final():
@@ -2859,10 +2882,13 @@ def test_lo_que_ya_estaba_en_el_corpus_o_venia_de_otra_carpeta_no_son_escapes_y_
         codigo, out, err = calibrar_legado(raiz, repo)
         assert codigo == 0 and escapes_de("SQL-01", 1, "2026-12-14") in out.splitlines(), (codigo, out, err)
         primera = linea_de_escapes("2026-12-14", "SQL-01", 1, "2026-12-14", cabeza).encode("utf-8")
-        assert (Path(raiz) / ESCAPES).read_bytes() == primera
+        de_los_escapes = lambda: b"".join(r for r in renglones_de_escapes(raiz) if "escapes" in json.loads(r))
+        assert de_los_escapes() == primera
         otra = commitear(repo, {"src/sp/d.sql": "SELECT MAL\nSELECT MAL\n"}, "dos más")
         assert calibrar_legado(raiz, repo)[0] == 0
-        assert (Path(raiz) / ESCAPES).read_bytes() == primera + linea_de_escapes("2026-12-14", "SQL-01", 2, "2026-12-14", otra).encode("utf-8")
+        assert de_los_escapes() == primera + linea_de_escapes("2026-12-14", "SQL-01", 2, "2026-12-14", otra).encode("utf-8")
+        assert [(v["id"], v["calibracion"]) for v in vueltas_anotadas(raiz)] == \
+            [("SQL-01", M.calibracion.huella_de_la_regla(registro(raiz)["capas"]["sql"]["SQL-01"]))], "una sola vuelta por regla, la última"
 
 
 def test_con_otra_normalizacion_la_linea_base_anterior_no_se_compara_y_no_hay_escapes():
@@ -2871,7 +2897,7 @@ def test_con_otra_normalizacion_la_linea_base_anterior_no_se_compara_y_no_hay_es
         escribir(raiz, {MODULO_RUTA: LEGADO.replace('verificar=sql_01)', 'verificar=sql_01, ignora_mayusculas=True)')})
         codigo, out, err = calibrar_legado(raiz, repo)
         assert codigo == 0 and "1 entradas salen porque el corpus cambió" in out.splitlines(), (codigo, out, err)
-        assert "escapes" not in out and not (Path(raiz) / ESCAPES).exists(), "los 2 confirmados no entraron: cambió la regla"
+        assert "escapes" not in out and escapes_anotados(raiz) == [], "los 2 confirmados no entraron: cambió la regla"
 
 
 def test_sin_escapes_la_salida_y_lo_guardado_son_los_de_siempre():
@@ -2881,7 +2907,8 @@ def test_sin_escapes_la_salida_y_lo_guardado_son_los_de_siempre():
         primera = calibrar_legado(raiz, repo)
         assert primera[0] == 0 and primera[2] == "", primera
         guardado = del_registro(raiz)
-        assert sorted(guardado) == ["calibracion.json"], sorted(guardado)
+        assert sorted(guardado) == ["calibracion.json", "escapes.jsonl"] and escapes_anotados(raiz) == [], sorted(guardado)
+        assert [v["id"] for v in vueltas_anotadas(raiz)] == ["SQL-01", "SQL-02"], "las reglas con aciertos sin confirmar guardan su vuelta"
         assert calibrar_legado(raiz, repo) == primera and del_registro(raiz) == guardado, "recalibrar sin nada nuevo da lo mismo"
         assert calibrar_sin_guardar(raiz, repo) == primera_sin_guardar, "sin --guardar, con calibración previa, la salida de siempre"
         codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
@@ -2889,7 +2916,8 @@ def test_sin_escapes_la_salida_y_lo_guardado_son_los_de_siempre():
         assert out.splitlines()[2:5] == ["calibracion guardada en %s" % REGISTRO, "línea base guardada en %s" % LINEA_BASE,
                                          "SQL-01 solo avisa: 1 aciertos en bloqueo sin confirmar en el corpus (1 confirmados en la "
                                          "línea base)"], out
-        assert "escapes" not in out and sorted(del_registro(raiz)) == ["calibracion.json", "linea-base.json"], out
+        assert "escapes" not in out and sorted(del_registro(raiz)) == ["calibracion.json", "escapes.jsonl", "linea-base.json"], out
+        assert escapes_anotados(raiz) == [] and del_registro(raiz)["calibracion.json"] == guardado["calibracion.json"], out
         assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1)], linea_base(raiz)
 
 
@@ -2913,17 +2941,215 @@ def test_una_regla_que_falla_al_calibrar_no_anota_escapes_y_las_demas_si():
         codigo, out, err = calibrar_legado(raiz, repo)
         assert codigo == 1 and "SQL-01 solo avisa: falló al calibrar y no se guardó" in out.splitlines(), (codigo, out, err)
         assert [l for l in out.splitlines() if l.startswith("escapes de ")] == [escapes_de("SQL-02", 1, desde)], out
-        anotadas = [json.loads(l) for l in (Path(raiz) / ESCAPES).read_text(encoding="utf-8").splitlines()]
+        anotadas = escapes_anotados(raiz)
         assert [(l["id"], l["escapes"]) for l in anotadas] == [("SQL-02", 1)], anotadas
+        assert [v["id"] for v in vueltas_anotadas(raiz)] == ["SQL-02"], "la que falló no tiene entrada, así que tampoco vuelta"
 
 
-def test_si_no_se_pueden_anotar_los_escapes_sale_con_1_y_lo_dice():
+NO_SE_GUARDA_NADA = "reglas: no se guarda nada, para no perder los escapes de esta recalibración: arréglalo y vuelve a correr"
+
+
+def guardados(raiz, *relativas):
+    return {relativa: (Path(raiz) / relativa).read_bytes() if (Path(raiz) / relativa).exists() else None for relativa in relativas}
+
+
+def test_si_escapes_jsonl_no_se_puede_escribir_la_recalibracion_no_guarda_nada_lo_dice_y_no_pierde_los_escapes():
     with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
-        assert calibrar_legado(raiz, repo)[0] == 0
-        commitear(repo, {"src/sp/b.sql": "SELECT MAL\n"}, "uno nuevo")
+        with fecha_fija((2026, 12, 1)):
+            assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        cabeza = commitear(repo, {"src/sp/b.sql": "SELECT MAL\n"}, "uno nuevo")
+        antes = guardados(raiz, REGISTRO, LINEA_BASE, ESCAPES)
+        assert antes[ESCAPES] is None, "con todo confirmado, la primera no guarda vuelta"
         (Path(raiz) / (ESCAPES + ".nuevo")).mkdir()
-        codigo, out, err = calibrar_legado(raiz, repo)
-        assert codigo == 1 and "reglas: no se pudo escribir %s" % ESCAPES in err and not (Path(raiz) / ESCAPES).exists(), (codigo, out, err)
+        with fecha_fija((2026, 12, 14)):
+            codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 1 and len(err.splitlines()) == 2 and err.splitlines()[0].startswith("reglas: no se pudo escribir %s: " % ESCAPES), \
+            (codigo, out, err)
+        assert err.splitlines()[1] == NO_SE_GUARDA_NADA and "guardada" not in out, (out, err)
+        assert guardados(raiz, REGISTRO, LINEA_BASE, ESCAPES) == antes, "no guarda nada: ni la calibración ni la línea base"
+        (Path(raiz) / (ESCAPES + ".nuevo")).rmdir()
+        with fecha_fija((2026, 12, 14)):
+            codigo, out, err = calibrar_legado(raiz, repo)
+        assert (codigo, err) == (0, "") and escapes_de("SQL-01", 1, "2026-12-01") in out.splitlines(), "no se perdieron: %s" % out
+        assert escapes_anotados(raiz) == [json.loads(linea_de_escapes("2026-12-14", "SQL-01", 1, "2026-12-01", cabeza))]
+
+
+@contextlib.contextmanager
+def falla_al_reemplazar(nombre):
+    real = os.replace
+
+    def reemplazar(origen, destino, *args, **kwargs):
+        if os.path.basename(str(destino)) == nombre:
+            raise PermissionError(errno.EACCES, "otro proceso lo tiene abierto", str(destino))
+        return real(origen, destino, *args, **kwargs)
+
+    os.replace = reemplazar
+    try:
+        yield
+    finally:
+        os.replace = real
+
+
+def test_si_escapes_jsonl_falla_despues_de_guardar_la_calibracion_se_deshace_y_los_escapes_no_se_pierden_ni_se_duplican():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        with fecha_fija((2026, 12, 1)):
+            assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        de_antes = linea_de_escapes("2026-11-20", "SQL-02", 1, "2026-11-01", "a" * 40)
+        escribir(raiz, {ESCAPES: de_antes})
+        cabeza = commitear(repo, {"src/sp/b.sql": "SELECT MAL\n"}, "uno nuevo")
+        antes = guardados(raiz, REGISTRO, LINEA_BASE, ESCAPES)
+        with fecha_fija((2026, 12, 14)), falla_al_reemplazar("escapes.jsonl"):
+            codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 1 and "guardada" not in out and len(err.splitlines()) == 2, (codigo, out, err)
+        assert err.splitlines()[0].startswith("reglas: no se pudo escribir %s: [Errno %d] otro proceso lo tiene abierto" % (ESCAPES, errno.EACCES))
+        assert err.splitlines()[1] == ("reglas: se deshizo lo guardado (%s, %s), así que los escapes de esta recalibración no se pierden: "
+                                       "arréglalo y vuelve a correr" % (LINEA_BASE, REGISTRO)), err
+        assert guardados(raiz, REGISTRO, LINEA_BASE, ESCAPES) == antes, "la calibración y la línea base vuelven a como estaban"
+        assert sorted(p.name for p in (Path(raiz) / ".claude" / "registro").iterdir()) == ["calibracion.json", "escapes.jsonl", "linea-base.json"]
+        for _ in range(2):
+            with fecha_fija((2026, 12, 14)):
+                codigo, out, err = calibrar_legado(raiz, repo)
+            assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert escapes_anotados(raiz) == [json.loads(de_antes), json.loads(linea_de_escapes("2026-12-14", "SQL-01", 1, "2026-12-01", cabeza))], \
+            "se anotan una vez, con la fecha de la calibración anterior"
+
+
+def test_si_la_calibracion_no_se_puede_escribir_no_anota_los_escapes_y_despues_no_se_duplican():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        with fecha_fija((2026, 12, 1)):
+            assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        cabeza = commitear(repo, {"src/sp/b.sql": "SELECT MAL\n"}, "uno nuevo")
+        calibracion_antes = (Path(raiz) / REGISTRO).read_bytes()
+        (Path(raiz) / (REGISTRO + ".nuevo")).mkdir()
+        with fecha_fija((2026, 12, 14)):
+            codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 1 and len(err.splitlines()) == 1 and err.startswith("reglas: no se pudo escribir %s: " % REGISTRO), (codigo, out, err)
+        assert (Path(raiz) / REGISTRO).read_bytes() == calibracion_antes and not (Path(raiz) / ESCAPES).exists(), "sin calibración, sin escapes"
+        assert sorted(p.name for p in (Path(raiz) / ".claude" / "registro").iterdir()) == ["calibracion.json", "calibracion.json.nuevo",
+                                                                                         "linea-base.json"], "no deja el temporal de escapes"
+        (Path(raiz) / (REGISTRO + ".nuevo")).rmdir()
+        for _ in range(2):
+            with fecha_fija((2026, 12, 14)):
+                codigo, out, err = calibrar_legado(raiz, repo)
+            assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert escapes_anotados(raiz) == [json.loads(linea_de_escapes("2026-12-14", "SQL-01", 1, "2026-12-01", cabeza))], escapes_anotados(raiz)
+
+
+AVISO_SIN_LA_VUELTA = ("reglas: aviso, no se guardaron en %s los aciertos de esta calibración (%s): la próxima recalibración cuenta "
+                       "los escapes por número")
+
+
+def test_sin_escapes_si_escapes_jsonl_no_se_puede_escribir_guarda_la_calibracion_y_avisa():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        (Path(raiz) / (ESCAPES + ".nuevo")).mkdir(parents=True)
+        with fecha_fija((2026, 12, 1)):
+            codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 0 and "calibracion guardada en %s" % REGISTRO in out.splitlines(), (codigo, out, err)
+        assert len(err.splitlines()) == 1 and err.startswith("reglas: aviso, no se guardaron en %s los aciertos de esta calibración (" % ESCAPES), err
+        assert err.rstrip("\n").endswith("): la próxima recalibración cuenta los escapes por número"), err
+        assert (Path(raiz) / REGISTRO).exists() and not (Path(raiz) / ESCAPES).exists(), "la primera calibración se guarda igual"
+        (Path(raiz) / (ESCAPES + ".nuevo")).rmdir()
+        with fecha_fija((2026, 12, 2)):
+            assert calibrar_legado(raiz, repo)[0] == 0 and [v["id"] for v in vueltas_anotadas(raiz)] == ["SQL-01"]
+        antes = guardados(raiz, ESCAPES)
+        with fecha_fija((2026, 12, 3)), falla_al_reemplazar("escapes.jsonl"):
+            codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 0 and "calibracion guardada en %s" % REGISTRO in out.splitlines(), (codigo, out, err)
+        assert len(err.splitlines()) == 1 and err.startswith(AVISO_SIN_LA_VUELTA.split("(")[0] % ESCAPES + "([Errno %d] otro proceso lo tiene abierto: "
+                                                             % errno.EACCES), err
+        assert err.rstrip("\n").endswith("): la próxima recalibración cuenta los escapes por número"), err
+        assert registro(raiz)["capas"]["sql"]["SQL-01"]["fecha"] == "2026-12-03" and guardados(raiz, ESCAPES) == antes, \
+            "guarda la calibración y deja escapes.jsonl como estaba"
+        assert not (Path(raiz) / (ESCAPES + ".nuevo")).exists(), "no deja el temporal"
+        (Path(raiz) / ESCAPES).unlink()
+        (Path(raiz) / ESCAPES).mkdir()
+        with fecha_fija((2026, 12, 4)):
+            codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 0 and len(err.splitlines()) == 1 and err.startswith(AVISO_SIN_LA_VUELTA.split("(")[0] % ESCAPES + "("), (codigo, out, err)
+        assert registro(raiz)["capas"]["sql"]["SQL-01"]["fecha"] == "2026-12-04", "sin poder leerlo, tampoco frena una calibración sin escapes"
+
+
+@contextlib.contextmanager
+def falla_al_reemplazar_desde(nombre, vez):
+    real, veces = os.replace, {}
+
+    def reemplazar(origen, destino, *args, **kwargs):
+        base = os.path.basename(str(destino))
+        veces[base] = veces.get(base, 0) + 1
+        if base == "escapes.jsonl" or (base == nombre and veces[base] >= vez):
+            raise PermissionError(errno.EACCES, "otro proceso lo tiene abierto", str(destino))
+        return real(origen, destino, *args, **kwargs)
+
+    os.replace = reemplazar
+    try:
+        yield
+    finally:
+        os.replace = real
+
+
+def test_si_no_se_puede_deshacer_la_calibracion_la_linea_base_queda_atada_a_ella():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        with fecha_fija((2026, 12, 1)):
+            assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        commitear(repo, {"src/sp/b.sql": "SELECT MAL\n"}, "uno nuevo")
+        antes = guardados(raiz, REGISTRO, LINEA_BASE)
+        with fecha_fija((2026, 12, 14)), falla_al_reemplazar_desde("calibracion.json", 2):
+            codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 1 and len(err.splitlines()) == 2, (codigo, out, err)
+        assert err.splitlines()[1].startswith("reglas: no se pudo devolver %s a como estaba: " % REGISTRO), err
+        assert err.splitlines()[1].endswith("; quedó guardado sin los escapes de esta recalibración"), err
+        ahora = guardados(raiz, REGISTRO, LINEA_BASE)
+        assert ahora[REGISTRO] != antes[REGISTRO] and ahora[LINEA_BASE] != antes[LINEA_BASE], "quedan las dos nuevas, juntas"
+        with fecha_fija((2026, 12, 14)):
+            codigo, out, err = calibrar_sin_guardar(raiz, repo)
+        assert codigo == 0 and "SQL-01 archivos=2 aciertos=2" in out.splitlines(), (codigo, out, err)
+        assert registro(raiz)["capas"]["sql"]["SQL-01"]["aciertos_en_bloqueo"] == 2 and entradas(raiz, "SQL-01") == [
+            ("src/sp/a.sql", "SELECT MAL", 1)], "la línea base sigue atada a la calibración nueva"
+
+
+SELECT_PEOR = "SELECT MAL\nSELECT PEOR MAL\nx ojo\n"
+CORREGIDO_Y_NUEVO = "SELECT MAL\nSELECT OTRO MAL\nx ojo\n"
+
+
+def test_un_escape_se_cuenta_por_acierto_y_uno_viejo_corregido_no_tapa_uno_nuevo():
+    with repo_con_legado({"src/sp/a.sql": SELECT_PEOR}) as (raiz, repo, _):
+        with fecha_fija((2026, 12, 1)):
+            codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
+        sin_confirmar = "SQL-01 solo avisa: 1 aciertos en bloqueo sin confirmar en el corpus (1 confirmados en la línea base)"
+        assert (codigo, err) == (0, "") and sin_confirmar in out.splitlines(), (codigo, out, err)
+        cabeza = commitear(repo, {"src/sp/a.sql": CORREGIDO_Y_NUEVO}, "uno viejo corregido y uno nuevo")
+        lineas = [escapes_de("SQL-01", 1, "2026-12-01")]
+        codigo, out, err = calibrar_sin_guardar(raiz, repo)
+        assert (codigo, err) == (0, "") and [l for l in out.splitlines() if l.startswith("escapes ")] == lineas, (codigo, out, err)
+        with fecha_fija((2026, 12, 14)):
+            codigo, out, err = calibrar_legado(raiz, repo)
+        assert (codigo, err) == (0, "") and [l for l in out.splitlines() if l.startswith("escapes ")] == \
+            ["escapes anotados en %s" % ESCAPES] + lineas, (codigo, out, err)
+        assert sin_confirmar in out.splitlines(), "la regla sigue con uno sin confirmar: el nuevo"
+        assert escapes_anotados(raiz) == [json.loads(linea_de_escapes("2026-12-14", "SQL-01", 1, "2026-12-01", cabeza))], escapes_anotados(raiz)
+        with fecha_fija((2026, 12, 14)):
+            codigo, out, err = calibrar_legado(raiz, repo)
+        assert (codigo, err) == (0, "") and "escapes" not in out and len(escapes_anotados(raiz)) == 1, "sin nada nuevo, ningún escape"
+
+
+def test_con_un_escapes_jsonl_de_antes_sin_los_aciertos_de_la_vuelta_la_cuenta_sigue_siendo_la_neta():
+    de_antes = linea_de_escapes("2026-11-20", "SQL-01", 1, "2026-11-01", "a" * 40).encode("utf-8")
+    with repo_con_legado({"src/sp/a.sql": SELECT_PEOR}) as (raiz, repo, _):
+        with fecha_fija((2026, 12, 1)):
+            assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        (Path(raiz) / ESCAPES).write_bytes(de_antes)
+        commitear(repo, {"src/sp/a.sql": CORREGIDO_Y_NUEVO}, "uno viejo corregido y uno nuevo")
+        codigo, out, err = calibrar_sin_guardar(raiz, repo)
+        assert (codigo, err) == (0, "") and "escapes" not in out, (codigo, out, err)
+        with fecha_fija((2026, 12, 14)):
+            codigo, out, err = calibrar_legado(raiz, repo)
+        assert (codigo, err) == (0, "") and "escapes" not in out, "sin la vuelta, la cuenta neta de antes: %s" % out
+        assert renglones_de_escapes(raiz)[0] == de_antes and escapes_anotados(raiz) == [json.loads(de_antes)], renglones_de_escapes(raiz)
+        assert [v["id"] for v in vueltas_anotadas(raiz)] == ["SQL-01", "SQL-02"], "desde esta vuelta guarda los aciertos para la siguiente"
+        commitear(repo, {"src/sp/a.sql": "SELECT MAL\nSELECT TERCER MAL\nx ojo\n"}, "otro corregido y otro nuevo")
+        with fecha_fija((2026, 12, 15)):
+            codigo, out, err = calibrar_legado(raiz, repo)
+        assert (codigo, err) == (0, "") and escapes_de("SQL-01", 1, "2026-12-14") in out.splitlines(), "la siguiente ya cuenta por acierto"
 
 
 def test_la_ayuda_documenta_los_escapes():
