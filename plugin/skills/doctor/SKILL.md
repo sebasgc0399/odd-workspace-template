@@ -11,7 +11,7 @@ Corre el diagnóstico desde el directorio del proyecto:
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.py"
 ```
 
-En Windows con Codex o Pi, los comandos van con `python` en lugar de `python3`. En Windows, si `python3` es el alias de WindowsApps (no corre o no imprime nada), córrelo desde Git Bash por el lanzador de los hooks, que salta el alias: `sh "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python" doctor.py`. Desde un repo registrado en `~/.odd-ws/instancias.json`, el doctor encuentra su instancia igual que los hooks. Sale con 0 si no hay ninguna FALTA y con 1 si hay alguna. Los AVISO no hacen fallar. gentle-ai, engram, `jq` y el `credential.helper` de git son opcionales: si faltan o están atrasados, salen como AVISO con «opcional» en el detalle.
+En los comandos de `references/`, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`. En Windows con Codex o Pi, los comandos van con `python` en lugar de `python3`. En Windows, si `python3` es el alias de WindowsApps (no corre o no imprime nada), córrelo desde Git Bash por el lanzador de los hooks, que salta el alias: `sh "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python" doctor.py`. Desde un repo registrado en `~/.odd-ws/instancias.json`, el doctor encuentra su instancia igual que los hooks. Sale con 0 si no hay ninguna FALTA y con 1 si hay alguna. Los AVISO no hacen fallar. gentle-ai, engram, `jq` y el `credential.helper` de git son opcionales: si faltan o están atrasados, salen como AVISO con «opcional» en el detalle.
 
 El doctor revisa la máquina y, en un clon de `odd-workspace-template` o en una instancia, también lo suyo, con un ítem por cada cosa. Qué revisa cada uno, y cuáles salen según los CLI que la instancia declara en `hosts`, está en `references/items.md`: léelo cuando tengas que explicar un ítem.
 

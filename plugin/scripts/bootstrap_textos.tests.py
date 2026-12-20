@@ -272,6 +272,21 @@ def test_cada_skill_del_plugin_cabe_en_el_tope_que_el_doctor_vigila_en_las_skill
                                   "references/" for nombre, tamano in pasadas)
 
 
+def test_ninguna_reference_de_una_skill_usa_la_variable_del_plugin_y_su_skill_define_el_marcador():
+    definicion = "`<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`"
+    references = sorted((AQUI.parent / "skills").glob("*/references/*.md"))
+    assert {ruta.parent.parent.name for ruta in references} >= {"bootstrap", "doctor"}, "control positivo: no encontró las references"
+    for ruta in references:
+        texto = ruta.read_text(encoding="utf-8")
+        nombre = "%s/references/%s" % (ruta.parent.parent.name, ruta.name)
+        assert "${CLAUDE_PLUGIN_ROOT}" not in texto, "%s usa ${CLAUDE_PLUGIN_ROOT}, que solo se reemplaza en el SKILL.md" % nombre
+        comandos = [linea for linea in texto.split("\n") if re.search(r"python3? \"", linea)]
+        assert all('"<S>/' in linea for linea in comandos), (nombre, comandos)
+        if "<S>" in texto:
+            skill = (ruta.parent.parent / "SKILL.md").read_text(encoding="utf-8")
+            assert definicion in skill, "%s usa <S> y su SKILL.md no dice %s" % (nombre, definicion)
+
+
 def test_la_raiz_dice_quien_commitea_en_la_instancia_y_que_hace_el_agente_en_un_repo_propio():
     texto = textos()["CLAUDE.md"]
     seccion = " ".join(texto.split("## Repos del equipo")[1].split("\n## ")[0].split())
