@@ -6,6 +6,7 @@ import statistics
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import types
 from collections import namedtuple
@@ -158,6 +159,7 @@ AYUDA_CARGA_ENTERA = ("Cada sesión carga entero el CLAUDE.md raíz y el del tic
                       "references/. Por ahora el tope no se configura.")
 GITATTRIBUTES = ".gitattributes"
 LINEA_LF = "* text=auto eol=lf"
+SEPARADORES_DE_GIT = r"[ \t\r\n]+"
 LINEA_EOL = f"{HOOKS_PATH}/* text eol=lf"
 SONDA_LF = "odd-ws-sonda-lf"
 BOM = plantillas_instancia.BOM
@@ -168,7 +170,11 @@ PEDIR_RENORMALIZAR = ("Lo que ya estaba versionado sigue en el índice con sus s
 RENORMALIZADO = ("No se commiteó nada y el directorio de trabajo no se tocó: en el índice cambiaron solo los saltos de línea de esos archivos. "
                  f"Revisa git diff --cached y commitéalos junto con {GITATTRIBUTES}.")
 SIN_RENORMALIZAR = "el índice no cambió: ningún archivo de texto del índice tiene CRLF"
+SIN_TOCAR_BINARIOS = ("sin tocar ({}), con CRLF pero que git ve como binarios (-text, por ejemplo por un \\r suelto) aunque "
+                      f"{GITATTRIBUTES} los fuerce a texto: {{}}")
+SIGUE_EN_AVISO = f"{ID_EOL} sigue en {AVISO} — {{}}. Su arreglo va aparte: --arreglar {ID_EOL}"
 EOL_A_RENORMALIZAR = (b"i/crlf", b"i/mixed")
+EOL_BINARIO = b"i/-text"
 AYUDA_REMOTO = ("Súbela a un remoto privado que tu organización permita para este contenido (git remote add origin <url> y git push -u "
                 "origin <rama>), o guarda una copia con git bundle create instancia.bundle --all. Los dos caminos están en "
                 "Doc/mudanza.md, en el repo del plugin.")
@@ -800,7 +806,20 @@ def tiene_linea(ruta, linea):
     except OSError:
         return False
     cuerpo = previo[len(BOM):] if previo.startswith(BOM) else previo
-    return linea in (renglon.strip() for renglon in cuerpo.decode("utf-8", "replace").splitlines())
+    buscada = atributos_de_la_linea(linea)
+    return any(atributos_de_la_linea(renglon) == buscada for renglon in cuerpo.decode("utf-8", "replace").splitlines())
+
+
+def atributos_de_la_linea(renglon):
+    patron, *atributos = re.split(SEPARADORES_DE_GIT, renglon.strip(" \t\r\n"))
+    valores = {}
+    for atributo in atributos:
+        nombre, igual, valor = atributo.partition("=")
+        if nombre.startswith(("-", "!")):
+            valores[nombre[1:]] = False if nombre[0] == "-" else None
+        else:
+            valores[nombre] = valor if igual else True
+    return patron, valores
 
 
 def sumar_lineas(ruta, al_principio, al_final):
@@ -1646,19 +1665,16 @@ def renormalizar(ctx, resultados):
     if codigo != 0:
         print(f"no se pudo leer el índice: {primera_linea(error)[:200] or '(sin salida)'}")
         return 1
-    candidatas, sin_tocar = entradas_con_crlf(indice)
-    convertidos, nuevas = {}, []
-    for modo, sha, ruta in candidatas:
-        if sha not in convertidos:
-            codigo, contenido, error = ctx.ejecutar_en_bytes([*git, "cat-file", "blob", sha.decode("ascii")])
-            if codigo == 0:
-                codigo, convertido, error = ctx.ejecutar_en_bytes([*git, "hash-object", "-w", "--no-filters", "--stdin"],
-                                                                   contenido.replace(b"\r\n", b"\n"))
-            if codigo != 0:
-                print(f"no se pudo renormalizar {legible(ruta)}: {primera_linea(error)[:200] or '(sin salida)'}")
-                return 1
-            convertidos[sha] = convertido.strip()
-        nuevas.append(b"%s %s\t%s\0" % (modo, convertidos[sha], ruta))
+    candidatas, sin_tocar, forzadas = entradas_con_crlf(indice)
+    leidas = candidatas + forzadas
+    contenidos, falla, error = leer_blobs(ctx, git, list(dict.fromkeys(sha for _, sha, _ in leidas)))
+    if falla is None:
+        convertidos, falla, error = escribir_blobs(ctx, git, list(dict.fromkeys(sha for _, sha, _ in candidatas)), contenidos)
+    if falla is not None:
+        ruta = next(ruta for _, sha, ruta in leidas if sha == falla)
+        print(f"no se pudo renormalizar {legible(ruta)}: {primera_linea(error)[:200] or '(sin salida)'}")
+        return 1
+    nuevas = [b"%s %s\t%s\0" % (modo, convertidos[sha], ruta) for modo, sha, ruta in candidatas]
     if nuevas:
         codigo, _, error = ctx.ejecutar_en_bytes([*git, "update-index", "-z", "--index-info"], b"".join(nuevas))
         if codigo != 0:
@@ -1669,26 +1685,70 @@ def renormalizar(ctx, resultados):
         print(SIN_RENORMALIZAR)
     if sin_tocar:
         print(f"sin tocar ({len(sin_tocar)}), en conflicto o con skip-worktree o assume-unchanged: {', '.join(map(legible, sin_tocar))}")
+    binarias = [ruta for _, sha, ruta in forzadas if b"\r\n" in contenidos[sha]]
+    if binarias:
+        print(SIN_TOCAR_BINARIOS.format(len(binarias), ", ".join(map(legible, binarias))))
     if nuevas:
         print(RENORMALIZADO)
+    if eol.estado == AVISO:
+        print(SIGUE_EN_AVISO.format(eol.detalle))
     return 0
 
 
+def leer_blobs(ctx, git, shas):
+    if not shas:
+        return {}, None, ""
+    _, salida, error = ctx.ejecutar_en_bytes([*git, "cat-file", "--batch"], b"".join(sha + b"\n" for sha in shas))
+    contenidos, posicion = {}, 0
+    for sha in shas:
+        fin = salida.find(b"\n", posicion)
+        cabecera = salida[posicion:fin].split() if fin >= 0 else []
+        tamano = int(cabecera[2]) if len(cabecera) == 3 and cabecera[:2] == [sha, b"blob"] and cabecera[2].isdigit() else -1
+        if tamano < 0 or len(salida) < fin + 1 + tamano:
+            return {}, sha, error or legible(salida[posicion:fin] if fin >= 0 else b"")
+        contenidos[sha] = salida[fin + 1:fin + 1 + tamano]
+        posicion = fin + 2 + tamano
+    return contenidos, None, ""
+
+
+def escribir_blobs(ctx, git, shas, contenidos):
+    if not shas:
+        return {}, None, ""
+    escritos = 0
+    try:
+        with tempfile.TemporaryDirectory(prefix="odd-ws-renormalizar-", ignore_cleanup_errors=True) as carpeta:
+            rutas = [Path(carpeta) / str(n) for n in range(len(shas))]
+            for ruta, sha in zip(rutas, shas):
+                ruta.write_bytes(contenidos[sha].replace(b"\r\n", b"\n"))
+                escritos += 1
+            _, salida, error = ctx.ejecutar_en_bytes([*git, "hash-object", "-w", "--no-filters", "--stdin-paths"],
+                                                     b"".join(os.fsencode(ruta) + b"\n" for ruta in rutas))
+    except OSError as problema:
+        return {}, shas[min(escritos, len(shas) - 1)], str(problema)
+    nuevos = salida.split()
+    if len(nuevos) < len(shas):
+        return {}, shas[len(nuevos)], error
+    return dict(zip(shas, nuevos)), None, ""
+
+
 def entradas_con_crlf(indice):
-    candidatas, sin_tocar = [], []
+    candidatas, sin_tocar, forzadas = [], [], []
     for registro in indice.split(b"\0"):
         partes = registro.split(b"\t", 2)
         if len(partes) != 3:
             continue
         (marca, modo, sha, etapa), eol, ruta = partes[0].split(), partes[1].split(), partes[2]
         atributos = next(([eol[n][len(b"attr/"):], *eol[n + 1:]] for n in range(len(eol)) if eol[n].startswith(b"attr/")), [])
+        limpia = marca == b"H" and etapa == b"0"
+        if eol[0] == EOL_BINARIO and limpia and b"text" in atributos:
+            forzadas.append((modo, sha, ruta))
         if eol[0] not in EOL_A_RENORMALIZAR or not es_texto(atributos):
             continue
-        if marca == b"H" and etapa == b"0":
+        if limpia:
             candidatas.append((modo, sha, ruta))
         elif ruta not in sin_tocar:
             sin_tocar.append(ruta)
-    return candidatas, sorted(sin_tocar)
+    return candidatas, sorted(sin_tocar), forzadas
 
 
 def es_texto(atributos):

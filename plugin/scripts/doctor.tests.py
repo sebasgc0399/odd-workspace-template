@@ -3531,6 +3531,38 @@ def test_instancia_eol_nunca_repite_la_linea_de_lf_que_ya_esta():
             assert len(lineas_lf_en(raiz)) == 1, previo
 
 
+def test_instancia_eol_reconoce_la_linea_de_lf_por_sus_atributos_y_no_la_repite():
+    equivalentes = (b"* eol=lf text=auto", b"*\ttext=auto\teol=lf", b"*   text=auto  eol=lf", b" \t* eol=lf \t text=auto \t",
+                    b"* eol=crlf text=auto eol=lf", b"* text=auto eol=lf text=auto")
+    for linea in equivalentes:
+        with Escenario() as e:
+            raiz = instancia_git(e, hooks=".githooks")
+            previo = linea + b"\n* eol=crlf\n"
+            (raiz / ".gitattributes").write_bytes(previo)
+            ctx = Falso(e.base, cwd=raiz, git_real=True, respuestas=SIN_GENTLE)
+            r = por_id(ctx)["instancia-eol"]
+            assert (r.estado, r.detalle) == ("AVISO", SOLO_EL_HOOK), (linea, r)
+            codigo, salida = correr(["--arreglar", "instancia-eol"], ctx)
+            assert (codigo, salida) == (0, f"escribiendo: .gitattributes (+ .githooks/* text eol=lf)\ninstancia-eol: OK — {DECIDE_EL_USUARIO}\n"), (
+                linea, salida)
+            assert (raiz / ".gitattributes").read_bytes() == previo + b".githooks/* text eol=lf\n", linea
+    distintas = (b"* text=auto eol=lf -diff", b"*.txt text=auto eol=lf", b"* text=auto eol=lf eol=crlf", b"# * text=auto eol=lf",
+                 b"* text=auto", "*\u00a0text=auto eol=lf".encode("utf-8"), "*\u3000text=auto eol=lf".encode("utf-8"),
+                 b"*\x1ftext=auto eol=lf")
+    for linea in distintas:
+        with Escenario() as e:
+            raiz = instancia_git(e, hooks=".githooks")
+            previo = linea + b"\n* eol=crlf\n"
+            (raiz / ".gitattributes").write_bytes(previo)
+            ctx = Falso(e.base, cwd=raiz, git_real=True, respuestas=SIN_GENTLE)
+            r = por_id(ctx)["instancia-eol"]
+            assert r.estado == "AVISO" and r.detalle.startswith("la instancia no queda en LF") and r.detalle.endswith(SOLO_EL_HOOK), (linea, r)
+            codigo, salida = correr(["--arreglar", "instancia-eol"], ctx)
+            assert (codigo, salida) == (0, "escribiendo: .gitattributes (+ * text=auto eol=lf, + .githooks/* text eol=lf)\n" + PEDIR_RENORMALIZAR
+                                        + f"\ninstancia-eol: OK — {DECIDE_EL_USUARIO}\n"), (linea, salida)
+            assert (raiz / ".gitattributes").read_bytes() == b"* text=auto eol=lf\n" + previo + b".githooks/* text eol=lf\n", linea
+
+
 def indice_de(raiz):
     r = subprocess.run(["git", "ls-files", "-s"], cwd=raiz, env=entorno_sin_git(), capture_output=True, check=True)
     return r.stdout.decode("utf-8")
@@ -3730,6 +3762,129 @@ def test_instancia_eol_si_no_puede_leer_el_indice_no_renormaliza():
         codigo, salida = correr(["--arreglar", "instancia-eol", "--renormalizar"], ctx)
         assert (codigo, salida) == (1, "no se pudo leer el índice: fatal: index file corrupt\n"), salida
         assert sin_escrituras_al_indice(ctx) and indice_de(raiz) == antes, ctx.llamadas
+
+
+def test_instancia_eol_renormalizar_corre_los_mismos_procesos_de_git_con_un_archivo_que_con_muchos():
+    procesos = {}
+    for cuantos in (1, 8):
+        with Escenario() as e:
+            versionados = {f"crlf-{n}.txt": b"linea %d\r\notra\r\n" % n for n in range(cuantos)}
+            raiz = instancia_con_crlf_versionado(e, versionados)
+            (raiz / ".gitattributes").write_bytes(LINEAS_LF)
+            ctx = Falso(e.base, cwd=raiz, git_real=True, respuestas=SIN_GENTLE)
+            codigo, salida = correr(["--arreglar", "instancia-eol", "--renormalizar"], ctx)
+            assert (codigo, salida) == (0, f"stageados ({cuantos}): {', '.join(sorted(versionados))}\n{d().RENORMALIZADO}\n"), salida
+            for ruta, contenido in versionados.items():
+                assert (blob_del_indice(raiz, ruta), eol_del_indice(raiz, ruta)) == (contenido.replace(b"\r\n", b"\n"), "i/lf"), ruta
+            assert nombres_de(raiz, "diff", "--cached", "--name-only") == sorted(versionados) and commits_de(raiz) == 1
+            procesos[cuantos] = [llamada[3] for llamada in ctx.llamadas if llamada[:2] == ("git", "-C") and len(llamada) > 3]
+    assert procesos[1] == procesos[8], procesos
+
+
+class SinObjetosDesde(Falso):
+    def ejecutar_en_bytes(self, args, entrada=b""):
+        if "hash-object" in args and not getattr(self, "bloqueado", None):
+            self.bloqueado = True
+            objetos = Path(self.cwd) / ".git" / "objects"
+            nuevo = subprocess.run(["git", "hash-object", "--no-filters", "--stdin"], cwd=self.cwd, input=b"y\nz\n", capture_output=True,
+                                   env=entorno_sin_git(), check=True).stdout.decode("ascii").strip()
+            assert not (objetos / nuevo[:2]).exists(), nuevo
+            (objetos / nuevo[:2]).write_bytes(b"")
+        return super().ejecutar_en_bytes(args, entrada)
+
+
+def test_instancia_eol_si_no_puede_escribir_un_blob_del_medio_nombra_ese_archivo_y_no_toca_el_indice():
+    with Escenario() as e:
+        versionados = {"a.txt": b"w\r\nx\r\n", "b.txt": b"y\r\nz\r\n", "c.txt": b"u\r\nv\r\n"}
+        raiz = instancia_con_crlf_versionado(e, versionados)
+        (raiz / ".gitattributes").write_bytes(LINEAS_LF)
+        git_en(raiz, "gc", "-q", "--prune=now")
+        antes = indice_de(raiz)
+        ctx = SinObjetosDesde(e.base, cwd=raiz, git_real=True, respuestas=SIN_GENTLE)
+        codigo, salida = correr(["--arreglar", "instancia-eol", "--renormalizar"], ctx)
+        assert codigo == 1 and salida.startswith("no se pudo renormalizar b.txt: ") and salida.count("\n") == 1, salida
+        assert not any("update-index" in llamada for llamada in ctx.llamadas) and indice_de(raiz) == antes, ctx.llamadas
+
+
+class SinLectura(Falso):
+    def ejecutar_en_bytes(self, args, entrada=b""):
+        if "cat-file" in args:
+            self.llamadas.append(tuple(args))
+            return 128, b"", "fatal: unable to read object\n"
+        return super().ejecutar_en_bytes(args, entrada)
+
+
+def test_instancia_eol_si_no_puede_leer_los_blobs_no_escribe_ninguno_ni_toca_el_indice():
+    with Escenario() as e:
+        raiz = instancia_con_crlf_versionado(e)
+        (raiz / ".gitattributes").write_bytes(LINEAS_LF)
+        antes = indice_de(raiz)
+        ctx = SinLectura(e.base, cwd=raiz, git_real=True, respuestas=SIN_GENTLE)
+        codigo, salida = correr(["--arreglar", "instancia-eol", "--renormalizar"], ctx)
+        assert (codigo, salida) == (1, "no se pudo renormalizar binario.dat: fatal: unable to read object\n"), salida
+        assert sin_escrituras_al_indice(ctx) and indice_de(raiz) == antes, ctx.llamadas
+
+
+SIN_TOCAR_BINARIOS = ("sin tocar ({}), con CRLF pero que git ve como binarios (-text, por ejemplo por un \\r suelto) aunque .gitattributes los "
+                      "fuerce a texto: {}")
+
+
+def test_instancia_eol_renormalizar_nombra_lo_forzado_a_texto_que_git_ve_como_binario():
+    versionados = {"crlf.txt": b"a\r\nb\r\n", "suelto.txt": b"a\r\nb\rc\r\n", "nulo.txt": b"a\r\n\0b\r\n", "auto.txt": b"a\r\nb\rc\r\n",
+                   "sin-crlf.txt": b"a\rb\n"}
+    binarios = ("suelto.txt", "nulo.txt", "auto.txt", "sin-crlf.txt")
+    with Escenario() as e:
+        raiz = instancia_con_crlf_versionado(e, versionados)
+        (raiz / ".gitattributes").write_bytes(LINEAS_LF + b"suelto.txt text\nnulo.txt text eol=crlf\nsin-crlf.txt text\n")
+        assert [eol_del_indice(raiz, ruta) for ruta in binarios] == ["i/-text"] * 4
+        ctx = Falso(e.base, cwd=raiz, git_real=True, respuestas=SIN_GENTLE)
+        antes, trabajo = indice_de(raiz), copia_del_directorio_de_trabajo(raiz, versionados)
+        codigo, salida = correr(["--arreglar", "instancia-eol", "--renormalizar"], ctx)
+        nombrados = SIN_TOCAR_BINARIOS.format(2, "nulo.txt, suelto.txt")
+        assert (codigo, salida) == (0, f"stageados (1): crlf.txt\n{nombrados}\n{d().RENORMALIZADO}\n"), salida
+        assert eol_del_indice(raiz, "crlf.txt") == "i/lf" and nombres_de(raiz, "diff", "--cached", "--name-only") == ["crlf.txt"]
+        for ruta in binarios:
+            assert (lineas_del_indice(raiz, ruta), blob_del_indice(raiz, ruta)) == (
+                [l for l in antes.splitlines() if l.endswith("\t" + ruta)], versionados[ruta]), ruta
+        assert copia_del_directorio_de_trabajo(raiz, versionados) == trabajo and commits_de(raiz) == 1
+        despues, ya = indice_de(raiz), len(ctx.llamadas)
+        codigo, salida = correr(["--arreglar", "instancia-eol", "--renormalizar"], ctx)
+        assert (codigo, salida) == (0, f"{d().SIN_RENORMALIZAR}\n{nombrados}\n"), salida
+        assert indice_de(raiz) == despues and sin_escrituras_al_indice(types.SimpleNamespace(llamadas=ctx.llamadas[ya:])), ctx.llamadas[ya:]
+
+
+SIGUE_EN_AVISO = "instancia-eol sigue en AVISO — {}. Su arreglo va aparte: --arreglar instancia-eol"
+
+
+def test_instancia_eol_renormalizar_dice_que_sigue_en_aviso_si_el_hook_no_queda_en_lf():
+    en_lf = "la instancia y .githooks/pre-commit quedan en LF aunque Git convierta los saltos de línea"
+    for atributos, detalle in ((b"* text=auto eol=lf\n* eol=crlf\n", DECIDE_EL_USUARIO), (b"* text=auto eol=lf\n.githooks/pre-commit eol=crlf\n", en_lf),
+                               (b"* eol=lf  text=auto\n* eol=crlf\n", DECIDE_EL_USUARIO)):
+        with Escenario() as e:
+            raiz = instancia_con_crlf_versionado(e, {"crlf.txt": b"a\r\nb\r\n"})
+            (raiz / ".gitattributes").write_bytes(atributos)
+            ctx = Falso(e.base, cwd=raiz, git_real=True, respuestas=SIN_GENTLE)
+            assert por_id(ctx)["instancia-eol"].detalle == SOLO_EL_HOOK, atributos
+            aviso = SIGUE_EN_AVISO.format(SOLO_EL_HOOK)
+            codigo, salida = correr(["--arreglar", "instancia-eol", "--renormalizar"], ctx)
+            assert (codigo, salida) == (0, f"stageados (1): crlf.txt\n{d().RENORMALIZADO}\n{aviso}\n"), (atributos, salida)
+            assert (raiz / ".gitattributes").read_bytes() == atributos and eol_del_indice(raiz, "crlf.txt") == "i/lf", atributos
+            codigo, salida = correr(["--arreglar", "instancia-eol", "--renormalizar"], ctx)
+            assert (codigo, salida) == (0, f"{d().SIN_RENORMALIZAR}\n{aviso}\n"), (atributos, salida)
+            codigo, salida = correr(["--arreglar", "instancia-eol"], ctx)
+            assert (codigo, salida) == (0, f"escribiendo: .gitattributes (+ .githooks/* text eol=lf)\ninstancia-eol: OK — {detalle}\n"), (
+                atributos, salida)
+            codigo, salida = correr(["--arreglar", "instancia-eol", "--renormalizar"], ctx)
+            assert (codigo, salida) == (0, f"{d().SIN_RENORMALIZAR}\n"), (atributos, salida)
+    with Escenario() as e:
+        raiz = instancia_con_crlf_versionado(e, {"crlf.txt": b"a\r\nb\r\n"})
+        (raiz / ".gitattributes").write_bytes(LINEAS_LF)
+        ctx = Falso(e.base, cwd=raiz, git_real=True)
+        detalle = por_id(ctx)["instancia-eol"].detalle
+        assert detalle.startswith(".gitignore no ignora .atl/"), detalle
+        codigo, salida = correr(["--arreglar", "instancia-eol", "--renormalizar"], ctx)
+        assert (codigo, salida) == (0, f"stageados (1): crlf.txt\n{d().RENORMALIZADO}\n{SIGUE_EN_AVISO.format(detalle)}\n"), salida
+        assert not (raiz / ".gitignore").exists()
 
 
 def test_renormalizar_solo_va_con_arreglar_instancia_eol():
