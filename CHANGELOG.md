@@ -2,6 +2,31 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.51.0
+
+**La primera versión que simplifica. El guard estorba menos: deja borrar `node_modules`, `dist` y otras carpetas regenerables que git ignora, y deja escribir por la shell en una capa que todavía no tiene reglas. Los docs dicen cómo desinstalar, y hay menos código que en la `0.50.0`.**
+
+Nos dijeron que `odd-ws` se había vuelto más complejo que su objetivo. Lo auditamos con siete criterios, y es cierto en parte: [el estudio](odd/estudios/complejidad.md) trae las cifras y lo que sigue.
+
+### Lo que cambia para ti
+
+- **Borrar lo regenerable ya no se frena.** `rm -rf node_modules dist` o `Remove-Item -Recurse -Force bin, obj` pasan si git ignora esas carpetas, también después de un `cd` a otro repo. De los 33 comandos cotidianos que el guard frenaba en nuestra medición, 17 eran de estos. Sigue frenando si la carpeta no está ignorada, tiene archivos versionados o su propio `.git`, o si el guard no sabe con certeza dónde corre el comando; `dist/*` y lo que esté más adentro, también.
+- **Una capa sin reglas no frena la shell.** Antes, un `cat > archivo.sql <<'EOF'` se bloqueaba aunque la capa no tuviera nada que chequear. Con el primer no negociable o el primer chequeo de su matriz, vuelve a frenar.
+- **Cómo desinstalar.** [Doc/uso.md](Doc/uso.md#desinstalar) dice cómo quitar `odd-ws` de Claude Code, Codex y gentle-shell, qué queda en tu carpeta de usuario y qué es tuyo. Lo primero es soltar el pre-commit de la instancia: sin el plugin, frena todos sus commits.
+- **`--renormalizar` explica mejor lo que no toca y lo que falla.** Nombra también un archivo forzado a texto que git ve como binario cuando está en conflicto, en `skip-worktree` o en `assume-unchanged`. Y si lo que falla es todo el lote (git se pasó del tiempo, no arrancó o no se pudo crear la carpeta temporal), lo dice en vez de culpar al primer archivo.
+- **Sale `normalizar_sql.py`,** un comando suelto que ninguna skill usaba. Si lo corrías a mano, copia el de la `0.50.0`.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no te pide ningún paso más.
+
+### Detalle técnico
+
+- **El guard (T7; `4efddcf`).** `_regenerable` le pregunta a `git check-ignore` por cada destino, en todas las carpetas por las que pasa el comando: todas tienen que existir, y donde el destino existe git tiene que ignorarlo. `verificar_capa.tiene_reglas` hace la misma pregunta que el primer toque de la edición. Fuera de esos dos casos, ninguna decisión cambia.
+- **Lo verificado (T7).** Dos revisiones ajenas a quien lo escribió, la del Auditor y la de un verificador, encontraron cuatro huecos antes del commit: una ruta que el guard daba por inexistente, un enlace dentro de `node_modules`, un `cd` dentro de un subshell y una carpeta versionada con otras mayúsculas. Los cuatro se cerraron con su prueba, y la regla quedó más corta y más estricta.
+- **Las suites (I224; `89b961e`).** `tools/suites.py` no les pasa a las suites las `GIT_*` del hook que lo lanzó. Un `git init` de una prueba había dejado el repo real con `core.bare = true`.
+- **Lo que se cerró sin hacer.** I203 e I210 (un push forzado en el heredoc que lee otro shell) sumaban 215 líneas al guard, y bloqueaban un despliegue por `ssh`. I239 (una línea de `escapes.jsonl`) contaba un escape de más después de un merge.
+- **Menos código.** 131 líneas de producción y 253 de pruebas menos que en la `0.50.0`: es la primera versión que baja (`07e3469`).
+- **Riesgo:** ítem 2, el guard afloja en dos casos.
+- **Seguimientos:** los de [complejidad](odd/estudios/complejidad.md), que decide el autor.
+
 ## 0.50.0
 
 **`--renormalizar` corre un número fijo de procesos de git, nombra los archivos que salta y dice si `instancia-eol` sigue en AVISO, e `instancia-eol` reconoce su línea escrita de otra forma. Los escapes se cuentan uno por uno y no se pierden, y `bloqueos.jsonl` dice lo que decidió la pila de guards.**
