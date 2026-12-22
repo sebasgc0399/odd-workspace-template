@@ -10,7 +10,7 @@ Entrega: un commit por unidad y el de la versión. Pruebas con `tools/suites.py`
 - **S4** (I237): «**Las entradas forzadas a texto fuera de las dos listas.** Que `--renormalizar` nombre también la entrada forzada a texto que git ve `-text` cuando está en `skip-worktree`, `assume-unchanged` o en conflicto.»
 - **S5** (I238): «**El archivo que nombra una falla de todo el lote.** Que, si el `cat-file --batch` de `--renormalizar` vence su plazo o no se puede crear la carpeta temporal, el mensaje diga eso y no nombre el primer archivo.»
 - **S6** (I239): fuera de la versión (L6).
-- **S7**: «El guard deja borrar carpetas regenerables que git ignora». Un borrado recursivo pasa si cada destino es del scratch, como antes, o es una carpeta regenerable (o algo dentro de una) que git ignora.
+- **S7**: «El guard deja borrar carpetas regenerables que git ignora». Un borrado recursivo pasa si cada destino es del scratch, como antes, o es una carpeta regenerable que git ignora. Solo la carpeta misma (L12).
 - **S8**: «y deja escribir por shell en capas sin reglas». Con la primera regla vuelve a frenar.
 - **S9**: «Se documenta cómo desinstalar»: qué se quita, qué queda fuera de la instancia y qué sigue andando, probado.
 - **S10**: «Se borra el código muerto». `mold_source` se queda: el autor decidió hacerla efectiva el 2026-11-29 (I21).
@@ -29,7 +29,7 @@ Para todas: lo que no piden no cambia. Fuera de S7 y S8, ninguna decisión del g
 | T7 | S7, S8 | los dos estorbos del guard. Riesgo: ítem 2 (el guard afloja), con verificador independiente | inline | hecha (L10, L12) | 4efddcf |
 | T8 | S9 | cómo se desinstala | writer, en su worktree (hay que probarlo en los tres CLI) | hecha (L13) | 1e60ab4 |
 | T9 | S10 | `normalizar_sql.py`, `olvidar_ticket` y `extraer_corrida_pi` | inline | hecha (L10) | 07e3469 |
-| T6 | todas | la versión `0.51.0`, el Auditor y la publicación | inline | pendiente | |
+| T6 | todas | la versión `0.51.0`, el Auditor y la publicación | inline | hecha (L14) | 1c722d2, fc88ab1 |
 
 ## Log
 
@@ -59,3 +59,7 @@ Para todas: lo que no piden no cambia. Fuera de S7 y S8, ninguna decisión del g
   - **El verificador independiente** encontró dos más: el guard podía aprobar mirando otra carpeta (un `cd` en un subshell, una montura de Git Bash, un contenedor), y en Windows una `Bin` versionada pasaba como `bin`. Ahora todas las carpetas por las que pasa el comando tienen que existir y el nombre se compara con el del disco. En el rechequeo, limitado a eso, los dos cerrados, con un resto: `(cd web && …) && cd src && rm -rf build` si también existe `web/src`. Se cerró no mirando un comando con paréntesis: ahí bloquea como antes. S8 y «ninguna otra decisión cambia» se cumplen: 9.554 llamadas grabadas y 2.173 generadas en los tres CLI, sin otra diferencia.
   - De sus avisos se tomaron tres: `out` sale de la lista, porque la gente lo usa para cosas propias; las pruebas de los mutantes que aflojaban el guard; y el texto de los docs. Quedan como límites, sin idea nueva: `cd /tmp/x` si esa carpeta existe también en `C:/tmp`, un borrado relativo dentro de un contenedor y `rm -rf bin` en un repo que ignora todo con `*`.
 - **L13** (2026-12-22) T8, de su writer. Probado de punta a punta en un HOME aislado: instalar, crear una instancia, dos repos y un worktree, seguir los pasos y buscar restos. Encontró que, sin el plugin, el pre-commit de la instancia frena todos sus commits, y que quitar el marketplace antes que el plugin deja `odd-ws` en el `enabledPlugins` de cada repo: el orden de la guía sale de ahí. Sin probar: una sesión real, Linux y macOS.
+- **L14** (2026-12-22) Publicada. main `ef94d32..fc88ab1`, etiqueta anotada `odd-ws--v0.51.0`, release en verde, gh-pages `515c6e9`. El CI de la rama (51151131374), verde en los 4 jobs. Las dos corridas anteriores dieron rojo en Ubuntu por una prueba: `Viejo/bin` y `Viejo/Bin` son dos carpetas en Linux, y ahí el guard hace bien en dejar pasar la que no existe (`fc88ab1`). Frente a la `0.50.0`, 131 líneas de producción y 253 de pruebas menos.
+  - El Auditor dio su ok final sobre `fc88ab1`, sin bloqueantes: 87 de 87 en 3.12 y 3.10, 13.956 llamadas del guard contra `ef94d32` (476 cambian, todas de bloquear a pasar y todas de carpetas regenerables), y lo que el guard deja pasar corrido de verdad con un `rm` que solo anota.
+  - Sus avisos 1 a 4 están corregidos en el commit de docs del cierre. Quedan dos mutantes que aflojan sin que una prueba lo note: quitar la revisión de `\` en Bash y quitar `env=entorno_git()` en `check-ignore`.
+  - El autor pidió auditorías para sacar ideas: de las 14 de [complejidad](../estudios/complejidad.md), entraron las 4 primeras. Las demás esperan su decisión.
