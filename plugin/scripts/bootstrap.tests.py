@@ -2731,101 +2731,134 @@ def lo_que_decides(paso):
     return paso[paso.index("### Lo que decides"):]
 
 
-def vinetas_de_lo_que_decides(paso):
-    bloque = lo_que_decides(paso)
-    return [l for l in con_sus_references(bloque)[len(bloque):].split("\n") if l.startswith("- **")]
+REFERENCIA_DE_COMPLETO = REFERENCIAS_DEL_BOOTSTRAP / "decides.md"
 
 
-def esqueleto_de_lo_que_decides(paso):
-    bloque = lo_que_decides(paso)
+def lo_que_suma_completo():
+    texto = REFERENCIA_DE_COMPLETO.read_text(encoding="utf-8")
+    corte = texto.index("## Lo que decides")
+    return texto[:corte], texto[corte:]
+
+
+def vinetas_de_lo_que_decides():
+    _, decide = lo_que_suma_completo()
+    return [l for l in decide[decide.index("Cómo se llena cada una:"):].split("\n") if l.startswith("- **")]
+
+
+def esqueleto_de_lo_que_decides(bloque):
     inicio = bloque.index("```text\n") + len("```text\n")
     return [linea for linea in bloque[inicio:bloque.index("```", inicio)].split("\n") if linea.strip()]
 
 
-def test_la_skill_del_bootstrap_propone_el_perfil_y_dice_como_pasar_a_completo():
+def esqueletos_de_lo_que_decides():
+    return {"controles": esqueleto_de_lo_que_decides(lo_que_decides(paso_3_del_bootstrap())),
+            "completo": esqueleto_de_lo_que_decides(lo_que_suma_completo()[1])}
+
+
+def test_la_skill_del_bootstrap_propone_controles_en_una_instancia_nueva_con_o_sin_gentle_ai_y_completo_solo_si_se_pide():
+    perfil = paso_3_del_bootstrap().split("\n")[2]
+    for pedazo in ("**Una instancia nueva se propone con el perfil `controles`:**", '"profile": "controles"` escrito en la spec',
+                   "Da igual si hay gentle-ai", "Propón `completo` solo si el usuario pide tickets, writers, revisores o recibos",
+                   "rehace una instancia que ya los tiene", "`references/decides.md`"):
+        assert pedazo in perfil, (pedazo, perfil)
+    vineta = vinetas_de_lo_que_decides()[0]
+    for pedazo in ("- **El perfil** (`profile`)", "la spec no lleva la clave, porque sin ella el perfil es `completo`", '"profile": "controles"'):
+        assert pedazo in vineta, (pedazo, vineta)
+    texto = bootstrap_entero()
+    for viejo in ("y `completo` si no", "si no, `completo`", "Decide el perfil"):
+        assert viejo not in texto, viejo
+
+
+def test_completar_una_instancia_no_le_cambia_el_perfil_y_dice_como_pasar_a_completo():
     texto = SKILL_BOOTSTRAP.read_text(encoding="utf-8")
-    vinetas = vinetas_de_lo_que_decides(paso_3_del_bootstrap())
-    linea = vinetas[0]
-    assert linea.startswith("- **El perfil**"), vinetas
-    for pedazo in ('"profile": "controles"', "`completo`", "`controles`", "orquestación", "revisión"):
-        assert pedazo in linea, (pedazo, linea)
     raiz = con_sus_references(texto[texto.index("## 1. La raíz"):texto.index("## 2. Detectar")])
-    for pedazo in (importlib.import_module("doctor").MARCA_CONTROLES, "borr", "completo", "no se soporta"):
+    for pedazo in ("Sin la clave `profile` es `completo`", 'no le agregues `"profile": "controles"` ni se lo propongas', "**tal cual**",
+                   importlib.import_module("doctor").MARCA_CONTROLES, "borr", "`tickets` ni `own`", "no se soporta"):
         assert pedazo in raiz, (pedazo, raiz)
-    siguiente = texto[texto.index("## 6. El siguiente paso"):texto.index("## Reglas")]
-    assert "`controles`" in siguiente and "/odd-ws:cerrar memorias" in siguiente, siguiente
 
 
 def test_la_propuesta_del_bootstrap_muestra_lo_detectado_y_el_ensayo_y_cierra_con_lo_que_decides_y_la_pregunta():
     paso = paso_3_del_bootstrap()
     subsecciones = [l for l in paso.split("\n") if l.startswith("### ")]
     assert subsecciones == ["### La spec", "### El ensayo", "### Lo que decides"], subsecciones
-    detectado = paso[:paso.index("### La spec")]
+    detectado = paso[paso.index("La respuesta va en este orden"):paso.index("### La spec")]
     orden = [l for l in detectado.split("\n") if re.match(r"\d\. ", l)]
     assert len(orden) == 4, orden
     for linea, pedazo in zip(orden, ("detectado", "ensayo", "«Lo que decides»", "pregunta")):
         assert pedazo in linea, (pedazo, linea)
     assert "24 filas" in detectado and "Cada término que aparezca lleva su explicación en una línea" in detectado, detectado
     vinetas = [l for l in con_sus_references(detectado).split("\n") if l.startswith("- **")]
-    for vineta in ("- **El nombre del proyecto**", "- **Los repos:**", "- **Las capas.**", "- **El molde**", "- **Los commits.**"):
+    for vineta in ("- **El nombre del proyecto**", "- **Los repos:**", "- **Las capas.**", "- **Los commits.**"):
         assert any(l.startswith(vineta) for l in vinetas), (vineta, vinetas)
     for vineta in vinetas:
         assert not vineta.startswith(("- **El perfil**", "- **Los tickets")) and "`own`" not in vineta, vineta
     ensayo = parte_del_paso_3("### El ensayo", "### Lo que decides")
     assert "las líneas que piden atención" in ensayo and "pregunta" not in ensayo, ensayo
-    esqueleto = esqueleto_de_lo_que_decides(paso)
-    assert esqueleto[0] == "**Lo que decides**", esqueleto
-    assert all(l.startswith("- **") for l in esqueleto[1:-1]), esqueleto
-    assert esqueleto[-1].startswith("¿Lo aplico así, o quieres cambiar algo?") and "primer commit" in esqueleto[-1], esqueleto
-    assert [l for l in esqueleto if "?" in l or "¿" in l] == [esqueleto[-1]], esqueleto
+    esqueletos = esqueletos_de_lo_que_decides()
+    for esqueleto in esqueletos.values():
+        assert esqueleto[0] == "**Lo que decides**", esqueleto
+        assert all(l.startswith("- **") for l in esqueleto[1:-1]), esqueleto
+        assert esqueleto[-1].startswith("¿Lo aplico así, o quieres cambiar algo?") and "primer commit" in esqueleto[-1], esqueleto
+        assert [l for l in esqueleto if "?" in l or "¿" in l] == [esqueleto[-1]], esqueleto
+    assert esqueletos["controles"][-1] == esqueletos["completo"][-1], esqueletos
 
 
-def test_lo_que_decides_lleva_el_perfil_primero_despues_los_tickets_y_own_en_filas_cortas():
-    paso = paso_3_del_bootstrap()
-    vinetas = vinetas_de_lo_que_decides(paso)
-    assert len(vinetas) >= 3 and vinetas[0].startswith("- **El perfil**") and vinetas[1].startswith("- **Los tickets"), vinetas
+def test_en_controles_se_decide_solo_el_perfil_y_en_completo_tambien_los_tickets_y_own_en_filas_cortas():
+    vinetas = vinetas_de_lo_que_decides()
+    assert len(vinetas) == 3 and vinetas[0].startswith("- **El perfil**") and vinetas[1].startswith("- **Los tickets"), vinetas
     assert "`own`" in vinetas[2] and '"own": true' in vinetas[2] and "agent_readonly" in vinetas[2], vinetas[2]
-    filas = esqueleto_de_lo_que_decides(paso)[1:-1]
+    assert "las filas y las claves de los tickets y de `own` no van" in vinetas[0], vinetas[0]
+    esqueletos = esqueletos_de_lo_que_decides()
+    assert len(esqueletos["controles"][1:-1]) == 1, esqueletos["controles"]
+    filas = esqueletos["completo"][1:-1]
     assert len(filas) == 3, filas
     perfil, tickets, propio = filas
-    assert perfil.startswith("- **Perfil"), perfil
+    assert perfil.startswith("- **Perfil:** `completo`"), perfil
     assert tickets.startswith("- **Tickets"), tickets
     for pedazo in ("prefijo", "tracker", "(Jira, Azure Boards, GitHub Issues, Linear)"):
         assert pedazo in tickets, (pedazo, tickets)
     assert "tuyo" in propio and "`own`" in propio, propio
     assert all(len(fila) <= 150 for fila in filas), [len(fila) for fila in filas]
+    assert "Si pide `completo`, lee `references/decides.md` y muestra también sus filas." in lo_que_decides(paso_3_del_bootstrap())
 
 
-def test_la_fila_del_perfil_lo_explica_en_una_linea_llana():
-    perfil = esqueleto_de_lo_que_decides(paso_3_del_bootstrap())[1]
-    llana = "Si ya usas tu propia orquestación o revisión (por ejemplo, gentle-ai), `controles`; si no, `completo`."
-    assert llana in perfil, perfil
-
-
-def test_con_gentle_ai_la_propuesta_es_controles_y_saca_las_filas_que_no_aplican():
-    paso = paso_3_del_bootstrap()
-    perfil = next(l for l in parte_del_paso_3("### Lo que decides").split("\n") if l.startswith("- **El perfil**"))
-    for pedazo in ("Propón `controles` si `--proponer` da `gentle_ai` en `true`, y `completo` si no",
-                   "las filas de los tickets y de los repos tuyos no van, ni sus claves en la spec",
-                   "el ensayo nuevo trae o saca esas filas"):
+def test_la_fila_del_perfil_dice_la_diferencia_y_que_despues_se_puede_subir_pero_no_bajar():
+    esqueletos = esqueletos_de_lo_que_decides()
+    perfil = esqueletos["controles"][1]
+    assert perfil.startswith("- **Perfil:** `controles`:") and len(perfil) <= 210, (len(perfil), perfil)
+    for pedazo in ("`completo` suma tickets, y agentes que escriben y revisan.", "Puedes pasar a `completo` después, pero no volver."):
         assert pedazo in perfil, (pedazo, perfil)
-    fila = re.search(r"la fila del perfil es «(- \*\*Perfil:\*\* `controles`[^»]+)»", perfil)
-    assert fila and len(fila.group(1)) <= 150 and "gentle-ai" in fila.group(1) and "`completo`" in fila.group(1), perfil
-    detectado = parte_del_paso_3(None, "### La spec")
-    controles = next(l for l in detectado.split("\n") if l.startswith("- **En `controles`,**"))
-    for pedazo in ("la fila «Molde» no va", "«Ninguna capa las cubre: ninguna regla de capa las chequea.»",
-                   "«Una por tecnología. Cuesta mantener su skill y su regla.»", "«su skill, su regla y la prueba de la regla.»"):
-        assert pedazo in controles, (pedazo, controles)
+    assert "gentle-ai" not in perfil and "writer" not in perfil, perfil
+    assert "no se puede bajar a `controles`" in esqueletos["completo"][1], esqueletos["completo"][1]
+
+
+def test_en_completo_la_tabla_y_el_ensayo_suman_el_molde_los_writers_y_los_revisores():
+    detectado, _ = lo_que_suma_completo()
+    for pedazo in ("| Molde | `repo` | Los revisores comparan cada cambio con el código que ya está en el repo. |", "antes de «Commits»",
+                   "«Una por tecnología. Cuesta mantener su writer, su revisor, su skill y su regla, y una corrida de revisor más solo si un cambio la toca.»",
+                   "«Ninguna capa las cubre: un cambio en ellas pasa por la revisión más completa de `/odd-ws:revisar`, con más revisores.»",
+                   "«su writer, su revisor, su skill, su regla y la prueba de la regla.»", "la plantilla del ticket, el revisor de diseño, los criterios"):
+        assert pedazo in detectado, (pedazo, detectado)
+    ensayo = parte_del_paso_3("### El ensayo", "### Lo que decides")
+    assert "En `completo` salen también los writers, los revisores" in ensayo, ensayo
+
+
+def test_gentle_ai_no_decide_el_perfil_y_solo_suma_una_linea_al_cierre_de_controles():
     gentle = next(l for l in paso_2_del_bootstrap().split("\n") if l.startswith("- **`gentle_ai`:**"))
-    for pedazo in ("`true`", "el ítem `gentle-ai` del doctor", "el perfil", "(paso 3)"):
+    for pedazo in ("`true`", "el ítem `gentle-ai` del doctor", "no decide el perfil", "«Lo que sigue», en `controles` (paso 6)"):
         assert pedazo in gentle, (pedazo, gentle)
+    _, perfiles = cierres_del_bootstrap()
+    controles = perfiles["### Con `controles`"]
+    antes = controles[:controles.index("```text")]
+    for pedazo in ("si `--proponer` dio `gentle_ai` en `true`", "«gentle-ai sigue siendo tu revisión: el doctor avisa si su RDD está apagado.»"):
+        assert pedazo in antes, (pedazo, antes)
+    assert "gentle" not in controles[controles.index("```text"):], controles
 
 
 def test_la_fila_de_own_propone_lo_que_leyo_proponer_y_nombra_los_repos_sin_saber_antes_del_si():
-    paso = paso_3_del_bootstrap()
-    propio = esqueleto_de_lo_que_decides(paso)[3]
+    propio = esqueletos_de_lo_que_decides()["completo"][3]
     assert propio.startswith("- **Repos tuyos** (`own`): <tuyos>. <duda>") and "/odd-ws:abrir" in propio, propio
-    vineta = next(l for l in parte_del_paso_3("### Lo que decides").split("\n") if l.startswith("- **Los repos propios**"))
+    vineta = vinetas_de_lo_que_decides()[2]
     for pedazo in ("`--proponer` da con `own` en `true`", "en los que el usuario diga que son suyos", "`null`", "«ninguno»",
                    "«No sé si `<repo>` es tuyo: si lo es, dímelo; con un sí a secas, queda del equipo. »", "`own_por`",
                    "No lo infieras", "local", "remoto", "lo haya creado él", "su nombre", "`agent_readonly`"):
@@ -2833,7 +2866,7 @@ def test_la_fila_de_own_propone_lo_que_leyo_proponer_y_nombra_los_repos_sin_sabe
 
 
 def test_en_un_repo_propio_un_cambio_fuera_de_un_ticket_se_commitea_en_su_rama_con_el_diff_y_el_si_y_nunca_con_push():
-    vineta = next(l for l in parte_del_paso_3("### Lo que decides").split("\n") if l.startswith("- **Los repos propios**"))
+    vineta = vinetas_de_lo_que_decides()[2]
     for pedazo in ("no es de ningún ticket", "en la rama donde está el repo", "mostrando el diff", "con el sí del usuario", "nunca con push"):
         assert pedazo in vineta, (pedazo, vineta)
     plantilla = PLANTILLA_DE_LA_RAIZ.read_text(encoding="utf-8")
@@ -2848,7 +2881,8 @@ def test_en_un_repo_propio_un_cambio_fuera_de_un_ticket_se_commitea_en_su_rama_c
 def test_el_paso_2_dice_de_donde_salen_own_y_las_reglas_escritas_de_cada_repo():
     repos = next(l for l in paso_2_del_bootstrap().split("\n- **") if l.startswith("`repos`:**"))
     for pedazo in ("`dueno_del_remoto`, `own` y `own_por`", "tu usuario de `gh`", "todos los commits recientes", "`null`",
-                   "o `gh` dice otro usuario y los commits son del dueño", "`reglas_escritas`", "«Lo que sigue» (paso 6)"):
+                   "o `gh` dice otro usuario y los commits son del dueño", "`reglas_escritas`", "«Lo que decides», en `completo` (paso 3)",
+                   "«Lo que sigue», en `completo` (paso 6)"):
         assert pedazo in repos, (pedazo, repos)
 
 
@@ -2885,7 +2919,7 @@ def test_la_pregunta_de_la_raiz_no_lleva_recommended_ni_nada_en_ingles():
     assert "No le agregues «(Recommended)» ni nada en inglés" in vineta, vineta
 
 
-FILAS_DE_LO_DETECTADO = ["Proyecto", "Repo", "Capa", "Extensiones sin capa", "Molde", "Commits"]
+FILAS_DE_LO_DETECTADO = ["Proyecto", "Repo", "Capa", "Extensiones sin capa", "Commits"]
 
 
 def parte_de_arriba():
@@ -2921,11 +2955,12 @@ def test_lo_detectado_es_una_tabla_con_encabezados_fijos_y_sus_filas_en_un_orden
     significa = {fila[0]: fila[2] for fila in filas[2:]}
     assert all(len(texto) <= 150 for texto in significa.values()), {k: len(v) for k, v in significa.items()}
     for fila, pedazos in (("Proyecto", ("`proyecto.nombre`", "carpeta raíz")), ("Repo", ("`config.repos`", "`local.repos.<repo>.path`")),
-                          ("Capa", ("tecnología", "writer", "revisor", "skill", "regla", "solo si un cambio la toca")),
-                          ("Extensiones sin capa", ("Ninguna capa las cubre", "`/odd-ws:revisar`", "la revisión más completa")),
-                          ("Molde", ("revisores", "repo")), ("Commits", ("sin pedirte el sí", "script", "skills", "`true`"))):
+                          ("Capa", ("tecnología", "skill", "regla")),
+                          ("Extensiones sin capa", ("Ninguna capa las cubre", "ninguna regla de capa las chequea")),
+                          ("Commits", ("sin pedirte el sí", "script", "skills", "`true`"))):
         for pedazo in pedazos:
             assert pedazo in significa[fila], (fila, pedazo, significa[fila])
+    assert not any(ajeno in texto for texto in significa.values() for ajeno in ("writer", "revisor", "ticket")), significa
     capa = next(fila for fila in filas[2:] if fila[0] == "Capa")
     assert "`<PREFIJO>-01`" in capa[1], capa
     for pedazo in ("una fila «Repo» por repo y una «Capa» por capa", "Son datos o configuración: es lo esperado.", "«ninguna»"):
@@ -2945,10 +2980,7 @@ def test_la_propuesta_dice_que_cada_capa_arranca_sin_reglas_y_como_se_van_a_llam
 
 
 def test_el_molde_no_ofrece_propio_mientras_no_cambie_la_revision_y_se_sigue_proponiendo_repo():
-    detectado, esqueleto = parte_de_arriba()
-    molde = next(fila for fila in tabla_de_lo_detectado(esqueleto)[2:] if fila[0] == "Molde")
-    assert molde[1:] == ["`repo`", "Los revisores comparan cada cambio con el código que ya está en el repo."], molde
-    vineta = next(l for l in detectado.split("\n") if l.startswith("- **El molde**"))
+    vineta = next(l for l in lo_que_suma_completo()[0].split("\n") if l.startswith("- **El molde**"))
     for pedazo in ("`defaults.mold_source`", "`repo`", "`propio`", "intención", "todavía no cambia", "Propón `repo`",
                    "no ofrezcas `propio` en la propuesta"):
         assert pedazo in vineta, (pedazo, vineta)
@@ -2958,7 +2990,7 @@ def test_el_molde_no_ofrece_propio_mientras_no_cambie_la_revision_y_se_sigue_pro
 def test_la_propuesta_habla_sin_jerga_de_modos_ni_de_la_matriz_suelta():
     detectado, esqueleto = parte_de_arriba()
     sin_capa = next(fila for fila in tabla_de_lo_detectado(esqueleto)[2:] if fila[0] == "Extensiones sin capa")
-    assert "modo" not in sin_capa[2] and "con más revisores" in sin_capa[2], sin_capa
+    assert "modo" not in sin_capa[2], sin_capa
     comun = next(l for l in esqueleto if l.startswith("- **Lo común:**"))
     assert "la tabla de reglas (la matriz) y la evidencia de cada regla" in comun, comun
     texto = bootstrap_entero()
@@ -2973,9 +3005,10 @@ def test_el_ensayo_lleva_su_titulo_fijo_y_sus_grupos_fijos():
     assert titulo > esqueleto.index("**Lo detectado**") + len(tabla_de_lo_detectado(esqueleto)), esqueleto
     grupos = esqueleto[titulo + 1:esqueleto.index("**Lo que pide atención**")]
     assert [g.split(":**")[0] for g in grupos] == ["- **Capa `<capa>`", "- **Lo común", "- **Git"], grupos
-    for pedazo in ("su writer, su revisor, su skill, su regla y la prueba de la regla", "la plantilla del ticket", "el primer commit"):
+    for pedazo in ("su skill, su regla y la prueba de la regla", "el `CLAUDE.md`", "el primer commit"):
         assert any(pedazo in g for g in grupos), (pedazo, grupos)
-    for pedazo in ("van tal cual aunque algo ya exista", "En `controles`", "«su skill, su regla y la prueba de la regla.»"):
+    assert not any(ajeno in g for g in grupos for ajeno in ("writer", "revisor", "ticket")), grupos
+    for pedazo in ("van tal cual aunque algo ya exista", "En `completo`", "`references/decides.md`"):
         assert pedazo in detectado, (pedazo, detectado)
 
 
@@ -3098,7 +3131,7 @@ def cierres_del_bootstrap():
 
 def test_el_cierre_del_bootstrap_es_un_texto_fijo_por_perfil_y_lo_variable_va_antes_en_una_linea_aparte():
     antes, perfiles = cierres_del_bootstrap()
-    assert list(perfiles) == ["### Con `completo`", "### Con `controles`"], list(perfiles)
+    assert list(perfiles) == ["### Con `controles`", "### Con `completo`"], list(perfiles)
     fijos = {}
     for titulo, parte in perfiles.items():
         bloques = [lineas for lenguaje, lineas in bloques_de_codigo(parte) if lenguaje == "text"]
@@ -3110,9 +3143,12 @@ def test_el_cierre_del_bootstrap_es_un_texto_fijo_por_perfil_y_lo_variable_va_an
     completo, controles = fijos["### Con `completo`"], fijos["### Con `controles`"]
     for pedazo in ("/odd-ws:abrir", "vacía, y es lo normal", "`/odd-ws:cerrar`", "/odd-ws:cerrar memorias", "/odd-ws:paquetes", "reglas escritas"):
         assert pedazo in completo, (pedazo, completo)
-    for pedazo in ("no hay tickets", "vacía, y es lo normal", "/odd-ws:cerrar memorias", "/odd-ws:graduar", "/odd-ws:paquetes", "RDD"):
+    for pedazo in ("vacía, y es lo normal", "/odd-ws:cerrar memorias", "/odd-ws:paquetes", "pasa al perfil `completo`"):
         assert pedazo in controles, (pedazo, controles)
-    assert "/odd-ws:abrir" not in controles, controles
+    primera = controles.split("\n")[1]
+    assert primera.startswith("- **Tu primera regla.**") and "/odd-ws:graduar" in primera and "con tu sí" in primera, primera
+    assert completo.split("\n")[1].startswith("- **Abre el primer ticket** con `/odd-ws:abrir`"), completo
+    assert "/odd-ws:abrir" not in controles and "RDD" not in controles, controles
     for pedazo in ("tal cual", "una línea aparte", "antes del texto fijo", "solo cuando", "`claude`", "paso 2"):
         assert pedazo in antes, (pedazo, antes)
 

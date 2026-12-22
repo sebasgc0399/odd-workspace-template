@@ -242,14 +242,18 @@ def test_el_ejemplo_es_una_spec_completa_para_la_cli():
             return
         spec = json.loads(EJEMPLO.read_text(encoding="utf-8"))
         assert set(spec) == {"spec_version", "config", "local", "proyecto"}
+        assert spec["config"]["profile"] == "controles", spec["config"]
         for repo in spec["local"]["repos"].values():
             repo["path"] = str(e.repo)
-        codigo, salida, errores = cli(e, spec, e.raiz)
-        assert codigo == 0 and errores == "", (codigo, errores)
-        assert (e.raiz / ".githooks" / "pre-commit").is_file() and (e.raiz / ".git").is_dir()
-        for capa, datos in spec["config"]["layers"].items():
-            assert "rule_prefix" in datos
-            assert (e.raiz / capas().writer(capa)).is_file() and (e.raiz / capas().chequeo(capa)).is_file()
+        sin_profile = json.loads(json.dumps(spec))
+        del sin_profile["config"]["profile"]
+        for de_la_spec, raiz, con_writers in ((spec, e.raiz, False), (sin_profile, e.raiz.with_name("completa"), True)):
+            codigo, salida, errores = cli(e, de_la_spec, raiz)
+            assert codigo == 0 and errores == "", (codigo, errores)
+            assert (raiz / ".githooks" / "pre-commit").is_file() and (raiz / ".git").is_dir()
+            for capa, datos in de_la_spec["config"]["layers"].items():
+                assert "rule_prefix" in datos and (raiz / capas().chequeo(capa)).is_file()
+                assert (raiz / capas().writer(capa)).is_file() is con_writers, (raiz, capa)
 
 
 def test_registrar_estandar_suma_los_cuatro_generadores_detras_de_config_con_sus_claves():

@@ -51,11 +51,13 @@ Para entender el stack, mira solo los manifiestos de la raíz de cada repo (por 
 
 ## 3. La propuesta y el ensayo
 
+**Una instancia nueva se propone con el perfil `controles`:** los guards, las reglas por capa y el doctor, con `"profile": "controles"` escrito en la spec. Da igual si hay gentle-ai. Propón `completo` solo si el usuario pide tickets, writers, revisores o recibos, también con otras palabras («que otro agente revise cada cambio»), o si rehace una instancia que ya los tiene; ahí, lee `references/decides.md` antes de la propuesta.
+
 La respuesta va en este orden, para que en una terminal de unas 24 filas lo que el usuario decide quede a la vista junto a la pregunta, sin subir:
 
 1. una línea de apertura fija y lo detectado, en una tabla fija, con la explicación de cada término;
 2. el ensayo, agrupado, y después, con su título, las líneas que piden atención (ver «El ensayo»);
-3. el bloque «Lo que decides», con el perfil, los tickets y `own` (ver «Lo que decides»);
+3. el bloque «Lo que decides», con el perfil (ver «Lo que decides»);
 4. la única pregunta, justo debajo, y nada más después.
 
 Lo detectado va en una tabla. Cada término que aparezca lleva su explicación en una línea. Antes de escribir la propuesta, lee `references/propuesta.md`: cada término y cómo se llenan la tabla y los grupos del ensayo.
@@ -71,15 +73,14 @@ Esto es lo que encontré y lo que voy a crear:
 |---|---|---|
 | Proyecto | `<nombre>` | El nombre de la instancia (`proyecto.nombre`), tomado de su carpeta raíz. |
 | Repo | `<repo>` → `<ruta>` | El nombre corto es la clave en `config.repos`; la ruta va a `local.repos.<repo>.path`. |
-| Capa | `<capa>`: `<extensiones>` en `<repos>`, sin reglas todavía (serán `<PREFIJO>-01`, `<PREFIJO>-02`…) | Una por tecnología. Cuesta mantener su writer, su revisor, su skill y su regla, y una corrida de revisor más solo si un cambio la toca. |
-| Extensiones sin capa | `<extensiones>` | Ninguna capa las cubre: un cambio en ellas pasa por la revisión más completa de `/odd-ws:revisar`, con más revisores. <por qué> |
-| Molde | `repo` | Los revisores comparan cada cambio con el código que ya está en el repo. |
+| Capa | `<capa>`: `<extensiones>` en `<repos>`, sin reglas todavía (serán `<PREFIJO>-01`, `<PREFIJO>-02`…) | Una por tecnología. Cuesta mantener su skill y su regla. |
+| Extensiones sin capa | `<extensiones>` | Ninguna capa las cubre: ninguna regla de capa las chequea. <por qué> |
 | Commits | sin `ask_before_commit` | El agente commitea sin pedirte el sí: el primer commit, el script; los siguientes, las skills. Con `true`, lo pide antes de cada uno. |
 
 **El ensayo** (no escribió nada)
 
-- **Capa `<capa>`:** su writer, su revisor, su skill, su regla y la prueba de la regla.
-- **Lo común:** la config, `.gitignore`, `.gitattributes`, el `CLAUDE.md`, la plantilla del ticket, el revisor de diseño, los criterios, la tabla de reglas (la matriz) y la evidencia de cada regla, los `settings.json` y el `pre-commit`.
+- **Capa `<capa>`:** su skill, su regla y la prueba de la regla.
+- **Lo común:** la config, `.gitignore`, `.gitattributes`, el `CLAUDE.md`, la tabla de reglas (la matriz) y la evidencia de cada regla, el `settings.json` y el `pre-commit`.
 - **Git:** `git init` si hace falta, `core.hooksPath` y el primer commit.
 
 **Lo que pide atención**
@@ -109,23 +110,21 @@ Muéstralo **agrupado**, no línea por línea, con los grupos fijos de la parte 
 
 ### Lo que decides
 
-Va al final de la respuesta, después del ensayo: un bloque corto con lo que el usuario decide, una fila por decisión, en este orden, cada una con tu propuesta y una explicación corta. Antes de escribirlo, lee `references/decides.md`: qué propones en cada fila y cómo se llena.
+Va al final de la respuesta, después del ensayo: un bloque corto con lo que el usuario decide. En `controles` es solo el perfil; en `completo` son tres filas, las de `references/decides.md`.
 
-Muéstralo así, con los valores de tu propuesta en lugar de los `<…>`. El bloque de código solo delimita el texto: en la respuesta va como texto normal, con sus negritas, sin el bloque de código.
+Muéstralo así. El bloque de código solo delimita el texto: en la respuesta va como texto normal, con sus negritas, sin el bloque de código.
 
 ```text
 **Lo que decides**
 
-- **Perfil:** `<perfil>`. Si ya usas tu propia orquestación o revisión (por ejemplo, gentle-ai), `controles`; si no, `completo`.
-- **Tickets:** prefijo `<P>` (`<P>-1`, `<P>-2`…), o el id de tu tracker si usas uno (Jira, Azure Boards, GitHub Issues, Linear).
-- **Repos tuyos** (`own`): <tuyos>. <duda>En un repo tuyo, `/odd-ws:abrir` hace el `fetch` y crea el worktree por ti.
+- **Perfil:** `controles`: frena los comandos peligrosos, corre tus reglas y revisa la instalación. `completo` suma tickets, y agentes que escriben y revisan. Puedes pasar a `completo` después, pero no volver.
 
 ¿Lo aplico así, o quieres cambiar algo? Si dices que sí, también hago el primer commit.
 ```
 
-Justo debajo del bloque va **la única pregunta**, y nada más después: las filas no se preguntan una por una ni con un menú aparte, porque el usuario cambia lo que quiera en su respuesta. Al completar una instancia (paso 1), su config ya fija estas tres cosas: el bloque no va, y la pregunta sigue al ensayo.
+Justo debajo del bloque va **la única pregunta**, y nada más después: el perfil no se pregunta con un menú aparte, porque el usuario cambia lo que quiera en su respuesta. Al completar una instancia (paso 1), su config ya lo fija: el bloque no va, y la pregunta sigue al ensayo.
 
-Si el usuario corrige algo, ajusta la spec, vuelve a correr el ensayo y muestra solo lo que cambió.
+Si el usuario corrige algo, ajusta la spec, vuelve a correr el ensayo y muestra solo lo que cambió. Si pide `completo`, lee `references/decides.md` y muestra también sus filas.
 
 ## 4. La aplicación
 
@@ -156,6 +155,18 @@ Si `capas-cobertura` sale en AVISO, lee `references/cobertura.md` antes de ofrec
 
 El cierre va al final de la respuesta, después del doctor, y es un texto fijo según el perfil: pégalo tal cual, sin cambiar ni agregar nada, salvo la viñeta de la siembra (abajo). Su bloque de código solo lo delimita: en la respuesta va como texto normal, con sus negritas, sin el bloque de código. Lo que depende de esta corrida va antes del texto fijo, en una línea aparte, y solo cuando ocurre: si la raíz es la carpeta aparte del paso 2 y no la de la sesión, la línea es «Abre `claude` en `<raíz>`: la instancia se trabaja desde ahí»; si corriste el paso de Claude Code en un repo, «En la sesión que tengas abierta en `<repo>`, corre `/reload-plugins`: solo tú puedes»; y si el usuario no quiso ese paso, «Desde `<repo>`, Claude Code no carga odd-ws hasta que instales el plugin ahí con `--scope local`».
 
+### Con `controles`
+
+No hay `/odd-ws:abrir` ni cierre de tickets: no los propongas. Mira engram con `references/engram.md`: si un repo ya tiene memorias de bugfix, su línea va antes del texto fijo. Y si `--proponer` dio `gentle_ai` en `true`, va también esta: «gentle-ai sigue siendo tu revisión: el doctor avisa si su RDD está apagado.»
+
+```text
+**Lo que sigue**
+
+- **Tu primera regla.** Trabaja como siempre y, cuando le corrijas al agente algo que no quieres que repita, escribe `/odd-ws:graduar`: te muestra la regla y, con tu sí, la guarda.
+- **La matriz empieza vacía, y es lo normal:** se llena con tus correcciones. Dos atajos: `/odd-ws:cerrar memorias` propone las reglas que ya están en las memorias del proyecto, y `/odd-ws:paquetes` trae las de otro repo git.
+- **Si después quieres tickets, writers y revisores,** pasa al perfil `completo`: el `CLAUDE.md` de la instancia dice cómo.
+```
+
 ### Con `completo`
 
 ```text
@@ -171,17 +182,6 @@ El cierre va al final de la respuesta, después del doctor, y es un texto fijo s
 La viñeta de la siembra usa lo que leyó `--proponer`: si algún repo trae `reglas_escritas`, su comienzo, hasta la coma, pasa a ser «**Como `<repo>` ya tiene reglas escritas** (`<archivo>`, `<archivo>`)», con los archivos de `reglas_escritas`, y en plural, con cada archivo detrás de su repo (`<repo>/<archivo>`), si son varios repos. Sin `reglas_escritas` en ningún repo, o al completar una instancia, va tal cual.
 
 La siembra pasa por un ticket porque la matriz cita la bitácora del ticket: de un repo de código, el único origen directo es el incidente de una corrección, el que da `/odd-ws:graduar`.
-
-### Con `controles`
-
-No hay `/odd-ws:abrir` ni cierre de tickets: no los propongas. Antes, mira engram con `references/engram.md`: si un repo ya tiene memorias de bugfix, su línea va antes del texto fijo.
-
-```text
-**Lo que sigue**
-
-- **En `controles` no hay tickets.** La revisión sigue siendo la de tu herramienta: el doctor avisa si su RDD está apagado.
-- **La matriz empieza vacía, y es lo normal.** Las reglas nacen con tres atajos: `/odd-ws:graduar` convierte en regla una corrección de la sesión, `/odd-ws:cerrar memorias` pasa a la matriz las reglas que ya están en las memorias del proyecto (las de la instancia y las de cada repo), y `/odd-ws:paquetes` trae las reglas de una capa desde otro repo git.
-```
 
 ## Reglas
 

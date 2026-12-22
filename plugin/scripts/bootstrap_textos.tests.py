@@ -457,7 +457,7 @@ def test_en_controles_sale_solo_el_indice_reducido_con_su_marca_y_sin_la_plantil
     assert texto == plantilla.replace("{{nombre}}", NOMBRE) and "{{" not in texto and "}}" not in texto
     marca = importlib.import_module("doctor").MARCA_CONTROLES
     assert [linea for linea in texto.split("\n") if linea.strip() == marca] == [marca], texto
-    assert 35 <= len(texto.splitlines()) <= 60, len(texto.splitlines())
+    assert 35 <= len(texto.splitlines()) <= 50 and len(texto.split()) <= 420, (len(texto.splitlines()), len(texto.split()))
     assert NOMBRE in texto.splitlines()[0] and texto != textos()["CLAUDE.md"]
 
 
@@ -465,8 +465,30 @@ def test_el_indice_reducido_dice_que_controla_como_nacen_las_reglas_y_que_no_apl
     texto = dict(t().generar(spec_de_controles()))["CLAUDE.md"]
     for pedazo in ("guard_comandos", "verificar_capa", "revisar_turno", "pre-commit", "/odd-ws:doctor", "capa-<capa>",
                    "/odd-ws:cerrar memorias", "/odd-ws:graduar", ".claude/reglas/matriz.csv", "evidencia.md", "/odd-ws:abrir", "/odd-ws:revisar",
-                   "/odd-ws:eval-reviewers", "no aplican", "gentle-ai", '"profile": "controles"', "/odd-ws:bootstrap"):
+                   "/odd-ws:eval-reviewers", "no aplican", '"profile": "controles"', "/odd-ws:bootstrap"):
         assert pedazo in texto, pedazo
+    nace = texto[texto.index("## Cómo nace una regla"):texto.index("## Los repos de código")]
+    assert nace.index("/odd-ws:graduar") < nace.index("/odd-ws:cerrar memorias") < nace.index("/odd-ws:paquetes"), nace
+
+
+def test_el_indice_reducido_no_supone_gentle_ai_ni_una_orquestacion_y_a_engram_lo_nombra_solo_en_una_condicion():
+    texto = dict(t().generar(spec_de_controles()))["CLAUDE.md"]
+    for supuesto in ("gentle", "RDD", "orquest", "delegación", "tu herramienta"):
+        assert supuesto not in texto, supuesto
+    parrafos = [" ".join(p.split()) for p in texto.split("\n\n") if "engram" in p]
+    assert len(parrafos) == 1 and parrafos[0].startswith("Si usas engram, "), parrafos
+
+
+def test_el_indice_reducido_dice_como_pasar_a_completo_y_que_no_se_vuelve():
+    texto = dict(t().generar(spec_de_controles()))["CLAUDE.md"]
+    pasar = " ".join(texto[texto.index("## Pasar a `completo`"):].split())
+    for pedazo in ("tickets, writers, revisores y recibos", 'quita `"profile": "controles"` de `workspace.config.json`', "commitea ese cambio", "borra este archivo",
+                   "`/odd-ws:bootstrap`, que completa lo que falta sin pisar nada", "no se puede volver a `controles`"):
+        assert pedazo in pasar, (pedazo, pasar)
+
+
+def test_el_indice_reducido_no_nombra_lo_que_controles_no_tiene():
+    texto = dict(t().generar(spec_de_controles()))["CLAUDE.md"]
     for ajeno in ("writer-<capa>", "tickets/", "odd/tasks", "http://", "https://", "C:\\", "C:/"):
         assert ajeno not in texto, ajeno
 
@@ -496,9 +518,8 @@ def spec_con_dos_repos():
 
 def test_el_indice_reducido_nombra_el_proyecto_de_engram_del_trabajo_y_como_guardar_en_el_desde_la_instancia():
     seccion = " ".join(seccion_de_los_repos(spec_de_controles()).split())
-    for pedazo in ("vive en su proyecto de engram, no en el de la instancia", "`mem_current_project` con la ruta del repo como `cwd`",
-                   "Busca en los dos", "`mem_save`, ese `project` y sin `session_id`", "`session_project_mismatch`",
-                   "`unknown_project`", "guarda desde una sesión en el repo"):
+    for pedazo in ("vive en su propio proyecto", "`mem_current_project` con la ruta del repo como `cwd`", "Busca también ahí",
+                   "`mem_save`, ese `project` y sin `session_id`"):
         assert pedazo in seccion, (pedazo, seccion)
 
 
@@ -506,7 +527,7 @@ def test_el_indice_reducido_apunta_al_claude_md_de_cada_repo_sin_rutas_de_la_maq
     for spec in (spec_de_controles(), spec_con_dos_repos()):
         seccion = " ".join(seccion_de_los_repos(spec).split())
         for pedazo in ("lo de cada repo no carga solo aquí", "`CLAUDE.md` (o `AGENTS.md`)", "`workspace.local.json`",
-                       "léelo antes de trabajar en ese repo"):
+                       "Antes de trabajar en uno, lee su `CLAUDE.md`"):
             assert pedazo in seccion, (pedazo, seccion)
         for ajeno in ("repo-a", "repo-b", "C:/", "C:\\", "@", "tickets/", "writer-"):
             assert ajeno not in seccion, (ajeno, seccion)

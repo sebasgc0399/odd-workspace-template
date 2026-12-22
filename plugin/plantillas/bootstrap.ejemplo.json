@@ -2,6 +2,7 @@
   "spec_version": 1,
   "config": {
     "schema_version": 1,
+    "profile": "controles",
     "repos": {
       "repo-a": {}
     },

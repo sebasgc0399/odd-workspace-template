@@ -13,27 +13,27 @@
 
 ## La corrección se vuelve regla
 
-Le corriges algo al agente y, en la sesión siguiente, lo repite, porque la corrección quedó en el chat. `odd-ws` sigue el principio *Mecanismo > Memoria*. Cuando cierras el ticket, esa corrección se vuelve una regla de tu repo. Si algo del repo la hace comprobable, como una carpeta (`vistas/`), un nombre o un patrón, `/odd-ws:cerrar` te lo pregunta y, con tu sí, la regla es un chequeo que corre solo en el próximo ticket. Si no, es una regla que el agente lee antes de escribir.
+Le corriges algo al agente y, en la sesión siguiente, lo repite, porque la corrección quedó en el chat. `odd-ws` sigue el principio *Mecanismo > Memoria*. Con `/odd-ws:graduar`, esa corrección se vuelve una regla de tu repo. Si algo del repo la hace comprobable, como una carpeta (`vistas/`), un nombre o un patrón, la regla es, con tu sí, un chequeo que corre solo desde ahí. Si no, es una regla que el agente lee antes de escribir.
 
 ```mermaid
 flowchart LR
-    A["El agente comete<br/>un error"] --> B["Lo corriges<br/>en el ticket"]
-    B --> C["/odd-ws:cerrar<br/>lo gradúa"]
-    C --> D["Un chequeo, una skill<br/>o un revisor"]
-    D --> E["Corre solo en<br/>el próximo ticket"]
+    A["El agente comete<br/>un error"] --> B["Lo corriges"]
+    B --> C["/odd-ws:graduar<br/>lo vuelve regla"]
+    C --> D["Un chequeo<br/>o una skill"]
+    D --> E["Corre solo<br/>la próxima vez"]
 ```
 
 ![Ejemplo del ciclo de odd-ws. El agente escribe una vista sin el filtro WHERE activo = 1, el usuario lo corrige en el ticket, /odd-ws:cerrar lo vuelve la regla SQL-01 y en el próximo ticket el chequeo la marca solo como SQL-01 CRITICAL. En el chat es un consejo; en tu repo, es un chequeo.](Doc/img/odd-ws-portada.gif)
 
-*Un ejemplo del ciclo, armado con un ticket de prueba. No es una grabación.*
+*Un ejemplo del ciclo, armado con un ticket de prueba (perfil `completo`). No es una grabación.*
 
-Una instancia nueva arranca sin reglas. Se suman cuando cierras tickets, cuando conviertes en regla una corrección de la sesión con `/odd-ws:graduar` o cuando las traes de otro repo con `/odd-ws:paquetes`.
+Una instancia nueva arranca sin reglas. Se suman cuando conviertes en regla una corrección con `/odd-ws:graduar`, cuando cierras tickets o cuando las traes de otro repo con `/odd-ws:paquetes`.
 
 Cuatro palabras que vas a ver en todo el proyecto:
 
 | Palabra | Qué es |
 |---|---|
-| Instancia | Una carpeta aparte, al lado de tus repos, con su propio git: tickets, reglas y agentes. Apunta a tus repos por su ruta |
+| Instancia | Una carpeta aparte, al lado de tus repos, con su propio git: tus reglas y, en el perfil `completo`, tickets y agentes. Apunta a tus repos por su ruta |
 | Ticket | La carpeta de una tarea, con su objetivo, sus criterios de aceptación y su alcance |
 | Capa | Una tecnología de tu proyecto (SQL, C#, Android…) con sus reglas |
 | Regla | Una corrección convertida en regla de tu repo: un chequeo cuando algo del repo la hace comprobable, o una regla que el agente lee antes de escribir. Un chequeo avisa hasta que se calibra contra tu código; después bloquea |
@@ -62,8 +62,10 @@ Con Claude Code, en tres pasos:
    claude plugin install odd-ws@odd-workspace-template --scope project
    ```
 
-2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Te muestra la propuesta completa y solo escribe después de tu sí. Registra tus repos de git en `~/.odd-ws/instancias.json`, para que los hooks también corran en una sesión abierta en el repo, y te deja un solo paso por repo: instalar el plugin ahí con `--scope local` (lo corre el agente, con tu sí) y `/reload-plugins` (lo corres tú).
-3. **Abre tu primer ticket con `/odd-ws:abrir`.** El bootstrap termina con el doctor; vuelve a correrlo (`/odd-ws:doctor`) si quedó una FALTA.
+2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Te muestra la propuesta completa, solo escribe después de tu sí y termina con el doctor, que avisa qué falta. Registra tus repos de git en `~/.odd-ws/instancias.json`, para que los hooks también corran en una sesión abierta en el repo, y te deja un solo paso por repo: instalar el plugin ahí con `--scope local` (lo corre el agente, con tu sí) y `/reload-plugins` (lo corres tú).
+3. **Crea tu primera regla.** Trabaja como siempre y, cuando le corrijas al agente algo que no quieres que repita, escribe `/odd-ws:graduar`: te muestra la regla y, con tu sí, la guarda.
+
+Para sumar tickets, y agentes que escriben y revisan, pasa al [perfil `completo`](Doc/uso.md#el-perfil-controles) y abre tu primer ticket con `/odd-ws:abrir`.
 
 ¿Usas Codex o gentle-shell? Sigue la guía de [Codex CLI](#con-codex-cli) o la de [gentle-shell (Pi)](#con-gentle-shell-pi).
 
@@ -71,11 +73,17 @@ Con Claude Code, en tres pasos:
 
 ## Qué te da
 
-- **Cada ticket tiene su carpeta,** con su objetivo, sus criterios de aceptación y su alcance. `/odd-ws:abrir`, `/odd-ws:cerrar` y el sello de `/odd-ws:revisar` commitean en la instancia; con `ask_before_commit` en la config, te preguntan antes.
+El bootstrap propone el perfil `controles`:
+
+- **Tus correcciones se vuelven reglas** con `/odd-ws:graduar`, en un commit de la instancia. Con `ask_before_commit` en la config, te pregunta antes.
 - **Los hooks revisan cada edición y cada comando.** Corren las reglas de la capa del archivo y frenan los comandos peligrosos, también cuando el agente escribe por la shell. Frenan errores y atajos, no a un agente que los esquiva a propósito (para eso está el sandbox de tu sistema). Fuera de una instancia, o de un repo de código que el bootstrap registró para ella, dejan pasar todo.
-- **Los cambios grandes los escriben agentes con compuerta,** y los revisores dejan un recibo atado al diff. La revisión mide cuánto cuesta y explica por qué eligió su modo.
-- **Lo aprendido en un ticket sube** a reglas y docs verificables.
+- **El doctor** te dice qué falta en tu máquina y en la instancia, y cómo arreglarlo.
 - **Puedes apagar un hook puntual** con `disabled_hooks` en la config, sin desinstalar el plugin ([Hooks](Doc/hooks.md)).
+
+Si lo pides, el perfil `completo` suma:
+
+- **Una carpeta por ticket,** con su objetivo, sus criterios de aceptación y su alcance. Lo aprendido en él sube a reglas y docs al cerrarlo.
+- **Agentes con compuerta** para los cambios grandes, y revisores que dejan un recibo atado al diff, con su costo.
 
 ### Así se ve un bloqueo
 
@@ -86,15 +94,17 @@ Tu agente intenta `git push --force origin main`. El hook de comandos lo frena a
 
 Este guard viene con el plugin y frena desde el primer día, sin calibrarse. En tu stack pasa algo parecido. Si el agente no cargó los no-negociables de una capa, su primera edición ahí se bloquea y los recibe, y después de cada edición corren las reglas de la capa. El detalle está en [Hooks](Doc/hooks.md).
 
-**Qué esperar.** No toda corrección se vuelve un chequeo: muchas solo se pueden escribir como una regla que el agente lee. En dos proyectos reales, el 26 % y el 9 % de las reglas vivas son chequeos. El primer día frenan el guard de comandos y la carga de los no-negociables de cada capa; los chequeos llegan a medida que cierras tickets. [`reglas.py --medir`](Doc/capas-y-reglas.md#medir-si-funciona) te da la proporción de tu instancia.
+**Qué esperar.** No toda corrección se vuelve un chequeo: muchas solo se pueden escribir como una regla que el agente lee. En dos proyectos reales, el 26 % y el 9 % de las reglas vivas son chequeos. El primer día frenan el guard de comandos y la carga de los no-negociables de cada capa; los chequeos llegan a medida que conviertes correcciones en reglas. [`reglas.py --medir`](Doc/capas-y-reglas.md#medir-si-funciona) te da la proporción de tu instancia.
 
 ## Por dónde empezar
 
 | Si ya usas… | Haz esto |
 |---|---|
-| Solo Claude Code | Instala el plugin completo y corre `/odd-ws:bootstrap` ([Inicio rápido](#inicio-rápido)) |
-| gentle-ai | Si quieres conservar su revisión, elige en el bootstrap el perfil `controles`: solo guards, reglas por capa y doctor. Si no, el perfil completo, y el doctor te propone apagar su revisión solo en el clon de la instancia y te muestra en qué repos de código sigue encendida ([más abajo](#junto-a-gentle-ai-y-engram)) |
+| Solo Claude Code | Instala el plugin y corre `/odd-ws:bootstrap` ([Inicio rápido](#inicio-rápido)) |
+| gentle-ai | Lo mismo: el perfil `controles` conserva su revisión. Con el `completo`, el doctor te propone apagarla solo en el clon de la instancia ([más abajo](#junto-a-gentle-ai-y-engram)) |
 | Codex o gentle-shell (Pi) | Crea la instancia con su bootstrap (`$bootstrap` o `/skill:bootstrap`) y sigue su guía ([Codex](#con-codex-cli) o [gentle-shell](#con-gentle-shell-pi)) |
+
+Para tener tickets y revisores desde el primer día, pídele al bootstrap el perfil `completo`.
 
 ## Instalación
 
@@ -125,9 +135,9 @@ En Windows, `python3` lo crean el Python install manager de python.org y la Micr
    **`--scope project` es obligatorio:** sin él, los hooks correrían en todos tus proyectos. Si `marketplace add` falla con «its source doesn't match its extraKnownMarketplaces entry», el marketplace ya está registrado con otra fuente (por ejemplo, la URL git completa). No hace falta registrarlo de nuevo: sigue con `plugin install`.
 
 2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Toma tus repos del `.code-workspace` o te pregunta cuáles son, te muestra la propuesta completa (proyecto, repos y capas) junto con el plan y solo escribe después de tu sí, con el primer commit incluido. También registra tus repos de git, y por cada uno te da el paso de instalar el plugin ahí con `--scope local` ([Desde un repo de código](Doc/hooks.md#desde-un-repo-de-código)).
-3. **Arregla lo que el doctor marque FALTA** y abre tu primer ticket con `/odd-ws:abrir`. El bootstrap termina con el doctor; vuelve a correrlo (`/odd-ws:doctor`) después de cada arreglo hasta que no quede ninguna FALTA.
+3. **Arregla lo que el doctor marque FALTA** y crea tu primera regla con `/odd-ws:graduar`. Vuelve a correrlo (`/odd-ws:doctor`) hasta que no quede ninguna.
 
-Antes de tu primer ticket, lee las [reglas de la instalación](Doc/uso.md#reglas-de-la-instalación): cada ticket lleva su `.claude/settings.json` y su sesión se abre con `--add-dir`.
+En el perfil `completo`, antes de tu primer ticket lee las [reglas de la instalación](Doc/uso.md#reglas-de-la-instalación): cada ticket lleva su `.claude/settings.json` y su sesión se abre con `--add-dir`.
 
 ### Con Codex CLI
 
@@ -147,7 +157,7 @@ Para sumar Codex a una instancia que ya existe, o configurar los writers en Wind
 
 ### Con gentle-shell (Pi)
 
-gentle-shell es Pi con subagentes, y trabaja sobre la misma instancia: `.claude/` sigue siendo la fuente, y Pi recibe sus agentes generados en `.pi/agents`.
+gentle-shell es Pi con subagentes, y trabaja sobre la misma instancia: `.claude/` sigue siendo la fuente, y, en el perfil `completo`, Pi recibe sus agentes generados en `.pi/agents`.
 
 1. **Instala gentle-shell y el paquete de `odd-ws`.** El paquete no está en npm: se instala desde git, con la etiqueta de la versión actual.
 
@@ -178,11 +188,11 @@ Antes de lanzar un writer, lee [Usarlo desde gentle-shell](Doc/uso.md#usarlo-des
 | `/odd-ws:conocimiento` | Revisar la salud de los docs del proyecto (con la clave `knowledge` en la config) |
 | `/odd-ws:eval-reviewers` | Medir un revisor contra la revisión real de un líder |
 
-Cuándo usar cada una y quién la dispara está en la [guía de uso](Doc/uso.md#skills).
+`abrir`, `revisar`, `eval-reviewers` y el cierre de un ticket son del perfil `completo`. Cuándo usar cada una y quién la dispara está en la [guía de uso](Doc/uso.md#skills).
 
 ## Junto a gentle-ai y engram
 
-`odd-ws` no reemplaza a ninguno de los dos: cada uno cubre una parte distinta, y ninguno es obligatorio. Se pisan en una sola cosa, la revisión, y solo dentro de una instancia: ahí revisa `odd-ws`.
+`odd-ws` no reemplaza a ninguno de los dos: cada uno cubre una parte distinta, y ninguno es obligatorio. Se pisan en una sola cosa, la revisión, y solo en una instancia con el perfil `completo`: ahí revisa `odd-ws`.
 
 | Herramienta | De qué se encarga |
 |---|---|
@@ -191,8 +201,8 @@ Cuándo usar cada una y quién la dispara está en la [guía de uso](Doc/uso.md#
 | odd-ws | Qué se exige en cada proyecto, con lo aprendido convertido en reglas y chequeos |
 
 - **Con engram,** `/odd-ws:cerrar memorias` suma las memorias del proyecto a la propuesta y te muestra cuáles vale la pena convertir en reglas.
-- **Con gentle-ai,** en el perfil completo el doctor te propone apagar su revisión nativa (`rdd`) solo en el clon de la instancia, porque ahí la instancia trae revisores propios que leen el repo y las reglas de cada capa. Lo aplica con tu sí (`--arreglar rdd`), nunca solo, y tus otros proyectos siguen con la revisión de gentle-ai. Ese apagado no alcanza a tus repos de código: el doctor lee el RDD de cada uno (`rdd-<repo>`) y te avisa si sigue encendido, sin tocarlo.
-- **Si prefieres quedarte con la revisión de gentle-ai,** el bootstrap te ofrece el perfil `controles`: solo los guards, las reglas por capa y el doctor, sin tickets, writers ni la revisión de `odd-ws`. Ahí no se pisan, y el doctor no te propone apagar el RDD. Ver [El perfil `controles`](Doc/uso.md#el-perfil-controles).
+- **Con gentle-ai y el perfil `controles`,** la revisión sigue siendo la suya, y el doctor avisa si está apagada. Ver [El perfil `controles`](Doc/uso.md#el-perfil-controles).
+- **Con gentle-ai y el perfil `completo`,** el doctor te propone apagar su revisión nativa (`rdd`) solo en el clon de la instancia, que trae revisores propios. Lo aplica con tu sí (`--arreglar rdd`), nunca solo. En tus repos de código no la toca: lee el RDD de cada uno (`rdd-<repo>`) y te avisa si sigue encendido.
 
 ## Dónde funciona
 

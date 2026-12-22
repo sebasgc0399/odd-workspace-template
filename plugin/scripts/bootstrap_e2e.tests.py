@@ -756,6 +756,83 @@ def test_pasar_de_controles_a_completo_completa_lo_que_falta_sin_pisar_nada_y_el
     assert "perfil" not in doctor and "writers" not in doctor, doctor
 
 
+FORMA_DE_LA_SPEC = PLUGIN / "skills" / "bootstrap" / "references" / "spec.md"
+PRIMERA_REGLA = '''
+
+import types
+
+
+def ca_01(ctx):
+    return [{"id": "CA-01", "modo": "bloqueo", "severidad": "CRITICAL", "linea": n, "fragmento": linea.strip(), "mensaje": "falta el filtro"}
+            for n, linea in ctx["agregadas"] if "MALO" in linea]
+
+
+REGLAS += (types.SimpleNamespace(id="CA-01", sembrado="x MALO", verificar=ca_01),)
+'''
+
+
+def spec_de_la_skill(caja):
+    texto = FORMA_DE_LA_SPEC.read_text(encoding="utf-8")
+    forma = texto[texto.index("```json\n") + len("```json\n"):]
+    forma = forma[:forma.index("```")]
+    for marca, valor in (("<ruta absoluta>", caja.repo.as_posix()), ("<nombre>", "Proyecto Sintetico"), ("<repo>", "repo-a"),
+                         ("<capa>", CAPA), ("<ext>", "ext"), ("<PREFIJO>", "CA")):
+        assert marca in forma, (marca, forma)
+        forma = forma.replace(marca, valor)
+    assert "<" not in forma, forma
+    return json.loads(forma)
+
+
+def test_la_spec_de_la_skill_sin_elegir_nada_crea_una_instancia_de_controles_que_llega_a_su_primera_regla():
+    caja = Caja()
+    codigo, salida, errores = caja.cli(spec_de_la_skill(caja), "--commitear", entorno=IDENTIDAD_ENV)
+    assert codigo == 0 and errores == "", (codigo, errores)
+    creados = {linea[len("creado "):] for linea in salida.splitlines() if linea.startswith("creado ")}
+    assert creados == set(archivos_de_controles()), sorted(creados)
+    config = json.loads((caja.raiz / "workspace.config.json").read_text(encoding="utf-8"))
+    assert config["profile"] == "controles" and not {"defaults", "tickets"} & set(config) and config["repos"] == {"repo-a": {}}, config
+    doctor = caja.doctor()
+    assert not [id for id, (estado, _) in doctor.items() if estado == "FALTA"] and "perfil" not in doctor, doctor
+
+    modulo = caja.raiz / ".claude" / "reglas" / f"verificar_{CAPA}.py"
+    modulo.write_bytes(modulo.read_bytes() + PRIMERA_REGLA.encode("utf-8"))
+    calibrar = subprocess.run([sys.executable, str(AQUI / "reglas.py"), "--calibrar", CAPA, str(caja.repo), "--guardar"], cwd=caja.raiz,
+                              capture_output=True, env=caja.entorno, timeout=300)
+    lineas = calibrar.stdout.decode("utf-8").splitlines()
+    assert calibrar.returncode == 0 and lineas[-1] == "CA-01 puede bloquear", (lineas, calibrar.stderr)
+    caja.git(caja.raiz, "add", "--", ".claude/reglas", ".claude/registro")
+    caja.git(caja.raiz, *IDENTIDAD, "commit", "-q", "-m", "chore(reglas): la primera regla")
+
+    (caja.repo / "b.ext").write_bytes(b"uno\nx MALO\n")
+    evento = {"hook_event_name": "PostToolUse", "tool_name": "Edit", "session_id": "s1", "cwd": str(caja.raiz),
+              "tool_input": {"file_path": str(caja.repo / "b.ext")}}
+    hook = subprocess.run([sys.executable, str(AQUI / "verificar_capa.py"), "--plazo", "25"], cwd=caja.raiz, capture_output=True,
+                          input=json.dumps(evento).encode("utf-8"), env=caja.entorno, timeout=300)
+    mensaje = hook.stderr.decode("utf-8")
+    assert hook.returncode == 2 and "[CA-01 CRITICAL] linea 2" in mensaje and "falta el filtro" in mensaje, (hook.returncode, hook.stdout, mensaje)
+
+
+def test_una_instancia_con_la_spec_de_la_0_51_sin_profile_sigue_completa_y_completarla_no_acepta_controles():
+    caja = Caja()
+    spec = caja.spec()
+    spec["config"]["defaults"] = {"mold_source": "repo"}
+    assert "profile" not in spec["config"]
+    codigo, salida, errores = caja.cli(spec)
+    assert codigo == 0 and errores == "", (codigo, errores)
+    creados = {linea[len("creado "):] for linea in salida.splitlines() if linea.startswith("creado ")}
+    assert creados == set(archivos_esperados()), sorted(creados)
+    verificar_instancia_ok(caja.doctor())
+    antes = caja.arbol()
+    en_controles = json.loads(json.dumps(spec))
+    en_controles["config"]["profile"] = "controles"
+    codigo, salida, errores = caja.cli(en_controles)
+    assert codigo == 2 and salida == "" and caja.arbol() == antes, (codigo, salida, errores)
+    codigo, salida, errores = caja.cli(spec)
+    assert codigo == 0 and errores == "" and caja.arbol() == antes, (codigo, errores)
+    assert "profile" not in json.loads((caja.raiz / "workspace.config.json").read_text(encoding="utf-8"))
+    verificar_instancia_ok(caja.doctor())
+
+
 def test_el_aislamiento_de_git_dejo_vacias_las_config_global_y_del_sistema():
     assert CAJAS
     for caja in CAJAS:
