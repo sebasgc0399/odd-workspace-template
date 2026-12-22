@@ -3853,6 +3853,77 @@ def test_instancia_eol_renormalizar_nombra_lo_forzado_a_texto_que_git_ve_como_bi
         assert indice_de(raiz) == despues and sin_escrituras_al_indice(types.SimpleNamespace(llamadas=ctx.llamadas[ya:])), ctx.llamadas[ya:]
 
 
+def test_instancia_eol_renormalizar_nombra_tambien_lo_forzado_a_texto_que_esta_en_conflicto_o_marcado():
+    versionados = {"conflicto.txt": b"base\r\n\0", "saltado.txt": b"a\r\nb\rc\r\n", "asumido.txt": b"a\r\n\0b\r\n", "saltado-sin-crlf.txt": b"a\rb\n",
+                   "saltado-auto.txt": b"a\r\nb\rc\r\n", "limpio.txt": b"a\r\nb\rc\r\n", "crlf.txt": b"a\r\nb\r\n",
+                   "mixto.txt": b"a\r\nb\n"}
+    marcados = ("conflicto.txt", "saltado.txt", "asumido.txt", "saltado-sin-crlf.txt", "saltado-auto.txt")
+    with Escenario() as e:
+        raiz = instancia_con_crlf_versionado(e, versionados)
+        (raiz / ".gitattributes").unlink()
+        git_en(raiz, "branch", "-M", "principal")
+        git_en(raiz, "checkout", "-q", "-b", "otra")
+        (raiz / "conflicto.txt").write_bytes(b"otra\r\n\0")
+        commitear(raiz, "conflicto.txt", mensaje="otra")
+        git_en(raiz, "checkout", "-q", "principal")
+        (raiz / "conflicto.txt").write_bytes(b"principal\r\n\0")
+        commitear(raiz, "conflicto.txt", mensaje="principal")
+        assert subprocess.run(["git", "-c", "user.name=p", "-c", "user.email=p@p", "merge", "-q", "otra"], cwd=raiz, env=entorno_sin_git(),
+                              capture_output=True).returncode != 0
+        git_en(raiz, "update-index", "--skip-worktree", "saltado.txt", "saltado-sin-crlf.txt", "saltado-auto.txt", "mixto.txt")
+        git_en(raiz, "update-index", "--assume-unchanged", "asumido.txt")
+        (raiz / ".gitattributes").write_bytes(LINEAS_LF + b"*.txt text\nsaltado-auto.txt text=auto\n")
+        assert [eol_del_indice(raiz, ruta) for ruta in marcados] == ["i/-text"] * 5
+        ctx = Falso(e.base, cwd=raiz, git_real=True, respuestas=SIN_GENTLE)
+        antes = {ruta: lineas_del_indice(raiz, ruta) for ruta in versionados}
+        assert len(antes["conflicto.txt"]) == 3, antes
+        codigo, salida = correr(["--arreglar", "instancia-eol", "--renormalizar"], ctx)
+        assert (codigo, salida) == (0, "stageados (1): crlf.txt\nsin tocar (4), en conflicto o con skip-worktree o assume-unchanged: asumido.txt, "
+                                       f"conflicto.txt, mixto.txt, saltado.txt\n{SIN_TOCAR_BINARIOS.format(1, 'limpio.txt')}\n{d().RENORMALIZADO}\n"), salida
+        assert {ruta: lineas_del_indice(raiz, ruta) for ruta in antes if ruta != "crlf.txt"} == {r: l for r, l in antes.items() if r != "crlf.txt"}
+
+
+class SinRespuesta(Falso):
+    def ejecutar_en_bytes(self, args, entrada=b""):
+        if self.subcomando in args:
+            self.llamadas.append(tuple(args))
+            return self.respuesta
+        return super().ejecutar_en_bytes(args, entrada)
+
+
+def test_instancia_eol_renormalizar_no_nombra_un_archivo_si_lo_que_falla_es_todo_el_lote():
+    vencido, sin_arrancar = (124, b"", "se pasó del tiempo"), (None, b"", "")
+    for subcomando, respuesta, motivo in (("cat-file", vencido, "git cat-file --batch se pasó del tiempo"),
+                                          ("cat-file", sin_arrancar, "git cat-file --batch no arrancó"),
+                                          ("hash-object", vencido, "git hash-object --stdin-paths se pasó del tiempo"),
+                                          ("hash-object", sin_arrancar, "git hash-object --stdin-paths no arrancó")):
+        with Escenario() as e:
+            raiz = instancia_con_crlf_versionado(e)
+            (raiz / ".gitattributes").write_bytes(LINEAS_LF)
+            antes = indice_de(raiz)
+            ctx = SinRespuesta(e.base, cwd=raiz, git_real=True, respuestas=SIN_GENTLE)
+            ctx.subcomando, ctx.respuesta = subcomando, respuesta
+            codigo, salida = correr(["--arreglar", "instancia-eol", "--renormalizar"], ctx)
+            assert (codigo, salida) == (1, f"no se pudo renormalizar: {motivo}\n"), (subcomando, respuesta, salida)
+            assert not any("update-index" in llamada for llamada in ctx.llamadas) and indice_de(raiz) == antes, ctx.llamadas
+
+
+def test_instancia_eol_renormalizar_dice_que_no_pudo_crear_la_carpeta_temporal_y_no_nombra_un_archivo():
+    with Escenario() as e:
+        raiz = instancia_con_crlf_versionado(e)
+        (raiz / ".gitattributes").write_bytes(LINEAS_LF)
+        antes = indice_de(raiz)
+        ctx = Falso(e.base, cwd=raiz, git_real=True, respuestas=SIN_GENTLE)
+        previo = tempfile.tempdir
+        tempfile.tempdir = str(e.base / "no-existe")
+        try:
+            codigo, salida = correr(["--arreglar", "instancia-eol", "--renormalizar"], ctx)
+        finally:
+            tempfile.tempdir = previo
+        assert codigo == 1 and salida.startswith("no se pudo renormalizar: no se pudo crear la carpeta temporal: ") and salida.count("\n") == 1, salida
+        assert not any(ruta in salida for ruta in VERSIONADOS) and sin_escrituras_al_indice(ctx) and indice_de(raiz) == antes, (salida, ctx.llamadas)
+
+
 SIGUE_EN_AVISO = "instancia-eol sigue en AVISO — {}. Su arreglo va aparte: --arreglar instancia-eol"
 
 

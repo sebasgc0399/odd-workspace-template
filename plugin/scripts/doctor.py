@@ -175,6 +175,8 @@ SIN_TOCAR_BINARIOS = ("sin tocar ({}), con CRLF pero que git ve como binarios (-
 SIGUE_EN_AVISO = f"{ID_EOL} sigue en {AVISO} — {{}}. Su arreglo va aparte: --arreglar {ID_EOL}"
 EOL_A_RENORMALIZAR = (b"i/crlf", b"i/mixed")
 EOL_BINARIO = b"i/-text"
+TODO_EL_LOTE = b""
+SIN_RESPUESTA = {None: "no arrancó", 124: "se pasó del tiempo"}
 AYUDA_REMOTO = ("Súbela a un remoto privado que tu organización permita para este contenido (git remote add origin <url> y git push -u "
                 "origin <rama>), o guarda una copia con git bundle create instancia.bundle --all. Los dos caminos están en "
                 "Doc/mudanza.md, en el repo del plugin.")
@@ -1665,14 +1667,14 @@ def renormalizar(ctx, resultados):
     if codigo != 0:
         print(f"no se pudo leer el índice: {primera_linea(error)[:200] or '(sin salida)'}")
         return 1
-    candidatas, sin_tocar, forzadas = entradas_con_crlf(indice)
-    leidas = candidatas + forzadas
+    candidatas, sin_tocar, forzadas, forzadas_sin_tocar = entradas_con_crlf(indice)
+    leidas = candidatas + forzadas + forzadas_sin_tocar
     contenidos, falla, error = leer_blobs(ctx, git, list(dict.fromkeys(sha for _, sha, _ in leidas)))
     if falla is None:
         convertidos, falla, error = escribir_blobs(ctx, git, list(dict.fromkeys(sha for _, sha, _ in candidatas)), contenidos)
     if falla is not None:
-        ruta = next(ruta for _, sha, ruta in leidas if sha == falla)
-        print(f"no se pudo renormalizar {legible(ruta)}: {primera_linea(error)[:200] or '(sin salida)'}")
+        cual = "" if falla == TODO_EL_LOTE else " " + legible(next(ruta for _, sha, ruta in leidas if sha == falla))
+        print(f"no se pudo renormalizar{cual}: {primera_linea(error)[:200] or '(sin salida)'}")
         return 1
     nuevas = [b"%s %s\t%s\0" % (modo, convertidos[sha], ruta) for modo, sha, ruta in candidatas]
     if nuevas:
@@ -1683,6 +1685,7 @@ def renormalizar(ctx, resultados):
         print(f"stageados ({len(candidatas)}): {', '.join(legible(ruta) for _, _, ruta in candidatas)}")
     else:
         print(SIN_RENORMALIZAR)
+    sin_tocar = sorted({*sin_tocar, *(ruta for _, sha, ruta in forzadas_sin_tocar if b"\r\n" in contenidos[sha])})
     if sin_tocar:
         print(f"sin tocar ({len(sin_tocar)}), en conflicto o con skip-worktree o assume-unchanged: {', '.join(map(legible, sin_tocar))}")
     binarias = [ruta for _, sha, ruta in forzadas if b"\r\n" in contenidos[sha]]
@@ -1698,7 +1701,9 @@ def renormalizar(ctx, resultados):
 def leer_blobs(ctx, git, shas):
     if not shas:
         return {}, None, ""
-    _, salida, error = ctx.ejecutar_en_bytes([*git, "cat-file", "--batch"], b"".join(sha + b"\n" for sha in shas))
+    codigo, salida, error = ctx.ejecutar_en_bytes([*git, "cat-file", "--batch"], b"".join(sha + b"\n" for sha in shas))
+    if codigo in SIN_RESPUESTA:
+        return {}, TODO_EL_LOTE, f"git cat-file --batch {SIN_RESPUESTA[codigo]}"
     contenidos, posicion = {}, 0
     for sha in shas:
         fin = salida.find(b"\n", posicion)
@@ -1714,17 +1719,23 @@ def leer_blobs(ctx, git, shas):
 def escribir_blobs(ctx, git, shas, contenidos):
     if not shas:
         return {}, None, ""
+    try:
+        temporal = tempfile.TemporaryDirectory(prefix="odd-ws-renormalizar-", ignore_cleanup_errors=True)
+    except OSError as problema:
+        return {}, TODO_EL_LOTE, f"no se pudo crear la carpeta temporal: {problema}"
     escritos = 0
     try:
-        with tempfile.TemporaryDirectory(prefix="odd-ws-renormalizar-", ignore_cleanup_errors=True) as carpeta:
+        with temporal as carpeta:
             rutas = [Path(carpeta) / str(n) for n in range(len(shas))]
             for ruta, sha in zip(rutas, shas):
                 ruta.write_bytes(contenidos[sha].replace(b"\r\n", b"\n"))
                 escritos += 1
-            _, salida, error = ctx.ejecutar_en_bytes([*git, "hash-object", "-w", "--no-filters", "--stdin-paths"],
-                                                     b"".join(os.fsencode(ruta) + b"\n" for ruta in rutas))
+            codigo, salida, error = ctx.ejecutar_en_bytes([*git, "hash-object", "-w", "--no-filters", "--stdin-paths"],
+                                                          b"".join(os.fsencode(ruta) + b"\n" for ruta in rutas))
     except OSError as problema:
         return {}, shas[min(escritos, len(shas) - 1)], str(problema)
+    if codigo in SIN_RESPUESTA:
+        return {}, TODO_EL_LOTE, f"git hash-object --stdin-paths {SIN_RESPUESTA[codigo]}"
     nuevos = salida.split()
     if len(nuevos) < len(shas):
         return {}, shas[len(nuevos)], error
@@ -1732,7 +1743,7 @@ def escribir_blobs(ctx, git, shas, contenidos):
 
 
 def entradas_con_crlf(indice):
-    candidatas, sin_tocar, forzadas = [], [], []
+    candidatas, sin_tocar, forzadas, forzadas_sin_tocar = [], [], [], []
     for registro in indice.split(b"\0"):
         partes = registro.split(b"\t", 2)
         if len(partes) != 3:
@@ -1740,15 +1751,15 @@ def entradas_con_crlf(indice):
         (marca, modo, sha, etapa), eol, ruta = partes[0].split(), partes[1].split(), partes[2]
         atributos = next(([eol[n][len(b"attr/"):], *eol[n + 1:]] for n in range(len(eol)) if eol[n].startswith(b"attr/")), [])
         limpia = marca == b"H" and etapa == b"0"
-        if eol[0] == EOL_BINARIO and limpia and b"text" in atributos:
-            forzadas.append((modo, sha, ruta))
+        if eol[0] == EOL_BINARIO and b"text" in atributos:
+            (forzadas if limpia else forzadas_sin_tocar).append((modo, sha, ruta))
         if eol[0] not in EOL_A_RENORMALIZAR or not es_texto(atributos):
             continue
         if limpia:
             candidatas.append((modo, sha, ruta))
-        elif ruta not in sin_tocar:
+        else:
             sin_tocar.append(ruta)
-    return candidatas, sorted(sin_tocar), forzadas
+    return candidatas, sin_tocar, forzadas, forzadas_sin_tocar
 
 
 def es_texto(atributos):
