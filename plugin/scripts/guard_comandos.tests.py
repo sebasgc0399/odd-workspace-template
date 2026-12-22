@@ -21,7 +21,7 @@ NT = os.name == "nt"
 PLIEGA = NT or sys.platform == "darwin"
 
 import config_loader  # noqa: E402
-from odd_ws.comun import plazo_de  # noqa: E402
+from odd_ws.comun import entorno_git, plazo_de  # noqa: E402
 
 
 def _cargar():
@@ -1447,6 +1447,56 @@ def test_el_mensaje_de_un_borrado_nombra_el_scratch_del_entorno():
         assert "dentro de %s)" % RAIZ_SCRATCH in error.decode("utf-8"), error
 
 
+def repo_con_regenerables(base):
+    repo = base / "app"
+    for ruta in ("node_modules/x", "dist", "web/node_modules", "web/build", "src/build", "tests/bin", "pagina/dist/.git", "api/build", "target", "web/target",
+                 "Viejo/Bin", "web/src"):
+        (repo / ruta).mkdir(parents=True)
+    (repo / ".gitignore").write_text("node_modules/\ndist\n/web/build/\n/web/target/\nnotas/\n[Bb]in/\n!/tests/bin/\n", encoding="utf-8")
+    (repo / "notas").mkdir()
+    (repo / "tests" / "bin" / "correr.sh").write_text("x\n", encoding="utf-8")
+    (repo / "Viejo" / "Bin" / "ref.dll").write_text("x\n", encoding="utf-8")
+    git = ["git", "-c", "user.name=p", "-c", "user.email=p@p", "-C", str(repo)]
+    for args in (["init", "-q"], ["add", "-f", ".gitignore", "tests", "Viejo"], ["commit", "-q", "-m", "x"]):
+        subprocess.run(git + args, check=True, capture_output=True, env=entorno_git())
+    return repo
+
+
+def test_borrar_una_carpeta_regenerable_que_git_ignora_pasa():
+    with carpeta() as base:
+        repo, otra = repo_con_regenerables(base), base / "inst"
+        otra.mkdir()
+        absoluta = fw(repo)
+        pasan = [("rm -rf node_modules", repo, "Bash"), ("rm -rf ./node_modules/ dist", repo, "Bash"), ("cd web && rm -rf node_modules build && npm ci", repo, "Bash"),
+                 ("cd ../app/web && rm -rf node_modules", otra, "Bash"), ("rm -rf %s/dist" % absoluta, otra, "Bash"),
+                 ("rm -rf node_modules web/dist", repo, "Bash"), ("bash -c 'cd web && rm -rf build'", repo, "Bash"),
+                 ("rm -rf dist %s/tmp" % SCR, repo, "Bash"), ("Remove-Item -Recurse -Force node_modules", repo, "PowerShell"),
+                 ("Remove-Item -Recurse -Force -Path .\\web\\node_modules, dist", repo, "PowerShell"), ("rmdir -Recurse dist", repo, "PowerShell")]
+        for comando, cwd, herramienta in pasan:
+            assert G.analizar(comando, str(cwd), ENTORNO, None, herramienta) == (None, None), (comando, herramienta)
+
+
+def test_borrar_lo_que_git_no_ignora_o_no_es_regenerable_sigue_bloqueando():
+    with carpeta() as base:
+        repo, otra = repo_con_regenerables(base), base / "inst"
+        otra.mkdir()
+        bloquean = ("rm -rf src/build", "rm -rf tests/bin", "rm -rf notas", "rm -rf src", "rm -rf .", "rm -rf dist src", "rm -rf dist/../src",
+                    "rm -rf node_modules/../src/build", "rm -rf */dist", "rm -rf web/*/build", "rm -rf $CARPETA/dist", "rm -rf ~/dist/../src",
+                    "rm -rf {dist,src}", "rm -rf pagina/dist", "rm -rf dist/*", "rm -rf node_modules/x", "rm -rf node_modules coverage",
+                    "rm -rf /usr/bin", "rm -rf /bin", "rm -rf /no/existe/dist", "docker exec app sh -c 'rm -rf /var/www/build'",
+                    "mv src build && rm -rf build", "(cd web && npm ci) && cd api && rm -rf build", "cd web && ls && cd ../api && rm -rf build",
+                    "(cd web && ls); rm -rf target", "(cd web && npm run build) && cd src && rm -rf build", "cd /no/existe && rm -rf dist", "docker exec app sh -c 'cd /var/no-existe && rm -rf dist'",
+                    "rm -rf Viejo/bin", "rm -rf Viejo/Bin", "rm -rf out", "cd src && rm -rf build", "cd $DONDE && rm -rf dist", "rm -rf dist; rm -rf src",
+                    "ls | xargs rm -rf dist src", "rm -rf ../app", "rm -rf .git", "rm -rf dist/ /", "rm -rf mi_node_modules src")
+        for comando in bloquean:
+            assert G.analizar(comando, str(repo), ENTORNO, None, "Bash")[0] == "block", comando
+        assert G.analizar("rm -rf src\\build", str(repo), ENTORNO, None, "Bash")[0] == "block"
+        assert G.analizar("rm -rf node_modules", None, ENTORNO, None, "Bash")[0] == "block", "sin saber la carpeta, como antes"
+        assert G.analizar("rm -rf %s/web" % fw(repo), str(otra), ENTORNO, None, "Bash")[0] == "block"
+        (base / "suelta" / "node_modules").mkdir(parents=True)
+        assert G.analizar("rm -rf node_modules", str(base / "suelta"), ENTORNO, None, "Bash")[0] == "block", "fuera de un repo de git"
+
+
 def test_lo_que_no_bloquea_pasa_en_silencio():
     with carpeta() as base:
         inst = instancia(base)
@@ -2808,6 +2858,45 @@ def frenados_en(inst, repo, casos, entorno, host="claude-code"):
     with con_el_proceso_en(repo):
         return [comando for comando, herramienta in casos
                 if bloqueo_de_capa(correr(evento(comando, cwd=str(repo), herramienta=herramienta), entorno=entorno, host=host))]
+
+
+def test_capa_sin_reglas_se_puede_escribir_por_la_shell_y_con_la_primera_regla_deja_de_poderse():
+    import matriz
+    from odd_ws import capas
+
+    cabecera = ",".join(matriz.ENCABEZADO) + "\n"
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        config = json.loads((inst / "workspace.config.json").read_text(encoding="utf-8"))
+        config["layers"]["sql"]["rule_prefix"] = "SQL"
+        (inst / "workspace.config.json").write_text(json.dumps(config), encoding="utf-8")
+        ruta_matriz, skill = inst / capas.MATRIZ, inst / capas.skill("sql")
+        for ruta in (ruta_matriz, skill):
+            ruta.parent.mkdir(parents=True, exist_ok=True)
+
+        def frenados(comandos=("echo x > db/a.sql", "cat > db/a.sql <<'EOF'\nselect 1\nEOF", "sed -i s/a/b/ db/a.sql", "cp /otra/p.sql db/")):
+            return [comando for comando in comandos if bloqueo_de_capa(por_la_shell(comando, inst, repo)) is not None]
+
+        assert len(frenados()) == 4, "sin matriz no se sabe si hay reglas: como antes"
+        ruta_matriz.write_text(cabecera, encoding="utf-8")
+        assert frenados() == [], "una capa vacía no tiene nada que cargar"
+        relleno = (PLUGIN / "plantillas" / "capa.md").read_text(encoding="utf-8").replace("{{capa}}", "sql")
+        skill.write_text(relleno, encoding="utf-8")
+        assert frenados() == [], "el relleno de la plantilla no es una regla"
+        ruta_matriz.write_text(cabecera + "SQL-01,memoria:nota,CE,chequeo,WARNING,,Sin SELECT *,una nota\n", encoding="utf-8")
+        assert len(frenados()) == 4, "con un chequeo en la matriz vuelve a frenar"
+        ruta_matriz.write_text("esto no es una matriz\n", encoding="utf-8")
+        assert len(frenados()) == 4, "una matriz rota no quita el freno"
+        ruta_matriz.write_text(cabecera, encoding="utf-8")
+        abre, cierra = capas.MARCA_ABRE, capas.MARCA_CIERRA
+        skill.write_text("%s\n- Nunca borres una tabla.\n%s\n" % (abre, cierra), encoding="utf-8")
+        assert len(frenados()) == 4, "con un no negociable vuelve a frenar"
+        config["layers"]["doc"] = {"extensions": [".md"], "repos": ["app"], "rule_prefix": "DOC"}
+        (inst / "workspace.config.json").write_text(json.dumps(config), encoding="utf-8")
+        assert frenados(["echo x > db/a.md"]) == [], "la otra capa no tiene reglas"
+        assert len(frenados(["echo x > db/a.md && echo x > db/a.sql"])) == 1, "se miran todos los archivos que escribe"
+        skill.write_bytes(b"\xff\xfe\xff no es utf-8")
+        assert len(frenados()) == 4, "si no se puede leer, frena"
 
 
 def test_capa_una_escritura_en_la_carpeta_temporal_no_es_del_repo():

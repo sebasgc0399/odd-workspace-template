@@ -85,6 +85,10 @@ ENVOLTORIO = re.compile(r"(?i)^[$({!@&`%]*(?:[^\\/]*[\\/])*(sudo|doas|xargs|comm
                         r"foreach|invoke-command|start-job|-exec|-execdir|-ok|-okdir)(\.exe)?$")
 BORRAN = ("rm", "remove-item", "ri", "del", "erase", "rd", "rmdir")
 SOLO_DE_POWERSHELL = ("remove-item", "ri", "del", "erase", "rd")
+REGENERABLES = frozenset(("node_modules", "bower_components", "dist", "build", "target", "bin", "obj", "venv", ".venv", "__pycache__",
+                          ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".gradle", ".next", ".nuxt", ".turbo", ".parcel-cache",
+                          "coverage", "htmlcov", ".nyc_output"))
+PLAZO_DE_CHECK_IGNORE = 5
 PUSH_FORZADAS = ("force", "force-with-lease", "force-if-includes", "mirror")
 PUSH_FORZADO = ("git push forzado (no lo corras tú: un lease sin `ref:sha` lo satisface cualquier `fetch`; para forzar con "
                 "seguridad, el usuario mira `git log <remoto>/<rama>` y corre "
@@ -689,8 +693,36 @@ def _bajo_scratch(pieza, scratch, casa, barra_separa, suelta):
     return destino != scratch and config_loader._dentro(destino, scratch)
 
 
-def _solo_scratch(segmentos, palabras, scratch, casa, powershell=False):
-    if segmentos.ambiguo or scratch is None:
+def _la_ignora_git(carpeta):
+    import subprocess
+
+    from odd_ws.comun import entorno_git
+
+    padre, nombre = os.path.split(carpeta)
+    existe = os.path.lexists(carpeta)
+    if existe and (nombre not in os.listdir(padre) or os.path.lexists(os.path.join(carpeta, ".git"))):
+        return False
+    r = subprocess.run(["git", "-C", padre, "check-ignore", "-q", "--", nombre if existe else nombre + "/"], capture_output=True,
+                       stdin=subprocess.DEVNULL, timeout=PLAZO_DE_CHECK_IGNORE, env=entorno_git())
+    return r.returncode == 0
+
+
+def _regenerable(pieza, carpetas, barra_separa):
+    ruta = posixpath.normpath(pieza.replace("\\", "/"))
+    if posixpath.basename(ruta) not in REGENERABLES or PROHIBIDOS.search(ruta) or "*" in ruta or (not barra_separa and "\\" in pieza):
+        return False
+    carpetas = dict.fromkeys(carpetas())
+    if not all(carpeta and os.path.isdir(carpeta) for carpeta in carpetas):
+        return False
+    destinos = [rutas.resolver(ruta, carpeta, lambda _: None, logica=True) for carpeta in carpetas]
+    if None in destinos:
+        return False
+    existen = [destino for destino in destinos if os.path.lexists(destino)]
+    return all(map(_la_ignora_git, existen)) if existen else any(map(_la_ignora_git, destinos))
+
+
+def _solo_destinos(segmentos, palabras, permite, powershell=False):
+    if segmentos.ambiguo:
         return False
     hallado = False
     for (tokens, tras_tubo), sueltas in zip(segmentos.segmentos, segmentos.barras_sueltas):
@@ -735,7 +767,7 @@ def _solo_scratch(segmentos, palabras, scratch, casa, powershell=False):
             for pieza in valor.split(","):
                 if pieza == "":
                     continue
-                if not _bajo_scratch(pieza, scratch, casa, barra_separa, suelta):
+                if not permite(pieza, barra_separa, suelta):
                     return False
                 destinos += 1
         if destinos == 0:
@@ -1110,7 +1142,7 @@ def _alias_que_fuerza(codigo):
     return None
 
 
-def _capa_1(base, entorno, powershell=False, profundidad=0):
+def _capa_1(base, entorno, powershell=False, profundidad=0, carpetas=lambda: [None]):
     _vigente()
     motivo = _reglas_de_git(base if powershell or "<<" not in base else _sin_mensajes_de_git(base))
     if motivo:
@@ -1129,8 +1161,8 @@ def _capa_1(base, entorno, powershell=False, profundidad=0):
     carpeta = carpeta_scratch(entorno)
     scratch = config_loader.canonica(carpeta) if carpeta else None
     casa = entorno.get("HOME") or entorno.get("USERPROFILE")
-    pista = " (solo pasa si todos los destinos son rutas absolutas literales dentro de %s)" % (
-        carpeta.replace("\\", "/") if carpeta else "<temporal>/claude")
+    pista = " (solo pasa si todos los destinos son carpetas regenerables que git ignora, como node_modules o dist, o rutas absolutas literales " \
+            "dentro de %s)" % (carpeta.replace("\\", "/") if carpeta else "<temporal>/claude")
     partes = []
 
     def segmentos():
@@ -1138,17 +1170,21 @@ def _capa_1(base, entorno, powershell=False, profundidad=0):
             partes.append(Segmentos(base))
         return partes[0]
 
-    def solo_scratch(palabras):
+    def permite(pieza, barra_separa, suelta):
+        return (scratch is not None and _bajo_scratch(pieza, scratch, casa, barra_separa, suelta)
+                or _regenerable(pieza, carpetas, barra_separa))
+
+    def solo_permitidos(palabras):
         try:
-            return _solo_scratch(segmentos(), palabras, scratch, casa, powershell)
+            return _solo_destinos(segmentos(), palabras, permite, powershell)
         except _SinTiempo:
             raise
         except Exception:
             return False
 
-    if RM.search(scan) and BANDERA_R.search(scan) and BANDERA_F.search(scan) and not solo_scratch(("rm",)):
+    if RM.search(scan) and BANDERA_R.search(scan) and BANDERA_F.search(scan) and not solo_permitidos(("rm",)):
         return RM_RF + pista
-    if REMOVE_ITEM.search(scan) and RECURSE.search(scan) and FORCE_PS.search(scan) and not solo_scratch(("remove-item", "ri", "del")):
+    if REMOVE_ITEM.search(scan) and RECURSE.search(scan) and FORCE_PS.search(scan) and not solo_permitidos(("remove-item", "ri", "del")):
         return REMOVE_ITEM_FORZADO + pista
     if BORRA_PALABRA.search(base) and BORRA_BANDERA.search(base):
         try:
@@ -1157,11 +1193,11 @@ def _capa_1(base, entorno, powershell=False, profundidad=0):
             raise
         except Exception:
             borra = True
-        if borra and not solo_scratch(BORRAN):
+        if borra and not solo_permitidos(BORRAN):
             return BORRADO_RECURSIVO + pista
     if profundidad < MAX_PROFUNDIDAD_SHELL and NOMBRA_SHELL.search(codigo):
         for interno, dialecto in _codigo_de_shells(codigo):
-            motivo = _capa_1(interno, entorno, dialecto, profundidad + 1)
+            motivo = _capa_1(interno, entorno, dialecto, profundidad + 1, carpetas)
             if motivo:
                 return motivo
     return None
@@ -1655,13 +1691,21 @@ def analizar(comando, cwd=None, entorno=None, protegidos=None, herramienta=None)
         entorno = {k.upper(): v for k, v in entorno.items()}
     base = _base(comando)
     powershell = herramienta in ("PowerShell", POWERSHELL)
-    motivo = _capa_1(base, entorno, powershell)
+    variable = (lambda nombre: entorno.get(nombre.upper())) if os.name == "nt" else entorno.get
+
+    donde = []
+
+    def carpetas():
+        if not donde:
+            donde.extend([cwd] + _carpetas_del_comando(comando, cwd, variable, not powershell) if cwd and "(" not in comando else [None])
+        return donde
+
+    motivo = _capa_1(base, entorno, powershell, carpetas=carpetas)
     if not motivo and powershell and "`" in base:
-        motivo = _capa_1(_sin_escapes_de_powershell(base), entorno, powershell)
+        motivo = _capa_1(_sin_escapes_de_powershell(base), entorno, powershell, carpetas=carpetas)
     if motivo:
         return "block", motivo
     if protegidos is not None and protegidos.activa:
-        variable = (lambda nombre: entorno.get(nombre.upper())) if os.name == "nt" else entorno.get
         motivo = _capa_2(comando, base, cwd, variable, protegidos, not powershell)
         if motivo:
             return "ask", motivo
@@ -2150,7 +2194,10 @@ def _escritura_de_capa(evento, comando, cwd, protegidos, entorno, host):
             if not clase and not fiable:
                 clase = config_loader.clasificar(ruta, protegidos.config)
             if clase:
-                return ruta, clase[0]
+                import verificar_capa
+
+                if verificar_capa.tiene_reglas(clase[0], protegidos.config["raiz"], protegidos.config["layers"]):
+                    return ruta, clase[0]
     except writer_guard._SinTiempo:
         raise _SinTiempo()
     finally:

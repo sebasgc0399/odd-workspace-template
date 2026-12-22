@@ -916,6 +916,13 @@ def _chequeos_de(fuente):
     return [fila for fila in fuente.filas or [] if fila["destino"] == "chequeo"]
 
 
+def tiene_reglas(capa, raiz, capas):
+    try:
+        return no_negociables(capa, raiz, capas) is not None or any(f.filas is None or _chequeos_de(f) for f in _fuentes(capa, raiz, capas))
+    except Exception:
+        return True
+
+
 def _lista_de_chequeos(fuente, raiz):
     if os.path.isfile(os.path.join(raiz, fuente.verificador)):
         lineas_ = [CHEQUEOS_QUE_CORREN % (fuente.etiqueta, fuente.matriz)]
