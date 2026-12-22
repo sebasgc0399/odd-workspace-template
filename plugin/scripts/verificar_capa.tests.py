@@ -3380,7 +3380,7 @@ def test_paquetes_respetan_el_plazo_y_no_corren_si_ya_vencio():
         w.modulo("web", LENTO % "T-07")
         poner_paquete(w, "alfa", "ALF")
         inicio = time.monotonic()
-        subprocess.run(["git", "--version"], capture_output=True, stdin=subprocess.DEVNULL, timeout=GIT_HOLGADO)
+        subprocess.run(["git", "--version"], capture_output=True, stdin=subprocess.DEVNULL, timeout=GIT_HOLGADO, env=_entorno_sin_git())
         tope = max(2, 10 * (time.monotonic() - inicio))
         codigo, out, err = w.correr(evento(archivo_con_malo(w)))
         assert vencimiento.momento is not None and time.monotonic() - vencimiento.momento < tope, (vencimiento.momento, tope)

@@ -537,6 +537,16 @@ def test_el_corredor_les_dice_a_sus_suites_que_ya_tienen_lugar_en_el_cupo():
         assert r.registro() == ["1"], ("un corredor que una suite lance por dentro no debe pedir otro lugar", r.registro())
 
 
+def test_las_suites_no_heredan_el_repo_del_hook_que_lanzo_el_corredor():
+    mirar = "anotar(' '.join(sorted(c for c in os.environ if c in %r)))\n"
+    del_hook = {"GIT_DIR": ".git", "GIT_INDEX_FILE": ".git/index", "GIT_WORK_TREE": ".", "GIT_PREFIX": "",
+                "GIT_CONFIG_PARAMETERS": "'core.hooksPath'='x'"}
+    with Repo({"a.tests.py": suite(mirar % (tuple(del_hook) + ("GIT_CONFIG_GLOBAL",),))}) as r:
+        codigo, salida, errores = r.correr(env=del_hook)
+        assert codigo == 0, (codigo, salida, errores)
+        assert r.registro() == ["GIT_CONFIG_GLOBAL"], r.registro()
+
+
 BLOQUEADA = suite("entrar()\nesperar(lambda: (MARCAS / 'soltar').is_file())\nmarcar()\n")
 AVISO = "suites: los %d lugares del cupo de la máquina están ocupados; espero a que se libere uno"
 AVISO_SUELTA = "suites: los %d lugares del cupo de la máquina que no son del pre-commit están ocupados; espero a que se libere uno"
@@ -823,6 +833,7 @@ def test_ninguna_suite_lee_el_odd_del_repo_por_eso_se_pueden_saltar():
         fuente = fuente.replace("ODD", "odd")
         assert lineas_que_leen_odd_del_repo(fuente) == [], (forma, lineas_que_leen_odd_del_repo(fuente))
     listadas = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "--", "*.tests.py", "*.test.ts"], cwd=RAIZ,
+                              env={clave: valor for clave, valor in os.environ.items() if not clave.upper().startswith("GIT_")},
                               capture_output=True, text=True, encoding="utf-8", check=True).stdout.splitlines()
     assert "tools/suites.tests.py" in listadas or len(listadas) > 10, listadas
     leen_odd = ["%s:%d" % (ruta, numero) for ruta in listadas

@@ -15,6 +15,7 @@ CUPO = 8
 PLAZO = 1800
 CARPETA_DEL_CUPO = Path(tempfile.gettempdir()) / "odd-ws-cupo-de-suites"
 DENTRO_DEL_CUPO = "ODD_WS_DENTRO_DEL_CUPO"
+AISLAMIENTO_GIT = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
 PATRONES = ("*.tests.py", "*.test.ts")
 NT = os.name == "nt"
 SENALES_DE_CORTE = tuple(getattr(signal, nombre) for nombre in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, nombre))
@@ -303,7 +304,8 @@ class Corrida:
     def _correr(self, ruta):
         typescript = ruta.endswith(".test.ts")
         comando = [self.node, "--test", ruta] if typescript else [sys.executable, ruta]
-        entorno = dict(os.environ, **{DENTRO_DEL_CUPO: "1"})
+        entorno = {clave: valor for clave, valor in os.environ.items() if not clave.startswith("GIT_") or clave in AISLAMIENTO_GIT}
+        entorno[DENTRO_DEL_CUPO] = "1"
         inicio = time.monotonic()
         vencida = False
         with tempfile.TemporaryFile() as errores:

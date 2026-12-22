@@ -541,7 +541,8 @@ def test_una_fuente_con_credenciales_se_rechaza_sin_mostrarlas():
 def test_los_protocolos_que_no_son_de_la_lista_fallan_rapido():
     with Mundo() as w:
         inicio = time.monotonic()
-        subprocess.run(["git", "ls-remote", str(w.base / "no-existe")], capture_output=True, stdin=subprocess.DEVNULL, timeout=120)
+        subprocess.run(["git", "ls-remote", str(w.base / "no-existe")], capture_output=True, stdin=subprocess.DEVNULL, timeout=120,
+                       env=_entorno())
         tope = tope_con_carga(5, time.monotonic() - inicio)
         previo, M.PLAZO_DE_GIT = M.PLAZO_DE_GIT, tope + 3
         try:

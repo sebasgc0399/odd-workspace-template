@@ -15,6 +15,7 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI.parent))
 SOBRANTES = []
+AISLAMIENTO_GIT = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
 
 
 def m():
@@ -180,8 +181,7 @@ def test_fuera_de_un_repo_git_el_contexto_dice_que_no_se_pudo_chequear():
 
 @contextlib.contextmanager
 def git_aislado(base):
-    claves = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
-    previo = {clave: os.environ.get(clave) for clave in claves}
+    previo = {clave: os.environ.get(clave) for clave in AISLAMIENTO_GIT}
     os.environ.update(GIT_CONFIG_GLOBAL=str(base / "global"), GIT_CONFIG_SYSTEM=str(base / "sistema"), GIT_CONFIG_NOSYSTEM="1")
     try:
         yield
@@ -194,7 +194,7 @@ def git_aislado(base):
 
 
 def _git_de_prueba(repo, *args, entrada=None, fecha=None):
-    entorno = {clave: valor for clave, valor in os.environ.items() if not clave.startswith("GIT_") or clave.startswith("GIT_CONFIG_")}
+    entorno = {clave: valor for clave, valor in os.environ.items() if not clave.startswith("GIT_") or clave in AISLAMIENTO_GIT}
     if fecha is not None:
         entorno.update(GIT_AUTHOR_DATE=fecha, GIT_COMMITTER_DATE=fecha)
     r = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false",
