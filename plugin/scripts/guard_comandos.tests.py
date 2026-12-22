@@ -1486,9 +1486,9 @@ def test_borrar_lo_que_git_no_ignora_o_no_es_regenerable_sigue_bloqueando():
                     "rm -rf /usr/bin", "rm -rf /bin", "rm -rf /no/existe/dist", "docker exec app sh -c 'rm -rf /var/www/build'",
                     "mv src build && rm -rf build", "(cd web && npm ci) && cd api && rm -rf build", "cd web && ls && cd ../api && rm -rf build",
                     "(cd web && ls); rm -rf target", "(cd web && npm run build) && cd src && rm -rf build", "cd /no/existe && rm -rf dist", "docker exec app sh -c 'cd /var/no-existe && rm -rf dist'",
-                    "rm -rf Viejo/bin", "rm -rf Viejo/Bin", "rm -rf out", "cd src && rm -rf build", "cd $DONDE && rm -rf dist", "rm -rf dist; rm -rf src",
+                    "rm -rf Viejo/Bin", "rm -rf out", "cd src && rm -rf build", "cd $DONDE && rm -rf dist", "rm -rf dist; rm -rf src",
                     "ls | xargs rm -rf dist src", "rm -rf ../app", "rm -rf .git", "rm -rf dist/ /", "rm -rf mi_node_modules src")
-        for comando in bloquean:
+        for comando in bloquean + (("rm -rf Viejo/bin",) if PLIEGA else ()):
             assert G.analizar(comando, str(repo), ENTORNO, None, "Bash")[0] == "block", comando
         assert G.analizar("rm -rf src\\build", str(repo), ENTORNO, None, "Bash")[0] == "block"
         assert G.analizar("rm -rf node_modules", None, ENTORNO, None, "Bash")[0] == "block", "sin saber la carpeta, como antes"
