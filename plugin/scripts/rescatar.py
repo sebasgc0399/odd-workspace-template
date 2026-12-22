@@ -304,13 +304,6 @@ def _corrida_de_tarea(tarea, hilo):
             "salteadas": descartados if _es_entero(descartados) and descartados > 0 else 0, "costo": _costo_pi(tarea)}
 
 
-def extraer_corrida_pi(ruta):
-    leida = _tarea(ruta)
-    if leida is None:
-        raise OSError("%s no es una tarea de gentle-shell que se pueda leer" % ruta)
-    return _corrida_de_tarea(*leida)
-
-
 def _es_la_carpeta_de_tareas(carpeta):
     partes = Path(os.path.normcase(os.path.abspath(carpeta))).parts
     return partes[-len(pi.TAREAS_DE_GENTLE_AGENTS.parts):] == tuple(map(os.path.normcase, pi.TAREAS_DE_GENTLE_AGENTS.parts))

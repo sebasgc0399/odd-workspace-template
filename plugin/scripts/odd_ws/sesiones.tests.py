@@ -74,10 +74,6 @@ def test_cada_sesion_guarda_el_suyo_y_ninguna_pisa_el_de_otra():
         m().guardar_ticket(raiz, "s2", "tickets/T-9-mas")
         assert (m().ticket_guardado(raiz, "s1"), m().ticket_guardado(raiz, "s2")) == ("tickets/T-7-algo", "tickets/T-9-mas")
         assert m().guardados(raiz) == [("s1", "tickets/T-7-algo"), ("s2", "tickets/T-9-mas")]
-        m().olvidar_ticket(raiz, "s2")
-        m().olvidar_ticket(raiz, "s2")
-        assert m().guardados(raiz) == [("s1", "tickets/T-7-algo")]
-        assert m().ticket_guardado(raiz, "s1") == "tickets/T-7-algo"
 
 
 def test_un_id_de_sesion_invalido_no_lee_ni_escribe_fuera_de_su_carpeta():
@@ -93,7 +89,6 @@ def test_un_id_de_sesion_invalido_no_lee_ni_escribe_fuera_de_su_carpeta():
                 pass
             else:
                 raise AssertionError("guardar con el id %r tiene que rechazarse" % (malo,))
-            m().olvidar_ticket(raiz, malo)
         assert archivos(raiz) == [".claude/estado/ticket"], archivos(raiz)
         assert afuera.read_bytes() == b"tickets/T-1-afuera\n"
 

@@ -87,15 +87,6 @@ def guardar_ticket(raiz, sesion, relativa):
     return nueva
 
 
-def olvidar_ticket(raiz, sesion):
-    if not id_valido(sesion):
-        return
-    try:
-        con_paciencia(lambda: os.remove(_ruta(raiz, sesion)))
-    except FileNotFoundError:
-        pass
-
-
 def guardados(raiz):
     try:
         nombres = sorted(os.listdir(os.path.join(str(raiz), capas.ESTADO_SESIONES)))
