@@ -376,6 +376,8 @@ Cómo se escribe un paquete, qué revisa el doctor y por qué funciona así: [Pa
 
 No los genera: la carpeta de docs de `knowledge`, el estado de ejecución (`.claude/estado/`, ignorado por git), los disparos de cada regla, las ediciones que el hook verificó y los bloqueos y las preguntas de `guard_comandos` (`.claude/medicion/`, que se ignora con su propio `.gitignore`; los disparos y las ediciones se resumen con `reglas.py --disparos`, los bloqueos y las preguntas los describe [Proponer graduar en `controles`](hooks.md#proponer-graduar-en-controles), y `reglas.py --medir` junta todo eso con los escapes y la proporción de la matriz, como dice [Medir si funciona](capas-y-reglas.md#medir-si-funciona)) ni las carpetas `revision/` de cada ticket.
 
+**Fuera de la instancia** quedan dos cosas: `~/.odd-ws/instancias.json`, con su `.candado`, que el bootstrap escribe si tienes repos de git que registrar, y, si aceptas el paso de Claude Code, la clave `enabledPlugins` en el `.claude/settings.local.json` de cada repo. Cómo quitarlas está en [Desinstalar](#desinstalar).
+
 Las reglas de cada capa se escriben después, en la instancia: ver [Capas y reglas propias](capas-y-reglas.md).
 
 ## El perfil `controles`
@@ -396,3 +398,28 @@ Si gentle-ai está instalado en tu máquina, `/odd-ws:bootstrap` te lo propone.
 - **Sin la clave** el perfil es `completo`, y una instancia que ya existía no cambia. Un valor que no sea `completo` ni `controles` lo rechaza el bootstrap, y el doctor lo marca como FALTA en el ítem `config`.
 - **Pasar a completo:** quita `"profile": "controles"`, borra el `CLAUDE.md` reducido si no lo editaste y corre `/odd-ws:bootstrap`, que completa lo que falta sin pisar nada. Si no lo borras, el bootstrap no lo reemplaza, y el doctor te avisa en el ítem `perfil`.
 - **Bajar de completo a `controles` no se soporta** en esta versión: el bootstrap no borra nada, así que los writers, los revisores, los tickets y el `CLAUDE.md` completo quedan.
+
+## Desinstalar
+
+Tus reglas, tus tickets y la matriz son archivos de tu repo: se quedan. Sigue este orden:
+
+1. **Suelta el pre-commit de la instancia:** `git -C <instancia> config --unset core.hooksPath .githooks`. Sin el plugin, ese hook frena todos sus commits.
+2. **Quita el plugin** y reinicia las sesiones abiertas:
+
+   | CLI | Comandos |
+   |---|---|
+   | Claude Code | `claude plugin uninstall odd-ws@odd-workspace-template --scope project` en la instancia, y con `--scope local` en cada repo y worktree donde esté. Al final, `claude plugin marketplace remove odd-workspace-template` |
+   | Codex | `codex plugin remove odd-ws@odd-workspace-template` y `codex plugin marketplace remove odd-workspace-template` |
+   | gentle-shell (Pi) | `gentle-shell remove <la fuente que instalaste>`, con `--link` si la instalaste así |
+
+   En Claude Code, `claude plugin list --json` dice en qué carpetas está (`projectPath`) y con qué `scope`. Si quitas antes el marketplace, `odd-ws` queda en el `enabledPlugins` de cada repo y lo borras a mano.
+3. **Borra lo que queda en tu carpeta de usuario:**
+   - `~/.odd-ws/instancias.json`, su `.candado` y `~/.odd-ws/memorias/`.
+   - `~/.claude/plugins/cache/odd-workspace-template/`.
+   - Con Codex, las tablas `[hooks.state."odd-ws@…"]` de `~/.codex/config.toml`.
+
+**No borres sin mirar** `~/.odd-ws/denylist.txt`, que escribiste tú, ni el `.claude/settings.local.json` de un repo, que puede tener otras claves tuyas.
+
+**Si tienes otra instancia,** quita solo lo de esta: las dos comparten el marketplace, el caché, `~/.odd-ws/` y el plugin de Codex y de Pi.
+
+**Después,** los commits funcionan igual, pero ningún guard ni chequeo corre solo. Las pruebas de tus reglas corren a mano (`python3 .claude/reglas/verificar_<capa>.tests.py`), salvo las que importan `odd_ws`. En una instancia de equipo, si solo te vas tú, no commitees el cambio de su `.claude/settings.json`.

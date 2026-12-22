@@ -67,6 +67,8 @@ Con Claude Code, en tres pasos:
 
 ¿Usas Codex o gentle-shell? Sigue la guía de [Codex CLI](#con-codex-cli) o la de [gentle-shell (Pi)](#con-gentle-shell-pi).
 
+¿Solo lo estás probando? [Desinstalarlo](Doc/uso.md#desinstalar) son tres pasos, y tus reglas y tus tickets se quedan contigo.
+
 ## Qué te da
 
 - **Cada ticket tiene su carpeta,** con su objetivo, sus criterios de aceptación y su alcance. `/odd-ws:abrir`, `/odd-ws:cerrar` y el sello de `/odd-ws:revisar` commitean en la instancia; con `ask_before_commit` en la config, te preguntan antes.
