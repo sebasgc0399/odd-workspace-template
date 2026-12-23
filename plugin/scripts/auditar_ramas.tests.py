@@ -226,6 +226,8 @@ def test_los_cambios_sin_commitear_y_los_commits_sin_empujar_son_pendientes_y_sa
         assert w.correr() == (1, "T-7-algo: en web, la rama feat/T-7 tiene cambios sin commitear.\n"
                                  "Resumen: no todo llegó: 1 rama pendiente, de 1 rama en 1 ticket.\n", "")
         os.remove(carpeta / "nuevo.txt")
+        escribir(carpeta, ".atl/skill-registry.md", "lo genera gentle-ai\n")
+        assert w.correr()[0] == 0, "la carpeta de una herramienta no es trabajo de entrega"
         commitear(carpeta)
         commitear(carpeta)
         assert w.correr() == (1, "T-7-algo: en web, la rama feat/T-7 tiene 2 commits sin empujar y 2 commits que no llegaron a "

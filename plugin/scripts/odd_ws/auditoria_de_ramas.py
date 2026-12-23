@@ -218,7 +218,7 @@ def _sin_commitear(carpeta, limite):
     if carpeta is None or not os.path.isdir(carpeta):
         return False
     r = _git(carpeta, limite, "status", "--porcelain=v2", "-z", "-uall")
-    return bool(r.stdout) if r.returncode == 0 else None
+    return bool(entregas.sin_herramientas(r.stdout)) if r.returncode == 0 else None
 
 
 def _divergencia(ruta, remota, local, limite):

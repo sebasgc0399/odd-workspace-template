@@ -325,6 +325,8 @@ def ensayar(raiz, args, regla, base):
     canon = matriz.archivos_destino(args.destino, args.capa, {})[1]
     rutas = [ruta for ruta in dict.fromkeys((canon, *POSIBLES)) if ruta is not None]
     antes = {ruta: reglas._como_esta(copia, ruta) for ruta in rutas}
+    if args.destino in ("criterios", "reviewer-PR") and config_loader.es_controles(raiz):
+        raise NoSirve("el perfil controles no tiene %s: usa --destino pasiva" % canon)
     for ruta in (convencion.MATRIZ, canon):
         if ruta not in (None, convencion.GUARDS, convencion.EVIDENCIA) and antes[ruta] is None:
             raise NoSirve("no existe %s: lo genera /odd-ws:bootstrap, sin pisar lo demás" % ruta)
@@ -418,7 +420,7 @@ def aplicar(raiz, cambios, mensaje=None):
             puestos.append(cambio)
         return _commitear(raiz, rutas, mensaje) if mensaje else None
     except BaseException as exc:
-        raise NoSirve("no se pudo aplicar: %s" % exc, "\n".join(_deshacer(raiz, puestos, rutas if mensaje else [])) or SE_DESHIZO) from None
+        raise NoSirve("no se pudo aplicar: %s" % (str(exc) or "se interrumpió"), "\n".join(_deshacer(raiz, puestos, rutas if mensaje else [])) or SE_DESHIZO) from None
 
 
 def construir_parser():
@@ -497,7 +499,11 @@ def graduar(raiz, args):
             raise NoSirve("ya hay cambios sin commitear en %s: commitéalos o descártalos, y repite" % ", ".join(sucios))
     with tempfile.TemporaryDirectory(prefix="odd-ws-graduar-", ignore_cleanup_errors=True) as base, \
             contextlib.redirect_stdout(io.StringIO()):
-        ensayo = ensayar(raiz, args, _leer_regla(args.regla), Path(base))
+        try:
+            ensayo = ensayar(raiz, args, _leer_regla(args.regla), Path(base))
+        except NoSirve as exc:
+            raise NoSirve("%s. Mira antes lo que está sin commitear en %s: puede ser de una corrida que se cortó"
+                          % (exc, ", ".join(sucios))) if sucios else exc
     if args.sin_commit:
         aplicar(raiz, ensayo.cambios)
         return ["%s quedó escrita, sin commitear:" % ensayo.id, *ensayo.lista, *ensayo.dice]

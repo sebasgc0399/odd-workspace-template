@@ -658,9 +658,15 @@ def _medir(evento, config, resultado, completa):
         _podar(base, clave[0])
 
 
+def _lo_ignora_git(ruta):
+    return _git(os.path.dirname(ruta), "check-ignore", "-q", "--", os.path.basename(ruta)).returncode == 0
+
+
 def _verificar_ruta(evento, config):
     errores = []
     resultado = verificar_archivo(evento.rutas[0], config, _LIMITE, aislar_la_capa=True, errores=errores)
+    if resultado is not None and resultado[1] and _lo_ignora_git(evento.rutas[0]):
+        return Permitir()
     if resultado is not None:
         completa = _completa(errores)
         _aislada(lambda una: _medir(una, config, resultado, completa), evento, _al_fallar(evento, config))

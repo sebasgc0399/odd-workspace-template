@@ -3211,6 +3211,21 @@ def archivo_con_malo(w, texto="a // MALO BLOQ\n"):
     return escribir(w.web, "Core/N.cs", texto)
 
 
+def test_una_edicion_a_un_archivo_que_git_ignora_no_se_frena_y_uno_versionado_ahi_si():
+    with Mundo() as w:
+        escribir(w.web, ".gitignore", "generado/\n")
+        escribir(w.web, "Core/Base.cs", "x\n")
+        versionado = escribir(w.web, "generado/Fijo.cs", "x\n")
+        subprocess.run(["git", "add", "-f", "generado/Fijo.cs"], cwd=str(w.web), check=True, capture_output=True, env=_entorno_sin_git())
+        commitear(w.web)
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        assert w.correr(evento(escribir(w.web, "generado/Nuevo.cs", "a // MALO BLOQ\n"))) == (0, "", b""), "nunca llega al repo"
+        assert w.correr(evento(escribir(w.web, "Core/Nuevo.cs", "a // MALO BLOQ\n")))[0] == 2, "control: sin trackear, pero no ignorado"
+        versionado = escribir(w.web, "generado/Fijo.cs", "x\na // MALO BLOQ\n")
+        assert w.correr(evento(versionado))[0] == 2, "versionado dentro de una carpeta ignorada"
+
+
 def test_paquetes_una_regla_sin_calibrar_solo_avisa_y_calibrada_bloquea():
     with git_aislado(), Mundo() as w:
         poner_paquete(w, "alfa", "ALF")

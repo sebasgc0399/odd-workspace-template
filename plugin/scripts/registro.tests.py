@@ -44,7 +44,7 @@ sali segui subi sugeri tene veni volve decis podes queres tenes
 
 EXCEPCIONES = frozenset("""
 esté estés caché cachés arnés revés así sé busqué encontré cambié aísla leí conté porqué
-está estás será acá allá aquí ahí allí más demás además qué también después detrás atrás través inglés país sí café
+está estás será quizás acá allá aquí ahí allí más demás además qué también después detrás atrás través inglés país sí café
 """.split())
 
 PALABRA = re.compile(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+")

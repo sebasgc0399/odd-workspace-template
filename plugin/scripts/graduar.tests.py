@@ -869,6 +869,32 @@ def test_si_el_proceso_murio_despues_de_escribir_el_mismo_comando_nombra_lo_que_
         antes = m.foto()
         codigo, out, err = m.graduar(REGLA, "--aplicar")
         assert codigo == 1 and "sin commitear" in err and MODULO in err and MATRIZ in err and "Ponle otro" not in err, (codigo, out, err)
+        codigo, out, err = m.graduar(REGLA)
+        assert codigo == 1 and "Ponle otro" in err and "una corrida que se cortó" in err and MODULO in err, (codigo, out, err)
+        assert m.foto() == antes
+
+
+def test_en_controles_un_destino_de_completo_no_manda_al_bootstrap():
+    with mundo() as m:
+        for destino in ("criterios", "reviewer-PR"):
+            err = nada_cambio(m, lambda: m.graduar(None, "--destino", destino, motivo="(a) x"), "controles", "--destino pasiva")
+            assert "bootstrap" not in err, err
+
+
+def test_un_ctrl_c_al_aplicar_dice_que_se_interrumpio_y_deshace():
+    import graduar
+    with mundo() as m:
+        antes = m.foto()
+        cambio = graduar.Cambio(MATRIZ, (m.raiz / MATRIZ).read_bytes(), b"otra\n")
+        real, graduar._commitear = graduar._commitear, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt())
+        try:
+            graduar.aplicar(m.raiz, [cambio], "mensaje")
+        except graduar.NoSirve as exc:
+            assert str(exc) == "no se pudo aplicar: se interrumpió", str(exc)
+        else:
+            raise AssertionError("tenía que frenar")
+        finally:
+            graduar._commitear = real
         assert m.foto() == antes
 
 
