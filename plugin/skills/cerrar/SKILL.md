@@ -71,7 +71,7 @@ Después pide un sí explícito: sin sí, no se escribe nada. Si el usuario corr
 Escribe lo aprobado en su destino, uno por uno:
 
 - **Un doc de dominio o el `CLAUDE.md` raíz:** edita la sección que corresponde. Si el doc es nuevo, tiene que quedar enlazado desde el índice. Si cambia una cifra o un dato que ya vivía en otro doc, busca sus copias antes de seguir.
-- **Una fila de la matriz**, con `graduar.py --aplicar --sin-commit`, una por vez: escribe la fila con su ID, la regla en su destino, su evidencia y su calibración, y comprueba la matriz. El texto de una `skill`, un `criterios` o un `reviewer-PR` lo escribes tú después, con el ID que da. Todo como dice `references/matriz.md`.
+- **Una fila de la matriz**, con `graduar.py --aplicar <clave> --sin-commit`, la que da su ensayo, una por vez: escribe la fila con su ID, la regla en su destino, su evidencia y su calibración, y comprueba la matriz. El texto de una `skill`, un `criterios` o un `reviewer-PR` lo escribes tú después, con el ID que da. Todo como dice `references/matriz.md`.
 - **Una desviación conocida:** su fila, con el script de la reference del paso 2.
 
 ## 6. Los dos relojes

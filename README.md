@@ -59,10 +59,10 @@ Con Claude Code, en tres pasos. Con [Codex](#con-codex-cli) o [gentle-shell](#co
 
    **`--scope project` es obligatorio:** sin él, los hooks correrían en todos tus proyectos.
 
-2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Te muestra la propuesta completa y solo escribe después de tu sí. Al final corre el doctor, que te dice qué falta, y te da un paso por cada repo de código: instalar el plugin ahí con `--scope local`, para que los hooks también corran en una sesión abierta en el repo.
-3. **Crea tu primera regla.** Trabaja como siempre y, cuando le corrijas al agente algo que no quieres que repita, escribe `/odd-ws:graduar`: te muestra la regla y, con tu sí, la guarda.
+2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Te dice qué va a vigilar y en qué repos, y te hace una sola pregunta. Con tu sí, crea la instancia y enciende odd-ws en cada repo (instala ahí el plugin con `--scope local`), para que también corra en las sesiones que abres en tu código.
+3. **Crea tu primera regla.** Trabaja como siempre en tu repo y, cuando le corrijas al agente algo que no quieres que repita, escribe `/odd-ws:graduar`: te muestra la regla y, con tu sí, la guarda. Si el repo ya tiene reglas escritas, como un `CLAUDE.md`, al terminar el paso 2 te ofrece volver chequeos las que el código pueda comprobar.
 
-¿Solo lo estás probando? [Desinstalarlo](Doc/uso.md#desinstalar) son tres pasos, y tus reglas se quedan contigo.
+¿Solo lo estás probando? Pregúntale al agente cómo quitar odd-ws y te lleva paso a paso ([Desinstalar](Doc/uso.md#desinstalar)). Tus reglas se quedan contigo.
 
 ## Qué te da
 

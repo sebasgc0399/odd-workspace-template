@@ -380,8 +380,8 @@ def _salida(relativa, hallazgos, sin_la_linea_base=(), al_writer=False):
         encabezado = ("verificar-capa (aviso): %s tiene %d aviso(s); el cambio ya quedó escrito: "
                       "corregirlo si es propio (no hace falta reintentar)." % (relativa, len(hallazgos)))
     partes = [encabezado] + [_formatear(h) for h in bloqueos + avisos] + list(sin_la_linea_base)
-    if bloqueos and al_writer:
-        partes.append(RENOMBRE_DEL_WRITER)
+    if bloqueos:
+        partes += [calibracion.si_se_equivoca(bloqueos)] + ([RENOMBRE_DEL_WRITER] if al_writer else [])
     texto = "\n".join(partes)
     return Bloquear(texto) if bloqueos else Contexto(texto)
 

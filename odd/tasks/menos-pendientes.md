@@ -21,7 +21,7 @@ Para todas: lo que no piden no cambia.
 | T1 | S1 | las ideas cerradas y el filtro de entrada para todas | inline | hecha | 7be1c8a |
 | T2 | S2 a S5 | los estorbos y los mensajes. Riesgo: ítem 2 (S2 deja de frenar una edición), lo cubre el Auditor | inline | hecha | 98151f3 y f649c36 |
 | T3 | S6 | los docs: `uso.md`, `tickets.md` (nuevo), `hooks.md`, `capas-y-reglas.md` y el README. Riesgo: ninguno en el código | delegada: tres escritores en paralelo, un documento cada uno; un verificador y un lector nuevos | hecha | 94daccd |
-| T4 | todas | la versión `0.53.0`, el Auditor y la publicación | inline | pendiente | |
+| T4 | todas | la versión `0.53.0`, el Auditor y la publicación | inline | hecha | 5de32d9, ffc1eaa y 31f2b05 |
 
 ## Log
 
@@ -48,3 +48,4 @@ Para todas: lo que no piden no cambia.
 - **L7** (2026-12-22) Queda dicho como límite, sin idea nueva: en `controles`, una regla que revienta al editar calla y se ve solo al calibrar (`capas-y-reglas.md`), y con la config rota, una sesión abierta en un repo de código no tiene ningún hook (`hooks.md`). Nadie los vivió; la calibración corre la regla sobre todo el corpus antes de que pueda bloquear.
 - **L8** (2026-12-22) Dos arreglos más, de un estudio y de una prueba que corrieron a la vez que esta ronda, los dos con sesiones reales. En [una línea contra una regla](../estudios/linea-contra-regla.md), 2 de 11 sesiones que graduaban se quedaron esperando un permiso, porque escribían la regla con un heredoc; y en 14 de 24 el agente abrió la matriz, que el recordatorio nombraba. El resto de lo que encontró la [prueba del primer día](../estudios/primer-dia.md) va en la R58.
 - **L9** (2026-12-23) El Auditor encontró que el arreglo del heredoc de `ffc1eaa` no arreglaba nada, aunque su asunto lo promete: en 2 sesiones reales, la herramienta de archivos también pidió permiso para escribir el temporal, que está fuera de las carpetas de la sesión. En el estudio no se vio porque el arnés sumaba esa carpeta con `--add-dir`. La skill vuelve a como estaba, el CHANGELOG deja de prometerlo, y la solución va en la R58: que `graduar.py` lea la regla de su entrada. También corrigió por qué se cerró I132, y el plazo del hook del fin del turno en `hooks.md`.
+- **L10** (2026-12-23) Publicada la `0.53.0`: main `31f2b05`, etiqueta `odd-ws--v0.53.0`, página `e3693ba`. El ok final del Auditor cubre `62b4042..31f2b05`: 3.10 con 88 de 88, 3.12 con 87 de 88 y la que se cortó por la carga repetida sola, el CI en verde en los 4 jobs, un diferencial de 21 comandos y hooks contra la versión anterior sin cambios que nadie pidiera, y 11 de 12 mutantes muertos. El que vivió (la condición del perfil en `--destino criterios`) tiene su prueba en la R58.

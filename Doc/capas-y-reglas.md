@@ -63,7 +63,7 @@ El ejemplo agrega un chequeo y una regla pasiva a una capa `sql` que todavía no
    ```
 
    - `sembrado` es el error que la regla tiene que atrapar. Sin él, nunca bloquea.
-   - `ctx` trae `agregadas` (las líneas nuevas, con su número), `texto` (el archivo entero), `relativa` (su ruta en el repo) y `es_nuevo`.
+   - `ctx` trae `agregadas` (las líneas nuevas, con su número), `texto` (el archivo entero), `relativa` (su ruta en el repo), `ruta` (su ruta en el disco, para mirar otro archivo del repo, como la prueba de una función) y `es_nuevo`.
    - `modo` es `bloqueo` o `aviso`.
    - `fragmento` es el código que se cita, y `mensaje` le dice al agente cómo corregirlo.
 

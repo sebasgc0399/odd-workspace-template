@@ -39,14 +39,17 @@ El error, tal cual:
     SELECT * FROM pedidos
 
 La regla (CRITICAL): Las consultas nombran sus columnas
-Atrapa el error. Se probó en «api»: sin aciertos en 120 archivos.
-Con esto, bloquea ese error en lo que se escriba.
+Atrapa el error. Se probó en «api»: en 120 archivos salta 2 veces.
+Desde ahora bloquea lo nuevo; lo que ya estaba (2 lugares) no se frena:
+  db/clientes.sql:14: SELECT * FROM clientes
+  db/envios.sql:3: SELECT * FROM envios
+Si prefieres corregir lo que ya estaba, hazlo y repite el ensayo.
 ```
 
 Debajo salen los archivos del commit. Antes de decir que sí, mira que el error sea el que corregiste, porque la regla se prueba contra ese texto. Después mira qué va a hacer la regla:
 
-- **Bloquea** ese error en lo que se escriba desde ahora.
-- **Solo avisa, porque también salta en código que ya está.** El ensayo te lista esos casos por grupos. Corriges ese código, acotas la regla o lo aceptas como código viejo (el [legado](capas-y-reglas.md#la-línea-base)), y entonces bloquea solo lo nuevo.
+- **Bloquea lo nuevo.** El mismo error en código que ya estaba commiteado no se frena: tu sí lo acepta como viejo, y el ensayo te lo lista. Si son 10 lugares o más, te hace elegir: acotar la regla, si marca código que está bien, o aceptarlos ([La línea base](capas-y-reglas.md#la-línea-base)).
+- **Solo avisa,** si queda algo por corregir. El ensayo dice qué, y lo repites después.
 - **Se le recuerda al agente.** Es lo que queda cuando ningún código puede comprobar la regla: el agente la lee antes de escribir en la capa, y no frena nada.
 - **Pregunta antes de un `git add`.** Es para un archivo que no debía entrar a un repo, como un JSON de credenciales. Se llama [guard](hooks.md#tus-guards-de-lo-que-entra-a-un-repo).
 
@@ -123,13 +126,14 @@ Las cuatro últimas son del perfil `completo`. «Solo tú» quiere decir que el 
 
 ### `/odd-ws:bootstrap`
 
-Crea la instancia, o completa la que ya existe sin pisar ningún archivo. Te muestra lo que detectó, un ensayo y una sola pregunta. Tú decides:
+Crea la instancia, o completa la que ya existe sin pisar ningún archivo. Te dice qué va a vigilar, en qué repos y qué hace desde hoy, y te hace una sola pregunta. Puedes corregirlo con tus palabras («también el CSS», «ese repo no»):
 
+- **Los repos.** Propone los que están al lado de la carpeta y se llaman parecido, o los de tu `.code-workspace`. Pregunta solo si no encuentra ninguno o si hay más de cuatro.
 - **La carpeta.** Usa una aparte, al lado de tus repos. En la raíz de un repo de código te pregunta antes, porque la instancia quedaría en el git de ese repo. En una subcarpeta de un repo se queda sin su propio git, sin su pre-commit y sin el primer commit.
-- **Las capas,** una por tecnología. Revisa las extensiones.
-- **El perfil.** Puedes pasar de `controles` a `completo` después, pero no volver.
+- **Las capas,** una por cada lenguaje con al menos el 10 % del código de un repo. Te nombra lo que deja sin vigilar y lo anota en `sin_capa`.
+- **El perfil** es `controles`. Si quieres tickets, o agentes que escriban y revisen, pídelo: es `completo`. Se puede pasar después, pero no volver.
 
-Con tu sí, hace el primer commit de la instancia, sin push, y te ofrece instalar el plugin en cada repo. Vuelve a correrlo si sumas una capa a `workspace.config.json`: crea lo que falta.
+Tu sí cubre el primer commit de la instancia, sin push, y encender odd-ws en cada repo, con `claude plugin install … --scope local`, salvo en uno que lo tenga apagado en su configuración. Si se corta, el mismo comando termina lo que falta. Al final corre el doctor y te muestra solo lo que falta. Si un repo ya tiene reglas escritas (un `CLAUDE.md`, un `CONTRIBUTING`), te ofrece volver chequeos las que el código pueda comprobar: eliges, y con un solo sí quedan todas. Vuelve a correrlo si sumas una capa a `workspace.config.json`: crea lo que falta.
 
 Otras claves de ese archivo que puedes cambiar:
 
@@ -147,6 +151,7 @@ Te dice qué falta en tu máquina y en la instancia. Una FALTA hay que arreglarl
 
 Estos avisos piden una decisión:
 
+- **`linea-base`:** una regla que bloqueaba ahora solo avisa, porque cambió el módulo de su capa. Corre el comando del `cómo:` y vuelve a bloquear.
 - **`capas-cobertura`:** hay archivos versionados que ninguna regla mira. Suma su extensión a una capa si es código, o a `sin_capa` si no lo es. Las reglas de seguridad (`.rules`, `.rego`) nunca van en `sin_capa`: dales una capa propia.
 - **`hooks-fallas`:** un hook falló y dejó pasar lo que le tocaba revisar. Ve a [Si un hook falla](hooks.md#si-un-hook-falla).
 - **`hooks-de-repos`:** un repo tiene hooks propios, como un formateador. Corren solo si abres la sesión en ese repo, no en la instancia.
@@ -247,14 +252,14 @@ Lo demás es opcional:
 |---|---|
 | PowerShell | Las reglas que analizan T-SQL. Sin él no encuentran nada, y el doctor lo marca si una regla calibrada lo pide. |
 | Un `credential.helper` de git | Empujar a GitHub sin escribir la clave. |
-| gentle-ai 4.2.0, engram 3.5.0 y jq | Ningún hook los necesita. Si los usas, esas son las versiones mínimas. |
+| gentle-ai 4.2.0, engram 3.5.0 y jq | Ningún hook los necesita. Si los usas, esas son las versiones mínimas; si no, el doctor no avisa. |
 
 ## Reglas de la instalación
 
 En Claude Code, el plugin se instala por carpeta:
 
 - **En la instancia, con `--scope project`.** Sin esa opción queda para tu usuario, y los hooks corren en todos tus proyectos.
-- **En cada repo de código, con `--scope local`.** Así los hooks corren en una sesión abierta en el repo, y no se versiona nada en él. El bootstrap te lo ofrece. Para hacerlo después, corre esto en el repo, y en cada worktree donde abras una sesión:
+- **En cada repo de código, con `--scope local`.** Así los hooks corren en una sesión abierta en el repo, y no se versiona nada en él. El bootstrap lo hace con tu sí. Para hacerlo después, corre esto en el repo, y en cada worktree donde abras una sesión:
 
   ```text
   claude plugin install odd-ws@odd-workspace-template --scope local
@@ -268,7 +273,7 @@ También puedes trabajar desde la instancia: abre la sesión ahí con `claude --
 
 ## Desinstalar
 
-Tus reglas y tus tickets son archivos de tu instancia: se quedan.
+Tus reglas y tus tickets son archivos de tu instancia: se quedan. Si le preguntas al agente cómo quitar odd-ws, `/odd-ws:doctor` sabe estos pasos y te pide un sí por cada uno.
 
 **Si tienes otra instancia,** haz solo el paso 1 y el `uninstall` de Claude Code en esta y en sus repos, y borra del registro solo las entradas de esta. Lo demás lo comparten.
 

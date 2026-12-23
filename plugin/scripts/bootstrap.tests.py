@@ -50,9 +50,9 @@ class Escenario:
         os.environ["GIT_CONFIG_SYSTEM"] = str(self.git_sistema)
         os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
         self.gh_previo = (getattr(b(), "GH", None), getattr(b(), "PLAZO_DE_GH", None))
+        self.claude_previo = (b().CLAUDE, b().PLAZO_DE_CLAUDE)
+        b().CLAUDE = str(self.base / "sin-claude")
         b().GH = (str(self.base / "sin-gh"),)
-        self.gentle_previo = getattr(doctor(), "VERSION_DE_GENTLE", None)
-        doctor().VERSION_DE_GENTLE = (str(self.base / "sin-gentle-ai"), "version")
         return self
 
     def crear_raiz(self):
@@ -83,7 +83,7 @@ class Escenario:
             else:
                 os.environ[clave] = valor
         b().GH, b().PLAZO_DE_GH = self.gh_previo
-        doctor().VERSION_DE_GENTLE = self.gentle_previo
+        b().CLAUDE, b().PLAZO_DE_CLAUDE = self.claude_previo
         if sys.version_info >= (3, 12):
             shutil.rmtree(self.base, onexc=_forzar_borrado)
         else:
@@ -308,10 +308,10 @@ def test_proponer_en_una_instancia_que_ya_existe_lo_dice():
         assert codigo == 0 and datos["instancia_existente"] is True, datos
 
 
-def test_proponer_no_se_combina_con_spec_ensayo_ni_commitear():
+def test_proponer_no_se_combina_con_ensayo_ni_commitear():
     with Escenario() as e:
         spec = str(e.archivo_spec())
-        for argv in (["--proponer", "--spec", spec], ["--proponer", "--ensayo"], ["--proponer", "--commitear"], ["--proponer", "--proponer"]):
+        for argv in (["--proponer", "--spec", spec, "--ensayo"], ["--proponer", "--ensayo"], ["--proponer", "--commitear"], ["--proponer", "--proponer"]):
             codigo, salida, errores = correr(argv)
             assert codigo == 2 and "--proponer" in errores and salida == "", (argv, errores)
         assert not e.raiz.exists()
@@ -378,41 +378,10 @@ def test_proponer_fuera_de_un_repo_de_codigo_da_lo_de_antes_y_repo_de_codigo_fal
         raiz = e.crear_raiz()
         codigo, datos, errores = proponer(raiz)
         assert codigo == 0 and errores == "", (codigo, errores)
-        assert set(datos) == CLAVES_DE_LA_PROPUESTA | {"repo_de_codigo", "mismo_lenguaje", "gentle_ai"}, sorted(datos)
+        assert set(datos) == CLAVES_DE_LA_PROPUESTA | {"repo_de_codigo", "mismo_lenguaje"}, sorted(datos)
         assert datos["repo_de_codigo"] is False and datos["repos"] == [] and datos["avisos"] == [] and datos["workspaces"] == [], datos
-        assert datos["mismo_lenguaje"] == [] and datos["gentle_ai"] is False, datos
+        assert datos["mismo_lenguaje"] == [], datos
         assert datos["proyecto"] == "instancia" and datos["instancia_existente"] is False, datos
-
-
-GENTLE_FALSO = (
-    "import os, sys\n"
-    "aqui = os.path.dirname(os.path.abspath(__file__))\n"
-    "sys.stdout.write(open(os.path.join(aqui, 'salida.txt'), encoding='utf-8').read())\n"
-)
-
-
-def gentle_falso(e, salida):
-    carpeta = e.base / "gentle-falso"
-    carpeta.mkdir(exist_ok=True)
-    (carpeta / "gentle_falso.py").write_text(GENTLE_FALSO, encoding="utf-8")
-    (carpeta / "salida.txt").write_text(salida, encoding="utf-8")
-    doctor().VERSION_DE_GENTLE = (sys.executable, str(carpeta / "gentle_falso.py"), "version")
-
-
-def test_proponer_dice_si_hay_gentle_ai_con_la_deteccion_del_doctor_sin_escribir_nada():
-    with Escenario() as e:
-        raiz = e.crear_raiz()
-        codigo, datos, errores = proponer(raiz)
-        assert codigo == 0 and errores == "" and datos["gentle_ai"] is False, (codigo, datos, errores)
-        for salida in ("gentle-ai 4.2.0\n", "gentle-ai 4.1.0\n", "sin numeros\n"):
-            gentle_falso(e, salida)
-            antes = arbol(e.base)
-            codigo, datos, errores = proponer(raiz)
-            assert codigo == 0 and errores == "" and datos["gentle_ai"] is True, (salida, codigo, datos, errores)
-            assert arbol(e.base) == antes, salida
-            ctx = doctor().Contexto()
-            assert doctor().chequear_gentle(ctx)[1] is True, salida
-        assert list(datos)[-2:] == ["gentle_ai", "avisos"], list(datos)
 
 
 def test_proponer_agrupa_kotlin_con_sus_scripts_y_los_otros_pares_del_mismo_lenguaje():
@@ -2689,6 +2658,7 @@ def test_porque_al_editar_invalido_rechaza_la_spec_sin_escribir_nada_y_el_valido
 
 SKILL_BOOTSTRAP = AQUI.parent / "skills" / "bootstrap" / "SKILL.md"
 REFERENCIAS_DEL_BOOTSTRAP = SKILL_BOOTSTRAP.parent / "references"
+COMPLETO_DEL_BOOTSTRAP = REFERENCIAS_DEL_BOOTSTRAP / "completo.md"
 REFERENCIA_RE = re.compile(r"references/([\w.-]+\.md)")
 
 
@@ -2699,12 +2669,12 @@ def con_sus_references(parte):
 
 
 def bootstrap_entero():
-    return con_sus_references(SKILL_BOOTSTRAP.read_text(encoding="utf-8"))
+    return con_sus_references(con_sus_references(SKILL_BOOTSTRAP.read_text(encoding="utf-8")))
 
 
 def test_cada_reference_del_bootstrap_existe_la_nombra_la_skill_y_usa_el_marcador_de_los_scripts():
     assert REFERENCIA_RE.findall("lee `references/a-b.md` y references/c.md") == ["a-b.md", "c.md"], "control positivo"
-    nombradas = set(REFERENCIA_RE.findall(SKILL_BOOTSTRAP.read_text(encoding="utf-8")))
+    nombradas = set(REFERENCIA_RE.findall(bootstrap_entero()))
     archivos = {r.name for r in REFERENCIAS_DEL_BOOTSTRAP.glob("*.md")}
     assert nombradas and nombradas == archivos, "nombradas sin archivo: %s; archivos que la skill no nombra: %s" % (
         sorted(nombradas - archivos), sorted(archivos - nombradas))
@@ -2718,30 +2688,15 @@ def test_cada_reference_del_bootstrap_existe_la_nombra_la_skill_y_usa_el_marcado
 
 
 def paso_3_del_bootstrap():
-    texto = SKILL_BOOTSTRAP.read_text(encoding="utf-8")
-    return texto[texto.index("## 3. La propuesta y el ensayo"):texto.index("## 4. La aplicación")]
+    return seccion(COMPLETO_DEL_BOOTSTRAP, "## 2. La propuesta y el ensayo", "## 3. La aplicación")
 
 
-def parte_del_paso_3(desde, hasta=None):
-    paso = paso_3_del_bootstrap()
-    return con_sus_references(paso[paso.index(desde) if desde else 0:paso.index(hasta) if hasta else None])
-
-
-def lo_que_decides(paso):
-    return paso[paso.index("### Lo que decides"):]
-
-
-REFERENCIA_DE_COMPLETO = REFERENCIAS_DEL_BOOTSTRAP / "decides.md"
-
-
-def lo_que_suma_completo():
-    texto = REFERENCIA_DE_COMPLETO.read_text(encoding="utf-8")
-    corte = texto.index("## Lo que decides")
-    return texto[:corte], texto[corte:]
+def lo_que_decides():
+    return (REFERENCIAS_DEL_BOOTSTRAP / "decides.md").read_text(encoding="utf-8")
 
 
 def vinetas_de_lo_que_decides():
-    _, decide = lo_que_suma_completo()
+    decide = lo_que_decides()
     return [l for l in decide[decide.index("Cómo se llena cada una:"):].split("\n") if l.startswith("- **")]
 
 
@@ -2750,113 +2705,95 @@ def esqueleto_de_lo_que_decides(bloque):
     return [linea for linea in bloque[inicio:bloque.index("```", inicio)].split("\n") if linea.strip()]
 
 
-def esqueletos_de_lo_que_decides():
-    return {"controles": esqueleto_de_lo_que_decides(lo_que_decides(paso_3_del_bootstrap())),
-            "completo": esqueleto_de_lo_que_decides(lo_que_suma_completo()[1])}
-
-
-def test_la_skill_del_bootstrap_propone_controles_en_una_instancia_nueva_con_o_sin_gentle_ai_y_completo_solo_si_se_pide():
-    perfil = paso_3_del_bootstrap().split("\n")[2]
-    for pedazo in ("**Una instancia nueva se propone con el perfil `controles`:**", '"profile": "controles"` escrito en la spec',
-                   "Da igual si hay gentle-ai", "Propón `completo` solo si el usuario pide tickets, writers, revisores o recibos",
-                   "rehace una instancia que ya los tiene", "`references/decides.md`"):
-        assert pedazo in perfil, (pedazo, perfil)
+def test_la_skill_propone_controles_y_deja_completo_para_quien_pide_tickets_o_agentes():
+    skill = SKILL_BOOTSTRAP.read_text(encoding="utf-8")
+    completo = next(l for l in skill.split("\n") if "`references/completo.md`" in l)
+    for pedazo in ("pide tickets", "que escriban o revisen", "rehace una instancia que ya los tiene"):
+        assert pedazo in completo, (pedazo, completo)
     vineta = vinetas_de_lo_que_decides()[0]
     for pedazo in ("- **El perfil** (`profile`)", "la spec no lleva la clave, porque sin ella el perfil es `completo`", '"profile": "controles"'):
         assert pedazo in vineta, (pedazo, vineta)
+    assert "gentle-ai" not in skill, "gentle-ai no decide el perfil"
+
+
+def test_el_camino_por_defecto_cabe_en_mil_palabras_y_no_manda_a_leer_ninguna_reference():
+    skill = SKILL_BOOTSTRAP.read_text(encoding="utf-8")
+    assert len(skill.split()) <= 1000, len(skill.split())
+    camino = skill[skill.index("## 1. La propuesta"):]
+    assert "references/" not in camino, REFERENCIA_RE.findall(camino)
+    for pedazo in ('--proponer --spec "<spec>" --raiz "<raíz>"', "tal cual", "«¿Lo hago, o cambio algo?»", "«¿Dónde la creo?»", "herramienta de preguntas",
+                   "sin agregar «(Recommended)»", '--raiz "<raíz>-ws" --repo "<raíz>"', "`--confirmar-repo`", "Nunca lo pases sin ese sí", '--raiz "<raíz>" --aplicar',
+                   "enciende odd-ws en cada repo", "--ensayo --commitear", "`config.hosts`"):
+        assert pedazo in camino, (pedazo, camino)
     texto = bootstrap_entero()
-    for viejo in ("y `completo` si no", "si no, `completo`", "Decide el perfil"):
-        assert viejo not in texto, viejo
+    for contradiccion in ("se trabaja desde ahí", "trabaja desde la instancia"):
+        assert contradiccion not in texto, contradiccion
+
+
+def test_quien_acepta_volver_chequeos_sus_reglas_escritas_llega_al_caso_de_graduar_con_un_solo_si():
+    camino = seccion(SKILL_BOOTSTRAP, "## 3. Las reglas que ya tiene escritas", "## Reglas")
+    assert "skills/graduar/SKILL.md" in camino and "«Viene de una regla ya escrita»" in camino, camino
+    graduar = (AQUI.parent / "skills" / "graduar" / "SKILL.md").read_text(encoding="utf-8")
+    caso = next(l for l in graduar.split("\n") if l.startswith("- **Viene de una regla ya escrita**"))
+    for pedazo in ("`CLAUDE.md`", "las pocas que un código puede comprobar", "`sembrado`", "muéstralas juntas", "**un solo sí**", "sin copiarlas"):
+        assert pedazo in caso, (pedazo, caso)
 
 
 def test_completar_una_instancia_no_le_cambia_el_perfil_y_dice_como_pasar_a_completo():
-    texto = SKILL_BOOTSTRAP.read_text(encoding="utf-8")
-    raiz = con_sus_references(texto[texto.index("## 1. La raíz"):texto.index("## 2. Detectar")])
+    assert "ya es una instancia, o que está dentro de una:** es completarla. Lee `references/completar.md`" in SKILL_BOOTSTRAP.read_text(encoding="utf-8")
+    completar = (REFERENCIAS_DEL_BOOTSTRAP / "completar.md").read_text(encoding="utf-8")
     for pedazo in ("Sin la clave `profile` es `completo`", 'no le agregues `"profile": "controles"` ni se lo propongas', "**tal cual**",
-                   importlib.import_module("doctor").MARCA_CONTROLES, "borr", "`tickets` ni `own`", "no se soporta"):
-        assert pedazo in raiz, (pedazo, raiz)
+                   importlib.import_module("doctor").MARCA_CONTROLES, "borr", "`tickets` ni `own`", "no se soporta", '"spec_version": 1', "sin plugin_root"):
+        assert pedazo in completar, (pedazo, completar)
 
 
-def test_la_propuesta_del_bootstrap_muestra_lo_detectado_y_el_ensayo_y_cierra_con_lo_que_decides_y_la_pregunta():
-    paso = paso_3_del_bootstrap()
-    subsecciones = [l for l in paso.split("\n") if l.startswith("### ")]
-    assert subsecciones == ["### La spec", "### El ensayo", "### Lo que decides"], subsecciones
-    detectado = paso[paso.index("La respuesta va en este orden"):paso.index("### La spec")]
+def test_la_propuesta_de_completo_muestra_lo_detectado_y_el_ensayo_y_cierra_con_lo_que_decides_y_la_pregunta():
+    detectado = paso_3_del_bootstrap()
     orden = [l for l in detectado.split("\n") if re.match(r"\d\. ", l)]
     assert len(orden) == 4, orden
     for linea, pedazo in zip(orden, ("detectado", "ensayo", "«Lo que decides»", "pregunta")):
         assert pedazo in linea, (pedazo, linea)
-    assert "24 filas" in detectado and "Cada término que aparezca lleva su explicación en una línea" in detectado, detectado
-    vinetas = [l for l in con_sus_references(detectado).split("\n") if l.startswith("- **")]
-    for vineta in ("- **El nombre del proyecto**", "- **Los repos:**", "- **Las capas.**", "- **Los commits.**"):
+    completo = con_sus_references(detectado)
+    assert "24 filas" in detectado and "Cada término que aparezca lleva su explicación en una línea" in completo, detectado
+    terminos = completo[completo.index("## Los términos de lo detectado"):completo.index("## Cómo se llena el esqueleto")]
+    vinetas = [l for l in terminos.split("\n") if l.startswith("- **")]
+    for vineta in ("- **El nombre del proyecto**", "- **Los repos:**", "- **Las capas.**", "- **Los commits.**", "- **El molde**"):
         assert any(l.startswith(vineta) for l in vinetas), (vineta, vinetas)
     for vineta in vinetas:
         assert not vineta.startswith(("- **El perfil**", "- **Los tickets")) and "`own`" not in vineta, vineta
-    ensayo = parte_del_paso_3("### El ensayo", "### Lo que decides")
-    assert "las líneas que piden atención" in ensayo and "pregunta" not in ensayo, ensayo
-    esqueletos = esqueletos_de_lo_que_decides()
-    for esqueleto in esqueletos.values():
-        assert esqueleto[0] == "**Lo que decides**", esqueleto
-        assert all(l.startswith("- **") for l in esqueleto[1:-1]), esqueleto
-        assert esqueleto[-1].startswith("¿Lo aplico así, o quieres cambiar algo?") and "primer commit" in esqueleto[-1], esqueleto
-        assert [l for l in esqueleto if "?" in l or "¿" in l] == [esqueleto[-1]], esqueleto
-    assert esqueletos["controles"][-1] == esqueletos["completo"][-1], esqueletos
+    esqueleto = esqueleto_de_lo_que_decides(lo_que_decides())
+    assert esqueleto[0] == "**Lo que decides**" and all(l.startswith("- **") for l in esqueleto[1:-1]), esqueleto
+    assert esqueleto[-1].startswith("¿Lo aplico así, o quieres cambiar algo?") and "primer commit" in esqueleto[-1], esqueleto
+    assert [l for l in esqueleto if "?" in l or "¿" in l] == [esqueleto[-1]], esqueleto
 
 
-def test_en_controles_se_decide_solo_el_perfil_y_en_completo_tambien_los_tickets_y_own_en_filas_cortas():
+def test_en_completo_se_deciden_el_perfil_los_tickets_y_own_en_filas_cortas():
     vinetas = vinetas_de_lo_que_decides()
     assert len(vinetas) == 3 and vinetas[0].startswith("- **El perfil**") and vinetas[1].startswith("- **Los tickets"), vinetas
     assert "`own`" in vinetas[2] and '"own": true' in vinetas[2] and "agent_readonly" in vinetas[2], vinetas[2]
-    assert "las filas y las claves de los tickets y de `own` no van" in vinetas[0], vinetas[0]
-    esqueletos = esqueletos_de_lo_que_decides()
-    assert len(esqueletos["controles"][1:-1]) == 1, esqueletos["controles"]
-    filas = esqueletos["completo"][1:-1]
+    assert "sin las claves de los tickets ni de `own`" in vinetas[0], vinetas[0]
+    filas = esqueleto_de_lo_que_decides(lo_que_decides())[1:-1]
     assert len(filas) == 3, filas
     perfil, tickets, propio = filas
-    assert perfil.startswith("- **Perfil:** `completo`"), perfil
+    assert perfil.startswith("- **Perfil:** `completo`") and "no se puede bajar a `controles`" in perfil, perfil
     assert tickets.startswith("- **Tickets"), tickets
     for pedazo in ("prefijo", "tracker", "(Jira, Azure Boards, GitHub Issues, Linear)"):
         assert pedazo in tickets, (pedazo, tickets)
     assert "tuyo" in propio and "`own`" in propio, propio
     assert all(len(fila) <= 150 for fila in filas), [len(fila) for fila in filas]
-    assert "Si pide `completo`, lee `references/decides.md` y muestra también sus filas." in lo_que_decides(paso_3_del_bootstrap())
 
 
-def test_la_fila_del_perfil_dice_la_diferencia_y_que_despues_se_puede_subir_pero_no_bajar():
-    esqueletos = esqueletos_de_lo_que_decides()
-    perfil = esqueletos["controles"][1]
-    assert perfil.startswith("- **Perfil:** `controles`:") and len(perfil) <= 210, (len(perfil), perfil)
-    for pedazo in ("`completo` suma tickets, y agentes que escriben y revisan.", "Puedes pasar a `completo` después, pero no volver."):
-        assert pedazo in perfil, (pedazo, perfil)
-    assert "gentle-ai" not in perfil and "writer" not in perfil, perfil
-    assert "no se puede bajar a `controles`" in esqueletos["completo"][1], esqueletos["completo"][1]
-
-
-def test_en_completo_la_tabla_y_el_ensayo_suman_el_molde_los_writers_y_los_revisores():
-    detectado, _ = lo_que_suma_completo()
-    for pedazo in ("| Molde | `repo` | Los revisores comparan cada cambio con el código que ya está en el repo. |", "antes de «Commits»",
-                   "«Una por tecnología. Cuesta mantener su writer, su revisor, su skill y su regla, y una corrida de revisor más solo si un cambio la toca.»",
-                   "«Ninguna capa las cubre: un cambio en ellas pasa por la revisión más completa de `/odd-ws:revisar`, con más revisores.»",
-                   "«su writer, su revisor, su skill, su regla y la prueba de la regla.»", "la plantilla del ticket, el revisor de diseño, los criterios"):
+def test_en_completo_la_tabla_y_el_ensayo_llevan_el_molde_los_writers_y_los_revisores():
+    detectado = paso_3_del_bootstrap()
+    for pedazo in ("| Molde | `repo` | Los revisores comparan cada cambio con el código que ya está en el repo. |\n| Commits |",
+                   "| Una por tecnología. Cuesta mantener su writer, su revisor, su skill y su regla, y una corrida de revisor más solo si un cambio la toca. |",
+                   "| Ninguna capa las cubre: un cambio en ellas pasa por la revisión más completa de `/odd-ws:revisar`, con más revisores. <por qué> |",
+                   ":** su writer, su revisor, su skill, su regla y la prueba de la regla.", "la plantilla del ticket, el revisor de diseño, los criterios"):
         assert pedazo in detectado, (pedazo, detectado)
-    ensayo = parte_del_paso_3("### El ensayo", "### Lo que decides")
-    assert "En `completo` salen también los writers, los revisores" in ensayo, ensayo
-
-
-def test_gentle_ai_no_decide_el_perfil_y_solo_suma_una_linea_al_cierre_de_controles():
-    gentle = next(l for l in paso_2_del_bootstrap().split("\n") if l.startswith("- **`gentle_ai`:**"))
-    for pedazo in ("`true`", "el ítem `gentle-ai` del doctor", "no decide el perfil", "«Lo que sigue», en `controles` (paso 6)"):
-        assert pedazo in gentle, (pedazo, gentle)
-    _, perfiles = cierres_del_bootstrap()
-    controles = perfiles["### Con `controles`"]
-    antes = controles[:controles.index("```text")]
-    for pedazo in ("si `--proponer` dio `gentle_ai` en `true`", "«gentle-ai sigue siendo tu revisión: el doctor avisa si su RDD está apagado.»"):
-        assert pedazo in antes, (pedazo, antes)
-    assert "gentle" not in controles[controles.index("```text"):], controles
 
 
 def test_la_fila_de_own_propone_lo_que_leyo_proponer_y_nombra_los_repos_sin_saber_antes_del_si():
-    propio = esqueletos_de_lo_que_decides()["completo"][3]
+    propio = esqueleto_de_lo_que_decides(lo_que_decides())[3]
     assert propio.startswith("- **Repos tuyos** (`own`): <tuyos>. <duda>") and "/odd-ws:abrir" in propio, propio
     vineta = vinetas_de_lo_que_decides()[2]
     for pedazo in ("`--proponer` da con `own` en `true`", "en los que el usuario diga que son suyos", "`null`", "«ninguno»",
@@ -2878,53 +2815,20 @@ def test_en_un_repo_propio_un_cambio_fuera_de_un_ticket_se_commitea_en_su_rama_c
         assert pedazo in raiz, (pedazo, raiz)
 
 
-def test_el_paso_2_dice_de_donde_salen_own_y_las_reglas_escritas_de_cada_repo():
-    repos = next(l for l in paso_2_del_bootstrap().split("\n- **") if l.startswith("`repos`:**"))
+def test_la_reference_de_proponer_dice_de_donde_salen_own_y_las_reglas_escritas_de_cada_repo():
+    proponer = (REFERENCIAS_DEL_BOOTSTRAP / "proponer.md").read_text(encoding="utf-8")
+    repos = next(l for l in proponer.split("\n- **") if l.startswith("`repos`:**"))
     for pedazo in ("`dueno_del_remoto`, `own` y `own_por`", "tu usuario de `gh`", "todos los commits recientes", "`null`",
-                   "o `gh` dice otro usuario y los commits son del dueño", "`reglas_escritas`", "«Lo que decides», en `completo` (paso 3)",
-                   "«Lo que sigue», en `completo` (paso 6)"):
+                   "o `gh` dice otro usuario y los commits son del dueño", "`reglas_escritas`", "«Lo que decides»", "«Lo que sigue»", "al lado"):
         assert pedazo in repos, (pedazo, repos)
+    assert "gentle" not in proponer, proponer
 
 
-def paso_2_del_bootstrap():
-    return con_sus_references(seccion(SKILL_BOOTSTRAP, "## 2. Detectar", "## 3. La propuesta y el ensayo"))
-
-
-def pregunta_de_la_raiz():
-    paso = paso_2_del_bootstrap()
-    vineta = paso[paso.index("- **`repo_de_codigo`:**"):paso.index("- **`proyecto`:**")]
-    bloques = [lineas for lenguaje, lineas in bloques_de_codigo(vineta) if lenguaje == "text"]
-    assert len(bloques) == 1, bloques
-    return vineta, bloques[0]
-
-
-def test_la_pregunta_de_la_raiz_de_un_repo_de_codigo_es_literal_con_su_encabezado_y_sus_dos_opciones_en_orden():
-    vineta, pregunta = pregunta_de_la_raiz()
-    assert len(pregunta) == 6, pregunta
-    encabezado, texto, primera, aparte, segunda, dentro = pregunta
-    assert encabezado == "Ubicación", encabezado
-    assert texto.startswith("La carpeta de la sesión (<raíz>) es la raíz de un repo de código (<lenguaje>, con commits).") and \
-        "queda en el git de ese repo" in texto and texto.endswith("¿Dónde la creo?"), texto
-    assert (primera, segunda) == ("1. Carpeta aparte (recomendado)", "2. Dentro del repo"), (primera, segunda)
-    assert "<carpeta aparte>" in aparte and "<repo>" in aparte and "git de ese repo" in dentro, (aparte, dentro)
-    assert not re.match(r"\d\. ", aparte) and not re.match(r"\d\. ", dentro), (aparte, dentro)
-    for pedazo in ("herramienta de preguntas del CLI", "tal cual y en español", "`--proponer`", "`<raíz>-ws`", "`--raiz`",
-                   "`--confirmar-repo`", "nunca la pases sin ese sí"):
-        assert pedazo in vineta, (pedazo, vineta)
-
-
-def test_la_pregunta_de_la_raiz_no_lleva_recommended_ni_nada_en_ingles():
-    vineta, pregunta = pregunta_de_la_raiz()
-    assert not any("Recommended" in linea for linea in pregunta), pregunta
-    assert "No le agregues «(Recommended)» ni nada en inglés" in vineta, vineta
-
-
-FILAS_DE_LO_DETECTADO = ["Proyecto", "Repo", "Capa", "Extensiones sin capa", "Commits"]
+FILAS_DE_LO_DETECTADO = ["Proyecto", "Repo", "Capa", "Extensiones sin capa", "Molde", "Commits"]
 
 
 def parte_de_arriba():
-    paso = paso_3_del_bootstrap()
-    detectado = paso[:paso.index("### La spec")]
+    detectado = paso_3_del_bootstrap()
     esqueletos = [lineas for lenguaje, lineas in bloques_de_codigo(detectado) if lenguaje == "text"]
     assert len(esqueletos) == 1, esqueletos
     return con_sus_references(detectado), esqueletos[0]
@@ -2955,12 +2859,10 @@ def test_lo_detectado_es_una_tabla_con_encabezados_fijos_y_sus_filas_en_un_orden
     significa = {fila[0]: fila[2] for fila in filas[2:]}
     assert all(len(texto) <= 150 for texto in significa.values()), {k: len(v) for k, v in significa.items()}
     for fila, pedazos in (("Proyecto", ("`proyecto.nombre`", "carpeta raíz")), ("Repo", ("`config.repos`", "`local.repos.<repo>.path`")),
-                          ("Capa", ("tecnología", "skill", "regla")),
-                          ("Extensiones sin capa", ("Ninguna capa las cubre", "ninguna regla de capa las chequea")),
+                          ("Capa", ("tecnología", "skill", "regla")), ("Extensiones sin capa", ("Ninguna capa las cubre", "revisión más completa")),
                           ("Commits", ("sin pedirte el sí", "script", "skills", "`true`"))):
         for pedazo in pedazos:
             assert pedazo in significa[fila], (fila, pedazo, significa[fila])
-    assert not any(ajeno in texto for texto in significa.values() for ajeno in ("writer", "revisor", "ticket")), significa
     capa = next(fila for fila in filas[2:] if fila[0] == "Capa")
     assert "`<PREFIJO>-01`" in capa[1], capa
     for pedazo in ("una fila «Repo» por repo y una «Capa» por capa", "Son datos o configuración: es lo esperado.", "«ninguna»"):
@@ -2980,7 +2882,8 @@ def test_la_propuesta_dice_que_cada_capa_arranca_sin_reglas_y_como_se_van_a_llam
 
 
 def test_el_molde_no_ofrece_propio_mientras_no_cambie_la_revision_y_se_sigue_proponiendo_repo():
-    vineta = next(l for l in lo_que_suma_completo()[0].split("\n") if l.startswith("- **El molde**"))
+    propuesta = (REFERENCIAS_DEL_BOOTSTRAP / "propuesta.md").read_text(encoding="utf-8")
+    vineta = next(l for l in propuesta.split("\n") if l.startswith("- **El molde**"))
     for pedazo in ("`defaults.mold_source`", "`repo`", "`propio`", "intención", "todavía no cambia", "Propón `repo`",
                    "no ofrezcas `propio` en la propuesta"):
         assert pedazo in vineta, (pedazo, vineta)
@@ -2994,8 +2897,8 @@ def test_la_propuesta_habla_sin_jerga_de_modos_ni_de_la_matriz_suelta():
     comun = next(l for l in esqueleto if l.startswith("- **Lo común:**"))
     assert "la tabla de reglas (la matriz) y la evidencia de cada regla" in comun, comun
     texto = bootstrap_entero()
-    assert "la matriz, la evidencia" not in texto and texto.count("la tabla de reglas (la matriz) y la evidencia de cada regla") == 3
-    aplicacion = con_sus_references(seccion(SKILL_BOOTSTRAP, "## 4. La aplicación", "## 5. El doctor"))
+    assert "la matriz, la evidencia" not in texto, texto
+    aplicacion = con_sus_references(seccion(COMPLETO_DEL_BOOTSTRAP, "## 3. La aplicación", "## 4. El doctor"))
     assert "(el hook, ejecutable)" not in texto and "`commit: <hash> con N archivos" + b().CON_EL_HOOK + "`" in aplicacion, aplicacion
 
 
@@ -3007,8 +2910,7 @@ def test_el_ensayo_lleva_su_titulo_fijo_y_sus_grupos_fijos():
     assert [g.split(":**")[0] for g in grupos] == ["- **Capa `<capa>`", "- **Lo común", "- **Git"], grupos
     for pedazo in ("su skill, su regla y la prueba de la regla", "el `CLAUDE.md`", "el primer commit"):
         assert any(pedazo in g for g in grupos), (pedazo, grupos)
-    assert not any(ajeno in g for g in grupos for ajeno in ("writer", "revisor", "ticket")), grupos
-    for pedazo in ("van tal cual aunque algo ya exista", "En `completo`", "`references/decides.md`"):
+    for pedazo in ("van tal cual aunque algo ya exista", "`references/decides.md`"):
         assert pedazo in detectado, (pedazo, detectado)
 
 
@@ -3017,15 +2919,14 @@ def test_las_lineas_que_piden_atencion_van_bajo_su_titulo_fijo_justo_antes_de_lo
     assert esqueleto[-4:] == ["**Lo que pide atención**", "```text", "<las líneas que piden atención, tal cual y en su orden>", "```"], esqueleto
     for pedazo in ("justo antes de «Lo que decides»", "Si no hay ninguna, el título y su bloque no van", "sin comentarios"):
         assert pedazo in detectado, (pedazo, detectado)
-    ensayo = parte_del_paso_3("### El ensayo", "### Lo que decides")
     for pedazo in ("«Lo que pide atención»", "`ya existe …`", "`git init: no se hizo; …`", "`commit: no se hizo; …`",
                    "`…; entrarían también los que ya existían: …`"):
-        assert pedazo in ensayo, (pedazo, ensayo)
+        assert pedazo in detectado, (pedazo, detectado)
 
 
 def test_lo_que_pide_atencion_deja_afuera_el_settings_que_dejo_la_instalacion_del_plugin():
-    ensayo = " ".join(parte_del_paso_3("### El ensayo", "### Lo que decides").split())
-    aparte = ensayo[ensayo.index("**aparte y tal cual**"):]
+    ensayo = " ".join((REFERENCIAS_DEL_BOOTSTRAP / "propuesta.md").read_text(encoding="utf-8").split())
+    aparte = ensayo[ensayo.index("Aparte y tal cual"):]
     for pedazo in ("No piden atención", "`ya existe .claude/settings.json" + b().SETTINGS_IGUAL + "`", "la instalación del plugin",
                    "la de `commit:` cuando lo que suma es solo ese `.claude/settings.json`, el `.code-workspace` de la raíz o los dos"):
         assert pedazo in aparte, (pedazo, aparte)
@@ -3103,53 +3004,44 @@ def test_las_reglas_del_doctor_dicen_el_rdd_de_un_repo_en_controles_y_las_reglas
         assert pedazo in cobertura, (pedazo, cobertura)
 
 
-def test_el_paso_5_del_bootstrap_muestra_del_doctor_solo_lo_que_pide_atencion():
-    paso = con_sus_references(seccion(SKILL_BOOTSTRAP, "## 5. El doctor", "## 6. El siguiente paso"))
+def test_en_completo_el_doctor_se_muestra_solo_con_lo_que_pide_atencion():
+    paso = seccion(COMPLETO_DEL_BOOTSTRAP, "## 4. El doctor", "## 5. El siguiente paso")
     for pedazo in ("`**El doctor**`", "solo con lo que pide atención", "bloque de código `text`", "las filas en FALTA y en AVISO, tal cual",
                    "sus líneas `arreglo:` y `cómo:`", "la línea de resumen", "sin los encabezados de grupo ni las filas `OK` y `NO APLICA`",
                    "un comentario de una línea por cada una", "/odd-ws:doctor", "«Cómo presentarlo»", "el bloque no va", "de a uno"):
         assert pedazo in paso, (pedazo, paso)
     assert "entera y tal cual" not in paso and "su salida entera" not in paso, paso
     assert f"`{linea_fija_sin_problemas()}`" in paso, paso
-    cobertura = next(l for l in paso.split("\n") if l.startswith("En la línea de `capas-cobertura`"))
-    assert "reglas de seguridad" in cobertura and "`sin_capa`" in cobertura and "`controles`" in cobertura, cobertura
+    cobertura = next(l for l in paso.split("\n") if l.startswith("Si `capas-cobertura` sale en AVISO"))
+    assert "reglas de seguridad" in cobertura and "`sin_capa`" in cobertura and "`mismo_lenguaje`" in cobertura, cobertura
 
 
 def test_la_aplicacion_muestra_tal_cual_sus_lineas_menos_las_de_cada_archivo_sin_parafrasearlas():
-    paso = seccion(SKILL_BOOTSTRAP, "## 4. La aplicación", "## 5. El doctor")
+    paso = seccion(COMPLETO_DEL_BOOTSTRAP, "## 3. La aplicación", "## 4. El doctor")
     for pedazo in ("`**La aplicación**`", "bloque de código `text`", "tal cual", "menos las de cada archivo", f"`{b().CREADO} …`",
                    "`ya existía …`", "`commit:`", "`no entró al commit …`", "`falta en .gitignore: …`", "`no se pudo borrar …`",
                    "`resumen:`", "sin parafrasearla", "solo para las que lo piden"):
         assert pedazo in paso, (pedazo, paso)
 
 
-def cierres_del_bootstrap():
-    paso = seccion(SKILL_BOOTSTRAP, "## 6. El siguiente paso", "## Reglas")
-    partes = re.split(r"\n(?=### )", paso)
-    return partes[0], {parte.split("\n", 1)[0]: parte for parte in partes[1:]}
+def cierre_de_completo():
+    texto = COMPLETO_DEL_BOOTSTRAP.read_text(encoding="utf-8")
+    paso = texto[texto.index("## 5. El siguiente paso"):]
+    bloques = [lineas for lenguaje, lineas in bloques_de_codigo(paso) if lenguaje == "text"]
+    assert len(bloques) == 1, bloques
+    return paso, bloques[0]
 
 
-def test_el_cierre_del_bootstrap_es_un_texto_fijo_por_perfil_y_lo_variable_va_antes_en_una_linea_aparte():
-    antes, perfiles = cierres_del_bootstrap()
-    assert list(perfiles) == ["### Con `controles`", "### Con `completo`"], list(perfiles)
-    fijos = {}
-    for titulo, parte in perfiles.items():
-        bloques = [lineas for lenguaje, lineas in bloques_de_codigo(parte) if lenguaje == "text"]
-        assert len(bloques) == 1, (titulo, bloques)
-        fijo = bloques[0]
-        assert fijo[0] == "**Lo que sigue**" and all(l.startswith("- **") for l in fijo[1:]), (titulo, fijo)
-        assert not re.search(r"[<>¿?]", "\n".join(fijo)), (titulo, fijo)
-        fijos[titulo] = "\n".join(fijo)
-    completo, controles = fijos["### Con `completo`"], fijos["### Con `controles`"]
+def test_el_cierre_de_completo_es_un_texto_fijo_y_lo_variable_va_antes_en_una_linea_aparte():
+    paso, fijo = cierre_de_completo()
+    assert fijo[0] == "**Lo que sigue**" and all(l.startswith("- **") for l in fijo[1:]), fijo
+    completo = "\n".join(fijo)
+    assert not re.search(r"[<>¿?]", completo), completo
     for pedazo in ("/odd-ws:abrir", "vacía, y es lo normal", "`/odd-ws:cerrar`", "/odd-ws:cerrar memorias", "/odd-ws:paquetes", "reglas escritas"):
         assert pedazo in completo, (pedazo, completo)
-    for pedazo in ("vacía, y es lo normal", "/odd-ws:cerrar memorias", "/odd-ws:paquetes", "pasa al perfil `completo`"):
-        assert pedazo in controles, (pedazo, controles)
-    primera = controles.split("\n")[1]
-    assert primera.startswith("- **Tu primera regla.**") and "/odd-ws:graduar" in primera and "con tu sí" in primera, primera
-    assert completo.split("\n")[1].startswith("- **Abre el primer ticket** con `/odd-ws:abrir`"), completo
-    assert "/odd-ws:abrir" not in controles and "RDD" not in controles, controles
-    for pedazo in ("tal cual", "una línea aparte", "antes del texto fijo", "solo cuando", "`claude`", "paso 2"):
+    assert fijo[1].startswith("- **Abre el primer ticket** con `/odd-ws:abrir`"), fijo
+    antes = paso[:paso.index("```text")]
+    for pedazo in ("tal cual", "una línea aparte", "antes del texto fijo", "solo cuando", "`claude`"):
         assert pedazo in antes, (pedazo, antes)
 
 
@@ -3157,15 +3049,12 @@ SKILL_ABRIR = AQUI.parent / "skills" / "abrir" / "SKILL.md"
 RECETA_DEL_MAPA = AQUI.parent / "skills" / "abrir" / "references" / "mapa.md"
 
 
-def test_el_cierre_completo_propone_el_ticket_de_mapa_y_controles_no():
-    _, perfiles = cierres_del_bootstrap()
-    fijos = {titulo: [l for lenguaje, lineas in bloques_de_codigo(parte) if lenguaje == "text" for l in lineas]
-             for titulo, parte in perfiles.items()}
-    mapa = [l for l in fijos["### Con `completo`"] if "ticket de mapa" in l]
-    assert len(mapa) == 1 and mapa[0].startswith("- **"), fijos["### Con `completo`"]
+def test_el_cierre_de_completo_propone_el_ticket_de_mapa():
+    _, fijo = cierre_de_completo()
+    mapa = [l for l in fijo if "ticket de mapa" in l]
+    assert len(mapa) == 1 and mapa[0].startswith("- **"), fijo
     for pedazo in ("ya tiene código", "antes del primer cambio real", "siembra", "fila por fila", "`## Moldes`", "/odd-ws:abrir"):
         assert pedazo in mapa[0], (pedazo, mapa[0])
-    assert not any("mapa" in l for l in fijos["### Con `controles`"]), fijos["### Con `controles`"]
 
 
 def test_abrir_apunta_a_la_receta_del_mapa_y_la_receta_lleva_sus_senales_y_su_destino():
@@ -3217,8 +3106,7 @@ MATRIZ_DE_CERRAR = AQUI.parent / "skills" / "cerrar" / "references" / "matriz.md
 
 
 def test_el_cierre_completo_propone_la_siembra_con_la_receta_de_abrir():
-    _, perfiles = cierres_del_bootstrap()
-    completo = [l for lenguaje, lineas in bloques_de_codigo(perfiles["### Con `completo`"]) if lenguaje == "text" for l in lineas]
+    _, completo = cierre_de_completo()
     siembra = [l for l in completo if "reglas escritas" in l]
     assert len(siembra) == 1 and siembra[0].startswith("- **"), completo
     for pedazo in ("sembrarlas", "receta de `/odd-ws:abrir`", "vigentes", "forma de trabajar vieja", "`/odd-ws:cerrar`",
@@ -3228,8 +3116,8 @@ def test_el_cierre_completo_propone_la_siembra_con_la_receta_de_abrir():
 
 
 def test_la_siembra_nombra_las_reglas_escritas_que_leyo_proponer_y_sin_ellas_va_tal_cual():
-    antes, perfiles = cierres_del_bootstrap()
-    completo = " ".join(perfiles["### Con `completo`"].split())
+    antes, _ = cierre_de_completo()
+    completo = " ".join(antes.split())
     for pedazo in ("usa lo que leyó `--proponer`", "`reglas_escritas`", "«**Como `<repo>` ya tiene reglas escritas** (`<archivo>`, `<archivo>`)»",
                    "(`<repo>/<archivo>`)", "Sin `reglas_escritas` en ningún repo, o al completar una instancia, va tal cual."):
         assert pedazo in completo, (pedazo, completo)
@@ -3256,15 +3144,15 @@ def test_abrir_apunta_a_la_receta_de_la_siembra_y_la_receta_lleva_su_ubicacion_s
 
 
 def test_los_textos_fijos_se_escriben_como_texto_normal_y_su_bloque_solo_los_delimita():
-    antes, _ = cierres_del_bootstrap()
+    antes, _ = cierre_de_completo()
     presentar = presentar_del_doctor()
     sin_problemas = presentar[presentar.index("3. **Si no hay ninguna FALTA"):presentar.index(linea_fija_sin_problemas())]
-    for donde, texto in (("Lo que decides", lo_que_decides(paso_3_del_bootstrap())), ("Lo que sigue", antes),
+    for donde, texto in (("Lo que decides", lo_que_decides()), ("Lo que sigue", antes),
                          ("el doctor", presentar[:presentar.index("1. **La salida")]), ("Todo en orden", sin_problemas)):
         assert "solo" in texto and "delimita" in texto and "como texto normal" in texto, (donde, texto)
-    for donde, texto in (("Lo que decides", lo_que_decides(paso_3_del_bootstrap())), ("Lo que sigue", antes)):
+    for donde, texto in (("Lo que decides", lo_que_decides()), ("Lo que sigue", antes)):
         assert "con sus negritas, sin el bloque de código" in texto, (donde, texto)
-    paso_5 = seccion(SKILL_BOOTSTRAP, "## 5. El doctor", "## 6. El siguiente paso")
+    paso_5 = seccion(COMPLETO_DEL_BOOTSTRAP, "## 4. El doctor", "## 5. El siguiente paso")
     assert f"`{linea_fija_sin_problemas()}`, tal cual y como texto normal" in paso_5, paso_5
 
 
@@ -4198,17 +4086,17 @@ def main():
 
 
 def test_despues_del_si_la_respuesta_empieza_directo_con_la_aplicacion_sin_frases_antes():
-    paso4 = seccion(SKILL_BOOTSTRAP, "## 4. La aplicación", "## 5. El doctor")
+    paso4 = seccion(COMPLETO_DEL_BOOTSTRAP, "## 3. La aplicación", "## 4. El doctor")
     assert "empieza directamente con el título `**La aplicación**`, sin ninguna frase antes" in paso4, paso4[:400]
 
 
 def test_las_extensiones_sin_capa_se_escriben_como_las_da_proponer_con_los_parentesis():
-    paso3 = con_sus_references(seccion(SKILL_BOOTSTRAP, "## 3. La propuesta y el ensayo", "## 4. La aplicación"))
+    paso3 = con_sus_references(paso_3_del_bootstrap())
     assert "escritas como las da `--proponer`" in paso3 and "`(sin extensión)`, con los paréntesis" in paso3, paso3[:400]
 
 
 def test_el_que_significa_de_cada_repo_lleva_el_nombre_del_repo_y_no_un_repo_literal():
-    paso3 = con_sus_references(seccion(SKILL_BOOTSTRAP, "## 3. La propuesta y el ensayo", "## 4. La aplicación"))
+    paso3 = con_sus_references(paso_3_del_bootstrap())
     assert "| Repo | `<repo>` → `<ruta>` |" in paso3 and "`local.repos.<repo>.path`" in paso3, paso3[:400]
     assert ("La columna «Qué significa» va tal cual, salvo el `<repo>` de la fila «Repo», que lleva el nombre corto de ese repo, "
             "como en «Propuesta»") in paso3, paso3[:400]
@@ -4216,8 +4104,8 @@ def test_el_que_significa_de_cada_repo_lleva_el_nombre_del_repo_y_no_un_repo_lit
 
 
 def test_la_spec_se_escribe_con_la_herramienta_de_archivos_y_nunca_con_un_heredoc():
-    spec = seccion(SKILL_BOOTSTRAP, "### La spec", "## 4. La aplicación")
-    assert "Escríbela con la herramienta Write, nunca con un heredoc ni con `echo` desde la terminal" in spec, spec[:400]
+    spec = seccion(COMPLETO_DEL_BOOTSTRAP, "## 1. La spec", "## 2. La propuesta y el ensayo")
+    assert "Edítala con la herramienta de archivos, no con un heredoc ni con `echo`" in spec, spec[:400]
     assert "las barras invertidas de las rutas de Windows rompen el JSON" in spec, spec[:400]
 
 
@@ -4426,6 +4314,490 @@ def test_registrar_rechaza_una_raiz_sin_instancia_o_con_la_config_rota_y_no_se_c
             codigo, salida, errores = correr(argv)
             assert codigo == 2 and salida == "" and "bootstrap.py --registrar [--raiz <carpeta>]" in errores, (argv, errores)
         assert not (e.home / ".odd-ws").exists()
+
+
+def en_palabras(e, *extra, raiz=None, spec="propuesta.json", quien=IDENTIDAD_ENV):
+    with generadores_estandar(), identidad(quien):
+        return correr(["--proponer", "--spec", str(e.base / spec), "--raiz", str(raiz or e.base / "tienda-ws"), *extra])
+
+
+def spec_escrita(e, nombre="propuesta.json"):
+    return json.loads((e.base / nombre).read_text(encoding="utf-8"))
+
+
+def repo_ts(e, nombre="tienda-web", **otros):
+    return repo_con_archivos(e.base / nombre, {"src/a.ts": b"a", "src/b.ts": b"b", "src/c.tsx": b"c", "package.json": b"{}", "README.md": b"r", **otros})
+
+
+JERGA = re.compile(r"\b(specs?|config\.repos|matriz|hooks?|capas?|ensayo|instancias?|bootstrap|perfil|controles|writers?|corpus|calibra\w*|"
+                   r"l[ií]nea base|skill|core\.hooksPath)\b", re.I)
+
+
+def jerga(e, salida):
+    return JERGA.findall(salida.replace(str(e.base), ""))
+
+
+def test_control_la_jerga_se_reconoce():
+    assert JERGA.findall("La spec declara la capa ts y su hook") == ["spec", "capa", "hook"]
+    assert JERGA.findall("especial, escapar, `~/.odd-ws`") == []
+
+
+@contextlib.contextmanager
+def con_el_doctor(*filas):
+    vistos, previo = [], doctor().diagnosticar
+
+    def diagnosticar(ctx):
+        vistos.append((doctor().raiz_de_instancia(ctx), ctx.plazo))
+        return [doctor().resultado(*fila) for fila in filas]
+
+    doctor().diagnosticar = diagnosticar
+    try:
+        yield vistos
+    finally:
+        doctor().diagnosticar = previo
+
+
+def encender(repo):
+    (repo / ".claude").mkdir(exist_ok=True)
+    (repo / ".claude" / "settings.local.json").write_text(json.dumps({"enabledPlugins": {doctor().CLAVE_PLUGIN: True}}), encoding="utf-8")
+
+
+@contextlib.contextmanager
+def generadores_estandar():
+    previos = list(b().GENERADORES)
+    if len(previos) == 1:
+        b().registrar_estandar()
+    try:
+        yield
+    finally:
+        b().GENERADORES[:] = previos
+
+
+def test_con_un_repo_al_lado_la_propuesta_sale_en_palabras_con_una_sola_pregunta_y_solo_escribe_la_spec():
+    with Escenario() as e:
+        repo = repo_ts(e, **{"logo.png": b"p", "docs/x.md": b"d"})
+        antes = arbol(e.base)
+        codigo, salida, errores = en_palabras(e)
+        assert codigo == 0 and errores == "", (codigo, errores)
+        ts = {"extensions": [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"], "repos": ["tienda-web"], "rule_prefix": "TS"}
+        assert spec_escrita(e) == {
+            "spec_version": 1, "raiz": str((e.base / "tienda-ws").resolve()), "proyecto": {"nombre": "tienda-ws"},
+            "config": {"schema_version": 1, "profile": "controles", "repos": {"tienda-web": {}}, "layers": {"ts": ts}, "sin_capa": [".png"]},
+            "local": {"repos": {"tienda-web": {"path": str(repo.resolve())}}}}, spec_escrita(e)
+        despues = arbol(e.base)
+        assert despues.pop("propuesta.json") and despues == antes, sorted(set(despues) - set(antes))
+        for pedazo in ("- `tienda-web`: TypeScript (3 archivos)", f"`{e.base / 'tienda-ws'}`", "aparte de tu código", "**Desde hoy**", "`git push --force`",
+                       "**Con tus correcciones**", "`/odd-ws:graduar`", "**En `tienda-web`**", "`~/.odd-ws`", "No voy a mirar `.png` (1)"):
+            assert pedazo in salida, (pedazo, salida)
+        assert salida.count("¿") == 1 and salida.rstrip().endswith("¿Lo hago, o cambio algo?"), salida
+        assert len(salida.split()) <= 150 and not jerga(e, salida), (len(salida.split()), jerga(e, salida), salida)
+
+
+def test_propone_los_repos_de_al_lado_que_se_llaman_como_la_carpeta_y_ninguno_de_otra_instancia_ni_un_worktree():
+    with Escenario() as e:
+        for nombre in ("tienda-web", "tienda-db", "otro", "suelta"):
+            repo_ts(e, nombre)
+        (e.base / "sin-git").mkdir()
+        assert en_palabras(e)[0] == 0 and list(spec_escrita(e)["config"]["repos"]) == ["tienda-db", "tienda-web"], spec_escrita(e)
+        assert en_palabras(e, raiz=e.base / "tienda-web-ws", spec="b.json")[0] == 0
+        assert list(spec_escrita(e, "b.json")["config"]["repos"]) == ["tienda-web"], "el que se llama igual gana"
+        assert en_palabras(e, raiz=e.base / "mias", spec="c.json")[0] == 0
+        assert list(spec_escrita(e, "c.json")["config"]["repos"]) == ["otro", "suelta", "tienda-db", "tienda-web"], "sin un nombre parecido, todos"
+        otra = e.base / "otra-instancia"
+        otra.mkdir()
+        (otra / "workspace.config.json").write_text(json.dumps({"schema_version": 1, "repos": {"tienda-db": {}}, "layers": {
+            "ts": {"extensions": [".ts"], "repos": ["tienda-db"]}}}), encoding="utf-8")
+        (otra / "workspace.local.json").write_text(json.dumps({"repos": {"tienda-db": {"path": str(e.base / "tienda-db")}}}), encoding="utf-8")
+        registro_del_home(e).parent.mkdir(parents=True)
+        registro_del_home(e).write_text(json.dumps({"version": 1, "repos": {os.path.realpath(e.base / "tienda-db"): str(otra)}}), encoding="utf-8")
+        assert commit_aislado(e.base / "tienda-web", "base")[0] == 0
+        assert git_aislado("worktree", "add", "-q", str(e.base / "tienda-wt"), cwd=e.base / "tienda-web")[0] == 0
+        assert en_palabras(e, spec="d.json")[0] == 0 and list(spec_escrita(e, "d.json")["config"]["repos"]) == ["tienda-web"], spec_escrita(e, "d.json")
+
+
+def test_los_repos_que_estan_dentro_de_la_carpeta_van_antes_que_los_de_al_lado():
+    with Escenario() as e:
+        repo_ts(e, "ajeno")
+        repo_ts(e, "trabajo/api")
+        assert en_palabras(e, raiz=e.base / "trabajo")[0] == 0 and list(spec_escrita(e)["config"]["repos"]) == ["api"], spec_escrita(e)
+
+
+def test_con_muchos_repos_al_lado_o_con_ninguno_pregunta_en_cuales_trabajas_y_no_escribe_nada():
+    with Escenario() as e:
+        codigo, salida, errores = en_palabras(e)
+        assert (codigo, errores) == (0, "") and salida.rstrip().endswith("¿Cuál es la ruta del repo donde trabajas?"), salida
+        for n in range(7):
+            repo_ts(e, f"r{n}")
+        codigo, salida, errores = en_palabras(e)
+        assert (codigo, errores) == (0, "") and "hay 7 repos: `r0`, `r1`, `r2`, `r3`, `r4` y 2 más" in salida, salida
+        assert salida.rstrip().endswith("¿En cuáles trabajas?") and not jerga(e, salida), salida
+        assert not (e.base / "propuesta.json").exists() and not (e.base / "tienda-ws").exists()
+        codigo, _, errores = en_palabras(e, "--repo", str(e.base / "r3"), "--repo", str(e.base / "r1"))
+        assert codigo == 0 and list(spec_escrita(e)["config"]["repos"]) == ["r3", "r1"], (errores, spec_escrita(e))
+
+
+def test_un_repo_que_no_existe_o_no_es_de_git_se_rechaza_con_su_ruta():
+    with Escenario() as e:
+        for ruta, motivo in ((e.base / "no-esta", "no existe"), (e.repo, "no es la raíz de un repo git")):
+            codigo, salida, errores = en_palabras(e, "--repo", str(ruta))
+            assert codigo == 2 and salida == "" and str(ruta) in errores and motivo in errores, (codigo, salida, errores)
+        assert not (e.base / "propuesta.json").exists()
+
+
+def test_una_capa_por_lenguaje_con_parte_real_del_codigo_y_lo_demas_a_la_vista():
+    with Escenario() as e:
+        repo_con_archivos(e.base / "tienda-api", {**{f"a{n}.py": b"x" for n in range(18)}, "a.pyi": b"x", "uno.sql": b"x", "infra/x.sh": b"x", "i.png": b"x"})
+        repo_con_archivos(e.base / "tienda-db", {**{f"t{n}.sql": b"x" for n in range(5)}, "firestore.rules": b"x"})
+        repo_con_archivos(e.base / "tienda-ui", {"a.js": b"x", "b.mjs": b"x", "c.d.ts": b"x"})
+        codigo, salida, _ = en_palabras(e)
+        config = spec_escrita(e)["config"]
+        assert codigo == 0 and {capa: (datos["repos"], datos["rule_prefix"]) for capa, datos in config["layers"].items()} == {
+            "js": (["tienda-ui"], "JS"), "py": (["tienda-api"], "PY"), "sql": (["tienda-api", "tienda-db"], "SQL")}, config
+        assert config["sin_capa"] == [".png", ".sh"], "las reglas de seguridad nunca van a sin_capa"
+        for pedazo in ("- `tienda-api`: Python (19 archivos) y SQL (1)", "- `tienda-db`: SQL (5 archivos)", "- `tienda-ui`: JavaScript (3 archivos)",
+                       "No voy a mirar `.png` (1), `.rules` (1) y `.sh` (1)"):
+            assert pedazo in salida, (pedazo, salida)
+
+
+def test_sin_un_lenguaje_conocido_pregunta_cual_es_el_codigo_y_la_spec_editada_da_la_propuesta():
+    with Escenario() as e:
+        repo_con_archivos(e.base / "tienda-1c", {"a.bsl": b"x", "b.bsl": b"x", "c.mdo": b"x", "d.json": b"{}"})
+        codigo, salida, errores = en_palabras(e)
+        assert (codigo, errores) == (0, "") and "`.bsl` (2) y `.mdo` (1)" in salida and salida.rstrip().endswith("¿Qué extensiones son tu código?"), salida
+        spec = spec_escrita(e)
+        spec["config"]["layers"] = {"bsl": {"extensions": [".bsl"], "repos": ["tienda-1c"], "rule_prefix": "BSL"}}
+        (e.base / "propuesta.json").write_text(json.dumps(spec), encoding="utf-8")
+        codigo, salida, errores = en_palabras(e)
+        assert (codigo, errores) == (0, "") and "- `tienda-1c`: `.bsl` (2 archivos)" in salida and "`.mdo` (1)" in salida, (salida, errores)
+    with Escenario() as e:
+        repo_con_archivos(e.base / "tienda-1c", {"README.md": b"x"})
+        assert "`tienda-1c` todavía no tiene código" in en_palabras(e)[1]
+
+
+def test_la_spec_que_ya_existe_se_respeta_y_otro_repo_no_la_pisa():
+    with Escenario() as e:
+        repo_ts(e)
+        otro = repo_ts(e, "otro")
+        assert en_palabras(e)[0] == 0
+        spec = spec_escrita(e)
+        spec["config"]["layers"]["ts"]["extensions"] = [".tsx"]
+        (e.base / "propuesta.json").write_text(json.dumps(spec), encoding="utf-8")
+        crudo = (e.base / "propuesta.json").read_bytes()
+        codigo, salida, _ = en_palabras(e, "--repo", str(e.base / "tienda-web"))
+        assert codigo == 0 and "TypeScript (1 archivo)" in salida and "`.ts` (2)" in salida, salida
+        codigo, salida, errores = en_palabras(e, "--repo", str(otro))
+        assert codigo == 2 and salida == "" and "ya existe con otros repos" in errores, (codigo, errores)
+        assert (e.base / "propuesta.json").read_bytes() == crudo
+        spec["config"].pop("profile")
+        (e.base / "propuesta.json").write_text(json.dumps(spec), encoding="utf-8")
+        codigo, salida, errores = en_palabras(e)
+        assert codigo == 2 and salida == "" and "perfil controles" in errores, (codigo, errores)
+
+
+def test_una_spec_que_quedo_de_otra_carpeta_no_se_usa_ni_se_pisa():
+    with Escenario() as e:
+        repo_ts(e)
+        repo_ts(e, "otra-web")
+        assert en_palabras(e)[0] == 0
+        crudo = (e.base / "propuesta.json").read_bytes()
+        for extra in ((), ("--aplicar",)):
+            codigo, salida, errores = en_palabras(e, *extra, raiz=e.base / "otra-ws")
+            assert codigo == 2 and salida == "" and f"es de {e.base / 'tienda-ws'}" in errores and "un archivo nuevo" in errores, (codigo, salida, errores)
+        assert (e.base / "propuesta.json").read_bytes() == crudo and not (e.base / "otra-ws").exists()
+
+
+def test_en_la_raiz_de_un_repo_de_codigo_pregunta_la_ubicacion_con_sus_dos_opciones_y_no_escribe_nada():
+    with Escenario() as e:
+        repo = repo_ts(e)
+        assert commit_aislado(repo, "base")[0] == 0
+        for extra in ((), ("--aplicar",)):
+            codigo, salida, errores = en_palabras(e, *extra, raiz=repo)
+            lineas = [linea for linea in salida.splitlines() if linea.strip()]
+            assert (codigo, errores) == (0, "") and lineas[0] == "**Ubicación**" and "TypeScript" in lineas[1] and lineas[1].endswith("¿Dónde la creo?"), salida
+            assert (lineas[2], lineas[4]) == ("1. **Carpeta aparte (recomendado)**", "2. **Dentro del repo**") and len(lineas) == 6, lineas
+            assert f"`{repo}-ws`" in lineas[3] and "Tu código no se toca" in lineas[3] and "rama actual" in lineas[5], lineas
+            assert not jerga(e, salida) and "Recommended" not in salida, jerga(e, salida)
+            assert not (e.base / "propuesta.json").exists() and not (repo / "workspace.config.json").exists()
+        codigo, salida, _ = en_palabras(e, "--confirmar-repo", raiz=repo)
+        assert codigo == 0 and "dentro de tu repo" in salida and "rama actual" in salida and "**En `tienda-web`**" not in salida, salida
+        assert spec_escrita(e)["local"]["repos"] == {"tienda-web": {"path": str(repo.resolve())}}, spec_escrita(e)
+        codigo, salida, _ = en_palabras(e, "--repo", str(repo), raiz=e.base / "tienda-web-ws", spec="b.json")
+        assert codigo == 0 and "aparte de tu código" in salida, salida
+
+
+def test_lo_que_pide_atencion_va_en_palabras_antes_de_la_pregunta():
+    with Escenario() as e:
+        repo = repo_ts(e, **{"CLAUDE.md": b"reglas", "docs/gotchas/x.md": b"g"})
+        raiz = e.base / "tienda-ws"
+        raiz.mkdir()
+        (raiz / "CLAUDE.md").write_text("mio", encoding="utf-8")
+        (raiz / ".gitignore").write_text("x\n", encoding="utf-8")
+        otra = e.base / "vieja"
+        registro_del_home(e).parent.mkdir(parents=True)
+        registro_del_home(e).write_text(json.dumps({"version": 1, "repos": {os.path.realpath(repo): str(otra)}}), encoding="utf-8")
+        codigo, salida, errores = en_palabras(e)
+        assert (codigo, errores) == (0, ""), errores
+        atencion = salida[salida.index("**Ten en cuenta**"):]
+        for pedazo in ("ya están `.gitignore` y `CLAUDE.md`: no los cambio", "le faltan `workspace.local.json` y `.claude/estado/`",
+                       f"`tienda-web` hoy usa las reglas de `{otra}`: pasaría a usar las de aquí",
+                       "`tienda-web` (`CLAUDE.md`, `docs/gotchas/`) ya tiene reglas escritas: se quedan donde están"):
+            assert pedazo in atencion, (pedazo, atencion)
+        assert atencion.rstrip().endswith("¿Lo hago, o cambio algo?") and not jerga(e, salida), (jerga(e, salida), salida)
+    with Escenario() as e:
+        repo_ts(e, "grande/tienda-web")
+        assert git_aislado("init", "-q", cwd=e.base / "grande")[0] == 0
+        salida = en_palabras(e, raiz=e.base / "grande" / "tienda-ws")[1]
+        assert salida.count("no va a tener su propio git") == 1 and "No hago el primer commit" not in salida and "con su propio git" not in salida, salida
+
+
+def test_aplicar_monta_lo_de_la_spec_hace_el_commit_y_cierra_en_palabras_con_donde_trabajar():
+    with Escenario() as e:
+        repo = repo_ts(e)
+        raiz = e.base / "tienda-ws"
+        codigo, salida, errores = en_palabras(e, "--aplicar")
+        assert codigo == 2 and salida == "" and "sin --aplicar" in errores and not raiz.exists(), (codigo, errores)
+        assert en_palabras(e)[0] == 0
+        encender(repo)
+        with con_el_doctor(("python", "OK", "3.12"), ("jq", "NO APLICA", "x"), ("git-credenciales", "AVISO", "sin helper (opcional: solo hace falta x)")) as vistos:
+            codigo, salida, errores = en_palabras(e, "--aplicar")
+        assert (codigo, errores) == (0, "") and [vista for vista, _ in vistos] == [raiz], (codigo, errores, vistos)
+        assert not sin_head(raiz) and git_aislado("status", "--porcelain", cwd=raiz)[1] == "", git_aislado("status", "--porcelain", cwd=raiz)
+        assert json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8"))["layers"] == spec_escrita(e)["config"]["layers"]
+        assert json.loads(registro_del_home(e).read_text(encoding="utf-8"))["repos"] == {os.path.realpath(repo): str(raiz)}
+        for pedazo in (f"**Listo.** Tus reglas viven en `{raiz}`.", "**Trabaja como siempre en `tienda-web`.**", "`/reload-plugins`", "`/odd-ws:graduar`"):
+            assert pedazo in salida, (pedazo, salida)
+        assert "¿" not in salida and "Falta" not in salida and "aviso" not in salida, salida
+        assert len(salida.split()) <= 80 and not jerga(e, salida), (len(salida.split()), jerga(e, salida), salida)
+
+
+CLAUDE_FALSO = """import os, sys
+carpeta = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(carpeta, "llamadas.txt"), "a", encoding="utf-8") as f:
+    f.write(os.path.basename(os.getcwd()) + ": " + " ".join(sys.argv[1:]) + " CLAUDECODE=" + os.environ.get("CLAUDECODE", "") + "\\n")
+if os.path.exists(os.path.join(carpeta, "colgarse")):
+    import time
+    time.sleep(300)
+if os.path.basename(os.getcwd()) == "tienda-db":
+    sys.stderr.write("\\nPlugin not found in marketplace\\ndetalle\\n")
+    sys.exit(1)
+"""
+
+
+def claude_falso(carpeta):
+    carpeta.mkdir()
+    (carpeta / "falso.py").write_text(CLAUDE_FALSO, encoding="utf-8")
+    ruta = carpeta / ("claude.cmd" if os.name == "nt" else "claude")
+    ruta.write_text('@"%s" "%s" %%*\r\n' % (sys.executable, carpeta / "falso.py") if os.name == "nt" else
+                    '#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, carpeta / "falso.py"), encoding="utf-8", newline="")
+    ruta.chmod(0o755)
+    return ruta
+
+
+def test_el_si_enciende_odd_ws_en_cada_repo_que_no_lo_tenga_y_el_cierre_dice_cual_no_salio_y_por_que():
+    with Escenario() as e:
+        repo_ts(e)
+        repo_ts(e, "tienda-db")
+        encender(repo_ts(e, "tienda-ya"))
+        b().CLAUDE = str(claude_falso(e.base / "claude-falso"))
+        assert en_palabras(e)[0] == 0
+        llamadas = e.base / "claude-falso" / "llamadas.txt"
+        assert not llamadas.exists(), "la propuesta no enciende nada"
+        with con_el_doctor():
+            codigo, salida, errores = en_palabras(e, "--aplicar")
+        assert (codigo, errores) == (0, ""), errores
+        assert llamadas.read_text(encoding="utf-8").splitlines() == [
+            f"{repo}: plugin install odd-ws@odd-workspace-template --scope local CLAUDECODE=" for repo in ("tienda-db", "tienda-web")]
+        assert "**Trabaja como siempre en `tienda-web` y `tienda-ya`.**" in salida and "**Falta encender odd-ws en `tienda-db`.**" in salida, salida
+        assert "Plugin not found in marketplace" in salida and "detalle" not in salida, salida
+
+
+def test_un_claude_que_no_responde_se_corta_con_un_solo_plazo_para_todos_los_repos():
+    assert b().PLAZO_DE_CLAUDE <= 45, "la terminal del agente corta a los 120 s, y después corre el doctor"
+    with Escenario() as e:
+        for nombre in ("tienda-a", "tienda-b", "tienda-c"):
+            repo_ts(e, nombre)
+        b().CLAUDE, b().PLAZO_DE_CLAUDE = str(claude_falso(e.base / "claude-falso")), 3
+        (e.base / "claude-falso" / "colgarse").touch()
+        assert en_palabras(e)[0] == 0
+        inicio = time.monotonic()
+        with con_el_doctor() as vistos:
+            codigo, salida, errores = en_palabras(e, "--aplicar")
+        assert (codigo, errores) == (0, "") and time.monotonic() - inicio < 60, (errores, time.monotonic() - inicio)
+        assert "Falta encender odd-ws en `tienda-a`.** No salió: `claude` no respondió a tiempo." in salida, salida
+        for nombre in ("tienda-b", "tienda-c"):
+            assert f"Falta encender odd-ws en `{nombre}`.** No salió: no alcanzó el tiempo." in salida, salida
+        assert len((e.base / "claude-falso" / "llamadas.txt").read_text(encoding="utf-8").splitlines()) == 1, "no lanza lo que ya no cabe"
+        assert salida.startswith("**Casi listo.**") and "Trabaja como siempre" not in salida, salida
+        assert [plazo for _, plazo in vistos] == [20], "si claude no responde a nada, el doctor tampoco lo espera 120 s: %s" % vistos
+
+
+@contextlib.contextmanager
+def cortado_en(nombre):
+    previa = getattr(b(), nombre)
+
+    def cortar(*_):
+        raise KeyboardInterrupt
+
+    setattr(b(), nombre, cortar)
+    try:
+        yield
+    except KeyboardInterrupt:
+        pass
+    else:
+        raise AssertionError(f"no llegó a {nombre}")
+    finally:
+        setattr(b(), nombre, previa)
+
+
+def test_repetir_el_mismo_comando_despues_de_un_corte_termina_lo_que_falta_y_da_el_cierre():
+    for donde, con_commit in (("_encender", True), ("commitear", False)):
+        with Escenario() as e:
+            encender(repo_ts(e))
+            raiz = e.base / "tienda-ws"
+            assert en_palabras(e)[0] == 0
+            with cortado_en(donde):
+                en_palabras(e, "--aplicar")
+            assert sin_head(raiz) != con_commit, donde
+            for _ in range(2):
+                with con_el_doctor():
+                    codigo, salida, errores = en_palabras(e, "--aplicar")
+                assert (codigo, errores) == (0, "") and salida.startswith("**Listo.**") and "Trabaja como siempre" in salida, (donde, salida, errores)
+                assert git_aislado("status", "--porcelain", cwd=raiz)[1] == "", (donde, git_aislado("status", "--porcelain", cwd=raiz))
+                assert git_aislado("rev-list", "--count", "HEAD", cwd=raiz)[1] == "1", donde
+            codigo, salida, errores = en_palabras(e)
+            assert codigo == 2 and salida == "" and "ya es una instancia" in errores, "la propuesta no se repite sobre una instancia"
+            config = json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8"))
+            (raiz / "workspace.config.json").write_text(json.dumps({**config, "ask_before_commit": True}), encoding="utf-8")
+            codigo, salida, errores = en_palabras(e, "--aplicar")
+            assert codigo == 2 and salida == "" and "ya es una instancia" in errores, "con otra config, se completa aparte"
+
+
+def apagar(ruta):
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_text(json.dumps({"enabledPlugins": {doctor().CLAVE_PLUGIN: False}}), encoding="utf-8")
+
+
+def test_un_repo_que_apaga_odd_ws_en_su_configuracion_no_se_enciende_y_la_propuesta_lo_dice():
+    with Escenario() as e:
+        repo_ts(e)
+        apagar(repo_ts(e, "tienda-off") / ".claude" / "settings.json")
+        apagar(e.home / ".claude" / "settings.json")
+        b().CLAUDE = str(claude_falso(e.base / "claude-falso"))
+        salida = en_palabras(e)[1]
+        assert "- **En `tienda-web`** solo enciendo odd-ws" in salida, salida
+        assert "`tienda-off` tiene odd-ws apagado en su propia configuración: ahí no lo enciendo" in salida[salida.index("**Ten en cuenta**"):], salida
+        with con_el_doctor():
+            salida = en_palabras(e, "--aplicar")[1]
+        llamadas = (e.base / "claude-falso" / "llamadas.txt").read_text(encoding="utf-8").splitlines()
+        assert [linea.split(":")[0] for linea in llamadas] == ["tienda-web"], "el apagado del usuario no es del repo: %s" % llamadas
+        assert salida.startswith("**Listo.**") and "**Trabaja como siempre en `tienda-web`.**" in salida, salida
+        assert "**`tienda-off` sigue con odd-ws apagado.**" in salida and "Falta encender" not in salida, salida
+    with Escenario() as e:
+        apagar(repo_ts(e) / ".claude" / "settings.local.json")
+        salida = en_palabras(e)[1]
+        assert "solo enciendo" not in salida and "**En `tienda-web`** no escribo nada" in salida, salida
+    with Escenario() as e:
+        raro = repo_ts(e) / ".claude" / "settings.json"
+        raro.parent.mkdir()
+        raro.write_text('{"enabledPlugins": ["odd-ws"]}', encoding="utf-8")
+        assert "solo enciendo" in en_palabras(e)[1], "un enabledPlugins que no es un objeto no decide nada"
+    with Escenario() as e:
+        repo = repo_ts(e)
+        apagar(repo / ".claude" / "settings.json")
+        assert commit_aislado(repo, "base")[0] == 0
+        salida = en_palabras(e, "--confirmar-repo", raiz=repo)[1]
+        assert "apagado" not in salida and "`.claude/settings.json`: no los cambio" in salida, salida
+        with con_el_doctor(("instancia-plugin", "FALTA", "no habilita el plugin", None, "Agrégalo.")):
+            salida = en_palabras(e, "--confirmar-repo", "--aplicar", raiz=repo)[1]
+        assert "apagado" not in salida and salida.startswith("**Casi listo.**") and "`instancia-plugin`" in salida, salida
+
+
+def test_si_el_plugin_no_quedo_en_un_repo_el_cierre_lo_dice_con_su_comando_y_no_manda_a_trabajar_ahi():
+    with Escenario() as e:
+        encender(repo_ts(e))
+        repo_ts(e, "tienda-db")
+        assert en_palabras(e)[0] == 0
+        with con_el_doctor():
+            salida = en_palabras(e, "--aplicar")[1]
+        assert "**Trabaja como siempre en `tienda-web`.**" in salida and "**Falta encender odd-ws en `tienda-db`.**" in salida, salida
+        assert "`claude plugin install odd-ws@odd-workspace-template --scope local`" in salida and "no encontré el comando `claude`" in salida, salida
+
+
+def test_el_cierre_ofrece_volver_chequeos_las_reglas_escritas_y_nombra_sus_archivos():
+    with Escenario() as e:
+        encender(repo_ts(e, **{"CLAUDE.md": b"x"}))
+        encender(repo_ts(e, "tienda-db", **{"CONTRIBUTING.md": b"x"}))
+        assert en_palabras(e)[0] == 0
+        with con_el_doctor():
+            salida = en_palabras(e, "--aplicar")[1]
+        assert "`tienda-db` (`CONTRIBUTING.md`) y `tienda-web` (`CLAUDE.md`) ya tienen reglas escritas" in salida, salida
+        assert salida.count("¿") == 1 and "¿Te propongo cuáles?" in salida and "un solo sí" in salida and not jerga(e, salida), salida
+
+
+def test_el_cierre_muestra_lo_que_falta_arreglar_y_pregunta_primero_por_eso():
+    with Escenario() as e:
+        encender(repo_ts(e, **{"CLAUDE.md": b"x"}))
+        assert en_palabras(e)[0] == 0
+        with con_el_doctor(("marketplace", "FALTA", "no está registrado", ["claude", "x"]), ("hooks-arranque", "AVISO", "no arranca", None, "Mira esto."),
+                           ("rdd", "AVISO", "off"), ("rdd-tienda-web", "AVISO", "off")):
+            salida = en_palabras(e, "--aplicar")[1]
+        assert salida.startswith("**Casi listo.** Tus reglas viven en"), salida
+        assert "- **Con lo de abajo arreglado, trabaja como siempre en `tienda-web`.**" in salida and "**Trabaja como siempre" not in salida, salida
+        falta = salida[salida.index("**Falta arreglar**"):]
+        for pedazo in ("- `marketplace`: no está registrado. Con tu sí, lo arreglo yo.", "- `hooks-arranque`: no arranca. Mira esto.",
+                       "Hay 2 avisos más, que no frenan nada: `rdd` y `rdd-tienda-web`. Los explica `/odd-ws:doctor`."):
+            assert pedazo in falta, (pedazo, falta)
+        assert salida.count("¿") == 1 and salida.rstrip().endswith("¿Arreglo `marketplace`?") and "(`CLAUDE.md`)" in salida, salida
+
+
+def test_un_commit_que_no_sale_queda_dicho_en_el_cierre():
+    with Escenario() as e:
+        encender(repo_ts(e))
+        assert en_palabras(e)[0] == 0
+        with con_el_doctor():
+            codigo, salida, _ = en_palabras(e, "--aplicar", quien={})
+        assert codigo == 0 and "**Falta arreglar**" in salida and "- commit: falló (" in salida, salida
+        assert salida.startswith("**Casi listo.**") and "**Trabaja como siempre en `tienda-web`.**" in salida, "sin el commit, odd-ws igual corre"
+
+
+def test_con_otro_cli_el_cierre_nombra_su_comando_y_no_pide_recargar():
+    with Escenario() as e:
+        repo_ts(e)
+        assert en_palabras(e)[0] == 0
+        spec = spec_escrita(e)
+        for hosts, comando in ((["codex"], "`$graduar`"), (["pi"], "`/skill:graduar`"), (["claude-code", "codex"], "`/odd-ws:graduar` (en Codex, `$graduar`)")):
+            spec["config"]["hosts"] = hosts
+            (e.base / "propuesta.json").write_text(json.dumps(spec), encoding="utf-8")
+            salida = en_palabras(e)[1]
+            assert comando in salida and ("enciendo" in salida) == ("claude-code" in hosts), (hosts, salida)
+        spec["config"]["hosts"] = ["codex"]
+        (e.base / "propuesta.json").write_text(json.dumps(spec), encoding="utf-8")
+        with con_el_doctor():
+            salida = en_palabras(e, "--aplicar")[1]
+        assert "**Trabaja como siempre en `tienda-web`.**" in salida and "`$graduar`" in salida and "reload" not in salida and "encender" not in salida, salida
+
+
+def test_la_propuesta_en_palabras_rechaza_una_instancia_que_ya_existe_y_una_spec_dentro_de_la_raiz():
+    with Escenario() as e:
+        repo_ts(e)
+        raiz = e.base / "tienda-ws"
+        raiz.mkdir()
+        codigo, salida, errores = correr(["--proponer", "--spec", str(raiz / "s.json"), "--raiz", str(raiz)])
+        assert codigo == 2 and salida == "" and "fuera de la raíz" in errores and arbol(raiz) == {}, (codigo, errores)
+        (raiz / "workspace.config.json").write_text("{}", encoding="utf-8")
+        codigo, salida, errores = en_palabras(e)
+        assert codigo == 2 and salida == "" and "ya es una instancia" in errores and not (e.base / "propuesta.json").exists(), (codigo, errores)
+
+
+def test_repo_y_aplicar_solo_van_con_proponer_y_su_spec():
+    with Escenario() as e:
+        spec = str(e.archivo_spec())
+        for argv in (["--proponer", "--aplicar"], ["--proponer", "--repo", str(e.repo)], ["--spec", spec, "--aplicar"], ["--spec", spec, "--repo", str(e.repo)],
+                     ["--proponer", "--spec", spec, "--ensayo"], ["--proponer", "--spec", spec, "--commitear"],
+                     ["--proponer", "--spec", spec, "--aplicar", "--aplicar"]):
+            codigo, salida, errores = correr(argv)
+            assert codigo == 2 and salida == "" and "--proponer --spec" in errores, (argv, errores)
+
 
 if __name__ == "__main__":
     sys.exit(main())

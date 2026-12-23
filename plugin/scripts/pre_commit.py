@@ -271,6 +271,7 @@ def dejaron_de_bloquear(raiz):
     import json
 
     import config_loader
+    import reglas
     from odd_ws import calibracion, linea_base
 
     en_el_indice = git(raiz, "ls-files", "-z", "--", capas.REGLAS, capas.REGISTRO).decode("utf-8", "replace").split("\0")
@@ -280,24 +281,14 @@ def dejaron_de_bloquear(raiz):
     def leer(ruta):
         return git(raiz, "cat-file", "blob", ":./" + ruta)
 
+    def huella(ruta):
+        relativa = os.path.relpath(ruta, raiz).replace(os.sep, "/")
+        return calibracion.huella(leer(relativa)) if relativa in en_el_indice else None
+
     calibradas = calibracion.validar(json.loads(texto(leer(calibracion.RUTA)))).capas
     aceptadas = linea_base.validar(json.loads(texto(leer(linea_base.RUTA)))) if linea_base.RUTA in en_el_indice else {}
-    actual = calibracion.Registro(calibradas, None, {}, calibracion.disputas(raiz), False, aceptadas)
-    config, apagadas = config_loader.cargar(raiz), []
-    for capa in config["layers"]:
-        if capa not in calibradas or capas.chequeo(capa) not in en_el_indice:
-            continue
-        modulo, ids = leer(capas.chequeo(capa)), []
-        for id_, regla in calibradas[capa].items():
-            antes, ahora = (calibracion.modo_efectivo({"id": id_, "modo": "bloqueo"}, calibracion.Fuente(capa, huella, {id_: True}), actual,
-                                                      config["repos"], config["layers"])
-                            for huella in (regla["huella"], calibracion.huella(modulo)))
-            if id_ in texto(modulo) and antes["modo"] == "bloqueo" != ahora["modo"]:
-                ids.append(id_)
-                comando = ahora[calibracion.CLAVE]["accion"].split("`")[1]
-        if ids:
-            apagadas.append((ids, comando))
-    return apagadas
+    registro = calibracion.Registro(calibradas, None, {}, calibracion.disputas(raiz), False, aceptadas)
+    return [(ids, comando) for _, ids, comando in reglas.dejaron_de_bloquear(raiz, config_loader.cargar(raiz), registro, huella)]
 
 
 def explicar_apagadas(ids, comando):

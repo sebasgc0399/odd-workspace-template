@@ -433,7 +433,7 @@ def _chequear(archivos, config, limite):
         except (Exception, SystemExit):
             continue
         for h in hallazgos:
-            (bloqueos if h.get("modo") == "bloqueo" else avisos).append(describir(h, ruta))
+            (bloqueos if h.get("modo") == "bloqueo" else avisos).append(dict(h, texto=describir(h, ruta)))
     return bloqueos, avisos
 
 
@@ -486,10 +486,10 @@ def _razon(bloqueos, avisos, host):
     partes = ["revisar-turno: todavía no cierres el turno. Estos archivos de capa cambiaron en este turno, sin importar cómo se "
               "escribieron, y tienen chequeos de capa en bloqueo; corrígelos con %s (es tu única vuelta):"
               % textos.get(EDICION, EDICION_POR_DEFECTO)]
-    partes += ["- " + texto for texto in bloqueos]
+    partes += ["- " + h["texto"] for h in bloqueos] + [_verificar_capa().calibracion.si_se_equivoca(bloqueos)]
     if avisos:
         partes.append("Avisos (no bloquean; corrígelos si son tuyos):")
-        partes += ["- " + texto for texto in avisos]
+        partes += ["- " + h["texto"] for h in avisos]
     partes.append("El chequeo no distingue quién escribió cada cambio: %s." % NO_ES_TUYO)
     return "\n".join(partes)
 

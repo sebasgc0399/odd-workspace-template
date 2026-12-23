@@ -5,6 +5,7 @@ sys.dont_write_bytecode = True
 from pathlib import Path
 
 import config_loader
+import verificar_capa
 from odd_ws import capas as convencion
 
 CLAVES = ("proyecto",)
@@ -13,6 +14,34 @@ PLANTILLAS = Path(__file__).resolve().parent.parent / "plantillas"
 PLANTILLA_INDICE = "CLAUDE.md"
 PLANTILLA_INDICE_DE_CONTROLES = "CLAUDE.controles.md"
 PLANTILLA_TICKET = "ticket.md"
+GRADUAR = {"claude-code": "`/odd-ws:graduar`", "codex": "`$graduar`", "pi": "`/skill:graduar`"}
+ENCENDER = "claude plugin install odd-ws@odd-workspace-template --scope local"
+A_LA_VISTA = 5
+NO_FRENAN = ("rdd", "telemetria", "hooks-de-repos", "capas-cobertura")
+UBICACION = """**Ubicación**
+
+`{raiz}` es un repo de código{lenguajes}. Tus reglas van en una carpeta con su propio git: si la creo aquí, sus archivos y su configuración de git se mezclan con los de tu código. ¿Dónde la creo?
+
+1. **Carpeta aparte (recomendado)**
+   En `{raiz}-ws`, al lado. Tu código no se toca.
+2. **Dentro del repo**
+   En `{raiz}`: sus archivos y su primer commit quedan en la rama actual de tu repo."""
+APARTE = "Tus reglas van a vivir en `{}`, una carpeta aparte de tu código{}."
+CON_SU_GIT = ", con su propio git y un primer commit"
+DENTRO = "Tus reglas van a vivir en `{}`, dentro de tu repo: sus archivos y un primer commit quedan en la rama actual."
+DESDE_HOY = "- **Desde hoy** freno los comandos peligrosos del agente, como `git push --force` o borrar una carpeta entera."
+CON_TUS_CORRECCIONES = "- **Con tus correcciones** nacen las reglas: cuando le corrijas algo al agente y no quieras que lo repita, escribes {}."
+EN_TUS_REPOS = "- **En {}** solo enciendo odd-ws, en tu configuración local (`.claude/settings.local.json`). Y anoto en `~/.odd-ws` dónde están sus reglas."
+SIN_ENCENDER = "- **En {}** no escribo nada. Solo anoto en `~/.odd-ws` dónde están sus reglas."
+YA_ESTAN = "En esa carpeta ya están {}: no los cambio."
+SIN_IGNORAR = "A su `.gitignore` le faltan {}: agrégalos, para que no entren a un commit."
+SIN_GIT = {"init": "Esa carpeta no va a tener su propio git ni un primer commit: {}.",
+           "hooks_path": "Al hacer commit en esa carpeta no van a correr las pruebas de tus reglas: {}.",
+           "commit": "El primer commit no lo hago yo: {}."}
+DE_OTRA = "`{}` hoy usa las reglas de `{}`: pasaría a usar las de aquí."
+SIN_REGISTRAR = "En `{}` no van a valer estas reglas: {}."
+APAGADO = "`{}` tiene odd-ws apagado en su propia configuración: ahí no lo enciendo, y estas reglas solo corren para ese repo en las sesiones abiertas en `{}`."
+FUERA = "No voy a mirar {}. Si es código que te importa, dímelo."
 
 
 def _error(mensaje):
@@ -46,3 +75,98 @@ def generar(spec):
         return [(convencion.INDICE, _plantilla(PLANTILLA_INDICE_DE_CONTROLES).replace("{{nombre}}", nombre))]
     indice = _plantilla(PLANTILLA_INDICE).replace("{{tickets}}", convencion.TICKETS).replace("{{nombre}}", nombre)
     return [(convencion.INDICE, indice), (convencion.TICKET_PLANTILLA, _plantilla(PLANTILLA_TICKET))]
+
+
+def y(partes):
+    partes = list(partes)
+    return " y ".join(filter(None, (", ".join(partes[:-1]), partes[-1])))
+
+
+def entre_comillas(partes):
+    return y(f"`{parte}`" for parte in partes)
+
+
+def _con_su_cuenta(cuenta):
+    sobran = len(cuenta) - A_LA_VISTA
+    return y([f"`{extension}` ({n})" for extension, n in cuenta[:A_LA_VISTA]] + ([f"{sobran} extensiones más"] if sobran > 0 else []))
+
+
+def _archivos(n):
+    return f"{n} archivo" + ("" if n == 1 else "s")
+
+
+def _graduar(hosts):
+    otros = [f"en {verificar_capa.NOMBRE_DEL_HOST[host]}, {GRADUAR[host]}" for host in hosts[1:]]
+    return GRADUAR[hosts[0]] + (f" ({y(otros)})" if otros else "")
+
+
+def _con_reglas(escritas):
+    quienes = y("`%s` (%s)" % (repo, ", ".join(f"`{archivo}`" for archivo in archivos)) for repo, archivos in escritas)
+    return quienes + (" ya tiene reglas escritas" if len(escritas) == 1 else " ya tienen reglas escritas")
+
+
+def ubicacion(raiz, lenguajes):
+    return UBICACION.format(raiz=raiz, lenguajes=f" ({y(lenguajes)})" if lenguajes else "")
+
+
+def que_repos(raiz, vecinos, avisos):
+    if vecinos:
+        sobran = len(vecinos) - A_LA_VISTA
+        nombres = y([f"`{nombre}`" for nombre in vecinos[:A_LA_VISTA]] + ([f"{sobran} más"] if sobran > 0 else []))
+        return "\n\n".join([*avisos, f"Al lado de `{raiz}` hay {len(vecinos)} repos: {nombres}.", "¿En cuáles trabajas?"])
+    return "\n\n".join([*avisos, f"No encontré repos de git libres en `{raiz}` ni al lado.", "¿Cuál es la ruta del repo donde trabajas?"])
+
+
+def que_codigo(repos):
+    lineas = [f"En `{repo}` no reconozco ningún lenguaje: tiene {_con_su_cuenta(cuenta)}." if cuenta else f"`{repo}` todavía no tiene código."
+              for repo, cuenta in repos]
+    return "\n\n".join([*lineas, "¿Qué extensiones son tu código?"])
+
+
+def propuesta(raiz, repos, dentro, con_git, hosts, apagados, cambios, fuera, escritas):
+    lineas = ["**Voy a vigilar:**", ""]
+    for repo, vigila in repos:
+        lenguajes = [f"{nombre} ({n if puesto else _archivos(n)})" for puesto, (nombre, n) in enumerate(vigila)]
+        lineas.append(f"- `{repo}`: {y(lenguajes) if lenguajes else 'nada por ahora'}")
+    lineas += ["", DENTRO.format(raiz) if dentro else APARTE.format(raiz, CON_SU_GIT if con_git else ""), "", DESDE_HOY,
+               CON_TUS_CORRECCIONES.format(_graduar(hosts))]
+    if not dentro:
+        enciende = [repo for repo, _ in repos if repo not in apagados] if "claude-code" in hosts else []
+        lineas.append(EN_TUS_REPOS.format(entre_comillas(enciende)) if enciende else SIN_ENCENDER.format(entre_comillas(repo for repo, _ in repos)))
+    atencion = cambios + [APAGADO.format(repo, raiz) for repo in apagados] + ([FUERA.format(_con_su_cuenta(fuera))] if fuera else [])
+    if escritas:
+        atencion.append(_con_reglas(escritas) + ": se quedan donde están. Al terminar te ofrezco volver chequeos automáticos las que se pueda.")
+    if atencion:
+        lineas += ["", "**Ten en cuenta**", "", *(f"- {linea}" for linea in atencion)]
+    return "\n".join([*lineas, "", "¿Lo hago, o cambio algo?"])
+
+
+def cierre(raiz, repos, hosts, pendientes, filas, escritas):
+    menores = [fila.id for fila in filas if fila.estado == "AVISO" and (fila.id in NO_FRENAN or fila.id.startswith("rdd-"))]
+    faltan = [fila for fila in filas if fila.id not in menores]
+    listos, fallas = [repo for repo, estado in repos if estado is True], [par for par in repos if isinstance(par[1], str)]
+    lineas = [f"**{'Casi listo' if pendientes or faltan or fallas else 'Listo'}.** Tus reglas viven en `{raiz}`.", ""]
+    if listos:
+        recargar = " Si ya tenías una sesión abierta ahí, escribe antes `/reload-plugins`." if "claude-code" in hosts else ""
+        trabaja = "Con lo de abajo arreglado, trabaja" if faltan else "Trabaja"
+        lineas.append(f"- **{trabaja} como siempre en {entre_comillas(listos)}.**{recargar}")
+    lineas += [f"- **`{repo}` sigue con odd-ws apagado.** Para ese repo solo corre en las sesiones abiertas en `{raiz}`."
+               for repo, estado in repos if estado is False]
+    lineas += [f"- **Falta encender odd-ws en `{repo}`.** No salió: {falla}. Corre ahí `{ENCENDER}`. Mientras tanto, para ese repo solo corre en las "
+               f"sesiones abiertas en `{raiz}`." for repo, falla in fallas]
+    lineas.append(f"- **Tu primera regla:** cuando le corrijas al agente algo que no quieres que repita, escribe {_graduar(hosts)}. Te la muestra y, "
+                  "con tu sí, la guarda.")
+    pendientes = pendientes + [f"`{fila.id}`: {fila.detalle}. " + ("Con tu sí, lo arreglo yo." if fila.comando or fila.arreglo else fila.ayuda)
+                               for fila in faltan]
+    if pendientes:
+        lineas += ["", "**Falta arreglar**", "", *(f"- {linea}" for linea in pendientes)]
+    if menores:
+        cuantos = "Hay 1 aviso más, que no frena nada" if len(menores) == 1 else f"Hay {len(menores)} avisos más, que no frenan nada"
+        lineas += ["", f"{cuantos}: {entre_comillas(menores)}. {'Lo' if len(menores) == 1 else 'Los'} explica `/odd-ws:doctor`."]
+    arreglable = next((fila.id for fila in faltan if fila.comando or fila.arreglo), None)
+    if escritas:
+        lineas += ["", _con_reglas(escritas) + ". Algunas se pueden volver chequeos, que frenan al agente solos."
+                   + ("" if arreglable else " ¿Te propongo cuáles? Eliges, y con un solo sí quedan todas.")]
+    if arreglable:
+        lineas += ["", f"¿Arreglo `{arreglable}`?"]
+    return "\n".join(lineas)

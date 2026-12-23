@@ -459,6 +459,22 @@ MODULO = ".claude/reglas/verificar_sql.py"
 CALIBRACION = ".claude/registro/calibracion.json"
 LINEA_BASE = ".claude/registro/linea-base.json"
 APAGADAS = "ahora solo avisan"
+REGLAS_SQL = """def regla(id_, modo):
+    def verificar(ctx):
+        return [{"id": id_, "modo": modo, "linea": n, "mensaje": "sin " + id_} for n, t in ctx["agregadas"] if id_ in t]
+    return type("Regla", (), {"id": id_, "sembrado": "usa " + id_, "verificar": staticmethod(verificar)})
+
+
+REGLAS = tuple(regla(id_, "aviso" if id_ == "SQL-06" else "bloqueo") for id_ in %r)
+
+
+def verificar(ctx):
+    return [h for r in REGLAS for h in r.verificar(ctx)]
+"""
+
+
+def reglas_sql(*numeros, nota=""):
+    return REGLAS_SQL % (tuple("SQL-0%d" % n for n in numeros),) + (nota and "# %s\n" % nota)
 
 
 def con_reglas_calibradas(r, modulo):
@@ -471,15 +487,14 @@ def con_reglas_calibradas(r, modulo):
     corpus = {"repo": "db", "commit": None, "ruta": "."}
     reglas = {id_: {"huella": calibracion.huella(modulo.encode("utf-8")), "atrapa_su_sembrado": True, "aciertos": n, "aciertos_en_bloqueo": n,
                     "archivos_del_corpus": 3, "corpus": corpus, "fecha": "2026-12-01"}
-              for id_, n in (("SQL-01", 0), ("SQL-02", 2), ("SQL-03", 1), ("SQL-04", 0), ("SQL-05", 0))}
+              for id_, n in (("SQL-01", 0), ("SQL-02", 2), ("SQL-03", 1), ("SQL-04", 0), ("SQL-05", 0), ("SQL-06", 0))}
     calibracion.escribir(str(r.raiz), {"sql": reglas})
     linea_base.escribir(str(r.raiz), {"sql": {"SQL-03": {"calibracion": calibracion.huella_de_la_regla(reglas["SQL-03"]), "corpus": corpus,
                                                           "ignora_mayusculas": False, "entradas": [{"ruta": "a.sql", "fragmento": "x", "conteo": 1}]}}})
 
 
 def test_las_reglas_que_dejan_de_bloquear_porque_cambio_su_modulo_se_nombran_con_su_comando_sin_frenar():
-    antes = "# SQL-01 SQL-02 SQL-03 SQL-04 SQL-05\n"
-    despues = "# SQL-01, SQL-02, SQL-03 y SQL-05: la SQL-0 4 se retiró\r\n"
+    antes, despues = reglas_sql(1, 2, 3, 4, 5, 6), reglas_sql(1, 2, 3, 5, 6, nota="la cuarta se retiró").replace("\n", "\r\n")
     with Repo() as r:
         con_reglas_calibradas(r, antes)
         r.poner(".claude/registro/disputas/SQL-05.md", "Abre: Ana\n")
@@ -495,7 +510,7 @@ def test_las_reglas_que_dejan_de_bloquear_porque_cambio_su_modulo_se_nombran_con
         assert codigo == 0 and "suite sql corrio" in salida, (codigo, salida, errores)
         aviso = [linea for linea in errores.splitlines() if APAGADAS in linea]
         assert len(aviso) == 1 and "SQL-01 y SQL-03" in aviso[0] and "no frena el commit" in aviso[0], errores
-        assert not any(id_ in errores for id_ in ("SQL-02", "SQL-04", "SQL-05")), "la que ya avisaba, la retirada y la disputada no: %s" % errores
+        assert not any(id_ in errores for id_ in ("SQL-02", "SQL-04", "SQL-05", "SQL-06")), "la que ya avisaba, la retirada, la disputada y la que pide aviso no: %s" % errores
         comandos = [linea.strip() for linea in errores.splitlines() if "--calibrar sql" in linea]
         assert len(comandos) == 1 and str(REGLAS) in comandos[0] and str(r.base / "codigo") in comandos[0] and comandos[0].endswith("--guardar"), errores
         r.git("commit", "-q", "--no-verify", "-m", "cambia el módulo sin calibrar")
@@ -505,10 +520,10 @@ def test_las_reglas_que_dejan_de_bloquear_porque_cambio_su_modulo_se_nombran_con
 
 def test_si_la_calibracion_nueva_va_en_el_mismo_commit_no_dice_nada_y_si_quedo_solo_en_el_disco_si():
     with Repo() as r:
-        con_reglas_calibradas(r, "# SQL-01 SQL-03\n")
+        con_reglas_calibradas(r, reglas_sql(1, 3))
         r.git("add", "-A")
         r.git("commit", "-q", "--no-verify", "-m", "base")
-        con_reglas_calibradas(r, "# SQL-01 SQL-03, con otro mensaje\n")
+        con_reglas_calibradas(r, reglas_sql(1, 3, nota="con otro mensaje"))
         r.git("add", MODULO)
         assert "SQL-01 y SQL-03" in r.correr()[2], "calibrada en el disco, pero el commit no la lleva"
         r.git("add", CALIBRACION, LINEA_BASE)
@@ -519,8 +534,8 @@ def test_si_la_calibracion_nueva_va_en_el_mismo_commit_no_dice_nada_y_si_quedo_s
 def test_un_registro_o_una_config_que_no_se_leen_no_frenan_el_commit():
     for relativa, texto in ((CALIBRACION, "{roto"), (LINEA_BASE, "[]"), ("workspace.local.json", "{roto")):
         with Repo() as r:
-            con_reglas_calibradas(r, "# SQL-01\n")
-            r.poner(MODULO, "# SQL-01 cambiada\n")
+            con_reglas_calibradas(r, reglas_sql(1))
+            r.poner(MODULO, reglas_sql(1, nota="cambiada"))
             r.git("add", "-A")
             assert "SQL-01" in r.correr()[2], "control: con todo sano, la nombra"
             r.poner(relativa, texto)

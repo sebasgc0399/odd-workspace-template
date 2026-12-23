@@ -1035,6 +1035,47 @@ def test_una_capa_sin_entradas_en_la_linea_base_no_se_lista():
         assert r.estado == "OK" and r.detalle == f"{LINEA_BASE} no confirma ningún acierto: no hay deuda", r
 
 
+REGLAS_QUE_PIDEN = """def regla(id_, modo):
+    def verificar(ctx):
+        return [{"id": id_, "severidad": "CRITICAL", "modo": modo, "linea": n, "mensaje": "sin " + id_} for n, t in ctx["agregadas"] if id_ in t]
+    return type("Regla", (), {"id": id_, "sembrado": "usa " + id_, "verificar": staticmethod(verificar)})
+
+
+REGLAS = (regla("SQL-01", "bloqueo"), regla("SQL-02", "aviso"), regla("SQL-03", "bloqueo"), regla("SQL-04", "bloqueo"))
+
+
+def verificar(ctx):
+    return [h for r in REGLAS for h in r.verificar(ctx)]
+"""
+
+
+def test_una_regla_que_bloqueaba_y_solo_avisa_porque_cambio_su_modulo_es_aviso_con_el_comando_que_la_arregla():
+    with Escenario() as e:
+        raiz = e.instancia()
+        db = con_repos(e, raiz, "db")["db"]
+        modulo = poner(raiz, ".claude/reglas/verificar_sql.py", REGLAS_QUE_PIDEN)
+        entrada = {"huella": d().calibracion.huella_del_archivo(modulo), "atrapa_su_sembrado": True, "aciertos": 0, "aciertos_en_bloqueo": 0,
+                   "archivos_del_corpus": 1, "corpus": {"repo": "db", "commit": None, "ruta": "."}, "fecha": "2026-12-22"}
+        capa = {**{id_: dict(entrada) for id_ in ("SQL-01", "SQL-02", "SQL-04")}, "SQL-03": dict(entrada, aciertos=2, aciertos_en_bloqueo=2)}
+        poner(raiz, ".claude/registro/calibracion.json", json.dumps({"version": 1, "capas": {"sql": capa}}))
+        poner(raiz, ".claude/registro/disputas/SQL-04.md", "se equivoca")
+        assert linea_base_de(raiz).estado == "NO APLICA", "calibrada con el módulo de ahora, no hay nada que decir"
+        poner(raiz, ".claude/reglas/verificar_sql.py", REGLAS_QUE_PIDEN.replace('"sin "', '"evita "'))
+        r = linea_base_de(raiz)
+        assert (r.estado, r.detalle) == ("AVISO", "SQL-01 (sql) bloqueaba y ahora solo avisa: cambió el módulo de su capa y falta recalibrarla"), r
+        assert "reglas.py" in r.ayuda and f'--calibrar sql "{db}" --guardar' in r.ayuda and ".claude/registro/" in r.ayuda, r.ayuda
+        assert r.comando is None and r.arreglo is None, r
+        poner_linea_base(raiz, {"sql": {"SQL-03": regla_de_la_linea_base("sha256:" + "b" * 64, ("db/a.sql", "GOTO", 2))}})
+        r = linea_base_de(raiz)
+        assert r.estado == "AVISO" and r.detalle.startswith("SQL-01 (sql) bloqueaba") and "recalibra SQL-03 (sql)" in r.detalle, r
+        assert "--calibrar sql" in r.ayuda and d().AYUDA_LINEA_BASE_OTRA in r.ayuda, r.ayuda
+        (raiz / ".claude/registro/disputas/SQL-04.md").unlink()
+        detalle = linea_base_de(raiz).detalle
+        assert detalle.startswith("SQL-01 (sql), SQL-04 (sql) bloqueaban y ahora solo avisan: cambió el módulo de su capa y falta recalibrarla"), detalle
+        poner(raiz, ".claude/reglas/verificar_sql.py", "import no_existe_odd_ws\n")
+        assert "bloqueaba" not in linea_base_de(raiz).detalle, "un módulo que no carga lo dice el pre-commit, y el doctor sigue"
+
+
 def test_instancia_sin_agentes_los_items_de_agentes_no_aplican():
     with Escenario() as e:
         raiz = e.instancia()
@@ -1682,20 +1723,20 @@ def test_marketplace_no_registrado_es_falta_con_arreglo_automatico():
         assert por_id(Falso(e.base / "b", marketplace=None))["marketplace"].estado == "FALTA"
 
 
-def test_gentle_ai_ausente_es_aviso_opcional_y_rdd_y_telemetria_no_aplican():
+def test_una_herramienta_ajena_que_no_esta_instalada_no_aplica_y_ninguna_de_sus_filas_avisa():
     with Escenario() as e:
-        r = por_id(Falso(e.base, respuestas={("gentle-ai",): None}))
-        assert r["gentle-ai"].estado == "AVISO" and "opcional" in r["gentle-ai"].detalle, r
+        r = por_id(Falso(e.base, respuestas={("gentle-ai",): None, ("engram",): None, ("jq",): None}))
+        for id_ in ("gentle-ai", "engram", "jq"):
+            assert (r[id_].estado, r[id_].detalle, r[id_].ayuda) == ("NO APLICA", f"{id_} no está instalado", ""), r[id_]
         assert r["rdd"].estado == "NO APLICA" and r["telemetria"].estado == "NO APLICA", r
 
 
-def test_la_deteccion_de_gentle_ai_que_usa_el_bootstrap_es_la_del_item_del_doctor():
+def test_gentle_ai_cuenta_como_instalado_con_cualquier_version():
     for respuestas, hay in (({}, True), ({("gentle-ai",): None}, False), ({("gentle-ai", "version"): (0, "gentle-ai 4.1.0\n")}, True),
                             ({("gentle-ai", "version"): (0, "sin numeros\n")}, True)):
         with Escenario() as e:
             ctx = Falso(e.base, respuestas=respuestas)
             assert d().chequear_gentle(ctx) == (por_id(ctx)["gentle-ai"], hay), respuestas
-    assert d().VERSION_DE_GENTLE == ("gentle-ai", "version")
 
 
 RDD_ENCENDIDO = {("gentle-ai", "review", "mode", "status"): (0, "receipt-driven development: on (decided by default)\n")}
@@ -1758,7 +1799,7 @@ def filas_del_rdd_de_repos(ctx):
 
 def test_la_ayuda_de_gentle_ai_instala_la_v5():
     with Escenario() as e:
-        ctx = Falso(e.base, respuestas={("gentle-ai",): None})
+        ctx = Falso(e.base, respuestas={("gentle-ai", "version"): (0, "gentle-ai 4.1.0\n")})
         ayuda = por_id(ctx)["gentle-ai"].ayuda
         assert "go install github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@latest" in ayuda and "/v4/" not in ayuda, ayuda
         _, salida = correr([], ctx)
@@ -1938,12 +1979,6 @@ def test_engram_viejo_es_aviso_opcional():
         assert r.estado == "AVISO" and "3.4.9" in r.detalle and "opcional" in r.detalle, r
 
 
-def test_jq_ausente_es_aviso_opcional():
-    with Escenario() as e:
-        r = por_id(Falso(e.base, respuestas={("jq",): None}))["jq"]
-        assert r.estado == "AVISO" and "opcional" in r.detalle, r
-
-
 def test_las_herramientas_opcionales_ausentes_no_hacen_fallar_la_salida():
     with Escenario() as e:
         ctx = Falso(e.base, respuestas={
@@ -1980,8 +2015,8 @@ def test_sin_repos_gentle_ai_recibe_solo_las_tres_lecturas_de_siempre():
 
 def test_arreglar_un_item_sin_arreglo_automatico_muestra_la_ayuda_y_sale_dos():
     with Escenario() as e:
-        codigo, salida = correr(["--arreglar", "jq"], Falso(e.base, respuestas={("jq",): None}))
-        assert codigo == 2 and "scoop install jq" in salida, salida
+        codigo, salida = correr(["--arreglar", "engram"], Falso(e.base, respuestas={("engram", "version"): (0, "engram 3.4.9\n")}))
+        assert codigo == 2 and "Actualiza engram" in salida, salida
 
 
 def test_arreglar_un_id_desconocido_sale_dos():
@@ -6327,6 +6362,24 @@ def test_en_controles_los_items_de_pi_no_hablan_de_writers():
             assert sin_writers(r) and r["gentle-shell"].estado == estado and r["gentle-shell"].ayuda, (respuesta, r["gentle-shell"])
         r = por_id(pi_de_controles(e, raiz, version=None, gentle=gentle_shell_dice(ctx, pi="0.86.3")))
         assert sin_writers(r) and r["pi"].estado == "FALTA" and "gentle-shell" in r["pi"].detalle, r["pi"]
+
+
+SKILL_DEL_DOCTOR = AQUI.parent / "skills" / "doctor"
+
+
+def test_la_skill_sabe_como_quitar_odd_ws_con_los_mismos_pasos_de_la_guia_y_un_si_por_paso():
+    skill, quitar = ((SKILL_DEL_DOCTOR / ruta).read_text(encoding="utf-8") for ruta in ("SKILL.md", "references/quitar.md"))
+    cabecera = skill.split("\n---\n", 1)[0]
+    assert "quitar odd-ws" in cabecera and "desinstalar" in cabecera, cabecera
+    assert "lee `references/quitar.md`" in skill and "no corras el diagnóstico" in skill, "la skill manda ahí antes del diagnóstico"
+    guia = (AQUI.parent.parent / "Doc" / "uso.md").read_text(encoding="utf-8")
+    guia = guia[guia.index("## Desinstalar"):guia.index("El detalle de cada pieza está en")]
+    comandos = [c for c in re.findall(r"`([^`]+)`", guia) if c.startswith(("git ", "claude ", "codex ", "gentle-shell "))]
+    assert len(comandos) >= 6, comandos
+    for pedazo in [*comandos, "--scope local", "worktree", "instancias.json", ".candado", "~/.odd-ws/memorias/", "denylist.txt", "enabledPlugins",
+                   "`.claude/settings.local.json`"]:
+        assert pedazo in quitar, pedazo
+    assert "su propio sí" in quitar and "aunque borres la carpeta" in quitar, quitar
 
 
 def main():

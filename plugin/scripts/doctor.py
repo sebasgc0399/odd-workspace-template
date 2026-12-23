@@ -28,7 +28,7 @@ from odd_ws import linea_base
 from odd_ws import paquetes
 from odd_ws import plantillas_instancia
 from odd_ws import raiz_del_plugin
-from odd_ws.comun import COMANDO_RUTAS_DE_HOOKS, decidir_hooks, host_de
+from odd_ws.comun import COMANDO_RUTAS_DE_HOOKS, cargar_por_ruta, decidir_hooks, host_de
 
 MARKETPLACE = "odd-workspace-template"
 URL_MARKETPLACE = "https://github.com/sebasgc0399/odd-workspace-template.git"
@@ -39,7 +39,6 @@ ID_EOL = "instancia-eol"
 RENORMALIZAR = "--renormalizar"
 USO = f"uso: doctor.py [--arreglar <id> | --arreglar {ID_EOL} {RENORMALIZAR}]"
 APAGAR_RDD = ["gentle-ai", "review", "mode", "disable"]
-VERSION_DE_GENTLE = ("gentle-ai", "version")
 OPCIONAL = "opcional: ningún script del plugin lo invoca"
 OPCIONAL_CREDENCIALES = "opcional: solo hace falta para empujar a GitHub"
 
@@ -63,6 +62,8 @@ AYUDA_LINEA_BASE_ILEGIBLE = ("Mientras no se pueda leer, es como no tener línea
 AYUDA_LINEA_BASE_OTRA = ("Esa línea base no vale hasta que recalibres su capa con reglas.py --calibrar <capa> <carpeta> --guardar, sin "
                          "--legado: con el mismo corpus, la vuelve a atar a la calibración sin reconfirmar el legado. Después, commitea "
                          ".claude/registro/.")
+DEJO_DE_BLOQUEAR = "{} bloqueaba{} y ahora solo avisa{}: cambió el módulo de su capa y falta recalibrarla"
+AYUDA_DEJO_DE_BLOQUEAR = "Para que vuelva a bloquear, corre {} y commitea .claude/registro/."
 PYTHON_MINIMO = (3, 10, 0)
 AYUDA_CREDENCIALES = "Instala Git for Windows con Git Credential Manager, o corre git config --global credential.helper manager."
 AYUDA_GENTLE = "Instala o actualiza gentle-ai (en Windows: go install github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@latest) y corre sync con Claude Code cerrado."
@@ -264,10 +265,11 @@ class Contexto:
         self.windows = os.name == "nt"
         self.entorno = os.environ
         self.plugin = Path(__file__).resolve().parents[1]
+        self.plazo = 120
 
     def ejecutar(self, args, cwd=None):
         try:
-            completado = subprocess.run(args, cwd=cwd or self.cwd, capture_output=True, timeout=120, env=entorno_de_subprocesos())
+            completado = subprocess.run(args, cwd=cwd or self.cwd, capture_output=True, timeout=self.plazo, env=entorno_de_subprocesos())
         except subprocess.TimeoutExpired:
             return 124, "se pasó del tiempo"
         except OSError:
@@ -276,7 +278,7 @@ class Contexto:
 
     def ejecutar_en_bytes(self, args, entrada=b""):
         try:
-            completado = subprocess.run(args, cwd=self.cwd, input=entrada, capture_output=True, timeout=120, env=entorno_de_subprocesos())
+            completado = subprocess.run(args, cwd=self.cwd, input=entrada, capture_output=True, timeout=self.plazo, env=entorno_de_subprocesos())
         except subprocess.TimeoutExpired:
             return 124, b"", "se pasó del tiempo"
         except OSError:
@@ -990,7 +992,28 @@ def deuda_de(id_, capa, regla):
     return f"{id_} ({capa}) {aciertos} acierto{'' if aciertos == 1 else 's'} en {archivos} archivo{'' if archivos == 1 else 's'}{alto}"
 
 
+def dejaron_de_bloquear(raiz):
+    import reglas
+
+    try:
+        apagadas = list(reglas.dejaron_de_bloquear(raiz, config_loader.cargar(raiz), calibracion.registro(raiz)))
+    except config_loader.ConfigRota:
+        return [], []
+    return [f"{id_} ({capa})" for capa, ids, _ in apagadas for id_ in ids], [f"`{comando}`" for _, _, comando in apagadas]
+
+
 def chequear_linea_base_de(raiz):
+    r = deuda_de_la_linea_base(raiz)
+    ids, comandos = dejaron_de_bloquear(raiz)
+    if not ids:
+        return r
+    detalles, ayudas = [DEJO_DE_BLOQUEAR.format(", ".join(ids), *("nn" if len(ids) > 1 else ("", "")))], [AYUDA_DEJO_DE_BLOQUEAR.format(" y ".join(comandos))]
+    if r.estado != NO_APLICA:
+        detalles, ayudas = detalles + [r.detalle], ayudas + [r.ayuda]
+    return r._replace(estado=AVISO, detalle="; ".join(detalles), ayuda=" ".join(filter(None, ayudas)))
+
+
+def deuda_de_la_linea_base(raiz):
     id = "linea-base"
     if not os.path.lexists(os.path.join(str(raiz), linea_base.RUTA)):
         return resultado(id, NO_APLICA, f"ninguna regla tiene línea base (no hay {linea_base.RUTA})")
@@ -1349,7 +1372,8 @@ def chequear_version(ctx, id, args, minimo, ayuda, opcional=False):
     falta, sufijo = (AVISO, f" ({OPCIONAL})") if opcional else (FALTA, "")
     codigo, salida = ctx.ejecutar(args)
     if codigo is None:
-        return resultado(id, falta, f"{args[0]} no está instalado{sufijo}", None, ayuda), False
+        falta, ayuda = (NO_APLICA, "") if opcional else (FALTA, ayuda)
+        return resultado(id, falta, f"{args[0]} no está instalado", None, ayuda), False
     version = leer_version(salida)
     if version is None:
         return resultado(id, AVISO, f"no se pudo leer la versión: {primera_linea(salida)[:80] or '(vacío)'}", None, ayuda), True
@@ -1359,7 +1383,7 @@ def chequear_version(ctx, id, args, minimo, ayuda, opcional=False):
 
 
 def chequear_gentle(ctx):
-    return chequear_version(ctx, "gentle-ai", list(VERSION_DE_GENTLE), (4, 2, 0), AYUDA_GENTLE, opcional=True)
+    return chequear_version(ctx, "gentle-ai", ["gentle-ai", "version"], (4, 2, 0), AYUDA_GENTLE, opcional=True)
 
 
 def chequear_rdd(ctx, hay_gentle):

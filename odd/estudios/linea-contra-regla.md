@@ -87,6 +87,20 @@ Falta medir dónde el consejo se podría perder: sesiones largas, después de co
 - Los hooks más rápidos van en la ronda siguiente.
 - Qué dice el README sobre esto lo decide el autor: toca la promesa del proyecto.
 
+## El caso difícil (I240)
+
+Medido el 2026-12-23, solo con el consejo, para buscar dónde falla. El diseño quedó escrito antes, y el Auditor recalculó el resultado con su propio juez.
+
+**La línea aguantó también ahí: 0 fallas en 24.** Con una guía de 188 líneas y 40 reglas, y la convención en el medio, escrita como las demás. Antes de la petición, la misma sesión hizo seis turnos de otro trabajo en la misma capa: al llegar a ella tenía entre 92.000 y 104.000 tokens de contexto, sin compactar. Sin la línea y con el mismo relleno, falló 4 de 4 en el piloto.
+
+Lo que apareció sin buscarlo: otra regla de esa guía sí se saltó, «cada función pública nueva lleva una prueba». Cuatro de nueve sesiones no escribieron ninguna, y las otras cinco, todas. El agente la había leído, y lo dijo: «no las escribí porque no lo pediste». La guía también pedía «el cambio hace lo que se pide y nada más», así que se contradecía. Se vio después de tener los datos, así que es una pista y no un resultado: es lo que mide I241.
+
+## Cómo leer los dos juntos
+
+- **Son ocho convenciones de un tipo,** «usa esto y no aquello», con un solo modelo. Con 0 de 8, hasta un 32 % de las convenciones de ese tipo podría fallar (Wilson, 95 %). Dice «en las ocho que probamos bastó la línea», y no «basta la línea».
+- **El costo es de los hooks, no de cada chequeo.** Quien ya los tiene casi no paga por uno más.
+- **Lo irreversible va aparte.** Para un secreto o un borrado, un 14 % posible es demasiado, y ningún estudio midió los guards.
+
 ## Lo que sigue por medir
 
-Dónde deja de bastar la línea. El orden que propuso el Auditor: primero el caso difícil, con una guía de 40 reglas y una sesión larga a la vez, y solo B. Si ahí tampoco falla, esa es la respuesta. Si falla, se quita un factor por vez y se confirma contra C con corridas nuevas, donde C lleva las mismas 40 reglas.
+Después de compactar, con otros modelos, y las reglas que piden trabajo extra (I241).

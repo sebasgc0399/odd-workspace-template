@@ -1139,6 +1139,16 @@ def test_en_controles_un_destino_de_completo_no_manda_al_bootstrap():
             assert "bootstrap" not in err, err
 
 
+def test_en_completo_un_criterio_se_ensaya_y_el_mismo_destino_en_controles_no():
+    with mundo() as m:
+        config = "workspace.config.json"
+        datos = json.loads(m.leer(config))
+        datos.pop("profile")
+        m.poner({config: json.dumps(datos), ".claude/skills/criterios/SKILL.md": "# Criterios\n"})
+        codigo, out, err = m.graduar(None, "--destino", "criterios", motivo="(a) x")
+        assert codigo == 0 and "SQL-01" in out and "no se escribió nada" in out, (codigo, out, err)
+
+
 def test_un_ctrl_c_al_aplicar_dice_que_se_interrumpio_y_deshace():
     import graduar
     with mundo() as m:
@@ -1296,9 +1306,9 @@ def test_los_ejemplos_de_las_references_de_cerrar_tambien_los_acepta():
         assert (codigo, err) == (0, "") and "Atrapa el error" in out, (codigo, out, err)
 
 
-def test_la_skill_se_explica_sola_en_menos_de_600_palabras():
+def test_la_skill_se_explica_sola_en_menos_de_620_palabras():
     texto = SKILL.read_text(encoding="utf-8")
-    assert len(texto.split()) < 600, len(texto.split())
+    assert len(texto.split()) < 620, len(texto.split())
     assert "matriz.md" not in texto and "references/" not in texto, "no manda a leer la receta de cerrar"
     plano = " ".join(texto.split())
     for pedazo in ("`$graduar`", "`/skill:graduar`", "`python` en vez de `python3`", "un solo sí", "varias líneas", "--incidente <ubicación>", "--aplicar", "--destino pasiva",

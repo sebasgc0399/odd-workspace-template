@@ -499,7 +499,6 @@ def test_con_profile_completo_sale_lo_mismo_que_sin_la_clave():
 
 SECCION_DE_LOS_REPOS = "## Los repos de código"
 SKILL_DEL_BOOTSTRAP = AQUI.parent / "skills" / "bootstrap" / "SKILL.md"
-ENGRAM_DEL_BOOTSTRAP = AQUI.parent / "skills" / "bootstrap" / "references" / "engram.md"
 
 
 def seccion_de_los_repos(spec):
@@ -542,23 +541,12 @@ def test_el_indice_completo_sigue_sin_la_seccion_de_los_repos_de_controles():
         assert pedazo not in texto, pedazo
 
 
-def test_el_cierre_de_controles_propone_cerrar_memorias_por_nombre_si_engram_tiene_memorias_de_bugfix():
-    skill = SKILL_DEL_BOOTSTRAP.read_text(encoding="utf-8")
-    controles = skill[skill.index("### Con `controles`"):skill.index("## Reglas")]
-    antes_del_bloque = " ".join(controles[:controles.index("```text")].split())
-    for pedazo in ("`references/engram.md`", "memorias de bugfix", "antes del texto fijo"):
-        assert pedazo in antes_del_bloque, (pedazo, antes_del_bloque)
-    assert ENGRAM_DEL_BOOTSTRAP.is_file(), ENGRAM_DEL_BOOTSTRAP
-    crudo = ENGRAM_DEL_BOOTSTRAP.read_bytes()
-    assert b"\r" not in crudo and not crudo.startswith(b"\xef\xbb\xbf") and crudo.endswith(b"\n"), "LF, sin BOM y con salto final"
-    receta = " ".join(crudo.decode("utf-8").split())
-    assert "\u2014" not in receta and "\u2013" not in receta, "sin guiones largos"
-    for pedazo in ("`controles`", "ToolSearch", "`mem_current_project` con la ruta del repo", "`local.repos.<repo>.path`",
-                   "no adivines el proyecto", '`query: "bugfix"`', '`type: "bugfix"`', '`scope: "project"`', "`limit: 1`",
-                   "no guardes ni cambies nada", "antes del texto fijo", "en una línea aparte",
-                   "«`<repo>` ya tiene memorias de bugfix en engram: siémbralas hoy en la matriz con `/odd-ws:cerrar memorias`",
-                   "la línea no va"):
-        assert pedazo in receta, (pedazo, receta)
+def test_la_skill_suma_al_cierre_una_linea_con_cerrar_memorias_solo_si_engram_tiene_memorias_de_bugfix_de_un_repo():
+    linea, = [l for l in SKILL_DEL_BOOTSTRAP.read_text(encoding="utf-8").split("\n") if "engram" in l]
+    for pedazo in ("Solo si engram está entre tus herramientas", "también diferida", "`mem_current_project` con la ruta del repo", "si la `path` que devuelve es la del repo",
+                   '`query: "bugfix"`', '`type: "bugfix"`', '`scope: "project"`', "`limit: 1`", "sin guardar nada",
+                   "«- **Un atajo:** `<repo>` ya tiene correcciones guardadas en engram. `/odd-ws:cerrar memorias` te propone cuáles volver reglas.»"):
+        assert pedazo in linea, (pedazo, linea)
 
 
 def test_la_plantilla_reducida_es_lf_sin_bom():

@@ -271,7 +271,7 @@ def test_registrar_estandar_suma_los_cuatro_generadores_detras_de_config_con_sus
         assert por_nombre["agentes"].validar is None and por_nombre["instalacion"].validar is None
         for nombre in ("agentes", "reglas", "textos", "instalacion"):
             assert por_nombre[nombre].funcion is importlib.import_module("bootstrap_" + nombre).generar
-        assert b().claves_conocidas() == ("spec_version", "config", "local", "proyecto")
+        assert b().claves_conocidas() == ("spec_version", "raiz", "config", "local", "proyecto")
     finally:
         b().GENERADORES[:] = copia
 

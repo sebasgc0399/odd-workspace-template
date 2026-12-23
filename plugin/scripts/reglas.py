@@ -3,7 +3,9 @@ import sys
 sys.dont_write_bytecode = True
 
 import argparse
+import contextlib
 import datetime
+import io
 import os
 import re
 import runpy
@@ -12,6 +14,7 @@ import traceback
 import unicodedata
 from collections import Counter, namedtuple
 from pathlib import Path
+from types import SimpleNamespace
 
 import config_loader
 from odd_ws import calibracion
@@ -363,6 +366,31 @@ def _calibrar_paquete(raiz, paquete, capa, carpeta, archivos, detalle, extension
 def _anotar_caidas(id_, errores):
     for error in errores:
         print("reglas: %s: %s" % (id_, error), file=sys.stderr)
+
+
+def dejaron_de_bloquear(raiz, config, registro, huella_de=calibracion.huella_del_archivo):
+    for capa, calibradas in sorted(registro.capas.items()):
+        ruta = os.path.join(str(raiz), convencion.chequeo(capa))
+        huella = huella_de(ruta) if capa in config["layers"] and os.path.isfile(ruta) else None
+        viejas = [id_ for id_ in sorted(calibradas) if calibradas[id_]["huella"] != huella] if huella else []
+        if not viejas:
+            continue
+        try:
+            modulo = cargar_por_ruta(ruta, "modulo_por_revisar")
+        except calibracion.FALLAS_DEL_MODULO:
+            continue
+        fuente, guardado = calibracion.fuente_del_modulo(capa, modulo, ruta), SimpleNamespace(raiz=str(raiz), extension=config["layers"][capa]["extensions"][0])
+        with contextlib.redirect_stderr(io.StringIO()):
+            _, piden = _sembrados_de_la_capa(guardado, modulo, viejas, fuente.sembrados, capa, str(raiz), [], {})
+        ids, accion = [], None
+        for id_ in viejas:
+            antes, ahora = (calibracion.modo_efectivo({"id": id_, "modo": "bloqueo"}, fuente._replace(huella=una), registro, config["repos"], config["layers"])
+                            for una in (calibradas[id_]["huella"], huella))
+            if any(piden.get(id_, ())) and antes["modo"] == "bloqueo" != ahora["modo"]:
+                ids.append(id_)
+                accion = ahora[calibracion.CLAVE]["accion"].split("`")[1]
+        if ids:
+            yield capa, ids, accion
 
 
 def _sembrados_de_la_capa(guardado, modulo, ids, sembrados, capa, carpeta, errores, caidas):

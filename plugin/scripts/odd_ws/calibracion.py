@@ -449,6 +449,12 @@ def aplicar(grupos, raiz, repos, capas=None, actual=None):
     return [modo_efectivo(h, fuente, actual, repos, capas) for fuente, hallazgos in grupos for h in hallazgos]
 
 
+def si_se_equivoca(hallazgos):
+    ids = {h["id"] for h in hallazgos}
+    return ("Si la regla se equivoca, no la esquives: díselo al usuario. Con su sí, crea `%s/%s.md` con lo que bloqueó y por qué está bien, "
+            "y la regla solo avisa hasta que se arregle." % (DISPUTAS, ids.pop() if len(ids) == 1 else "<ID>"))
+
+
 def sufijo(hallazgo):
     aviso = hallazgo.get(CLAVE)
     if not isinstance(aviso, dict) or not {"motivo", "accion"} <= set(aviso):

@@ -1,9 +1,11 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from collections import namedtuple
 from pathlib import Path
@@ -18,21 +20,37 @@ from odd_ws.comun import COMANDO_RUTAS_DE_HOOKS, decidir_hooks, entorno_git
 VERSION_DE_SPEC = 1
 USO = ("uso: bootstrap.py --spec <ruta.json> [--raiz <carpeta>] [--ensayo] [--commitear] [--confirmar-repo]\n"
        "     bootstrap.py --proponer [--raiz <carpeta>]\n"
+       "     bootstrap.py --proponer --spec <ruta.json> [--raiz <carpeta>] [--repo <carpeta>]... [--confirmar-repo] [--aplicar]\n"
        "     bootstrap.py --registrar [--raiz <carpeta>]")
 REPO_DE_CODIGO = ("la raíz {} es la raíz de un repo de código (tiene archivos versionados y no tiene workspace.config.json): "
                   "la instancia quedaría en su git, con el hook y el primer commit. Conviene una carpeta aparte, al lado del repo; "
                   "si igual la quieres aquí, confírmalo con --confirmar-repo")
 SIN_EXTENSION = "(sin extensión)"
 TOPE_DE_EXTENSIONES = 20
-MISMO_LENGUAJE = (frozenset({".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}), frozenset({".kt", ".kts"}),
-                  frozenset({".groovy", ".gradle"}), frozenset({".py", ".pyi"}))
+Lenguaje = namedtuple("Lenguaje", "nombre capa extensiones")
+DE_TYPESCRIPT, DE_JAVASCRIPT = (".ts", ".tsx", ".mts", ".cts"), (".js", ".jsx", ".mjs", ".cjs")
+TYPESCRIPT, JAVASCRIPT = (Lenguaje(nombre, capa, DE_TYPESCRIPT + DE_JAVASCRIPT) for nombre, capa in (("TypeScript", "ts"), ("JavaScript", "js")))
+LENGUAJES = (TYPESCRIPT, Lenguaje("Kotlin", "kt", (".kt", ".kts")), Lenguaje("Groovy", "groovy", (".groovy", ".gradle")),
+             Lenguaje("Python", "py", (".py", ".pyi")), Lenguaje("SQL", "sql", (".sql",)), Lenguaje("C#", "cs", (".cs",)),
+             Lenguaje("Java", "java", (".java",)), Lenguaje("Go", "go", (".go",)), Lenguaje("Rust", "rs", (".rs",)),
+             Lenguaje("PHP", "php", (".php",)), Lenguaje("Ruby", "rb", (".rb",)), Lenguaje("Swift", "swift", (".swift",)),
+             Lenguaje("Dart", "dart", (".dart",)), Lenguaje("Scala", "scala", (".scala",)), Lenguaje("Lua", "lua", (".lua",)),
+             Lenguaje("C y C++", "cpp", (".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh")), Lenguaje("Visual Basic", "vb", (".vb",)),
+             Lenguaje("Vue", "vue", (".vue",)), Lenguaje("Svelte", "svelte", (".svelte",)), Lenguaje("CSS", "css", (".css", ".scss", ".sass", ".less")),
+             Lenguaje("HTML", "html", (".html", ".htm")), Lenguaje("Shell", "sh", (".sh", ".bash")),
+             Lenguaje("PowerShell", "ps", (".ps1", ".psm1", ".psd1")), Lenguaje("Terraform", "tf", (".tf",)))
+Repo = namedtuple("Repo", "nombre ruta versionados")
+PARTE_REAL = 0.1
+TOPE_DE_VECINOS = 4
+NO_SON_CODIGO = frozenset(config_loader.EXTENSIONES_DE_DOCS + config_loader.ESPERADOS_SIN_CAPA)
 CREAR, YA_EXISTE = "crear", "ya_existe"
 CREADO, YA_EXISTIA = "creado", "ya_existia"
 LO_DERIVA_EL_DOCTOR = "lo_deriva_el_doctor"
 LO_DERIVADO = "{verbo} {ruta}: {fuente} ya {existe}, así que lo deriva de ahí el doctor ({comando})"
 COMANDO_DEL_DOCTOR = "doctor --arreglar"
 ARREGLO_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
-CLAVES_BASE = ("spec_version",)
+CLAVES_BASE = ("spec_version", "raiz")
+BANDERAS = ("--ensayo", "--commitear", "--proponer", "--confirmar-repo", "--registrar", "--aplicar")
 LINEAS_DE_GITIGNORE = (config_loader.NOMBRE_LOCAL, convencion.ESTADO + "/")
 LINEAS_SOLO_AL_CREAR_GITIGNORE = (convencion.CARPETA_ATL,)
 CARACTERES_INVALIDOS = frozenset('<>:"|?*')
@@ -65,6 +83,9 @@ EN_WINDOWS = os.name == "nt"
 RAIZ_DEL_PLUGIN = Path(__file__).resolve().parents[1]
 GH = ("gh",)
 PLAZO_DE_GH = 10
+CLAUDE = "claude"
+PLAZO_DE_CLAUDE = 45
+PLAZO_DEL_DOCTOR = 20
 REMOTO_PRINCIPAL = "origin"
 COMMITS_DEL_AUTOR = 50
 NOREPLY_DE_GITHUB = re.compile(r"(?:\d+\+)?([^@]+)@users\.noreply\.github\.com", re.IGNORECASE)
@@ -78,6 +99,10 @@ ANTES_APUNTABA = "; antes apuntaba a {otra}"
 PREFIJO_SIN_REGISTRAR = "no se registró "
 SIN_REGISTRAR = (PREFIJO_SIN_REGISTRAR + "{repo}: {motivo}", "no se registraría {repo}: {motivo}")
 CON_OTRA_INSTANCIA = "desde {ruta}, los hooks ya encuentran otra instancia al subir, {otra}"
+FALTA_IGNORAR = "falta en " + convencion.GITIGNORE + ": "
+SOBRANTE = "no se pudo borrar {}: bórralo a mano (es una copia de {})"
+YA_ES_INSTANCIA = "la raíz {} ya es una instancia: para completarla, sigue references/completar.md de la skill"
+NO_ES_CONTROLES = "--proponer --spec arma el perfil controles: con otro, corre --spec y --ensayo, como dice references/completo.md de la skill"
 NO_ES_INSTANCIA = "la raíz {} no es una instancia: no tiene " + config_loader.NOMBRE
 NADA_QUE_REGISTRAR = ("registro: ningún repo de la instancia necesita entrada; los hooks la encuentran al subir desde ellos, o no son "
                       "repos de git")
@@ -88,7 +113,7 @@ AccionDerivada = namedtuple("AccionDerivada", "ruta contenido fuente arreglo", d
 PasoDeGit = namedtuple("PasoDeGit", "tipo valor modo motivo")
 Resultado = namedtuple("Resultado", "ruta estado")
 Generador = namedtuple("Generador", "nombre funcion claves validar")
-Opciones = namedtuple("Opciones", "spec raiz ensayo commitear proponer confirmar_repo registrar", defaults=(False,))
+Opciones = namedtuple("Opciones", "spec raiz ensayo commitear proponer confirmar_repo registrar repos", defaults=(False, None))
 
 GENERADORES = []
 
@@ -858,14 +883,8 @@ def _mismo_lenguaje(cuentas):
         for extension, n in cuenta.items():
             total[extension] = total.get(extension, 0) + n
     ordenadas = _por_uso(total)
-    grupos = [[extension for extension in ordenadas if extension in familia] for familia in MISMO_LENGUAJE]
+    grupos = [[extension for extension in ordenadas if extension in lenguaje.extensiones] for lenguaje in LENGUAJES]
     return [grupo for grupo in grupos if len(grupo) > 1]
-
-
-def _hay_gentle():
-    import doctor
-
-    return doctor.chequear_gentle(doctor.Contexto())[1]
 
 
 def _workspaces(raiz):
@@ -884,43 +903,293 @@ def _carpetas_del_workspace(archivo):
     return [c["path"] for c in _carpetas(archivo) if isinstance(c.get("path"), str) and c["path"]]
 
 
-def proponer(raiz):
-    raiz = Path(raiz)
-    real = raiz.resolve()
-    avisos, repos, vistos, workspaces, cuentas, usuarios_de_gh = [], [], set(), [], [], {}
+def _de_los_workspaces(raiz):
+    pedidas, avisos = [], []
     for archivo in _workspaces(raiz):
-        workspaces.append(archivo.name)
         try:
-            rutas = _carpetas_del_workspace(archivo)
+            pedidas += [(f"{archivo.name}: {ruta}", raiz / ruta) for ruta in _carpetas_del_workspace(archivo)]
         except (OSError, ValueError) as error:
             avisos.append(f"{archivo.name}: no se pudo leer como JSON ({error}); VS Code admite comentarios, este script no")
+    return pedidas, avisos
+
+
+def _de_otra_instancia(repo, raiz):
+    entorno = {clave: valor for clave, valor in os.environ.items() if clave != "CLAUDE_PROJECT_DIR"}
+    otra = config_loader.buscar_instancia(entorno, str(repo)).raiz
+    return otra is not None and config_loader.canonica(otra) != config_loader.canonica(raiz)
+
+
+def _repos_en(carpeta, raiz):
+    try:
+        hijas = sorted(hija for hija in carpeta.iterdir() if os.path.lexists(hija / ".git") and hija != raiz)
+    except OSError:
+        return []
+    return [hija for hija in hijas if _es_la_raiz(config_loader.raiz_principal(hija) or raiz, hija) and not _de_otra_instancia(hija, raiz)]
+
+
+def _vecinos(raiz):
+    vecinos = _repos_en(raiz, raiz) or _repos_en(raiz.parent, raiz)
+    familia = re.sub(r"(?<=.)[-_. ][^-_. ]*$", "", raiz.name).casefold()
+    iguales = [v for v in vecinos if v.name.casefold() == familia]
+    return iguales or [v for v in vecinos if re.match(re.escape(familia) + r"[-_. ]", v.name.casefold())] or vecinos
+
+
+def _sin_repetir(nombre, usados):
+    libre = nombre if nombre not in usados else next(f"{nombre}-{n}" for n in range(2, len(usados) + 3) if f"{nombre}-{n}" not in usados)
+    usados.add(libre)
+    return libre
+
+
+def _leer_repos(pedidas):
+    avisos, repos, vistos, usados = [], [], set(), set()
+    for pedida, carpeta in pedidas:
+        carpeta = carpeta.resolve()
+        clave = os.path.normcase(str(carpeta))
+        if clave in vistos:
             continue
-        for ruta in rutas:
-            carpeta = Path(ruta) if os.path.isabs(ruta) else raiz / ruta
-            carpeta = carpeta.resolve()
-            clave = os.path.normcase(str(carpeta))
-            if carpeta == real or clave in vistos:
-                continue
-            vistos.add(clave)
-            if not carpeta.is_dir():
-                avisos.append(f"{archivo.name}: {ruta} no existe")
-                continue
-            estado = _consultar_repo(carpeta)
-            if not estado.disponible:
-                avisos.append(f"{archivo.name}: {ruta} no se pudo revisar; git no está instalado")
-                continue
-            if estado.toplevel is None or not _es_la_raiz(estado.toplevel, carpeta):
-                avisos.append(f"{archivo.name}: {ruta} no es la raíz de un repo git")
-                continue
-            versionados = _versionados(carpeta)
-            cuenta = _extensiones(versionados)
-            cuentas.append(cuenta)
-            extensiones = {extension: cuenta[extension] for extension in _por_uso(cuenta)[:TOPE_DE_EXTENSIONES]}
-            repos.append({"nombre": _nombre_corto(carpeta), "ruta": str(carpeta), "extensiones": extensiones,
-                          **_propiedad(carpeta, usuarios_de_gh), "reglas_escritas": _reglas_escritas(versionados)})
-    return {"raiz": str(real), "proyecto": real.name, "instancia_existente": (raiz / config_loader.NOMBRE).is_file(),
-            "repo_de_codigo": es_repo_de_codigo(raiz), "workspaces": workspaces, "repos": repos,
-            "mismo_lenguaje": _mismo_lenguaje(cuentas), "gentle_ai": _hay_gentle(), "avisos": avisos}
+        vistos.add(clave)
+        if not carpeta.is_dir():
+            avisos.append(f"{pedida} no existe")
+            continue
+        estado = _consultar_repo(carpeta)
+        if not estado.disponible:
+            avisos.append(f"{pedida} no se pudo revisar; git no está instalado")
+            continue
+        if estado.toplevel is None or not _es_la_raiz(estado.toplevel, carpeta):
+            avisos.append(f"{pedida} no es la raíz de un repo git")
+            continue
+        repos.append(Repo(_sin_repetir(_nombre_corto(carpeta), usados), carpeta, _versionados(carpeta)))
+    return repos, avisos
+
+
+def _detectar(raiz):
+    real = raiz.resolve()
+    pedidas, avisos = _de_los_workspaces(raiz)
+    pedidas = [(pedida, carpeta) for pedida, carpeta in pedidas if carpeta.resolve() != real]
+    vecinos = [] if pedidas or (raiz / config_loader.NOMBRE).is_file() or es_repo_de_codigo(raiz) else _vecinos(real)
+    if len(vecinos) <= TOPE_DE_VECINOS:
+        pedidas, vecinos = pedidas or [(str(vecino), vecino) for vecino in vecinos], []
+    repos, de_los_repos = _leer_repos(pedidas)
+    return repos, avisos + de_los_repos, [vecino.name for vecino in vecinos]
+
+
+def proponer(raiz):
+    raiz, usuarios_de_gh, listados = Path(raiz), {}, []
+    repos, avisos, vecinos = _detectar(raiz)
+    if vecinos:
+        avisos.append(f"al lado hay {len(vecinos)} repos, y no se sabe en cuáles se trabaja: {', '.join(vecinos)}")
+    cuentas = [_extensiones(repo.versionados) for repo in repos]
+    for repo, cuenta in zip(repos, cuentas):
+        extensiones = {extension: cuenta[extension] for extension in _por_uso(cuenta)[:TOPE_DE_EXTENSIONES]}
+        listados.append({"nombre": repo.nombre, "ruta": str(repo.ruta), "extensiones": extensiones, **_propiedad(repo.ruta, usuarios_de_gh),
+                         "reglas_escritas": _reglas_escritas(repo.versionados)})
+    return {"raiz": str(raiz.resolve()), "proyecto": raiz.resolve().name, "instancia_existente": (raiz / config_loader.NOMBRE).is_file(),
+            "repo_de_codigo": es_repo_de_codigo(raiz), "workspaces": [archivo.name for archivo in _workspaces(raiz)], "repos": listados,
+            "mismo_lenguaje": _mismo_lenguaje(cuentas), "avisos": avisos}
+
+
+def _cuantos(cuenta, extensiones):
+    return sum(cuenta.get(extension, 0) for extension in extensiones)
+
+
+def _capas_propuestas(cuentas):
+    conocidas = {extension for lenguaje in LENGUAJES for extension in lenguaje.extensiones}
+    de_codigo = {repo: _cuantos(cuenta, conocidas) for repo, cuenta in cuentas.items()}
+    capas = {}
+    for lenguaje in LENGUAJES:
+        archivos = {repo: n for repo, cuenta in cuentas.items() for n in [_cuantos(cuenta, lenguaje.extensiones)] if n}
+        if not any(n >= PARTE_REAL * de_codigo[repo] for repo, n in archivos.items()):
+            continue
+        if lenguaje is TYPESCRIPT and sum(_cuantos(c, DE_JAVASCRIPT) - _cuantos(c, DE_TYPESCRIPT) for c in cuentas.values()) > 0:
+            lenguaje = JAVASCRIPT
+        capas[lenguaje.capa] = {"extensions": list(lenguaje.extensiones), "repos": list(archivos), "rule_prefix": lenguaje.capa.upper()}
+    return capas
+
+
+def _sin_vigilar(cuentas, capas):
+    quedan = {}
+    for repo, cuenta in cuentas.items():
+        cubiertas = {extension for capa in capas.values() if repo in (capa.get("repos") or []) for extension in capa["extensions"]}
+        for extension, n in cuenta.items():
+            if len(extension) > 1 and extension not in cubiertas and extension not in NO_SON_CODIGO:
+                quedan[extension] = quedan.get(extension, 0) + n
+    return quedan
+
+
+def _spec_propuesta(raiz, repos):
+    cuentas = {repo.nombre: _extensiones(repo.versionados) for repo in repos}
+    capas = _capas_propuestas(cuentas)
+    sin_capa = sorted(set(_sin_vigilar(cuentas, capas)) - set(config_loader.SENSIBLES_A_LA_SEGURIDAD)) if capas else []
+    return {"spec_version": VERSION_DE_SPEC, "raiz": str(raiz.resolve()), "proyecto": {"nombre": raiz.resolve().name},
+            "config": {"schema_version": 1, config_loader.CLAVE_DE_PERFIL: config_loader.CONTROLES, "repos": {nombre: {} for nombre in cuentas},
+                       "layers": capas, **({config_loader.CLAVE_SIN_CAPA: sin_capa} if sin_capa else {})},
+            "local": {"repos": {repo.nombre: {"path": str(repo.ruta)} for repo in repos}}}
+
+
+def _los_repos_de_la_spec_son(spec, pedidos):
+    return {config_loader.canonica(ruta) for _, ruta in repos_de_la_spec(spec) if ruta} == {config_loader.canonica(ruta) for ruta in pedidos}
+
+
+def _es_de(raiz, spec):
+    return isinstance(spec.get("raiz"), str) and config_loader.canonica(spec["raiz"]) == config_loader.canonica(raiz)
+
+
+def _es_la_de_la_spec(raiz, spec):
+    if spec is None or not _es_de(raiz, spec) or not isinstance(spec.get("config"), dict):
+        return False
+    try:
+        _coincidir_con_lo_existente(spec, raiz)
+    except SpecInvalida:
+        return False
+    return True
+
+
+def _retomar(plan, resultados, raiz):
+    iguales = [a.ruta for a in plan if a.modo == YA_EXISTE and (raiz / a.ruta).is_file() and (raiz / a.ruta).read_bytes() == a.contenido]
+    sueltos = set(_sin_trackear_ni_ignorar(raiz, iguales))
+    resultados[:] = [r._replace(estado=CREADO) if r.ruta in sueltos else r for r in resultados]
+
+
+def _preparar(opciones, raiz):
+    import bootstrap_textos as textos
+
+    if (raiz / config_loader.NOMBRE).is_file():
+        if opciones.ensayo or not _es_la_de_la_spec(raiz, _objeto_existente(opciones.spec)):
+            raise ErrorDePlan(YA_ES_INSTANCIA.format(raiz))
+        return None, []
+    if not opciones.confirmar_repo and es_repo_de_codigo(raiz):
+        capas = _capas_propuestas({"": _extensiones(_versionados(raiz))})
+        return textos.ubicacion(raiz, [_nombre_de(capa, datos["extensions"]) for capa, datos in capas.items()]), []
+    archivo, pedidos, avisos = Path(opciones.spec), opciones.repos or ([raiz] if opciones.confirmar_repo else []), []
+    if _dentro(os.path.realpath(archivo), os.path.realpath(raiz)):
+        raise ErrorDePlan(f"la spec {archivo} va fuera de la raíz, para que no termine en un commit")
+    if archivo.exists():
+        previa = _objeto_existente(archivo) or {}
+        if not _es_de(raiz, previa):
+            raise SpecInvalida(f"{archivo} ya existe y es de {previa.get('raiz') or 'otra corrida'}, no de {raiz}: pasa un archivo nuevo en --spec")
+        if opciones.repos and not _los_repos_de_la_spec_son(leer_spec(archivo), opciones.repos):
+            raise SpecInvalida(f"{archivo} ya existe con otros repos: edítalo, o pasa un archivo nuevo en --spec")
+    elif not opciones.ensayo:
+        raise SpecInvalida(f"no existe {archivo}: corre antes el mismo comando sin --aplicar, y muéstrale la propuesta al usuario")
+    else:
+        repos, avisos, vecinos = (*_leer_repos([(str(ruta), Path(ruta)) for ruta in pedidos]), []) if pedidos else _detectar(raiz)
+        if pedidos and avisos:
+            raise ErrorDePlan("; ".join(avisos))
+        if not repos:
+            return textos.que_repos(raiz, vecinos, avisos), []
+        archivo.parent.mkdir(parents=True, exist_ok=True)
+        archivo.write_bytes(serializar(_spec_propuesta(raiz, repos)))
+    spec = leer_spec(archivo)
+    if isinstance(spec, dict) and isinstance(spec.get("config"), dict) and spec["config"].get("layers") == {}:
+        return textos.que_codigo([(_a_la_vista(raiz, ruta), config_loader._ordenadas(_sin_vigilar({"": _extensiones(_versionados(ruta))}, {})))
+                                  for _, ruta in repos_de_la_spec(spec)]), []
+    return None, avisos
+
+
+def _nombre_de(capa, extensiones):
+    conocido = next((l for l in (*LENGUAJES, JAVASCRIPT) if l.capa == capa and set(extensiones) <= set(l.extensiones)), None)
+    return conocido.nombre if conocido else ", ".join(f"`{extension}`" for extension in extensiones)
+
+
+def _a_la_vista(raiz, ruta):
+    ruta, real = Path(ruta), raiz.resolve()
+    return ruta.name if ruta == real or ruta.parent in (real, real.parent) else str(ruta)
+
+
+def _escritas(spec, raiz):
+    por_repo = [(_a_la_vista(raiz, ruta), _reglas_escritas(_versionados(ruta))) for _, ruta in repos_de_la_spec(spec)]
+    return [(repo, archivos) for repo, archivos in por_repo if archivos]
+
+
+def _propuesta_en_palabras(spec, plan, raiz, avisos):
+    import bootstrap_textos as textos
+
+    declarados, capas = repos_de_la_spec(spec), spec["config"]["layers"]
+    cuentas = {repo: _extensiones(_versionados(ruta)) for repo, ruta in declarados}
+    repos = [(_a_la_vista(raiz, ruta), [(_nombre_de(capa, datos["extensions"]), _cuantos(cuentas[repo], datos["extensions"]))
+                                        for capa, datos in capas.items() if repo in (datos.get("repos") or [])]) for repo, ruta in declarados]
+    cambios, con_git = _lo_que_cambia(spec, plan, raiz)
+    hosts = config_loader.hosts_de(spec["config"])
+    dentro = any(_es_la_raiz(raiz, ruta) for _, ruta in declarados)
+    apagados = [_a_la_vista(raiz, ruta) for _, ruta in declarados if "claude-code" in hosts and not dentro and _plugin_en(ruta) is False]
+    return textos.propuesta(raiz, repos, dentro, con_git, hosts, apagados,
+                            [*avisos, *cambios], config_loader._ordenadas(_sin_vigilar(cuentas, capas)), _escritas(spec, raiz))
+
+
+def _lo_que_cambia(spec, plan, raiz):
+    import bootstrap_textos as textos
+
+    cambios = []
+    existentes = sorted(a.ruta for a in plan if a.modo == YA_EXISTE and not (a.ruta == SETTINGS and _settings_igual(a.contenido, raiz)))
+    if existentes:
+        cambios.append(textos.YA_ESTAN.format(textos.entre_comillas(existentes)))
+    faltan = [linea[len(FALTA_IGNORAR):] for linea in informe(plan, None, raiz, True) if linea.startswith(FALTA_IGNORAR)]
+    if faltan:
+        cambios.append(textos.SIN_IGNORAR.format(textos.entre_comillas(faltan)))
+    pendientes = {paso.tipo: paso.motivo.split("; ", 1)[1] for paso in plan.pasos_git if paso.modo != "hacer" and "; " in paso.motivo}
+    tipos = (GIT_INIT,) if GIT_INIT in pendientes else (GIT_HOOKS, GIT_COMMIT)
+    cambios += [textos.SIN_GIT[tipo].format(pendientes[tipo]) for tipo in tipos if tipo in pendientes]
+    for repo, ruta in repos_de_la_spec(spec):
+        linea, _ = _registrar_uno(repo, ruta, raiz, True)
+        _, de_otra, otra = (linea or "").partition(ANTES_APUNTABA.format(otra=""))
+        if de_otra:
+            cambios.append(textos.DE_OTRA.format(_a_la_vista(raiz, ruta), otra))
+        elif linea and linea.startswith("no "):
+            cambios.append(textos.SIN_REGISTRAR.format(_a_la_vista(raiz, ruta), linea.split(": ", 1)[1]))
+    return cambios, GIT_INIT not in pendientes
+
+
+def _plugin_en(ruta):
+    from doctor import CLAVE_PLUGIN
+    from odd_ws.hosts import claude_code
+
+    def del_archivo(datos):
+        habilitados = datos.get("enabledPlugins")
+        return habilitados.get(CLAVE_PLUGIN) if isinstance(habilitados, dict) else None
+
+    valor, donde = claude_code._el_que_decide(os.environ, config_loader.home_de(os.environ), ruta, del_archivo)
+    return None if valor is False and not _dentro(str(donde), str(ruta)) else valor
+
+
+def _encender(ruta, limite):
+    from doctor import CLAVE_PLUGIN, entorno_de_subprocesos, primera_linea
+    from odd_ws import afirmaciones
+
+    decidido, claude, queda = _plugin_en(ruta), shutil.which(CLAUDE), limite - time.monotonic()
+    if decidido is not None:
+        return decidido
+    if claude is None:
+        return "no encontré el comando `claude`"
+    if queda <= 0:
+        return "no alcanzó el tiempo"
+    try:
+        salida, error, (codigo,) = afirmaciones._lanzar([[claude, "plugin", "install", CLAVE_PLUGIN, "--scope", "local"]], ruta,
+                                                        entorno_de_subprocesos(), queda)
+    except subprocess.TimeoutExpired:
+        return "`claude` no respondió a tiempo"
+    except OSError as error:
+        return str(error)
+    return True if codigo == 0 else primera_linea((error + b"\n" + salida).decode("utf-8", "replace")) or f"salió con {codigo}"
+
+
+def _revisar(raiz):
+    import doctor
+
+    contexto = doctor.Contexto(raiz)
+    contexto.plazo = PLAZO_DEL_DOCTOR
+    contexto.entorno = {clave: valor for clave, valor in os.environ.items() if clave != "CLAUDE_PROJECT_DIR"}
+    return [fila for fila in doctor.diagnosticar(contexto) if fila.estado in (doctor.FALTA, doctor.AVISO) and "(opcional:" not in fila.detalle]
+
+
+def _cierre_en_palabras(spec, resultados, raiz, commiteado):
+    import bootstrap_textos as textos
+
+    hosts = config_loader.hosts_de(spec["config"])
+    limite = time.monotonic() + PLAZO_DE_CLAUDE
+    repos = [(_a_la_vista(raiz, ruta), _encender(ruta, limite) if "claude-code" in hosts and not _es_la_raiz(raiz, ruta) else True) for _, ruta in repos_de_la_spec(spec)]
+    pendientes = [linea for linea in resultados.git if linea.startswith("commit: ") and not commiteado and "no hace falta" not in linea]
+    pendientes += [SOBRANTE.format(*sobrante) for sobrante in resultados.sobrantes]
+    return textos.cierre(raiz, repos, hosts, pendientes, _revisar(raiz), _escritas(spec, raiz))
 
 
 def _confirmar(raiz, ruta, referencia):
@@ -1057,9 +1326,9 @@ def informe(plan, resultados, raiz, ensayo, con_resumen=True, aviso_de_permisos=
                 lineas.append(f"no se pudo leer {convencion.GITIGNORE}: {_motivo(error, destino)}; revisa a mano que ignore: {', '.join(pedidas)}")
                 continue
             for linea in faltan:
-                lineas.append(f"falta en {convencion.GITIGNORE}: {linea}")
+                lineas.append(FALTA_IGNORAR + linea)
     for temporal, destino in getattr(resultados, "sobrantes", ()):
-        lineas.append(f"no se pudo borrar {temporal}: bórralo a mano (es una copia de {destino})")
+        lineas.append(SOBRANTE.format(temporal, destino))
     if ensayo:
         lineas.extend(paso.motivo for paso in getattr(plan, "pasos_git", ()))
         lineas.extend(getattr(plan, "registro", ()))
@@ -1080,46 +1349,32 @@ def informe(plan, resultados, raiz, ensayo, con_resumen=True, aviso_de_permisos=
 
 
 def _argumentos(argv):
-    valores = {}
-    ensayo = False
-    commitear_pedido = False
-    proponer_pedido = False
-    confirmar_repo = False
-    registrar_pedido = False
+    valores, banderas, repos = {}, set(), []
     i = 0
     while i < len(argv):
-        argumento = argv[i]
-        if argumento == "--ensayo" and not ensayo:
-            ensayo = True
+        argumento, valor = argv[i], argv[i + 1] if i + 1 < len(argv) else ""
+        if argumento in BANDERAS and argumento not in banderas:
+            banderas.add(argumento)
             i += 1
-        elif argumento == "--commitear" and not commitear_pedido:
-            commitear_pedido = True
-            i += 1
-        elif argumento == "--proponer" and not proponer_pedido:
-            proponer_pedido = True
-            i += 1
-        elif argumento == "--confirmar-repo" and not confirmar_repo:
-            confirmar_repo = True
-            i += 1
-        elif argumento == "--registrar" and not registrar_pedido:
-            registrar_pedido = True
-            i += 1
-        elif argumento in ("--spec", "--raiz") and argumento not in valores and i + 1 < len(argv) and argv[i + 1] and not argv[i + 1].startswith("--"):
-            valores[argumento] = argv[i + 1]
+        elif argumento in ("--spec", "--raiz", "--repo") and argumento not in valores and valor and not valor.startswith("--"):
+            if argumento == "--repo":
+                repos.append(valor)
+            else:
+                valores[argumento] = valor
             i += 2
         else:
             return None
-    if registrar_pedido:
-        if "--spec" in valores or ensayo or commitear_pedido or confirmar_repo or proponer_pedido:
+    spec, raiz = valores.get("--spec"), valores.get("--raiz")
+    ensayo, commitear, proponer, confirmar, registrar, aplicar = (bandera in banderas for bandera in BANDERAS)
+    if registrar:
+        return None if spec or repos or len(banderas) > 1 else Opciones(None, raiz, False, False, False, False, True)
+    if proponer:
+        if ensayo or commitear or (spec is None and (confirmar or aplicar or repos)):
             return None
-        return Opciones(None, valores.get("--raiz"), False, False, False, False, True)
-    if proponer_pedido:
-        if "--spec" in valores or ensayo or commitear_pedido or confirmar_repo:
-            return None
-        return Opciones(None, valores.get("--raiz"), False, False, True, False)
-    if "--spec" not in valores:
+        return Opciones(spec, raiz, not aplicar, spec is not None, True, confirmar, False, repos)
+    if spec is None or aplicar or repos:
         return None
-    return Opciones(valores["--spec"], valores.get("--raiz"), ensayo, commitear_pedido, False, confirmar_repo)
+    return Opciones(spec, raiz, ensayo, commitear, False, confirmar)
 
 
 def resolver_raiz(texto, cwd):
@@ -1212,7 +1467,7 @@ def principal(argv):
         return 2
     plan = []
     raiz = None
-    if opciones.proponer:
+    if opciones.proponer and opciones.spec is None:
         try:
             print(json.dumps(proponer(resolver_raiz(opciones.raiz, Path(os.getcwd()))), ensure_ascii=False, indent=2))
         except ErrorDePlan as error:
@@ -1231,10 +1486,16 @@ def principal(argv):
         return 1 if any(linea.startswith(PREFIJO_SIN_REGISTRAR) for linea in lineas) else 0
     try:
         raiz = resolver_raiz(opciones.raiz, Path(os.getcwd()))
+        pregunta, avisos = _preparar(opciones, raiz) if opciones.proponer else (None, [])
+        if pregunta:
+            print(pregunta)
+            return 0
         if not opciones.confirmar_repo and es_repo_de_codigo(raiz):
             return _error(REPO_DE_CODIGO.format(raiz))
         spec = leer_spec(opciones.spec)
         validar_spec(spec, raiz)
+        if opciones.proponer and config_loader.perfil_de(spec["config"]) != config_loader.CONTROLES:
+            raise SpecInvalida(NO_ES_CONTROLES)
         plan = planificar(spec, raiz)
         if opciones.ensayo:
             commitearia = False
@@ -1243,14 +1504,19 @@ def principal(argv):
                 plan.pasos_git = (*plan.pasos_git, *pasos)
                 commitearia = pasos[0].modo == "hacer"
             plan.registro = registrar_repos(repos_de_la_spec(spec), raiz, config_loader.hosts_de(spec["config"]), ensayo=True)
-            print("\n".join(informe(plan, None, raiz, True, aviso_de_permisos=not commitearia)))
+            print(_propuesta_en_palabras(spec, plan, raiz, avisos) if opciones.proponer
+                  else "\n".join(informe(plan, None, raiz, True, aviso_de_permisos=not commitearia)))
             return 0
+        retomada = opciones.proponer and (raiz / config_loader.NOMBRE).is_file()
         resultados = aplicar(plan, raiz)
+        if retomada:
+            _retomar(plan, resultados, raiz)
         commiteado = False
         if opciones.commitear:
             lineas, commiteado = commitear(spec, plan, resultados, raiz)
             resultados.git.extend(lineas)
         resultados.registro.extend(registrar_repos(repos_de_la_spec(spec), raiz, config_loader.hosts_de(spec["config"])))
+        cierre = _cierre_en_palabras(spec, resultados, raiz, commiteado) if opciones.proponer else None
     except SpecInvalida as error:
         return _error(str(error))
     except ErrorDePlan as error:
@@ -1261,7 +1527,7 @@ def principal(argv):
         return _error(str(error))
     except Exception as error:
         return _error(f"error interno: {type(error).__name__}: {error}")
-    print("\n".join(informe(plan, resultados, raiz, False, aviso_de_permisos=not commiteado)))
+    print(cierre or "\n".join(informe(plan, resultados, raiz, False, aviso_de_permisos=not commiteado)))
     return 0
 
 

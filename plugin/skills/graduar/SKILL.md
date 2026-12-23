@@ -6,14 +6,13 @@ disable-model-invocation: true
 
 # /odd-ws:graduar
 
-Vuelve una regla el error que el usuario te corrigió, con un comando y **un solo sí**, en `controles` o en `completo`, desde la instancia o desde el repo de código. `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`. En Windows con Codex o Pi, los comandos van con `python` en vez de `python3`. En Codex la skill es `$graduar`, y en Pi, `/skill:graduar`.
+Vuelve regla el error que te corrigieron, con **un solo sí**, en `controles` o en `completo`, desde la instancia o el repo de código. `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`. En Windows con Codex o Pi, los comandos van con `python` en vez de `python3`. En Codex la skill es `$graduar`, y en Pi, `/skill:graduar`.
 
 ## 1. El error
 
-Son las líneas que te corrigieron, tal como las escribiste.
-
-- **Se corrigió antes de un commit:** el texto de tu edición en esta sesión.
+- **Se corrigió antes de un commit:** el texto de tu edición en esta sesión, tal cual.
 - **Llegó a un commit:** `python3 "<S>/reglas.py" --incidente <repo> --commit <commit de la corrección>` (sin `--commit` si no está commiteada) da cada bloque con su ubicación, `<repo>:<ruta>@<hash>:<ini>-<fin>`. Elige el del error.
+- **Viene de una regla ya escrita** (un `CLAUDE.md`): elige las pocas que un código puede comprobar, con un `sembrado` tuyo. Ensaya cada una, muéstralas juntas y pide **un solo sí**; las demás se quedan ahí, sin copiarlas.
 
 `<repo>` es su nombre en `workspace.config.json`, no su ruta.
 
@@ -40,12 +39,12 @@ No escribas ningún archivo. `<capa>` es la que cubre el del error, en `workspac
 
 - **`id = ID`** queda así: el número lo pone el comando.
 - **`severidad`** es `CRITICAL`, `WARNING` o `SUGGESTION`.
-- **`sembrado`** es el error del paso 1, sin retocarlo (salvo una clave de verdad, que va cambiada por una falsa): su ruta en el repo y su texto o, si llegó a un commit, `{"ubicacion": "<repo>:<ruta>@<hash>:<ini>-<fin>"}`.
-- **`ctx`** trae `agregadas` (las líneas nuevas, con su número), `texto` (el archivo entero), `relativa` (su ruta en el repo) y `es_nuevo`.
+- **`sembrado`** es el error del paso 1, sin retocarlo (una clave de verdad va cambiada por una falsa): su ruta en el repo y su texto o, si llegó a un commit, `{"ubicacion": "<repo>:<ruta>@<hash>:<ini>-<fin>"}`.
+- **`ctx`** trae `agregadas` (las líneas nuevas, con su número), `texto` (el archivo entero), `relativa` (su ruta en el repo), `ruta` (la del disco, para mirar otro archivo) y `es_nuevo`.
 - **`modo`**: `bloqueo` frena y `aviso` solo avisa.
 - **`mensaje`** le dice al agente cómo corregirlo.
 
-Que atrape la forma del error, no solo esa línea. Si ocupa varias líneas, mira `ctx["texto"]` o las `agregadas` seguidas, y da la línea donde empieza. Hay dos casos sin clase:
+Que atrape la forma del error, no solo esa línea. Si ocupa varias líneas, mira `ctx["texto"]` y da la línea donde empieza. Dos casos van sin clase:
 
 - **Ningún código lo puede comprobar:** la regla es una línea, `ID: <la regla>`, con `--destino pasiva` y un motivo que empieza con `(a)`. Se le recuerda al agente, sin frenar nada.
 - **Algo que no debía entrar a un repo:** la regla es `{"nombre": "(^|/)google-services\\.json$", "mensaje": "el google-services.json no entra al repo", "sembrado": {"ruta": "app/google-services.json"}}`, con `--destino guard`. `nombre` se busca en la ruta; `contenido`, en el texto. Pregunta antes del `git add`. Si ninguna capa cubre el archivo, `--capa` es cualquiera de ese repo.
@@ -58,4 +57,4 @@ Si el ensayo dice qué corregir, hazlo y repite. Si no, muéstrale la salida tal
 
 ## 4. Con el sí
 
-El mismo comando, con la misma regla y el `--aplicar` de la última línea: escribe y commitea en la instancia, nunca en el repo de código, sin push. Muestra su salida y termina. Si falla, deja todo como estaba y dice por qué: arréglalo y vuelve al ensayo.
+El mismo comando, con la misma regla y el `--aplicar` de la última línea: escribe y commitea en la instancia, nunca en el repo de código, sin push. Muestra su salida. Si falla, no cambia nada y dice por qué: arréglalo y vuelve al ensayo.

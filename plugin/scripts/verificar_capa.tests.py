@@ -484,7 +484,24 @@ def test_salida_con_bloqueo_exit_2_stderr_en_bytes_utf8():
         assert lineas[0] == "verificar-capa: Core/N.cs tiene 2 problema(s): corregir y reintentar.", lineas[0]
         assert lineas[1] == "[T-02 CRITICAL] linea 2 en «MALO»: está mal → así, molde: x/y.cs", lineas[1]
         assert lineas[2] == "[T-02 CRITICAL] linea 1 en «MALO»: está mal → así, molde: x/y.cs", lineas[2]
-        assert len(lineas) == 3, lineas
+        assert lineas[3:] == [SI_SE_EQUIVOCA % "T-02"], lineas
+
+
+SI_SE_EQUIVOCA = ("Si la regla se equivoca, no la esquives: díselo al usuario. Con su sí, crea `.claude/registro/disputas/%s.md` con lo que "
+                  "bloqueó y por qué está bien, y la regla solo avisa hasta que se arregle.")
+
+
+def test_un_bloqueo_dice_que_hacer_si_la_regla_se_equivoca_y_un_aviso_no():
+    with Mundo() as w:
+        ruta = archivo_con_malo(w)
+        w.modulo("web", STUB_MALO)
+        codigo, out, err = w.correr(evento(ruta))
+        assert codigo == 0 and "disputas" not in out, (codigo, out, err)
+        w.calibrar("web")
+        codigo, _, err = w.correr(evento(ruta))
+        assert codigo == 2 and err.decode("utf-8").rstrip("\n").endswith("\n" + SI_SE_EQUIVOCA % "T-02"), err
+        escribir(w.raiz, ".claude/registro/disputas/T-02.md", "bloqueó algo correcto\n")
+        assert w.correr(evento(ruta))[0] == 0, "y es cierto: con ese archivo, solo avisa"
 
 
 RENOMBRE_DEL_WRITER = ("Si el arreglo es renombrar o mover un archivo, no reintentes: el guard de los writers no te deja (ni `git mv` "
@@ -500,7 +517,7 @@ def test_al_bloquear_a_un_writer_el_aviso_le_dice_que_un_renombre_no_se_reintent
         w.modulo("web", STUB_MALO)
         w.calibrar("web")
         ajeno = w.correr(evento(ruta))
-        assert ajeno[0] == 2 and ajeno[1] == "" and len(ajeno[2].decode("utf-8").rstrip("\n").split("\n")) == 3, ajeno
+        assert ajeno[0] == 2 and ajeno[1] == "" and len(ajeno[2].decode("utf-8").rstrip("\n").split("\n")) == 4, ajeno
         assert "renombr".encode("utf-8") not in ajeno[2], ajeno
         for tipo in ("Explore", "general-purpose", "writer", "odd-ws:writer-web", "revisor-web", "Writer-web", ""):
             assert w.correr(evento(ruta, agent_id="a1", agent_type=tipo)) == ajeno, tipo
@@ -3312,7 +3329,7 @@ def poner_paquete(w, nombre, prefijo, fuente=None, capa="web", no_negociables=""
 
 
 def problemas_de(err):
-    return err.decode("utf-8").rstrip("\n").split("\n")
+    return [linea for linea in err.decode("utf-8").rstrip("\n").split("\n") if not linea.startswith("Si la regla se equivoca,")]
 
 
 def archivo_con_malo(w, texto="a // MALO BLOQ\n"):
