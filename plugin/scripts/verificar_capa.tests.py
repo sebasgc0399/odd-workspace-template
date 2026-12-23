@@ -3226,6 +3226,26 @@ def test_una_edicion_a_un_archivo_que_git_ignora_no_se_frena_y_uno_versionado_ah
         assert w.correr(evento(versionado))[0] == 2, "versionado dentro de una carpeta ignorada"
 
 
+def test_si_git_no_puede_decir_que_ignora_un_archivo_la_edicion_se_frena():
+    for falla in (subprocess.TimeoutExpired(["git"], M.TIMEOUT_GIT), FileNotFoundError("git")):
+        with Mundo() as w:
+            escribir(w.web, ".gitignore", "generado/\n")
+            commitear(w.web)
+            w.modulo("web", STUB_MALO)
+            w.calibrar("web")
+            ruta, original, preguntas = escribir(w.web, "generado/Nuevo.cs", "a // MALO BLOQ\n"), M.subprocess.run, []
+
+            def sin_respuesta(args, *a, **k):
+                if "check-ignore" in args:
+                    preguntas.append(args)
+                    raise falla
+                return original(args, *a, **k)
+
+            with subprocess_falso(sin_respuesta):
+                assert w.correr(evento(ruta))[0] == 2, falla
+            assert preguntas, "control: se le preguntó a git"
+
+
 def test_paquetes_una_regla_sin_calibrar_solo_avisa_y_calibrada_bloquea():
     with git_aislado(), Mundo() as w:
         poner_paquete(w, "alfa", "ALF")

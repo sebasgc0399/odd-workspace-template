@@ -233,6 +233,8 @@ def _chequear(archivos, config, limite):
         if r is None:
             continue
         relativa, hallazgos = r
+        if hallazgos and verificar.lo_ignora_git(ruta):
+            continue
         for h in hallazgos:
             registro = {"ruta": ruta, "relativa": relativa, "id": h["id"], "severidad": h.get("severidad") or "",
                         "linea": h.get("linea"), "mensaje": h["mensaje"], "texto": _describir(h, relativa)}

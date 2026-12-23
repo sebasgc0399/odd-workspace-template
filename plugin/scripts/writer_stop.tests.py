@@ -559,6 +559,18 @@ def test_un_hallazgo_mal_formado_de_la_forma_vieja_queda_en_errores_internos_sin
             est["errores_internos"]
 
 
+def test_un_archivo_que_git_ignora_no_frena_el_cierre_como_no_frena_la_edicion():
+    with temporal() as base:
+        repo, archivo, inst = escenario(base, nuevo_texto="a\nB\nc\n", extra={"generado/G.cs": "y = MALO BLOQ;\n", ".gitignore": "generado/\n"})
+        ignorado = repo / "generado" / "G.cs"
+        t = transcript(base, [("Edit", {"file_path": str(archivo)}), ("Write", {"file_path": str(ignorado)})])
+        assert correr(evento(t, resultado("ok")), inst) == SILENCIO
+        est = estado_escrito(inst)
+        assert est["bloqueos"] == [] and est["archivos"] == [str(archivo), str(ignorado)], est
+        escribir(repo, "Core/A/B.cs", "a\nB\nc\ny = MALO BLOQ;\n")
+        assert "Core/A/B.cs" in bloqueo(correr(evento(t, resultado("ok")), inst)[1]), "control: el versionado frena"
+
+
 def test_un_bloqueo_sin_calibrar_no_frena_y_queda_en_los_avisos_con_el_motivo():
     with temporal() as base:
         repo, archivo, inst = escenario(base, calibrada=False)
