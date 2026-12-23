@@ -33,7 +33,7 @@ Tres cosas que decides ahí:
 Una regla es una fila en la matriz (`.claude/reglas/matriz.csv`), su texto en un solo lugar y su porqué en `.claude/reglas/evidencia.md`. El lugar depende de quién la hace cumplir:
 
 - **Un chequeo** es código que corre después de cada edición. Vive en el módulo de la capa, `.claude/reglas/verificar_<capa>.py`, y es el que puede bloquear.
-- **Una regla pasiva** la lee el agente la primera vez que toca un archivo de la capa. Vive en el bloque `no-negociables` de `.claude/skills/capa-<capa>/SKILL.md`. No frena nada: es para lo que ningún código puede comprobar.
+- **Una regla pasiva** la lee el agente la primera vez que toca un archivo de la capa. Vive en el bloque `no-negociables` de `.claude/skills/capa-<capa>/SKILL.md`. No frena nada. Es para lo que ningún código puede comprobar y el agente ya incumplió aunque estaba escrito en un `CLAUDE.md`; antes de eso, `/odd-ws:graduar` te propone solo la línea.
 - **Un guard** pregunta antes de que un archivo entre a un repo de código. Vive en `.claude/reglas/guards.json`: ver [Tus guards de lo que entra a un repo](hooks.md#tus-guards-de-lo-que-entra-a-un-repo).
 
 `/odd-ws:graduar` escribe todas las piezas, elige el ID, calibra y commitea, con un solo sí tuyo. Lo que sigue es lo mismo, hecho a mano.

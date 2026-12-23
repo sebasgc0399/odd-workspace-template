@@ -50,8 +50,9 @@ Debajo salen los archivos del commit. Antes de decir que sí, mira que el error 
 
 - **Bloquea lo nuevo.** El mismo error en código que ya estaba commiteado no se frena: tu sí lo acepta como viejo, y el ensayo te lo lista. Si son 10 lugares o más, te hace elegir: acotar la regla, si marca código que está bien, o aceptarlos ([La línea base](capas-y-reglas.md#la-línea-base)).
 - **Solo avisa,** si queda algo por corregir. El ensayo dice qué, y lo repites después.
-- **Se le recuerda al agente.** Es lo que queda cuando ningún código puede comprobar la regla: el agente la lee antes de escribir en la capa, y no frena nada.
 - **Pregunta antes de un `git add`.** Es para un archivo que no debía entrar a un repo, como un JSON de credenciales. Se llama [guard](hooks.md#tus-guards-de-lo-que-entra-a-un-repo).
+
+**Si ningún código puede comprobar la corrección,** no hay ensayo. El agente te propone una línea para el `CLAUDE.md` de ese repo (o su `AGENTS.md`), y con tu sí la escribe ahí, sin commit, para que la revises. Si la línea ya estaba y el agente la incumplió, queda como una regla que se le recuerda antes de escribir en la capa. No frena nada.
 
 El agente no gradúa por su cuenta. Si en un turno entra un commit que empieza con `fix(`, te propone hacerlo, y decides tú.
 
@@ -161,7 +162,7 @@ Estos avisos piden una decisión:
 
 Convierte en regla el error que acabas de corregir ([Corrige y gradúa](#corrige-y-gradúa)). Se corre desde la instancia o desde el repo de código, y vale aunque el error no haya llegado a un commit.
 
-- **Un solo sí.** Cubre también el commit, que va en la instancia, solo con los archivos que te mostró y sin push.
+- **Un solo sí.** Cubre también el commit, que va en la instancia, solo con los archivos que te mostró y sin push. En tu repo de código no commitea nada.
 - **Todo o nada.** Si algo falla, los archivos quedan como estaban y te dice por qué.
 
 ### `/odd-ws:conocimiento`

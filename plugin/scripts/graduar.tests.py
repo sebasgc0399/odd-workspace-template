@@ -1781,7 +1781,8 @@ def test_la_skill_se_explica_sola_en_menos_de_550_palabras():
     plano = " ".join(texto.split())
     for pedazo in ("Los comandos van con `python3`; solo", "un solo sí", "--corrige SQL-01", "No la edites a mano", "`\\x27`", "`\\x22`",
                    "te va a pedir permiso para correr el código de la regla; es este", "varias líneas", "la línea nueva que te corrigieron, tal cual, no una vieja", "sin nombres de variables", "--retira SQL-01", "--incidente <ubicación>", "--aplicar", "--destino pasiva",
-                   "--destino guard", "--incidente", "repo de código", "disable-model-invocation: true", "ask_before_commit"):
+                   "--destino guard", "--incidente", "repo de código", "disable-model-invocation: true", "ask_before_commit",
+                   "una línea para el `CLAUDE.md` de ese repo", "sin commit", "Si ya estaba escrita y la incumpliste, `--destino pasiva"):
         assert pedazo in plano, pedazo
 
 
