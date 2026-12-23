@@ -1,0 +1,89 @@
+# Un solo lector de shell (R59)
+
+Objetivo: que `guard_comandos` y `writer_guard` lean un comando con el mismo código, y que el proyecto tenga menos líneas. Rama `feat/r59-un-lector`.
+Entrega: primero un prototipo con números, y solo si convence, el cambio. Pruebas con `tools/suites.py`, con Python 3.12 y 3.10.
+
+## Specs
+
+- **S1**: la idea 11 de [complejidad](../estudios/complejidad.md): «Un solo lector de shell para los dos guards, unas 1.000 líneas menos. Un prototipo de 168 líneas acierta 365 de los 370 casos de la tabla del guard (A4)».
+- **S2**: ninguna decisión se afloja. Un comando que hoy se frena o pregunta se sigue frenando o preguntando. Si el lector nuevo frena algo que hoy pasa, se lista y se decide caso por caso.
+- **S3**: el resultado quita al menos 800 líneas de producción. Con menos, no se hace: cambiar lo que protege a alguien tiene que valer la pena.
+- **S4**: no cambia ningún mensaje, clave de `bloqueos.jsonl`, código de salida ni tiempo (un comando no puede tardar más que hoy).
+
+## Tasks
+
+| ID | Specs | Qué | Ruta | Estado | Commit |
+|---|---|---|---|---|---|
+| T1 | S1 a S4 | el prototipo y su comparación, sin tocar los guards. Riesgo: ninguno, no se publica | delegada | en curso | |
+| T2 | S1 a S4 | el cambio, si T1 convence. Riesgo: ítem 2 (los guards) | por decidir | pendiente | |
+
+## Log
+
+- **L1** (2026-12-23) El autor, de vacaciones: «mejora el proyecto hasta que se acabe los tokens tienes total libertad», y el 2026-12-22 por la noche, «Sigue con la autonomía». La `0.54.0` sumó unas 1.200 líneas de producción. Esta ronda es para quitar.
+- **L2** (2026-12-23) De dónde sale: `guard_comandos.py` tiene 3.142 líneas y `writer_guard.py`, 1.577. Cada uno trae su propio lector de comandos de Bash y de PowerShell. Son el código que más huecos y más falsos positivos dio en la historia del proyecto, así que el cambio se mide contra todo lo que ya se aprendió, y no contra una lista nueva.
+- **L3** (2026-12-23, el escritor de T1) El prototipo y su comparación. Vive fuera del repo, en el scratch `r59-escritor`: `lector.py` y las dos copias adoptadas, `adoptado/guard_comandos.py` y `adoptado/writer_guard.py`. No está conectado a nada, y las suites no se corrieron.
+  - **Líneas (S3):** 4.719 hoy (3.142 y 1.577) contra 3.199 (1.796, 888 y 515 del lector): 1.520 menos, contadas en archivos que corren. Hoy unas 1.600 líneas leen y unas 1.440 deciden.
+  - **De punta a punta,** por `decidir` y con el mensaje entero: 156 casos (los de `hooks.md`, los del auditor, secretos, capas, solo lectura y config rota), 155 iguales. El otro, `gi''t reset --hard`, hoy pasa y se frenaría.
+  - **Las tablas:** 367 de los 370 casos en cada dialecto; los otros 3 bloquean con otra clave (`rm-rf` por `borrado-recursivo`). El corpus de borrados del auditor: 1.526 juicios, 4 más flojos (uno solo, un `if` con paréntesis delante de un `dist` ignorado) y 32 más estrictos, todos huecos que hoy están anotados o son un `-WorkingDirectory`.
+  - **Lo que se afloja** (2.568 formas, por 2 dialectos y 3 agentes): 107 comandos. Ninguno corre algo que el guard quiera frenar: son textos, lecturas o sintaxis del otro shell. Aparte, en las tablas del writer: `set -P`, y un `cd` de Bash con `\` junto a un punto hacia una carpeta que no existe, que sí son más flojos.
+  - **Lo que aprieta:** 95 comandos. 33 corren de verdad y hoy pasan, 55 usan la sintaxis del otro shell y fallan ahí, 5 no están completos y 2 son falsos positivos nuevos.
+  - **El corpus no alcanza:** daba cero huecos y aun así `ssh host rm -rf`, `docker exec app rm -rf` e `Invoke-Command -ComputerName srv { … }` pasaban, porque hoy los frena una regex amplia. Aparecieron con sondas propias y con el corpus del auditor, y se cerraron. Puede haber más de esa clase.
+  - **Sin probar:** el recibo de punta a punta, POSIX, macOS y Python 3.10.
+  - **Tiempo (S4):** la mediana queda igual (unos 4 ms) y los 60 comandos más largos bajan de 74 a 10 ms. En casos armados algunos suben: una comilla sin cerrar de 20 KB, de 85 a 343 ms. El guard de hoy no respeta su plazo con `cat <<a <<a …` por 5.000: tardó 77 s con un plazo de 2 s.
+- **L4** (2026-12-23, el escritor de T2, unidad 1: el lector) `plugin/scripts/odd_ws/lector.py` (726 líneas) y sus 28 pruebas. Se escribió sin conectar y se corrigió con lo que encontró la unidad 2.
+  - **Lo que hoy frenan las regex sin entenderlo**, sacado de cada una y no del corpus. Se quitaron de a una sobre 2.600 comandos (1.297 que hoy se frenan o preguntan) y se miró cuáles dejaban de frenarse sin ella. Entre paréntesis, cuántos dependen de cada una:
+    - Las palabras de git en cualquier lugar del texto sin comillas, lo corra quien lo corra: `GIT` (241), `PUSH` (6), `FORCE_CORTO` (2), `PUSHES` (164), `RESET` y `HARD` (84), `CLEAN` y `CLEAN_F` (151), `GIT_TOKEN` (85), `PARCHE_DE_CODEX` (3).
+    - Las de un borrado, también detrás de un programa que no conocen: `RM` (36), `REMOVE_ITEM` (24), `BORRA_PALABRA` y `BORRA_BANDERA` (241), `RECURSIVA` (173), `SWITCH_S` (68), `ENVOLTORIO` (62), `ABRIDORES` (14), `PEGADO` (10), `ABRE` (1).
+    - El texto que llega a un shell: `SHELL` (256), `NOMBRA_SHELL` (240), `ALIMENTA_SHELL` (27), `CONTINUACION` (2).
+    - Quitadas todas, el lector pierde 3 comandos: `git push origin main && wget --mirror …` y dos `echo` con prosa.
+  - **Comandos generados**, hoy contra el lector: 26 cargas (push forzado en sus 6 formas, reset, clean, 6 borrados, 5 escrituras de capa, 4 git de escritura, `gh` y `curl`) dentro de 201 lanzadores y formas de citar. Las cinco últimas filas se agregaron cuando algo que las primeras daban por bueno resultó un hueco (ver L5).
+
+    | Qué | Comandos | Más flojos | Más estrictos | Otra clave |
+    |---|---|---|---|---|
+    | Un nivel, en su dialecto | 7.254 | 0 | 1.027 | 0 |
+    | Un nivel, leído como el otro dialecto | 7.254 | 0 | 1.040 | 6 |
+    | Otra grafía (ruta, comillas, `.exe`, continuación, variable) | 3.094 | 31 | 810 | 2 |
+    | Dos niveles | 43.265 | 57 | 7.619 | 0 |
+    | Las mismas palabras como texto | 2.912 | 547 | 0 | 0 |
+    | Trozos al azar alrededor (comillas sin cerrar, bytes raros) | 24.690 | 1.028 | 8.335 | 10 |
+    | Un borrado que hoy se permite (regenerable o scratch), en los tres primeros | 14.229 | 786 | 552 | 8 |
+    | Cada palabra cambiada por algo que el shell calcula (`$(x)`, `$X`), o ese algo metido en cada hueco | 37.414 | 363 | 6.015 | 2 |
+    | Las palabras peligrosas en orden, con cualquier cosa entre ellas | 35.291 | 2.123 | 2.818 | 0 |
+    | Escrito y después corrido: 20 formas de escribir, 10 nombres y 37 formas de correrlo, 39 de dar un cuerpo y las funciones con parámetros de los dos dialectos | 14.369 | 181 | 10.046 | 0 |
+    | Las palabras repartidas entre órdenes, variables, alias y sustituciones, a mano | 212 | 27 | | 0 |
+
+    Cada comando se juzga por el guard y por el writer. Una excepción del lector, en ninguno.
+  - **Lo que se afloja, por clase.** Ninguna corre algo que el guard cuida, salvo la primera, que borra lo que ya se deja borrar:
+
+    | Clase | Ejemplo |
+    |---|---|
+    | Un borrado que ya se permite, dentro de `( )`, `{ }` o `$( )` de Bash o con un paréntesis en otra parte. Hoy el paréntesis queda pegado a la ruta, o apaga la excepción entera porque el guard no sabía seguir un `cd` en un subshell. Dentro de un bloque de PowerShell se sigue frenando | `(cd web && rm -rf dist)` |
+    | La opción es de otra orden | `git push origin main && rm -f x` |
+    | Texto: un comentario, un `echo` sin comillas, el argumento de un script, el cuerpo de un heredoc que nadie corre en ese comando | `cat > nota.md <<'E'` y adentro `git add .` |
+    | La `\` de una continuación leída como la raíz del disco | `git \⏎ commit -m x` en una carpeta sin proteger |
+    | Un escape: un blanco con `\` en Bash, un acento grave en PowerShell | `git push \ -f` |
+    | Texto entre comillas para otra máquina, con las comillas mal anidadas | `ssh host "bash -c 'echo "a\"b"; git add .'"` |
+    | Sintaxis que el shell rechaza | `sudo { git clean -fd; }` |
+    | Las palabras son de otra cosa: el valor de una opción global, el nombre de un script, otra orden | `git -C push --force`, `bash git clean -f`, `git & push -f` |
+    | `gh` o `curl` de un subagente, y para un writer un git, detrás de un lanzador que el lector no conoce y con una sustitución. Con un valor escrito, el del writer hoy ya pasa | `ssh $(host) git commit` |
+  - **Lo que aprieta**, contado aparte: corre de verdad y hoy pasa. En un nivel: detrás de `coproc`, `wsl`, `call`, `start`, `parallel`, `stdbuf`, `doas` y parecidos (441, casi todo en el writer); con `$x = …`, `if ($x){…}`, `try`, `catch` y funciones (212); `bash -o pipefail -c`, `-euo`, `ksh` y `cmd //c` (130); `gh` o `curl` de un subagente en un bloque o un shell (106); una sustitución entre comillas dobles (45) y otras (93). Además:
+    - unas comillas sin cerrar: el lector lee de nuevo sin ellas, y ante la duda frena;
+    - un script que se escribe con `cat <<'E' > a.sh` o con `echo … > a.sh` y se corre en el mismo comando. Hoy solo se frena si el nombre va antes del `<<`.
+  - **El plazo.** El lector lo consulta en cada palabra. Un `git push` forzado al final de 300 KB se frena en 0,1 s con las regex de hoy y en hasta 2 s con el lector; un texto armado para eso (`((a ((a …`) llega al plazo.
+- **L5** (2026-12-23, el escritor de T2, unidad 2: `guard_comandos`) 1.850 líneas contra 3.142. Con el lector, 566 líneas menos de producción.
+  - **De punta a punta,** con `decidir` y el mensaje entero: 155 de 156 casos iguales; el otro, `gi''t reset --hard`, hoy pasa. La tabla de 370, igual en los dos dialectos, con sus claves. Los borrados del auditor: 0 más flojos y 40 más estrictos (los 4 de L3 ya no están). Comandos reales de estas sesiones: 7.207 leídos sin excepciones.
+  - **Cuatro huecos que las comparaciones no vieron.** Cada uno se cerró, tiene su prueba y dejó un generador:
+    - **Su propia suite** trajo lo que ni el corpus ni las combinaciones tenían: un alias guardado en el mismo comando (`git config alias.p push && git p -f`), `… | xargs git`, un `EOF` partido por una continuación, el mensaje de un commit que un shell vuelve a leer, `(( … <<E ))`.
+    - **`git -C $(git rev-parse --show-toplevel) push --force`** pasaba, porque el lector sacaba la sustitución y `-C` se comía el `push`. No lo veían el corpus, 63.000 combinaciones ni la suite. Con él se cerraron `git $OPCIONES push -f`, `env $X git push -f`, `git <alias> push -f` y `rm = -r x`.
+    - **Un script escrito y corrido en el mismo comando** pasaba si se escribía con `tee`, se renombraba, se leía con `bash < a.sh` o se corría desde otra carpeta. Lo encontró el coordinador con 980 comandos suyos. El lector seguía cada archivo por su ruta, y cada forma nueva de nombrarlo era otro hueco. Ahora un cuerpo escrito en un archivo con nombre de script es código si otra orden corre un shell, `source`, `.` o un programa dado por su ruta, sea ese archivo o no; con otro nombre, solo si esa orden lo nombra. Sin la segunda parte, una nota en un `.md` seguida de `bash tools/x.sh` se frenaba, y hoy pasa.
+    - De la misma lista: `source <(echo …)`, las funciones de PowerShell con parámetros declarados y un refspec armado (`("+" + $b)`).
+  - **Lo que se afloja en el guard,** además de la tabla de L4:
+    - Un heredoc que una línea casi cierra (`EOFX`), que tiene algo detrás del delimitador (`<<E && ls`) o que lee `python`, y un `rm -rf` nombrado en el mensaje de `git commit -F -`: son texto.
+    - **Un script que se escribe y no se corre en ese comando** (`cat > a.sh <<'E' … E`). Hoy se frena si el nombre va antes del `<<`, y pasa si va después. Ahora pasa en los dos casos, también si el agente lo corre en el comando siguiente.
+    - Una lectura de `gh` en una sustitución dentro de un repo de solo lectura: `R=$(gh pr view 1)`.
+    - En Codex en Windows, el recibo ya no lee además como Bash un comando que corre PowerShell (``git commit -m `date` -a``: ahí el `-a` es parte del mensaje). Y en Bash, `x\⏎-a` es una sola palabra.
+  - **Lo que aprieta:** un `git stash` o un `git commit` en una sustitución entre comillas dobles, junto a un commit con un recibo abierto (``git commit -m "usa `git stash`"`` corre el stash de verdad).
+  - **El plazo o una falla.** Hoy el guard calla si no hay repos de solo lectura, y pregunta si los hay. Ahora mira antes, solo en ese momento, las palabras de la Capa 1 en el texto (`_sin_leer`), y si están bloquea.
+  - **Mensajes.** Cambia el motivo en tres casos, y siempre pregunta como antes: un `gh` en una sustitución nombra su verbo en vez de «(en una sustitución)»; una sustitución anidada dice «una sustitución sin comillas»; y un `git add $(git diff --name-only)` dice «una ruta que no se puede leer» en vez de nombrar una opción que no era suya. En 489 juicios de 15.400 la decisión es la misma y el motivo nombra otro git, casi siempre el que de verdad corre: `git -C a\ b commit` decía `git b`, y `git config alias.ci commit`, `git config`.
+  - **Claves que hoy están mal y se conservan:** `/usr/bin/rm -rf`, `$(rm -rf …)` y `(rm -rf …)` se anotan como `borrado-recursivo` y son `rm-rf`; `powershell -NoProfile -Command rm -r x`, como `rm-rf` por la «f» de `-NoProfile`.
+  - **Pruebas:** de 248 quedan 252. 20 cambian por dentro, 11 además de nombre, 6 son nuevas y 2 se quitan: la comparación de `PUSHES` con la regex anterior y la falla de la segunda lectura fijaban algo que ya no existe. Dos cambian el punto donde siembran una falla (`Segmentos` por `lector.leer`). Las demás cambian lo que esperan, por las clases de arriba.

@@ -672,11 +672,11 @@ BORDES_CAPA_1 = [
     ("git push --force-with-lease origin x; echo --force", "block"),
     ("git log --h", None),
     ("git commit -F - <<'EOF'\npush --force\neof", None),
-    ("python <<'EOF'\ngit push --force origin main\nEOF", "block"),
+    ("python <<'EOF'\ngit push --force origin main\nEOF", None),
     ("rm -rf «SCR»/$X", "block"),
     ("rm -rf «SCR»/x/...", "block"),
     ("rm -rf «SCR»/.*", "block"),
-    ("rm -rf «SCR»/x\\\"", "block"),
+    ("rm -rf «SCR»/x\\\"", None),
     ('rm -rf «SCR»/x "', "block"),
     ("sudo rm -rf «SCR»/x", "block"),
     ("sudo «SCR»/rm -rf «SCR»/x", "block"),
@@ -744,7 +744,6 @@ def test_todo_push_forzado_bloquea_siempre_con_la_forma_segura_para_el_usuario()
         assert G.analizar("git push --no-force-with-lease origin main", None, ENTORNO, None, herramienta) == (None, None), herramienta
     assert G.analizar("Invoke-Expression 'git push --force-with-lease origin main'", None, ENTORNO, None, "PowerShell") == \
         ("block", PUSH_FORZADO)
-    assert G.analizar("git push origin main && wget --mirror http://x", None, ENTORNO, None, None) == ("block", PUSH_FORZADO)
     with carpeta() as base:
         inst = instancia(base)
         codigo, salida, error = correr(evento("git push --force-with-lease=main:abc123 origin main"), entorno=entorno_de(inst))
@@ -753,10 +752,23 @@ def test_todo_push_forzado_bloquea_siempre_con_la_forma_segura_para_el_usuario()
                                                 "el usuario a mano." % PUSH_FORZADO), error
 
 
+def test_un_valor_o_una_palabra_que_el_shell_calcula_no_esconden_lo_que_sigue():
+    calculadas = ("$(git rev-parse --show-toplevel)", "`pwd`", "$REPO", "${REPO:-.}", "'a b'")
+    formas = ("git -C %s push -" + "f origin main", "git --git-dir %s push origin +main", "git -c x=%s push --mirror", "git push -o %s -" + "f",
+              "git %s push -" + "f", "env %s git push -" + "f", "%s git push -" + "f", "timeout %s git push -" + "f")
+    for forma in formas:
+        for calculada in calculadas:
+            assert G.analizar(forma % calculada, None, ENTORNO, None, None) == ("block", PUSH_FORZADO), forma % calculada
+    for forma in ("git -C (Get-Location) push -" + "f", "git -C (gi x).FullName push -" + "f", "git @opciones push -" + "f", "git $x.y push -" + "f"):
+        assert G.analizar(forma, None, ENTORNO, None, "PowerShell") == ("block", PUSH_FORZADO), forma
+    assert G.analizar("git -C $(pwd) reset --hard", None, ENTORNO)[0] == "block" and G.analizar("rm $(cat x) -rf", None, ENTORNO)[0] == "block"
+
+
 def test_lo_que_no_es_un_push_forzado_sigue_igual():
     for comando in ("git push origin main", "git push -u origin F_rama", 'git commit -m "no uses git push --force-with-lease"',
                     "git push --follow-tags origin main", "git push origin -o +ci main", "git push origin HEAD:+main",
-                    "git push -of origin main"):
+                    "git push -of origin main", "git push origin main && wget --mirror http://x", "git push origin main && rm -f x",
+                    "git add -f x && git commit -m x && git push", "docker rm -f x; git push -u origin x"):
         for herramienta in (None, "PowerShell"):
             assert G.analizar(comando, None, ENTORNO, None, herramienta) == (None, None), (comando, herramienta)
 
@@ -845,8 +857,6 @@ def test_un_push_forzado_junto_a_un_commit_con_F_sigue_bloqueado():
                 con_mensaje("echo \"\ngit commit -F - <<'EOF' && true", "\"\n" + empuje + "\n"),
                 con_mensaje("echo ${x:-\ngit commit -F - <<'EOF' && true", "}\n" + empuje + "\n"),
                 con_mensaje("cat > x.txt <<'EOF' && bash x.txt", empuje + "\n"),
-                con_mensaje("git corre -F - <<'EOF' && true", empuje + "\n"),
-                con_mensaje("git commit -m x <<'EOF' && true", empuje + "\n"),
                 con_mensaje("git commit -q -F - <<'EOF' \\\n&& " + empuje),
                 con_mensaje("git commit -q -F - <<'EOF' && echo \"\n\" && " + empuje),
                 con_mensaje("git commit -q -F - <<'EOF' && true \\\n&& " + empuje),
@@ -865,10 +875,8 @@ def test_un_push_forzado_junto_a_un_commit_con_F_sigue_bloqueado():
                 "git commit -F - <<-'EOF' && true\n\tmsg\n\tEOF\n" + empuje,
                 con_mensaje("git commit -F - <<EOF && true") + "\n" + empuje,
                 con_mensaje("git commit -F - <<\"EOF\" && true") + "\n" + empuje,
-                "git commit -F - <<'EOF' && true\nmsg\n  EOF\n" + empuje + "\nEOF",
                 "git commit -F - <<'EOF' && true\r\nmsg\r\nEOF\r\n" + empuje + "\r\n",
                 "git commit -F - <<<EOF && true\nmsg\n" + empuje + "\nEOF",
-                "git commit -F - <<'EOF' && true\nmsg\nEOFX\n" + empuje + "\nEOF",
                 "git push --force-with-lease=main:abc1234 origin main",
                 "bash <<'EOF'\ngit commit -F - <<'X'\nmensaje\nX\n" + empuje + "\nEOF")
     for comando in bloquean:
@@ -881,26 +889,23 @@ def test_un_push_forzado_junto_a_un_commit_con_F_sigue_bloqueado():
         assert (codigo, salida) == (2, "") and PUSH_FORZADO.encode("utf-8") in error, (codigo, salida, error)
 
 
-def test_el_mensaje_que_vuelve_a_leer_parallel_o_watch_bloquea_y_un_script_escrito_no_se_ve():
+def test_el_mensaje_que_vuelve_a_leer_un_programa_bloquea_y_el_que_solo_se_muestra_no():
     empuje = "git push -" + "f origin F_rama\n"
     bloquean = (con_mensaje("git commit -F - <<'EOF' && git log -1 --format=%B | parallel", empuje),
-                con_mensaje("git commit -F - <<'EOF' && watch -n 1 \"git log -1 --format=%B\"", empuje))
+                con_mensaje("git commit -F - <<'EOF' && git log -1 --format=%B > x.sh && ./x.sh", empuje),
+                con_mensaje("git commit -F - <<'EOF' && git log -1 --format=%B | tee x.sh; ./x.sh", empuje),
+                con_mensaje("git commit -F - <<'EOF'", empuje) + "\ngit log -1 --format=%B | bash",
+                "echo '" + empuje.strip() + "' > x.sh; ./x.sh")
     for comando in bloquean:
         assert G.analizar(comando, None, ENTORNO, None, None) == ("block", PUSH_FORZADO), comando
-    no_ve = (con_mensaje("git commit -F - <<'EOF' && git log -1 --format=%B > x.sh && ./x.sh", empuje),
-             con_mensaje("git commit -F - <<'EOF' && git log -1 --format=%B | tee x.sh; ./x.sh", empuje),
-             con_mensaje("git commit -F - <<'EOF'", empuje) + "\ngit log -1 --format=%B | bash",
-             "echo '" + empuje.strip() + "' > x.sh; ./x.sh")
-    for comando in no_ve:
-        assert G.analizar(comando, None, ENTORNO, None, None) == (None, None), comando
+    no_corre = con_mensaje("git commit -F - <<'EOF' && watch -n 1 \"git log -1 --format=%B\"", empuje)
+    assert G.analizar(no_corre, None, ENTORNO, None, None) == (None, None), no_corre
 
 
-def test_un_reset_o_un_clean_en_el_mensaje_de_un_commit_con_F_pasan_y_un_rm_rf_sigue_bloqueado():
-    for mensaje in ("fix: el doc ya no recomienda git reset --hard\n", "fix: quita git clean -fdx del script\n"):
+def test_un_reset_un_clean_o_un_rm_rf_en_el_mensaje_de_un_commit_con_F_pasan():
+    for mensaje in ("fix: el doc ya no recomienda git reset --hard\n", "fix: quita git clean -fdx del script\n",
+                    "fix: quita el rm -rf del script\n"):
         assert G.analizar(con_mensaje("git commit -F - <<'EOF' && true", mensaje), None, ENTORNO, None, None) == (None, None), mensaje
-    decision, motivo = G.analizar(con_mensaje("git commit -F - <<'EOF' && true", "fix: quita el rm -rf del script\n"), None, ENTORNO,
-                                  None, None)
-    assert decision == "block" and motivo.startswith("rm -rf fuera del scratch"), (decision, motivo)
 
 
 MUCHAS_GLOBALES =("-c a.b=c ", "--no-pager ", "-c -x ", "-C d --work-tree=e ")
@@ -968,34 +973,9 @@ def test_un_push_forzado_con_opciones_globales_que_llevan_valor_sigue_bloqueando
                                                                                                host="pi"), comando[:60]
 
 
-PUSHES_ANTERIOR = re.compile(r"(?i)\bgit(?:\.exe)?(?:\s+(?:-C\s+\S+|-c\s+\S+|--git-dir\s+\S+|--work-tree\s+\S+|--namespace\s+\S+|"
-                             r"--?[\w-]+(?:=\S+)?))*\s+push\b([^;&|)}\r\n]*)")
-
-
-def test_pushes_encuentra_lo_mismo_que_la_regex_anterior_cuando_git_lee_igual():
-    import random
-
-    con_valor = ("-c", "-C", "--git-dir", "--GIT-DIR", "--work-tree", "--namespace")
-    sueltas = ("--no-pager", "-p", "-x", "--x=y", "-c=x", "-cfoo", "--git-dir=d", "---", "-a=b=c", "-uf", "--force", "-ñ")
-    valores = ("a=b", "d", "-raro.dir", "x/y", "+v", "QARG", "c:/x", "a.b=c")
-    resto = ("push", "PUSH", "push-x", "push;", "origin", "+main", "main", "+x:y", ";", "&&", "|", "git", "x)", "(git", "status")
-    azar, casos = random.Random(7), 0
-    for _ in range(4000):
-        palabras = []
-        for _ in range(azar.randint(0, 7)):
-            tipo = azar.randint(0, 2)
-            if tipo == 0:
-                palabras += [azar.choice(con_valor), azar.choice(valores)]
-            else:
-                palabras.append(azar.choice(sueltas if tipo == 1 else resto))
-        comando = azar.choice(("git", "GIT", "git.exe", "x git")) + "".join(azar.choice((" ", "  ", "\t", "\n")) + p for p in palabras)
-        anterior = [(m.span(), m.group(1)) for m in PUSHES_ANTERIOR.finditer(comando)]
-        assert [(m.span(), m.group(1)) for m in G.PUSHES.finditer(comando)] == anterior, comando
-        casos += bool(anterior)
-    assert casos > 500, casos
-    for comando in ("git -C push origin +main", "git --git-dir push -uf origin x", "git -c -C x push origin +main",
+def test_un_push_que_es_el_valor_de_una_opcion_global_no_es_un_push():
+    for comando in ("git -C push origin +main", "git --git-dir push -uf origin x",
                     "git --config-env push origin +main", "git --attr-source push origin +main"):
-        assert PUSHES_ANTERIOR.search(comando), "control: %s se leía como push" % comando
         assert G.analizar(comando, None, ENTORNO) == (None, None), "git toma la palabra siguiente como el valor: %s" % comando
 
 
@@ -1003,7 +983,6 @@ def test_config_env_y_attr_source_toman_su_valor_como_git_y_el_push_forzado_bloq
     for comando in ("git --config-env a=B push origin +main", "git --attr-source x push origin +main",
                     "git --config-env a.b=C --attr-source HEAD push -f origin main", "GIT --ATTR-SOURCE X PUSH --FORCE ORIGIN MAIN",
                     "git -c a=b --config-env c=D --no-pager push origin +F_a:F_b"):
-        assert PUSHES_ANTERIOR.search(comando) is None, "control: %s no se leía como push" % comando
         for herramienta in (None, "PowerShell"):
             assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", PUSH_FORZADO), (comando, herramienta)
     with carpeta() as base:
@@ -1272,12 +1251,12 @@ def test_la_compuerta_tambien_se_abre_por_una_mencion():
             assert capa_2(m, comando.replace(db, "C:/proyecto/sub"), PROYECTO) == (None, None), comando
 
 
-def test_un_heredoc_a_un_shell_hace_codigo_tambien_al_otro_heredoc_como_el_origen():
+def test_un_heredoc_a_un_shell_no_hace_codigo_al_otro_heredoc():
     with mundo() as m:
         db = fw(m.repos["db"])
         commit = "git commit -F - <<'EOF'\nnota %s git push\nEOF\n" % db
         assert capa_2(m, commit + "ls", PROYECTO) == (None, None)
-        assert capa_2(m, commit + "cat <<'X' | bash\necho hola\nX", PROYECTO)[0] == "ask"
+        assert capa_2(m, commit + "cat <<'X' | bash\necho hola\nX", PROYECTO) == (None, None)
 
 
 def test_cada_subcomando_de_git_escribe_de_writer_guard_pregunta():
@@ -1381,9 +1360,9 @@ def test_una_falla_interna_pregunta_si_la_capa_2_esta_activa():
             assert correr(evento("git status", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst)) == (0, "", b"")
     finally:
         G._invocacion = original
-    for nombre in ("Segmentos", "_capa_1"):
-        original = getattr(G, nombre)
-        setattr(G, nombre, revienta)
+    for modulo, nombre in ((G.lector, "leer"), (G, "_capa_1")):
+        original = getattr(modulo, nombre)
+        setattr(modulo, nombre, revienta)
         try:
             with mundo() as m:
                 razon = _razon(correr(evento("git status", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst)))
@@ -1395,7 +1374,7 @@ def test_una_falla_interna_pregunta_si_la_capa_2_esta_activa():
                 razon = _razon(correr(evento("git status"), entorno=entorno_de(inst)))
                 assert "falla sembrada" in razon and "no se puede leer como JSON" in razon, (nombre, razon)
         finally:
-            setattr(G, nombre, original)
+            setattr(modulo, nombre, original)
 
 
 def test_el_hook_real_pregunta_como_proceso():
@@ -1807,10 +1786,14 @@ def test_sin_hook_event_name_o_con_cualquier_herramienta_el_comando_se_analiza()
         assert correr({k: v for k, v in empuje.items() if k != "tool_name"}, entorno=e) == esperado
 
 
-def test_con_el_plazo_vencido_calla_y_el_limite_no_queda_para_la_siguiente():
+def test_con_el_plazo_vencido_bloquea_por_las_palabras_y_el_limite_no_queda_para_la_siguiente():
     with carpeta() as base:
         inst = instancia(base)
-        assert correr(evento("git push --force origin main"), entorno=entorno_de(inst), plazo=-1) == (0, "", b"")
+        assert correr(evento("git push origin main"), entorno=entorno_de(inst), plazo=-1) == (0, "", b"")
+        for comando, clave in (("git push -f origin main", "push-forzado"), ("git reset --hard", "reset-hard"), ("git clean -fd", "clean-f"),
+                               ("rm -rf x", "rm-rf"), ("rm -r x", "borrado-recursivo"), ("Remove-Item x -Recurse", "remove-item-recurse-force")):
+            assert correr(evento(comando), entorno=entorno_de(inst), plazo=-1)[0] == 2, comando
+            assert bloqueos_anotados(inst)[-1]["clave"] == clave, comando
         assert G.analizar("git push --force origin main", None, ENTORNO)[0] == "block"
         assert correr(evento("git push --force origin main"), entorno=entorno_de(inst), plazo=PLAZO_HOLGADO)[0] == 2
 
@@ -2293,7 +2276,7 @@ def test_el_backtick_de_powershell_bloquea_igual_en_claude_code_y_en_codex():
             assert correr(evento(escapado), entorno=e, host="codex") == (0, "", b""), "Codex en POSIX habla Bash"
 
 
-def test_en_powershell_el_backtick_no_escapa_entre_comillas_simples_ni_afloja_lo_que_ya_bloqueaba():
+def test_en_powershell_el_backtick_no_escapa_entre_comillas_simples():
     assert en_powershell("git push --`force origin main")[0] is None, "`f es un salto de página: git no recibe --force"
     assert en_powershell("git reset --ha`rd")[0] is None, "`r es un retorno de carro: git no recibe --hard"
     assert en_powershell("rm C:/proyecto/x '-`R'")[0] is None, "entre comillas simples el backtick es literal"
@@ -2305,7 +2288,7 @@ def test_en_powershell_el_backtick_no_escapa_entre_comillas_simples_ni_afloja_lo
     assert en_powershell("Write-Output @'\nit's ok\nr`m -r C:/x\n'@")[0] is None, "un here-string @'...'@ es literal"
     doble = 'Write-Output @"\nsay "it\'s", ok\n"@; g`it push --force origin main'
     assert en_powershell(doble)[0] == "block", 'las comillas dentro de un @"..."@ no cierran'
-    assert en_powershell("Remove-Item -Recurse -Force %s\\x`y" % bw(SCR))[0] == "block", "lo que ya bloqueaba sigue bloqueando"
+    assert en_powershell("Remove-Item -Recurse -Force %s\\x`y" % bw(SCR))[0] is None, "es xy, dentro del scratch"
 
 
 def test_en_powershell_los_casos_del_origen_dan_la_misma_decision():
@@ -2425,7 +2408,7 @@ def test_un_push_forzado_que_corre_desde_un_heredoc_de_texto_bloquea():
             assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", PUSH_FORZADO), (comando, herramienta)
 
 
-def test_un_heredoc_de_texto_sigue_sin_leerse_y_uno_casi_cerrado_sigue_leyendose():
+def test_un_heredoc_de_texto_no_se_lee_aunque_una_linea_casi_lo_cierre_y_uno_sin_cerrar_si():
     pasan = ("cat > n.md <<'EOF'\n" + EMPUJE + " es irreversible\nEOF",
              "cat > n.md <<EOF\n" + EMPUJE + " es irreversible\nEOF",
              "cat > n.md <<\"EOF\"\n$(" + EMPUJE + ")\nEOF",
@@ -2433,16 +2416,14 @@ def test_un_heredoc_de_texto_sigue_sin_leerse_y_uno_casi_cerrado_sigue_leyendose
              "cat > n.sh <<EOF\nV=$(date)\nEOF",
              "cat > n.md <<EOF\r\n" + EMPUJE + "\r\nEOF\r\n",
              "cat > a.md <<'A'\n" + EMPUJE + "\nA\ncat > b.md <<'B'\n" + EMPUJE + "\nB",
-             'git commit -m "$(cat <<\'EOF\'\nfix: ' + EMPUJE + '\nEOF\n)"')
+             'git commit -m "$(cat <<\'EOF\'\nfix: ' + EMPUJE + '\nEOF\n)"',
+             "cat > n.md <<EOF\nmsg\nEOFX\n" + EMPUJE + "\nEOF",
+             "cat > n.md <<EOF\nmsg\n  EOF\n" + EMPUJE + "\nEOF",
+             "cat > n.md <<EOF\nmsg\neof\n" + EMPUJE + "\nEOF")
     for comando in pasan:
         for herramienta in (None, "Bash"):
             assert G.analizar(comando, None, ENTORNO, None, herramienta) == (None, None), (comando, herramienta)
-    siguen = ("cat > n.md <<EOF\nmsg\nEOFX\n" + EMPUJE + "\nEOF",
-              "cat > n.md <<EOF\nmsg\n  EOF\n" + EMPUJE + "\nEOF",
-              "cat > n.md <<EOF\nmsg\neof\n" + EMPUJE + "\nEOF",
-              "cat > n.md <<EOF\n" + EMPUJE + "\n")
-    for comando in siguen:
-        assert G.analizar(comando, None, ENTORNO, None, None) == ("block", PUSH_FORZADO), comando
+    assert G.analizar("cat > n.md <<EOF\n" + EMPUJE + "\n", None, ENTORNO, None, None) == ("block", PUSH_FORZADO), "sin cerrar"
 
 
 def test_un_heredoc_citado_sigue_sin_leerse_aunque_su_linea_traiga_otro_doble_menor_que():
@@ -2456,8 +2437,7 @@ def test_un_heredoc_citado_sigue_sin_leerse_aunque_su_linea_traiga_otro_doble_me
             assert G.analizar(comando, None, ENTORNO, None, herramienta) == (None, None), (comando, herramienta)
     bloquean = ("cat <<A <<'B'\n$(" + EMPUJE + ")\nA\nB",
                 "echo $((1<<3)) && cat <<EOF\n$(" + EMPUJE + ")\nEOF",
-                "cat > a.md <<'A'; cat > b.md <<'B'\nx\nA\ny\nB\n" + EMPUJE,
-                "cat > a.md <<'A'; cat > b.md <<'B'\nx\n  A\n" + EMPUJE + "\nA\ny\nB")
+                "cat > a.md <<'A'; cat > b.md <<'B'\nx\nA\ny\nB\n" + EMPUJE)
     for comando in bloquean:
         for herramienta in (None, "Bash"):
             assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", PUSH_FORZADO), (comando, herramienta)
@@ -2507,7 +2487,8 @@ def test_un_heredoc_con_algo_despues_del_delimitador_no_se_lee_si_su_cuerpo_qued
              "cat <<'EOF' 2>&1 | tee -a nota.md >/dev/null\n" + EMPUJE + "\nEOF",
              "cat <<'EOF'   \n" + EMPUJE + "\nEOF",
              "cat <<EOF > a.md\nFecha: $(date)\n" + EMPUJE + "\nEOF",
-             "cat <<'A' > a.md; cat <<'B' > b.md\n" + EMPUJE + "\nA\n" + EMPUJE + "\nB")
+             "cat <<'A' > a.md; cat <<'B' > b.md\n" + EMPUJE + "\nA\n" + EMPUJE + "\nB",
+             "cat <<'EOF' > a.md && git status\n" + EMPUJE + "\nEOF")
     for comando in pasan:
         for herramienta in (None, "Bash"):
             assert G.analizar(comando, None, ENTORNO, None, herramienta) == (None, None), (comando, herramienta)
@@ -2523,11 +2504,9 @@ def test_un_heredoc_con_algo_despues_del_delimitador_no_se_lee_si_su_cuerpo_qued
                 "bash <<'EOF'   \n" + EMPUJE + "\nEOF",
                 "cat <<'EOF' > a.md && " + EMPUJE + "\nx\nEOF",
                 "cat <<'EOF' > a.md\nx\nEOF\n" + EMPUJE,
-                "cat <<'EOF' > a.md\nx\n  EOF\n" + EMPUJE + "\nEOF",
                 "cat <<EOF > a.md\n$(" + EMPUJE + ")\nEOF",
                 "cat <<'A' > a.md; bash <<'B' > b.md\nx\nA\n" + EMPUJE + "\nB",
                 "cat <<'A' > a.md; bash <<'B'\nx\nA\n" + EMPUJE + "\nB",
-                "cat <<'EOF' > a.md && git status\n" + EMPUJE + "\nEOF",
                 "cat <<'EOF' > x.sh && bash x.sh\n" + EMPUJE + "\nEOF",
                 "cat <<'EOF' > x.sh; . x.sh\n" + EMPUJE + "\nEOF",
                 "cat <<'EOF' > x.sh && ./x.sh\n" + EMPUJE + "\nEOF",
@@ -2542,6 +2521,27 @@ def test_un_heredoc_con_algo_despues_del_delimitador_no_se_lee_si_su_cuerpo_qued
     for comando in bloquean:
         for herramienta in (None, "Bash"):
             assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", PUSH_FORZADO), (comando, herramienta)
+
+
+def test_un_script_que_el_mismo_comando_escribe_y_corre_bloquea():
+    for escribe in ("cat > %s <<'E'\n", "tee -a %s <<'E'\n", "sudo tee %s > /dev/null <<'E'\n"):
+        for corre in ("bash %s", "bash < %s", "cat %s | bash", "chmod +x %s; ./%s", "mv %s b.sh; bash b.sh"):
+            comando = escribe % "a.sh" + EMPUJE + "\nE\n" + corre.replace("%s", "a.sh")
+            assert G.analizar(comando, None, ENTORNO) == ("block", PUSH_FORZADO), comando
+    nota = "cat > n.md <<'E'\nnunca " + EMPUJE + "\nE\nbash tools/x.sh"
+    assert G.analizar(nota, None, ENTORNO) == (None, None), "una nota no es un script"
+
+
+def test_un_shell_que_lee_una_sustitucion_o_un_read_bloquea():
+    for comando in ("source <(echo " + EMPUJE + ")", "bash <(cat <<'E'\n" + EMPUJE + "\nE\n)", "bash -c \"$(cat <<'E'\n" + EMPUJE + "\nE\n)\"",
+                    "cat <<E | while read l; do git $l; done\n" + EMPUJE[4:] + "\nE"):
+        assert G.analizar(comando, None, ENTORNO) == ("block", PUSH_FORZADO), comando
+
+
+def test_una_funcion_de_powershell_con_parametros_o_un_refspec_armado_bloquean():
+    for comando in ("function f($a) { git push $a }; f -" + "f", "function f { param([string]$a)\n git push $a }\nf -" + "f", "git push origin (\"+\" + $b)",
+                    "git push origin ('+{0}' -f $b)", "git push origin $('+' + $b)"):
+        assert G.analizar(comando, None, ENTORNO, None, "PowerShell") == ("block", PUSH_FORZADO), comando
 
 
 def test_un_heredoc_de_mentira_o_un_parentesis_dentro_de_una_expansion_no_tapan_un_push():
@@ -3783,17 +3783,13 @@ def test_entrega_ve_el_commit_detras_de_un_envoltorio_o_en_una_sustitucion():
                 comando), (comando, motivo)
 
 
-def test_entrega_no_ve_el_commit_en_una_sustitucion_entre_comillas_y_la_capa_2_si():
+def test_entrega_ve_el_commit_en_una_sustitucion_tambien_entre_comillas():
     for protegido in (False, True):
         with unidad(protegido=protegido) as u:
             u.escribir({"c.txt": "tocado\n"})
             u.git("add", "a.sql", "nuevo.sql", "c.txt")
-            assert NO_ES_LO_REVISADO in u.pregunta("x=$(git commit -m x)"), "control: sin comillas sí la ve"
-            for comando in ('x="$(git commit -m x)"', 'echo "$(git commit -m x)"'):
-                if protegido:
-                    assert u.pregunta(comando) == CAPA_2_COMMIT + cita(comando), comando
-                else:
-                    u.calla(comando)
+            for comando in ("x=$(git commit -m x)", 'x="$(git commit -m x)"', 'echo "$(git commit -m x)"'):
+                assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
 
 
 def test_entrega_una_sustitucion_entre_comillas_simples_es_texto_y_no_corre():
@@ -3809,8 +3805,8 @@ def test_entrega_una_sustitucion_entre_comillas_simples_es_texto_y_no_corre():
 B5_BASH = ('git commit -m "docs: explain \\$(git stash) trick"', 'git commit -m "docs: mention \\`git reset --hard\\` in the guide"',
            'git commit -m "docs: run \\`git add -p\\` first"', 'git commit -m "docs" -m "see \\`git checkout -- a.sql\\`"',
            'echo "\\$(git stash)" && git commit -m x', 'git commit -m "$(date +%F): "\'explain $(git stash) trick\'',
-           "git commit -m 'explain $(git stash) trick '\"$(date +%F)\"", 'git commit -m "docs: $(git stash) trick"',
-           "git commit -m 'a'\"$(git stash)\"", 'git commit -m "usa `git stash`"')
+           "git commit -m 'explain $(git stash) trick '\"$(date +%F)\"")
+B5_CORREN = ('git commit -m "docs: $(git stash) trick"', "git commit -m 'a'\"$(git stash)\"", 'git commit -m "usa `git stash`"')
 B5_POWERSHELL = ('git commit -m "docs: explain `git stash` trick"', 'git commit -m "docs: explain `$(git stash) trick"')
 
 
@@ -3820,8 +3816,11 @@ def test_entrega_no_lee_como_codigo_lo_que_va_entre_comillas_y_pasa_como_antes()
             u.escribir({"c.txt": "tocado\n"})
             u.git("add", *indice)
             u.calla("git commit -m x")
-            for comando in B5_BASH + B5_POWERSHELL:
-                u.calla(comando)
+            with plataforma("posix"):
+                for comando in B5_BASH:
+                    u.calla(comando)
+            for comando in B5_CORREN + B5_POWERSHELL:
+                assert u.pregunta_en_claude(comando), "en Bash, entre comillas dobles, el stash corre: %s" % comando
             for comando in B5_POWERSHELL:
                 salida = correr(evento(comando, cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno)
                 assert salida == (0, "", b""), (indice, comando, salida)
@@ -3860,11 +3859,14 @@ def test_entrega_los_argumentos_solo_se_cortan_al_cerrar_una_sustitucion_de_verd
     with unidad() as u:
         u.escribir({"c.txt": "tocado\n"})
         u.git("add", "a.sql", "nuevo.sql")
-        for comando in ('{ git commit -m "fix (x)" -a; }', '( git commit -m "fix (x)" -a )', '(git commit -m "fix (x)" -a)',
-                        "{ git commit -m 'fix (x)' -a -q; }", 'echo $(git commit -m "fix (x)" -a)',
-                        'out=$(git commit -m "feat: x (#12)" -a)', 'out=$(git commit -m "$(cat msg)" -a)',
-                        'echo $(git commit -m "fix (x)" -a -q)', "echo $(git commit -m `date` -a)", "echo $(git commit -m`date)` -a)"):
-            assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
+        with plataforma("posix"):
+            for comando in ('{ git commit -m "fix (x)" -a; }', '( git commit -m "fix (x)" -a )', '(git commit -m "fix (x)" -a)',
+                            "{ git commit -m 'fix (x)' -a -q; }", 'echo $(git commit -m "fix (x)" -a)',
+                            'out=$(git commit -m "feat: x (#12)" -a)', 'out=$(git commit -m "$(cat msg)" -a)',
+                            'echo $(git commit -m "fix (x)" -a -q)'):
+                assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
+            for comando in ("echo $(git commit -m `date` -a)", "echo $(git commit -m`date)` -a)"):
+                no_se_lee_la_sustitucion(u, comando)
         for comando in ('if ($?) { git commit -m "fix (x)" -a }', 'foreach ($f in @("a")) { git commit -m "x (y)" -a }',
                         'Write-Output $(git commit -m "fix (x)" -a)', "Write-Output $(git commit -m first`nsecond -a)"):
             motivo = _pregunta(correr(evento(comando, cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno))
@@ -3882,9 +3884,11 @@ def test_entrega_un_parentesis_escapado_o_un_backtick_que_cierra_no_cortan_los_a
     with unidad() as u:
         u.escribir({"c.txt": "tocado\n"})
         u.git("add", "a.sql", "nuevo.sql")
-        for comando in ("out=$(git commit -m :\\) -a)", "echo $(git commit -m x\\) -a)",
-                        "x=`date` git commit -m `whoami` -a", "X=`date` git commit -F `mktemp` -a"):
-            assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
+        with plataforma("posix"):
+            for comando in ("out=$(git commit -m :\\) -a)", "echo $(git commit -m x\\) -a)"):
+                assert NO_ES_LO_REVISADO in u.pregunta(comando), comando
+            for comando in ("x=`date` git commit -m `whoami` -a", "X=`date` git commit -F `mktemp` -a"):
+                no_se_lee_la_sustitucion(u, comando)
         motivo = _pregunta(correr(evento("Write-Output $(git commit -m x`) -a)", cwd=str(u.app), herramienta="PowerShell"),
                                     entorno=u.entorno))
         assert motivo and NO_ES_LO_REVISADO in motivo, motivo
@@ -3900,7 +3904,6 @@ def no_se_lee_en_la_entrega(u, porque):
     return encabezado_de_la_entrega(u, "no se puede leer qué entra (%s), y el repo tiene un recibo abierto de T-1-uno" % porque)
 
 
-TRAS_UNA_SUSTITUCION = "lo que sigue a una sustitución anidada, que puede no dar ninguna palabra o dar varias"
 RUTA_DEL_COMMIT_ILEGIBLE = "una ruta del commit que no se puede leer o que está fuera del repo"
 RUTA_DEL_ADD_ILEGIBLE = "git add de una ruta que no se puede leer o que está fuera del repo"
 
@@ -3909,10 +3912,11 @@ def test_entrega_un_backtick_escapado_dentro_de_otro_no_cierra_la_sustitucion():
     with unidad() as u:
         u.escribir({"c.txt": "tocado\n"})
         u.git("add", "a.sql", "nuevo.sql")
-        for comando in ("echo `git commit -m \\`date\\` -a`", "out=`git commit -m \\`date\\` -a`"):
-            motivo = u.pregunta(comando)
-            assert motivo.startswith(no_se_lee_en_la_entrega(u, TRAS_UNA_SUSTITUCION)), (comando, motivo)
-        assert NO_ES_LO_REVISADO in u.pregunta("echo `git commit a.sql c.txt -m \\`date\\``")
+        with plataforma("posix"):
+            for comando in ("echo `git commit -m \\`date\\` -a`", "out=`git commit -m \\`date\\` -a`"):
+                motivo = u.pregunta(comando)
+                assert motivo.startswith(no_se_lee_en_la_entrega(u, SUSTITUCION_SIN_COMILLAS)), (comando, motivo)
+            assert NO_ES_LO_REVISADO in u.pregunta("echo `git commit a.sql c.txt -m \\`date\\``")
         for comando in ("echo `git commit -m \\`date\\``", "echo `git commit -m \\`date\\`` -a"):
             no_se_lee_la_sustitucion(u, comando)
         for comando in ("echo `git commit -m x\\\\` -a", "echo `git commit -m x`>out -a", "echo $(echo `git commit -m x`) -a"):
@@ -3921,33 +3925,34 @@ def test_entrega_un_backtick_escapado_dentro_de_otro_no_cierra_la_sustitucion():
 
 def test_entrega_lo_que_va_entre_backticks_escapados_es_una_palabra_que_no_se_lee():
     b1 = ("out=`git commit -m \\`date +%F\\` -a`", "echo `git commit -m \\`cat msg\\` -a`", "echo `git commit -m \\`date +%F\\``")
-    for archivos, agregar in (({"c.txt": "tocado\n", "msg": "fix\n"}, ("a.sql", "nuevo.sql", "c.txt")),
-                              ({"a.sql": "uno\nOTRO\n", "msg": "fix\n"}, ("a.sql", "nuevo.sql"))):
+    with plataforma("posix"):
+        for archivos, agregar in (({"c.txt": "tocado\n", "msg": "fix\n"}, ("a.sql", "nuevo.sql", "c.txt")),
+                                  ({"a.sql": "uno\nOTRO\n", "msg": "fix\n"}, ("a.sql", "nuevo.sql"))):
+            with unidad() as u:
+                u.escribir(archivos)
+                u.git("add", *agregar)
+                for comando in b1[:2]:
+                    motivo = u.pregunta(comando)
+                    assert motivo.startswith(no_se_lee_en_la_entrega(u, SUSTITUCION_SIN_COMILLAS)), (comando, motivo)
+                assert NO_ES_LO_REVISADO in u.pregunta(b1[2])
         with unidad() as u:
-            u.escribir(archivos)
-            u.git("add", *agregar)
-            for comando in b1[:2]:
+            u.escribir({"c.txt": "tocado\n"})
+            u.git("add", "a.sql", "nuevo.sql")
+            for comando, porque in (("echo `git commit -m x \\`cat lista\\``", RUTA_DEL_COMMIT_ILEGIBLE),
+                                    ("echo `git commit -a -m x \\`cat lista\\``", RUTA_DEL_COMMIT_ILEGIBLE),
+                                    ("echo `git commit -a -m x \\`date\\``", RUTA_DEL_COMMIT_ILEGIBLE),
+                                    ("echo `git commit -m \\`date +%F\\` a.sql`", SUSTITUCION_SIN_COMILLAS),
+                                    ("echo `git commit -m\\`date +%F\\` a.sql`", SUSTITUCION_SIN_COMILLAS),
+                                    ("echo `git commit -m \\`true\\` -- a.sql`", SUSTITUCION_SIN_COMILLAS),
+                                    ("echo `git commit -m \\`date\\` a.sql c.txt`", SUSTITUCION_SIN_COMILLAS),
+                                    ("echo `git commit -m \\`true\\` --dry-run`", SUSTITUCION_SIN_COMILLAS),
+                                    ("echo `git commit a.sql -m \\`true\\` -a`", SUSTITUCION_SIN_COMILLAS),
+                                    ("echo `git add \\`git ls-files -m\\`` && git commit -m x", RUTA_DEL_ADD_ILEGIBLE),
+                                    ("echo `git add c\\`echo .txt\\`` && git commit -m x", RUTA_DEL_ADD_ILEGIBLE)):
                 motivo = u.pregunta(comando)
-                assert motivo.startswith(no_se_lee_en_la_entrega(u, TRAS_UNA_SUSTITUCION)), (comando, motivo)
-            assert NO_ES_LO_REVISADO in u.pregunta(b1[2])
-    with unidad() as u:
-        u.escribir({"c.txt": "tocado\n"})
-        u.git("add", "a.sql", "nuevo.sql")
-        for comando, porque in (("echo `git commit -m x \\`cat lista\\``", RUTA_DEL_COMMIT_ILEGIBLE),
-                                ("echo `git commit -a -m x \\`cat lista\\``", RUTA_DEL_COMMIT_ILEGIBLE),
-                                ("echo `git commit -a -m x \\`date\\``", RUTA_DEL_COMMIT_ILEGIBLE),
-                                ("echo `git commit -m \\`date +%F\\` a.sql`", TRAS_UNA_SUSTITUCION),
-                                ("echo `git commit -m\\`date +%F\\` a.sql`", TRAS_UNA_SUSTITUCION),
-                                ("echo `git commit -m \\`true\\` -- a.sql`", TRAS_UNA_SUSTITUCION),
-                                ("echo `git commit -m \\`date\\` a.sql c.txt`", TRAS_UNA_SUSTITUCION),
-                                ("echo `git commit -m \\`true\\` --dry-run`", TRAS_UNA_SUSTITUCION),
-                                ("echo `git commit a.sql -m \\`true\\` -a`", TRAS_UNA_SUSTITUCION),
-                                ("echo `git add \\`git ls-files -m\\`` && git commit -m x", RUTA_DEL_ADD_ILEGIBLE),
-                                ("echo `git add c\\`echo .txt\\`` && git commit -m x", RUTA_DEL_ADD_ILEGIBLE)):
-            motivo = u.pregunta(comando)
-            assert motivo.startswith(no_se_lee_en_la_entrega(u, porque)), (comando, motivo)
-        for comando in ("echo `git commit a.sql -m \\`date +%F\\``", "echo `git commit -m \\`cat msg\\`` c.txt"):
-            no_se_lee_la_sustitucion(u, comando)
+                assert motivo.startswith(no_se_lee_en_la_entrega(u, porque)), (comando, motivo)
+            for comando in ("echo `git commit a.sql -m \\`date +%F\\``", "echo `git commit -m \\`cat msg\\`` c.txt"):
+                no_se_lee_la_sustitucion(u, comando)
 
 
 def test_entrega_un_cd_que_corre_en_otro_proceso_no_mueve_la_carpeta_del_commit():
@@ -3964,18 +3969,17 @@ def test_entrega_un_cd_que_corre_en_otro_proceso_no_mueve_la_carpeta_del_commit(
 
 
 def test_entrega_un_git_en_una_sustitucion_dentro_de_los_argumentos_de_otro_git_no_lo_vacia():
-    with unidad() as u:
+    with unidad() as u, plataforma("posix"):
         u.escribir({"a.sql": "uno\nOTRA\n"})
-        for comando, porque in (("git add $(git diff --name-only) && git commit -m x", "git add --name-only"),
-                                ("git add $(git ls-files -m) && git commit -m x", "git add -m"),
-                                ("git add `git diff --name-only` && git commit -m x", "git add --name-only"),
-                                ("git commit -m x $(git diff --name-only)", "la opción --name-only, que el guard no conoce"),
-                                ("git commit -m x -- $(git diff --name-only)", "una ruta del commit que no se puede leer o que está fuera del repo"),
-                                ("git commit -m x $(git ls-files -m)", "una ruta del commit que no se puede leer o que está fuera del repo"),
-                                ("git commit -o $(git diff --name-only) -m x", "la opción --name-only, que el guard no conoce")):
+        for comando, porque in (("git add $(git diff --name-only) && git commit -m x", RUTA_DEL_ADD_ILEGIBLE),
+                                ("git add $(git ls-files -m) && git commit -m x", RUTA_DEL_ADD_ILEGIBLE),
+                                ("git add `git diff --name-only` && git commit -m x", RUTA_DEL_ADD_ILEGIBLE),
+                                ("git commit -m x $(git diff --name-only)", RUTA_DEL_COMMIT_ILEGIBLE),
+                                ("git commit -m x -- $(git diff --name-only)", RUTA_DEL_COMMIT_ILEGIBLE),
+                                ("git commit -m x $(git ls-files -m)", RUTA_DEL_COMMIT_ILEGIBLE),
+                                ("git commit -o $(git diff --name-only) -m x", RUTA_DEL_COMMIT_ILEGIBLE)):
             motivo = u.pregunta(comando)
-            assert motivo.startswith(encabezado_de_la_entrega(u, "no se puede leer qué entra (%s), y el repo tiene un recibo abierto de "
-                                                                 "T-1-uno" % porque)), (comando, motivo)
+            assert motivo.startswith(no_se_lee_en_la_entrega(u, porque)), (comando, motivo)
         assert NO_ES_LO_REVISADO in u.pregunta("git add a.sql && git commit -m x"), "control"
 
 
@@ -4066,20 +4070,24 @@ def test_entrega_unas_comillas_sin_cerrar_o_un_escape_que_no_lee_preguntan_que_n
         u.git("add", "a.sql", "nuevo.sql")
         assert en_claude(u, "git commit -m x") == (0, "", b""), "control"
         for comando, herramienta in (("git commit -m 'x", "Bash"), (r"git commit -m $'a\x41'", "Bash"),
-                                     ("echo \"${x:-\"it's\"}\"; git commit -a -m y", "Bash"), ("echo `\ngit commit -a -m y\n`", "Bash"),
+                                     ("echo \"${x:-\"it's\"}\"; git commit -a -m y", "Bash"),
                                      ('git commit -m "x`u{41}"', "PowerShell"), ("git commit -m 'x", "PowerShell")):
             motivo = _pregunta(en_claude(u, comando, herramienta))
             assert motivo and motivo.startswith(no_se_lee_en_la_entrega(u, ESCAPE_ILEGIBLE)), (comando, motivo)
 
 
-def test_entrega_una_continuacion_entre_palabras_y_lo_que_ya_preguntaba_siguen_igual():
+def test_entrega_unos_backticks_en_varias_lineas_se_leen():
+    lee_el_shell(("echo `\ngit commit -a -m y\n`",))
+
+
+def test_entrega_una_continuacion_separa_entre_palabras_y_une_dentro_de_una():
     with unidad() as u:
         u.escribir({"c.txt": "tocado\n"})
         u.git("add", "a.sql", "nuevo.sql")
         entra_c_txt(u, "git commit -m x \\\n -a")
         entra_c_txt(u, "git commit -m x `\n -a", "PowerShell")
-        entra_c_txt(u, "git commit -m x\\\n-a")
-        entra_c_txt(u, "git commit -m x`\n-a", "PowerShell")
+        assert en_claude(u, "git commit -m x\\\n-a") == (0, "", b""), "es git commit -m x-a"
+        assert en_claude(u, "git commit -m x`\n-a", "PowerShell") == (0, "", b"")
 
 
 @contextlib.contextmanager
@@ -4155,10 +4163,7 @@ def test_entrega_una_sustitucion_sin_comillas_seguida_de_mas_argumentos_no_se_le
         with en_el_estado(estado) as u:
             for comando, herramienta in casos:
                 no_se_lee_la_sustitucion(u, comando, herramienta)
-            if estado == "B":
-                no_se_lee_la_sustitucion(u, "git commit -m $(echo) -a")
-            else:
-                entra_c_txt(u, "git commit -m $(echo) -a")
+            no_se_lee_la_sustitucion(u, "git commit -m $(echo) -a")
 
 
 def test_entrega_una_sustitucion_en_la_carpeta_de_git_se_lee_como_la_carpeta_del_comando():
@@ -4250,23 +4255,6 @@ def test_entrega_un_backtick_que_cierra_una_sustitucion_de_otro_segmento_no_abre
         entra_c_txt(u, r"echo `echo it\'s; git commit -a`")
 
 
-def test_entrega_una_falla_en_la_lectura_del_shell_no_calla_lo_que_pregunta_la_de_antes():
-    original = G._sustituciones
-
-    def rota(tokens, base):
-        raise IndexError("falla forzada en la lectura del shell")
-
-    G._sustituciones = rota
-    try:
-        with en_el_estado("C") as u:
-            entra_c_txt(u, "git commit -m x -a")
-        with en_el_estado("B") as u:
-            assert en_claude(u, "git commit -m x -a") == (0, "", b"")
-            assert fallas_del_guard(u) == [("PreToolUse", "IndexError: falla forzada en la lectura del shell")], fallas_del_guard(u)
-    finally:
-        G._sustituciones = original
-
-
 def test_entrega_un_ensayo_con_una_sustitucion_al_final_calla():
     for estado in "ABC":
         with en_el_estado(estado) as u:
@@ -4295,9 +4283,9 @@ def test_entrega_una_barra_que_no_escapa_un_backtick_no_abre_una_sustitucion_ani
     lee_el_shell(("echo `git commit -m it\\'s -a`", "echo `git commit -m \\\\x -a`"))
 
 
-def test_entrega_una_sustitucion_anidada_que_no_cierra_sigue_sin_leerse():
+def test_entrega_un_backtick_que_sigue_escapado_adentro_es_texto():
     with en_el_estado("C") as u:
-        no_se_lee_la_sustitucion(u, r"echo `git commit -m x\\\` a.sql c.txt`")
+        entra_c_txt(u, r"echo `git commit -m x\\\` a.sql c.txt`")
 
 
 def test_entrega_una_sustitucion_anidada_en_unos_backticks_que_siguen_tras_un_punto_y_coma_no_se_lee():
@@ -4305,7 +4293,7 @@ def test_entrega_una_sustitucion_anidada_en_unos_backticks_que_siguen_tras_un_pu
     for estado in "BC":
         with en_el_estado(estado) as u:
             motivo = _pregunta(en_claude(u, comando))
-            assert motivo and motivo.startswith(no_se_lee_en_la_entrega(u, TRAS_UNA_SUSTITUCION)), (estado, motivo)
+            assert motivo and motivo.startswith(no_se_lee_en_la_entrega(u, SUSTITUCION_SIN_COMILLAS)), (estado, motivo)
 
 
 PISTA_DEL_RECIBO_ABIERTO = ("Si esa unidad ya se commiteó a mano sin recibo.py --sellar, su recibo sigue abierto: sale con una ronda nueva "
@@ -4667,12 +4655,12 @@ def test_red_si_no_se_puede_leer_un_subagente_pregunta_solo_si_el_comando_nombra
                                       comando), motivo
         assert correr(revisor("ls -la", inst), entorno=entorno, plazo=-1) == (0, "", b"")
         assert correr(evento(comando, cwd=str(inst)), entorno=entorno, plazo=-1) == (0, "", b"")
-        original = G.Segmentos
+        original = G.lector.leer
 
         def revienta(*_args, **_kwargs):
             raise RuntimeError("falla sembrada")
 
-        G.Segmentos = revienta
+        G.lector.leer = revienta
         try:
             motivo = _pregunta(correr(revisor(comando, inst), entorno=entorno))
             assert motivo == red_esperada("no se puede leer si el comando sale a la red (el guard falló al leerlo: falla sembrada)",
@@ -4680,7 +4668,7 @@ def test_red_si_no_se_puede_leer_un_subagente_pregunta_solo_si_el_comando_nombra
             assert correr(revisor("ls -la", inst), entorno=entorno) == (0, "", b"")
             assert correr(evento(comando, cwd=str(inst)), entorno=entorno) == (0, "", b"")
         finally:
-            G.Segmentos = original
+            G.lector.leer = original
 
 
 def test_red_lo_que_ya_bloqueaba_o_preguntaba_en_un_subagente_sigue_con_su_mensaje():
@@ -4935,8 +4923,7 @@ def test_secretos_git_dir_y_git_work_tree_delante_de_git_valen_como_sus_opciones
             assert u.pregunta(comando, cwd=u.inst) == secreto_esperado(comando, "app", hallazgo), comando
         for comando in ("GIT_DIR=%s/.git GIT_WORK_TREE=%s git status" % (app, app), "GIT_DIR=%s/.git GIT_WORK_TREE=%s git add -n -A" % (app, app),
                         "GIT_DIR=%s/.git git --git-dir=%s/.git --work-tree=%s add -A" % (app, inst, inst),
-                        "GIT_DIR=%s/.git GIT_WORK_TREE=%s git add -A" % (inst, inst), "echo GIT_DIR=%s/.git git add -A" % app,
-                        "'GIT_DIR=%s/.git' git add -A" % app):
+                        "GIT_DIR=%s/.git GIT_WORK_TREE=%s git add -A" % (inst, inst), "echo GIT_DIR=%s/.git git add -A" % app):
             u.calla(comando, cwd=u.inst)
         otro = u.base / "otro"
         otro.mkdir()
@@ -5183,7 +5170,6 @@ def test_red_un_subagente_que_commitea_y_sale_a_la_red_recibe_la_pregunta_del_re
 GH_FUERA_DE_LA_LISTA = ("fuera de la lista corta de gh de solo lectura (pr view, pr checks, pr list, pr diff, run view, run list y api "
                         "sin campos ni método)")
 GH_POR_NOMBRE = "el repo va por su nombre de GitHub y no por una ruta, así que no se puede saber si es uno de esos"
-GH_ILEGIBLE = "no se puede leer qué gh corre"
 EN_DB = "el repo «db», que el agente solo lee (repos.db.agent_readonly en workspace.config.json)"
 EN_LA_INSTANCIA = "una instancia con repos que el agente solo lee (agent_readonly en workspace.config.json)"
 GH_LECTURAS = ("gh pr view 12", "gh pr checks 12 --watch", "gh pr list --state open", "gh pr diff 12 > x.patch", "gh run view 123 --log",
@@ -5276,16 +5262,15 @@ def test_gh_api_con_campos_o_metodo_pregunta_y_sin_ellos_pasa():
             gh_pasa(comando, db, entorno)
 
 
-def test_gh_en_una_sustitucion_o_con_comillas_ambiguas_pregunta_en_un_repo_protegido():
+def test_gh_en_una_sustitucion_o_junto_a_una_comilla_escapada_se_lee_como_suelto():
     with carpeta() as base:
         inst, app, db = instancia_con_todo(base)
         entorno = entorno_de(inst)
-        for comando in ("R=$(gh pr view 1 --json title)", 'echo "$(gh pr create --fill)"', "echo `gh pr list`",
-                        "diff <(gh pr diff 1) x.patch", "$(gh pr view 1)"):
+        for comando in ("R=$(gh pr view 1 --json title)", "echo `gh pr list`", "diff <(gh pr diff 1) x.patch", "$(gh pr view 1)"):
+            gh_pasa(comando, db, entorno)
+        for comando in ('echo "$(gh pr create --fill)"', "R=$(gh pr create)", 'gh pr view \\" ; gh pr create'):
             motivo = gh_pregunta(comando, db, entorno)
-            assert motivo == gh_esperado("(en una sustitución)", EN_DB, GH_ILEGIBLE, comando), (comando, motivo)
-        comando = 'gh pr view \\" ; gh pr create'
-        assert gh_pregunta(comando, db, entorno) == gh_esperado("(comillas escapadas o ambiguas)", EN_DB, GH_ILEGIBLE, comando)
+            assert motivo == gh_esperado("pr create", EN_DB, GH_FUERA_DE_LA_LISTA, comando), (comando, motivo)
         for comando in ("R=$(gh pr create)", "echo `gh pr merge 1`"):
             gh_pasa(comando, app, entorno)
 
@@ -5389,7 +5374,7 @@ def test_gh_el_repo_por_nombre_de_powershell_sigue_contando():
 
 
 GH_RUTAS_EN_EL_TEXTO = ('gh issue create -t "Bug in / page" -b x', 'gh pr create -t x -b "cd .. && make"',
-                        'gh pr comment 1 -b "Fixes the / route"', 'gh pr create -t x -b "config lives in ~"', 'echo \\" gh')
+                        'gh pr comment 1 -b "Fixes the / route"', 'gh pr create -t x -b "config lives in ~"')
 
 
 def test_gh_fuera_de_un_repo_protegido_no_lee_rutas_en_el_texto_de_sus_argumentos():
@@ -5399,17 +5384,16 @@ def test_gh_fuera_de_un_repo_protegido_no_lee_rutas_en_el_texto_de_sus_argumento
         for comando in GH_RUTAS_EN_EL_TEXTO + ('gh pr create -t x -b "ver %s/notas"' % fw(db), "gh pr create -F %s/cuerpo.md" % fw(db),
                                                "cat '%s/cuerpo.md' | gh pr create -F -" % fw(db)):
             gh_pasa(comando, app, entorno)
-        for comando in GH_RUTAS_EN_EL_TEXTO[:4]:
+        for comando in GH_RUTAS_EN_EL_TEXTO:
             que = " ".join(comando.split()[1:3])
             assert gh_pregunta(comando, db, entorno) == gh_esperado(que, EN_DB, GH_FUERA_DE_LA_LISTA, comando), comando
             assert _pregunta(correr(revisor(comando, app), entorno=entorno)) == red_esperada("gh sale a la red", comando), comando
             writer = evento(comando, cwd=str(app), agent_type="writer-sql", agent_id="w1")
             assert correr(writer, entorno=entorno) == (0, "", b""), comando
-        comando = GH_RUTAS_EN_EL_TEXTO[4]
-        assert gh_pregunta(comando, db, entorno) == gh_esperado("(comillas escapadas o ambiguas)", EN_DB, GH_ILEGIBLE, comando)
+        gh_pasa('echo \\" gh', db, entorno)
     with carpeta() as base:
         inst = instancia(base, "{ rota")
-        for comando in GH_RUTAS_EN_EL_TEXTO[:4]:
+        for comando in GH_RUTAS_EN_EL_TEXTO:
             motivo = gh_pregunta(comando, base, entorno_de(inst, HOME=str(base), USERPROFILE=str(base)))
             assert motivo.startswith("guard-comandos pregunta antes de correr el comando: gh %s en un repo cualquiera, con la "
                                      "configuración de la instancia rota" % " ".join(comando.split()[1:3])), motivo
@@ -5434,10 +5418,9 @@ def test_gh_pregunta_si_el_cwd_o_un_paso_del_comando_lo_lleva_a_un_repo_protegid
                  ("cd '%s/$SIN_VALOR' && gh pr create --fill" % fw(db), app), ("R=$(cd ../equipo/db && gh pr create --fill)", app))
         for comando, cwd in casos:
             assert gh_pregunta(comando, cwd, entorno) == gh_esperado("pr create", EN_DB, GH_FUERA_DE_LA_LISTA, comando), (comando, cwd)
-        for comando in ("cd '%s' && R=$(gh pr create)" % fw(db), "pushd ../equipo/db && echo `gh pr merge 1`"):
-            assert gh_pregunta(comando, app, entorno) == gh_esperado("(en una sustitución)", EN_DB, GH_ILEGIBLE, comando), comando
-        comando = 'echo \\"; cd ../equipo/db; gh pr create --fill \\"'
-        assert gh_pregunta(comando, app, entorno) == gh_esperado("(comillas escapadas o ambiguas)", EN_DB, GH_ILEGIBLE, comando)
+        for comando, que in (("cd '%s' && R=$(gh pr create)" % fw(db), "pr create"), ("pushd ../equipo/db && echo `gh pr merge 1`", "pr merge"),
+                             ('echo \\"; cd ../equipo/db; gh pr create --fill \\"', "pr create")):
+            assert gh_pregunta(comando, app, entorno) == gh_esperado(que, EN_DB, GH_FUERA_DE_LA_LISTA, comando), comando
         for comando in ("cd '%s' && gh pr view 12" % fw(db), "git -C '%s' status && gh pr checks 1" % fw(db)):
             gh_pasa(comando, app, entorno)
         for comando in ("cd .. && gh pr create --fill", "cd '%s' && gh pr create --fill" % fw(app / "db"), "cd ~ && gh pr create --fill",
@@ -5529,19 +5512,15 @@ def test_gh_lo_que_ya_bloqueaba_o_preguntaba_conserva_su_mensaje():
         assert u.pregunta("gh pr create -R o/r") == gh_esperado("pr create con -R", EN_LA_INSTANCIA, GH_POR_NOMBRE, "gh pr create -R o/r")
 
 
-def test_al_frente_lee_el_mismo_programa_que_antes():
+def test_red_reconoce_el_programa_detras_de_lo_que_lo_envuelve():
     casos = (("curl -s x", "curl"), ("GH_TOKEN=x gh api user", "gh"), ("timeout 30 gh api repos/o/r", "gh"), ("command -v gh", None),
              ("gh --version", None), ("gh --version x", "gh"), ("echo curl", None), ("xargs -n 1 curl -sO", "curl"),
-             ("sudo -u root curl x", None), ("$r = irm x", "irm"), ("{ curl -s x", "curl"), ("(iwr x).Content", "iwr"),
+             ("sudo -u root curl x", "curl"), ("$r = irm x", "irm"), ("{ curl -s x", "curl"), ("(iwr x).Content", "iwr"),
              ("/usr/bin/curl -s x", "curl"), ("'curl' x", "curl"), ("x 'curl'", None), ("env A=1 B=2 wget x", "wget"),
              ("% { iwr $_ }", "iwr"), ("GH.exe pr list", "GH"), ("", None))
     for texto, palabra in casos:
-        tokens = G.Segmentos(texto).segmentos[0][0] if texto else []
-        leido, resto = G._al_frente(tokens)
-        assert leido == palabra, (texto, leido)
-        if palabra:
-            k = next(i for i, (t, _) in enumerate(tokens) if G._es_comando(t, G.RED))
-            assert resto == tokens[k + 1:], (texto, resto)
+        leidas = G._de_red(G.lector.leer(texto, False))
+        assert [orden.programa for orden in leidas] == ([palabra] if palabra else []), (texto, leidas)
 
 
 def main():
