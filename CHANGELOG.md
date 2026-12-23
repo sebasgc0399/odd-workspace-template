@@ -2,6 +2,30 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.52.0
+
+**Una corrección se vuelve regla con un solo sí. `/odd-ws:graduar` prueba la regla contra tu error y contra tu código, te muestra qué va a cambiar y, con tu sí, la escribe y la commitea. Vale también un error que corregiste antes del commit. Y una instancia nueva arranca con el perfil `controles`: los guards, tus reglas y el doctor.**
+
+### Lo que cambia para ti
+
+- **`/odd-ws:graduar` pide un solo sí.** Antes de escribir nada ves el error tal cual, si la regla lo atrapa, si salta en el código que ya tienes y qué archivos cambia. Con el sí, un comando lo escribe y hace el commit en la instancia. Antes eran cinco síes y unas 5.000 palabras de instrucciones para el agente; ahora son unas 600.
+- **Vale el error corregido antes del commit,** el caso más común, que antes no se podía graduar. La fila queda con el origen `sesion:<fecha>`.
+- **Funciona desde el repo de código,** que es donde corriges. El commit va siempre en la instancia, nunca en el repo.
+- **Si algo falla, no queda nada a medias.** Con el pre-commit en rojo, un archivo abierto u otra sesión usando git, los archivos y el índice vuelven a como estaban.
+- **Una regla nueva no apaga a otra.** Si repite un nombre de las que ya tienes, no entra y te dice cuál; si una regla de antes ya no puede bloquear, la nombra.
+- **Una instancia nueva arranca con lo simple.** `/odd-ws:bootstrap` propone el perfil `controles`, con o sin gentle-ai, y termina en tu primera regla en vez de un ticket. Si quieres tickets, writers, revisores y recibos, pídele `completo`, o pasa a él después. **Tu instancia de antes no cambia:** sin la clave `profile`, sigue siendo `completo`.
+- **La calibración dice cuántos archivos miró:** `TS-01: sin aciertos en 3 archivos`, y no `archivos=0 aciertos=0`, que parecía un corpus vacío.
+- **`/odd-ws:cerrar` usa el mismo comando** en vez de un script que el agente copiaba y completaba.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). En un equipo, actualicen todos: con la `0.51.0`, `matriz.py` marca mal formada una fila con origen `sesion:`, aunque su chequeo corre igual.
+
+### Detalle técnico
+
+- **El comando (`graduar.py`; `c0add52`).** Ensaya en una carpeta temporal con el motor de siempre (`matriz.py` y `reglas.py`), que no cambia. Con `--aplicar` repite el ensayo, escribe con reemplazos atómicos y commitea por ruta; con `--sin-commit` deja el commit a `cerrar`. La regla entra al final del módulo con `REGLAS += (…,)`, sin editar lo que ya está. Son 536 líneas nuevas: la sencillez es para quien lo usa.
+- **El perfil por defecto** (`a601c72`) vive solo en la skill `bootstrap`: no cambió ningún script, y la propuesta escribe `"profile": "controles"` explícito.
+- **Lo verificado.** Cinco agentes que no conocían el proyecto graduaron cinco correcciones distintas, cada uno a la primera, con un sí y leyendo solo la skill, en 36 a 70 segundos. Un verificador independiente forzó fallas en cada paso del comando, con trabajo de otra sesión en el índice: no se perdió ni se commiteó nada ajeno. Encontró que una regla de un paquete podía dejar de bloquear sin que se dijera, y se corrigió.
+- **Límites.** Si el proceso muere entre escribir y commitear, los archivos quedan escritos, y la corrida siguiente los nombra. Con el texto de la sesión, git no prueba que el error existió: lo confirmas tú al ver la línea.
+- **Riesgo:** ítem 1, el comando escribe y commitea en la instancia; ítem 3, una forma nueva de `origen`, un mensaje que cambia y el perfil que propone el bootstrap.
+
 ## 0.51.0
 
 **La primera versión que simplifica. El guard estorba menos: deja borrar `node_modules`, `dist` y otras carpetas regenerables que git ignora, y deja escribir por la shell en una capa que todavía no tiene reglas. Los docs dicen cómo desinstalar, y hay menos código que en la `0.50.0`.**
