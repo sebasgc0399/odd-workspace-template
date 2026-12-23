@@ -27,3 +27,4 @@ Entrega: un commit por unidad y el de la versión. Pruebas con `tools/suites.py`
   - **La línea ya estaba y la incumplió:** la dejó como regla pasiva, con un commit en la instancia, y no tocó el `CLAUDE.md`.
   - **Una que sí se comprueba** (`toFixed` en un monto): el chequeo de siempre, y bloquea.
   - Sin probar: Codex, gentle-shell y un repo con `AGENTS.md`.
+- **L4** (2026-12-23) La `0.55.0` se publicó en `1714125`, con el ok del Auditor y el CI en verde en los 4 jobs. Quedan dos detalles suyos para la próxima versión: en la skill, «Las demás están bien ahí» puede leerse en contra del caso de la línea incumplida; y en el README, «evita casi todos los errores» es más exacto como «en quince de las dieciséis convenciones que probamos», que decide el autor.
