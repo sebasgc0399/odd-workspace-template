@@ -67,3 +67,5 @@ Ninguna abrió una sesión real de un CLI: los eventos de los hooks se simularon
 ## Qué se decidió
 
 El autor, 2026-12-22: «Vale me parece bien» a que la `0.51.0` sea la primera versión que simplifica, con las ideas 1 a 4 y sin I203, I210 ni I239 ([simplificar-0-51](../tasks/simplificar-0-51.md)). El resto espera su decisión.
+
+Después aprobó la `0.52.0` con las ideas 5 y 6, y un comando que hace de `graduar` un solo sí ([un-solo-si](../tasks/un-solo-si.md)). Quedan por decidir de la 7 a la 14.

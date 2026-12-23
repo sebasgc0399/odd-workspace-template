@@ -42,7 +42,7 @@ Lo que el Auditor avisó que va a mirar: repetir sus dos pruebas con un agente n
 | T2 | S1, S2, S3, S5 | `graduar.py`, la skill, `matriz.md` y `cerrar`, los dos mensajes. Riesgo: ítem 3 (una forma nueva de `origen`, un mensaje que cambia) e ítem 1 (escribe y commitea en la instancia), con verificador independiente | writer A, en su worktree, en paralelo con T3 (dos unidades con superficies separadas, de varios archivos cada una) | hecha (L5 a L7) | c0add52 |
 | T3 | S4 | `controles` por defecto, su plantilla y el inicio rápido. Riesgo: ítem 3 (lo que propone el bootstrap), con el mismo verificador | writer B, en su worktree | hecha (L4) | a601c72 |
 | T4 | todas | la prueba con agentes nuevos: una corrección antes del commit y una después | orquestador | hecha (L6, L7) | |
-| T5 | todas | la versión `0.52.0`, el Auditor y la publicación | inline | pendiente | |
+| T5 | todas | la versión `0.52.0`, el Auditor y la publicación | inline | hecha (L8, L9) | b12bd49, 10d773d |
 
 ## Log
 
@@ -61,3 +61,6 @@ Lo que el Auditor avisó que va a mirar: repetir sus dos pruebas con un agente n
   - Los recortes dejaban un caso real: en una instancia de antes de la `0.32.0` con la capa vacía, el módulo devolvía `[]` sin mirar `REGLAS`, y la primera regla fallaba en el commit. Si el módulo es exactamente ese, se cambia por el vacío de hoy.
   - Dos agentes nuevos más: el error de varias líneas otra vez, ahora con una regla mejor, y uno con código viejo que tiene el mismo error y el usuario pidió no tocar, que terminó bloqueando solo lo nuevo. Son cinco de cinco, con un sí.
 - **L8** (2026-12-22) El Auditor encontró un bloqueante y un aviso sobre `c0add52`, corregidos con su prueba. En Codex, con `.git` de solo lectura por el sandbox, el comando decía que otra sesión estaba usando git y se perdía el «Permission denied»: ahora culpa a otra sesión solo si el lock existe, y si no, muestra lo que dijo git. Y después de una corrida cortada entre escribir y commitear, el mismo comando pedía cambiarle el nombre a la clase: ahora mira primero lo que está sin commitear y nombra los archivos.
+- **L9** (2026-12-22) Publicada. main `fc88ab1..10d773d`, etiqueta anotada `odd-ws--v0.52.0`, release en verde, gh-pages `3ee3b03`. El CI de la rama (51213945217), verde en los 4 jobs.
+  - El Auditor dio su ok final sobre `10d773d`, sin bloqueantes: 88 de 88 en 3.12 y 3.10, un diferencial de 21 comandos y hooks en los dos perfiles, 29 de 30 mutantes muertos, y sus dos pruebas con agentes nuevos, a la primera y con un sí.
+  - Sus tres avisos quedan aquí, sin idea nueva: repetir solo el ensayo después de una corrida cortada todavía pide cambiar el nombre de la clase; en `controles`, `--destino criterios` o `reviewer-PR` dice que el archivo lo genera el bootstrap, y ahí no lo genera; y con Ctrl+C al aplicar, el mensaje sale sin motivo, aunque deshace todo.
