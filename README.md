@@ -46,6 +46,27 @@ Un chequeo que nunca dijo que sí no prueba nada cuando dice que no. Por eso una
 
 `/odd-ws:graduar` corre las dos pruebas por ti y te dice si la regla ya bloquea o por qué solo avisa. Si un día bloquea algo correcto, abres una disputa y la regla solo avisa hasta que se arregle. Las condiciones exactas están en [Cuándo bloquea una regla](Doc/capas-y-reglas.md#cuándo-bloquea-una-regla), y el porqué, en [Por qué odd-ws funciona así](Doc/porque.md).
 
+## ¿Te hace falta, o te basta una línea?
+
+Si tu agente repite un error, prueba primero lo gratis: escribe la corrección en tu `CLAUDE.md`. Lo medimos con ocho convenciones, en sesiones cortas, repos pequeños y un solo modelo:
+
+| La corrección quedó… | Sesiones que repitieron el error |
+|---|---|
+| Solo en un chat viejo | 16 de 16 |
+| En una línea del `CLAUDE.md` | 0 de 24 |
+| En una regla de `odd-ws` | 0 de 24, y cada tarea tardó unos 7 segundos más |
+
+**Si el agente vuelve a fallar con la línea escrita,** esa línea ya no alcanza. Nos pasó con una de las dieciséis convenciones que probamos. Corre `/odd-ws:graduar` y dile cuál incumplió:
+
+- **Si un código la puede comprobar,** se vuelve un chequeo. Corre solo en cada edición, le dice al agente qué corregir y, ya calibrado, bloquea.
+- **Si no,** queda como una regla que se le recuerda al agente cuando va a escribir en esa parte del proyecto.
+
+La línea se queda en tu `CLAUDE.md`: evita casi todos los errores, y el chequeo atrapa el que se escapa.
+
+**No esperes a que falle** si el error no tiene vuelta atrás, como un secreto en un commit, un borrado o un push forzado. El guard de comandos ya frena varios desde el primer día.
+
+No medimos sesiones compactadas, otros modelos, repos reales ni el guard de comandos. Está todo en [el estudio](odd/estudios/linea-contra-regla.md).
+
 ## Inicio rápido
 
 Con Claude Code, en tres pasos. Con [Codex](#con-codex-cli) o [gentle-shell](#con-gentle-shell-pi) son los mismos, con sus comandos. También está [en video](https://youtu.be/-92eWjnwjtw), en 5 minutos.

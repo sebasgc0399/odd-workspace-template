@@ -85,7 +85,7 @@ Falta medir dónde el consejo se podría perder: sesiones largas, después de co
 - La `0.53.0` quita del recordatorio la ruta de la matriz.
 - Dos sesiones que graduaban se quedaron esperando un permiso al escribir la regla en un archivo temporal. En el estudio esa carpeta estaba habilitada para las demás; a un usuario le pasa siempre. La `0.54.0` lo arregla: `graduar.py` va a leer la regla de su entrada, sin archivo temporal.
 - Los hooks más rápidos van en la ronda siguiente.
-- Qué dice el README sobre esto lo decide el autor: toca la promesa del proyecto.
+- El autor decidió el 2026-12-23 decirlo en el README: primero la línea, y el chequeo cuando el agente vuelve a fallar o cuando el error no tiene vuelta atrás. La frase principal no cambia.
 
 ## El caso difícil (I240)
 
