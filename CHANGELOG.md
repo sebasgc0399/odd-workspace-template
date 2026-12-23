@@ -15,7 +15,6 @@ Es la segunda versión que simplifica, y sigue lo que salió de [la auditoría d
 - **Una regla no frena un archivo que git ignora,** como el código generado: nunca llega al repo. Si el archivo está versionado, frena igual, y si git no contesta, también.
 - **`auditar_ramas` no cuenta `.atl/`,** la carpeta de gentle-ai, como trabajo sin commitear.
 - **`/odd-ws:graduar` explica mejor tres casos:** si una corrida anterior se cortó, el ensayo te nombra los archivos que quedaron sin commitear; en `controles` dice qué destino usar en lugar de los que son del perfil `completo`; y un Ctrl+C dice que se interrumpió.
-- **`/odd-ws:graduar` no te pide un permiso de más.** El agente escribía la regla con un heredoc, y Claude Code te pedía aprobarlo. Ahora usa su herramienta de archivos.
 - **El recordatorio de una capa ya no manda a leer la matriz.** Nombraba el archivo, y el agente a veces lo abría sin necesidad.
 - **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no te pide ningún paso más.
 

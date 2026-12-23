@@ -184,7 +184,7 @@ Con Claude Code 2.1.295 o más, y en Pi, el agente no puede editar ni correr com
 Un hook que arranca y falla por dentro deja pasar lo que le tocaba revisar. El agente te lo cuenta la próxima vez que esa sesión se abra, se retome o se compacte, y el doctor lo muestra en `hooks-fallas`. Cuando esté resuelto, pídele al doctor `--arreglar hooks-fallas`, que vacía el registro.
 
 - **No siempre deja pasar.** En un repo de solo lectura, el guard pregunta. Y si un chequeo de antes de una herramienta no carga, la herramienta queda bloqueada.
-- **Un hook que tarda más de 30 s lo corta el CLI,** y la falla queda como `Corte`. En Claude Code y en Pi, esa edición o ese comando queda bloqueado; en Codex pasa. Suele ser la máquina cargada: el doctor mide el arranque en `hooks-arranque`.
+- **Un hook que tarda más de 30 s (60 al terminar el turno) lo corta el CLI,** y la falla queda como `Corte`. En Claude Code y en Pi, esa edición o ese comando queda bloqueado; en Codex pasa. Suele ser la máquina cargada: el doctor mide el arranque en `hooks-arranque`.
 
 Las últimas 20 fallas están en `.claude/estado/fallas-de-hooks.jsonl`. **No deja rastro** un hook que el CLI corta mientras Python todavía arranca.
 
