@@ -5,7 +5,7 @@ description: Lista, abre o copia los enlaces de un ticket o de cualquier .md, co
 
 # /odd-ws:enlaces
 
-Muestra los enlaces de un ticket, o de cualquier `.md`, para revisarlos o depurarlos, y abre el que elige el usuario. Con un id corre desde la raíz de la instancia o desde dentro de un ticket; con la ruta de un `.md`, desde cualquier carpeta, como un `odd/tasks/<feature>.md` del ODD de gentle-ai. En los comandos, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`, y `<id | ruta>` es el id del ticket o la ruta al `.md`. En Windows con Codex o Pi, los comandos van con `python` en lugar de `python3`.
+Muestra los enlaces de un ticket, o de cualquier `.md`, para revisarlos o depurarlos, y abre el que elige el usuario. Con un id corre desde la raíz de la instancia o desde dentro de un ticket; con la ruta de un `.md`, desde cualquier carpeta, como un `odd/tasks/<feature>.md` del ODD de gentle-ai. En los comandos, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`, y `<id | ruta>` es el id del ticket o la ruta al `.md`. Los comandos van con `python3`; solo Codex y Pi en Windows usan `python`.
 
 ## Reglas duras
 

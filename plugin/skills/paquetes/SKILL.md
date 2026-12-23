@@ -12,7 +12,7 @@ Un paquete trae las reglas de una capa desde otro repo git: su `verificar.py`, s
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/paquetes.py" <comando> ...
 ```
 
-En Windows con Codex o Pi, los comandos van con `python` en lugar de `python3`. En Codex la skill es `$paquetes`, y en Pi, `/skill:paquetes`. Todo pasa en la raíz de la instancia: los repos del equipo no se tocan.
+Los comandos van con `python3`; solo Codex y Pi en Windows usan `python`. En Codex la skill es `$paquetes`, y en Pi, `/skill:paquetes`. Todo pasa en la raíz de la instancia: los repos del equipo no se tocan.
 
 ## Reglas
 

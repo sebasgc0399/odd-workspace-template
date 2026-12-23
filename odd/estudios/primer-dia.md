@@ -60,3 +60,18 @@ En su lugar, tres cosas: ofrecer las convenciones existentes, nombrar la disputa
 **Inferido:** que el punto 3 es lo común, y que los hooks (unos 0,4 s cada uno, 0,9 al editar) se notan. Conté 49 comandos que pedirían permiso en una sesión normal.
 
 **No probado:** la instalación real (simulada), el menú de preguntas y el mes (corrí las fechas 30 días).
+
+## Lo que cambió después
+
+La misma prueba se repitió dos veces sobre la `0.54.0`, antes de publicarla, con las mismas tres personas y los mismos pedidos ([el-primer-dia](../tasks/el-primer-dia.md), L11 a L14).
+
+| | La primera vez | Con la `0.54.0` |
+|---|---|---|
+| Montar, día 1 | 3 preguntas, 905 palabras | 1 pregunta, 140 palabras |
+| Día 1, un repo TypeScript | 8 preguntas, 2.558 palabras | 4 preguntas, 1.285 palabras |
+| Día 2, dos repos y 12 convenciones | 7 preguntas, 3.123 palabras | 4 preguntas, 1.903 palabras |
+| Día 3, con prisa | 5 preguntas, 2.045 palabras | 4 preguntas, 1.466 palabras |
+
+De las 12 fricciones, quedan tres: `--medir` no muestra lo que se evitó, una corrección que ningún código comprueba puede terminar en una lista de palabras, y algo de ruido al cerrar el turno.
+
+La segunda y la tercera vuelta frenaron la publicación, y tenían razón. La forma nueva de `graduar` pedía un permiso que asustaba, la disputa se creaba en el repo equivocado, y el ensayo decía «Atrapa el error» de una línea que no era la corregida. Ninguna de las tres la había visto una prueba de código.

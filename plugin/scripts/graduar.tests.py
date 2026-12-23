@@ -1,5 +1,6 @@
 import contextlib
 import csv
+import io
 import json
 import os
 import re
@@ -193,7 +194,7 @@ class Mundo:
         return sorted(self.git("show", "--name-only", "--format=", "HEAD").split())
 
     def filas(self):
-        return [dict(zip(CABECERA.strip().split(","), fila)) for fila in list(csv.reader(self.leer(MATRIZ).splitlines()))[1:]]
+        return [dict(zip(CABECERA.strip().split(","), fila)) for fila in list(csv.reader(io.StringIO(self.leer(MATRIZ), newline="")))[1:]]
 
     def reglas(self, *args):
         return self.correr(*args, "--raiz", str(self.raiz), script=AQUI / "reglas.py")
@@ -596,6 +597,57 @@ def test_corregir_una_regla_escrita_a_mano_cambia_solo_su_clase_y_la_severidad_d
             assert "class SinDrop:" in m.leer(MODULO) and saltan(m, "a.sql", "x DROP", "DROP a", "TRUNCATE t") == [2, 3]
 
 
+FECHA = '''class Fecha:
+    id = ID
+    severidad = "CRITICAL"
+    sembrado = {"ruta": "db/x.sql", "texto": "SELECT Fecha FROM t"}
+    patron = re.compile(r"\\b(Fecha|Fecha_hoy)\\b")
+
+    def verificar(self, ctx):
+        return [{"id": self.id, "severidad": self.severidad, "modo": "bloqueo", "linea": n, "fragmento": t.strip(), "mensaje": "Fecha no: usa ahora()"}
+                for n, t in ctx["agregadas"] if self.patron.search(t)]
+'''
+
+
+def test_corregir_no_toca_los_textos_que_llevan_el_nombre_de_la_clase():
+    with mundo() as m:
+        m.con_simple()
+        nueva = m.base / "fecha.txt"
+        nueva.write_bytes(FECHA.encode("utf-8"))
+        m.corregir("SQL-01", "--regla", str(nueva))
+        assert FECHA.replace("class Fecha:", "class Regla_SQL_01:").replace("id = ID", 'id = "SQL-01"') in m.leer(MODULO), m.leer(MODULO)
+        codigo, _, err = m.hook("db/y.sql", "SELECT Fecha FROM ventas\n")
+        assert codigo == 2 and "Fecha no: usa ahora()" in err, (codigo, err)
+        nada_cambio(m, lambda: m.correr("--corrige", "SQL-01", "--regla", str(nueva), "--motivo", "x"), "SQL-01 ya es así")
+        nueva.write_bytes(FECHA.replace("class Fecha:", "class a:").replace("usa ahora()", "con ahora()").encode("utf-8"))
+        assert m.corregir("SQL-01", "--regla", str(nueva)) and m.leer(MODULO).count("class Regla_SQL_01:") == 1
+        nueva.write_bytes(FECHA.replace("self.patron", "Fecha.patron").encode("utf-8"))
+        nada_cambio(m, lambda: m.correr("--corrige", "SQL-01", "--regla", str(nueva), "--motivo", "x"), "Fecha", "`self`", "Regla_SQL_01")
+        nueva.write_bytes(FECHA.replace("self.patron", "Regla_SQL_01.patron").replace("class Fecha:", "class Regla_SQL_01:").encode("utf-8"))
+        m.corregir("SQL-01", "--regla", str(nueva))
+        assert m.hook("db/z.sql", "SELECT Fecha FROM z\n")[0] == 2, "con el nombre que ya tiene, no hay nada que cambiar"
+
+
+def test_corregir_y_retirar_cuentan_las_lineas_como_python_y_no_tocan_los_textos_de_otra_regla():
+    texto_largo = 'class Larga:\n    id = "SQL-03"\n    sembrado = "TRUNCATE t"\n    nota = \'\'\'uno\n\n\n\n\nREGLAS += (Regla_SQL_02(),)\n\'\'\'\n'
+    texto_largo += '\n    def verificar(self, ctx):\n        return []\n\n\nREGLAS += (Larga(),)\n'
+    with mundo() as m:
+        m.poner({MODULO: "# uno\x0cdos\u2028tres\n" + m.leer(MODULO), EVIDENCIA: m.leer(EVIDENCIA)})
+        m.commitear()
+        m.con_simple()
+        m.con_simple(busca="DROP", error="DROP TABLE t", mensaje="sin\u2028DROP")
+        m.poner({MODULO: m.leer(MODULO) + "\n\n" + texto_largo, MATRIZ: m.leer(MATRIZ) + 'SQL-03,memoria:x,CE,evidencia,,,"dos\nlíneas",x\n',
+                 EVIDENCIA: m.leer(EVIDENCIA) + "SQL-03: x.\n"})
+        m.commitear()
+        m.corregir("SQL-01", "--salvo", "notas")
+        assert m.leer(MODULO).startswith("# uno\x0cdos\u2028tres\n") and 'salvo = (re.compile(r"notas"),)' in m.leer(MODULO), m.leer(MODULO)
+        codigo, ensayo, err = m.correr("--retira", "SQL-02", "--motivo", "x")
+        assert (codigo, err) == (0, ""), (codigo, ensayo, err)
+        codigo, out, err = m.correr("--retira", "SQL-02", "--motivo", "x", "--aplicar", clave_de(ensayo))
+        assert (codigo, err) == (0, "") and texto_largo in m.leer(MODULO) and "class Regla_SQL_02" not in m.leer(MODULO), (codigo, out, err, m.leer(MODULO))
+        assert [f["destino"] for f in m.filas()] == ["chequeo", "descarte", "evidencia"] and m.filas()[2]["resumen"] == "dos\nlíneas", m.leer(MATRIZ)
+
+
 def test_corregir_no_adivina_y_dice_que_hacer():
     calibrar = "--calibrar sql"
     with mundo() as m:
@@ -632,26 +684,28 @@ def test_corregir_sin_decir_que_cambia_muestra_como_es_hoy():
             assert codigo == 2 and "--motivo" in err, (falta, codigo, err)
 
 
-def test_el_ensayo_dice_si_el_error_ya_estaba_en_el_codigo_porque_puede_no_ser_el_que_se_corrigio():
-    aviso = "Esa línea no es nueva: ya estaba en el último commit, en %s."
-    falta = "Falta la línea nueva que se corrigió: repite el ensayo con ella en --error. Solo si era idéntica a la vieja: con el sí, el mismo comando con --aplicar "
+def test_el_ensayo_dice_si_el_error_es_una_linea_vieja_que_ya_no_esta_en_su_archivo():
+    dice = "Esa línea ya estaba en el último commit, en %s."
+    pregunta = "Falta la línea nueva que se corrigió: repite el ensayo con ella en --error. Solo si es esta misma, con el sí, el mismo comando con --aplicar "
+    vieja = dict(busca=r"\btotal\b", error="SELECT total FROM pedidos;", mensaje="no va")
     with mundo() as m:
         m.poner({"db/pedidos.sql": "SELECT id FROM a\n  SELECT total FROM pedidos;\n", "db/b.sql": "SELECT total FROM pedidos;\n"}, m.api)
         m.commitear(en=m.api)
+        def callado(porque, **piezas):
+            out = m.simple(**dict(vieja, **piezas))[1]
+            assert "ya estaba en el último commit" not in out and "Falta la línea nueva" not in out and " --aplicar " in out, (porque, out)
+            return out
+        assert "falta corregir el error aquí" in callado("sigue en el disco: eso ya lo dice el ensayo")
+        callado("es una copia de una vieja de otro archivo", ruta="db/nuevo.sql")
         m.poner({"db/pedidos.sql": "SELECT id FROM a\n  SELECT suma FROM pedidos;\n"}, m.api)
-        vieja = dict(busca=r"\btotal\b", error="SELECT total FROM pedidos;", mensaje="no va")
+        callado("llegó a un commit y se corrigió en el disco, sin sumar ninguna línea: es esa")
+        m.poner({"db/pedidos.sql": "SELECT id FROM a\n  SELECT suma FROM pedidos;\nSELECT promedio FROM pedidos;\n"}, m.api)
         codigo, out, err = m.simple(**vieja)
-        assert (codigo, err) == (0, "") and aviso % "db/b.sql:1 y 1 lugar más" in out.splitlines(), (codigo, out, err)
-        assert out.splitlines().index(aviso % "db/b.sql:1 y 1 lugar más") < out.splitlines().index("La regla (CRITICAL): no va"), out
-        assert out.splitlines()[-1].startswith(falta) and m.simple("--aplicar", clave_de(out), **vieja)[0] == 0, "no lo rechaza: puede ser idéntica"
+        assert (codigo, err) == (0, "") and dice % "db/pedidos.sql:2" in out.splitlines() and out.splitlines()[-1].startswith(pregunta), (codigo, out, err)
+        assert m.simple("--aplicar", clave_de(out), **vieja)[0] == 0, "no lo rechaza: puede ser esa"
         m.git("reset", "-q", "--hard", "HEAD~1")
-        propia = dict(vieja, error="SELECT totalPromedio, total FROM pedidos;")
-        assert "ya estaba en el último commit" not in m.simple(**propia)[1], "la que escribió el agente nunca llegó a un commit"
-        m.poner({"db/pedidos.sql": "SELECT id FROM a\n"}, m.api)
-        m.git("rm", "-q", "--cached", "db/b.sql", en=m.api)
-        (m.api / "db" / "b.sql").unlink()
-        m.commitear(en=m.api)
-        assert "ya estaba en el último commit" not in m.simple(**vieja)[1], "mira el último commit, no la historia"
+        callado("la que escribió el agente nunca llegó a un commit", error="SELECT totalPromedio, total FROM pedidos;")
+        callado("una ruta que sale del repo no se mira", ruta="db/no/existe.sql")
 
 
 def test_una_regla_con_codigo_toma_la_capa_de_la_ruta_de_su_sembrado():
@@ -730,7 +784,16 @@ def test_retirar_una_regla_quita_su_clase_su_evidencia_su_calibracion_y_su_dispu
         assert m.pueden() == ["SQL-01"] and m.matriz_en_verde() and m.reglas("--test", "sql")[0] == 0 and "SQL-02" not in m.leer(CALIBRACION)
         assert m.git("status", "--porcelain") == "" and m.git("log", "-1", "--format=%s%n%b").strip() == "chore(reglas): retira SQL-02\nreemplazada por SQL-01"
         assert ".claude/registro/disputas/SQL-02.md" in m.del_commit(), m.del_commit()
-        nada_cambio(m, lambda: m.correr("--retira", "SQL-01", "--motivo", "ya no hace falta"), "SQL-02: reemplazada por SQL-01, que es un descarte sin reemplazo")
+        nada_cambio(m, lambda: m.correr("--retira", "SQL-01", "--motivo", "ya no hace falta"), "la fila de SQL-02 dice «reemplazada por SQL-01»",
+                    "--motivo 'reemplazada por <ID>'", MATRIZ, "«retirada: ")
+        assert m.leer(EVIDENCIA).endswith("\n\nSQL-01: pidió las columnas.\n"), m.leer(EVIDENCIA)
+        m.poner({EVIDENCIA: m.leer(EVIDENCIA) + "sigue en otra línea,\n  y en otra más.\n\n  - Y un párrafo suyo.\n\nSQL-07: otra.\n\nUna nota suelta.\n"})
+        m.poner({MATRIZ: m.leer(MATRIZ).replace("reemplazada por SQL-01, viva", "retirada: x, viva")})
+        m.commitear()
+        codigo, ensayo, err = m.correr("--retira", "SQL-01", "--motivo", "x")
+        assert (codigo, err) == (0, ""), (codigo, ensayo, err)
+        assert m.correr("--retira", "SQL-01", "--motivo", "x", "--aplicar", clave_de(ensayo))[0] == 0
+        assert m.leer(EVIDENCIA) == "# Evidencia de las reglas\n\nAquí se anota.\n\nSQL-07: otra.\n\nUna nota suelta.\n", m.leer(EVIDENCIA)
     with mundo() as m:
         con_codigo_viejo(m)
         m.con_simple()
@@ -1704,7 +1767,7 @@ def test_la_skill_se_explica_sola_en_menos_de_550_palabras():
     assert len(texto.split()) < 550, len(texto.split())
     assert "matriz.md" not in texto and "references/" not in texto, "no manda a leer la receta de cerrar"
     plano = " ".join(texto.split())
-    for pedazo in ("`python` en vez de `python3`", "un solo sí", "--corrige SQL-01", "No la edites a mano", "`\\x27`", "`\\x22`",
+    for pedazo in ("Los comandos van con `python3`; solo", "un solo sí", "--corrige SQL-01", "No la edites a mano", "`\\x27`", "`\\x22`",
                    "te va a pedir permiso para correr el código de la regla; es este", "varias líneas", "la línea nueva que te corrigieron, tal cual, no una vieja", "sin nombres de variables", "--retira SQL-01", "--incidente <ubicación>", "--aplicar", "--destino pasiva",
                    "--destino guard", "--incidente", "repo de código", "disable-model-invocation: true", "ask_before_commit"):
         assert pedazo in plano, pedazo

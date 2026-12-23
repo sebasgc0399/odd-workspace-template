@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # /odd-ws:cerrar
 
-Ritual de cierre de un ticket: que lo aprendido no quede atrapado en su carpeta. Corre desde la raíz de la instancia (o desde dentro de la carpeta del ticket). En los comandos, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`, `<ticket>` es la carpeta del ticket y `<capa>` es una capa declarada en `workspace.config.json` con `rule_prefix`. En Windows con Codex o Pi, los comandos van con `python` en vez de `python3`. El detalle está en `references/`, junto a este archivo: se lee solo cuando un paso lo pide, y ahí `<S>` quiere decir lo mismo.
+Ritual de cierre de un ticket: que lo aprendido no quede atrapado en su carpeta. Corre desde la raíz de la instancia (o desde dentro de la carpeta del ticket). En los comandos, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`, `<ticket>` es la carpeta del ticket y `<capa>` es una capa declarada en `workspace.config.json` con `rule_prefix`. Los comandos van con `python3`; solo Codex y Pi en Windows usan `python`. El detalle está en `references/`, junto a este archivo: se lee solo cuando un paso lo pide, y ahí `<S>` quiere decir lo mismo.
 
 **Di por dónde vas.** Armar la propuesta puede tardar minutos: al empezar cada paso, una línea con lo que haces (por ejemplo, «Reviso los enlaces del ticket…»). **Sin jerga**, en la propuesta y al final: cada cosa por lo que hace, no por su nombre interno; no «el fetch o el molde de vista», sino «traer los cambios del remoto» o «la pantalla que sirve de modelo».
 

@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # /odd-ws:graduar
 
-Vuelve regla el error que te corrigieron, con **un solo sí**, desde la instancia o el repo de código. `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`. En Windows con Codex o Pi, los comandos van con `python` en vez de `python3`.
+Vuelve regla el error que te corrigieron, con **un solo sí**, desde la instancia o el repo de código. `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`. Los comandos van con `python3`; solo Codex y Pi en Windows usan `python`.
 
 ## 1. El ensayo
 

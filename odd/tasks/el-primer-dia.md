@@ -19,7 +19,7 @@ La evidencia es [primer-dia](../estudios/primer-dia.md): tres personas nuevas si
 - **S10** (la prueba repetida): una regla se gradúa sin escribir código. `graduar.py` recibe las piezas (`--busca`, `--mensaje`, `--ruta` y `--error`, y si hace falta `--salvo`, `--en`, `--fuera-de`) y escribe la clase. Es una línea con comillas simples, igual en Bash y en PowerShell, así que corre con un permiso para `python3` y nada más. Un patrón que no compila o que encuentra todo lo dice en claro. `--regla` queda para la regla que necesita código, y la skill le dice al agente que avise antes, porque ese permiso no se puede ahorrar.
 - **S11** (la prueba repetida): una regla que existe se corrige con un comando. `graduar.py --corrige <ID>` la ensaya igual que una nueva y, con el mismo sí, cambia su código, calibra la capa, cierra su disputa y commitea. El ID, la fila y la evidencia quedan (I22). Se retira igual, con `--retira <ID>`: salen su código y su evidencia, y su fila queda como `descarte` (L12).
 - **S12** (la prueba repetida): si el agente edita a mano el módulo de una capa, el hook que corre después de la edición dice en una línea qué reglas dejaron de bloquear y con qué comando vuelven. En cualquier otra edición no cuesta nada.
-- **S13** (la tercera prueba): el ensayo no dice que atrapa el error si puede ser otro. Si el texto de `--error` ya está en el último commit del repo, lo dice, con su archivo y su línea, y pide repetir si la línea corregida es otra. No lo rechaza. La skill pide la línea que le corrigieron al agente, no otra parecida, y un patrón sin nombres de variables.
+- **S13** (la tercera prueba): el ensayo no dice que atrapa el error si puede ser otro. Si el texto de `--error` está en el último commit de ese archivo, ya no está en el disco y el archivo sumó líneas, lo dice, y termina pidiendo repetir con la línea nueva, salvo que sea esa misma. No lo rechaza (L12, L14). La skill pide la línea nueva que le corrigieron al agente, no una vieja, y un patrón sin nombres de variables.
 
 Fuera de esta ronda, dicho en el Log: contar los recordatorios para mostrar que sirve (fricción 7), y las 11 y 12.
 
@@ -30,7 +30,7 @@ Fuera de esta ronda, dicho en el Log: contar los recordatorios para mostrar que 
 | T1 | S1, S2, S3 (el pre-commit) y S9 | `graduar` y la calibración. Riesgo: ítem 1 (qué se guarda como código viejo) y 2 (qué bloquea) | delegada, en su worktree | hecha (L4 a L6) | 07e5fb4 |
 | T2 | S3 (el doctor) y S5 a S8 | el montaje y el doctor. Riesgo: ítem 3 (la salida de `bootstrap.py` y del doctor) | delegada, en su worktree | hecha (L7) | 929fcff |
 | T3 | S4 | el mensaje del bloqueo, en los tres CLI | inline, después de la R57 | hecha (L8) | 929fcff |
-| T5 | S6 y S10 a S12 | la segunda vuelta: una regla sin escribir código, corregirla, la ruta de la disputa y cinco detalles del montaje. Riesgo: ítems 1, 2 y 3 | delegada, dos escritores en un árbol, con archivos separados | hecha (L9 a L12) | 5a2b2a2 y el siguiente |
+| T5 | S6 y S10 a S12 | la segunda vuelta: una regla sin escribir código, corregirla, la ruta de la disputa y cinco detalles del montaje. Riesgo: ítems 1, 2 y 3 | delegada, dos escritores en un árbol, con archivos separados | hecha (L9 a L12) | 5a2b2a2, 24637db y el siguiente a la versión |
 | T4 | todas | repetir la prueba del primer día, la versión, el Auditor y la publicación | inline | pendiente | |
 
 ## Log
@@ -65,3 +65,8 @@ Fuera de esta ronda, dicho en el Log: contar los recordatorios para mostrar que 
   - **Quedan dichos, sin idea nueva:** cada regla pide dos permisos comunes, el del ensayo y el de aplicar, y Claude Code recuerda el comando exacto y no el script; una regla que se lleva del `CLAUDE.md` a un chequeo queda escrita en los dos lados; y `--medir` no muestra lo que se evitó.
   - **El código creció** unas 1.200 líneas de producción entre la R57 y la R58, casi todas en `graduar.py` y `bootstrap.py`: es lo que antes escribía el modelo en cada sesión, y ahora está probado una vez.
 
+- **L14** (2026-12-23) Lo encontró el Auditor en el árbol de L12.
+  - **`--corrige --regla` podía dejar una regla rota y decir que sigue atrapando el error.** Cambiaba el nombre de la clase en todo el código, también en el `sembrado` y en el patrón. Ahora cambia solo la línea `class …`, con el árbol de Python. El mismo cuidado en `--retira`, en el id, en la matriz y en la evidencia de varias líneas.
+  - **El aviso de S13 salía en dos casos normales.** Se midió el estado del archivo en las 9 sesiones reales que pasaron la línea vieja: en todas está en `HEAD`, ya no está en el disco y el archivo sumó líneas. Pedir que siguiera en el disco las habría perdido a todas. Dicho como una condición, 1 de 1 siguió de largo; como una orden, 2 de 2 repitieron.
+  - **Commitear el error lo vuelve viejo** al terminar el turno, si el archivo tiene lugares aceptados de ese texto. Queda como límite, escrito en `Doc/diseno.md`. Se probó topar con el commit de la comparación, y el Auditor encontró que el triaje de una rama volvía a pedir lo que se había aceptado en ella: se quitó.
+  - **`python` por `python3`:** 4 de 4 sesiones de Claude Code en Windows escribían `python`, por la frase de las skills. Ahora las 10 dicen «Los comandos van con `python3`; solo Codex y Pi en Windows usan `python`.», y 4 de 4 escribieron `python3`.

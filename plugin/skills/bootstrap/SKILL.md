@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Monta odd-ws para los repos del usuario con **una sola pregunta**. `bootstrap.py` detecta, decide y escribe lo que la persona lee; tú lo muestras tal cual y corres lo que ella acepte. Nunca pisa un archivo que ya existe.
 
-Todo lo que ve el usuario va en español, también la descripción de cada comando que corres. `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`, y `<raíz>`, la carpeta de la sesión. En Windows con Codex o Pi, los comandos van con `python`, no `python3`.
+Todo lo que ve el usuario va en español, también la descripción de cada comando que corres. `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`, y `<raíz>`, la carpeta de la sesión. Los comandos van con `python3`; solo Codex y Pi en Windows usan `python`.
 
 Dos casos siguen otro camino:
 

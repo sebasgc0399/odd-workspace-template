@@ -3898,6 +3898,17 @@ def test_linea_base_si_git_diff_m_sale_con_error_el_bloqueo_dice_su_primera_line
             "la línea base no se aplicó a Core/Renombrado.cs: git diff -M salió con 128: fatal: bad object " + commit], err
 
 
+def test_linea_base_lo_aceptado_en_una_rama_no_se_pide_otra_vez_contra_la_base_de_la_rama():
+    with git_aislado(), Mundo() as w:
+        escribir(w.web, "Core/Base.cs", "x\n")
+        commitear(w.web)
+        base = git(w.web, "rev-parse", "HEAD")
+        con_legado(w)
+        for contra in (base, "HEAD", None):
+            _, hallazgos = M.verificar_archivo(str(w.web / "Core" / "Legado.cs"), w.config(), contra=contra)
+            assert not [h for h in hallazgos if h["modo"] == "bloqueo"], (contra, hallazgos)
+
+
 def test_linea_base_dos_busquedas_de_renombre_fallidas_del_mismo_archivo_dan_una_sola_linea():
     with git_aislado(), Mundo() as w:
         escribir(w.web, "Core/Otro.cs", "z // OJO\n")

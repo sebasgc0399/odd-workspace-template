@@ -37,6 +37,7 @@ TOPE_DE_LUGARES = 5
 LARGO_DE_LA_CLAVE = 6
 RE_ID = re.compile(r"(?m)^([ \t]+id[ \t]*=[ \t]*)ID\b")
 RE_ID_DE_LA_PASIVA = re.compile(r"\s*([-*+]?[ \t]*[*`]*)ID\b")
+OTRA_EVIDENCIA = re.compile(r"#|[A-Z][A-Z0-9]*-\d+:")
 ESCAPADOS = re.compile(r"\\x(22|24|27)")
 DE_TEXTO = ("--busca", "--mensaje", "--ruta", "--error", "--salvo", "--en", "--fuera-de", "--nombre", "--resumen", "--motivo")
 CLASE_SIMPLE = "Regla_ID"
@@ -104,6 +105,20 @@ def _al_final(texto, nuevo, en_blanco=0):
     fin = "\r\n" if "\r\n" in texto else "\n"
     base = texto + (fin if texto and not texto.endswith("\n") else "")
     return base + ("\n" * en_blanco + nuevo).replace("\n", fin)
+
+
+def _lineas(texto):
+    return io.StringIO(texto, newline="").readlines()
+
+
+def _quitar(lineas, ini, fin):
+    while ini and not lineas[ini - 1].strip():
+        ini -= 1
+    del lineas[ini:fin]
+
+
+def _nombra(arbol, nombre):
+    return sum(isinstance(nodo, ast.Name) and nodo.id == nombre for nodo in ast.walk(arbol))
 
 
 def _una_linea(texto):
@@ -257,7 +272,7 @@ def _con_su_id(fragmento, id_):
     con_id, veces = RE_ID.subn(lambda m: '%s"%s"' % (m.group(1), id_), fragmento)
     if veces != 1:
         raise NoSirve(FORMA_DE_LA_REGLA)
-    return con_id.replace("class %s:" % CLASE_SIMPLE, "class Regla_%s:" % id_.replace("-", "_"))
+    return re.sub(r"(?m)^class %s:" % CLASE_SIMPLE, "class Regla_%s:" % id_.replace("-", "_"), con_id, count=1)
 
 
 def _cargar_la_clase(modulo, relativa, con_id, id_, suya=None):
@@ -445,13 +460,19 @@ def _separar(pedidos, corregidos, lugares, encontrados, conteo, commiteado):
 def _ya_estaba(raiz, args):
     if args.destino != "chequeo" or args.corrige or not args.error:
         return ""
-    config, lugares, vista = config_loader.cargar(raiz), [], re.compile(args.busca)
+    config, vista, ruta = config_loader.cargar(raiz), re.compile(args.busca), _sembrados_de(args)[0]["ruta"]
     linea = next(linea.strip() for linea in args.error.splitlines() if vista.search(linea))
+
     for repo in config["layers"][args.capa].get("repos") or []:
-        r = _git(config["repos"][repo]["path"], "-c", "core.quotePath=false", "grep", "-n", "-I", "-F", "-e", linea, "HEAD", "--")
-        lugares += [":".join(lugar.split(":")[1:3]) for lugar in r.stdout.decode("utf-8", "replace").splitlines()]
-    mas = len(lugares) - 1
-    return lugares and lugares[0] + (" y %s más" % ("1 lugar" if mas == 1 else "%d lugares" % mas) if mas else "")
+        def git(*orden, repo=config["repos"][repo]["path"]):
+            return _git(repo, "--literal-pathspecs", *orden, "--", ruta).stdout.decode("utf-8", "replace")
+
+        buscar = ("grep", "--no-color", "-h", "-n", "-I", "-F", "-e", linea)
+        en_head = git(*buscar, "HEAD")
+        if en_head and not git(*buscar):
+            suma, resta = (*git("diff", "--no-ext-diff", "--numstat", "HEAD").split("\t"), "", "")[:2]
+            return "%s:%s" % (ruta, en_head.partition(":")[0]) if suma.isdigit() and int(suma) > int(resta) else ""
+    return ""
 
 
 def _al_recalibrar(copia, capa, salida, error, bloqueaban):
@@ -596,7 +617,7 @@ def _su_clase(texto, id_):
         return None
     nodo = clases[0]
     ini = min([nodo.lineno, *(decorador.lineno for decorador in nodo.decorator_list)]) - 1
-    return Suya(ini, nodo.end_lineno, nodo.name, "".join(texto.splitlines(keepends=True)[ini:nodo.end_lineno]).replace("\r\n", "\n").rstrip("\n"))
+    return Suya(ini, nodo.end_lineno, nodo.name, "".join(_lineas(texto)[ini:nodo.end_lineno]).replace("\r\n", "\n").rstrip("\n"))
 
 
 def _como_simple(clase, suya, id_):
@@ -607,7 +628,7 @@ def _como_simple(clase, suya, id_):
         igual = _con_su_id(_escribir(simple), id_).partition("\n\n\n")[2].rstrip("\n")
     except (AttributeError, TypeError, ValueError, NoSirve):
         return None
-    igual = igual.replace("class Regla_%s:" % id_.replace("-", "_"), "class %s:" % suya.nombre)
+    igual = igual.replace("class Regla_%s:" % id_.replace("-", "_"), "class %s:" % suya.nombre, 1)
     return simple._replace(sembrado=sembrados) if igual == suya.codigo else None
 
 
@@ -657,20 +678,28 @@ def _la_corregida(copia, args, regla, id_, suya, clase):
 
 
 def _reemplazar(texto, suya, clase, codigo):
-    codigo = re.sub(r"\b%s\b" % clase, suya.nombre, codigo).strip("\n") + "\n"
-    lineas = texto.splitlines(keepends=True)
+    if clase != suya.nombre:
+        arbol, del_codigo = ast.parse(codigo), _lineas(codigo)
+        n = next((nodo.lineno - 1 for nodo in arbol.body if isinstance(nodo, ast.ClassDef) and nodo.name == clase), None)
+        if n is None or _nombra(arbol, clase):
+            raise NoSirve("la regla usa su propio nombre, %s, dentro del código: usa `self` ahí, o ponle a la clase el que ya tiene, %s" % (clase, suya.nombre))
+        del_codigo[n] = re.sub(r"(class\s+)" + clase, lambda m: m.group(1) + suya.nombre, del_codigo[n], count=1)
+        codigo = "".join(del_codigo)
+    codigo, lineas = codigo.strip("\n") + "\n", _lineas(texto)
     return "".join([*lineas[:suya.ini], codigo.replace("\n", "\r\n" if "\r\n" in texto else "\n"), *lineas[suya.fin:]])
 
 
 def _con_la_fila(filas, id_, cambiar):
-    lineas = filas.splitlines(keepends=True)
-    for n, linea in enumerate(lineas):
-        fila = next(csv.reader([linea]), [])
+    lineas, ini, partes = _lineas(filas), 0, []
+    lector = csv.reader(lineas)
+    for fila in lector:
+        parte, ini = "".join(lineas[ini:lector.line_num]), lector.line_num
         if len(fila) > 7 and fila[0] == id_ and cambiar(fila) != fila:
             nueva = io.StringIO()
-            csv.writer(nueva, lineterminator=linea[len(linea.rstrip("\r\n")):]).writerow(cambiar(fila))
-            lineas[n] = nueva.getvalue()
-    return "".join(lineas)
+            csv.writer(nueva, lineterminator=parte[len(parte.rstrip("\r\n")):]).writerow(cambiar(fila))
+            parte = nueva.getvalue()
+        partes.append(parte)
+    return "".join(partes)
 
 
 def _su_disputa(raiz, id_):
@@ -697,19 +726,37 @@ def _corregir(raiz, copia, args, regla, id_, suya, corpus, bloqueaban):
             regla, entradas, faltan)
 
 
+def _sin_su_evidencia(texto, id_):
+    lineas = _lineas(texto)
+    ini = next((n for n, linea in enumerate(lineas) if linea.startswith(id_ + ":")), None)
+    if ini is not None:
+        fin = next((n for n in range(ini + 1, len(lineas)) if OTRA_EVIDENCIA.match(lineas[n]) or not lineas[n].strip()
+                    and not re.match(r"[ \t]+\S", "".join(lineas[n + 1:n + 2]))), len(lineas))
+        _quitar(lineas, ini, fin)
+    return "".join(lineas)
+
+
 def _retirar(raiz, copia, args, _, id_, suya, corpus, bloqueaban):
     canon = convencion.chequeo(args.capa)
-    lineas, viva = _texto_de(copia, canon).splitlines(keepends=True), _git(raiz, "rev-parse", "--short", "HEAD").stdout.decode("ascii", "replace").strip()
+    texto, filas = _texto_de(copia, canon), _texto_de(copia, convencion.MATRIZ)
+    viva = _git(raiz, "rev-parse", "--short", "HEAD").stdout.decode("ascii", "replace").strip()
     motivo = _una_linea(args.motivo).rstrip(".") + (", viva en " + viva if viva else "")
-    resto, veces = re.subn(r"(?m)^%s[ \t]*\r?\n?" % re.escape(SUMA.strip() % suya.nombre), "", "".join(lineas[:suya.ini] + lineas[suya.fin:]))
-    if veces != 1 or re.search(r"\b%s\b" % suya.nombre, resto):
+    apunta = next((fila[0] for fila in csv.reader(io.StringIO(filas, newline="")) if len(fila) > 7 and matriz.reemplazo_de(fila[7]) == id_), None)
+    if apunta and matriz.reemplazo_de(motivo) is None:
+        raise NoSirve("la fila de %s dice «reemplazada por %s», y no puede apuntar a una regla retirada sin reemplazo. Si otra ocupa su lugar, gradúala y "
+                      "repite con --motivo 'reemplazada por <ID>'. Si no hace falta ninguna, cambia antes en %s ese comienzo del motivo de %s (por "
+                      "ejemplo, a «retirada: …») y commitéalo" % (apunta, id_, convencion.MATRIZ, apunta))
+    arbol, lineas = ast.parse(texto.lstrip("\ufeff")), _lineas(texto)
+    sumas = [nodo for nodo in arbol.body if isinstance(nodo, ast.AugAssign) and ast.unparse(nodo) == SUMA.strip() % suya.nombre]
+    if len(sumas) != 1 or _nombra(arbol, suya.nombre) != 1:
         raise NoSirve("%s está escrita a mano: quita de %s su clase, %s, y su lugar en REGLAS, y su línea de %s; en su fila, el destino pasa a "
                       "`descarte` y el motivo, a `%s`. Después corre `%s` y commitea la instancia"
                       % (id_, canon, suya.nombre, convencion.EVIDENCIA, motivo, _para_calibrar(args.capa, corpus)))
-    _poner(copia, canon, (re.sub(r"(\r?\n){4,}", lambda m: m.group(1) * 3, resto).rstrip() + ("\r\n" if "\r\n" in resto else "\n")).encode("utf-8"))
-    sin_su_evidencia = re.sub(r"(?m)^%s:.*\n?" % re.escape(id_), "", _texto_de(copia, convencion.EVIDENCIA) or "")
-    _poner(copia, convencion.EVIDENCIA, sin_su_evidencia.encode("utf-8"))
-    filas = _con_la_fila(_texto_de(copia, convencion.MATRIZ), id_, lambda fila: [*fila[:3], "descarte", *fila[4:7], motivo, *fila[8:]])
+    for ini, fin in sorted([(suya.ini, suya.fin), (sumas[0].lineno - 1, sumas[0].end_lineno)], reverse=True):
+        _quitar(lineas, ini, fin)
+    _poner(copia, canon, "".join(lineas).encode("utf-8"))
+    _poner(copia, convencion.EVIDENCIA, _sin_su_evidencia(_texto_de(copia, convencion.EVIDENCIA) or "", id_).encode("utf-8"))
+    filas = _con_la_fila(filas, id_, lambda fila: [*fila[:3], "descarte", *fila[4:7], motivo, *fila[8:]])
     _poner(copia, convencion.MATRIZ, filas.encode("utf-8"))
     salida, error = _correr(reglas.main, "--calibrar", args.capa, str(corpus[0]), "--guardar", "--raiz", str(copia))
     return (["Por qué: " + _una_linea(args.motivo)], ["Deja de vigilar: lo que frenaba pasa desde ahora. Su fila queda, como retirada.",
@@ -732,6 +779,8 @@ def ensayar_el_cambio(raiz, args, regla, base):
     error, dice, regla, entradas, faltan = (_retirar if args.retira else _corregir)(raiz, copia, args, regla, id_, suya, corpus, bloqueaban)
     _comprobar_la_matriz(copia, args.capa, id_, False)
     cambios = [Cambio(ruta, antes[ruta], reglas._como_esta(copia, ruta)) for ruta in rutas]
+    if all(cambio.nuevo == cambio.antes for cambio in cambios):
+        raise NoSirve("%s ya es así: no hay nada que cambiar" % id_)
     fila = next(fila for fila in csv.reader(io.StringIO(_texto_de(copia, convencion.MATRIZ), newline="")) if fila and fila[0] == id_)
     return Ensayo(id_, [cambio for cambio in cambios if cambio.nuevo != cambio.antes], error,
                   ["La regla%s: %s" % (" (%s)" % fila[4] if fila[4] else "", fila[6]), *dice,
@@ -993,10 +1042,10 @@ def graduar(raiz, args, regla):
         return ["%s quedó %s, en el commit %s, «%s»:" % (ensayo.id, quedo, commit, mensaje[0]), *ensayo.lista, *ensayo.dice]
     avisos = ["Aviso: antes hay que commitear o descartar lo que está sin commitear en %s." % ", ".join(sucios)] if sucios else []
     con_el_si, vieja = "Si elige aceptarlos" if ensayo.acepta >= linea_base.CONTEO_ALTO else "Con el sí", _ya_estaba(raiz, args)
-    no_es_nueva = ["Esa línea no es nueva: ya estaba en el último commit, en %s." % vieja] if vieja else []
+    ya_estaba = ["Esa línea ya estaba en el último commit, en %s." % vieja] if vieja else []
     if vieja:
-        con_el_si = "Falta la línea nueva que se corrigió: repite el ensayo con ella en --error. Solo si era idéntica a la vieja: %s" % con_el_si.lower()
-    return ["%s: no se escribió nada." % (de_quien % ensayo.id), "", *ensayo.error, *no_es_nueva, "", *ensayo.dice, "", "El commit, «%s»:" % mensaje[0], *ensayo.lista,
+        con_el_si = "Falta la línea nueva que se corrigió: repite el ensayo con ella en --error. Solo si es esta misma, " + con_el_si.lower()
+    return ["%s: no se escribió nada." % (de_quien % ensayo.id), "", *ensayo.error, *ya_estaba, "", *ensayo.dice, "", "El commit, «%s»:" % mensaje[0], *ensayo.lista,
             *avisos, "%s, el mismo comando con --aplicar%s%s."
             % (con_el_si, ensayo.clave and " " + ensayo.clave, " --sin-commit" if args.destino in SIN_SU_TEXTO else "")]
 

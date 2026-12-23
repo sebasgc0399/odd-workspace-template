@@ -1035,9 +1035,9 @@ def test_las_skills_que_cambian_python3_por_python_en_windows_nombran_a_pi_como_
     con_la_linea = []
     for skill in sorted((PLUGIN / "skills").glob("*/SKILL.md")):
         texto = skill.read_text(encoding="utf-8")
-        for linea in re.findall(r"En Windows con [^,]+, los comandos van con `python`", texto):
+        for linea in re.findall(r"[^.\n]*`python`[^.\n]*\.", texto):
             con_la_linea.append(skill.parent.name)
-            assert linea == "En Windows con Codex o Pi, los comandos van con `python`", (skill.parent.name, linea)
+            assert linea.strip() == "Los comandos van con `python3`; solo Codex y Pi en Windows usan `python`.", (skill.parent.name, linea)
     assert len(con_la_linea) == 10, con_la_linea
 
 
