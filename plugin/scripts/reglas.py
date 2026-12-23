@@ -49,7 +49,8 @@ ARRANQUE_DE_UNA_SUITE = ("import runpy, sys\n"
                          "sys.argv = sys.argv[2:]\n"
                          "runpy.run_path(sys.argv[0], run_name='__main__')\n")
 BLOQUE_DEL_DIFF = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-NUNCA_LLEGO = "el incidente nunca llegó a un commit, así que no hay líneas reales que atar"
+CON_EL_TEXTO = 'su sembrado es el texto del error, tal como se escribió, {"ruta": …, "texto": …}'
+NUNCA_LLEGO = "el incidente nunca llegó a un commit, así que no hay líneas reales que atar: " + CON_EL_TEXTO
 FALLO_AL_CALIBRAR = "solo avisa: falló al calibrar y no se guardó"
 SI_UN_ACIERTO_PIDE = "puede bloquear si un acierto pide bloqueo; su sembrado no pide bloqueo"
 ESCAPES = "escapes de %s: %d aciertos en bloqueo nuevos desde la calibración del %s, fuera de su línea base"
@@ -288,9 +289,14 @@ def _por_cada_regla(funciones, ctx, por_regla, caidas):
                 caidas.setdefault(id_, []).append("%s: hallazgo invalido %r" % (ctx["relativa"], h))
 
 
-def _mostrar(por_regla, detalle):
+def _cuantos(n, que):
+    return "%d %s%s" % (n, que, "" if n == 1 else "s")
+
+
+def _mostrar(por_regla, detalle, mirados):
     for id_, aciertos in por_regla.items():
-        print("%s archivos=%d aciertos=%d" % (id_, len({a[0] for a in aciertos}), len(aciertos)))
+        print("%s: %s %s" % (id_, "%s en %d de" % (_cuantos(len(aciertos), "acierto"), len({a[0] for a in aciertos})) if aciertos else
+                             "sin aciertos en", _cuantos(mirados, "archivo")))
         if detalle:
             for relativa, linea, fragmento, _ in aciertos[:TOPE_DETALLE]:
                 print("  %s:%d%s" % (relativa, linea or 0, " " + fragmento if fragmento else ""))
@@ -331,7 +337,7 @@ def _calibrar_paquete(raiz, paquete, capa, carpeta, archivos, detalle, extension
                 errores.append("%s: hallazgo invalido %r" % (ctx["relativa"], h))
                 continue
             por_regla.setdefault(h["id"], []).append((ctx["relativa"], h.get("linea"), h.get("fragmento"), h.get("modo")))
-    _mostrar(por_regla, detalle)
+    _mostrar(por_regla, detalle, len(archivos))
     if errores:
         return None, errores
     if ids is None:
@@ -853,7 +859,7 @@ def calibrar(ruta_modulo, capa, carpeta, extensiones, detalle, guardado=None, ra
                 errores.append("%s: hallazgo invalido %r" % (ctx["relativa"], h))
                 continue
             por_regla.setdefault(h["id"], []).append((ctx["relativa"], h.get("linea"), h.get("fragmento"), h.get("modo")))
-    _mostrar(por_regla, detalle)
+    _mostrar(por_regla, detalle, len(archivos))
     if ids is None:
         print("reglas: el modulo de la capa %s no declara REGLAS: las reglas con 0 aciertos no aparecen" % capa,
               file=sys.stderr)
@@ -1045,8 +1051,9 @@ def incidente(raiz, repo, commit):
         raise ErrorEntorno("git no pudo leer el repo %s: %s" % (repo, _error_de_git(r)))
     secciones = _secciones(r.stdout.decode("utf-8", errors="replace"))
     if not secciones:
-        print("reglas: %s" % ("no hay cambios contra HEAD en el repo %s: si la corrección ya está commiteada, pasa --commit <commit>"
-                              % repo if commit is None else "el commit %s no cambia nada en el repo %s" % (revisiones[-1], repo)),
+        print("reglas: %s" % ("no hay cambios contra HEAD en el repo %s: si la corrección ya está commiteada, pasa --commit <commit>; "
+                              "si el error nunca llegó a un commit, %s" % (repo, CON_EL_TEXTO) if commit is None else
+                              "el commit %s no cambia nada en el repo %s" % (revisiones[-1], repo)),
               file=sys.stderr)
         return 1
     if not any(seccion["bloques"] for seccion in secciones):

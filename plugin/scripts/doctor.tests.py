@@ -992,6 +992,7 @@ def test_una_linea_base_ilegible_es_aviso_con_el_motivo():
         r = linea_base_de(raiz)
         assert r.estado == "AVISO" and r.detalle.startswith(f"{LINEA_BASE}: no se puede leer como JSON"), r
         assert r.ayuda == d().AYUDA_LINEA_BASE_ILEGIBLE, r
+        assert "reglas.py --calibrar <capa> <carpeta> --guardar --legado <ID>=<grupo>" in r.ayuda and "/odd-ws:" not in r.ayuda, r.ayuda
         poner(raiz, LINEA_BASE, json.dumps({"version": 2, "rutas_relativas_a": "git-toplevel", "capas": {}}))
         r = linea_base_de(raiz)
         assert r.estado == "AVISO" and r.detalle == f"{LINEA_BASE}: version 2 no es la que entiende este plugin (1)", r

@@ -734,6 +734,7 @@ def problemas_de_los_comandos(texto):
     zona = zona_de_memorias(texto)
     parser = M.construir_parser()
     opciones = {opcion for accion in parser._actions for opcion in accion.option_strings}
+    de_graduar = {opcion for accion in importlib.import_module("graduar").construir_parser()._actions for opcion in accion.option_strings}
     comandos = comandos_de_memorias(zona)
     problemas = [] if len(comandos) >= 3 else ["la skill da %d comandos de memorias.py, se esperaban M1 y los dos de M4" % len(comandos)]
     for argv in comandos:
@@ -749,7 +750,7 @@ def problemas_de_los_comandos(texto):
             continue
         if (args.registrar is None) != (args.como is None):
             problemas.append("--registrar y --como no van juntos en %s" % argv)
-    problemas += ["la skill nombra %s, que memorias.py no tiene" % opcion for opcion in sorted(set(OPCION_RE.findall(zona)) - opciones)]
+    problemas += ["la skill nombra %s, que memorias.py no tiene" % opcion for opcion in sorted(set(OPCION_RE.findall(zona)) - opciones - de_graduar)]
     return problemas
 
 
@@ -865,19 +866,18 @@ def test_la_correccion_que_pide_matriz_py_se_muestra_y_espera_el_si():
     assert sin_si != texto and problemas_de_la_correccion(sin_si), "control positivo: una corrección escrita sin el sí se detecta"
 
 
-def problemas_del_id(paso_5, texto):
-    rutas = re.findall(r'^\s*[A-Z]+ = "(\.claude/[^"]+)"', paso_5, re.M)
-    paso = numeradas_de(seccion_de(texto, "### M3.")).get("2", "")
-    problemas = [] if len(rutas) >= 2 else ["el script del paso 5 nombra %d archivos, se esperaban la matriz y verificar_<capa>.py" % len(rutas)]
-    problemas += [] if "paso 5" in paso else ["M3.2 no remite al script del paso 5 para el id"]
-    return problemas + ["M3.2 no dice que el id sale también de %s, como en el script del paso 5" % ruta for ruta in rutas if ruta not in paso]
+def problemas_del_id(texto):
+    paso, escribir_ = numeradas_de(seccion_de(texto, "### M3.")).get("2", ""), numeradas_de(seccion_de(texto, "### M4.")).get("1", "")
+    problemas = [] if "`graduar.py` sin `--aplicar`" in paso and "paso 5" in paso else ["M3.2 no saca el id y la fila del ensayo del comando del paso 5"]
+    return problemas + ([] if "`--aplicar --sin-commit`" in escribir_ else ["M4.1 no escribe con el mismo comando"])
 
 
-def test_la_propuesta_calcula_el_id_con_los_mismos_archivos_que_el_script_del_paso_5():
-    paso_5, texto = texto_de_cerrar("## 5."), texto_de_cerrar()
-    assert problemas_del_id(paso_5, texto) == [], problemas_del_id(paso_5, texto)
-    sin_reglas = texto.replace(" y los que ya usa `.claude/reglas/verificar_<capa>.py`", "", 1)
-    assert sin_reglas != texto and problemas_del_id(paso_5, sin_reglas), "control positivo: un id que no mira verificar_<capa>.py se detecta"
+def test_la_propuesta_saca_el_id_del_ensayo_del_comando_que_despues_escribe():
+    texto = texto_de_cerrar()
+    assert problemas_del_id(texto) == [], problemas_del_id(texto)
+    a_mano = texto.replace("`graduar.py` sin `--aplicar`", "a mano", 1)
+    assert a_mano != texto and problemas_del_id(a_mano), "control positivo: un id que no sale del ensayo se detecta"
+    assert "csv.writer" not in texto_de_cerrar("## 5."), "el script copiado ya no está"
 
 
 def test_de_punta_a_punta_solo_un_origen_exacto_y_valido_gradua():
@@ -890,6 +890,15 @@ def test_de_punta_a_punta_solo_un_origen_exacto_y_valido_gradua():
         assert resultado == {"graduable": ("graduada", ["SQL-01"]), "engram-12": ("nueva", []), "regla+rara": ("nueva", [])}, resultado
         assert len(datos["avisos"]) == 1 and datos["avisos"][0].startswith("matriz fila 4:"), datos["avisos"]
         assert "regla+rara" in datos["avisos"][0] and not any("engram" in aviso for aviso in datos["avisos"]), datos["avisos"]
+
+
+def test_una_fila_que_nacio_de_la_sesion_no_cuenta_como_la_cita_de_una_memoria_ni_deja_aviso():
+    with temporal() as base:
+        raiz = instancia(base, [fila("SQL-01", "sesion:2026-12-22"), fila("SQL-02", "memoria:a")])
+        carpeta = memorias(base, {"a.md": memoria(), "2026-12-22.md": memoria()})
+        datos = json_de("--raiz", str(raiz), "--memorias", str(carpeta))
+        resultado = {slug: (registro["estado"], registro["filas"]) for slug, registro in por_slug(datos).items()}
+        assert resultado == {"a": ("graduada", ["SQL-02"]), "2026-12-22": ("nueva", [])} and datos["avisos"] == [], datos
 
 
 def test_un_cuerpo_que_cambia_sin_tocar_modified_sigue_vista_porque_solo_se_compara_modified():

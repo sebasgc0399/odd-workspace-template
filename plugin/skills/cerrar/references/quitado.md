@@ -34,27 +34,28 @@ Muestra la lista **numerada**, con una sola numeración para todos los repos, y 
 
 ## La regla que lo frena
 
-Lo que no puede volver entra a la propuesta del paso 4 como una fila de la matriz con `destino` `chequeo`, y su regla va en `.claude/reglas/verificar_<capa>.py`, por la graduación de siempre: las columnas, el script que agrega la fila, la evidencia y la calibración están en `references/matriz.md`. Lo propio de este caso:
+Lo que no puede volver entra a la propuesta del paso 4 como una fila de la matriz con `destino` `chequeo`, con el comando de `references/matriz.md`. Lo propio de este caso:
 
 - **La capa** es la que cubre el archivo, por su extensión o su ruta. Si ninguna lo cubre (un `package.json` en una instancia sin una capa con `.json`), el chequeo nunca lo vería: dilo, y propón la regla como `pasiva` o `criterios`, que leen quien escribe y quien revisa. Sumar la extensión a una capa cambia qué archivos ve esa capa entera, así que lo decide el usuario, a mano en `workspace.config.json`.
 - **El `sembrado`** es lo que lo vuelve a agregar, con su ruta, porque la regla mira el archivo: para una dependencia, `{"ruta": "<manifiesto>", "texto": "<la línea que lista el script>"}`, por ejemplo `{"ruta": "package.json", "texto": "\"lodash\": \"^4.17.21\","}`; para un archivo, `{"ruta": "<el archivo quitado>", "texto": "<una línea suya en la base>"}`, o mejor la ubicación de esas líneas en la base, `{"ubicacion": "<repo>:<el archivo quitado>@<hash de la base>:<ini>-<fin>"}`, que la calibración lee de git (ver `references/matriz.md`).
 - **La regla** mira la ruta y lo agregado: para una dependencia, que `ctx["relativa"]` sea el manifiesto y que una línea de `ctx["agregadas"]` la nombre; para un archivo, `ctx["es_nuevo"]` con `ctx["relativa"]` igual al archivo quitado. Pide `bloqueo`, y su mensaje dice qué no vuelve y por qué.
 - **El porqué** va en el `motivo` de la fila y en su evidencia de `.claude/reglas/evidencia.md`, con el commit que lo quitó.
 
-Por ejemplo, para una dependencia. El ID va una sola vez, con la severidad en su mismo segmento, como piden los chequeos de `matriz.py`:
+Por ejemplo, para una dependencia, el archivo de `--regla`. `id = ID` queda así: el número lo pone el comando.
 
 ```python
 import re
-import types
-
-SIN_LODASH = types.SimpleNamespace(id="EJ-07", severidad="WARNING", sembrado={"ruta": "package.json", "texto": "\"lodash\": \"^4.17.21\","})
-REGLAS = (SIN_LODASH,)
 
 
-def verificar(ctx):
-    if ctx["relativa"] != "package.json":
-        return []
-    return [{"id": SIN_LODASH.id, "modo": "bloqueo", "severidad": SIN_LODASH.severidad, "linea": n, "fragmento": texto.strip(),
-             "mensaje": "lodash se quitó a propósito: no vuelve sin decidirlo de nuevo"}
-            for n, texto in ctx["agregadas"] if re.search(r'"lodash"\s*:', texto)]
+class SinLodash:
+    id = ID
+    severidad = "WARNING"
+    sembrado = {"ruta": "package.json", "texto": "\"lodash\": \"^4.17.21\","}
+
+    def verificar(self, ctx):
+        if ctx["relativa"] != "package.json":
+            return []
+        return [{"id": self.id, "modo": "bloqueo", "severidad": self.severidad, "linea": n, "fragmento": texto.strip(),
+                 "mensaje": "lodash se quitó a propósito: no vuelve sin decidirlo de nuevo"}
+                for n, texto in ctx["agregadas"] if re.search(r'"lodash"\s*:', texto)]
 ```

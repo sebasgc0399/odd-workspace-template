@@ -4,6 +4,7 @@ sys.dont_write_bytecode = True
 
 import argparse
 import csv
+import datetime
 import io
 import json
 import os
@@ -24,6 +25,7 @@ ARCHIVO_DE_PAQUETE = {"chequeo": paquetes.MODULO, "pasiva": paquetes.NO_NEGOCIAB
 SEVERIDADES = ("CRITICAL", "WARNING", "SUGGESTION")
 
 RE_MEMORIA = re.compile(r"memoria:([\w.\-]+)")
+RE_SESION = re.compile(r"sesion:([0-9]{4}-[0-9]{2}-[0-9]{2})")
 RE_RANGO = re.compile(r"([^@:\\\s]+)(?:@([0-9a-f]{7,40}))?:([0-9]+)-([0-9]+)")
 RE_REEMPLAZO = re.compile(r"\s*reemplazada\s+por\b\s*([^\s,;.:()]*)", re.IGNORECASE)
 RE_PORQUE = re.compile(r"\s*\(([a-e])\)(?![^\s,;.:])", re.IGNORECASE)
@@ -74,9 +76,16 @@ def parsear_origen(ref):
     m = RE_MEMORIA.fullmatch(ref)
     if m:
         return {"tipo": "memoria", "slug": m.group(1), "crudo": ref}
+    m = RE_SESION.fullmatch(ref)
+    if m:
+        try:
+            datetime.date.fromisoformat(m.group(1))
+        except ValueError:
+            raise ValueError("'%s': la fecha no existe" % ref) from None
+        return {"tipo": "sesion", "fecha": m.group(1), "crudo": ref}
     m = RE_RANGO.fullmatch(ref)
     if not m:
-        raise ValueError("'%s' no es <ruta>:<ini>-<fin>, <ruta>@<hash>:<ini>-<fin> ni memoria:<slug>" % ref)
+        raise ValueError("'%s' no es <ruta>:<ini>-<fin>, <ruta>@<hash>:<ini>-<fin>, memoria:<slug> ni sesion:<AAAA-MM-DD>" % ref)
     ruta, hash_, ini, fin = m.group(1), m.group(2), int(m.group(3)), int(m.group(4))
     if ruta.startswith("/") or ".." in ruta.split("/"):
         raise ValueError("'%s': la ruta debe ser relativa a la raiz" % ref)
@@ -117,7 +126,7 @@ def _errores_fila(reg, vistos, n, prefijos, re_id, forma, destinos=DESTINOS):
                 continue
             if o["tipo"] == "rango" and o["hash"] is None:
                 errores.append("origen: '%s' sin @hash: todo rango se fija a un commit "
-                               "(<ruta>@<hash>:<ini>-<fin>); solo memoria: va sin hash" % pieza)
+                               "(<ruta>@<hash>:<ini>-<fin>); solo memoria: y sesion: van sin hash" % pieza)
             origenes.append(o)
     if d["tipo"] not in TIPOS:
         errores.append("tipo '%s' no es %s" % (d["tipo"], "|".join(TIPOS)))

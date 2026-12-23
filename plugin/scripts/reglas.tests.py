@@ -169,8 +169,8 @@ def test_calibrar_una_linea_por_regla_en_el_orden_de_REGLAS_con_el_formato_del_o
         codigo, out, err = calibrar(raiz)
         assert codigo == 0 and len(err.splitlines()) == 1 and err.startswith("reglas: aviso, git no pudo leer el corpus ("), \
             "un .git que no es un repo cuenta como git que no puede leer el corpus: %r" % ((codigo, err),)
-        assert out.splitlines() == ["SQL-01 archivos=2 aciertos=2", "SQL-02 archivos=0 aciertos=0",
-                                    "SQL-03 archivos=0 aciertos=0"], out
+        assert out.splitlines() == ["SQL-01: 2 aciertos en 2 de 2 archivos", "SQL-02: sin aciertos en 2 archivos",
+                                    "SQL-03: sin aciertos en 2 archivos"], out
         assert instantanea(Path(raiz) / "db") == antes
 
 
@@ -203,10 +203,10 @@ def test_calibrar_detalle_maximo_20_por_regla_justo_debajo_de_su_linea():
         codigo, out, err = calibrar(raiz, "--detalle")
         ls = out.splitlines()
         assert codigo == 0, (codigo, err)
-        i = ls.index("SQL-01 archivos=25 aciertos=25")
+        i = ls.index("SQL-01: 25 aciertos en 25 de 25 archivos")
         assert ls[i + 1:i + 21] == ["  f%02d.sql:2 SELECT MAL" % n for n in range(20)], ls[i + 1:i + 21]
-        assert ls[i + 21] == "SQL-02 archivos=0 aciertos=0", ls[i + 21]
-        assert ls[-1] == "SQL-03 archivos=0 aciertos=0", ls
+        assert ls[i + 21] == "SQL-02: sin aciertos en 25 archivos", ls[i + 21]
+        assert ls[-1] == "SQL-03: sin aciertos en 25 archivos", ls
 
 
 def test_calibrar_detalle_de_un_hallazgo_sin_linea_ni_fragmento():
@@ -216,8 +216,8 @@ def test_calibrar_detalle_de_un_hallazgo_sin_linea_ni_fragmento():
         codigo, out, err = calibrar(raiz, "--detalle")
         assert codigo == 0, (codigo, err)
         ls = out.splitlines()
-        assert ls == ["SQL-01 archivos=0 aciertos=0", "SQL-02 archivos=1 aciertos=1", "  vacio.sql:0",
-                      "SQL-03 archivos=0 aciertos=0"], ls
+        assert ls == ["SQL-01: sin aciertos en 2 archivos", "SQL-02: 1 acierto en 1 de 2 archivos", "  vacio.sql:0",
+                      "SQL-03: sin aciertos en 2 archivos"], ls
 
 
 def test_calibrar_llama_a_precalcular_una_vez_con_todos_los_ctx_antes_de_verificar():
@@ -239,7 +239,7 @@ def test_calibrar_sin_precalcular_igual_verifica_cada_archivo():
         codigo, out, err = calibrar(raiz)
         assert codigo == 0 and err == "", (codigo, err)
         assert [e["evento"] for e in traza(raiz)] == ["verificar", "verificar"]
-        assert out.splitlines()[0] == "SQL-01 archivos=1 aciertos=1", out
+        assert out.splitlines()[0] == "SQL-01: 1 acierto en 1 de 2 archivos", out
 
 
 def test_calibrar_el_ctx_cumple_el_contrato_de_los_modulos():
@@ -270,7 +270,7 @@ def test_calibrar_sin_REGLAS_lista_solo_los_vistos_y_avisa_que_los_ceros_no_apar
         escribir(raiz, {"db/a.sql": "SELECT MAL\n", "db/b.sql": "SELECT 1\n"})
         codigo, out, err = calibrar(raiz)
         assert codigo == 0, (codigo, err)
-        assert out.splitlines() == ["SQL-01 archivos=1 aciertos=1"], out
+        assert out.splitlines() == ["SQL-01: 1 acierto en 1 de 2 archivos"], out
         assert "REGLAS" in err and "0 aciertos" in err, err
 
 
@@ -280,8 +280,8 @@ def test_calibrar_un_id_que_no_esta_en_REGLAS_va_despues_de_ellas():
         escribir(raiz, {"db/a.sql": "SELECT LENTO\n"})
         codigo, out, err = calibrar(raiz)
         assert codigo == 0 and err == "", (codigo, err)
-        assert out.splitlines() == ["SQL-01 archivos=0 aciertos=0", "SQL-02 archivos=0 aciertos=0",
-                                    "SQL-03 archivos=0 aciertos=0", "SQL-AST archivos=1 aciertos=1"], out
+        assert out.splitlines() == ["SQL-01: sin aciertos en 1 archivo", "SQL-02: sin aciertos en 1 archivo",
+                                    "SQL-03: sin aciertos en 1 archivo", "SQL-AST: 1 acierto en 1 de 1 archivo"], out
 
 
 def test_calibrar_un_modulo_que_revienta_o_devuelve_basura_sale_1_y_cuenta_el_resto():
@@ -290,7 +290,7 @@ def test_calibrar_un_modulo_que_revienta_o_devuelve_basura_sale_1_y_cuenta_el_re
         escribir(raiz, {"db/a.sql": "SELECT MAL\n", "db/b.sql": "BOOM\n", "db/c.sql": "BASURA\n", "db/d.sql": "SINMENSAJE\n"})
         codigo, out, err = calibrar(raiz)
         assert codigo == 1, (codigo, err)
-        assert out.splitlines()[0] == "SQL-01 archivos=1 aciertos=1", out
+        assert out.splitlines()[0] == "SQL-01: 1 acierto en 1 de 4 archivos", out
         errores = err.splitlines()
         for nombre, motivo in (("b.sql", "explota"), ("c.sql", "no soy un hallazgo"), ("d.sql", "SQL-01")):
             assert any(nombre in l and motivo in l for l in errores), (nombre, errores)
@@ -303,7 +303,7 @@ def test_calibrar_un_precalcular_que_revienta_se_reporta_y_igual_verifica():
         codigo, out, err = calibrar(raiz)
         assert codigo == 1, (codigo, err)
         assert "precalcular" in err and "precalcular explota" in err, err
-        assert out.splitlines()[0] == "SQL-01 archivos=1 aciertos=1", out
+        assert out.splitlines()[0] == "SQL-01: 1 acierto en 1 de 1 archivo", out
 
 
 def test_calibrar_un_modulo_que_no_carga_o_con_REGLAS_mal_formadas_sale_1():
@@ -317,7 +317,7 @@ def test_calibrar_un_modulo_que_no_carga_o_con_REGLAS_mal_formadas_sale_1():
         escribir(raiz, {"db/a.sql": "SELECT MAL\n"})
         codigo, out, err = calibrar(raiz)
         assert codigo == 1 and "REGLAS" in err, (codigo, err)
-        assert out.splitlines() == ["SQL-01 archivos=1 aciertos=1"], out
+        assert out.splitlines() == ["SQL-01: 1 acierto en 1 de 1 archivo"], out
 
 
 def test_errores_de_uso_dan_exit_2_sin_nada_en_stdout():
@@ -615,7 +615,7 @@ def test_calibrar_no_mira_el_lock():
         instancia(raiz)
         escribir(raiz, {"db/a.sql": "SELECT 1\n", ".claude/reglas/paquetes.json": "{roto"})
         codigo, out, err = calibrar(raiz)
-        assert codigo == 0 and "SQL-01 archivos=0 aciertos=0" in out.splitlines(), (codigo, out, err)
+        assert codigo == 0 and "SQL-01: sin aciertos en 1 archivo" in out.splitlines(), (codigo, out, err)
 
 
 REGISTRO = ".claude/registro/calibracion.json"
@@ -706,7 +706,7 @@ def test_guardar_escribe_la_calibracion_de_cada_regla_con_su_forma():
         codigo, out, err = calibrar(raiz, "--guardar")
         despues = datetime.date.today().isoformat()
         assert codigo == 0, (codigo, out, err)
-        assert out.splitlines() == ["SQL-01 archivos=1 aciertos=2", "SQL-02 archivos=0 aciertos=0", "SQL-03 archivos=1 aciertos=1",
+        assert out.splitlines() == ["SQL-01: 2 aciertos en 1 de 3 archivos", "SQL-02: sin aciertos en 3 archivos", "SQL-03: 1 acierto en 1 de 3 archivos",
                                     "calibracion guardada en %s" % REGISTRO,
                                     "SQL-01 solo avisa: 2 aciertos en bloqueo en el corpus",
                                     "  grupo %s aciertos=2 archivos=1 confirmados=0: «MAL»" % grupo("MAL"),
@@ -809,7 +809,7 @@ def test_guardar_no_escribe_sin_REGLAS_y_sale_2():
         escribir(raiz, {"db/a.sql": "SELECT MAL\n"})
         codigo, out, err = calibrar(raiz, "--guardar")
         assert codigo == 2 and not (Path(raiz) / ".claude" / "registro").exists(), (codigo, out, err)
-        assert out.splitlines() == ["SQL-01 archivos=1 aciertos=1"], out
+        assert out.splitlines() == ["SQL-01: 1 acierto en 1 de 1 archivo"], out
         assert "no declara REGLAS: no se guarda la calibracion" in err, err
 
 
@@ -849,8 +849,8 @@ def test_sin_guardar_la_calibracion_no_cambia_ni_escribe_nada():
         instancia(raiz, modulo=MODULO_CON_SEMBRADO)
         escribir(raiz, {"db/a.sql": "SELECT MAL\n", "db/b.sql": "-- OJO\n"})
         codigo, out, err = calibrar(raiz, "--detalle")
-        assert (codigo, out, err) == (0, "SQL-01 archivos=1 aciertos=1\n  a.sql:1 MAL\nSQL-02 archivos=0 aciertos=0\n"
-                                         "SQL-03 archivos=1 aciertos=1\n  b.sql:1\n", ""), (codigo, out, err)
+        assert (codigo, out, err) == (0, "SQL-01: 1 acierto en 1 de 2 archivos\n  a.sql:1 MAL\nSQL-02: sin aciertos en 2 archivos\n"
+                                         "SQL-03: 1 acierto en 1 de 2 archivos\n  b.sql:1\n", ""), (codigo, out, err)
         assert not (Path(raiz) / ".claude" / "registro").exists()
 
 
@@ -895,7 +895,7 @@ def test_guardar_en_la_forma_por_regla_escribe_el_registro_de_siempre_con_la_hue
         escribir(raiz, {"db/a.sql": "SELECT 1\n"})
         codigo, out, err = calibrar(raiz, "--guardar")
         assert codigo == 0 and err.splitlines() == [SIN_REPO % (Path(raiz) / "db")], (codigo, out, err)
-        assert out.splitlines() == ["SQL-01 archivos=0 aciertos=0", "SQL-02 archivos=0 aciertos=0", "calibracion guardada en %s" % REGISTRO,
+        assert out.splitlines() == ["SQL-01: sin aciertos en 1 archivo", "SQL-02: sin aciertos en 1 archivo", "calibracion guardada en %s" % REGISTRO,
                                     "SQL-01 puede bloquear", "SQL-02 puede bloquear"], out
         datos = registro(raiz)
         assert M.calibracion.validar(datos) and list(datos) == ["version", "capas"] and datos["version"] == 1, datos
@@ -908,7 +908,7 @@ def test_calibrar_en_la_forma_por_regla_cada_regla_ve_su_ctx_y_un_generador_fall
     with temporal() as raiz:
         instancia(raiz, modulo=POR_REGLA.replace("def sql_01(ctx):\n", 'def sql_01(ctx):\n    ctx["agregadas"] = []\n'))
         escribir(raiz, {"db/a.sql": "x DOS\n"})
-        assert calibrar(raiz) == (0, "SQL-01 archivos=0 aciertos=0\nSQL-02 archivos=1 aciertos=1\n", ""), \
+        assert calibrar(raiz) == (0, "SQL-01: sin aciertos en 1 archivo\nSQL-02: 1 acierto en 1 de 1 archivo\n", ""), \
             "lo que sql_01 le hace a su ctx no lo ve sql_02"
     with temporal() as raiz:
         instancia(raiz, modulo=POR_REGLA.replace('return _con(ctx, "DOS", "SQL-02")', 'return (h for h in _con(ctx, "DOS", "SQL-02"))'))
@@ -938,7 +938,7 @@ def test_una_regla_que_revienta_al_calibrar_no_frena_a_las_demas_se_guardan_ella
         instancia(raiz, modulo=POR_REGLA)
         escribir(raiz, {"db/b.sql": "BOOMSQL-02\n"})
         codigo, out, err = calibrar(raiz)
-        assert codigo == 1 and out.splitlines() == ["SQL-01 archivos=0 aciertos=0", "SQL-02 archivos=0 aciertos=0"], (codigo, out, err)
+        assert codigo == 1 and out.splitlines() == ["SQL-01: sin aciertos en 1 archivo", "SQL-02: sin aciertos en 1 archivo"], (codigo, out, err)
         assert err.splitlines() == ["reglas: SQL-02: b.sql: ValueError: explota SQL-02"], err
         assert not (Path(raiz) / ".claude" / "registro").exists()
 
@@ -977,10 +977,10 @@ def test_guardar_calibra_tambien_los_paquetes_de_la_capa_aparte_de_la_capa():
         paquete_con_reglas(raiz, "de-docs", "docs", "DOC")
         codigo, out, err = calibrar(raiz, "--guardar", "--detalle")
         assert codigo == 0, (codigo, out, err)
-        assert out.splitlines() == ["SQL-01 archivos=1 aciertos=2", "  b.sql:1 MAL", "  b.sql:2 MAL", "SQL-02 archivos=0 aciertos=0",
-                                    "SQL-03 archivos=0 aciertos=0",
-                                    "== sql/alfa: .claude/reglas/paquetes/alfa/verificar.py", "ALF-01 archivos=1 aciertos=1", "  b.sql:2 MALO",
-                                    "== sql/zeta: .claude/reglas/paquetes/zeta/verificar.py", "ZET-01 archivos=1 aciertos=1", "  b.sql:2 MALO",
+        assert out.splitlines() == ["SQL-01: 2 aciertos en 1 de 2 archivos", "  b.sql:1 MAL", "  b.sql:2 MAL", "SQL-02: sin aciertos en 2 archivos",
+                                    "SQL-03: sin aciertos en 2 archivos",
+                                    "== sql/alfa: .claude/reglas/paquetes/alfa/verificar.py", "ALF-01: 1 acierto en 1 de 2 archivos", "  b.sql:2 MALO",
+                                    "== sql/zeta: .claude/reglas/paquetes/zeta/verificar.py", "ZET-01: 1 acierto en 1 de 2 archivos", "  b.sql:2 MALO",
                                     "calibracion guardada en %s" % REGISTRO,
                                     "SQL-01 solo avisa: 2 aciertos en bloqueo en el corpus",
                                     "  grupo %s aciertos=2 archivos=1 confirmados=0: «MAL»" % grupo("MAL"),
@@ -1118,7 +1118,7 @@ def test_guardar_de_una_capa_sin_modulo_propio_calibra_solo_sus_paquetes():
         paquete_con_reglas(raiz, "alfa", "sql", "ALF")
         codigo, out, err = calibrar(raiz, "--guardar")
         assert codigo == 0, (codigo, out, err)
-        assert out.splitlines() == ["== sql/alfa: .claude/reglas/paquetes/alfa/verificar.py", "ALF-01 archivos=0 aciertos=0",
+        assert out.splitlines() == ["== sql/alfa: .claude/reglas/paquetes/alfa/verificar.py", "ALF-01: sin aciertos en 0 archivos",
                                     "calibracion guardada en %s" % REGISTRO, "ALF-01 puede bloquear"], out
         datos = registro(raiz)
         assert datos["capas"] == {"docs": {"DOC-01": vieja}}, "la capa sin módulo no deja reglas propias calibradas"
@@ -1165,8 +1165,8 @@ def test_calibrar_sin_guardar_no_corre_los_paquetes():
         escribir(raiz, {"db/a.sql": "SELECT MALO\n"})
         sin_paquetes = calibrar(raiz, "--detalle")
         paquete_con_reglas(raiz, "alfa", "sql", "ALF", modulo="raise SystemExit(9)\n")
-        assert calibrar(raiz, "--detalle") == sin_paquetes == (0, "SQL-01 archivos=1 aciertos=1\n  a.sql:1 MAL\nSQL-02 archivos=0 aciertos=0\n"
-                                                               "SQL-03 archivos=0 aciertos=0\n", ""), sin_paquetes
+        assert calibrar(raiz, "--detalle") == sin_paquetes == (0, "SQL-01: 1 acierto en 1 de 1 archivo\n  a.sql:1 MAL\nSQL-02: sin aciertos en 1 archivo\n"
+                                                               "SQL-03: sin aciertos en 1 archivo\n", ""), sin_paquetes
         assert not (Path(raiz) / ".claude" / "registro").exists()
 
 
@@ -1177,7 +1177,7 @@ def test_guardar_un_paquete_sin_REGLAS_no_se_calibra_y_lo_dice():
         paquete_con_reglas(raiz, "alfa", "sql", "ALF", modulo=(MODULO_DE_PAQUETE % {"id": "ALF-01", "sembrado": "x"}).replace("REGLAS = (REGLA,)", "_TODAS = (REGLA,)"))
         codigo, out, err = calibrar(raiz, "--guardar")
         assert codigo == 0, (codigo, out, err)
-        assert "ALF-01 archivos=1 aciertos=1" in out.splitlines() and not any(l.startswith("ALF-01 ") and "avisa" in l for l in out.splitlines()), out
+        assert "ALF-01: 1 acierto en 1 de 1 archivo" in out.splitlines() and not any(l.startswith("ALF-01 ") and "avisa" in l for l in out.splitlines()), out
         assert "reglas: el paquete alfa no declara REGLAS: no se calibra, y sus reglas solo avisan" in err.splitlines(), err
         assert "paquetes" not in registro(raiz), registro(raiz)
 
@@ -1232,7 +1232,7 @@ def test_guardar_una_regla_con_alcance_por_ruta_o_por_extension_atrapa_su_sembra
         instancia(raiz, modulo=MODULO_CON_RUTAS % SEMBRADOS_CON_RUTA, capas=CAPAS_CON_DOS_EXTENSIONES)
         escribir(raiz, {"db/Migrations/0002.sql": "SELECT 1;\n", "db/Views/b.vista": "<p>bien</p>\n", "db/a.sql": "DROP TABLE x;\n"})
         codigo, out, err = calibrar(raiz, "--guardar")
-        assert codigo == 0 and out.splitlines() == ["SQL-01 archivos=0 aciertos=0", "SQL-02 archivos=0 aciertos=0",
+        assert codigo == 0 and out.splitlines() == ["SQL-01: sin aciertos en 3 archivos", "SQL-02: sin aciertos en 3 archivos",
                                                     "calibracion guardada en %s" % REGISTRO,
                                                     "SQL-01 puede bloquear", "SQL-02 puede bloquear"], (codigo, out, err)
         reglas = registro(raiz)["capas"]["sql"]
@@ -1601,12 +1601,14 @@ def test_incidente_una_linea_quitada_que_parece_un_encabezado_del_diff_no_corta_
 
 
 def test_incidente_sin_lado_viejo_en_un_commit_sale_con_1_y_dice_por_que():
-    nunca = "el incidente nunca llegó a un commit, así que no hay líneas reales que atar"
+    nunca = ("el incidente nunca llegó a un commit, así que no hay líneas reales que atar: su sembrado es el texto del error, tal como se "
+             'escribió, {"ruta": …, "texto": …}')
     with repo_declarado({"src/sp/pedidos.sql": "SELECT 1\n"}) as (raiz, repo):
         primero = git_de_prueba(repo, "rev-parse", "HEAD")
         codigo, out, err = incidente(raiz)
         assert (codigo, out) == (1, "") and err == ("reglas: no hay cambios contra HEAD en el repo db: si la corrección ya está "
-                                                     "commiteada, pasa --commit <commit>\n"), (codigo, out, err)
+                                                     "commiteada, pasa --commit <commit>; si el error nunca llegó a un commit, su sembrado "
+                                                     'es el texto del error, tal como se escribió, {"ruta": …, "texto": …}\n'), (codigo, out, err)
         escribir(repo, {"src/sp/clientes.sql": "SELECT 1\n"})
         git_de_prueba(repo, "add", "src/sp/clientes.sql")
         codigo, out, err = incidente(raiz)
@@ -1753,6 +1755,18 @@ def test_incidente_errores_de_uso_y_de_entorno_salen_con_2_sin_nada_en_stdout():
         assert codigo == 2 and out == "" and err.startswith("reglas: git no pudo leer el repo db"), ("sin git", codigo, err)
 
 
+def test_la_linea_de_cada_regla_dice_cuantos_archivos_miro_tambien_sin_aciertos():
+    with temporal() as raiz:
+        instancia(raiz)
+        escribir(raiz, {"src/a.sql": "SELECT MAL\nSELECT MAL\n", "src/b.sql": "SELECT MAL\nSELECT MAL\n", "src/c.sql": "SELECT 1\n",
+                        "uno/a.sql": "SELECT MAL\n", "nada/a.md": "x\n"})
+        for carpeta, lineas in (("src", ["SQL-01: 4 aciertos en 2 de 3 archivos", "SQL-02: sin aciertos en 3 archivos"]),
+                                ("uno", ["SQL-01: 1 acierto en 1 de 1 archivo", "SQL-02: sin aciertos en 1 archivo"]),
+                                ("nada", ["SQL-01: sin aciertos en 0 archivos", "SQL-02: sin aciertos en 0 archivos"])):
+            codigo, out, err = correr(["--calibrar", "sql", str(raiz / carpeta), "--raiz", str(raiz)])
+            assert (codigo, err) == (0, "") and out.splitlines()[:2] == lineas, (carpeta, codigo, out, err)
+
+
 def test_la_ayuda_documenta_el_incidente():
     codigo, out, err = correr(["--help"])
     assert codigo == 0, (codigo, err)
@@ -1763,10 +1777,11 @@ def test_la_ayuda_documenta_el_incidente():
 SKILL_GRADUAR = AQUI.parent / "skills" / "graduar" / "SKILL.md"
 
 
-def test_los_comandos_de_reglas_py_que_da_graduar_los_acepta_su_parser():
-    texto = SKILL_GRADUAR.read_text(encoding="utf-8")
+def test_los_comandos_de_reglas_py_que_dan_graduar_y_la_receta_de_la_matriz_los_acepta_su_parser():
+    texto = SKILL_GRADUAR.read_text(encoding="utf-8") + (SKILL_GRADUAR.parents[1] / "cerrar" / "references" / "matriz.md").read_text(encoding="utf-8")
+    texto = texto.replace("<commit de la corrección>", "<commit>")
     comandos = [linea.split('reglas.py"', 1)[1].split("`")[0].split() for linea in texto.split("\n") if 'reglas.py"' in linea]
-    assert any("--incidente" in comando for comando in comandos), comandos
+    assert all(any(opcion in comando for comando in comandos) for opcion in ("--incidente", "--legado")), comandos
     sustitutos = {"<repo>": "db", "<commit>": "abc1234", "<capa>": "sql", "<carpeta>": "src", "<ID>=<grupo>": "SQL-01=3f2a9c1b0d4e"}
     for comando in comandos:
         argv = [sustitutos.get(pieza, pieza) for pieza in comando if pieza not in ("[", "]")]
@@ -2301,7 +2316,7 @@ def test_guardar_muestra_los_grupos_y_con_legado_guarda_la_linea_base_con_la_rut
         g_mal, g_peor, g_ojo = grupo("SELECT MAL"), grupo("SELECT PEOR MAL"), grupo("x ojo")
         codigo, out, err = calibrar_legado(raiz, repo)
         assert (codigo, err) == (0, ""), (codigo, out, err)
-        assert out.splitlines() == ["SQL-01 archivos=2 aciertos=4", "SQL-02 archivos=2 aciertos=2", "calibracion guardada en %s" % REGISTRO,
+        assert out.splitlines() == ["SQL-01: 4 aciertos en 2 de 2 archivos", "SQL-02: 2 aciertos en 2 de 2 archivos", "calibracion guardada en %s" % REGISTRO,
                                     "SQL-01 solo avisa: 4 aciertos en bloqueo en el corpus",
                                     "  grupo %s aciertos=3 archivos=2 confirmados=0: «SELECT MAL»" % g_mal,
                                     "  grupo %s aciertos=1 archivos=1 confirmados=0: «SELECT PEOR MAL»" % g_peor,
@@ -2811,7 +2826,7 @@ def test_recalibrar_dice_por_regla_los_escapes_desde_la_calibracion_anterior_y_l
             codigo, out, err = calibrar_legado(raiz, repo)
         assert (codigo, err) == (0, ""), (codigo, out, err)
         assert out.splitlines() == [
-            "SQL-01 archivos=2 aciertos=3", "SQL-02 archivos=2 aciertos=2", "calibracion guardada en %s" % REGISTRO,
+            "SQL-01: 3 aciertos en 2 de 2 archivos", "SQL-02: 2 aciertos en 2 de 2 archivos", "calibracion guardada en %s" % REGISTRO,
             "línea base guardada en %s" % LINEA_BASE, "escapes anotados en %s" % ESCAPES,
             escapes_de("SQL-01", 2, "2026-12-01"), escapes_de("SQL-02", 1, "2026-12-01"),
             "SQL-01 solo avisa: 2 aciertos en bloqueo sin confirmar en el corpus (1 confirmados en la línea base)",
@@ -2843,7 +2858,7 @@ def test_sin_guardar_dice_los_mismos_escapes_y_no_escribe_nada():
         antes = del_registro(raiz)
         codigo, out, err = calibrar_sin_guardar(raiz, repo)
         lineas = [escapes_de("SQL-01", 1, "2026-12-01"), escapes_de("SQL-02", 1, "2026-12-01")]
-        assert (codigo, err) == (0, "") and out.splitlines() == ["SQL-01 archivos=2 aciertos=2", "SQL-02 archivos=2 aciertos=2"] + lineas, \
+        assert (codigo, err) == (0, "") and out.splitlines() == ["SQL-01: 2 aciertos en 2 de 2 archivos", "SQL-02: 2 aciertos en 2 de 2 archivos"] + lineas, \
             (codigo, out, err)
         assert del_registro(raiz) == antes, "sin --guardar no escribe nada"
         codigo, out, err = calibrar_legado(raiz, repo)
@@ -2855,14 +2870,14 @@ def test_la_primera_calibracion_y_una_regla_sin_calibracion_previa_no_tienen_esc
                                     '    types.SimpleNamespace(id="SQL-03", sembrado="SELECT PEOR", verificar=sql_03),\n')
     with repo_con_legado({"src/sp/a.sql": "SELECT MAL\nx ojo\n"}) as (raiz, repo, _):
         codigo, out, err = calibrar_sin_guardar(raiz, repo)
-        assert (codigo, out, err) == (0, "SQL-01 archivos=1 aciertos=1\nSQL-02 archivos=1 aciertos=1\n", ""), (codigo, out, err)
+        assert (codigo, out, err) == (0, "SQL-01: 1 acierto en 1 de 1 archivo\nSQL-02: 1 acierto en 1 de 1 archivo\n", ""), (codigo, out, err)
         codigo, out, err = calibrar_legado(raiz, repo)
         assert (codigo, err) == (0, "") and "escapes" not in out and escapes_anotados(raiz) == [], (codigo, out, err)
         escribir(raiz, {MODULO_RUTA: con_otra_regla})
         commitear(repo, {"src/sp/b.sql": "SELECT PEOR\n"}, "una regla nueva y su acierto")
         codigo, out, err = calibrar_sin_guardar(raiz, repo)
-        assert (codigo, err) == (0, "") and out.splitlines() == ["SQL-03 archivos=1 aciertos=1", "SQL-01 archivos=1 aciertos=1",
-                                                                  "SQL-02 archivos=1 aciertos=1"], (codigo, out, err)
+        assert (codigo, err) == (0, "") and out.splitlines() == ["SQL-03: 1 acierto en 1 de 2 archivos", "SQL-01: 1 acierto en 1 de 2 archivos",
+                                                                  "SQL-02: 1 acierto en 1 de 2 archivos"], (codigo, out, err)
         codigo, out, err = calibrar_legado(raiz, repo)
         assert (codigo, err) == (0, "") and "SQL-03 solo avisa: 1 aciertos en bloqueo en el corpus" in out.splitlines(), (codigo, out, err)
         assert "escapes" not in out and escapes_anotados(raiz) == [], "SQL-03 no estaba calibrada: su acierto no es un escape"
@@ -2903,7 +2918,7 @@ def test_con_otra_normalizacion_la_linea_base_anterior_no_se_compara_y_no_hay_es
 def test_sin_escapes_la_salida_y_lo_guardado_son_los_de_siempre():
     with fecha_fija((2026, 12, 1)), repo_con_legado({"src/sp/a.sql": "SELECT MAL\nSELECT PEOR MAL\nx ojo\n"}) as (raiz, repo, _):
         primera_sin_guardar = calibrar_sin_guardar(raiz, repo)
-        assert primera_sin_guardar == (0, "SQL-01 archivos=1 aciertos=2\nSQL-02 archivos=1 aciertos=1\n", ""), primera_sin_guardar
+        assert primera_sin_guardar == (0, "SQL-01: 2 aciertos en 1 de 1 archivo\nSQL-02: 1 acierto en 1 de 1 archivo\n", ""), primera_sin_guardar
         primera = calibrar_legado(raiz, repo)
         assert primera[0] == 0 and primera[2] == "", primera
         guardado = del_registro(raiz)
@@ -2929,7 +2944,7 @@ def test_si_git_no_puede_leer_el_corpus_sin_guardar_no_dice_escapes():
         assert codigo == 0 and escapes_de("SQL-01", 1, registro(raiz)["capas"]["sql"]["SQL-01"]["fecha"]) in out.splitlines(), (out, err)
         (repo / ".git" / "index").write_bytes(b"no es un indice")
         codigo, out, err = calibrar_sin_guardar(raiz, repo)
-        assert codigo == 0 and out.splitlines() == ["SQL-01 archivos=2 aciertos=2", "SQL-02 archivos=0 aciertos=0"], (codigo, out, err)
+        assert codigo == 0 and out.splitlines() == ["SQL-01: 2 aciertos en 2 de 2 archivos", "SQL-02: sin aciertos en 2 archivos"], (codigo, out, err)
         assert "git no pudo leer el corpus" in err, "sin las rutas desde la raíz de git, la línea base no se compara: %s" % err
 
 
@@ -3102,7 +3117,7 @@ def test_si_no_se_puede_deshacer_la_calibracion_la_linea_base_queda_atada_a_ella
         assert ahora[REGISTRO] != antes[REGISTRO] and ahora[LINEA_BASE] != antes[LINEA_BASE], "quedan las dos nuevas, juntas"
         with fecha_fija((2026, 12, 14)):
             codigo, out, err = calibrar_sin_guardar(raiz, repo)
-        assert codigo == 0 and "SQL-01 archivos=2 aciertos=2" in out.splitlines(), (codigo, out, err)
+        assert codigo == 0 and "SQL-01: 2 aciertos en 2 de 2 archivos" in out.splitlines(), (codigo, out, err)
         assert registro(raiz)["capas"]["sql"]["SQL-01"]["aciertos_en_bloqueo"] == 2 and entradas(raiz, "SQL-01") == [
             ("src/sp/a.sql", "SELECT MAL", 1)], "la línea base sigue atada a la calibración nueva"
 
@@ -3175,7 +3190,7 @@ def test_un_archivo_que_un_gitignore_ignora_queda_fuera_del_corpus_y_uno_trackea
         g = grupo("SELECT MAL")
         codigo, out, err = calibrar_legado(raiz, repo)
         assert (codigo, err) == (0, ""), (codigo, out, err)
-        assert out.splitlines()[:6] == [FUERA_POR_GIT % 3, "SQL-01 archivos=2 aciertos=2", "SQL-02 archivos=0 aciertos=0",
+        assert out.splitlines()[:6] == [FUERA_POR_GIT % 3, "SQL-01: 2 aciertos en 2 de 2 archivos", "SQL-02: sin aciertos en 2 archivos",
                                         "calibracion guardada en %s" % REGISTRO, "SQL-01 solo avisa: 2 aciertos en bloqueo en el corpus",
                                         "  grupo %s aciertos=2 archivos=2 confirmados=0: «SELECT MAL»" % g], out
         codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + g)
@@ -3192,7 +3207,7 @@ def test_sin_guardar_lo_que_un_gitignore_ignora_tambien_queda_fuera_y_un_archivo
     with repo_con_legado({"src/sp/a.sql": "SELECT 1\n", "src/sp/gen/forzado.sql": "SELECT MAL\n"}) as (raiz, repo, _):
         escribir(repo, {".gitignore": "gen/\nobj/\n", "src/sp/gen/b.sql": "SELECT MAL\n", "src/sp/obj/hondo/c.sql": "SELECT MAL\n",
                         "src/sp/obj/d.sql": "SELECT MAL\n", "src/sp/nuevo.sql": "SELECT MAL\n"})
-        assert calibrar_sin_guardar(raiz, repo) == (0, "%s\nSQL-01 archivos=2 aciertos=2\nSQL-02 archivos=0 aciertos=0\n" % (FUERA_POR_GIT % 3),
+        assert calibrar_sin_guardar(raiz, repo) == (0, "%s\nSQL-01: 2 aciertos en 2 de 3 archivos\nSQL-02: sin aciertos en 3 archivos\n" % (FUERA_POR_GIT % 3),
                                                     ""), calibrar_sin_guardar(raiz, repo)
         assert not (Path(raiz) / ".claude" / "registro").exists()
 
@@ -3215,7 +3230,7 @@ CORPUS_VACIO = ("reglas: el corpus quedó vacío: sus %d archivos de la capa que
 def test_guardar_con_el_corpus_entero_bajo_una_ruta_ignorada_no_dice_puede_bloquear_y_no_escribe():
     with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n", "src/sp/b/c.sql": "SELECT 1\n", ".gitignore": "src/sp/\n"}) as (raiz, repo, _):
         assert git_de_prueba(repo, "ls-files") == ".gitignore", "src/sp entera queda sin trackear e ignorada"
-        assert calibrar_sin_guardar(raiz, repo) == (0, "%s\nSQL-01 archivos=0 aciertos=0\nSQL-02 archivos=0 aciertos=0\n" % (FUERA_POR_GIT % 2),
+        assert calibrar_sin_guardar(raiz, repo) == (0, "%s\nSQL-01: sin aciertos en 0 archivos\nSQL-02: sin aciertos en 0 archivos\n" % (FUERA_POR_GIT % 2),
                                                     ""), "sin --guardar, la salida no cambia"
         for extra in ((), ("--legado", "SQL-01=" + grupo("SELECT MAL"))):
             codigo, out, err = calibrar_legado(raiz, repo, *extra)
@@ -3251,7 +3266,7 @@ def test_el_corpus_vacio_se_niega_sin_tocar_lo_guardado_tambien_con_solo_enlaces
             assert (codigo, out, err) == (2, linea + "\n", CORPUS_VACIO % fuera + "\n"), (carpeta, codigo, out, err)
             assert ((Path(raiz) / REGISTRO).read_bytes(), (Path(raiz) / LINEA_BASE).read_bytes()) == guardados, carpeta
         codigo, out, err = correr(["--calibrar", "sql", str(repo / "src" / "docs"), "--raiz", str(raiz), "--guardar"])
-        assert codigo == 0 and err == "" and out.splitlines()[0] == "SQL-01 archivos=0 aciertos=0", (codigo, out, err)
+        assert codigo == 0 and err == "" and out.splitlines()[0] == "SQL-01: sin aciertos en 0 archivos", (codigo, out, err)
         assert "SQL-01 puede bloquear" in out.splitlines(), "un ignorado de otra extensión no vacía el corpus: %r" % out
 
 
@@ -3292,7 +3307,7 @@ def test_lo_que_ignoran_info_exclude_o_el_excludesfile_del_usuario_sigue_en_el_c
         escribir(repo, {"src/sp/excluido.sql": "SELECT MAL\n", "src/sp/global.sql": "SELECT MAL\n"})
         for ruta in ("src/sp/excluido.sql", "src/sp/global.sql"):
             git_de_prueba(repo, "check-ignore", "-q", ruta)
-        assert calibrar_sin_guardar(raiz, repo) == (0, "SQL-01 archivos=3 aciertos=3\nSQL-02 archivos=0 aciertos=0\n", ""), \
+        assert calibrar_sin_guardar(raiz, repo) == (0, "SQL-01: 3 aciertos en 3 de 3 archivos\nSQL-02: sin aciertos en 3 archivos\n", ""), \
             "solo los .gitignore del repo sacan un archivo del corpus: %r" % (calibrar_sin_guardar(raiz, repo),)
         codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
         assert codigo == 2 and "cambios sin commitear" in err and "src/sp/excluido.sql" in err and "src/sp/global.sql" in err, \
@@ -3323,7 +3338,7 @@ def test_legado_no_se_niega_por_un_archivo_sin_trackear_que_ninguna_regla_mira_y
         escribir(repo, dict({"src/sp/prototipos/p%d.sql" % n: "SELECT MAL\n" for n in range(9)}, **{"src/sp/limpio.sql": "SELECT 1\n"}))
         codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + g)
         assert (codigo, err) == (0, ""), (codigo, out, err)
-        assert out.splitlines()[:6] == ["SQL-01 archivos=1 aciertos=1", "SQL-02 archivos=0 aciertos=0", "calibracion guardada en %s" % REGISTRO,
+        assert out.splitlines()[:6] == ["SQL-01: 1 acierto en 1 de 11 archivos", "SQL-02: sin aciertos en 11 archivos", "calibracion guardada en %s" % REGISTRO,
                                         "línea base guardada en %s" % LINEA_BASE,
                                         "SQL-01 puede bloquear lo nuevo (1 aciertos en bloqueo confirmados en la línea base)",
                                         "  grupo %s aciertos=1 archivos=1 confirmados=1: «SELECT MAL»" % g], out
@@ -3354,7 +3369,7 @@ def test_legado_no_se_niega_por_un_enlace_o_una_junction_dentro_del_corpus():
         assert enlaces, "en este sistema no se puede crear ningún enlace: la prueba no mide nada"
         codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + g)
         assert (codigo, err) == (0, ""), (codigo, out, err)
-        assert out.splitlines()[:2] == [FUERA_POR_ENLACE % enlaces, "SQL-01 archivos=1 aciertos=1"], out
+        assert out.splitlines()[:2] == [FUERA_POR_ENLACE % enlaces, "SQL-01: 1 acierto en 1 de 1 archivo"], out
         assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1)], linea_base(raiz)
 
 
@@ -3453,7 +3468,7 @@ def test_si_git_no_puede_leer_el_corpus_sin_guardar_o_sin_linea_base_calibra_con
                 (repo / ".git" / "index").write_bytes(indice)
 
         casos = ((lento, "no terminó en %d s" % M.TOPE_DE_GIT), (sin_git, "FileNotFoundError: [Errno 2] no se encuentra git"), (roto, None))
-        todo = "SQL-01 archivos=2 aciertos=2\nSQL-02 archivos=0 aciertos=0\n"
+        todo = "SQL-01: 2 aciertos en 2 de 2 archivos\nSQL-02: sin aciertos en 2 archivos\n"
         for con_linea_base in (False, True):
             if con_linea_base:
                 assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
@@ -3501,7 +3516,7 @@ def test_fuera_de_git_el_corpus_es_el_de_antes_y_no_se_llama_a_git():
             con = calibrar(raiz, "--guardar")
         finally:
             M._git_del_corpus = original
-        assert sin == (0, "SQL-01 archivos=2 aciertos=2\nSQL-02 archivos=0 aciertos=0\n", "") and not llamadas, (sin, llamadas)
+        assert sin == (0, "SQL-01: 2 aciertos en 2 de 2 archivos\nSQL-02: sin aciertos en 2 archivos\n", "") and not llamadas, (sin, llamadas)
         assert con[0] == 0 and con[1].startswith(sin[1]) and "aviso, git" not in con[2] and not llamadas, (con, llamadas)
         assert registro(raiz)["capas"]["sql"]["SQL-01"]["archivos_del_corpus"] == 2
 
@@ -3594,7 +3609,7 @@ def test_un_enlace_queda_fuera_del_corpus_y_su_archivo_real_cuenta_una_vez():
         assert enlaces, "en este sistema no se puede crear ningún enlace: la prueba no mide nada"
         codigo, out, err = calibrar_legado(raiz, repo)
         assert (codigo, err) == (0, ""), (codigo, out, err)
-        assert out.splitlines() == [FUERA_POR_ENLACE % enlaces, "SQL-01 archivos=1 aciertos=1", "SQL-02 archivos=0 aciertos=0",
+        assert out.splitlines() == [FUERA_POR_ENLACE % enlaces, "SQL-01: 1 acierto en 1 de 1 archivo", "SQL-02: sin aciertos en 1 archivo",
                                     "calibracion guardada en %s" % REGISTRO, "línea base guardada en %s" % LINEA_BASE,
                                     "SQL-01 puede bloquear lo nuevo (1 aciertos en bloqueo confirmados en la línea base)",
                                     "  grupo %s aciertos=1 archivos=1 confirmados=1: «SELECT MAL»" % g, "SQL-02 puede bloquear"], out
@@ -3818,7 +3833,7 @@ def test_medir_no_cambia_lo_que_dicen_disparos_friccion_y_calibrar():
         assert correr(["--disparos", "--raiz", str(raiz)]) == (0, "\n".join(LINEAS_DE_CADA_REGLA + LINEAS_DE_LAS_EDICIONES) + "\n", "")
         assert correr(["--friccion", "--raiz", str(raiz)]) == (0, "sin revisiones en 0 ticket(s): no hay fricción que contar\n", "")
         codigo, out, err = calibrar(raiz)
-        assert (codigo, out) == (0, "SQL-01 archivos=0 aciertos=0\nSQL-02 archivos=0 aciertos=0\nSQL-03 archivos=0 aciertos=0\n"), \
+        assert (codigo, out) == (0, "SQL-01: sin aciertos en 0 archivos\nSQL-02: sin aciertos en 0 archivos\nSQL-03: sin aciertos en 0 archivos\n"), \
             (codigo, out, err)
 
 

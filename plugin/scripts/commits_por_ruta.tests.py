@@ -17,7 +17,6 @@ REFERENCIAS_DE_ABRIR = ABRIR.parent / "references"
 RECIBO = SKILLS / "revisar" / "references" / "recibo.md"
 CERRAR = SKILLS / "cerrar" / "SKILL.md"
 REFERENCIAS_DE_CERRAR = CERRAR.parent / "references"
-GRADUAR = SKILLS / "graduar" / "SKILL.md"
 PAQUETES = SKILLS / "paquetes" / "SKILL.md"
 SOBRANTES = []
 UN_PASO_RE = re.compile(r'git add -- (?P<rutas>[^`\n]+?) && git commit -m "(?P<mensaje>[^"\n]+)" -- (?P<mismas>[^`\n]+)')
@@ -28,7 +27,7 @@ GIT_ADD_RE = re.compile(r"git add -- ")
 COMMIT_CON_MENSAJE_RE = re.compile(r"git commit -m ")
 BLOQUE_JSON_RE = re.compile(r"```json\n(.*?)\n\s*```", re.S)
 SIN_NADA_QUE_COMMITEAR = ("nothing to commit", "no changes added to commit")
-PIDEN_LOS_CINCO = ("`index.lock`", "espera a que ese commit termine", "cuando git borra el lock",
+PIDEN_LOS_CUATRO = ("`index.lock`", "espera a que ese commit termine", "cuando git borra el lock",
                    "su pre-commit corre las pruebas de las reglas", "reintenta el mismo comando una vez", "sin borrar el lock",
                    "«Nada para commitear» es un aviso", "`nothing to commit`", "`no changes added to commit`",
                    "no digas que commiteaste", "se queda en el índice")
@@ -73,7 +72,6 @@ def commits():
         "abrir": commit_de_abrir(),
         "el sello de revisar": seccion(leer(RECIBO), "## El commit del sello"),
         "cerrar": seccion(leer(REFERENCIAS_DE_CERRAR / "entrega.md"), "## El commit de cierre"),
-        "graduar": seccion(leer(GRADUAR), "## 5. El commit"),
         "paquetes": paquetes[paquetes.index("\n4. "):],
     }
 
@@ -179,7 +177,7 @@ def con_rutas(texto, paso, rutas):
             + texto[paso.end("mismas"):paso.end()])
 
 
-# ---------------------------------------------------------------- S2: el texto de los cinco flujos
+# ---------------------------------------------------------------- S2: el texto de los cuatro flujos
 
 def test_s2_cada_flujo_agrega_y_commitea_por_las_mismas_rutas_en_un_solo_comando():
     for nombre, texto in todos_los_commits().items():
@@ -208,9 +206,9 @@ def test_s2_ningun_flujo_saca_del_indice_lo_ajeno():
         assert "git reset" not in texto, (nombre, texto)
 
 
-def test_s2_los_cinco_flujos_reintentan_una_vez_ante_un_index_lock_y_avisan_si_no_hay_nada_para_commitear():
+def test_s2_los_cuatro_flujos_reintentan_una_vez_ante_un_index_lock_y_avisan_si_no_hay_nada_para_commitear():
     for nombre, texto in commits().items():
-        for pedazo in PIDEN_LOS_CINCO:
+        for pedazo in PIDEN_LOS_CUATRO:
             assert pedazo in plano(texto), (nombre, pedazo, plano(texto))
     for nombre, (texto, remite) in commits_que_remiten().items():
         assert remite in plano(texto), (nombre, remite, plano(texto))

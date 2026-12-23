@@ -237,6 +237,18 @@ def test_origen_de_engram_con_sync_id():
     assert not errores and len(filas) == 1, errores
 
 
+def test_origen_de_una_sesion_lleva_su_fecha_y_va_sin_hash_como_una_memoria():
+    o = M.parsear_origen("sesion:2026-12-22")
+    assert (o["tipo"], o["fecha"], o["crudo"]) == ("sesion", "2026-12-22", "sesion:2026-12-22"), o
+    filas, errores = cargar([fila(origen="sesion:2026-12-22"), fila("WEB-01", origen="a.md@abc1234:1-2;sesion:2026-12-22;memoria:x")])
+    assert not errores and len(filas) == 2, errores
+    for malo in ("sesion:", "sesion:hoy", "sesion:2026-13-01", "sesion:2026-02-30", "sesion:20261222", "sesion:2026-12-22@abc1234:1-2"):
+        filas, errores = cargar([fila(origen=malo)])
+        assert not filas and len(errores) == 1 and "origen" in errores[0][1] and malo in errores[0][1], (malo, errores)
+    _, errores = cargar([fila(origen="a.md")])
+    assert "sesion:<AAAA-MM-DD>" in errores[0][1] and "memoria:<slug>" in errores[0][1], errores
+
+
 def test_esquema_origen_sin_hash():
     for o, pieza in (("a.md:1-2", "a.md:1-2"), ("memoria:x;dir/a.md:3-9", "dir/a.md:3-9"),
                      ("a.md@abc1234:1-2;b.md:5-5", "b.md:5-5")):

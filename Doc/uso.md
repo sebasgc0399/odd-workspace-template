@@ -137,7 +137,7 @@ python3 "<plugin_root>/scripts/writer_stop.py" --solapes --desde 2026-11-28T14:3
 | `/odd-ws:enlaces` | Para revisar, abrir, copiar o depurar los enlaces de un ticket o de cualquier `.md` | La instancia, o cualquier carpeta con la ruta de un `.md` | Tú o Claude |
 | `/odd-ws:revisar` | Antes de cada commit, o antes de mostrarle un cambio a un líder | La carpeta del ticket | Tú o Claude, con tu sí cuando cuesta corridas |
 | `/odd-ws:cerrar` | Al terminar un ticket, o con `memorias` para graduar las memorias del proyecto | La instancia: su raíz o el ticket | Solo tú |
-| `/odd-ws:graduar` | Cuando le corriges algo al agente y quieres que no lo repita, sin ticket | La raíz de la instancia | Solo tú |
+| `/odd-ws:graduar` | Cuando le corriges algo al agente y quieres que no lo repita, sin ticket | La instancia o el repo de código | Solo tú |
 | `/odd-ws:conocimiento` | Para revisar la salud de los docs del proyecto | La raíz de la instancia | Solo tú |
 | `/odd-ws:eval-reviewers` | Para medir un revisor contra la revisión real de un líder | La instancia | Tú o Claude |
 | `/odd-ws:paquetes` | Para traer las reglas de una capa desde otro repo git, cambiarlas de etiqueta, sacarlas o verlas | La raíz de la instancia | Solo tú |
@@ -220,7 +220,7 @@ Lo que deja en la instancia está en [Qué genera el bootstrap](#qué-genera-el-
 - **Los hooks de tus repos.** La misma corrida te avisa si un repo trae hooks propios en su `.claude/settings.json`: corren solo si la sesión arranca en ese repo, así que desde la raíz de la instancia no van a correr.
 - **Los enlaces del ticket.** Para revisarlos, abrirlos o copiarlos está `/odd-ws:enlaces`, que también usa Claude cuando se lo pides.
 - **El commit del ticket.** Con el ticket escrito, lo commitea en la instancia (`chore(<id>): abre el ticket`) sin volver a preguntar, salvo `"ask_before_commit": true`. Así el ticket tiene historia desde el primer día. Nunca hace push.
-- **Los commits de la instancia, por ruta.** `abrir`, el sello de `revisar`, `cerrar`, `graduar` y `paquetes` hacen el `git add` y el `git commit -- <rutas>` en un solo comando y con las mismas rutas: si otra sesión tiene algo stageado en la instancia, se queda en el índice y no entra con el mensaje equivocado. Si git no puede crear `index.lock` porque otra sesión lo está usando, esperan a que termine su commit, que tarda lo que tarden las pruebas de su pre-commit, y reintentan una vez; si no hay nada para commitear, te lo dicen en una línea. Cada comando trae también su forma de PowerShell (`git add -- …; if ($LASTEXITCODE -eq 0) { git commit … }`), porque Windows PowerShell, el shell de Codex en Windows, no acepta `&&`.
+- **Los commits de la instancia, por ruta.** `abrir`, el sello de `revisar`, `cerrar`, `graduar` y `paquetes` hacen el `git add` y el `git commit -- <rutas>` en un solo comando y con las mismas rutas: si otra sesión tiene algo stageado en la instancia, se queda en el índice y no entra con el mensaje equivocado. Si git no puede crear `index.lock` porque otra sesión lo está usando, esperan a que termine su commit, que tarda lo que tarden las pruebas de su pre-commit, y reintentan una vez (`graduar` deshace lo escrito y te lo dice); si no hay nada para commitear, te lo dicen en una línea. Cada comando trae también su forma de PowerShell (`git add -- …; if ($LASTEXITCODE -eq 0) { git commit … }`), porque Windows PowerShell, el shell de Codex en Windows, no acepta `&&`.
 - **Al final** te dice las dos formas de trabajar el ticket: desde su carpeta con `--add-dir`, o desde la raíz.
 
 ### `/odd-ws:enlaces`
@@ -322,14 +322,35 @@ El registro vive fuera del repo, en tu máquina, con una entrada por memoria baj
 
 ### `/odd-ws:graduar`
 
-Convierte en regla una corrección de la sesión, sin abrir ni cerrar un ticket, en los dos perfiles. El porqué está en [Graduar sin ticket](diseno.md#graduar-sin-ticket-graduar), dentro de `Doc/diseno.md`.
+Convierte en regla una corrección de la sesión, sin abrir ni cerrar un ticket, en los dos perfiles. Ves un ensayo, dices que sí una vez y queda puesta y commiteada. El porqué está en [Graduar sin ticket](diseno.md#graduar-sin-ticket-graduar), dentro de `Doc/diseno.md`.
 
-- **El incidente sale de git, no del agente.** Es el lado viejo del diff de la corrección: si está sin commitear, contra `HEAD`; si ya está commiteada, contra el padre de su commit. `reglas.py --incidente <repo>` (con `--commit <commit>` en el segundo caso) da la ubicación de cada bloque, `<repo>:<ruta>@<hash>:<ini>-<fin>` con 3 líneas de contexto, y debajo sus líneas, con `-` en las que la corrección quitó.
-- **Tú eliges el bloque** que tiene el error. Si las líneas que muestra git no lo tienen, porque el error del agente se corrigió antes de llegar a un commit, no hay incidente que atar.
-- **La ubicación es el sembrado y el origen.** Si la regla es un chequeo que bloquea, su `sembrado` es esa ubicación, así que la calibración le pasa las líneas reales del incidente (ver [Las formas del `sembrado`](capas-y-reglas.md#cuándo-bloquea-una-regla)). El `origen` de la fila es la misma ubicación sin el repo, y la evidencia la cita entera.
-- **La fila, la regla, la evidencia y la calibración** se arman como en `/odd-ws:cerrar`, con la propuesta antes y tu sí. Al final commitea en la instancia, sin push.
-- **Lo que no debía entrar a un repo** (un archivo de configuración con claves, un JSON de credenciales) se gradúa como guard: el destino `guard` escribe su entrada en `.claude/reglas/guards.json`, y desde ahí `guard_comandos` pregunta antes del `git add` o el `git commit` que lo mete, por su nombre o por su contenido. Nunca bloquea ni relaja un guard del plugin. Ver [Tus guards de lo que entra a un repo](hooks.md#tus-guards-de-lo-que-entra-a-un-repo).
-- **Sin incidente,** no gradúa: te deriva a `/odd-ws:cerrar`, donde la regla nace con un sembrado de texto. Con un ticket activo, va a sus «Candidatos a graduar»; sin ticket, y siempre en `controles`, por `/odd-ws:cerrar memorias`, si la corrección quedó en una memoria.
+- **El error** es lo que el agente escribió y tú le corregiste. Vale aunque nunca haya llegado a un commit; si llegó a uno, sale de git, del diff de la corrección (`reglas.py --incidente <repo>`, con `--commit <commit>` si la corrección ya está commiteada).
+- **El ensayo** no escribe nada. Te muestra el error tal cual, lo que hace la regla, si lo atrapa, si salta en el código que ya está, en qué repo y en cuántos archivos miró, la fila y la evidencia exactas, y los archivos del commit:
+
+  ```text
+  Ensayo de SQL-01: no se escribió nada.
+
+  El error, tal cual:
+    db/pedidos.sql
+      SELECT * FROM pedidos
+
+  La regla (CRITICAL): Las consultas nombran sus columnas
+  Atrapa el error. Se probó en «api»: sin aciertos en 120 archivos.
+  Con esto, bloquea ese error en lo que se escriba.
+
+  El commit, «chore(reglas): gradúa SQL-01»:
+    .claude/reglas/verificar_sql.py
+    .claude/reglas/matriz.csv: SQL-01,sesion:2026-12-22,CE,chequeo,CRITICAL,,Las consultas nombran sus columnas,el SELECT * rompió el reporte
+    .claude/reglas/evidencia.md: SQL-01: el SELECT * rompió el reporte.
+    .claude/registro/calibracion.json
+  Con el sí, el mismo comando con --aplicar.
+  ```
+
+  Mira que el error sea el que corregiste: la regla se prueba contra ese texto.
+- **Tu sí cubre también el commit**, aunque la config tenga `"ask_before_commit": true`. Va en la instancia, solo con esos archivos y sin push. Si algo falla, como el pre-commit, todo queda como estaba.
+- **Si también salta en código que ya está,** la regla solo avisaría. El ensayo te da los grupos: se corrigen, se acota la regla o aceptas ese código viejo como [legado](capas-y-reglas.md#la-línea-base).
+- **Lo que ningún código puede comprobar** queda como una regla pasiva: se le recuerda al agente y no frena nada.
+- **Lo que no debía entrar a un repo** (un archivo de configuración con claves, un JSON de credenciales) se gradúa como guard: `guard_comandos` pregunta antes del `git add` o el `git commit` que lo mete, por su nombre o por su contenido. Ver [Tus guards de lo que entra a un repo](hooks.md#tus-guards-de-lo-que-entra-a-un-repo).
 
 ### `/odd-ws:conocimiento`
 

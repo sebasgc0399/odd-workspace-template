@@ -75,7 +75,7 @@ Para sumar tickets, y agentes que escriben y revisan, pasa al [perfil `completo`
 
 El bootstrap propone el perfil `controles`:
 
-- **Tus correcciones se vuelven reglas** con `/odd-ws:graduar`, en un commit de la instancia. Con `ask_before_commit` en la config, te pregunta antes.
+- **Tus correcciones se vuelven reglas** con `/odd-ws:graduar`, en un commit de la instancia. Ves un ensayo antes, y tu sí cubre también el commit.
 - **Los hooks revisan cada edición y cada comando.** Corren las reglas de la capa del archivo y frenan los comandos peligrosos, también cuando el agente escribe por la shell. Frenan errores y atajos, no a un agente que los esquiva a propósito (para eso está el sandbox de tu sistema). Fuera de una instancia, o de un repo de código que el bootstrap registró para ella, dejan pasar todo.
 - **El doctor** te dice qué falta en tu máquina y en la instancia, y cómo arreglarlo.
 - **Puedes apagar un hook puntual** con `disabled_hooks` en la config, sin desinstalar el plugin ([Hooks](Doc/hooks.md)).

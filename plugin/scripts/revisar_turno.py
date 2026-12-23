@@ -48,7 +48,7 @@ PROPUESTA_DE_CORRECCION = ("revisar-turno: en este turno entró una corrección 
                            "que el error no se repita: %s.")
 PROPUESTA_DE_BLOQUEO = ("revisar-turno: en este turno guard-comandos bloqueó lo mismo más de una vez: %s. Si no debe repetirse, que "
                         "quede como memoria del proyecto, y /odd-ws:cerrar memorias la gradúa a regla; no con /odd-ws:graduar, que "
-                        "manda un bloqueo sin diff a «Sin incidente».")
+                        "es para un error en el código.")
 CIERRE_DE_LA_PROPUESTA = ("Propónselo al usuario en una línea al final de tu respuesta y no corras ninguna skill: solo las invoca el "
                           "usuario.")
 

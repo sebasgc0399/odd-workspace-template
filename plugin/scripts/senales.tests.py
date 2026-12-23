@@ -255,7 +255,7 @@ def test_el_corpus_y_la_ruta_del_caso_positivo_son_los_que_ve_la_calibracion():
         codigo, calibrada, err = correr(raiz, "--calibrar", "sql", str(repo / "db"), "--raiz", str(raiz), "--detalle", ruta=_REGLAS)
         assert (codigo, err) == (0, ""), (codigo, calibrada, err)
         lineas = calibrada.splitlines()
-        assert lineas[:3] == [FUERA_POR_GIT, FUERA_POR_ENLACE, "SQL-01 archivos=6 aciertos=6"], calibrada
+        assert lineas[:3] == [FUERA_POR_GIT, FUERA_POR_ENLACE, "SQL-01: 6 aciertos en 6 de 6 archivos"], calibrada
         vistas = sorted(l.strip() for l in lineas[3:])
         codigo, out, err = contar(raiz, repo, "--carpeta", "vistas", "--exige", FILTRO)
         assert (codigo, err) == (0, ""), (codigo, out, err)

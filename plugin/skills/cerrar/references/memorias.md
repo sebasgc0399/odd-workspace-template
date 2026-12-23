@@ -15,7 +15,7 @@ Detalle de `/odd-ws:cerrar memorias`. `<S>` es la carpeta `scripts` del plugin, 
 | 2. Triaje | Se reusa la clasificación de dominio o de motor, y se suma la de M3: un comportamiento va a una fila de la matriz, un hecho queda para la búsqueda y una decisión se queda en la memoria. El destino de lo que se gradúa es siempre una fila de la matriz: es el único lugar que guarda el origen `memoria:<slug>`, y `memorias.py` marca `graduada` solo a la memoria que una fila cita. Lo que es de dominio o de metodología no tiene fila: va con las «sin fila» de la propuesta. Lo de motor no tiene bitácora donde anotarse: va al resumen final. |
 | 3. El modo sombra | Se salta: es de un ticket. |
 | 4. La propuesta y el sí | Se reusa, con la forma de M3: sin relojes ni bitácora. |
-| 5. Promover | Se reusa: la fila con el script, la regla en su destino, la evidencia y los dos chequeos de `matriz.py`. |
+| 5. Promover | Se reusa: `graduar.py` escribe la fila, la regla en su destino y la evidencia, y comprueba la matriz. |
 | 6 y 7. Los relojes y el worktree | Se saltan: no hay ticket. |
 | 8. El conocimiento | Se salta: este modo no edita los docs de `knowledge.docs`. |
 | 9. El commit | Se reusa, sin un segundo sí salvo con `"ask_before_commit": true`, y con el mensaje de M5. |
@@ -83,7 +83,7 @@ Clasifica cada candidato con la regla de los hechos, las decisiones y los compor
 Muestra, **antes de escribir nada**:
 
 1. **La cobertura de cada fuente:** la línea de la memoria en archivos (`completa` o `sin carpeta`, con cuántas, el directorio y si fue `pasada` o `derivada`, o `no disponible`) y la de engram.
-2. **Los candidatos, uno por fila:** el slug (o `engram-<sync_id>`; sin `sync_id`, `engram-<id>`, con el aviso de que esa fila solo se reconoce en esta máquina); la fila exacta de la matriz con todos sus campos (el `id` que le va a tocar y `memoria:<slug>` como `origen`); el destino, con el texto exacto de la regla que va ahí; y la entrada de `.claude/reglas/evidencia.md`, con su texto exacto (salvo un `descarte`, que no lleva). Calcula ese `id` igual que el script del paso 5, sin escribir nada: el siguiente libre de `<rule_prefix>-NN` entre los de `.claude/reglas/matriz.csv` y los que ya usa `.claude/reglas/verificar_<capa>.py`, y para varios candidatos de la misma capa, los que siguen, en el orden en que se van a escribir.
+2. **Los candidatos, uno por fila:** el slug (o `engram-<sync_id>`; sin `sync_id`, `engram-<id>`, con el aviso de que esa fila solo se reconoce en esta máquina); y lo que da el ensayo del comando del paso 5, `graduar.py` sin `--aplicar` y con `--origen memoria:<slug>`, que no escribe nada: la fila exacta de la matriz, el destino con el texto exacto de la regla que va ahí y la entrada de `.claude/reglas/evidencia.md` (salvo un `descarte`, que no lleva). Con `skill`, `criterios` o `reviewer-PR`, el ensayo da el `id` y el archivo, y el texto exacto lo muestras tú. Varios candidatos de la misma capa salen con el mismo `id`: al escribirlos se numeran en orden, así que muestra los que les van a tocar.
 3. **Las «sin fila»:** las `nueva` y `cambiada` que no suenan a regla (los hechos y las decisiones), las de dominio o de metodología y las de motor, cada una con su slug, su clase (hecho, decisión o comportamiento) y el porqué en pocas palabras.
 4. **El registro local:** qué slugs quedan como `vista` (lo mostrado que no se aprueba, las «sin fila» incluidas) y cuáles como `descartada` (lo que el usuario descarta explícitamente). Avisa que lo que queda `vista` o `descartada` no vuelve a proponerse mientras el `modified` de su memoria no cambie.
 5. **El commit** (M5): los archivos y el mensaje.
@@ -92,7 +92,7 @@ Después pide un sí explícito. Si el usuario aprueba solo algunos, descarta ot
 
 ### M4. Con el sí
 
-1. **Lo aprobado se escribe como en el paso 5:** la fila con su script, con `memoria:<slug>` como `origen` y sin hash; la regla en su destino, con su ID, su severidad y sus números; la evidencia en `.claude/reglas/evidencia.md`, la misma que mostró la propuesta, que cita el ID y dice que sale de la memoria `<slug>`, sin copiarla; y los dos chequeos de `matriz.py` por capa, con 0 fallas. Rigen las excepciones del paso 5: con destino `evidencia`, el ID aparece una sola vez en `evidencia.md`, y un `descarte` no lleva evidencia ni aparece en ningún destino. Si un chequeo de `matriz.py` pide corregir la fila, la regla o la evidencia, muestra la corrección tal como va a quedar escrita y pide el sí antes de escribirla.
+1. **Lo aprobado se escribe como en el paso 5:** el comando de la propuesta con `--aplicar --sin-commit`, uno por candidato y en su orden. Escribe la fila, la regla en su destino y la evidencia en `.claude/reglas/evidencia.md`, la misma que mostró la propuesta, que dice que sale de la memoria `<slug>`, sin copiarla. El texto de una `skill`, un `criterios` o un `reviewer-PR` lo escribes tú después de cada uno, con su `id`, y corres los dos chequeos. Si el comando, por un chequeo de `matriz.py`, pide corregir la fila, la regla o la evidencia, muestra la corrección tal como va a quedar escrita y pide el sí antes de escribirla.
 2. **El registro, solo de slugs de archivos y con el mismo `--memorias` de M1:**
 
    ```bash
@@ -105,7 +105,7 @@ Después pide un sí explícito. Si el usuario aprueba solo algunos, descarta ot
 
 ### M5. El commit
 
-Como en el paso 9, según «El commit de cierre» de `references/entrega.md`: el `status` y, en un solo comando, el `git add` y el `git commit` con las mismas rutas, explícitas y ancladas con `:/`, de lo que tocó este modo (la matriz, los destinos y `evidencia.md`), sin volver a preguntar, salvo con `"ask_before_commit": true`. El registro local está fuera del repo y no entra.
+Como en el paso 9, según «El commit de cierre» de `references/entrega.md`: el `status` y, en un solo comando, el `git add` y el `git commit` con las mismas rutas, explícitas y ancladas con `:/`, de lo que tocó este modo (los archivos que nombró cada `graduar.py`), sin volver a preguntar, salvo con `"ask_before_commit": true`. El registro local está fuera del repo y no entra.
 
 **macOS, Linux, WSL o Git Bash:**
 

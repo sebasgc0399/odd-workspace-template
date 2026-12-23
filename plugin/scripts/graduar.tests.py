@@ -1,0 +1,1033 @@
+import contextlib
+import csv
+import json
+import os
+import re
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from datetime import date
+from pathlib import Path
+
+AQUI = Path(__file__).resolve().parent
+PLUGIN = AQUI.parent
+SCRIPT = AQUI / "graduar.py"
+SKILL = PLUGIN / "skills" / "graduar" / "SKILL.md"
+MATRIZ_MD = PLUGIN / "skills" / "cerrar" / "references" / "matriz.md"
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(AQUI))
+SOBRANTES = []
+
+MATRIZ = ".claude/reglas/matriz.csv"
+EVIDENCIA = ".claude/reglas/evidencia.md"
+MODULO = ".claude/reglas/verificar_sql.py"
+SUITE = ".claude/reglas/verificar_sql.tests.py"
+GUARDS = ".claude/reglas/guards.json"
+CAPA = ".claude/skills/capa-sql/SKILL.md"
+CALIBRACION = ".claude/registro/calibracion.json"
+LINEA_BASE = ".claude/registro/linea-base.json"
+ESCAPES = ".claude/registro/escapes.jsonl"
+CABECERA = "id,origen,tipo,destino,severidad,numeros,resumen,motivo\n"
+DEL_CHEQUEO = [CALIBRACION, EVIDENCIA, MATRIZ, MODULO]
+ERROR = "SELECT * FROM pedidos"
+SIN_ESCRIBIR = "No se escribió nada."
+COMO_ESTABAN = "quedaron como estaban"
+BLOQUEA = "bloquea ese error"
+
+REGLA = '''import re
+
+
+class SinAsterisco:
+    id = ID
+    severidad = "CRITICAL"
+    sembrado = {"ruta": "db/pedidos.sql", "texto": "SELECT * FROM pedidos"}
+
+    def verificar(self, ctx):
+        return [{"id": self.id, "severidad": self.severidad, "modo": "bloqueo", "linea": n, "fragmento": linea.strip(),
+                 "mensaje": "nombra las columnas"}
+                for n, linea in ctx["agregadas"] if re.search(r"SELECT\\s+\\*", linea, re.I)]
+'''
+SEMBRADO_DE_LA_REGLA = '{"ruta": "db/pedidos.sql", "texto": "SELECT * FROM pedidos"}'
+
+
+def regla(clase="SinDrop", patron="DROP", sembrado="DROP TABLE t", modo="bloqueo", antes=""):
+    return ('%simport re\n\n\nclass %s:\n    id = ID\n    severidad = "WARNING"\n    sembrado = %r\n\n    def verificar(self, ctx):\n'
+            '        return [{"id": self.id, "severidad": self.severidad, "modo": "%s", "linea": n, "fragmento": t.strip(), '
+            '"mensaje": "no va"}\n                for n, t in ctx["agregadas"] if re.search(r"%s", t)]\n'
+            % (antes, clase, sembrado, modo, patron))
+
+
+def _quitar(func, ruta, _exc):
+    try:
+        os.chmod(ruta, stat.S_IWRITE)
+        func(ruta)
+    except Exception:
+        pass
+
+
+def _borrar(carpeta):
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(carpeta, onexc=_quitar)
+    else:
+        shutil.rmtree(carpeta, onerror=_quitar)
+    if Path(carpeta).exists():
+        SOBRANTES.append(str(carpeta))
+
+
+class Mundo:
+    def __init__(self, base, con_git=True, repos=("api",), capas=None):
+        self.base = base
+        for nombre in ("gitconfig-global", "gitconfig-system"):
+            (base / nombre).write_bytes(b"")
+        self.tmp = base / "tmp"
+        self.tmp.mkdir()
+        (base / "home").mkdir()
+        self.raiz = base / "instancia"
+        self.repos = {}
+        for repo in repos:
+            carpeta = base / repo
+            self.poner({"db/clientes.sql": "SELECT id FROM clientes\n", "db/pedidos.sql": "SELECT id, total FROM pedidos\n"}, carpeta)
+            self.iniciar(carpeta)
+            self.repos[repo] = carpeta
+        self.api = self.repos.get("api")
+        layers = capas or {"sql": {"extensions": [".sql"], "repos": list(repos), "rule_prefix": "SQL"}}
+        plantillas = PLUGIN / "plantillas"
+        self.poner({
+            "workspace.config.json": json.dumps({"schema_version": 1, "profile": "controles", "repos": {r: {} for r in repos}, "layers": layers}),
+            "workspace.local.json": json.dumps({"repos": {r: {"path": str(c)} for r, c in self.repos.items()}}),
+            ".gitignore": "workspace.local.json\n", MATRIZ: CABECERA, EVIDENCIA: "# Evidencia de las reglas\n\nAquí se anota.\n",
+            MODULO: (plantillas / "reglas" / "verificar.py").read_text(encoding="utf-8"),
+            SUITE: (plantillas / "reglas" / "verificar.tests.py").read_text(encoding="utf-8"),
+            CAPA: (plantillas / "capa.md").read_text(encoding="utf-8").replace("{{capa}}", "sql").replace("{{fecha}}", "2026-12-22"),
+        })
+        if con_git:
+            self.iniciar(self.raiz)
+
+    def entorno(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k not in ("CLAUDE_PROJECT_DIR", "PYTHONDONTWRITEBYTECODE")}
+        env.update({"GIT_CONFIG_GLOBAL": str(self.base / "gitconfig-global"), "GIT_CONFIG_SYSTEM": str(self.base / "gitconfig-system"),
+                    "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(self.base / "home"), "USERPROFILE": str(self.base / "home"), "LC_ALL": "C.UTF-8",
+                    "LANGUAGE": "C", "TEMP": str(self.tmp), "TMP": str(self.tmp), "TMPDIR": str(self.tmp)})
+        return env
+
+    def git(self, *args, en=None):
+        r = subprocess.run(["git", *args], cwd=str(en or self.raiz), capture_output=True, env=self.entorno())
+        assert r.returncode == 0, (args, r.stderr)
+        return r.stdout.decode("utf-8").rstrip()
+
+    def iniciar(self, carpeta):
+        self.git("init", "-q", "-b", "main", en=carpeta)
+        for clave, valor in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false"), ("core.autocrlf", "false")):
+            self.git("config", clave, valor, en=carpeta)
+        self.commitear("base", en=carpeta)
+
+    def commitear(self, mensaje="cambio", en=None):
+        self.git("add", "-A", en=en)
+        self.git("commit", "-q", "-m", mensaje, en=en)
+        return self.git("rev-parse", "HEAD", en=en)
+
+    def poner(self, archivos, carpeta=None):
+        for relativa, texto in archivos.items():
+            ruta = (carpeta or self.raiz) / relativa
+            ruta.parent.mkdir(parents=True, exist_ok=True)
+            ruta.write_bytes(texto if isinstance(texto, bytes) else texto.encode("utf-8"))
+
+    def leer(self, relativa):
+        return (self.raiz / relativa).read_bytes().decode("utf-8")
+
+    def correr(self, *args, script=SCRIPT, cwd=None, entrada=None):
+        entorno = self.entorno() if script is SCRIPT else dict(self.entorno(), PYTHONDONTWRITEBYTECODE="1")
+        r = subprocess.run([sys.executable, str(script), *args], cwd=str(cwd or self.raiz), capture_output=True, env=entorno, input=entrada)
+        salida, error = (x.decode("utf-8").replace("\r\n", "\n") for x in (r.stdout, r.stderr))
+        assert os.listdir(self.tmp) == [], ("quedó algo en la carpeta temporal", os.listdir(self.tmp))
+        return r.returncode, salida, error
+
+    def graduar(self, texto=REGLA, *args, resumen="Las consultas nombran sus columnas", motivo="el SELECT * rompió el reporte"):
+        con_regla = ()
+        if texto is not None:
+            ruta = self.base / "regla.txt"
+            ruta.write_bytes(texto if isinstance(texto, bytes) else texto.encode("utf-8"))
+            con_regla = ("--regla", str(ruta))
+        return self.correr("--capa", "sql", *con_regla, "--resumen", resumen, "--motivo", motivo, *args)
+
+    def aplicar(self, texto=REGLA, *args, **textos):
+        codigo, out, err = self.graduar(texto, "--aplicar", *args, **textos)
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        return out
+
+    def foto(self):
+        return {p.relative_to(self.raiz).as_posix(): p.read_bytes()
+                for p in sorted(self.raiz.rglob("*")) if p.is_file() and ".git" not in p.relative_to(self.raiz).parts}
+
+    def estado(self):
+        return self.foto(), self.git("rev-parse", "HEAD"), self.git("ls-files", "-s"), self.git("status", "--porcelain")
+
+    def del_commit(self):
+        return sorted(self.git("show", "--name-only", "--format=", "HEAD").split())
+
+    def filas(self):
+        return [dict(zip(CABECERA.strip().split(","), fila)) for fila in list(csv.reader(self.leer(MATRIZ).splitlines()))[1:]]
+
+    def reglas(self, *args):
+        return self.correr(*args, "--raiz", str(self.raiz), script=AQUI / "reglas.py")
+
+    def matriz_en_verde(self):
+        return all(self.correr(eje, "--capa", "sql", "--raiz", str(self.raiz), script=AQUI / "matriz.py")[0] == 0
+                   for eje in ("--destinos", "--severidad"))
+
+    def pueden(self):
+        from odd_ws import calibracion
+        from odd_ws.comun import cargar_por_ruta
+        ruta = self.raiz / MODULO
+        fuente = calibracion.fuente_del_modulo("sql", cargar_por_ruta(str(ruta), "modulo_de_la_prueba"), str(ruta))
+        actual = calibracion.registro(self.raiz)
+        return sorted(id_ for id_ in fuente.sembrados
+                      if calibracion.modo_efectivo({"id": id_, "modo": "bloqueo"}, fuente, actual, {})["modo"] == "bloqueo")
+
+    def hook(self, relativa, texto):
+        ruta = self.api / relativa
+        self.poner({relativa: texto}, self.api)
+        evento = {"hook_event_name": "PostToolUse", "tool_name": "Write", "session_id": "s1", "cwd": str(self.raiz),
+                  "tool_input": {"file_path": str(ruta), "content": texto}}
+        try:
+            return self.correr("--plazo", "120", script=AQUI / "verificar_capa.py", entrada=json.dumps(evento).encode("utf-8"))
+        finally:
+            ruta.unlink()
+
+
+@contextlib.contextmanager
+def mundo(**opciones):
+    base = Path(os.path.realpath(tempfile.mkdtemp(prefix="graduar-test-")))
+    try:
+        yield Mundo(base, **opciones)
+    finally:
+        _borrar(base)
+
+
+def nada_cambio(m, corrida, *pedazos, codigo=1, antes=None):
+    previo = antes or m.estado()
+    obtenido, out, err = corrida()
+    assert obtenido == codigo and out == "", (obtenido, out, err)
+    for pedazo in pedazos:
+        assert pedazo in err, (pedazo, err)
+    assert m.estado() == previo, ("algo cambió", err)
+    return err
+
+
+# ---------------------------------------------------------------- el ensayo y aplicar
+
+def test_el_ensayo_muestra_el_error_la_regla_lo_que_miro_y_el_commit_y_no_escribe_nada():
+    with mundo() as m:
+        antes = m.estado()
+        codigo, out, err = m.graduar()
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert m.estado() == antes
+        lineas = out.splitlines()
+        assert lineas[0] == "Ensayo de SQL-01: no se escribió nada.", out
+        i = lineas.index("El error, tal cual:")
+        assert lineas[i + 1:i + 3] == ["  db/pedidos.sql", "    " + ERROR], out
+        for pedazo in ("Las consultas nombran sus columnas", "CRITICAL", "Atrapa el error", "«api»", "sin aciertos en 2 archivos",
+                       BLOQUEA, "«chore(reglas): gradúa SQL-01»", "--aplicar"):
+            assert pedazo in out, (pedazo, out)
+        assert sorted(l.strip().split(": ")[0] for l in lineas if l.startswith("  .claude/")) == DEL_CHEQUEO, out
+        fila = "SQL-01,sesion:%s,CE,chequeo,CRITICAL,,Las consultas nombran sus columnas,el SELECT * rompió el reporte" % date.today().isoformat()
+        assert "  %s: %s" % (MATRIZ, fila) in lineas and any(l.startswith("  %s: SQL-01: el SELECT * rompió" % EVIDENCIA) for l in lineas), out
+        assert len(lineas) <= 20, out
+
+
+def test_aplicar_escribe_la_regla_la_fila_la_evidencia_y_la_calibracion_y_commitea_solo_eso():
+    with mundo() as m:
+        antes = m.leer(MODULO)
+        out = m.aplicar()
+        assert m.del_commit() == DEL_CHEQUEO and m.git("status", "--porcelain") == "", m.git("status")
+        assert m.git("log", "-1", "--format=%s") == "chore(reglas): gradúa SQL-01"
+        assert m.git("rev-parse", "--short", "HEAD") in out and "SQL-01" in out, out
+        assert m.filas() == [{"id": "SQL-01", "origen": "sesion:" + date.today().isoformat(), "tipo": "CE", "destino": "chequeo",
+                              "severidad": "CRITICAL", "numeros": "", "resumen": "Las consultas nombran sus columnas",
+                              "motivo": "el SELECT * rompió el reporte"}], m.filas()
+        modulo = m.leer(MODULO)
+        assert modulo.startswith(antes) and modulo.endswith("\n\n\nREGLAS += (SinAsterisco(),)\n") and 'id = "SQL-01"' in modulo, modulo
+        assert m.leer(EVIDENCIA).startswith("# Evidencia de las reglas\n\nAquí se anota.\n\nSQL-01: el SELECT * rompió el reporte."), m.leer(EVIDENCIA)
+        assert all(m.leer(ruta).splitlines()[-1] in out for ruta in (MATRIZ, EVIDENCIA)), out
+        assert m.pueden() == ["SQL-01"] and m.matriz_en_verde() and m.reglas("--test", "sql")[0] == 0
+
+
+def test_despues_de_aplicar_el_hook_bloquea_el_mismo_error_en_un_archivo_nuevo_y_deja_pasar_lo_corregido():
+    with mundo() as m:
+        m.aplicar()
+        codigo, out, err = m.hook("db/ventas.sql", "SELECT * FROM ventas\n")
+        assert codigo == 2 and "SQL-01" in err and "nombra las columnas" in err, (codigo, out, err)
+        codigo, out, err = m.hook("db/ventas.sql", "SELECT id FROM ventas\n")
+        assert codigo == 0 and "SQL-01" not in out + err, (codigo, out, err)
+
+
+def test_lo_que_stageo_otra_sesion_sigue_stageado_y_no_entra_al_commit():
+    with mundo() as m:
+        m.poner({"otra.md": "de otra sesión\n", "suelta.md": "sin stagear\n"})
+        m.git("add", "otra.md")
+        m.aplicar()
+        assert m.del_commit() == DEL_CHEQUEO
+        assert sorted(m.git("status", "--porcelain").splitlines()) == ["?? suelta.md", "A  otra.md"]
+
+
+def test_ask_before_commit_no_pide_otro_si():
+    with mundo() as m:
+        config = json.loads(m.leer("workspace.config.json"))
+        m.poner({"workspace.config.json": json.dumps(dict(config, ask_before_commit=True))})
+        m.commitear()
+        m.aplicar()
+        assert m.del_commit() == DEL_CHEQUEO
+
+
+def test_el_siguiente_id_sigue_a_la_matriz_y_a_los_que_ya_usa_el_modulo():
+    with mundo() as m:
+        m.aplicar()
+        m.poner({MODULO: m.leer(MODULO) + "\nVIEJA = 'SQL-07'\n"})
+        m.commitear()
+        assert m.graduar(regla())[1].startswith("Ensayo de SQL-08:")
+        m.aplicar(regla())
+        assert [f["id"] for f in m.filas()] == ["SQL-01", "SQL-08"] and m.pueden() == ["SQL-01", "SQL-08"], m.filas()
+
+
+# ---------------------------------------------------------------- el error que llegó a un commit
+
+def test_un_error_que_llego_a_un_commit_es_su_ubicacion_de_git_el_sembrado_y_el_origen():
+    with mundo() as m:
+        m.poner({"db/ventas.sql": "SELECT 1\nSELECT * FROM ventas\n"}, m.api)
+        malo = m.commitear(en=m.api)
+        m.poner({"db/ventas.sql": "SELECT 1\nSELECT id FROM ventas\n"}, m.api)
+        m.commitear("fix(db): sin asterisco", en=m.api)
+        codigo, out, err = m.reglas("--incidente", "api", "--commit", "HEAD")
+        ubicacion = out.splitlines()[0]
+        assert codigo == 0 and ubicacion == "api:db/ventas.sql@%s:1-2" % malo, (codigo, out, err)
+        con_ubicacion = REGLA.replace(SEMBRADO_DE_LA_REGLA, '{"ubicacion": "%s"}' % ubicacion)
+        codigo, out, err = m.graduar(con_ubicacion)
+        assert (codigo, err) == (0, "") and "    SELECT 1\n    SELECT * FROM ventas\n" in out and "db/ventas.sql" in out, (codigo, out, err)
+        m.aplicar(con_ubicacion)
+        assert m.filas()[0]["origen"] == ubicacion.partition(":")[2] and m.matriz_en_verde(), m.filas()
+        assert "`%s`" % ubicacion in m.leer(EVIDENCIA), m.leer(EVIDENCIA)
+        nada_cambio(m, lambda: m.graduar(regla(), "--incidente", ubicacion), "--incidente", "`sembrado`", codigo=2)
+        nada_cambio(m, lambda: m.graduar(REGLA.replace("SinAsterisco", "Otra").replace(SEMBRADO_DE_LA_REGLA, '{"ubicacion": "api:db/no.sql@%s:1-1"}' % malo)),
+                    "db/no.sql")
+
+
+def test_el_incidente_de_una_pasiva_o_un_guard_es_su_origen_y_va_en_la_evidencia():
+    with mundo() as m:
+        ubicacion = "api:db/pedidos.sql@%s:1-1" % m.git("rev-parse", "HEAD", en=m.api)
+        codigo, out, err = m.graduar("ID: algo", "--destino", "pasiva", "--incidente", ubicacion, motivo="(a) x")
+        assert (codigo, err) == (0, "") and "    SELECT id, total FROM pedidos" in out, (codigo, out, err)
+        m.aplicar("ID: algo", "--destino", "pasiva", "--incidente", ubicacion, motivo="(a) x")
+        m.aplicar(json.dumps(GUARD), "--destino", "guard", "--incidente", ubicacion)
+        assert [f["origen"] for f in m.filas()] == [ubicacion.partition(":")[2]] * 2 and m.matriz_en_verde(), m.filas()
+        assert m.leer(EVIDENCIA).count("Incidente: `%s`." % ubicacion) == 2, m.leer(EVIDENCIA)
+
+
+def test_cerrar_pasa_su_origen_y_su_evidencia_y_deja_el_commit_para_el_final():
+    with mundo() as m:
+        origen = "tickets/T-1/CLAUDE.md@abc1234:3-4"
+        cabeza = m.git("rev-parse", "HEAD")
+        out = m.aplicar(REGLA, "--sin-commit", "--origen", origen, "--evidencia", "sembrada de `api:CLAUDE.md@abc1234:1-2`", "--tipo", "CC")
+        assert m.git("rev-parse", "HEAD") == cabeza and "sin commitear" in out, out
+        assert m.git("diff", "--cached", "--name-only") == "", "no stagea"
+        m.aplicar(regla(), "--sin-commit", "--origen", "memoria:sin-drop")
+        assert [(f["id"], f["origen"], f["tipo"]) for f in m.filas()] == [("SQL-01", origen, "CC"), ("SQL-02", "memoria:sin-drop", "CE")]
+        assert "\nSQL-01: sembrada de `api:CLAUDE.md@abc1234:1-2`" in m.leer(EVIDENCIA), m.leer(EVIDENCIA)
+        assert m.pueden() == ["SQL-01", "SQL-02"] and m.matriz_en_verde()
+        nada_cambio(m, lambda: m.graduar(regla("Otra", "TRUNCATE", "TRUNCATE t"), "--origen", "no es un origen"), "origen", "no es un origen")
+
+
+# ---------------------------------------------------------------- la regla que no sirve
+
+def test_una_regla_que_no_sirve_sale_con_1_dice_por_que_y_no_escribe():
+    casos = (
+        (regla(patron="TRUNCATE"), ("SQL-01", "no atrapa")),
+        (regla(sembrado=["DROP TABLE t", "ALTER TABLE t"]), ("no atrapa 1 de sus 2 sembrados",)),
+        (regla().replace("t.strip()", "t.explota()"), ("AttributeError", "explota")),
+        (regla().replace("self.id,", "ID,"), ("NameError", "ID")),
+        (regla().replace("def verificar(self, ctx):", "def verificar(self, ctx)"), ("SyntaxError",)),
+        (regla().replace("def verificar", "def revisar"), ("AttributeError", "verificar")),
+        (regla().replace("    id = ID\n", ""), ("`id = ID`",)),
+        (regla().replace("    id = ID\n", '    id = "SQL-01"\n'), ("`id = ID`",)),
+        (regla().replace("    sembrado = 'DROP TABLE t'\n", ""), ("sembrado",)),
+        (regla(sembrado={"ruta": "../a.sql", "texto": "DROP TABLE t"}), ("sembrado",)),
+        (regla(sembrado={"ruta": "db\\a.sql", "texto": "DROP TABLE t"}), ("sembrado", "con / ")),
+        (regla() + "\n\nREGLAS = (SinDrop(),)\n", ("quita", "REGLAS")),
+        ("no es una clase\n", ("`id = ID`",)),
+        (regla().encode("utf-16"), ("UTF-8",)),
+    )
+    with mundo() as m:
+        antes = m.estado()
+        for texto, pedazos in casos:
+            for modo in ((), ("--aplicar",)):
+                err = nada_cambio(m, lambda: m.graduar(texto, *modo), SIN_ESCRIBIR, *pedazos, antes=antes)
+                assert "Traceback" not in err, err
+
+
+def test_un_error_en_un_archivo_que_no_es_de_la_capa_no_entra_porque_la_regla_no_correria():
+    with mundo(capas={"sql": {"extensions": [".sql"], "repos": ["api"], "rule_prefix": "SQL", "match": ["db/**"]}}) as m:
+        antes = m.estado()
+        for ruta in ("src/app.ts", "viejo/a.sql"):
+            sembrado = {"ruta": ruta, "texto": "DROP TABLE t"}
+            nada_cambio(m, lambda: m.graduar(regla(sembrado=sembrado)), ruta, "no es un archivo de la capa sql", "--capa", antes=antes)
+        assert m.graduar(regla(sembrado={"ruta": "db/a.sql", "texto": "DROP TABLE t"}))[0] == 0
+
+
+def test_una_falla_de_la_matriz_sale_con_1_con_su_motivo():
+    with mundo() as m:
+        antes = m.estado()
+        nada_cambio(m, lambda: m.graduar(REGLA, "--severidad", "WARNING"), "SQL-01", "severidad WARNING", antes=antes)
+        nada_cambio(m, lambda: m.graduar(REGLA, "--numeros", "16;151"), "numero 16", antes=antes)
+        nada_cambio(m, lambda: m.graduar(REGLA.replace("CRITICAL", "ALTA")), "severidad 'ALTA'", antes=antes)
+        nada_cambio(m, lambda: m.graduar(REGLA, motivo="(a) no es determinista"), "(a)", antes=antes)
+        nada_cambio(m, lambda: m.graduar(REGLA, resumen="  "), "resumen vacio", antes=antes)
+
+
+def test_una_regla_que_solo_pide_aviso_se_puede_poner_y_lo_dice():
+    with mundo() as m:
+        codigo, out, err = m.graduar(regla(modo="aviso"))
+        assert (codigo, err) == (0, "") and "Solo avisa" in out and BLOQUEA not in out, (codigo, out, err)
+        assert "Solo avisa" in m.aplicar(regla(modo="aviso")) and len(m.filas()) == 1
+
+
+# ---------------------------------------------------------------- lo que ya está en el código
+
+def con_codigo_viejo(m):
+    m.poner({"db/a.sql": "SELECT * FROM a\nSELECT * FROM a\n", "db/b.sql": "SELECT * FROM b\n"}, m.api)
+    m.commitear(en=m.api)
+
+
+def grupos_de(out):
+    return re.findall(r"^\s+grupo ([0-9a-f]{12}) ", out, re.M)
+
+
+def test_si_salta_en_el_codigo_que_ya_esta_dice_cuantos_da_sus_grupos_y_las_dos_salidas():
+    with mundo() as m:
+        con_codigo_viejo(m)
+        codigo, out, err = m.graduar()
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert "3 aciertos en 2 de 4 archivos" in out and "Solo avisa" in out and BLOQUEA not in out, out
+        grupos = grupos_de(out)
+        assert len(grupos) == 2 and "acota la regla" in out and "--legado %s" % ",".join(grupos) in out, out
+        codigo, out, err = m.graduar(REGLA, "--legado", grupos[0])
+        assert (codigo, err) == (0, "") and "Solo avisa" in out and "--legado %s" % ",".join(grupos) in out, (codigo, out, err)
+        codigo, out, err = m.graduar(REGLA, "--legado", ",".join(grupos))
+        assert (codigo, err) == (0, "") and BLOQUEA in out and "3 aciertos" in out and LINEA_BASE in out, (codigo, out, err)
+        nada_cambio(m, lambda: m.graduar(REGLA, "--legado", "0" * 12), "no tiene el grupo")
+        m.aplicar(REGLA, "--legado", ",".join(grupos))
+        assert m.del_commit() == sorted(DEL_CHEQUEO + [LINEA_BASE]) and m.pueden() == ["SQL-01"], m.del_commit()
+        assert m.hook("db/nuevo.sql", "SELECT * FROM c\n")[0] == 2
+
+
+def test_sin_aceptar_lo_viejo_se_puede_poner_y_queda_avisando():
+    with mundo() as m:
+        con_codigo_viejo(m)
+        out = m.aplicar()
+        assert "Solo avisa" in out and m.pueden() == [] and m.del_commit() == sorted(DEL_CHEQUEO + [ESCAPES]), (out, m.del_commit())
+        assert m.hook("db/nuevo.sql", "SELECT * FROM c\n")[0] == 0
+
+
+# ---------------------------------------------------------------- las reglas que ya estaban
+
+COMO_EN_QUITADO = '''import types
+
+SIN_LODASH = types.SimpleNamespace(id="SQL-01", severidad="WARNING", sembrado={"ruta": "db/l.sql", "texto": "lodash"})
+REGLAS = (SIN_LODASH,)
+
+
+def verificar(ctx):
+    return [{"id": SIN_LODASH.id, "modo": "bloqueo", "severidad": SIN_LODASH.severidad, "linea": n, "fragmento": t.strip(),
+             "mensaje": "lodash no vuelve"} for n, t in ctx["agregadas"] if "lodash" in t]
+'''
+QUE_RECORRE_REGLAS = '''import collections
+
+Regla = collections.namedtuple("Regla", "id sembrado patron")
+REGLAS = [Regla("SQL-01", "lodash", "lodash")]
+
+
+def verificar(ctx):
+    for regla in REGLAS:
+        for n, t in ctx["agregadas"]:
+            if regla.patron in t:
+                yield {"id": regla.id, "modo": "bloqueo", "severidad": "", "linea": n, "fragmento": t.strip(), "mensaje": "lodash no vuelve"}
+'''
+CON_LISTA = "REGLAS = []\n\n\ndef verificar(ctx):\n    return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]\n"
+VACIO_DE_ANTES = "REGLAS = ()\n\n\ndef verificar(ctx):\n    return []\n"
+FILA_VIEJA = "SQL-01,memoria:lodash,CE,chequeo,,,sin lodash,pesaba\n"
+
+
+def del_modulo(m, texto):
+    import reglas
+    from odd_ws.comun import cargar_por_ruta
+    modulo = cargar_por_ruta(str(m.raiz / MODULO), "modulo_de_la_prueba")
+    return list(modulo.verificar(reglas._ctx("a.sql", "a.sql", texto.encode("utf-8"), "sql")))
+
+
+def test_en_un_modulo_con_un_solo_verificar_la_regla_nueva_corre_y_las_de_antes_dan_lo_mismo():
+    textos = ("", "x\n", "usa lodash\nDROP TABLE t\nlodash\n", "SELECT * FROM a\n", "lodash SELECT * FROM a DROP TABLE t\n")
+    for nombre, modulo in (("quitado", COMO_EN_QUITADO), ("recorre", QUE_RECORRE_REGLAS)):
+        with mundo() as m:
+            m.poner({MODULO: modulo, MATRIZ: CABECERA + FILA_VIEJA})
+            assert m.reglas("--calibrar", "sql", str(m.api), "--guardar")[0] == 0 and m.pueden() == ["SQL-01"], nombre
+            m.commitear()
+            antes = [del_modulo(m, texto) for texto in textos]
+            m.aplicar(regla())
+            assert m.leer(MODULO).startswith(modulo) and m.pueden() == ["SQL-01", "SQL-02"], (nombre, m.leer(MODULO))
+            assert [[h for h in del_modulo(m, texto) if h["id"] == "SQL-01"] for texto in textos] == antes, nombre
+            m.aplicar(REGLA)
+            assert m.pueden() == ["SQL-01", "SQL-02", "SQL-03"], nombre
+            assert [[h for h in del_modulo(m, texto) if h["id"] == "SQL-01"] for texto in textos] == antes, nombre
+            assert [h["id"] for h in del_modulo(m, textos[-1])] == ["SQL-01", "SQL-02", "SQL-03"], nombre
+            assert m.hook("db/n.sql", "DROP TABLE t\n")[0] == 2 and m.hook("db/n.sql", "SELECT * FROM t\n")[0] == 2, nombre
+            assert m.hook("db/n.sql", "lodash\n")[0] == 2, nombre
+
+
+def test_en_un_modulo_de_la_plantilla_o_con_una_lista_la_regla_entra_sin_otro_verificar_y_su_suite_queda_en_verde():
+    with mundo() as m:
+        for modulo in (m.leer(MODULO), CON_LISTA, VACIO_DE_ANTES):
+            m.poner({MODULO: modulo, MATRIZ: CABECERA, EVIDENCIA: ""})
+            m.commitear()
+            m.aplicar(regla())
+            m.aplicar(REGLA)
+            assert m.leer(MODULO).count("def verificar(ctx") == 1, m.leer(MODULO)
+            assert m.pueden() == ["SQL-01", "SQL-02"] and m.reglas("--test", "sql")[0] == 0, m.leer(MODULO)
+            assert [h["id"] for h in del_modulo(m, "SELECT * FROM a DROP TABLE t\n")] == ["SQL-01", "SQL-02"], m.leer(MODULO)
+
+
+def test_una_regla_que_repite_un_nombre_del_modulo_no_entra_y_dice_cual():
+    vieja = regla(antes='import re\nPATRON = re.compile("DROP")\n').replace('re.search(r"DROP", t)', "PATRON.search(t)")
+    nueva = regla("SinVar", "x", "VAR x", antes='import re\nPATRON = re.compile("^VAR")\n').replace('re.search(r"x", t)', "PATRON.search(t)")
+    with mundo() as m:
+        m.aplicar(vieja)
+        nada_cambio(m, lambda: m.graduar(nueva), "PATRON", MODULO)
+        nada_cambio(m, lambda: m.graduar(regla(patron="TRUNCATE", sembrado="TRUNCATE t")), "SinDrop")
+        m.aplicar(nueva.replace("PATRON", "PATRON_VAR"))
+        assert m.pueden() == ["SQL-01", "SQL-02"], "el mismo import en las dos no estorba"
+
+
+def test_si_otra_regla_deja_de_bloquear_por_algo_que_comparten_la_nombra():
+    vieja = regla(antes="import re\nAPAGADAS = set()\n").replace('in ctx["agregadas"]', 'in (() if APAGADAS else ctx["agregadas"])')
+    apaga = regla("Apaga", "TRUNCATE", "TRUNCATE t", antes='import re\nAPAGADAS.add("la otra")\n')
+    with mundo() as m:
+        m.aplicar(vieja)
+        assert m.pueden() == ["SQL-01"]
+        codigo, out, err = m.graduar(apaga)
+        assert (codigo, err) == (0, "") and "  SQL-01 solo avisa: no atrapa su sembrado" in out.splitlines(), (codigo, out, err)
+
+
+def con_un_paquete(m):
+    from odd_ws import paquetes
+    carpeta = ".claude/reglas/paquetes/alfa/"
+    m.poner({carpeta + "verificar.py": COMO_EN_QUITADO.replace("SQL-01", "ALF-01"),
+             carpeta + "odd-ws-paquete.json": json.dumps({"formato": 1, "nombre": "alfa", "prefijo": "ALF", "odd_ws_api": 1, "descripcion": ""})})
+    m.poner({".claude/reglas/paquetes.json": json.dumps({"version": 1, "paquetes": {"alfa": {
+        "capa": "sql", "prefijo": "ALF", "fuente": "https://example.com/alfa.git", "etiqueta": "v1.0.0", "commit": "b" * 40,
+        "huella": paquetes.huella(str(m.raiz / carpeta))}}})})
+    m.commitear()
+
+
+def test_si_la_regla_de_un_paquete_deja_de_bloquear_por_codigo_que_entro_despues_lo_dice_y_sigue():
+    with mundo() as m:
+        con_un_paquete(m)
+        m.aplicar()
+        registro = json.loads(m.leer(CALIBRACION))
+        assert m.pueden() == ["SQL-01"] and list(registro["paquetes"]["sql"]["alfa"]) == ["ALF-01"] and m.del_commit() == DEL_CHEQUEO, registro
+        assert "ALF-01" not in m.graduar(regla())[1], "control: la del paquete sigue como estaba"
+        m.poner({"db/l.sql": "lodash\n"}, m.api)
+        m.commitear(en=m.api)
+        for corrida in (lambda: m.graduar(regla()), lambda: m.graduar(regla(), "--aplicar")):
+            codigo, out, err = corrida()
+            assert (codigo, err) == (0, "") and "  ALF-01 solo avisa: 1 aciertos en bloqueo en el corpus" in out.splitlines(), (codigo, out, err)
+        assert m.pueden() == ["SQL-01", "SQL-02"] and BLOQUEA in out, out
+
+
+def test_una_regla_que_ya_solo_avisaba_o_con_la_calibracion_vieja_no_frena_a_la_nueva():
+    with mundo() as m:
+        con_codigo_viejo(m)
+        m.aplicar()
+        assert m.pueden() == []
+        m.aplicar(regla())
+        assert m.pueden() == ["SQL-02"], "la que ya solo avisaba sigue igual"
+    with mundo() as m:
+        m.aplicar()
+        m.poner({MODULO: m.leer(MODULO).replace("SELECT\\s+\\*", "SELECT\\s+NUNCA")})
+        m.commitear()
+        assert m.pueden() == [], "control: la calibración quedó vieja"
+        m.aplicar(regla())
+        assert m.pueden() == ["SQL-02"]
+
+
+def test_si_otra_regla_deja_de_bloquear_por_codigo_que_entro_despues_lo_dice_y_sigue():
+    with mundo() as m:
+        m.aplicar()
+        assert m.pueden() == ["SQL-01"]
+        con_codigo_viejo(m)
+        codigo, out, err = m.graduar(regla())
+        assert (codigo, err) == (0, "") and "escapes de SQL-01: 3 aciertos en bloqueo nuevos" in out, (codigo, out, err)
+        assert "SQL-01 solo avisa: 3 aciertos en bloqueo en el corpus" in out and BLOQUEA in out, out
+        m.aplicar(regla())
+        assert m.pueden() == ["SQL-02"] and ESCAPES in m.del_commit(), m.del_commit()
+
+
+# ---------------------------------------------------------------- en qué código se prueba
+
+def test_con_varios_repos_pide_cual_y_despues_sigue_en_el_de_la_ultima_calibracion():
+    with mundo(repos=("api", "web")) as m:
+        antes = m.estado()
+        nada_cambio(m, lambda: m.graduar(), "--repo", "api, web", codigo=2, antes=antes)
+        nada_cambio(m, lambda: m.graduar(REGLA, "--repo", str(m.api)), "--repo", "api, web", codigo=2, antes=antes)
+        out = m.aplicar(REGLA, "--repo", "web")
+        assert "«web»" in out and "«api»" not in out, out
+        out = m.aplicar(regla())
+        assert "«web»" in out and "última calibración" in out, out
+        nada_cambio(m, lambda: m.graduar(regla("Otra", "TRUNCATE", "TRUNCATE t"), "--repo", "api"), "«web»", "--repo", codigo=2)
+
+
+def test_la_carpeta_de_la_ultima_calibracion_se_conserva_y_se_dice():
+    with mundo() as m:
+        m.poner({"viejo/x.sql": "SELECT * FROM a\n"}, m.api)
+        m.commitear(en=m.api)
+        m.aplicar(regla())
+        assert m.reglas("--calibrar", "sql", str(m.api / "db"), "--guardar")[0] == 0
+        m.commitear()
+        codigo, out, err = m.graduar()
+        assert (codigo, err) == (0, "") and "«api», carpeta db/, " in out and "sin aciertos en 2 archivos" in out, (codigo, out, err)
+        m.aplicar()
+        assert json.loads(m.leer(CALIBRACION))["capas"]["sql"]["SQL-02"]["corpus"]["ruta"] == "db"
+
+
+# ---------------------------------------------------------------- pasiva y guard
+
+def test_una_pasiva_entra_al_final_del_bloque_y_reemplaza_el_relleno_de_la_plantilla():
+    with mundo() as m:
+        antes = m.leer(CAPA)
+        texto = "ID: Un importe con IVA lo dice en su nombre (WARNING)\n"
+        opciones = ("--destino", "pasiva", "--severidad", "WARNING")
+        codigo, out, err = m.graduar(texto, *opciones, motivo="(a) el nombre no dice si es un importe")
+        assert (codigo, err) == (0, "") and "SQL-01: Un importe con IVA" in out and CALIBRACION not in out, (codigo, out, err)
+        m.aplicar(texto, *opciones, motivo="(a) el nombre no dice si es un importe")
+        assert m.del_commit() == [EVIDENCIA, MATRIZ, CAPA], m.del_commit()
+        m.aplicar("- ID: La segunda (WARNING)", *opciones, motivo="(b) hace falta un AST")
+        capa = m.leer(CAPA)
+        assert "<!-- no-negociables -->\nSQL-01: Un importe con IVA lo dice en su nombre (WARNING)\n- SQL-02: La segunda (WARNING)\n<!-- /no-negociables -->" \
+            in capa, capa
+        assert capa[:capa.index("<!-- no")] == antes[:antes.index("<!-- no")] and capa[capa.index("<!-- /no"):] == antes[antes.index("<!-- /no"):]
+        assert "SQL-01: el nombre no dice si es un importe." in m.leer(EVIDENCIA) and m.matriz_en_verde(), m.leer(EVIDENCIA)
+
+
+def test_una_pasiva_sin_su_motivo_sin_id_o_sin_bloque_no_entra():
+    with mundo() as m:
+        antes = m.estado()
+        nada_cambio(m, lambda: m.graduar("ID: algo\n", "--destino", "pasiva"), "(a)", "(e)", "--motivo", antes=antes)
+        nada_cambio(m, lambda: m.graduar("El ID del cliente\n", "--destino", "pasiva", motivo="(a) x"), "`ID: `", antes=antes)
+        m.poner({CAPA: "sin bloque\n"})
+        m.commitear()
+        nada_cambio(m, lambda: m.graduar("ID: algo\n", "--destino", "pasiva", motivo="(a) x"), "no-negociables", CAPA)
+        (m.raiz / CAPA).unlink()
+        m.commitear()
+        nada_cambio(m, lambda: m.graduar("ID: algo\n", "--destino", "pasiva", motivo="(a) x"), CAPA)
+
+
+GUARD = {"nombre": r"(^|/)google-services\.json$", "mensaje": "el google-services.json no entra al repo"}
+
+
+def test_un_guard_crea_guards_json_y_el_segundo_entra_al_final_sin_tocar_el_primero():
+    with mundo() as m:
+        con_sembrado = dict(GUARD, sembrado={"ruta": "app/google-services.json"})
+        codigo, out, err = m.graduar(json.dumps(con_sembrado), "--destino", "guard")
+        assert (codigo, err) == (0, "") and "app/google-services.json" in out and "Atrapa el error" in out and "pregunta" in out, (codigo, out, err)
+        m.aplicar(json.dumps(con_sembrado), "--destino", "guard")
+        assert m.del_commit() == [EVIDENCIA, GUARDS, MATRIZ], m.del_commit()
+        primero = m.leer(GUARDS)
+        assert json.loads(primero) == {"version": 1, "guards": [{"id": "SQL-01", **GUARD}]}, primero
+        otro = {"contenido": "firebase-adminsdk", "repos": ["api"], "mensaje": "la cuenta de Firebase no entra"}
+        out = m.aplicar(json.dumps(otro), "--destino", "guard")
+        assert "No se probó" in out, out
+        segundo = m.leer(GUARDS)
+        assert json.loads(segundo)["guards"] == [{"id": "SQL-01", **GUARD}, {"id": "SQL-02", **otro}], segundo
+        assert segundo.startswith(primero[:primero.rindex("}\n  ]") + 1]) and m.matriz_en_verde(), (primero, segundo)
+        from odd_ws import capas
+        assert [g.id for g in capas.leer_guards(m.raiz)] == ["SQL-01", "SQL-02"]
+
+
+def test_un_guard_que_no_atrapa_su_error_o_mal_armado_no_entra():
+    with mundo() as m:
+        antes = m.estado()
+        for cambios, pedazos in (({"sembrado": {"ruta": "app/otro.json"}}, ("no atrapa",)),
+                                 ({"contenido": "clave", "sembrado": {"ruta": "google-services.json", "texto": "nada"}}, ("no atrapa",)),
+                                 ({"sembrado": "google-services.json"}, ("sembrado", "ruta")),
+                                 ({"id": "SQL-09"}, ("id",)), ({"permitir": True}, ("permitir",)), ({"nombre": "("}, ("nombre",)),
+                                 ({"repos": ["otro"]}, ("otro", "api"))):
+            nada_cambio(m, lambda: m.graduar(json.dumps(dict(GUARD, **cambios)), "--destino", "guard"), SIN_ESCRIBIR, *pedazos, antes=antes)
+        nada_cambio(m, lambda: m.graduar("{", "--destino", "guard"), "JSON", antes=antes)
+        nada_cambio(m, lambda: m.graduar("[]", "--destino", "guard"), "objeto", antes=antes)
+        m.poner({GUARDS: '{"version": 1, "guards": [}\n'})
+        m.commitear()
+        nada_cambio(m, lambda: m.graduar(json.dumps(GUARD), "--destino", "guard"), GUARDS)
+
+
+# ---------------------------------------------------------------- los otros destinos
+
+def test_los_otros_destinos_agregan_la_fila_y_la_evidencia_y_dicen_donde_va_el_texto():
+    with mundo() as m:
+        antes = m.estado()
+        nada_cambio(m, lambda: m.graduar(None, "--destino", "skill", "--aplicar", motivo="(e) molde"), "--sin-commit", codigo=2, antes=antes)
+        nada_cambio(m, lambda: m.graduar("ID: x", "--destino", "skill", motivo="(e) molde"), "--regla", codigo=2, antes=antes)
+        nada_cambio(m, lambda: m.graduar(None), "--regla", codigo=2, antes=antes)
+        nada_cambio(m, lambda: m.graduar(None, "--destino", "reviewer-PR", motivo="(a) x"), ".claude/agents/revisor-sql.md", antes=antes)
+        codigo, out, err = m.graduar(None, "--destino", "skill", motivo="(e) molde del caso de uso")
+        assert (codigo, err) == (0, "") and "SQL-01" in out and CAPA in out, (codigo, out, err)
+        out = m.aplicar(None, "--destino", "skill", "--sin-commit", motivo="(e) molde del caso de uso")
+        assert "SQL-01" in out and CAPA in out and "matriz.py" in out, out
+        assert m.filas()[0]["destino"] == "skill" and "SQL-01: molde del caso de uso." in m.leer(EVIDENCIA)
+
+
+def test_una_medicion_va_a_la_evidencia_y_un_descarte_solo_a_la_matriz():
+    with mundo() as m:
+        m.aplicar(None, "--destino", "evidencia", "--numeros", "16", "--evidencia", "el cierre tarda 16 s en `api`", motivo="(e) medición")
+        assert m.del_commit() == [EVIDENCIA, MATRIZ] and "\nSQL-01: el cierre tarda 16 s en `api`" in m.leer(EVIDENCIA), m.leer(EVIDENCIA)
+        previa = m.leer(EVIDENCIA)
+        m.aplicar(None, "--destino", "descarte", motivo="no aplica a este repo")
+        assert m.del_commit() == [MATRIZ] and m.leer(EVIDENCIA) == previa and m.filas()[1]["destino"] == "descarte" and m.matriz_en_verde()
+        nada_cambio(m, lambda: m.graduar(None, "--destino", "descarte", "--evidencia", "x"), "--evidencia", codigo=2)
+        nada_cambio(m, lambda: m.graduar(None, "--destino", "evidencia", "--legado", "0" * 12, motivo="(e) x"), "--legado", codigo=2)
+        nada_cambio(m, lambda: m.graduar(None, "--destino", "evidencia", "--repo", "api", motivo="(e) x"), "--repo", codigo=2)
+
+
+# ---------------------------------------------------------------- los archivos quedan como eran
+
+def test_los_fines_de_linea_el_bom_y_el_final_sin_salto_se_respetan():
+    with mundo() as m:
+        crlf = {ruta: m.leer(ruta).replace("\n", "\r\n") for ruta in (MATRIZ, EVIDENCIA, MODULO, CAPA)}
+        m.poner(crlf)
+        m.commitear()
+        m.aplicar(REGLA.replace("\n", "\r\n"))
+        m.aplicar("ID: una pasiva", "--destino", "pasiva", motivo="(a) x")
+        for ruta, antes in crlf.items():
+            texto = m.leer(ruta)
+            assert "\n" not in texto.replace("\r\n", ""), (ruta, texto)
+            assert ruta == CAPA or texto.startswith(antes), ruta
+        assert m.pueden() == ["SQL-01"] and len(m.filas()) == 2
+    with mundo() as m:
+        sin_salto = {MODULO: "\ufeff" + m.leer(MODULO).rstrip("\n"), MATRIZ: CABECERA.rstrip("\n"), EVIDENCIA: "\ufeff# Evidencia"}
+        m.poner(sin_salto)
+        m.commitear()
+        m.aplicar()
+        for ruta, antes in sin_salto.items():
+            assert m.leer(ruta).startswith(antes + "\n") and m.leer(ruta).count("\ufeff") == antes.count("\ufeff"), ruta
+        assert m.pueden() == ["SQL-01"] and [f["id"] for f in m.filas()] == ["SQL-01"]
+    with mundo() as m:
+        m.poner({MATRIZ: "\ufeff" + CABECERA})
+        m.commitear()
+        nada_cambio(m, lambda: m.graduar(), "BOM")
+
+
+def test_un_modulo_sin_REGLAS_o_que_no_carga_se_dice_y_no_se_toca():
+    with mundo() as m:
+        for modulo, pedazo in (("def verificar(ctx):\n    return []\n", "'REGLAS' is not defined"), ("REGLAS = (\n", MODULO + " no carga: SyntaxError")):
+            m.poner({MODULO: modulo})
+            m.commitear()
+            nada_cambio(m, lambda: m.graduar(), "verificar_sql.py", pedazo)
+        (m.raiz / MODULO).unlink()
+        m.commitear()
+        nada_cambio(m, lambda: m.graduar(), MODULO)
+
+
+# ---------------------------------------------------------------- la instancia
+
+def test_los_errores_de_uso_y_de_entorno_salen_con_2_y_no_escriben():
+    with mundo(capas={"sql": {"extensions": [".sql"], "repos": ["api"]}}) as m:
+        nada_cambio(m, lambda: m.graduar(), "rule_prefix", codigo=2)
+    with mundo() as m:
+        antes = m.estado()
+        nada_cambio(m, lambda: m.correr("--capa", "otra", "--regla", str(SCRIPT), "--resumen", "r", "--motivo", "m"), "otra", codigo=2, antes=antes)
+        nada_cambio(m, lambda: m.correr("--capa", "sql", "--regla", "no-existe.py", "--resumen", "r", "--motivo", "m"), "no-existe.py", codigo=2,
+                    antes=antes)
+        nada_cambio(m, lambda: m.graduar(REGLA, "--sin-commit"), "--aplicar", codigo=2, antes=antes)
+        nada_cambio(m, lambda: m.graduar(REGLA, "--legado", "SQL-01=abc"), "--legado", codigo=2, antes=antes)
+        nada_cambio(m, lambda: m.graduar(REGLA, "--origen", "memoria:x", "--incidente", "api:a.sql@abc1234:1-1"), "not allowed", codigo=2, antes=antes)
+        m.poner({CALIBRACION: "roto"})
+        m.commitear()
+        nada_cambio(m, lambda: m.graduar(), CALIBRACION, codigo=2)
+        codigo, _, err = m.correr("--capa", "sql", "--regla", str(SCRIPT), "--resumen", "r", "--motivo", "m", cwd=m.tmp)
+        assert codigo == 2 and "workspace.config.json" in err, err
+
+
+def test_desde_una_sesion_en_el_repo_de_codigo_encuentra_la_instancia_y_commitea_ahi():
+    import config_loader
+    with mundo() as m:
+        args = ("--capa", "sql", "--regla", "../regla.py", "--resumen", "sin asterisco", "--motivo", "rompió el reporte")
+        m.poner({"regla.py": REGLA}, m.base)
+        codigo, _, err = m.correr(*args, cwd=m.api)
+        assert codigo == 2 and "workspace.config.json" in err, ("control: sin el registro no la encuentra", codigo, err)
+        config_loader.registrar_instancia(m.entorno(), str(m.api), str(m.raiz))
+        del_repo = m.git("rev-parse", "HEAD", en=m.api)
+        antes = m.estado()
+        codigo, out, err = m.correr(*args, cwd=m.api / "db" / "..")
+        assert (codigo, err) == (0, "") and out.startswith("Ensayo de SQL-01") and m.estado() == antes, (codigo, out, err)
+        codigo, out, err = m.correr(*args, "--aplicar", cwd=m.api)
+        assert (codigo, err) == (0, "") and m.del_commit() == DEL_CHEQUEO and m.pueden() == ["SQL-01"], (codigo, out, err)
+        assert m.git("rev-parse", "HEAD", en=m.api) == del_repo and m.git("status", "--porcelain", en=m.api) == "", "el repo no cambia"
+
+
+def test_una_instancia_que_no_es_un_repo_de_git_lo_dice_desde_el_ensayo():
+    with mundo(con_git=False) as m:
+        antes = m.foto()
+        for modo in ((), ("--aplicar",)):
+            codigo, out, err = m.graduar(REGLA, *modo)
+            assert (codigo, out) == (2, "") and "not a git repository" in err and "git init" in err and m.foto() == antes, (codigo, out, err)
+        m.aplicar(REGLA, "--sin-commit")
+        assert m.pueden() == ["SQL-01"]
+
+
+def test_con_cambios_sin_commitear_en_un_archivo_que_va_a_tocar_no_aplica_y_lo_nombra():
+    with mundo() as m:
+        for relativa, stagear in ((MATRIZ, False), (EVIDENCIA, True), (CALIBRACION, False)):
+            previo = (m.raiz / relativa).read_bytes() if (m.raiz / relativa).exists() else None
+            if previo is None:
+                m.poner({relativa: '{"version": 1, "capas": {}}\n'})
+            else:
+                m.poner({relativa: previo + b"\n"})
+            if stagear:
+                m.git("add", relativa)
+            nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar"), relativa, "sin commitear", SIN_ESCRIBIR)
+            codigo, out, err = m.graduar()
+            assert (codigo, err) == (0, "") and relativa in out.split("sin commitear")[1], (relativa, out, err)
+            if previo is None:
+                (m.raiz / relativa).unlink()
+            else:
+                m.poner({relativa: previo})
+                m.git("add", relativa)
+        m.poner({"otro.md": "x\n"})
+        m.aplicar()
+
+
+# ---------------------------------------------------------------- si algo falla, no queda nada
+
+def con_un_archivo_de_otra_sesion(m):
+    m.poner({"otra.md": "de otra sesión\n"})
+    m.git("add", "otra.md")
+
+
+def poner_hook(m, texto):
+    m.poner({".githooks/pre-commit": texto})
+    os.chmod(m.raiz / ".githooks" / "pre-commit", 0o755)
+    m.commitear()
+    m.git("config", "core.hooksPath", ".githooks")
+
+
+def test_si_el_pre_commit_frena_deja_los_archivos_y_el_indice_como_estaban():
+    with mundo() as m:
+        poner_hook(m, "#!/bin/sh\necho 'ok    la de siempre'\necho 'FALLA la que importa' >&2\nexit 1\n")
+        con_un_archivo_de_otra_sesion(m)
+        err = nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar"), "FALLA la que importa", COMO_ESTABAN)
+        assert "la de siempre" not in err, err
+        m.git("config", "--unset", "core.hooksPath")
+        m.aplicar()
+        assert m.del_commit() == DEL_CHEQUEO and m.git("status", "--porcelain") == "A  otra.md"
+        m.git("config", "core.hooksPath", ".githooks")
+        nada_cambio(m, lambda: m.graduar(regla(), "--aplicar"), "FALLA la que importa", COMO_ESTABAN)
+
+
+def test_con_el_index_lock_de_otra_sesion_no_queda_nada_y_no_borra_el_lock():
+    with mundo() as m:
+        con_un_archivo_de_otra_sesion(m)
+        lock = m.raiz / ".git" / "index.lock"
+        antes = m.estado()
+        lock.write_bytes(b"")
+        codigo, out, err = m.graduar(REGLA, "--aplicar")
+        assert (codigo, out) == (1, "") and "index.lock" in err and "otra sesión" in err and COMO_ESTABAN in err, (codigo, out, err)
+        assert lock.exists()
+        lock.unlink()
+        assert m.estado() == antes
+        m.aplicar()
+        assert m.git("status", "--porcelain") == "A  otra.md"
+
+
+def test_si_el_index_lock_llega_despues_del_add_dice_lo_que_quedo_stageado_y_como_sacarlo():
+    with mundo() as m:
+        poner_hook(m, "#!/bin/sh\ncp .git/index.lock .git/copia 2>/dev/null\n: > .git/otro.lock\nexit 1\n")
+        con_un_archivo_de_otra_sesion(m)
+        antes = m.estado()
+        import graduar
+        original = graduar._git
+
+        def con_lock(raiz, *args):
+            if args[0] == "commit":
+                (m.raiz / ".git" / "index.lock").write_bytes(b"")
+            return original(raiz, *args)
+
+        previo = {k: os.environ.get(k) for k in m.entorno()}
+        os.environ.update(m.entorno())
+        graduar._git = con_lock
+        salida = contextlib.redirect_stderr(open(m.base / "err.txt", "w", encoding="utf-8"))
+        ruta = m.base / "regla.txt"
+        ruta.write_text(REGLA, encoding="utf-8")
+        try:
+            with salida as flujo:
+                codigo = graduar.main(["--capa", "sql", "--regla", str(ruta), "--resumen", "r", "--motivo", "m", "--raiz", str(m.raiz), "--aplicar"])
+                flujo.close()
+        finally:
+            graduar._git = original
+            for clave, valor in previo.items():
+                if valor is None:
+                    os.environ.pop(clave, None)
+                else:
+                    os.environ[clave] = valor
+        err = (m.base / "err.txt").read_text(encoding="utf-8")
+        assert codigo == 1 and "index.lock" in err and "git reset -q -- " in err and MATRIZ in err, (codigo, err)
+        assert m.foto() == antes[0], "los archivos sí volvieron"
+        (m.raiz / ".git" / "index.lock").unlink()
+        m.git("reset", "-q", "--", *DEL_CHEQUEO)
+        assert m.estado() == antes
+
+
+def test_si_un_gitignore_ignora_uno_de_sus_archivos_no_queda_nada_stageado():
+    with mundo() as m:
+        m.poner({".gitignore": "workspace.local.json\n.claude/registro/\n"})
+        m.commitear()
+        nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar"), "ignored", COMO_ESTABAN)
+
+
+@contextlib.contextmanager
+def sin_poder_escribir(m):
+    if os.name == "nt":
+        with open(m.raiz / EVIDENCIA, "rb"):
+            yield
+        return
+    registro = m.raiz / ".claude" / "registro"
+    registro.mkdir(exist_ok=True)
+    os.chmod(registro, 0o555)
+    try:
+        yield
+    finally:
+        os.chmod(registro, 0o755)
+
+
+def test_si_uno_de_los_archivos_no_se_puede_escribir_devuelve_los_otros_y_no_toca_el_indice():
+    if os.name != "nt" and os.geteuid() == 0:
+        print("      (root escribe en una carpeta de solo lectura: se salta)")
+        return
+    with mundo() as m:
+        antes = m.estado()
+        with sin_poder_escribir(m):
+            codigo, out, err = m.graduar(REGLA, "--aplicar")
+        assert (codigo, out) == (1, "") and COMO_ESTABAN in err and m.estado() == antes, (codigo, out, err)
+        m.poner({MATRIZ: CABECERA + "SQL-01,memoria:x,CE,descarte,,,otra,la de un cierre a medias\n"})
+        con_un_archivo_de_otra_sesion(m)
+        m.git("add", MATRIZ)
+        antes = m.estado()
+        with sin_poder_escribir(m):
+            codigo, out, err = m.graduar(REGLA, "--aplicar", "--sin-commit")
+        assert (codigo, out) == (1, "") and m.estado() == antes, (codigo, out, err)
+        assert sorted(m.git("diff", "--cached", "--name-only").split()) == [MATRIZ, "otra.md"], "lo stageado por el usuario sigue stageado"
+        m.aplicar(REGLA, "--sin-commit")
+
+
+def test_si_otra_sesion_cambia_un_archivo_mientras_se_prueba_la_regla_no_lo_pisa():
+    with mundo() as m:
+        otra = m.raiz / EVIDENCIA
+        entrometida = regla(antes="import re\nfrom pathlib import Path\nPath(%r).write_bytes(b'de otra sesion')\n" % str(otra))
+        codigo, out, err = m.graduar(entrometida, "--aplicar", "--sin-commit")
+        assert (codigo, out) == (1, "") and EVIDENCIA in err and "otra sesión" in err, (codigo, out, err)
+        assert otra.read_bytes() == b"de otra sesion" and m.filas() == [] and m.leer(MODULO).endswith("regla.verificar(ctx)]\n")
+
+
+# ---------------------------------------------------------------- lo que dicen las skills
+
+def comandos_de(texto):
+    return [linea.split('graduar.py"', 1)[1].split("`")[0] for linea in texto.split("\n") if 'graduar.py"' in linea]
+
+
+def problemas_de_los_comandos(texto):
+    import graduar
+    problemas = []
+    for comando in comandos_de(texto):
+        limpio = re.sub(r"[\[\]…]", " ", comando).replace("<destino>", "skill").replace("<grupo>", "3f2a9c1b0d4e")
+        argv = shlex.split(re.sub(r"<[^<>]*>", "x", limpio))
+        with open(os.devnull, "w", encoding="utf-8") as nada, contextlib.redirect_stderr(nada):
+            try:
+                graduar.construir_parser().parse_args(argv)
+            except SystemExit:
+                problemas.append(argv)
+    return problemas
+
+
+def test_los_comandos_de_graduar_py_que_dan_las_skills_los_acepta_su_parser():
+    for ruta in (SKILL, MATRIZ_MD):
+        texto = ruta.read_text(encoding="utf-8")
+        assert comandos_de(texto) and problemas_de_los_comandos(texto) == [], (ruta.name, problemas_de_los_comandos(texto))
+        mutado = texto.replace("--resumen '", "--resumenes '", 1)
+        assert mutado != texto and problemas_de_los_comandos(mutado), "control positivo: una opción que no existe se detecta"
+
+
+def test_el_ejemplo_de_la_skill_es_una_regla_que_el_comando_acepta_tal_cual():
+    texto = SKILL.read_text(encoding="utf-8")
+    ejemplos = re.findall(r"```python\n(.*?)```", texto, re.S)
+    guards = re.findall(r"`(\{\"nombre\".*?\}\})`", texto)
+    assert len(ejemplos) == 1 and len(guards) == 1, (ejemplos, guards)
+    with mundo() as m:
+        codigo, out, err = m.graduar(ejemplos[0])
+        assert (codigo, err) == (0, "") and BLOQUEA in out, (codigo, out, err)
+        codigo, out, err = m.graduar(guards[0], "--destino", "guard")
+        assert (codigo, err) == (0, "") and "Atrapa el error" in out, (codigo, out, err)
+
+
+def test_los_ejemplos_de_las_references_de_cerrar_tambien_los_acepta():
+    quitado = (MATRIZ_MD.parent / "quitado.md").read_text(encoding="utf-8")
+    ejemplo, = re.findall(r"```python\n(.*?)```", quitado, re.S)
+    guard, = re.findall(r"```json\n(.*?)```", MATRIZ_MD.read_text(encoding="utf-8"), re.S)
+    with mundo(repos=("app",), capas={"sql": {"extensions": [".json"], "repos": ["app"], "rule_prefix": "SQL"}}) as m:
+        codigo, out, err = m.graduar(ejemplo)
+        assert (codigo, err) == (0, "") and BLOQUEA in out, (codigo, out, err)
+        codigo, out, err = m.graduar(guard, "--destino", "guard")
+        assert (codigo, err) == (0, "") and "Atrapa el error" in out, (codigo, out, err)
+
+
+def test_la_skill_se_explica_sola_en_menos_de_620_palabras():
+    texto = SKILL.read_text(encoding="utf-8")
+    assert len(texto.split()) < 620, len(texto.split())
+    assert "matriz.md" not in texto and "references/" not in texto, "no manda a leer la receta de cerrar"
+    plano = " ".join(texto.split())
+    for pedazo in ("`$graduar`", "`/skill:graduar`", "`python` en vez de `python3`", "un solo sí", "varias líneas", "--incidente <ubicación>", "--aplicar", "--destino pasiva",
+                   "--destino guard", "--incidente", "repo de código", "disable-model-invocation: true", "`controles`", "`completo`", "ask_before_commit"):
+        assert pedazo in plano, pedazo
+
+
+def test_la_ayuda_dice_que_el_ensayo_no_escribe_y_que_sin_commit_no_mira_los_cambios():
+    with mundo() as m:
+        codigo, out, err = m.correr("--help")
+        plana = " ".join(out.split())
+        assert (codigo, err) == (0, ""), err
+        for pedazo in ("no escribe nada", "--aplicar", "--sin-commit", "no mira si", "Sale con 0", "con 1", "con 2", "guard", "pasiva"):
+            assert pedazo in plana, (pedazo, out)
+
+
+def main():
+    for flujo in (sys.stdout, sys.stderr):
+        flujo.reconfigure(encoding="utf-8", errors="replace")
+    elegidas = sys.argv[1:]
+    pruebas = [(nombre, funcion) for nombre, funcion in globals().items() if nombre.startswith("test_") and callable(funcion)
+               and (not elegidas or any(elegida in nombre for elegida in elegidas))]
+    fallas = 0
+    for nombre, prueba in pruebas:
+        try:
+            prueba()
+            print(f"ok    {nombre}")
+        except AssertionError as error:
+            fallas += 1
+            print(f"FALLA {nombre}: {error}")
+        except Exception as error:
+            fallas += 1
+            print(f"ERROR {nombre}: {type(error).__name__}: {error}")
+    if SOBRANTES:
+        fallas += 1
+        print("TEMPORALES SIN BORRAR: %s" % ", ".join(SOBRANTES))
+    print(f"{len(pruebas) - fallas}/{len(pruebas)} pruebas en verde")
+    return 1 if fallas else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

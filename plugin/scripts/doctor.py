@@ -58,7 +58,8 @@ SONDA_SCRIPTDOM = ("import sys; sys.stdout.reconfigure(encoding='utf-8'); sys.pa
 AYUDA_SCRIPTDOM = ("ScriptDom corre en Windows, con Windows PowerShell y la DLL que instalan SQL Server Management Studio 22 o "
                    "Visual Studio con sus herramientas de SQL. Fuera de Windows, las reglas que lo piden no revisan nada.")
 AYUDA_LINEA_BASE_ILEGIBLE = ("Mientras no se pueda leer, es como no tener línea base, y --guardar sin --legado no lo toca. Arréglalo a mano "
-                             "(es JSON en UTF-8) o bórralo y vuelve a confirmar el legado con /odd-ws:graduar o /odd-ws:cerrar.")
+                             "(es JSON en UTF-8), o bórralo y vuelve a confirmar el legado de cada regla con reglas.py --calibrar <capa> <carpeta> "
+                             "--guardar --legado <ID>=<grupo>.")
 AYUDA_LINEA_BASE_OTRA = ("Esa línea base no vale hasta que recalibres su capa con reglas.py --calibrar <capa> <carpeta> --guardar, sin "
                          "--legado: con el mismo corpus, la vuelve a atar a la calibración sin reconfirmar el legado. Después, commitea "
                          ".claude/registro/.")

@@ -57,7 +57,7 @@ Si el ticket tiene un caso congelado del modo sombra (`<ticket>/revision/<fecha>
 
 Muestra, **antes de escribir nada**, todo lo que este cierre va a escribir, ya con el modo sombra resuelto:
 
-1. **Los aprendizajes:** una tabla con una fila por aprendizaje: qué es, dominio o motor, destino y el texto o la fila exacta que vas a escribir. Una fila de la matriz va con todos sus campos y, si es un chequeo que tiene que bloquear, con su `sembrado`; si el ticket anota que una regla bloqueó algo correcto, va su disputa. Una medición también es una fila, con `destino` `evidencia`. Antes de armarlas o de dejar una pasiva, lee `references/matriz.md`.
+1. **Los aprendizajes:** una tabla con una fila por aprendizaje: qué es, dominio o motor, destino y el texto o la fila exacta que vas a escribir. De una fila de la matriz va la salida del ensayo de `graduar.py`, sin `--aplicar`; si el ticket anota que una regla bloqueó algo correcto, va su disputa. Una medición también es una fila, con `destino` `evidencia`. Antes de armarlas o de dejar una pasiva, lee `references/matriz.md`.
 2. **Los dos relojes** (paso 6): el valor y la fecha exactos de `Conocimiento`, y `Estado`, sin cambio o con su valor nuevo y por qué.
 3. **La entrada de la bitácora** (paso 6), con su texto y la foto de la entrega por repo, que miras antes con git de solo lectura.
 4. **Los enlaces que se arreglan** (paso 1): el de hoy y el que lo reemplaza, o que se saca. Se escriben en el paso 6, con los relojes.
@@ -71,10 +71,8 @@ Después pide un sí explícito: sin sí, no se escribe nada. Si el usuario corr
 Escribe lo aprobado en su destino, uno por uno:
 
 - **Un doc de dominio o el `CLAUDE.md` raíz:** edita la sección que corresponde. Si el doc es nuevo, tiene que quedar enlazado desde el índice. Si cambia una cifra o un dato que ya vivía en otro doc, busca sus copias antes de seguir.
-- **Una fila de la matriz**, con el script que la agrega con su ID, su regla en su destino, su evidencia en `.claude/reglas/evidencia.md` y, si bloquea, su calibración: todo como dice `references/matriz.md`. Una regla sin evidencia no entra a la matriz.
+- **Una fila de la matriz**, con `graduar.py --aplicar --sin-commit`, una por vez: escribe la fila con su ID, la regla en su destino, su evidencia y su calibración, y comprueba la matriz. El texto de una `skill`, un `criterios` o un `reviewer-PR` lo escribes tú después, con el ID que da. Todo como dice `references/matriz.md`.
 - **Una desviación conocida:** su fila, con el script de la reference del paso 2.
-
-**Después de cada fila nueva, la matriz tiene que dar 0 fallas** para su capa, con los dos chequeos de `matriz.py` que dice «Los dos chequeos» en `references/matriz.md`.
 
 ## 6. Los dos relojes
 
