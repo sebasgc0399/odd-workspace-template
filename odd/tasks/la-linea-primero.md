@@ -15,7 +15,7 @@ Entrega: un commit por unidad y el de la versión. Pruebas con `tools/suites.py`
 | ID | Specs | Qué | Ruta | Estado | Commit |
 |---|---|---|---|---|---|
 | T1 | S1 | la sección del README | en línea | hecha | 8e2ebe3 |
-| T2 | S2 a S4 | la skill, sus guías y su prueba. Riesgo: ninguno; no cambia código, y quien quiera la regla pasiva la sigue teniendo | en línea | hecha | el de este documento |
+| T2 | S2 a S4 | la skill, sus guías y su prueba. Riesgo: ninguno; no cambia código, y quien quiera la regla pasiva la sigue teniendo | en línea | hecha | 3ef4947 |
 
 ## Log
 

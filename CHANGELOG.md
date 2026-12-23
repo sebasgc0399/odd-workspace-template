@@ -2,6 +2,27 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.55.0
+
+**A veces basta una línea. El README dice cuándo te alcanza con tu `CLAUDE.md` y cuándo no, y `/odd-ws:graduar` te propone esa línea cuando ningún código puede comprobar la corrección.**
+
+Sale de tres estudios que compararon una línea en el `CLAUDE.md` con una regla de odd-ws ([los resultados](odd/estudios/linea-contra-regla.md)).
+
+### Lo que cambia para ti
+
+- **El README te ayuda a decidir si te hace falta.** En sesiones cortas, una línea evitó el error igual de bien que odd-ws, 0 fallas de 24 en cada caso, y sin sus segundos de espera. También dice qué hacer si el agente vuelve a fallar con la línea escrita, y cuándo no conviene esperar a que falle.
+- **Lo que ningún código comprueba va a tu `CLAUDE.md`.** Un tono o un criterio quedaban como una regla dentro de la instancia. Ahora `/odd-ws:graduar` te muestra la línea y, con tu sí, el agente la agrega al `CLAUDE.md` de ese repo (o a su `AGENTS.md`). No hace commit, para que la revises. Así la ve todo tu equipo, use odd-ws o no.
+- **Si la línea ya estaba y el agente la incumplió,** queda como una regla que se le recuerda antes de escribir en esa parte del proyecto.
+- **Lo demás sigue igual.** Lo que un código puede comprobar sigue siendo un chequeo, con un solo sí, y las reglas que ya tienes no cambian.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no te pide ningún paso más.
+
+### Detalle técnico
+
+- **Solo cambian textos:** la skill `graduar`, el README y las guías. `graduar.py` no cambia, y `--destino pasiva` sigue para quien la quiera, para `cerrar` y para los paquetes.
+- **Probado con cuatro sesiones reales de Claude Code:** un repo sin `CLAUDE.md`, uno que ya lo tenía, una línea incumplida y una corrección que sí se comprueba. Falta probarlo en Codex y en gentle-shell.
+- **Tres pruebas más,** de huecos que encontró la auditoría de la `0.54.0`: el doctor con un `claude.cmd` plantado en la carpeta, la línea vieja que sigue en el disco y retirar una regla de la que otra hereda.
+- **Riesgo:** ninguno. No cambia código del plugin.
+
 ## 0.54.0
 
 **El primer día, sin jerga: el montaje hace una pregunta en vez de tres, tu corrección bloquea con un solo sí aunque el mismo error ya esté en tu código viejo, y cada hook tarda un 30 % menos.**
