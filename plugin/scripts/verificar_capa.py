@@ -526,8 +526,9 @@ def _sin_el_legado(hallazgos, de_la_capa, actual, ctx, capa, repo, modulo, error
     de_la_regla = _con_linea_base(de_la_capa, actual, ctx, capa, repo)
     if de_la_regla is None:
         return hallazgos
-    return linea_base.descontar(hallazgos, de_la_regla, _en_el_corpus(ctx, errores), None if ctx["es_nuevo"] else _recontar(ctx, modulo),
-                                _modificada(ctx["hunks"]))
+    en_el_corpus = _en_el_corpus(ctx, errores)
+    return linea_base.descontar(hallazgos, de_la_regla, en_el_corpus, None if ctx["es_nuevo"] else _recontar(ctx, modulo),
+                                _modificada(ctx["hunks"]), _en_head(ctx, modulo, en_el_corpus))
 
 
 def _del_turno(hallazgos, de_la_capa, actual, ctx, capa, repo, modulo, antes, errores):
@@ -536,10 +537,12 @@ def _del_turno(hallazgos, de_la_capa, actual, ctx, capa, repo, modulo, antes, er
     nuevas = {n for hunk in hunks for n, _ in hunk["agregadas"]}
     de_la_regla, exceso = _con_linea_base(de_la_capa, actual, ctx, capa, repo), []
     if de_la_regla is not None:
+        en_el_corpus = _en_el_corpus(ctx, errores)
         hallazgos, exceso = linea_base.exceso_del_turno(
-            hallazgos, de_la_regla, _en_el_corpus(ctx, errores), _recontar(ctx, modulo),
+            hallazgos, de_la_regla, en_el_corpus, _recontar(ctx, modulo),
             _recontar(dict(ctx, bytes=antes, texto=previo), modulo),
-            lambda h: h.get("linea") is None or (isinstance(h.get("linea"), int) and h["linea"] in nuevas), _modificada(hunks))
+            lambda h: h.get("linea") is None or (isinstance(h.get("linea"), int) and h["linea"] in nuevas), _modificada(hunks),
+            _en_head(ctx, modulo, en_el_corpus))
     propios = [h for h in hallazgos if h.get("linea") is None or h.get("linea") in nuevas]
     return filtrar_preexistentes(propios, hunks), exceso
 
@@ -600,6 +603,31 @@ def _sin_aplicar(errores, relativa, motivo):
     linea = "%s%s: %s" % (SIN_LA_LINEA_BASE, relativa, motivo)
     if errores is not None and linea not in errores:
         errores.append(linea)
+
+
+def _en_head(ctx, modulo, en_el_corpus):
+    versiones = {}
+
+    def contar(id_, regla):
+        guardada = en_el_corpus(regla)
+        if guardada not in versiones:
+            crudo = _copia_de_head(ctx, guardada)
+            versiones[guardada] = None if crudo is None else _recontar(dict(ctx, bytes=crudo, texto=decodificar(crudo)), modulo)
+        return None if versiones[guardada] is None else versiones[guardada](id_)
+
+    return contar
+
+
+def _copia_de_head(ctx, guardada):
+    rutas = dict.fromkeys((ctx["relativa"], guardada))
+    try:
+        r = _git(os.path.dirname(ctx["ruta"]), "grep", "-a", "-h", "--no-color", "--no-line-number", "--no-column", "-e", "", "HEAD", "--",
+                 *(":(top,icase,literal)" + ruta for ruta in rutas))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if r.returncode == 0 or (r.returncode == 1 and len(rutas) == 1):
+        return r.stdout
+    return None
 
 
 def _recontar(ctx, modulo):

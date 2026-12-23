@@ -92,7 +92,7 @@ Después pide un sí explícito. Si el usuario aprueba solo algunos, descarta ot
 
 ### M4. Con el sí
 
-1. **Lo aprobado se escribe como en el paso 5:** el comando de la propuesta con `--aplicar --sin-commit`, uno por candidato y en su orden. Escribe la fila, la regla en su destino y la evidencia en `.claude/reglas/evidencia.md`, la misma que mostró la propuesta, que dice que sale de la memoria `<slug>`, sin copiarla. El texto de una `skill`, un `criterios` o un `reviewer-PR` lo escribes tú después de cada uno, con su `id`, y corres los dos chequeos. Si el comando, por un chequeo de `matriz.py`, pide corregir la fila, la regla o la evidencia, muestra la corrección tal como va a quedar escrita y pide el sí antes de escribirla.
+1. **Lo aprobado se escribe como en el paso 5:** el comando de la propuesta con `--aplicar --sin-commit` (y la clave de su ensayo después de `--aplicar`), uno por candidato y en su orden. Escribe la fila, la regla en su destino y la evidencia en `.claude/reglas/evidencia.md`, la misma que mostró la propuesta, que dice que sale de la memoria `<slug>`, sin copiarla. El texto de una `skill`, un `criterios` o un `reviewer-PR` lo escribes tú después de cada uno, con su `id`, y corres los dos chequeos. Si el comando, por un chequeo de `matriz.py`, pide corregir la fila, la regla o la evidencia, muestra la corrección tal como va a quedar escrita y pide el sí antes de escribirla.
 2. **El registro, solo de slugs de archivos y con el mismo `--memorias` de M1:**
 
    ```bash

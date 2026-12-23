@@ -125,6 +125,16 @@ def test_solo_baja_una_entrada_que_deja_de_aparecer_se_borra_y_no_vuelve_sin_con
     assert confirmada == regla(("src/sp/a.sql", "X", 3), ("src/sp/b.sql", "X", 2)), "confirmado otra vez, vuelve entero"
 
 
+def test_de_un_grupo_confirmado_entra_solo_lo_commiteado_y_nunca_baja_lo_que_ya_estaba():
+    hoy = Counter({("src/sp/a.sql", "X"): 3, ("src/sp/b.sql", "X"): 1, ("src/sp/c.sql", "Y"): 1})
+    commiteado = Counter({("src/sp/a.sql", "X"): 2, ("src/sp/c.sql", "Y"): 1})
+    x = {m().grupo("X")}
+    assert m().recalcular(None, CORPUS, hoy, False, x, CALIBRADA, commiteado)[0] == regla(("src/sp/a.sql", "X", 2))
+    assert m().recalcular(None, CORPUS, hoy, False, x, CALIBRADA, Counter())[0] is None, "sin nada commiteado, nada entra"
+    previa = regla(("src/sp/a.sql", "X", 3), ("src/sp/b.sql", "X", 1))
+    assert m().recalcular(previa, CORPUS, hoy, False, x, CALIBRADA, commiteado)[0] == previa, "lo aceptado antes no baja por confirmar otra vez"
+
+
 def test_la_linea_base_sigue_al_ultimo_corpus_y_cuenta_lo_que_sale_porque_cambio():
     previa = regla(("src/sp/a.sql", "X", 3), ("src/otra/b.sql", "X", 1))
     conteo = Counter({("src/sp/a.sql", "X"): 3, ("src/otra/b.sql", "X"): 1})
@@ -299,6 +309,35 @@ def test_descontar_quita_los_confirmados_hasta_su_conteo_en_el_archivo_entero_y_
     nuevo, editado = acierto(1, "SELECT MAL"), acierto(9, "SELECT  MAL")
     assert m().descontar([nuevo, editado], de_la_regla, en_a, tres, lambda h: h is editado) == [nuevo], \
         "el cupo lo gasta primero el acierto de una línea modificada"
+
+
+def test_el_cupo_no_pasa_de_lo_que_hay_en_head_y_solo_se_pregunta_si_se_va_a_descontar_algo():
+    base = regla(("src/sp/a.sql", "SELECT MAL", 2))
+    de_la_regla, en_a, no = (lambda h: base), (lambda r: "src/sp/a.sql"), (lambda h: False)
+    preguntas = []
+
+    def en_head(cuantos):
+        def contar(id_, regla_):
+            preguntas.append((id_, regla_ is base))
+            return None if cuantos is None else [acierto(n, "SELECT  MAL") for n in range(cuantos)] + [acierto(9, "SELECT PEOR")]
+        return contar
+
+    vistos = [acierto(1, "SELECT MAL"), acierto(2, "SELECT MAL")]
+    for cuantos, quedan in ((0, vistos), (1, vistos[1:]), (2, []), (7, []), (None, [])):
+        assert m().descontar(vistos, de_la_regla, en_a, None, no, en_head(cuantos)) == quedan, cuantos
+    assert preguntas == [("SQL-01", True)] * 5, preguntas
+    tres = lambda id_: [acierto(n, "SELECT MAL") for n in (1, 2, 3)]
+    assert m().descontar([acierto(3, "SELECT MAL")], de_la_regla, en_a, tres, no, en_head(2)) == [acierto(3, "SELECT MAL")]
+    assert len(preguntas) == 5, "ya no quedaba cupo: no pregunta"
+
+    def con_uno_a_la_vista(hoy, foto, cuantos):
+        return m().exceso_del_turno(vistos[:1], de_la_regla, en_a, lambda id_: vistos[:hoy], lambda id_: vistos[:foto], lambda h: True, no,
+                                    en_head(cuantos))
+
+    assert con_uno_a_la_vista(1, 0, 0) == ([], vistos[:1]), "el turno lo volvió a poner y HEAD ya no lo tiene"
+    assert con_uno_a_la_vista(1, 0, 1) == ([], []) and con_uno_a_la_vista(1, 0, None) == ([], [])
+    antes = len(preguntas)
+    assert con_uno_a_la_vista(1, 1, 0) == ([], []) and len(preguntas) == antes, "la foto ya lo tenía: no pregunta"
 
 
 def test_descontar_pliega_las_mayusculas_solo_si_la_linea_base_de_la_regla_lo_pide():

@@ -97,7 +97,7 @@ def _dentro(ruta, carpeta):
     return carpeta == "." or ruta.startswith(carpeta + "/")
 
 
-def recalcular(previa, corpus, conteo, ignora_mayusculas, confirmados, de_la_calibracion):
+def recalcular(previa, corpus, conteo, ignora_mayusculas, confirmados, de_la_calibracion, commiteado=None):
     if corpus is None:
         return None, len(previa["entradas"]) if previa else 0
     heredadas, salen = {}, 0
@@ -110,7 +110,9 @@ def recalcular(previa, corpus, conteo, ignora_mayusculas, confirmados, de_la_cal
             else:
                 salen += 1
     aceptadas = {clave: min(n, conteo.get(clave, 0)) for clave, n in heredadas.items() if conteo.get(clave, 0)}
-    aceptadas.update({clave: n for clave, n in conteo.items() if grupo(clave[1]) in confirmados})
+    for clave, n in (conteo if commiteado is None else commiteado).items():
+        if grupo(clave[1]) in confirmados:
+            aceptadas[clave] = max(n, aceptadas.get(clave, 0))
     return (_regla_nueva(de_la_calibracion, corpus, ignora_mayusculas, aceptadas) if aceptadas else None), salen
 
 
@@ -169,7 +171,12 @@ def _iguales(encontrados, fragmento, regla):
     return [h for h in encontrados if normalizar(h.get("fragmento"), regla["ignora_mayusculas"]) == fragmento]
 
 
-def descontar(hallazgos, de_la_regla, ruta_en_el_corpus, recontar, modificada):
+def _hasta_head(cupo, id_, fragmento, regla, en_head):
+    viejos = None if en_head is None else en_head(id_, regla)
+    return cupo if viejos is None else min(cupo, len(_iguales(viejos, fragmento, regla)))
+
+
+def descontar(hallazgos, de_la_regla, ruta_en_el_corpus, recontar, modificada, en_head=None):
     quitados = set()
     for id_, fragmento, regla, cupo, indices in _con_cupo(hallazgos, de_la_regla, ruta_en_el_corpus):
         crudos = None if recontar is None else recontar(id_)
@@ -177,19 +184,23 @@ def descontar(hallazgos, de_la_regla, ruta_en_el_corpus, recontar, modificada):
             continue
         vistos = len(indices)
         sin_ver = 0 if crudos is None else max(0, len(_iguales(crudos, fragmento, regla)) - vistos)
+        if cupo > sin_ver:
+            cupo = _hasta_head(cupo, id_, fragmento, regla, en_head)
         gasta = min(vistos, max(0, cupo - sin_ver))
         quitados.update(sorted(indices, key=lambda n: _orden(hallazgos[n], modificada))[:gasta])
     return [h for i, h in enumerate(hallazgos) if i not in quitados]
 
 
-def exceso_del_turno(hallazgos, de_la_regla, ruta_en_el_corpus, ahora, antes, del_turno, modificada):
+def exceso_del_turno(hallazgos, de_la_regla, ruta_en_el_corpus, ahora, antes, del_turno, modificada, en_head=None):
     quitados, exceso = set(), []
     for id_, fragmento, regla, cupo, indices in _con_cupo(hallazgos, de_la_regla, ruta_en_el_corpus):
         crudos, previos = ahora(id_), antes(id_)
         if crudos is None or previos is None:
             continue
-        iguales = _iguales(crudos, fragmento, regla)
-        sobran = len(iguales) - max(cupo, len(_iguales(previos, fragmento, regla)))
+        iguales, estaban = _iguales(crudos, fragmento, regla), len(_iguales(previos, fragmento, regla))
+        if min(cupo, len(iguales)) > estaban:
+            cupo = _hasta_head(cupo, id_, fragmento, regla, en_head)
+        sobran = len(iguales) - max(cupo, estaban)
         quitados.update(indices)
         if sobran > 0:
             exceso += sorted((h for h in iguales if del_turno(h)), key=lambda h: _orden(h, modificada))[-sobran:]

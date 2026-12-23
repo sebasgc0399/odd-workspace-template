@@ -267,6 +267,45 @@ def explicar_grandes(grandes):
     return "pre-commit: %s: solo se buscó la clave privada" % cuantos
 
 
+def dejaron_de_bloquear(raiz):
+    import json
+
+    import config_loader
+    from odd_ws import calibracion, linea_base
+
+    en_el_indice = git(raiz, "ls-files", "-z", "--", capas.REGLAS, capas.REGISTRO).decode("utf-8", "replace").split("\0")
+    if calibracion.RUTA not in en_el_indice:
+        return []
+
+    def leer(ruta):
+        return git(raiz, "cat-file", "blob", ":./" + ruta)
+
+    calibradas = calibracion.validar(json.loads(texto(leer(calibracion.RUTA)))).capas
+    aceptadas = linea_base.validar(json.loads(texto(leer(linea_base.RUTA)))) if linea_base.RUTA in en_el_indice else {}
+    actual = calibracion.Registro(calibradas, None, {}, calibracion.disputas(raiz), False, aceptadas)
+    config, apagadas = config_loader.cargar(raiz), []
+    for capa in config["layers"]:
+        if capa not in calibradas or capas.chequeo(capa) not in en_el_indice:
+            continue
+        modulo, ids = leer(capas.chequeo(capa)), []
+        for id_, regla in calibradas[capa].items():
+            antes, ahora = (calibracion.modo_efectivo({"id": id_, "modo": "bloqueo"}, calibracion.Fuente(capa, huella, {id_: True}), actual,
+                                                      config["repos"], config["layers"])
+                            for huella in (regla["huella"], calibracion.huella(modulo)))
+            if id_ in texto(modulo) and antes["modo"] == "bloqueo" != ahora["modo"]:
+                ids.append(id_)
+                comando = ahora[calibracion.CLAVE]["accion"].split("`")[1]
+        if ids:
+            apagadas.append((ids, comando))
+    return apagadas
+
+
+def explicar_apagadas(ids, comando):
+    quienes = "%s y %s bloqueaban" % (", ".join(ids[:-1]), ids[-1]) if len(ids) > 1 else "%s bloqueaba" % ids[0]
+    return ("pre-commit: aviso, %s y ahora solo avisa%s, porque cambió su módulo (no frena el commit). Para que vuelva%s a bloquear, "
+            "corre esto y commitea lo que cambie en .claude/:\n  %s" % (quienes, *(("n", "n") if len(ids) > 1 else ("", "")), comando))
+
+
 def correr_reglas(raiz):
     sys.stdout.flush()
     sys.stderr.flush()
@@ -277,7 +316,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="pre_commit.py", allow_abbrev=False,
                                      description="El pre-commit de la instancia: frena los archivos de secretos, las claves "
                                      "privadas y el material de medición de una revisión stageados, avisa de las rutas "
-                                     "personales y corre reglas.py --test. En un archivo de más de 5 MiB o binario solo busca la "
+                                     "personales, corre reglas.py --test y avisa de las reglas que dejan de bloquear porque "
+                                     "cambió su módulo y nadie las calibró. En un archivo de más de 5 MiB o binario solo busca la "
                                      "clave privada, también en UTF-16. Del material de medición frena lo que la poda de "
                                      "/odd-ws:cerrar borra (podar_revision.py), nunca una baja.")
     parser.add_argument("--raiz", required=True, help="raíz de la instancia (la del repo que commitea)")
@@ -297,7 +337,14 @@ def main(argv=None):
     if nombres or claves or medicion:
         print(explicar_frenado(nombres, claves, medicion), file=sys.stderr)
         return 1
-    return correr_reglas(args.raiz)
+    codigo = correr_reglas(args.raiz)
+    if codigo == 0:
+        try:
+            for ids, comando in dejaron_de_bloquear(args.raiz):
+                print(explicar_apagadas(ids, comando), file=sys.stderr)
+        except Exception as error:
+            print("pre-commit: aviso, no se pudo ver si alguna regla dejó de bloquear (%s); no frena el commit" % error, file=sys.stderr)
+    return codigo
 
 
 if __name__ == "__main__":

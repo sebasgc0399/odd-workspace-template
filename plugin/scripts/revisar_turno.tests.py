@@ -590,6 +590,24 @@ def test_al_terminar_el_turno_mover_un_confirmado_cambiar_sus_espacios_o_quedar_
         assert texto.count("[T-40]") == 1 and "línea 1 en «x MALO»: legado" in texto, texto
 
 
+def test_al_terminar_el_turno_un_error_viejo_corregido_en_un_commit_hace_seguir_si_vuelve_con_foto_o_sin_ella():
+    for con_foto in (True, False):
+        with temporal() as base, fechas_fijas():
+            repo, inst, a = con_legado(base, "x MALO\nuno\nx MALO\n")
+            escribir(repo, "db/a.sql", "bien\nuno\nx MALO\n")
+            git(repo, "commit", "-qam", "corrige uno")
+            sucio = "dos\n" if con_foto else ""
+            escribir(repo, "db/a.sql", "bien\nuno\nx MALO\n" + sucio)
+            assert inicio(inst) == Permitir()
+            escribir(repo, "db/a.sql", "bien\nuno\nx  MALO\n" + sucio)
+            assert fin(inst) == Permitir(), ("el que sigue en HEAD no hace seguir", con_foto)
+            escribir(repo, "db/a.sql", "bien\nuno\nx MALO\n" + sucio)
+            assert inicio(inst) == Permitir()
+            escribir(repo, "db/a.sql", "bien\nuno\nx MALO\n" + sucio + "x MALO\n")
+            texto = motivo(fin(inst))
+            assert texto.count("[T-40]") == 1 and "línea %d en «x MALO»: legado" % (5 if con_foto else 4) in texto, (con_foto, texto)
+
+
 def stub_legado_forma_vieja(contador):
     return '''import types
 

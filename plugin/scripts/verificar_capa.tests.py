@@ -3943,7 +3943,7 @@ def test_linea_base_en_la_forma_vieja_el_recuento_corre_el_modulo_una_vez_por_ar
         escribir(w.web, "Core/Legado.cs", LEGADO_CON_ESPACIOS)
         antes = len(llamadas_de(contador))
         assert w.correr(evento(ruta)) == (0, "", b""), "los dos confirmados solo cambiaron sus espacios"
-        assert [l for l in llamadas_de(contador)[antes:] if l == "verificar"] == ["verificar", "verificar"], llamadas_de(contador)[antes:]
+        assert [l for l in llamadas_de(contador)[antes:] if l == "verificar"] == ["verificar"] * 3, llamadas_de(contador)[antes:]
         escribir(w.web, "Core/Legado.cs", LEGADO_CON_ESPACIOS + "x // MALO\nz // ojo\n")
         bloquea(w, ruta, "[T-30] linea 5 en «x // MALO»: regla T-30", "[T-31] linea 6 en «z // ojo»: regla T-31")
 
@@ -3955,7 +3955,7 @@ def test_linea_base_en_la_forma_por_regla_el_recuento_sigue_corriendo_cada_regla
         escribir(w.web, "Core/Legado.cs", LEGADO_CON_ESPACIOS)
         antes = len(llamadas_de(contador))
         assert w.correr(evento(ruta)) == (0, "", b""), "los dos confirmados solo cambiaron sus espacios"
-        assert sorted(llamadas_de(contador)[antes:]) == ["t_30", "t_30", "t_31", "t_31"], llamadas_de(contador)[antes:]
+        assert sorted(llamadas_de(contador)[antes:]) == ["t_30"] * 3 + ["t_31"] * 3, llamadas_de(contador)[antes:]
 
 
 def test_linea_base_sin_tiempo_para_el_recuento_falla_cerrado_en_las_dos_formas():
@@ -3970,6 +3970,114 @@ def test_linea_base_sin_tiempo_para_el_recuento_falla_cerrado_en_las_dos_formas(
                 bloquea(w, ruta, "[T-30] linea 1 en «x // MALO»: regla T-30", "[T-31] linea 4 en «z // OJO»: regla T-31")
             finally:
                 M._sin_tiempo = original
+
+
+CORREGIDO_CS = "x // bien\ny\nx // MALO\nz // OJO\n"
+VUELVE = "[T-30] linea 4 en «x // MALO»: regla T-30"
+
+
+def con_uno_corregido(w, fuente=STUB_LEGADO):
+    ruta = con_legado(w, fuente)
+    escribir(w.web, "Core/Legado.cs", CORREGIDO_CS)
+    commitear_fechado(w.web, "corrige uno")
+    return ruta
+
+
+def mirando_head(args):
+    return "grep" in args
+
+
+@contextlib.contextmanager
+def anotando_git(responde=None):
+    original, llamadas = M.subprocess.run, []
+
+    def anota(args, *a, **k):
+        if mirando_head(args):
+            llamadas.append(list(args))
+            if responde is not None:
+                return responde(args)
+        return original(args, *a, **k)
+
+    with subprocess_falso(anota):
+        yield llamadas
+
+
+def test_linea_base_un_error_viejo_que_se_corrigio_en_un_commit_bloquea_si_vuelve_al_mismo_archivo_en_los_tres_cli():
+    for fuente in (STUB_LEGADO, STUB_LEGADO_FORMA_VIEJA):
+        with git_aislado(), Mundo() as w:
+            ruta = con_uno_corregido(w, fuente)
+            escribir(w.web, "Core/Legado.cs", "x // bien\ny\nx // MALO\nx // MALO\nz // OJO\n")
+            bloquea(w, ruta, VUELVE)
+            parche = codex(parche_codex("*** Update File: Core/Legado.cs", "@@", "+x // MALO"), "PostToolUse", cwd=w.web)
+            assert VUELVE in (bloqueado_en_codex(M.correr(parche, raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")) or ""), "codex"
+            salida = M.correr(pi_evento("tool_result", "edit", {"path": str(ruta), "edits": []}, w.raiz), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="pi")
+            assert json.loads(salida[1])["accion"] == "bloquear" and VUELVE in json.loads(salida[1])["texto"], salida
+            escribir(w.web, "Core/Legado.cs", "x // bien\ny\nx  //  MALO\nz // OJO\n")
+            assert w.correr(evento(ruta)) == (0, "", b""), "el que sigue en HEAD no frena"
+
+
+def test_linea_base_le_pregunta_a_git_por_head_una_sola_vez_y_solo_si_va_a_descontar():
+    with git_aislado(), Mundo() as w:
+        ruta = con_uno_corregido(w)
+        for texto, esperadas, codigo in ((CORREGIDO_CS + "sin error\n", 0, 0), (CORREGIDO_CS + "x // MALO\nw // MALO\n", 1, 2),
+                                         ("x // bien\ny\nx  // MALO\nz  // OJO\n", 1, 0)):
+            escribir(w.web, "Core/Legado.cs", texto)
+            with anotando_git() as llamadas:
+                assert w.correr(evento(ruta))[0] == codigo, texto
+            assert len(llamadas) == esperadas, (texto, llamadas)
+
+
+def test_linea_base_si_git_no_contesta_por_head_vale_el_cupo_guardado():
+    def vencido(args):
+        raise subprocess.TimeoutExpired(args, M.TIMEOUT_GIT)
+
+    for responde in (vencido, lambda args: subprocess.CompletedProcess(args, 128, b"", b"fatal: x")):
+        with git_aislado(), Mundo() as w:
+            ruta = con_uno_corregido(w)
+            escribir(w.web, "Core/Legado.cs", "x // bien\ny\nx // MALO\nx // MALO\nz // OJO\n")
+            with anotando_git(responde) as llamadas:
+                assert w.correr(evento(ruta)) == (0, "", b"") and len(llamadas) == 1, llamadas
+
+
+def test_linea_base_el_cupo_de_un_renombrado_sin_commitear_es_el_de_su_ruta_en_head():
+    with git_aislado(), Mundo() as w:
+        con_uno_corregido(w)
+        git(w.web, "mv", "Core/Legado.cs", "Core/Renombrado.cs")
+        nuevo = w.web / "Core" / "Renombrado.cs"
+        assert w.correr(evento(nuevo)) == (0, "", b""), "lo que HEAD tiene en la ruta vieja sigue siendo viejo"
+        escribir(w.web, "Core/Renombrado.cs", "x // bien\ny\nx // MALO\nx // MALO\nz // OJO\n")
+        bloquea(w, nuevo, VUELVE)
+        escribir(w.web, "Core/Renombrado.cs", CORREGIDO_CS)
+        commitear_fechado(w.web, "renombre")
+        git(w.web, "mv", "Core/Renombrado.cs", "Core/Otra-vez.cs")
+        assert w.correr(evento(w.web / "Core" / "Otra-vez.cs")) == (0, "", b""), "dos renombres, el segundo sin commitear: vale lo guardado"
+
+
+def test_linea_base_el_cupo_vale_lo_de_head_en_una_subcarpeta_con_corchetes_y_con_otras_mayusculas():
+    import reglas
+    from odd_ws import linea_base
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_LEGADO)
+        ruta = escribir(w.web, "Core/[a]/Ñu.cs", "x // MALO\nx // MALO\n")
+        escribir(w.web, "Core/a/Ñu.cs", "x // MALO\n")
+        commitear_fechado(w.web, "legado")
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert reglas.main(["--calibrar", "web", str(w.web / "Core"), "--guardar", "--raiz", str(w.raiz), "--legado",
+                                "T-30=" + linea_base.grupo("x // MALO")]) == 0
+        escribir(w.web, "Core/[a]/Ñu.cs", "x  // MALO\nx // MALO\n")
+        assert w.correr(evento(ruta)) == (0, "", b"")
+        escribir(w.web, "Core/[a]/Ñu.cs", "x // MALO\nbien\n")
+        commitear_fechado(w.web, "corrige uno")
+        escribir(w.web, "Core/[a]/Ñu.cs", "x // MALO\nbien\nx // MALO\n")
+        bloquea(w, ruta, "[T-30] linea 3 en «x // MALO»: regla T-30")
+    with git_aislado(), Mundo() as w:
+        con_legado(w)
+        if (w.web / "CORE").exists():
+            (w.web / "Core").rename(w.web / "otra")
+            (w.web / "otra").rename(w.web / "CORE")
+            entradas = w.raiz / ".claude" / "registro" / "linea-base.json"
+            entradas.write_text(entradas.read_text(encoding="utf-8").replace("Core/Legado.cs", "CORE/Legado.cs"), encoding="utf-8")
+            assert w.correr(evento(w.web / "CORE" / "Legado.cs")) == (0, "", b""), "git la conoce como Core/: es la misma carpeta"
 
 
 REGLA_DE_PAQUETE = "- **%s-01** Regla del paquete %s."

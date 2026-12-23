@@ -121,7 +121,7 @@ Las razones son cinco: `(a)` ningún código lo puede comprobar, `(b)` haría fa
 ### Cambiar o retirar una regla
 
 - **Si el chequeo está mal,** edita el módulo y calibra otra vez.
-- **Si cambió la convención,** no reescribas su fila: agrega una regla nueva y retira la vieja. Retirar es poner `descarte` en su `destino`, empezar su `motivo` con `reemplazada por <ID>, viva en <commit>`, y borrar su clase del módulo (o su línea de la skill o de `guards.json`) y su línea de `evidencia.md`. Si tocaste el módulo, calibra otra vez: hasta entonces, toda la capa solo avisa. `matriz.py --destinos` te dice si quedó algo suelto.
+- **Si cambió la convención,** no reescribas su fila: agrega una regla nueva y retira la vieja. Retirar es poner `descarte` en su `destino`, empezar su `motivo` con `reemplazada por <ID>, viva en <commit>`, y borrar su clase del módulo (o su línea de la skill o de `guards.json`) y su línea de `evidencia.md`. Si tocaste el módulo, calibra otra vez: hasta entonces, toda la capa solo avisa, y cada commit de la instancia te lo recuerda. `matriz.py --destinos` te dice si quedó algo suelto.
 
 ## Cuándo bloquea una regla
 
@@ -129,7 +129,7 @@ Una regla solo avisa hasta que la calibras, es decir, hasta que la pruebas contr
 
 1. su hallazgo pide `"modo": "bloqueo"`;
 2. declara un `sembrado` y lo atrapa;
-3. no salta en el código que ya está, o aceptaste esos casos en la [línea base](#la-línea-base);
+3. no salta en el código que ya está, o aceptaste esos casos como [código viejo](#la-línea-base);
 4. su módulo no cambió desde la calibración;
 5. no tiene una [disputa](#las-disputas) abierta.
 
@@ -148,7 +148,7 @@ Una regla solo avisa hasta que la calibras, es decir, hasta que la pruebas contr
 |---|---|
 | Ningún motivo | La regla pide `aviso`. Si tiene que bloquear, cambia su `modo` y calibra. |
 | `sin calibrar` | Nunca se calibró, o su `sembrado` falta o está mal escrito. |
-| `calibración vieja` | Cambió su módulo. Editar una regla deja viejas las de toda la capa, así que calibra otra vez. |
+| `calibración vieja` | Cambió su módulo. Editar una regla deja viejas las de toda la capa, así que calibra otra vez. Al commitear la instancia, el pre-commit nombra las que dejaron de bloquear, con el comando. |
 | `no pasó la calibración` | No atrapa su `sembrado`, o salta en código que ya está. Arregla la regla, corrige ese código o [acéptalo](#la-línea-base). |
 | `disputada` | Alguien dijo que bloquea algo correcto. Ver [Las disputas](#las-disputas). |
 
@@ -172,9 +172,18 @@ sembrado = {"ubicacion": "tienda:db/pedidos.sql@3f2a9c1:12-15"}
 
 ### La línea base
 
-Si la regla salta en código viejo que no vas a tocar, acéptalo: la regla deja de contarlo y bloquea solo lo nuevo. Lo que aceptas es su legado, y la lista queda en la línea base, `.claude/registro/linea-base.json`.
+Casi siempre el error que corriges también está en código viejo, porque de ahí lo copió el agente. Ese código se acepta: la regla deja de contarlo y bloquea solo lo nuevo. Lo aceptado es su legado, y la lista queda en la línea base, `.claude/registro/linea-base.json`.
 
-1. **Mira los grupos.** Salen en el ensayo de `/odd-ws:graduar`, y al calibrar, debajo de la regla. Un acierto es cada vez que la regla salta, y un grupo junta los que citan el mismo `fragmento`:
+**Al graduar, tu sí ya lo cubre.** El ensayo te dice cuántos lugares son y te muestra los primeros, con su archivo y su línea. Si prefieres corregirlos, hazlo y repite el ensayo. Con 10 lugares o más te pide elegir: o la regla es demasiado amplia y se acota, o los aceptas como están.
+
+Hay dos cosas que no acepta, y te dice dónde corregirlas:
+
+- **El error que acabas de corregir,** si sigue en su archivo.
+- **Lo que está sin commitear.** Viejo es lo que ya está commiteado; lo demás cuenta como nuevo. Un archivo que renombraste y no commiteaste también.
+
+**En una regla que ya estaba** se hace a mano:
+
+1. **Mira los grupos.** Salen al calibrar, debajo de la regla. Un acierto es cada vez que la regla salta, y un grupo junta los que citan el mismo `fragmento`:
 
    ```text
    SQL-01 solo avisa: 2 aciertos en bloqueo en el corpus
@@ -183,7 +192,7 @@ Si la regla salta en código viejo que no vas a tocar, acéptalo: la regla deja 
    ```
 
 2. **Decide cuáles aceptas.** Lo que se puede corregir, corrígelo. Un grupo de 10 aciertos o más suele ser una regla demasiado amplia: acótala antes de aceptarlo.
-3. **Acéptalos,** con los archivos de la capa ya commiteados en su repo:
+3. **Acéptalos.** De cada archivo entra solo lo commiteado:
 
    ```text
    python3 "<plugin_root>/scripts/reglas.py" --calibrar sql "<carpeta del repo>" --guardar --legado SQL-01=4e24cbef2c40,075a461ba136
@@ -195,7 +204,8 @@ Si la regla salta en código viejo que no vas a tocar, acéptalo: la regla deja 
 Lo aceptado se cuenta por archivo y por fragmento, y eso tiene consecuencias:
 
 - **Una copia más bloquea,** en el mismo archivo o en otro.
-- **Lo que corriges sale de la lista** al calibrar. Si vuelve, bloquea.
+- **Lo que corriges y commiteas deja de estar aceptado.** Si vuelve, bloquea, aunque no hayas calibrado: un lugar vale mientras siga en el último commit. Si git no contesta, vale lo que dice la lista.
+- **Mientras no commitees la corrección,** otra copia igual en ese archivo ocupa el lugar de la que corregiste: no bloquea, y un ensayo la aceptaría. Es raro, y el ensayo te muestra su línea.
 - **Un archivo renombrado con `git mv` conserva lo aceptado** hasta la próxima calibración, que te lo pide otra vez. Uno movido sin git cuenta entero como nuevo.
 - **Calibrar otra carpeta borra lo que queda fuera de ella,** y habría que aceptarlo de nuevo.
 

@@ -2682,19 +2682,74 @@ def test_la_cita_del_grupo_se_corta_y_guardado_no_trae_valores_por_defecto():
     assert M.Guardado._field_defaults == {}, "sin valores por defecto, quien construya un Guardado decide cada campo"
 
 
-def test_el_legado_se_confirma_solo_sobre_el_corpus_commiteado():
+def sin_commitear(n, *rutas):
+    return "  sin commitear aciertos=%d: cuentan como nuevos, corrígelos (%s)" % (n, ", ".join(rutas))
+
+
+def test_se_acepta_por_archivo_y_fragmento_lo_que_esta_en_head_y_sigue_en_el_disco_y_lo_demas_cuenta_como_nuevo():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n", "src/sp/b.sql": "SELECT MAL\nSELECT MAL\nSELECT PEOR MAL\n",
+                          "src/sp/c.sql": "SELECT MAL\n"}) as (raiz, repo, cabeza):
+        legado = ("--legado", "SQL-01=%s,%s" % (grupo("SELECT MAL"), grupo("SELECT PEOR MAL")))
+        escribir(repo, {"src/sp/a.sql": "SELECT MAL\nSELECT MAL\n", "src/sp/nuevo.sql": "SELECT MAL\n", "src/sp/notas.txt": "x\n",
+                        "src/sp/b.sql": "SELECT 1\nSELECT  MAL\nSELECT PEOR MAL\n"})
+        codigo, out, err = calibrar_legado(raiz, repo, *legado)
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1), ("src/sp/b.sql", "SELECT MAL", 1),
+                                            ("src/sp/b.sql", "SELECT PEOR MAL", 1), ("src/sp/c.sql", "SELECT MAL", 1)], linea_base(raiz)
+        assert linea_base(raiz)["capas"]["sql"]["SQL-01"]["corpus"]["commit"] == cabeza, linea_base(raiz)
+        assert "SQL-01 solo avisa: 2 aciertos en bloqueo sin confirmar en el corpus (4 confirmados en la línea base)" in out.splitlines(), out
+        assert sin_commitear(2, "src/sp/a.sql", "src/sp/nuevo.sql") in out.splitlines(), out
+        escribir(repo, {"src/sp/a.sql": "SELECT MAL\n", "src/sp/nuevo.sql": "SELECT 1\n"})
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 0 and "SQL-01 puede bloquear lo nuevo (4 aciertos en bloqueo confirmados en la línea base)" in out.splitlines(), out
+
+
+def test_lo_que_estaba_en_head_se_cuenta_con_los_mismos_fines_de_linea_ruta_y_mayusculas_que_en_el_disco():
+    solo_en_la_carpeta = LEGADO.replace('def _con(ctx, id_, marca):\n', 'def _con(ctx, id_, marca):\n    if ctx["relativa"] != "a.sql":\n        return []\n')
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\nx ojo\n"}) as (raiz, repo, _):
+        instancia_con_el_repo(raiz, repo, solo_en_la_carpeta)
+        escribir(repo, {"src/sp/a.sql": "SELECT 1\r\nSELECT MAL\r\nx OJO\r\n"})
+        codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"), "--legado", "SQL-02=" + grupo("x ojo"))
+        assert (codigo, err) == (0, "") and "sin commitear" not in out, (codigo, out, err)
+        assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1)] and entradas(raiz, "SQL-02") == [("src/sp/a.sql", "x ojo", 1)]
+
+
+def test_una_carpeta_que_git_conoce_con_otras_mayusculas_sigue_siendo_lo_commiteado():
     with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        if not (repo / "SRC").exists():
+            print("      (este sistema distingue mayúsculas: prueba omitida)")
+            return
+        (repo / "src" / "sp").rename(repo / "src" / "otro")
+        (repo / "src" / "otro").rename(repo / "src" / "SP")
+        escribir(repo, {"src/SP/a.sql": "SELECT MAL\nSELECT 1\nSELECT MAL\n"})
+        codigo, out, err = correr(["--calibrar", "sql", str(repo), "--raiz", str(raiz), "--guardar", "--legado", "SQL-01=" + grupo("SELECT MAL")])
+        assert (codigo, err) == (0, "") and sin_commitear(1, "src/SP/a.sql") in out.splitlines(), (codigo, out, err)
+        assert entradas(raiz, "SQL-01") == [("src/SP/a.sql", "SELECT MAL", 1)], linea_base(raiz)
+
+
+def test_sin_commits_o_si_nada_de_lo_pedido_esta_commiteado_no_se_acepta_nada_ni_se_crea_la_linea_base():
+    with temporal() as raiz, git_aislado(raiz):
+        repo = Path(raiz) / "equipo" / "db"
+        escribir(repo, {"src/sp/a.sql": "SELECT MAL\n"})
+        git_de_prueba(repo, "init", "-q")
+        instancia_con_el_repo(raiz, repo, LEGADO)
+        for stagear in (False, True):
+            if stagear:
+                git_de_prueba(repo, "add", "-A")
+            codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
+            assert (codigo, err) == (0, "") and "SQL-01 solo avisa: 1 aciertos en bloqueo en el corpus" in out.splitlines(), (codigo, out, err)
+            assert sin_commitear(1, "src/sp/a.sql") in out.splitlines() and not (Path(raiz) / LINEA_BASE).exists(), (stagear, out)
+
+
+def test_aceptar_otra_vez_no_le_quita_a_lo_que_ya_estaba_aceptado():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\nSELECT MAL\n"}) as (raiz, repo, _):
         legado = ("--legado", "SQL-01=" + grupo("SELECT MAL"))
-        escribir(repo, {"src/sp/a.sql": "SELECT MAL\nSELECT MAL\n", "src/sp/nuevo.sql": "SELECT MAL\n", "src/sp/notas.txt": "x\n"})
-        codigo, out, err = calibrar_legado(raiz, repo, *legado)
-        assert codigo == 2 and "cambios sin commitear" in err and "src/sp/a.sql" in err and "src/sp/nuevo.sql" in err, (codigo, out, err)
-        assert "notas.txt" not in err and not (Path(raiz) / ".claude" / "registro").exists(), err
-        assert calibrar_legado(raiz, repo)[0] == 0, "sin --legado, calibra igual"
-        git_de_prueba(repo, "add", "--", "src/sp/a.sql", "src/sp/nuevo.sql")
-        git_de_prueba(repo, "commit", "-q", "-m", "legado commiteado")
-        codigo, out, err = calibrar_legado(raiz, repo, *legado)
-        assert codigo == 0, "un archivo de otra extensión sin commitear no cuenta: %r" % ((codigo, out, err),)
-        assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 2), ("src/sp/nuevo.sql", "SELECT MAL", 1)]
+        assert calibrar_legado(raiz, repo, *legado)[0] == 0
+        escribir(repo, {"src/sp/a.sql": "SELECT MAL\n"})
+        git_de_prueba(repo, "commit", "-q", "-am", "corrige uno")
+        escribir(repo, {"src/sp/a.sql": "SELECT MAL\nSELECT MAL\n"})
+        assert calibrar_legado(raiz, repo, *legado)[0] == 0
+        assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 2)], linea_base(raiz)
 
 
 def test_legado_mal_pedido_sale_con_2_sin_escribir_nada():
@@ -3310,12 +3365,11 @@ def test_lo_que_ignoran_info_exclude_o_el_excludesfile_del_usuario_sigue_en_el_c
         assert calibrar_sin_guardar(raiz, repo) == (0, "SQL-01: 3 aciertos en 3 de 3 archivos\nSQL-02: sin aciertos en 3 archivos\n", ""), \
             "solo los .gitignore del repo sacan un archivo del corpus: %r" % (calibrar_sin_guardar(raiz, repo),)
         codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
-        assert codigo == 2 and "cambios sin commitear" in err and "src/sp/excluido.sql" in err and "src/sp/global.sql" in err, \
-            (codigo, out, err)
-        assert not (Path(raiz) / LINEA_BASE).exists()
+        assert (codigo, err) == (0, "") and sin_commitear(2, "src/sp/excluido.sql", "src/sp/global.sql") in out.splitlines(), (codigo, out, err)
+        assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1)], linea_base(raiz)
 
 
-def test_legado_rechaza_un_cambio_que_esta_en_el_indice_aunque_el_arbol_coincida_con_el_indice_o_con_head():
+def test_lo_que_esta_solo_en_el_indice_no_esta_commiteado_y_cuenta_como_nuevo():
     for restaurar in (False, True):
         with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
             escribir(repo, {"src/sp/a.sql": "SELECT MAL\nSELECT MAL\n"})
@@ -3323,15 +3377,15 @@ def test_legado_rechaza_un_cambio_que_esta_en_el_indice_aunque_el_arbol_coincida
             if restaurar:
                 escribir(repo, {"src/sp/a.sql": "SELECT MAL\n"})
             codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
-            assert codigo == 2 and "cambios sin commitear (src/sp/a.sql)" in err, (restaurar, codigo, out, err)
-            assert not (Path(raiz) / ".claude" / "registro").exists(), restaurar
+            assert (codigo, err) == (0, "") and entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1)], (restaurar, codigo, out, err)
+            assert (sin_commitear(1, "src/sp/a.sql") in out.splitlines()) is not restaurar, (restaurar, out)
 
 
 LEGADO_CON_ALCANCE = LEGADO.replace('def _con(ctx, id_, marca):\n',
                                     'def _con(ctx, id_, marca):\n    if ctx["relativa"].startswith("prototipos/"):\n        return []\n')
 
 
-def test_legado_no_se_niega_por_un_archivo_sin_trackear_que_ninguna_regla_mira_y_si_por_uno_que_alimenta_la_linea_base():
+def test_un_archivo_sin_trackear_que_ninguna_regla_mira_no_se_nombra_y_uno_con_aciertos_cuenta_como_nuevo():
     with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, cabeza):
         instancia_con_el_repo(raiz, repo, LEGADO_CON_ALCANCE)
         g = grupo("SELECT MAL")
@@ -3345,12 +3399,10 @@ def test_legado_no_se_niega_por_un_archivo_sin_trackear_que_ninguna_regla_mira_y
         assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1)], linea_base(raiz)
         assert linea_base(raiz)["capas"]["sql"]["SQL-01"]["corpus"] == {"repo": "db", "commit": cabeza, "ruta": "src/sp"}, linea_base(raiz)
         assert registro(raiz)["capas"]["sql"]["SQL-01"]["archivos_del_corpus"] == 11, "los sin trackear siguen en el corpus"
-        base, calibrada = (Path(raiz) / LINEA_BASE).read_bytes(), (Path(raiz) / REGISTRO).read_bytes()
         escribir(repo, {"src/sp/nuevo.sql": "SELECT MAL\n"})
         codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + g)
-        assert codigo == 2 and "el corpus tiene cambios sin commitear (src/sp/nuevo.sql):" in err, (codigo, out, err)
-        assert "prototipos" not in err and "limpio" not in err, err
-        assert ((Path(raiz) / LINEA_BASE).read_bytes(), (Path(raiz) / REGISTRO).read_bytes()) == (base, calibrada)
+        assert (codigo, err) == (0, "") and sin_commitear(1, "src/sp/nuevo.sql") in out.splitlines(), (codigo, out, err)
+        assert "prototipos" not in out and "limpio" not in out and entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1)], out
 
 
 def test_legado_no_se_niega_por_un_enlace_o_una_junction_dentro_del_corpus():
@@ -3387,7 +3439,7 @@ REGLAS = (
 ''')
 
 
-def test_legado_frena_solo_lo_sin_trackear_con_un_acierto_en_bloqueo_y_siempre_lo_trackeado_que_cambio():
+def test_lo_sin_commitear_que_solo_avisa_o_que_no_toca_los_aciertos_de_la_regla_no_cambia_lo_que_se_acepta():
     with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n", "src/sp/b.sql": "SELECT 1\n"}) as (raiz, repo, cabeza):
         instancia_con_el_repo(raiz, repo, LEGADO_CON_MODOS)
         legado = ("--legado", "SQL-01=" + grupo("SELECT MAL"))
@@ -3396,14 +3448,10 @@ def test_legado_frena_solo_lo_sin_trackear_con_un_acierto_en_bloqueo_y_siempre_l
         assert (codigo, err) == (0, ""), "un sin trackear con aciertos que solo avisan no alimenta la línea base: %r" % ((codigo, out, err),)
         assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1)], linea_base(raiz)
         assert linea_base(raiz)["capas"]["sql"]["SQL-01"]["corpus"]["commit"] == cabeza, linea_base(raiz)
-        guardados = ((Path(raiz) / REGISTRO).read_bytes(), (Path(raiz) / LINEA_BASE).read_bytes())
-        for nombrado, texto in (("src/sp/ojo.sql", "x ojo\n"), ("src/sp/b.sql", "SELECT 2\n")):
-            escribir(repo, {nombrado: texto})
-            codigo, out, err = calibrar_legado(raiz, repo, *legado)
-            assert codigo == 2 and "el corpus tiene cambios sin commitear (%s):" % nombrado in err, (nombrado, codigo, out, err)
-            assert ((Path(raiz) / REGISTRO).read_bytes(), (Path(raiz) / LINEA_BASE).read_bytes()) == guardados, nombrado
-            if nombrado == "src/sp/ojo.sql":
-                os.remove(repo / nombrado)
+        escribir(repo, {"src/sp/ojo.sql": "x ojo\n", "src/sp/b.sql": "SELECT 2\n", "src/sp/a.sql": "SELECT 3\nSELECT MAL\n"})
+        codigo, out, err = calibrar_legado(raiz, repo, *legado)
+        assert (codigo, err) == (0, "") and "sin commitear" not in out, "ojo.sql es de otra regla, que no pidió legado: %r" % ((codigo, out, err),)
+        assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1)] and "SQL-02" not in linea_base(raiz)["capas"]["sql"], linea_base(raiz)
 
 
 def test_legado_no_se_niega_por_una_junction_que_apunta_dentro_del_mismo_repo():

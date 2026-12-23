@@ -36,6 +36,8 @@ ERROR = "SELECT * FROM pedidos"
 SIN_ESCRIBIR = "No se escribió nada."
 COMO_ESTABAN = "quedaron como estaban"
 BLOQUEA = "bloquea ese error"
+BLOQUEA_LO_NUEVO = "Desde ahora bloquea lo nuevo; lo que ya estaba (%s) no se frena:"
+DE_ADENTRO = re.compile(r"[0-9a-f]{12}|acierto|corpus|grupo|línea base|legado", re.I)
 
 REGLA = '''import re
 
@@ -153,6 +155,10 @@ class Mundo:
             con_regla = ("--regla", str(ruta))
         return self.correr("--capa", "sql", *con_regla, "--resumen", resumen, "--motivo", motivo, *args)
 
+    def por_la_entrada(self, texto, *args, motivo="el SELECT * rompió el reporte"):
+        entrada = texto if isinstance(texto, bytes) else texto.encode("utf-8")
+        return self.correr("--capa", "sql", "--resumen", "Las consultas nombran sus columnas", "--motivo", motivo, *args, "--regla", "-", entrada=entrada)
+
     def aplicar(self, texto=REGLA, *args, **textos):
         codigo, out, err = self.graduar(texto, "--aplicar", *args, **textos)
         assert (codigo, err) == (0, ""), (codigo, out, err)
@@ -189,13 +195,25 @@ class Mundo:
 
     def hook(self, relativa, texto):
         ruta = self.api / relativa
+        previo = ruta.read_bytes() if ruta.exists() else None
         self.poner({relativa: texto}, self.api)
         evento = {"hook_event_name": "PostToolUse", "tool_name": "Write", "session_id": "s1", "cwd": str(self.raiz),
                   "tool_input": {"file_path": str(ruta), "content": texto}}
         try:
             return self.correr("--plazo", "120", script=AQUI / "verificar_capa.py", entrada=json.dumps(evento).encode("utf-8"))
         finally:
-            ruta.unlink()
+            if previo is None:
+                ruta.unlink()
+            else:
+                ruta.write_bytes(previo)
+
+    def con_el_si(self, texto=REGLA, *args):
+        codigo, ensayo, err = self.graduar(texto, *args)
+        assert (codigo, err) == (0, "") and "bloquea lo nuevo; lo que ya estaba (" in ensayo, (codigo, ensayo, err)
+        clave = re.search(r"--aplicar ([0-9a-f]{6})\.$", ensayo.rstrip("\n")).group(1)
+        codigo, out, err = self.graduar(texto, "--aplicar", clave, *args)
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        return ensayo, out
 
 
 @contextlib.contextmanager
@@ -229,13 +247,13 @@ def test_el_ensayo_muestra_el_error_la_regla_lo_que_miro_y_el_commit_y_no_escrib
         assert lineas[0] == "Ensayo de SQL-01: no se escribió nada.", out
         i = lineas.index("El error, tal cual:")
         assert lineas[i + 1:i + 3] == ["  db/pedidos.sql", "    " + ERROR], out
-        for pedazo in ("Las consultas nombran sus columnas", "CRITICAL", "Atrapa el error", "«api»", "sin aciertos en 2 archivos",
+        for pedazo in ("Las consultas nombran sus columnas", "CRITICAL", "Atrapa el error", "«api»", "en 2 archivos no salta",
                        BLOQUEA, "«chore(reglas): gradúa SQL-01»", "--aplicar"):
             assert pedazo in out, (pedazo, out)
         assert sorted(l.strip().split(": ")[0] for l in lineas if l.startswith("  .claude/")) == DEL_CHEQUEO, out
         fila = "SQL-01,sesion:%s,CE,chequeo,CRITICAL,,Las consultas nombran sus columnas,el SELECT * rompió el reporte" % date.today().isoformat()
         assert "  %s: %s" % (MATRIZ, fila) in lineas and any(l.startswith("  %s: SQL-01: el SELECT * rompió" % EVIDENCIA) for l in lineas), out
-        assert len(lineas) <= 20, out
+        assert len(lineas) <= 20 and not DE_ADENTRO.search(out), out
 
 
 def test_aplicar_escribe_la_regla_la_fila_la_evidencia_y_la_calibracion_y_commitea_solo_eso():
@@ -290,6 +308,58 @@ def test_el_siguiente_id_sigue_a_la_matriz_y_a_los_que_ya_usa_el_modulo():
         assert m.graduar(regla())[1].startswith("Ensayo de SQL-08:")
         m.aplicar(regla())
         assert [f["id"] for f in m.filas()] == ["SQL-01", "SQL-08"] and m.pueden() == ["SQL-01", "SQL-08"], m.filas()
+
+
+# ---------------------------------------------------------------- la regla por la entrada
+
+CON_TILDES = REGLA.replace("nombra las columnas", "señor ñandú: nombra las columnas, no uses «*» ni $(git push --force)")
+
+
+def clave_de(out):
+    return re.search(r" --aplicar ([0-9a-f]{6})\.$", out.rstrip("\n")).group(1)
+
+
+def test_la_regla_llega_por_la_entrada_sin_un_archivo_y_con_sus_tildes_intactas():
+    con_bom_y_crlf = b"\xef\xbb\xbf" + CON_TILDES.replace("\n", "\r\n").encode("utf-8")
+    for texto in (CON_TILDES, con_bom_y_crlf):
+        with mundo() as m:
+            codigo, out, err = m.por_la_entrada(texto)
+            assert (codigo, err) == (0, "") and BLOQUEA in out, (codigo, out, err)
+            codigo, out, err = m.por_la_entrada(texto, "--aplicar", clave_de(out))
+            assert (codigo, err) == (0, "") and m.del_commit() == DEL_CHEQUEO, (codigo, out, err)
+            assert "señor ñandú: nombra las columnas, no uses «*» ni $(git push --force)" in m.leer(MODULO) and "\r" not in m.leer(MODULO)
+            assert m.pueden() == ["SQL-01"]
+
+
+def test_aplicar_solo_acepta_la_regla_que_se_ensayo():
+    with mundo() as m:
+        clave = clave_de(m.por_la_entrada(REGLA)[1])
+        otra = REGLA.replace("nombra las columnas", "otra cosa")
+        for corrida in (lambda: m.por_la_entrada(otra, "--aplicar", clave), lambda: m.por_la_entrada(REGLA, "--aplicar"),
+                        lambda: m.graduar(otra, "--aplicar", clave), lambda: m.graduar("ID: algo", "--destino", "pasiva", "--aplicar", clave, motivo="(a) x")):
+            nada_cambio(m, corrida, "sin --aplicar", SIN_ESCRIBIR)
+        assert clave_de(m.graduar()[1]) == clave, "por archivo o por la entrada, la misma regla da la misma clave"
+        m.poner({"db/nuevo.sql": "SELECT * FROM n\n"}, m.api)
+        nada_cambio(m, lambda: m.por_la_entrada(REGLA, "--aplicar", clave), "sin --aplicar", SIN_ESCRIBIR)
+        (m.api / "db" / "nuevo.sql").unlink()
+        assert m.por_la_entrada(REGLA, "--aplicar", clave)[0] == 0
+
+
+def test_una_entrada_vacia_o_que_no_es_utf8_lo_dice():
+    with mundo() as m:
+        nada_cambio(m, lambda: m.por_la_entrada(b""), "por la entrada no llegó ninguna regla")
+        nada_cambio(m, lambda: m.por_la_entrada(CON_TILDES.encode("latin-1", "replace")), "UTF-8")
+
+
+def test_una_regla_que_habla_de_un_comando_peligroso_no_la_frena_el_guard_porque_es_texto():
+    peligrosa = CON_TILDES.replace("SELECT * FROM pedidos", "git push --force; rm -rf /; git reset --hard; echo x > db/a.sql")
+    with mundo() as m:
+        graduar = "python3 \"%s\" --capa sql --resumen 'x' --motivo 'corrió git push --force' --regla - <<'REGLA'\n%s\nREGLA" % (SCRIPT, peligrosa)
+        en_bash = "bash <<'REGLA'\ngit push --force origin main\nREGLA"
+        for comando, codigo in ((graduar, 0), (en_bash, 2)):
+            evento = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": "s1", "cwd": str(m.raiz), "tool_input": {"command": comando}}
+            salida = m.correr("--plazo", "120", script=AQUI / "guard_comandos.py", entrada=json.dumps(evento).encode("utf-8"))
+            assert salida[0] == codigo, (comando[:60], salida)
 
 
 # ---------------------------------------------------------------- el error que llegó a un commit
@@ -394,39 +464,212 @@ def test_una_regla_que_solo_pide_aviso_se_puede_poner_y_lo_dice():
 
 # ---------------------------------------------------------------- lo que ya está en el código
 
-def con_codigo_viejo(m):
-    m.poner({"db/a.sql": "SELECT * FROM a\nSELECT * FROM a\n", "db/b.sql": "SELECT * FROM b\n"}, m.api)
+def con_codigo_viejo(m, veces=2):
+    m.poner({"db/a.sql": "SELECT * FROM a\n" * veces, "db/b.sql": "SELECT * FROM b\n"}, m.api)
     m.commitear(en=m.api)
 
 
-def grupos_de(out):
-    return re.findall(r"^\s+grupo ([0-9a-f]{12}) ", out, re.M)
+def aceptado(m, id_="SQL-01"):
+    return [(e["ruta"], e["fragmento"], e["conteo"]) for e in json.loads(m.leer(LINEA_BASE))["capas"]["sql"][id_]["entradas"]]
 
 
-def test_si_salta_en_el_codigo_que_ya_esta_dice_cuantos_da_sus_grupos_y_las_dos_salidas():
+def test_lo_que_ya_estaba_se_propone_con_su_archivo_y_su_linea_y_el_mismo_si_deja_la_regla_bloqueando():
     with mundo() as m:
         con_codigo_viejo(m)
+        antes = m.estado()
         codigo, out, err = m.graduar()
-        assert (codigo, err) == (0, ""), (codigo, out, err)
-        assert "3 aciertos en 2 de 4 archivos" in out and "Solo avisa" in out and BLOQUEA not in out, out
-        grupos = grupos_de(out)
-        assert len(grupos) == 2 and "acota la regla" in out and "--legado %s" % ",".join(grupos) in out, out
-        codigo, out, err = m.graduar(REGLA, "--legado", grupos[0])
-        assert (codigo, err) == (0, "") and "Solo avisa" in out and "--legado %s" % ",".join(grupos) in out, (codigo, out, err)
-        codigo, out, err = m.graduar(REGLA, "--legado", ",".join(grupos))
-        assert (codigo, err) == (0, "") and BLOQUEA in out and "3 aciertos" in out and LINEA_BASE in out, (codigo, out, err)
-        nada_cambio(m, lambda: m.graduar(REGLA, "--legado", "0" * 12), "no tiene el grupo")
-        m.aplicar(REGLA, "--legado", ",".join(grupos))
+        assert (codigo, err) == (0, "") and m.estado() == antes, (codigo, out, err)
+        lineas = out.splitlines()
+        i = lineas.index(BLOQUEA_LO_NUEVO % "3 lugares")
+        assert lineas[i + 1:i + 4] == ["  db/a.sql:1: SELECT * FROM a", "  db/a.sql:2: SELECT * FROM a", "  db/b.sql:1: SELECT * FROM b"], out
+        assert "en 4 archivos salta 3 veces" in out and "corregir" in out and "repite el ensayo" in out, out
+        assert not DE_ADENTRO.search(out.replace(ESCAPES, "")), out
+        _, puesta = m.con_el_si()
+        assert BLOQUEA_LO_NUEVO % "3 lugares" in puesta and "db/b.sql:1" in puesta and "repite el ensayo" not in puesta, puesta
         assert m.del_commit() == sorted(DEL_CHEQUEO + [LINEA_BASE]) and m.pueden() == ["SQL-01"], m.del_commit()
-        assert m.hook("db/nuevo.sql", "SELECT * FROM c\n")[0] == 2
+        assert aceptado(m) == [("db/a.sql", "SELECT * FROM a", 2), ("db/b.sql", "SELECT * FROM b", 1)], m.leer(LINEA_BASE)
 
 
-def test_sin_aceptar_lo_viejo_se_puede_poner_y_queda_avisando():
+def lugares(m, textos):
+    m.poner({"db/a.sql": "".join(texto + "\n" for texto in textos)}, m.api)
+    m.commitear(en=m.api)
+
+
+def test_con_pocos_lugares_dice_cuantos_son_y_con_10_o_mas_pide_elegir_entre_acotar_y_aceptar():
+    for textos in (["SELECT * FROM a"] * 9, ["SELECT * FROM t%d" % n for n in range(9)]):
+        with mundo() as m:
+            lugares(m, textos)
+            codigo, out, err = m.graduar()
+            assert (codigo, err) == (0, "") and BLOQUEA_LO_NUEVO % "9 lugares" in out.splitlines(), (codigo, out, err)
+            assert "  y 4 más" in out.splitlines() and "Elige" not in out and "Con el sí, el mismo comando con --aplicar " in out, out
+    for textos in (["SELECT * FROM a"] * 12, ["SELECT * FROM t%d" % n for n in range(12)]):
+        with mundo() as m:
+            lugares(m, textos)
+            codigo, out, err = m.graduar()
+            lineas = out.splitlines()
+            i = next(n for n, linea in enumerate(lineas) if linea.startswith("Salta en 12 lugares que ya estaban"))
+            assert (codigo, err) == (0, "") and "muchos" in lineas[i] and "Elige" in lineas[i], (codigo, out, err)
+            assert "demasiado amplia" in lineas[i + 1] and "repite el ensayo" in lineas[i + 1], out
+            assert lineas[i + 2].endswith("bloquea lo nuevo; lo que ya estaba (12 lugares) no se frena:"), out
+            assert lineas[i + 3] == "  db/a.sql:1: " + textos[0] and lineas[i + 8] == "  y 7 más", out
+            assert re.fullmatch(r"Si elige aceptarlos, el mismo comando con --aplicar [0-9a-f]{6}\.", lineas[-1]) and not DE_ADENTRO.search(out), out
+            _, puesta = m.con_el_si()
+            assert BLOQUEA_LO_NUEVO % "12 lugares" in puesta.splitlines() and "Elige" not in puesta, puesta
+            assert sum(n for _, _, n in aceptado(m)) == 12 and m.pueden() == ["SQL-01"], m.leer(LINEA_BASE)
+
+
+def test_una_regla_que_no_acepta_todo_lo_viejo_se_puede_poner_y_queda_avisando():
     with mundo() as m:
         con_codigo_viejo(m)
+        m.poner({"db/c.sql": "SELECT * FROM c\n"}, m.api)
         out = m.aplicar()
         assert "Solo avisa" in out and m.pueden() == [] and m.del_commit() == sorted(DEL_CHEQUEO + [ESCAPES]), (out, m.del_commit())
-        assert m.hook("db/nuevo.sql", "SELECT * FROM c\n")[0] == 0
+        assert m.hook("db/nuevo.sql", "SELECT * FROM n\n")[0] == 0
+
+
+def test_el_error_que_se_acaba_de_corregir_no_se_acepta_y_el_ensayo_dice_que_falta_corregirlo():
+    for repos_en in ("", "sub/"):
+        with mundo() as m:
+            if repos_en:
+                m.poner({"sub/db/x.sql": "SELECT 1\n"}, m.api)
+                m.poner({"workspace.local.json": json.dumps({"repos": {"api": {"path": str(m.api / "sub")}}})})
+            m.poner({repos_en + "db/sello.sql": "SELECT 1\n  SELECT  * FROM pedidos\n", repos_en + "db/viejo.sql": "SELECT * FROM pedidos\n"}, m.api)
+            malo = m.commitear("el agente escribe el error", en=m.api)
+            for sembrado in ('{"ruta": "db/sello.sql", "texto": "SELECT * FROM pedidos"}',
+                             '{"ubicacion": "api:%sdb/sello.sql@%s:1-2"}' % (repos_en, malo)):
+                codigo, out, err = m.graduar(REGLA.replace(SEMBRADO_DE_LA_REGLA, sembrado))
+                lineas = out.splitlines()
+                i = next(n for n, linea in enumerate(lineas) if linea.startswith("Solo avisa"))
+                assert (codigo, err) == (0, "") and lineas[i + 1:i + 3] == [
+                    "  %sdb/sello.sql:2: SELECT * FROM pedidos (es el error que corregiste)" % repos_en, "Corrígelo y repite el ensayo."], (codigo, out, err)
+            m.poner({repos_en + "db/sello.sql": "SELECT 1\nSELECT id FROM pedidos\n"}, m.api)
+            m.con_el_si(REGLA.replace(SEMBRADO_DE_LA_REGLA, '{"ruta": "db/sello.sql", "texto": "SELECT * FROM pedidos"}'))
+            assert aceptado(m) == [(repos_en + "db/viejo.sql", "SELECT * FROM pedidos", 1)], m.leer(LINEA_BASE)
+
+
+def test_un_lugar_viejo_aceptado_que_se_corrige_y_se_commitea_bloquea_si_vuelve():
+    with mundo() as m:
+        con_codigo_viejo(m)
+        m.con_el_si()
+        assert m.hook("db/a.sql", "SELECT *  FROM a\nSELECT * FROM a\n")[0] == 0, "los dos siguen en HEAD"
+        m.poner({"db/a.sql": "SELECT id FROM a\nSELECT * FROM a\n"}, m.api)
+        m.commitear("corrige uno", en=m.api)
+        codigo, out, err = m.hook("db/a.sql", "SELECT id FROM a\nSELECT * FROM a\nSELECT * FROM a\n")
+        assert codigo == 2 and "SQL-01" in err and "linea 3" in err, (codigo, out, err)
+        assert m.hook("db/a.sql", "SELECT id FROM a\nSELECT *  FROM a\n")[0] == 0
+
+
+def test_aplicar_no_acepta_codigo_viejo_que_el_ensayo_no_mostro():
+    with mundo() as m:
+        con_codigo_viejo(m)
+        err = nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar"), "sin --aplicar", SIN_ESCRIBIR)
+        assert "código viejo" in err, err
+        clave = re.search(r"--aplicar ([0-9a-f]{6})\.$", m.graduar()[1].rstrip("\n")).group(1)
+        m.poner({"db/c.sql": "SELECT * FROM c\n"}, m.api)
+        m.commitear("otra sesión commitea uno más", en=m.api)
+        nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar", clave), "sin --aplicar", SIN_ESCRIBIR)
+        nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar", clave, "--sin-commit"), "sin --aplicar", SIN_ESCRIBIR)
+        m.con_el_si()
+        assert ("db/c.sql", "SELECT * FROM c", 1) in aceptado(m), m.leer(LINEA_BASE)
+    with mundo() as m:
+        nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar", "abc123"), "sin --aplicar")
+        m.graduar()
+        con_codigo_viejo(m)
+        nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar"), "sin --aplicar")
+
+
+def test_el_error_que_solo_esta_en_el_disco_no_se_acepta_y_el_ensayo_dice_donde_corregirlo():
+    with mundo() as m:
+        con_codigo_viejo(m)
+        m.poner({"db/a.sql": "SELECT 1\nSELECT * FROM a\n", "db/nuevo.sql": "SELECT id\nSELECT * FROM n\n",
+                 "db/b.sql": "SELECT * FROM b\nSELECT * FROM b\n"}, m.api)
+        codigo, out, err = m.graduar()
+        assert (codigo, err) == (0, "") and "Solo avisa" in out and "bloquea lo nuevo" not in out, (codigo, out, err)
+        lineas = out.splitlines()
+        i = next(n for n, linea in enumerate(lineas) if linea.startswith("Solo avisa"))
+        assert "falta corregir" in lineas[i] and lineas[i + 1:i + 5] == [
+            "  db/b.sql:1: SELECT * FROM b (sin commitear: 1 de sus 2 copias)", "  db/b.sql:2: SELECT * FROM b (sin commitear: 1 de sus 2 copias)",
+            "  db/nuevo.sql:2: SELECT * FROM n (sin commitear)", "Corrígelo y repite el ensayo."], out
+        assert not DE_ADENTRO.search(out), out
+        assert "Solo avisa" in m.aplicar() and m.pueden() == [] and LINEA_BASE not in m.del_commit(), "no se acepta nada a medias"
+
+
+def test_con_la_correccion_sin_commitear_se_acepta_lo_viejo_y_el_hook_lo_cuenta_igual():
+    for fin, autocrlf in (("\n", "false"), ("\r\n", "true")):
+        with mundo() as m:
+            m.git("config", "core.autocrlf", autocrlf, en=m.api)
+            viejo = "SELECT * FROM a\nSELECT 1\nSELECT * FROM a\nSELECT * FROM a\n"
+            m.poner({"db/a.sql": viejo}, m.api)
+            m.commitear(en=m.api)
+            corregido = viejo.replace("SELECT * FROM a", "SELECT id FROM a", 1).replace("\n", fin)
+            m.poner({"db/a.sql": corregido}, m.api)
+            ensayo, _ = m.con_el_si()
+            assert "db/a.sql:3" in ensayo and "db/a.sql:4" in ensayo and "db/a.sql:1:" not in ensayo, ensayo
+            assert aceptado(m) == [("db/a.sql", "SELECT * FROM a", 2)] and m.pueden() == ["SQL-01"], m.leer(LINEA_BASE)
+            assert m.git("status", "--porcelain", en=m.api) == " M db/a.sql", "no toca el repo de código"
+            assert m.hook("db/otro.sql", "SELECT * FROM otro\n")[0] == 2, "lo nuevo en otro archivo bloquea"
+            codigo, out, err = m.hook("db/a.sql", corregido.replace("SELECT 1", "SELECT 2"))
+            assert codigo == 0 and "SQL-01" not in out + err, ("otra línea del archivo viejo no bloquea", codigo, out, err)
+            codigo, out, err = m.hook("db/a.sql", corregido + "SELECT * FROM a" + fin)
+            assert codigo == 2 and "SQL-01" in err, ("una copia más en el archivo viejo bloquea", codigo, out, err)
+
+
+def test_lo_viejo_de_un_worktree_y_de_una_subcarpeta_del_repo_es_lo_de_su_head():
+    with mundo() as m:
+        m.poner({"db/a.sql": "SELECT * FROM a\n", "web/x.sql": "SELECT * FROM x\n"}, m.api)
+        m.commitear(en=m.api)
+        principal, rama = m.api, m.base / "rama"
+        m.git("worktree", "add", "-q", "-b", "rama", str(rama), en=principal)
+        m.poner({"db/a.sql": "SELECT id FROM a\n"}, principal)
+        m.commitear("corregido en main", en=principal)
+        m.api = rama
+        m.poner({"workspace.local.json": json.dumps({"repos": {"api": {"path": str(rama)}}})})
+        m.aplicar(regla())
+        assert m.reglas("--calibrar", "sql", str(rama / "db"), "--guardar")[0] == 0
+        m.commitear()
+        m.poner({"db/a.sql": "SELECT 1\nSELECT * FROM a\n"}, rama)
+        ensayo, _ = m.con_el_si()
+        assert "«api», carpeta db/, " in ensayo and "  db/a.sql:2: SELECT * FROM a" in ensayo.splitlines() and "web/x.sql" not in ensayo, ensayo
+        assert aceptado(m, "SQL-02") == [("db/a.sql", "SELECT * FROM a", 1)] and m.pueden() == ["SQL-01", "SQL-02"], m.leer(LINEA_BASE)
+        assert m.hook("db/a.sql", "SELECT 1\nSELECT * FROM a\nSELECT 3\n")[0] == 0
+        assert m.hook("db/a.sql", "SELECT 1\nSELECT * FROM a\nSELECT * FROM a\n")[0] == 2
+
+
+def test_en_un_repo_sin_commits_o_con_un_archivo_renombrado_sin_commitear_nada_es_viejo():
+    with mundo() as m:
+        m.git("checkout", "-q", "--orphan", "vacia", en=m.api)
+        m.poner({"db/a.sql": "SELECT * FROM a\n"}, m.api)
+        codigo, out, err = m.graduar()
+        assert (codigo, err) == (0, "") and "sin commitear" in out and "  db/a.sql:1: SELECT * FROM a (sin commitear)" in out.splitlines(), (codigo, out, err)
+    with mundo() as m:
+        con_codigo_viejo(m)
+        m.git("mv", "db/a.sql", "db/z.sql", en=m.api)
+        codigo, out, err = m.graduar()
+        assert (codigo, err) == (0, "") and "sin commitear" in out and "  db/z.sql:1: SELECT * FROM a (sin commitear)" in out.splitlines(), (codigo, out, err)
+        assert "db/b.sql" not in out, "lo que sí está commiteado no es lo que falta: %s" % out
+        m.commitear("renombre", en=m.api)
+        m.con_el_si()
+        assert aceptado(m)[0][0] == "db/b.sql" and aceptado(m)[1] == ("db/z.sql", "SELECT * FROM a", 2), m.leer(LINEA_BASE)
+
+
+def test_una_regla_que_no_da_su_fragmento_no_puede_aceptar_lo_viejo_y_lo_dice():
+    with mundo() as m:
+        con_codigo_viejo(m)
+        codigo, out, err = m.graduar(REGLA.replace(' "fragmento": linea.strip(),', ""))
+        assert (codigo, err) == (0, "") and "Solo avisa" in out and "`fragmento`" in out and "db/a.sql:1" in out, (codigo, out, err)
+        assert "sin commitear" not in out, out
+
+
+def test_con_legado_se_aceptan_solo_esos_grupos_y_sin_otra_clave():
+    from odd_ws import linea_base
+    with mundo() as m:
+        con_codigo_viejo(m, veces=10)
+        a, b = linea_base.grupo("SELECT * FROM a"), linea_base.grupo("SELECT * FROM b")
+        codigo, out, err = m.graduar(REGLA, "--legado", a)
+        assert (codigo, err) == (0, "") and "Solo avisa" in out and "  db/b.sql:1: SELECT * FROM b" in out.splitlines(), (codigo, out, err)
+        nada_cambio(m, lambda: m.graduar(REGLA, "--legado", "0" * 12), "no tiene el grupo")
+        out = m.aplicar(REGLA, "--legado", "%s,%s" % (a, b))
+        assert BLOQUEA_LO_NUEVO % "11 lugares" in out and m.del_commit() == sorted(DEL_CHEQUEO + [LINEA_BASE]) and m.pueden() == ["SQL-01"], out
 
 
 # ---------------------------------------------------------------- las reglas que ya estaban
@@ -539,13 +782,13 @@ def test_si_la_regla_de_un_paquete_deja_de_bloquear_por_codigo_que_entro_despues
         m.commitear(en=m.api)
         for corrida in (lambda: m.graduar(regla()), lambda: m.graduar(regla(), "--aplicar")):
             codigo, out, err = corrida()
-            assert (codigo, err) == (0, "") and "  ALF-01 solo avisa: 1 aciertos en bloqueo en el corpus" in out.splitlines(), (codigo, out, err)
+            assert (codigo, err) == (0, "") and "  ALF-01 solo avisa: salta en código que ya está (1)" in out.splitlines(), (codigo, out, err)
         assert m.pueden() == ["SQL-01", "SQL-02"] and BLOQUEA in out, out
 
 
 def test_una_regla_que_ya_solo_avisaba_o_con_la_calibracion_vieja_no_frena_a_la_nueva():
     with mundo() as m:
-        con_codigo_viejo(m)
+        m.poner({"db/c.sql": "SELECT * FROM c\n"}, m.api)
         m.aplicar()
         assert m.pueden() == []
         m.aplicar(regla())
@@ -565,8 +808,8 @@ def test_si_otra_regla_deja_de_bloquear_por_codigo_que_entro_despues_lo_dice_y_s
         assert m.pueden() == ["SQL-01"]
         con_codigo_viejo(m)
         codigo, out, err = m.graduar(regla())
-        assert (codigo, err) == (0, "") and "escapes de SQL-01: 3 aciertos en bloqueo nuevos" in out, (codigo, out, err)
-        assert "SQL-01 solo avisa: 3 aciertos en bloqueo en el corpus" in out and BLOQUEA in out, out
+        assert (codigo, err) == (0, "") and "SQL-01 salta en código que entró después de ponerla (3)" in out, (codigo, out, err)
+        assert "SQL-01 solo avisa: salta en código que ya está (3)" in out and BLOQUEA in out and not DE_ADENTRO.search(out), out
         m.aplicar(regla())
         assert m.pueden() == ["SQL-02"] and ESCAPES in m.del_commit(), m.del_commit()
 
@@ -593,7 +836,7 @@ def test_la_carpeta_de_la_ultima_calibracion_se_conserva_y_se_dice():
         assert m.reglas("--calibrar", "sql", str(m.api / "db"), "--guardar")[0] == 0
         m.commitear()
         codigo, out, err = m.graduar()
-        assert (codigo, err) == (0, "") and "«api», carpeta db/, " in out and "sin aciertos en 2 archivos" in out, (codigo, out, err)
+        assert (codigo, err) == (0, "") and "«api», carpeta db/, " in out and "en 2 archivos no salta" in out, (codigo, out, err)
         m.aplicar()
         assert json.loads(m.leer(CALIBRACION))["capas"]["sql"]["SQL-02"]["corpus"]["ruta"] == "db"
 
@@ -874,6 +1117,21 @@ def test_si_el_proceso_murio_despues_de_escribir_el_mismo_comando_nombra_lo_que_
         assert m.foto() == antes
 
 
+def test_lo_que_esta_sin_commitear_se_nombra_solo_si_explica_la_falla():
+    pista = "una corrida que se cortó"
+    with mundo() as m:
+        m.poner({EVIDENCIA: m.leer(EVIDENCIA) + "\nuna nota a mano\n"})
+        for texto, args in ((regla(patron="TRUNCATE"), ()), (REGLA, ("--severidad", "WARNING")), (regla().replace("def verificar", "def revisar"), ())):
+            codigo, out, err = m.graduar(texto, *args)
+            assert (codigo, out) == (1, "") and pista not in err and EVIDENCIA not in err, (codigo, out, err)
+        m.poner({MATRIZ: m.leer(MATRIZ) + "SQL-07,sesion:2026-12-01,CE,chequeo,,,sin su regla,x\n"})
+        codigo, out, err = m.graduar()
+        assert codigo == 1 and "SQL-07" in err and pista in err and MATRIZ in err, (codigo, out, err)
+        m.poner({MATRIZ: CABECERA, MODULO: "esto no carga (\n"})
+        codigo, out, err = m.graduar()
+        assert codigo == 1 and "SyntaxError" in err and pista in err and MODULO in err, (codigo, out, err)
+
+
 def test_en_controles_un_destino_de_completo_no_manda_al_bootstrap():
     with mundo() as m:
         for destino in ("criterios", "reviewer-PR"):
@@ -990,7 +1248,7 @@ def test_si_otra_sesion_cambia_un_archivo_mientras_se_prueba_la_regla_no_lo_pisa
 # ---------------------------------------------------------------- lo que dicen las skills
 
 def comandos_de(texto):
-    return [linea.split('graduar.py"', 1)[1].split("`")[0] for linea in texto.split("\n") if 'graduar.py"' in linea]
+    return [linea.split('graduar.py"', 1)[1].split("`")[0].split(" <<")[0] for linea in texto.split("\n") if 'graduar.py"' in linea]
 
 
 def problemas_de_los_comandos(texto):
@@ -1017,11 +1275,11 @@ def test_los_comandos_de_graduar_py_que_dan_las_skills_los_acepta_su_parser():
 
 def test_el_ejemplo_de_la_skill_es_una_regla_que_el_comando_acepta_tal_cual():
     texto = SKILL.read_text(encoding="utf-8")
-    ejemplos = re.findall(r"```python\n(.*?)```", texto, re.S)
+    ejemplos = re.findall(r"--regla - <<'REGLA'\n(.*?)\nREGLA\n```", texto, re.S)
     guards = re.findall(r"`(\{\"nombre\".*?\}\})`", texto)
-    assert len(ejemplos) == 1 and len(guards) == 1, (ejemplos, guards)
+    assert len(ejemplos) == 1 and len(guards) == 1 and "archivo temporal" not in texto, (ejemplos, guards)
     with mundo() as m:
-        codigo, out, err = m.graduar(ejemplos[0])
+        codigo, out, err = m.por_la_entrada(ejemplos[0])
         assert (codigo, err) == (0, "") and BLOQUEA in out, (codigo, out, err)
         codigo, out, err = m.graduar(guards[0], "--destino", "guard")
         assert (codigo, err) == (0, "") and "Atrapa el error" in out, (codigo, out, err)
@@ -1038,9 +1296,9 @@ def test_los_ejemplos_de_las_references_de_cerrar_tambien_los_acepta():
         assert (codigo, err) == (0, "") and "Atrapa el error" in out, (codigo, out, err)
 
 
-def test_la_skill_se_explica_sola_en_menos_de_620_palabras():
+def test_la_skill_se_explica_sola_en_menos_de_600_palabras():
     texto = SKILL.read_text(encoding="utf-8")
-    assert len(texto.split()) < 620, len(texto.split())
+    assert len(texto.split()) < 600, len(texto.split())
     assert "matriz.md" not in texto and "references/" not in texto, "no manda a leer la receta de cerrar"
     plano = " ".join(texto.split())
     for pedazo in ("`$graduar`", "`/skill:graduar`", "`python` en vez de `python3`", "un solo sí", "varias líneas", "--incidente <ubicación>", "--aplicar", "--destino pasiva",

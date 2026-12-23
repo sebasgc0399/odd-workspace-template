@@ -6,8 +6,8 @@ import argparse
 import contextlib
 import csv
 import datetime
+import functools
 import io
-import itertools
 import json
 import os
 import re
@@ -31,6 +31,8 @@ SIN_SU_TEXTO = ("skill", "reviewer-PR", "criterios")
 SIN_PORQUE = ("chequeo", "guard", "descarte")
 POSIBLES = (convencion.MATRIZ, convencion.EVIDENCIA, linea_base.RUTA, calibracion.RUTA, escapes.RUTA)
 TOPE_DE_ERRORES = 3
+TOPE_DE_LUGARES = 5
+LARGO_DE_LA_CLAVE = 6
 RE_ID = re.compile(r"(?m)^([ \t]+id[ \t]*=[ \t]*)ID\b")
 RE_ID_DE_LA_PASIVA = re.compile(r"\s*([-*+]?[ \t]*[*`]*)ID\b")
 FORMA_DE_LA_REGLA = "la regla es una clase con la línea `id = ID`, una sola vez: el id lo pone el comando"
@@ -53,18 +55,30 @@ def verificar(ctx, _antes=verificar, _reglas=REGLAS[:], _nueva=%s()):
         REGLAS = todas
 """
 
+SIN_FRAGMENTO, POR_CORREGIR, SIN_PEDIR, ACEPTADO = "sin fragmento", "por corregir", "sin pedir", "aceptado"
+POR_QUE_SOLO_AVISA = (
+    (SIN_FRAGMENTO, "también salta en código que ya está, y solo se puede aceptar si la regla da el `fragmento` que encontró:",
+     "Agrégaselo y repite el ensayo."),
+    (POR_CORREGIR, "falta corregir el error aquí:", "Corrígelo y repite el ensayo."),
+    (SIN_PEDIR, "también salta en código que ya está y que no aceptaste:", "Corrígelo, o quita --legado para aceptarlo, y repite el ensayo."),
+)
+EN_CLARO = ((re.compile(r"escapes de (\S+): (\d+) .*"), r"\1 salta en código que entró después de ponerla (\2)"),
+            (re.compile(r"(\d+) aciertos en bloqueo .*"), r"salta en código que ya está (\1)"))
+OTRO_ENSAYO = ("la regla, o el código viejo que se aceptaría, no es lo que mostró un ensayo: corre el mismo comando sin --aplicar, muéstraselo "
+               "al usuario y, con su sí, usa el --aplicar que da")
+POR_LA_ENTRADA = "-"
 NO_ESCRIBIO = "No se escribió nada."
 SE_DESHIZO = "Se deshizo todo: los archivos y el índice quedaron como estaban."
 
 Cambio = namedtuple("Cambio", ("ruta", "antes", "nuevo"))
 Pieza = namedtuple("Pieza", ("nuevo", "dice", "errores", "incidentes", "severidad"), defaults=((), (), (), None))
-Ensayo = namedtuple("Ensayo", ("id", "cambios", "error", "dice", "lista"))
+Ensayo = namedtuple("Ensayo", ("id", "cambios", "error", "dice", "lista", "clave", "acepta"))
 
 
 class NoSirve(Exception):
-    def __init__(self, motivo, cola=NO_ESCRIBIO):
+    def __init__(self, motivo, cola=NO_ESCRIBIO, por=()):
         super().__init__(motivo)
-        self.cola = cola
+        self.cola, self.por = cola, por
 
 
 def _texto_de(raiz, relativa):
@@ -97,10 +111,10 @@ def _copiar(raiz, copia, capa):
     return copia
 
 
-def _correr(principal, *argv):
+def _correr(principal, *argv, **opciones):
     salida, error = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(salida), contextlib.redirect_stderr(error):
-        principal(list(argv))
+        principal(list(argv), **opciones)
     return salida.getvalue().splitlines(), [linea.removeprefix("reglas: ") for linea in error.getvalue().splitlines()]
 
 
@@ -115,7 +129,7 @@ def _cargar(copia, relativa):
     try:
         return cargar_por_ruta(str(copia / relativa), "modulo_por_graduar")
     except calibracion.FALLAS_DEL_MODULO as exc:
-        raise NoSirve("%s no carga: %s: %s" % (relativa, type(exc).__name__, exc)) from None
+        raise NoSirve("%s no carga: %s: %s" % (relativa, type(exc).__name__, exc), por=(relativa,)) from None
 
 
 def _con_la_clase(copia, relativa, fragmento, id_):
@@ -135,7 +149,7 @@ def _con_la_clase(copia, relativa, fragmento, id_):
         raise NoSirve("quita %s del archivo de la regla: va solo la clase, y el comando la suma a REGLAS" % " y ".join(del_comando))
     if pisados:
         raise NoSirve("la regla define %s, que ya está en %s: con el mismo nombre cambiaría lo que hacen las reglas de antes. Ponle otro"
-                      % (", ".join(pisados), relativa))
+                      % (", ".join(pisados), relativa), por=(relativa,))
     clase = next((nombre for nombre, valor in espacio.items() if isinstance(valor, type) and vars(valor).get("id") == id_), None)
     if clase is None:
         raise NoSirve(FORMA_DE_LA_REGLA)
@@ -264,40 +278,86 @@ def _bloquean(copia, capa):
             if calibracion.modo_efectivo({"id": id_, "modo": "bloqueo"}, fuente, actual, {})["modo"] == "bloqueo"}
 
 
-def _pocas(lineas):
-    sobran = len(lineas) - TOPE_DE_ERRORES
-    return lineas[:TOPE_DE_ERRORES] + (["y %d más" % sobran] if sobran > 0 else [])
+def _corregidos(errores):
+    corregidos = set()
+    for donde, texto in errores:
+        partes, _ = desviaciones.ubicacion_en_un_repo(donde) if donde else (None, None)
+        ruta = partes["ruta"] if partes else donde
+        corregidos.update((ruta, _una_linea(renglon)) for renglon in (texto.splitlines() if ruta else ()) if renglon.strip())
+    return corregidos
 
 
-def _probar(copia, capa, id_, corpus, legado, bloqueaban):
-    carpeta, donde = corpus
+def _pocas(lineas, tope=TOPE_DE_ERRORES):
+    sobran = len(lineas) - tope
+    return lineas[:tope] + (["y %d más" % sobran] if sobran > 0 else [])
+
+
+def _separar(pedidos, corregidos, lugares, encontrados, conteo, commiteado):
+    for lugar in encontrados:
+        cita = "%s%s: %s" % (lugar.ruta, ":%d" % lugar.linea if isinstance(lugar.linea, int) else "", reglas._cita(lugar.texto))
+        n, viejos = conteo[(lugar.ruta, lugar.texto)], commiteado[(lugar.ruta, lugar.texto)]
+        clase = ACEPTADO if not pedidos or linea_base.grupo(lugar.texto) in pedidos else SIN_PEDIR
+        if not n:
+            clase = SIN_FRAGMENTO
+        elif not pedidos and {(lugar.ruta, _una_linea(lugar.renglon)), (lugar.en_el_repo, _una_linea(lugar.renglon))} & corregidos:
+            clase, cita = POR_CORREGIR, cita + " (es el error que corregiste)"
+        elif viejos < n:
+            clase, cita = POR_CORREGIR, cita + (" (sin commitear: %d de sus %d copias)" % (n - viejos, n) if viejos else " (sin commitear)")
+        lugares.setdefault(clase, []).append(cita)
+    return pedidos or (set() if set(lugares) - {ACEPTADO} else {linea_base.grupo(lugar.texto) for lugar in encontrados})
+
+
+def _probar(copia, args, id_, corpus, errores, bloqueaban):
+    capa, (carpeta, donde), lugares = args.capa, corpus, {}
+    separar = functools.partial(_separar, set((args.legado or "").split(",")) - {""}, _corregidos(errores), lugares)
     salida, error = _correr(reglas.main, "--calibrar", capa, str(carpeta), "--guardar", "--raiz", str(copia),
-                            *(("--legado", "%s=%s" % (id_, legado)) if legado else ()))
+                            *(("--legado", "%s=%s" % (id_, args.legado)) if args.legado else ()), elegir={id_: separar})
     lineas = {linea.partition(" ")[0]: n for n, linea in enumerate(salida)}
     guardada = calibracion.cargar(copia).capas.get(capa, {}).get(id_)
     if id_ not in lineas or guardada is None:
         raise NoSirve("%s no se pudo probar: %s" % (id_, "; ".join(_pocas(error))))
-    veredicto, mirados = salida[lineas[id_]][len(id_) + 1:], salida[lineas[id_ + ":"]][len(id_) + 2:]
+    veredicto = salida[lineas[id_]][len(id_) + 1:]
     if not guardada["atrapa_su_sembrado"]:
         raise NoSirve("%s %s: la regla no da ningún hallazgo sobre el error. Corrígela y repite" % (id_, veredicto.removeprefix("solo avisa: ")))
-    dice = ["Atrapa el error. Se probó en %s: %s." % (donde, mirados)] + _lo_que_hace(veredicto, salida[lineas[id_] + 1:])
+    veces = {0: "no salta", 1: "salta 1 vez"}.get(guardada["aciertos"], "salta %d veces" % guardada["aciertos"])
+    dice = ["Atrapa el error. Se probó en %s: en %s %s." % (donde, reglas._cuantos(guardada["archivos_del_corpus"], "archivo"), veces),
+            *_lo_que_hace(veredicto, lugares, args.aplicar is None and not args.legado)]
     ya_no_bloquean = [salida[lineas[otra]] for otra in sorted(bloqueaban - _bloquean(copia, capa))]
     ademas = [linea for linea in salida if linea.startswith("escapes de ")] + ya_no_bloquean + _pocas(error)
-    return dice + (["Además, al recalibrar la capa:"] + ["  " + linea for linea in ademas] if ademas else [])
+    if ademas:
+        dice += ["Además, al recalibrar la capa:", *("  " + _en_claro(linea) for linea in ademas)]
+    aceptadas = linea_base.cargar(copia).get(capa, {}).get(id_)
+    return dice, aceptadas["entradas"] if aceptadas else [], sorted(set(lugares) - {ACEPTADO})
 
 
-def _lo_que_hace(veredicto, debajo):
-    if veredicto == "puede bloquear":
-        return ["Con esto, bloquea ese error en lo que se escriba."]
-    if veredicto.startswith("puede bloquear lo nuevo"):
-        return ["Con esto, bloquea ese error en lo que se escriba; lo viejo que aceptaste no lo frena."]
+def _en_claro(linea):
+    for patron, forma in EN_CLARO:
+        linea = patron.sub(forma, linea)
+    return linea
+
+
+def _lo_que_hace(veredicto, lugares, es_ensayo):
     if veredicto == reglas.SI_UN_ACIERTO_PIDE:
         return ["Solo avisa, no bloquea: la regla pide `aviso`."]
-    grupos = list(itertools.takewhile(lambda linea: linea.startswith("  "), debajo))
-    ids = [linea.split()[1] for linea in grupos if linea.startswith("  grupo ")]
-    aceptar = "; si es código viejo que no se va a tocar, acéptalo con --legado %s" % ",".join(ids) if ids else ""
-    return ["Solo avisa, no bloquea, porque también salta en código que ya está:", *grupos,
-            "Para que bloquee, corrige ese código o acota la regla, y repite el ensayo%s." % aceptar]
+    if veredicto == "puede bloquear":
+        return ["Con esto, bloquea ese error en lo que se escriba."]
+    if veredicto.startswith("puede bloquear"):
+        n, vistos = len(lugares[ACEPTADO]), _mostrar(lugares[ACEPTADO])
+        cuantos = "1 lugar" if n == 1 else "%d lugares" % n
+        bloquea = "bloquea lo nuevo; lo que ya estaba (%s) no se frena:" % cuantos
+        if es_ensayo and n >= linea_base.CONTEO_ALTO:
+            return ["Salta en %s que ya estaban. Son muchos. Elige:" % cuantos,
+                    "- Si marca código que está bien, la regla es demasiado amplia: se acota y se repite el ensayo.",
+                    "- Si son errores viejos, se aceptan como están: desde ahora " + bloquea, *vistos]
+        return ["Desde ahora " + bloquea, *vistos, *(["Si prefieres corregir lo que ya estaba, hazlo y repite el ensayo."] if es_ensayo else [])]
+    for clase, porque, arreglo in POR_QUE_SOLO_AVISA:
+        if clase in lugares:
+            return ["Solo avisa, no bloquea: " + porque, *_mostrar(lugares[clase]), arreglo]
+    return ["Solo avisa, no bloquea: %s." % _en_claro(veredicto.removeprefix("solo avisa: "))]
+
+
+def _mostrar(lugares):
+    return ["  " + lugar for lugar in _pocas(lugares, TOPE_DE_LUGARES)]
 
 
 def _comprobar_la_matriz(copia, capa, id_, falta_su_texto):
@@ -307,7 +367,8 @@ def _comprobar_la_matriz(copia, capa, id_, falta_su_texto):
         malas += error + [linea for linea in salida if linea.startswith(("FALLA ", "ESQUEMA "))]
     malas = [linea for linea in dict.fromkeys(malas) if not (falta_su_texto and linea.startswith("FALLA %s:" % id_))]
     if malas:
-        raise NoSirve("la matriz no cuadra: %s" % "; ".join(malas))
+        de_antes = any(not linea.startswith("FALLA %s:" % id_) for linea in malas)
+        raise NoSirve("la matriz no cuadra: %s" % "; ".join(malas), por=(convencion.MATRIZ,) if de_antes else ())
 
 
 def _evidencia(args, incidentes):
@@ -354,14 +415,18 @@ def ensayar(raiz, args, regla, base):
         evidencia = _al_final(_texto_de(copia, convencion.EVIDENCIA) or "", agrega[convencion.EVIDENCIA], en_blanco=1)
         _poner(copia, convencion.EVIDENCIA, evidencia.encode("utf-8"))
     _comprobar_la_matriz(copia, args.capa, id_, args.destino in SIN_SU_TEXTO)
-    dice = _probar(copia, args.capa, id_, corpus, args.legado, bloqueaban) if args.destino == "chequeo" else pieza.dice
+    dice, entradas, faltan = pieza.dice, [], []
+    if args.destino == "chequeo":
+        dice, entradas, faltan = _probar(copia, args, id_, corpus, pieza.errores, bloqueaban)
     cambios = [Cambio(ruta, antes[ruta], reglas._como_esta(copia, ruta)) for ruta in rutas]
     cambios = [cambio for cambio in cambios if cambio.nuevo != cambio.antes]
     de_git = [(ubicacion, _leer_incidente(copia, ubicacion)["texto"]) for ubicacion in args.incidente if args.destino != "guard"]
     error = _a_la_vista([*pieza.errores, *de_git])
     return Ensayo(id_, cambios, ["El error, tal cual:", *error] if error else ["Por qué: " + _una_linea(args.motivo)],
                   ["La regla%s: %s" % (" (%s)" % severidad if severidad else "", _una_linea(args.resumen)), *dice],
-                  ["  %s%s" % (ruta, ": " + agrega[ruta].rstrip("\n") if ruta in agrega else "") for ruta, _, _ in cambios])
+                  ["  %s%s" % (ruta, ": " + agrega[ruta].rstrip("\n") if ruta in agrega else "") for ruta, _, _ in cambios],
+                  regla and linea_base.grupo(json.dumps([regla, entradas, faltan]))[:LARGO_DE_LA_CLAVE],
+                  0 if args.legado else sum(entrada["conteo"] for entrada in entradas))
 
 
 def _git(raiz, *args):
@@ -437,10 +502,10 @@ def construir_parser():
                    help="chequeo (por defecto), pasiva o guard, con su --regla; con skill, reviewer-PR o criterios, el texto lo escribes tú con el "
                    "id que da el comando; evidencia y descarte no llevan regla")
     p.add_argument("--regla", metavar="ARCHIVO",
-                   help="el archivo con la regla, en UTF-8. chequeo: una clase con `id = ID`, `sembrado` y verificar(self, ctx), que va al final "
-                   "del módulo de la capa. pasiva: una línea que empieza con `ID: `, que va al final de los no negociables. guard: un "
-                   "objeto JSON sin id, que va al final de %s; con \"sembrado\": {\"ruta\": …, \"texto\": …}, que no se guarda, se prueba "
-                   "contra ese archivo" % convencion.GUARDS)
+                   help="el archivo con la regla, en UTF-8, o - para leerla de la entrada, como un heredoc. chequeo: una clase con `id = ID`, "
+                   "`sembrado` y verificar(self, ctx), que va al final del módulo de la capa. pasiva: una línea que empieza con `ID: `, que va al "
+                   "final de los no negociables. guard: un objeto JSON sin id, que va al final de %s; con \"sembrado\": {\"ruta\": …, "
+                   "\"texto\": …}, que no se guarda, se prueba contra ese archivo" % convencion.GUARDS)
     p.add_argument("--resumen", required=True, help="qué pide la regla, en una línea")
     p.add_argument("--motivo", required=True, help="qué pasó y qué se pidió. Si no es chequeo, guard ni descarte, empieza con (a) a (e)")
     p.add_argument("--severidad", choices=matriz.SEVERIDADES, help="por defecto, la que trae la clase del chequeo")
@@ -453,9 +518,12 @@ def construir_parser():
     p.add_argument("--evidencia", help="lo que se anota en %s; por defecto, el motivo" % convencion.EVIDENCIA)
     p.add_argument("--repo", help="en qué repo se prueba un chequeo, si la capa tiene varios y nunca se calibró; después se prueba siempre en "
                    "el de la última calibración")
-    p.add_argument("--legado", metavar="GRUPO[,GRUPO...]", help="acepta como código viejo esos grupos, con el id que da el ensayo")
-    p.add_argument("--aplicar", action="store_true", help="escribe y commitea, nunca con -A ni con push. Si uno de esos archivos ya tiene cambios "
-                   "sin commitear, no empieza")
+    p.add_argument("--legado", metavar="GRUPO[,GRUPO...]", help="acepta como código viejo solo esos grupos, con el id que da "
+                   "reglas.py --calibrar --guardar. Sin ella, el ensayo propone aceptar todo lo que ya está commiteado")
+    p.add_argument("--aplicar", nargs="?", const="", metavar="CLAVE", help="escribe y commitea, nunca con -A ni con push. Va con la clave de la "
+                   "última línea del ensayo: si la regla o el código viejo que se acepta cambiaron desde entonces, no escribe nada. La clave solo se "
+                   "puede omitir con la regla en un archivo y sin código viejo que aceptar. Si uno de los archivos ya tiene cambios sin "
+                   "commitear, no empieza")
     p.add_argument("--sin-commit", action="store_true", help="con --aplicar: escribe y deja el commit a quien lo llama; no mira si los archivos ya "
                    "tenían cambios, porque el árbol es suyo")
     p.add_argument("--raiz", help="raíz de la instancia (por defecto, la de la sesión)")
@@ -474,20 +542,27 @@ def _validar(parser, args):
     exigir(args.destino == "chequeo" or args.repo is None, "--repo solo va con --destino chequeo")
     exigir(args.destino == "chequeo" or args.legado is None, "--legado solo va con --destino chequeo")
     exigir(args.legado is None or all(linea_base.GRUPO_RE.fullmatch(grupo) for grupo in args.legado.split(",")),
-           "--legado espera los ids de grupo que da el ensayo, separados por comas; vino %s" % args.legado)
+           "--legado espera los ids de grupo que da reglas.py --calibrar --guardar, separados por comas; vino %s" % args.legado)
     exigir(args.destino != "descarte" or args.evidencia is None, "un descarte no lleva --evidencia")
-    exigir(args.aplicar or not args.sin_commit, "--sin-commit va con --aplicar")
-    exigir(not args.aplicar or args.sin_commit or args.destino not in SIN_SU_TEXTO,
+    exigir(args.aplicar is not None or not args.sin_commit, "--sin-commit va con --aplicar")
+    exigir(args.aplicar is None or args.sin_commit or args.destino not in SIN_SU_TEXTO,
            "con --destino %s falta el texto que escribes tú: usa --aplicar --sin-commit y commitea después" % args.destino)
 
 
 def _leer_regla(ruta):
+    if ruta is None:
+        return ""
+    por_la_entrada = ruta == POR_LA_ENTRADA
     try:
-        return None if ruta is None else Path(ruta).read_text(encoding="utf-8-sig")
+        crudo = sys.stdin.buffer.read() if por_la_entrada else Path(ruta).read_bytes()
+        texto = io.StringIO(crudo.decode("utf-8-sig"), newline=None).read()
     except UnicodeDecodeError:
-        raise NoSirve("%s no está en UTF-8" % ruta) from None
+        raise NoSirve("%s no está en UTF-8" % ("la regla" if por_la_entrada else ruta)) from None
     except OSError as exc:
         raise reglas.ErrorEntorno("no se puede leer --regla %s (%s)" % (ruta, exc.strerror or exc)) from None
+    if por_la_entrada and not texto.strip():
+        raise NoSirve("por la entrada no llegó ninguna regla: va en el mismo comando, con un heredoc")
+    return texto
 
 
 def graduar(raiz, args):
@@ -495,25 +570,30 @@ def graduar(raiz, args):
     if not args.sin_commit:
         canon = matriz.archivos_destino(args.destino, args.capa, {})[1]
         sucios = _sin_commitear(raiz, [ruta for ruta in (canon, *(POSIBLES if args.destino == "chequeo" else POSIBLES[:2])) if ruta])
-        if args.aplicar and sucios:
+        if args.aplicar is not None and sucios:
             raise NoSirve("ya hay cambios sin commitear en %s: commitéalos o descártalos, y repite" % ", ".join(sucios))
     with tempfile.TemporaryDirectory(prefix="odd-ws-graduar-", ignore_cleanup_errors=True) as base, \
             contextlib.redirect_stdout(io.StringIO()):
         try:
             ensayo = ensayar(raiz, args, _leer_regla(args.regla), Path(base))
         except NoSirve as exc:
+            por = [ruta for ruta in sucios if ruta in exc.por]
             raise NoSirve("%s. Mira antes lo que está sin commitear en %s: puede ser de una corrida que se cortó"
-                          % (exc, ", ".join(sucios))) if sucios else exc
+                          % (exc, ", ".join(por))) if por else exc
+    if args.aplicar is not None and args.aplicar != ensayo.clave and (args.aplicar or ensayo.acepta or args.regla == POR_LA_ENTRADA):
+        raise NoSirve(OTRO_ENSAYO)
     if args.sin_commit:
         aplicar(raiz, ensayo.cambios)
         return ["%s quedó escrita, sin commitear:" % ensayo.id, *ensayo.lista, *ensayo.dice]
     mensaje = "chore(reglas): gradúa %s" % ensayo.id
-    if args.aplicar:
+    if args.aplicar is not None:
         commit = aplicar(raiz, ensayo.cambios, mensaje)
         return ["%s quedó puesta, en el commit %s, «%s»:" % (ensayo.id, commit, mensaje), *ensayo.lista, *ensayo.dice]
     avisos = ["Aviso: antes hay que commitear o descartar lo que está sin commitear en %s." % ", ".join(sucios)] if sucios else []
+    con_el_si = "Si elige aceptarlos" if ensayo.acepta >= linea_base.CONTEO_ALTO else "Con el sí"
     return ["Ensayo de %s: no se escribió nada." % ensayo.id, "", *ensayo.error, "", *ensayo.dice, "", "El commit, «%s»:" % mensaje, *ensayo.lista,
-            *avisos, "Con el sí, el mismo comando con --aplicar%s." % (" --sin-commit" if args.destino in SIN_SU_TEXTO else "")]
+            *avisos, "%s, el mismo comando con --aplicar%s%s."
+            % (con_el_si, ensayo.clave and " " + ensayo.clave, " --sin-commit" if args.destino in SIN_SU_TEXTO else "")]
 
 
 def main(argv=None):
