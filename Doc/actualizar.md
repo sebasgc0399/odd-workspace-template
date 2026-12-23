@@ -102,7 +102,7 @@ En la `0.18.0`:
 
 En la `0.23.0`:
 
-- **El `CLAUDE.md` de la raíz**: en «Ciclo de un ticket», el final del paso 5. Si lanzas varios writers en paralelo, al terminar el lote corres `writer_stop.py --solapes --desde <hora local del lanzamiento>`, que lista los archivos que tocó más de uno (ver [Varios writers en paralelo](uso.md#varios-writers-en-paralelo)).
+- **El `CLAUDE.md` de la raíz**: en «Ciclo de un ticket», el final del paso 5. Si lanzas varios writers en paralelo, al terminar el lote corres `writer_stop.py --solapes --desde <hora local del lanzamiento>`, que lista los archivos que tocó más de uno (ver [Varios writers en paralelo](tickets.md#varios-writers-en-paralelo)).
 - **El `CLAUDE.md` de la raíz, una línea más en el paso 5**, debajo de la de `--solapes`: «Más que un ajuste mínimo en un archivo que no es de ninguna capa ⇒ el agente `writer-sin-capa`».
 
 En la `0.24.0`:

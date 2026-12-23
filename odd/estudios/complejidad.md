@@ -68,4 +68,4 @@ Ninguna abrió una sesión real de un CLI: los eventos de los hooks se simularon
 
 El autor, 2026-12-22: «Vale me parece bien» a que la `0.51.0` sea la primera versión que simplifica, con las ideas 1 a 4 y sin I203, I210 ni I239 ([simplificar-0-51](../tasks/simplificar-0-51.md)). El resto espera su decisión.
 
-Después aprobó la `0.52.0` con las ideas 5 y 6, y un comando que hace de `graduar` un solo sí ([un-solo-si](../tasks/un-solo-si.md)). Quedan por decidir de la 7 a la 14.
+Después aprobó la `0.52.0` con las ideas 5 y 6, y un comando que hace de `graduar` un solo sí ([un-solo-si](../tasks/un-solo-si.md)). Con el autor de vacaciones y con libertad para seguir, la `0.53.0` hizo la 8, la 9 y los docs de la 7 ([menos-pendientes](../tasks/menos-pendientes.md)). Quedan el `CLAUDE.md` más corto del perfil completo y de la 10 a la 14.

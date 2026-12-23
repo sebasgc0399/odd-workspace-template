@@ -29,31 +29,26 @@ flowchart LR
 
 Una instancia nueva arranca sin reglas. Se suman cuando conviertes en regla una corrección con `/odd-ws:graduar`, cuando cierras tickets o cuando las traes de otro repo con `/odd-ws:paquetes`.
 
-Cuatro palabras que vas a ver en todo el proyecto:
+Tres palabras que vas a ver en todo el proyecto:
 
 | Palabra | Qué es |
 |---|---|
-| Instancia | Una carpeta aparte, al lado de tus repos, con su propio git: tus reglas y, en el perfil `completo`, tickets y agentes. Apunta a tus repos por su ruta |
-| Ticket | La carpeta de una tarea, con su objetivo, sus criterios de aceptación y su alcance |
+| Instancia | Una carpeta aparte, al lado de tus repos y con su propio git, donde viven tus reglas. Apunta a tus repos por su ruta |
 | Capa | Una tecnología de tu proyecto (SQL, C#, Android…) con sus reglas |
 | Regla | Una corrección convertida en regla de tu repo: un chequeo cuando algo del repo la hace comprobable, o una regla que el agente lee antes de escribir. Un chequeo avisa hasta que se calibra contra tu código; después bloquea |
 
 ## La calibración decide qué bloquea
 
-Un chequeo que nunca dijo que sí no prueba nada cuando dice que no. Por eso una regla que pide bloquear empieza avisando, y bloquea recién cuando pasa dos pruebas contra tu código.
+Un chequeo que nunca dijo que sí no prueba nada cuando dice que no. Por eso una regla que pide bloquear empieza avisando, y bloquea recién cuando pasa dos pruebas contra tu código:
 
-- **El sembrado es el control positivo.** La regla declara el defecto que tiene que atrapar, mejor si son las líneas del incidente real, leídas de git. Si no lo atrapa, solo avisa.
-- **El corpus es el control negativo.** La regla pasa sobre una carpeta de tu código real y tiene que dar 0 aciertos en bloqueo, para que un bloqueo no sea ruido. Si salta ahí, solo avisa. Si salta en código viejo que no puedes tocar, aceptas esos aciertos como legado (la línea base), y la regla bloquea solo lo nuevo.
+- **Atrapa el defecto que tiene que atrapar.** Mejor si son las líneas del incidente real, leídas de git.
+- **No salta en tu código real.** Un bloqueo tiene que ser una falla, no ruido. Si salta en código viejo que no puedes tocar, aceptas esos aciertos y bloquea solo lo nuevo.
 
-`/odd-ws:cerrar` y `/odd-ws:graduar` corren la calibración después de escribir la regla y te muestran si ya puede bloquear o por qué solo avisa. El resultado queda en `.claude/registro/calibracion.json`, que se commitea con la instancia.
-
-Una regla calibrada vuelve a avisar en tres casos. Si cambia su módulo, hasta que la recalibres. Si un bloqueo fue un falso positivo, una disputa la vuelve aviso hasta que se arregle su chequeo. Y si pasó gracias a su legado aceptado y la línea base deja de valer, hasta que la recalibres o vuelvas a confirmar su legado; si `linea-base.json` se rompió, primero arréglalo, o bórralo y vuelve a confirmar el legado.
-
-Las condiciones exactas están en [Cuándo bloquea una regla](Doc/capas-y-reglas.md#cuándo-bloquea-una-regla), y el porqué, en corto, en [Por qué odd-ws funciona así](Doc/porque.md).
+`/odd-ws:graduar` corre las dos pruebas por ti y te dice si la regla ya bloquea o por qué solo avisa. Si un día bloquea algo correcto, abres una disputa y la regla solo avisa hasta que se arregle. Las condiciones exactas están en [Cuándo bloquea una regla](Doc/capas-y-reglas.md#cuándo-bloquea-una-regla), y el porqué, en [Por qué odd-ws funciona así](Doc/porque.md).
 
 ## Inicio rápido
 
-Con Claude Code, en tres pasos:
+Con Claude Code, en tres pasos. Con [Codex](#con-codex-cli) o [gentle-shell](#con-gentle-shell-pi) son los mismos, con sus comandos. También está [en video](https://youtu.be/-92eWjnwjtw), en 5 minutos.
 
 1. **Instala el plugin** desde una carpeta aparte, al lado de tus repos de código (puede estar vacía). Esa carpeta va a ser la instancia.
 
@@ -62,14 +57,12 @@ Con Claude Code, en tres pasos:
    claude plugin install odd-ws@odd-workspace-template --scope project
    ```
 
-2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Te muestra la propuesta completa, solo escribe después de tu sí y termina con el doctor, que avisa qué falta. Registra tus repos de git en `~/.odd-ws/instancias.json`, para que los hooks también corran en una sesión abierta en el repo, y te deja un solo paso por repo: instalar el plugin ahí con `--scope local` (lo corre el agente, con tu sí) y `/reload-plugins` (lo corres tú).
+   **`--scope project` es obligatorio:** sin él, los hooks correrían en todos tus proyectos.
+
+2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Te muestra la propuesta completa y solo escribe después de tu sí. Al final corre el doctor, que te dice qué falta, y te da un paso por cada repo de código: instalar el plugin ahí con `--scope local`, para que los hooks también corran en una sesión abierta en el repo.
 3. **Crea tu primera regla.** Trabaja como siempre y, cuando le corrijas al agente algo que no quieres que repita, escribe `/odd-ws:graduar`: te muestra la regla y, con tu sí, la guarda.
 
-Para sumar tickets, y agentes que escriben y revisan, pasa al [perfil `completo`](Doc/uso.md#el-perfil-controles) y abre tu primer ticket con `/odd-ws:abrir`.
-
-¿Usas Codex o gentle-shell? Sigue la guía de [Codex CLI](#con-codex-cli) o la de [gentle-shell (Pi)](#con-gentle-shell-pi).
-
-¿Solo lo estás probando? [Desinstalarlo](Doc/uso.md#desinstalar) son tres pasos, y tus reglas y tus tickets se quedan contigo.
+¿Solo lo estás probando? [Desinstalarlo](Doc/uso.md#desinstalar) son tres pasos, y tus reglas se quedan contigo.
 
 ## Qué te da
 
@@ -94,23 +87,11 @@ Tu agente intenta `git push --force origin main`. El hook de comandos lo frena a
 
 Este guard viene con el plugin y frena desde el primer día, sin calibrarse. En tu stack pasa algo parecido. Si el agente no cargó los no-negociables de una capa, su primera edición ahí se bloquea y los recibe, y después de cada edición corren las reglas de la capa. El detalle está en [Hooks](Doc/hooks.md).
 
-**Qué esperar.** No toda corrección se vuelve un chequeo: muchas solo se pueden escribir como una regla que el agente lee. En dos proyectos reales, el 26 % y el 9 % de las reglas vivas son chequeos. El primer día frenan el guard de comandos y la carga de los no-negociables de cada capa; los chequeos llegan a medida que conviertes correcciones en reglas. [`reglas.py --medir`](Doc/capas-y-reglas.md#medir-si-funciona) te da la proporción de tu instancia.
-
-## Por dónde empezar
-
-| Si ya usas… | Haz esto |
-|---|---|
-| Solo Claude Code | Instala el plugin y corre `/odd-ws:bootstrap` ([Inicio rápido](#inicio-rápido)) |
-| gentle-ai | Lo mismo: el perfil `controles` conserva su revisión. Con el `completo`, el doctor te propone apagarla solo en el clon de la instancia ([más abajo](#junto-a-gentle-ai-y-engram)) |
-| Codex o gentle-shell (Pi) | Crea la instancia con su bootstrap (`$bootstrap` o `/skill:bootstrap`) y sigue su guía ([Codex](#con-codex-cli) o [gentle-shell](#con-gentle-shell-pi)) |
-
-Para tener tickets y revisores desde el primer día, pídele al bootstrap el perfil `completo`.
+**Qué esperar.** No toda corrección se vuelve un chequeo: muchas solo se pueden escribir como una regla que el agente lee. En dos proyectos reales, el 26 % y el 9 % de las reglas vivas son chequeos. El primer día frena el guard de comandos. Lo demás llega a medida que conviertes correcciones en reglas. [`reglas.py --medir`](Doc/capas-y-reglas.md#medir-si-funciona) te da la proporción de tu instancia.
 
 ## Instalación
 
-Este repo es un marketplace con un solo plugin, `odd-ws`. Revisa los requisitos y sigue la guía de tu CLI.
-
-En video: [la instalación con Claude Code, paso a paso](https://youtu.be/-92eWjnwjtw), en 5 minutos y en español.
+Con Claude Code, sigue el [inicio rápido](#inicio-rápido). Esto es lo que necesita tu máquina:
 
 | Herramienta | Versión |
 |---|---|
@@ -121,27 +102,11 @@ En video: [la instalación con Claude Code, paso a paso](https://youtu.be/-92eWj
 | Pi, si lo usas | 1.5.0 o más. En Windows, sus hooks lanzan `python` |
 | gentle-shell, para los writers en Pi | El de `npm i -g gentle-pi`. Sin él, Pi corre los guards, pero no los writers |
 
-En Windows, `python3` lo crean el Python install manager de python.org y la Microsoft Store, no el instalador clásico. Los hooks no lanzan el alias de WindowsApps que no es un Python (el que abre la Store o el del install manager): buscan el siguiente en el PATH y, si no hay, el del install manager. El alias de un Python instalado desde la Store sí lo usan. El detalle y las herramientas opcionales están en [Requisitos de la máquina](Doc/uso.md#requisitos-de-la-máquina).
+En Windows, `python3` lo crean el Python install manager de python.org y la Microsoft Store, no el instalador clásico. El doctor te dice si falta. El detalle está en [Requisitos de la máquina](Doc/uso.md#requisitos-de-la-máquina).
 
-### Con Claude Code
-
-1. **Instala el plugin** desde la carpeta de la instancia: una carpeta aparte, no la de tu repo de código (puede estar vacía).
-
-   ```text
-   claude plugin marketplace add sebasgc0399/odd-workspace-template
-   claude plugin install odd-ws@odd-workspace-template --scope project
-   ```
-
-   **`--scope project` es obligatorio:** sin él, los hooks correrían en todos tus proyectos. Si `marketplace add` falla con «its source doesn't match its extraKnownMarketplaces entry», el marketplace ya está registrado con otra fuente (por ejemplo, la URL git completa). No hace falta registrarlo de nuevo: sigue con `plugin install`.
-
-2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Toma tus repos del `.code-workspace` o te pregunta cuáles son, te muestra la propuesta completa (proyecto, repos y capas) junto con el plan y solo escribe después de tu sí, con el primer commit incluido. También registra tus repos de git, y por cada uno te da el paso de instalar el plugin ahí con `--scope local` ([Desde un repo de código](Doc/hooks.md#desde-un-repo-de-código)).
-3. **Arregla lo que el doctor marque FALTA** y crea tu primera regla con `/odd-ws:graduar`. Vuelve a correrlo (`/odd-ws:doctor`) hasta que no quede ninguna.
-
-En el perfil `completo`, antes de tu primer ticket lee las [reglas de la instalación](Doc/uso.md#reglas-de-la-instalación): cada ticket lleva su `.claude/settings.json` y su sesión se abre con `--add-dir`.
+Si `marketplace add` falla con «its source doesn't match its extraKnownMarketplaces entry», el marketplace ya está registrado con otra fuente: sigue con `plugin install`.
 
 ### Con Codex CLI
-
-Codex trabaja sobre la misma instancia: `.claude/` sigue siendo la fuente, y Codex recibe sus propios archivos generados. Una instancia puede usarse con los dos CLI a la vez.
 
 1. **Instala el plugin en Codex:**
 
@@ -150,28 +115,28 @@ Codex trabaja sobre la misma instancia: `.claude/` sigue siendo la fuente, y Cod
    codex plugin add odd-ws@odd-workspace-template
    ```
 
-2. **Crea o completa la instancia.** En una carpeta nueva, abre `codex`, corre `$bootstrap` y dile que usas Codex: así declara `"hosts": ["codex"]`, o `["claude-code", "codex"]` si usas los dos. Sin eso, la instancia queda solo de Claude Code. En una instancia que ya existe, declara Codex en `workspace.config.json` con esa misma clave y corre el doctor con `--arreglar codex-config` y `--arreglar codex-agentes`.
-3. **Abre `codex` en la raíz de la instancia,** acepta confiar en la carpeta y confía los hooks de `odd-ws` cuando Codex lo pida, o desde `/hooks`. Las skills se invocan con `$`, por ejemplo `$doctor`.
+2. **Crea la instancia.** En una carpeta nueva, abre `codex`, corre `$bootstrap` y dile que usas Codex.
+3. **Confía los hooks.** Abre `codex` en la raíz de la instancia, acepta confiar en la carpeta y confía los hooks de `odd-ws` cuando Codex lo pida, o desde `/hooks`. Sin esa confianza no corren.
 
-Para sumar Codex a una instancia que ya existe, o configurar los writers en Windows, ve a [Usarlo desde Codex](Doc/uso.md#usarlo-desde-codex).
+Las skills se invocan con `$`, por ejemplo `$graduar`. Para sumar Codex a una instancia que ya existe, ve a [Usarlo desde Codex](Doc/uso.md#usarlo-desde-codex).
 
 ### Con gentle-shell (Pi)
 
-gentle-shell es Pi con subagentes, y trabaja sobre la misma instancia: `.claude/` sigue siendo la fuente, y, en el perfil `completo`, Pi recibe sus agentes generados en `.pi/agents`.
+gentle-shell es Pi con subagentes.
 
-1. **Instala gentle-shell y el paquete de `odd-ws`.** El paquete no está en npm: se instala desde git, con la etiqueta de la versión actual.
+1. **Instala gentle-shell y el paquete de `odd-ws`,** desde git y con la etiqueta de la versión actual:
 
    ```text
    npm i -g gentle-pi
    gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.52.0
    ```
 
-   Desde un clon: `gentle-shell install <ruta del clon>`. La ruta es la raíz del clon, no `plugin/`, porque Pi instala un repo git entero. Con la fuente git, Pi corre `npm install`, así que necesita `npm` en el `PATH`. Si abres gentle-shell con `--link`, instala con `gentle-shell --link install <fuente>`.
-2. **Crea o completa la instancia.** En una carpeta nueva, abre gentle-shell, corre `/skill:bootstrap` y dile que usas Pi: así declara `"hosts": ["pi"]`, o `["claude-code", "pi"]` si usas los dos. Sin eso, la instancia queda solo de Claude Code. En una instancia que ya existe, declara Pi en `workspace.config.json` con esa misma clave; los agentes de `.pi/agents` los genera el doctor en el paso 4.
-3. **Abre gentle-shell en la raíz de la instancia** y dale confianza al proyecto con `/trust`. gentle-shell solo lee los agentes de `<cwd>/.pi/agents`, y sin confianza no llegan las skills de la instancia.
-4. **Arregla lo que el doctor marque FALTA.** El bootstrap termina con el doctor; vuelve a correrlo con `/skill:doctor` si quedó una FALTA. En Pi, las skills del plugin se invocan con `/skill:<nombre>`. El doctor revisa la versión de Pi, gentle-shell, el paquete del home activo, la confianza del proyecto y los agentes de `.pi/agents`; en una instancia que ya existía, córrelo y aplica `--arreglar pi-agentes`.
+2. **Crea la instancia.** En una carpeta nueva, abre gentle-shell, corre `/skill:bootstrap` y dile que usas Pi.
+3. **Confía el proyecto.** Abre gentle-shell en la raíz de la instancia y corre `/trust`. Sin esa confianza no llegan las skills de la instancia.
 
-Antes de lanzar un writer, lee [Usarlo desde gentle-shell](Doc/uso.md#usarlo-desde-gentle-shell): ahí está dónde corre el writer, qué herramientas cubren los guards y qué hacer si el doctor no arranca. Para pasar a otra versión, ve a [Actualizar el plugin](Doc/actualizar.md#en-gentle-shell-pi).
+Las skills se invocan con `/skill:<nombre>`, por ejemplo `/skill:graduar`. Para sumar Pi a una instancia que ya existe, o antes de lanzar un writer, ve a [Usarlo desde gentle-shell](Doc/uso.md#usarlo-desde-gentle-shell). Para pasar a otra versión, a [Actualizar el plugin](Doc/actualizar.md#en-gentle-shell-pi).
+
+Una instancia puede usarse con los tres CLI a la vez: las reglas son las mismas.
 
 ## Las skills
 
@@ -226,7 +191,8 @@ El CI (`.github/workflows/pruebas.yml`) corre todas las suites en Ubuntu, Window
 
 | Si quieres… | Lee |
 |---|---|
-| Conocer los conceptos, el ciclo de un ticket y cada skill | [Doc/uso.md](Doc/uso.md) |
+| Usarlo cada día, sumar Codex o Pi, o desinstalarlo | [Doc/uso.md](Doc/uso.md) |
+| Trabajar con tickets, writers y revisores (perfil `completo`) | [Doc/tickets.md](Doc/tickets.md) |
 | Entender en corto por qué odd-ws funciona así, con sus principios y la calibración | [Doc/porque.md](Doc/porque.md) |
 | Entender por qué el agente frenó una edición o un comando | [Doc/hooks.md](Doc/hooks.md) |
 | Escribir reglas para tu stack, o traerlas de otro repo como paquete | [Doc/capas-y-reglas.md](Doc/capas-y-reglas.md) |

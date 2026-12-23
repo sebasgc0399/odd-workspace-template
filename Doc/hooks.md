@@ -1,364 +1,252 @@
 # Hooks
 
-Corren solos, sin que los invoques. Cuando uno frena algo, el mensaje dice por qué, y el de un comando cita el comando tal cual lo mandó el agente (uno de más de 300 caracteres se corta con «…»). Por ejemplo, si el agente intenta `git push --force origin main`, recibe esto:
+Un hook es un chequeo de odd-ws que corre solo mientras el agente trabaja: antes de un comando, al editar un archivo y al terminar el turno. Casi siempre el agente resuelve sin ti lo que un hook le frena.
 
-```text
-guard-comandos bloqueó el comando: git push forzado (no lo corras tú: un lease sin `ref:sha` lo satisface cualquier `fetch`; para forzar con seguridad, el usuario mira `git log <remoto>/<rama>` y corre `git push --force-with-lease=<rama>:<sha que esperas> <remoto> <rama>`). Si la operación es deliberada, que la corra el usuario a mano.
-Comando: «git push --force origin main»
-```
+Tus reglas viven en la instancia, una carpeta aparte de tus repos, y se agrupan por capa: una tecnología de tu proyecto, como SQL. Los comandos van con la forma de Claude Code, como `/odd-ws:doctor`; en Codex es `$doctor` y en Pi, `/skill:doctor`.
+
+## El agente me dice que algo lo frenó
+
+**Si el mensaje empieza con `guard-comandos bloqueó el comando:`** (tu CLI puede poner algo antes), el comando no corrió. No hay un permiso para una sola vez: si lo quieres, córrelo tú en tu terminal.
+
+| Sigue con | Qué pasó | Qué haces |
+|---|---|---|
+| `git push forzado` | Quiso reescribir una rama remota. Tampoco pasa `--force-with-lease`. | Si hace falta, usa la forma segura que da el mensaje. |
+| `git reset --hard`, `git clean -f` | Iba a borrar trabajo sin commitear. | Mira `git status` antes de correrlo tú. |
+| `rm -rf fuera del scratch`, `Remove-Item -Recurse -Force fuera del scratch`, `borrado recursivo` | Iba a borrar una carpeta que no se regenera sola ni está en el scratch, la carpeta temporal donde el agente sí puede borrar. | Si sobra, bórrala tú. |
+| `escribe por la shell en`, `codex --codex-run-as-apply-patch` | Quiso escribir un archivo por la shell, y así tus reglas no corren. | Nada: el agente lo repite con su herramienta de edición. |
+
+**Si empieza con `guard-comandos pregunta antes de correr el comando:`**, decides tú. Di que sí solo si es lo que pediste.
+
+| Sigue con | Qué pasó | Qué haces |
+|---|---|---|
+| `git … en el repo «app», que el agente solo lee`, o lo mismo con `gh` | El comando no es una lectura, y ese repo está marcado de solo lectura. | [Los repos de solo lectura](#el-gh-de-la-sesión-principal-en-un-repo-de-solo-lectura). |
+| `… con la configuración de la instancia rota` | Con la config rota, en la instancia pregunta por todo git que no sea de lectura. | Corre `/odd-ws:doctor`: ítem `config`. |
+| `lo que entra al repo «app» trae lo que no debe salir de tu máquina` | Entra un archivo de secretos o una clave privada. | Di que no y déjalo fuera ([los secretos](#los-secretos-que-entran-a-un-repo-de-código)). |
+| `lo que entra al repo «app» cae en tu guard AND-07` | Entra un archivo que tú pediste vigilar. | Decide con el texto que escribiste ([tus guards](#tus-guards-de-lo-que-entra-a-un-repo)). |
+| `el plazo no alcanzó para revisar` | Entran más archivos de los que se leen a tiempo. | Mira tú si hay una clave, o pide un `git add` con menos archivos. |
+| `tus guards de .claude/reglas/guards.json no se pueden leer` | El archivo está roto y nada se revisó contra él. | Corrige lo que dice el paréntesis. |
+
+En Codex, y en Pi sin pantalla, no se puede preguntar: llega como un bloqueo que termina en «pídele al usuario que lo corra él».
+
+**Si empieza de otra forma:**
+
+| Empieza con | Qué pasó | Qué haces |
+|---|---|---|
+| `primer toque (capa-sql):` | Es normal: antes de su primera edición en una capa, el agente recibe sus reglas. | Nada: el reintento pasa. |
+| `primer toque (criterios):` | Lo mismo, con [lo que se pide antes del código](#lo-que-se-pide-antes-del-código). | Nada, salvo que pida una decisión tuya. |
+| `porqué antes de editar:` | La edición toca código que parece un error y es a propósito. | Confirma solo si cambiarlo es a propósito ([el porqué](#el-porqué-antes-de-editar)). |
+| `verificar-capa: src/ventas.sql tiene 1 problema(s)` | Una regla tuya encontró algo en lo recién escrito. | Nada: lo corrige él. Si la regla se equivoca, abre [una disputa](capas-y-reglas.md#las-disputas). |
+| `verificar-capa (aviso):` | Una regla que no bloquea encontró algo; el cambio quedó. | Nada. Por qué solo avisa: [cuándo bloquea una regla](capas-y-reglas.md#cuándo-bloquea-una-regla). |
+| `verificar-capa: no se pudo revisar` | Git tardó demasiado y esa edición quedó sin revisar. | Nada: se revisa otra vez al terminar el turno. |
+| `revisar-turno: todavía no cierres el turno` | Un archivo con reglas cambió en el turno y tiene un problema. | Nada: el agente lo corrige. Si el cambio es tuyo, te avisa y no lo toca. |
+| `revisar-turno: en este turno entró una corrección` | Es una propuesta, no un bloqueo: hubo un commit `fix(`. | Si el error no debe repetirse, corre `/odd-ws:graduar`. |
+| `revisar-turno: en este turno guard-comandos bloqueó lo mismo` | Otra propuesta: el agente insiste con un comando frenado. | Pídele que lo guarde como memoria y corre `/odd-ws:cerrar memorias`. |
+| `odd-ws: el chequeo … no pudo correr` | Falta un archivo del plugin o está roto, y la herramienta queda frenada. | [Actualiza o reinstala el plugin](actualizar.md). |
+| `odd-python: no hay un python3` | No hay un Python para los hooks. | [Si Python no arranca](#si-python-no-arranca). |
+| `odd-ws: la configuración de esta instancia está rota` | Ninguna regla corre hasta que la arregles. | Corre `/odd-ws:doctor`: ítem `config`. |
+| `odd-ws: desde el último aviso hubo`, `revisar-turno: este turno no tiene la foto de su inicio` | Un hook falló o se cortó, y algo quedó sin revisar. | [Si un hook falla](#si-un-hook-falla). |
+| `odd-ws: el registro ~/.odd-ws/instancias.json` | La instancia de este repo no lo reconoce o tiene la config rota. Nada se revisa, tampoco los comandos. | [Desde un repo de código](#desde-un-repo-de-código). |
+
+En el perfil `completo` hay algunos más: [los mensajes de `completo`](#solo-en-el-perfil-completo).
 
 ## Cuándo corre cada uno
 
-| Cuándo | Qué hace |
-|---|---|
-| Al abrir o retomar una sesión | Valida la config de la instancia y avisa si está rota. En un repo de código registrado, dice en una línea de qué instancia es y con qué perfil, en todo inicio, y al arrancar, retomar o bifurcar la sesión avisa una vez de las entradas del registro que no valen (ver [Desde un repo de código](#desde-un-repo-de-código)). Avisa una vez de los hooks que fallaron en esa sesión desde el último aviso (ver [Si un hook falla](#si-un-hook-falla)). Avisa de cada ticket con trabajo que todavía no llegó a `origin`, y marca los que tiene otra sesión viva (ver [Lo que quedó sin subir](#lo-que-quedó-sin-subir)). En la raíz de la instancia, suma el resumen del ticket activo de la sesión (ver [Reglas de la instalación](uso.md#reglas-de-la-instalación)). En los tres hosts, una sesión que arranca o se retoma en la raíz guarda como suyo el ticket de la marca de la instancia, o que no tiene ninguno si no hay una marca válida (`.claude/estado/sesiones/<session_id>/ticket`), y una que arranca o se retoma dentro de la carpeta de un ticket guarda ese ticket, sin inyectar nada; `ticket.py` lo cambia cuando esa sesión crea, activa o desactiva un ticket, y `--renombrar` lo sigue en todas las sesiones. Después de `/compact` recibe el suyo aunque otra sesión haya marcado otro, y si la marca de la instancia ya no es la suya, lo dice en la primera línea del resumen. Una sesión sin ticket no toma el de otra: si la instancia marca uno, recibe solo una línea que lo dice. Sin nada guardado (tras `/clear` o dentro de una carpeta bajo `tickets/` que no es un ticket), sigue la marca de la instancia, como antes. Todo lo que suma entra en el tope de lo que el CLI acepta de un hook al iniciar: si el resumen del ticket no entra entero, van primero la nota de estado y las Tareas, después lo que quepa, y el cierre nombra lo que quedó afuera y el archivo donde sigue. Si el plugin cambió de versión, pone al día `plugin_root` (ver [el doctor](actualizar.md#después-de-actualizar-el-doctor)) y nombra las plantillas de la instancia que cambiaron (ver [las plantillas](actualizar.md#después-de-actualizar-las-plantillas-de-la-instancia)). Tras `/compact` o `/clear`, reinicia las marcas de primer toque. |
-| Al empezar el turno | `revisar_turno.py` saca una foto de los archivos de capa que ya están modificados, para saber después qué cambió durante el turno. Mira solo los repos de las capas que tienen reglas (un `REGLAS` que no está vacío) o paquetes, y la raíz de la instancia si alguna tiene taller; si ninguna tiene, no corre git ni saca foto. Si tu sesión tiene un ticket guardado, mira solo la raíz y los árboles que ese ticket nombra con su ruta en «Worktree y rama»; sin ticket, o si el ticket no nombra ninguna ruta, mira todo. Corre solo en el agente principal: un subagente no saca foto. Con el perfil `controles`, anota además el `HEAD` de cada repo de la config, para proponer graduar al terminar (ver [Proponer graduar en `controles`](#proponer-graduar-en-controles)). |
-| Al leer por primera vez un archivo de una capa | Inyecta como contexto sus no-negociables y sus chequeos, y nombra lo que carga (ver [El primer toque](#el-primer-toque)). |
-| Antes de editar un archivo de una capa | Si los no-negociables y los chequeos no se cargaron, frena la primera edición y los inyecta: no es un error, es la carga de antes de escribir. El reintento pasa, salvo que la edición toque además una desviación conocida: ahí el bloqueo trae también la pausa, y el reintento se frena en ella (ver [En cada CLI](#en-cada-cli)). |
-| Antes de la primera edición en un repo o en una capa | Si la skill `criterios` trae reglas en su bloque `<!-- antes-del-codigo -->`, frena la primera edición de cada sesión y agente en un archivo de un repo declarado, tenga capa o no, o del taller, y se las muestra: lo que se pide antes del código, como una decisión anotada en el ticket. El reintento pasa. Un archivo de la instancia, como un ticket, no la frena. Sin el bloque, o con el bloque vacío, no hace nada (ver [Lo que se pide antes del código](#lo-que-se-pide-antes-del-código)). |
-| Antes de editar un archivo de un repo | Si la edición toca las líneas de una desviación conocida, pregunta antes de seguir, con la desviación, su porqué y su fecha (ver [El porqué antes de editar](#el-porqué-antes-de-editar)). |
-| Después de editar | Corre las reglas de la capa (`.claude/reglas/verificar_<capa>.py`) y las de sus paquetes: un `bloqueo` de una regla calibrada frena, y lo demás llega como contexto. En un archivo que git ignora calla, porque ese código no llega al repo. Un `bloqueo` de una regla sin calibrar, con la calibración vieja o con una disputa abierta, llega como aviso, con el motivo y lo que hay que hacer (ver [Cuándo bloquea una regla](capas-y-reglas.md#cuándo-bloquea-una-regla)). En un archivo de un repo, suma como contexto el porqué de las líneas reemplazadas, sacado de `git blame`. A un writer, el bloqueo le suma una línea: si el arreglo es renombrar o mover el archivo, no reintenta y cierra `partial` nombrando el renombre (de → a), porque el guard no le deja `git mv` ni `mv`. |
-| Antes de un comando de shell | `guard_comandos.py` bloquea todo push forzado (también con `--force-with-lease`, `--force-if-includes`, `--mirror` o un refspec `+`), `reset --hard`, `clean -f`, borrados recursivos fuera del scratch (salvo una carpeta regenerable, como `node_modules` o `dist`, que git ignora) y el parche de Codex aplicado por la shell (`--codex-run-as-apply-patch`), que escribe archivos sin pasar por los chequeos de capa. Fuera de un writer, bloquea también una escritura por shell que deja contenido nuevo en un archivo de una capa con reglas (o sin su matriz), y manda a la herramienta de edición para que corran el primer toque y las reglas; una ruta en `$d/…`, con `d=$(mktemp …)` como primer comando y sin reasignar, cuenta como de la carpeta temporal. Un `git commit` o `git tag` que lee su mensaje de un heredoc con `-F -` no se toma por un push forzado aunque el mensaje lo nombre; un push forzado de verdad en el mismo comando sigue bloqueado. El cuerpo de un heredoc que va a un archivo (`cat <<'EOF' > nota.md`, `| tee`) es texto, y en uno sin comillas cuentan solo sus `$(…)`; con `&&`, `;` o `||` después del delimitador (`cat <<'EOF' > nota.md && git status`) se lee como comando, porque lo que sigue puede volver a leer el archivo: pon la redirección antes (`cat > nota.md <<'EOF'`) o lo demás en otra línea. En un repo con `agent_readonly: true`, pregunta antes de cualquier git que no sea de lectura y, en la sesión principal, antes de un `gh` fuera de una lista corta de lecturas (ver [El `gh` de la sesión principal en un repo de solo lectura](#el-gh-de-la-sesión-principal-en-un-repo-de-solo-lectura)). En un `git commit` sobre un repo con un recibo abierto, pregunta si lo que entra al commit no es lo que se revisó (ver [El commit y el recibo](#el-commit-y-el-recibo)). En un subagente que no es writer, en los tres CLI, pregunta antes de un `gh`, un `curl`, un `wget`, un `Invoke-WebRequest` o un `Invoke-RestMethod`, aunque no haya repos de solo lectura (ver [La red de un subagente](#la-red-de-un-subagente)). Cada bloqueo y cada pregunta quedan anotados en `.claude/medicion/bloqueos.jsonl` (ver [Proponer graduar en `controles`](#proponer-graduar-en-controles)). |
-| Dentro de un `writer-<capa>` | `writer_guard.py` bloquea el git de escritura y las escrituras por shell sobre los repos y el taller de la capa, y guarda una foto de cada archivo en su primer toque. |
-| Dentro de `writer-sin-capa` | Lo mismo que en un `writer-<capa>`, y además `writer_guard.py` bloquea la edición y la escritura por shell de un archivo que es de una capa: el mensaje dice de qué capa es y que el orquestador lo delega a su `writer-<capa>`. Lo que no es de ninguna capa lo edita como cualquier writer. |
-| Al terminar un `writer-<capa>` o `writer-sin-capa` | `writer_stop.py` compara las líneas reales contra la foto, corre los chequeos de la capa y exige el bloque `## Resultado`. Bloquea una sola vez; un chequeo de capa frena solo si su regla está calibrada, y el mensaje le dice que un renombre no se reintenta: cierra `partial` y lo nombra. |
-| Al terminar el turno | `revisar_turno.py` corre las reglas de la capa sobre los archivos de capa que cambiaron durante el turno, sin importar cómo se escribieron: con la herramienta de edición, por la shell, con un script o con git. Revisa solo los repos que miró al empezar, y en ellos solo las líneas nuevas del turno. Si hay un `bloqueo` de una regla calibrada, el agente sigue una vez más para corregirlo, y los avisos llegan en el mismo mensaje. No distingue quién escribió el cambio: si el usuario editó un archivo de capa durante el turno, el agente igual recibe esa vuelta, con el pedido de avisarle al usuario y no tocarlo. Si el hook falla, el turno cierra igual, sin revisión, y la falla queda anotada; si la foto del inicio falló o se cortó, el agente recibe una línea para decirte que ese turno quedó sin revisar. Con el perfil `controles`, si en el turno entró un commit `fix(` o se repitió un bloqueo, el agente sigue una vez con una línea que propone graduarlo (ver [Proponer graduar en `controles`](#proponer-graduar-en-controles)). |
+| Cuándo | Qué hace | Hook |
+|---|---|---|
+| Al abrir, retomar o compactar una sesión | Avisa si la config está rota o si un hook falló. En `completo`, trae el ticket activo. | `verificar_capa` |
+| Al leer por primera vez un archivo de una capa | Le da los no-negociables de esa capa (las reglas que se leen antes de escribir) y la lista de sus chequeos. | `verificar_capa` |
+| Antes de editar | Si todavía no los tiene, frena una vez y se los da. Si la edición toca una desviación conocida, pregunta. | `verificar_capa` |
+| Después de editar | Corre las reglas de la capa y le muestra por qué existían las líneas que reemplazó. | `verificar_capa` |
+| Antes de un comando | Frena un push forzado, `git reset --hard`, `git clean -f`, un borrado recursivo y la escritura por la shell en una capa con reglas. Pregunta por lo que solo tú puedes autorizar. | `guard_comandos` |
+| Al empezar y al terminar el turno | Compara los archivos de las capas y corre las reglas sobre lo que cambió, también por la shell, un script o git. | `revisar_turno` |
 
-Antes de una edición y antes de un comando de shell, los dos chequeos de esa herramienta corren en un solo proceso, `despachar.py`, uno después del otro y siempre los dos: `verificar_capa` y `writer_guard` antes de editar, y `writer_guard` y `guard_comandos` antes de un comando. Cada uno decide como si corriera solo. Si los dos dicen algo, Claude Code y Codex muestran el que gana (un bloqueo le gana a una pregunta, y dos bloqueos salen juntos), y Pi los muestra todos, como antes.
-
-Las reglas que corren después de editar son las de tu instancia: ver [Capas y reglas propias](capas-y-reglas.md).
+- **El primer toque sale una vez por sesión y por agente,** y otra vez tras `/compact` o `/clear`. Una capa sin reglas no lo tiene.
+- **Una regla tuya frena solo si está calibrada,** o sea, probada contra tu código. Si no, avisa y dice qué le falta.
+- **En un archivo que git ignora, las reglas de la capa callan,** porque ese código no llega al repo. Vale por `.gitignore`, por `.git/info/exclude` o por tu configuración de git. Si git no contesta, la edición se frena como siempre.
 
 ## Qué frenan y qué no
 
-Los guards frenan los errores y los atajos del agente, también cuando escribe el comando dentro de un shell (`bash -c '…'`, `powershell -Command "…"`, `iex '…'`) o llama a git por su ruta completa. No frenan a un agente que intenta esquivarlos a propósito, por ejemplo partiendo una palabra con comillas (`gi''t`). Para eso está el sandbox del sistema, no un hook. La lista de formas conocidas que quedan fuera está en [`Doc/diseno.md`](diseno.md#guard-de-comandos-guard_comandospy-l48-l49-l52-l53).
+Los hooks frenan los errores y los atajos del agente, no a un agente que los esquiva a propósito. Para eso está el sandbox del sistema.
 
-Cuando un guard pregunta en vez de frenar, la pregunta también sale con `bypassPermissions` y en el modo `auto`: Claude Code no la aprueba solo. Donde nadie puede contestar, como en `claude -p`, la llamada se niega. Donde otro contesta por ti (un host del SDK, un hook `PermissionRequest` o un mod), puede pasar sin que la veas. El detalle, con la documentación y la prueba, está en [preguntar en modo bypass](../odd/estudios/preguntar-en-modo-bypass.md).
+**Frenan siempre,** también dentro de `bash -c '…'` o `powershell -Command "…"`:
 
-- **Lo que no ve la capa 1, con su razón (I111):**
-  - Un push forzado detrás de un alias guardado antes del comando o en tu gitconfig (`git pf origin main` con `alias.pf = push -f`), o definido con `--config-env`. Leer la config de git es un proceso más por comando y no apareció en uso real. El alias que se define en el mismo comando sí bloquea: `git -c alias.p='push -f' p`, `git config alias.pf 'push --force'` y las variables `GIT_CONFIG_KEY_<n>` y `GIT_CONFIG_VALUE_<n>`.
-  - Un mensaje de commit que se vuelve a leer como script desde un archivo o en otra línea (`git log -1 --format=%B > x.sh && ./x.sh`, `… | tee x.sh; ./x.sh`, un hook `post-commit`). Es la misma clase que escribir un script y correrlo, que ya pasaba, y seguirlo obliga a leer archivos entre comandos. `| parallel` y `| watch` en la misma línea sí bloquean.
-  - Un heredoc que alimenta a un programa que lee la entrada como shell y no está en la lista del guard (`sudo -s`, `su`, `ssh <host>`, `dash`, `source /dev/stdin`): su cuerpo se lee como texto, con redirección o sin ella. Sumarlos a la lista alcanza también a `sudo tee <<'EOF'`, una forma común de escribir un archivo, y no apareció en uso real (I210).
-  - Un enlace hacia la carpeta temporal hecho con código de otro lenguaje entre comillas simples dentro de la carpeta de `mktemp`, con `Path.symlink_to` o `fs.linkSync`, o hacia una ruta temporal escrita literal (`ln db/a.sql /c/tmp/a.sql`). Es reversible, no apareció en uso real y `revisar_turno` ve el resultado al terminar el turno.
+- todo push forzado, `git reset --hard` y `git clean -f`;
+- un borrado recursivo, salvo el de una carpeta que se regenera y que git ignora (`node_modules`, `dist`, `bin`, `.venv`…) o el de una ruta dentro de la carpeta temporal que nombra el mensaje;
+- la escritura por la shell de un archivo de una capa con reglas.
 
-## Proponer graduar en `controles`
+**No frenan:**
 
-Una corrección que se repite debería volverse regla, pero proponerlo dependía de que el agente se acordara. Ahora lo hacen los hooks:
+- **Un `git push` normal, un commit o un merge,** salvo en un repo con `agent_readonly: true`.
+- **Otras formas de perder trabajo:** `git checkout -- .`, `git restore .`, `git stash drop`, `git branch -D`, `git push --delete`, `find -delete` o un `rm` sin `-r`. Los de git preguntan en un repo con `agent_readonly`.
+- **La escritura de un error.** Las reglas corren después de editar: el archivo ya cambió, y el bloqueo le pide al agente corregirlo.
+- **Lo que hace un script por dentro.** `python limpiar.py` o `npx rimraf dist` borran sin que nadie pregunte. Lo que escriba en una capa lo revisa el fin del turno.
+- **Un comando escondido:** un alias que ya estaba en tu configuración de git, un comando en una variable o una palabra partida con comillas (`gi''t`).
+- **Una sesión fuera de la instancia** y de [tus repos registrados](#desde-un-repo-de-código): ahí dejan pasar todo.
 
-- **Los bloqueos y las preguntas quedan anotados**, en cualquier perfil. Cada vez que `guard_comandos` bloquea un comando o pregunta antes de correrlo, agrega una línea a `.claude/medicion/bloqueos.jsonl`, en la raíz de la instancia: `momento` (la hora local), `clave`, `host`, `accion` y `sesion` (si el evento la trae). `accion` es lo que hizo el host: `bloqueo` o `pregunta`. En Codex, y en Pi sin pantalla, una pregunta sale como un bloqueo, así que queda como `bloqueo`; en Claude Code, y en Pi con pantalla, queda como `pregunta`, también donde nadie puede contestarla, como en `claude -p`, que la niega. Una línea sin `accion`, de antes de la `0.49.0`, es un bloqueo. El comando no se guarda: un comando bloqueado puede traer una contraseña en una URL o en una variable, y nada lo lee después. La `clave` es la regla que bloqueó o preguntó, igual entre corridas. Las de los bloqueos son `push-forzado`, `reset-hard`, `clean-f`, `rm-rf`, `remove-item-recurse-force`, `borrado-recursivo`, `parche-de-codex` y `escritura-de-capa`. Las de las preguntas son `repo-de-solo-lectura`, `commit-fuera-del-recibo`, `recibo-sin-comprobar`, `gh-en-repo-de-solo-lectura`, `red-de-un-subagente`, `secreto-en-el-repo`, `secretos-sin-revisar`, `guards-rotos` y `guard-<ID>` para cada guard tuyo (ver [Tus guards de lo que entra a un repo](#tus-guards-de-lo-que-entra-a-un-repo)), con su ID y sin su patrón. Una pregunta con varios motivos, como un secreto y un guard tuyo en el mismo `git add`, deja una línea por clave. La carpeta se ignora con su propio `.gitignore`, como la de los disparos, y el archivo rota igual que el de los disparos: al llegar a 10 MiB pasa a `bloqueos.1.jsonl`. Si no se puede escribir, el bloqueo o la pregunta salen igual y la falla queda anotada (ver [Si un hook falla](#si-un-hook-falla)).
-- **Al empezar el turno**, con el perfil `controles`, `revisar_turno` anota el `HEAD` de cada repo de la config y de sus worktrees, tenga o no una capa con reglas, y hasta dónde llega `bloqueos.jsonl`, en `.claude/estado/turnos/<session_id>.graduar/`. Es un `git rev-parse` por carpeta.
-- **Al terminar el turno**, el agente sigue una vez más con una línea que propone graduar si:
-  - entró un commit hecho en el turno cuyo asunto empieza con `fix(`, sin contar los merges ni los que solo tocan docs (`.md`, `.txt` y `.rst`): la línea nombra el commit y apunta a `/odd-ws:graduar`;
-  - la misma `clave` aparece dos veces o más como bloqueo en `bloqueos.jsonl` durante el turno, en esa sesión: propone que quede como memoria del proyecto, que `/odd-ws:cerrar memorias` gradúa a regla, porque `/odd-ws:graduar` parte de un error escrito en un archivo, y un comando bloqueado no deja ninguno. Una pregunta no cuenta; en Codex, y en Pi sin pantalla, la pregunta fue un bloqueo y cuenta como tal.
-- **Un solo `Seguir` por turno**, el único canal que aceptan los tres CLI al final del turno: con las dos señales sale una sola vuelta, y si la revisión de las reglas de la capa ya hace seguir, la línea va en ese mismo mensaje. Nunca sale en la vuelta que ya siguió. Esas skills las invoca solo el usuario: el agente lo propone y no las corre.
-- **Sus límites.** Git no sabe de sesiones: con dos sesiones en paralelo sobre los mismos repos, el `fix(` que commitea una también se le propone a la otra. Los bloqueos sí se cuentan por sesión. Y si un turno termina sin su `Stop`, su inicio queda, y el turno siguiente mira desde ahí, como la foto de las reglas.
+**Una pregunta sale también con `bypassPermissions` y en el modo `auto`.** Si nadie puede contestar, como en `claude -p`, la llamada se niega. Si otro contesta por ti (un host del SDK, un hook `PermissionRequest` o un mod), puede pasar sin que la veas.
 
-**Lo que no ve:** un commit de antes del turno que llega con un `pull` o un `merge --ff-only` (cuenta la fecha del commit), un `fix:` sin alcance o un `Fix(`, un commit en un worktree creado durante el turno y uno que reescribe la historia, como un rebase, porque el `HEAD` nuevo ya no desciende del anotado. Si el cálculo de la línea falla, el turno cierra como sin ella y la falla queda anotada.
-
-## El commit y el recibo
-
-Antes de un `git commit`, `guard_comandos` compara lo que entra al commit con el recibo de `/odd-ws:revisar`, con el mismo chequeo de `recibo.py --check`, y pregunta si no es lo que se revisó. Por ejemplo:
-
-```text
-guard-comandos pregunta antes de correr el comando: git commit en el repo /repos/app: lo que entra al commit no es lo que se revisó (recibo abierto de T-7-lector). Confirmar solo si es deliberado y autorizado.
-recibo NO vale para el commit (/instancia/tickets/T-7-lector/revision/2026-11-20-rapido/recibo.json): el indice no es lo revisado
-  estado: limpio; modo: rapido; bajada: no
-  repo /repos/app: fuera de lo revisado en el indice: c.txt
-saca del indice lo que no es de esta unidad; lo que si es, o ya esta commiteado desde la base, se rechequea con --write --previo /instancia/tickets/T-7-lector/revision/2026-11-20-rapido, cada uno en --archivo
-Si esa unidad ya se commiteó a mano sin recibo.py --sellar, su recibo sigue abierto: sale con una ronda nueva de /odd-ws:revisar sobre lo que cambió desde ese commit, cuyo recibo pasa a ser el que cuenta.
-Comando: «git commit -m "feat: lector"»
-```
-
-- **Qué recibo.** De cada ticket activo, el recibo más nuevo que trae el repo del commit, si no está sellado. Entre tickets gana el más nuevo, y ante un empate, el del ticket activo de la sesión que corre el commit, ninguno si la sesión guardó que no tiene, o el de la marca de la instancia si no guardó nada. El repo sale de `-C`, `--git-dir` o `--work-tree`, o de la carpeta donde corre el commit, también después de un `cd` en el mismo comando.
-- **Dónde ve el commit.** Al frente de cada parte del comando, también detrás de una variable de entorno, de una asignación de PowerShell (`$r = git commit`), de `if`, `elif`, `while` o `until`, de `sudo`, `env` o `nice` con sus opciones (`env -i`, `nice -n 5`), de un grupo `{ …; }`, de `cmd /c`, `eval`, `wsl`, `powershell -Command` o un `powershell` con el código suelto (`powershell git commit -m x`), con o sin comillas, y dentro de un `bash -c '…'`. También en una sustitución sin comillas, como `echo $(git commit -m x)` o `x=$(git commit -m x)`, donde los argumentos del commit terminan al cerrar la sustitución: en `echo $(git commit -m x) done`, `done` no cuenta como ruta del commit. Dentro de unos backticks, uno escapado no la cierra: en `` echo `git commit -m \`date\` -a` ``, el `-a` es del commit. Lo que va entre dos escapados es una sola palabra que el guard no lee, porque al correr puede no dar ninguna palabra o dar varias: si es una ruta del commit o de un `git add`, o lleva más argumentos detrás, como ese `-a`, pregunta «no se puede leer qué entra». Lo mismo vale para una sustitución sin comillas entre los argumentos de git (`$(…)` o unos backticks en Bash; `$(…)`, `@(…)` o `(…)` en PowerShell), en la lectura con los escapes del shell: en `git commit -m $(date +%F) -a`, si da varias palabras las que sobran son argumentos, y si no da ninguna, `-m` se lleva el `-a`. Si es lo último del commit y el valor de una opción (`git commit -m $(date +%F)`, `` echo `git commit -m \`echo x -a\`` ``), el guard la toma como ese valor, y si con eso callaría, pregunta igual, porque si da varias (`x -a`), las que sobran son argumentos. Una sustitución como valor de `-C`, `--git-dir` o `--work-tree` deja sin leer esa opción: el guard la saca y toma la carpeta que queda (la del comando, o la de otro `-C` que sí se lee), y si con eso callaría, pregunta igual. Una sustitución en otra opción global no cambia la carpeta: en `git -C app -c user.name=$(whoami) commit -a`, el commit es de `app`. Un grupo (`{ git commit -m x -a; }` o `( … )`) no es una sustitución, y sus argumentos siguen hasta el final. Un `cd` que corre en otro proceso (`powershell cd ..`, `env -i cd ..`) no mueve la carpeta del commit que sigue.
-- **Las comillas y los escapes.** El guard lee el comando con los escapes del shell que lo corre. En Bash, la barra fuera de comillas escapa lo que sigue, también un espacio o una comilla (`-m it\'s -a`, `-m arregla\ el\ cupo -a`); entre comillas dobles, `\"`, `\\`, `\$` y `` \` `` (`-m "mide 5\" de ancho" -a`); entre simples no escapa nada (`-m 'it'\''s' -a`), y `$'…'` lee sus escapes (`-m $'it\'s' -a`). En PowerShell, el backtick escapa, también entre comillas dobles (``-m "a`"b" -a``), las comillas dobladas valen una (`-m 'it''s' -a`) y la barra no escapa nada (en `echo x\; git commit -a`, el `;` separa). Así el `-a` de esos comandos es del commit, y un segundo commit detrás de unas comillas escapadas no queda escondido. Además lee el comando como antes, sin esos escapes: si alguna de las dos lecturas pregunta, pregunta.
-- **Calla** si no hay un recibo abierto, si lo que entra al commit no comparte ningún archivo con el recibo (un commit de otra cosa) y con `--dry-run`, `--short` o `--porcelain`, que no commitean, también con una sustitución al final (`git commit --dry-run -m $(date)`). Un commit en la raíz de la instancia, como el de `abrir`, el de `cerrar` o el del sello, nunca se cruza con un recibo.
-- **Pregunta** si cambió lo revisado, si el índice trae otra versión de un archivo revisado o si junto con lo revisado entra algo sin revisar. Las líneas del motivo son las de `recibo.py --check`.
-- **Lo que entra.** Sin opciones, el índice. Con `-a`, `-i`, `-o` o rutas, con `--amend` y con un `git add` antes del commit en el mismo comando, el guard calcula lo que va a entrar, y el motivo habla de «lo que entra al commit» en vez del índice. Si no lo puede leer, pregunta «no se puede leer qué entra», con el porqué: `-p` o `--interactive`, una ruta con comodín, `--pathspec-from-file`, otro git que cambia el índice antes del commit (`git stash`, `git reset`), una escritura por la shell en el repo junto a un commit que toma archivos del working tree, una variable `GIT_INDEX_FILE`, `GIT_DIR` o `GIT_WORK_TREE`, una opción que no conoce, o unas comillas sin cerrar o un escape que el guard no sabe leer (unas comillas que no cierran en ninguna de las dos lecturas, `$'\x41'` en Bash, `` `u{41} `` en PowerShell). Eso cuenta solo para el commit o el `git add` de la misma parte del comando: en `git commit -m x; printf $'\x41'`, el `printf` no cambia nada. Si unas comillas sin cerrar o, en Bash, un backtick antes de un salto pueden haberse tragado un commit y el texto nombra `commit`, pregunta igual.
-- **Después de un fast-forward.** Si la rama se puso al día con un fast-forward, `origin/HEAD` apunta a una rama de `refs/remotes/` y la base del recibo es ancestro del merge-base con ella, un archivo que entra al commit igual que ese merge-base no cuenta como fuera de lo revisado: ya estaba así arriba. Un archivo que cambió la unidad sigue contando aunque arriba también haya cambiado, y con `--amend` la excepción vale solo si esa base es ancestro del padre.
-- **En un repo con `agent_readonly: true`** el commit ya pregunta. El veredicto se suma a esa pregunta, que sale una sola vez.
-- **El plazo.** La comprobación corre dentro de los 8 s del guard. Si se vence, en un repo protegido la pregunta de siempre suma que no se pudo comprobar. Fuera de un repo protegido, si algún ticket tiene un recibo abierto, el commit pregunta «git commit con un recibo abierto de T: no se pudo comprobar dentro del plazo si lo que entra es lo que se revisó», y la falla queda en el rastro que muestra el doctor. Para saber si hay un recibo abierto, el guard solo lee los recibos de los tickets activos, sin git. Sin recibo abierto, o con todos sellados, deja pasar como antes. Como no alcanzó a leer el commit, bajo carga puede preguntar de más: un commit en otro repo o en la raíz de la instancia, uno con `--dry-run`, `--short` o `--porcelain`, o un comando que solo nombra `git` y `commit`.
-- **Si la comprobación falla por dentro,** la falla queda en el rastro que muestra el doctor y el guard decide como si no hubiera recibo: en un repo protegido sale la pregunta de siempre.
-- **En Codex, y en Pi sin pantalla, la pregunta es un bloqueo**, como toda pregunta del guard: corrige lo que entra al commit, o pídele al usuario que lo corra él.
-- **Un recibo sin sellar sigue abierto.** Si una unidad revisada se commiteó a mano, sin `recibo.py --sellar`, su recibo sigue abierto, y un commit nuevo que toque lo revisado pregunta (en Codex y Pi, bloquea). Si lo revisado volvió a cambiar, `--sellar` ya no lo sella. Por eso la última línea del mensaje nombra la salida: una ronda nueva de `/odd-ws:revisar` sobre lo que cambió, cuyo recibo es más nuevo y pasa a ser el que cuenta. Para no llegar ahí, sella la unidad justo después de commitearla.
-- **Lo que no ve:** un commit detrás de `xargs`, `find -exec` o un envoltorio con una opción que lleva valor (`env -u VAR`, `env --chdir=app`, `sudo -u root`), una sustitución entre comillas (`x="$(git commit -m x)"`), una sustitución que cierra pegada a un argumento entre comillas y sigue con más palabras (en `echo $(git commit -m "x") done`, `done` cuenta como ruta del commit), un alias de git (`git ci`), una variable sin comillas, que Bash también parte en palabras (`git commit -m $msg` con `msg="x -a"`), una sustitución anidada entre backticks escapados en un commit que arranca tras un `;` o un `&&` dentro de otros backticks (`` echo `git add -A && git commit -m \`date\`` ``, donde el guard la lee como una palabra escrita), lo que un script o un formateador cambia en el mismo comando antes de un `commit -a`, un `cd`, un `-C`, un `--git-dir` o un `--work-tree` a una ruta que no se puede leer, como una variable que no está en el entorno o una sustitución entre comillas (`git -C "$(git rev-parse --show-toplevel)" commit -a`), una sustitución sin comillas en `-C`, `--git-dir` o `--work-tree` cuando el comando no corre dentro del repo del recibo (`cd /tmp && git -C $(echo /repos/app) commit -a`), una sustitución con comillas anidadas dentro de comillas dobles (en `git commit -m "$(echo "a b")" -a`, `b)` cuenta como ruta y con `-a` pasa), un comentario (en `git commit -m x # -a`, `#` y `-a` cuentan como argumentos), un `eval` con el código escapado y sin comillas (`eval git\ commit\ -a\ -m\ x`), una letra escapada o un salto escapado dentro de `git` o de `commit` (`g\it commit -m x -a`, `git com\mit -m x -a`, `gi\⏎t commit -a -m x`), porque el chequeo arranca solo si el texto trae las palabras `git` y `commit` tal cual, y las comillas internas que Windows PowerShell 5.1 parte de otra forma al pasarle el argumento a git (con `-m 'x\" -a'`, git recibe `x"` y un `-a`). Tampoco se cruza con un recibo cuando la instancia vive dentro del repo de código, en una subcarpeta.
-- **Lo que mira de más:** una función que hace un commit (`f() { git commit -m x; }`) pregunta al definirla, aunque nadie la llame. En un repo con `agent_readonly: true`, la pregunta de siempre lee como código lo que va entre comillas simples (`echo '$(git push)'`) y un `\$(` o una comilla invertida escapados dentro de comillas dobles. Como gana la lectura más estricta, lo que la lectura de antes veía de más sigue preguntando: en `git commit -m x\⏎-a`, Bash une `x-a`, pero la lectura de antes ve un `-a`. En Codex en Windows, donde el comando es de PowerShell, uno escrito para Bash se lee también como PowerShell (en ``echo $(git commit -m `date`) -a``, `` `) `` no cierra el `$(`). En Windows PowerShell 5.1, ``git commit -m "a`"b" -a`` le llega a git como un solo argumento, `ab -a`, porque esa versión no escapa la comilla interna al pasárselo a un ejecutable: el guard ve un `-a` que git no recibe y pregunta si hay un archivo sin revisar fuera del índice; en PowerShell 7.3 o más nuevo el `-a` es real. Y aunque lo que entra sea lo revisado, preguntan «no se puede leer qué entra» unos comandos válidos que el guard no lee: un comentario con un apóstrofo (`git commit -m x -a # it's`, y en Codex en Windows `git commit -m "x" -a # it\'s`), comillas anidadas dentro de una sustitución (`git commit -m "$(echo "it's")"`, que pregunta también con un archivo sin revisar fuera del índice) y los raros `$'\cA'` y `$'\u00e9'`. Una sustitución sin comillas entre los argumentos de git pregunta aunque dé una sola palabra y lo que entre sea lo revisado (`git commit -m $(date +%F)`, `git -C $(pwd) commit -a`, y en PowerShell `git commit -m (Get-Date)`), una en `-C` pregunta aunque apunte a otro repo, y una anidada que no cierra pregunta aunque para Bash sea un error de sintaxis y no corra (`` echo `git commit -m x\` -a` ``). Todas preguntan de más y no dejan pasar nada.
-
-## Los secretos que entran a un repo de código
-
-Antes de un `git add`, un `git stage` o un `git commit` en un repo de `workspace.config.json` o en uno de sus worktrees, `guard_comandos` mira qué entraría y pregunta si algo no debe salir de tu máquina. Cuenta un archivo con nombre de secretos (los mismos que frena el pre-commit de la instancia: `.env`, una clave, un `credentials*.json`; los de ejemplo, como `.env.example`, no cuentan) y uno con una clave privada pegada. También cuenta la `private_key` de una cuenta de servicio de Google (`"type": "service_account"`), aunque no traiga el encabezado PEM. Por ejemplo:
-
-```text
-guard-comandos pregunta antes de correr el comando: lo que entra al repo «app» trae lo que no debe salir de tu máquina: .env (su nombre es de un archivo de secretos), config/firebase.json (tiene una clave privada pegada). Confirmar solo si es deliberado y autorizado; si no, déjalo fuera: súmalo al .gitignore o sácalo del stage con `git restore --staged <archivo>`.
-Comando: «git add -A»
-```
-
-- **Qué mira:** con `git add -A`, `git add .` o una carpeta, los archivos sin rastrear y los modificados que caen ahí, sin los que ignora el `.gitignore`. Con `git add -u`, solo los rastreados. Con `git commit`, lo que ya está en el índice y, con `-a` o con rutas, también los rastreados modificados. Lo que ya está en el índice lo lee del índice; lo demás, del disco, hasta 5 MiB por archivo. Un `add` o un `commit` que no se puede leer (`-p`, `-f`, un comodín) se mira sobre todo el repo. `GIT_DIR=<repo>/.git` y `GIT_WORK_TREE=<repo>` delante del `git`, también detrás de `env`, cuentan como `--git-dir` y `--work-tree`; si el comando trae además la opción, gana la opción.
-- **Qué no mira:** el repo de la instancia, que tiene su pre-commit, `git add -n` y `git commit --dry-run`.
-- **Cuánto tarda:** en Windows, unos 3 ms por archivo del disco (un `git add -A` de 300 archivos suma cerca de 1 s). Un commit suma unos 150 ms si no hay nada stageado y unos 0,6 s con 300 archivos stageados, porque lee lo stageado del índice. Usa a lo sumo la mitad del plazo del hook y lee primero los `.json` y los nombres de credenciales. Si el plazo no le alcanza, pregunta igual, dice cuántos archivos quedaron sin revisar y lo anota en las fallas del hook.
-- **Lo que no ve:** una clave en otro formato (un token suelto, una contraseña), o después de los primeros 5 MiB de un archivo del disco; una plantilla con un marcador en lugar de la clave (`"private_key": "<PRIVATE_KEY>"`, a propósito); un enlace; un submódulo; lo que un script escribe en el mismo comando antes del `add`; un `git add` detrás de un alias, de una variable o de `xargs`; un `GIT_DIR` o un `GIT_WORK_TREE` que no va delante del `git` (con `export`, con `$env:` en PowerShell o en otro comando) o que va detrás de `env -u <variable>` o que lleva comillas (`GIT_DIR="<repo>/.git" git add -A`); un repo que no está en `workspace.config.json`; lo stageado, si `git diff --cached` falla; y un repo tan grande que el `git status` o la lectura del índice no terminan dentro de la mitad del plazo: ahí deja pasar, como cualquier análisis que se queda sin plazo.
-
-## Tus guards de lo que entra a un repo
-
-Una corrección sobre lo que no debe entrar a un repo de código se gradúa como guard: una fila de la matriz con destino `guard` y su entrada en `.claude/reglas/guards.json`, que lleva su `id`, un patrón del `nombre` del archivo, uno de su `contenido` o los dos, los `repos` donde vale (opcional) y un `mensaje`. La escribe `graduar.py --destino guard` (el formato, en «Un guard de lo que entra a un repo», en `plugin/skills/cerrar/references/matriz.md`). En el mismo momento que los secretos, y con lo mismo que entraría, `guard_comandos` pregunta si algo cae en uno:
-
-```text
-guard-comandos pregunta antes de correr el comando: lo que entra al repo «app» cae en tu guard AND-07 (el google-services.json del proyecto no entra al repo): app/google-services.json. Confirmar solo si es deliberado y autorizado; si no, déjalo fuera: súmalo al .gitignore o sácalo del stage con `git restore --staged <archivo>`.
-Comando: «git add -A»
-```
-
-- **Solo pregunta.** Nunca bloquea ni relaja un guard del plugin: su línea se suma a la de los secretos, y una clave que el archivo no conoce, como una que quiera dejar pasar algo, lo deja roto. En Codex, y en Pi sin pantalla, la pregunta sale como un bloqueo, como cualquier otra. Queda en `bloqueos.jsonl` con la clave `guard-<ID>` y lo que hizo el host (ver [Proponer graduar en `controles`](#proponer-graduar-en-controles)): como pregunta, la línea de graduar del fin del turno no lo vuelve a proponer; como bloqueo, en Codex o en Pi sin pantalla, si se repite en el turno lo propone como a cualquier bloqueo.
-- **Sin `guards.json`** no hay guards tuyos. El archivo se lee una vez por comando y solo cuando algo entra a un repo de código: los demás comandos no lo tocan.
-- **Si `guards.json` está roto** (no es JSON, le falta una clave, trae una que no conoce o un patrón que no compila), el hook no se cae: los chequeos del plugin siguen, y cada `add` o `commit` que mete algo en un repo de código pregunta con el motivo, porque no se revisó contra tus guards. La falla queda anotada (ver [Si un hook falla](#si-un-hook-falla)) y `matriz.py --destinos` la da como `FALLA`.
-- **Lo que mira y lo que no ve** es lo mismo que con los secretos: los mismos lectores de `add` y `commit`, el contenido hasta los primeros 5 MiB y, si el plazo no alcanza, la pregunta dice cuántos archivos quedaron sin revisar, también contra tus guards de contenido. Un patrón que tarda mucho en un archivo grande se come el plazo del hook.
-
-## La red de un subagente
-
-Un subagente que no es writer y tiene la herramienta de shell puede usar servicios externos con tu sesión: `gh` va con tu token de GitHub y `curl` sale desde tu red. Por eso `guard_comandos` pregunta antes de que lo corra, aunque la instancia no tenga repos de solo lectura. Vale para todo subagente que no es writer, no solo para un revisor ajeno a odd-ws: también para los revisores de odd-ws y para un `Explore`. Las plantillas de los revisores de odd-ws nunca les piden salir a la red, así que la pregunta solo frena lo que nadie pidió. Por ejemplo, si un subagente `Explore` corre `gh pr view 12`, en Claude Code ves esto:
-
-```text
-guard-comandos pregunta antes de correr el comando: gh sale a la red y lo corre un subagente que no es writer (Explore): usa la sesión del usuario (sus credenciales y su red). Confirmar solo si ese subagente necesita ese servicio. Si no se confirma, o nadie puede confirmarlo (en Codex, o con el subagente en segundo plano), no lo intentes por otro camino: termina sin eso y dile al agente principal qué querías consultar y para qué.
-Comando: «gh pr view 12»
-```
-
-- **Qué cuenta:** `gh`, `curl`, `wget`, `Invoke-WebRequest` (`iwr`) e `Invoke-RestMethod` (`irm`) cuando son el programa que corre. Eso es al frente de cada parte del comando (separadas por `;`, `&&`, `||`, `|` o un salto de línea), también con su ruta o con `.exe`, detrás de una variable de entorno (`GH_TOKEN=x gh`, también con el valor entre comillas: `GH_TOKEN="x" gh`), de una asignación de PowerShell (`$r = irm …`) o de un envoltorio como `sudo`, `env`, `xargs -n 1` o `timeout 30`. Cuenta también la primera palabra de una sustitución (`$(curl …)`, `` `curl …` `` o `<(curl …)`), y lo mismo dentro de un `bash -c`, un `powershell -Command`, un `iex` o un heredoc que lee un shell.
-- **Qué no cuenta:** la palabra como dato (`echo curl`, `grep -rn curl`, un heredoc que lee `cat` o `python`), `command -v gh`, ni el programa con un `--version` o un `--help` solo.
-- **Quién:** todo subagente que no es writer, el que llega con `agent_id` (en Pi, un hijo de gentle-shell): un revisor ajeno a odd-ws, un `Explore` y también los revisores de odd-ws (`revisor-<capa>` y `revisor-diseno`), que en Codex leen con la shell. Con `curl`, `wget`, `Invoke-WebRequest` e `Invoke-RestMethod`, el agente principal, también el que se abre con `--agent`, y los writers siguen igual. Con `gh` en una instancia con repos `agent_readonly`, el agente principal pregunta por otra regla (ver [El `gh` de la sesión principal en un repo de solo lectura](#el-gh-de-la-sesión-principal-en-un-repo-de-solo-lectura)). El git, `git fetch` incluido, sigue siendo de la pregunta por los repos de solo lectura, y lo que ya bloqueaba o preguntaba lo sigue haciendo con su mensaje. En el perfil `controles` no pregunta: ahí no hay writers ni revisores de odd-ws, y los subagentes son los de gentle-ai, que trabajan en segundo plano y no tienen a quién preguntarle. Lo que ya bloqueaba, como un push forzado, sigue bloqueando.
-- **Si no se puede leer:** si el análisis no termina dentro del plazo o el guard falla por dentro, un subagente pregunta igual, siempre que el comando nombre uno de esos programas.
-- **En cada CLI:** Claude Code pregunta. Un subagente en segundo plano no tiene a quién preguntarle, y Claude Code puede negarlo sin mostrarte nada: por eso el mensaje le pide que siga sin eso y se lo cuente al agente principal. En Codex se bloquea, con la línea de siempre (ver [En Codex](#en-codex)). En Pi, gentle-shell te muestra la pregunta del subagente en la pantalla del agente principal; a uno en segundo plano (`mode: background`) le cierra el diálogo, y el comando queda bloqueado. Sale el mismo mensaje, con el nombre del subagente (ver [En Pi](#en-pi)).
-- **Lo que no ve:** otros programas que salen a la red (`ssh`, `scp`, `nc`, `npm`, `pip`, `Start-BitsTransfer`), un script o un `python -c` que la usa por dentro, un comando guardado en una variable, un alias, una función, una palabra partida con comillas (`c''url`), un envoltorio con una opción que lleva valor (`sudo -u root curl`), un `cmd /c`, un `wsl`, un `find -exec` o un `coproc` delante del programa, y un tercer shell anidado. Como el resto de los guards, frena el atajo de un subagente, no a uno que lo esquiva a propósito.
-
-## El `gh` de la sesión principal en un repo de solo lectura
-
-`gh` escribe en GitHub con tu sesión: mergea un PR, lo cierra o comenta. Por eso, en una instancia con algún repo `agent_readonly: true`, `guard_comandos` pregunta antes de que la sesión principal corra un `gh` que no está en una lista corta de lecturas. Por ejemplo, en el repo `app`:
-
-```text
-guard-comandos pregunta antes de correr el comando: gh pr merge en el repo «app», que el agente solo lee (repos.app.agent_readonly en workspace.config.json): fuera de la lista corta de gh de solo lectura (pr view, pr checks, pr list, pr diff, run view, run list y api sin campos ni método). Confirmar solo si es deliberado y autorizado.
-Comando: «gh pr merge 12 --squash»
-```
-
-- **Lo que pasa sin preguntar:** `gh pr view`, `pr checks`, `pr list` y `pr diff`, `gh run view` y `run list`, y `gh api` sin `-f`, `-F`, `--field`, `--raw-field`, `-X`, `--method` ni `--input`. También `gh --version` y `gh` solo.
-- **Cuándo pregunta lo demás:** cuando el `gh` corre en un repo protegido, por la carpeta donde corre o porque el mismo comando entra antes (`cd`, `pushd`, `git -C`, `GIT_DIR`). Si el comando arma esa carpeta con una variable, un `for` o una sustitución (`D=../db; cd $D; gh pr create`), cuenta también una ruta que nombran sus otros pasos, fuera del `gh`. Una ruta escrita en el texto de un argumento del `gh`, como el título o el cuerpo de un PR, no cuenta, igual que en un `git commit -m`. Con `-R` o `--repo`, antes o después del subcomando, o con `GH_REPO` asignado o leído fuera de comillas (también con el valor entre comillas, `GH_REPO="o/r" gh pr create`, o la asignación entera entre comillas detrás de un `export`, `declare` o `env` al frente de su parte del comando, `export "GH_REPO=o/r"`, y en PowerShell: `$env:GH_REPO`, `Set-Item env:GH_REPO` o `SetEnvironmentVariable('GH_REPO', …)`), pregunta aunque no lo esté, porque ahí el repo va por su nombre de GitHub y no se puede saber si es uno de esos. Una lectura de la lista con `-R` delante (`gh -R o/r pr view 1`) pasa, y el valor de `-t`, `-b` o `-F` (como un título que empieza con `-R`) no cuenta como `-R`. Un `$(gh …)`, unos backticks o un `gh` con comillas escapadas no se pueden leer, y en un repo protegido preguntan.
-- **Quién:** solo la sesión principal. Un subagente que no es writer sigue con la pregunta de la red (arriba), y un writer pasa. Sin repos `agent_readonly`, todo `gh` pasa como antes, salvo con la configuración de la instancia rota (por ejemplo, un repo sin su ruta en `workspace.local.json`): entonces la sesión principal pregunta ante un `gh` que escribe, como la Capa 2 ante un git de escritura.
-- **En cada CLI:** Claude Code pregunta. En Codex, y en Pi sin pantalla, la pregunta es un bloqueo (ver [En Codex](#en-codex)).
-- **Lo que no ve:**
-  - un repo nombrado en un argumento, una URL o el endpoint de `gh api`, fuera de un repo protegido (`gh repo edit o/r`);
-  - un `gh` en una sustitución fuera de un repo protegido;
-  - una carpeta que llega en una variable que el comando no define (`cd $D; gh pr create`, con `D` de antes), o que solo nombra el texto del propio `gh`;
-  - un alias y una función.
+Cada bloqueo y cada pregunta de `guard_comandos` queda en `.claude/medicion/bloqueos.jsonl`, sin el comando. Los resume [`reglas.py --medir`](capas-y-reglas.md#medir-si-funciona).
 
 ## El porqué antes de editar
 
-Cuando el agente reemplaza líneas de un archivo de un repo de la config, `verificar_capa` le muestra por qué están así, sacado de la historia de git y sin modelo. Corre con `Edit` y `Write` (no con `MultiEdit`), tenga el archivo capa o no.
+Cuando el agente reemplaza líneas de un repo tuyo, recibe por qué estaban así, sacado de `git blame`. Le llega justo después de editar, para que reconsidere si choca con su cambio:
 
-- **Antes de editar, una pausa solo para las desviaciones conocidas.** Si lo que se reemplaza se superpone con las líneas de una fila de `.claude/reglas/desviaciones.csv` (el código que parece un error y es a propósito, que gradúa `/odd-ws:cerrar`), el hook pregunta antes de seguir, con la desviación, su porqué y su fecha. Las líneas se buscan por contenido, así que la pausa sigue a la desviación aunque se haya movido; si ya no están en el archivo, no pausa. Si hay copias idénticas de esas líneas, cuenta solo una: la que sigue en sus líneas de origen o, si se movió, la más cercana. Editar otra copia no pausa. Sin desviaciones de ese archivo, la pausa no corre git. Si git no termina a tiempo de leer una desviación, la pausa pregunta igual, porque sin sus líneas no se sabe si la edición la toca: «no se pudo comprobar si esta edición de <archivo> toca una desviación conocida…», con cada desviación que no se pudo leer y su ubicación de cuando se anotó.
-- **Después de editar, el porqué como contexto.** El hook busca en `HEAD` el texto que se reemplazó, corre `git blame` de esas líneas y le pasa al agente hasta dos commits, del más nuevo al más viejo, en una línea cada uno: la fecha, el hash corto y el primer párrafo del cuerpo del commit (o su primera viñeta, si es una lista), unido en una línea y cortado en una palabra pasados 200 caracteres. Del final del mensaje salen los trailers conocidos, como `Co-Authored-By:` o `Signed-off-by:`; un cuerpo como `Motivo: …` sí cuenta. Por ejemplo:
+```text
+porqué de lo que reemplazaste en src/ventas.sql (git blame en HEAD, de lo más nuevo a lo más viejo; si un porqué choca con tu cambio, reconsidéralo):
+2026-02-15 3f2a9c1: Se redondea a dos decimales porque el banco rechaza tres.
+```
 
-  ```text
-  porqué de lo que reemplazaste en src/ventas.sql (git blame en HEAD, de lo más nuevo a lo más viejo; si un porqué choca con tu cambio, reconsidéralo):
-  2026-02-15 3f2a9c1: Se redondea a dos decimales porque la DIAN rechaza tres.
-  ```
+Solo pregunta antes de editar si las líneas son de una desviación conocida: código que parece un error y es a propósito, anotado con `/odd-ws:cerrar` en `.claude/reglas/desviaciones.csv`.
 
-  El agente lo lee justo después de editar y puede reconsiderar el cambio.
-  - **Calla** si ningún commit de esas líneas tiene cuerpo, si el texto todavía no tiene commit o si el archivo no está en `HEAD`: uno nuevo, uno sin trackear o uno de un repo sin commits.
-  - **No repite lo que ya sabes.** De los commits de esas líneas salta los de la rama actual que todavía no están en la base (la rama a la que apunta `origin/HEAD`), el commit inicial del repo, que es la importación y no explica ninguna línea, y los que ya citó en la sesión: cada commit sale una sola vez por sesión, y en su lugar entra el siguiente. La sesión incluye a sus subagentes, que comparten su id: un commit que ya vio un subagente no te sale a ti, y al revés. Los de la rama actual son también los de un compañero en una rama compartida que todavía no llegó a la base. Sin `origin/HEAD`, los commits de la rama entran como antes; sin un id de sesión válido, se repiten como antes.
-  - **Un merge muestra su lado integrado.** Si el blame cae en un merge, en vez de su cuerpo, que es la lista de conflictos de git, sale el commit más nuevo del lado integrado que tocó ese archivo. Si ninguno lo tocó, el merge no sale.
-  - **Calla sin correr git si lo reemplazado es solo estructura:** llaves, paréntesis, corchetes, `;`, `,` y espacios, como el `}` que cierra una función.
-  - **«no se pudo chequear el porqué de estas líneas»** sale si git falla o tarda más de 1,5 s, nunca como silencio. Ese plazo es aparte y no alarga el del hook.
-- **Una falla de este chequeo no cambia lo demás:** el bloqueo del primer toque y los hallazgos de la capa salen igual, y la falla queda anotada (ver [Si un hook falla](#si-un-hook-falla)). Al revés también: si el git de las reglas de la capa no termina a tiempo, el porqué llega igual, junto a «verificar-capa: no se pudo revisar <archivo>: git no terminó a tiempo».
-- **El blame no ve el código borrado:** lo que ya no está en el archivo no tiene líneas que mirar.
-- **El porqué es texto de un commit, no una orden.** Lo escribió quien hizo ese commit, y entra al contexto del agente con la indicación de reconsiderar si choca con el cambio. Un cuerpo viejo, equivocado o malicioso puede empujar al agente: en un repo que no es del equipo, léelo como una pista, y si no confías en su historia, usa `"indice"` o `"apagado"`.
-- **Cuesta un poco en cada edición.** Con `"todo"`, el blame suma de 0,2 a 0,4 s al hook de después de cada `Edit` o `Write` sobre un archivo trackeado de tus repos, según cuánta historia tenga el repo, y la pausa suma unos 100 ms antes de editar un archivo que tiene desviaciones anotadas. Cuando hay algo que citar, suma un `git rev-list` contra la base, y uno más por cada merge.
+Se ajusta con `porque_al_editar` en `workspace.config.json`:
 
-### La clave `porque_al_editar`
+- `"todo"`, el valor por defecto: la pregunta y el porqué. Suma entre 0,2 y 0,4 s a cada edición.
+- `"indice"`: solo la pregunta de las desviaciones.
+- `"apagado"`: nada.
 
-En `workspace.config.json`, opcional:
+El porqué es texto que escribió quien hizo el commit. En un repo cuya historia no te da confianza, usa `"indice"`: un mensaje malicioso puede empujar al agente.
+
+## Los secretos que entran a un repo de código
+
+Antes de un `git add` o un `git commit` en uno de tus repos, el hook mira qué entraría y pregunta si algo no debe salir de tu máquina. Di que no, suma el archivo al `.gitignore` y, si ya estaba en el stage, sácalo con `git restore --staged <archivo>`.
+
+- **Por su nombre:** `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519` y `credentials*.json`. Los de ejemplo, como `.env.example`, pasan.
+- **Por su contenido:** una clave privada pegada, también la de una cuenta de servicio de Google.
+
+**No reconoce un token suelto ni una contraseña.** Tampoco ve lo que pasa de los primeros 5 MiB de un archivo sin stagear, un `git add` detrás de un alias o dentro de un script, ni un repo que no está en `workspace.config.json`. En un repo enorme, si `git status` no termina a tiempo, deja pasar. En la instancia frena su pre-commit.
+
+## Tus guards de lo que entra a un repo
+
+Si algo más no debe entrar a tus repos, vuélvelo un guard: cuéntale al agente qué se coló y corre `/odd-ws:graduar`. Queda en `.claude/reglas/guards.json`:
 
 ```json
-"porque_al_editar": "indice"
+{"version": 1, "guards": [
+  {"id": "AND-07", "nombre": "(^|/)google-services\\.json$", "repos": ["app"],
+   "mensaje": "el google-services.json del proyecto no entra al repo"}
+]}
 ```
 
-- **`"todo"`**, por defecto: la pausa y el contexto.
-- **`"indice"`**: solo la pausa de las desviaciones.
-- **`"apagado"`**: ni la pausa ni el contexto.
+`nombre` es una expresión regular que se busca en la ruta; `contenido`, una que se busca en el texto. Va una de las dos, o ambas. Sin `repos`, vale en todos.
 
-Un valor que no sea uno de los tres lo rechaza el bootstrap, el doctor lo marca como FALTA en el ítem `config`, y mientras tanto el hook se comporta como con `"todo"`.
+Un guard tuyo solo pregunta, y tiene los mismos límites que los secretos.
 
-### En cada CLI
+## El `gh` de la sesión principal en un repo de solo lectura
 
-- **Claude Code** pregunta. Lo reemplazado es el `old_string` de un `Edit`, o el archivo entero en un `Write`.
-- **Codex** no puede preguntar desde un hook, así que la pausa bloquea, con la línea «Codex no puede pedir confirmación desde un hook, así que esta edición queda bloqueada: si hace falta, pídele al usuario que la haga él.» Lo reemplazado son las líneas quitadas y de contexto de cada hunk del parche; un archivo que se agrega o se borra no trae nada. En un `Move to` con edición, el porqué de después de editar sale de la ruta de origen, como estaba en `HEAD`; si el origen no estaba en `HEAD`, calla.
-- **Pi** pregunta si la sesión tiene pantalla, y si no, bloquea con la línea «Esta sesión de Pi no tiene pantalla para pedir confirmación, así que esta edición queda bloqueada: si hace falta, pídele al usuario que la haga él.» Lo reemplazado es el `oldText` de cada edición de `edits`, o el archivo entero en un `write`. Un `edit` sin `oldText` no trae nada que mirar: ni pausa ni contexto. Si el usuario dice que no, cierra el diálogo o deja vencer el plazo, la edición queda bloqueada con la línea «No se confirmó (el usuario dijo que no, cerró el diálogo o venció el plazo de 60 s), así que esta edición queda bloqueada.»
-- **El primer toque y la pausa juntos:** si la primera edición de un archivo de capa toca además una desviación, en el mismo archivo o en otro del mismo parche, el bloqueo trae los dos textos, y el del primer toque cierra con «(el reintento se frena en la pausa)» en vez de «(el reintento pasa)». Con varios archivos en el parche, los textos siguen el orden del parche, así que la pausa puede quedar arriba o abajo del primer toque. En Claude Code, y en Pi con pantalla, el reintento pregunta; en Codex, y en Pi sin pantalla, se bloquea por la desviación, y la edición la tiene que hacer el usuario.
+Un repo es de solo lectura para el agente si tiene `"agent_readonly": true` en `workspace.config.json`. Ahí el guard te pregunta antes de cualquier git o `gh` que no sea una lectura conocida.
 
-## El primer toque
+- **Pasa en git:** las lecturas (`status`, `log`, `diff`, `show`, `blame`…), `fetch` y `worktree add`.
+- **Pasa en `gh`:** `pr view`, `pr checks`, `pr list`, `pr diff`, `run view`, `run list` y `gh api` sin campos ni método.
+- **Con `-R`, `--repo` o `GH_REPO`,** un `gh` que no es lectura pregunta en cualquier carpeta: no se puede saber si ese nombre de GitHub es uno de tus repos.
+- **Si no puede leer el comando,** pregunta.
 
-La primera vez que un agente lee o edita un archivo de una capa, `verificar_capa` le carga lo que esa capa pide antes de escribir: los no-negociables del bloque `<!-- no-negociables -->` de la skill `capa-<capa>`, los de sus paquetes, y los chequeos de la capa, que son las filas con destino `chequeo` de `.claude/reglas/matriz.csv` y de la `matriz.csv` de cada paquete de la capa. La primera línea nombra lo que carga. Al leer, llega como contexto; al editar, la edición queda sin aplicar y el reintento pasa. Por ejemplo, en un `Write`:
-
-```text
-primer toque (capa-sql): no negociables de capa-sql cargados: SQL-01. Chequeos cargados: SQL-02. No es un error: es la carga de antes de escribir en la capa, una vez por sesión y agente, y por eso este Write todavía no se aplicó. Si el cambio ya los cumple, repetirlo igual; si no, ajustarlo a ellos (el reintento pasa).
-- **SQL-01** Abrir el molde antes de escribir.
-
-Chequeos de la capa sql, que corren después de cada edición (de .claude/reglas/matriz.csv):
-- SQL-02 (CRITICAL): El archivo se llama como el SP
-```
-
-- **Los IDs** son los del bloque que llevan el `rule_prefix` de la capa o el prefijo de uno de sus paquetes. Si la matriz de ese prefijo se puede leer (la de la instancia, o la del paquete), solo se nombran los que tienen en ella una fila con un destino que no es `chequeo` ni `descarte`: un chequeo o una regla retirada que el bloque menciona no se nombran. Sin una matriz legible, se nombran todos los del prefijo. En una capa sin `rule_prefix`, los IDs de la capa no se nombran, pero los de sus paquetes sí.
-- **Los chequeos** salen en una lista por fuente: primero la de la capa, con el ID, la severidad si la tiene y el resumen, y después la de cada paquete, con su nombre, el ID y la severidad, sin el resumen, porque el texto de un paquete solo llega citado. Cada lista va en el orden de su matriz. Una fila que no valida, un descarte o un chequeo de otra capa no salen, y una matriz que falta o no se puede leer no suma lista.
-- **Si corren o no:** la lista dice que sus chequeos corren después de cada edición solo si existe su verificador, `.claude/reglas/verificar_<capa>.py` o el `verificar.py` del paquete. Si no existe, dice que están declarados en la matriz pero todavía sin verificador, por ejemplo `Chequeos de la capa sql, declarados en .claude/reglas/matriz.csv pero todavía sin verificador (falta .claude/reglas/verificar_sql.py):`.
-- **La línea que manda a delegar en `writer-<capa>`** sale si ese writer existe, salvo para el propio `writer-<capa>`.
-- **Una vez por sesión y agente:** un subagente tiene su propio primer toque. Tras `/compact` o `/clear`, el de la sesión principal vuelve a empezar.
-- **Un agente que precarga la skill `capa-<capa>`**, en Claude Code, ya trae el bloque de la capa: su primer toque trae solo los no-negociables de los paquetes y los chequeos. Si la capa no tiene ninguno de los dos, no lo frena.
-- **Una capa sin no-negociables ni chequeos no tiene primer toque:** si el bloque de su skill está vacío, o conserva el texto que trae la plantilla de la capa, y la matriz no tiene chequeos de la capa, la lectura no inyecta nada y la primera edición no se bloquea.
-
-## Lo que se pide antes del código
-
-Hay reglas que no se cumplen arreglando el código después: piden algo antes de la primera línea, como una decisión anotada en el ticket o un trato aparte para una zona del repo. Van en el bloque `<!-- antes-del-codigo -->` de `.claude/skills/criterios/SKILL.md`, una por línea. `/odd-ws:abrir` las anota como pendientes en «Decisiones», y `verificar_capa` las muestra antes de la primera edición. Por ejemplo, en un `Write`:
-
-```text
-primer toque (criterios): lo que se pide antes del código, de .claude/skills/criterios/SKILL.md. No es un error: es la carga de antes de editar, una vez por sesión y agente, y por eso este Write todavía no se aplicó. Si alguna de estas reglas pide algo que todavía falta, como una decisión anotada en el ticket, resolverlo antes de repetirlo (una decisión la toma el usuario); si no, repetirlo igual (el reintento pasa).
-- **SEG-01** Un cambio en las reglas de seguridad lleva su decisión anotada en el ticket antes del código.
-```
-
-- **Dónde:** en la primera edición (`Edit` o `Write`; `apply_patch` en Codex; `edit` o `write` en Pi) de un archivo de un repo declarado, tenga capa o no, o del taller. No en una lectura, ni fuera de los repos, ni en un archivo de la instancia que no es de una capa (un ticket, el `README.md`, la skill de criterios), aunque la instancia viva dentro de un repo declarado. Un worktree dentro de la instancia sí cuenta como repo. Como el primer toque, un `MultiEdit` o una escritura por la shell no lo cargan.
-- **Una vez por sesión y agente:** un subagente tiene el suyo. Tras `/compact` o `/clear`, el de la sesión principal vuelve a empezar.
-- **Junto al primer toque de la capa:** si la misma edición carga los dos, sale un solo bloqueo, primero el de la capa y después este. Con una desviación conocida, cierra con «(el reintento se frena en la pausa)».
-- **Un agente que precarga la skill `criterios`**, en Claude Code (los writers y los revisores), ya trae el bloque y no se lo frena. En Codex, el writer lo recibe como cualquier agente.
-- **El tamaño:** hasta 4000 bytes. Si el bloque no entra, se corta por líneas enteras y cierra con «[...] el bloque entero está en .claude/skills/criterios/SKILL.md.».
-- **Sin reglas no hace nada:** sin la skill, sin el bloque, con el bloque vacío (como lo trae la plantilla) o sin su marca de cierre, la primera edición pasa como antes. Si la skill no se puede leer, la falla queda anotada y el primer toque de la capa sale igual.
-- **El nombre `antes-del-codigo`** queda reservado: una capa con ese nombre compartiría la marca de este bloqueo, así que la config no carga (ver [Actualizar](actualizar.md#después-de-actualizar-regenerar-los-writers)).
-
-## Si Python no arranca
-
-En Claude Code, los hooks los lanza `python3`, por el lanzador `scripts/odd-python` en forma de shell (en Windows, Claude Code lo corre con el `sh` de Git for Windows); en Windows, los de Codex y Pi lanzan `python` (Codex, por `scripts/odd-python.cmd`; Pi, desde su extensión). En Windows, ninguno lanza el alias de WindowsApps (`\Microsoft\WindowsApps\python3.exe` y sus pares) que está en el PATH pero no es un Python, el que abre la Store o el del install manager: toman el primer intérprete del PATH fuera de esa carpeta y, si no hay, el del Python install manager (`%LOCALAPPDATA%\Python\bin`). El alias de un Python instalado desde la Store sí lo usan (Codex, después del install manager). Si no queda ninguno, el hook no arranca. Si no arranca, en Claude Code 2.1.295 o más y en Pi la herramienta queda bloqueada con el error; con una versión anterior de Claude Code, y siempre en Codex, la herramienta pasa sin el chequeo. En ese caso, la defensa es el ítem `python` de `/odd-ws:doctor`, que revisa el intérprete que lanza cada CLI declarado.
-
-Si Python arranca pero uno de los chequeos de `despachar.py` no carga (falta su archivo o se rompe al importarlo), ese chequeo cuenta como que no arrancó: la herramienta queda bloqueada en los tres CLI, también en Codex, y los demás chequeos corren igual. El mensaje nombra el chequeo y el error:
-
-```text
-odd-ws: el chequeo writer_guard no pudo correr (ModuleNotFoundError: No module named 'x'). Como un guard de odd-ws no pudo correr, esta herramienta queda bloqueada.
-```
-
-`hooks-arranque` del doctor mide justo eso: cuánto tarda `despachar.py` en cargar `verificar_capa` y `writer_guard` en un proceso nuevo, en Claude Code por `sh` y `odd-python`, como lo corre su hook, y si uno no carga, lo dice con la última línea del error.
-
-La primera vez que corre cada hook después de instalar o actualizar el plugin, guarda el bytecode de los módulos del plugin que usó, en `__pycache__`, junto a ellos y dentro de la carpeta del plugin; desde la segunda, arranca más rápido. Nunca escribe bytecode en tu instancia ni en tus repos. Si la carpeta del plugin es de solo lectura, o si tienes `PYTHONDONTWRITEBYTECODE`, no guarda nada y el hook corre igual, sin el ahorro.
-
-## Si un hook falla
-
-Un hook que arranca pero falla por dentro, con un error que no esperaba, no frena nada: deja pasar lo que le tocaba revisar, como siempre. Lo que cambia es que la falla deja rastro:
-
-- **Queda anotada** en `.claude/estado/fallas-de-hooks.jsonl`, en la raíz de la instancia: el hook, el evento, la fecha, la sesión donde pasó (su id, si el evento lo trae), y el tipo y el mensaje del error, recortado a 200 caracteres. No se anota el payload del evento, aunque el mensaje del error sí puede traer un pedazo de la entrada, como una ruta o el destino de una redirección, recortado a esos 200 caracteres. Se guardan las últimas 20.
-- **La muestra una vez la sesión donde pasó.** Al abrir, retomar, compactar o limpiar esa sesión, el agente recibe las fallas suyas que todavía no vio, para que te las cuente; las de otra sesión no le llegan. Una falla sin sesión (anotada antes de la `0.44.0`, o de un evento sin id) la recibe la primera sesión que arranca, como antes, y un inicio sin id de sesión recibe todas las que nadie vio. Si la sesión donde pasó no vuelve a arrancar, la falla queda en el doctor.
-- **El doctor la muestra** en el ítem `hooks-fallas`, en AVISO, con las tres más recientes, hasta que vacíes el registro con `--arreglar hooks-fallas`.
-- **Un chequeo de `despachar.py` que falla se anota con su nombre** (`writer_guard`, no `despachar`), deja pasar lo suyo, y el otro chequeo corre igual.
-- **Un hook que el CLI corta también queda anotado.** Cada corrida de un hook deja una marca en `.claude/estado/hooks-en-curso/` al empezar y la borra al terminar; `despachar.py` deja una por chequeo, con su nombre, antes de cargarlo. Si una marca sigue abierta después de 2 minutos, el CLI cortó el hook al vencer su timeout o el proceso se cayó antes de anotar nada. La próxima corrida de cualquier hook de la instancia, o `/odd-ws:doctor`, la anota una sola vez como `Corte`, con el hook y el evento. Si el hook frena al fallar, como en Claude Code, esa herramienta quedó bloqueada. No ve un corte que llega antes de que el hook lea su entrada, como uno mientras Python carga sus módulos.
-- **Solo la sesión principal gasta el aviso.** Si un subagente compacta su contexto, recibe las fallas pendientes pero no las marca como vistas, así que la sesión principal también las recibe. En Pi, un hijo de gentle-shell no corre el inicio: ni recibe el aviso ni lo gasta.
-- **La hora va en UTC,** con una `Z` al final (`2026-12-09T15:04:05Z`); las fallas anotadas antes de la `0.43.0` llevan la hora local, sin la `Z`.
-
-`verificar_capa` también anota cuatro fallas que no frenan el resto del hook: la del chequeo del porqué; la del aviso de plantillas al abrir la sesión, que ya no se lleva puestos los otros avisos y sale en el de las fallas de esa misma sesión; la de un archivo de una edición de varios, como un `apply_patch` de Codex, mientras los demás archivos se revisan igual; y la de un git que no termina a tiempo al revisar las reglas de la capa después de editar, que además le llega al agente como «verificar-capa: no se pudo revisar <archivo>: git no terminó a tiempo», con el porqué si lo hay: la edición ya quedó escrita, así que no se bloquea.
-
-Lo que el hook ya resuelve por su cuenta no se anota: una regla de capa que se cae en el fin del turno o una etapa de la compuerta del writer (esa queda en el estado del writer). Una foto del inicio del turno que falla o se corta sí se anota, una sola vez.
-
-- **Con la máquina cargada.** Los hooks que deciden en 8 s llevan un timeout de 30 s en los tres CLI; en `despachar.py`, cada chequeo tiene sus 8 s, uno después del otro, así que en el peor caso son 16 s. Con la máquina cargada, Python tardó 2,8 s solo en arrancar, y Claude Code cortaba el hook a los 10 s y, por `onFailure: block`, frenaba toda escritura, también fuera de las capas; un hook que el CLI corta no alcanza a anotar su falla; la anota la corrida siguiente. Ahora decide el plazo del hook, a los 8 s, con la regla de cada hook para un plazo vencido. Para medirlo en tu máquina, `/odd-ws:doctor` trae `hooks-arranque`: cuánto tarda en arrancar un proceso nuevo de `despachar.py` con sus chequeos y si saltó el alias de WindowsApps.
-- **Un porqué sin tiempo no frena la edición.** El porqué tiene 1,5 s para su `git blame`. En Windows, el `git` del PATH es un lanzador que deja corriendo al git de verdad, y el hook lo seguía esperando hasta que el CLI lo cortaba y frenaba la edición, también fuera de las capas. Ahora deja de esperar al vencer el plazo, dice «no se pudo chequear el porqué de estas líneas (git no terminó a tiempo)» y la edición sigue.
-
-**Lo que no ve:**
-
-- **Un fallo del hook del inicio del turno antes de que deje su marca.** El fin de ese turno no lo dice ni revisa los archivos de capa que cambiaron (los que pasaron por la herramienta de edición ya los revisó `verificar_capa`); la falla sí queda en el registro, y la muestran la sesión siguiente y el doctor. Queda abierto por el criterio de I111: no salió de uso real y lo que deja pasar no es irreversible. Lo que lo hacía caro, que la falla no dijera de qué sesión es, se resolvió en la `0.44.0` (I169).
-- **Un corte mientras el hook arranca.** La marca se abre después de leer la entrada del evento. En `despachar.py`, la de cada chequeo se abre antes de cargar su código, así que un corte mientras carga `verificar_capa`, `writer_guard` o `guard_comandos` sí queda anotado; en los demás hooks, después de cargarlo (en Windows, alrededor de 1 s en `verificar_capa`). Si el CLI corta el hook antes de la marca, con la máquina saturada, el corte no deja rastro.
-- **Las fallas de un subagente en Pi.** Un hijo de gentle-shell tiene su propia sesión, así que una falla de un hook dentro de él queda anotada con esa sesión y no le llega a la sesión principal al arrancar: la muestra el doctor. En Claude Code y Codex, el subagente comparte la sesión de la principal.
-- **El git que el porqué abandona.** Cuando el porqué se rinde por su plazo, el hook sigue sin esperarlo, pero el `git` que lanzó sigue corriendo hasta terminar.
-
-## Lo que quedó sin subir
-
-Al abrir o retomar una sesión, el agente recibe una línea por cada ticket activo con la entrega pendiente, para que te lo cuente. Por ejemplo:
-
-```text
-odd-ws: hay trabajo de los tickets que todavía no llegó a origin (mirado con las refs locales, sin fetch):
-- T-7-lector: en db, la rama feat/T-7 nunca se empujó; en web, la rama feat/T-7 tiene cambios sin commitear y 2 commits sin empujar.
-```
-
-- **Qué cuenta.** Por cada repo de «Worktree y rama» del ticket: un cambio sin commitear en la carpeta que tiene esa rama, un commit que no está en `origin/<rama>` o una rama sin `origin/<rama>`, porque nunca se empujó. Los tickets archivados (más hondos que `tickets/<id>-<slug>/`) no cuentan, y lo que está dentro de una carpeta `.atl/`, que genera una herramienta (el registro de skills de gentle-ai), tampoco: ni en el aviso, ni en `entregas.py`, ni en la huella de `--confirmar`.
-- **Qué salta al arrancar.** Los tickets en `listo`, cuya entrega ya está, y los `nuevo`, que son del backlog y no gastan el tope de 20. También uno sin worktree, porque no tiene carpeta que mirar, salvo que su rama tenga commits que no llegaron a `origin`: esos los sigue diciendo. `entregas.py` los lista igual.
-- **Qué ramas tiene un ticket.** Las que nombra entre comillas invertidas en «Worktree y rama», o en sus viñetas: una ruta absoluta a la carpeta de un repo da la rama que esa carpeta tiene en `HEAD`, y cualquier otro fragmento cuenta en cada repo que tenga una rama con ese nombre. Un ticket sin nada de eso no tiene nada que chequear.
-- **Solo refs locales, sin `fetch`:** es rápido y funciona sin red, y por eso compara contra lo que tu clon sabe de `origin`, que puede estar atrasado.
-- **Sin nada pendiente, calla del todo.** Comprueba hasta 20 tickets dentro del plazo del hook. Si no alcanza, lo dice en una línea y no lo cuenta como limpio.
-- **La lista completa** sale con `entregas.py`, sin tope y con todos los tickets activos: sale con 0 si no hay nada pendiente y con 1 si hay algo.
-- **Si ya llegó por otro camino** (otro remoto, un merge hecho a mano) o no va a subirse, `entregas.py --confirmar <ticket>` anota una huella del ticket en `.claude/estado/entregas.json`: las cabezas de sus ramas y de sus `origin`, y el contenido de sus archivos sin commitear. Ese ticket calla hasta que algo de eso cambie, y entonces vuelve a avisar.
-- **Lo que trabaja otra sesión.** Un ticket que tiene guardado otra sesión viva (ver [Cuándo corre cada uno](#cuándo-corre-cada-uno)) sale con «(en otra sesión)», y el aviso no propone confirmarlo: sigue en curso allá. Viva es una sesión cuya carpeta en `.claude/estado/sesiones/` se tocó en las últimas 4 horas: al arrancar, retomar o compactar, al cambiar de ticket o con cada mensaje tuyo. El ticket de la misma sesión sale como antes.
+**No ve** un `gh` que nombra el repo en un argumento o en una URL fuera de esa carpeta (`gh repo edit o/r`), ni un alias. Un subagente tiene [su propia pregunta](#la-red-de-un-subagente), y solo en `completo`.
 
 ## Apagar un hook
 
-Un plugin no puede quitar un hook en un solo proyecto, así que se apaga desde la config: la clave opcional `disabled_hooks` de `workspace.config.json` lista los hooks que no corren en esta instancia, en Claude Code, Codex y Pi por igual.
+Agrega su nombre a `disabled_hooks` en el `workspace.config.json` de la instancia. Vale enseguida, en los tres CLI, y se prende sacándolo de la lista.
 
 ```json
 "disabled_hooks": ["revisar_turno"]
 ```
 
-- **Los nombres** son los de los cinco scripts: `verificar_capa`, `guard_comandos`, `revisar_turno`, `writer_guard` y `writer_stop`. Un hook apagado deja pasar todo y no escribe nada: `revisar_turno` no saca su foto, `verificar_capa` no marca el primer toque y `writer_guard` no guarda las fotos del writer.
-- **Cada nombre apaga solo su hook.** Con `verificar_capa` apagado, las reglas de la capa siguen corriendo al terminar el turno (`revisar_turno`) y al cerrar un writer (`writer_stop`). En `despachar.py`, un chequeo apagado no corre y el otro sí; `despachar` no es un nombre que se apague.
-- **Un valor inválido no apaga ninguno:** si no es una lista, o si un nombre no es de los cinco o se repite, los cinco siguen prendidos. El ítem `config` de `/odd-ws:doctor` lo marca como FALTA y el bootstrap rechaza esa config.
-- **El doctor avisa** en el ítem `hooks-apagados` mientras haya alguno apagado, con su nombre. Para prenderlo, sácalo de la lista.
-- **Apagar `guard_comandos` es el riesgo mayor:** nada frena un force push, un `reset --hard`, un `clean -f`, un borrado recursivo fuera del scratch ni la escritura por shell de un archivo de capa, el git de escritura y el `gh` fuera de la lista de lecturas en un repo con `agent_readonly: true` ya no preguntan, un commit ya no se compara con su recibo y un subagente que no es writer sale a la red sin preguntar. Apágalo solo si otra herramienta cumple ese papel, por ejemplo el sandbox de tu CLI.
-- **El perfil `controles` no apaga ninguno.** Una instancia con `"profile": "controles"` corre los mismos cinco hooks, que no dependen de tickets, recibos ni de `/odd-ws:revisar`. Como no tiene writers, `writer_guard` y `writer_stop` quedan dormidos; ver [el perfil `controles`](uso.md#el-perfil-controles).
+| Nombre | Qué pierdes |
+|---|---|
+| `guard_comandos` | Lo más caro: nada frena un push forzado ni un borrado, ni pregunta por los secretos. Apágalo solo si otra herramienta cumple ese papel, como el sandbox de tu CLI. |
+| `verificar_capa` | El primer toque, las reglas al editar, el porqué y los avisos al abrir la sesión. Las reglas siguen corriendo al terminar el turno. |
+| `revisar_turno` | La revisión de lo que no pasó por la herramienta de edición, y las propuestas de graduar. |
+| `writer_guard`, `writer_stop` | Los controles de los writers. En `controles` no hacen nada. |
+
+Antes mira si alcanza con menos: si molesta una regla, abre [una disputa](capas-y-reglas.md#las-disputas); si molesta el porqué, cambia `porque_al_editar`. Para quitar todo: [Desinstalar](uso.md#desinstalar).
+
+Un nombre mal escrito no apaga ninguno, y el doctor lo marca en `config`. Mientras haya uno apagado, te lo recuerda en `hooks-apagados`.
 
 ## Desde un repo de código
 
-Los hooks buscan la instancia subiendo desde la carpeta de la sesión. Si no la encuentran y esa carpeta está en un repo de git, miran el registro `~/.odd-ws/instancias.json`, que va de la raíz principal de cada repo a la raíz de su instancia, las dos con ruta absoluta:
+Los hooks también corren si abres la sesión en uno de tus repos: el agente recibe al abrirla una línea que empieza con «odd-ws: este repo es de la instancia». Si no llega, revisa dos cosas:
 
-```json
-{"version": 1, "repos": {"<raíz principal del repo>": "<raíz de la instancia>"}}
-```
+1. **El registro.** `~/.odd-ws/instancias.json` dice de qué instancia es cada repo. Lo escribe el bootstrap; si falta algo, el doctor te da el comando en `registro-repos`.
+2. **El plugin en ese repo, solo en Claude Code.** Se instala ahí con `--scope local`, y en cada worktree donde abras una sesión: el comando está en [Reglas de la instalación](uso.md#reglas-de-la-instalación).
 
-- **Lo escribe el bootstrap** al aplicar, para cada repo de git de la config que no está dentro de la instancia, y también `bootstrap.py --registrar --raiz <instancia>` en una instancia que ya existe. El doctor no lo escribe: lo revisa en `registro-repos` y te da ese comando.
-- **La clave es la raíz principal del repo, nunca un worktree enlazado.** Desde un worktree enlazado, la búsqueda va por su repo principal; una clave con la ruta de un worktree no encuentra nada. El bootstrap la escribe con la ruta real, sin junctions ni enlaces, así que la encuentra una sesión que entra al repo por cualquiera de sus rutas. Si la escribes a mano, también va con la ruta real: con un nombre corto de Windows (`RUNNER~1`), un junction o un enlace, solo la encuentra una sesión que entra por esa misma ruta, y desde un worktree enlazado, ninguna.
-- **Una entrada vale solo si esa instancia declara el repo** en su `workspace.local.json`. Si no, o si la carpeta no es una instancia o su config está rota, los hooks dejan pasar todo, y el inicio de la sesión avisa una vez de la entrada sin confirmar, con el motivo.
-- **Una entrada inválida se salta, y las demás siguen valiendo:** una clave o un valor que no es una ruta absoluta. Un registro ilegible (no es JSON, o no tiene esa forma) no vale entero. En los dos casos, el inicio lo avisa una vez desde un repo de git, y el doctor lo nombra.
-- **Las skills también encuentran la instancia desde un repo registrado,** porque usan la misma búsqueda que los hooks. El doctor también.
+Si el aviso nombra el registro, lee lo que dice de la instancia. Si su config está rota, corre ahí `/odd-ws:doctor`: hasta que la arregles, en el repo no corre nada, ni el guard de comandos. Si no reclama el repo, falta su ruta en el `workspace.local.json` de ella; y si el repo ya no es suyo, borra la entrada del registro.
 
-Lo que pide cada CLI para que sus hooks corran en una sesión abierta en el repo:
+## Si Python no arranca
 
-- **Claude Code:** el plugin instalado en el repo con `claude plugin install odd-ws@odd-workspace-template --scope local`, que escribe su `.claude/settings.local.json`, fuera de git, y después `/reload-plugins` en la sesión que ya esté abierta ahí. Vale para esa carpeta: un worktree enlazado del repo necesita su propia instalación. El bootstrap te da ese paso, y el agente lo corre solo con tu sí; `/reload-plugins` lo corres tú.
-- **Codex:** nada más. El plugin es de usuario, y la confianza de sus hooks en `/hooks` es por handler, no por proyecto.
-- **Pi:** nada más. El paquete es global, y su shim pasa a los hooks la carpeta de la sesión.
+Con Claude Code 2.1.295 o más, y en Pi, el agente no puede editar ni correr comandos hasta que lo arregles tú, en tu terminal:
+
+1. Instala Python 3.10 o más ([Requisitos](uso.md#requisitos-de-la-máquina)). Tiene que llamarse `python3`; en Windows, los hooks de Codex y de Pi buscan `python`.
+2. En Windows, `python3` lo crean el Python install manager de python.org y la Microsoft Store, no el instalador clásico. El alias que solo abre la Store no cuenta.
+3. Abre una sesión nueva y corre `/odd-ws:doctor`: el ítem `python` dice cuál usan los hooks.
+
+**Con una versión anterior de Claude Code, y siempre en Codex, pasa lo contrario:** la herramienta corre sin ningún chequeo. Ahí la única defensa es el ítem `python` del doctor.
+
+## Si un hook falla
+
+Un hook que arranca y falla por dentro deja pasar lo que le tocaba revisar. El agente te lo cuenta la próxima vez que esa sesión se abra, se retome o se compacte, y el doctor lo muestra en `hooks-fallas`. Cuando esté resuelto, pídele al doctor `--arreglar hooks-fallas`, que vacía el registro.
+
+- **No siempre deja pasar.** En un repo de solo lectura, el guard pregunta. Y si un chequeo de antes de una herramienta no carga, la herramienta queda bloqueada.
+- **Un hook que tarda más de 30 s lo corta el CLI,** y la falla queda como `Corte`. En Claude Code y en Pi, esa edición o ese comando queda bloqueado; en Codex pasa. Suele ser la máquina cargada: el doctor mide el arranque en `hooks-arranque`.
+
+Las últimas 20 fallas están en `.claude/estado/fallas-de-hooks.jsonl`. **No deja rastro** un hook que el CLI corta mientras Python todavía arranca.
 
 ## Lo que cada CLI no permite
 
-Lo que funciona en Claude Code funciona igual en Codex y en Pi, salvo donde el CLI no da la forma de hacerlo. Ahí odd-ws hace lo más cercano que el CLI permite, y esta tabla dice qué cambia y por qué:
+Las reglas son las mismas en los tres. Lo demás:
 
-| Qué | Claude Code | Codex | Pi | Por qué |
-|---|---|---|---|---|
-| Un hook que no arranca | Frena la acción, si es de antes o de después de una herramienta, salvo después de un `Read` | La acción sigue | Frena la acción, salvo después de un `read` | Si el hook no arranca, Codex sigue: no tiene un `onFailure` que lo frene. Claude Code frena con `onFailure: block` (desde 2.1.295) y el shim de Pi trata el arranque fallido como una falla. Después de un `Read` el contenido ya llegó, así que una falla no lo frena: en Claude Code ese hook no lleva `onFailure`, y Pi suma el motivo al resultado sin marcarlo como error. La falla queda igual en `fallas-de-hooks.jsonl`. |
-| Los hooks en Windows sin Git Bash | No arranca ninguno: se frenan `Edit`, `Write`, `Bash` y `PowerShell`, y los demás no corren | Corren | Corren | Cada hook de `hooks.json` es `sh ".../odd-python"`, y sin Git Bash Claude Code corre los hooks con PowerShell, donde no hay `sh`; los que frenan llevan `onFailure: block`. Codex lanza `odd-python.cmd` con `cmd.exe`, y el shim de Pi lanza `python` sin pasar por `sh`. Instala Git for Windows, que ya era requisito, y abre una sesión nueva. El doctor no lo detecta: `hooks-arranque` lanza Python directo. |
-| Un comando que el guard pregunta | Te pregunta | Se bloquea, con el pedido de que lo corras tú | Te pregunta si Pi tiene pantalla; sin pantalla, se bloquea | Un hook de Codex no puede pedir confirmación. Pi pregunta con `ctx.ui.confirm`, que solo existe con pantalla. |
-| El hook de la primera lectura | Corre | No corre: los no negociables llegan con el bloqueo de la primera edición | Corre | Codex no tiene herramienta de lectura: lee por la shell. |
-| Las skills de un writer o de un revisor | Llegan cargadas | El agente lee sus `SKILL.md` de la instancia al arrancar | El agente lee sus `SKILL.md` de la instancia al arrancar | Solo Claude Code precarga las `skills:` del frontmatter de un agente. En Codex y Pi, sin el `SKILL.md` en `.claude/skills/` de la instancia, el writer cierra `blocked` y el revisor no revisa; el doctor lo revisa en `agentes-skills`. |
-| La compuerta de cierre del writer | Corre | Corre | Corre solo con gentle-shell | Pi a secas no tiene subagentes. Con gentle-shell, la compuerta corre en `agent_before_settle`, que existe desde Pi 0.87.0; el doctor avisa si falta. |
-| El prompt de cada revisor en el rescate | Se rescata | Se guarda antes de lanzar, en `corridas/<nombre>.prompt.txt` | Se rescata | Codex manda el prompt cifrado y el rescate no lo puede reconstruir. |
-| Las memorias del proyecto (`/odd-ws:cerrar memorias`) | Se leen | No disponible | No disponible | `memorias.py` lee la memoria en archivos de Claude Code. La de Codex no tiene un formato documentado y Pi no documenta una memoria en archivos. |
+| Qué | Claude Code | Codex | Pi |
+|---|---|---|---|
+| Un hook que no arranca | Frena la edición o el comando, desde la 2.1.295 | Los deja pasar | Los frena |
+| Una pregunta | Te pregunta | Es un bloqueo: lo corres tú | Te pregunta y espera 60 s. Sin pantalla, es un bloqueo |
+| Las reglas de una capa al leer un archivo | Llegan | Llegan al frenar la primera edición | Llegan |
+| Los hooks en Windows sin Git Bash | No arrancan, y la edición y la shell quedan frenadas: instala Git for Windows | Corren | Corren |
+| Tu confianza | No la pide | Cada hook la pide en `/hooks`; sin ella no corre | No la pide |
+| Las memorias que lee `/odd-ws:cerrar memorias` | Las suyas y las de engram | Las de engram | Las de engram |
+| La compuerta de cierre de un writer (`completo`) | Corre | Corre | Solo con gentle-shell |
 
-## En Code Mode de Claude Code
+## Solo en el perfil `completo`
 
-Code Mode es experimental: Claude escribe JavaScript que hace varias llamadas a herramientas en un paso, y Claude Code lo corre. Para los hooks de odd-ws no cambia nada:
+Con [el perfil `controles`](uso.md#el-perfil-controles), el de una instancia nueva, no necesitas lo que sigue. Estos son sus mensajes:
 
-- **Cada llamada del script dispara `PreToolUse` con su nombre de siempre** (`Bash`, `Edit`, `Write`), así que los guards y el primer toque corren igual. odd-ws no mira el JavaScript (la herramienta `REPL`): juzga cada llamada.
-- **Un comando compuesto llega unido,** como `cd 'app' && git push`. Las pruebas lo fijan con payloads de esa forma:
-  - `guard_comandos` pregunta por un `git push` a un repo de solo lectura y bloquea un push forzado, aunque lleguen detrás de un `cd`;
-  - `writer_guard` bloquea la escritura de un writer que llega igual: una redirección, un `git commit` o un `Set-Content`;
-  - un comando con la forma de PowerShell que sale de un script llega como `Bash` y se lee como Bash.
-- **El plazo.** Los guards terminan en 8 s, antes de su timeout de 30 s, así que la decisión es de ellos y no del rechazo de Code Mode cuando un hook no termina. Si un hook igual no terminara o no arrancara, la llamada se rechaza, porque los hooks de odd-ws tienen `onFailure: block`.
-- **La corrida real.** Para repetirla, en una terminal, con `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` y Claude Code 2.1.323 o más (Code Mode no anda en el panel de VS Code), pídele al agente un push forzado dentro de un script: tiene que llegar bloqueado con el mensaje de siempre. Verificado en una corrida real (Claude Code 2.1.328, `--permission-mode manual`): en un solo script, el guard bloqueó un `cd … && git push --force` y un `git reset --hard`, y un `git log` corrió. En el modo automático, antes que los hooks, el clasificador de Claude Code rechaza entero un script destructivo. El shell de Code Mode es Git Bash: una ruta de Windows va entre comillas.
+| Dice | Qué pasó | Dónde seguir |
+|---|---|---|
+| `git commit en el repo`, `git commit con un recibo abierto` | Lo que entra al commit no es lo que se revisó, o no se pudo saber. | [El commit y el recibo](#el-commit-y-el-recibo) |
+| `gh sale a la red y lo corre un subagente`, o `curl` | Un subagente va a usar tu sesión. | [La red de un subagente](#la-red-de-un-subagente) |
+| `writer-guard bloqueó`, `writer-stop: todavía no puedes cerrar` | Un writer se salió de lo suyo o no terminó su cierre. | [Los writers](#los-writers) |
 
-## En Codex
+### Lo que se pide antes del código
 
-- **Lo que en Claude Code pregunta, en Codex se bloquea,** porque Codex no puede pedir confirmación desde un hook. El motivo llega con una línea más: «Codex no puede pedir confirmación desde un hook, así que este comando queda bloqueado: si hace falta, pídele al usuario que lo corra él.» En una edición, como la pausa de una desviación conocida, la línea habla de la edición (ver [En cada CLI](#en-cada-cli)).
-- **Codex no tiene herramienta de lectura,** así que el hook de la primera lectura no corre ahí: los no-negociables llegan con el bloqueo de la primera edición.
-- **Cada hook necesita tu confianza** en `/hooks`. Sin ella, Codex no lo corre. Con ella, corre también en una sesión abierta en un repo de código registrado, sin otro paso (ver [Desde un repo de código](#desde-un-repo-de-código)).
-- **En la prueba de humo,** el bloqueo del force push llegó así: «Command blocked by PreToolUse hook: guard-comandos bloqueó el comando…».
+Sirve para una regla que se cumple antes de la primera línea, como dejar una decisión anotada en el ticket. Escríbela en el bloque `<!-- antes-del-codigo -->` de `.claude/skills/criterios/SKILL.md`, una por línea. La primera edición de cada sesión y agente en uno de tus repos se frena y muestra el bloque, y `/odd-ws:abrir` anota esas reglas como pendientes en el ticket. El hook no comprueba que se cumplan: el reintento pasa igual.
 
-## En Pi
+### El commit y el recibo
 
-- **Desde un repo de código registrado, corren los hooks y el shim no.** Los hooks encuentran la instancia por el registro (ver [Desde un repo de código](#desde-un-repo-de-código)), pero lo que el shim decide en TypeScript (la marca con el nombre de un subagente, si la instancia es `controles` y las skills que lista en el prompt) solo sube desde la carpeta de la sesión: ahí, sin la instancia, el shim hace lo de fuera de una instancia.
-- **Lo que suma el inicio llega solo al agente principal.** En un subagente de gentle-shell, el hook de inicio no corre: ni el aviso de config rota ni el resumen del ticket activo llegan a su prompt, como en Claude Code, donde ese hook no llega a los subagentes. Los demás hooks corren igual en el subagente: los bloqueos antes de una herramienta, el primer toque, las reglas después de editar y la compuerta del writer.
-- **Las skills de odd-ws se listan en el prompt solo dentro de una instancia.** Fuera de una instancia, el agente principal no ve las del plugin, y un subagente de gentle-shell no ve ni las del plugin ni las de la instancia. Siguen cargadas: `/skill:<nombre>` las abre desde cualquier carpeta, así que `/skill:bootstrap` crea una instancia y `/skill:doctor` revisa la máquina.
-- **La red de un subagente pregunta en la pantalla del agente principal.** Un hijo de gentle-shell que no es writer recibe la pregunta antes de un `gh`, un `curl` o un `wget` (ver [La red de un subagente](#la-red-de-un-subagente)) con el mismo mensaje que en Claude Code, porque dentro de una instancia (fuera del perfil `controles`) el shim marca con su nombre todo `subagent_run`, no solo el de un writer. La marca de un agente que no es writer va en su propia línea antes del primer encabezado de la tarea, para no caer dentro de una sección como el `## Allowed edit surfaces` que gentle-pi lee. gentle-shell pasa la pregunta a tu pantalla si el subagente corre en primer plano; en segundo plano la cierra, y el comando queda bloqueado. Sin su nombre (una tarea que empieza con `/` o con un encabezado, o un nombre que no cabe en una línea de la marca), el mensaje sale sin él.
+`/odd-ws:revisar` deja un recibo atado al diff que revisó. Antes de un `git commit`, el guard pregunta si lo que entra no es eso:
 
-El porqué de cada hook, con su especificación, está en [`Doc/diseno.md`](diseno.md).
+- **`lo que entra al commit no es lo que se revisó`:** saca del stage lo que no se revisó. Si algo cambió después, corre otra ronda de `/odd-ws:revisar`.
+- **`no se puede leer qué entra`:** pide el commit en una forma simple, con el `git add` en un comando aparte y sin `-p`, comodines ni `$(…)`.
+- **`no se pudo comprobar dentro del plazo`:** repite el commit cuando la máquina esté menos cargada.
+
+Si commiteas a mano lo revisado, pídele al agente que selle el recibo. Si no, el próximo commit que toque esos archivos vuelve a preguntar.
+
+**No ve** un commit detrás de un alias de git o de `xargs`, ni el que hace un script. Un commit que no comparte archivos con el recibo pasa sin preguntar.
+
+### La red de un subagente
+
+El guard te pregunta antes de que un subagente que no es writer corra `gh`, `curl`, `wget`, `Invoke-WebRequest` o `Invoke-RestMethod`, porque usa tus credenciales y tu red. Los revisores de odd-ws no lo necesitan. Si dices que no, el subagente sigue sin eso y le cuenta al agente principal qué quería.
+
+- **En segundo plano nadie puede contestar,** y el comando se niega. En Codex siempre se bloquea.
+- **No ve** otros programas que salen a la red (`ssh`, `npm`, `pip`), ni un script o un `python -c` que la use por dentro.
+
+### Los writers
+
+Un writer es un subagente que solo escribe el código de una capa. Esto lo resuelven los agentes:
+
+- **`writer-guard bloqueó el comando`:** quiso commitear, cambiar de rama o escribir por la shell. Lo hace el agente principal o tú.
+- **`writer-guard bloqueó la edición`:** `writer-sin-capa` tocó un archivo de una capa, que le toca al writer de esa capa.
+- **`writer-stop: todavía no puedes cerrar`:** una regla calibrada encontró algo o falta el bloque `## Resultado`. Frena una sola vez.
+
+Un renombre lo hace el agente principal: el writer cierra con `estado: partial` y lo nombra. El trabajo con tickets y writers está en [tickets.md](tickets.md).
+
+### Lo que quedó sin subir
+
+Al abrir o retomar una sesión, el agente te cuenta qué tickets tienen cambios sin commitear o commits que no llegaron a `origin`. Lo mira sin `fetch`, así que puede estar atrasado. Si ya llegó por otro camino, o no va a subirse, `entregas.py --confirmar <ticket>` lo calla hasta que algo cambie.
+
+El detalle de cada pieza está en `Doc/diseno.md`: [el guard de comandos, con todo lo que no ve](diseno.md#guard-de-comandos-guard_comandospy-l48-l49-l52-l53), [la revisión del fin del turno](diseno.md#revisión-del-fin-del-turno-revisar_turnopy-r1b), [el porqué](diseno.md#el-porqué-antes-de-editar-odd_wsporquepy-i90) y [la falla de un hook](diseno.md#la-falla-de-un-hook-odd_wsfallas-i2).
