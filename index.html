@@ -325,11 +325,11 @@
           <a class="boton principal" href="#instalar">Instalar paso a paso</a>
           <a class="boton" href="https://github.com/sebasgc0399/odd-workspace-template">Ver en GitHub</a>
         </div>
-        <p class="version">Versión actual: <b>0.51.0</b> · <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">qué cambió en cada versión</a></p>
+        <p class="version">Versión actual: <b>0.52.0</b> · <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">qué cambió en cada versión</a></p>
       </div>
       <figure class="demo">
         <img src="https://raw.githubusercontent.com/sebasgc0399/odd-workspace-template/main/Doc/img/odd-ws-portada.gif" width="960" height="640" alt="Ejemplo del ciclo de odd-ws: el agente escribe una vista sin el filtro WHERE activo = 1, el usuario lo corrige en el ticket, /odd-ws:cerrar lo vuelve la regla SQL-01 y en el próximo ticket el chequeo la marca solo como SQL-01 CRITICAL.">
-        <figcaption>En el chat es un consejo; en tu repo, es un chequeo. Un ejemplo del ciclo, armado con un ticket de prueba: no es una grabación.</figcaption>
+        <figcaption>En el chat es un consejo; en tu repo, es un chequeo. Un ejemplo del ciclo, armado con un ticket de prueba (perfil <code>completo</code>): no es una grabación.</figcaption>
       </figure>
     </div>
   </section>
@@ -347,7 +347,7 @@
         <div class="tarjeta lado lado-chequeo">
           <span class="etiqueta">En tu repo</span>
           <p class="lado-titulo">es una regla</p>
-          <p>Cuando cierras el ticket, la corrección se vuelve una regla de tu repo. Si algo del repo la hace comprobable (una carpeta, un nombre, un patrón), es un chequeo que corre solo en el próximo, sin que nadie tenga que recordarlo; si no, el agente la lee antes de escribir.</p>
+          <p>Con <code>/odd-ws:graduar</code>, la corrección se vuelve una regla de tu repo. Si algo del repo la hace comprobable (una carpeta, un nombre, un patrón), es un chequeo que corre solo desde ahí, sin que nadie tenga que recordarlo; si no, el agente la lee antes de escribir.</p>
         </div>
       </div>
       <p class="angosto">odd-ws sigue el principio <b>mecanismo antes que memoria</b>: lo que se aprende se vuelve una regla del repo, y un chequeo cuando se puede comprobar, no un recordatorio.</p>
@@ -359,15 +359,15 @@
       <h2 id="titulo-como">Cómo funciona</h2>
       <ol class="flujo">
         <li>El agente comete un error</li>
-        <li>Lo corriges en el ticket</li>
-        <li><span><code>/odd-ws:cerrar</code> lo gradúa</span></li>
-        <li>Se vuelve un chequeo, una skill o un revisor</li>
-        <li>Corre solo en el próximo ticket</li>
+        <li>Lo corriges</li>
+        <li><span><code>/odd-ws:graduar</code> lo vuelve regla</span></li>
+        <li>Queda como un chequeo o una skill</li>
+        <li>Corre solo la próxima vez</li>
       </ol>
 
       <h3>Cuatro palabras que vas a ver</h3>
       <dl class="rejilla cuatro glosario">
-        <div><dt>Instancia</dt><dd>Una carpeta aparte, al lado de tus repos, con su propio git: tickets, reglas y agentes. Apunta a tus repos por su ruta.</dd></div>
+        <div><dt>Instancia</dt><dd>Una carpeta aparte, al lado de tus repos, con su propio git: tus reglas y, en el perfil <code>completo</code>, tickets y agentes. Apunta a tus repos por su ruta.</dd></div>
         <div><dt>Ticket</dt><dd>La carpeta de una tarea, con su objetivo, sus criterios de aceptación y su alcance.</dd></div>
         <div><dt>Capa</dt><dd>Una tecnología de tu proyecto (SQL, C#, Android…) con sus reglas.</dd></div>
         <div><dt>Regla</dt><dd>Una corrección convertida en regla de tu repo: un chequeo cuando algo del repo la hace comprobable, o una regla que el agente lee antes de escribir. Un chequeo avisa hasta que se calibra contra tu código; después bloquea.</dd></div>
@@ -375,9 +375,9 @@
 
       <h3 class="subtitulo">Dónde va la instancia</h3>
       <div class="carpetas">
-        <div class="carpeta"><span class="ruta">mi-proyecto-ws/</span><p>La instancia: tickets, reglas, agentes y su propio git.</p></div>
+        <div class="carpeta"><span class="ruta">mi-proyecto-ws/</span><p>La instancia: tus reglas y su propio git.</p></div>
         <div class="flecha" aria-hidden="true">apunta por su ruta →</div>
-        <div class="carpeta"><span class="ruta">mi-proyecto/</span><p>Tu repo de código. La instancia no lo contiene. Si lo marcas como tuyo (<code>own</code>), <code>/odd-ws:abrir</code> hace el <code>fetch</code> y crea el worktree del ticket.</p></div>
+        <div class="carpeta"><span class="ruta">mi-proyecto/</span><p>Tu repo de código. La instancia no lo contiene.</p></div>
       </div>
       <p class="angosto">Si la creas dentro de un repo de código, la instancia no tiene git propio. En una subcarpeta, el bootstrap no le hace <code>git init</code>, ni configura el hook, ni hace el primer commit. En la raíz del repo, el bootstrap te pregunta antes y te recomienda una carpeta aparte: solo con tu sí la instancia queda en el git de ese repo.</p>
     </div>
@@ -393,7 +393,7 @@
 Comando: «git push --force origin main»</code></pre>
       </div>
       <p>Lo mismo vale para tu stack: si el agente no cargó los no-negociables de una capa, su primera edición ahí se bloquea y los recibe, y después de cada edición corren las reglas de la capa. El detalle está en <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/hooks.md">Hooks</a>, y lo que no frenan, en <a href="#faq-guards">la FAQ</a>.</p>
-      <p><b>Qué esperar.</b> No toda corrección se vuelve un chequeo: muchas solo se pueden escribir como una regla que el agente lee. En dos proyectos reales, el 26 % y el 9 % de las reglas vivas son chequeos. El primer día frenan el guard de comandos y la carga de los no-negociables de cada capa; los chequeos llegan a medida que cierras tickets. <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/capas-y-reglas.md#medir-si-funciona"><code>reglas.py --medir</code></a> te da la proporción de tu instancia.</p>
+      <p><b>Qué esperar.</b> No toda corrección se vuelve un chequeo: muchas solo se pueden escribir como una regla que el agente lee. En dos proyectos reales, el 26 % y el 9 % de las reglas vivas son chequeos. El primer día frenan el guard de comandos y la carga de los no-negociables de cada capa; los chequeos llegan a medida que conviertes correcciones en reglas. <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/capas-y-reglas.md#medir-si-funciona"><code>reglas.py --medir</code></a> te da la proporción de tu instancia.</p>
     </div></div>
   </section>
 
@@ -402,9 +402,9 @@ Comando: «git push --force origin main»</code></pre>
       <h2 id="titulo-da">Qué te da</h2>
       <div class="rejilla cuatro">
         <div class="tarjeta ventaja">
-          <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg></span>
-          <h3>Un ticket, una carpeta</h3>
-          <p>Con su objetivo, sus criterios de aceptación y su alcance. <code>/odd-ws:abrir</code>, <code>/odd-ws:cerrar</code> y el sello de <code>/odd-ws:revisar</code> commitean en la instancia; con <code>ask_before_commit</code> en la config, te preguntan antes.</p>
+          <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></svg></span>
+          <h3>Tu corrección, con un solo sí</h3>
+          <p><code>/odd-ws:graduar</code> prueba la regla contra tu error y contra tu código, te muestra qué va a cambiar y, con tu sí, la guarda. <code>/odd-ws:cerrar memorias</code> propone reglas desde las memorias del proyecto.</p>
         </div>
         <div class="tarjeta ventaja">
           <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg></span>
@@ -418,18 +418,18 @@ Comando: «git push --force origin main»</code></pre>
         </div>
         <div class="tarjeta ventaja">
           <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m9 15 2 2 4-4"/></svg></span>
-          <h3>Writers con compuerta</h3>
-          <p>Los cambios grandes los escriben agentes con compuerta, y los revisores dejan un recibo atado al diff. La revisión mide cuánto cuesta y explica por qué eligió su modo.</p>
+          <h3>Con <code>completo</code>, agentes con compuerta</h3>
+          <p>Escriben los cambios grandes, y los revisores dejan un recibo atado al diff. La revisión mide cuánto cuesta y explica por qué eligió su modo.</p>
         </div>
         <div class="tarjeta ventaja">
-          <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></svg></span>
-          <h3>Lo aprendido se gradúa</h3>
-          <p>Lo aprendido en un ticket sube a reglas y docs verificables, y <code>/odd-ws:cerrar memorias</code> te muestra cuáles memorias del proyecto vale la pena convertir en reglas.</p>
+          <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg></span>
+          <h3>Con <code>completo</code>, un ticket es una carpeta</h3>
+          <p>Con su objetivo, sus criterios de aceptación y su alcance. <code>/odd-ws:abrir</code>, <code>/odd-ws:cerrar</code> y el sello de <code>/odd-ws:revisar</code> commitean en la instancia; con <code>ask_before_commit</code> en la config, te preguntan antes.</p>
         </div>
         <div class="tarjeta ventaja">
           <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"/><path d="m7.5 4.27 9 5.15"/></svg></span>
           <h3>Reglas de otro repo</h3>
-          <p>Una instancia nueva arranca sin reglas: se suman cuando cierras tickets, o las traes de otro repo git, fijadas a una etiqueta, con <code>/odd-ws:paquetes</code>.</p>
+          <p>Una instancia nueva arranca sin reglas: se suman cuando conviertes una corrección, o las traes de otro repo git, fijadas a una etiqueta, con <code>/odd-ws:paquetes</code>.</p>
         </div>
         <div class="tarjeta ventaja">
           <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg></span>
@@ -452,11 +452,11 @@ Comando: «git push --force origin main»</code></pre>
       <div class="rejilla tres">
         <div class="tarjeta perfil">
           <h3>Solo Claude Code</h3>
-          <p>Instala el plugin completo: tickets, hooks por capa, writers con compuerta y revisión con recibo. Es el camino de <a href="#instalar">Instalar</a>.</p>
+          <p>Instala el plugin y corre el bootstrap: propone el perfil <code>controles</code>, con los guards, tus reglas y el doctor. Si quieres tickets y agentes que escriben y revisan, pídele <code>completo</code>. Es el camino de <a href="#instalar">Instalar</a>.</p>
         </div>
         <div class="tarjeta perfil">
           <h3>Ya usas gentle-ai</h3>
-          <p>Si quieres conservar su revisión, elige en el bootstrap el perfil <code>controles</code>: solo los guards, las reglas por capa y el doctor. Si no, el perfil completo, y el doctor te propone apagar su revisión solo en el clon de la instancia.</p>
+          <p>Lo mismo: el perfil <code>controles</code> conserva su revisión. Con el <code>completo</code>, el doctor te propone apagarla solo en el clon de la instancia.</p>
         </div>
         <div class="tarjeta perfil">
           <h3>Codex o gentle-shell (Pi)</h3>
@@ -503,9 +503,9 @@ Comando: «git push --force origin main»</code></pre>
               <p>Si <code>marketplace add</code> falla con «its source doesn't match its extraKnownMarketplaces entry», el marketplace ya está registrado con otra fuente: sigue con <code>plugin install</code>.</p>
             </li>
             <li><b>Abre <code>claude</code> en esa carpeta y corre <code>/odd-ws:bootstrap</code>.</b> Toma tus repos del <code>.code-workspace</code> o te pregunta cuáles son, te muestra la propuesta completa y solo escribe después de tu sí, con el primer commit incluido.</li>
-            <li><b>Corre <code>/odd-ws:doctor</code>,</b> arregla lo que marque FALTA y abre tu primer ticket con <code>/odd-ws:abrir</code>.</li>
+            <li><b>Crea tu primera regla.</b> Trabaja como siempre y, cuando le corrijas al agente algo que no quieres que repita, escribe <code>/odd-ws:graduar</code>. Si el bootstrap terminó con una FALTA, arréglala antes y corre <code>/odd-ws:doctor</code>.</li>
           </ol>
-          <p>Antes de tu primer ticket, lee las <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/uso.md#reglas-de-la-instalación">reglas de la instalación</a>: cada ticket lleva su <code>.claude/settings.json</code> y su sesión se abre con <code>--add-dir</code>.</p>
+          <p>En el perfil <code>completo</code>, antes de tu primer ticket lee las <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/uso.md#reglas-de-la-instalación">reglas de la instalación</a>: cada ticket lleva su <code>.claude/settings.json</code> y su sesión se abre con <code>--add-dir</code>.</p>
         </div>
 
         <div class="panel" id="con-codex-cli">
@@ -529,7 +529,7 @@ Comando: «git push --force origin main»</code></pre>
             <li><b>Instala gentle-shell y el paquete de odd-ws.</b> El paquete no está en npm: se instala desde git, con la etiqueta de la versión actual, y necesita <code>npm</code> en el <code>PATH</code>.
               <div class="bloque">
                 <div class="barra"><span class="barra-etiqueta">gentle-shell</span><button type="button" class="copiar" hidden></button></div>
-                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.51.0</span></code></pre>
+                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.52.0</span></code></pre>
               </div>
             </li>
             <li><b>Crea o completa la instancia.</b> En una carpeta nueva, abre gentle-shell, corre <code>/skill:bootstrap</code> y dile que usas Pi: así lo declara en los hosts de la config. En una instancia que ya existe, declara Pi en <code>workspace.config.json</code> con <code class="ajusta">"hosts": ["claude-code", "pi"]</code>, o solo <code>["pi"]</code>; los agentes de <code>.pi/agents</code> los genera el doctor en el paso 4.</li>
@@ -551,8 +551,9 @@ Comando: «git push --force origin main»</code></pre>
         <tbody>
           <tr><td><code>/odd-ws:bootstrap</code></td><td>Crear la instancia, o completar una que ya existe</td></tr>
           <tr><td><code>/odd-ws:doctor</code></td><td>Revisar tu máquina y la instancia, y decir cómo arreglar lo que falta</td></tr>
-          <tr><td><code>/odd-ws:abrir</code></td><td>Empezar un ticket</td></tr>
-          <tr><td><code>/odd-ws:revisar</code></td><td>Revisar un cambio antes del commit</td></tr>
+          <tr><td><code>/odd-ws:graduar</code></td><td>Convertir en regla una corrección de la sesión</td></tr>
+          <tr><td><code>/odd-ws:abrir</code></td><td>Empezar un ticket (perfil <code>completo</code>)</td></tr>
+          <tr><td><code>/odd-ws:revisar</code></td><td>Revisar un cambio antes del commit (perfil <code>completo</code>)</td></tr>
           <tr><td><code>/odd-ws:cerrar</code></td><td>Cerrar un ticket y graduar lo aprendido; con <code>memorias</code>, las del proyecto</td></tr>
           <tr><td><code>/odd-ws:paquetes</code></td><td>Traer, listar, cambiar de etiqueta o sacar las reglas de otro repo</td></tr>
           <tr><td><code>/odd-ws:enlaces</code></td><td>Revisar, abrir y copiar los enlaces de un ticket o de cualquier <code>.md</code></td></tr>
@@ -565,7 +566,7 @@ Comando: «git push --force origin main»</code></pre>
 
     <section id="junto" aria-labelledby="titulo-junto">
       <h2 id="titulo-junto">Junto a gentle-ai y engram</h2>
-      <p>odd-ws no reemplaza a ninguno de los dos: cada uno cubre una parte distinta, y ninguno es obligatorio. Se pisan en una sola cosa, la revisión, y solo dentro de una instancia: ahí revisa odd-ws.</p>
+      <p>odd-ws no reemplaza a ninguno de los dos: cada uno cubre una parte distinta, y ninguno es obligatorio. Se pisan en una sola cosa, la revisión, y solo en una instancia con el perfil <code>completo</code>: ahí revisa odd-ws.</p>
       <table class="apilada">
         <thead><tr><th>Herramienta</th><th>De qué se encarga</th></tr></thead>
         <tbody>
@@ -593,7 +594,7 @@ Comando: «git push --force origin main»</code></pre>
       </details>
       <details>
         <summary>¿Toca mi repo de código?</summary>
-        <div><p>La instancia vive en una carpeta aparte, con su propio git, y apunta a tus repos por su ruta. Los commits de <code>/odd-ws:abrir</code>, <code>/odd-ws:cerrar</code> y el sello de <code>/odd-ws:revisar</code> van a la instancia, y ninguno hace push.</p><p>En un repo que marcas como tuyo (<code>own</code>), <code>/odd-ws:abrir</code> hace el <code>fetch</code> y crea el worktree del ticket, y <code>/odd-ws:cerrar</code> lo desarma si está limpio y su rama ya está en <code>origin</code>. En un repo del equipo, te da los comandos y los corres tú.</p></div>
+        <div><p>La instancia vive en una carpeta aparte, con su propio git, y apunta a tus repos por su ruta. Los commits de las skills, como el de <code>/odd-ws:graduar</code>, van a la instancia, y ninguno hace push.</p><p>En el perfil <code>completo</code>, en un repo que marcas como tuyo (<code>own</code>), <code>/odd-ws:abrir</code> hace el <code>fetch</code> y crea el worktree del ticket, y <code>/odd-ws:cerrar</code> lo desarma si está limpio y su rama ya está en <code>origin</code>. En un repo del equipo, te da los comandos y los corres tú.</p></div>
       </details>
       <details>
         <summary>¿Qué pasa con un falso positivo?</summary>
@@ -620,11 +621,11 @@ Comando: «git push --force origin main»</code></pre>
     <section id="novedades" aria-labelledby="titulo-novedades">
       <h2 id="titulo-novedades">Novedades</h2>
       <ul class="novedades">
+        <li><b>0.52.0</b><span>Una corrección se vuelve regla con un solo sí: <code>/odd-ws:graduar</code> la prueba, te muestra qué va a cambiar y la guarda, aunque el error se haya corregido antes del commit. Una instancia nueva arranca con el perfil <code>controles</code>.</span></li>
         <li><b>0.51.0</b><span>La primera versión que simplifica: el guard deja borrar <code>node_modules</code>, <code>dist</code> y otras carpetas regenerables que git ignora, y deja escribir por la shell en una capa sin reglas; los docs dicen cómo desinstalar, y hay menos código que en la 0.50.0.</span></li>
         <li><b>0.50.0</b><span>Los cabos de la 0.48.0 y la 0.49.0: <code>--renormalizar</code> corre un número fijo de procesos de git y nombra lo que salta, <code>instancia-eol</code> reconoce su línea escrita de otra forma, los escapes se cuentan uno por uno y no se pierden, y el registro del guard dice lo que decidió la pila.</span></li>
         <li><b>0.49.0</b><span>Medir si funciona: <code>reglas.py --medir</code> dice cuántas ediciones verificó el hook y cuántas quedaron limpias, los bloqueos y las preguntas del guard, los escapes de cada regla y cuánto de la matriz llega a chequeo, y la fricción nombra las recaídas.</span></li>
         <li><b>0.48.0</b><span>Las skills caben: cada skill vuelve entera después de compactar, el Python mínimo es 3.10 y el CI lo prueba, e <code>instancia-eol</code> renormaliza solo con tu sí.</span></li>
-        <li><b>0.47.0</b><span>Lo que necesitaba un estudio primero: los hooks encuentran tu instancia desde el repo de código, el fin del turno te propone graduar, una corrección puede volverse un guard de lo que entra a un repo y los hooks arrancan más rápido.</span></li>
       </ul>
       <p><a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">Todas las versiones, en el CHANGELOG</a>.</p>
     </section>
@@ -672,7 +673,7 @@ Comando: «git push --force origin main»</code></pre>
 
 <footer class="pie">
   <div class="contenedor">
-    <p>odd-ws 0.51.0 · <a href="https://github.com/sebasgc0399/odd-workspace-template">github.com/sebasgc0399/odd-workspace-template</a> · Licencia MIT</p>
+    <p>odd-ws 0.52.0 · <a href="https://github.com/sebasgc0399/odd-workspace-template">github.com/sebasgc0399/odd-workspace-template</a> · Licencia MIT</p>
     <p>Íconos de <a href="https://lucide.dev">Lucide</a>, con licencia ISC (<a href="assets/icons.txt">cuáles y su licencia</a>). Fuentes Shantell Sans y Red Hat Mono, con licencia OFL (<a href="assets/fonts/OFL-shantell-sans.txt">Shantell Sans</a>, <a href="assets/fonts/OFL-red-hat-mono.txt">Red Hat Mono</a>).</p>
   </div>
 </footer>
