@@ -7,6 +7,7 @@ from odd_ws import rutas
 MAX_NIVEL = 20
 MAX_ANIDADOS = 40
 MAX_CARPETAS = 64
+MAX_GENERADO = 20000
 CONTADOR = itertools.count(1)
 FIN = " \t\r\n;|&()<>"
 LLANO = re.compile(r"[^\s;|&()<>{}\]'\"`$\\@‘-„]+")
@@ -23,24 +24,25 @@ PARECE_CODIGO = re.compile(r"[^()]*[A-Za-z_]\w*[ \t]+(?:[A-Za-z_./]|-\w)")
 SUSTITUCION = re.compile(r"\$\((?:[^()]|\([^()]*\))*\)")
 GRAVES = re.compile(r"`((?:[^`\\]|\\.)*)`", re.S)
 GRAVES_DE_BASH = re.compile(r"`([A-Za-z][^`\n]*[^`\s])`(?!\S)")
-ESTORBA = re.compile(r":-|[^\w\s./\\;|&=+<>:~*,-]")
+ESTORBA = re.compile(r":[-=+?]|<<+|[^\w\s./\\;|&=+<>:~*,-]")
 ASIGNACION = re.compile(r"(?:\$env:)?(\w+)\+?=(.*)", re.S)
 ASIGNACION_PS = re.compile(r"(\$[\w:{}.]+)([-+*/%]|\?\?)?=(.*)", re.S)
 IGUAL_PS = re.compile(r"([-+*/%]|\?\?)?=")
 VARIABLE = re.compile(r"\$\{?(\w+)\}?")
 NOMBRES = re.compile(r"[\w.-]+")
+DA_VALOR = r"(?<![\w$-])(?<!\$\{)NOMBRE(?!\w)|\$\{?NOMBRE\s*:?[-+*/]?="
+ASIGNADO = re.compile(r"(\w+)[ \t]*\+?=[ \t]*([^;\n]+)")
 USA_VARIABLE = re.compile(r"\$\{?(\w+)")
 ABRIDORES = re.compile(r"(?i)^(?:(?:foreach|where)(?:-object)?\{|[^\w\\/.-]+)(?=[^\W\d]|[\\/.])")
 CIERRAN = "})]\"'`;,"
 GIT_AL_FINAL = re.compile(r"(?i)(?:^|[^\w.-])git(?:\.exe)?$")
 GIT_CALCULADO = re.compile(r"(?i)(?:\$?\(|`)[^;|&]*\bgit(?:\.exe)?\s*[)`](?:\.\w+)*")
+CALCULADA = re.compile(r"[$`{}()]")
+OTRA_LECTURA = re.compile(r"[\"'`$();|&<>\n]")
+MIEMBRO = re.compile(r"\$\w+(?:\.\w+)+")
 MIEMBROS = re.compile(r"(?:\.\w+)*")
 DE_ECHO = re.compile(r"(?i)(?:\$\(|`)\s*(?:echo|printf|write-output)\s([^;|&()`]*)[)`]")
-CUERPO = r"(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*"
-FUNCION = re.compile(r"(?i)(?:(?:function|filter)\s+([\w:-]+)\s*(?:\(([^()]*)\))?|(?<![\w:$-])\$?([\w:-]+)\s*(?:\(\s*\)|=))\s*"
-                     r"(?:\{(%s)\}|\(((?:[^()]|\([^()]*\))*)\))" % CUERPO)
-PARAM = re.compile(r"(?i)\s*param\s*\(((?:[^()]|\([^()]*\))*)\)")
-PARAMETROS = re.compile(r"\"\$(?:@|\{@\})\"|\$(?:\{([1-9])\}|([1-9])|\{(?:[@*]|args)\}|[@*]|args\b)|(?<!\S)@args\b")
+FUNCION = re.compile(r"(?i)(?:function|filter)\s+([\w:-]+)|(?<![\w:$-])([\w:-]+)\s*\(\s*\)\s*[{(]|\$(\w+)\s*=\s*\{")
 SUFIJO = re.compile(r"(?i)\.(exe|cmd|bat|ps1)$")
 BLOQUES = frozenset("% ? foreach-object where-object where invoke-command icm start-job sajb measure-command".split())
 SUELTOS = frozenset("if then else elif do while until try catch finally ! time nohup command exec builtin start call winpty busybox watch "
@@ -65,13 +67,19 @@ ABREN = SUELTOS | BLOQUES | {"for", "switch"}
 RELEEN = SHELLS | {"fish", "xargs", "parallel", "source", "."}
 GUION = re.compile(r"(?i)\.(?:sh|bash|zsh|ksh|ps1|bat|cmd)$")
 ESCRIBEN_ARCHIVO = ("tee", "dd", "sponge", "install", "cp")
-MUESTRAN_MENSAJES = ("log", "show", "cat-file", "tag", "for-each-ref", "rev-list")
 NO_CORREN = frozenset("git chmod chown ls cat head tail wc rm cp mv ln less stat file test [ sed awk diff grep rg echo printf cd mkdir touch "
                       "tee dd sponge install shellcheck".split()) | {""}
+SOLO_LEEN = re.compile(r"(?i)(?:python|py|node|deno|bun|ruby|php|perl|psql|mysql|sqlite3|sqlcmd|jq|yq|curl|gh|git|sort|uniq|tr|cut|column|nl|tac|rev|"
+                       r"fold|paste|comm|join|gawk|patch|iconv|gzip|base64|md5sum|sha\d+sum|xxd|od|openssl|xclip|clip|pbcopy|less|more|read|mapfile|readarray|"
+                       r"cmp|exit|done|(?!invoke)[a-z]+-[a-z]+)[\d.]*|.+\.(?:py|js|mjs|cjs|ts|rb|php|pl)")
+DAN_VALOR = ("", "for", "foreach", "select", "set", "alias", "declare", "local", "export", "readonly", "typeset")
 ESCRIBEN_TEXTO = ("echo", "printf", "write-output")
 MUESTRAN = ESCRIBEN_TEXTO + ("write-host", "grep", "egrep", "fgrep", "rg", "ag", "which", "type", "man", "help")
+CON_CODIGO = re.compile(r"-[A-Za-z]*c")
+CODIGO_PEGADO = re.compile(r"(?is)(?://?[ck]|-c[a-z]*)\s.*")
 OPCION_COMMAND = re.compile(r"(?i)-c(o(m(m(a(nd?)?)?)?)?)?")
 OPCION_SIN_CODIGO = re.compile(r"(?i)-(f|fi|fil|file|e|ec|en|enc\w*)")
+DE_CMD = re.compile(r"(?i)#|\bdo\b")
 OPCION_DE_CMD = re.compile(r"(?i)//?([a-z])")
 OPCION_CON_VALOR = re.compile(r"(?i)-(executionpolicy|ex|ep|windowstyle|w|version|v|psconsolefile|inputformat|inp|if|outputformat|of|o|"
                               r"configurationname|config|workingdirectory|wd|settingsfile|custompipename|verb|redirectstandard\w+|"
@@ -86,13 +94,13 @@ FIND_EXEC, FIN_DE_EXEC = ("-exec", "-execdir", "-ok", "-okdir"), (";", "+", "\\"
 
 
 class Palabra(str):
-    citada = opaca = False
+    citada = opaca = calcula = False
     real, cola, valor = None, "", ()
 
 
 def palabra(texto, citada=False, opaca=False, real=None, cola=""):
     p = Palabra(texto)
-    p.citada, p.opaca, p.real, p.cola = citada, opaca, real, cola
+    p.citada, p.opaca, p.calcula, p.real, p.cola = citada, opaca, opaca, real, cola
     return p
 
 
@@ -102,7 +110,8 @@ class Orden:
         self.palabras, self.salidas, self.entradas, self.cuerpos, self.dudosa, self.envuelta = [], [], [], [], False, False
         self.previas, self.programa, self.nombre, self.args = [], "", "", []
         self.powershell, self.nivel, self.bloques, self.texto, self.lote, self.indirecta = False, 0, 0, "", None, False
-        self.carpetas, self.visitadas, self.otras = (None,), [], []
+        self.invocada = self.incierta = self.de_un_valor = False
+        self.carpetas, self.visitadas = (None,), []
 
     @property
     def carpeta(self):
@@ -122,10 +131,17 @@ class Orden:
     def tras_un_envoltorio(self):
         return self.envuelta or any(nombre_de(p) in ENVUELVEN for p in self.palabras) or bool(self.lote and self.lote.tras_un_envoltorio())
 
+    def es_expresion(self):
+        primera = self.palabras[len(self.previas):][:1]
+        return (self.powershell and not self.invocada and self.previas[-1:] != ["."] and not re.match(r"\w", "".join(self.args[:1]))
+                and all(p.citada or p[:1] in "$([@" for p in primera))
+
+    def trae_texto(self):
+        return (self.incierta or self.nombre in DAN_VALOR
+                or any(p.calcula and not p.valor or self.nombre not in NO_CORREN and " " in p or nombre_de(p) in RELEEN for p in self.palabras))
+
     def anidadas(self, programas):
         yield self
-        for palabras in self.otras:
-            yield self.hija(list(palabras), None)
         buscados, citadas = () if self.nombre in MUESTRAN and not self.dudosa else programas, self.tras_un_envoltorio()
         programa = len(self.previas)
         subcomando = programa + 1 + subcomando_de_git(self.args) if self.nombre == "git" else None
@@ -142,7 +158,7 @@ class _Lectura:
     def __init__(self, texto, powershell, ordenes, vigente):
         self.t, self.i, self.n, self.ps, self.ordenes, self.vigente = texto, 0, len(texto), powershell, ordenes, vigente
         self.escape = "`" if powershell else "\\"
-        self.pendientes, self.ilegible, self.dudosa, self.envuelta, self.bloques = [], False, False, False, 0
+        self.pendientes, self.ilegible, self.dudosa, self.envuelta, self.bloques, self.calculos = [], False, False, False, 0, 0
 
     def aparte(self, texto, ambito, codigo, bash=False):
         otra = _Lectura(texto, self.ps and not bash, self.ordenes, self.vigente)
@@ -174,7 +190,7 @@ class _Lectura:
                     orden = self.cerrar(orden)
                 self.i += 1
                 self.cuerpos()
-            elif c == "#" or (self.ps and c + sig == "<#"):
+            elif c == "#" or (self.ps and c + sig == "<#" and t.find("#>", self.i) > 0 and not t[max(self.i - 1, 0):self.i].strip(" \t\r\n;|&(){}")):
                 fin = t.find("\n" if c == "#" else "#>", self.i)
                 self.i = self.n if fin < 0 else fin + 2 * (c == "<")
             elif c == "|" and sig != "|":
@@ -183,6 +199,7 @@ class _Lectura:
                 self.i += 2 if sig == "&" else 1
             elif c in ";|" or (c == "&" and sig != ">"):
                 orden = self.cerrar(orden) if orden.palabras or not self.ps else orden
+                orden.invocada = self.ps and c == "&"
                 self.i += 2 if sig == c else 1
             elif c in "<>&":
                 self.juntar(orden, inicio)
@@ -190,6 +207,8 @@ class _Lectura:
             elif c == "(" and (sig == ")" or len(ambito) > MAX_ANIDADOS):
                 orden = self.cerrar(orden)
                 self.i += 1 + (sig == ")")
+            elif c == "(" and not self.ps and orden.palabras[:1] == ["case"] and orden.palabras[-1] == "in":
+                orden = self.cerrar(orden)
             elif c == "(" and not (orden.palabras or self.ps or ARITMETICA.match(t, self.i)):
                 self.i += 1
                 self.lista(")", ambito + (next(CONTADOR),), orden)
@@ -219,7 +238,7 @@ class _Lectura:
         return primeras.count("case") > primeras.count("esac")
 
     def al_frente(self, orden, abre):
-        if orden.palabras[:1] == ["function"] or (abre and len(orden.palabras) == 1):
+        if orden.palabras[:1] in (["function"], ["coproc"]) or (abre and len(orden.palabras) == 1):
             return True
         return all(p.opaca or p[:1] == "-" or nombre_de(p) in ABREN for p in orden.palabras)
 
@@ -232,7 +251,9 @@ class _Lectura:
         previa, self.envuelta = self.envuelta, self.envuelta or orden.tras_un_envoltorio()
         self.lista("}", orden.ambito + ((next(CONTADOR),) if otro_proceso else ()), Orden(tubo=orden.tubo))
         self.envuelta, self.bloques = previa, self.bloques - 1
-        return palabra(self.t[inicio:self.i], opaca=True)
+        p = palabra(self.t[inicio:self.i], opaca=True)
+        p.calcula = False
+        return p
 
     def redireccion(self, orden):
         t, i = self.t, self.i
@@ -259,7 +280,7 @@ class _Lectura:
             destino = self.palabra(orden.ambito) if self.i < self.n and t[self.i] not in FIN else None
             if t.startswith("<<<", i):
                 orden.cuerpos.append(destino or "")
-            elif destino and not (duplica and (destino.isdigit() or destino == "-")):
+            elif destino and (entra or not (duplica and (destino.isdigit() or destino == "-"))):
                 (orden.entradas if entra else orden.salidas).append(destino)
 
     def cuerpos(self):
@@ -271,11 +292,14 @@ class _Lectura:
             cuerpo = self.t[self.i:fin.start() if fin else self.n]
             self.i = fin.end() if fin else self.n
             orden.cuerpos.append(cuerpo)
-            if fin is None or not literal:
-                self.aparte(cuerpo, orden.ambito, fin is None, True)
+            if not literal:
+                self.aparte(cuerpo, orden.ambito, False, True)
+            if fin is None:
+                self.aparte(cuerpo, orden.ambito, True, True)
 
     def sustitucion(self, ambito):
         t, inicio = self.t, self.i
+        self.calculos += 1
         if len(ambito) > MAX_ANIDADOS:
             self.i += 1
         elif t[inicio] == "`":
@@ -320,6 +344,7 @@ class _Lectura:
             elif (c == "$" and sig == "(") or (c == "`" and not self.ps):
                 trozos.append(self.sustitucion(ambito))
             else:
+                self.calculos += c == "$" and sig.strip() not in ("", "'", '"')
                 trozos.append(c)
                 self.i += 1
         self.ilegible = self.ilegible or bool(cierre)
@@ -345,7 +370,7 @@ class _Lectura:
         return "".join(trozos)
 
     def palabra(self, ambito, cierre=""):
-        t, trozos, barras, citada, opaca, tras_citar = self.t, [], set(), False, False, 0
+        t, trozos, barras, citada, opaca, tras_citar, calculos = self.t, [], set(), False, False, 0, self.calculos
         simples, dobles = (SIMPLES_PS, DOBLES_PS) if self.ps else ("'", '"')
         while self.i < self.n:
             c, sig = t[self.i], t[self.i + 1:self.i + 2]
@@ -365,7 +390,7 @@ class _Lectura:
                 de_bash = GRAVES_DE_BASH.match(t, self.i) if self.ps and not trozos else None
                 if de_bash:
                     self.aparte(de_bash.group(1), ambito + (next(CONTADOR),), True, True)
-                trozos.append(self.escapado(sig, False))
+                trozos.append(("\\" if c + sig == "\\\\" and not trozos else "") + self.escapado(sig, False))
                 barras |= {len(trozos) - 1} if len(trozos[-1]) > 1 else set()
             elif c in simples or (c == "$" and sig == "'" and not self.ps):
                 citada = True
@@ -383,10 +408,11 @@ class _Lectura:
                 self.i += 1
                 trozos.append(c + self.bloque(Orden(ambito)))
             elif c + sig in ("${", "$["):
-                inicio, self.i = self.i, self.i + 2
+                inicio, self.i, self.calculos = self.i, self.i + 2, self.calculos + 1
                 self.expandible("]" if sig == "[" else "}", ambito)
                 trozos.append(t[inicio:self.i])
             else:
+                self.calculos += c == "$" and bool(sig.strip())
                 trozos.append("$$" if c + sig == "$$" else c)
                 self.i += len(trozos[-1])
         texto = "".join(trozos)
@@ -394,7 +420,9 @@ class _Lectura:
         if descriptor or not (texto or citada):
             return None
         real = "".join(x[1:] if k in barras else x for k, x in enumerate(trozos)) if barras else None
-        return palabra(texto, citada, opaca, real, "".join(trozos[tras_citar:]))
+        p = palabra(texto, citada, opaca, real, "".join(trozos[tras_citar:]))
+        p.calcula = self.calculos > calculos
+        return p
 
 
 def programa_de(p):
@@ -407,6 +435,17 @@ def programa_de(p):
 
 def nombre_de(p):
     return programa_de(p).lower()
+
+
+def _nombra_un_shell(p):
+    return p.citada and not SHELLS.isdisjoint(p.split())
+
+
+def _sin_resolver(palabras):
+    def calculada(p):
+        return p.calcula and CALCULADA.search(re.split(r"[\\/]", p)[-1]) and not MIEMBRO.fullmatch(p) and nombre_de(p) != "git"
+
+    return any(any(q.calcula for q in p.valor) if p.valor else calculada(p) for p in palabras)
 
 
 def _tras_las_opciones(palabras, i, cortas, largas):
@@ -426,6 +465,7 @@ def desenvolver(orden):
         asigna = ASIGNACION_PS.fullmatch(p) if not p.citada else None
         if asigna and asigna.group(3):
             palabras[i] = palabra(asigna.group(3))
+            palabras[i].calcula = True
         elif asigna or (p[:1] == "$" or orden.bloques) and not p.citada and IGUAL_PS.fullmatch("".join(palabras[i + 1:i + 2])):
             i += 1 if asigna else 2
         elif ASIGNACION.fullmatch(p):
@@ -467,12 +507,10 @@ def _codigos_del_shell(nombre, resto, powershell):
         i += 1
     if not corre or i >= len(resto):
         return []
-    if len(resto) == i + 1 and (SUSTITUCION.fullmatch(resto[i]) or resto[i].startswith("$") and not resto[i].citada):
-        return []
     if nombre in LANZADORES_PS:
         previas = [""] + resto
         valores = [p for p, previa in zip(resto, previas) if (p.citada or p[:1] != "-") and not OPCION_CON_VALOR.fullmatch(previa)]
-        return [" ".join(valores).replace(",", " ")]
+        return [" ".join(valores).replace(",", " ")] + [re.sub(r"^-\w+,", "", valor) for valor in valores[1:] if ";" in valor]
     if nombre == "wsl" and " " not in resto[i]:
         return []
     if nombre == "wsl" or nombre in SHELLS_DE_C and (resto[i].citada or " " in resto[i]):
@@ -484,14 +522,6 @@ def _citadas(palabras, powershell):
     return " ".join("'%s'" % p.replace("'", "''" if powershell else "'\\''") if " " in p else p for p in palabras)
 
 
-def _llamada(cuerpo, parametros, orden):
-    todos, cada = _citadas(orden.args, orden.powershell), {str(n): str(p) for n, p in enumerate(orden.args[:9], 1)}
-    declarados = PARAM.match(cuerpo)
-    nombres = re.findall(r"\$(\w+)", declarados.group(1) if declarados else parametros or "")
-    codigo = PARAMETROS.sub(lambda m: cada.get(m.group(1) or m.group(2), "") if m.group(1) or m.group(2) else todos, cuerpo)
-    return re.sub(r"(?i)\$(?:%s)\b" % "|".join(nombres), lambda _: todos, codigo) if nombres else codigo
-
-
 def subcomando_de_git(args):
     i = 0
     while i < len(args) and args[i].startswith("-"):
@@ -501,7 +531,7 @@ def subcomando_de_git(args):
 
 def _alias_de_git(orden, guardados):
     args, i = orden.args, subcomando_de_git(orden.args)
-    entorno = dict(p.split("=", 1) for p in orden.previas if p.startswith("GIT_CONFIG_"))
+    entorno = dict(p.split("=", 1) for p in orden.previas if p.startswith("GIT_CONFIG_") and "=" in p)
     definidos = ["%s=%s" % (clave, entorno.get(n.replace("KEY", "VALUE"), "")) for n, clave in entorno.items() if "_KEY_" in n]
     definidos += [valor for opcion, valor in zip(args[:i], args[1:i]) if opcion == "-c"]
     alias = {**guardados, **{m.group(1).lower(): m.group(2) or "" for m in map(ALIAS_DE_GIT.fullmatch, definidos) if m}}
@@ -516,12 +546,12 @@ def _alias_de_git(orden, guardados):
     if sub == "config":
         nuevos = {m.group(1).lower(): valor for m, valor in zip(map(ALIAS_DE_GIT.fullmatch, args), args[1:]) if m}
         guardados.update(nuevos)
-        definiciones = [(valor, (), False) for valor in nuevos.values()]
+        definiciones = [(nombre, valor, (), False) for nombre, valor in nuevos.items()]
     else:
-        definiciones = [(valor, resto if nombre == sub else (), nombre not in usados) for nombre, valor in alias.items()
+        definiciones = [(nombre, valor, resto if nombre == sub else (), nombre not in usados) for nombre, valor in alias.items()
                         if nombre in usados or nombre not in guardados]
-    for valor, resto_, indirecta in definiciones:
-        yield " ".join([valor[1:] if valor.startswith("!") else "git " + valor, *resto_]), indirecta
+    for nombre, valor, resto_, indirecta in definiciones:
+        yield nombre, " ".join([valor[1:] if valor.startswith("!") else "git " + valor, *resto_]), indirecta
 
 
 def _del_find(orden):
@@ -553,7 +583,8 @@ class _Recorrido:
     def __init__(self, cwd, variable, vigente):
         self.carpetas, self.visitadas, self.pila, self.previas, self.fisico = {(): (cwd,)}, [cwd], [], (None,), False
         self.variable, self.vigente, self.valores, self.alias = variable, vigente, {}, {}
-        self.funciones, self.leidas, self.textos, self.por_tubo, self.por_archivo, self.mensajes = {}, {}, {}, {}, {}, []
+        self.generado, self.tope, self.incompleta = 0, 0, False
+        self.funciones, self.textos, self.por_tubo, self.por_archivo = set(), {}, {}, {}
 
     def en(self, ambito):
         while ambito not in self.carpetas:
@@ -583,7 +614,10 @@ class _Recorrido:
     def valor(self, p, alias=False):
         variable, de_echo = VARIABLE.fullmatch(p), DE_ECHO.fullmatch(p)
         valor = self.valores.get(p if alias else variable.group(1), "") if alias or variable else de_echo.group(1) if de_echo else ""
-        return [palabra(q) for q in ([valor] if GIT_CALCULADO.fullmatch(valor) else valor.split())]
+        palabras = [palabra(q) for q in ([valor] if valor and not alias and p.citada or GIT_CALCULADO.fullmatch(valor) else valor.split())]
+        for q in palabras:
+            q.calcula = getattr(valor, "calcula", False) or OTRA_LECTURA.search(valor) is not None
+        return palabras
 
     def anotar(self, orden):
         if orden.nombre in CAMBIAN_CARPETA and not any(nombre_de(p) in CON_VALOR for p in orden.previas):
@@ -593,7 +627,8 @@ class _Recorrido:
                 if FISICO.fullmatch(p) or (p in ("-o", "+o") and siguiente == "physical"):
                     self.fisico = p[0] == "-"
         for asigna in filter(None, map(ASIGNACION.fullmatch, orden.palabras)):
-            self.valores[asigna.group(1)] = asigna.group(2)
+            valor = self.valores[asigna.group(1)] = Palabra(asigna.group(2))
+            valor.calcula = asigna.string[asigna.start(2) - 2:asigna.start(2)] == "+="
         if orden.nombre in ("set-alias", "sal", "new-alias", "nal"):
             nombres = [p for p in orden.args if p[:1] != "-"]
             self.valores.update(zip(nombres[:1], nombres[1:2]))
@@ -618,10 +653,6 @@ class _Recorrido:
             self.por_archivo.setdefault(re.split(r"[\\/=]", archivo)[-1], []).extend(propios)
             for texto in propios:
                 texto.en_un_archivo, texto.guion = True, texto.guion or GUION.search(archivo) is not None
-        if orden.nombre == "git" and "".join(orden.args[subcomando_de_git(orden.args):][:1]) in MUESTRAN_MENSAJES:
-            for texto in self.mensajes:
-                texto.guion = True
-        self.mensajes += nuevos if orden.nombre == "git" else []
 
     def recibidos(self, orden, todas, por_la_entrada, leido):
         propio = "".join(orden.palabras[len(orden.previas):][:1])
@@ -631,7 +662,7 @@ class _Recorrido:
             return []
         ajeno = orden.nombre not in NO_CORREN
         corre = k is not None or calculado or ajeno and re.search(r"[\\/]", propio) is not None
-        lee = k is not None or calculado or any(p[0] == "(" if p.opaca else ajeno and p.citada and SHELLS & set(p.split()) for p in orden.palabras if p)
+        lee = k is not None or calculado or any(p[:1] == "(" if p.opaca else ajeno and _nombra_un_shell(p) for p in orden.palabras)
         es_el_programa = self.por_archivo.get(re.split(r"[\\/]", propio)[-1], ())
         primera = "" if k is None or leido else next((p for p in orden.palabras[k + 1:] if p[:1] not in ("-", "+")), "")
         tomados, propios = [], self.del_tubo(orden) if lee or ajeno or por_la_entrada else ()
@@ -646,23 +677,31 @@ class _Recorrido:
             del self.textos[texto]
         return [texto.texto for texto in tomados]
 
+    def lo_escribio(self, archivo):
+        return any(re.split(r"[\\/]", p)[-1] in self.por_archivo for p in archivo)
+
+    def sin_entender(self, orden, recibe, por_la_entrada, codigos):
+        if orden.nombre == "git" and por_la_entrada and not codigos and subcomando_de_git(orden.args) >= len(orden.args):
+            return True
+        k = next((k for k, p in enumerate(orden.palabras) if nombre_de(p) in RELEEN), None)
+        if orden.es_expresion() or orden.nombre in NO_CORREN - {""} or orden.nombre in self.funciones or SOLO_LEEN.fullmatch(orden.nombre):
+            return False
+        if k is None:
+            return bool(recibe) or not codigos and self.lo_escribio(orden.palabras[len(orden.previas):][:1]) or any(" " in p and _nombra_un_shell(p) for p in orden.args)
+        resto = orden.palabras[k + 1:]
+        archivo = [p for p in resto if p[:1] != "-"][:1]
+        de_c = nombre_de(orden.palabras[k]) in SHELLS_DE_C
+        return not codigos and (por_la_entrada and bool(orden.tubo or orden.entradas) or _sin_resolver(archivo) or self.lo_escribio(archivo)
+                                or any((CON_CODIGO if de_c else CODIGO_PEGADO).fullmatch(p) for p in resto))
+
     def internos(self, orden):
         if orden.nombre == "git":
-            for codigo, indirecta in _alias_de_git(orden, self.alias):
+            for nombre, codigo, indirecta in _alias_de_git(orden, self.alias):
+                guardado = self.alias.pop(nombre, None)
                 yield codigo, False, False, indirecta, 1
-        bloque = "" if orden.previas else "".join(orden.palabras[:1])
-        funcion = (bloque[1:-1], "") if bloque[:1] == "{" else self.funciones.pop(orden.nombre, None)
-        llamada = _llamada(*funcion, orden) if funcion and orden.args else None
-        if llamada and llamada != funcion[0]:
-            yield llamada, orden.powershell, True, False, 1
-        if funcion and bloque[:1] != "{":
-            self.funciones[orden.nombre] = funcion
-        leidas = {p: self.leidas[m.group(1)] for p, m in zip(orden.palabras, map(USA_VARIABLE.match, orden.palabras)) if m and m.group(1) in self.leidas}
-        if leidas:
-            previas, self.leidas = self.leidas, {}
-            for linea in next(iter(leidas.values())):
-                yield " ".join(linea if p in leidas else p for p in orden.palabras), orden.powershell, True, False, 1
-            self.leidas = previas
+                self.alias.update({nombre: guardado} if guardado is not None else {})
+        if len(orden.palabras) > 1 and (orden.nombre in self.funciones or orden.palabras[0][:1] == "{"):
+            orden.incierta = True
         por_la_entrada = orden.nombre not in MUESTRAN and any(nombre_de(p) in ("xargs", "parallel") for p in orden.previas)
         codigos = []
         for k, p in enumerate(orden.palabras):
@@ -671,17 +710,18 @@ class _Recorrido:
                 dialecto = orden.powershell if nombre == "eval" else nombre in SHELLS_PS
                 codigos = _codigos_del_shell(nombre, orden.palabras[k + 1:], dialecto)
                 for lectura, codigo in enumerate(codigos):
+                    codigo = DE_CMD.sub(";", codigo) if nombre == "cmd" else codigo
                     yield codigo, dialecto, nombre in MISMO_SHELL and lectura == 0, k > len(orden.previas), 1
                 if codigos:
+                    orden.incierta = (dialecto or orden.powershell) and any(q.calcula for q in orden.palabras[k + 1:]) or orden.incierta
                     break
                 por_la_entrada = por_la_entrada or all(a.startswith("-") for a in orden.palabras[k + 1:])
         variables = [m.group(1) for m in map(USA_VARIABLE.match, orden.palabras) if m]
         todas = "\0".join(orden.palabras + orden.entradas + [self.valores.get(nombre, "") for nombre in variables])
         self.guardar(orden, todas)
-        if orden.nombre in ("read", "mapfile", "readarray"):
-            lineas = [linea for texto in self.del_tubo(orden) for linea in texto.texto.splitlines()]
-            self.leidas.update({p: lineas[:MAX_NIVEL] for p in orden.args if p[:1] != "-"} if lineas else {})
-        codigos = self.recibidos(orden, todas, por_la_entrada, bool(codigos))
+        recibe = orden.cuerpos or orden.tubo and self.del_tubo(orden)
+        leyo, codigos = codigos, self.recibidos(orden, todas, por_la_entrada, bool(codigos))
+        orden.incierta = self.sin_entender(orden, recibe, por_la_entrada, leyo or codigos) or orden.incierta
         if any(nombre_de(p) in ("xargs", "parallel") for p in orden.previas):
             codigos += [" ".join(orden.palabras[len(orden.previas):] + [codigo]) for codigo in codigos]
         for codigo in codigos:
@@ -689,6 +729,11 @@ class _Recorrido:
 
     def leer(self, texto, powershell, base=(), nivel=0, indirecta=False):
         ordenes = []
+        self.generado += len(texto)
+        self.tope = self.tope or 5 * len(texto) + MAX_GENERADO
+        if self.generado > self.tope or nivel > MAX_NIVEL:
+            self.incompleta = True
+            return
         lectura = _Lectura(texto, powershell, ordenes, self.vigente)
         lectura.lista("", base)
         if lectura.ilegible:
@@ -698,7 +743,7 @@ class _Recorrido:
             for orden in ordenes[ultima:]:
                 orden.dudosa = True
         pendientes = [desenvolver(orden) for orden in reversed(ordenes)]
-        self.funciones.update({(m.group(1) or m.group(3)).lower(): (m.group(4) or m.group(5) or "", m.group(2)) for m in FUNCION.finditer(texto)})
+        self.funciones |= {next(filter(None, m.groups())).lower() for m in FUNCION.finditer(texto)}
         while pendientes:
             self.vigente()
             orden = pendientes.pop()
@@ -709,18 +754,46 @@ class _Recorrido:
                 orden.carpetas = tuple(self.resolver(de_env.group(1), actual, False) for actual in orden.carpetas)
             for p in orden.palabras:
                 p.valor = self.valor(p) if p[:1] in ("$", "`") else ()
+            corre = orden.leidos[subcomando_de_git(orden.leidos):][:1] if orden.nombre == "git" else orden.palabras[len(orden.previas):][:1]
+            if (orden.nombre == "git" or not orden.es_expresion()) and _sin_resolver(corre):
+                variable = VARIABLE.fullmatch(corre[0])
+                orden.incierta = variable.group(1) if variable and not corre[0].valor else True
             for p in orden.palabras[len(orden.previas):][:1]:
                 valor = p.valor or self.valor(orden.programa, True)
-                desconocida = orden.nombre != "git" and (p.opaca or VARIABLE.fullmatch(p))
-                orden.otras = [lectura for lectura in (valor and [*valor, *orden.args], desconocida and orden.args) if lectura]
+                if valor and not orden.de_un_valor and not any(q.calcula for q in valor):
+                    pendientes.append(orden.hija([*valor, *orden.args], None))
+                    pendientes[-1].de_un_valor = True
             if orden.nombre == "find":
                 pendientes += list(_del_find(orden))[::-1]
-            for codigo, dialecto, mismo, indirecta_, sube in self.internos(orden) if nivel < MAX_NIVEL else ():
+            for codigo, dialecto, mismo, indirecta_, sube in self.internos(orden):
                 ambito = orden.ambito if mismo else orden.ambito + (next(CONTADOR),)
                 yield from self.leer(codigo, dialecto, ambito, nivel + sube, indirecta or indirecta_)
+                orden.incierta = self.incompleta or orden.incierta
             self.anotar(orden)
             yield orden
 
 
 def leer(texto, powershell, cwd=None, variable=lambda nombre: None, vigente=lambda: None):
     return _Recorrido(cwd, variable, vigente).leer(texto, powershell)
+
+
+def _llega_de_afuera(nombre, texto):
+    return nombre is not True and not nombre.isdigit() and re.search(DA_VALOR.replace("NOMBRE", nombre), texto) is None
+
+
+def releer(texto, powershell, ordenes, cwd=None, variable=lambda nombre: None, vigente=lambda: None):
+    ajenas = {causa: _llega_de_afuera(causa, texto) for causa in {orden.incierta for orden in ordenes if orden.incierta}}
+    inciertas = [orden for orden in ordenes if orden.incierta and not (ajenas[orden.incierta] and SOLO_LEEN.fullmatch(orden.incierta))]
+    if not inciertas:
+        return []
+    if all(ajenas[orden.incierta] for orden in inciertas):
+        texto = "\n".join(" ".join(orden.palabras) for orden in inciertas)
+    por_tubo = {tuberia for orden in ordenes if orden.tubo for tuberia in orden.tuberias}
+    leidas = {tuple(ESTORBA.sub(" ", " ".join(orden.palabras)).split()) for orden in ordenes
+              if not (orden.trae_texto() or orden.nombre in ESCRIBEN_TEXTO and (orden.ambito or orden.salidas or orden.tuberias & por_tubo))}
+    valores = dict(ASIGNADO.findall(texto))
+    texto = USA_VARIABLE.sub(lambda m: valores.get(m.group(1), m.group()), texto).replace("`", "" if powershell else " ")
+    sobran = [orden for orden in leer(ESTORBA.sub(" ", texto), powershell, cwd, variable, vigente) if tuple(orden.palabras) not in leidas]
+    for orden in sobran:
+        orden.dudosa = True
+    return sobran

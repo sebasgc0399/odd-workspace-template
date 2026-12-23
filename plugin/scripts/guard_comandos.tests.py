@@ -2146,7 +2146,7 @@ def test_los_dos_guards_resuelven_las_rutas_con_odd_ws_rutas():
     w = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(w)
     assert G.rutas is rutas
-    for nombre in ("normalizar", "es_relativa", "caso", "unidad", "ubicar", "absoluta", "antes_del_comodin"):
+    for nombre in ("normalizar", "es_relativa", "ubicar", "absoluta", "antes_del_comodin"):
         assert getattr(w, "_" + nombre) is getattr(rutas, nombre), nombre
     assert not any(hasattr(w, n) for n in ("DRIVE", "UNIDAD_ABSOLUTA", "UNIDAD_SOLA", "GIT_BASH_DRIVE", "COMODIN", "VARIABLE_RE"))
 
@@ -2536,6 +2536,40 @@ def test_un_shell_que_lee_una_sustitucion_o_un_read_bloquea():
     for comando in ("source <(echo " + EMPUJE + ")", "bash <(cat <<'E'\n" + EMPUJE + "\nE\n)", "bash -c \"$(cat <<'E'\n" + EMPUJE + "\nE\n)\"",
                     "cat <<E | while read l; do git $l; done\n" + EMPUJE[4:] + "\nE"):
         assert G.analizar(comando, None, ENTORNO) == ("block", PUSH_FORZADO), comando
+
+
+def test_lo_que_corre_y_no_se_entiende_se_mira_por_las_palabras_del_comando():
+    fuerza = EMPUJE.replace("git push ", "")
+    de_bash = ("${GIT:-git} push " + fuerza, "git ${CMD:-push} " + fuerza, ": ${x:=%s}; $x" % EMPUJE, "x=$(echo %s); $x" % EMPUJE, "$(true; echo %s)" % EMPUJE, "$(echo %s | cat)" % EMPUJE,
+               "bash -c '$(%s)'" % EMPUJE, "bash -c '\"$@\"' x bash -c '%s'" % EMPUJE, "ssh h \"bash -c 'eval \"%s\"'\"" % EMPUJE, "git$x push " + fuerza, "a=(git push); \"${a[@]}\" " + fuerza,
+               "f() { local a=(\"$@\"); git \"${a[@]}\"; }; f push " + fuerza, "cat <<'E' | ssh h\nsudo %s\nE" % EMPUJE, "exec 3<<'E'\nenv %s\nE\nbash <&3" % EMPUJE, "bash \"-c\" '%s'" % EMPUJE,
+               "bash --rcfile x -c '%s'" % EMPUJE, "f=$(mktemp); echo '%s' > \"$f\"; bash \"$f\"" % EMPUJE, "cat <<E\n'$(%s)'" % EMPUJE, "for c in 'push %s'; do git $c; done" % fuerza)
+    de_powershell = ("iex ('%s')" % EMPUJE, "powershell -c ('%s')" % EMPUJE, "cmd /c ('%s')" % EMPUJE, "bash -c (\"%s\")" % EMPUJE, "& ('git') push " + fuerza, "$g = (Get-Command git); & $g push " + fuerza,
+                     "git (echo push) " + fuerza, "start cmd '/c %s'" % EMPUJE, "cmd /c \"echo #1 & %s\"" % EMPUJE, "echo a<#b; " + EMPUJE)
+    for comando, dialecto in [(c, "Bash") for c in de_bash] + [(c, "PowerShell") for c in de_powershell]:
+        assert G.analizar(comando, None, ENTORNO, None, dialecto) == ("block", PUSH_FORZADO), (comando, G.analizar(comando, None, ENTORNO, None, dialecto))
+    assert G.analizar("iex ('rd /s /q cosas')", None, ENTORNO, None, "PowerShell")[0] == "block"
+    for comando in ("git push origin main && rm -f x; $PY x.py", ". ./env.sh; $PY x.py; cat > n.md <<'E'\nnunca %s\nE" % EMPUJE, "$TOOLS/x.sh origin main; git push origin main", "x='git push'; $x origin main",
+                    "c() { git commit -F \"$1\"; }; c msg 'el push a mano'"):
+        assert G.analizar(comando, None, ENTORNO) == (None, None), comando
+
+
+def test_lo_que_no_se_entiende_tambien_cuenta_en_un_repo_de_solo_lectura_en_la_red_y_en_los_secretos():
+    with mundo() as m:
+        for comando in ("x='git push'; eval $x", "x=$(echo git commit -m x); $x", "$g push"):
+            assert capa_2(m, comando, m.repos["db"])[0] == "ask", comando
+        for comando in ("$b = $a | Where-Object { $_.Name }; git log", "$code = $LASTEXITCODE; git status"):
+            assert G.analizar(comando, str(m.repos["db"]), ENTORNO, m.protegidos(), "PowerShell") == (None, None), comando
+        nota = "cat > %s/n.md <<'E'\nusa \\\"x\\\" y `'git push'`\nE\ngit log" % fw(m.base)
+        assert capa_2(m, nota, m.repos["db"]) == (None, None), "las comillas de un cuerpo que es texto no hacen ambiguo al comando"
+    with carpeta() as base:
+        inst = instancia(base)
+        for comando in ("x='gh pr create'; eval $x", "set -- gh pr create; \"$@\"", "x=$(echo curl -s x); $x"):
+            assert _pregunta(correr(revisor(comando, inst), entorno=entorno_de(inst))), comando
+    with unidad(con_recibo=False) as u:
+        u.escribir({".env": "TOKEN=abc\n"})
+        for comando in ("x=$(echo git add .env); $x", "coproc x { git add .env; }", "env -u GIT_CONFIG_GLOBAL git add .env", "git config alias.log '!git log --oneline && git log -1' && git add .env"):
+            assert _pregunta(correr(evento(comando, cwd=str(u.app)), entorno=u.entorno)) == secreto_esperado(comando, "app", POR_NOMBRE % ".env"), comando
 
 
 def test_una_funcion_de_powershell_con_parametros_o_un_refspec_armado_bloquean():

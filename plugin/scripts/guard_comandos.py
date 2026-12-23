@@ -35,7 +35,6 @@ BANDERA_F = re.compile(r"(?i)(^|\s)-[a-z]*f[a-z]*(\s|$)")
 REMOVE_ITEM = re.compile(r"(?i)(^|\s|;|\|)\s*(Remove-Item|ri|del)\s")
 RECURSE = re.compile(r"(?i)-Recurse")
 FORCE_PS = re.compile(r"(?i)-Force")
-AMBIGUO = re.compile(r"""[\\`]['"]|[$]['"]""")
 PROHIBIDOS = re.compile(r"[$`%(){}<>\[\]?;|&!]")
 TILDE = re.compile(r"^~/(.*)$")
 UNIDAD = re.compile(r"^([A-Za-z]):/(.*)$")
@@ -128,6 +127,8 @@ SUSTITUCION = re.compile(r"^\$(\{?[\w:]+\}?|\(.*\))$")
 OPERADOR = re.compile(r"^([-=.\[<>]|[+*/%?]+=)")
 ALIAS = re.compile(r"(?i)^(set-alias|new-alias|sal|nal|alias|doskey)$")
 MENCIONA_GIT = re.compile(r"(?i)git")
+NOMBRA_GIT = re.compile(r"(?i)git|\bgh\b|(?<![\w-])(?:%s)(?![\w-])" % "|".join(GIT_AUTORIZA))
+AMBIGUO = re.compile(r"""[\\`]['"]|[$]['"]""")
 ESPACIO = re.compile(r"\s")
 MENCION_ABRE = re.compile(r"^(?:\$\(|[({`!@&]|\d*[<>]+&?)+")
 MENCION_CIERRA = re.compile(r"[)}`;]+$")
@@ -220,7 +221,7 @@ ESPECIALES_DE_ZSH = ("argv", "status", "pipestatus", "match", "mbegin", "mend", 
                      "funcsourcetrace", "widgets", "keymaps", "errnos", "sysparams", "termcap", "terminfo", "mapfile", "epochtime",
                      "langinfo", "zle_highlight")
 PasoDeGit = namedtuple("PasoDeGit", "carpeta propias malas sub args ilegible incierto variables")
-FUERZA_SIN_LEER = re.compile(r"(?i)(^|\s)(-[a-z]*f[a-z]*(?=\W|$)|--(f|mi)|\+\w)")
+FUERZA_SIN_LEER = re.compile(r"(^|\s)(-[A-Za-z]*f[A-Za-z]*(?=\W|$)|--(f|mi)|\+\w)")
 SUMA_UN_MAS = re.compile(r"""\$?\(\s*['"]\+""")
 FUERZAN = ("force", "force-with-lease", "force-if-includes", "mirror")
 NOMBRA_GH_REPO = re.compile(r"(?i)^GH_REPO=|(?:\benv:[\\/]?|\$\{?|%)GH_REPO(?![\w-])")
@@ -733,29 +734,30 @@ def _menciona(ordenes, cwd, variable, prot):
     return None
 
 
-def _riesgo(orden):
-    resto = orden.palabras[len(orden.previas):]
-    if resto and (resto[0].opaca and resto[0][0] not in "{(" or SUSTITUCION.search(resto[0])) and orden.args[:1] != ["in"]:
-        if orden.args and not OPERADOR.search(orden.args[0]) or orden.nivel or orden.previas:
-            return "(un comando en una variable o una sustitución)"
-    if ALIAS.search(orden.nombre) and any(MENCIONA_GIT.search(p) for p in orden.args):
-        return "(un alias hacia git)"
-    return None
+def _sin_cuerpos(ordenes, texto):
+    for cuerpo in (cuerpo for orden in ordenes for cuerpo in orden.cuerpos):
+        texto = texto.replace(cuerpo, "")
+    return texto
 
 
-def _capa_2(ordenes, comando, cwd, variable, prot):
+def _texto_de(ordenes):
+    return " ; ".join(" ".join(orden.palabras) for orden in ordenes)
+
+
+def _capa_2(ordenes, comando, cwd, variable, prot, sobran):
     propia = prot.del_cwd(cwd)
     clave = propia if propia is not None else _menciona(ordenes, cwd, variable, prot)
     if clave is not None and MENCIONA_GIT.search(comando):
         if _nombra(ordenes, GIT_VARIABLE):
             return _pregunta(prot, "(con una variable GIT_* que equivale a -c o nombra un programa)",
                              "puede ejecutar cualquier comando", clave)
-        if any(o.dudosa for o in ordenes) or AMBIGUO.search(comando):
+        if any(o.dudosa for o in ordenes) or AMBIGUO.search(_sin_cuerpos(ordenes, comando)):
             return _pregunta(prot, "(comillas escapadas o ambiguas)", "no se puede leer qué git corre", clave)
+    if clave is not None and NOMBRA_GIT.search(_texto_de(sobran)):
+        return _pregunta(prot, "(un comando en una variable o una sustitución)", "no se puede leer si es git ni qué hace", clave)
     for orden in ordenes:
-        riesgo = _riesgo(orden) if clave is not None else None
-        if riesgo:
-            return _pregunta(prot, riesgo, "no se puede leer si es git ni qué hace", clave)
+        if clave is not None and ALIAS.search(orden.nombre) and any(MENCIONA_GIT.search(p) for p in orden.args):
+            return _pregunta(prot, "(un alias hacia git)", "no se puede leer si es git ni qué hace", clave)
         for git in [orden] if orden.nombre == "git" else orden.anidadas(("git",)):
             motivo = _invocacion(git.args, clave, prot, cwd, variable) if git.nombre == "git" else None
             if motivo:
@@ -772,15 +774,17 @@ def _variable_de(entorno):
     return (lambda nombre: entorno.get(nombre.upper())) if os.name == "nt" else entorno.get
 
 
-def analizar(comando, cwd=None, entorno=None, protegidos=None, herramienta=None, ordenes=None):
+def analizar(comando, cwd=None, entorno=None, protegidos=None, herramienta=None, ordenes=None, sobran=None):
     entorno = _entorno(entorno)
     variable, powershell = _variable_de(entorno), herramienta in ("PowerShell", POWERSHELL)
     if ordenes is None:
         ordenes = list(lector.leer(comando, powershell, cwd, variable, _vigente))
-    motivo = _capa_1(ordenes, comando, cwd, entorno, powershell)
+        sobran = lector.releer(comando, powershell, ordenes, cwd, variable, _vigente)
+    motivo = (_capa_1(ordenes, comando, cwd, entorno, powershell) or _capa_1(sobran, comando, cwd, entorno, powershell)
+              or _sin_leer(_texto_de(sobran)))
     if motivo:
         return "block", motivo
-    motivo = _capa_2(ordenes, comando, cwd, variable, protegidos) if protegidos is not None and protegidos.activa else None
+    motivo = _capa_2(ordenes, comando, cwd, variable, protegidos, sobran) if protegidos is not None and protegidos.activa else None
     return ("ask", motivo) if motivo else (None, None)
 
 
@@ -1764,7 +1768,11 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
             return Permitir()
         variable = _variable_de(_entorno(entorno))
         ordenes = list(lector.leer(comando, evento.dialecto == POWERSHELL, cwd or os.getcwd(), variable, _vigente))
-        resultado, motivo = analizar(comando, cwd, entorno, protegidos, evento.dialecto, ordenes)
+        sobran = lector.releer(comando, evento.dialecto == POWERSHELL, ordenes, cwd or os.getcwd(), variable, _vigente)
+        resultado, motivo = analizar(comando, cwd, entorno, protegidos, evento.dialecto, ordenes, sobran)
+        for orden in [anidada for sobra in sobran for anidada in sobra.anidadas(("git",) + RED)]:
+            orden.dudosa = False
+            ordenes += [orden] if orden.nombre in ("git",) + RED else []
         if resultado == "block":
             return _bloquear(_mensaje(motivo, comando), _clave_del_motivo(motivo), evento, raiz, host, crudo)
         capa = _escritura_de_capa(evento, comando, cwd, protegidos, entorno, host)

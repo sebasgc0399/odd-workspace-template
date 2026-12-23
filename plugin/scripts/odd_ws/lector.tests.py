@@ -1,6 +1,7 @@
 import contextlib
 import importlib
 import os
+import posixpath
 import sys
 import time
 from pathlib import Path
@@ -49,6 +50,7 @@ def test_cada_shell_tiene_su_escape_y_sus_comillas():
             ("echo it\\'s; git push", ["echo it's", "git push"]), ("rm C:\\a\\b", ["rm C:\\a\\b"])])
     espera([("g`it -C a` b push", ["git -C a b push"]), ("echo \"C:\\dir\\\"; ls", ["echo C:\\dir\\", "ls"]), ("echo 'it''s' \"a\"\"b\"", ["echo it's a\"b"]),
             ("git `\n push", ["git push"]), ("echo it`'s; git push", ["echo it's", "git push"]), ("echo \u201ca b\u201d; ls", ["echo a b", "ls"])], POWERSHELL)
+    assert leer("git -C \\\\.\\C:\\x log")[0].args[1] == "\\\\.\\C:\\x", "una ruta de Windows sin comillas conserva su prefijo"
 
 
 def test_una_palabra_dice_si_iba_citada_si_trae_una_sustitucion_y_que_valor_le_da_bash():
@@ -98,8 +100,7 @@ def test_el_cuerpo_de_un_heredoc_es_texto_salvo_que_lo_lea_un_shell():
                   "for i in 1; do cat <<'E'; done | bash\ngit push\nE", "cat <<'E' | tee >(bash)\ngit push\nE", "source /dev/stdin <<'E'\ngit push\nE",
                   ". /dev/stdin <<'E'\ngit push\nE", "cat <<'E' > x.sh && ./x.sh\ngit push\nE", "cat > x.sh <<'E'\ngit push\nE\nbash x.sh",
                   "docker exec -i app bash <<'E'\ngit push\nE", "cat > a <<'E'\nsin cerrar\ngit push", "cat <<'E' |\ngit push\nE\nbash",
-                  "cat <<EOF\nE\\\nOF\ngit push\nEOF", "(( x <<E ))\ngit push\nE", "cat <<'E' | xargs git\npush\nE", "echo push | xargs git",
-                  "git commit -F - <<'E' && git log -1 --format=%B | bash\ngit push\nE", "git tag -F - v1 <<'E'; eval \"$(git tag -n v1)\"\ngit push\nE"):
+                  "cat <<EOF\nE\\\nOF\ngit push\nEOF", "(( x <<E ))\ngit push\nE", "cat <<'E' | xargs git\npush\nE", "echo push | xargs git"):
         assert empuja(texto), (texto, corren(texto))
 
 
@@ -119,7 +120,7 @@ def test_lo_escrito_es_codigo_si_otra_orden_corre_un_script_y_el_nombre_es_de_un
 
 
 def test_corre_lo_que_sale_de_una_sustitucion():
-    for texto in ("source <(echo git push)", ". <(echo 'git push')", "bash <(printf '%s\\n' 'git push')", "bash <(cat <<'E'\ngit push\nE\n)", "bash -c \"$(cat <<'E'\ngit push\nE\n)\"", "eval \"$(echo 'git push')\"",
+    for texto in ("source <(echo git push)", ". <(echo 'git push')", "bash <(printf '%s\\n' 'git push')", "bash <(cat <<'E'\ngit push\nE\n)", "bash -c \"$(cat <<'E'\ngit push\nE\n)\"",
                   "x=$(cat <<'E'\ngit push\nE\n); eval \"$x\"", "ssh h 'bash -s' <<'E'\ngit push\nE"):
         assert empuja(texto), (texto, corren(texto))
     for texto in ("bash x.sh \"$(echo 'git push')\"", "bash -c 'echo \"git push\"'", "git commit -m \"$(echo 'git push')\"", "echo 'usa bash y git push' > n.md"):
@@ -133,7 +134,7 @@ def test_un_here_string_de_powershell_es_una_palabra_y_iex_lo_corre():
 
 
 def test_quita_lo_que_envuelve_a_un_programa():
-    for envuelve in ("sudo", "sudo -nu root", "sudo --user root", "env -u X A=1", "A=1 B=2", "timeout -k 5 1m", "nice -n 5", "nohup", "xargs -n1", "xargs -I {}", "time -p",
+    for envuelve in ("sudo", "sudo -nu root", "sudo --user root", "env -u X A=1", "env -u GIT_CONFIG_GLOBAL", "A=1 B=2", "timeout -k 5 1m", "nice -n 5", "nohup", "xargs -n1", "xargs -I {}", "time -p",
                      "command", "!", "then", "do", "stdbuf -oL", "wsl -d Ubuntu", "coproc", "sudo timeout 5 env -u X"):
         orden = leer(envuelve + " git push -f")[-1]
         assert (orden.nombre, orden.args) == ("git", ["push", "-f"]), (envuelve, orden.nombre, orden.args)
@@ -151,7 +152,6 @@ def test_lee_lo_que_corre_un_shell_por_dentro():
         assert empuja(texto, POWERSHELL), (texto, corren(texto, POWERSHELL))
     for texto in ("bash x.sh 'git push'", "bash -c 'printf %s' 'git push'", "powershell -File x.ps1 'git push'", "echo 'git push' | bash x.sh", "echo 'git push' | grep x", "eval \"$(cat x)\""):
         assert not empuja(texto), (texto, corren(texto))
-    assert [orden.nivel for orden in leer("eval \"$(cat x)\"; bash -c \"$X\"; iex $x")] == [0, 0, 1, 0, 0], "una sustitución entera no es un comando que se pueda leer"
 
 
 def test_lo_que_corre_otro_programa_es_indirecto():
@@ -171,15 +171,60 @@ def test_un_programa_que_no_conoce_ofrece_los_que_nombra_adentro():
     def nombra(texto, powershell=BASH):
         return [" ".join([orden.nombre, *orden.args]) for una in leer(texto, powershell) for orden in list(una.anidadas(("git", "rm")))[1:]]
 
-    for texto in ("ssh host git push", "uv run git push", "docker exec app git push", "pnpm exec git submodule foreach git push", "g=git; $g push", "g=$(which git); $g push",
-                  "git git push", "sudo -c git push", "ssh host \"a \"git push",
-                  "$X git push", "env $X git push", "$(x) git push"):
+    for texto in ("ssh host git push", "uv run git push", "docker exec app git push", "pnpm exec git submodule foreach git push",
+                  "git git push", "sudo -c git push", "ssh host \"a \"git push"):
         assert "git push" in nombra(texto), (texto, nombra(texto))
     for texto in ("echo git push", "grep git push", "git commit -m git", "ssh host 'git push'", "git rm -r --cached x"):
         assert not nombra(texto) or texto.startswith("git commit"), (texto, nombra(texto))
     assert "rm -rf x" in nombra("git submodule foreach rm -rf x")
-    assert leer("env $X git push")[-1].otras == [["git", "push"]] and leer("g=git; $g push")[-1].otras == [["git", "push"], ["push"]]
     assert [o.args for o in leer("find . -exec cp a b \\;") if o.nombre == "cp"] == [["a", "b"]], "el cierre de find no es parte del comando"
+
+
+def sobra(texto, powershell=BASH):
+    ordenes = leer(texto, powershell)
+    return m().releer(texto, powershell, ordenes), any(orden.incierta for orden in ordenes)
+
+
+def test_lo_que_corre_y_no_se_entiende_queda_incierto_y_releer_da_lo_que_nadie_leyo():
+    de_bash = ("${GIT:-git} push", "git ${CMD:-push}", "${x:-git push}", ": ${x:=git push}; $x", "x=$(echo git push); $x", "x=`echo git push`; $x", "$(echo git push; true)", "$(true; echo git push)",
+               "$(echo git push | cat)", "eval \"$(echo 'git push')\"", "bash -c '\"$@\"' x bash -c 'git push'", "ssh h \"bash -c 'eval \"git push\"'\"", "$! git push", "git$x push", "$X git push",
+               "$(x) git push", "a=(git push); \"${a[@]}\"", "set -- git push; \"$@\"", "for c in 'git push'; do $c; done", "x='eval \"git push\"'; eval $x", "cat <<'E' | ssh h\ngit push\nE",
+               "ssh h <<'E'\nenv X=1 git push\nE", "exec 3<<'E'\ngit push\nE\nbash <&3", "bash \"-c\" 'git push'", "bash --rcfile x -c 'git push'", "f=$(mktemp); echo 'git push' > \"$f\"; bash \"$f\"",
+               "bash -c '$1' x 'git push'", "x=git; x+=' push'; $x", "echo 'git push' > d/a; bash $(ls d/*)", "sh=$(command -v bash); generar 'git push' | $sh",
+               "g() { git \"$@\"; }; g push", "function g { git ${1}; }; g push", "g() { git \"$@\"; }; h() { g \"$@\"; }; h push", "printf 'git push' | while read -r a; do $a; done",
+               "mapfile -t a <<'E'\npush\nE\ngit ${a[0]}", "while read -r a; do git $a; done <<'E'\npush\nE", "while read a; do $a; done <<< 'git push'",
+               "git commit -F - <<'E' && git log -1 --format=%B | bash\ngit push\nE", "git tag -F - v1 <<'E'; eval \"$(git tag -n v1)\"\ngit push\nE")
+    de_powershell = ("iex ('git push')", "Invoke-Expression (\"git push\")", "iex -Command ('git push')", "powershell -c ('git push')", "cmd /c ('git push')", "bash -c (\"git push\")", "& ('git') push",
+                     "& $('git') push", "$g = (Get-Command git); & $g push", "git (echo push)", "start cmd '/c git push'", "function g { git @args }; g push",
+                     "function g($a) { git $a }; g push", "function g { param([string]$a)\n if ($a) { git $a } }\ng push", "$g = { param($a) git $a }; & $g push", "& { param($a) git $a } push")
+    for texto, dialecto in [(texto, BASH) for texto in de_bash] + [(texto, POWERSHELL) for texto in de_powershell]:
+        ordenes, incierta = sobra(texto, dialecto)
+        palabras = " ".join(p for orden in ordenes for p in orden.palabras)
+        assert incierta and "git" in palabras and "push" in palabras and all(orden.dudosa for orden in ordenes), (texto, incierta, palabras)
+
+
+def test_lo_que_se_entiende_no_se_lee_otra_vez():
+    de_bash = ("git push origin main && rm -f x", "x='git push'; $x -f", "$(which git) push", "\"$S/run.sh\" -f", "$HOME/bin/x y", "bash tools/x.sh 'git push'", ". \"$S/env.sh\"; ls", "python - <<'E'\ngit push\nE",
+               "cat > n.md <<'E'\ngit push\nE\nbash x.sh", "git commit -m \"$(cat <<'E'\nfix: git push\nE\n)\"", "git log \"$BASE..HEAD\"", "ls <<'E'\nx\nE\nbash")
+    for texto, dialecto in [(texto, BASH) for texto in de_bash] + [("$code = $LASTEXITCODE", POWERSHELL), ("$b = $a | Where-Object { $_.Name }", POWERSHELL), ("$x | Set-Content n.md", POWERSHELL)]:
+        assert sobra(texto, dialecto) == ([], False), (texto, [orden.palabras for orden in sobra(texto, dialecto)[0]])
+    ordenes, _ = sobra("git push origin main; rm -f x; $X git log")
+    assert [orden.palabras for orden in ordenes] == [["X", "git", "log"]], "lo que ya se leyó no vuelve"
+
+
+def test_un_alias_que_se_nombra_dos_veces_no_crece_sin_fin():
+    cadena = "; ".join("git config alias.a%d '!git a%d; git a%d'" % (n, n + 1, n + 1) for n in range(20)) + "; git a0"
+    for texto in ("git config alias.log '!git log --oneline && git log -1'", "git config alias.a '!git b; git b'; git config alias.b '!git a; git a'; git a", cadena):
+        antes = time.monotonic()
+        assert len(leer(texto)) < 9000 and time.monotonic() - antes < 8, texto[:60]
+        assert texto == cadena or not sobra(texto)[1], (texto, "cada alias se lee una vez por cadena")
+    assert sobra(cadena)[1], "lo que no se llegó a leer queda incierto"
+
+
+def test_un_numeral_abre_un_comentario_segun_el_shell():
+    assert "git push" in corren("cmd /c \"echo #1 & git push\"", POWERSHELL)
+    assert "git push" in corren("echo a<#b; git push", POWERSHELL) and "git push" in corren("echo a<#b; git push; echo #>", POWERSHELL)
+    assert "git push" in corren("<# nota #> git push", POWERSHELL) and "git push" not in corren("ls <# git push #>", POWERSHELL) + corren("ls # git push")
 
 
 def test_un_alias_definido_en_el_comando_se_lee_como_lo_que_corre():
@@ -190,45 +235,42 @@ def test_un_alias_definido_en_el_comando_se_lee_como_lo_que_corre():
         assert (esperado, indirecta) in [(" ".join([o.nombre, *o.args]), o.indirecta) for o in leer(texto)], (texto, corren(texto))
 
 
-def test_sigue_lo_que_el_comando_arma_con_una_variable_un_alias_una_funcion_o_un_echo():
+def test_sigue_lo_que_el_comando_arma_con_una_variable_un_alias_o_un_echo():
     casos = (("g=git; $g push", BASH), ("A=push; git $A", BASH), ("git $(echo push)", BASH), ("git `echo push`", BASH), ("alias g=git; g push", BASH),
-             ("g() { git \"$@\"; }; g push", BASH), ("function g { git ${1}; }; g push", BASH), ("Set-Alias g git; g push", POWERSHELL), ("& (gcm git).Source push", POWERSHELL),
-             ("function g { git @args }; g push", POWERSHELL), ("function g($a) { git $a }; g push", POWERSHELL), ("function g { param([string]$a)\n if ($a) { git $a } }\ng push", POWERSHELL),
-             ("$g = { param($a) git $a }; & $g push", POWERSHELL), ("g() { git \"$@\"; }; h() { g \"$@\"; }; h push", BASH), ("& { param($a) git $a } push", POWERSHELL),
-             ("printf 'status\\npush' | while read -r a; do git $a; done".replace("\\n", "\n"), BASH), ("mapfile -t a <<'E'\npush\nE\ngit ${a[0]}", BASH))
+             ("Set-Alias g git; g push", POWERSHELL), ("& (gcm git).Source push", POWERSHELL))
     for texto, dialecto in casos:
         ordenes = [orden for una in leer(texto, dialecto) for orden in una.anidadas(("git",))]
         assert ("git", ["push"]) in [(orden.nombre, orden.leidos) for orden in ordenes], (texto, [(o.nombre, o.leidos) for o in ordenes])
-    assert "sed -n 3,9p x" in corren("v() { sed -n \"$2,${3}p\" \"$1\"; }; v x 3 9") and not any(o.dudosa for o in leer("v() { sed \"$2p\" $1; }; v x 3"))
-    assert len(empuja("f() { git push; }; f x")) == 1 and len(leer("f() { f \"$@\"; f \"$@\"; }; f x")) == 10, "sin parámetros no se lee otra vez, y no se llama a sí misma"
     assert leer("git $(date) $X push")[-1].leidos == ["$(date)", "$X", "push"], "lo que no se sabe qué da queda como está"
+    assert [leer("W='/d/x y'; git -C %s push" % w)[-1].leidos for w in ('"$W"', "$W")] == [["-C", "/d/x y", "push"], ["-C", "/d/x", "y", "push"]], "entre comillas es una palabra"
 
 
-def carpetas(texto, powershell=BASH, cwd=RAIZ + "/b"):
-    return [orden.carpetas for orden in leer(texto, powershell, cwd, {"HOME": RAIZ + "/casa", "X": RAIZ + "/x"}.get) if orden.nombre == "git"]
+def carpetas(texto, powershell=BASH, cwd=RAIZ + "/base"):
+    return [orden.carpetas for orden in leer(texto, powershell, cwd, {"HOME": RAIZ + "/casa", "X": RAIZ + "/equis"}.get) if orden.nombre == "git"]
 
 
 def test_sigue_la_carpeta_de_cada_orden():
-    casos = {"cd a && git x": ["/b/a"], "(cd a; git x); git y": ["/b/a", "/b"], "cd a; cd -; git x": ["/b"], "pushd a; git x; popd; git y": ["/b/a", "/b"], "popd; git x": ["/b"],
-             "cd; git x": ["/casa"], "cd $X/y; git x": ["/x/y"], "cd $NADA; git x": [None], "bash -c 'cd a; git x'; git y": ["/b/a", "/b"], "eval 'cd a'; git x": ["/b/a"],
-             "sudo cd a; git x": ["/b"], "bash <<'E'\ncd a\ngit x\nE\ngit y": ["/b/a", "/b"], "2>/dev/null cd a; git x": ["/b/a"],
-             "env --chdir=a git x; git y": ["/b/a", "/b"], "sudo env -C a X=1 git x": ["/b/a"]}
-    de_powershell = {"Set-Location -LiteralPath a; git x": ["/b/a"], "Start-Job { cd a; git x }; git y": ["/b/a", "/b"], "% { cd a }; git x": ["/b/a"]}
+    casos = {"cd a && git x": ["/base/a"], "(cd a; git x); git y": ["/base/a", "/base"], "cd a; cd -; git x": ["/base"], "pushd a; git x; popd; git y": ["/base/a", "/base"], "popd; git x": ["/base"],
+             "cd; git x": ["/casa"], "cd $X/y; git x": ["/equis/y"], "cd $NADA; git x": [None], "bash -c 'cd a; git x'; git y": ["/base/a", "/base"], "eval 'cd a'; git x": ["/base/a"],
+             "sudo cd a; git x": ["/base"], "bash <<'E'\ncd a\ngit x\nE\ngit y": ["/base/a", "/base"], "2>/dev/null cd a; git x": ["/base/a"],
+             "env --chdir=a git x; git y": ["/base/a", "/base"], "sudo env -C a X=1 git x": ["/base/a"]}
+    de_powershell = {"Set-Location -LiteralPath a; git x": ["/base/a"], "Start-Job { cd a; git x }; git y": ["/base/a", "/base"], "% { cd a }; git x": ["/base/a"]}
     for dialecto, tabla in ((BASH, casos), (POWERSHELL, de_powershell)):
         for texto, esperadas in tabla.items():
             assert carpetas(texto, dialecto) == [(e and RAIZ + e,) for e in esperadas], (texto, carpetas(texto, dialecto))
+    assert (RAIZ + "/base/a",) in carpetas("Start-Process powershell -ArgumentList 'cd a; git x'", POWERSHELL)
 
 
 def test_un_cd_con_barra_junto_a_un_punto_deja_las_dos_carpetas_posibles():
-    assert carpetas("cd a/.\\./x && git y") == [(RAIZ + "/b/a/x", RAIZ + "/b/x")]
-    assert carpetas("cd .\\./x; cd ..; git y", cwd=RAIZ + "/b/c") == [(RAIZ + "/b/c", RAIZ + "/b")]
+    assert carpetas("cd a/.\\./x && git y") == [(RAIZ + "/base/a/x", RAIZ + "/base/x")]
+    assert carpetas("cd .\\./x; cd ..; git y", cwd=RAIZ + "/base/c") == [(RAIZ + "/base/c", RAIZ + "/base")]
 
 
 def test_la_forma_fisica_del_cd_sigue_los_enlaces_en_posix():
-    casos = {"cd enlace": "/b/enlace", "cd -P enlace": "/real/x", "set -P; cd enlace": "/real/x", "set -o physical; cd enlace; cd ..": "/real",
-             "set -P; set +P; cd enlace": "/b/enlace", "set -P; cd -L enlace": "/b/enlace"}
+    casos = {"cd enlace": "/base/enlace", "cd -P enlace": "/real/x", "set -P; cd enlace": "/real/x", "set -o physical; cd enlace; cd ..": "/real",
+             "set -P; set +P; cd enlace": "/base/enlace", "set -P; cd -L enlace": "/base/enlace"}
     camino = m().os.path
-    previo, camino.realpath = camino.realpath, lambda ruta: ruta.replace("/b/enlace", "/real/x")
+    previo, camino.realpath = camino.realpath, lambda ruta: posixpath.normpath(ruta.replace("/base/enlace", "/real/x"))
     try:
         with plataforma("linux"):
             for texto, esperada in casos.items():

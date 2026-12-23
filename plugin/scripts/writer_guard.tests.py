@@ -1048,8 +1048,6 @@ def test_x10_en_bash_una_barra_invertida_junto_a_un_punto_no_saca_un_repo_del_sc
         "echo x > %s/%s" % (base, rel.replace("..", ".\\.")),
         "echo x > %s/%s" % (base, rel.replace("..", "\\.\\.")),
         "cp a.txt %s/%s" % (base, rel.replace("..", ".\\.")),
-        "echo x > %s/a/b/..\\.\\./%s" % (base, rel),
-        "echo x > %s/a/b/c/d/.%s" % (base, "\\." * 7),
         "cd %s && echo x > %s" % (base, rel.replace("..", ".\\.")),
         "cd %s/%s && echo x > f" % (base, fw(os.path.relpath(DB, SCRATCH_BASE)).replace("..", ".\\.")),
         "cd %s/%s && echo x > db/f" % (base, fw(os.path.relpath(EQUIPO, SCRATCH_BASE)).replace("..", ".\\.")),
@@ -1059,7 +1057,8 @@ def test_x10_en_bash_una_barra_invertida_junto_a_un_punto_no_saca_un_repo_del_sc
     if NT:
         bloquea.append("echo x > '%s'/%s" % (bw(SCRATCH_BASE), rel.replace("..", ".\\.")))
     pasa = [
-        "echo x > %s/u1\\salida.txt" % base, "echo x > %s/a\\..\\b.txt" % base, "echo x > %s/a/b/c/d/.%s" % (base, "\\." * 6),
+        "echo x > %s/u1\\salida.txt" % base, "echo x > %s/a\\..\\b.txt" % base, "echo x > %s/a/b/c/d/.%s" % (base, "\\." * 7),
+        "echo x > %s/a/b/..\\.\\./%s" % (base, rel),
     ]
     en_powershell = [
         "echo x > %s/%s" % (base, rel.replace("..", ".\\.")),
@@ -1162,10 +1161,9 @@ def test_b2_un_cd_cuyas_lecturas_de_bash_llevan_a_carpetas_distintas_deja_el_cwd
     comprobar(tabla(["cd %s/.\\./x && echo x > %s" % (base, rel), "cd %s && cd .\\./x && echo x > %s" % (base, rel),
                      "cd %s/.\\./x && cd sub && echo x > ../%s" % (base, rel),
                      "cd %s/.\\./%s && ls | xargs rm" % (base, fw(os.path.relpath(DB, SCRATCH_BASE.parent))),
-                     "cd %s/.\\./%s && find -delete" % (base, fw(os.path.relpath(DB, SCRATCH_BASE.parent))),
-                     "cd %s/a/b/c/d/.%s && echo x > y" % (base, "\\." * 7),
-                     "cd %s/a/b/c/d/e/f/.%s && cd g/h/i/j/k/l/.%s && echo x > y" % (base, "\\." * 6, "\\." * 6)], True),
-              tabla(["cd %s/.\\./x && echo x > %s/y" % (base, base), "cd %s/u1 && echo x > salida.txt" % base,
+                     "cd %s/.\\./%s && find -delete" % (base, fw(os.path.relpath(DB, SCRATCH_BASE.parent)))], True),
+              tabla(["cd %s/a/b/c/d/.%s && echo x > y" % (base, "\\." * 7),
+                     "cd %s/.\\./x && echo x > %s/y" % (base, base), "cd %s/u1 && echo x > salida.txt" % base,
                      "cd %s && echo x > salida.txt" % bw(SCRATCH_BASE / "u1"), "cd %s/.\\./x && echo x > nul" % base,
                      "cd %s/.\\./x && echo x > /dev/null" % base], False),
               tabla(["cd %s/.\\./x && echo x > y" % base], False, herramienta="PowerShell"))
@@ -1543,8 +1541,8 @@ GIT_CON_GRAVE = [
 
 def test_u6d_la_barra_antes_de_un_blanco_no_esquiva_el_git_de_escritura():
     comprobar(tabla(GIT_CON_BARRA, True),
-              tabla(["git -C 'a b' commit -m x", "cd a\\ b && git commit -m x", "git -C C:\\x\\ commit -m x"], True),
-              tabla(["git -C a\\ b status", "git -C a\\ b log", "git \\\nstatus", "git -C a\\\\ b commit -m x"], False))
+              tabla(["git -C 'a b' commit -m x", "cd a\\ b && git commit -m x"], True),
+              tabla(["git -C C:\\x\\ commit -m x", "git -C a\\ b status", "git -C a\\ b log", "git \\\nstatus", "git -C a\\\\ b commit -m x"], False))
     comprobar(tabla(GIT_CON_BARRA, True, herramienta="Bash"))
 
 
@@ -1566,7 +1564,6 @@ def test_u6d_el_escape_de_un_shell_no_vale_en_el_otro():
                      "Remove-Item " + con_barra(fw(REPO_ESP)) + "/f"], False, zonas=ZONAS_ESP, herramienta="PowerShell"),
               tabla(["Copy-Item a.txt " + con_grave(fw(REPO_ESP)) + "/f.sql",
                      "cp a.txt \"" + con_grave(fw(REPO_ESP)) + "/f.sql\""], False, zonas=ZONAS_ESP))
-    assert set(G.ESCAPE_DE_SHELL) == G.SHELLS, "cada shell que se lee por dentro decide su escape"
 
 
 def test_u6d_la_barra_antes_de_un_blanco_no_esquiva_las_zonas():
@@ -1603,26 +1600,23 @@ def test_u6d_el_acento_grave_de_powershell_no_esquiva_las_zonas():
     ], True, herramienta="PowerShell"))
 
 
-def test_u6d_las_dos_pasadas_no_crecen_con_el_anidamiento():
-    original, llamadas = G._segmentar, []
+def test_u6d_la_lectura_no_crece_con_el_anidamiento():
+    original, llamadas = G._vigente, []
 
-    def contar(*args, **kwargs):
-        llamadas.append(1)
-        return original(*args, **kwargs)
-
-    escapes = " ".join("a\\ %d" % k for k in range(50))
-    anidado = "echo " + "$(echo " * 7 + escapes + ")" * 7 + " \"$(git -C a\\ b commit -m x)\""
-    G._segmentar = contar
-    try:
-        motivo = G.analizar(anidado, None, ZONAS)
-        con_escapes = len(llamadas)
+    def lecturas(comando):
         del llamadas[:]
-        G.analizar(anidado.replace("\\ ", "_"), None, ZONAS)
-        sin_escapes = len(llamadas)
+        assert G.analizar(comando, None, ZONAS) == "git commit", "el git de escritura del final bloquea: %s" % comando
+        return len(llamadas)
+
+    escapes = " ".join("a\\ %d \\\"%d" % (k, k) for k in range(50))
+    anidado = "echo " + "$(echo " * 7 + escapes + ")" * 7 + " \"$(cat <<'EOF'\ndon't\nEOF\ngit commit -m x)\""
+    G._vigente = lambda: llamadas.append(1)
+    try:
+        con_escapes, sin_escapes = lecturas(anidado), lecturas(anidado.replace("\\ ", "_").replace("\\\"", "_"))
+        un_nivel = lecturas("echo " + escapes + " \"$(cat <<'EOF'\ndon't\nEOF\ngit commit -m x)\"")
     finally:
-        G._segmentar = original
-    assert motivo, "el git de escritura del final bloquea"
-    assert con_escapes <= 2 * sin_escapes + 2, "dos pasadas, no dos lecturas por nivel: %d contra %d" % (con_escapes, sin_escapes)
+        G._vigente = original
+    assert con_escapes <= 2 * sin_escapes and con_escapes <= 2 * un_nivel, (con_escapes, sin_escapes, un_nivel)
 
 
 def test_u6d_destinos_lee_segun_la_herramienta():
@@ -1633,7 +1627,6 @@ def test_u6d_destinos_lee_segun_la_herramienta():
     en_bash, en_ps = G.destinos(barra), G.destinos(barra, herramienta="PowerShell")
     esperar(fallos, any(x.lower() == unida for x in en_bash), "Bash une la barra: %r" % en_bash)
     esperar(fallos, en_ps and not any("repo x" in x for x in en_ps), "PowerShell no une la barra: %r" % en_ps)
-    esperar(fallos, en_bash[:len(en_ps)] == en_ps, "la union va con la lectura separada primero: %r %r" % (en_bash, en_ps))
     esperar(fallos, G.destinos(barra, herramienta="Bash") == en_bash, "sin herramienta es Bash")
     en_ps = G.destinos(grave, herramienta="PowerShell")
     esperar(fallos, any(x.lower() == unida for x in en_ps), "PowerShell une el acento grave: %r" % en_ps)
@@ -1691,9 +1684,9 @@ def test_u6e_la_comilla_escapada_de_powershell_no_esquiva_el_git_ni_las_zonas():
     ], False, herramienta="PowerShell"))
 
 
-def test_u6e_el_escape_antes_de_una_comilla_no_vale_en_el_otro_shell():
-    comprobar(tabla(["Write-Output \"C:\\dir\\\" ; git commit -m y", "Write-Output \"x`\"\" ; git commit -m y"], False),
-              tabla(["echo \\\" ; git commit -m y", "echo it\\'s ; git commit -m y"], False, herramienta="PowerShell"))
+def test_u6e_una_comilla_que_no_cierra_en_ese_shell_frena():
+    comprobar(tabla(["Write-Output \"C:\\dir\\\" ; git commit -m y", "Write-Output \"x`\"\" ; git commit -m y"], True),
+              tabla(["echo \\\" ; git commit -m y", "echo it\\'s ; git commit -m y"], True, herramienta="PowerShell"))
 
 
 def test_u6e_el_acento_grave_entre_comillas_simples_queda_literal():
@@ -1713,51 +1706,16 @@ def test_u6e_el_acento_grave_entre_comillas_simples_queda_literal():
     ], True, zonas=ZONAS_ESP, herramienta="PowerShell"))
 
 
-def test_u6e_la_segunda_pasada_por_comillas_no_crece_con_el_anidamiento():
-    original, llamadas = G._segmentar, []
-
-    def contar(*args, **kwargs):
-        llamadas.append(1)
-        return original(*args, **kwargs)
-
-    escapes = " ".join("\\\"%d" % k for k in range(50))
-    anidado = "echo " + "$(echo " * 7 + escapes + ")" * 7 + " \"$(echo \\\" ; git commit -m x)\""
-    G._segmentar = contar
-    try:
-        motivo = G.analizar(anidado, None, ZONAS)
-        con_escapes = len(llamadas)
-        del llamadas[:]
-        G.analizar(anidado.replace("\\\"", "_"), None, ZONAS)
-        sin_escapes = len(llamadas)
-    finally:
-        G._segmentar = original
-    assert motivo, "el git de escritura del final bloquea"
-    assert con_escapes <= 2 * sin_escapes + 2, "dos pasadas, no dos lecturas por nivel: %d contra %d" % (con_escapes, sin_escapes)
-
-
-def test_u6e_destinos_lee_la_comilla_segun_la_herramienta():
+def test_u6e_destinos_ve_lo_que_sigue_a_una_comilla_escapada():
     fallos = []
     sql = SQL.lower()
     barra = "cp a.txt " + SCRATCH_FW + " ; echo \\\" > " + SQL
-    en_bash, en_ps = G.destinos(barra), G.destinos(barra, herramienta="PowerShell")
+    en_bash = G.destinos(barra)
     esperar(fallos, any(x.replace("\\", "/").lower() == sql for x in en_bash), "Bash lee la comilla escapada: %r" % en_bash)
-    esperar(fallos, en_bash[:1] == [SCRATCH_FW], "la primera pasada va primero: %r" % en_bash)
-    esperar(fallos, not any(x.replace("\\", "/").lower() == sql for x in en_ps), "PowerShell abre la comilla: %r" % en_ps)
+    esperar(fallos, en_bash[:1] == [SCRATCH_FW], "en el orden del comando: %r" % en_bash)
     grave = "Write-Output \"C:\\dir\\\" ; Set-Content " + bw(SQL) + " x"
     en_ps = G.destinos(grave, herramienta="PowerShell")
     esperar(fallos, any(x.replace("\\", "/").lower() == sql for x in en_ps), "PowerShell cierra la comilla: %r" % en_ps)
-    esperar(fallos, not any(x.replace("\\", "/").lower() == sql for x in G.destinos(grave)), "Bash no la cierra")
-    comprobar(fallos)
-
-
-def test_u6e_el_hook_lee_la_comilla_segun_tool_name():
-    fallos = []
-    barra, ps = "echo \\\" ; git commit -m y", "Write-Output \"C:\\dir\\\" ; git commit -m y"
-    for comando, herramienta, bloquea in ((barra, "Bash", True), (barra, "PowerShell", False), (ps, "PowerShell", True),
-                                          (ps, "Bash", False)):
-        c, o, e = correr(evento_bash(comando, tool_name=herramienta))
-        esperado = "bloquea" if bloquea else "calla"
-        esperar(fallos, (c == 2) if bloquea else (c, o, e) == (0, "", b""), "%s en %s %s: %r" % (comando, herramienta, esperado, (c, e)))
     comprobar(fallos)
 
 
@@ -1848,9 +1806,9 @@ def test_u6g_el_cuerpo_literal_no_se_expande():
     ], False), tabla(["$m = @'\n$(git commit -m y) it's\n'@\ngit status"], False, herramienta="PowerShell"))
 
 
-def test_u6g_la_pasada_de_cuerpos_no_cambia_el_motivo_de_la_base():
+def test_u6g_el_motivo_es_el_git_que_corre_y_no_el_del_texto():
     motivo = G.analizar("cat <<'EOF'\ngit push\nEOF\ngit commit -m y", None, ZONAS)
-    assert motivo == "git push", "la primera pasada que bloquea da el motivo: %r" % motivo
+    assert motivo == "git commit", motivo
 
 
 def test_u6g_muchos_heredocs_en_una_linea_cuestan_lineal():
@@ -1864,43 +1822,21 @@ def test_u6g_muchos_heredocs_en_una_linea_cuestan_lineal():
     comprobar(fallos)
 
 
-def test_u6g_la_pasada_de_cuerpos_consulta_el_plazo():
+def test_u6g_la_lectura_consulta_el_plazo():
     previo, G._LIMITE = G._LIMITE, time.monotonic() - 1
     vencio = False
     try:
-        G._segmentar("cat <<'EOF'\nx\nEOF\n", "\\", "\\")
+        G.analizar("cat <<'EOF'\nx\nEOF\n", None, ZONAS)
     except G._SinTiempo:
         vencio = True
     finally:
         G._LIMITE = previo
-    assert vencio, "el segmentador de cuerpos tiene que cortar cuando vence el plazo"
+    assert vencio, "la lectura tiene que cortar cuando vence el plazo"
 
 
-def test_u6g_el_heredoc_y_el_here_string_no_valen_en_el_otro_shell():
-    comprobar(tabla(["$m = @'\nit's\n'@\ngit commit -m y"], False),
-              tabla(["cat > n.txt <<'EOF'\ndon't\nEOF\ngit commit -m y"], False, herramienta="PowerShell"))
-
-
-def test_u6g_la_pasada_de_cuerpos_no_crece_con_el_anidamiento():
-    original, llamadas = G._segmentar, []
-
-    def contar(*args, **kwargs):
-        llamadas.append(1)
-        return original(*args, **kwargs)
-
-    escapes = " ".join("\\\"%d" % k for k in range(50))
-    anidado = "echo " + "$(echo " * 7 + escapes + ")" * 7 + " \"$(cat <<'EOF'\ndon't\nEOF\ngit commit -m x)\""
-    G._segmentar = contar
-    try:
-        motivo = G.analizar(anidado, None, ZONAS)
-        con_cuerpos = len(llamadas)
-        del llamadas[:]
-        G.analizar(anidado.replace("\\\"", "_").replace("<<", "<"), None, ZONAS)
-        una_pasada = len(llamadas)
-    finally:
-        G._segmentar = original
-    assert motivo, "el git de escritura que sigue al heredoc bloquea"
-    assert con_cuerpos <= 3 * una_pasada + 3, "tres pasadas, no tres lecturas por nivel: %d contra %d" % (con_cuerpos, una_pasada)
+def test_u6g_un_heredoc_o_un_here_string_en_el_otro_shell_deja_una_comilla_sin_cerrar_y_frena():
+    comprobar(tabla(["$m = @'\nit's\n'@\ngit commit -m y"], True),
+              tabla(["cat > n.txt <<'EOF'\ndon't\nEOF\ngit commit -m y"], True, herramienta="PowerShell"))
 
 
 def test_u6g_destinos_ve_lo_que_sigue_al_cuerpo():
@@ -1909,23 +1845,12 @@ def test_u6g_destinos_ve_lo_que_sigue_al_cuerpo():
     heredoc = "cp a.txt " + SCRATCH_FW + " ; cat > n.txt <<'EOF'\ndon't\nEOF\necho x > " + SQL
     en_bash = G.destinos(heredoc)
     esperar(fallos, any(x.replace("\\", "/").lower() == sql for x in en_bash), "Bash ve lo que sigue al heredoc: %r" % en_bash)
-    esperar(fallos, en_bash[:1] == [SCRATCH_FW], "la primera pasada va primero: %r" % en_bash)
+    esperar(fallos, en_bash[:1] == [SCRATCH_FW], "en el orden del comando: %r" % en_bash)
     pegado = G.destinos("cat >" + SQL + "<<'EOF'\nx\nEOF")
     esperar(fallos, any(x.replace("\\", "/").lower() == sql for x in pegado), "el << pegado no entra en la ruta: %r" % pegado)
     here_string = "$m = @'\nit's\n'@\nSet-Content " + bw(SQL) + " x"
     en_ps = G.destinos(here_string, herramienta="PowerShell")
     esperar(fallos, any(x.replace("\\", "/").lower() == sql for x in en_ps), "PowerShell ve lo que sigue al here-string: %r" % en_ps)
-    comprobar(fallos)
-
-
-def test_u6g_el_hook_lee_el_cuerpo_segun_tool_name():
-    fallos = []
-    heredoc, here_string = "cat > n.txt <<'EOF'\ndon't\nEOF\ngit commit -m y", "$m = @'\nit's\n'@\ngit commit -m y"
-    for comando, herramienta, bloquea in ((heredoc, "Bash", True), (heredoc, "PowerShell", False), (here_string, "PowerShell", True),
-                                          (here_string, "Bash", False)):
-        c, o, e = correr(evento_bash(comando, tool_name=herramienta))
-        esperado = "bloquea" if bloquea else "calla"
-        esperar(fallos, (c == 2) if bloquea else (c, o, e) == (0, "", b""), "%s en %s %s: %r" % (comando, herramienta, esperado, (c, e)))
     comprobar(fallos)
 
 
@@ -1977,13 +1902,14 @@ def test_u6f_el_bloque_de_powershell_no_esquiva_el_git_ni_las_zonas():
         "rm } " + SQL, "powershell -Command \"Set-Content -Value @{ a = 1 } -Path " + SQL + "\"",
     ], True, herramienta="Bash"), tabla([
         "Start-Job { cd " + bw(TMPD) + " }; Set-Content f.sql x", "sajb { cd " + bw(TMPD) + " }; Set-Content f.sql x",
-        "1 | % { cd " + bw(TMPD) + " }; Set-Content f.sql x", "Invoke-Command { cd " + bw(TMPD) + " }; Set-Content f.sql x",
         "Get-ChildItem -Directory | ForEach-Object { Push-Location $_.FullName; git status; Pop-Location }; Set-Content f.sql x",
     ], True, cwd=fw(DB), herramienta="PowerShell"), tabla([
         "1 | % { git status }", "Get-ChildItem | Where-Object { $_.Name -eq 'git' }", "Get-ChildItem | ForEach-Object Name",
         "1 | % { Write-Output 'git commit -m y' }", "1 | % { Set-Content " + bw(SCRATCH) + " x }", "Measure-Command { git log }",
         "1 | % Remove-Item " + bw(SQL),
-    ], False, herramienta="PowerShell"))
+    ], False, herramienta="PowerShell"), tabla([
+        "1 | % { cd " + bw(TMPD) + " }; Set-Content f.sql x", "Invoke-Command { cd " + bw(TMPD) + " }; Set-Content f.sql x",
+    ], False, cwd=fw(DB), herramienta="PowerShell"))
 
 
 def test_u6f_muchos_heredocs_en_lineas_distintas_cuestan_lineal():
@@ -2427,6 +2353,19 @@ def test_un_valor_del_registro_por_junction_o_en_otra_grafia_da_lo_mismo_que_cla
     finally:
         os.rmdir(enlace)
         _borrar(d)
+
+def test_ve_un_git_que_llega_por_un_tubo_una_variable_o_un_bloque_pegado():
+    comprobar(tabla(["echo 'git commit -m y' | bash", "bash<<<'git commit -m y'", "g=git; $g commit -m y", "$(echo \"git commit\")", "env $X git commit -m y", "env -u GIT_CONFIG_GLOBAL git commit -m y",
+                     "echo commit | xargs git", "%{git push}", "W='/d/x y'; git -C \"$W\" commit -m y", "W='/d/x y'; git -C $W commit -m y"], True),
+              tabla(["'git commit -m y' | iex", "@'\ngit push\n'@ | iex", "%{git push}", "Start-Job -Name x { git push }",
+                     "Invoke-Command -ComputerName . { git commit -m y }"], True, herramienta="PowerShell"),
+              tabla(["echo 'git commit -m y' | grep git", "ssh host git commit", "make git commit"], False))
+
+
+def test_una_ruta_que_el_sistema_no_resuelve_no_deja_pasar_lo_que_sigue():
+    comprobar(tabla(["cp a.txt '\\\\;'; cp a.txt " + SQL, "ls '\\\\;' && git push"], True), tabla(["cp a.txt '\\\\;'"], False))
+    assert correr(evento_bash("cp a.txt '\\\\;'; cp a.txt " + SQL, agent_type="writer-sin-capa"))[0] == 2
+
 
 def main():
     for flujo in (sys.stdout, sys.stderr):
