@@ -1738,6 +1738,28 @@ def test_un_cli_que_npm_instala_como_cmd_se_encuentra_y_recibe_sus_argumentos_in
         assert not instalado and (item.estado, item.detalle) == ("FALTA", "no-esta-instalado no está instalado"), item
 
 
+def test_un_cli_plantado_en_la_carpeta_actual_no_se_corre():
+    with Escenario() as e:
+        ajena, propia = e.base / "ajena", e.base / "propia"
+        for carpeta in (ajena, propia):
+            carpeta.mkdir()
+            programa = carpeta / ("cli-plantado.cmd" if os.name == "nt" else "cli-plantado")
+            programa.write_text("@exit /b 0\n" if os.name == "nt" else "#!/bin/sh\nexit 0\n", encoding="utf-8")
+            programa.chmod(0o755)
+        previo, entorno = os.getcwd(), dict(os.environ)
+        os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+        try:
+            os.chdir(ajena)
+            assert d().donde("cli-plantado") is None, "la carpeta actual no es el PATH"
+            os.environ["PATH"] = str(propia) + os.pathsep + entorno["PATH"]
+            hallado = d().donde("cli-plantado")
+        finally:
+            os.chdir(previo)
+            os.environ.clear()
+            os.environ.update(entorno)
+        assert hallado is None or os.path.dirname(hallado) == str(propia), hallado
+
+
 def test_un_cli_por_cmd_que_no_responde_se_corta_en_su_plazo():
     with Escenario() as e, con_un_cli_por_cmd(e.base):
         ctx = d().Contexto(e.base)

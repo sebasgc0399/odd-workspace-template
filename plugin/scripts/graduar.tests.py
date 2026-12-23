@@ -697,6 +697,8 @@ def test_el_ensayo_dice_si_el_error_es_una_linea_vieja_que_ya_no_esta_en_su_arch
             return out
         assert "falta corregir el error aquí" in callado("sigue en el disco: eso ya lo dice el ensayo")
         callado("es una copia de una vieja de otro archivo", ruta="db/nuevo.sql")
+        m.poner({"db/pedidos.sql": "SELECT id FROM a\n  SELECT total FROM pedidos;\nSELECT promedio FROM pedidos;\n"}, m.api)
+        callado("sigue en el disco, aunque el archivo sume otra línea")
         m.poner({"db/pedidos.sql": "SELECT id FROM a\n  SELECT suma FROM pedidos;\n"}, m.api)
         callado("llegó a un commit y se corrigió en el disco, sin sumar ninguna línea: es esa")
         m.poner({"db/pedidos.sql": "SELECT id FROM a\n  SELECT suma FROM pedidos;\nSELECT promedio FROM pedidos;\n"}, m.api)
@@ -811,6 +813,16 @@ def test_retirar_una_regla_escrita_a_mano_dice_que_quitar_y_no_escribe():
         for args in (("--retira", "SQL-01"), ("--retira", "SQL-01", "--motivo", "x", "--salvo", "y"), ("--retira", "SQL-01", "--motivo", "x", "--corrige", "SQL-02"),
                      ("--retira", "SQL-01", "--motivo", "x", "--evidencia", "y"), ("--retira", "SQL-01", "--motivo", "x", "--legado", "3f2a9c1b0d4e")):
             assert m.correr(*args)[0] == 2, args
+
+
+def test_retirar_una_regla_de_la_que_sale_otra_no_escribe_nada():
+    hija = '\n\nclass Hija(Regla_SQL_01):\n    id = "SQL-02"\n\n\nREGLAS += (Hija(),)\n'
+    with mundo() as m:
+        m.con_simple()
+        m.poner({MODULO: m.leer(MODULO) + hija, MATRIZ: m.leer(MATRIZ) + "SQL-02,memoria:x,CE,chequeo,CRITICAL,,una hija,x\n",
+                 EVIDENCIA: m.leer(EVIDENCIA) + "SQL-02: x.\n"})
+        m.commitear()
+        nada_cambio(m, lambda: m.correr("--retira", "SQL-01", "--motivo", "x"), "SQL-01 está escrita a mano", "Regla_SQL_01")
 
 
 # ---------------------------------------------------------------- el error que llegó a un commit
