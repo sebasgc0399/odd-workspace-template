@@ -3,14 +3,11 @@ import subprocess
 import sys
 
 ROADMAP = "odd/roadmap.md"
-CRITERIOS = ("uso real", "barato", "irreversible", "queda abierta")
-GUARD_RE = re.compile(r"\bguards?\b|\bguard_comandos\b|\bwriter_guard\b", re.IGNORECASE)
-NEGRITA_RE = re.compile(r"\*\*(.+?)\*\*")
-SCRIPT_RE = re.compile(r"`(?:guard_comandos|writer_guard)(?:\.py)?`")
-CERRADA_RE = re.compile(r"(hecha|descartada)\b", re.IGNORECASE)
+MOTIVO_RE = re.compile(r"\b(pedida|vivida|irreversible)\b", re.IGNORECASE)
+ABIERTA_RE = re.compile(r"(nueva|en la cola|estudiando)\b", re.IGNORECASE)
 CELDA_RE = re.compile(r"(?<!\\)\|")
 FILA_RE = re.compile(r"\| I\d+ \|")
-USO = "uso: filtro_de_guards.py [--archivo <roadmap.md>]  (sin --archivo, lee el odd/roadmap.md stageado)"
+USO = "uso: filtro_de_ideas.py [--archivo <roadmap.md>]  (sin --archivo, lee el odd/roadmap.md stageado)"
 
 
 class RoadmapRoto(Exception):
@@ -33,20 +30,9 @@ def filas_de_ideas(texto):
     return filas
 
 
-def es_de_guard(idea):
-    titulo = NEGRITA_RE.match(idea)
-    return bool((titulo and GUARD_RE.search(titulo.group(1))) or SCRIPT_RE.search(idea))
-
-
-def sin_criterio(texto):
-    faltan, abiertas = [], 0
-    for numero, _fecha, _fuente, idea, recicla, estado in filas_de_ideas(texto):
-        if not es_de_guard(idea) or CERRADA_RE.match(estado):
-            continue
-        abiertas += 1
-        if not any(criterio in " ".join((idea, recicla, estado)).lower() for criterio in CRITERIOS):
-            faltan.append(numero)
-    return faltan, abiertas
+def sin_motivo(texto):
+    abiertas = [fila for fila in filas_de_ideas(texto) if ABIERTA_RE.match(fila[5])]
+    return [fila[0] for fila in abiertas if not MOTIVO_RE.search(fila[5])], len(abiertas)
 
 
 def _stageado():
@@ -69,15 +55,15 @@ def main(argv):
                 texto = archivo.read()
         else:
             texto = _stageado()
-        faltan, abiertas = sin_criterio(texto)
+        faltan, abiertas = sin_motivo(texto)
     except (OSError, UnicodeDecodeError, RoadmapRoto) as error:
-        print("filtro de guards: no pude leer el roadmap: %s" % error, file=sys.stderr)
+        print("filtro de ideas: no pude leer el roadmap: %s" % error, file=sys.stderr)
         return 1
     if faltan:
-        print("filtro de guards: estas filas de guard de «Ideas» no nombran su criterio de I111 (uso real, barato o irreversible) "
-              "ni la razón por la que quedan abiertas («queda abierta: …»): %s" % ", ".join(faltan), file=sys.stderr)
+        print("filtro de ideas: estas filas abiertas de «Ideas» no dicen en su Estado por qué entran: pedida (por quién), vivida (dónde) o "
+              "irreversible (qué se pierde). Sin uno de los tres, ciérrala con su porqué: %s" % ", ".join(faltan), file=sys.stderr)
         return 1
-    print("filtro de guards: %d fila(s) de guard abiertas en «Ideas», todas con su criterio" % abiertas)
+    print("filtro de ideas: %d idea(s) abiertas, todas con su motivo" % abiertas)
     return 0
 
 

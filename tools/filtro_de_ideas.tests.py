@@ -7,15 +7,15 @@ import tempfile
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
-SCRIPT = AQUI / "filtro_de_guards.py"
+SCRIPT = AQUI / "filtro_de_ideas.py"
 sys.path.insert(0, str(AQUI))
 sys.path.insert(0, str(AQUI.parent / "plugin" / "scripts"))
 from odd_ws.comun import entorno_git
 
 
 def filtro():
-    import filtro_de_guards
-    return filtro_de_guards
+    import filtro_de_ideas
+    return filtro_de_ideas
 
 
 def roadmap_de(*filas):
@@ -23,8 +23,8 @@ def roadmap_de(*filas):
     return cabeza + "".join("| %s |\n" % " | ".join(fila) for fila in filas) + "\n## Seguimientos\n\n| I9 | x |\n"
 
 
-SIN_CRITERIO = roadmap_de(("I1", "2026-12-09", "x", "**Guards, red.** Que pase algo.", "nada", "nueva"))
-CON_CRITERIO = roadmap_de(("I1", "2026-12-09", "x", "**Guards, red.** Que pase algo.", "salió de uso real", "nueva"))
+SIN_MOTIVO = roadmap_de(("I1", "2026-12-09", "x", "**Red.** Que pase algo.", "nada", "nueva"))
+CON_MOTIVO = roadmap_de(("I1", "2026-12-09", "x", "**Red.** Que pase algo.", "nada", "nueva; vivida: el autor"))
 
 
 def _forzar_borrado(funcion, ruta, _error):
@@ -34,7 +34,7 @@ def _forzar_borrado(funcion, ruta, _error):
 
 class Carpeta:
     def __enter__(self):
-        self.ruta = Path(tempfile.mkdtemp(prefix="filtro-de-guards-"))
+        self.ruta = Path(tempfile.mkdtemp(prefix="filtro-de-ideas-"))
         return self.ruta
 
     def __exit__(self, *_):
@@ -53,40 +53,34 @@ def git(cwd, *args):
     subprocess.run(["git", *args], cwd=str(cwd), check=True, capture_output=True, env=entorno_git())
 
 
-def test_el_filtro_ve_una_fila_de_guard_sin_criterio_por_su_titulo_o_por_el_script():
-    texto = roadmap_de(
-        ("I1", "2026-12-09", "x", "**Guards, red.** Que pase algo.", "nada", "nueva"),
-        ("I2", "2026-12-09", "x", "**Los cabos.** Que `writer_guard` no colapse `a\\|b`.", "nada", "en la cola (R50)"),
-        ("I3", "2026-12-09", "x", "**Guards, red.** Que pase otra cosa.", "salió de uso real", "nueva"),
-        ("I4", "2026-12-09", "x", "**Guards, red.** Que pase.", "nada", "nueva; queda abierta: es un estudio"),
-        ("I5", "2026-12-09", "x", "**Guards, red.** Que pase.", "nada", "hecha (`0.43.0`)"),
-        ("I6", "2026-12-09", "x", "**Guards, red.** Que pase.", "nada", "descartada: no hace falta"),
-        ("I7", "2026-12-09", "x", "**Medir.** El registro de los bloqueos del guard.", "nada", "nueva"),
-        ("I8", "2026-12-09", "x", "**El ticket.** La sesión guarda su ticket.", "nada", "nueva"),
-    )
-    assert filtro().sin_criterio(texto) == (["I1", "I2"], 4)
+def test_una_idea_abierta_dice_en_su_estado_si_es_pedida_vivida_o_irreversible():
+    estados = (("I1", "nueva"), ("I2", "en la cola (R50)"), ("I3", "nueva; queda abierta: es un estudio"), ("I4", "nueva, prioridad baja; vivida: el autor"),
+               ("I5", "nueva; pedida por un usuario"), ("I6", "en la cola (R50); irreversible: borra trabajo"), ("I7", "hecha (`0.43.0`)"),
+               ("I8", "descartada: no hace falta"), ("I9", "cerrada sin hacer: nadie la vivió"), ("I10", "espera a que alguien la pida"), ("I11", "decidida el 2026-11-29"))
+    texto = roadmap_de(*((numero, "2026-12-09", "x", "**Algo.** Pedida y vivida en el texto no alcanza.", "irreversible", estado) for numero, estado in estados))
+    assert filtro().sin_motivo(texto) == (["I1", "I2", "I3"], 6)
 
 
 def test_una_fila_de_ideas_con_otra_cantidad_de_columnas_falla_en_vez_de_saltarse():
     texto = roadmap_de(("I1", "2026-12-09", "x", "**Guards, red.** Que pase `a|b`.", "nada", "nueva"))
     try:
-        filtro().sin_criterio(texto)
+        filtro().sin_motivo(texto)
     except filtro().RoadmapRoto as error:
         assert "I1" in str(error) and "6 columnas" in str(error), str(error)
     else:
         raise AssertionError("una fila partida por un | sin escapar tenía que fallar")
 
 
-def test_el_script_frena_con_las_filas_sin_criterio_y_deja_pasar_las_que_lo_nombran():
+def test_el_script_frena_con_las_ideas_sin_motivo_y_deja_pasar_las_que_lo_dicen():
     with Carpeta() as carpeta:
-        (carpeta / "mal.md").write_text(SIN_CRITERIO, encoding="utf-8")
-        (carpeta / "bien.md").write_text(CON_CRITERIO, encoding="utf-8")
+        (carpeta / "mal.md").write_text(SIN_MOTIVO, encoding="utf-8")
+        (carpeta / "bien.md").write_text(CON_MOTIVO, encoding="utf-8")
         codigo, salida, error = correr(["--archivo", "mal.md"], carpeta)
         assert (codigo, salida) == (1, ""), (codigo, salida, error)
-        assert "no nombran su criterio de I111" in error and error.rstrip().endswith(": I1"), error
+        assert "pedida (por quién), vivida (dónde) o irreversible" in error and error.rstrip().endswith(": I1"), error
         codigo, salida, error = correr(["--archivo", "bien.md"], carpeta)
         assert (codigo, error) == (0, ""), (codigo, salida, error)
-        assert "1 fila(s) de guard abiertas" in salida, salida
+        assert "1 idea(s) abiertas" in salida, salida
 
 
 def test_sin_archivo_lee_el_roadmap_stageado_y_no_el_del_disco():
@@ -94,13 +88,13 @@ def test_sin_archivo_lee_el_roadmap_stageado_y_no_el_del_disco():
         git(carpeta, "init", "-q")
         roadmap = carpeta / "odd" / "roadmap.md"
         roadmap.parent.mkdir()
-        roadmap.write_text(SIN_CRITERIO, encoding="utf-8", newline="\r\n")
+        roadmap.write_text(SIN_MOTIVO, encoding="utf-8", newline="\r\n")
         git(carpeta, "-c", "core.autocrlf=false", "add", "odd/roadmap.md")
-        roadmap.write_text(CON_CRITERIO, encoding="utf-8")
+        roadmap.write_text(CON_MOTIVO, encoding="utf-8")
         codigo, salida, error = correr([], carpeta)
         assert codigo == 1 and error.rstrip().endswith(": I1"), (codigo, salida, error)
         git(carpeta, "add", "odd/roadmap.md")
-        roadmap.write_text(SIN_CRITERIO, encoding="utf-8")
+        roadmap.write_text(SIN_MOTIVO, encoding="utf-8")
         codigo, salida, error = correr([], carpeta)
         assert (codigo, error) == (0, ""), (codigo, salida, error)
 
