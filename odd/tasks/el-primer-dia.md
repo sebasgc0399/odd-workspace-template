@@ -31,7 +31,7 @@ Fuera de esta ronda, dicho en el Log: contar los recordatorios para mostrar que 
 | T2 | S3 (el doctor) y S5 a S8 | el montaje y el doctor. Riesgo: ítem 3 (la salida de `bootstrap.py` y del doctor) | delegada, en su worktree | hecha (L7) | 929fcff |
 | T3 | S4 | el mensaje del bloqueo, en los tres CLI | inline, después de la R57 | hecha (L8) | 929fcff |
 | T5 | S6 y S10 a S12 | la segunda vuelta: una regla sin escribir código, corregirla, la ruta de la disputa y cinco detalles del montaje. Riesgo: ítems 1, 2 y 3 | delegada, dos escritores en un árbol, con archivos separados | hecha (L9 a L12) | 5a2b2a2, 24637db y el siguiente a la versión |
-| T4 | todas | repetir la prueba del primer día, la versión, el Auditor y la publicación | inline | pendiente | |
+| T4 | todas | repetir la prueba del primer día, la versión, el Auditor y la publicación | inline | hecha | 4f5f90d y a263e26 |
 
 ## Log
 
@@ -70,3 +70,5 @@ Fuera de esta ronda, dicho en el Log: contar los recordatorios para mostrar que 
   - **El aviso de S13 salía en dos casos normales.** Se midió el estado del archivo en las 9 sesiones reales que pasaron la línea vieja: en todas está en `HEAD`, ya no está en el disco y el archivo sumó líneas. Pedir que siguiera en el disco las habría perdido a todas. Dicho como una condición, 1 de 1 siguió de largo; como una orden, 2 de 2 repitieron.
   - **Commitear el error lo vuelve viejo** al terminar el turno, si el archivo tiene lugares aceptados de ese texto. Queda como límite, escrito en `Doc/diseno.md`. Se probó topar con el commit de la comparación, y el Auditor encontró que el triaje de una rama volvía a pedir lo que se había aceptado en ella: se quitó.
   - **`python` por `python3`:** 4 de 4 sesiones de Claude Code en Windows escribían `python`, por la frase de las skills. Ahora las 10 dicen «Los comandos van con `python3`; solo Codex y Pi en Windows usan `python`.», y 4 de 4 escribieron `python3`.
+- **L15** (2026-12-23) Publicada la `0.54.0`: main `a263e26`, etiqueta `odd-ws--v0.54.0`, página `449ff2a`. El ok final del Auditor cubre `31f2b05..a263e26`: 88 de 88 en 3.12 y en 3.10, el CI en verde en los 4 jobs y 25 de 30 mutantes muertos. Su auditoría frenó dos bloqueantes antes de publicar: el nombre de la clase dentro de los textos de una regla, y el triaje de una rama.
+  - **Huecos de las pruebas, sin fallas del producto,** para la versión que sigue: un `claude.cmd` plantado en la carpeta actual no se corre (`doctor.donde`, el primero, porque es de seguridad), el aviso de una línea vieja que sigue en el disco (`graduar._ya_estaba`), retirar una regla cuya clase usa otra (`graduar._retirar`), y una regla que solo pide `aviso` (`reglas.dejaron_de_bloquear`).

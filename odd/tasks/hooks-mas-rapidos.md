@@ -18,7 +18,7 @@ Entrega: un commit por unidad y el de la versión. Pruebas con `tools/suites.py`
 | ID | Specs | Qué | Ruta | Estado | Commit |
 |---|---|---|---|---|---|
 | T1 | S1 a S7 | los hooks. Riesgo: ítem 2 (los guards y la revisión pasan por el código que cambia) | delegada | hecha | aff19e9 |
-| T2 | todas | la versión `0.54.0`, el Auditor y la publicación | inline | pendiente | |
+| T2 | todas | la versión `0.54.0`, el Auditor y la publicación | inline | hecha | a263e26 |
 
 ## Log
 
