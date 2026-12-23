@@ -20,7 +20,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 ### Detalle técnico
 
-- **El comando (`graduar.py`; `c0add52`).** Ensaya en una carpeta temporal con el motor de siempre (`matriz.py` y `reglas.py`), que no cambia. Con `--aplicar` repite el ensayo, escribe con reemplazos atómicos y commitea por ruta; con `--sin-commit` deja el commit a `cerrar`. La regla entra al final del módulo con `REGLAS += (…,)`, sin editar lo que ya está. Son 536 líneas nuevas: la sencillez es para quien lo usa.
+- **El comando (`graduar.py`; `c0add52`).** Ensaya en una carpeta temporal con el motor de siempre (`matriz.py` y `reglas.py`), que no cambia. Con `--aplicar` repite el ensayo, escribe con reemplazos atómicos y commitea por ruta; con `--sin-commit` deja el commit a `cerrar`. La regla entra al final del módulo con `REGLAS += (…,)`, sin editar lo que ya está. Son 544 líneas nuevas: la sencillez es para quien lo usa.
 - **El perfil por defecto** (`a601c72`) vive solo en la skill `bootstrap`: no cambió ningún script, y la propuesta escribe `"profile": "controles"` explícito.
 - **Lo verificado.** Cinco agentes que no conocían el proyecto graduaron cinco correcciones distintas, cada uno a la primera, con un sí y leyendo solo la skill, en 36 a 70 segundos. Un verificador independiente forzó fallas en cada paso del comando, con trabajo de otra sesión en el índice: no se perdió ni se commiteó nada ajeno. Encontró que una regla de un paquete podía dejar de bloquear sin que se dijera, y se corrigió.
 - **Límites.** Si el proceso muere entre escribir y commitear, los archivos quedan escritos, y la corrida siguiente los nombra. Con el texto de la sesión, git no prueba que el error existió: lo confirmas tú al ver la línea.

@@ -374,12 +374,17 @@ def _sin_commitear(raiz, rutas):
     return [linea[3:] for linea in r.stdout.decode("utf-8", "replace").split("\0") if linea]
 
 
+def _hay_un_lock(raiz):
+    ruta = _git(raiz, "rev-parse", "--git-path", "index.lock").stdout.decode("utf-8", "replace").strip()
+    return bool(ruta) and (raiz / ruta).exists()
+
+
 def _commitear(raiz, rutas, mensaje):
     for args in (("add", "--", *rutas), ("commit", "-q", "-m", mensaje, "--", *rutas)):
         r = _git(raiz, *args)
         if r.returncode:
             dijo = [linea for linea in (r.stdout + b"\n" + r.stderr).decode("utf-8", "replace").splitlines() if linea.strip()]
-            if any("index.lock" in linea for linea in dijo):
+            if any("index.lock" in linea for linea in dijo) and _hay_un_lock(raiz):
                 raise NoSirve("otra sesión está usando git en la instancia (index.lock): espera a que termine, sin borrar el lock, y repite")
             raise NoSirve("git %s falló:\n  %s" % (args[0], "\n  ".join(linea for linea in dijo if not linea.startswith("ok "))))
     return _git(raiz, "rev-parse", "--short", "HEAD").stdout.decode("ascii", "replace").strip()
@@ -484,6 +489,12 @@ def _leer_regla(ruta):
 
 
 def graduar(raiz, args):
+    sucios = []
+    if not args.sin_commit:
+        canon = matriz.archivos_destino(args.destino, args.capa, {})[1]
+        sucios = _sin_commitear(raiz, [ruta for ruta in (canon, *(POSIBLES if args.destino == "chequeo" else POSIBLES[:2])) if ruta])
+        if args.aplicar and sucios:
+            raise NoSirve("ya hay cambios sin commitear en %s: commitéalos o descártalos, y repite" % ", ".join(sucios))
     with tempfile.TemporaryDirectory(prefix="odd-ws-graduar-", ignore_cleanup_errors=True) as base, \
             contextlib.redirect_stdout(io.StringIO()):
         ensayo = ensayar(raiz, args, _leer_regla(args.regla), Path(base))
@@ -491,10 +502,7 @@ def graduar(raiz, args):
         aplicar(raiz, ensayo.cambios)
         return ["%s quedó escrita, sin commitear:" % ensayo.id, *ensayo.lista, *ensayo.dice]
     mensaje = "chore(reglas): gradúa %s" % ensayo.id
-    sucios = _sin_commitear(raiz, [cambio.ruta for cambio in ensayo.cambios])
     if args.aplicar:
-        if sucios:
-            raise NoSirve("ya hay cambios sin commitear en %s: commitéalos o descártalos, y repite" % ", ".join(sucios))
         commit = aplicar(raiz, ensayo.cambios, mensaje)
         return ["%s quedó puesta, en el commit %s, «%s»:" % (ensayo.id, commit, mensaje), *ensayo.lista, *ensayo.dice]
     avisos = ["Aviso: antes hay que commitear o descartar lo que está sin commitear en %s." % ", ".join(sucios)] if sucios else []

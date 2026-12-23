@@ -846,6 +846,32 @@ def test_con_el_index_lock_de_otra_sesion_no_queda_nada_y_no_borra_el_lock():
         assert m.git("status", "--porcelain") == "A  otra.md"
 
 
+def test_si_git_no_puede_escribir_en_su_carpeta_dice_lo_que_dijo_git_y_no_culpa_a_otra_sesion():
+    if os.name == "nt":
+        print("      (en Windows una carpeta de solo lectura deja crear archivos: prueba omitida)")
+        return
+    with mundo() as m:
+        carpeta = m.raiz / ".git"
+        modo = carpeta.stat().st_mode
+        carpeta.chmod(0o555)
+        try:
+            codigo, out, err = m.graduar(REGLA, "--aplicar")
+        finally:
+            carpeta.chmod(modo)
+        assert (codigo, out) == (1, "") and "index.lock" in err and "ermission denied" in err and "otra sesión" not in err, (codigo, out, err)
+        assert COMO_ESTABAN in err and m.git("status", "--porcelain") == "", err
+
+
+def test_si_el_proceso_murio_despues_de_escribir_el_mismo_comando_nombra_lo_que_quedo_sin_commitear():
+    with mundo() as m:
+        codigo, out, err = m.graduar(REGLA, "--aplicar", "--sin-commit")
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        antes = m.foto()
+        codigo, out, err = m.graduar(REGLA, "--aplicar")
+        assert codigo == 1 and "sin commitear" in err and MODULO in err and MATRIZ in err and "Ponle otro" not in err, (codigo, out, err)
+        assert m.foto() == antes
+
+
 def test_si_el_index_lock_llega_despues_del_add_dice_lo_que_quedo_stageado_y_como_sacarlo():
     with mundo() as m:
         poner_hook(m, "#!/bin/sh\ncp .git/index.lock .git/copia 2>/dev/null\n: > .git/otro.lock\nexit 1\n")
