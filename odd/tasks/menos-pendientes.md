@@ -20,7 +20,7 @@ Para todas: lo que no piden no cambia.
 |---|---|---|---|---|---|
 | T1 | S1 | las ideas cerradas y el filtro de entrada para todas | inline | hecha | 7be1c8a |
 | T2 | S2 a S5 | los estorbos y los mensajes. Riesgo: ítem 2 (S2 deja de frenar una edición), lo cubre el Auditor | inline | hecha | 98151f3 y f649c36 |
-| T3 | S6 | los docs: `uso.md`, `tickets.md` (nuevo), `hooks.md`, `capas-y-reglas.md` y el README. Riesgo: ninguno en el código | delegada: tres escritores en paralelo, un documento cada uno; un verificador y un lector nuevos | hecha | con este documento |
+| T3 | S6 | los docs: `uso.md`, `tickets.md` (nuevo), `hooks.md`, `capas-y-reglas.md` y el README. Riesgo: ninguno en el código | delegada: tres escritores en paralelo, un documento cada uno; un verificador y un lector nuevos | hecha | 94daccd |
 | T4 | todas | la versión `0.53.0`, el Auditor y la publicación | inline | pendiente | |
 
 ## Log
@@ -46,3 +46,4 @@ Para todas: lo que no piden no cambia.
   Lo que solo estaba en las guías pasó a `Doc/diseno.md`, unas 2.500 palabras. Los escritores encontraron ahí y en las guías datos que ya no eran ciertos: qué pasa con las memorias en Codex y Pi, cuánto dura el legado de un archivo renombrado y qué cuenta como escape.
 - **L6** (2026-12-22) Un verificador que no escribió nada probó unos 27 comandos, 35 mensajes y 120 formas de comando contra una instancia de juguete: 4 frases que bloqueaban, 5 por corregir y 3 menores, todas corregidas. Las peores decían de más sobre lo que se frena: «frena lo que destruye trabajo», cuando `git restore .` o `git stash drop` pasan. Varias venían de las guías viejas. Un lector nuevo (Sonnet), solo con los docs, respondió 16 preguntas: 15 claras y 1 a medias («no corre nada»), casi todas abriendo dos páginas. La que quedó a medias, la tabla repetida y los mensajes de `completo` mezclados se corrigieron.
 - **L7** (2026-12-22) Queda dicho como límite, sin idea nueva: en `controles`, una regla que revienta al editar calla y se ve solo al calibrar (`capas-y-reglas.md`), y con la config rota, una sesión abierta en un repo de código no tiene ningún hook (`hooks.md`). Nadie los vivió; la calibración corre la regla sobre todo el corpus antes de que pueda bloquear.
+- **L8** (2026-12-22) Dos arreglos más, de un estudio y de una prueba que corrieron a la vez que esta ronda, los dos con sesiones reales. En [una línea contra una regla](../estudios/linea-contra-regla.md), 2 de 11 sesiones que graduaban se quedaron esperando un permiso, porque escribían la regla con un heredoc; y en 14 de 24 el agente abrió la matriz, que el recordatorio nombraba. El resto de lo que encontró la [prueba del primer día](../estudios/primer-dia.md) va en la R58.

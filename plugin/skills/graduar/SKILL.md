@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # /odd-ws:graduar
 
-Vuelve una regla el error que el usuario te corrigió, con un comando y **un solo sí**, en el perfil `controles` o en `completo`. Corre desde la instancia o desde una sesión en el repo de código. `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`. En Windows con Codex o Pi, los comandos van con `python` en vez de `python3`. En Codex la skill es `$graduar`, y en Pi, `/skill:graduar`.
+Vuelve una regla el error que el usuario te corrigió, con un comando y **un solo sí**, en `controles` o en `completo`. Corre desde la instancia o desde una sesión en el repo de código. `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`. En Windows con Codex o Pi, los comandos van con `python` en vez de `python3`. En Codex la skill es `$graduar`, y en Pi, `/skill:graduar`.
 
 ## 1. El error
 
@@ -19,7 +19,7 @@ Son las líneas que te corrigieron, tal como las escribiste.
 
 ## 2. La regla
 
-Escríbela en un archivo temporal, fuera de la instancia y del repo:
+Escríbela con tu herramienta de archivos, sin heredoc (pide otro permiso), en un temporal fuera de la instancia y del repo:
 
 ```python
 import re
@@ -45,7 +45,7 @@ class SinSelectAsterisco:
 
 Que atrape la forma del error, no solo esa línea. Si ocupa varias líneas, mira `ctx["texto"]` o las `agregadas` seguidas, y da la línea donde empieza. Hay dos casos sin clase:
 
-- **Ningún código lo puede comprobar:** el archivo es una línea, `ID: <la regla>`, con `--destino pasiva` y un motivo que empieza con `(a)`, que quiere decir eso. Se le recuerda al agente, sin frenar nada.
+- **Ningún código lo puede comprobar:** el archivo es una línea, `ID: <la regla>`, con `--destino pasiva` y un motivo que empieza con `(a)`. Se le recuerda al agente, sin frenar nada.
 - **Algo que no debía entrar a un repo:** el archivo es `{"nombre": "(^|/)google-services\\.json$", "mensaje": "el google-services.json no entra al repo", "sembrado": {"ruta": "app/google-services.json"}}`, con `--destino guard`. `nombre` se busca en la ruta; `contenido`, en el texto. Pregunta antes del `git add`. Si ninguna capa cubre el archivo, `--capa` es cualquiera de ese repo.
 
 En los dos, si el error llegó a un commit, suma `--incidente <ubicación>`.

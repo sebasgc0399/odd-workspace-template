@@ -3965,10 +3965,10 @@ MATRIZ_CON_CHEQUEOS = ENCABEZADO_DE_LA_MATRIZ + (
     "SQL-04,memoria:viejo,CE,descarte,,,Regla vieja de nombres,reemplazada por SQL-02\n"
     "SQL-05,memoria:roto,XX,chequeo,,,Una fila que no carga,su tipo no existe\n"
     "WEB-01,memoria:web,CE,chequeo,WARNING,,Sin var en C#,lo pidió el líder\n")
-LISTA_DE_CHEQUEOS_SQL = ("Chequeos de la capa sql, que corren después de cada edición (de .claude/reglas/matriz.csv):\n"
+LISTA_DE_CHEQUEOS_SQL = ("Chequeos de la capa sql, que corren después de cada edición:\n"
                          "- SQL-02 (CRITICAL): El archivo se llama como el SP\n"
                          "- SQL-03: Sin SELECT *, ni en las vistas")
-LISTA_DE_CHEQUEOS_WEB = ("Chequeos de la capa web, que corren después de cada edición (de .claude/reglas/matriz.csv):\n"
+LISTA_DE_CHEQUEOS_WEB = ("Chequeos de la capa web, que corren después de cada edición:\n"
                          "- WEB-01 (WARNING): Sin var en C#")
 LISTA_SIN_VERIFICADOR_SQL = ("Chequeos de la capa sql, declarados en .claude/reglas/matriz.csv pero todavía sin verificador "
                              "(falta .claude/reglas/verificar_sql.py):\n"

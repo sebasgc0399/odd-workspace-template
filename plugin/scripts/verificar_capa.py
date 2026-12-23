@@ -96,7 +96,7 @@ NO_NEGOCIABLES_CARGADOS = "no negociables de capa-%s cargados"
 NO_NEGOCIABLES_DE_LOS_PAQUETES = "no negociables de los paquetes de capa-%s cargados"
 CHEQUEOS_CARGADOS = "chequeos de capa-%s cargados"
 TAMBIEN_CHEQUEOS = "Chequeos cargados"
-CHEQUEOS_QUE_CORREN = "Chequeos %s, que corren después de cada edición (de %s):"
+CHEQUEOS_QUE_CORREN = "Chequeos %s, que corren después de cada edición%s:"
 CHEQUEOS_SIN_VERIFICADOR = "Chequeos %s, declarados en %s pero todavía sin verificador (falta %s):"
 NO_SE_CARGAN = ("chequeo", "descarte")
 CARGA_AL_LEER = "Se cargan una vez por sesión y agente; aplicarlos en todo lo que se escriba en esta capa%s."
@@ -934,7 +934,7 @@ def tiene_reglas(capa, raiz, capas):
 
 def _lista_de_chequeos(fuente, raiz):
     if os.path.isfile(os.path.join(raiz, fuente.verificador)):
-        lineas_ = [CHEQUEOS_QUE_CORREN % (fuente.etiqueta, fuente.matriz)]
+        lineas_ = [CHEQUEOS_QUE_CORREN % (fuente.etiqueta, "" if fuente.con_resumen else " (de %s)" % fuente.matriz)]
     else:
         lineas_ = [CHEQUEOS_SIN_VERIFICADOR % (fuente.etiqueta, fuente.matriz, fuente.verificador)]
     for fila in _chequeos_de(fuente):

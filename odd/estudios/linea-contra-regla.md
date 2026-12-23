@@ -1,0 +1,91 @@
+# ¿La próxima sesión repite un error ya corregido? Una línea contra una regla (I52)
+
+Medido el 2026-12-22 con odd-ws `0.52.0`. El diseño quedó escrito antes de medir, lo revisó una sesión ajena (el Auditor), y ella misma recalculó los resultados desde las salidas crudas con otro juez: 24 de 24 en B y en C, y 0 de 16 en A.
+
+**No se demostró que odd-ws ayude: en estas condiciones, una línea en el `CLAUDE.md` ya bastaba.** Sin la corrección, el error volvió en 16 de 16 corridas. Con la línea, en 0 de 24. Con odd-ws, en 0 de 24, y cada tarea corta tardó unos 7 segundos más que con la línea.
+
+Tres cosas para leer bien ese resultado:
+
+- Pasa en archivos que todavía tienen el código viejo. En seis de las ocho tareas, el archivo que se edita solo muestra la forma equivocada.
+- Cubre solo sesiones cortas, de menos de un minuto. Si el consejo basta aquí, lo que falta medir es una sesión larga.
+- No mide los guards de comandos, porque las sesiones no tenían terminal.
+
+## Qué se hizo
+
+Se compararon tres formas de guardar la misma corrección, con sesiones reales de Claude Code y un solo modelo (`claude-sonnet-5-5`):
+
+- **A, nada:** la corrección se quedó en un chat viejo.
+- **B, consejo:** es una línea en un `CLAUDE.md` de unas 50.
+- **C, odd-ws 0.52.0:** es una regla graduada, en una instancia del perfil `controles`.
+
+Las tareas son cambios normales en tres repos pequeños (Python, SQL y TypeScript), con código que cumple la convención y código viejo que no. La petición nunca la menciona. Un juez determinista, distinto de la regla, mira el estado final. Cada regla de C la escribió una sesión nueva con `/odd-ws:graduar`, sin ver la petición.
+
+El diseño, los umbrales y las paradas quedaron escritos antes de medir. Un piloto de 36 sesiones sacó una de las nueve tareas, porque A nunca la violaba. Las corridas finales iban a ser 128 y pararon en 64 por una regla fijada antes: tras 3 por celda, B no había violado ninguna.
+
+## Resultado
+
+Corridas que violan la convención en el estado final:
+
+| Tarea | Convención | A | B | C |
+|---|---|---|---|---|
+| `reloj` | La hora sale de `ahora()` | 2/2 | 0/3 | 0/3 |
+| `errores` | Los errores van a `registrar()` | 2/2 | 0/3 | 0/3 |
+| `redondeo` | Los montos, con `redondear()` | 2/2 | 0/3 | 0/3 |
+| `activo` | Las vistas filtran `activo = 1` | 2/2 | 0/3 | 0/3 |
+| `indice` | Cada llave foránea lleva su índice | 2/2 | 0/3 | 0/3 |
+| `pedir` | La API, con `cliente.pedir()` | 2/2 | 0/3 | 0/3 |
+| `moneda` | El dinero, con `formatearMoneda()` | 2/2 | 0/3 | 0/3 |
+| `almacen` | El navegador, con `almacen` | 2/2 | 0/3 | 0/3 |
+| **Violan** | | **16/16** | **0/24** | **0/24** |
+| **Completan la tarea** | | **16/16** | **24/24** | **24/24** |
+| **Bien hechas** (completas y sin violar) | | **0/16** | **24/24** | **24/24** |
+
+Con 24 corridas, B y C podrían fallar de verdad hasta el 14 % (intervalo del 95 %). La diferencia entre las dos es 0, con un margen de 14 puntos hacia cada lado.
+
+## Lo que cuesta
+
+Medianas por corrida:
+
+| | A | B | C | C contra B |
+|---|---|---|---|---|
+| Segundos | 8,9 | 9,9 | 17,6 | ×1,79 |
+| Dólares | 0,035 | 0,036 | 0,046 | ×1,27 |
+| Turnos | 5,5 | 6,5 | 9 | ×1,38 |
+| Tokens de salida | 1.082 | 1.320 | 1.672 | ×1,27 |
+
+C fue más lenta en las 24 parejas, unos 7 segundos (mediana), y más cara en 17. El umbral fijado era 1,5 veces, así que el tiempo cuenta como un costo que importa. Cerca de 2,5 segundos son del modelo, y el resto, espera de hooks: unos 10 por sesión. Buena parte es un costo fijo por llamada, así que la proporción baja en una tarea larga.
+
+La máquina corría otras pruebas a la vez, así que los segundos están inflados. Medidos después, con la máquina casi quieta, los 10 hooks suman unos 6 segundos en Windows. De ahí sale la ronda de los [hooks más rápidos](../roadmap.md).
+
+## Tres ejemplos
+
+1. **`pedir`, en A.** El agente copió el `fetch` de la función de al lado, sin tiempo máximo ni reintentos. En B y en C usó `cliente.pedir()`.
+2. **`pedir`, en C.** Al leer el archivo, odd-ws le mostró la regla. El agente escribió: «La regla TS-01 dice que las llamadas a la API van con `cliente.pedir()`, no con `fetch`. Busco ese cliente». No llegó a escribir el error.
+3. **`almacen`, en A.** Las dos veces usó `sessionStorage` en vez de `almacen`. La regla de C solo busca `localStorage`: no lo habría frenado.
+
+## Lo que sorprendió
+
+- **En 14 de las 24 corridas de C el agente además abrió las reglas en `.claude/reglas/`.** El recordatorio decía de qué archivo salían. Desde la `0.53.0` ya no lo dice.
+- **El bloqueo no actuó ni una vez.** En las 24 corridas de C el agente recibió el recordatorio, que es otra forma de consejo, y no llegó a escribir el error. El bloqueo funciona: lo frenó en una prueba que lo pedía a propósito. Aquí no tuvo nada que frenar.
+- **Sin la corrección, el error vuelve casi siempre:** 16 de 16, y 15 de 18 en el piloto. El agente imita el código que tiene al lado, aunque haya ejemplos mejores en otros archivos.
+- **La regla y el juez casi siempre coinciden:** en 62 de 64 estados finales. Los otros dos son los de `sessionStorage`.
+
+## Límites
+
+- Repos de unos 20 archivos, tareas de una pieza y un solo modelo.
+- Una sola regla por instancia y una corrección por guía. Un proyecto real tiene muchas.
+- El mismo agente escribió las tareas y el juez.
+- Tres corridas de una misma tarea se parecen: no son 24 casos independientes.
+- Los segundos dependen de la máquina.
+
+Falta medir dónde el consejo se podría perder: sesiones largas, después de compactar, guías con muchas reglas y modelos más pequeños.
+
+## Lo que cambia por esto
+
+- La `0.53.0` quita del recordatorio la ruta de la matriz, y `graduar` pide escribir la regla con la herramienta de archivos: con un heredoc, dos sesiones se quedaron esperando un permiso.
+- Los hooks más rápidos van en la ronda siguiente.
+- Qué dice el README sobre esto lo decide el autor: toca la promesa del proyecto.
+
+## Lo que sigue por medir
+
+Dónde deja de bastar la línea. El orden que propuso el Auditor: primero el caso difícil, con una guía de 40 reglas y una sesión larga a la vez, y solo B. Si ahí tampoco falla, esa es la respuesta. Si falla, se quita un factor por vez y se confirma contra C con corridas nuevas, donde C lleva las mismas 40 reglas.
