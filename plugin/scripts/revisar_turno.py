@@ -481,12 +481,12 @@ def _cambiados(config, carpeta, limite, segundo_plano):
     return cambiados
 
 
-def _razon(bloqueos, avisos, host):
+def _razon(bloqueos, avisos, host, raiz):
     textos = getattr(hosts.adaptador(host), "TEXTOS", {})
     partes = ["revisar-turno: todavía no cierres el turno. Estos archivos de capa cambiaron en este turno, sin importar cómo se "
               "escribieron, y tienen chequeos de capa en bloqueo; corrígelos con %s (es tu única vuelta):"
               % textos.get(EDICION, EDICION_POR_DEFECTO)]
-    partes += ["- " + h["texto"] for h in bloqueos] + [_verificar_capa().calibracion.si_se_equivoca(bloqueos)]
+    partes += ["- " + h["texto"] for h in bloqueos] + [_verificar_capa().calibracion.si_se_equivoca(bloqueos, raiz)]
     if avisos:
         partes.append("Avisos (no bloquean; corrígelos si son tuyos):")
         partes += ["- " + h["texto"] for h in avisos]
@@ -496,7 +496,7 @@ def _razon(bloqueos, avisos, host):
 
 def _revisar(config, carpeta, limite, host, segundo_plano):
     bloqueos, avisos = _chequear(_cambiados(config, carpeta, limite, segundo_plano), config, limite)
-    return Seguir(_razon(bloqueos, avisos, host)) if bloqueos else Permitir()
+    return Seguir(_razon(bloqueos, avisos, host, config["raiz"])) if bloqueos else Permitir()
 
 
 def _payload(evento, nombre):

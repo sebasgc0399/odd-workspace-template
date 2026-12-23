@@ -29,6 +29,7 @@ COMMIT_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 FECHA_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 SIN_CARPETA = "<carpeta>"
 REGLAS_PY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "reglas.py")
+GRADUAR_PY = os.path.join(os.path.dirname(REGLAS_PY), "graduar.py")
 PYTHONS_DEL_PATH = ("python", "python3") if os.name == "nt" else ("python3",)
 PYTHON_DE_RESPALDO = "python3"
 
@@ -449,10 +450,16 @@ def aplicar(grupos, raiz, repos, capas=None, actual=None):
     return [modo_efectivo(h, fuente, actual, repos, capas) for fuente, hallazgos in grupos for h in hallazgos]
 
 
-def si_se_equivoca(hallazgos):
+def ruta_de_la_disputa(raiz, id_):
+    return os.path.join(raiz, *DISPUTAS.split("/"), id_ + ".md")
+
+
+def si_se_equivoca(hallazgos, raiz):
     ids = {h["id"] for h in hallazgos}
-    return ("Si la regla se equivoca, no la esquives: díselo al usuario. Con su sí, crea `%s/%s.md` con lo que bloqueó y por qué está bien, "
-            "y la regla solo avisa hasta que se arregle." % (DISPUTAS, ids.pop() if len(ids) == 1 else "<ID>"))
+    cual = ids.pop() if len(ids) == 1 else "<ID>"
+    return ('Si la regla se equivoca, no la esquives: díselo al usuario. Con su sí, corrígela (`%s "%s" --corrige %s` muestra cómo) o crea `%s` '
+            "con lo que bloqueó y por qué está bien, y solo avisa hasta que se arregle."
+            % (interprete(), GRADUAR_PY, cual, ruta_de_la_disputa(raiz, cual)))
 
 
 def sufijo(hallazgo):

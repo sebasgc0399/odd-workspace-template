@@ -113,6 +113,8 @@ TOPE_DEL_ANTES_DEL_CODIGO = 4000
 SIN_LA_LINEA_BASE = "la línea base no se aplicó a "
 RENOMBRE_DEL_WRITER = ("Si el arreglo es renombrar o mover un archivo, no reintentes: el guard de los writers no te deja (ni `git mv` "
                        "ni `mv`). Cierra con `estado: partial` y nombra el renombre (de → a), para que lo haga el orquestador.")
+APAGADAS = ("verificar-capa (aviso): %s bloqueaba%s y ahora solo avisa%s, porque cambió su módulo. Al terminar de editarlo, corre `%s` para "
+            "que vuelva%s a bloquear.")
 ERRORES_DE_GIT = ("fatal:", "error:")
 SIN_REVISAR = "verificar-capa: no se pudo revisar %s: git no terminó a tiempo"
 
@@ -371,7 +373,7 @@ def _formatear(h):
     return "%s %s%s: %s%s" % (etiqueta, donde, cita_del_fragmento(h), h["mensaje"], calibracion.sufijo(h))
 
 
-def _salida(relativa, hallazgos, sin_la_linea_base=(), al_writer=False):
+def _salida(relativa, hallazgos, raiz, sin_la_linea_base=(), al_writer=False):
     bloqueos = [h for h in hallazgos if h.get("modo") == "bloqueo"]
     avisos = [h for h in hallazgos if h.get("modo") != "bloqueo"]
     if bloqueos:
@@ -381,7 +383,7 @@ def _salida(relativa, hallazgos, sin_la_linea_base=(), al_writer=False):
                       "corregirlo si es propio (no hace falta reintentar)." % (relativa, len(hallazgos)))
     partes = [encabezado] + [_formatear(h) for h in bloqueos + avisos] + list(sin_la_linea_base)
     if bloqueos:
-        partes += [calibracion.si_se_equivoca(bloqueos)] + ([RENOMBRE_DEL_WRITER] if al_writer else [])
+        partes += [calibracion.si_se_equivoca(bloqueos, raiz)] + ([RENOMBRE_DEL_WRITER] if al_writer else [])
     texto = "\n".join(partes)
     return Bloquear(texto) if bloqueos else Contexto(texto)
 
@@ -712,7 +714,7 @@ def _verificar_ruta(evento, config):
         _aislada(lambda una: _medir(una, config, resultado, completa), evento, _al_fallar(evento, config))
     if resultado is None or not resultado[1]:
         return Permitir()
-    return _salida(*resultado, [error for error in errores if error.startswith(SIN_LA_LINEA_BASE)], convencion.es_writer(evento.agente))
+    return _salida(*resultado, config["raiz"], [error for error in errores if error.startswith(SIN_LA_LINEA_BASE)], convencion.es_writer(evento.agente))
 
 
 def _crudo_de_la_falla(nombre, sesion):
@@ -741,7 +743,22 @@ def _despues_de_editar_una(evento, config):
     except subprocess.TimeoutExpired as vencido:
         al_fallar(vencido)
         revision = Contexto(SIN_REVISAR % _nombre_sin_git(evento.rutas[0], config))
-    return combinar([revision, contexto_del_porque])
+    return combinar([revision, _aislada(lambda una: _reglas_apagadas(una, config), evento, al_fallar), contexto_del_porque])
+
+
+def _reglas_apagadas(evento, config):
+    ruta, raiz = evento.rutas[0], config["raiz"]
+    editadas = [capa for capa in config["layers"] if os.path.basename(convencion.chequeo(capa)) == os.path.basename(ruta)]
+    if not editadas or config_loader.canonica(os.path.join(raiz, convencion.chequeo(editadas[0]))) != config_loader.canonica(ruta):
+        return Permitir()
+    import reglas
+
+    registro = calibracion.registro(raiz)
+    registro = registro._replace(capas={capa: calibradas for capa, calibradas in registro.capas.items() if capa in editadas})
+    for _, ids, comando in reglas.dejaron_de_bloquear(raiz, config, registro):
+        n = "n" if len(ids) > 1 else ""
+        return Contexto(APAGADAS % (_enumerar(ids), n, n, comando, n))
+    return Permitir()
 
 
 def _nombre_sin_git(ruta, config):

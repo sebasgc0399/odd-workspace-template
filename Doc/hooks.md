@@ -35,8 +35,9 @@ En Codex, y en Pi sin pantalla, no se puede preguntar: llega como un bloqueo que
 | `primer toque (capa-sql):` | Es normal: antes de su primera edición en una capa, el agente recibe sus reglas. | Nada: el reintento pasa. |
 | `primer toque (criterios):` | Lo mismo, con [lo que se pide antes del código](#lo-que-se-pide-antes-del-código). | Nada, salvo que pida una decisión tuya. |
 | `porqué antes de editar:` | La edición toca código que parece un error y es a propósito. | Confirma solo si cambiarlo es a propósito ([el porqué](#el-porqué-antes-de-editar)). |
-| `verificar-capa: src/ventas.sql tiene 1 problema(s)` | Una regla tuya encontró algo en lo recién escrito. | Nada: lo corrige él. Si la regla se equivoca, abre [una disputa](capas-y-reglas.md#las-disputas). |
+| `verificar-capa: src/ventas.sql tiene 1 problema(s)` | Una regla tuya encontró algo en lo recién escrito. | Nada: lo corrige él. Si la regla se equivoca, pídele que [la corrija](capas-y-reglas.md#cambiar-o-retirar-una-regla) o que abra [una disputa](capas-y-reglas.md#las-disputas). |
 | `verificar-capa (aviso):` | Una regla que no bloquea encontró algo; el cambio quedó. | Nada. Por qué solo avisa: [cuándo bloquea una regla](capas-y-reglas.md#cuándo-bloquea-una-regla). |
+| `verificar-capa (aviso): SQL-01 bloqueaba y ahora solo avisa` | El agente editó a mano el código de tus reglas. | Que corra el comando del aviso al terminar. |
 | `verificar-capa: no se pudo revisar` | Git tardó demasiado y esa edición quedó sin revisar. | Nada: se revisa otra vez al terminar el turno. |
 | `revisar-turno: todavía no cierres el turno` | Un archivo con reglas cambió en el turno y tiene un problema. | Nada: el agente lo corrige. Si el cambio es tuyo, te avisa y no lo toca. |
 | `revisar-turno: en este turno entró una corrección` | Es una propuesta, no un bloqueo: hubo un commit `fix(`. | Si el error no debe repetirse, corre `/odd-ws:graduar`. |
@@ -156,7 +157,7 @@ Agrega su nombre a `disabled_hooks` en el `workspace.config.json` de la instanci
 | `revisar_turno` | La revisión de lo que no pasó por la herramienta de edición, y las propuestas de graduar. |
 | `writer_guard`, `writer_stop` | Los controles de los writers. En `controles` no hacen nada. |
 
-Antes mira si alcanza con menos: si molesta una regla, abre [una disputa](capas-y-reglas.md#las-disputas); si molesta el porqué, cambia `porque_al_editar`. Para quitar todo: [Desinstalar](uso.md#desinstalar).
+Antes mira si alcanza con menos: si molesta una regla, [corrígela](capas-y-reglas.md#cambiar-o-retirar-una-regla) o abre [una disputa](capas-y-reglas.md#las-disputas); si molesta el porqué, cambia `porque_al_editar`. Para quitar todo: [Desinstalar](uso.md#desinstalar).
 
 Un nombre mal escrito no apaga ninguno, y el doctor lo marca en `config`. Mientras haya uno apagado, te lo recuerda en `hooks-apagados`.
 

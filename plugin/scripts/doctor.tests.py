@@ -1701,6 +1701,66 @@ def test_sin_credential_helper_es_aviso_opcional_y_sin_git_es_falta():
         assert por_id(sin_git)["git-credenciales"].estado == "FALTA"
 
 
+CLI_FALSO = """import json, sys, time
+if "--colgarse" in sys.argv:
+    time.sleep(60)
+print("claude-falso 2.1.300", json.dumps(sys.argv[1:]))
+"""
+
+
+@contextlib.contextmanager
+def con_un_cli_por_cmd(base, nombre="claude"):
+    carpeta = base / "npm con espacio"
+    carpeta.mkdir()
+    (carpeta / "falso.py").write_text(CLI_FALSO, encoding="utf-8")
+    ruta = carpeta / (nombre + (".cmd" if os.name == "nt" else ""))
+    ruta.write_text('@"%s" "%%~dp0falso.py" %%*\r\n' % sys.executable if os.name == "nt" else
+                    '#!/bin/sh\nexec "%s" "$(dirname "$0")/falso.py" "$@"\n' % sys.executable, encoding="utf-8", newline="")
+    ruta.chmod(0o755)
+    previo = os.environ["PATH"]
+    os.environ["PATH"] = os.pathsep.join((str(carpeta), *(os.path.join(os.environ["SystemRoot"], "System32") for _ in range(os.name == "nt")),
+                                          *("/usr/bin", "/bin") * (os.name != "nt")))
+    try:
+        yield carpeta
+    finally:
+        os.environ["PATH"] = previo
+
+
+def test_un_cli_que_npm_instala_como_cmd_se_encuentra_y_recibe_sus_argumentos_intactos():
+    argumentos = ["--cwd", "C:\\con espacio\\", 'dice "hola"', "R&D", 'a "b & c" d', "%PATH%", "100%", "ñ", "", "x^y", "a|b>c", "fin\\"]
+    with Escenario() as e, con_un_cli_por_cmd(e.base):
+        ctx = d().Contexto(e.base)
+        codigo, salida = ctx.ejecutar(["claude", *argumentos])
+        assert codigo == 0 and json.loads(salida.split("2.1.300 ", 1)[1]) == argumentos, (codigo, salida)
+        item, instalado = d().chequear_version(ctx, "claude", ["claude", "--version"], (2, 1, 284), "ayuda")
+        assert instalado and (item.estado, item.detalle) == ("OK", "2.1.300"), item
+        item, instalado = d().chequear_version(ctx, "engram", ["no-esta-instalado", "version"], None, "ayuda")
+        assert not instalado and (item.estado, item.detalle) == ("FALTA", "no-esta-instalado no está instalado"), item
+
+
+def test_un_cli_por_cmd_que_no_responde_se_corta_en_su_plazo():
+    with Escenario() as e, con_un_cli_por_cmd(e.base):
+        ctx = d().Contexto(e.base)
+        ctx.plazo, inicio = 2, time.monotonic()
+        assert ctx.ejecutar(["claude", "--colgarse"]) == (124, "se pasó del tiempo")
+        assert time.monotonic() - inicio < 40, "cortar solo el .cmd deja al hijo con la salida abierta"
+
+
+def test_un_cli_de_la_carpeta_actual_no_se_corre_por_estar_ahi():
+    if os.name != "nt":
+        print("      (solo Windows busca en la carpeta actual: prueba omitida)")
+        return
+    with Escenario() as e, con_un_cli_por_cmd(e.base, "otro"):
+        (e.base / "claude.cmd").write_text("@echo 2.1.300\r\n", encoding="utf-8", newline="")
+        previo = os.getcwd()
+        os.chdir(e.base)
+        try:
+            ctx = d().Contexto(e.base)
+            assert ctx.which("claude") is None and ctx.ejecutar(["claude", "--version"]) == (None, ""), ctx.which("claude")
+        finally:
+            os.chdir(previo)
+
+
 def test_claude_viejo_es_falta_y_version_ilegible_es_aviso():
     with Escenario() as e:
         assert por_id(Falso(e.base, respuestas={("claude", "--version"): (0, "2.1.200 (Claude Code)\n")}))["claude"].estado == "FALTA"

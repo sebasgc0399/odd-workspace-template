@@ -129,11 +129,11 @@ Las cuatro últimas son del perfil `completo`. «Solo tú» quiere decir que el 
 Crea la instancia, o completa la que ya existe sin pisar ningún archivo. Te dice qué va a vigilar, en qué repos y qué hace desde hoy, y te hace una sola pregunta. Puedes corregirlo con tus palabras («también el CSS», «ese repo no»):
 
 - **Los repos.** Propone los que están al lado de la carpeta y se llaman parecido, o los de tu `.code-workspace`. Pregunta solo si no encuentra ninguno o si hay más de cuatro.
-- **La carpeta.** Usa una aparte, al lado de tus repos. En la raíz de un repo de código te pregunta antes, porque la instancia quedaría en el git de ese repo. En una subcarpeta de un repo se queda sin su propio git, sin su pre-commit y sin el primer commit.
+- **La carpeta.** Usa una aparte, al lado de tus repos. En la raíz de un repo de código te pregunta antes: ahí, sus archivos entran al historial de ese repo, también un `.claude/settings.json` que le enciende odd-ws a quien lo baje. En una subcarpeta de un repo se queda sin su propio git, sin su pre-commit y sin el primer commit.
 - **Las capas,** una por cada lenguaje con al menos el 10 % del código de un repo. Te nombra lo que deja sin vigilar y lo anota en `sin_capa`.
 - **El perfil** es `controles`. Si quieres tickets, o agentes que escriban y revisen, pídelo: es `completo`. Se puede pasar después, pero no volver.
 
-Tu sí cubre el primer commit de la instancia, sin push, y encender odd-ws en cada repo, con `claude plugin install … --scope local`, salvo en uno que lo tenga apagado en su configuración. Si se corta, el mismo comando termina lo que falta. Al final corre el doctor y te muestra solo lo que falta. Si un repo ya tiene reglas escritas (un `CLAUDE.md`, un `CONTRIBUTING`), te ofrece volver chequeos las que el código pueda comprobar: eliges, y con un solo sí quedan todas. Vuelve a correrlo si sumas una capa a `workspace.config.json`: crea lo que falta.
+Tu sí cubre el primer commit de la instancia, sin push, y encender odd-ws en cada repo, con `claude plugin install … --scope local`, salvo en uno que lo tenga apagado en su configuración. Si se corta, el mismo comando termina lo que falta. Al final corre el doctor y te muestra solo lo que falta. Si un repo ya tiene reglas escritas (un `CLAUDE.md`, un `CONTRIBUTING`), ahí están bien: el agente las lee y casi siempre las cumple. Te ofrece un chequeo solo para las que un código puede comprobar y que no tienen vuelta atrás, como borrar datos o publicar una clave, o que el agente ya incumplió. Vuelve a correrlo si sumas una capa a `workspace.config.json`: crea lo que falta.
 
 Otras claves de ese archivo que puedes cambiar:
 

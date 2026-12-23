@@ -120,7 +120,14 @@ Las razones son cinco: `(a)` ningún código lo puede comprobar, `(b)` haría fa
 
 ### Cambiar o retirar una regla
 
-- **Si el chequeo está mal,** edita el módulo y calibra otra vez.
+- **Si el chequeo está mal,** pídele al agente que lo corrija, o hazlo tú con un comando, en la instancia:
+
+  ```bash
+  python3 "<plugin_root>/scripts/graduar.py" --corrige SQL-01
+  python3 "<plugin_root>/scripts/graduar.py" --corrige SQL-01 --salvo '^\s*--' --motivo 'saltó en un comentario'
+  ```
+
+  El primero muestra cómo es hoy. El segundo la ensaya con lo que cambia, igual que una regla nueva: `--salvo` es lo que tiene una línea que está bien, `--fuera-de` y `--en` son carpetas o archivos, y `--busca` y `--mensaje` la cambian entera. Repítelo con el `--aplicar` que da al final: cambia su código, calibra la capa, cierra su disputa y commitea. El ID, la fila y la evidencia quedan. Si editas el módulo a mano, calibra otra vez.
 - **Si cambió la convención,** no reescribas su fila: agrega una regla nueva y retira la vieja. Retirar es poner `descarte` en su `destino`, empezar su `motivo` con `reemplazada por <ID>, viva en <commit>`, y borrar su clase del módulo (o su línea de la skill o de `guards.json`) y su línea de `evidencia.md`. Si tocaste el módulo, calibra otra vez: hasta entonces, toda la capa solo avisa, y cada commit de la instancia te lo recuerda. `matriz.py --destinos` te dice si quedó algo suelto.
 
 ## Cuándo bloquea una regla
@@ -148,7 +155,7 @@ Una regla solo avisa hasta que la calibras, es decir, hasta que la pruebas contr
 |---|---|
 | Ningún motivo | La regla pide `aviso`. Si tiene que bloquear, cambia su `modo` y calibra. |
 | `sin calibrar` | Nunca se calibró, o su `sembrado` falta o está mal escrito. |
-| `calibración vieja` | Cambió su módulo. Editar una regla deja viejas las de toda la capa, así que calibra otra vez. Al commitear la instancia, el pre-commit nombra las que dejaron de bloquear, con el comando. |
+| `calibración vieja` | Cambió su módulo. Editar el módulo a mano deja viejas todas sus reglas, así que calibra otra vez. Si lo edita el agente, un aviso le dice en el momento cuáles dejaron de bloquear, con el comando; el pre-commit de la instancia lo repite. |
 | `no pasó la calibración` | No atrapa su `sembrado`, o salta en código que ya está. Arregla la regla, corrige ese código o [acéptalo](#la-línea-base). |
 | `disputada` | Alguien dijo que bloquea algo correcto. Ver [Las disputas](#las-disputas). |
 
@@ -223,12 +230,7 @@ Por qué: salta sobre un comentario, no sobre código
 
 Lo escribes tú, o el agente con tu sí. El nombre lleva el ID de la regla (`SQL-01.md`). El contenido es para las personas: ningún script lo lee.
 
-Para cerrarla:
-
-1. Arregla el chequeo en el módulo de la capa.
-2. Borra el archivo de la disputa.
-3. Calibra otra vez. Si el código correcto que bloqueó sigue en el repo, la calibración comprueba que la regla ya no salta ahí.
-4. Commitea el arreglo, el borrado y `.claude/registro/` juntos.
+Para cerrarla, [corrige la regla](#cambiar-o-retirar-una-regla): el mismo commit borra la disputa. Si el código correcto que bloqueó sigue en el repo, el ensayo te dice si la regla todavía salta ahí. A mano son cuatro pasos: arregla el módulo, borra la disputa, calibra y commitea todo junto, con `.claude/registro/`.
 
 Si la regla es de un paquete, el arreglo va al repo del paquete. La disputa queda abierta hasta que lo traigas.
 

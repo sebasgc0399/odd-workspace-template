@@ -159,6 +159,24 @@ class Mundo:
         entrada = texto if isinstance(texto, bytes) else texto.encode("utf-8")
         return self.correr("--capa", "sql", "--resumen", "Las consultas nombran sus columnas", "--motivo", motivo, *args, "--regla", "-", entrada=entrada)
 
+    def simple(self, *args, busca=r"SELECT\s+\*", mensaje="nombra las columnas", ruta="db/pedidos.sql", error=ERROR, motivo="pidió las columnas"):
+        piezas = (("--busca", busca), ("--mensaje", mensaje), ("--ruta", ruta), ("--error", error), ("--motivo", motivo))
+        return self.correr(*(x for opcion, valor in piezas if valor is not None for x in (opcion, valor)), *args)
+
+    def con_simple(self, *args, **piezas):
+        codigo, ensayo, err = self.simple(*args, **piezas)
+        assert (codigo, err) == (0, ""), (codigo, ensayo, err)
+        codigo, out, err = self.simple(*args, "--aplicar", clave_de(ensayo), **piezas)
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        return ensayo, out
+
+    def corregir(self, id_, *args, motivo="el 4.3 es una calificación"):
+        codigo, ensayo, err = self.correr("--corrige", id_, *args, "--motivo", motivo)
+        assert (codigo, err) == (0, ""), (codigo, ensayo, err)
+        codigo, out, err = self.correr("--corrige", id_, *args, "--motivo", motivo, "--aplicar", clave_de(ensayo))
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        return ensayo, out
+
     def aplicar(self, texto=REGLA, *args, **textos):
         codigo, out, err = self.graduar(texto, "--aplicar", *args, **textos)
         assert (codigo, err) == (0, ""), (codigo, out, err)
@@ -360,6 +378,286 @@ def test_una_regla_que_habla_de_un_comando_peligroso_no_la_frena_el_guard_porque
             evento = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": "s1", "cwd": str(m.raiz), "tool_input": {"command": comando}}
             salida = m.correr("--plazo", "120", script=AQUI / "guard_comandos.py", entrada=json.dumps(evento).encode("utf-8"))
             assert salida[0] == codigo, (comando[:60], salida)
+
+
+# ---------------------------------------------------------------- la regla sin escribir código (S10)
+
+def saltan(m, ruta, *lineas):
+    import reglas
+    from odd_ws.comun import cargar_por_ruta
+    modulo = cargar_por_ruta(str(m.raiz / MODULO), "modulo_de_la_prueba")
+    texto = "\n".join(lineas) + "\n"
+    return [h["linea"] for h in modulo.verificar(reglas._ctx(ruta, ruta, texto.encode("utf-8"), "sql"))]
+
+
+def test_con_lo_que_se_busca_y_un_mensaje_el_comando_escribe_la_clase_y_la_regla_bloquea():
+    with mundo() as m:
+        antes = m.estado()
+        codigo, out, err = m.simple()
+        assert (codigo, err) == (0, "") and m.estado() == antes, (codigo, out, err)
+        assert "La regla (CRITICAL): nombra las columnas" in out and "Busca `SELECT\\s+\\*` en cada línea nueva." in out and BLOQUEA in out, out
+        assert "    " + ERROR in out.splitlines() and not DE_ADENTRO.search(out), out
+        m.con_simple()
+        assert m.del_commit() == DEL_CHEQUEO and m.pueden() == ["SQL-01"] and m.matriz_en_verde() and m.reglas("--test", "sql")[0] == 0
+        assert [(f["id"], f["resumen"], f["severidad"], f["motivo"]) for f in m.filas()] == [("SQL-01", "nombra las columnas", "CRITICAL", "pidió las columnas")]
+        assert 'class Regla_SQL_01:' in m.leer(MODULO) and "salvo" not in m.leer(MODULO) and "fuera_de" not in m.leer(MODULO), m.leer(MODULO)
+        codigo, out, err = m.hook("db/ventas.sql", "SELECT id FROM a\nSELECT * FROM ventas\n")
+        assert codigo == 2 and "[SQL-01 CRITICAL] linea 2 en «SELECT * FROM ventas»: nombra las columnas" in err, (codigo, out, err)
+        m.con_simple(busca="(?i)drop table", mensaje="sin DROP", error="DROP TABLE t")
+        assert m.pueden() == ["SQL-01", "SQL-02"] and "class Regla_SQL_02:" in m.leer(MODULO)
+
+
+def test_la_forma_simple_acota_por_linea_y_por_carpeta_o_archivo():
+    with mundo() as m:
+        ensayo, _ = m.con_simple("--salvo", r"^\s*--", "--salvo", r"\bkg\b|%", "--en", "db/", "--en", "vistas/**", "--fuera-de", "./db/lib/base.sql")
+        assert ("Busca `SELECT\\s+\\*` en cada línea nueva, salvo si tiene `^\\s*--` o `\\bkg\\b|%`, solo en db y vistas, menos en "
+                "db/lib/base.sql.") in ensayo, ensayo
+        lineas = ("SELECT * FROM a", "-- SELECT * FROM a", "SELECT * FROM kg", "SELECT  * FROM b")
+        for ruta, esperadas in (("db/a.sql", [1, 4]), ("vistas/x/a.sql", [1, 4]), ("sub/db/a.sql", [1, 4]), ("otra/a.sql", []), ("db2/a.sql", []),
+                                ("db/lib/base.sql", []), ("db/lib/base.sql.sql", [1, 4])):
+            assert saltan(m, ruta, *lineas) == esperadas, ruta
+
+
+def test_un_patron_que_no_sirve_se_dice_en_palabras_y_no_escribe():
+    casos = ((dict(busca="SELECT ("), ("no es una expresión regular", "SELECT (")), (dict(busca="x*"), ("cualquier línea",)), (dict(busca=".+"), ("cualquier línea",)),
+             (dict(busca="DROP"), ("no está en el error", ERROR)), (dict(ruta=None), ("--ruta",)), (dict(ruta="src/a.ts"), ("--capa",)),
+             (dict(ruta="C:/x/a.sql"), ("relativa",)))
+    con = ((("--salvo", "FROM"), ("--salvo", "deja pasar")), (("--en", "vistas/"), ("--en", "db/pedidos.sql")), (("--fuera-de", "db/"), ("--fuera-de", "db/pedidos.sql")),
+           (("--en", "db/*/x.sql"), ("sin *",)), (("--salvo", "["), ("no es una expresión regular",)))
+    with mundo() as m:
+        antes = m.estado()
+        for piezas, pedazos in casos:
+            codigo, out, err = m.simple(**piezas)
+            assert codigo in (1, 2) and out == "" and all(p in err for p in pedazos) and "Traceback" not in err, (piezas, codigo, out, err)
+        for args, pedazos in con:
+            codigo, out, err = m.simple(*args)
+            assert codigo in (1, 2) and out == "" and all(p in err for p in pedazos), (args, codigo, out, err)
+        assert m.estado() == antes
+
+
+def test_las_comillas_y_el_dolar_van_escapados_y_llegan_a_la_regla_como_son():
+    error = r"  execute(f\x22SELECT a FROM t WHERE a = \x27\x24{x}\x27\x22) # c:\dir"
+    with mundo() as m:
+        ensayo, _ = m.con_simple(busca=r"f[\x22\x27].*\x24\{\w+\}", mensaje=r"usa \x22?\x22 y no \x27\x24{x}\x27", error=error)
+        assert """      execute(f"SELECT a FROM t WHERE a = '${x}'") # c:\\dir""" in ensayo.splitlines(), ensayo
+        assert saltan(m, "db/a.sql", """execute(f"SELECT '${y}'")""", 'execute("SELECT ?")') == [1]
+        assert m.filas()[0]["resumen"] == """usa "?" y no '${x}'""", m.filas()
+        m.con_simple(busca="""["'`]\\s*\\\\""", mensaje="tres comillas y una barra", error='a " \\ b')
+        assert saltan(m, "db/a.sql", "x ' \\", "x '") == [1] and m.pueden() == ["SQL-01", "SQL-02"]
+
+
+def test_la_forma_simple_toma_el_error_de_un_commit_y_deduce_la_capa():
+    with mundo() as m:
+        m.poner({"db/ventas.sql": "SELECT 1\nSELECT * FROM ventas\n"}, m.api)
+        malo = m.commitear(en=m.api)
+        m.poner({"db/ventas.sql": "SELECT 1\nSELECT id FROM ventas\n"}, m.api)
+        ubicacion = "api:db/ventas.sql@%s:2-2" % malo
+        ensayo, _ = m.con_simple("--incidente", ubicacion, ruta=None, error=None)
+        assert "    SELECT * FROM ventas" in ensayo.splitlines() and m.filas()[0]["origen"] == ubicacion.partition(":")[2], ensayo
+        assert "`%s`" % ubicacion in m.leer(EVIDENCIA) and m.pueden() == ["SQL-01"]
+        assert m.simple("--incidente", ubicacion)[0] == 2, "el error va de una sola forma"
+    with mundo(capas={"sql": {"extensions": [".sql"], "repos": ["api"], "rule_prefix": "SQL"}, "docs": {"extensions": [".md"], "repos": ["api"], "rule_prefix": "DOC"}}) as m:
+        assert "Ensayo de SQL-01" in m.simple()[1]
+        codigo, out, err = m.simple(ruta="Makefile")
+        assert codigo == 2 and "--capa" in err and "docs" in err and "sql" in err, (codigo, out, err)
+
+
+def test_una_regla_simple_de_severidad_suggestion_solo_avisa_y_las_demas_bloquean():
+    with mundo() as m:
+        ensayo, _ = m.con_simple("--severidad", "SUGGESTION")
+        assert "Solo avisa, no bloquea" in ensayo and m.hook("db/x.sql", "SELECT * FROM x\n")[0] == 0, ensayo
+        m.con_simple("--severidad", "WARNING", busca="DROP", error="DROP TABLE t")
+        assert m.hook("db/x.sql", "DROP TABLE x\n")[0] == 2 and [f["severidad"] for f in m.filas()] == ["SUGGESTION", "WARNING"]
+
+
+def test_una_pasiva_y_un_guard_tambien_van_sin_heredoc():
+    with mundo() as m:
+        codigo, out, err = m.correr("--capa", "sql", "--destino", "pasiva", "--resumen", "Los textos le hablan a la persona", "--motivo", "(a) lo pidió")
+        assert (codigo, err) == (0, "") and "  SQL-01: Los textos le hablan a la persona" in out.splitlines(), (codigo, out, err)
+        guard = ("--capa", "sql", "--destino", "guard", "--nombre", r"(^|/)google-services\.json$", "--mensaje", "el google-services.json no entra al repo",
+                 "--ruta", "app/google-services.json", "--motivo", "entró por error")
+        codigo, out, err = m.correr(*guard)
+        assert (codigo, err) == (0, "") and "Atrapa el error." in out, (codigo, out, err)
+        codigo, out, err = m.correr(*guard, "--aplicar", clave_de(out))
+        assert (codigo, err) == (0, "") and json.loads(m.leer(GUARDS))["guards"] == [{"id": "SQL-01", "nombre": r"(^|/)google-services\.json$",
+                                                                                     "mensaje": "el google-services.json no entra al repo"}], (codigo, out, err)
+        con_contenido = [*guard[:4], "--busca", "firebase-adminsdk", "--mensaje", "la cuenta no entra", "--ruta", "a.json", "--error", "firebase-adminsdk-x1", "--motivo", "x"]
+        assert "Atrapa el error." in m.correr(*con_contenido)[1]
+
+
+# ---------------------------------------------------------------- corregir una regla que ya está (S11)
+
+A_MANO = '''import re
+
+PATRON = re.compile("DROP")
+
+
+class SinDrop:
+    id = "SQL-01"
+    severidad = "WARNING"
+    sembrado = "DROP TABLE t"
+
+    def verificar(self, ctx):
+        return [{"id": self.id, "severidad": self.severidad, "modo": "bloqueo", "linea": n, "fragmento": t.strip(), "mensaje": "no va"}
+                for n, t in ctx["agregadas"] if PATRON.search(t)]
+
+
+# lo que sigue es de otra regla
+class SinTruncate(SinDrop):
+    id = "SQL-02"
+    severidad = "WARNING"
+    sembrado = "TRUNCATE t"
+
+    def verificar(self, ctx):
+        return [{"id": self.id, "severidad": self.severidad, "modo": "bloqueo", "linea": n, "fragmento": t.strip(), "mensaje": "no va"}
+                for n, t in ctx["agregadas"] if "TRUNCATE" in t]
+
+
+REGLAS = (SinDrop(), SinTruncate())
+
+
+def verificar(ctx):
+    return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]
+'''
+FILAS_A_MANO = CABECERA + "SQL-01,memoria:drop,CE,chequeo,WARNING,,sin DROP,rompió algo\nSQL-02,memoria:truncate,CE,chequeo,WARNING,,\"sin TRUNCATE, nunca\",x\n"
+CORREGIDA = '''class Drop:
+    id = ID
+    severidad = "CRITICAL"
+    sembrado = ["DROP TABLE t", "drop index i"]
+
+    def verificar(self, ctx):
+        return [{"id": self.id, "severidad": self.severidad, "modo": "bloqueo", "linea": n, "fragmento": t.strip(), "mensaje": "no va"}
+                for n, t in ctx["agregadas"] if re.search("(?i)^drop", t)]
+'''
+
+
+def a_mano(m, modulo=A_MANO, filas=FILAS_A_MANO):
+    m.poner({MODULO: modulo, MATRIZ: filas, EVIDENCIA: "# Evidencia\n\nSQL-01: rompió algo.\nSQL-02: x.\n"})
+    assert m.reglas("--calibrar", "sql", str(m.api), "--guardar")[0] == 0
+    m.commitear("reglas a mano")
+    assert m.pueden() == ["SQL-01", "SQL-02"]
+
+
+def disputar(m, id_="SQL-01", commiteada=False):
+    m.poner({".claude/registro/disputas/%s.md" % id_: "bloqueó una calificación\n"})
+    if commiteada:
+        m.commitear("disputa")
+
+
+def test_corregir_una_regla_simple_pide_solo_lo_que_cambia_y_conserva_su_id_su_fila_y_su_evidencia():
+    with mundo() as m:
+        m.con_simple("--fuera-de", "db/lib.sql")
+        m.con_simple(busca="DROP", error="DROP TABLE t", mensaje="sin DROP")
+        filas, evidencia = m.leer(MATRIZ), m.leer(EVIDENCIA)
+        assert saltan(m, "db/a.sql", "SELECT * FROM notas") == [1]
+        disputar(m)
+        ensayo, out = m.corregir("SQL-01", "--salvo", r"\bnotas\b", "--fuera-de", "db/viejo.sql")
+        assert ensayo.startswith("Ensayo de la corrección de SQL-01: no se escribió nada."), ensayo
+        assert "Antes: busca `SELECT\\s+\\*` en cada línea nueva, menos en db/lib.sql." in ensayo.splitlines(), ensayo
+        assert "Ahora: busca `SELECT\\s+\\*` en cada línea nueva, salvo si tiene `\\bnotas\\b`, menos en db/lib.sql y db/viejo.sql." in ensayo.splitlines(), ensayo
+        assert BLOQUEA in ensayo and "Cierra su disputa" in ensayo and not DE_ADENTRO.search(ensayo), ensayo
+        assert (m.leer(MATRIZ), m.leer(EVIDENCIA)) == (filas, evidencia) and m.leer(MODULO).count("class Regla_SQL_01:") == 1
+        assert not (m.raiz / ".claude/registro/disputas/SQL-01.md").exists() and m.git("status", "--porcelain") == "", m.git("status")
+        assert m.del_commit() == [CALIBRACION, MODULO] and m.git("log", "-1", "--format=%s%n%b").strip() == "fix(reglas): corrige SQL-01\nel 4.3 es una calificación"
+        assert m.pueden() == ["SQL-01", "SQL-02"] and m.matriz_en_verde() and "SQL-01 quedó corregida" in out, out
+        assert saltan(m, "db/a.sql", "SELECT * FROM notas", "SELECT * FROM a") == [2]
+        assert m.hook("db/x.sql", "SELECT * FROM notas\n")[0] == 0 and m.hook("db/x.sql", "SELECT * FROM x\n")[0] == 2
+        m.corregir("SQL-01", "--salvo", "", "--busca", r"SELECT\s+\*\s+FROM")
+        assert saltan(m, "db/a.sql", "SELECT * FROM notas", "SELECT *") == [1] and saltan(m, "db/lib.sql", "SELECT * FROM a") == []
+
+
+def test_corregir_cierra_la_disputa_commiteada_en_el_mismo_commit_y_si_falla_la_devuelve():
+    with mundo() as m:
+        m.con_simple()
+        disputar(m, commiteada=True)
+        assert m.pueden() == []
+        poner_hook(m, "#!/bin/sh\nexit 1\n")
+        codigo, ensayo, _ = m.correr("--corrige", "SQL-01", "--salvo", "notas", "--motivo", "x")
+        assert codigo == 0
+        nada_cambio(m, lambda: m.correr("--corrige", "SQL-01", "--salvo", "notas", "--motivo", "x", "--aplicar", clave_de(ensayo)), COMO_ESTABAN)
+        m.git("config", "--unset", "core.hooksPath")
+        m.corregir("SQL-01", "--salvo", "notas")
+        assert ".claude/registro/disputas/SQL-01.md" in m.del_commit() and m.pueden() == ["SQL-01"] and m.git("status", "--porcelain") == "", m.del_commit()
+
+
+def test_corregir_una_regla_escrita_a_mano_cambia_solo_su_clase_y_la_severidad_de_su_fila():
+    for fin in ("\n", "\r\n"):
+        with mundo() as m:
+            a_mano(m, A_MANO.replace("\n", fin))
+            regla_ = m.base / "corregida.txt"
+            regla_.write_bytes(CORREGIDA.encode("utf-8"))
+            ensayo, _ = m.corregir("SQL-01", "--regla", str(regla_))
+            clase = CORREGIDA.replace("class Drop:", "class SinDrop:").replace("id = ID", 'id = "SQL-01"').rstrip("\n").replace("\n", fin)
+            vieja = A_MANO[A_MANO.index("class SinDrop:"):A_MANO.index("\n\n\n# lo que sigue")].replace("\n", fin)
+            assert m.leer(MODULO) == A_MANO.replace("\n", fin).replace(vieja, clase), m.leer(MODULO)
+            assert m.leer(MATRIZ) == FILAS_A_MANO.replace("drop,CE,chequeo,WARNING", "drop,CE,chequeo,CRITICAL") and m.matriz_en_verde()
+            assert m.pueden() == ["SQL-01", "SQL-02"] and saltan(m, "a.sql", "x DROP", "drop view v", "TRUNCATE t") == [2, 3], ensayo
+            m.corregir("SQL-01", "--busca", "(?i)^DROP", "--mensaje", "sin DROP", "--severidad", "WARNING")
+            assert "class SinDrop:" in m.leer(MODULO) and saltan(m, "a.sql", "x DROP", "DROP a", "TRUNCATE t") == [2, 3]
+
+
+def test_corregir_no_adivina_y_dice_que_hacer():
+    calibrar = "--calibrar sql"
+    with mundo() as m:
+        a_mano(m)
+        casos = ((A_MANO.replace('id = "SQL-01"', 'id = "SQL-" + "01"'), ("SQL-01", MODULO, calibrar)),
+                 (A_MANO.replace("REGLAS = (SinDrop()", 'class Otra:\n    id = "SQL-01"\n\n\nREGLAS = (SinDrop()'), ("SQL-01", MODULO, calibrar)))
+        for modulo, pedazos in casos:
+            m.poner({MODULO: modulo})
+            m.commitear()
+            nada_cambio(m, lambda: m.correr("--corrige", "SQL-01", "--busca", "x", "--mensaje", "y", "--motivo", "z"), *pedazos)
+        m.poner({MODULO: A_MANO})
+        m.commitear()
+        nada_cambio(m, lambda: m.correr("--corrige", "SQL-09", "--salvo", "x", "--motivo", "z"), "SQL-09", "SQL-01, SQL-02")
+        nada_cambio(m, lambda: m.correr("--corrige", "ZZZ-01", "--salvo", "x", "--motivo", "z"), "ZZZ-01", codigo=2)
+        nada_cambio(m, lambda: m.correr("--corrige", "SQL-01", "--salvo", "x", "--motivo", "z"), "--busca", "--mensaje", "class SinDrop:")
+        nada_cambio(m, lambda: m.correr("--corrige", "SQL-01", "--busca", "TRUNCATE", "--mensaje", "y", "--motivo", "z"), "no está en el error")
+        assert m.correr("--corrige", "SQL-01", "--resumen", "otra cosa", "--salvo", "x", "--motivo", "z")[0] == 2
+        m.poner({MATRIZ: FILAS_A_MANO + "SQL-03,memoria:x,CE,pasiva,,,una pasiva,(a) x\nSQL-04,memoria:x,CE,descarte,,,vieja,\"reemplazada por SQL-01, viva en abc1234\"\n"})
+        m.commitear()
+        nada_cambio(m, lambda: m.correr("--corrige", "SQL-03", "--salvo", "x", "--motivo", "z"), "pasiva", CAPA)
+        nada_cambio(m, lambda: m.correr("--corrige", "SQL-04", "--salvo", "x", "--motivo", "z"), "retirada")
+    with mundo() as m:
+        con_un_paquete(m)
+        nada_cambio(m, lambda: m.correr("--corrige", "ALF-01", "--salvo", "x", "--motivo", "z"), "paquete alfa", "https://example.com/alfa.git", "/odd-ws:paquetes", str(m.raiz / ".claude" / "registro" / "disputas" / "ALF-01.md"))
+
+
+def test_corregir_sin_decir_que_cambia_muestra_como_es_hoy():
+    with mundo() as m:
+        m.con_simple("--fuera-de", "db/lib.sql")
+        err = nada_cambio(m, lambda: m.correr("--corrige", "SQL-01"), "--busca", "--salvo", "--fuera-de")
+        assert "busca `SELECT\\s+\\*` en cada línea nueva, menos en db/lib.sql." in err and "nombra las columnas" in err, err
+        for falta in (("--corrige", "SQL-01", "--salvo", "x"), ("--busca", "x", "--mensaje", "y", "--ruta", "db/a.sql", "--error", "x")):
+            codigo, _, err = m.correr(*falta)
+            assert codigo == 2 and "--motivo" in err, (falta, codigo, err)
+
+
+def test_varias_reglas_ensayadas_juntas_se_aplican_una_tras_otra_con_su_clave():
+    otra = {"busca": r"(?i)\bdrop\b", "mensaje": "sin DROP", "error": "DROP TABLE t"}
+    with mundo() as m:
+        ensayos = [m.simple()[1], m.simple(**otra)[1]]
+        for piezas, ensayo in zip(({}, otra), ensayos):
+            codigo, out, err = m.simple("--aplicar", clave_de(ensayo), **piezas)
+            assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert m.pueden() == ["SQL-01", "SQL-02"]
+
+
+def test_un_texto_que_empieza_con_guiones_es_el_valor_de_su_opcion():
+    with mundo() as m:
+        codigo, ensayo, err = m.simple("--salvo", "--dry-run", busca="--force", mensaje="--force no va", error="--force")
+        assert (codigo, err) == (0, "") and "Busca `--force` en cada línea nueva, salvo si tiene `--dry-run`" in ensayo, (codigo, ensayo, err)
+
+
+def test_corregir_conserva_lo_viejo_aceptado_propone_lo_nuevo_y_no_lo_anota_como_escape():
+    with mundo() as m:
+        con_codigo_viejo(m)
+        m.poner({"db/d.sql": "select * from d\n"}, m.api)
+        m.commitear(en=m.api)
+        m.con_simple()
+        assert len(aceptado(m)) == 2
+        ensayo, _ = m.corregir("SQL-01", "--busca", r"(?i)SELECT\s+\*")
+        assert "lo que ya estaba (4 lugares) no se frena" in ensayo and "db/d.sql:1: select * from d" in ensayo and "entró después" not in ensayo, ensayo
+        assert len(aceptado(m)) == 3 and m.pueden() == ["SQL-01"] and not (m.raiz / ESCAPES).exists(), m.leer(LINEA_BASE)
 
 
 # ---------------------------------------------------------------- el error que llegó a un commit
@@ -1279,20 +1577,25 @@ def test_los_comandos_de_graduar_py_que_dan_las_skills_los_acepta_su_parser():
     for ruta in (SKILL, MATRIZ_MD):
         texto = ruta.read_text(encoding="utf-8")
         assert comandos_de(texto) and problemas_de_los_comandos(texto) == [], (ruta.name, problemas_de_los_comandos(texto))
-        mutado = texto.replace("--resumen '", "--resumenes '", 1)
+        mutado = texto.replace(" --motivo '", " --motivos '")
         assert mutado != texto and problemas_de_los_comandos(mutado), "control positivo: una opción que no existe se detecta"
 
 
 def test_el_ejemplo_de_la_skill_es_una_regla_que_el_comando_acepta_tal_cual():
     texto = SKILL.read_text(encoding="utf-8")
     ejemplos = re.findall(r"--regla - <<'REGLA'\n(.*?)\nREGLA\n```", texto, re.S)
-    guards = re.findall(r"`(\{\"nombre\".*?\}\})`", texto)
-    assert len(ejemplos) == 1 and len(guards) == 1 and "archivo temporal" not in texto, (ejemplos, guards)
+    guards = re.findall(r"`(--destino guard --nombre '.*?')`", texto)
+    simples = [comando for comando in comandos_de(texto) if "--busca '" in comando]
+    assert len(ejemplos) == len(guards) == len(simples) == 1 and "archivo temporal" not in texto, (ejemplos, guards, simples)
     with mundo() as m:
         codigo, out, err = m.por_la_entrada(ejemplos[0])
         assert (codigo, err) == (0, "") and BLOQUEA in out, (codigo, out, err)
-        codigo, out, err = m.graduar(guards[0], "--destino", "guard")
-        assert (codigo, err) == (0, "") and "Atrapa el error" in out, (codigo, out, err)
+        codigo, out, err = m.correr(*shlex.split(simples[0]))
+        assert (codigo, err) == (0, "") and BLOQUEA in out, (codigo, out, err)
+        codigo, out, err = m.correr(*shlex.split(guards[0]), "--ruta", "app/google-services.json", "--mensaje", "x", "--motivo", "y")
+        assert (codigo, err) == (0, "") and "Atrapa el error" in out, "ninguna capa cubre un .json, y hay una sola: %s" % ((codigo, out, err),)
+        assert texto.index(simples[0]) < texto.index(ejemplos[0]), "primero la que no escribe código"
+        assert not set("{};<>&") & set(simples[0]) and '"' not in simples[0], "pasa con un permiso para python3, y es igual en PowerShell"
 
 
 def test_los_ejemplos_de_las_references_de_cerrar_tambien_los_acepta():
@@ -1306,13 +1609,14 @@ def test_los_ejemplos_de_las_references_de_cerrar_tambien_los_acepta():
         assert (codigo, err) == (0, "") and "Atrapa el error" in out, (codigo, out, err)
 
 
-def test_la_skill_se_explica_sola_en_menos_de_620_palabras():
+def test_la_skill_se_explica_sola_en_menos_de_550_palabras():
     texto = SKILL.read_text(encoding="utf-8")
-    assert len(texto.split()) < 620, len(texto.split())
+    assert len(texto.split()) < 550, len(texto.split())
     assert "matriz.md" not in texto and "references/" not in texto, "no manda a leer la receta de cerrar"
     plano = " ".join(texto.split())
-    for pedazo in ("`$graduar`", "`/skill:graduar`", "`python` en vez de `python3`", "un solo sí", "varias líneas", "--incidente <ubicación>", "--aplicar", "--destino pasiva",
-                   "--destino guard", "--incidente", "repo de código", "disable-model-invocation: true", "`controles`", "`completo`", "ask_before_commit"):
+    for pedazo in ("`python` en vez de `python3`", "un solo sí", "--corrige SQL-01", "No la edites a mano", "`\\x27`", "`\\x22`",
+                   "te va a pedir permiso para correr el código de la regla; es este", "varias líneas", "--incidente <ubicación>", "--aplicar", "--destino pasiva",
+                   "--destino guard", "--incidente", "repo de código", "disable-model-invocation: true", "ask_before_commit"):
         assert pedazo in plano, pedazo
 
 

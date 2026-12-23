@@ -1,7 +1,6 @@
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -1066,7 +1065,7 @@ def _preparar(opciones, raiz):
     if archivo.exists():
         previa = _objeto_existente(archivo) or {}
         if not _es_de(raiz, previa):
-            raise SpecInvalida(f"{archivo} ya existe y es de {previa.get('raiz') or 'otra corrida'}, no de {raiz}: pasa un archivo nuevo en --spec")
+            raise SpecInvalida(f"{archivo} ya existe y es de {previa.get('raiz') or 'otra corrida'}, no de {raiz.resolve()}: pasa un archivo nuevo en --spec")
         if opciones.repos and not _los_repos_de_la_spec_son(leer_spec(archivo), opciones.repos):
             raise SpecInvalida(f"{archivo} ya existe con otros repos: edítalo, o pasa un archivo nuevo en --spec")
     elif not opciones.ensayo:
@@ -1108,11 +1107,11 @@ def _propuesta_en_palabras(spec, plan, raiz, avisos):
     cuentas = {repo: _extensiones(_versionados(ruta)) for repo, ruta in declarados}
     repos = [(_a_la_vista(raiz, ruta), [(_nombre_de(capa, datos["extensions"]), _cuantos(cuentas[repo], datos["extensions"]))
                                         for capa, datos in capas.items() if repo in (datos.get("repos") or [])]) for repo, ruta in declarados]
-    cambios, con_git = _lo_que_cambia(spec, plan, raiz)
+    cambios, sin_hacer = _lo_que_cambia(spec, plan, raiz)
     hosts = config_loader.hosts_de(spec["config"])
     dentro = any(_es_la_raiz(raiz, ruta) for _, ruta in declarados)
     apagados = [_a_la_vista(raiz, ruta) for _, ruta in declarados if "claude-code" in hosts and not dentro and _plugin_en(ruta) is False]
-    return textos.propuesta(raiz, repos, dentro, con_git, hosts, apagados,
+    return textos.propuesta(raiz, repos, dentro, sin_hacer, hosts, apagados,
                             [*avisos, *cambios], config_loader._ordenadas(_sin_vigilar(cuentas, capas)), _escritas(spec, raiz))
 
 
@@ -1136,7 +1135,17 @@ def _lo_que_cambia(spec, plan, raiz):
             cambios.append(textos.DE_OTRA.format(_a_la_vista(raiz, ruta), otra))
         elif linea and linea.startswith("no "):
             cambios.append(textos.SIN_REGISTRAR.format(_a_la_vista(raiz, ruta), linea.split(": ", 1)[1]))
-    return cambios, GIT_INIT not in pendientes
+        if _instalado_sin_commitear(raiz, ruta):
+            cambios.append(textos.INSTALADO.format(_a_la_vista(raiz, ruta)))
+    return cambios, set(pendientes) | ({SETTINGS} & set(existentes))
+
+
+def _instalado_sin_commitear(raiz, ruta):
+    from doctor import CLAVE_PLUGIN
+
+    habilitados = (_objeto_existente(Path(ruta) / SETTINGS) or {}).get("enabledPlugins")
+    return (not _es_la_raiz(raiz, ruta) and isinstance(habilitados, dict) and habilitados.get(CLAVE_PLUGIN) is True
+            and bool(_sin_trackear_ni_ignorar(ruta, [SETTINGS])))
 
 
 def _plugin_en(ruta):
@@ -1152,18 +1161,18 @@ def _plugin_en(ruta):
 
 
 def _encender(ruta, limite):
-    from doctor import CLAVE_PLUGIN, entorno_de_subprocesos, primera_linea
+    from doctor import CLAVE_PLUGIN, donde, entorno_de_subprocesos, orden, primera_linea
     from odd_ws import afirmaciones
 
-    decidido, claude, queda = _plugin_en(ruta), shutil.which(CLAUDE), limite - time.monotonic()
+    decidido, queda = _plugin_en(ruta), limite - time.monotonic()
     if decidido is not None:
         return decidido
-    if claude is None:
+    if donde(CLAUDE) is None:
         return "no encontré el comando `claude`"
     if queda <= 0:
         return "no alcanzó el tiempo"
     try:
-        salida, error, (codigo,) = afirmaciones._lanzar([[claude, "plugin", "install", CLAVE_PLUGIN, "--scope", "local"]], ruta,
+        salida, error, (codigo,) = afirmaciones._lanzar([orden([CLAUDE, "plugin", "install", CLAVE_PLUGIN, "--scope", "local"])], ruta,
                                                         entorno_de_subprocesos(), queda)
     except subprocess.TimeoutExpired:
         return "`claude` no respondió a tiempo"
@@ -1189,7 +1198,16 @@ def _cierre_en_palabras(spec, resultados, raiz, commiteado):
     repos = [(_a_la_vista(raiz, ruta), _encender(ruta, limite) if "claude-code" in hosts and not _es_la_raiz(raiz, ruta) else True) for _, ruta in repos_de_la_spec(spec)]
     pendientes = [linea for linea in resultados.git if linea.startswith("commit: ") and not commiteado and "no hace falta" not in linea]
     pendientes += [SOBRANTE.format(*sobrante) for sobrante in resultados.sobrantes]
-    return textos.cierre(raiz, repos, hosts, pendientes, _revisar(raiz), _escritas(spec, raiz))
+    completo = not pendientes and not any(isinstance(estado, str) for _, estado in repos)
+    return textos.cierre(raiz, repos, hosts, pendientes, _revisar(raiz), _escritas(spec, raiz)), completo
+
+
+def _quitar_la_del_montaje(raiz, archivo):
+    if _es_de(raiz, _objeto_existente(archivo) or {}):
+        try:
+            os.unlink(archivo)
+        except OSError:
+            pass
 
 
 def _confirmar(raiz, ruta, referencia):
@@ -1516,7 +1534,7 @@ def principal(argv):
             lineas, commiteado = commitear(spec, plan, resultados, raiz)
             resultados.git.extend(lineas)
         resultados.registro.extend(registrar_repos(repos_de_la_spec(spec), raiz, config_loader.hosts_de(spec["config"])))
-        cierre = _cierre_en_palabras(spec, resultados, raiz, commiteado) if opciones.proponer else None
+        cierre, completo = _cierre_en_palabras(spec, resultados, raiz, commiteado) if opciones.proponer else (None, False)
     except SpecInvalida as error:
         return _error(str(error))
     except ErrorDePlan as error:
@@ -1527,7 +1545,9 @@ def principal(argv):
         return _error(str(error))
     except Exception as error:
         return _error(f"error interno: {type(error).__name__}: {error}")
-    print(cierre or "\n".join(informe(plan, resultados, raiz, False, aviso_de_permisos=not commiteado)))
+    print(cierre or "\n".join(informe(plan, resultados, raiz, False, aviso_de_permisos=not commiteado)), flush=True)
+    if completo:
+        _quitar_la_del_montaje(raiz, opciones.spec)
     return 0
 
 

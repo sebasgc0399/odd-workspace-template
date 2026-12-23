@@ -23,12 +23,15 @@ UBICACION = """**Ubicación**
 `{raiz}` es un repo de código{lenguajes}. Tus reglas van en una carpeta con su propio git: si la creo aquí, sus archivos y su configuración de git se mezclan con los de tu código. ¿Dónde la creo?
 
 1. **Carpeta aparte (recomendado)**
-   En `{raiz}-ws`, al lado. Tu código no se toca.
+   En `{raiz}-ws`, al lado. En tu repo no commiteo nada.
 2. **Dentro del repo**
-   En `{raiz}`: sus archivos y su primer commit quedan en la rama actual de tu repo."""
+   En `{raiz}`: sus archivos entran al historial de tu repo, en un commit en la rama actual."""
 APARTE = "Tus reglas van a vivir en `{}`, una carpeta aparte de tu código{}."
-CON_SU_GIT = ", con su propio git y un primer commit"
-DENTRO = "Tus reglas van a vivir en `{}`, dentro de tu repo: sus archivos y un primer commit quedan en la rama actual."
+CON_SU_GIT, CON_SU_COMMIT = ", con su propio git", " y un primer commit"
+DENTRO = "Tus reglas van a vivir en `{}`, dentro de tu repo. Sus archivos {}."
+CON_EL_SETTINGS = " Entre ellos va `.claude/settings.json`: enciende odd-ws, y se lo enciende a quien lo baje."
+EN_SU_HISTORIAL, SIN_COMMITEAR = "entran al historial de tu repo, en un commit en la rama actual", "quedan sin commitear en tu repo"
+INSTALADO = "`{}` tiene sin commitear un `.claude/settings.json` que enciende odd-ws, de cuando lo instalaste. Si lo commiteas, se lo enciende a quien baje el repo."
 DESDE_HOY = "- **Desde hoy** freno los comandos peligrosos del agente, como `git push --force` o borrar una carpeta entera."
 CON_TUS_CORRECCIONES = "- **Con tus correcciones** nacen las reglas: cuando le corrijas algo al agente y no quieras que lo repita, escribes {}."
 EN_TUS_REPOS = "- **En {}** solo enciendo odd-ws, en tu configuración local (`.claude/settings.local.json`). Y anoto en `~/.odd-ws` dónde están sus reglas."
@@ -123,19 +126,25 @@ def que_codigo(repos):
     return "\n\n".join([*lineas, "¿Qué extensiones son tu código?"])
 
 
-def propuesta(raiz, repos, dentro, con_git, hosts, apagados, cambios, fuera, escritas):
+def propuesta(raiz, repos, dentro, sin_hacer, hosts, apagados, cambios, fuera, escritas):
     lineas = ["**Voy a vigilar:**", ""]
     for repo, vigila in repos:
         lenguajes = [f"{nombre} ({n if puesto else _archivos(n)})" for puesto, (nombre, n) in enumerate(vigila)]
         lineas.append(f"- `{repo}`: {y(lenguajes) if lenguajes else 'nada por ahora'}")
-    lineas += ["", DENTRO.format(raiz) if dentro else APARTE.format(raiz, CON_SU_GIT if con_git else ""), "", DESDE_HOY,
+    con_git = "" if "init" in sin_hacer else CON_SU_GIT + ("" if "commit" in sin_hacer else CON_SU_COMMIT)
+    lugar = APARTE.format(raiz, con_git)
+    if dentro:
+        lugar = DENTRO.format(raiz, SIN_COMMITEAR if sin_hacer & {"init", "commit"} else EN_SU_HISTORIAL)
+        lugar += "" if ".claude/settings.json" in sin_hacer else CON_EL_SETTINGS
+    lineas += ["", lugar, "", DESDE_HOY,
                CON_TUS_CORRECCIONES.format(_graduar(hosts))]
     if not dentro:
         enciende = [repo for repo, _ in repos if repo not in apagados] if "claude-code" in hosts else []
         lineas.append(EN_TUS_REPOS.format(entre_comillas(enciende)) if enciende else SIN_ENCENDER.format(entre_comillas(repo for repo, _ in repos)))
     atencion = cambios + [APAGADO.format(repo, raiz) for repo in apagados] + ([FUERA.format(_con_su_cuenta(fuera))] if fuera else [])
     if escritas:
-        atencion.append(_con_reglas(escritas) + ": se quedan donde están. Al terminar te ofrezco volver chequeos automáticos las que se pueda.")
+        atencion.append(_con_reglas(escritas) + ". Se quedan ahí, y está bien: el agente las lee y casi siempre las cumple. Al terminar te ofrezco un "
+                        "chequeo solo para las que no tienen vuelta atrás o que ya incumplió.")
     if atencion:
         lineas += ["", "**Ten en cuenta**", "", *(f"- {linea}" for linea in atencion)]
     return "\n".join([*lineas, "", "¿Lo hago, o cambio algo?"])
@@ -165,8 +174,9 @@ def cierre(raiz, repos, hosts, pendientes, filas, escritas):
         lineas += ["", f"{cuantos}: {entre_comillas(menores)}. {'Lo' if len(menores) == 1 else 'Los'} explica `/odd-ws:doctor`."]
     arreglable = next((fila.id for fila in faltan if fila.comando or fila.arreglo), None)
     if escritas:
-        lineas += ["", _con_reglas(escritas) + ". Algunas se pueden volver chequeos, que frenan al agente solos."
-                   + ("" if arreglable else " ¿Te propongo cuáles? Eliges, y con un solo sí quedan todas.")]
+        lineas += ["", _con_reglas(escritas) + ", y ahí están bien. Vale la pena que un chequeo frene al agente si incumplir una no tiene vuelta atrás, "
+                   "como borrar datos o publicar una clave, o si el agente ya la incumplió."
+                   + ("" if arreglable else " ¿Miro si hay alguna así? Eliges, y con un solo sí quedan.")]
     if arreglable:
         lineas += ["", f"¿Arreglo `{arreglable}`?"]
     return "\n".join(lineas)

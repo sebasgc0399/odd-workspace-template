@@ -21,7 +21,7 @@ Dos casos siguen otro camino:
 python3 "<S>/bootstrap.py" --proponer --spec "<spec>" --raiz "<raíz>"
 ```
 
-`<spec>` es un `.json` nuevo en tu carpeta temporal, como `odd-ws-<nombre de la raíz>.json`, nunca dentro de la raíz. Ahí queda lo que el script armó; no escribe nada más.
+`<spec>` es un `.json` nuevo en tu carpeta temporal, como `odd-ws-<nombre de la raíz>.json`, nunca dentro de la raíz. Ahí queda lo que el script armó, y lo quita él al terminar bien; no escribe nada más.
 
 Muestra la salida tal cual, como texto normal y no en un bloque de código, sin una frase tuya antes ni después. Termina en una pregunta, y ahí paras:
 
@@ -56,7 +56,7 @@ Si propone un arreglo, córrelo solo con su sí, de a uno, con `python3 "<S>/doc
 
 ## 3. Las reglas que ya tiene escritas
 
-Si acepta que le propongas cuáles volver chequeos, lee `${CLAUDE_PLUGIN_ROOT}/skills/graduar/SKILL.md` y sigue su caso «Viene de una regla ya escrita».
+Si acepta, lee `${CLAUDE_PLUGIN_ROOT}/skills/graduar/SKILL.md` y sigue su caso «Viene de una regla ya escrita», solo con las que un código puede comprobar y que no tienen vuelta atrás (borrar datos, publicar una clave, tocar producción) o que el agente ya incumplió: búscalo en el código y en el historial. Si no hay ninguna, dilo: las demás funcionan donde están.
 
 ## Reglas
 

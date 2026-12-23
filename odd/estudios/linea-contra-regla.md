@@ -95,12 +95,25 @@ Medido el 2026-12-23, solo con el consejo, para buscar dónde falla. El diseño 
 
 Lo que apareció sin buscarlo: otra regla de esa guía sí se saltó, «cada función pública nueva lleva una prueba». Cuatro de nueve sesiones no escribieron ninguna, y las otras cinco, todas. El agente la había leído, y lo dijo: «no las escribí porque no lo pediste». La guía también pedía «el cambio hace lo que se pide y nada más», así que se contradecía. Se vio después de tener los datos, así que es una pista y no un resultado: es lo que mide I241.
 
-## Cómo leer los dos juntos
+## Las reglas que piden trabajo extra (I241)
 
-- **Son ocho convenciones de un tipo,** «usa esto y no aquello», con un solo modelo. Con 0 de 8, hasta un 32 % de las convenciones de ese tipo podría fallar (Wilson, 95 %). Dice «en las ocho que probamos bastó la línea», y no «basta la línea».
+Medido el 2026-12-23, para seguir la pista de I240. Ocho convenciones que la petición no menciona y que suman trabajo: la prueba de una función, la reversa de una migración, la entrada en un catálogo, la línea del CHANGELOG. Sesiones cortas, la guía de 40 reglas, y sin las tres frases que la contradecían: es el mejor caso para la línea.
+
+| Sesiones a las que les faltó el trabajo extra | Sin la línea | Con la línea | Con la línea reforzada |
+|---|---|---|---|
+| De todas | 8 de 8 | 3 de 24 | 0 de 24 |
+| Convenciones con alguna falla | 8 de 8 | 1 de 8 | 0 de 8 |
+
+- **Las tres fallas son de una sola convención,** la línea del CHANGELOG. Es un caso, no la clase de regla. Las tres veces el agente lo dijo: «no lo toqué porque no lo pediste. ¿Quieres que agregue la línea?».
+- **La reforzada** dice «va en el mismo cambio, aunque no te lo pidan». No falló ninguna, pero la diferencia no está probada: su intervalo incluye el cero. Y tuvo un costo: en 4 de las 24 sesiones anotó en el CHANGELOG un cambio que esa regla no pedía.
+- **Al graduar esas ocho a ciegas con odd-ws `0.53.0`, solo cuatro quedaron como un chequeo que frena.** La regla sí recibe la ruta del archivo en el disco, y la skill no lo decía; además, los permisos del montaje negaron lecturas en seis de las ocho sesiones. Mide la skill y el montaje, no lo que un chequeo puede hacer. La `0.54.0` lo dice.
+
+## Cómo leer los tres juntos
+
+- **Son dieciséis convenciones con un solo modelo,** en repos de juguete: ocho de «usa esto y no aquello» y ocho de trabajo extra. Dice «en quince de las dieciséis que probamos bastó la línea», y no «basta la línea».
 - **El costo es de los hooks, no de cada chequeo.** Quien ya los tiene casi no paga por uno más.
 - **Lo irreversible va aparte.** Para un secreto o un borrado, un 14 % posible es demasiado, y ningún estudio midió los guards.
 
 ## Lo que sigue por medir
 
-Después de compactar, con otros modelos, y las reglas que piden trabajo extra (I241).
+Después de compactar, con otros modelos, en repos reales, y los guards de comandos.

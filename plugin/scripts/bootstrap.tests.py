@@ -2732,10 +2732,11 @@ def test_el_camino_por_defecto_cabe_en_mil_palabras_y_no_manda_a_leer_ninguna_re
 
 def test_quien_acepta_volver_chequeos_sus_reglas_escritas_llega_al_caso_de_graduar_con_un_solo_si():
     camino = seccion(SKILL_BOOTSTRAP, "## 3. Las reglas que ya tiene escritas", "## Reglas")
-    assert "skills/graduar/SKILL.md" in camino and "«Viene de una regla ya escrita»" in camino, camino
+    for pedazo in ("skills/graduar/SKILL.md", "«Viene de una regla ya escrita»", "no tienen vuelta atrás", "ya incumplió", "Si no hay ninguna, dilo"):
+        assert pedazo in camino, (pedazo, camino)
     graduar = (AQUI.parent / "skills" / "graduar" / "SKILL.md").read_text(encoding="utf-8")
     caso = next(l for l in graduar.split("\n") if l.startswith("- **Viene de una regla ya escrita**"))
-    for pedazo in ("`CLAUDE.md`", "las pocas que un código puede comprobar", "`sembrado`", "muéstralas juntas", "**un solo sí**", "sin copiarlas"):
+    for pedazo in ("`CLAUDE.md`", "un código comprueba", "no tienen vuelta atrás o ya incumpliste", "`--error` de ejemplo", "Muéstralas juntas", "**un solo sí**"):
         assert pedazo in caso, (pedazo, caso)
 
 
@@ -4502,7 +4503,7 @@ def test_una_spec_que_quedo_de_otra_carpeta_no_se_usa_ni_se_pisa():
         crudo = (e.base / "propuesta.json").read_bytes()
         for extra in ((), ("--aplicar",)):
             codigo, salida, errores = en_palabras(e, *extra, raiz=e.base / "otra-ws")
-            assert codigo == 2 and salida == "" and f"es de {e.base / 'tienda-ws'}" in errores and "un archivo nuevo" in errores, (codigo, salida, errores)
+            assert codigo == 2 and salida == "" and f"es de {(e.base / 'tienda-ws').resolve()}" in errores and "un archivo nuevo" in errores, (codigo, salida, errores)
         assert (e.base / "propuesta.json").read_bytes() == crudo and not (e.base / "otra-ws").exists()
 
 
@@ -4515,14 +4516,32 @@ def test_en_la_raiz_de_un_repo_de_codigo_pregunta_la_ubicacion_con_sus_dos_opcio
             lineas = [linea for linea in salida.splitlines() if linea.strip()]
             assert (codigo, errores) == (0, "") and lineas[0] == "**Ubicación**" and "TypeScript" in lineas[1] and lineas[1].endswith("¿Dónde la creo?"), salida
             assert (lineas[2], lineas[4]) == ("1. **Carpeta aparte (recomendado)**", "2. **Dentro del repo**") and len(lineas) == 6, lineas
-            assert f"`{repo}-ws`" in lineas[3] and "Tu código no se toca" in lineas[3] and "rama actual" in lineas[5], lineas
+            assert f"`{repo}-ws`" in lineas[3] and "En tu repo no commiteo nada" in lineas[3], lineas
+            assert "entran al historial de tu repo" in lineas[5] and "no se toca" not in salida, lineas
             assert not jerga(e, salida) and "Recommended" not in salida, jerga(e, salida)
             assert not (e.base / "propuesta.json").exists() and not (repo / "workspace.config.json").exists()
         codigo, salida, _ = en_palabras(e, "--confirmar-repo", raiz=repo)
-        assert codigo == 0 and "dentro de tu repo" in salida and "rama actual" in salida and "**En `tienda-web`**" not in salida, salida
+        assert codigo == 0 and "dentro de tu repo" in salida and "**En `tienda-web`**" not in salida, salida
+        assert "Sus archivos entran al historial de tu repo, en un commit en la rama actual" in salida and "se lo enciende a quien lo baje" in salida, salida
+        (repo / "nuevo.ts").write_bytes(b"x")
+        assert git_aislado("add", "nuevo.ts", cwd=repo)[0] == 0
+        salida = en_palabras(e, "--confirmar-repo", raiz=repo)[1]
+        assert "Sus archivos quedan sin commitear en tu repo" in salida and "El primer commit no lo hago yo" in salida, salida
         assert spec_escrita(e)["local"]["repos"] == {"tienda-web": {"path": str(repo.resolve())}}, spec_escrita(e)
         codigo, salida, _ = en_palabras(e, "--repo", str(repo), raiz=e.base / "tienda-web-ws", spec="b.json")
         assert codigo == 0 and "aparte de tu código" in salida, salida
+
+
+def test_si_la_instalacion_dejo_su_settings_sin_commitear_en_el_repo_la_propuesta_lo_dice():
+    with Escenario() as e:
+        repo = repo_ts(e)
+        encender(repo)
+        assert "sin commitear" not in en_palabras(e)[1], "el settings.local.json es tuyo, y Claude Code hace que git lo ignore"
+        (repo / ".claude" / "settings.json").write_text(json.dumps({"enabledPlugins": {doctor().CLAVE_PLUGIN: True}}), encoding="utf-8")
+        salida = en_palabras(e)[1]
+        assert "- `tienda-web` tiene sin commitear un `.claude/settings.json` que enciende odd-ws" in salida and not jerga(e, salida), salida
+        assert git_aislado("add", ".claude/settings.json", cwd=repo)[0] == 0
+        assert "sin commitear" not in en_palabras(e)[1], "si el repo ya lo sigue, es una decisión del equipo"
 
 
 def test_lo_que_pide_atencion_va_en_palabras_antes_de_la_pregunta():
@@ -4540,7 +4559,8 @@ def test_lo_que_pide_atencion_va_en_palabras_antes_de_la_pregunta():
         atencion = salida[salida.index("**Ten en cuenta**"):]
         for pedazo in ("ya están `.gitignore` y `CLAUDE.md`: no los cambio", "le faltan `workspace.local.json` y `.claude/estado/`",
                        f"`tienda-web` hoy usa las reglas de `{otra}`: pasaría a usar las de aquí",
-                       "`tienda-web` (`CLAUDE.md`, `docs/gotchas/`) ya tiene reglas escritas: se quedan donde están"):
+                       "`tienda-web` (`CLAUDE.md`, `docs/gotchas/`) ya tiene reglas escritas. Se quedan ahí, y está bien: el agente las lee y casi siempre las cumple",
+                       "solo para las que no tienen vuelta atrás o que ya incumplió"):
             assert pedazo in atencion, (pedazo, atencion)
         assert atencion.rstrip().endswith("¿Lo hago, o cambio algo?") and not jerga(e, salida), (jerga(e, salida), salida)
     with Escenario() as e:
@@ -4557,12 +4577,13 @@ def test_aplicar_monta_lo_de_la_spec_hace_el_commit_y_cierra_en_palabras_con_don
         codigo, salida, errores = en_palabras(e, "--aplicar")
         assert codigo == 2 and salida == "" and "sin --aplicar" in errores and not raiz.exists(), (codigo, errores)
         assert en_palabras(e)[0] == 0
+        capas = spec_escrita(e)["config"]["layers"]
         encender(repo)
         with con_el_doctor(("python", "OK", "3.12"), ("jq", "NO APLICA", "x"), ("git-credenciales", "AVISO", "sin helper (opcional: solo hace falta x)")) as vistos:
             codigo, salida, errores = en_palabras(e, "--aplicar")
         assert (codigo, errores) == (0, "") and [vista for vista, _ in vistos] == [raiz], (codigo, errores, vistos)
         assert not sin_head(raiz) and git_aislado("status", "--porcelain", cwd=raiz)[1] == "", git_aislado("status", "--porcelain", cwd=raiz)
-        assert json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8"))["layers"] == spec_escrita(e)["config"]["layers"]
+        assert json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8"))["layers"] == capas
         assert json.loads(registro_del_home(e).read_text(encoding="utf-8"))["repos"] == {os.path.realpath(repo): str(raiz)}
         for pedazo in (f"**Listo.** Tus reglas viven en `{raiz}`.", "**Trabaja como siempre en `tienda-web`.**", "`/reload-plugins`", "`/odd-ws:graduar`"):
             assert pedazo in salida, (pedazo, salida)
@@ -4657,19 +4678,41 @@ def test_repetir_el_mismo_comando_despues_de_un_corte_termina_lo_que_falta_y_da_
             assert en_palabras(e)[0] == 0
             with cortado_en(donde):
                 en_palabras(e, "--aplicar")
-            assert sin_head(raiz) != con_commit, donde
-            for _ in range(2):
-                with con_el_doctor():
-                    codigo, salida, errores = en_palabras(e, "--aplicar")
-                assert (codigo, errores) == (0, "") and salida.startswith("**Listo.**") and "Trabaja como siempre" in salida, (donde, salida, errores)
-                assert git_aislado("status", "--porcelain", cwd=raiz)[1] == "", (donde, git_aislado("status", "--porcelain", cwd=raiz))
-                assert git_aislado("rev-list", "--count", "HEAD", cwd=raiz)[1] == "1", donde
+            assert sin_head(raiz) != con_commit and (e.base / "propuesta.json").is_file(), donde
             codigo, salida, errores = en_palabras(e)
             assert codigo == 2 and salida == "" and "ya es una instancia" in errores, "la propuesta no se repite sobre una instancia"
-            config = json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8"))
-            (raiz / "workspace.config.json").write_text(json.dumps({**config, "ask_before_commit": True}), encoding="utf-8")
+            config = (raiz / "workspace.config.json").read_bytes()
+            (raiz / "workspace.config.json").write_text(json.dumps({**json.loads(config), "ask_before_commit": True}), encoding="utf-8")
             codigo, salida, errores = en_palabras(e, "--aplicar")
             assert codigo == 2 and salida == "" and "ya es una instancia" in errores, "con otra config, se completa aparte"
+            (raiz / "workspace.config.json").write_bytes(config)
+            with con_el_doctor():
+                codigo, salida, errores = en_palabras(e, "--aplicar")
+            assert (codigo, errores) == (0, "") and salida.startswith("**Listo.**") and "Trabaja como siempre" in salida, (donde, salida, errores)
+            assert git_aislado("status", "--porcelain", cwd=raiz)[1] == "", (donde, git_aislado("status", "--porcelain", cwd=raiz))
+            assert git_aislado("rev-list", "--count", "HEAD", cwd=raiz)[1] == "1", donde
+            assert not (e.base / "propuesta.json").exists(), "terminó: el archivo del montaje ya no hace falta"
+
+
+def test_el_archivo_del_montaje_se_quita_solo_cuando_no_falta_nada_y_nada_mas_que_ese():
+    with Escenario() as e:
+        repo_ts(e)
+        (e.base / "otra.json").write_text("{}", encoding="utf-8")
+        assert en_palabras(e)[0] == 0
+        with con_el_doctor():
+            salida = en_palabras(e, "--aplicar")[1]
+            assert "Falta encender" in salida and (e.base / "propuesta.json").is_file(), "con un repo sin encender, repetir el comando todavía sirve"
+            encender(e.base / "tienda-web")
+            salida = en_palabras(e, "--aplicar")[1]
+        assert salida.startswith("**Listo.**") and not (e.base / "propuesta.json").exists() and (e.base / "otra.json").is_file(), salida
+    with Escenario() as e:
+        encender(repo_ts(e))
+        with generadores_estandar(), identidad(IDENTIDAD_ENV):
+            assert en_palabras(e)[0] == 0
+            mia = {clave: valor for clave, valor in spec_escrita(e).items() if clave != "raiz"}
+            ruta = e.archivo_spec(mia, "mia.json")
+            assert correr(["--spec", str(ruta), "--raiz", str(e.base / "tienda-ws"), "--commitear"])[0] == 0
+        assert ruta.is_file() and (e.base / "propuesta.json").is_file(), "con --spec a secas, el archivo es de quien lo escribió"
 
 
 def apagar(ruta):
@@ -4706,7 +4749,7 @@ def test_un_repo_que_apaga_odd_ws_en_su_configuracion_no_se_enciende_y_la_propue
         apagar(repo / ".claude" / "settings.json")
         assert commit_aislado(repo, "base")[0] == 0
         salida = en_palabras(e, "--confirmar-repo", raiz=repo)[1]
-        assert "apagado" not in salida and "`.claude/settings.json`: no los cambio" in salida, salida
+        assert "apagado" not in salida and "`.claude/settings.json`: no los cambio" in salida and "se lo enciende" not in salida, salida
         with con_el_doctor(("instancia-plugin", "FALTA", "no habilita el plugin", None, "Agrégalo.")):
             salida = en_palabras(e, "--confirmar-repo", "--aplicar", raiz=repo)[1]
         assert "apagado" not in salida and salida.startswith("**Casi listo.**") and "`instancia-plugin`" in salida, salida
@@ -4731,7 +4774,8 @@ def test_el_cierre_ofrece_volver_chequeos_las_reglas_escritas_y_nombra_sus_archi
         with con_el_doctor():
             salida = en_palabras(e, "--aplicar")[1]
         assert "`tienda-db` (`CONTRIBUTING.md`) y `tienda-web` (`CLAUDE.md`) ya tienen reglas escritas" in salida, salida
-        assert salida.count("¿") == 1 and "¿Te propongo cuáles?" in salida and "un solo sí" in salida and not jerga(e, salida), salida
+        assert "y ahí están bien" in salida and "no tiene vuelta atrás" in salida and "el agente ya la incumplió" in salida, salida
+        assert salida.count("¿") == 1 and "¿Miro si hay alguna así?" in salida and "un solo sí" in salida and not jerga(e, salida), salida
 
 
 def test_el_cierre_muestra_lo_que_falta_arreglar_y_pregunta_primero_por_eso():
@@ -4754,6 +4798,7 @@ def test_un_commit_que_no_sale_queda_dicho_en_el_cierre():
     with Escenario() as e:
         encender(repo_ts(e))
         assert en_palabras(e)[0] == 0
+        e.git_global.write_bytes(b"[user]\n\tuseConfigOnly = true\n")
         with con_el_doctor():
             codigo, salida, _ = en_palabras(e, "--aplicar", quien={})
         assert codigo == 0 and "**Falta arreglar**" in salida and "- commit: falló (" in salida, salida

@@ -312,7 +312,8 @@ def test_un_archivo_de_capa_escrito_por_cualquier_via_con_un_bloqueo_hace_seguir
         assert "[T-01 ALTA]" in texto and "línea 3 en «MALO»: línea marcada" in texto and "línea 2 en «MALO»: línea marcada" in texto, texto
         assert "Avisos" in texto and "línea 4 en «MALO»: línea marcada" in texto, "los avisos van en el mismo mensaje: %s" % texto
         assert texto.index("Avisos") > texto.index("línea 2 en «MALO»: línea marcada"), texto
-        assert "Si la regla se equivoca, no la esquives" in texto and ".claude/registro/disputas/T-01.md" in texto, texto
+        assert "Si la regla se equivoca, no la esquives" in texto and "graduar.py\" --corrige T-01`" in texto, texto
+        assert nombra(texto, inst / ".claude" / "registro" / "disputas" / "T-01.md"), "con la ruta relativa, lo crean en el repo: %s" % texto
         assert FRASE in texto, texto
         assert "Edit o Write" in texto, texto
         assert foto(inst).is_dir(), "con un bloqueo la foto queda para la continuación"

@@ -484,11 +484,13 @@ def test_salida_con_bloqueo_exit_2_stderr_en_bytes_utf8():
         assert lineas[0] == "verificar-capa: Core/N.cs tiene 2 problema(s): corregir y reintentar.", lineas[0]
         assert lineas[1] == "[T-02 CRITICAL] linea 2 en «MALO»: está mal → así, molde: x/y.cs", lineas[1]
         assert lineas[2] == "[T-02 CRITICAL] linea 1 en «MALO»: está mal → así, molde: x/y.cs", lineas[2]
-        assert lineas[3:] == [SI_SE_EQUIVOCA % "T-02"], lineas
+        assert lineas[3:] == [si_se_equivoca(w, "T-02")], lineas
 
 
-SI_SE_EQUIVOCA = ("Si la regla se equivoca, no la esquives: díselo al usuario. Con su sí, crea `.claude/registro/disputas/%s.md` con lo que "
-                  "bloqueó y por qué está bien, y la regla solo avisa hasta que se arregle.")
+def si_se_equivoca(w, id_):
+    return ('Si la regla se equivoca, no la esquives: díselo al usuario. Con su sí, corrígela (`%s "%s" --corrige %s` muestra cómo) o crea '
+            "`%s` con lo que bloqueó y por qué está bien, y solo avisa hasta que se arregle."
+            % (interprete(), AQUI / "graduar.py", id_, w.raiz / ".claude" / "registro" / "disputas" / (id_ + ".md")))
 
 
 def test_un_bloqueo_dice_que_hacer_si_la_regla_se_equivoca_y_un_aviso_no():
@@ -499,9 +501,46 @@ def test_un_bloqueo_dice_que_hacer_si_la_regla_se_equivoca_y_un_aviso_no():
         assert codigo == 0 and "disputas" not in out, (codigo, out, err)
         w.calibrar("web")
         codigo, _, err = w.correr(evento(ruta))
-        assert codigo == 2 and err.decode("utf-8").rstrip("\n").endswith("\n" + SI_SE_EQUIVOCA % "T-02"), err
-        escribir(w.raiz, ".claude/registro/disputas/T-02.md", "bloqueó algo correcto\n")
+        assert codigo == 2 and err.decode("utf-8").rstrip("\n").endswith("\n" + si_se_equivoca(w, "T-02")), err
+        donde = err.decode("utf-8").rsplit(" o crea `", 1)[1].split("`")[0]
+        assert Path(donde).is_absolute(), "tres agentes de tres lo crearon en el repo de código: %s" % donde
+        Path(donde).parent.mkdir(parents=True, exist_ok=True)
+        Path(donde).write_bytes("bloqueó algo correcto\n".encode("utf-8"))
         assert w.correr(evento(ruta))[0] == 0, "y es cierto: con ese archivo, solo avisa"
+
+
+def test_editar_a_mano_el_modulo_de_una_capa_dice_que_reglas_dejaron_de_bloquear():
+    apagada = ("verificar-capa (aviso): T-02 bloqueaba y ahora solo avisa, porque cambió su módulo. Al terminar de editarlo, "
+               "corre %s para que vuelva a bloquear.")
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        modulo = w.raiz / ".claude" / "reglas" / "verificar_web.py"
+        assert w.correr(evento(modulo)) == (0, "", b""), "si el módulo no cambió, no hay nada que decir"
+        w.modulo("web", STUB_MALO + "OTRA = 1\n")
+        lineas = contexto_de(w.correr(evento(modulo)))
+        assert lineas == [apagada % comando(w.web)], lineas
+        w.modulo("web", "def verificar(ctx:\n")
+        assert w.correr(evento(modulo)) == (0, "", b""), "un módulo a medio escribir no revienta el hook"
+        assert not fallas_anotadas(w.raiz), "ni queda como una falla del hook"
+
+
+def test_solo_el_modulo_de_una_capa_paga_por_mirar_que_dejo_de_bloquear():
+    import reglas
+    with Mundo() as w:
+        ruta = archivo_con_malo(w, "a\n")
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        w.modulo("web", STUB_MALO + "OTRA = 1\n")
+        ajeno = escribir(w.web, ".claude/reglas/verificar_web.py", "x\n")
+        otra = escribir(w.raiz, ".claude/reglas/verificar_nada.py", "x\n")
+        original, reglas.dejaron_de_bloquear = reglas.dejaron_de_bloquear, None
+        try:
+            for otro in (ruta, ajeno, otra):
+                assert w.correr(evento(otro)) == (0, "", b""), otro
+            assert not fallas_anotadas(w.raiz), "nadie lo llamó"
+        finally:
+            reglas.dejaron_de_bloquear = original
 
 
 RENOMBRE_DEL_WRITER = ("Si el arreglo es renombrar o mover un archivo, no reintentes: el guard de los writers no te deja (ni `git mv` "
@@ -1304,7 +1343,7 @@ def test_armar_ctx_por_un_enlace_a_la_carpeta_o_al_archivo_o_con_otras_mayuscula
         config = w.config()
         esperado = M.armar_ctx(real, "web", "web", config)
         assert esperado["agregadas"] == [(2, "dos")], esperado
-        rutas = [w.web / "CORE" / "m.CS"] if os.path.exists(w.web / "CORE" / "m.CS") else []
+        rutas = [w.web / "CORE" / "m.CS"] if os.name == "nt" else []
         try:
             os.symlink(w.web / "Core", w.web / "Enlace", target_is_directory=True)
             os.symlink(real, w.web / "Otra" / "Enlace.cs")
@@ -1314,6 +1353,19 @@ def test_armar_ctx_por_un_enlace_a_la_carpeta_o_al_archivo_o_con_otras_mayuscula
         for ruta in rutas:
             ctx = M.armar_ctx(ruta, "web", "web", config)
             assert dict(ctx, ruta=esperado["ruta"]) == esperado, (ruta, ctx)
+
+
+def test_armar_ctx_en_un_repo_sha256_un_archivo_versionado_no_pasa_por_nuevo():
+    with git_aislado(), Mundo() as w:
+        repo = w.base / "repo-sha256"
+        repo.mkdir()
+        git(repo, "init", "-q", "--object-format=sha256")
+        ruta = escribir(repo, "Core/M.cs", "uno\n")
+        commitear(repo)
+        assert len(git(repo, "rev-parse", "HEAD")) == 64
+        escribir(repo, "Core/M.cs", "uno\ndos\n")
+        ctx = M.armar_ctx(ruta, "web", "web", w.config())
+        assert (ctx["es_nuevo"], ctx["agregadas"]) == (False, [(2, "dos")]), ctx
 
 
 def test_armar_ctx_no_usa_lo_previo_de_otro_archivo_ni_en_el_taller():

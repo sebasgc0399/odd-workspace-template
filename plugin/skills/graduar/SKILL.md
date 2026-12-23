@@ -1,60 +1,58 @@
 ---
 name: graduar
-description: Convierte en regla una corrección de la sesión, para que el agente no repita el error, sin ticket y también en el perfil controles. Solo lo invoca el usuario.
+description: Convierte en regla una corrección de la sesión, para que el agente no repita el error, o corrige una regla que ya existe. Solo lo invoca el usuario.
 disable-model-invocation: true
 ---
 
 # /odd-ws:graduar
 
-Vuelve regla el error que te corrigieron, con **un solo sí**, en `controles` o en `completo`, desde la instancia o el repo de código. `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`. En Windows con Codex o Pi, los comandos van con `python` en vez de `python3`. En Codex la skill es `$graduar`, y en Pi, `/skill:graduar`.
+Vuelve regla el error que te corrigieron, con **un solo sí**, desde la instancia o el repo de código. `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`. En Windows con Codex o Pi, los comandos van con `python` en vez de `python3`.
 
-## 1. El error
-
-- **Se corrigió antes de un commit:** el texto de tu edición en esta sesión, tal cual.
-- **Llegó a un commit:** `python3 "<S>/reglas.py" --incidente <repo> --commit <commit de la corrección>` (sin `--commit` si no está commiteada) da cada bloque con su ubicación, `<repo>:<ruta>@<hash>:<ini>-<fin>`. Elige el del error.
-- **Viene de una regla ya escrita** (un `CLAUDE.md`): elige las pocas que un código puede comprobar, con un `sembrado` tuyo. Ensaya cada una, muéstralas juntas y pide **un solo sí**; las demás se quedan ahí, sin copiarlas.
-
-`<repo>` es su nombre en `workspace.config.json`, no su ruta.
-
-## 2. El ensayo
+## 1. El ensayo
 
 ```bash
-python3 "<S>/graduar.py" --capa <capa> --resumen '<la regla en una línea>' --motivo '<qué pasó y qué pidió el usuario>' --regla - <<'REGLA'
+python3 "<S>/graduar.py" --busca 'SELECT\s+\*' --mensaje 'nombra las columnas, sin SELECT *' --ruta 'db/pedidos.sql' --error 'SELECT * FROM pedidos' --motivo 'puse SELECT * y pidió nombrar las columnas'
+```
+
+En una línea, sin archivos. Entre comillas simples, `'` va como `\x27`, `"` como `\x22` y `$${` como `\x24${`.
+
+- **`--busca`**: la forma del error, no solo esa línea, como expresión regular de Python.
+- **`--mensaje`**: cómo se corrige.
+- **`--ruta` y `--error`**: el archivo, en su repo, y la línea que escribiste, tal cual (una clave de verdad va cambiada por una falsa).
+- **Si hace falta:** `--salvo` (lo que tiene una línea que está bien, como `'^\s*#'`), `--en` y `--fuera-de` (la carpeta o el archivo) y `--severidad SUGGESTION` (solo avisa).
+
+Otros casos:
+
+- **El error llegó a un commit:** `python3 "<S>/reglas.py" --incidente <repo> --commit <commit de la corrección>` da su ubicación (sin `--commit` si no está commiteada). Va en `--incidente <ubicación>`, sin `--ruta` ni `--error`.
+- **Viene de una regla ya escrita** (un `CLAUDE.md`): propón solo las que un código comprueba y que no tienen vuelta atrás o ya incumpliste, con un `--error` de ejemplo. Muéstralas juntas y pide **un solo sí**. Las demás están bien ahí.
+- **Ningún código lo puede comprobar:** `--destino pasiva --resumen '<la regla>' --motivo '(a) <por qué>'`. Solo se le recuerda al agente.
+- **Un archivo que no debía entrar a un repo:** `--destino guard --nombre '(^|/)google-services\.json$'`, con `--ruta`, `--mensaje` y `--motivo`. Pregunta antes del `git add`.
+- **Una regla se equivoca:** `--corrige SQL-01` la muestra. Súmale lo que cambia y `--motivo`. No la edites a mano: dejaría de bloquear.
+
+## 2. El sí
+
+Si el ensayo dice qué corregir, hazlo y repite. Si no, muestra la salida tal cual y pide el sí, que cubre el código viejo que lista y el commit, aunque la config tenga `ask_before_commit`. Si pide elegir, elige el usuario.
+
+Con el sí, el mismo comando con el `--aplicar` de la última línea: escribe y commitea en la instancia, nunca en el repo de código. Muestra su salida.
+
+## Si necesita código
+
+Para mirar varias líneas u otro archivo. Antes, avísale: «te va a pedir permiso para correr el código de la regla; es este».
+
+```bash
+python3 "<S>/graduar.py" --resumen '<la regla>' --motivo '<qué pasó>' --regla - <<'REGLA'
 import re
 
 
-class SinSelectAsterisco:
+class SinCatchVacio:
     id = ID
     severidad = "CRITICAL"
-    sembrado = {"ruta": "db/pedidos.sql", "texto": "SELECT * FROM pedidos"}
+    sembrado = {"ruta": "db/cierre.sql", "texto": "BEGIN CATCH\nEND CATCH"}
 
     def verificar(self, ctx):
-        return [{"id": self.id, "severidad": self.severidad, "modo": "bloqueo", "linea": n, "fragmento": linea.strip(),
-                 "mensaje": "nombra las columnas, sin SELECT *"}
-                for n, linea in ctx["agregadas"] if re.search(r"SELECT\s+\*", linea, re.I)]
+        return [{"id": self.id, "severidad": self.severidad, "modo": "bloqueo", "mensaje": "el CATCH registra el error", "fragmento": m.group(),
+                 "linea": ctx["texto"].count("\n", 0, m.start()) + 1} for m in re.finditer(r"BEGIN CATCH\s+END CATCH", ctx["texto"])]
 REGLA
 ```
 
-No escribas ningún archivo. `<capa>` es la que cubre el del error, en `workspace.config.json`. En PowerShell, en vez del heredoc: `$OutputEncoding = [Text.Encoding]::UTF8; @'…'@ | python3 …`.
-
-- **`id = ID`** queda así: el número lo pone el comando.
-- **`severidad`** es `CRITICAL`, `WARNING` o `SUGGESTION`.
-- **`sembrado`** es el error del paso 1, sin retocarlo (una clave de verdad va cambiada por una falsa): su ruta en el repo y su texto o, si llegó a un commit, `{"ubicacion": "<repo>:<ruta>@<hash>:<ini>-<fin>"}`.
-- **`ctx`** trae `agregadas` (las líneas nuevas, con su número), `texto` (el archivo entero), `relativa` (su ruta en el repo), `ruta` (la del disco, para mirar otro archivo) y `es_nuevo`.
-- **`modo`**: `bloqueo` frena y `aviso` solo avisa.
-- **`mensaje`** le dice al agente cómo corregirlo.
-
-Que atrape la forma del error, no solo esa línea. Si ocupa varias líneas, mira `ctx["texto"]` y da la línea donde empieza. Dos casos van sin clase:
-
-- **Ningún código lo puede comprobar:** la regla es una línea, `ID: <la regla>`, con `--destino pasiva` y un motivo que empieza con `(a)`. Se le recuerda al agente, sin frenar nada.
-- **Algo que no debía entrar a un repo:** la regla es `{"nombre": "(^|/)google-services\\.json$", "mensaje": "el google-services.json no entra al repo", "sembrado": {"ruta": "app/google-services.json"}}`, con `--destino guard`. `nombre` se busca en la ruta; `contenido`, en el texto. Pregunta antes del `git add`. Si ninguna capa cubre el archivo, `--capa` es cualquiera de ese repo.
-
-Si el error llegó a un commit, suma `--incidente <ubicación>`.
-
-## 3. El sí
-
-Si el ensayo dice qué corregir, hazlo y repite. Si no, muéstrale la salida tal cual y pide el sí. Es el único: cubre el código viejo que lista y el commit, aunque la config tenga `ask_before_commit`. Si pide elegir, elige el usuario: aceptar es el paso 4.
-
-## 4. Con el sí
-
-El mismo comando, con la misma regla y el `--aplicar` de la última línea: escribe y commitea en la instancia, nunca en el repo de código, sin push. Muestra su salida. Si falla, no cambia nada y dice por qué: arréglalo y vuelve al ensayo.
+`id = ID` queda así. `sembrado` es el error, o `{"ubicacion": "<ubicación>"}`. `ctx` trae también `agregadas` (las líneas nuevas, con su número), `relativa` (la ruta en el repo) y `ruta` (la del disco). En PowerShell: `$OutputEncoding = [Text.Encoding]::UTF8; @'…'@ | python3 …`.

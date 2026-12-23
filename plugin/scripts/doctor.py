@@ -18,6 +18,7 @@ import despachar
 import paquetes as importador_de_paquetes
 import plantilla_writer
 import verificar_capa
+from odd_ws import afirmaciones
 from odd_ws import calibracion
 from odd_ws import capas as convencion
 from odd_ws import desviaciones
@@ -35,6 +36,7 @@ URL_MARKETPLACE = "https://github.com/sebasgc0399/odd-workspace-template.git"
 UMBRAL_MS = 100
 OK, FALTA, AVISO, NO_APLICA = "OK", "FALTA", "AVISO", "NO APLICA"
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+SEGURO_EN_CMD = re.compile(r"[A-Za-z0-9_@+./:\\-]+")
 ID_EOL = "instancia-eol"
 RENORMALIZAR = "--renormalizar"
 USO = f"uso: doctor.py [--arreglar <id> | --arreglar {ID_EOL} {RENORMALIZAR}]"
@@ -257,6 +259,28 @@ def entorno_de_subprocesos():
     return {clave: valor for clave, valor in os.environ.items() if clave != "CLAUDECODE"}
 
 
+def donde(nombre):
+    ruta = shutil.which(nombre)
+    return ruta if ruta and (os.name != "nt" or os.path.isabs(ruta)) else None
+
+
+def _para_cmd(argumento):
+    if SEGURO_EN_CMD.fullmatch(argumento):
+        return argumento
+    escapado = re.sub(r"(\\*)\"", r'\1\1""', argumento).replace("%", "%%cd:~,%")
+    return '"%s"' % re.sub(r"(\\+)$", r"\1\1", escapado)
+
+
+def orden(args):
+    ruta = donde(args[0])
+    if ruta is None:
+        return args
+    if os.name != "nt" or not ruta.lower().endswith((".cmd", ".bat")):
+        return [ruta, *args[1:]]
+    return '"%s" /e:ON /v:OFF /d /c ""%s"%s"' % (os.environ.get("ComSpec") or "cmd.exe", ruta,
+                                                 "".join(" " + _para_cmd(str(argumento)) for argumento in args[1:]))
+
+
 class Contexto:
     def __init__(self, cwd=None):
         self.home = Path.home()
@@ -269,16 +293,16 @@ class Contexto:
 
     def ejecutar(self, args, cwd=None):
         try:
-            completado = subprocess.run(args, cwd=cwd or self.cwd, capture_output=True, timeout=self.plazo, env=entorno_de_subprocesos())
+            salida, error, (codigo,) = afirmaciones._lanzar([orden(args)], cwd or self.cwd, entorno_de_subprocesos(), self.plazo)
         except subprocess.TimeoutExpired:
             return 124, "se pasó del tiempo"
         except OSError:
             return None, ""
-        return completado.returncode, completado.stdout.decode("utf-8", "replace") + completado.stderr.decode("utf-8", "replace")
+        return codigo, salida.decode("utf-8", "replace") + error.decode("utf-8", "replace")
 
     def ejecutar_en_bytes(self, args, entrada=b""):
         try:
-            completado = subprocess.run(args, cwd=self.cwd, input=entrada, capture_output=True, timeout=self.plazo, env=entorno_de_subprocesos())
+            completado = subprocess.run(orden(args), cwd=self.cwd, input=entrada, capture_output=True, timeout=self.plazo, env=entorno_de_subprocesos())
         except subprocess.TimeoutExpired:
             return 124, b"", "se pasó del tiempo"
         except OSError:
@@ -286,7 +310,7 @@ class Contexto:
         return completado.returncode, completado.stdout, completado.stderr.decode("utf-8", "replace")
 
     def which(self, nombre):
-        return shutil.which(nombre)
+        return donde(nombre)
 
     def interprete(self, nombre):
         return interprete_sin_alias(nombre, self.entorno)
