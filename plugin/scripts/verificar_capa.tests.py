@@ -488,8 +488,8 @@ def test_salida_con_bloqueo_exit_2_stderr_en_bytes_utf8():
 
 
 def si_se_equivoca(w, id_):
-    return ('Si la regla se equivoca, no la esquives: díselo al usuario. Con su sí, corrígela (`%s "%s" --corrige %s` muestra cómo) o crea '
-            "`%s` con lo que bloqueó y por qué está bien, y solo avisa hasta que se arregle."
+    return ('Si la regla se equivoca, no la esquives: díselo al usuario y, con su sí, corrígela (`%s "%s" --corrige %s` muestra cómo). Solo si no '
+            "quiere corregirla ahora, crea `%s` con lo que bloqueó y por qué está bien: la apaga, también para los errores de verdad."
             % (interprete(), AQUI / "graduar.py", id_, w.raiz / ".claude" / "registro" / "disputas" / (id_ + ".md")))
 
 
@@ -502,7 +502,7 @@ def test_un_bloqueo_dice_que_hacer_si_la_regla_se_equivoca_y_un_aviso_no():
         w.calibrar("web")
         codigo, _, err = w.correr(evento(ruta))
         assert codigo == 2 and err.decode("utf-8").rstrip("\n").endswith("\n" + si_se_equivoca(w, "T-02")), err
-        donde = err.decode("utf-8").rsplit(" o crea `", 1)[1].split("`")[0]
+        donde = err.decode("utf-8").rsplit(" crea `", 1)[1].split("`")[0]
         assert Path(donde).is_absolute(), "tres agentes de tres lo crearon en el repo de código: %s" % donde
         Path(donde).parent.mkdir(parents=True, exist_ok=True)
         Path(donde).write_bytes("bloqueó algo correcto\n".encode("utf-8"))

@@ -1095,8 +1095,9 @@ def _a_la_vista(raiz, ruta):
     return ruta.name if ruta == real or ruta.parent in (real, real.parent) else str(ruta)
 
 
-def _escritas(spec, raiz):
-    por_repo = [(_a_la_vista(raiz, ruta), _reglas_escritas(_versionados(ruta))) for _, ruta in repos_de_la_spec(spec)]
+def _escritas(spec, raiz, creados=()):
+    por_repo = [(_a_la_vista(raiz, ruta), _reglas_escritas([v for v in _versionados(ruta) if v not in creados or not _es_la_raiz(raiz, ruta)]))
+                for _, ruta in repos_de_la_spec(spec)]
     return [(repo, archivos) for repo, archivos in por_repo if archivos]
 
 
@@ -1199,7 +1200,7 @@ def _cierre_en_palabras(spec, resultados, raiz, commiteado):
     pendientes = [linea for linea in resultados.git if linea.startswith("commit: ") and not commiteado and "no hace falta" not in linea]
     pendientes += [SOBRANTE.format(*sobrante) for sobrante in resultados.sobrantes]
     completo = not pendientes and not any(isinstance(estado, str) for _, estado in repos)
-    return textos.cierre(raiz, repos, hosts, pendientes, _revisar(raiz), _escritas(spec, raiz)), completo
+    return textos.cierre(raiz, repos, hosts, pendientes, _revisar(raiz), _escritas(spec, raiz, {r.ruta for r in resultados if r.estado == CREADO})), completo
 
 
 def _quitar_la_del_montaje(raiz, archivo):

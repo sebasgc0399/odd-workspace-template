@@ -4752,6 +4752,7 @@ def test_un_repo_que_apaga_odd_ws_en_su_configuracion_no_se_enciende_y_la_propue
         assert "apagado" not in salida and "`.claude/settings.json`: no los cambio" in salida and "se lo enciende" not in salida, salida
         with con_el_doctor(("instancia-plugin", "FALTA", "no habilita el plugin", None, "Agrégalo.")):
             salida = en_palabras(e, "--confirmar-repo", "--aplicar", raiz=repo)[1]
+            assert "ya tiene reglas escritas" not in salida, ("los archivos que acaba de crear no son reglas del usuario", salida)
         assert "apagado" not in salida and salida.startswith("**Casi listo.**") and "`instancia-plugin`" in salida, salida
 
 

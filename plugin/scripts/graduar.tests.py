@@ -632,6 +632,41 @@ def test_corregir_sin_decir_que_cambia_muestra_como_es_hoy():
             assert codigo == 2 and "--motivo" in err, (falta, codigo, err)
 
 
+def test_el_ensayo_dice_si_el_error_ya_estaba_en_el_codigo_porque_puede_no_ser_el_que_se_corrigio():
+    aviso = "Esa línea no es nueva: ya estaba en el último commit, en %s."
+    falta = "Falta la línea nueva que se corrigió: repite el ensayo con ella en --error. Solo si era idéntica a la vieja: con el sí, el mismo comando con --aplicar "
+    with mundo() as m:
+        m.poner({"db/pedidos.sql": "SELECT id FROM a\n  SELECT total FROM pedidos;\n", "db/b.sql": "SELECT total FROM pedidos;\n"}, m.api)
+        m.commitear(en=m.api)
+        m.poner({"db/pedidos.sql": "SELECT id FROM a\n  SELECT suma FROM pedidos;\n"}, m.api)
+        vieja = dict(busca=r"\btotal\b", error="SELECT total FROM pedidos;", mensaje="no va")
+        codigo, out, err = m.simple(**vieja)
+        assert (codigo, err) == (0, "") and aviso % "db/b.sql:1 y 1 lugar más" in out.splitlines(), (codigo, out, err)
+        assert out.splitlines().index(aviso % "db/b.sql:1 y 1 lugar más") < out.splitlines().index("La regla (CRITICAL): no va"), out
+        assert out.splitlines()[-1].startswith(falta) and m.simple("--aplicar", clave_de(out), **vieja)[0] == 0, "no lo rechaza: puede ser idéntica"
+        m.git("reset", "-q", "--hard", "HEAD~1")
+        propia = dict(vieja, error="SELECT totalPromedio, total FROM pedidos;")
+        assert "ya estaba en el último commit" not in m.simple(**propia)[1], "la que escribió el agente nunca llegó a un commit"
+        m.poner({"db/pedidos.sql": "SELECT id FROM a\n"}, m.api)
+        m.git("rm", "-q", "--cached", "db/b.sql", en=m.api)
+        (m.api / "db" / "b.sql").unlink()
+        m.commitear(en=m.api)
+        assert "ya estaba en el último commit" not in m.simple(**vieja)[1], "mira el último commit, no la historia"
+
+
+def test_una_regla_con_codigo_toma_la_capa_de_la_ruta_de_su_sembrado():
+    capas = {"sql": {"extensions": [".sql"], "repos": ["api"], "rule_prefix": "SQL"}, "docs": {"extensions": [".md"], "repos": ["api"], "rule_prefix": "DOC"}}
+    pedido = ("--resumen", "x", "--motivo", "y", "--regla", "-")
+    with mundo(capas=capas) as m:
+        codigo, out, err = m.correr(*pedido, entrada=REGLA.encode("utf-8"))
+        assert (codigo, err) == (0, "") and out.startswith("Ensayo de SQL-01"), (codigo, out, err)
+        codigo, out, err = m.correr(*pedido, entrada=REGLA.replace("db/pedidos.sql", "Makefile").encode("utf-8"))
+        assert codigo == 2 and "--capa" in err and "docs, sql" in err, (codigo, out, err)
+        for rota in (b"class X(:\n", b'class X:\n    sembrado = {"ruta": 5}\n'):
+            codigo, out, err = m.correr(*pedido, entrada=rota)
+            assert codigo == 2 and "--capa" in err, (codigo, out, err)
+
+
 def test_varias_reglas_ensayadas_juntas_se_aplican_una_tras_otra_con_su_clave():
     otra = {"busca": r"(?i)\bdrop\b", "mensaje": "sin DROP", "error": "DROP TABLE t"}
     with mundo() as m:
@@ -648,6 +683,15 @@ def test_un_texto_que_empieza_con_guiones_es_el_valor_de_su_opcion():
         assert (codigo, err) == (0, "") and "Busca `--force` en cada línea nueva, salvo si tiene `--dry-run`" in ensayo, (codigo, ensayo, err)
 
 
+def test_corregir_dice_de_una_vez_que_falta_el_motivo():
+    with mundo() as m:
+        m.con_simple()
+        nada_cambio(m, lambda: m.correr("--corrige", "SQL-01"), "--motivo '<qué pasó>'")
+    with mundo() as m:
+        a_mano(m)
+        nada_cambio(m, lambda: m.correr("--corrige", "SQL-01"), "--motivo '<qué pasó>'", "class SinDrop:")
+
+
 def test_corregir_conserva_lo_viejo_aceptado_propone_lo_nuevo_y_no_lo_anota_como_escape():
     with mundo() as m:
         con_codigo_viejo(m)
@@ -658,6 +702,52 @@ def test_corregir_conserva_lo_viejo_aceptado_propone_lo_nuevo_y_no_lo_anota_como
         ensayo, _ = m.corregir("SQL-01", "--busca", r"(?i)SELECT\s+\*")
         assert "lo que ya estaba (4 lugares) no se frena" in ensayo and "db/d.sql:1: select * from d" in ensayo and "entró después" not in ensayo, ensayo
         assert len(aceptado(m)) == 3 and m.pueden() == ["SQL-01"] and not (m.raiz / ESCAPES).exists(), m.leer(LINEA_BASE)
+
+
+# ---------------------------------------------------------------- retirar una regla
+
+def test_retirar_una_regla_quita_su_clase_su_evidencia_su_calibracion_y_su_disputa_y_deja_su_fila():
+    with mundo() as m:
+        con_codigo_viejo(m)
+        m.con_simple()
+        solo_una = m.leer(MODULO)
+        m.con_simple(busca="DROP", error="DROP TABLE t", mensaje="sin DROP", motivo="borró, de más")
+        disputar(m, "SQL-02", commiteada=True)
+        viva = m.git("rev-parse", "--short", "HEAD")
+        antes = m.estado()
+        codigo, ensayo, err = m.correr("--retira", "SQL-02", "--motivo", "reemplazada por SQL-01")
+        assert (codigo, err) == (0, "") and m.estado() == antes, (codigo, ensayo, err)
+        assert ensayo.startswith("Ensayo del retiro de SQL-02: no se escribió nada.") and "sin DROP" in ensayo and "Deja de vigilar" in ensayo, ensayo
+        assert "Cierra su disputa" in ensayo and not DE_ADENTRO.search(ensayo) and "Además" not in ensayo, ensayo
+        nada_cambio(m, lambda: m.correr("--retira", "SQL-02", "--motivo", "reemplazada por SQL-01", "--aplicar"), "ensayo")
+        nada_cambio(m, lambda: m.correr("--retira", "SQL-02", "--motivo", "otro", "--aplicar", clave_de(ensayo)), "ensayo")
+        codigo, out, err = m.correr("--retira", "SQL-02", "--motivo", "reemplazada por SQL-01", "--aplicar", clave_de(ensayo))
+        assert (codigo, err) == (0, "") and "SQL-02 quedó retirada" in out, (codigo, out, err)
+        assert m.leer(MODULO).startswith(solo_una.rstrip()) and "SQL_02" not in m.leer(MODULO) and "SQL-02" not in m.leer(EVIDENCIA) and "SQL-01" in m.leer(EVIDENCIA)
+        fila = m.filas()[1]
+        assert (fila["id"], fila["destino"], fila["resumen"]) == ("SQL-02", "descarte", "sin DROP"), fila
+        assert fila["motivo"] == "reemplazada por SQL-01, viva en %s" % viva, fila
+        assert m.pueden() == ["SQL-01"] and m.matriz_en_verde() and m.reglas("--test", "sql")[0] == 0 and "SQL-02" not in m.leer(CALIBRACION)
+        assert m.git("status", "--porcelain") == "" and m.git("log", "-1", "--format=%s%n%b").strip() == "chore(reglas): retira SQL-02\nreemplazada por SQL-01"
+        assert ".claude/registro/disputas/SQL-02.md" in m.del_commit(), m.del_commit()
+        nada_cambio(m, lambda: m.correr("--retira", "SQL-01", "--motivo", "ya no hace falta"), "SQL-02: reemplazada por SQL-01, que es un descarte sin reemplazo")
+    with mundo() as m:
+        con_codigo_viejo(m)
+        m.con_simple()
+        codigo, ensayo, err = m.correr("--retira", "SQL-01", "--motivo", "ya no hace falta")
+        codigo, out, err = m.correr("--retira", "SQL-01", "--motivo", "ya no hace falta", "--aplicar", clave_de(ensayo))
+        assert (codigo, err) == (0, "") and m.pueden() == [] and json.loads(m.leer(LINEA_BASE))["capas"] == {} and m.matriz_en_verde(), "también la última: %s" % ((codigo, out, err),)
+        assert m.simple()[1].startswith("Ensayo de SQL-02:"), "su id no se reutiliza"
+
+
+def test_retirar_una_regla_escrita_a_mano_dice_que_quitar_y_no_escribe():
+    with mundo() as m:
+        a_mano(m)
+        nada_cambio(m, lambda: m.correr("--retira", "SQL-01", "--motivo", "x"), "SinDrop", "REGLAS", MODULO, "descarte", "--calibrar sql")
+        nada_cambio(m, lambda: m.correr("--retira", "SQL-09", "--motivo", "x"), "SQL-09", "SQL-01, SQL-02")
+        for args in (("--retira", "SQL-01"), ("--retira", "SQL-01", "--motivo", "x", "--salvo", "y"), ("--retira", "SQL-01", "--motivo", "x", "--corrige", "SQL-02"),
+                     ("--retira", "SQL-01", "--motivo", "x", "--evidencia", "y"), ("--retira", "SQL-01", "--motivo", "x", "--legado", "3f2a9c1b0d4e")):
+            assert m.correr(*args)[0] == 2, args
 
 
 # ---------------------------------------------------------------- el error que llegó a un commit
@@ -1615,7 +1705,7 @@ def test_la_skill_se_explica_sola_en_menos_de_550_palabras():
     assert "matriz.md" not in texto and "references/" not in texto, "no manda a leer la receta de cerrar"
     plano = " ".join(texto.split())
     for pedazo in ("`python` en vez de `python3`", "un solo sí", "--corrige SQL-01", "No la edites a mano", "`\\x27`", "`\\x22`",
-                   "te va a pedir permiso para correr el código de la regla; es este", "varias líneas", "--incidente <ubicación>", "--aplicar", "--destino pasiva",
+                   "te va a pedir permiso para correr el código de la regla; es este", "varias líneas", "la línea nueva que te corrigieron, tal cual, no una vieja", "sin nombres de variables", "--retira SQL-01", "--incidente <ubicación>", "--aplicar", "--destino pasiva",
                    "--destino guard", "--incidente", "repo de código", "disable-model-invocation: true", "ask_before_commit"):
         assert pedazo in plano, pedazo
 

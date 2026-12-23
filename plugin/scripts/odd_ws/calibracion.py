@@ -457,8 +457,8 @@ def ruta_de_la_disputa(raiz, id_):
 def si_se_equivoca(hallazgos, raiz):
     ids = {h["id"] for h in hallazgos}
     cual = ids.pop() if len(ids) == 1 else "<ID>"
-    return ('Si la regla se equivoca, no la esquives: díselo al usuario. Con su sí, corrígela (`%s "%s" --corrige %s` muestra cómo) o crea `%s` '
-            "con lo que bloqueó y por qué está bien, y solo avisa hasta que se arregle."
+    return ('Si la regla se equivoca, no la esquives: díselo al usuario y, con su sí, corrígela (`%s "%s" --corrige %s` muestra cómo). Solo si no '
+            "quiere corregirla ahora, crea `%s` con lo que bloqueó y por qué está bien: la apaga, también para los errores de verdad."
             % (interprete(), GRADUAR_PY, cual, ruta_de_la_disputa(raiz, cual)))
 
 

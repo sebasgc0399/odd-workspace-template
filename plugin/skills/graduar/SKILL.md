@@ -16,28 +16,26 @@ python3 "<S>/graduar.py" --busca 'SELECT\s+\*' --mensaje 'nombra las columnas, s
 
 En una línea, sin archivos. Entre comillas simples, `'` va como `\x27`, `"` como `\x22` y `$${` como `\x24${`.
 
-- **`--busca`**: la forma del error, no solo esa línea, como expresión regular de Python.
+- **`--busca`**: la forma del error, sin nombres de variables, como regex de Python.
 - **`--mensaje`**: cómo se corrige.
-- **`--ruta` y `--error`**: el archivo, en su repo, y la línea que escribiste, tal cual (una clave de verdad va cambiada por una falsa).
+- **`--ruta` y `--error`**: el archivo, en su repo, y la línea nueva que te corrigieron, tal cual, no una vieja (una clave de verdad, cambiada por una falsa).
 - **Si hace falta:** `--salvo` (lo que tiene una línea que está bien, como `'^\s*#'`), `--en` y `--fuera-de` (la carpeta o el archivo) y `--severidad SUGGESTION` (solo avisa).
 
 Otros casos:
 
 - **El error llegó a un commit:** `python3 "<S>/reglas.py" --incidente <repo> --commit <commit de la corrección>` da su ubicación (sin `--commit` si no está commiteada). Va en `--incidente <ubicación>`, sin `--ruta` ni `--error`.
 - **Viene de una regla ya escrita** (un `CLAUDE.md`): propón solo las que un código comprueba y que no tienen vuelta atrás o ya incumpliste, con un `--error` de ejemplo. Muéstralas juntas y pide **un solo sí**. Las demás están bien ahí.
-- **Ningún código lo puede comprobar:** `--destino pasiva --resumen '<la regla>' --motivo '(a) <por qué>'`. Solo se le recuerda al agente.
+- **Ningún código lo puede comprobar:** `--destino pasiva --resumen '<la regla>' --motivo '(a) <por qué>'`. Solo se le recuerda.
 - **Un archivo que no debía entrar a un repo:** `--destino guard --nombre '(^|/)google-services\.json$'`, con `--ruta`, `--mensaje` y `--motivo`. Pregunta antes del `git add`.
-- **Una regla se equivoca:** `--corrige SQL-01` la muestra. Súmale lo que cambia y `--motivo`. No la edites a mano: dejaría de bloquear.
+- **Una regla se equivoca:** `--corrige SQL-01` la muestra. Súmale lo que cambia y `--motivo`. No la edites a mano: dejaría de bloquear. Si sobra, `--retira SQL-01` y `--motivo`.
 
 ## 2. El sí
 
-Si el ensayo dice qué corregir, hazlo y repite. Si no, muestra la salida tal cual y pide el sí, que cubre el código viejo que lista y el commit, aunque la config tenga `ask_before_commit`. Si pide elegir, elige el usuario.
-
-Con el sí, el mismo comando con el `--aplicar` de la última línea: escribe y commitea en la instancia, nunca en el repo de código. Muestra su salida.
+Si el ensayo dice qué corregir, hazlo y repite. Si no, muestra la salida tal cual y pide el sí, que cubre el código viejo que lista y el commit, aunque la config tenga `ask_before_commit`. Si pide elegir, elige el usuario. Con el sí, el mismo comando con el `--aplicar` de la última línea: commitea en la instancia, nunca en el repo de código.
 
 ## Si necesita código
 
-Para mirar varias líneas u otro archivo. Antes, avísale: «te va a pedir permiso para correr el código de la regla; es este».
+Para varias líneas u otro archivo. Antes, avísale: «te va a pedir permiso para correr el código de la regla; es este».
 
 ```bash
 python3 "<S>/graduar.py" --resumen '<la regla>' --motivo '<qué pasó>' --regla - <<'REGLA'
@@ -55,4 +53,4 @@ class SinCatchVacio:
 REGLA
 ```
 
-`id = ID` queda así. `sembrado` es el error, o `{"ubicacion": "<ubicación>"}`. `ctx` trae también `agregadas` (las líneas nuevas, con su número), `relativa` (la ruta en el repo) y `ruta` (la del disco). En PowerShell: `$OutputEncoding = [Text.Encoding]::UTF8; @'…'@ | python3 …`.
+`id = ID` queda así. `sembrado` es el error, o `{"ubicacion": "<ubicación>"}`. `ctx` trae `agregadas` (las líneas nuevas, con su número), `relativa` (la ruta en el repo) y `ruta` (la del disco). En PowerShell: `$OutputEncoding = [Text.Encoding]::UTF8; @'…'@ | python3 …`.

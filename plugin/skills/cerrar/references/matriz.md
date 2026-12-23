@@ -62,6 +62,7 @@ Una regla vieja no se borra ni se reescribe: se retira, y solo con el sí del us
 
 - **Si lo que está mal es el código,** no la retires: `--corrige <ID>` cambia el código y deja la fila (abajo, «Un bloqueo que estuvo mal»).
 - **Una fila se edita en su lugar solo por una errata o para retirarla.** El sentido de `resumen` nunca cambia en su lugar: si la convención cambia, la nueva entra como otra fila, con el comando de arriba, y la vieja se retira.
+- **Un chequeo que puso `graduar.py`** se retira con `python3 "<S>/graduar.py" --retira <ID> --motivo 'reemplazada por <ID>'`: hace lo de abajo, se ensaya y se aplica como cualquier fila. Lo demás, a mano.
 - **Retirar es editar solo esa línea:** `destino` pasa a `descarte` y `motivo` empieza con `reemplazada por <ID>`, el ID de la fila que la reemplaza, de la misma matriz y la misma capa. Después del ID va el commit de la instancia donde la regla todavía está viva (`git log -1 --format=%h`, antes de retirarla): su evidencia sale de `evidencia.md`, y el porqué se recupera de ese commit con git. Por ejemplo, `reemplazada por EJ-09, viva en 3f2a1bc`; si el `motivo` lleva comas, va entre comillas dobles.
 - **Su ID sale de todos los destinos**, como el de cualquier `descarte`, también del texto de la regla que la reemplaza: si la regla nueva dice «reemplaza a EJ-03», `--destinos` da `FALLA EJ-03: descarte aparece en …`. El enlace vive solo en la matriz.
 - **Una regla transversal** tiene una fila por capa: se retiran todas, cada una con el reemplazo de su capa.

@@ -63,7 +63,7 @@ Casi siempre, nada: el agente lee el mensaje y lo resuelve. Te toca a ti en tres
 
 - **`guard-comandos pregunta antes de correr el comando:`** El comando necesita tu sí, por ejemplo porque mete un `.env` en un repo. Di que sí solo si es lo que pediste. En Codex llega como un bloqueo, porque ahí un hook no puede preguntar.
 - **`guard-comandos bloqueó el comando:`** No corrió, y no hay un permiso para una sola vez. Si lo quieres de verdad, córrelo tú en tu terminal.
-- **`verificar-capa:` sobre algo que está bien.** La regla se equivoca: [abre una disputa](#apagar-una-regla-un-hook-o-todo).
+- **`verificar-capa:` sobre algo que está bien.** La regla se equivoca: [corrígela](#apagar-una-regla-un-hook-o-todo).
 
 Para cualquier otro mensaje, búscalo por cómo empieza en [El agente me dice que algo lo frenó](hooks.md#el-agente-me-dice-que-algo-lo-frenó).
 
@@ -85,7 +85,7 @@ Las condiciones exactas están en [Cuándo bloquea una regla](capas-y-reglas.md#
 
 Elige lo más chico que te sirva:
 
-- **Una regla que bloquea algo correcto.** Crea `.claude/registro/disputas/SQL-01.md` en la instancia, con el ID de la regla, y anota qué bloqueó y por qué está mal. Eso es una [disputa](capas-y-reglas.md#las-disputas): mientras exista, la regla solo avisa. Bórrala cuando arregles su chequeo, y calíbralo.
+- **Una regla que bloquea algo correcto.** Díselo al agente y pídele que la corrija con `/odd-ws:graduar`: te muestra el cambio y, con tu sí, queda corregida y sigue bloqueando. Si la regla ya no va, pídele que la retire. Y si no puedes arreglarla ahora, abre una [disputa](capas-y-reglas.md#las-disputas): la regla solo avisa hasta que la cierres, también de los errores de verdad.
 - **Un hook,** que es un script que el CLI corre solo antes o después de cada acción del agente. Pon su nombre en `workspace.config.json`: `"disabled_hooks": ["revisar_turno"]`. Los nombres y lo que deja pasar cada uno están en [Apagar un hook](hooks.md#apagar-un-hook).
 - **Todo.** Ve a [Desinstalar](#desinstalar).
 

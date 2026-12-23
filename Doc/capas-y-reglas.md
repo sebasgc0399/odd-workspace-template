@@ -128,7 +128,14 @@ Las razones son cinco: `(a)` ningún código lo puede comprobar, `(b)` haría fa
   ```
 
   El primero muestra cómo es hoy. El segundo la ensaya con lo que cambia, igual que una regla nueva: `--salvo` es lo que tiene una línea que está bien, `--fuera-de` y `--en` son carpetas o archivos, y `--busca` y `--mensaje` la cambian entera. Repítelo con el `--aplicar` que da al final: cambia su código, calibra la capa, cierra su disputa y commitea. El ID, la fila y la evidencia quedan. Si editas el módulo a mano, calibra otra vez.
-- **Si cambió la convención,** no reescribas su fila: agrega una regla nueva y retira la vieja. Retirar es poner `descarte` en su `destino`, empezar su `motivo` con `reemplazada por <ID>, viva en <commit>`, y borrar su clase del módulo (o su línea de la skill o de `guards.json`) y su línea de `evidencia.md`. Si tocaste el módulo, calibra otra vez: hasta entonces, toda la capa solo avisa, y cada commit de la instancia te lo recuerda. `matriz.py --destinos` te dice si quedó algo suelto.
+- **Si cambió la convención,** no reescribas su fila: agrega una regla nueva y retira la vieja.
+- **Si una regla sobra o la reemplaza otra,** retírala. Se ensaya y se aplica igual:
+
+  ```bash
+  python3 "<plugin_root>/scripts/graduar.py" --retira SQL-01 --motivo 'reemplazada por SQL-04'
+  ```
+
+  Quita su código y su evidencia, y deja su fila como `descarte`, con el motivo y el commit donde seguía viva. Un chequeo que escribiste a mano, una pasiva o un guard se retiran a mano: borra su clase, su línea de la skill o la de `guards.json`, y la de `evidencia.md`, pon `descarte` en su fila y `reemplazada por <ID>, viva en <commit>` en el motivo y, si tocaste el módulo, calibra. `matriz.py --destinos` te dice si quedó algo suelto.
 
 ## Cuándo bloquea una regla
 
@@ -220,7 +227,7 @@ Graduar otra regla recalibra toda la capa. Si por eso una regla de antes deja de
 
 ### Las disputas
 
-Si una regla bloqueó algo correcto, abre una disputa: crea `.claude/registro/disputas/<ID>.md` en la instancia. Desde que el archivo existe, esa regla solo avisa.
+Si una regla bloqueó algo correcto, abre una disputa: crea `.claude/registro/disputas/<ID>.md` en la instancia. Desde que el archivo existe, esa regla solo avisa, también con los errores de verdad: es para cuando no puedes corregirla ahora.
 
 ```markdown
 Abre: Ana
