@@ -2,6 +2,36 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.54.0
+
+**El primer día, sin jerga: el montaje hace una pregunta en vez de tres, tu corrección bloquea con un solo sí aunque el mismo error ya esté en tu código viejo, y cada hook tarda un 30 % menos.**
+
+Sale de una prueba con tres personas nuevas simuladas, de punta a punta y con sesiones reales ([el informe](odd/estudios/primer-dia.md)), y de medir cuánto hacen esperar los hooks ([el estudio](odd/estudios/linea-contra-regla.md)).
+
+### Lo que cambia para ti
+
+- **`/odd-ws:bootstrap` pregunta una vez.** Encuentra los repos que están al lado, reconoce los lenguajes y te dice en unas 150 palabras qué va a vigilar y qué cambia. Con tu sí, crea la carpeta, enciende odd-ws en cada repo y revisa que todo quede bien. En la prueba eran 3 preguntas y unas 900 palabras.
+- **Tu corrección bloquea de una vez.** El agente suele equivocarse copiando código viejo, así que la regla también saltaba ahí y solo avisaba. Ahora el ensayo te muestra ese código, tu mismo sí lo acepta como está, y se frena lo nuevo. Si son 10 lugares o más, te hace elegir.
+- **`/odd-ws:graduar` va en una línea.** El agente da el patrón y el mensaje, y el comando escribe la regla. Ya no te pide un permiso por cada archivo temporal, y sirve sin commitear antes tu corrección.
+- **Una regla que se equivoca se corrige con un sí,** y una que ya no va se retira igual. El bloqueo le dice al agente que no la esquive y te lo cuente; en la prueba retorció el código para pasar.
+- **El ensayo te avisa si va a proteger otra cosa.** Si la línea que el agente da como error ya estaba en tu código, lo dice y pide la que de verdad se corrigió.
+- **Un error corregido no vuelve callado.** Lo que se acepta como viejo no pasa de lo que tu último commit todavía tiene. Antes, si el agente repetía en el mismo archivo un error ya corregido, no se frenaba hasta que alguien recalibrara.
+- **Si una regla deja de bloquear, se ve.** Cambiar una a mano apaga el bloqueo de toda su capa hasta que se calibre, y nadie lo decía. Lo dicen la sesión, el pre-commit de la instancia y `/odd-ws:doctor`, con el comando que lo arregla.
+- **Los hooks tardan un 30 % menos,** sin cambiar ninguna decisión: una sesión corta espera unos 3,2 segundos en vez de 4,6, medido en Windows.
+- **Tus reglas escritas en un `CLAUDE.md` están bien ahí.** El montaje te ofrece un chequeo solo para las que no tienen vuelta atrás o que el agente ya incumplió.
+- **Pregúntale al agente cómo quitar odd-ws.** Ahora lo sabe, también en los repos donde quedó encendido.
+- **El doctor no avisa de gentle-ai, engram ni `jq` si no los usas,** y encuentra un CLI instalado con npm en Windows.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no te pide ningún paso más.
+
+### Detalle técnico
+
+- **Lo viejo es lo que está en `HEAD`.** `graduar.py` acepta, por archivo y por fragmento, lo que está commiteado y sigue en el disco. `verificar_capa` y `revisar_turno` topan lo aceptado con la misma cuenta, con una llamada a git como mucho y solo cuando van a perdonar algo. El ensayo termina en `--aplicar <clave>`: si la regla o el código viejo cambiaron desde entonces, no escribe nada. El formato de `linea-base.json` y de `calibracion.json` no cambia.
+- **La regla por piezas.** `--busca`, `--mensaje`, `--ruta` y `--error`, y si hace falta `--salvo`, `--en` y `--fuera-de`: cubren 26 de las 35 reglas que escribieron las sesiones de prueba. Para las demás, `--regla -` lee el código de la entrada, y `--regla <archivo>` sigue. `--corrige <ID>` reemplaza una regla, recalibra su capa y cierra su disputa; `--retira <ID>` la quita y deja su fila como `descarte`.
+- **El montaje lo escribe el script.** `bootstrap.py --proponer --spec <spec>` detecta, decide y escribe la propuesta, y con `--aplicar` la cumple y corre `claude plugin install … --scope local` en cada repo, con 45 s para todos. Respeta un repo donde el plugin está en `false`, y repetir el comando termina lo que faltó. La skill pasa de 2.765 palabras a unas 700. Está en [SECURITY.md](SECURITY.md).
+- **Los hooks.** Una sola shell por hook en Claude Code, el script principal se importa y usa su bytecode, `revisar_turno` saca el commit del `status` que ya corre, y después de editar git responde de una vez lo que antes eran varias preguntas. `eventos` deja `dataclasses`. Un diferencial contra la `0.53.0` en 1.659 situaciones no encontró ninguna diferencia, y la auditoría sumó 19 estados de git más. El lanzador nuevo cierra además un hueco: con un `BASH_ENV` que definía un alias o una función `sh`, el hook salía con 0 sin correr el guard.
+- **Más código.** El de producción crece unas 1.200 líneas, casi todas en `graduar.py` y `bootstrap.py`: es lo que antes escribía el modelo en cada sesión, y ahora está probado una vez.
+- **Riesgo:** ítem 1, qué se guarda como código viejo, y `--corrige` y `--retira` cambian una que existe; ítem 2, los guards y la revisión pasan por el código que cambió; ítem 3, la salida de `bootstrap.py` y del doctor, y el comando de los hooks de Claude Code.
+
 ## 0.53.0
 
 **Los docs ahora responden preguntas. Las guías de uso pasan de unas 39.000 palabras a unas 12.000, y la de los hooks empieza por «el agente me dice que algo lo frenó». Además, tus reglas dejan de frenar los archivos que git ignora.**
