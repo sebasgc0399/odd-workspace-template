@@ -4,6 +4,7 @@ sys.dont_write_bytecode = True
 
 import json
 import os
+import re
 import shlex
 import shutil
 import stat
@@ -26,6 +27,17 @@ PAQUETES = (("PythonSoftwareFoundation.Python.3.12_x", True), ("PythonSoftwareFo
             ("Microsoft.DesktopAppInstaller_x", False))
 ENTRADA = '{"hook_event_name": "SessionStart", "source": "startup"}'
 SIN_PYTHON = "no hay un {} fuera del alias de WindowsApps, ni en el PATH ni en %LOCALAPPDATA%\\Python\\bin"
+SIN_PROCESO = {".", "odd_python", "case", "for", "set", "[", "continue", "exec"}
+SHELLS = (("sh",), ("bash",), ("bash", "--posix"), ("dash",), ("zsh",))
+BASH_ENV_AJENO = """odd_python() { echo ajena; }
+python3() { echo ajena; }
+readlink() { echo ajena; }
+export -f odd_python python3 readlink
+shopt -s expand_aliases execfail nocasematch extglob failglob nullglob
+alias python3='echo alias' sh='echo alias'
+IFS=ab
+set -efu
+"""
 HOOK = ("import json, os, sys\n"
         "print(json.dumps({'ejecutable': sys.executable, 'marca': os.environ.get('ODD_WS_MARCA'), 'argv': sys.argv[1:], "
         "'entrada': sys.stdin.read()}))\n"
@@ -84,9 +96,9 @@ def comando_de_codex(script):
 
 
 def plugin_falso(base, scripts):
-    raiz = base / "con espacio" / "plugin"
+    raiz = base / "con espacio y ñ" / "plugin"
     (raiz / "scripts").mkdir(parents=True, exist_ok=True)
-    for lanzador in (LANZADOR, LANZADOR_WINDOWS):
+    for lanzador in (LANZADOR, LANZADOR_WINDOWS, AQUI / "despachar.py"):
         shutil.copyfile(lanzador, raiz / "scripts" / lanzador.name)
     for nombre, codigo in scripts.items():
         (raiz / "scripts" / nombre).write_text(codigo, encoding="utf-8")
@@ -139,12 +151,26 @@ def sistema_de_windows():
     return carpetas
 
 
-def correr_hook_de_claude(base, carpetas, local=None, script="verificar_capa.py", salida="0", **extra):
+def shells():
+    carpeta = os.pathsep.join([os.path.dirname(localizar_sh()), os.path.join(os.path.dirname(localizar_sh()), "..", "usr", "bin"),
+                               os.environ["PATH"]])
+    for nombre, *opciones in SHELLS:
+        if EN_WINDOWS and nombre in ("sh", "bash"):
+            yield [localizar_sh() if nombre == "sh" else str(Path(localizar_sh()).with_name("bash.exe")), *opciones]
+        elif not EN_WINDOWS and shutil.which(nombre, path=carpeta):
+            yield [shutil.which(nombre, path=carpeta), *opciones]
+
+
+def correr_hook_de_claude(base, carpetas, local=None, script="verificar_capa.py", salida="0", shell=None, modo_del_lanzador=0o644, **extra):
     raiz = plugin_falso(base, {script: HOOK})
+    if modo_del_lanzador is None:
+        (raiz / "scripts" / LANZADOR.name).unlink()
+    else:
+        (raiz / "scripts" / LANZADOR.name).chmod(modo_del_lanzador)
     comando = comando_de_claude(script).replace("${CLAUDE_PLUGIN_ROOT}", str(raiz))
     env = entorno(base, [*carpetas, *(sistema_de_windows() if EN_WINDOWS else [])], local, CLAUDE_PLUGIN_ROOT=str(raiz), ODD_WS_SALIDA=salida,
                   **extra)
-    r = subprocess.run([localizar_sh(), "-c", comando], input=ENTRADA.encode("utf-8"), capture_output=True, env=env, timeout=60)
+    r = subprocess.run([*(shell or [localizar_sh()]), "-c", comando], input=ENTRADA.encode("utf-8"), capture_output=True, env=env, timeout=60)
     return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
 
@@ -177,6 +203,82 @@ def leido(salida):
 
 def mismo(a, b):
     return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def python3_de_prueba(base):
+    if (base / "real").is_dir():
+        pass
+    elif EN_WINDOWS:
+        interprete_de_windows(base / "real", "python3")
+    else:
+        interprete_de_posix(base / "real", "python3", "real")
+    return base / "real"
+
+
+def test_un_hook_de_claude_code_corre_en_la_shell_que_ya_esta_y_sin_ningun_proceso_antes_del_de_python():
+    with Temporal() as base:
+        codigo, salida, errores = correr_hook_de_claude(base, [python3_de_prueba(base)], salida="3", shell=[localizar_sh(), "-x"],
+                                                        PS4="+$BASH_SUBSHELL ")
+        assert codigo == 3 and leido(salida)["argv"] == ["--plazo", "8"], (codigo, salida, errores)
+        traza = [re.fullmatch(r"\++([0-9]*) '?([^\s']+).*", linea) for linea in errores.splitlines()]
+        assert all(traza) and traza[0].group(2) == "." and [paso.group(2) for paso in traza].index("exec") == len(traza) - 1, errores
+        ajenos = [paso.group(0) for paso in traza if paso.group(1) not in ("", "0") or not (paso.group(2) in SIN_PROCESO or "=" in paso.group(2))]
+        assert ajenos == [], "otra shell o una subshell: cada una es un proceso más por hook: %r" % ajenos
+
+
+def test_un_hook_de_claude_code_corre_igual_en_cada_shell_y_sin_el_lanzador_o_sin_python_nunca_sale_con_0():
+    vistas = []
+    for shell in shells():
+        vistas.append(shell)
+        with Temporal() as base:
+            codigo, salida, errores = correr_hook_de_claude(base, [python3_de_prueba(base)], salida="3", shell=shell)
+            assert codigo == 3 and errores == "", (shell, codigo, salida, errores)
+            assert (leido(salida)["argv"], leido(salida)["entrada"]) == (["--plazo", "8"], ENTRADA), (shell, salida)
+            for modo in (None,) if EN_WINDOWS or os.geteuid() == 0 else (None, 0):
+                codigo, salida, errores = correr_hook_de_claude(base, [python3_de_prueba(base)], shell=shell, modo_del_lanzador=modo)
+                assert codigo != 0 and salida == "" and "odd-python" in errores, (shell, modo, codigo, salida, errores)
+        with Temporal() as base:
+            vacia = base / "vacia"
+            vacia.mkdir()
+            codigo, salida, errores = correr_hook_de_claude(base, [vacia], shell=shell)
+            assert (codigo, salida) == (1 if EN_WINDOWS else 127, "") and "python3" in errores, (shell, codigo, salida, errores)
+            if EN_WINDOWS:
+                assert errores.strip() == "odd-python: %s; /odd-ws:doctor lo revisa (item python)" % SIN_PYTHON.format("python3"), errores
+    assert len(vistas) >= 2, vistas
+
+
+def test_nada_de_la_shell_de_quien_llama_cambia_lo_que_corre_un_hook_de_claude_code():
+    bash = next((shell for shell in shells() if Path(shell[0]).stem == "bash"), None)
+    if bash is None:
+        print("  salteada: BASH_ENV es de bash, y no hay uno")
+        return
+    with Temporal() as base:
+        ajeno = base / "ajeno.sh"
+        ajeno.write_bytes(BASH_ENV_AJENO.encode("ascii"))
+        carpetas = [python3_de_prueba(base)]
+        limpio = correr_hook_de_claude(base, carpetas, salida="3", shell=bash)
+        assert limpio[0] == 3, limpio
+        con_lo_ajeno = correr_hook_de_claude(base, carpetas, salida="3", shell=bash, BASH_ENV=str(ajeno))
+        assert con_lo_ajeno == limpio, con_lo_ajeno
+        assert correr_hook_de_claude(base, carpetas, salida="3", shell=bash, **{"BASH_FUNC_odd_python%%": "() { echo ajena; }"}) == limpio
+        codigo, salida, errores = correr_hook_de_claude(base, carpetas, shell=bash, modo_del_lanzador=None, BASH_ENV=str(ajeno))
+        assert codigo != 0 and salida == "", "una función ajena con el mismo nombre no corre sin el lanzador: %r" % ((codigo, salida, errores),)
+        if EN_WINDOWS:
+            local = base / "local"
+            (local / "Python" / "bin").mkdir(parents=True)
+            (local / "Python" / "bin" / "python3.exe.__target__").write_text(str(base / "real" / "python3.exe"), encoding="utf-8")
+            assert correr_hook_de_claude(base, [], local, salida="3", shell=bash, BASH_ENV=str(ajeno))[0] == 3
+            codigo, salida, errores = correr_hook_de_claude(base, [], shell=bash, BASH_ENV=str(ajeno))
+            assert codigo == 1 and salida == "" and errores.startswith("odd-python: "), (codigo, salida, errores)
+
+
+def test_el_lanzador_corre_tambien_como_un_script_suelto_que_es_como_lo_llama_una_copia_en_la_instancia():
+    with Temporal() as base:
+        raiz = plugin_falso(base, {"verificar_capa.py": HOOK})
+        env = entorno(base, [python3_de_prueba(base), *(sistema_de_windows() if EN_WINDOWS else [])], ODD_WS_SALIDA="3")
+        r = subprocess.run([localizar_sh(), (raiz / "scripts" / LANZADOR.name).as_posix(), "verificar_capa.py", "--plazo", "8"],
+                           input=ENTRADA.encode("utf-8"), capture_output=True, env=env, timeout=60)
+        assert r.returncode == 3 and leido(r.stdout.decode("utf-8"))["argv"] == ["--plazo", "8"], r
 
 
 def test_el_lanzador_de_claude_code_en_windows_salta_el_python3_de_windowsapps_por_su_ruta():

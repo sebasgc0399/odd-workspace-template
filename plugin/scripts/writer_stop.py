@@ -6,7 +6,6 @@ import datetime
 import json
 import os
 import re
-import shutil
 import subprocess
 import time
 import unicodedata
@@ -282,6 +281,8 @@ def _escribir_estado(raiz, sesion, agente, datos):
 
 
 def _borrar_fotos(raiz, sesion, agente):
+    import shutil
+
     try:
         shutil.rmtree(os.path.join(_carpeta(raiz, sesion), agente + ".fotos"), ignore_errors=True)
     except (Exception, SystemExit):

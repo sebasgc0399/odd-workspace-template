@@ -1485,13 +1485,12 @@ def test_con_claude_code_el_arranque_se_mide_por_sh_y_el_lanzador_como_lo_corre_
         r = arranque(ctx)
         assert (r.estado, r.detalle) == (
             "OK", f"{MUESTRA} arranca con python3 por sh y odd-python en 700 ms (mediana de 3 procesos nuevos; el más lento, 900 ms)"), r
-        scripts = ctx.plugin / "scripts"
-        assert [args for args, _ in ctx.cronometradas] == [("/usr/bin/sh", str(scripts / "odd-python"), "despachar.py",
-                                                            *SONDA_DEL_DESPACHADOR)] * 3, ctx.cronometradas
+        sonda = ". \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" && odd_python despachar.py "
+        assert [args for args, _ in ctx.cronometradas] == [("/usr/bin/sh", "-c", sonda + " ".join(SONDA_DEL_DESPACHADOR))] * 3, ctx.cronometradas
         assert ctx.entornos_cronometrados == [{"CLAUDE_PLUGIN_ROOT": str(ctx.plugin)}] * 3, ctx.entornos_cronometrados
         comando = [h["command"] for g in json.loads((AQUI.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
                    for h in g["hooks"] if "despachar.py" in h["command"]]
-        assert 'sh "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python" despachar.py --plazo 8 verificar_capa writer_guard' in comando, comando
+        assert sonda + "--plazo 8 verificar_capa writer_guard" in comando, comando
     with Escenario() as e:
         git = e.base / "Git" / "cmd" / "git.exe"
         poner(e.base, "Git/cmd/git.exe", "")

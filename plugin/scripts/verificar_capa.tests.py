@@ -1051,7 +1051,7 @@ def _hooks_del_plugin():
     for evento_, grupos in datos["hooks"].items():
         for grupo in grupos:
             for h in grupo["hooks"]:
-                _, _, script, *resto = h["command"].split()
+                _, _, _, _, script, *resto = h["command"].split()
                 yield evento_, grupo.get("matcher") or "", dict(h, args=["${CLAUDE_PLUGIN_ROOT}/scripts/" + script, *resto])
 
 
@@ -1187,6 +1187,116 @@ def test_armar_ctx_con_lo_que_ya_sabe_el_triaje_no_lanza_git_y_arma_el_mismo_con
         with SinSubprocess():
             assert M.verificar_archivo(ruta, config, contra=base, previo=previo) == esperado
         assert [h["linea"] for h in esperado[1]] == [2], esperado
+
+
+def subcomandos(lanzados):
+    return [next(arg for arg in args[3:] if not arg.startswith("-")) for args, *_ in lanzados]
+
+
+def test_despues_de_editar_no_le_pregunta_a_git_dos_veces_lo_mismo():
+    with git_aislado(), Porque() as w:
+        w.modulo("sql", STUB_MALO)
+        en_head = git(w.db, "rev-parse", "HEAD")
+        escribir(w.db, "src/ventas.sql", w.ventas.read_text(encoding="utf-8").replace("sin cuerpo 16", "NUEVO"))
+        lanzados, espia = _contar_git()
+        with espia:
+            assert w.correr(editar(w.ventas, "sin cuerpo 16")) == (0, "", b"")
+        assert subcomandos(lanzados) == ["cat-file", "blame", "cat-file", "rev-parse", "diff"], lanzados
+        nuevo = escribir(w.db, "src/nuevo.sql", "uno\n")
+        for _ in ("sin trackear", "en el índice"):
+            lanzados, espia = _contar_git()
+            with espia:
+                assert w.correr(evento(nuevo, "Write")) == (0, "", b"")
+            assert subcomandos(lanzados) == ["cat-file", "rev-parse", "rev-parse"], lanzados
+            git(w.db, "add", "--", "src/nuevo.sql")
+        config = w.config()
+        lanzados, espia = _contar_git()
+        with espia:
+            ctx = M.armar_ctx(w.ventas, "sql", "db", config, contra=en_head)
+        assert subcomandos(lanzados) == ["rev-parse", "diff"] and ctx["agregadas"] == [(16, "NUEVO")], (lanzados, ctx)
+
+
+def situaciones_de_git(w):
+    escribir(w.web, "Core/M.cs", "uno\ndos\n")
+    escribir(w.web, "Raiz.cs", "uno\n")
+    escribir(w.web, "Con espacio/Ñandú [1].cs", "uno\n")
+    escribir(w.web, "Core/-r.cs", "uno\n")
+    escribir(w.web, "Core/Quitado.cs", "uno\n")
+    escribir(w.web, "Core/Viejo.cs", "uno\ndos\ntres\n")
+    escribir(w.web, "Core/Carpeta.cs/x.txt", "uno\n")
+    escribir(w.web, "Core/Choque.cs", "uno\n")
+    commitear(w.web)
+    git(w.web, "checkout", "-q", "-b", "otra")
+    escribir(w.web, "Core/Choque.cs", "de la otra\n")
+    commitear(w.web)
+    git(w.web, "checkout", "-q", "-")
+    escribir(w.web, "Core/Choque.cs", "de esta\n")
+    commitear(w.web)
+    try:
+        git(w.web, "rebase", "otra")
+    except RuntimeError:
+        pass
+    assert "Core/Choque.cs" in git(w.web, "diff", "--name-only", "--diff-filter=U"), "control: el rebase quedó a medias"
+    git(w.web, "rm", "-q", "--cached", "--", "Core/Quitado.cs")
+    git(w.web, "mv", "Core/Viejo.cs", "Core/Renombrado.cs")
+    (w.web / "Core" / "Carpeta.cs" / "x.txt").unlink()
+    (w.web / "Core" / "Carpeta.cs").rmdir()
+    for rel in ("Core/Nuevo.cs", "Core/Anunciado.cs", "Core/Agregado.cs", "Core/Carpeta.cs"):
+        escribir(w.web, rel, "nuevo\n")
+    git(w.web, "add", "--", "Core/Agregado.cs")
+    git(w.web, "add", "-N", "--", "Core/Anunciado.cs")
+    todo = {"Core/M.cs": False, "Raiz.cs": False, "Con espacio/Ñandú [1].cs": False, "Core/-r.cs": False, "Core/Choque.cs": False,
+            "Core/Carpeta.cs": False, "Core/Quitado.cs": True, "Core/Renombrado.cs": True, "Core/Nuevo.cs": True,
+            "Core/Anunciado.cs": True, "Core/Agregado.cs": True}
+    for rel in todo:
+        with open(w.web / rel, "ab") as archivo:
+            archivo.write("última\n".encode("utf-8"))
+    return todo
+
+
+def test_armar_ctx_sabe_que_es_nuevo_en_cada_situacion_de_git():
+    with git_aislado(), Mundo() as w:
+        todo = situaciones_de_git(w)
+        config = w.config()
+        for rel, es_nuevo in todo.items():
+            ctx = M.armar_ctx(w.web / rel, "web", "web", config)
+            crudo = (w.web / rel).read_text(encoding="utf-8").splitlines()
+            assert (ctx["relativa"], ctx["es_nuevo"]) == (rel, es_nuevo), (rel, ctx)
+            if es_nuevo:
+                assert ctx["agregadas"] == list(enumerate(crudo, 1)), (rel, ctx)
+            elif rel not in ("Core/Choque.cs", "Core/Carpeta.cs"):
+                assert ctx["agregadas"] == [(len(crudo), "última")], (rel, ctx)
+        assert M.armar_ctx(w.web / "Core/Choque.cs", "web", "web", config, contra="otra")["es_nuevo"] is False
+        assert M.armar_ctx(w.web / "Core/Nuevo.cs", "web", "web", config, contra="no-existe")["es_nuevo"] is True
+        assert M.armar_ctx(escribir(w.base, "suelta/A.cs", "x\n"), "web", "web", config) is None, "fuera de un repo de git"
+        vacio = w.base / "vacio"
+        vacio.mkdir()
+        git(vacio, "init", "-q")
+        ruta = escribir(vacio, "A.cs", "x\n")
+        assert M.armar_ctx(ruta, "web", "web", config)["es_nuevo"] is True, "sin commits"
+        git(vacio, "add", "-A")
+        assert M.armar_ctx(ruta, "web", "web", config)["es_nuevo"] is True, "sin commits y en el índice"
+
+
+def test_armar_ctx_por_un_enlace_a_la_carpeta_o_al_archivo_o_con_otras_mayusculas_mira_el_archivo_de_verdad():
+    with git_aislado(), Mundo() as w:
+        real = escribir(w.web, "Core/M.cs", "uno\n")
+        escribir(w.web, "Otra/A.cs", "x\n")
+        commitear(w.web)
+        escribir(w.web, "Core/M.cs", "uno\ndos\n")
+        config = w.config()
+        esperado = M.armar_ctx(real, "web", "web", config)
+        assert esperado["agregadas"] == [(2, "dos")], esperado
+        rutas = [w.web / "CORE" / "m.CS"] if os.path.exists(w.web / "CORE" / "m.CS") else []
+        try:
+            os.symlink(w.web / "Core", w.web / "Enlace", target_is_directory=True)
+            os.symlink(real, w.web / "Otra" / "Enlace.cs")
+            rutas += [w.web / "Enlace" / "M.cs", w.web / "Otra" / "Enlace.cs"]
+        except OSError:
+            print("  sin enlaces simbólicos: este Windows pide el modo desarrollador")
+        for ruta in rutas:
+            ctx = M.armar_ctx(ruta, "web", "web", config)
+            assert dict(ctx, ruta=esperado["ruta"]) == esperado, (ruta, ctx)
 
 
 def test_armar_ctx_no_usa_lo_previo_de_otro_archivo_ni_en_el_taller():

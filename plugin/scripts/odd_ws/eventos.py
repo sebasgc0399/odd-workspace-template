@@ -1,5 +1,3 @@
-from dataclasses import dataclass
-
 POSIX = "posix"
 POWERSHELL = "powershell"
 FASES = ("pre", "post")
@@ -7,31 +5,44 @@ TIPOS = ("edicion", "lectura", "shell", "otra")
 DIALECTOS = (POSIX, POWERSHELL)
 
 
-@dataclass(frozen=True)
-class Herramienta:
-    fase: str
-    tipo: str
-    herramienta: object = None
-    rutas: tuple = ()
-    comando: object = None
-    dialecto: object = None
-    agente: object = None
-    id_agente: object = None
-    sesion: object = None
-    cwd: object = None
-    reemplazos: tuple = ()
+class _Valor:
+    def _guardar(self, campos):
+        vars(self).update((campo, valor) for campo, valor in campos.items() if campo != "self")
 
-    def __post_init__(self):
-        if self.fase not in FASES:
-            raise ValueError("fase desconocida: %r" % (self.fase,))
-        if self.tipo not in TIPOS:
-            raise ValueError("tipo desconocido: %r" % (self.tipo,))
-        if self.dialecto is not None and self.dialecto not in DIALECTOS:
-            raise ValueError("dialecto desconocido: %r" % (self.dialecto,))
-        if not isinstance(self.rutas, tuple):
-            raise ValueError("rutas tiene que ser una tupla, no %r" % (self.rutas,))
-        if not isinstance(self.reemplazos, tuple) or not all(_reemplazo_valido(par) for par in self.reemplazos):
-            raise ValueError("reemplazos tiene que ser una tupla de pares (ruta, texto o None), no %r" % (self.reemplazos,))
+    def __setattr__(self, campo, valor):
+        raise AttributeError("cannot assign to field %r" % campo)
+
+    def __delattr__(self, campo):
+        raise AttributeError("cannot delete field %r" % campo)
+
+    def __eq__(self, otro):
+        return vars(self) == vars(otro) if type(otro) is type(self) else NotImplemented
+
+    def __hash__(self):
+        return hash(tuple(vars(self).values()))
+
+    def __repr__(self):
+        return "%s(%s)" % (type(self).__name__, ", ".join("%s=%r" % par for par in vars(self).items()))
+
+
+def replace(evento, **cambios):
+    return type(evento)(**{**vars(evento), **cambios})
+
+
+class Herramienta(_Valor):
+    def __init__(self, fase, tipo, herramienta=None, rutas=(), comando=None, dialecto=None, agente=None, id_agente=None, sesion=None,
+                 cwd=None, reemplazos=()):
+        self._guardar(locals())
+        if fase not in FASES:
+            raise ValueError("fase desconocida: %r" % (fase,))
+        if tipo not in TIPOS:
+            raise ValueError("tipo desconocido: %r" % (tipo,))
+        if dialecto is not None and dialecto not in DIALECTOS:
+            raise ValueError("dialecto desconocido: %r" % (dialecto,))
+        if not isinstance(rutas, tuple):
+            raise ValueError("rutas tiene que ser una tupla, no %r" % (rutas,))
+        if not isinstance(reemplazos, tuple) or not all(_reemplazo_valido(par) for par in reemplazos):
+            raise ValueError("reemplazos tiene que ser una tupla de pares (ruta, texto o None), no %r" % (reemplazos,))
 
 
 def _reemplazo_valido(par):
@@ -39,64 +50,45 @@ def _reemplazo_valido(par):
             and (par[1] is None or isinstance(par[1], str)))
 
 
-@dataclass(frozen=True)
-class InicioSesion:
-    origen: object = None
-    sesion: object = None
-    cwd: object = None
-    id_agente: object = None
+class InicioSesion(_Valor):
+    def __init__(self, origen=None, sesion=None, cwd=None, id_agente=None):
+        self._guardar(locals())
 
 
-@dataclass(frozen=True)
-class FinSubagente:
-    agente: object = None
-    id_agente: object = None
-    sesion: object = None
-    cwd: object = None
-    transcript: object = None
-    ultimo_mensaje: object = None
-    ya_reintentado: bool = False
+class FinSubagente(_Valor):
+    def __init__(self, agente=None, id_agente=None, sesion=None, cwd=None, transcript=None, ultimo_mensaje=None, ya_reintentado=False):
+        self._guardar(locals())
 
 
-@dataclass(frozen=True)
-class InicioTurno:
-    sesion: object = None
-    cwd: object = None
-    turno: object = None
-    agente: object = None
-    id_agente: object = None
+class InicioTurno(_Valor):
+    def __init__(self, sesion=None, cwd=None, turno=None, agente=None, id_agente=None):
+        self._guardar(locals())
 
 
-@dataclass(frozen=True)
-class FinTurno:
-    sesion: object = None
-    cwd: object = None
-    turno: object = None
-    continuado: bool = False
-    ultimo_mensaje: object = None
-    segundo_plano: bool = False
+class FinTurno(_Valor):
+    def __init__(self, sesion=None, cwd=None, turno=None, continuado=False, ultimo_mensaje=None, segundo_plano=False):
+        self._guardar(locals())
 
 
-@dataclass(frozen=True)
-class Permitir:
+class Permitir(_Valor):
     pass
 
 
-@dataclass(frozen=True)
-class Bloquear:
-    motivo: str
+class Bloquear(_Valor):
+    def __init__(self, motivo):
+        self._guardar(locals())
 
 
-@dataclass(frozen=True)
-class Preguntar:
-    motivo: str
+class Preguntar(_Valor):
+    def __init__(self, motivo):
+        self._guardar(locals())
 
 
-@dataclass(frozen=True)
-class Contexto:
-    texto: str
+class Contexto(_Valor):
+    def __init__(self, texto):
+        self._guardar(locals())
 
 
-@dataclass(frozen=True)
-class Seguir:
-    motivo: str
+class Seguir(_Valor):
+    def __init__(self, motivo):
+        self._guardar(locals())

@@ -595,9 +595,9 @@ def test_los_hooks_registrados_de_claude_code_son_command_y_args_de_hooks_json()
     with Temporal() as base:
         registrados = list(m().hooks_registrados(Ctx(base), None))
         assert len(registrados) == 8 and all(propio for _, _, propio in registrados), registrados
-        lanzador = ["sh", "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python"]
+        lanzador = [".", "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python", "&&", "odd_python"]
         argumentos = ["revisar_turno.py", "--plazo"]
-        assert [(origen, tokens) for origen, tokens, _ in registrados if tokens[2:4] == argumentos] == [
+        assert [(origen, tokens) for origen, tokens, _ in registrados if tokens[4:6] == argumentos] == [
             ("hooks/hooks.json UserPromptSubmit[0][0]", [*lanzador, *argumentos, "8"]),
             ("hooks/hooks.json Stop[0][0]", [*lanzador, *argumentos, "50"])], registrados
         assert registrados[0] == ("hooks/hooks.json SessionStart[0][0]", [*lanzador, "verificar_capa.py", "--plazo", "8"], True), registrados[0]

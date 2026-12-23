@@ -1,4 +1,3 @@
-import dataclasses
 import importlib
 import sys
 from pathlib import Path
@@ -27,7 +26,7 @@ def test_vocabularios_cerrados():
 
 def test_herramienta_lleva_sus_campos_con_nombre():
     e = herramienta(rutas=("/w/a.txt", "/w/b.txt"), agente="writer-x", id_agente="a1")
-    assert [c.name for c in dataclasses.fields(e)] == ["fase", "tipo", "herramienta", "rutas", "comando", "dialecto",
+    assert list(vars(e)) == ["fase", "tipo", "herramienta", "rutas", "comando", "dialecto",
                                                        "agente", "id_agente", "sesion", "cwd", "reemplazos"]
     assert e.rutas == ("/w/a.txt", "/w/b.txt") and e.agente == "writer-x" and e.id_agente == "a1"
     minima = m().Herramienta(fase="post", tipo="otra")
@@ -61,12 +60,12 @@ def test_herramienta_rechaza_lo_que_no_esta_en_el_vocabulario():
 
 def test_inicio_y_fin_llevan_sus_campos():
     i = m().InicioSesion(origen="compact", sesion="s1", cwd="/w")
-    assert [c.name for c in dataclasses.fields(i)] == ["origen", "sesion", "cwd", "id_agente"]
+    assert list(vars(i)) == ["origen", "sesion", "cwd", "id_agente"]
     assert (i.origen, i.sesion, i.cwd, i.id_agente) == ("compact", "s1", "/w", None), "sin agent_id es la sesión principal"
     assert m().InicioSesion(origen="compact", sesion="s1", cwd="/w", id_agente="a1").id_agente == "a1"
     f = m().FinSubagente(agente="writer-x", id_agente="a1", sesion="s1", cwd="/w", transcript="/t.jsonl",
                          ultimo_mensaje="listo", ya_reintentado=True)
-    assert [c.name for c in dataclasses.fields(f)] == ["agente", "id_agente", "sesion", "cwd", "transcript",
+    assert list(vars(f)) == ["agente", "id_agente", "sesion", "cwd", "transcript",
                                                        "ultimo_mensaje", "ya_reintentado"]
     assert f.ya_reintentado is True and f.transcript == "/t.jsonl"
     vacio = m().FinSubagente()
@@ -75,12 +74,12 @@ def test_inicio_y_fin_llevan_sus_campos():
 
 def test_inicio_y_fin_de_turno_llevan_sus_campos():
     i = m().InicioTurno(sesion="s1", cwd="/w", turno="t1", agente="Explore", id_agente="a1")
-    assert [c.name for c in dataclasses.fields(i)] == ["sesion", "cwd", "turno", "agente", "id_agente"]
+    assert list(vars(i)) == ["sesion", "cwd", "turno", "agente", "id_agente"]
     assert (i.sesion, i.cwd, i.turno, i.agente, i.id_agente) == ("s1", "/w", "t1", "Explore", "a1")
     vacio = m().InicioTurno()
     assert (vacio.sesion, vacio.cwd, vacio.turno, vacio.agente, vacio.id_agente) == (None, None, None, None, None)
     f = m().FinTurno(sesion="s1", cwd="/w", turno="t1", continuado=True, ultimo_mensaje="listo", segundo_plano=True)
-    assert [c.name for c in dataclasses.fields(f)] == ["sesion", "cwd", "turno", "continuado", "ultimo_mensaje", "segundo_plano"]
+    assert list(vars(f)) == ["sesion", "cwd", "turno", "continuado", "ultimo_mensaje", "segundo_plano"]
     assert (f.sesion, f.cwd, f.turno, f.continuado, f.ultimo_mensaje, f.segundo_plano) == ("s1", "/w", "t1", True, "listo", True)
     vacio = m().FinTurno()
     assert (vacio.sesion, vacio.cwd, vacio.turno, vacio.continuado, vacio.ultimo_mensaje, vacio.segundo_plano) == (
@@ -104,9 +103,57 @@ def test_todo_es_inmutable():
     for objeto, campo in casos:
         try:
             setattr(objeto, campo, "otro")
-        except dataclasses.FrozenInstanceError:
+        except AttributeError as error:
+            assert str(error) == "cannot assign to field %r" % campo, error
+        else:
+            raise AssertionError("%s se dejo cambiar" % type(objeto).__name__)
+        try:
+            delattr(objeto, campo)
+        except AttributeError as error:
+            assert str(error) == "cannot delete field %r" % campo, error
+        else:
+            raise AssertionError("%s se dejo borrar" % type(objeto).__name__)
+
+
+def test_son_iguales_por_valor_y_por_tipo_y_se_pueden_poner_en_un_conjunto():
+    for nuevo in (herramienta, m().InicioSesion, m().FinSubagente, m().InicioTurno, m().FinTurno, m().Permitir,
+                  lambda: m().Seguir("x")):
+        assert nuevo() is not nuevo() and nuevo() == nuevo() and not nuevo() != nuevo() and hash(nuevo()) == hash(nuevo()), nuevo()
+        assert len({nuevo(), nuevo()}) == 1, nuevo()
+    assert herramienta(sesion="s1") != herramienta(sesion="s2")
+    assert m().InicioSesion() != m().InicioTurno() and m().Bloquear("x") != "x" and m().Permitir() != ()
+
+
+def test_el_repr_dice_el_tipo_y_cada_campo_con_su_valor():
+    assert repr(m().Permitir()) == "Permitir()"
+    assert repr(m().Bloquear("no\n")) == "Bloquear(motivo='no\\n')"
+    assert repr(m().InicioSesion("startup", cwd="/w")) == "InicioSesion(origen='startup', sesion=None, cwd='/w', id_agente=None)"
+
+
+def test_los_argumentos_van_por_posicion_o_por_nombre_y_uno_de_mas_de_menos_o_repetido_no_entra():
+    assert m().FinTurno("s1", "/w", "t1", True) == m().FinTurno(turno="t1", continuado=True, cwd="/w", sesion="s1")
+    assert m().Herramienta("pre", "otra") == m().Herramienta(tipo="otra", fase="pre")
+    for clase, posicion, nombre in ((m().Permitir, ("x",), {}), (m().Permitir, (), {"motivo": "x"}), (m().Bloquear, (), {}),
+                                    (m().Contexto, (), {"motivo": "x"}), (m().Seguir, ("x", "y"), {}), (m().Herramienta, ("pre",), {}),
+                                    (m().InicioSesion, ("startup",), {"origen": "resume"})):
+        try:
+            clase(*posicion, **nombre)
+        except TypeError:
             continue
-        raise AssertionError("%s se dejo cambiar" % type(objeto).__name__)
+        raise AssertionError("%s acepto %r y %r" % (clase.__name__, posicion, nombre))
+
+
+def test_replace_da_otro_igual_salvo_lo_que_cambia_y_lo_vuelve_a_validar():
+    e = herramienta(tipo="edicion", rutas=("/w/a.txt", "/w/b.txt"), reemplazos=(("/w/a.txt", None),))
+    una = m().replace(e, rutas=("/w/b.txt",))
+    assert una == herramienta(tipo="edicion", rutas=("/w/b.txt",), reemplazos=(("/w/a.txt", None),)) and type(una) is m().Herramienta
+    assert e.rutas == ("/w/a.txt", "/w/b.txt") and m().replace(e) == e
+    for error, cambios in ((ValueError, {"rutas": ["/w/b.txt"]}), (TypeError, {"ruta": "/w/b.txt"})):
+        try:
+            m().replace(e, **cambios)
+        except error:
+            continue
+        raise AssertionError("acepto %r" % (cambios,))
 
 
 def test_el_nucleo_no_habla_el_idioma_de_ningun_host():

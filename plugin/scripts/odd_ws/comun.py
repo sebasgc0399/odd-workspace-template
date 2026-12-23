@@ -6,11 +6,10 @@ import posixpath
 import re
 import sys
 from collections import namedtuple
-from dataclasses import replace
 
 from odd_ws import fallas, rutas
 from odd_ws.capas import BITACORA
-from odd_ws.eventos import POSIX, POWERSHELL, Bloquear, Contexto, Permitir, Preguntar
+from odd_ws.eventos import POSIX, POWERSHELL, Bloquear, Contexto, Permitir, Preguntar, replace
 
 COMANDO_RUTAS_DE_HOOKS = ("rev-parse", "--git-path", "hooks", "--git-dir", "--git-common-dir")
 DecisionDeHooks = namedtuple("DecisionDeHooks", "puede motivo")

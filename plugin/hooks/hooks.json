@@ -4,14 +4,14 @@
       {
         "matcher": "startup|resume|compact|clear",
         "hooks": [
-          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" verificar_capa.py --plazo 8", "timeout": 30 }
+          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" && odd_python verificar_capa.py --plazo 8", "timeout": 30 }
         ]
       }
     ],
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" revisar_turno.py --plazo 8", "timeout": 30 }
+          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" && odd_python revisar_turno.py --plazo 8", "timeout": 30 }
         ]
       }
     ],
@@ -19,13 +19,13 @@
       {
         "matcher": "Edit|Write",
         "hooks": [
-          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" despachar.py --plazo 8 verificar_capa writer_guard", "timeout": 30, "onFailure": "block" }
+          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" && odd_python despachar.py --plazo 8 verificar_capa writer_guard", "timeout": 30, "onFailure": "block" }
         ]
       },
       {
         "matcher": "Bash|PowerShell",
         "hooks": [
-          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" despachar.py --plazo 8 writer_guard guard_comandos", "timeout": 30, "onFailure": "block" }
+          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" && odd_python despachar.py --plazo 8 writer_guard guard_comandos", "timeout": 30, "onFailure": "block" }
         ]
       }
     ],
@@ -33,13 +33,13 @@
       {
         "matcher": "Edit|Write",
         "hooks": [
-          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" verificar_capa.py --plazo 25", "timeout": 30, "onFailure": "block" }
+          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" && odd_python verificar_capa.py --plazo 25", "timeout": 30, "onFailure": "block" }
         ]
       },
       {
         "matcher": "Read",
         "hooks": [
-          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" verificar_capa.py --plazo 8", "timeout": 30 }
+          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" && odd_python verificar_capa.py --plazo 8", "timeout": 30 }
         ]
       }
     ],
@@ -47,14 +47,14 @@
       {
         "matcher": "^writer-[a-z0-9][a-z0-9-]*$",
         "hooks": [
-          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" writer_stop.py --plazo 50", "timeout": 60 }
+          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" && odd_python writer_stop.py --plazo 50", "timeout": 60 }
         ]
       }
     ],
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" revisar_turno.py --plazo 50", "timeout": 60 }
+          { "type": "command", "command": ". \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" && odd_python revisar_turno.py --plazo 50", "timeout": 60 }
         ]
       }
     ]

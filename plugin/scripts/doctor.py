@@ -203,6 +203,7 @@ DESPACHADOR = "despachar.py"
 HOOK_DE_MUESTRA = DESPACHADOR
 CHEQUEOS_DE_MUESTRA = ("verificar_capa", "writer_guard")
 LANZADOR = "odd-python"
+COMO_SU_HOOK = '. "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python" && odd_python '
 CORRIDAS_DEL_ARRANQUE = 3
 MARGEN_DEL_ARRANQUE = 5
 ALIAS_DE_WINDOWS = re.compile(r"[\\/]microsoft[\\/]windowsapps(?:[\\/]|$)", re.IGNORECASE)
@@ -1301,7 +1302,7 @@ def arranque_con(ctx, python, hosts=()):
     sonda = [despachar.ARRANQUE, *CHEQUEOS_DE_MUESTRA]
     sh = sh_de(ctx) if CLAUDE_CODE in hosts else None
     if sh:
-        args, cadena = [sh, str(scripts / LANZADOR), HOOK_DE_MUESTRA, *sonda], f" por sh y {LANZADOR}"
+        args, cadena = [sh, "-c", COMO_SU_HOOK + " ".join([HOOK_DE_MUESTRA, *sonda])], f" por sh y {LANZADOR}"
         entorno = {"CLAUDE_PLUGIN_ROOT": str(ctx.plugin)}
     else:
         args, entorno, cadena = [ruta, str(scripts / HOOK_DE_MUESTRA), *sonda], None, ""

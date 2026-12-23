@@ -897,7 +897,7 @@ def _hooks_del_plugin():
     for evento_, grupos in datos["hooks"].items():
         for grupo in grupos:
             for h in grupo["hooks"]:
-                _, _, script, *resto = h["command"].split()
+                _, _, _, _, script, *resto = h["command"].split()
                 yield evento_, grupo.get("matcher") or "", dict(h, args=["${CLAUDE_PLUGIN_ROOT}/scripts/" + script, *resto])
 
 
@@ -909,7 +909,7 @@ def test_s21_hooks_json_cablea_el_guard_y_la_compuerta():
     stop = [(e, m, h) for e, m, h in _hooks_del_plugin() if h["args"][0] == "${CLAUDE_PLUGIN_ROOT}/scripts/writer_stop.py"]
     assert len(stop) == 1 and stop[0][0] == "SubagentStop", stop
     evento_, matcher, h = stop[0]
-    assert h["type"] == "command" and h["command"].startswith('sh "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python" ') and "onFailure" not in h, h
+    assert h["type"] == "command" and h["command"].startswith('. "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python" && odd_python ') and "onFailure" not in h, h
     assert (h["timeout"], plazo_de(h["args"][1:])) == (60, 50), h
     assert plazo_de(h["args"][1:]) <= h["timeout"] - 2, h
 

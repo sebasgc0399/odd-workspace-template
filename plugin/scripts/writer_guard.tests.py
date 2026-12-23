@@ -1330,7 +1330,7 @@ def _hooks_del_plugin():
     for evento_, grupos in datos["hooks"].items():
         for grupo in grupos:
             for h in grupo["hooks"]:
-                _, _, script, *resto = h["command"].split()
+                _, _, _, _, script, *resto = h["command"].split()
                 yield evento_, grupo.get("matcher") or "", dict(h, args=["${CLAUDE_PLUGIN_ROOT}/scripts/" + script, *resto])
 
 

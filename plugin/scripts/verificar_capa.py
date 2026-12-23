@@ -8,7 +8,6 @@ import os
 import re
 import subprocess
 import time
-from dataclasses import replace
 
 import config_loader
 import matriz
@@ -28,7 +27,7 @@ from odd_ws import sesiones
 from odd_ws.capacidades import INICIO, POST, PRE
 from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, _aislada, buscar_instancia, cargar_por_ruta, clave_foto, combinar,
                           correr_hook, decodificar, entorno_git, host_de, id_valido, lineas, plazo_de, por_ruta)
-from odd_ws.eventos import Bloquear, Contexto, Herramienta, InicioSesion, Permitir, Preguntar
+from odd_ws.eventos import Bloquear, Contexto, Herramienta, InicioSesion, Permitir, Preguntar, replace
 
 EMITE = {PRE: (Bloquear, Preguntar), POST: (Bloquear, Contexto), INICIO: (Contexto,)}
 TIMEOUT_GIT = 5
@@ -86,6 +85,7 @@ HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 OPCIONES_DEL_DIFF = ("-U0", "--no-color", "--no-ext-diff")
 DIFF_POR_REPO = ("--no-renames", "--diff-filter=M", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/")
 ENCABEZADO_DEL_DIFF = b"diff --git "
+OID_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 ESCAPES_DE_GIT = {ord(c): v for c, v in zip('abtnvfr"\\', b'\a\b\t\n\v\f\r"\\')}
 NOMBRE_DE_LA_FASE = {"pre": "PreToolUse", "post": "PostToolUse"}
 PATHSPECS_DEL_ENTORNO = ("GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
@@ -264,6 +264,24 @@ def _relativa_en_git(ruta, raiz):
     return os.path.relpath(os.path.realpath(ruta), os.path.realpath(raiz)).replace("\\", "/")
 
 
+def _sin_trackear(raiz, rel_git):
+    return _git(raiz, "ls-files", "--error-unmatch", "--", rel_git, literal=True).returncode != 0
+
+
+def _en_git(ruta, revision):
+    carpeta, nombre = os.path.dirname(ruta), os.path.basename(os.path.realpath(ruta))
+    r = _git(carpeta, "rev-parse", "--show-toplevel", "--show-prefix", "%s:./%s" % (revision, nombre), ":./" + nombre, "--")
+    if not r.stdout:
+        return None
+    raiz, prefijo, en_revision, en_indice, *_ = r.stdout.decode("utf-8", errors="replace").split("\n") + [""] * 3
+    rel_git = _relativa_en_git(ruta, raiz.strip())
+    if rel_git == prefijo + nombre:
+        return raiz, rel_git, not OID_RE.fullmatch(en_revision) or (not OID_RE.fullmatch(en_indice) and _sin_trackear(raiz, rel_git))
+    raiz = _git(carpeta, "rev-parse", "--show-toplevel").stdout.decode("utf-8", errors="replace").strip()
+    rel_git = _relativa_en_git(ruta, raiz)
+    return raiz, rel_git, _sin_trackear(raiz, rel_git) or _git(raiz, "cat-file", "-e", revision + ":" + rel_git).returncode != 0
+
+
 def armar_ctx(ruta, capa, origen, config, contra=None, previo=None):
     ruta = os.path.abspath(ruta)
     if not os.path.isfile(ruta) or os.path.getsize(ruta) > TOPE_BYTES:
@@ -271,14 +289,11 @@ def armar_ctx(ruta, capa, origen, config, contra=None, previo=None):
     taller = origen == "taller"
     if taller or (previo is not None and _relativa_en_git(ruta, previo["raiz"]) != previo["rel_git"]):
         previo = None
-    if previo is None:
-        r = _git(os.path.dirname(ruta), "rev-parse", "--show-toplevel")
-        if r.returncode != 0:
-            return None
-        raiz = r.stdout.decode("utf-8", errors="replace").strip()
-        rel_git = _relativa_en_git(ruta, raiz)
-    else:
-        raiz, rel_git = previo["raiz"], previo["rel_git"]
+    revision = contra or "HEAD"
+    en_git = _en_git(ruta, revision) if previo is None else (previo["raiz"], previo["rel_git"], previo["es_nuevo"])
+    if en_git is None:
+        return None
+    raiz, rel_git, es_nuevo = en_git
     if rel_git.startswith(".."):
         return None
     with open(ruta, "rb") as f:
@@ -286,12 +301,6 @@ def armar_ctx(ruta, capa, origen, config, contra=None, previo=None):
     texto = decodificar(crudo)
     base_cfg = config["layers"][capa].get("workshop_baseline") if taller else None
     contraparte = _contraparte(ruta, base_cfg, config) if base_cfg else None
-    revision = contra or "HEAD"
-    if previo is None:
-        sin_trackear = _git(raiz, "ls-files", "--error-unmatch", "--", rel_git, literal=True).returncode != 0
-        es_nuevo = sin_trackear or _git(raiz, "cat-file", "-e", revision + ":" + rel_git).returncode != 0
-    else:
-        es_nuevo = previo["es_nuevo"]
     base = _contenido(contraparte) if es_nuevo and contraparte else None
     if base is not None:
         es_nuevo = False

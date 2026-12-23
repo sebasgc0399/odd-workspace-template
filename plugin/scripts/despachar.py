@@ -3,6 +3,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import importlib
+import os
 
 PREFILTROS = {"writer_guard": b"writer-"}
 PRE_POR_DEFECTO = {"verificar_capa": False, "writer_guard": True, "guard_comandos": True}
@@ -174,5 +175,13 @@ def main(argv=None):
     return codigo
 
 
+def lanzar(argv):
+    if not (argv and argv[0].endswith(".py")):
+        return main(argv)
+    sys.argv = [os.path.join(os.path.dirname(sys.argv[0]), argv[0]), *argv[1:]]
+    nombre = argv[0][:-len(".py")]
+    return main() if nombre == "despachar" else importlib.import_module(nombre).main()
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(lanzar(sys.argv[1:]))

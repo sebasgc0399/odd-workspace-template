@@ -1905,8 +1905,8 @@ def test_s7_el_triaje_corre_los_git_de_verificar_capa_con_su_plazo_y_el_hook_con
         datos = json.loads(salida)
         assert datos["taller"][0]["contraparte"] and datos["chequeos"]["archivos"] == 2, datos["chequeos"]
         de_verificar_capa = [(a, t) for a, t in llamadas if a[1:2] == ["-C"]]
-        hechos = {x for a, _ in de_verificar_capa for x in a if x in ("ls-tree", "show", "rev-parse", "--error-unmatch", "diff")}
-        assert hechos == {"ls-tree", "show", "rev-parse", "--error-unmatch", "diff"}, "control positivo: %s" % de_verificar_capa
+        hechos = {x for a, _ in de_verificar_capa for x in a if x in ("ls-tree", "show", "rev-parse", "diff")}
+        assert hechos == {"ls-tree", "show", "rev-parse", "diff"}, "control positivo: %s" % de_verificar_capa
         plazos = {t for _, t in llamadas if t is not None}
         assert plazos == {M.recibo.TIMEOUT_GIT}, "cada git del triaje lleva su plazo: %s" % [
             (t, a[1:6]) for a, t in llamadas if t not in (None, M.recibo.TIMEOUT_GIT)]

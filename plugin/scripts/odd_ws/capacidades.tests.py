@@ -25,7 +25,7 @@ SIN_MATCHER = ("UserPromptSubmit", "Stop")
 MATCHERS_DE_CODEX = {"Edit|Write": "apply_patch", "Bash|PowerShell": "Bash", "Read": None}
 ORIGENES_DE_CODEX = {"startup|resume|compact|clear": "startup|resume|compact|clear|fork"}
 DESPACHADOR = "despachar"
-COMANDO_DE_CLAUDE = re.compile(r'sh "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/odd-python" ([a-z_]+)\.py --plazo (\d+)((?: [a-z_]+)*)')
+COMANDO_DE_CLAUDE = re.compile(r'\. "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/odd-python" && odd_python ([a-z_]+)\.py --plazo (\d+)((?: [a-z_]+)*)')
 COMANDO_DE_CODEX = re.compile(r'python3 "\$\{PLUGIN_ROOT\}/scripts/([a-z_]+)\.py" --plazo (\d+)((?: [a-z_]+)*) --host codex')
 COMANDO_WINDOWS_DE_CODEX = re.compile(
     r'cmd\.exe /d /c call "\$\{PLUGIN_ROOT\}/scripts/odd-python\.cmd" ([a-z_]+)\.py --plazo (\d+)((?: [a-z_]+)*) --host codex')
@@ -374,7 +374,7 @@ def corridos(nombre):
 
 def de_claude(hook):
     comando = COMANDO_DE_CLAUDE.fullmatch(hook["command"])
-    assert comando, '%r no es sh "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python" <script>.py --plazo N' % hook["command"]
+    assert comando, '%r no es . "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python" && odd_python <script>.py --plazo N' % hook["command"]
     return nombre_del_hook(comando.group(1), comando.group(3)), comando.group(2)
 
 

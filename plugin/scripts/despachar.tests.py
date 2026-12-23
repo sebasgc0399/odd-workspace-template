@@ -145,7 +145,7 @@ def manejadores_pre(host):
                 script, args = hook["script"], list(hook["args"])
             else:
                 tokens = shlex.split(hook["command"])
-                posicion = 2 if host == "claude-code" else 1
+                posicion = 4 if host == "claude-code" else 1
                 script, args = os.path.basename(tokens[posicion]), tokens[posicion + 1:]
             yield herramientas, script, args
 
@@ -727,7 +727,8 @@ def test_doce_hooks_a_la_vez_sin_bytecode_deciden_como_sin_guardarlo_y_no_dejan_
         restos = sorted(p.name for p in scripts.rglob("*") if ".pyc." in p.name or p.name.startswith("sonda."))
         assert restos == [], restos
 
-SIN_USO_EN_NINGUN_CAMINO = {"hashlib", "shutil", "difflib", "tempfile", "uuid"}
+SIN_USO_EN_NINGUN_HOOK = {"dataclasses", "inspect", "difflib", "tempfile"}
+SIN_USO_EN_NINGUN_CAMINO = SIN_USO_EN_NINGUN_HOOK | {"hashlib", "shutil", "uuid"}
 SIN_USO_EN_UN_COMANDO = SIN_USO_EN_NINGUN_CAMINO | {"subprocess", "threading", "argparse"}
 
 
@@ -735,7 +736,7 @@ def importados_por(instancia, script, args, entrada):
     r = subprocess.run([sys.executable, "-X", "importtime", str(instancia.scripts / script), *args],
                        input=json.dumps(entrada).encode("utf-8"), capture_output=True, env=instancia.env, cwd=str(instancia.raiz),
                        timeout=ESPERA)
-    assert r.returncode in (0, 2) and b"Traceback" not in r.stderr, r
+    assert r.returncode in (0, 2) and b"Traceback" not in r.stderr and not instancia.fallas(), r
     return {linea.rsplit("|", 1)[1].strip() for linea in r.stderr.decode("utf-8", "replace").splitlines()
             if linea.startswith("import time:") and linea.count("|") == 2}
 
@@ -745,7 +746,23 @@ def test_cada_camino_importa_solo_los_modulos_que_usa():
         instancia = Instancia(base)
         cwd, ruta = str(instancia.raiz), str(instancia.web / "a.sql")
         plazo = str(PLAZO_HOLGADO)
+        verificar, lectora = instancia.raiz / ".claude" / "reglas" / "verificar_sql.py", sesion_nueva()
+        verificar.parent.mkdir(parents=True)
+        verificar.write_text("REGLAS = ()\n\n\ndef verificar(ctx):\n    return []\n", encoding="utf-8")
+        Path(ruta).write_text("select 1\n", encoding="utf-8")
+
+        def del_turno(nombre):
+            return {"hook_event_name": nombre, "session_id": lectora, "cwd": cwd}
+
         caminos = [
+            ("verificar_capa.py", ["--plazo", plazo], {"hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": {"file_path": ruta},
+                                                       "tool_response": {}, "session_id": lectora, "cwd": cwd}, SIN_USO_EN_NINGUN_CAMINO),
+            ("verificar_capa.py", ["--plazo", plazo], payload("claude-code", "Edit", lectora, cwd, ruta=ruta, evento="PostToolUse"),
+             SIN_USO_EN_NINGUN_HOOK | {"shutil"}),
+            ("revisar_turno.py", ["--plazo", plazo], del_turno("UserPromptSubmit"), SIN_USO_EN_NINGUN_HOOK | {"shutil"}),
+            ("revisar_turno.py", ["--plazo", plazo], del_turno("Stop"), SIN_USO_EN_NINGUN_HOOK),
+            ("writer_stop.py", ["--plazo", plazo], dict(del_turno("SubagentStop"), agent_type="writer-sql", agent_id="a1"),
+             SIN_USO_EN_NINGUN_HOOK - {"difflib"}),
             ("verificar_capa.py", ["--plazo", plazo], inicio_de_sesion(cwd), SIN_USO_EN_NINGUN_CAMINO),
             ("despachar.py", ["--plazo", plazo, *EDICION], payload("claude-code", "Edit", sesion_nueva(), cwd, ruta=ruta),
              SIN_USO_EN_NINGUN_CAMINO),
@@ -761,6 +778,74 @@ def test_cada_camino_importa_solo_los_modulos_que_usa():
             importados = importados_por(instancia, script, args, entrada)
             assert {"config_loader", "odd_ws.comun"} <= importados, "control: el instrumento ve las importaciones del hook"
             assert not importados & (ausentes - de_pathlib), (script, args, sorted(importados & ausentes))
+
+
+ESPIA = """import os
+import sys
+
+sys.dont_write_bytecode = True
+
+
+def main():
+    print([sys.argv, sys.path, os.getcwd(), sys.stdin.read()])
+    print("un error", file=sys.stderr)
+    return 5
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+"""
+
+
+def test_el_lanzador_de_claude_code_corre_un_hook_como_si_fuera_el_script_y_usa_su_bytecode_guardado():
+    with temporal() as base:
+        scripts = copia_de_scripts(base, {})
+        (scripts / "espia.py").write_text(ESPIA, encoding="utf-8")
+        instancia = Instancia(base, scripts=scripts)
+        instancia.env.pop("PYTHONDONTWRITEBYTECODE", None)
+        ruta = str(instancia.web / "a.sql")
+        Path(ruta).write_text("select 1\n", encoding="utf-8")
+
+        def correr(script, args, entrada, *banderas, lanzado, **extra):
+            _borrar(instancia.estado())
+            comando = [sys.executable, *banderas, *([str(scripts / "despachar.py"), script] if lanzado else [str(scripts / script)]), *args]
+            r = subprocess.run(comando, input=entrada, capture_output=True, env=dict(instancia.env, **extra), cwd=str(instancia.web), timeout=ESPERA)
+            anotadas = [(falla["hook"], falla["evento"], falla["tipo"], falla["mensaje"]) for falla in instancia.fallas()]
+            return (r.returncode, r.stdout, r.stderr, anotadas, instancia.marcas_abiertas(),
+                    sorted(p.name for p in instancia.estado().rglob("*")) if instancia.estado().is_dir() else [])
+
+        instancia.env["CLAUDE_PROJECT_DIR"] = str(instancia.raiz)
+        casos = corridas_de_cada_hook(str(instancia.raiz), ruta)
+        casos.append(("verificar_capa.py", casos[0][1], dict(casos[4][2], tool_name="Read", tool_input={"file_path": ruta})))
+        casos = [(script, args, json.dumps(entrada).encode("utf-8")) for script, args, entrada in casos]
+        casos += [(script, casos[0][1], b"{") for script in ("verificar_capa.py", "revisar_turno.py", "writer_stop.py")]
+        casos += [("espia.py", ["--plazo", "8", "con espacio"], "ñ".encode("utf-8")), ("writer_stop.py", ["--solapes", "--no-existe"], b"")]
+        vistos = set()
+        for script, args, entrada in casos:
+            variantes = [((), {}), (("-B",), {}), ((), {"PYTHONSAFEPATH": "1"})]
+            for banderas, extra in variantes if not vistos else variantes[:2] if script == "espia.py" else variantes[:1]:
+                esperado = correr(script, args, entrada, *banderas, lanzado=False, **extra)
+                obtenido = correr(script, args, entrada, *banderas, lanzado=True, **extra)
+                if b"Traceback" in esperado[2]:
+                    assert extra and (obtenido[0], obtenido[1], obtenido[3:]) == (esperado[0], esperado[1], esperado[3:]), (script, obtenido, esperado)
+                else:
+                    assert obtenido == esperado, (script, args, banderas, extra, obtenido, esperado)
+                    vistos.add((esperado[0], bool(esperado[1]), bool(esperado[2]), bool(esperado[3])))
+        assert len(vistos) >= 5, "control: hay de todo, y también fallas anotadas: %r" % vistos
+        verificar = [sys.executable, "-v", str(scripts / "despachar.py"), "verificar_capa.py", *casos[0][1]]
+        r = subprocess.run(verificar, input=casos[0][2], capture_output=True, env=instancia.env, cwd=str(instancia.raiz), timeout=ESPERA)
+        leidos = [linea for linea in r.stderr.decode("utf-8", "replace").splitlines() if "matches" in linea and "verificar_capa." in linea]
+        assert r.returncode == 0 and leidos and ".pyc" in leidos[0], "lo lee del bytecode que dejaron las corridas de antes: %r" % leidos
+
+
+def test_un_hook_que_no_se_puede_importar_sale_con_1_por_el_lanzador_como_cuando_era_el_script():
+    with temporal() as base:
+        scripts = copia_de_scripts(base, {"verificar_capa.py": lambda _: "import no_existe_odd_ws\n", "revisar_turno.py": lambda _: "esto no es python\n"})
+        instancia = Instancia(base, scripts=scripts)
+        for script, error in (("verificar_capa.py", b"ModuleNotFoundError: No module named 'no_existe_odd_ws'"), ("revisar_turno.py", b"SyntaxError: ")):
+            for comando in ([script], ["despachar.py", script]):
+                codigo, salida, errores = instancia.correr(comando[0], [*comando[1:], "--plazo", "8"], b"{}")
+                assert (codigo, salida) == (1, b"") and errores.strip().splitlines()[-1].startswith(error), (comando, codigo, salida, errores)
 
 
 def test_los_chequeos_son_los_argumentos_que_no_son_opciones():

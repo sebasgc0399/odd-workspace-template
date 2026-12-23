@@ -919,20 +919,24 @@ PLANTILLA = (AQUI.parent / "plantillas" / "reglas" / "verificar.py").read_text(e
 
 
 @contextlib.contextmanager
-def gits_contados():
+def gits_contados(anotar=lambda cwd, args: canonica(cwd)):
     cierre = R._cierre()
     original = cierre._git
-    carpetas = []
+    anotados = []
 
     def contar(cwd, *args, **kwargs):
-        carpetas.append(canonica(cwd))
+        anotados.append(anotar(cwd, args))
         return original(cwd, *args, **kwargs)
 
     cierre._git = contar
     try:
-        yield carpetas
+        yield anotados
     finally:
         cierre._git = original
+
+
+def carpeta_y_subcomando(cwd, args):
+    return os.path.basename(cwd), next(arg for arg in args if not arg.startswith("-"))
 
 
 def escenario_de_dos(base):
@@ -1462,6 +1466,58 @@ def test_en_controles_un_fix_traido_de_antes_del_turno_no_propone_graduar():
         commitear(app, {"db/a.sql": "de otro\n"}, "fix(sql): de un compañero", GIT_COMMITTER_DATE="2001-02-03T04:05:06+00:00")
         git(app, "checkout", "-q", "main")
         assert turno("claude-code", inst, lambda: git(app, "merge", "-q", "--ff-only", "remota")) == (SILENCIO, SILENCIO)
+
+
+def cabezas_anotadas(inst, sesion="s1"):
+    datos = json.loads((turnos(inst) / (sesion + R.GRADUAR) / R.INICIO_DEL_TURNO).read_text(encoding="ascii"))
+    return {arbol["repo"]: arbol["cabeza"] for arbol in datos["arboles"]}
+
+
+def test_en_controles_el_commit_de_cada_repo_sale_del_status_que_ya_corre_y_solo_se_pregunta_aparte_donde_no_corre():
+    with temporal() as base:
+        app, web, inst = escenario_controles(base, modulo=STUB)
+        git(app, "checkout", "-q", "--detach")
+        cabezas = {"app": git(app, "rev-parse", "HEAD").strip(), "web": git(web, "rev-parse", "HEAD").strip()}
+        with gits_contados(carpeta_y_subcomando) as pedidos:
+            assert inicio(inst) == Permitir()
+        assert pedidos == [("app", "status"), ("web", "rev-parse")], "web no tiene reglas, así que ahí no corre un status: %r" % pedidos
+        assert cabezas_anotadas(inst) == cabezas and list(manifiesto(inst)["cabezas"].values()) == [cabezas["app"]], manifiesto(inst)
+        with gits_contados(carpeta_y_subcomando) as pedidos:
+            assert fin(inst) == Permitir()
+        assert pedidos == [("app", "status"), ("web", "rev-parse")], pedidos
+        assert inicio(inst) == Permitir()
+        hechos = [commitear(app, {"db/a.sql": "dos\n"}, "fix(sql): la fecha sin hora"),
+                  commitear(web, {"src/a.js": "dos\n"}, "fix(js): el cero no es vacío")]
+        with gits_contados(carpeta_y_subcomando) as pedidos:
+            texto = motivo(fin(inst))
+        assert texto == propuesta([correccion(hechos[0], "app", "fix(sql): la fecha sin hora"),
+                                   correccion(hechos[1], "web", "fix(js): el cero no es vacío")]), texto
+        assert ("app", "rev-parse") not in pedidos and pedidos.count(("app", "status")) == 1, pedidos
+
+
+def test_en_controles_un_repo_sin_commits_o_cuyo_status_falla_se_pregunta_aparte_como_antes():
+    with temporal() as base:
+        app, web, inst = escenario_controles(base, modulo=STUB)
+        git(app, "checkout", "-q", "--orphan", "vacia")
+        with gits_contados(carpeta_y_subcomando) as pedidos:
+            assert inicio(inst) == Permitir()
+        assert pedidos == [("app", "status"), ("app", "rev-parse"), ("web", "rev-parse")], pedidos
+        assert set(cabezas_anotadas(inst)) == {"web"} and list(manifiesto(inst)["cabezas"].values()) == [None], manifiesto(inst)
+        assert fin(inst) == Permitir()
+        git(app, "checkout", "-q", "-f", "main")
+        cierre = R._cierre()
+        original = cierre._git
+
+        def sin_status(cwd, *args, **kwargs):
+            r = original(cwd, *args, **kwargs)
+            return subprocess.CompletedProcess(r.args, 128, b"", b"fatal: x") if "status" in args else r
+
+        cierre._git = sin_status
+        try:
+            assert inicio(inst) == Permitir()
+        finally:
+            cierre._git = original
+        assert cabezas_anotadas(inst)["app"] == git(app, "rev-parse", "HEAD").strip(), cabezas_anotadas(inst)
 
 
 def test_otro_perfil_no_anota_el_inicio_ni_propone_graduar_y_no_corre_git():

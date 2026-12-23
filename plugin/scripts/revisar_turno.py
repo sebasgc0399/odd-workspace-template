@@ -6,7 +6,6 @@ import collections
 import json
 import os
 import re
-import shutil
 import time
 import uuid
 
@@ -53,6 +52,7 @@ CIERRE_DE_LA_PROPUESTA = ("Propónselo al usuario en una línea al final de tu r
                           "usuario.")
 
 _CIERRE = []
+_CABEZAS = {}
 
 
 def _cierre():
@@ -72,6 +72,17 @@ def carpeta_del_turno(raiz, sesion):
 
 def _en_curso(raiz, sesion):
     return carpeta_del_turno(raiz, sesion) + INICIO_EN_CURSO
+
+
+def _borrar(carpeta):
+    try:
+        os.rmdir(carpeta)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        import shutil
+
+        shutil.rmtree(carpeta, ignore_errors=True)
 
 
 def _marcar_anotada(marca):
@@ -189,7 +200,7 @@ def _candidatos(config, raices, cabezas, limite):
             continue
         rutas, nuevo = _estado(carpeta, arriba, limite)
         id_carpeta = config_loader.canonica(carpeta)
-        actuales[id_carpeta] = nuevo
+        actuales[id_carpeta] = _CABEZAS[id_carpeta] = nuevo
         viejo = cabezas.get(id_carpeta)
         if _avanzo(carpeta, viejo, nuevo, limite):
             rutas += _commiteados(carpeta, arriba, viejo, nuevo, limite)
@@ -245,7 +256,7 @@ def _sacar_foto(raiz, sesion, turno, archivos, cabezas, raices, ticket):
             json.dump(datos, f, ensure_ascii=False, indent=2)
         os.rename(temporal, carpeta)
     except BaseException:
-        shutil.rmtree(temporal, ignore_errors=True)
+        _borrar(temporal)
         raise
     _verificar_capa()._podar(padre, sesion)
 
@@ -281,7 +292,7 @@ def _foto_del_inicio(config, evento, limite):
     arboles = _arboles_del_ticket(config, evento.sesion)
     raices = [carpeta for carpeta in _raices(config) if arboles is None or config_loader.canonica(carpeta) in arboles]
     marca = _en_curso(config["raiz"], evento.sesion)
-    shutil.rmtree(marca, ignore_errors=True)
+    _borrar(marca)
     if not raices:
         _verificar_capa()._podar(os.path.join(config["raiz"], TURNOS), evento.sesion)
         return
@@ -292,7 +303,7 @@ def _foto_del_inicio(config, evento, limite):
     except (Exception, SystemExit):
         _marcar_anotada(marca)
         raise
-    shutil.rmtree(marca, ignore_errors=True)
+    _borrar(marca)
 
 
 def _registro_del_inicio(raiz, sesion):
@@ -306,6 +317,9 @@ def _bloqueos(raiz):
 def _cabeza(carpeta, limite):
     if not os.path.isdir(carpeta):
         return None
+    vista = _CABEZAS.get(config_loader.canonica(carpeta))
+    if vista is not None:
+        return vista
     r = _cierre()._git(carpeta, "rev-parse", "--verify", "--quiet", "HEAD^{commit}", limite=limite)
     oid = r.stdout.decode("ascii", "replace").strip()
     return oid if r.returncode == 0 and COMMIT_RE.fullmatch(oid) else None
@@ -341,7 +355,7 @@ def _tomar_el_inicio(raiz, sesion):
             datos = json.loads(f.read())
     except (OSError, ValueError):
         datos = None
-    shutil.rmtree(carpeta, ignore_errors=True)
+    _borrar(carpeta)
     return datos if isinstance(datos, dict) else None
 
 
@@ -497,7 +511,7 @@ def _sin_foto(evento, raiz):
     if not os.path.isdir(marca):
         return Permitir()
     anotada = os.path.exists(os.path.join(marca, YA_ANOTADA))
-    shutil.rmtree(marca, ignore_errors=True)
+    _borrar(marca)
     if not anotada:
         fallas.anotar("revisar_turno", _payload(evento, InicioTurno.__name__), RuntimeError(CORTADA), raiz)
     return Permitir() if evento.continuado else Seguir(SIN_FOTO)
@@ -515,19 +529,20 @@ def _revision_del_fin(config, evento, limite, host):
     carpeta = carpeta_del_turno(config["raiz"], evento.sesion)
     if not os.path.isdir(carpeta):
         return _sin_foto(evento, config["raiz"])
-    shutil.rmtree(_en_curso(config["raiz"], evento.sesion), ignore_errors=True)
+    _borrar(_en_curso(config["raiz"], evento.sesion))
     decision = Permitir()
     try:
         if not evento.continuado:
             decision = _revisar(config, carpeta, limite, host, evento.segundo_plano is True)
     finally:
         if not isinstance(decision, Seguir):
-            shutil.rmtree(carpeta, ignore_errors=True)
+            _borrar(carpeta)
     return decision
 
 
 def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
     limite = time.monotonic() + plazo
+    _CABEZAS.clear()
     try:
         if isinstance(evento, InicioTurno):
             _inicio(evento, raiz, limite)
