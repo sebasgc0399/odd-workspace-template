@@ -2,6 +2,28 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.53.0
+
+**Los docs ahora responden preguntas. Las guías de uso pasan de unas 39.000 palabras a unas 12.000, y la de los hooks empieza por «el agente me dice que algo lo frenó». Además, tus reglas dejan de frenar los archivos que git ignora.**
+
+Es la segunda versión que simplifica, y sigue lo que salió de [la auditoría de complejidad](odd/estudios/complejidad.md).
+
+### Lo que cambia para ti
+
+- **Las guías van al grano.** [Usar odd-ws](Doc/uso.md) cubre el día a día con `controles`; lo de tickets, writers y revisores está en un documento propio, [Tickets](Doc/tickets.md). En [Hooks](Doc/hooks.md) buscas el mensaje que te salió y lees qué hacer. [Capas y reglas](Doc/capas-y-reglas.md) trae un ejemplo completo que puedes copiar. El detalle de cada pieza sigue en [la especificación](Doc/diseno.md).
+- **El README no repite la instalación.** El inicio rápido alcanza para Claude Code; Codex y gentle-shell tienen cada uno sus tres pasos.
+- **Una regla no frena un archivo que git ignora,** como el código generado: nunca llega al repo. Si el archivo está versionado, frena igual, y si git no contesta, también.
+- **`auditar_ramas` no cuenta `.atl/`,** la carpeta de gentle-ai, como trabajo sin commitear.
+- **`/odd-ws:graduar` explica mejor tres casos:** si una corrida anterior se cortó, el ensayo te nombra los archivos que quedaron sin commitear; en `controles` dice qué destino usar en lugar de los que son del perfil `completo`; y un Ctrl+C dice que se interrumpió.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no te pide ningún paso más.
+
+### Detalle técnico
+
+- **Los archivos ignorados (I135).** `verificar_capa.lo_ignora_git` corre `git check-ignore` solo cuando la regla ya encontró algo, así que una edición limpia no tarda más. Vale también lo que ignoran `.git/info/exclude` y la configuración de git de tu máquina, igual que en la revisión del fin del turno, y la compuerta de los writers hace la misma pregunta.
+- **Los docs.** Lo que solo estaba en las guías viejas pasó a `Doc/diseno.md`, con los datos que ya no eran ciertos corregidos. Un verificador que no los escribió contrastó los comandos, las claves y los mensajes con el código y encontró nueve frases falsas o imprecisas, varias heredadas de las guías viejas; un lector que no conocía el proyecto respondió 16 preguntas usando solo los docs.
+- **Menos pendientes.** De 49 ideas abiertas quedan 5. Las demás se cerraron con su porqué en [la hoja de ruta](odd/roadmap.md), y basta un caso vivido para reabrir una. `tools/filtro_de_ideas.py`, en el pre-commit del repo, frena una idea abierta que no diga si alguien la pidió, si pasó en uso real o si deja pasar algo irreversible.
+- **Riesgo:** ítem 2, una regla deja de frenar en los archivos ignorados.
+
 ## 0.52.0
 
 **Una corrección se vuelve regla con un solo sí. `/odd-ws:graduar` prueba la regla contra tu error y contra tu código, te muestra qué va a cambiar y, con tu sí, la escribe y la commitea. Vale también un error que corregiste antes del commit. Y una instancia nueva arranca con el perfil `controles`: los guards, tus reglas y el doctor.**
