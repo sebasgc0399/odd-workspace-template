@@ -6,7 +6,7 @@ Pruebas: `python3 plugin/scripts/<script>.tests.py`, todas con el bucle de `CONT
 
 ## Specs
 
-Cada spec cita al autor tal cual. La evidencia de cada idea es su fila del [roadmap](../roadmap.md#ideas) y la toma real de L2.
+Cada spec cita al autor tal cual. La evidencia de cada idea es su fila del [roadmap](../historial.md#las-ideas-cerradas) y la toma real de L2.
 
 - **S1. El alcance.** «Si para que el video de una quede bien, porque primero voy a sacar la proxima version antes de subir este video, entonces de una vez que quede actualizado» y «Si necesito que vaya todo que una vez dejemos lo mas estable y bien hecho esta version para hacer un buen video y no solo mostrar defectos, si encontramos otro defecto o algo malo lo corregimos para que el video salga digamos perfecto, no mostrando errores». Entran I55 a I60, y la versión es la `0.10.0`.
 - **S2. El `settings.json` en el primer commit (I55).** A la pregunta «¿Meto I55 en la próxima versión?», el autor respondió «Si». Si `.claude/settings.json` ya existe, no está trackeado y tiene el contenido que el bootstrap habría escrito, entra al primer commit. Si es distinto, no se commitea en silencio: el mensaje final lo nombra y dice que lo commitee el usuario si es suyo.

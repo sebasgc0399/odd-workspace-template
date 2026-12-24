@@ -6,7 +6,7 @@ Pruebas: `python3 plugin/scripts/<x>.tests.py`, todas con el bucle de `CONTRIBUT
 
 ## Specs
 
-Cada spec cita al autor tal cual. La definición de cada mejora es la fila de su idea en [roadmap](../roadmap.md#ideas), aprobada por el autor; lo que no sale de una cita va marcado como supuesto.
+Cada spec cita al autor tal cual. La definición de cada mejora es la fila de su idea en [roadmap](../historial.md#las-ideas-cerradas), aprobada por el autor; lo que no sale de una cita va marcado como supuesto.
 
 - **S1. El alcance de la versión.** «La verdad quiero que la proximo que vamos a trabajar sea esto este tipo de cosas que estamos observando de experiencia de usuario se podria decir, cuando terminemos de analizar todo el proceso intentamos abarcar todos estos puntos para la proxima version» y «cualquier cosa en el trayecto te voy informando mas si agregamos mas cosas a esta version». Alcance: las ideas I7 a I16 del roadmap; lo que se sume en el trayecto entra como un S# nuevo, con su cita.
 - **S2. El hook en LF (I9).** Entra por S1. El bootstrap crea un `.gitattributes` con `.githooks/* text eol=lf`, y el doctor revisa que el hook de una instancia que ya existe esté cubierto. Criterio: en una instancia nueva, `git ls-files --eol .githooks/pre-commit` muestra `attr/text eol=lf`. Supuesto: si el `.gitattributes` ya existe y le falta la línea, se avisa como hoy se avisa lo que falta en `.gitignore`, sin reescribirlo.

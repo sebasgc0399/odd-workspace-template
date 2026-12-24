@@ -2,7 +2,7 @@
 
 Lista de fuentes verificadas el 2026-11-18. Cada una se encontró en la página de su editor original, o en una búsqueda que la muestra en ese dominio. Las fuentes que otro asistente citó y no existen con ese título quedaron fuera. Al estudiar una idea, se le pasa a la sesión la lectura que la alimenta.
 
-Cada fila nombra la idea del [roadmap](../roadmap.md#ideas) o el problema que alimenta:
+Cada fila nombra la idea del [roadmap](../historial.md#las-ideas-cerradas) o el problema que alimenta:
 
 - **I17:** la calidad de la revisión.
 - **I22:** las reglas que cambian.
