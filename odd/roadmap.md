@@ -17,7 +17,7 @@ Actualizado: 2026-12-24, con la `0.57.0` publicada. La próxima idea es la I242.
 
 | # | Qué | Detalle | Estado |
 |---|---|---|---|
-| | Nada en curso. Un juez independiente recomendó parar aquí: desde la `0.57.0` se arregla lo que alguien reporte y lo que no tenga vuelta atrás, hasta que el autor decida el rumbo | Listo en `feat/v058`, sin versión: el aviso del `AGENTS.md` también en el perfil `completo` ([repo-con-agents](tasks/repo-con-agents.md), L6) | |
+| R66 | Lo que dice el uso real: las sesiones del autor, actualizar instancias de verdad, los guards contra comandos reales, el primer día en repos públicos y los docs comprobados | [uso-real](tasks/uso-real.md). En `feat/v058` esperan, sin versión, el aviso del `AGENTS.md` en el perfil `completo` ([repo-con-agents](tasks/repo-con-agents.md), L6) y las skills opcionales marcadas | en curso |
 
 ## Esperando
 
