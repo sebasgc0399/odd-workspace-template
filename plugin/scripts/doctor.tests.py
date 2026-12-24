@@ -2648,8 +2648,8 @@ AYUDA_SIN_TOCAR = ('--arreglar plantillas reemplaza las copias sin tocar con la 
 AYUDA_EDITADAS = ("Fusiona cada editada ({}) con plugin/scripts/fusionar_plantillas.py --fusionar <copia> --escribir: mientras a una le falte lo "
                   "nuevo, la versión no se anota. Si ya la fusionaste a mano o la dejas como está, corre --arreglar plantillas "
                   "--dejar-editadas.")
-AYUDA_QUE_CAMBIO = ("Qué cambió en cada versión está en Doc/actualizar.md, en el repo del plugin («Después de actualizar: las plantillas de la "
-                    "instancia»). Después, commitea las copias.")
+AYUDA_QUE_CAMBIO = ("Con --diff <copia>, el mismo script muestra qué cambió. Lo que el doctor no hace por ti está en la tabla de Doc/actualizar.md, en el "
+                    "repo del plugin. Después, commitea las copias.")
 
 
 def test_plantillas_habla_de_las_editadas_o_de_las_sin_tocar_solo_si_las_hay():
@@ -3517,6 +3517,13 @@ def test_instancias_registro_nombra_los_repos_con_el_plugin_mas_viejo_que_el_del
         for version in ("0.13.0", "0.14.0"):
             poner_instalada(ctx, "local", rutas["db"], version)
             assert por_id(ctx)["registro-repos"].estado == "OK", version
+        arbol = e.base / "db-ticket"
+        git_en(rutas["db"], "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base")
+        git_en(rutas["db"], "worktree", "add", "-q", "--detach", str(arbol))
+        poner(arbol, ".claude/settings.local.json", json.dumps({"enabledPlugins": {CLAVE_PLUGIN: True}}))
+        poner_instalada(ctx, "local", arbol, "0.9.1")
+        r = por_id(ctx)["registro-repos"]
+        assert r.estado == "AVISO" and r.detalle.endswith(f"de la instancia: db, en {arbol} (0.9.1)"), r.detalle
         poner_instalada(ctx, "local", rutas["db"], "0.9.1")
         con_hosts(raiz, ["codex"])
         assert por_id(con_hooks_del_plugin(ctx))["registro-repos"].estado == "OK", "solo Claude Code instala por carpeta"

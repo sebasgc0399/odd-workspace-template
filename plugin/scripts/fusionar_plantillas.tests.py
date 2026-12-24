@@ -2,6 +2,7 @@ import sys
 
 sys.dont_write_bytecode = True
 
+import difflib
 import importlib
 import json
 import os
@@ -186,14 +187,19 @@ def bloque(suyo, de_la_plantilla):
     return f"\n<<<<<<< tu copia\n{suyo}=======\n{de_la_plantilla}>>>>>>> plantilla de la 0.2.0\n"
 
 
-def test_fusionar_con_conflictos_y_sin_escribir_muestra_solo_los_bloques_sale_con_cuantos_son_y_no_escribe_nada():
+def lo_suyo(editada):
+    diferencia = difflib.unified_diff(renderizada(INDICE_01).splitlines(keepends=True), editada.splitlines(keepends=True), "plantilla de la 0.1.0", "tu copia")
+    return "\nTus cambios sobre la plantilla de la 0.1.0; lo demás de cada bloque es texto viejo de la plantilla:\n\n" + "".join(linea.rstrip("\n") + "\n" for linea in diferencia)
+
+
+def test_fusionar_con_conflictos_y_sin_escribir_muestra_los_bloques_y_tus_cambios_sale_con_cuantos_son_y_no_escribe_nada():
     editada = renderizada(INDICE_01).replace("- dos\n", "- dos mío\n").replace("Cierre.\n", "Cierre mío.\n")
     with Escenario(copias={"CLAUDE.md": editada}) as e:
         codigo, salida, error = e.correr("--fusionar", "CLAUDE.md")
         assert codigo == 2 and error == "", (codigo, salida, error)
         assert salida == ("CLAUDE.md: 2 conflictos entre tu copia y la plantilla de la 0.2.0, desde la de la 0.1.0. No se escribió nada. "
                           "Con --escribir se escribe la fusión y, donde chocan, queda tu versión.\n"
-                          + bloque("- dos mío\n", "- dos, de **Mi proyecto**\n") + bloque("Cierre mío.\n", "Cierre nuevo.\n")), salida
+                          + bloque("- dos mío\n", "- dos, de **Mi proyecto**\n") + bloque("Cierre mío.\n", "Cierre nuevo.\n") + lo_suyo(editada)), salida
         assert e.leer("CLAUDE.md") == editada.encode("utf-8")
         assert sorted(p.name for p in e.raiz.iterdir()) == [".claude", ".githooks", "CLAUDE.md", "tickets", "workspace.config.json"]
 
@@ -207,7 +213,8 @@ def test_fusionar_con_conflictos_y_escribir_deja_tu_version_donde_chocan_trae_lo
             assert salida == ("CLAUDE.md: fusionada con la plantilla de la 0.2.0. Donde chocan (1 conflicto) quedó tu versión, y lo de la "
                               "plantilla quedó fuera: es lo que va después de ======= en cada bloque. Pasa a la copia lo que quieras de ahí, "
                               "revisa el cambio con git diff y commitéala. Cuando no te falte ninguna editada, corre /odd-ws:doctor "
-                              "--arreglar plantillas --dejar-editadas.\n" + bloque("- dos mío\n", "- dos, de **Mi proyecto**\n")), (vez, salida)
+                              "--arreglar plantillas --dejar-editadas.\n" + bloque("- dos mío\n", "- dos, de **Mi proyecto**\n")
+                              + lo_suyo(editada if vez == "la primera" else editada.replace("Cierre.\n", "Cierre nuevo.\n"))), (vez, salida)
             assert e.leer("CLAUDE.md") == editada.replace("Cierre.\n", "Cierre nuevo.\n").encode("utf-8"), vez
             assert sorted(p.name for p in e.raiz.iterdir()) == [".claude", ".githooks", "CLAUDE.md", "tickets", "workspace.config.json"]
 
@@ -302,7 +309,7 @@ def test_fusionar_con_escribir_nunca_pierde_una_linea_del_usuario_ni_deja_marcad
                 assert escrita == esperada(editada), (caso, forma, escrita)
                 assert not any(marca in escrita for marca in ("<<<<<<<", "=======", ">>>>>>>")), (caso, forma, escrita)
                 assert codigo == len(fuera) and error == "", (caso, forma, codigo, error)
-                assert salida[salida.index("\n") + 1:] == "".join(bloque(*par) for par in fuera), (caso, forma, salida)
+                assert salida[salida.index("\n") + 1:] == "".join(bloque(*par) for par in fuera) + (lo_suyo(editada) if fuera else ""), (caso, forma, salida)
 
 
 def test_fusionar_dos_veces_no_repite_una_seccion_nueva_junto_a_una_linea_tuya():

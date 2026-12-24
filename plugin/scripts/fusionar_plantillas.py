@@ -124,12 +124,12 @@ def _conflictos(fusion, bloques, escrita, plugin):
     cuantos = "1 conflicto" if len(bloques) == 1 else f"{len(bloques)} conflictos"
     sin_escribir = (f"{fusion.ruta}: {cuantos} entre tu copia y la plantilla de la {fusion.actual}, desde la de la {fusion.desde}. "
                     "No se escribió nada")
+    lo_suyo = _unificado(fusion.base, fusion.copia, plantillas.etiqueta(fusion.desde), plantillas.TU_COPIA)
     if fusion.plantilla not in plantillas.DE_TEXTO:
         nueva = os.path.abspath(plugin / plantillas.CARPETA / fusion.plantilla).replace(os.sep, "/")
         return (f"{sin_escribir}: es código, y una fusión a medias puede romperlo. Copia encima la plantilla nueva ({nueva}), vuelve a poner "
                 "a mano tus cambios, que son los de abajo, y commitéala. Cuando no te falte ninguna editada, corre /odd-ws:doctor "
-                f"--arreglar {plantillas.ID} {plantillas.DEJAR_EDITADAS}.\n\n"
-                + _unificado(fusion.base, fusion.copia, plantillas.etiqueta(fusion.desde), plantillas.TU_COPIA))
+                f"--arreglar {plantillas.ID} {plantillas.DEJAR_EDITADAS}.\n\n" + lo_suyo)
     if escrita:
         cabecera = (f"{fusion.ruta}: fusionada con la plantilla de la {fusion.actual}. Donde chocan ({cuantos}) quedó tu versión, y lo de la "
                     "plantilla quedó fuera: es lo que va después de ======= en cada bloque. Pasa a la copia lo que quieras de ahí, revisa "
@@ -137,7 +137,8 @@ def _conflictos(fusion, bloques, escrita, plugin):
                     f"{plantillas.ID} {plantillas.DEJAR_EDITADAS}.\n")
     else:
         cabecera = f"{sin_escribir}. Con --escribir se escribe la fusión y, donde chocan, queda tu versión.\n"
-    return cabecera + "".join("\n" + (bloque if bloque.endswith("\n") else bloque + "\n") for bloque in bloques)
+    return (cabecera + "".join("\n" + (bloque if bloque.endswith("\n") else bloque + "\n") for bloque in bloques)
+            + f"\nTus cambios sobre la {plantillas.etiqueta(fusion.desde)}; lo demás de cada bloque es texto viejo de la plantilla:\n\n{lo_suyo}")
 
 
 def correr(args):

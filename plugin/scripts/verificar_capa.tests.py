@@ -2694,97 +2694,14 @@ def test_el_resumen_del_ticket_nombra_al_host_que_no_carga_su_claude_md():
             assert "OBJETIVO-DEL-TICKET" in texto and "Claude Code" not in texto, texto
 
 
-TOPE_DEL_TICKET = 32 * 1024
-
-
-def ticket_de_bytes(tamano):
-    base = TICKET_ACTIVO + "\n## Notas\n\n"
-    texto = base + "x" * (tamano - medida(base) - 1) + "\n"
-    assert medida(texto) == tamano, (medida(texto), tamano)
-    return texto
-
-
-def tamano_del_ticket(relativa, tamano, tope=TOPE_DEL_TICKET):
-    return ("odd-ws: %s/CLAUDE.md, el ticket activo, pesa %d bytes y su tope es %d (%d KiB). Cuéntaselo al usuario y no muevas nada sin su sí: "
-            "si lo pide, la bitácora de cada tarea cerrada pasa a `bitacora/<ID>.md`, en la carpeta del ticket, y en `## Bitácora` queda una "
-            "línea por tarea que apunta a su archivo."
-            % (relativa, tamano, tope, tope // 1024))
-
-
-def test_el_inicio_avisa_en_una_linea_cuando_el_ticket_activo_pasa_su_tope():
+def test_el_inicio_no_habla_del_tamano_del_ticket_activo_que_lo_mide_el_doctor():
     with Toque() as w:
-        escribir(w.raiz, "tickets/T-7-algo/CLAUDE.md", ticket_de_bytes(TOPE_DEL_TICKET + 1))
+        escribir(w.raiz, "tickets/T-7-algo/CLAUDE.md", TICKET_ACTIVO + "\n## Notas\n\n" + "x" * M.convencion.TOPE_DEL_TICKET + "\n")
         marcar_activo(w.raiz, "tickets/T-7-algo")
-        aviso = tamano_del_ticket("tickets/T-7-algo", TOPE_DEL_TICKET + 1)
-        assert "\n" not in aviso
         for source in ("startup", "resume", "compact", "clear"):
-            codigo, out, err = w.correr(inicio_en(source, w.raiz))
-            texto = aviso_de(out)
-            assert (codigo, err) == (0, b"") and texto.startswith(aviso + "\n\n" + DE_LA_INSTANCIA_T7), (source, texto[:600])
-            assert "hacer algo concreto" in texto and entra_en_los_hosts(texto), (source, texto[-300:])
-        dentro = w.raiz / "tickets" / "T-7-algo"
-        for source in ("startup", "compact"):
-            assert aviso_de(w.correr(inicio_en(source, dentro, "s2"))[1]) == aviso, "dentro del ticket, el aviso solo: %s" % source
-        escribir(w.raiz, "tickets/T-7-algo/CLAUDE.md", "ñ" * (TOPE_DEL_TICKET // 2 + 1))
-        texto = aviso_de(w.correr(inicio_en("startup", w.raiz, "s3"))[1])
-        assert texto.startswith(tamano_del_ticket("tickets/T-7-algo", TOPE_DEL_TICKET + 2) + "\n\n"), "mide bytes, como el doctor"
-
-
-def test_el_inicio_no_avisa_del_tamano_con_el_ticket_activo_en_su_tope_o_debajo():
-    with Toque() as w:
-        marcar_activo(w.raiz, "tickets/T-7-algo")
-        dentro = w.raiz / "tickets" / "T-7-algo"
-        for texto in (ticket_de_bytes(TOPE_DEL_TICKET), ticket_de_bytes(TOPE_DEL_TICKET - 1), TICKET_ACTIVO):
-            escribir(w.raiz, "tickets/T-7-algo/CLAUDE.md", texto)
-            for source in ("startup", "compact"):
-                inyectado = aviso_de(w.correr(inicio_en(source, w.raiz))[1])
-                assert inyectado.startswith(DE_LA_INSTANCIA_T7) and "su tope es" not in inyectado, (medida(texto), source)
-                assert w.correr(inicio_en(source, dentro, "s2")) == (0, "", b""), (medida(texto), source)
-
-
-def test_el_inicio_no_avisa_del_tamano_sin_ticket_activo():
-    with Toque() as w:
-        grande = ticket_de_bytes(TOPE_DEL_TICKET + 1)
-        for relativa in ("tickets/T-7-algo/CLAUDE.md", "tickets/_plantilla/CLAUDE.md", "tickets/archivo/T-5-viejo/CLAUDE.md"):
-            escribir(w.raiz, relativa, grande)
-        assert w.correr(inicio_en("startup", w.raiz, "s1")) == (0, "", b""), "sin marca, el ticket grande no es el activo"
-        for sesion, cwd in (("s2", "tickets/_plantilla"), ("s3", "tickets/archivo/T-5-viejo"), ("s4", "tickets")):
-            assert w.correr(inicio_en("startup", w.raiz / cwd, sesion)) == (0, "", b""), cwd
-        marcar_activo(w.raiz, "tickets/T-7-algo")
-        codigo, out, err = w.correr(inicio_en("compact", w.raiz, "s1"))
-        assert (codigo, err, aviso_de(out)) == (0, b"", sin_ticket_de_la_sesion("tickets/T-7-algo")), out
-        assert "su tope es" in aviso_de(w.correr(inicio_en("startup", w.raiz, "s5"))[1]), "control positivo"
-
-
-def test_el_aviso_del_tamano_sale_en_cada_inicio_de_la_sesion_principal_y_no_en_las_herramientas_ni_en_un_subagente():
-    with Toque() as w:
-        ruta = escribir(w.raiz, "tickets/T-7-algo/CLAUDE.md", ticket_de_bytes(TOPE_DEL_TICKET + 1))
-        marcar_activo(w.raiz, "tickets/T-7-algo")
-        aviso = tamano_del_ticket("tickets/T-7-algo", TOPE_DEL_TICKET + 1)
-        for source in ("startup", "compact", "compact", "resume"):
-            assert aviso_de(w.correr(inicio_en(source, w.raiz))[1]).startswith(aviso + "\n\n"), "no se gasta: %s" % source
-        for e in (leer(ruta), evento(ruta, nombre="PreToolUse"), evento(ruta)):
-            codigo, out, err = w.correr(dict(e, cwd=str(w.raiz)))
-            assert codigo == 0 and "su tope es" not in out, (e["hook_event_name"], e["tool_name"], out)
-        for extra in ({"agent_id": "a1", "agent_type": "writer-sql"}, {"agent_id": "a2"}):
-            texto = aviso_de(w.correr(dict(inicio_en("compact", w.raiz), **extra))[1])
-            assert texto.startswith(DE_LA_INSTANCIA_T7) and "su tope es" not in texto, (extra, texto[:300])
-
-
-def test_el_aviso_del_tamano_usa_el_tope_del_ticket_de_capas_el_mismo_del_doctor():
-    assert M.convencion.TOPE_DEL_TICKET == TOPE_DEL_TICKET
-    previo = M.convencion.TOPE_DEL_TICKET
-    M.convencion.TOPE_DEL_TICKET = 2048
-    try:
-        with Toque() as w:
-            marcar_activo(w.raiz, "tickets/T-7-algo")
-            escribir(w.raiz, "tickets/T-7-algo/CLAUDE.md", ticket_de_bytes(2048))
-            assert "su tope es" not in aviso_de(w.correr(inicio_en("startup", w.raiz))[1]), "en el tope compartido, calla"
-            escribir(w.raiz, "tickets/T-7-algo/CLAUDE.md", ticket_de_bytes(2049))
-            texto = aviso_de(w.correr(inicio_en("startup", w.raiz))[1])
-            assert texto.startswith(tamano_del_ticket("tickets/T-7-algo", 2049, 2048) + "\n\n"), texto[:400]
-    finally:
-        M.convencion.TOPE_DEL_TICKET = previo
+            texto = aviso_de(w.correr(inicio_en(source, w.raiz))[1])
+            assert texto.startswith(DE_LA_INSTANCIA_T7) and "su tope es" not in texto and "pesa" not in texto, (source, texto[:300])
+            assert w.correr(inicio_en(source, w.raiz / "tickets" / "T-7-algo", "s2")) == (0, "", b""), source
 
 
 def test_el_resumen_muestra_las_lineas_que_apuntan_a_la_bitacora_de_cada_tarea_cerrada():

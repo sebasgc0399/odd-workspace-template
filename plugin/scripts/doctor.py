@@ -147,8 +147,8 @@ AYUDA_SIN_TOCAR = (f"--arreglar {plantillas_instancia.ID} reemplaza las copias s
                    f'"{config_loader.CLAVE_PLANTILLAS}" de {config_loader.NOMBRE}.')
 AYUDA_EDITADAS = ("Fusiona cada editada ({}) con plugin/scripts/fusionar_plantillas.py --fusionar <copia> --escribir: mientras a una le falte lo "
                   f"nuevo, la versión no se anota. Si ya la fusionaste a mano o la dejas como está, corre {' '.join(CON_DEJAR_EDITADAS)}.")
-AYUDA_QUE_CAMBIO = (f"Qué cambió en cada versión está en {plantillas_instancia.DONDE_LEER}, en el repo del plugin («Después de actualizar: las "
-                    "plantillas de la instancia»). Después, commitea las copias.")
+AYUDA_QUE_CAMBIO = (f"Con --diff <copia>, el mismo script muestra qué cambió. Lo que el doctor no hace por ti está en la tabla de "
+                    f"{plantillas_instancia.DONDE_LEER}, en el repo del plugin. Después, commitea las copias.")
 AYUDA_PLANTILLAS_ANOTAR = (f'--arreglar {plantillas_instancia.ID} anota la versión del plugin en "{config_loader.CLAVE_PLANTILLAS}" de '
                            f"{config_loader.NOMBRE}: no toca ninguna copia.")
 AYUDA_DESVIACIONES = (f"Corrige esas filas en {desviaciones.ARCHIVO} (es tu archivo: el doctor no lo toca). El encabezado es "
@@ -577,9 +577,11 @@ def repos_atrasados(ctx, raiz, repos):
         return None
     atrasados = []
     for clave, repo in repos.items():
-        instalada = registro_de_hosts.adaptador(CLAUDE_CODE).instalada_habilitada(ctx, Path(repo["path"]), NUCLEO)
-        if instalada and raiz_del_plugin.VERSION.fullmatch(instalada[0]) and plantillas_instancia.orden(instalada[0]) < plantillas_instancia.orden(suya):
-            atrasados.append(f"{clave} ({instalada[0]})")
+        for arbol in (repo["path"], *repo.get("worktrees", [])):
+            instalada = registro_de_hosts.adaptador(CLAUDE_CODE).instalada_habilitada(ctx, Path(arbol), NUCLEO)
+            if (instalada and raiz_del_plugin.VERSION.fullmatch(instalada[0])
+                    and plantillas_instancia.orden(instalada[0]) < plantillas_instancia.orden(suya)):
+                atrasados.append(f"{clave}{'' if arbol == repo['path'] else f', en {arbol}'} ({instalada[0]})")
     return REPOS_ATRASADOS.format(suya, ", ".join(atrasados)) if atrasados else None
 
 
