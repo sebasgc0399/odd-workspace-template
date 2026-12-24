@@ -9,6 +9,8 @@ Pruebas con `tools/suites.py`, con Python 3.12 y 3.10.
 - **S2**: el `CLAUDE.md` y la regla no se contradicen en `graduar`: lo que se incumplió no «está bien ahí».
 - **S3**: el README dice lo que se midió, sin redondear: una línea bastó en quince de las dieciséis convenciones.
 - **S4**: lo que quedó del [primer día](../estudios/primer-dia.md): «`--medir` no muestra lo que se evitó» y «algo de ruido al cerrar el turno». La tercera, la lista de palabras, se cerró en la `0.55.0`.
+- **S5**: del issue #2 del autor, «cuáles nunca se disparan». De las otras tres, los falsos positivos ya se ven en las disputas de `--medir`, y una regla vieja, en esta misma línea. Que dos reglas choquen no lo mira nada, y nadie lo ha vivido: queda afuera.
+- **S6**: los dos defectos que encontraron las evaluaciones de L4: el doctor no escribe en otro repo, y ninguna skill manda a leer un archivo que el plugin instalado no trae.
 
 ## Tasks
 
@@ -16,9 +18,19 @@ Pruebas con `tools/suites.py`, con Python 3.12 y 3.10.
 |---|---|---|---|---|---|
 | T1 | S1 | el roadmap con lo vivo y `odd/historial.md` con lo cerrado. Riesgo: ninguno | directa | hecha | |
 | T2 | S2, S3 | los dos textos. Riesgo: ninguno | directa | en curso | |
-| T3 | S4 | primero ver qué sale hoy en una sesión real, y después decidir | directa | pendiente | |
+| T3 | S4 | el cierre no repite lo que el agente ya le dijo al usuario, y `--medir` empieza con una frase que se entiende. Riesgo: ninguno | directa | en curso | |
+| T4 | S5 | `--medir` dice qué reglas nunca saltaron y en cuántas ediciones. Riesgo: ninguno | directa | en curso | |
+| T5 | S6 | los dos defectos. Riesgo: ninguno | directa | en curso | |
 
 ## Log
 
 - **L1** (2026-12-23) El autor, de vacaciones: «Recuerda que te dejaré totalmente autonomía sin límites de tokens para automejorarlo en varios factores».
 - **L2** (2026-12-23) T1: el roadmap pasa de 196 KB a 18 KB. De 241 ideas quedan 21, las que esperan algo o tienen un paso pendiente, y de 53 ítems de la cola, la R59 y esta. Un script movió las filas tal cual y comprobó que ninguna se perdió. Los estudios viejos citan líneas del roadmap de su commit, y esas citas no cambian.
+- **L3** (2026-12-23) T3, qué sale hoy. En las sesiones grabadas de la `0.54.0` (`corrige-1-falso`), una regla se equivocó, el agente lo explicó y pidió el sí, y el cierre lo obligó a repetir todo el mensaje. Ahora no hace seguir si el agente ya vio ese bloqueo al editar y su mensaje final nombra la regla. Lo que se escribió por la shell sigue haciendo seguir. Y `--medir` contestaba «filas vivas=2» a la pregunta de si sirve.
+- **L4** (2026-12-23) El autor: «También evalúa, ahora recuerda que tienes autonomía, como qué cosas podemos refactorizar o mejorar». Tres evaluaciones de solo lectura sobre `4c756c3`, con criterios distintos: lo que tardan los hooks, el código de producción, y las pruebas con `Doc/diseno.md`. No entran en esta versión: de ahí sale la próxima ronda.
+- **L5** (2026-12-23) Lo que dieron las evaluaciones, con lo que comprobé yo.
+  - **Dos defectos,** que entran acá (T5). Con `GIT_DIR` heredado, `doctor --arreglar` escribía `core.hooksPath` en el otro repo y decía OK. Ninguna prueba lo veía porque su contexto falso limpia el entorno. Y la skill `conocimiento` mandaba a leer `Doc/diseno.md`, que no viaja con el plugin.
+  - **Código:** unas 650 líneas que se pueden quitar sin que se note: `MANIFIESTO` de los tres adaptadores, que solo leen las pruebas (146); `pi-plugin` sin simular a Pi (unas 355); un marco común para los CLI (unas 130); restos muertos (28). De los 14 `_git` repetidos, unificar ahorra 25 líneas: no vale la pena.
+  - **Hooks:** unos 77 a 98 s en una sesión de 200 llamadas en Windows. Cerca de la mitad es arrancar Git Bash y Python. Lo que depende del código ahorra un 10 %. Llamar a Python sin shell ahorra unos 23 s, pero pierde la protección contra el alias de WindowsApps.
+  - **Pruebas:** 26 de las 89 suites son el 91 % del tiempo del pre-commit. Las otras 63 corren en poco más de un minuto.
+  - **`Doc/diseno.md`** está al día (sus 302 referencias a funciones existen). Su problema es el tamaño.

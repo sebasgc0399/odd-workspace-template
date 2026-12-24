@@ -5,6 +5,7 @@ import re
 import matriz
 from odd_ws import calibracion
 from odd_ws import capas as convencion
+from odd_ws import disparos
 from odd_ws import friccion
 from odd_ws.comun import cargar_por_ruta, decodificar
 
@@ -67,6 +68,14 @@ def _pueden_bloquear(raiz, chequeo, repos, capas, avisos):
     return pueden
 
 
+def _las_que_callan(raiz, chequeo):
+    por_regla, por_capa = disparos.cuentas(raiz)[0], disparos.ediciones(raiz)[0]
+    callan = ["%s %s en %d %s" % (capa, id_, n, "edición" if n == 1 else "ediciones")
+              for capa, id_, n in sorted((f["capa"], f["id"], por_capa[f["capa"]]["verificadas"]) for f in chequeo if (f["capa"], f["id"]) not in por_regla)
+              if n]
+    return ["nunca saltaron: %s (o el agente las cumple, o ya no cuidan nada: mira si ese código sigue ahí)" % ", ".join(callan)] if callan else []
+
+
 def resumen(raiz, capas, repos):
     vivas, avisos = _vivas(raiz, capas)
     if not vivas:
@@ -81,4 +90,5 @@ def resumen(raiz, capas, repos):
     return ["filas vivas=%d: %s" % (total, destinos),
             "chequeo: %d de %d filas vivas (%d %%), %d pueden bloquear y %d solo avisan"
             % (len(chequeo), total, round(100 * len(chequeo) / total), pueden, len(chequeo) - pueden),
+            *_las_que_callan(raiz, chequeo),
             "sembradas=%d y sin la marca de sembrada=%d" % (sembradas, total - sembradas)], avisos

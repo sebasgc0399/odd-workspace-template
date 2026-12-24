@@ -433,7 +433,7 @@ def _chequear(archivos, config, limite):
         except (Exception, SystemExit):
             continue
         for h in hallazgos:
-            (bloqueos if h.get("modo") == "bloqueo" else avisos).append(dict(h, texto=describir(h, ruta)))
+            (bloqueos if h.get("modo") == "bloqueo" else avisos).append(dict(h, texto=describir(h, ruta), ruta=ruta))
     return bloqueos, avisos
 
 
@@ -494,8 +494,16 @@ def _razon(bloqueos, avisos, host, raiz):
     return "\n".join(partes)
 
 
-def _revisar(config, carpeta, limite, host, segundo_plano):
-    bloqueos, avisos = _chequear(_cambiados(config, carpeta, limite, segundo_plano), config, limite)
+def _ya_lo_dijo(hallazgo, evento, raiz):
+    if not re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(hallazgo["id"]), evento.ultimo_mensaje or "", re.IGNORECASE):
+        return False
+    disparos = _verificar_capa().disparos
+    return hallazgo["id"] in disparos.leer_ultimos(disparos.archivo_de_ultimos(raiz, evento.sesion, "principal", hallazgo["ruta"]))[1]
+
+
+def _revisar(config, carpeta, limite, host, evento):
+    bloqueos, avisos = _chequear(_cambiados(config, carpeta, limite, evento.segundo_plano is True), config, limite)
+    bloqueos = [h for h in bloqueos if not _ya_lo_dijo(h, evento, config["raiz"])]
     return Seguir(_razon(bloqueos, avisos, host, config["raiz"])) if bloqueos else Permitir()
 
 
@@ -533,7 +541,7 @@ def _revision_del_fin(config, evento, limite, host):
     decision = Permitir()
     try:
         if not evento.continuado:
-            decision = _revisar(config, carpeta, limite, host, evento.segundo_plano is True)
+            decision = _revisar(config, carpeta, limite, host, evento)
     finally:
         if not isinstance(decision, Seguir):
             _borrar(carpeta)

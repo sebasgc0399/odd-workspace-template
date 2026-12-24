@@ -98,7 +98,7 @@ La sección `## <versión>` es lo que lee la comunidad en el release, así que v
 |---|---|
 | [`Doc/diseno.md`](Doc/diseno.md) | Todas las decisiones de diseño y la especificación de cada script |
 | `odd/tasks/<feature>.md` | La bitácora de cada feature: los requisitos, las tareas con su commit y el log de decisiones |
-| `odd/roadmap.md` | Lo que viene: la cola, lo que espera, las ideas con su fuente y lo hecho por versión |
+| `odd/roadmap.md` | Lo que viene: la cola, lo que espera y las ideas abiertas. Lo cerrado, con su porqué, está en `odd/historial.md` |
 
 ## Estructura del repo
 
@@ -118,5 +118,5 @@ La sección `## <versión>` es lo que lee la comunidad en el release, así que v
 | `CHANGELOG.md` | Las notas de cada versión, una sección `## <versión>` por entrega |
 | `README.md` y `Doc/` | La portada y las guías de uso: `uso.md` (el perfil `controles`), `tickets.md` (el `completo`), `hooks.md`, `capas-y-reglas.md`, `equipo.md`, `mudanza.md`, `ci.md` y `actualizar.md`. Cada sección responde una pregunta del lector, y el detalle va a `diseno.md`. `porque.md` cuenta el porqué en corto y `diseno.md` es la especificación de cada pieza |
 | `Doc/img/` | Las imágenes del README y de las redes: el banner (`odd-ws-banner.png`, con su fuente `banner.html` y el comando para renderizarlo), el GIF del ciclo y la tarjeta, que también es la imagen social del repo |
-| `odd/` | La bitácora del proyecto: `roadmap.md`, `tasks/` (una por feature) y `estudios/` |
+| `odd/` | La bitácora del proyecto: `roadmap.md`, `historial.md`, `tasks/` (una por feature) y `estudios/` |
 | La rama `gh-pages` | La página del proyecto: un `index.html` estático, con sus fuentes y su favicon en `assets/`. Se commitea antes de empujar `main` (ver «Una entrega») |

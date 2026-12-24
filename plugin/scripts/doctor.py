@@ -29,7 +29,7 @@ from odd_ws import linea_base
 from odd_ws import paquetes
 from odd_ws import plantillas_instancia
 from odd_ws import raiz_del_plugin
-from odd_ws.comun import COMANDO_RUTAS_DE_HOOKS, cargar_por_ruta, decidir_hooks, host_de
+from odd_ws.comun import COMANDO_RUTAS_DE_HOOKS, VARIABLES_DE_REPO_GIT, cargar_por_ruta, decidir_hooks, host_de
 
 MARKETPLACE = "odd-workspace-template"
 URL_MARKETPLACE = "https://github.com/sebasgc0399/odd-workspace-template.git"
@@ -256,7 +256,8 @@ def primera_linea(texto):
 
 
 def entorno_de_subprocesos():
-    return {clave: valor for clave, valor in os.environ.items() if clave != "CLAUDECODE"}
+    sobran = {"CLAUDECODE", *(clave for clave in VARIABLES_DE_REPO_GIT if not clave.startswith("GIT_CONFIG"))}
+    return {clave: valor for clave, valor in os.environ.items() if clave not in sobran}
 
 
 def donde(nombre):

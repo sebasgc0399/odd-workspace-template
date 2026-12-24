@@ -74,7 +74,7 @@ Es la segunda versión que simplifica, y sigue lo que salió de [la auditoría d
 
 - **Los archivos ignorados (I135).** `verificar_capa.lo_ignora_git` corre `git check-ignore` solo cuando la regla ya encontró algo, así que una edición limpia no tarda más. Vale también lo que ignoran `.git/info/exclude` y la configuración de git de tu máquina, igual que en la revisión del fin del turno, y la compuerta de los writers hace la misma pregunta.
 - **Los docs.** Lo que solo estaba en las guías viejas pasó a `Doc/diseno.md`, con los datos que ya no eran ciertos corregidos. Un verificador que no los escribió contrastó los comandos, las claves y los mensajes con el código y encontró nueve frases falsas o imprecisas, varias heredadas de las guías viejas; un lector que no conocía el proyecto respondió 16 preguntas usando solo los docs.
-- **Menos pendientes.** De 49 ideas abiertas quedan 5. Las demás se cerraron con su porqué en [la hoja de ruta](odd/roadmap.md), y basta un caso vivido para reabrir una. `tools/filtro_de_ideas.py`, en el pre-commit del repo, frena una idea abierta que no diga si alguien la pidió, si pasó en uso real o si deja pasar algo irreversible.
+- **Menos pendientes.** De 49 ideas abiertas quedan 5. Las demás se cerraron con su porqué en [el historial](odd/historial.md), y basta un caso vivido para reabrir una. `tools/filtro_de_ideas.py`, en el pre-commit del repo, frena una idea abierta que no diga si alguien la pidió, si pasó en uso real o si deja pasar algo irreversible.
 - **Riesgo:** ítem 2, una regla deja de frenar en los archivos ignorados.
 
 ## 0.52.0

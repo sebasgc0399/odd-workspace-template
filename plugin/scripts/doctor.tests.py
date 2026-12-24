@@ -3100,6 +3100,23 @@ def test_instancia_hooks_sin_valor_es_falta_y_arreglar_lo_configura():
         assert hooks_path(raiz) == ".githooks"
 
 
+def test_con_un_GIT_DIR_heredado_los_comandos_del_doctor_van_a_la_instancia_y_no_al_otro_repo():
+    with Escenario() as e:
+        raiz, otro, previo = instancia_git(e), e.base / "otro", dict(os.environ)
+        otro.mkdir()
+        git_en(otro, "init", "-q")
+        os.environ.update(GIT_DIR=str(otro / ".git"), GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="x.y", GIT_CONFIG_VALUE_0="z")
+        try:
+            ctx = d().Contexto(raiz)
+            escrito = ctx.ejecutar(["git", "-C", str(raiz), "config", "core.hooksPath", ".githooks"])
+            por_variable = ctx.ejecutar(["git", "-C", str(raiz), "config", "--get", "x.y"])
+        finally:
+            os.environ.clear()
+            os.environ.update(previo)
+        assert (hooks_path(raiz), hooks_path(otro)) == (".githooks", ""), escrito
+        assert por_variable == (0, "z\n"), "la configuración que llega por variables sigue a la vista del doctor"
+
+
 def test_instancia_hooks_con_otro_valor_es_falta_sin_arreglo_y_no_lo_pisa():
     with Escenario() as e:
         raiz = instancia_git(e, hooks="otros-hooks")

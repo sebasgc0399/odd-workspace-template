@@ -3750,14 +3750,25 @@ def test_medir_junta_el_hook_el_guard_los_escapes_y_la_matriz_sin_escribir_nada(
         codigo, out, err = medir(raiz)
         assert (codigo, err) == (0, ""), (codigo, out, err)
         assert out.splitlines() == [
+            "En corto: desde el 2026-11-17 los chequeos miraron 4 ediciones y 2 incumplieron una regla (SQL-01, SQL-02). El agente lo supo en el momento.",
             "== el hook", *LINEAS_DE_CADA_REGLA, *LINEAS_DE_LAS_EDICIONES,
             "== el guard", "bloqueos y preguntas de guard_comandos desde 2026-11-30T09:00:00 (%s):" % BLOQUEOS_RUTA,
             "force-push claude-code bloqueos=1 preguntas=0", "repo-de-solo-lectura claude-code bloqueos=0 preguntas=1",
             "repo-de-solo-lectura codex bloqueos=1 preguntas=0",
             "== los escapes", "escapes de cada regla desde 2026-12-03 (%s):" % ESCAPES, "docs DOC-01 escapes=0", "sql SQL-01 escapes=3",
             "== la matriz", "filas vivas=8: chequeo=3 pasiva=2 criterios=1 evidencia=1 guard=1",
-            "chequeo: 3 de 8 filas vivas (38 %), 1 pueden bloquear y 2 solo avisan", "sembradas=2 y sin la marca de sembrada=6"], out
+            "chequeo: 3 de 8 filas vivas (38 %), 1 pueden bloquear y 2 solo avisan",
+            "nunca saltaron: sql SQL-04 en 3 ediciones (o el agente las cumple, o ya no cuidan nada: mira si ese código sigue ahí)", "sembradas=2 y sin la marca de sembrada=6"], out
         assert instantanea(raiz) == antes, "--medir no escribe nada"
+
+
+def test_medir_con_todas_las_ediciones_limpias_lo_dice_y_no_promete_lo_que_no_puede_contar():
+    with temporal() as raiz:
+        instancia(raiz, modulo=None, capas=CAPAS_DE_MEDIR)
+        limpia = {"momento": "2026-12-01T09:00:00", "clave": "s/principal", "capa": "sql", "repo": "db", "ruta": "a.sql", "host": "claude-code", "evento": "edicion", "n": 0}
+        escribir(raiz, {DISPAROS_RUTA: json.dumps(limpia) + "\n"})
+        assert medir(raiz)[1].splitlines()[0] == ("En corto: desde el 2026-12-01 los chequeos miraron 1 edición y ninguna incumplió una regla. "
+                                                  "Cuántos errores evitó el agente por leerlas antes no se puede contar.")
 
 
 def test_medir_sin_nada_anotado_ni_filas_vivas_da_una_linea_por_seccion():

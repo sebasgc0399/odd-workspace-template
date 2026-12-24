@@ -320,6 +320,29 @@ def test_un_archivo_de_capa_escrito_por_cualquier_via_con_un_bloqueo_hace_seguir
         assert "apply_patch" in motivo(fin(inst, host="codex"))
 
 
+def editar(inst, ruta, sesion="s1"):
+    import verificar_capa
+    evento = {"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": {"file_path": str(ruta)}, "session_id": sesion, "cwd": str(inst)}
+    return verificar_capa.correr(json.dumps(evento).encode("utf-8"), raiz=str(inst))
+
+
+def test_lo_que_el_agente_ya_vio_al_editar_y_le_dijo_al_usuario_no_repite_el_cierre():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        a, b = repo / "db" / "a.sql", repo / "db" / "b.sql"
+        inicio(inst)
+        agregar(a, "x MALO BLOQ\n")
+        assert editar(inst, a)[0] == 2, "la edición le muestra el bloqueo al agente"
+        dicho = "Lo dejé así: T-01 se equivoca acá. ¿Creo la disputa?"
+        assert "[T-01" in motivo(fin(inst, ultimo_mensaje="Listo, ya está.")), "si no se lo dijo al usuario, no cierra"
+        assert "[T-01" in motivo(fin(inst, ultimo_mensaje="Revisé T-011 y XT-01.")), "otra regla con un id parecido no cuenta"
+        agregar(b, "z MALO BLOQ\n")
+        texto = motivo(fin(inst, ultimo_mensaje=dicho))
+        assert nombra(texto, b) and not nombra(texto, a), "por la shell nadie se lo mostró: %s" % texto
+        git(repo, "checkout", "--", "db/b.sql")
+        assert fin(inst, ultimo_mensaje=dicho) == Permitir() and not foto(inst).exists()
+
+
 def test_un_bloqueo_sin_calibrar_no_hace_seguir_y_su_aviso_dice_por_que():
     with temporal() as base:
         repo, inst = escenario(base, calibrada=False)

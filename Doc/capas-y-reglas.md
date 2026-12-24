@@ -252,6 +252,7 @@ python3 "<plugin_root>/scripts/reglas.py" --medir
 Por ejemplo:
 
 ```text
+En corto: desde el 2026-12-01 los chequeos miraron 48 ediciones y 7 incumplieron una regla (SQL-01). El agente lo supo en el momento.
 == el hook
 disparos de cada regla desde 2026-12-01T09:12:40 (.claude/medicion/disparos.jsonl):
 sql SQL-01 bloqueos=6 avisos=1 (calibración vieja 1) corregidos=6 disputas=0
@@ -266,9 +267,12 @@ sql SQL-01 escapes=2
 == la matriz
 filas vivas=5: chequeo=2 pasiva=3
 chequeo: 2 de 5 filas vivas (40 %), 1 pueden bloquear y 1 solo avisan
+nunca saltaron: sql SQL-02 en 48 ediciones (o el agente las cumple, o ya no cuidan nada: mira si ese código sigue ahí)
 sembradas=0 y sin la marca de sembrada=5
 ```
 
+- **En corto** cuenta lo que los chequeos vieron, no lo que se evitó: un agente que lee la regla antes de editar no deja rastro.
+- **Nunca saltaron:** si el código que cuida esa regla ya no existe, [retírala](#cambiar-o-retirar-una-regla). Si existe, déjala: puede que el agente la cumpla porque la leyó.
 - **Avisos con un motivo:** la regla quiere bloquear y no puede. Calíbrala.
 - **Corregidos:** la edición siguiente de ese archivo ya no tenía el error.
 - **Disputas:** la regla se equivoca. Acótala.

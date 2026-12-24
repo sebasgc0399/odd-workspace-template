@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 **Diagnostica, no opera.** Es de solo lectura: la salida es triaje para el usuario. No edites docs por tu cuenta.
 
-Corre desde la carpeta de la instancia. Dónde viven los docs lo dice la sección opcional `knowledge` de `workspace.config.json` (ver `Doc/diseno.md`, «Conocimiento»):
+Corre desde la carpeta de la instancia. Dónde viven los docs lo dice la sección opcional `knowledge` de `workspace.config.json`:
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/conocimiento.py" [--v]

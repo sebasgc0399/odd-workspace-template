@@ -7,7 +7,7 @@ import time
 from odd_ws import archivos
 from odd_ws import calibracion
 from odd_ws import capas as convencion
-from odd_ws.comun import decodificar, entorno_git
+from odd_ws.comun import clave_foto, decodificar, entorno_git
 
 TOPE_BYTES = 10 * 1024 * 1024
 TIMEOUT_GIT = 10
@@ -47,6 +47,10 @@ def lineas(clave, capa, repo, relativa, host, hallazgos, previos, completa, mome
     if completa:
         salida.append(dict(base, evento=EDICION, n=len(actuales)))
     return salida, actuales
+
+
+def archivo_de_ultimos(raiz, sesion, agente, ruta):
+    return os.path.join(_ruta(raiz, convencion.ULTIMOS_DISPAROS), sesion, agente, clave_foto(ruta) + ".json")
 
 
 def leer_ultimos(archivo):
@@ -191,6 +195,18 @@ def resumen(raiz):
     if por_regla or por_capa:
         salida += _de_cada_capa(por_capa, desde_las_ediciones)
     return salida
+
+
+def en_corto(raiz):
+    por_capa, desde = ediciones(raiz)
+    miradas = sum(cuenta["verificadas"] for cuenta in por_capa.values())
+    if not miradas:
+        return []
+    malas = miradas - sum(cuenta["limpias"] for cuenta in por_capa.values())
+    reglas = ", ".join(sorted({id_ for _, id_ in cuentas(raiz)[0]}))
+    cierre = ("ninguna incumplió una regla. Cuántos errores evitó el agente por leerlas antes no se puede contar." if not malas else
+              "%d %s una regla (%s). El agente lo supo en el momento." % (malas, "incumplió" if malas == 1 else "incumplieron", reglas))
+    return ["En corto: desde el %s los chequeos miraron %d %s y %s" % (desde[:10], miradas, "edición" if miradas == 1 else "ediciones", cierre)]
 
 
 def _de_cada_capa(por_capa, desde):

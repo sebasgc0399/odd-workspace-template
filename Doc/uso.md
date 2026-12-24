@@ -102,7 +102,7 @@ Corre `/odd-ws:doctor` en la carpeta donde estás trabajando.
 
 ### Lo que tus reglas no frenan
 
-- **La edición ya está escrita cuando el chequeo la bloquea.** El mensaje le pide al agente que la corrija. Al terminar el turno hay una vuelta más y, si sigue mal, el turno cierra igual.
+- **La edición ya está escrita cuando el chequeo la bloquea.** El mensaje le pide al agente que la corrija. Al terminar el turno hay una vuelta más y, si sigue mal, el turno cierra igual. Si el agente ya te dijo que esa regla sigue saltando, no hay vuelta: espera tu respuesta.
 - **Corren en la sesión del agente.** No miran lo que editas y commiteas sin él. Para el CI de tu repo hay otra guía: [Los chequeos en el CI](ci.md).
 - **No miran un archivo sin capa** ni uno que git ignora.
 - **No detienen a un agente que las esquiva a propósito.** Para eso está el sandbox de tu sistema.

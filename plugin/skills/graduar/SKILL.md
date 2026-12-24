@@ -24,7 +24,7 @@ En una línea, sin archivos. Entre comillas simples, `'` va como `\x27`, `"` com
 Otros casos:
 
 - **El error llegó a un commit:** `python3 "<S>/reglas.py" --incidente <repo> --commit <commit de la corrección>` da su ubicación (sin `--commit` si no está commiteada). Va en `--incidente <ubicación>`, sin `--ruta` ni `--error`.
-- **Viene de una regla ya escrita** (un `CLAUDE.md`): solo las que un código comprueba y no tienen vuelta atrás o ya incumpliste, con un `--error` de ejemplo. Muéstralas juntas y pide **un solo sí**. Las demás están bien ahí.
+- **Viene de una regla ya escrita** (un `CLAUDE.md`): solo las que un código comprueba y no tienen vuelta atrás o ya incumpliste, con un `--error` de ejemplo. Muéstralas juntas y pide **un solo sí**. Las que cumples están bien ahí.
 - **Ningún código lo puede comprobar:** muestra una línea para el `CLAUDE.md` de ese repo (o su `AGENTS.md`) y, con el sí, agrégala, sin commit. Si ya estaba escrita y la incumpliste, `--destino pasiva --resumen '<la regla>' --motivo '(a) <por qué>'`.
 - **Un archivo que no debía entrar a un repo:** `--destino guard --nombre '(^|/)google-services\.json$'`, con `--ruta`, `--mensaje` y `--motivo`. Pregunta antes del `git add`.
 - **Una regla se equivoca:** `--corrige SQL-01` la muestra. Súmale lo que cambia y `--motivo`. No la edites a mano: dejaría de bloquear. Si sobra, `--retira SQL-01` y `--motivo`.

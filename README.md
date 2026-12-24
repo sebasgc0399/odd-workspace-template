@@ -61,7 +61,7 @@ Si tu agente repite un error, prueba primero lo gratis: escribe la corrección e
 - **Si un código la puede comprobar,** se vuelve un chequeo. Corre solo en cada edición, le dice al agente qué corregir y, ya calibrado, bloquea.
 - **Si no,** queda como una regla que se le recuerda al agente cuando va a escribir en esa parte del proyecto.
 
-La línea se queda en tu `CLAUDE.md`: evita casi todos los errores, y el chequeo atrapa el que se escapa.
+La línea se queda en tu `CLAUDE.md`: bastó en quince de las dieciséis, y el chequeo atrapa lo que se escapa.
 
 **No esperes a que falle** si el error no tiene vuelta atrás, como un secreto en un commit, un borrado o un push forzado. El guard de comandos ya frena varios desde el primer día.
 

@@ -1188,7 +1188,7 @@ def medir(raiz):
         de_la_matriz, avisos = proporcion.resumen(raiz, config["layers"], config["repos"])
     except proporcion.ErrorDeEntorno as exc:
         raise ErrorEntorno(str(exc))
-    salida = ["== el hook", *disparos.resumen(raiz), "== el guard", *bloqueos.resumen(raiz),
+    salida = [*disparos.en_corto(raiz), "== el hook", *disparos.resumen(raiz), "== el guard", *bloqueos.resumen(raiz),
               "== los escapes", *escapes.resumen(raiz), "== la matriz", *de_la_matriz]
     for aviso in avisos:
         print("reglas: aviso, %s" % aviso, file=sys.stderr)
@@ -1243,12 +1243,12 @@ def construir_parser():
                       "por un error de uso o de entorno, como una carpeta que no es un ticket"
                       % (convencion.MATRIZ, paquetes.LOCK, SENALAR_DESDE, convencion.DISPAROS))
     modo.add_argument("--medir", action="store_true",
-                      help="junta en una salida, sin escribir nada, lo que dice si las reglas funcionan, cada parte tras su "
-                      "encabezado: == el hook, las lineas de --disparos; == el guard, los bloqueos y las preguntas de "
+                      help="junta en una salida, sin escribir nada, lo que dice si las reglas funcionan: una frase, si hay "
+                      "ediciones anotadas, y despues cada parte tras su encabezado: == el hook, las lineas de --disparos; == el guard, los bloqueos y las preguntas de "
                       "guard_comandos en %s, por clave y host; == los escapes, los de cada regla que anoto la recalibracion en "
                       "%s, sumados desde la primera fecha; y == la matriz, las filas vivas de %s (las que no estan en descarte) "
                       "por destino, cuantas son de chequeo y en que proporcion, cuantas de ellas pueden bloquear y cuantas solo "
-                      "avisan, como lo decidiria el hook con su calibracion, y cuantas son sembradas (con una linea <ID>: "
+                      "avisan, como lo decidiria el hook con su calibracion, cuales nunca saltaron, y cuantas son sembradas (con una linea <ID>: "
                       "sembrada de ... en %s, la marca que cerrar anota desde la 0.40.0) y cuantas no tienen esa marca: las de una correccion, y las sembradas antes de la 0.40.0. Las matrices de los paquetes no cuentan. Una capa con "
                       "filas de chequeo y sin modulo, o con un modulo que no carga, lo avisa por stderr y sus filas solo avisan. "
                       "Sale con 0, y con 2 por un error de uso o de entorno, como una matriz ilegible"
