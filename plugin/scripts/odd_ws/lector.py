@@ -687,7 +687,8 @@ class _Recorrido:
         if orden.es_expresion() or orden.nombre in NO_CORREN - {""} or orden.nombre in self.funciones or SOLO_LEEN.fullmatch(orden.nombre):
             return False
         if k is None:
-            return bool(recibe) or not codigos and self.lo_escribio(orden.palabras[len(orden.previas):][:1]) or any(" " in p and _nombra_un_shell(p) for p in orden.args)
+            de_afuera = isinstance(orden.incierta, str)
+            return bool(recibe) or de_afuera and self.lo_escribio(orden.palabras + orden.entradas) or not codigos and self.lo_escribio(orden.palabras[len(orden.previas):][:1]) or any(" " in p and _nombra_un_shell(p) for p in orden.args)
         resto = orden.palabras[k + 1:]
         archivo = [p for p in resto if p[:1] != "-"][:1]
         de_c = nombre_de(orden.palabras[k]) in SHELLS_DE_C
@@ -786,14 +787,17 @@ def releer(texto, powershell, ordenes, cwd=None, variable=lambda nombre: None, v
     inciertas = [orden for orden in ordenes if orden.incierta and not (ajenas[orden.incierta] and SOLO_LEEN.fullmatch(orden.incierta))]
     if not inciertas:
         return []
-    if all(ajenas[orden.incierta] for orden in inciertas):
+    usadas = {nombre for orden in inciertas for p in orden.palabras for nombre in USA_VARIABLE.findall(p)}
+    if all(ajenas[orden.incierta] for orden in inciertas) and all(_llega_de_afuera(nombre, texto) for nombre in usadas):
         texto = "\n".join(" ".join(orden.palabras) for orden in inciertas)
     por_tubo = {tuberia for orden in ordenes if orden.tubo for tuberia in orden.tuberias}
     leidas = {tuple(ESTORBA.sub(" ", " ".join(orden.palabras)).split()) for orden in ordenes
               if not (orden.trae_texto() or orden.nombre in ESCRIBEN_TEXTO and (orden.ambito or orden.salidas or orden.tuberias & por_tubo))}
     valores = dict(ASIGNADO.findall(texto))
-    texto = USA_VARIABLE.sub(lambda m: valores.get(m.group(1), m.group()), texto).replace("`", "" if powershell else " ")
-    sobran = [orden for orden in leer(ESTORBA.sub(" ", texto), powershell, cwd, variable, vigente) if tuple(orden.palabras) not in leidas]
+    texto, *salidas = (ESTORBA.sub(" ", USA_VARIABLE.sub(lambda m: valores.get(m.group(1), m.group()), t).replace("`", "" if powershell else " "))
+                       for t in [texto] + [salida for orden in ordenes for salida in orden.salidas])
+    sobran = [orden for orden in leer(texto, powershell, cwd, variable, vigente)
+              if tuple(orden.palabras) not in leidas or not set(" ".join(salidas).split()).issuperset(orden.salidas)]
     for orden in sobran:
         orden.dudosa = True
     return sobran

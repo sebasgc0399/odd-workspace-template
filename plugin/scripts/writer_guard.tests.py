@@ -2187,6 +2187,38 @@ def test_escrituras_deja_solo_lo_que_recibe_contenido_nuevo():
     comprobar(fallos)
 
 
+def test_lo_que_un_shell_corre_y_el_lector_no_entendio_se_mira_tambien_por_sus_escrituras():
+    fallos = []
+    formas = [
+        ("Bash", "F=/tmp/fix.sh; cat > $F <<'E'\n%s\nE\nbash $F"), ("Bash", "F=$(mktemp)\ncat > $F <<'E'\n%s\nE\nsource $F"),
+        ("Bash", "cat <<'E' > \"$1\"\n%s\nE\nchmod +x \"$1\" && \"$1\""), ("Bash", "tee $T/a.sh <<'E' >/dev/null\n%s\nE\ncat $T/a.sh | bash"),
+        ("Bash", "S=bash; $S <<'E'\n%s\nE"), ("Bash", "myrun <<'E'\n%s\nE"), ("Bash", "exec 3<<'E'\n%s\nE\nbash <&3"),
+        ("Bash", "c=$(cat <<'E'\n%s\nE\n)\n$SHELL -c \"$c\""), ("Bash", "cat > /tmp/x <<'E'\n%s\nE\n$SHELL /tmp/x"),
+        ("PowerShell", "$c=@'\n%s\n'@\n$sh='powershell'; & $sh -Command $c"),
+    ]
+    escriben = [("sed -i s/a/b/ " + SQL, True), ("echo x > " + SQL, True), ("cp /tmp/b " + SQL, True), ("mv /tmp/b " + SQL, True),
+                ("rm " + SQL, False), ("cat > " + SQL, True), ("git -C . commit -qm x", None)]
+    del_shell = [("python - <<P\nopen('" + SQL + "','w').write('x')\nP", True), ("python -c \"open('" + SQL + "','w').write('x')\"", True),
+                 ("find " + fw(DB) + " -name '*.sql' -exec sed -i s/a/b/ {} +", None)]
+    for herramienta, forma in formas:
+        for escribe, contenido in escriben + (del_shell if herramienta == "Bash" else []):
+            comando = forma % escribe
+            esperar(fallos, G.analizar(comando, REPO_CWD, ZONAS, herramienta) is not None, "pasa: %r" % comando)
+            if contenido is not None:
+                esperar(fallos, _mismas([SQL], [r for r in G.destinos(comando, REPO_CWD, herramienta) if r == SQL]), "destinos no lo ve: %r" % comando)
+                esperar(fallos, (SQL in G.escrituras(comando, REPO_CWD, herramienta)) == contenido, "escrituras: %r" % comando)
+    comprobar(fallos)
+
+
+def test_lo_que_sobra_no_toma_por_archivo_ni_una_variable_ni_un_signo_ni_una_palabra_de_un_texto():
+    fallos = []
+    for comando in ("S=$(mktemp -d); cat > $S/a.py <<'E'\nprint(1)\nE\n$S/correr.sh > $S/out.txt", "S=$(cygpath -w /tmp/x); $R \"echo 1 > $S/a.txt\"",
+                    "$ADB exec-out cat /sdcard/ui.xml | tr '>' '\\n'; bash $F", "$RUN \"avisa del cambio\"; bash $F", "$ADB install -r app.apk",
+                    "$RUN 'si n > 20 sale'"):
+        esperar(fallos, G.analizar(comando, REPO_CWD, ZONAS, "Bash") is None, "frena de más: %r: %s" % (comando, G.analizar(comando, REPO_CWD, ZONAS, "Bash")))
+    comprobar(fallos)
+
+
 def apagar(raiz, valor):
     ruta = Path(raiz) / "workspace.config.json"
     config = json.loads(ruta.read_text(encoding="utf-8"))

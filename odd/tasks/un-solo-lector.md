@@ -14,8 +14,9 @@ Entrega: primero un prototipo con números, y solo si convence, el cambio. Prueb
 
 | ID | Specs | Qué | Ruta | Estado | Commit |
 |---|---|---|---|---|---|
-| T1 | S1 a S4 | el prototipo y su comparación, sin tocar los guards. Riesgo: ninguno, no se publica | delegada | en curso | |
-| T2 | S1 a S4 | el cambio, si T1 convence. Riesgo: ítem 2 (los guards) | por decidir | pendiente | |
+| T1 | S1 a S4 | el prototipo y su comparación, sin tocar los guards. Riesgo: ninguno, no se publica | delegada | hecha | |
+| T2 | S1 a S4 | el cambio, si T1 convence. Riesgo: ítem 2 (los guards) | delegada | hecha | `af96cdb`, `6be2dfa` |
+| T3 | S2 | el writer mira también las escrituras en lo que nadie leyó (L8). Riesgo: ítem 2 (los guards) | directa | en curso | |
 
 ## Log
 
@@ -100,4 +101,10 @@ Entrega: primero un prototipo con números, y solo si convence, el cambio. Prueb
   - **Contra los 45.030 comandos reales,** la sesión principal fuera de un repo: la Capa 1 frena 18 que hoy pasan o preguntan, y deja de frenar 25. De esos 18, 14 vienen de la regla: 2 corren `git $x` con un push forzado entre sus valores, y los otros 12 nombran esas palabras en otra parte del comando, casi siempre en un texto que prueba guards. En un repo de solo lectura hay 2.080 preguntas menos y 99 más. En el writer, con cuatro lecturas de cada uno (163.203 juicios), 868 se aflojan y 537 aprietan.
   - **Contra comandos armados,** 35.222 juicios en las cinco lecturas (Capa 1, solo lectura, red de un subagente, writer, recibo y secretos), con las listas del Auditor: 119 más flojos y 6.858 más estrictos. Y 2.881 juicios de 290 formas nuevas: 1 más flojo, un push normal que hoy bloquea por la `-f` de `export -f`.
   - **Lo que queda más flojo:** una sustitución escapada o entre comillas simples que nadie corre (`echo \; git push -f`), un `(((…)))` que Bash rechaza, el código de `perl -e` o `ruby -e`, un texto entre comillas para `ssh`, `PS1` y `PS4`, y un `Makefile` que se escribe y se corre en el mismo comando.
+- **L8** (2026-12-23, la sesión principal): la última corrección. El Auditor dijo que no a `6be2dfa`: `guard_comandos` pasaba, pero el writer releía lo que nadie leyó solo para buscar git, y un `sed -i` en un script que se escribe en `$F` y se corre en el mismo comando pasaba (147 de sus 168 casos). El autor autorizó corregirlo («Si autorizo»). El tope sigue: si aparece otro hueco del mismo tamaño, la R59 se descarta.
+  - **El writer** mira lo que da `releer` con las mismas reglas que lo demás, y `destinos` y `escrituras` también lo ven.
+  - **El lector,** tres huecos que encontraron las formas nuevas y que valen para los dos guards: un programa de afuera que recibe una variable del comando (`$SHELL -c "$c"`), uno que recibe un archivo que el comando escribió, y una orden con las mismas palabras que otra ya leída, pero con otra salida.
+  - **Contra lo publicado,** con 29.117 comandos armados que cruzan formas de escribir, de correr y de editar: `6be2dfa` afloja 3.524 y esta, 100, de tres formas correctas: un script que corre con `cd /tmp`, y un texto que leen `node x.js` y `python x.py`.
+  - **Contra los 45.030 comandos reales,** el writer dentro de un repo: 61 bloqueos más que `6be2dfa`. Contra lo publicado son 377 menos y 142 más. En la Capa 1 del guard de comandos se frenan 188, contra 192 de lo publicado: 24 menos y 20 más. De esos 20, 18 los trae esta corrección, casi todos de scripts que prueban guards.
+  - **Producción:** 3.583 líneas contra 4.719, 1.136 menos.
 - **El autor debe saberlo antes de publicar.** Un script que un agente escribe y nada corre en ese mismo comando (`cat > a.sh <<'E' … E`) pasa, aunque adentro lleve un push forzado y aunque el agente lo corra en el comando siguiente. Hoy se frena si el nombre va antes del `<<`, y pasa si va después (`cat <<'E' > a.sh`). Vale también para un commit en el script de un writer. El coordinador y el Auditor lo aceptaron el 2026-12-23.

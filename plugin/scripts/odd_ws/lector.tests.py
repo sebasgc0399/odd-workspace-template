@@ -193,7 +193,9 @@ def test_lo_que_corre_y_no_se_entiende_queda_incierto_y_releer_da_lo_que_nadie_l
                "bash -c '$1' x 'git push'", "x=git; x+=' push'; $x", "echo 'git push' > d/a; bash $(ls d/*)", "sh=$(command -v bash); generar 'git push' | $sh",
                "g() { git \"$@\"; }; g push", "function g { git ${1}; }; g push", "g() { git \"$@\"; }; h() { g \"$@\"; }; h push", "printf 'git push' | while read -r a; do $a; done",
                "mapfile -t a <<'E'\npush\nE\ngit ${a[0]}", "while read -r a; do git $a; done <<'E'\npush\nE", "while read a; do $a; done <<< 'git push'",
-               "git commit -F - <<'E' && git log -1 --format=%B | bash\ngit push\nE", "git tag -F - v1 <<'E'; eval \"$(git tag -n v1)\"\ngit push\nE")
+               "git commit -F - <<'E' && git log -1 --format=%B | bash\ngit push\nE", "git tag -F - v1 <<'E'; eval \"$(git tag -n v1)\"\ngit push\nE",
+               "c='git push'; $SHELL -c \"$c\"", "c=$(cat <<'E'\ngit push\nE\n)\n$SHELL -c \"$c\"", "read -r -d '' c <<'E'\ngit push\nE\n$X \"$c\"",
+               "cat > d/x <<'E'\ngit push\nE\n$SHELL d/x", "f=d/x; cat > $f <<'E'\ngit push\nE\n$SHELL < $f")
     de_powershell = ("iex ('git push')", "Invoke-Expression (\"git push\")", "iex -Command ('git push')", "powershell -c ('git push')", "cmd /c ('git push')", "bash -c (\"git push\")", "& ('git') push",
                      "& $('git') push", "$g = (Get-Command git); & $g push", "git (echo push)", "start cmd '/c git push'", "function g { git @args }; g push",
                      "function g($a) { git $a }; g push", "function g { param([string]$a)\n if ($a) { git $a } }\ng push", "$g = { param($a) git $a }; & $g push", "& { param($a) git $a } push")

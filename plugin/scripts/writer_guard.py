@@ -52,6 +52,12 @@ COPIAN_CON_BARRAS = {"xcopy", "robocopy"}
 SIN_CONTENIDO = {"rm", "del", "erase", "rmdir", "rd", "ri", "remove-item", "unlink", "shred", "truncate", "clear-content", "touch"}
 MUEVEN = {"mv", "move", "move-item", "mi", "ren", "rename", "rename-item", "rni"}
 RENOMBRAN = {"ren", "rename-item", "rni"}
+ESCRIBEN = {"git", "sed", "gsed", "perl", "python", "python3", "py", "dd", "tee", "rm", "cp", "mv", "touch", "truncate"} | {
+    nombre for nombre in ESCRIBEN_TODO | COPIAN if "-" in nombre}
+DE_UNA_VARIABLE = re.compile(r"\$[{(]?(\w+)")
+SUELTA = re.compile(r"(?<![\w${(])(\w+)(?!\w|[ \t]*\+?=)")
+CODIGO_DE_PYTHON = re.compile(r"(?s)\s-\w*c\s+(['\"])(.*?)\1")
+SIN_LETRAS = re.compile(r"(?:\\[nrt]|[\W\d_])*")
 OPCION_BARRA = re.compile(r"^/[A-Za-z?][A-Za-z0-9_]*(:.*)?$")
 PERL_EN_SITIO = re.compile(r"^-(?:(?![MmIdDxFCeE])[A-Za-z0-9])*i")
 CLR_LLAMADA = re.compile(
@@ -661,6 +667,19 @@ def _motivo(orden, ordenes, cwd):
     return None
 
 
+def _de_lo_que_sobra(comando, ordenes, sobran):
+    variables = set(DE_UNA_VARIABLE.findall(comando)) - set(SUELTA.findall(comando))
+    textos = [texto for orden in ordenes for texto in orden.cuerpos + [p for p in orden.palabras if " " in p]]
+    for orden in (orden for sobra in sobran for orden in sobra.anidadas(ESCRIBEN)):
+        orden.cuerpos, orden.lote = textos, orden.lote if orden.lote and orden.lote.nombre == "find" else None
+        for palabras in (orden.salidas, orden.args):
+            palabras[:] = [lector.palabra("$" + p) if re.match(r"\w*", p).group() in variables else p
+                           for p in palabras if p[:1] == "-" or orden.nombre == "git" or not SIN_LETRAS.fullmatch(p)]
+        if PYTHON_RE.fullmatch(orden.nombre) and "-c" in orden.args:
+            orden.args, orden.cuerpos = ["-"], [codigo for texto in textos for _, codigo in CODIGO_DE_PYTHON.findall(texto)] or textos
+        yield orden
+
+
 def _recorrer(comando, cwd, herramienta):
     powershell = herramienta in ("PowerShell", POWERSHELL)
     ordenes, textos = list(lector.leer(comando, powershell, cwd, _variable, _vigente)), set()
@@ -673,9 +692,14 @@ def _recorrer(comando, cwd, herramienta):
             motivo = motivo or _motivo(orden, ordenes, carpeta)
             if motivo and _COLECTOR is None:
                 return motivo
-    sobran = lector.releer(comando, powershell, ordenes, cwd, _variable, _vigente) if _COLECTOR is None else ()
-    gits = (_git(orden.args) for sobra in sobran for orden in sobra.anidadas(("git",)) if orden.nombre == "git")
-    return next(("git %s" % sub for sub in gits if sub), None)
+    sobran = lector.releer(comando, powershell, ordenes, cwd, _variable, _vigente)
+    for orden in _de_lo_que_sobra(comando, ordenes, sobran):
+        _vigente()
+        for carpeta in orden.carpetas:
+            motivo = _motivo(orden, sobran, carpeta)
+            if motivo and _COLECTOR is None:
+                return motivo
+    return None
 
 
 def analizar(comando, cwd=None, zonas=None, herramienta=None):
