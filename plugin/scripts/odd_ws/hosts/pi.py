@@ -92,7 +92,6 @@ AYUDA_AGENTES = ("El .md de .claude/agents es la fuente de su .md de .pi/agents:
                  "description o a un bloque <!-- instancia:... -->), saca el de .pi/agents y corre --arreglar pi-agentes. Si el .md "
                  "se editó fuera de sus bloques, arréglalo primero; el de un agente que ya no existe lo borras tú.")
 SIN_SKILLS = "sin confianza, la extensión no publica las skills de la instancia (.claude/skills) por resources_discover"
-CON_CONFIANZA = "que Pi lee solo con el proyecto en confianza"
 DEL_GENTLE_SHELL = " (el que corre gentle-shell; pi no está en el PATH)"
 RECHAZADO = "el shim no puede leer ese hooks.pi.json, así que bloquea toda herramienta"
 SIN_WRITER = ("falta writer, la regex de los writers: el shim no reconoce a ningún writer y bloquea todo lanzamiento de "
@@ -118,29 +117,26 @@ COBERTURA = {
     "tool_result": {"edit": ("verificar_capa.py",), "write": ("verificar_capa.py",), "read": ("verificar_capa.py",)},
     "agent_before_settle": {WRITER: ("writer_stop.py",), PRINCIPAL: ("revisar_turno.py",)},
 }
-NO_LOCALES = ("npm:", "git:", "github:", "http:", "https:", "ssh:", "builtin:")
-CAMPOS_DE_RECURSOS = ("extensions", "skills", "prompts", "themes")
 IGNORADOS = (".gitignore", ".ignore", ".fdignore")
-CON_ESQUEMA = re.compile(r"(?i)^(?:https?|ssh|git)://")
-GIT_SIMPLE = re.compile(r"(?i)^(?:(?:https?|ssh|git)://(?:[^@/]*@)?)?([^/@:]+)/([^/@]+)/([^/@]+?)(?:\.git)?/?(?:@[^/]+)?$")
+DE_GIT = re.compile(r"(?:git:|(?i:https?|ssh|git)://)")
+GIT_SIMPLE = re.compile(r"(?i)^(?:(?:https?|ssh|git)://(?:[^@/]*@)?)?((?!www\.)[^/@:]+)/([^/@]+)/([^/@]+?)(?:\.git)?/?(?:@[^/]+)?$")
 GIT_SCP = re.compile(r"^git@([^:/]+):([^/@]+)/([^/@]+?)(?:\.git)?(?:@[^/]+)?$")
-COMODIN = re.compile(r"[*?]")
-FUERA_DE_MINIMATCH = re.compile(r"[\[\]{}()!#\\:]")
-DUDOSA = "dudosa"
-AUSENTE = "ausente"
 DE_ODD_WS = "odd-workspace-template"
-NOMBRES_DE_ODD_WS = ("odd-ws", DE_ODD_WS)
-FUENTE_GIT = "para Pi, una fuente git empieza con git: o con un esquema como https://"
-SIN_MANIFIESTO = "el paquete no trae pi.extensions en su package.json ni una carpeta extensions/, así que Pi no carga shim/pi.ts"
+NPM_DE_ODD_WS = re.compile(r"(?i)npm:(?:@[^/]+/)?(?:odd-ws|odd-workspace-template)(?:@.*)?$")
+DEL_PROYECTO = capas.PI + "/settings.json, que Pi lee solo con el proyecto en confianza"
+SIN_MANIFIESTO = "el paquete no trae pi.extensions en su package.json, así que Pi no carga shim/pi.ts"
+OTRO_MANIFIESTO = ("el pi.extensions de su package.json no nombra shim/pi.ts tal cual, o trae una exclusión, y el doctor no lo "
+                   "interpreta: mira que cargue shim/pi.ts")
+SIN_SHIM = "%s no trae shim/pi.ts de odd-ws"
+SIN_RUTA = "Pi la toma como una ruta local, que no existe; una fuente git empieza con git: o con un esquema como https://"
+FILTRO = ("lleva un filtro propio (%s), que el doctor no interpreta: mira que no deje afuera shim/pi.ts, o deja en la entrada solo su "
+          "fuente")
 EN_PLUGIN = ("esa es la carpeta plugin/, que no trae el manifiesto: el paquete de Pi es la raíz del repositorio, %s, con el "
              "package.json que carga shim/pi.ts")
 POR_NPM = ("odd-ws no se publica en npm, y ese nombre puede ser de otro paquete, así que el doctor no cuenta una fuente npm: se "
            "instala por git, con la etiqueta de su versión, o por la ruta de un clon")
 SIN_CLONAR = ("no está clonado en %s; Pi lo clona al arrancar o con gentle-shell install, y corre npm install en el clon, así que "
               "necesita npm en el PATH")
-FILTRADO = "el filtro extensions de la entrada deja afuera shim/pi.ts"
-SIN_AUTOLOAD = "autoload: false sin patrones en extensions no carga nada del paquete"
-INDECIDIBLE = "una entrada que el doctor no sabe leer como Pi"
 RECURSOS_CON_CONFIANZA = ("settings.json", "mcp.json", "extensions", "skills", "prompts", "themes", "SYSTEM.md", "APPEND_SYSTEM.md")
 SETTINGS = "settings.json"
 HOOKS_DE_UN_REPO = (capas.PI + "/extensions", capas.PI + "/" + SETTINGS)
@@ -584,13 +580,6 @@ def _objeto_json(ruta):
     return (datos, None) if isinstance(datos, dict) else (None, "no es un objeto JSON")
 
 
-def _paquetes(datos):
-    paquetes = datos.get("packages") if isinstance(datos, dict) else None
-    if paquetes is None or isinstance(paquetes, str):
-        return []
-    return paquetes if isinstance(paquetes, list) else None
-
-
 def _es_un_plugin(carpeta):
     return (carpeta / ARCHIVO_DE_HOOKS).is_file() and (carpeta / "shim" / "pi.ts").is_file()
 
@@ -601,22 +590,6 @@ def _es_shim(archivo):
 
 def _de_odd_ws(carpeta):
     return _es_un_plugin(carpeta) or _es_un_plugin(carpeta / "plugin")
-
-
-def _git(fuente):
-    texto = fuente.strip()
-    con_prefijo = texto.startswith("git:")
-    url = texto[len("git:"):].strip() if con_prefijo else texto
-    if not con_prefijo and not CON_ESQUEMA.match(url):
-        return None
-    encontrada = (GIT_SCP if url.startswith("git@") else GIT_SIMPLE).match(url)
-    if encontrada is None:
-        return DUDOSA
-    anfitrion = encontrada.group(1).lower()
-    desnuda = "://" not in url and not url.startswith("git@")
-    if anfitrion.startswith("www.") or (desnuda and "." not in anfitrion and anfitrion != "localhost"):
-        return DUDOSA
-    return anfitrion, "%s/%s" % (encontrada.group(2), encontrada.group(3))
 
 
 def _local(fuente, base, ctx):
@@ -630,40 +603,20 @@ def _local(fuente, base, ctx):
     return Path(os.path.normpath(os.path.join(base, texto)))
 
 
-def _identidad(fuente, base, ctx):
-    if fuente.startswith("npm:"):
-        spec = fuente[len("npm:"):].strip()
-        nombre = re.fullmatch(r"(@?[^@]+(?:/[^@]+)?)(?:@(.+))?", spec, re.DOTALL)
-        return "npm:" + (nombre.group(1) if nombre else spec)
-    git = _git(fuente) if fuente.strip().startswith(NO_LOCALES) else None
-    if git is DUDOSA:
-        return None
-    if git is not None:
-        return "git:%s/%s" % git
-    return "local:" + _clave(_local(fuente, base, ctx), ctx.windows)
-
-
-def _manifiesto(ruta):
+def _extensiones_del_paquete(carpeta):
     try:
-        texto = ruta.read_bytes().decode("utf-8", "replace")
-        datos = json.loads(texto[1:] if texto.startswith("﻿") else texto, parse_constant=_sin_constantes)
+        texto = (carpeta / "package.json").read_bytes().decode("utf-8", "replace")
+        datos = json.loads(texto[1:] if texto.startswith("\ufeff") else texto, parse_constant=_sin_constantes)
     except (OSError, ValueError, RecursionError):
-        return None
+        return []
     propio = datos.get("pi") if isinstance(datos, dict) else None
-    if not isinstance(propio, dict):
-        return None
-    return {campo: propio[campo] for campo in CAMPOS_DE_RECURSOS
-            if isinstance(propio.get(campo), list) and all(isinstance(entrada, str) for entrada in propio[campo])}
-
-
-def _es_override(entrada):
-    return entrada.startswith(("!", "+", "-"))
+    entradas = propio.get("extensions") if isinstance(propio, dict) else None
+    return entradas if isinstance(entradas, list) and all(isinstance(entrada, str) for entrada in entradas) else []
 
 
 def _entradas_de_extension(carpeta):
     if (carpeta / "package.json").exists():
-        manifiesto = _manifiesto(carpeta / "package.json")
-        existentes = [Path(os.path.normpath(os.path.join(carpeta, entrada))) for entrada in (manifiesto or {}).get("extensions", [])
+        existentes = [Path(os.path.normpath(os.path.join(carpeta, entrada))) for entrada in _extensiones_del_paquete(carpeta)
                       if os.path.exists(os.path.join(carpeta, entrada))]
         if existentes:
             return existentes
@@ -677,7 +630,7 @@ def _auto(carpeta):
     if propias:
         return propias
     if any((carpeta / nombre).exists() for nombre in IGNORADOS):
-        return None
+        return []
     try:
         entradas = list(os.scandir(carpeta))
     except OSError:
@@ -702,331 +655,93 @@ def hooks_del_repo(carpeta):
     return [nombre for nombre, hay in zip(HOOKS_DE_UN_REPO, hallados) if hay]
 
 
-def _de_las_entradas(raiz, entradas):
-    archivos = []
-    for entrada in entradas:
-        if _es_override(entrada):
-            continue
-        if COMODIN.search(entrada):
-            return None
-        ruta = Path(os.path.normpath(os.path.join(raiz, entrada)))
-        de_la_entrada = [] if not ruta.exists() else [ruta] if ruta.is_file() else _auto(ruta) if ruta.is_dir() else []
-        if de_la_entrada is None:
-            return None
-        archivos += de_la_entrada
-    return archivos
+def _clon(fuente):
+    url = fuente[len("git:"):].strip() if fuente.startswith("git:") else fuente
+    partes = (GIT_SCP if url.startswith("git@") else GIT_SIMPLE).match(url)
+    return partes and (partes.group(1).lower(), partes.group(2), partes.group(3))
 
 
-def _alguno(valores):
-    return True if True in valores else None if None in valores else False
-
-
-def _segmento(patron, texto):
-    if "**" in patron:
-        return None
-    if texto == "" and COMODIN.search(patron):
-        return None if set(patron) == {"*"} else False
-    if texto.startswith(".") and patron[:1] in ("*", "?"):
-        return False
-    regex = "".join("[^/]*" if letra == "*" else "[^/]" if letra == "?" else re.escape(letra) for letra in patron)
-    return re.fullmatch(regex, texto, re.DOTALL) is not None
-
-
-def _minimatch(texto, patron):
-    partes, segmentos = patron.split("/"), texto.split("/")
-    if not patron or FUERA_DE_MINIMATCH.search(patron) or "//" in patron or patron.endswith("/") or {".", ".."} & set(partes):
-        return None
-
-    def desde(i, j):
-        if i == len(partes):
-            return j == len(segmentos)
-        if partes[i] == "**":
-            if i == len(partes) - 1 and j == len(segmentos):
-                return None
-            valores = [desde(i + 1, j)]
-            if j < len(segmentos) and segmentos[j] == "":
-                valores.append(None if desde(i, j + 1) is not False else False)
-            elif j < len(segmentos) and not segmentos[j].startswith("."):
-                valores.append(desde(i, j + 1))
-            return _alguno(valores)
-        if j == len(segmentos):
-            return False
-        coincide = _segmento(partes[i], segmentos[j])
-        return coincide if not coincide else desde(i + 1, j + 1)
-
-    return desde(0, 0)
-
-
-def _relativa(archivo, base):
-    try:
-        return os.path.relpath(archivo, base).replace(os.sep, "/")
-    except ValueError:
-        return str(archivo).replace(os.sep, "/")
-
-
-def _patron_de_pi(patron, ctx):
-    if patron.startswith("file://"):
-        return _normal(patron, False).replace(os.sep, "/")
-    patron = _de_git_bash(patron) if ctx.windows else patron
-    if patron == "~" or patron.startswith(("~/", "~\\")):
-        patron = os.path.join(str(ctx.home), patron[2:])
-    return patron.replace(os.sep, "/")
-
-
-def _coincide(archivo, patrones, base, ctx):
-    textos = (_relativa(archivo, base), archivo.name, str(archivo).replace(os.sep, "/"))
-    return _alguno([_minimatch(texto, _patron_de_pi(patron, ctx)) for patron in patrones for texto in textos])
-
-
-def _exacta(archivo, patrones, base, ctx):
-    textos = (_relativa(archivo, base), str(archivo).replace(os.sep, "/"))
-    return any(_patron_de_pi(patron[2:] if patron.startswith(("./", ".\\")) else patron, ctx) in textos for patron in patrones)
-
-
-def _habilitado(archivo, patrones, base, ctx):
-    incluir = [patron for patron in patrones if not _es_override(patron)]
-    excluir, forzar, quitar = ([patron[1:] for patron in patrones if patron.startswith(marca)] for marca in "!+-")
-    estado = True if not incluir else _coincide(archivo, incluir, base, ctx)
-    if excluir:
-        fuera = _coincide(archivo, excluir, base, ctx)
-        estado = False if fuera is True or estado is False else None if fuera is None else estado
-    if forzar and _exacta(archivo, forzar, base, ctx):
-        estado = True
-    if quitar and _exacta(archivo, quitar, base, ctx):
-        estado = False
-    return estado
-
-
-def _con_autoload_apagado(archivo, patrones, base, ctx):
-    estado = AUSENTE
-    for patron in patrones:
-        objetivo = patron[1:] if _es_override(patron) else patron
-        exacta = patron.startswith(("+", "-"))
-        coincide = _exacta(archivo, [objetivo], base, ctx) if exacta else _coincide(archivo, [objetivo], base, ctx)
-        if coincide is True:
-            estado = not patron.startswith(("-", "!"))
-        elif coincide is None:
-            estado = None
-    return estado
-
-
-def _archivos_del_paquete(raiz, manifiesto, ctx):
-    entradas = (manifiesto or {}).get("extensions")
-    if entradas:
-        todos = _de_las_entradas(raiz, entradas)
-        patrones = [entrada for entrada in entradas if _es_override(entrada)]
-        if todos is None or not patrones:
-            return None if todos is None else {archivo: True for archivo in todos}
-        dentro = {archivo: _habilitado(archivo, patrones, raiz, ctx) for archivo in todos}
-        return {archivo: estado for archivo, estado in dentro.items() if estado is not False}
-    todos = _auto(raiz / "extensions")
-    return None if todos is None else {archivo: True for archivo in todos}
-
-
-def _del_manifiesto(raiz, entradas, ctx):
-    todos = _de_las_entradas(raiz, entradas or [])
-    if todos is None:
-        return None
-    patrones = [entrada for entrada in entradas or [] if _es_override(entrada)]
-    estados = {archivo: _habilitado(archivo, patrones, raiz, ctx) if patrones else True for archivo in todos if _es_shim(archivo)}
-    return {archivo: estado for archivo, estado in estados.items() if estado is not False}
-
-
-def _con_filtro(raiz, manifiesto, filtro, ctx):
-    patrones = filtro.get("extensions")
-    if patrones is not None and not (isinstance(patrones, list) and all(isinstance(patron, str) for patron in patrones)):
-        return None
-    if filtro.get("autoload") is False and not patrones:
-        return {}
-    if patrones is None:
-        entradas = (manifiesto or {}).get("extensions")
-        return _del_manifiesto(raiz, entradas, ctx) if entradas is not None else _sin_manifiesto(raiz)
-    todos = _archivos_del_paquete(raiz, manifiesto, ctx)
-    if todos is None:
-        return None
-    estados = {}
-    for archivo, dentro in todos.items():
-        if not _es_shim(archivo):
-            continue
-        if filtro.get("autoload") is False:
-            estado = _con_autoload_apagado(archivo, patrones, raiz, ctx)
-        else:
-            estado = _habilitado(archivo, patrones, raiz, ctx) if patrones else False
-        if estado is not AUSENTE:
-            estados[archivo] = None if dentro is None else estado
-    return estados
-
-
-def _sin_manifiesto(raiz):
-    todos = _auto(raiz / "extensions")
-    return None if todos is None else {archivo: True for archivo in todos if _es_shim(archivo)}
-
-
-def _del_paquete(raiz, filtro, ctx):
-    manifiesto = _manifiesto(raiz / "package.json")
-    if filtro is not None:
-        return _con_filtro(raiz, manifiesto, filtro, ctx)
-    if manifiesto:
-        return _del_manifiesto(raiz, manifiesto.get("extensions"), ctx)
-    return _sin_manifiesto(raiz)
-
-
-def _por_que_no(raiz, filtro, ctx):
-    if _del_paquete(raiz, None, ctx):
-        return SIN_AUTOLOAD if filtro.get("autoload") is False and not filtro.get("extensions") else FILTRADO
-    arriba = _del_paquete(raiz.parent, None, ctx) if _es_un_plugin(raiz) else None
-    if arriba and any(_misma(archivo.parent.parent, raiz) for archivo in arriba):
-        return EN_PLUGIN % raiz.parent
-    return SIN_MANIFIESTO
-
-
-def _de_odd_ws_en_npm(fuente, ctx):
-    return _identidad(fuente, None, ctx)[len("npm:"):].lower().rsplit("/", 1)[-1] in NOMBRES_DE_ODD_WS
-
-
-def _aporte(paquete, base, base_git, ctx):
+def _revisar_entrada(paquete, base, settings, ctx, nucleo):
     fuente = paquete.get("source") if isinstance(paquete, dict) else paquete
-    filtro = paquete if isinstance(paquete, dict) else None
     if not isinstance(fuente, str):
-        return None, f"una entrada de packages no tiene una fuente de texto ({json.dumps(paquete)[:60]}), y Pi no la puede leer"
-    git = _git(fuente) if fuente.strip().startswith(NO_LOCALES) and not fuente.startswith("npm:") else None
-    if fuente.startswith("npm:"):
-        return {}, (f"{fuente}: {POR_NPM}" if _de_odd_ws_en_npm(fuente, ctx) else None)
-    if git is DUDOSA and DE_ODD_WS not in fuente.lower():
-        return {}, None
-    if git is DUDOSA:
-        return {}, f"{fuente}: no se puede decidir dónde la clona Pi (la parte hosted-git-info), así que el doctor no la cuenta"
-    raiz = base_git / git[0] / git[1] if git is not None else _local(fuente, base, ctx)
-    if git is not None and not raiz.is_dir():
-        return {}, f"{fuente}: {SIN_CLONAR % raiz}" if DE_ODD_WS in fuente.lower() or DE_ODD_WS in str(raiz).lower() else None
-    if not raiz.exists():
-        sin_git = fuente.strip().startswith(("github:", "ssh:", "git@")) and DE_ODD_WS in fuente.lower()
-        return {}, f"{fuente}: Pi la toma como una ruta local, que no existe ({FUENTE_GIT})" if sin_git else None
-    if raiz.is_file():
-        return ({raiz: True} if _es_shim(raiz) else {}), None
-    estados = _del_paquete(raiz, filtro, ctx)
-    if estados is None:
-        return None, f"{fuente}: no se puede decidir qué archivos carga Pi de {raiz} (un glob, un .gitignore o un filtro raro)"
-    if not any(estado is True for estado in estados.values()) and _de_odd_ws(raiz):
-        if any(estado is None for estado in estados.values()):
-            return estados, f"{fuente}: no se puede decidir si el filtro extensions deja shim/pi.ts"
-        return estados, f"{fuente}: {_por_que_no(raiz, filtro or {}, ctx)}"
-    return estados, None
+        return nucleo.FALTA, f"{json.dumps(paquete)[:60]}, en los packages de {settings}: no tiene una fuente de texto, y Pi no la puede leer"
+    texto, donde = fuente.strip(), f"{fuente}, en los packages de {settings}"
+    nombrada, de_git = DE_ODD_WS in texto.lower(), DE_GIT.match(texto)
+    if texto.startswith("npm:"):
+        return (nucleo.FALTA, f"{donde}: {POR_NPM}") if NPM_DE_ODD_WS.match(texto) else None
+    clon = _clon(texto) if de_git else None
+    if de_git and clon is None:
+        return (nucleo.AVISO, f"{donde}: el doctor no sabe dónde la clona Pi") if nombrada else None
+    raiz = base.joinpath("git", *clon) if de_git else _local(fuente, base, ctx)
+    suelto = _es_shim(raiz)
+    copia = raiz.parent.parent if suelto else next((carpeta for carpeta in (raiz, raiz / "plugin") if _es_un_plugin(carpeta)), None)
+    if copia is None:
+        motivo = SIN_SHIM % raiz if raiz.exists() else SIN_CLONAR % raiz if de_git else SIN_RUTA
+        return (nucleo.FALTA, f"{donde}: {motivo}") if nombrada else None
+    shim, extensiones = copia / "shim" / "pi.ts", _extensiones_del_paquete(raiz)
+    if not suelto and not extensiones:
+        return nucleo.FALTA, f"{donde}: {EN_PLUGIN % raiz.parent if _extensiones_del_paquete(raiz.parent) else SIN_MANIFIESTO}"
+    filtro = sorted(set(paquete) - {"source"}) if isinstance(paquete, dict) else []
+    if filtro:
+        return nucleo.AVISO, f"{donde}: {FILTRO % ', '.join(filtro)}"
+    if not suelto and (any(entrada.startswith(("!", "+", "-")) for entrada in extensiones)
+                       or shim not in [Path(os.path.normpath(raiz / entrada)) for entrada in extensiones]):
+        return nucleo.AVISO, f"{donde}: {OTRO_MANIFIESTO}"
+    if not _misma(copia, ctx.plugin):
+        return nucleo.AVISO, (f"Pi carga otra copia de odd-ws, {copia} (Pi carga {shim} desde {donde}), y el doctor corre desde "
+                              f"{ctx.plugin}: lo que revisa no es lo que corre")
+    return nucleo.OK, f"Pi carga {shim} desde {donde}"
 
 
-def _fuente(paquete):
-    return paquete.get("source") if isinstance(paquete, dict) else paquete
-
-
-def _identidad_de(entrada, bases, ctx):
-    paquete, alcance, _ = entrada
-    return _identidad(_fuente(paquete), bases[alcance], ctx) if isinstance(_fuente(paquete), str) else None
-
-
-def _deduplicadas(entradas, bases, ctx):
-    resultado, vistas, reemplazos = [], {}, []
-    for entrada in entradas:
-        identidad = _identidad_de(entrada, bases, ctx)
-        indice = vistas.get(identidad) if identidad is not None else None
-        if indice is None:
-            if identidad is not None:
-                vistas[identidad] = len(resultado)
-            resultado.append(entrada)
-            continue
-        existente = resultado[indice]
-        if existente[1] == "project" and entrada[1] == "user":
-            if isinstance(existente[0], dict) and existente[0].get("autoload") is False:
-                resultado.append(entrada)
-            else:
-                reemplazos.append(f"la entrada {_fuente(entrada[0])} de {entrada[2]} la reemplaza la de {existente[2]}, que gana por ser "
-                                  "del proyecto")
-        elif entrada[1] == "project":
-            resultado[indice] = entrada
-    return resultado, reemplazos
-
-
-def _resolver_paquetes(ctx, raiz, activo, confia):
-    datos_del_home, _ = _objeto_json(activo / SETTINGS)
-    proyecto = Path(raiz) / capas.PI if raiz is not None else None
-    datos_del_proyecto = (_objeto_json(proyecto / SETTINGS)[0] or {}) if proyecto is not None and confia else {}
-    if _paquetes(datos_del_home) is None or _paquetes(datos_del_proyecto) is None:
-        return [], True, ["packages no es una lista, y Pi no la puede recorrer"]
-    entradas = ([(paquete, "project", f"{capas.PI}/{SETTINGS}") for paquete in _paquetes(datos_del_proyecto)] +
-                [(paquete, "user", str(activo / SETTINGS)) for paquete in _paquetes(datos_del_home)])
-    bases = {"project": proyecto, "user": activo}
-    deduplicadas, motivos = _deduplicadas(entradas, bases, ctx)
-    estados, dudoso = {}, False
-    for entrada in deduplicadas:
-        paquete, alcance, settings = entrada
-        delta = alcance == "project" and isinstance(paquete, dict) and paquete.get("autoload") is False
-        del_home = [otra for otra in deduplicadas if delta and otra[1] == "user"
-                    and _identidad_de(otra, bases, ctx) == _identidad_de(entrada, bases, ctx) is not None]
-        if del_home:
-            aporte, motivo = _aporte(dict(paquete, source=_fuente(del_home[0][0])), activo, activo / "git", ctx)
-        else:
-            aporte, motivo = _aporte(paquete, bases[alcance], bases[alcance] / "git", ctx)
-        motivos += [motivo] if motivo else []
-        if aporte is None:
-            dudoso = True
-            continue
-        for archivo, estado in aporte.items():
-            estados.setdefault(_clave_real(archivo, ctx.windows), (archivo, None if dudoso else estado, _fuente(paquete), settings, alcance))
-    return list(estados.values()), dudoso, motivos
-
-
-def _de_nivel_superior(datos, base, archivos, ctx):
-    entradas = datos.get("extensions") if isinstance(datos, dict) else None
-    planas = [entrada for entrada in entradas if isinstance(entrada, str) and not _es_override(entrada) and not COMODIN.search(entrada)] \
-        if isinstance(entradas, list) else []
-    claves = [(ruta, _clave_real(ruta, ctx.windows)) for ruta in (_local(entrada, base, ctx) for entrada in planas)]
-    return list(dict.fromkeys(str(ruta) for ruta, clave in claves for archivo in archivos
-                              if _clave_real(archivo, ctx.windows) == clave
-                              or _clave_real(archivo, ctx.windows).startswith(clave.rstrip(os.sep) + os.sep)))
+def _de_odd_ws_en(carpeta, settings, ctx, nucleo):
+    datos = _objeto_json(carpeta / SETTINGS)[0] or {}
+    paquetes, extensiones = datos.get("packages"), datos.get("extensions")
+    if paquetes is not None and not isinstance(paquetes, list):
+        return [(nucleo.FALTA, f"packages no es una lista en {settings}, y Pi no la puede recorrer")]
+    hallazgos = [hallazgo for hallazgo in (_revisar_entrada(paquete, carpeta, settings, ctx, nucleo) for paquete in paquetes or []) if hallazgo]
+    shim = _clave_real(Path(ctx.plugin) / "shim" / "pi.ts", ctx.windows) + os.sep
+    rutas = [_local(entrada, carpeta, ctx) for entrada in (extensiones if isinstance(extensiones, list) else []) if isinstance(entrada, str)]
+    arriba = [str(ruta) for ruta in rutas if _es_shim(ruta) or _de_odd_ws(ruta)
+              or shim.startswith(_clave_real(ruta, ctx.windows).rstrip(os.sep) + os.sep)]
+    if arriba:
+        hallazgos.append((nucleo.AVISO, f"la clave extensions de nivel superior de {settings} apunta a {', '.join(arriba)}, y el doctor no "
+                                        "decide cómo la combina Pi con el paquete"))
+    return hallazgos
 
 
 def _paquete(ctx, raiz, nucleo, gentle):
-    id = ID_PLUGIN
     activo, etiqueta, otros = _homes(ctx, gentle)
-    datos_del_home, error = _objeto_json(activo / SETTINGS)
+    _, error = _objeto_json(activo / SETTINGS)
     if error is not None:
-        return nucleo.resultado(id, nucleo.FALTA, f"{activo / SETTINGS} no se puede leer como un objeto JSON ({error})", None, AYUDA_SETTINGS)
-    confia = raiz is not None and _veredicto_de_confianza(ctx, Path(raiz), nucleo, activo)[0] == nucleo.OK
-    estados, dudoso, motivos = _resolver_paquetes(ctx, raiz, activo, confia)
-    cargados = [estado for estado in estados if estado[1] is True]
-    archivos = [estado[0] for estado in estados] + [Path(ctx.plugin) / "shim" / "pi.ts"]
-    datos_del_proyecto = (_objeto_json(Path(raiz) / capas.PI / SETTINGS)[0] or {}) if raiz is not None and confia else {}
-    arriba = _de_nivel_superior(datos_del_home, activo, archivos, ctx) + \
-        (_de_nivel_superior(datos_del_proyecto, Path(raiz) / capas.PI, archivos, ctx) if raiz is not None else [])
-    ayuda = AYUDA_PAQUETE
-    if raiz is not None and not confia:
-        sin_confianza, _, _ = _resolver_paquetes(ctx, raiz, activo, True)
-        if any(estado[1] is True and estado[4] == "project" for estado in sin_confianza):
-            motivos.append(f"{capas.PI}/{SETTINGS} declara odd-ws, pero Pi no carga la config del proyecto sin confianza "
-                           f"({_veredicto_de_confianza(ctx, Path(raiz), nucleo, activo)[1]}): instálalo en el home activo o dale "
-                           "confianza al proyecto")
-            ayuda = f"{AYUDA_PAQUETE} {AYUDA_CONFIANZA}"
-    if arriba:
-        motivos.append(f"la clave extensions de nivel superior apunta a {', '.join(arriba)}, y el doctor no decide cómo la combina Pi "
-                       "con el paquete")
-    if cargados and not dudoso and not arriba:
-        archivo, _, fuente, settings, alcance = cargados[0]
-        donde = f"Pi carga {archivo} desde {fuente}, en los packages de {settings}" + (f", {CON_CONFIANZA}" if alcance == "project" else "")
-        if not _misma(archivo.parent.parent, ctx.plugin):
-            return nucleo.resultado(id, nucleo.AVISO, f"Pi carga otra copia de odd-ws, {archivo.parent.parent} ({donde}), y el doctor corre "
-                                                      f"desde {ctx.plugin}: lo que revisa no es lo que corre", None, AYUDA_PAQUETE)
-        return nucleo.resultado(id, nucleo.OK, donde)
-    if dudoso or arriba or any(estado[1] is None for estado in estados):
-        return nucleo.resultado(id, nucleo.FALTA, "no se puede decidir si Pi carga shim/pi.ts de odd-ws: " + "; ".join(motivos or [INDECIDIBLE]),
-                                None, ayuda)
-    lugares = f"{activo / SETTINGS} ({etiqueta})" + (f" ni de {capas.PI}/{SETTINGS}" if raiz is not None else "")
-    if motivos:
-        return nucleo.resultado(id, nucleo.FALTA, f"Pi no carga shim/pi.ts de odd-ws desde los packages de {lugares}: " + "; ".join(motivos),
-                                None, ayuda)
-    detalle = f"odd-ws no está en los packages de {lugares}"
-    en_otros = [str(otro / SETTINGS) for otro in otros if any(estado[1] is True for estado in _resolver_paquetes(ctx, None, otro, False)[0])]
+        return nucleo.resultado(ID_PLUGIN, nucleo.FALTA, f"{activo / SETTINGS} no se puede leer como un objeto JSON ({error})", None,
+                                AYUDA_SETTINGS)
+
+    def presente(carpeta):
+        return any(estado != nucleo.FALTA for estado, _ in _de_odd_ws_en(carpeta, "", ctx, nucleo))
+
+    hallazgos, sin_confianza = _de_odd_ws_en(activo, activo / SETTINGS, ctx, nucleo), None
+    if raiz is not None:
+        proyecto = Path(raiz) / capas.PI
+        confianza, motivo = _veredicto_de_confianza(ctx, Path(raiz), nucleo, activo)
+        if confianza == nucleo.OK:
+            hallazgos = _de_odd_ws_en(proyecto, DEL_PROYECTO, ctx, nucleo) + hallazgos
+        elif presente(proyecto):
+            sin_confianza = (f"{capas.PI}/{SETTINGS} declara odd-ws, pero Pi no carga la config del proyecto sin confianza ({motivo}): "
+                             "instálalo en el home activo o dale confianza al proyecto")
+    estados, detalles = {estado for estado, _ in hallazgos}, "; ".join(detalle for _, detalle in hallazgos)
+    if estados == {nucleo.OK}:
+        return nucleo.resultado(ID_PLUGIN, nucleo.OK, hallazgos[0][1])
+    if estados - {nucleo.FALTA}:
+        return nucleo.resultado(ID_PLUGIN, nucleo.AVISO, detalles, None, AYUDA_PAQUETE)
+    detalle = (f"Pi no carga shim/pi.ts de odd-ws: {detalles}" if hallazgos else
+               f"odd-ws no está en los packages de {activo / SETTINGS} ({etiqueta})"
+               + (f" ni de {capas.PI}/{SETTINGS}" if raiz is not None else ""))
+    en_otros = [str(otro / SETTINGS) for otro in otros if presente(otro)]
     if en_otros:
         detalle += f"; está en {', '.join(en_otros)}, que no es el home activo"
-    return nucleo.resultado(id, nucleo.FALTA, detalle, None, ayuda)
+    if sin_confianza:
+        return nucleo.resultado(ID_PLUGIN, nucleo.FALTA, f"{detalle}; {sin_confianza}", None, f"{AYUDA_PAQUETE} {AYUDA_CONFIANZA}")
+    return nucleo.resultado(ID_PLUGIN, nucleo.FALTA, detalle, None, AYUDA_PAQUETE)
 
 
 def _clave(ruta, windows):

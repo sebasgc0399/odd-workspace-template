@@ -702,15 +702,6 @@ def test_el_home_de_gentle_agents_sigue_la_regla_de_gentle_shell():
     assert m().TAREAS_DE_GENTLE_AGENTS == Path("gentle-agents", "tasks")
 
 
-def test_el_glob_decide_el_segmento_vacio_de_una_ruta_absoluta_de_posix():
-    absoluta = "/tmp/d/plugin-instalado/shim/pi.ts"
-    for patron in ("s*.ts", "?", "s*/pi.ts", "**/.*/pi.ts", "**/otro/*.ts"):
-        assert m()._minimatch(absoluta, patron) is False, patron
-    for texto, patron in (("/x", "*/x"), ("/x", "**/x"), (absoluta, "**/shim/pi.ts")):
-        assert m()._minimatch(texto, patron) is None, (texto, patron)
-    assert m()._minimatch("shim/pi.ts", "**/shim/pi.ts") is True
-
-
 INDICADORES_DE_YAML = "-?:,[]{}#&*!|>'\"%@`"
 CLAVE_DE_YAML = re.compile(r"([A-Za-z0-9_-]+):(?:[ ]+(.*))?\Z")
 NOMBRE_DE_SKILL_DE_PI = re.compile(r"[a-z0-9-]+")
