@@ -128,8 +128,8 @@ def que_codigo(repos):
     return "\n\n".join([*lineas, "¿Qué extensiones son tu código?"])
 
 
-def _sin_leer(archivos):
-    return [SE_DEJA_DE_LEER.format(entre_comillas(archivos))] if archivos else []
+def se_deja_de_leer(archivos):
+    return SE_DEJA_DE_LEER.format(entre_comillas(archivos))
 
 
 def propuesta(raiz, repos, dentro, sin_hacer, hosts, apagados, cambios, fuera, escritas, sin_leer):
@@ -147,7 +147,8 @@ def propuesta(raiz, repos, dentro, sin_hacer, hosts, apagados, cambios, fuera, e
     if not dentro:
         enciende = [repo for repo, _ in repos if repo not in apagados] if "claude-code" in hosts else []
         lineas.append(EN_TUS_REPOS.format(entre_comillas(enciende)) if enciende else SIN_ENCENDER.format(entre_comillas(repo for repo, _ in repos)))
-    atencion = cambios + [APAGADO.format(repo, raiz) for repo in apagados] + ([FUERA.format(_con_su_cuenta(fuera))] if fuera else []) + _sin_leer(sin_leer)
+    atencion = cambios + [APAGADO.format(repo, raiz) for repo in apagados] + ([FUERA.format(_con_su_cuenta(fuera))] if fuera else []) 
+    atencion += [se_deja_de_leer(sin_leer)] if sin_leer else []
     if escritas:
         atencion.append(_con_reglas(escritas) + ". Se quedan ahí, y está bien: el agente las lee y casi siempre las cumple. Al terminar te ofrezco un "
                         "chequeo solo para las que no tienen vuelta atrás o que ya incumplió.")
@@ -171,7 +172,7 @@ def cierre(raiz, repos, hosts, pendientes, filas, escritas, sin_leer):
                f"sesiones abiertas en `{raiz}`." for repo, falla in fallas]
     lineas.append(f"- **Tu primera regla:** cuando le corrijas al agente algo que no quieres que repita, escribe {_graduar(hosts)}. Te la muestra y, "
                   "con tu sí, la guarda.")
-    lineas += [f"- {linea}" for linea in _sin_leer(sin_leer)]
+    lineas += [f"- {se_deja_de_leer(sin_leer)}"] if sin_leer else []
     pendientes = pendientes + [f"`{fila.id}`: {fila.detalle}. " + ("Con tu sí, lo arreglo yo." if fila.comando or fila.arreglo else fila.ayuda)
                                for fila in faltan]
     if pendientes:

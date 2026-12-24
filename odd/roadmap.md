@@ -2,7 +2,7 @@
 
 Lo que viene, en orden, y las ideas abiertas. El detalle de cada ítem vive en su documento de `odd/tasks/`. Lo hecho y lo descartado, con su porqué, está en [historial](historial.md).
 
-Actualizado: 2026-12-24, con la `0.57.0` por publicar. La próxima idea es la I242.
+Actualizado: 2026-12-24, con la `0.57.0` publicada. La próxima idea es la I242.
 
 ## Cómo se mueve
 
@@ -17,7 +17,7 @@ Actualizado: 2026-12-24, con la `0.57.0` por publicar. La próxima idea es la I2
 
 | # | Qué | Detalle | Estado |
 |---|---|---|---|
-| | Nada en curso. Un juez independiente recomendó parar aquí: desde la `0.57.0` se arregla lo que alguien reporte y lo que no tenga vuelta atrás, hasta que el autor decida el rumbo | | |
+| | Nada en curso. Un juez independiente recomendó parar aquí: desde la `0.57.0` se arregla lo que alguien reporte y lo que no tenga vuelta atrás, hasta que el autor decida el rumbo | Listo en `feat/v058`, sin versión: el aviso del `AGENTS.md` también en el perfil `completo` ([repo-con-agents](tasks/repo-con-agents.md), L6) | |
 
 ## Esperando
 

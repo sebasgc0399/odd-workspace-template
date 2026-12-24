@@ -4809,6 +4809,8 @@ def test_si_el_CLAUDE_md_nuevo_apaga_un_AGENTS_md_lo_dicen_la_propuesta_y_el_cie
         assert "`api/AGENTS.md`, `web/AGENTS.md` y `web/paquetes/a/AGENTS.md`" in linea and ajuste in linea and "movil/" not in linea, linea
         escritas = next(l for l in salida.splitlines() if "reglas escritas" in l)
         assert "`movil` (`CLAUDE.md`" in escritas and "`web` (`docs/gotchas/`)" in escritas and "`api`" not in escritas, escritas
+        en_json = [aviso for aviso in b().proponer(raiz)["avisos"] if apaga in aviso]
+        assert len(en_json) == 1 and "`web/AGENTS.md`" in en_json[0] and ajuste in en_json[0], ("el perfil completo lee el JSON", en_json)
         with con_el_doctor():
             cierre = en_palabras(e, "--aplicar", raiz=raiz)[1]
         assert apaga in cierre and ajuste in cierre and "`web/AGENTS.md`" in cierre and not jerga(e, salida + cierre), cierre
@@ -4823,7 +4825,18 @@ def test_si_el_CLAUDE_md_nuevo_apaga_un_AGENTS_md_lo_dicen_la_propuesta_y_el_cie
     with Escenario() as e:
         repo_ts(e, "arriba/web", **{"AGENTS.md": b"x"})
         (e.base / "arriba" / "CLAUDE.md").write_text("mio", encoding="utf-8")
-        assert apaga not in en_palabras(e, raiz=e.base / "arriba")[1], "ya había uno arriba: odd-ws no cambia nada"
+        salida = en_palabras(e, raiz=e.base / "arriba")[1]
+        assert apaga not in salida and "`AGENTS.md`" not in salida, "ya había uno arriba: odd-ws no lo apaga, y el agente tampoco lo lee: %s" % salida
+        assert not any(apaga in aviso for aviso in b().proponer(e.base / "arriba")["avisos"])
+    with Escenario() as e:
+        repo_ts(e, "arriba/web", **{"a/CLAUDE.md": b"x", "a/b/AGENTS.md": b"x", "c/.claude/CLAUDE.md": b"x", "c/AGENTS.md": b"x", "d/AGENTS.md": b"x"})
+        raiz = e.base / "arriba"
+        linea = next(l for l in en_palabras(e, raiz=raiz)[1].splitlines() if apaga in l)
+        assert "`web/d/AGENTS.md`:" in linea and "web/a/" not in linea and "web/c/" not in linea, "un CLAUDE.md en el camino ya lo apagaba: %s" % linea
+        spec = spec_escrita(e)
+        spec["config"]["hosts"] = ["codex"]
+        (e.base / "propuesta.json").write_text(json.dumps(spec), encoding="utf-8")
+        assert apaga not in en_palabras(e, raiz=raiz)[1], "Codex lee AGENTS.md aunque haya un CLAUDE.md"
 
 
 def test_el_cierre_muestra_lo_que_falta_arreglar_y_pregunta_primero_por_eso():

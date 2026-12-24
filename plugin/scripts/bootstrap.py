@@ -980,11 +980,40 @@ def _detectar(raiz):
     return repos, avisos + de_los_repos, [vecino.name for vecino in vecinos]
 
 
+def _con_un_claude_arriba(carpeta, nuevo):
+    arriba = [padre / convencion.INDICE for padre in (carpeta, *carpeta.parents)]
+    return any(ruta.is_file() and ruta != nuevo for ruta in (*arriba, carpeta / ".claude" / convencion.INDICE))
+
+
+def _agents_sin_leer(raiz, rutas, crea):
+    raiz, se_apagan, ya_estaban = Path(raiz).resolve(), [], []
+    for ruta in rutas:
+        real, versionados = Path(ruta).resolve(), set(_versionados(ruta))
+        arriba = _con_un_claude_arriba(real, raiz / convencion.INDICE if crea else None)
+        for archivo in sorted(v for v in versionados if v.rsplit("/", 1)[-1] == AGENTS):
+            partes = archivo.split("/")[:-1]
+            if arriba or any("/".join([*partes[:n + 1], nombre]) in versionados for n in range(len(partes)) for nombre in INDICES_DE_CLAUDE):
+                ya_estaban.append((ruta, archivo))
+            elif crea and (raiz in real.parents or real == raiz and partes):
+                se_apagan.append((ruta, archivo))
+    return se_apagan, ya_estaban
+
+
+def _de_la_spec_sin_leer(spec, raiz, crea):
+    if "claude-code" not in config_loader.hosts_de(spec["config"]):
+        return [], []
+    return _agents_sin_leer(raiz, [ruta for _, ruta in repos_de_la_spec(spec)], crea)
+
+
 def proponer(raiz):
     raiz, usuarios_de_gh, listados = Path(raiz), {}, []
     repos, avisos, vecinos = _detectar(raiz)
     if vecinos:
         avisos.append(f"al lado hay {len(vecinos)} repos, y no se sabe en cuáles se trabaja: {', '.join(vecinos)}")
+    se_apagan, _ = _agents_sin_leer(raiz, [repo.ruta for repo in repos], not (raiz / convencion.INDICE).exists())
+    if se_apagan:
+        import bootstrap_textos as textos
+        avisos.append(textos.se_deja_de_leer(_nombrados(raiz, se_apagan)))
     cuentas = [_extensiones(repo.versionados) for repo in repos]
     for repo, cuenta in zip(repos, cuentas):
         extensiones = {extension: cuenta[extension] for extension in _por_uso(cuenta)[:TOPE_DE_EXTENSIONES]}
@@ -1103,25 +1132,9 @@ def _a_la_vista(raiz, ruta):
     return ruta.name if ruta == real or ruta.parent in (real, real.parent) else str(ruta)
 
 
-def _agents_que_se_apagan(spec, raiz, creados):
-    if convencion.INDICE not in creados or "claude-code" not in config_loader.hosts_de(spec["config"]):
-        return []
-    apagados = []
-    for _, ruta in repos_de_la_spec(spec):
-        en_la_raiz = _es_la_raiz(raiz, ruta)
-        if not en_la_raiz and raiz.resolve() not in Path(ruta).resolve().parents:
-            continue
-        versionados = set(_versionados(ruta)) - (set(creados) if en_la_raiz else set())
-        for archivo in sorted(v for v in versionados if v.rsplit("/", 1)[-1] == AGENTS and not (en_la_raiz and v == AGENTS)):
-            partes = archivo.split("/")[:-1]
-            if not any("/".join([*partes[:n], nombre]) in versionados for n in range(len(partes) + 1) for nombre in INDICES_DE_CLAUDE):
-                apagados.append((ruta, archivo))
-    return apagados
-
-
-def _escritas(spec, raiz, creados=(), apagados=()):
+def _escritas(spec, raiz, creados=(), sin_leer=()):
     por_repo = [(_a_la_vista(raiz, ruta), [archivo for archivo in _reglas_escritas([v for v in _versionados(ruta) if v not in creados or not _es_la_raiz(raiz, ruta)])
-                                           if (ruta, archivo) not in apagados]) for _, ruta in repos_de_la_spec(spec)]
+                                           if (ruta, archivo) not in sin_leer]) for _, ruta in repos_de_la_spec(spec)]
     return [(repo, archivos) for repo, archivos in por_repo if archivos]
 
 
@@ -1140,9 +1153,10 @@ def _propuesta_en_palabras(spec, plan, raiz, avisos):
     hosts = config_loader.hosts_de(spec["config"])
     dentro = any(_es_la_raiz(raiz, ruta) for _, ruta in declarados)
     apagados = [_a_la_vista(raiz, ruta) for _, ruta in declarados if "claude-code" in hosts and not dentro and _plugin_en(ruta) is False]
-    sin_leer = _agents_que_se_apagan(spec, raiz, {accion.ruta for accion in plan if accion.modo == CREAR})
+    se_apagan, ya_estaban = _de_la_spec_sin_leer(spec, raiz, any(accion.ruta == convencion.INDICE and accion.modo == CREAR for accion in plan))
     return textos.propuesta(raiz, repos, dentro, sin_hacer, hosts, apagados, [*avisos, *cambios],
-                            config_loader._ordenadas(_sin_vigilar(cuentas, capas)), _escritas(spec, raiz, apagados=sin_leer), _nombrados(raiz, sin_leer))
+                            config_loader._ordenadas(_sin_vigilar(cuentas, capas)), _escritas(spec, raiz, sin_leer=se_apagan + ya_estaban),
+                            _nombrados(raiz, se_apagan))
 
 
 def _lo_que_cambia(spec, plan, raiz):
@@ -1230,8 +1244,9 @@ def _cierre_en_palabras(spec, resultados, raiz, commiteado):
     pendientes += [SOBRANTE.format(*sobrante) for sobrante in resultados.sobrantes]
     completo = not pendientes and not any(isinstance(estado, str) for _, estado in repos)
     creados = {r.ruta for r in resultados if r.estado == CREADO}
-    sin_leer = _agents_que_se_apagan(spec, raiz, creados)
-    return textos.cierre(raiz, repos, hosts, pendientes, _revisar(raiz), _escritas(spec, raiz, creados, sin_leer), _nombrados(raiz, sin_leer)), completo
+    se_apagan, ya_estaban = _de_la_spec_sin_leer(spec, raiz, convencion.INDICE in creados)
+    escritas = _escritas(spec, raiz, creados, se_apagan + ya_estaban)
+    return textos.cierre(raiz, repos, hosts, pendientes, _revisar(raiz), escritas, _nombrados(raiz, se_apagan)), completo
 
 
 def _quitar_la_del_montaje(raiz, archivo):
