@@ -12,8 +12,8 @@ Pruebas con `tools/suites.py`, con Python 3.12 y 3.10.
 
 | ID | Specs | Qué | Ruta | Estado | Commit |
 |---|---|---|---|---|---|
-| T1 | S1 | `bootstrap.planificar` suma `@AGENTS.md`. Riesgo: ninguno | directa | hecha | |
-| T2 | S2 | el texto de `graduar`. Riesgo: ninguno | directa | hecha | |
+| T1 | S1 | `bootstrap.planificar` suma `@AGENTS.md`. Riesgo: ninguno | directa | hecha | `54e9571` |
+| T2 | S2 | el texto de `graduar`. Riesgo: ninguno | directa | hecha | `54e9571` |
 
 ## Log
 

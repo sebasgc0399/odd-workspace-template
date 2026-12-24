@@ -60,6 +60,10 @@ Lo que ya se hizo o se descartó, fila por fila, como quedó en el [roadmap](roa
 | R60 | La línea primero: el README dice cuándo basta una línea en el `CLAUDE.md`, y `graduar` propone esa línea cuando ningún código puede comprobar la corrección | [la-linea-primero](tasks/la-linea-primero.md). Sale de [linea-contra-regla](estudios/linea-contra-regla.md) y lo aprobó el autor el 2026-12-23. Versión: `0.55.0` | hecha (`0.55.0`, publicada el 2026-12-23) |
 | R59 | Un solo lector de shell para los dos guards: 1.136 líneas menos. Afloja a sabiendas el script que nadie corre | Idea 11 de [complejidad](estudios/complejidad.md) ([un-solo-lector](tasks/un-solo-lector.md)) | hecha (`0.56.0`) |
 | R61 | Menos ruido: el roadmap con solo lo vivo (el issue #3 del autor), y las tres fricciones que quedaron del [primer día](estudios/primer-dia.md) | [menos-ruido](tasks/menos-ruido.md) | hecha (`0.56.0`) |
+| R62 | Quitar lo que nadie usa: 604 líneas menos de producción, y el doctor deja de simular a Pi | [quitar-lo-que-nadie-usa](tasks/quitar-lo-que-nadie-usa.md) | hecha (`0.57.0`) |
+| R63 | Commits rápidos y una puerta para publicar: el commit corre las pruebas rápidas y la lenta de cada archivo tocado, y `main` exige una corrida completa en verde | [commits-rapidos](tasks/commits-rapidos.md) | hecha (viaja con la `0.57.0`) |
+| R64 | La espera de los hooks en Windows: si se puede dejar de arrancar Git Bash | [hooks-sin-shell](estudios/hooks-sin-shell.md) | estudiada y descartada (2026-12-24): ahorra unos 15 s por sesión y trae de vuelta una falla que bloqueaba todo |
+| R65 | Un repo que ya tiene `AGENTS.md`: odd-ws no lo apaga | [repo-con-agents](tasks/repo-con-agents.md) | hecha (`0.57.0`) |
 
 ## Las ideas cerradas
 

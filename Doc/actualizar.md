@@ -25,7 +25,7 @@ Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. `/odd-ws:doctor
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.56.0
+gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.57.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
@@ -185,6 +185,10 @@ En la `0.52.0`:
 
 - **Si tu instancia es de `controles`,** su `CLAUDE.md` cambió: es más corto y ya no supone gentle-ai. El doctor detecta la copia vieja y la reemplaza con tu sí, o te ofrece fusionarla si la editaste.
 - **En un equipo, actualicen todos.** `graduar` escribe filas con el origen `sesion:<fecha>`, que un plugin anterior marca como mal formadas en `matriz.py`; sus chequeos corren igual.
+
+En la `0.57.0`, solo si tu instancia está dentro de un repo que ya tenía un `AGENTS.md`:
+
+- **El `CLAUDE.md` de la raíz**: agrega al final una línea con `@AGENTS.md`. Claude Code lee `AGENTS.md` solo si no hay un `CLAUDE.md`, así que desde que creaste la instancia el agente no lo está leyendo.
 
 ## Después de actualizar: regenerar los writers
 
