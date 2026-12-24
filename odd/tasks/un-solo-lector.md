@@ -16,7 +16,7 @@ Entrega: primero un prototipo con números, y solo si convence, el cambio. Prueb
 |---|---|---|---|---|---|
 | T1 | S1 a S4 | el prototipo y su comparación, sin tocar los guards. Riesgo: ninguno, no se publica | delegada | hecha | |
 | T2 | S1 a S4 | el cambio, si T1 convence. Riesgo: ítem 2 (los guards) | delegada | hecha | `af96cdb`, `6be2dfa` |
-| T3 | S2 | el writer mira también las escrituras en lo que nadie leyó (L8). Riesgo: ítem 2 (los guards) | directa | en curso | |
+| T3 | S2 | el writer mira también las escrituras en lo que nadie leyó (L8). Riesgo: ítem 2 (los guards) | directa | hecha | `4c756c3` y este |
 
 ## Log
 
@@ -107,4 +107,8 @@ Entrega: primero un prototipo con números, y solo si convence, el cambio. Prueb
   - **Contra lo publicado,** con 29.117 comandos armados que cruzan formas de escribir, de correr y de editar: `6be2dfa` afloja 3.524 y esta, 100, de tres formas correctas: un script que corre con `cd /tmp`, y un texto que leen `node x.js` y `python x.py`.
   - **Contra los 45.030 comandos reales,** el writer dentro de un repo: 61 bloqueos más que `6be2dfa`. Contra lo publicado son 377 menos y 142 más. En la Capa 1 del guard de comandos se frenan 188, contra 192 de lo publicado: 24 menos y 20 más. De esos 20, 18 los trae esta corrección, casi todos de scripts que prueban guards.
   - **Producción:** 3.583 líneas contra 4.719, 1.136 menos.
+- **L9** (2026-12-23) El recheck del Auditor sobre `4c756c3`: pasa. No queda otra clase entera.
+  - **Lo que midió:** sus 168 casos se frenan todos; 12.288 formas suyas que no salen de mi lista, ninguna más floja; `guard_comandos` contra `6be2dfa`, 0 aflojados en unos 555.000 comandos; y el writer con 66.262 comandos reales, 479 frenos menos y 344 más.
+  - **Dos casos sueltos** que hoy se frenan y pasaban. Un paréntesis triple en PowerShell (`if (((git push -f) -and $x))`), que el lector tomaba por una cuenta de Bash: arreglado con su cambio de una línea y su prueba. L7 decía que «Bash lo rechaza», y en PowerShell es válido. Y un script que corre dos veces, la primera desde otra carpeta: queda en «No ve», porque la `0.55.0` deja pasar formas más comunes de lo mismo, y la R59 las frena.
+  - **Los mutantes vivos,** con su prueba: quitar `SUELTA`, y poner `lote` siempre en `None`, que deja pasar un `find <repo> -exec rm {} +` corrido desde otra carpeta.
 - **El autor debe saberlo antes de publicar.** Un script que un agente escribe y nada corre en ese mismo comando (`cat > a.sh <<'E' … E`) pasa, aunque adentro lleve un push forzado y aunque el agente lo corra en el comando siguiente. Hoy se frena si el nombre va antes del `<<`, y pasa si va después (`cat <<'E' > a.sh`). Vale también para un commit en el script de un writer. El coordinador y el Auditor lo aceptaron el 2026-12-23.

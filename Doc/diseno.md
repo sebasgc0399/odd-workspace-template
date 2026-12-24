@@ -631,7 +631,7 @@ El doctor revisa un host solo si la instancia lo declara en `hosts` (S8). Fuera 
 - **`releer`** da entonces lo que nadie leyó como una orden: el comando sin comillas ni signos, con las variables que él mismo define puestas, menos las órdenes que sí se entendieron con las mismas salidas (un `cat > a.cs` de un script no es el `cat > $F` que lo escribe). Si la variable viene de afuera (`. env.sh; $X a b`), el texto del comando no puede ser su valor, y solo se miran sus propias palabras. Eso no vale si le llega algo que el comando armó: una variable (`$SHELL -c "$c"`) o un archivo que escribió (`$SHELL /tmp/x`).
 - **Ante la duda no deja pasar.** Si algo no cierra, el texto se lee otra vez sin comillas ni signos, sus órdenes quedan `dudosa`, y ni `echo` cuenta como texto.
 - **El plazo:** consulta `vigente()` en cada palabra, así que un comando de cientos de KB corta a tiempo. Quien lo llama decide qué hacer entonces.
-- **No ve:** un script escrito en un comando y corrido en otro, lo que trae una variable de afuera, `-EncodedCommand`, un decodificador, y el texto que va entre comillas a otra máquina (`ssh host 'rm -rf x'`).
+- **No ve:** un script escrito en un comando y corrido en otro, el mismo script cuando corre otra vez desde otra carpeta (`(cd /tmp/x && bash $T/f); bash $T/f`: su texto se lee una sola vez, con la carpeta de la primera orden que lo nombra), lo que trae una variable de afuera, `-EncodedCommand`, un decodificador, y el texto que va entre comillas a otra máquina (`ssh host 'rm -rf x'`).
 
 ### Writers: el guard (`writer_guard.py`, L25–L28)
 

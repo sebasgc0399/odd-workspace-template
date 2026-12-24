@@ -2210,6 +2210,15 @@ def test_lo_que_un_shell_corre_y_el_lector_no_entendio_se_mira_tambien_por_sus_e
     comprobar(fallos)
 
 
+def test_una_palabra_que_el_comando_escribe_suelta_no_pasa_por_variable_aunque_tambien_salga_con_signo():
+    fallos = []
+    for comando in ("a=('echo x > a.cs'); eval \"${a[0]}\"", "f=x; cat > $f <<'E'\nrm f.cs\nE\nbash $f"):
+        esperar(fallos, G.analizar(comando, REPO_CWD, ZONAS, "Bash") is not None, "pasa: %r" % comando)
+    fuera, lote = bw(BASE), "find " + fw(DB) + " -name '*.sql' -exec rm {} +"
+    esperar(fallos, G.analizar("F=/tmp/x; cat > $F <<'E'\n%s\nE\nbash $F" % lote, fuera, ZONAS, "Bash") is not None, "un find desde otra carpeta")
+    comprobar(fallos)
+
+
 def test_lo_que_sobra_no_toma_por_archivo_ni_una_variable_ni_un_signo_ni_una_palabra_de_un_texto():
     fallos = []
     for comando in ("S=$(mktemp -d); cat > $S/a.py <<'E'\nprint(1)\nE\n$S/correr.sh > $S/out.txt", "S=$(cygpath -w /tmp/x); $R \"echo 1 > $S/a.txt\"",

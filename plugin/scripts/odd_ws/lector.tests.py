@@ -214,6 +214,12 @@ def test_lo_que_se_entiende_no_se_lee_otra_vez():
     assert [orden.palabras for orden in ordenes] == [["X", "git", "log"]], "lo que ya se leyó no vuelve"
 
 
+def test_en_powershell_tres_parentesis_agrupan_y_no_son_aritmetica():
+    for texto in ("if (((git push -f) -and $x)) { ls }", "(((git push -f)))", "$r = ((git push -f))", "while (((git push -f) -ne 0)) { ls }"):
+        assert "git push -f" in corren(texto, POWERSHELL), (texto, corren(texto, POWERSHELL))
+    assert "git push -f" not in corren("echo $(( push - f )); echo $((1 + (2 * 3)))"), "en Bash sigue siendo una cuenta"
+
+
 def test_un_alias_que_se_nombra_dos_veces_no_crece_sin_fin():
     cadena = "; ".join("git config alias.a%d '!git a%d; git a%d'" % (n, n + 1, n + 1) for n in range(20)) + "; git a0"
     for texto in ("git config alias.log '!git log --oneline && git log -1'", "git config alias.a '!git b; git b'; git config alias.b '!git a; git a'; git a", cadena):

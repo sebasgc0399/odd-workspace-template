@@ -306,7 +306,7 @@ class _Lectura:
             m = GRAVES.match(t, inicio)
             self.ilegible, self.i = self.ilegible or m is None, m.end() if m else self.n
             self.aparte(re.sub(r"\\([`$\\])", r"\1", m.group(1) if m else t[inicio + 1:]), ambito + (next(CONTADOR),), True)
-        elif ARITMETICA.match(t, inicio):
+        elif not self.ps and ARITMETICA.match(t, inicio):
             m = ARITMETICA.match(t, inicio)
             self.i = m.end()
             self.aparte(m.group(1), ambito, PARECE_CODIGO.match(m.group(1)) is not None)
