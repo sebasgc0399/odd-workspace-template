@@ -2,7 +2,7 @@
 
 Lo que viene, en orden, y las ideas abiertas. El detalle de cada ítem vive en su documento de `odd/tasks/`. Lo hecho y lo descartado, con su porqué, está en [historial](historial.md).
 
-Actualizado: 2026-12-23, con la `0.55.0` publicada. La próxima idea es la I242.
+Actualizado: 2026-12-23, con la `0.56.0` por publicar. La próxima idea es la I242.
 
 ## Cómo se mueve
 
@@ -17,8 +17,8 @@ Actualizado: 2026-12-23, con la `0.55.0` publicada. La próxima idea es la I242.
 
 | # | Qué | Detalle | Estado |
 |---|---|---|---|
-| R59 | Un solo lector de shell para los dos guards: unas 1.500 líneas menos, sin aflojar ninguna decisión | Su documento, `odd/tasks/un-solo-lector.md`, está en la rama. Idea 11 de [complejidad](estudios/complejidad.md). En la rama `feat/r59-un-lector`: no se publica sin el autor | corregida; espera la última revisión del Auditor y el ok del autor para publicarse |
-| R61 | Menos ruido: el roadmap con solo lo vivo (el issue #3 del autor), y las tres fricciones que quedaron del [primer día](estudios/primer-dia.md) | [menos-ruido](tasks/menos-ruido.md) | en curso |
+| R62 | Quitar lo que nadie usa: el `MANIFIESTO` de los adaptadores, que solo leen las pruebas, la simulación de Pi en el doctor, restos muertos y un marco común para los comandos | Sale de las evaluaciones de [menos-ruido](tasks/menos-ruido.md) (L5) | en curso |
+| R63 | Commits rápidos y una puerta para publicar: el commit corre las pruebas rápidas y la lenta de cada archivo tocado, y `main` exige una corrida completa en verde | Lo decidió un juez independiente ([menos-ruido](tasks/menos-ruido.md), L7). Sin versión: no toca `plugin/` | nueva |
 
 ## Esperando
 

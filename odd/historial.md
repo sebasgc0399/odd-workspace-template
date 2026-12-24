@@ -58,6 +58,8 @@ Lo que ya se hizo o se descartó, fila por fila, como quedó en el [roadmap](roa
 | R57 | Hooks más rápidos, sin cambiar ninguna decisión: menos procesos por hook y menos imports. Una sesión corta espera hoy unos 6 s de hooks en Windows | [hooks-mas-rapidos](tasks/hooks-mas-rapidos.md). Lo midió [linea-contra-regla](estudios/linea-contra-regla.md). Versión prevista: `0.54.0` | hecha (`0.54.0`, publicada el 2026-12-23) |
 | R58 | El primer día: que el caso común bloquee con un solo sí, que se vea cuando una regla dejó de bloquear, que el bloqueo diga qué hacer si la regla se equivoca, que el montaje ofrezca las convenciones que ya existen, y menos ruido | [el-primer-dia](tasks/el-primer-dia.md). Sale de [primer-dia](estudios/primer-dia.md): tres personas nuevas simuladas, de punta a punta. Versión prevista: `0.54.0` | hecha (`0.54.0`, publicada el 2026-12-23) |
 | R60 | La línea primero: el README dice cuándo basta una línea en el `CLAUDE.md`, y `graduar` propone esa línea cuando ningún código puede comprobar la corrección | [la-linea-primero](tasks/la-linea-primero.md). Sale de [linea-contra-regla](estudios/linea-contra-regla.md) y lo aprobó el autor el 2026-12-23. Versión: `0.55.0` | hecha (`0.55.0`, publicada el 2026-12-23) |
+| R59 | Un solo lector de shell para los dos guards: 1.136 líneas menos. Afloja a sabiendas el script que nadie corre | Idea 11 de [complejidad](estudios/complejidad.md) ([un-solo-lector](tasks/un-solo-lector.md)) | hecha (`0.56.0`) |
+| R61 | Menos ruido: el roadmap con solo lo vivo (el issue #3 del autor), y las tres fricciones que quedaron del [primer día](estudios/primer-dia.md) | [menos-ruido](tasks/menos-ruido.md) | hecha (`0.56.0`) |
 
 ## Las ideas cerradas
 

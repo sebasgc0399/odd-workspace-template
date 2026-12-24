@@ -2,6 +2,30 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.56.0
+
+**Los dos guards leen tus comandos con el mismo código: frenan más de lo que hace daño, preguntan menos en lo normal, y hay 1.136 líneas menos que mantener.**
+
+Hasta ahora cada guard traía su propio lector de comandos de Bash y PowerShell. Queda uno, con una regla: solo se afloja lo que el lector entendió completo.
+
+### Lo que cambia para ti
+
+- **Se frenan formas que antes pasaban:** `F=--force; git push $F`, o un script peligroso que el agente escribe y corre en el mismo comando, aunque lo arme con una variable, un `printf` o un heredoc.
+- **Menos preguntas en un repo con `agent_readonly`:** cerca de un 25 % menos, medido con unos 66.000 comandos reales.
+- **Un script que el agente solo escribe ya no se frena,** aunque adentro lleve un push forzado, y el guard tampoco lo ve cuando lo corre en otro comando. Antes dependía de cómo lo escribiera: `cat > a.sh <<E` se frenaba y `cat <<E > a.sh` no. Está en [lo que los hooks no frenan](Doc/hooks.md).
+- **El cierre del turno no se repite.** Si una regla se equivoca y el agente ya te lo contó, el turno espera tu respuesta. Antes lo obligaba a decírtelo todo otra vez.
+- **`reglas.py --medir` se entiende.** Empieza con una frase, como «los chequeos miraron 48 ediciones y 7 incumplieron una regla», y dice qué reglas nunca saltaron, para que decidas si todavía cuidan algo.
+- **El doctor no toca otro repo.** Si tu terminal tenía `GIT_DIR` apuntando a otro lado, `--arreglar` configuraba los hooks de ese otro repo y decía que todo estaba bien.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no te pide ningún paso más.
+
+### Detalle técnico
+
+- **Un lector (`odd_ws/lector.py`).** `guard_comandos`, `writer_guard` y el lector suman 3.583 líneas, contra 4.719. Lo que no se entiende (qué programa corre, qué texto recibe un shell) se lee otra vez sin comillas ni signos, y lo miran las mismas reglas.
+- **Lo medido contra la `0.55.0`.** En 45.030 comandos reales, el guard frena 24 menos y 20 más. El de los writers frena 377 menos y 142 más. En 29.117 comandos armados para engañar al de los writers, 100 se aflojan, y se revisó que es correcto. Cada comando tarda unos 2 ms más.
+- **Lo auditó otra sesión,** que rechazó dos versiones del cambio antes de aprobarlo.
+- **La hoja de ruta quedó corta:** 18 KB con lo que viene, y lo cerrado en [el historial](odd/historial.md).
+- **Riesgo:** cambian los guards, que cuidan cosas sin vuelta atrás. Si uno frena algo que no debe, o deja pasar algo que debía frenar, abre un issue con el comando.
+
 ## 0.55.0
 
 **A veces basta una línea. El README dice cuándo te alcanza con tu `CLAUDE.md` y cuándo no, y `/odd-ws:graduar` te propone esa línea cuando ningún código puede comprobar la corrección.**

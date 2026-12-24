@@ -30,7 +30,7 @@ TMP=$(mktemp -d)
 ODD=$TMP/odd-ws
 INST=$TMP/instancia
 
-git -c advice.detachedHead=false clone --quiet --depth 1 --branch odd-ws--v0.55.0 \
+git -c advice.detachedHead=false clone --quiet --depth 1 --branch odd-ws--v0.56.0 \
   https://github.com/sebasgc0399/odd-workspace-template "$ODD"
 
 "$PY" - "$REPO" "$TMP/spec.json" <<'EOF'

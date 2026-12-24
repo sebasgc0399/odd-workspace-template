@@ -80,6 +80,7 @@ Los hooks frenan los errores y los atajos del agente, no a un agente que los esq
 - **Un `git push` normal, un commit o un merge,** salvo en un repo con `agent_readonly: true`.
 - **Otras formas de perder trabajo:** `git checkout -- .`, `git restore .`, `git stash drop`, `git branch -D`, `git push --delete`, `find -delete` o un `rm` sin `-r`. Los de git preguntan en un repo con `agent_readonly`.
 - **La escritura de un error.** Las reglas corren después de editar: el archivo ya cambió, y el bloqueo le pide al agente corregirlo.
+- **Un script que el agente escribe y no corre en ese mismo comando,** aunque adentro lleve un push forzado, ni cuando lo corre después. Si lo escribe y lo corre en el mismo comando, sí se mira.
 - **Lo que hace un script por dentro.** `python limpiar.py` o `npx rimraf dist` borran sin que nadie pregunte. Lo que escriba en una capa lo revisa el fin del turno.
 - **Un comando escondido:** un alias que ya estaba en tu configuración de git, un comando en una variable que llega de afuera (de un `. env.sh`) o una palabra partida con comillas (`gi''t`).
 - **Una sesión fuera de la instancia** y de [tus repos registrados](#desde-un-repo-de-código): ahí dejan pasar todo.
