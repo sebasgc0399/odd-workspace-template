@@ -110,7 +110,7 @@ class Mundo:
             self.iniciar(self.raiz)
 
     def entorno(self):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k not in ("CLAUDE_PROJECT_DIR", "PYTHONDONTWRITEBYTECODE")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k not in ("CLAUDE_PROJECT_DIR", "PYTHONDONTWRITEBYTECODE", "MSYS_NO_PATHCONV")}
         env.update({"GIT_CONFIG_GLOBAL": str(self.base / "gitconfig-global"), "GIT_CONFIG_SYSTEM": str(self.base / "gitconfig-system"),
                     "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(self.base / "home"), "USERPROFILE": str(self.base / "home"), "LC_ALL": "C.UTF-8",
                     "LANGUAGE": "C", "TEMP": str(self.tmp), "TMP": str(self.tmp), "TMPDIR": str(self.tmp)})
@@ -242,6 +242,11 @@ def mundo(**opciones):
         yield Mundo(base, **opciones)
     finally:
         _borrar(base)
+
+
+def con_archivos(m, *rutas):
+    m.poner({ruta: "SELECT 1\n" for ruta in rutas}, m.api)
+    m.commitear(en=m.api)
 
 
 def nada_cambio(m, corrida, *pedazos, codigo=1, antes=None):
@@ -410,6 +415,7 @@ def test_con_lo_que_se_busca_y_un_mensaje_el_comando_escribe_la_clase_y_la_regla
 
 def test_la_forma_simple_acota_por_linea_y_por_carpeta_o_archivo():
     with mundo() as m:
+        con_archivos(m, "vistas/a.sql", "db/lib/base.sql")
         ensayo, _ = m.con_simple("--salvo", r"^\s*--", "--salvo", r"\bkg\b|%", "--en", "db/", "--en", "vistas/**", "--fuera-de", "./db/lib/base.sql")
         assert ("Busca `SELECT\\s+\\*` en cada línea nueva, salvo si tiene `^\\s*--` o `\\bkg\\b|%`, solo en db y vistas, menos en "
                 "db/lib/base.sql.") in ensayo, ensayo
@@ -419,13 +425,84 @@ def test_la_forma_simple_acota_por_linea_y_por_carpeta_o_archivo():
             assert saltan(m, ruta, *lineas) == esperadas, ruta
 
 
+def test_en_y_fuera_de_aceptan_un_nombre_con_asterisco():
+    with mundo() as m:
+        m.poner({"db/pedidos_prueba.sql": "SELECT * FROM p\n", "db/gen/x.spec.sql": "SELECT * FROM x\n"}, m.api)
+        con_archivos(m, "prueba_x.sql", "vistas/v_uno.sql")
+        ensayo, _ = m.con_simple("--fuera-de", "*_prueba.sql", "--fuera-de", "**/*.spec.sql", "--fuera-de", "prueba_*.sql", "--fuera-de", "vistas/")
+        assert "menos en *_prueba.sql, *.spec.sql, prueba_*.sql y vistas." in ensayo and "no salta" in ensayo and BLOQUEA in ensayo, ensayo
+        for ruta, esperadas in (("db/pedidos.sql", [1]), ("db/pedidos_prueba.sql", []), ("a_prueba.sql", []), ("x/y/a.spec.sql", []), ("db/aspecxsql.sql", [1]),
+                                ("db/_prueba.sql.sql", [1]), ("prueba_1.sql", []), ("prueba_1/a.sql", [1]), ("sub/vistas/a.sql", []), ("vistas2/a.sql", [1])):
+            assert saltan(m, ruta, ERROR) == esperadas, ruta
+        assert m.hook("db/otra_prueba.sql", ERROR + "\n")[0] == 0 and m.hook("db/otra.sql", ERROR + "\n")[0] == 2
+        ensayo, _ = m.con_simple("--en", "db/*_prueba.sql", busca="DROP", mensaje="sin DROP", error="DROP TABLE t", ruta="db/pedidos_prueba.sql")
+        assert "solo en db/*_prueba.sql." in ensayo and saltan(m, "db/b_prueba.sql", "DROP x") == [1] and saltan(m, "db/gen/b_prueba.sql", "DROP x") == [], ensayo
+        ensayo, _ = m.corregir("SQL-02", "--fuera-de", "prueba_*")
+        assert "Ahora: busca `DROP` en cada línea nueva, solo en db/*_prueba.sql, menos en prueba_*." in ensayo.splitlines(), ensayo
+        assert saltan(m, "prueba_1/db/b_prueba.sql", "DROP x") == [] and saltan(m, "db/b_prueba.sql", "DROP x") == [1] and m.pueden() == ["SQL-01", "SQL-02"]
+
+
+def test_un_lugar_que_no_coincide_con_ningun_archivo_no_se_acepta_y_dice_que_va():
+    with mundo() as m:
+        con_archivos(m, "db/a_prueba.sql", "db/lib.sql")
+        antes = m.estado()
+        for opcion, lugar in (("--fuera-de", "_prueba.sql"), ("--fuera-de", ".spec.sql"), ("--fuera-de", "*.spec.sql"), ("--fuera-de", "vistas/"), ("--en", "bd/")):
+            nada_cambio(m, lambda: m.simple(opcion, lugar), opcion, lugar.strip("/"), "ningún archivo", "*_test.go", SIN_ESCRIBIR, antes=antes)
+        assert m.simple("--en", "nueva/", ruta="nueva/a.sql")[0] == 0, "la carpeta del error todavía no está en el disco"
+        m.con_simple("--fuera-de", "db/lib.sql")
+        (m.api / "db" / "lib.sql").unlink()
+        nada_cambio(m, lambda: m.correr("--corrige", "SQL-01", "--fuera-de", "_prueba.sql", "--motivo", "x"), "--fuera-de", "_prueba.sql", "ningún archivo")
+        ensayo, _ = m.corregir("SQL-01", "--fuera-de", "*_prueba.sql")
+        assert "menos en db/lib.sql y *_prueba.sql." in ensayo, "lo que la regla ya tenía no se vuelve a mirar: %s" % ensayo
+
+
+SIMPLE_DE_ANTES = '''import re
+
+
+class Regla_SQL_01:
+    id = "SQL-01"
+    severidad = "CRITICAL"
+    sembrado = {"ruta": "db/pedidos.sql", "texto": "SELECT * FROM pedidos"}
+    mensaje = "nombra las columnas"
+    busca = re.compile(r"SELECT\\s+\\*")
+    en = ("db",)
+    fuera_de = (".spec.sql", "db/lib.sql")
+
+    def verificar(self, ctx):
+        if not any("/%s/" % parte in "/%s/" % ctx["relativa"] for parte in self.en):
+            return []
+        if any("/%s/" % parte in "/%s/" % ctx["relativa"] for parte in self.fuera_de):
+            return []
+        return [{"id": self.id, "severidad": self.severidad, "modo": "bloqueo", "linea": n, "fragmento": linea.strip(),
+                 "mensaje": self.mensaje}
+                for n, linea in ctx["agregadas"] if self.busca.search(linea)]
+
+
+REGLAS += (Regla_SQL_01(),)
+'''
+
+
+def test_una_regla_de_antes_con_fuera_de_se_lee_igual_y_se_corrige_sin_cambiarle_lo_demas():
+    with mundo() as m:
+        m.poner({MODULO: m.leer(MODULO) + "\n\n" + SIMPLE_DE_ANTES, MATRIZ: CABECERA + "SQL-01,sesion:2026-12-01,CE,chequeo,CRITICAL,,nombra las columnas,x\n",
+                 EVIDENCIA: m.leer(EVIDENCIA) + "\nSQL-01: x.\n"})
+        assert m.reglas("--calibrar", "sql", str(m.api), "--guardar")[0] == 0
+        m.commitear("una regla de antes")
+        nada_cambio(m, lambda: m.correr("--corrige", "SQL-01"), "Hoy busca `SELECT\\s+\\*` en cada línea nueva, solo en db, menos en .spec.sql y db/lib.sql.")
+        m.corregir("SQL-01", "--salvo", "notas")
+        con_salvo = SIMPLE_DE_ANTES.replace('    en = ("db",)', '    salvo = (re.compile(r"notas"),)\n    en = ("db",)').replace(
+            "if self.busca.search(linea)]", "if self.busca.search(linea) and not any(patron.search(linea) for patron in self.salvo)]")
+        assert m.leer(MODULO).endswith(con_salvo), m.leer(MODULO)
+
+
 def test_un_patron_que_no_sirve_se_dice_en_palabras_y_no_escribe():
     casos = ((dict(busca="SELECT ("), ("no es una expresión regular", "SELECT (")), (dict(busca="x*"), ("cualquier línea",)), (dict(busca=".+"), ("cualquier línea",)),
              (dict(busca="DROP"), ("no está en el error", ERROR)), (dict(ruta=None), ("--ruta",)), (dict(ruta="src/a.ts"), ("--capa",)),
              (dict(ruta="C:/x/a.sql"), ("relativa",)))
     con = ((("--salvo", "FROM"), ("--salvo", "deja pasar")), (("--en", "vistas/"), ("--en", "db/pedidos.sql")), (("--fuera-de", "db/"), ("--fuera-de", "db/pedidos.sql")),
-           (("--en", "db/*/x.sql"), ("sin *",)), (("--salvo", "["), ("no es una expresión regular",)))
+           (("--en", "db/**/x.sql"), ("un nombre con *", "db/**/x.sql")), (("--salvo", "["), ("no es una expresión regular",)))
     with mundo() as m:
+        con_archivos(m, "vistas/a.sql")
         antes = m.estado()
         for piezas, pedazos in casos:
             codigo, out, err = m.simple(**piezas)
@@ -484,6 +561,65 @@ def test_una_pasiva_y_un_guard_tambien_van_sin_heredoc():
                                                                                      "mensaje": "el google-services.json no entra al repo"}], (codigo, out, err)
         con_contenido = [*guard[:4], "--busca", "firebase-adminsdk", "--mensaje", "la cuenta no entra", "--ruta", "a.json", "--error", "firebase-adminsdk-x1", "--motivo", "x"]
         assert "Atrapa el error." in m.correr(*con_contenido)[1]
+
+
+# ---------------------------------------------------------------- lo que Git Bash cambia antes de que llegue
+
+DE_GIT = "C:/Program Files/Git/"
+CON_GIT_BASH = """import os, runpy, sys
+sys.path.insert(0, %r)
+from odd_ws import afirmaciones
+afirmaciones.carpeta_de_filtros = lambda: "C:/Program Files/Git/usr/bin"
+os.environ.update(%r)
+sys.argv[0] = %r
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+def en_git_bash(m, *args, **entorno):
+    m.poner({"git_bash.py": CON_GIT_BASH % (str(AQUI), entorno, str(SCRIPT))}, m.base)
+    return m.correr(*args, script=m.base / "git_bash.py")
+
+
+def test_un_texto_que_git_bash_cambio_no_se_guarda_y_dice_como_repetirlo():
+    simple = {"--busca": r"SELECT\s+\*", "--mensaje": "nombra las columnas", "--ruta": "db/pedidos.sql", "--error": ERROR, "--motivo": "x"}
+    guard = {"--capa": "sql", "--destino": "guard", "--nombre": "(^|%s)google-services/.json$" % DE_GIT, "--ruta": "app/google-services.json", "--mensaje": "x", "--motivo": "y"}
+    cambiados = (("--nombre", guard), ("--mensaje", dict(simple, **{"--mensaje": DE_GIT + "api va por cliente.pedir()"})),
+                 ("--salvo", dict(simple, **{"--salvo": "(^|%s)ok" % DE_GIT})), ("--motivo", dict(simple, **{"--motivo": DE_GIT + "api va por cliente"})),
+                 ("--busca", dict(simple, **{"--busca": DE_GIT + "api", "--error": 'fetch("%sapi")' % DE_GIT})),
+                 ("--evidencia", dict(simple, **{"--evidencia": "C:\\Program Files\\Git\\api\\v1;X:\\"})), ("--en", dict(simple, **{"--en": DE_GIT + "db"})))
+    with mundo() as m:
+        antes = m.estado()
+        for opcion, piezas in cambiados:
+            nada_cambio(m, lambda: en_git_bash(m, *(x for par in piezas.items() for x in par)), "Git Bash", opcion, DE_GIT, "MSYS_NO_PATHCONV=1", SIN_ESCRIBIR, antes=antes)
+        if os.name == "nt":
+            del_temporal = dict(simple, **{"--busca": m.tmp.as_posix() + "/", "--error": 'open("%s/x")' % m.tmp.as_posix()})
+            nada_cambio(m, lambda: en_git_bash(m, *(x for par in del_temporal.items() for x in par)), "--busca", m.tmp.as_posix(), "MSYS_NO_PATHCONV=1", antes=antes)
+
+
+def test_un_texto_que_de_verdad_nombra_la_carpeta_de_git_pasa():
+    def ensayo(m, mensaje, **entorno):
+        codigo, out, err = en_git_bash(m, "--busca", r"SELECT\s+\*", "--mensaje", mensaje, "--ruta", "db/pedidos.sql", "--error", ERROR, "--motivo", "x", **entorno)
+        assert (codigo, err) == (0, "") and "La regla (CRITICAL): " + mensaje in out.splitlines(), (codigo, out, err)
+    with mundo() as m:
+        for mensaje in ("no escribas %s a mano" % DE_GIT, "C:/Program Files/GitHub CLI no va", "/api va por cliente.pedir()"):
+            ensayo(m, mensaje)
+        ensayo(m, DE_GIT + " no va a mano", MSYS_NO_PATHCONV="1")
+
+
+def test_los_textos_de_la_skill_llegan_enteros_por_git_bash():
+    from odd_ws import afirmaciones
+    texto = SKILL.read_text(encoding="utf-8")
+    simple, = [comando for comando in comandos_de(texto) if "--busca '" in comando]
+    guard, = re.findall(r"`(--destino guard --nombre '.*?')`", texto)
+    ver = [sys.executable, "-c", "import json, sys; print(json.dumps(sys.argv[1:]))"]
+    with mundo() as m:
+        def llega(comando):
+            r = subprocess.run([afirmaciones.ruta_de_bash(), "-c", '"$0" "$@" ' + comando, *ver], capture_output=True, env=m.entorno())
+            return json.loads(r.stdout)
+        assert os.name != "nt" or llega("'(^|/)x'") != ["(^|/)x"], "control positivo: este bash cambia una / suelta"
+        for comando in (simple, guard):
+            assert llega(comando) == shlex.split(comando), llega(comando)
 
 
 # ---------------------------------------------------------------- corregir una regla que ya está (S11)
@@ -547,6 +683,7 @@ def disputar(m, id_="SQL-01", commiteada=False):
 
 def test_corregir_una_regla_simple_pide_solo_lo_que_cambia_y_conserva_su_id_su_fila_y_su_evidencia():
     with mundo() as m:
+        con_archivos(m, "db/lib.sql", "db/viejo.sql")
         m.con_simple("--fuera-de", "db/lib.sql")
         m.con_simple(busca="DROP", error="DROP TABLE t", mensaje="sin DROP")
         filas, evidencia = m.leer(MATRIZ), m.leer(EVIDENCIA)
@@ -676,12 +813,33 @@ def test_corregir_no_adivina_y_dice_que_hacer():
 
 def test_corregir_sin_decir_que_cambia_muestra_como_es_hoy():
     with mundo() as m:
+        con_archivos(m, "db/lib.sql")
         m.con_simple("--fuera-de", "db/lib.sql")
         err = nada_cambio(m, lambda: m.correr("--corrige", "SQL-01"), "--busca", "--salvo", "--fuera-de")
         assert "busca `SELECT\\s+\\*` en cada línea nueva, menos en db/lib.sql." in err and "nombra las columnas" in err, err
         for falta in (("--corrige", "SQL-01", "--salvo", "x"), ("--busca", "x", "--mensaje", "y", "--ruta", "db/a.sql", "--error", "x")):
             codigo, _, err = m.correr(*falta)
             assert codigo == 2 and "--motivo" in err, (falta, codigo, err)
+
+
+def test_lo_que_muestra_corrige_de_una_regla_con_codigo_se_puede_devolver_tal_cual():
+    for modulo in (A_MANO, A_MANO.replace('id = "SQL-01"', "id = 'SQL-01'  # la de siempre")):
+        with mundo() as m:
+            a_mano(m, modulo)
+            err = nada_cambio(m, lambda: m.correr("--corrige", "SQL-01"), "class SinDrop:")
+            clase = err.partition("Hoy es:\n")[2].partition("\n" + SIN_ESCRIBIR)[0] + "\n"
+            assert "    id = ID" in clase and "SQL-01" not in clase, clase
+
+            def devolver(texto, *args):
+                return m.correr("--corrige", "SQL-01", "--motivo", "x", "--regla", "-", *args, entrada=texto.encode("utf-8"))
+            if modulo == A_MANO:
+                nada_cambio(m, lambda: devolver(clase), "SQL-01 ya es así")
+            otra = clase.replace("PATRON.search(t)", 'PATRON.search(t) and "notas" not in t')
+            codigo, ensayo, err = devolver(otra)
+            assert (codigo, err) == (0, ""), (codigo, ensayo, err)
+            codigo, out, err = devolver(otra, "--aplicar", clave_de(ensayo))
+            assert (codigo, err) == (0, ""), (codigo, out, err)
+            assert m.pueden() == ["SQL-01", "SQL-02"] and saltan(m, "a.sql", "DROP TABLE notas", "DROP TABLE t") == [2], m.leer(MODULO)
 
 
 def test_el_ensayo_dice_si_el_error_es_una_linea_vieja_que_ya_no_esta_en_su_archivo():
@@ -1780,7 +1938,7 @@ def test_la_skill_se_explica_sola_en_menos_de_550_palabras():
     assert "matriz.md" not in texto and "references/" not in texto, "no manda a leer la receta de cerrar"
     plano = " ".join(texto.split())
     for pedazo in ("Los comandos van con `python3`; solo", "un solo sí", "--corrige SQL-01", "No la edites a mano", "`\\x27`", "`\\x22`",
-                   "te va a pedir permiso para correr el código de la regla; es este", "varias líneas", "la línea nueva que te corrigieron, tal cual, no una vieja", "sin nombres de variables", "--retira SQL-01", "--incidente <ubicación>", "--aplicar", "--destino pasiva",
+                   "te va a pedir permiso para correr el código de la regla; es este", "pares `(número, línea)`", "varias líneas", "la línea nueva que te corrigieron, tal cual, no una vieja", "sin nombres de variables", "--retira SQL-01", "--incidente <ubicación>", "--aplicar", "--destino pasiva",
                    "--destino guard", "--incidente", "repo de código", "disable-model-invocation: true", "ask_before_commit",
                    "una línea para el `CLAUDE.md` de ese repo", "sin commit", "Si ya estaba escrita y la incumpliste, `--destino pasiva"):
         assert pedazo in plano, pedazo

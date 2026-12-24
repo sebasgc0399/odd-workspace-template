@@ -23,7 +23,7 @@ from pathlib import Path
 import config_loader
 import matriz
 import reglas
-from odd_ws import calibracion
+from odd_ws import afirmaciones, calibracion
 from odd_ws import capas as convencion
 from odd_ws import desviaciones, escapes, linea_base, paquetes
 from odd_ws.archivos import con_paciencia, reemplazar
@@ -40,8 +40,11 @@ RE_ID_DE_LA_PASIVA = re.compile(r"\s*([-*+]?[ \t]*[*`]*)ID\b")
 OTRA_EVIDENCIA = re.compile(r"#|[A-Z][A-Z0-9]*-\d+:")
 ESCAPADOS = re.compile(r"\\x(22|24|27)")
 DE_TEXTO = ("--busca", "--mensaje", "--ruta", "--error", "--salvo", "--en", "--fuera-de", "--nombre", "--resumen", "--motivo")
+DEL_DISCO = ("regla", "raiz", "ruta")
 CLASE_SIMPLE = "Regla_ID"
 DE_CUALQUIERA = ("x", "}", "1")
+CAE_EN_UN_NOMBRE = r"""re.search("(^|/)%s(/|$)" % re.escape(parte).replace(r"\*", "[^/]*"), ctx["relativa"])"""
+UN_NOMBRE = "un nombre con *, como *_test.go"
 FORMA_DE_LA_REGLA = "la regla es una clase con la línea `id = ID`, una sola vez: el id lo pone el comando"
 FORMA_DEL_SEMBRADO = ('el `sembrado` de la regla falta o está mal escrito. Es el error que tiene que atrapar: {"ruta": "db/pedidos.sql", "texto": …}, '
                       'con la ruta relativa al repo y con / en vez de \\, un texto, {"ubicacion": "<repo>:<ruta>@<hash>:<ini>-<fin>"} o una '
@@ -184,7 +187,8 @@ def _escribir(simple):
     for nombre, partes, no in (("en", simple.en, "not "), ("fuera_de", simple.fuera_de, "")):
         if partes:
             lineas.append("    %s = %s" % (nombre, _tupla([_literal(parte) for parte in partes])))
-            donde.append('%sany("/%%s/" %% parte in "/%%s/" %% ctx["relativa"] for parte in self.%s)' % (no, nombre))
+            cae = CAE_EN_UN_NOMBRE if any("*" in parte for parte in partes) else '"/%s/" % parte in "/%s/" % ctx["relativa"]'
+            donde.append("%sany(%s for parte in self.%s)" % (no, cae, nombre))
     lineas += ["", "    def verificar(self, ctx):"]
     lineas += [linea for condicion in donde for linea in ("        if %s:" % condicion, "            return []")]
     lineas += ['        return [{"id": self.id, "severidad": self.severidad, "modo": "%s", "linea": n, "fragmento": linea.strip(),'
@@ -216,10 +220,29 @@ def _patron(opcion, texto):
 
 
 def _parte_de_la_ruta(opcion, texto):
-    parte = re.sub(r"^\./|/\*+$", "", texto.strip().replace("\\", "/")).strip("/")
-    if "*" in parte or ":" in parte:
-        raise NoSirve("%s es una carpeta o un archivo del repo, con su ruta relativa y sin *: vino %s" % (opcion, texto))
+    parte = re.sub(r"^(\./|(\*\*/)+)|/\*+$", "", texto.strip().replace("\\", "/")).strip("/")
+    if "**" in parte or ":" in parte:
+        raise NoSirve("%s es una carpeta o un archivo del repo, con su ruta relativa, o %s: vino %s" % (opcion, UN_NOMBRE, texto))
     return parte
+
+
+def _cae_en(parte, ruta):
+    return re.search("(^|/)%s(/|$)" % re.escape(parte).replace(r"\*", "[^/]*"), ruta)
+
+
+def _comprobar_donde(raiz, args):
+    if not args.en and not args.fuera_de:
+        return
+    capa, repos = reglas._capa(raiz, args.capa), config_loader.cargar(raiz)["repos"]
+    extensiones = {extension.lower() for extension in capa["extensions"]}
+    rutas = [_ruta_del_error(uno.get("ubicacion") or uno["ruta"]) for uno in _sembrados_de(args)]
+    for carpeta in [repos[repo]["path"] for repo in capa.get("repos") or []]:
+        rutas += [Path(ruta).relative_to(carpeta).as_posix() for ruta in reglas.archivos_de(carpeta, extensiones).archivos]
+    for opcion, partes in (("--en", args.en), ("--fuera-de", args.fuera_de)):
+        partes[:] = [_parte_de_la_ruta(opcion, parte) for parte in partes]
+        for parte in partes:
+            if parte and not any(_cae_en(parte, ruta) for ruta in rutas):
+                raise NoSirve("%s %s no coincide con ningún archivo de la capa %s: va una carpeta, un archivo o %s" % (opcion, parte, args.capa, UN_NOMBRE))
 
 
 def _ruta_del_error(donde):
@@ -237,11 +260,11 @@ def _revisar(simple, errores):
             raise NoSirve("lo que buscas no está en el error: `%s` no aparece en «%s»" % (simple.busca, cita))
         if all(any(patron.search(linea) for patron in salvo) for linea in encontradas):
             raise NoSirve("--salvo deja pasar el error: también está en «%s»" % cita)
-        ruta = "/%s/" % (_ruta_del_error(donde) or "")
-        for opcion, fuera in (("--en", simple.en and not any("/%s/" % parte in ruta for parte in simple.en)),
-                              ("--fuera-de", any("/%s/" % parte in ruta for parte in simple.fuera_de))):
+        ruta = _ruta_del_error(donde) or ""
+        for opcion, fuera in (("--en", simple.en and not any(_cae_en(parte, ruta) for parte in simple.en)),
+                              ("--fuera-de", any(_cae_en(parte, ruta) for parte in simple.fuera_de))):
             if donde and fuera:
-                raise NoSirve("%s deja fuera el error, que está en %s" % (opcion, ruta.strip("/")))
+                raise NoSirve("%s deja fuera el error, que está en %s" % (opcion, ruta))
 
 
 def _sumar(previas, nuevas):
@@ -263,9 +286,7 @@ def _sembrados_de(args):
 def _la_simple(args, vieja=Simple("CRITICAL", [], None, None, (), (), ())):
     sembrado = [*vieja.sembrado, *_sembrados_de(args)]
     return Simple(args.severidad or vieja.severidad, sembrado[0] if len(sembrado) == 1 else sembrado, _una_linea(args.mensaje or vieja.mensaje),
-                  args.busca or vieja.busca, _sumar(vieja.salvo, args.salvo),
-                  *(_sumar(previas, [_parte_de_la_ruta(opcion, parte) for parte in nuevas])
-                    for opcion, previas, nuevas in (("--en", vieja.en, args.en), ("--fuera-de", vieja.fuera_de, args.fuera_de))))
+                  args.busca or vieja.busca, _sumar(vieja.salvo, args.salvo), _sumar(vieja.en, args.en), _sumar(vieja.fuera_de, args.fuera_de))
 
 
 def _con_su_id(fragmento, id_):
@@ -666,7 +687,8 @@ def _la_corregida(copia, args, regla, id_, suya, clase):
     vieja = _como_simple(clase, suya, id_)
     piezas = (args.busca, args.mensaje, args.severidad, args.error, args.salvo, args.en, args.fuera_de, args.incidente)
     if vieja is None and not (args.busca and args.mensaje):
-        raise NoSirve("%s está escrita a mano: pásala entera, con --busca y --mensaje o con --regla, y --motivo '<qué pasó>'. Hoy es:\n%s" % (id_, suya.codigo))
+        raise NoSirve("%s está escrita a mano: pásala entera, con --busca y --mensaje o con --regla, y --motivo '<qué pasó>'. Hoy es:\n%s"
+                      % (id_, re.sub(r"(?m)^([ \t]+id[ \t]*=[ \t]*)([\"'])%s\2" % id_, r"\1ID", suya.codigo, count=1)))
     if not any(piezas):
         raise NoSirve("di qué cambia en %s. Hoy %s Y dice «%s». --salvo '<lo que está bien>' o --fuera-de <carpeta o archivo> la acotan; --busca y "
                       "--mensaje la cambian; y siempre va --motivo '<qué pasó>'. Lo que se repite se suma, y con '' se borra lo de antes" % (id_, _en_palabras(vieja), vieja.mensaje))
@@ -875,8 +897,9 @@ def construir_parser():
     p.add_argument("--error", metavar="TEXTO", help="con --busca: la línea que estaba mal, tal cual. Si llegó a un commit, en vez de --ruta y --error va "
                    "--incidente")
     p.add_argument("--salvo", action="append", default=[], metavar="REGEX", help="con --busca: no salta en una línea que también tenga esto; se repite")
-    p.add_argument("--en", action="append", default=[], metavar="RUTA", help="con --busca: solo en esa carpeta o archivo, también dentro de otra; se repite")
-    p.add_argument("--fuera-de", action="append", default=[], metavar="RUTA", help="con --busca: nunca en esa carpeta o archivo; se repite")
+    p.add_argument("--en", action="append", default=[], metavar="RUTA", help="con --busca: solo en esa carpeta, ese archivo o %s, también dentro de otra; "
+                   "se repite" % UN_NOMBRE)
+    p.add_argument("--fuera-de", action="append", default=[], metavar="RUTA", help="con --busca: nunca en esa carpeta, ese archivo o %s; se repite" % UN_NOMBRE)
     p.add_argument("--nombre", metavar="REGEX", help="con --destino guard: lo que tiene la ruta del archivo que no debe entrar")
     p.add_argument("--capa", help="una capa de %s con rule_prefix; por defecto, la que cubre el archivo del error o la de --corrige" % config_loader.NOMBRE)
     p.add_argument("--destino", choices=matriz.DESTINOS, default="chequeo",
@@ -1050,6 +1073,19 @@ def graduar(raiz, args, regla):
             % (con_el_si, ensayo.clave and " " + ensayo.clave, " --sin-commit" if args.destino in SIN_SU_TEXTO else "")]
 
 
+def _comprobar_git_bash(args):
+    carpeta = afirmaciones.carpeta_de_filtros()
+    if carpeta is None or os.environ.get("MSYS_NO_PATHCONV"):
+        return
+    textos = [("--" + nombre.replace("_", "-"), texto.replace("\\", "/")) for nombre, valor in vars(args).items() if nombre not in DEL_DISCO
+              for texto in (valor if isinstance(valor, list) else [valor]) if isinstance(texto, str)]
+    for raiz in (Path(carpeta).parents[1].as_posix(), Path(tempfile.gettempdir()).as_posix()):
+        for opcion, texto in textos:
+            if raiz[1:2] == ":" and re.match(r"\S*?%s(?!\w)" % re.escape(raiz), texto, re.I):
+                raise NoSirve("Git Bash cambió una ruta de %s antes de que llegara: ahora dice %s/. Repite el mismo comando con MSYS_NO_PATHCONV=1 "
+                              "delante" % (opcion, raiz))
+
+
 def _con_su_valor(argv):
     partes, pegadas = iter(argv), []
     for parte in partes:
@@ -1068,12 +1104,14 @@ def main(argv=None):
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
     try:
+        _comprobar_git_bash(args)
         raiz = args.raiz or raiz_de_instancia(os.environ, os.getcwd())
         if raiz is None:
             raise reglas.ErrorEntorno("no hay %s en la carpeta de la sesión ni en sus padres (pasa --raiz)" % config_loader.NOMBRE)
         raiz = Path(os.path.abspath(raiz))
         regla = _la_regla(args)
         args.capa = _capa(raiz, args, regla)
+        _comprobar_donde(raiz, args)
         print("\n".join(graduar(raiz, args, regla)))
     except (reglas.ErrorEntorno, matriz.ErrorEntorno, config_loader.ConfigRota, OSError) as exc:
         print("graduar: %s" % exc, file=sys.stderr)

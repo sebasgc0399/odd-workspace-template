@@ -127,7 +127,7 @@ Las razones son cinco: `(a)` ningún código lo puede comprobar, `(b)` haría fa
   python3 "<plugin_root>/scripts/graduar.py" --corrige SQL-01 --salvo '^\s*--' --motivo 'saltó en un comentario'
   ```
 
-  El primero muestra cómo es hoy. El segundo la ensaya con lo que cambia, igual que una regla nueva: `--salvo` es lo que tiene una línea que está bien, `--fuera-de` y `--en` son carpetas o archivos, y `--busca` y `--mensaje` la cambian entera. Repítelo con el `--aplicar` que da al final: cambia su código, calibra la capa, cierra su disputa y commitea. El ID, la fila y la evidencia quedan. Si editas el módulo a mano, calibra otra vez.
+  El primero muestra cómo es hoy. El segundo la ensaya con lo que cambia, igual que una regla nueva: `--salvo` es lo que tiene una línea que está bien, `--fuera-de` y `--en` son carpetas, archivos o un nombre con `*`, como `'*_test.go'`, y `--busca` y `--mensaje` la cambian entera. Repítelo con el `--aplicar` que da al final: cambia su código, calibra la capa, cierra su disputa y commitea. El ID, la fila y la evidencia quedan. Si editas el módulo a mano, calibra otra vez.
 - **Si cambió la convención,** no reescribas su fila: agrega una regla nueva y retira la vieja.
 - **Si una regla sobra o la reemplaza otra,** retírala. Se ensaya y se aplica igual:
 

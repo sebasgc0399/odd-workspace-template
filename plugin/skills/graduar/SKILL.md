@@ -19,14 +19,14 @@ En una línea, sin archivos. Entre comillas simples, `'` va como `\x27`, `"` com
 - **`--busca`**: la forma del error, sin nombres de variables, como regex de Python.
 - **`--mensaje`**: cómo se corrige.
 - **`--ruta` y `--error`**: el archivo y la línea nueva que te corrigieron, tal cual, no una vieja (una clave de verdad, cambiada por una falsa).
-- **Además:** `--salvo` (lo que está bien, como `'^\s*#'`), `--en` y `--fuera-de` (la carpeta o el archivo) y `--severidad SUGGESTION` (solo avisa).
+- **Además:** `--salvo` (lo que está bien, como `'^\s*#'`), `--en` y `--fuera-de` (carpeta, archivo o `'*_test.go'`) y `--severidad SUGGESTION` (solo avisa).
 
 Otros casos:
 
 - **El error llegó a un commit:** `python3 "<S>/reglas.py" --incidente <repo> --commit <commit de la corrección>` da su ubicación (sin `--commit` si no está commiteada). Va en `--incidente <ubicación>`, sin `--ruta` ni `--error`.
 - **Viene de una regla ya escrita** (un `CLAUDE.md`): solo las que un código comprueba y no tienen vuelta atrás o ya incumpliste, con un `--error` de ejemplo. Muéstralas juntas y pide **un solo sí**. Las que cumples están bien ahí.
 - **Ningún código lo comprueba:** muestra una línea para el `CLAUDE.md` de ese repo (sin él, su `AGENTS.md`) y, con el sí, agrégala, sin commit. Si ya estaba escrita y la incumpliste, `--destino pasiva --resumen '<la regla>' --motivo '(a) <por qué>'`.
-- **Un archivo que no debía entrar a un repo:** `--destino guard --nombre '(^|/)google-services\.json$'`, con `--ruta`, `--mensaje` y `--motivo`. Pregunta antes del `git add`.
+- **Un archivo que no debía entrar a un repo:** `--destino guard --nombre '(^|\x2f)google-services\.json$'`, con `--ruta`, `--mensaje` y `--motivo`. Pregunta antes del `git add`.
 - **Una regla se equivoca:** `--corrige SQL-01` la muestra. Súmale lo que cambia y `--motivo`. No la edites a mano: dejaría de bloquear. Si sobra, `--retira SQL-01` y `--motivo`.
 
 ## 2. El sí
@@ -53,4 +53,4 @@ class SinCatchVacio:
 REGLA
 ```
 
-`id = ID` queda así. `sembrado` es el error, o `{"ubicacion": "<ubicación>"}`. `ctx` trae `agregadas` (las líneas nuevas, con su número), `relativa` (la ruta en el repo) y `ruta` (la del disco). En PowerShell: `$OutputEncoding = [Text.Encoding]::UTF8; @'…'@ | python3 …`.
+`id = ID` queda así. `sembrado` es el error, o `{"ubicacion": "<ubicación>"}`. `ctx` trae `agregadas` (las líneas nuevas: pares `(número, línea)`), `relativa` (la ruta en el repo) y `ruta` (la del disco). En PowerShell: `$OutputEncoding = [Text.Encoding]::UTF8; @'…'@ | python3 …`.
