@@ -3768,12 +3768,13 @@ def test_medir_nombra_la_regla_que_nunca_salto_con_las_ediciones_desde_que_se_ca
         assert "nunca saltaron" not in medir(raiz)[1], "SQL-04 no se calibró, y SQL-01 y SQL-02 ya saltaron"
         ruta = Path(raiz) / ".claude" / "registro" / "calibracion.json"
         datos = json.loads(ruta.read_text(encoding="utf-8"))
+        datos["capas"]["sql"]["SQL-01"]["fecha"] = "2026-11-01"
         for fecha, linea in (("2026-11-19", "nunca saltaron: sql SQL-04 en 2 ediciones desde que se calibró"), ("2026-11-17", "SQL-04 en 3 ediciones"),
                              ("2026-11-20", None)):
             datos["capas"]["sql"]["SQL-04"] = dict(datos["capas"]["sql"]["SQL-01"], fecha=fecha)
             ruta.write_text(json.dumps(datos), encoding="utf-8")
             out = medir(raiz)[1]
-            assert linea in out if linea else "nunca saltaron" not in out, (fecha, out)
+            assert (linea in out if linea else "nunca saltaron" not in out) and "sql SQL-01 en" not in out, (fecha, out)
 
 
 def test_medir_en_corto_no_nombra_las_reglas_que_saltaron_antes_de_la_primera_edicion_anotada():
