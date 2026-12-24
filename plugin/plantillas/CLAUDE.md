@@ -77,9 +77,9 @@ El código vive en los repos declarados en `workspace.config.json`; sus rutas en
   se autorizan puntualmente, y el default es que los commitea el usuario a mano. El merge a la rama
   principal lo autoriza un líder.
 - **Un repo con `"own": true`** en la config es del usuario: ahí el agente corre el `fetch` y crea el
-  worktree del ticket. Un cambio chico que no es de ningún ticket se commitea en la rama donde está el
-  repo, mostrando el diff y con el sí del usuario. El código de verdad va por un ticket con su worktree, y
-  sus commits y sus push siguen siendo puntuales.
+  worktree del ticket. Un cambio chico que no es de ningún ticket (una línea del `.gitignore`) se commitea en
+  la rama donde está el repo, mostrando el diff y con el sí del usuario, y nunca un push: el código de verdad
+  va por un ticket con su worktree, y ahí sus commits y sus push siguen siendo puntuales.
 - **`push` siempre con destino explícito** (`git push -u origin <rama-del-ticket>`, nunca a secas):
   verificar la rama no alcanza, hay que verificar el upstream.
 - **`git fetch` antes de afirmar nada sobre el código** del repo.
@@ -117,7 +117,7 @@ Su ODD sigue siendo el método (tamaño de la tarea, test-first, cuándo delegar
 
 - **El trabajo de un ticket se anota en su carpeta,** no en `odd/tasks/`. Un ticket grande usa sus secciones
   `## Specs` y `## Tareas`, la Bitácora hace de Log, y el espejo en engram va en `odd/<id>/tasks`: se
-  actualiza al cerrar cada tarea.
+  actualiza al cerrar cada tarea, no en cada edición.
 - **En los repos del equipo, los commits se autorizan puntualmente,** no por unidad de trabajo.
 - **La revisión es `/odd-ws:revisar`.** El RDD nativo va apagado (`/odd-ws:doctor` lo avisa): su revisor
   corre sin herramientas, así que no puede abrir el hermano vigente ni contar consumidores.
