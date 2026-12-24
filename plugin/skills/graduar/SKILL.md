@@ -31,7 +31,7 @@ Otros casos:
 
 ## 2. El sí
 
-Si el ensayo dice qué corregir, hazlo y repite. Si no, muestra la salida tal cual y pide el sí, que cubre el código viejo que lista y el commit, aunque la config tenga `ask_before_commit`. Si pide elegir, elige el usuario. Con el sí, el mismo comando con el `--aplicar` del final: commitea en la instancia, nunca en el repo de código.
+Si el ensayo dice qué corregir, hazlo y repite. Si no, muestra la salida tal cual y pide el sí, que cubre el código viejo que lista y el commit, aunque la config tenga `ask_before_commit`. Si pide elegir, elige el usuario. Con el sí, el mismo comando con el `--aplicar` del final: commitea en la instancia, nunca en un repo de código aparte.
 
 ## Si necesita código
 
@@ -53,4 +53,4 @@ class SinCatchVacio:
 REGLA
 ```
 
-`id = ID` queda así. `sembrado` es el error, o `{"ubicacion": "<ubicación>"}`. `ctx` trae `agregadas` (las líneas nuevas: pares `(número, línea)`), `relativa` (la ruta en el repo) y `ruta` (la del disco). En PowerShell: `$OutputEncoding = [Text.Encoding]::UTF8; @'…'@ | python3 …`.
+`id = ID` queda así, y una constante va dentro de la clase. `--en` y `--fuera-de` no van con `--regla`: mira `relativa`. `sembrado` es el error, o `{"ubicacion": "<ubicación>"}`. `ctx` trae `agregadas` (las líneas nuevas: pares `(número, línea)`), `relativa` (la ruta en el repo) y `ruta` (la del disco). En PowerShell: `$OutputEncoding = [Text.Encoding]::UTF8; @'…'@ | python3 …`.

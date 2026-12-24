@@ -45,7 +45,7 @@ DE_OTRA = "`{}` hoy usa las reglas de `{}`: pasaría a usar las de aquí."
 SIN_REGISTRAR = "En `{}` no van a valer estas reglas: {}."
 APAGADO = "`{}` tiene odd-ws apagado en su propia configuración: ahí no lo enciendo, y estas reglas solo corren para ese repo en las sesiones abiertas en `{}`."
 FUERA = "No voy a mirar {}. Si es código que te importa, dímelo."
-GIT_LAS_IGNORA = "Git ignora tus reglas en `{}`, por la línea `{}` de `{}`: no se puede guardar ninguna hasta que la quites."
+GIT_LAS_IGNORA = "Git ignora tus reglas en `{}`, por la línea `{}` de `{}`: no se puede guardar ninguna hasta que la quites y commitees `.claude/`."
 MEJOR_APARTE = " Te recomiendo la carpeta aparte."
 
 

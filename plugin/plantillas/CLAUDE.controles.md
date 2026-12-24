@@ -24,7 +24,8 @@ decide él.
 
 El usuario te corrige algo y escribe `/odd-ws:graduar`: ve la regla y, con su sí, queda guardada. Cada regla es una
 fila de `.claude/reglas/matriz.csv`, con su evidencia en `.claude/reglas/evidencia.md`, y se cumple en un chequeo
-(`.claude/reglas/verificar_<capa>.py`) o en los no-negociables de `capa-<capa>`.
+(`.claude/reglas/verificar_<capa>.py`) o en los no-negociables de `capa-<capa>`. Para cambiar una, el usuario
+escribe `/odd-ws:graduar` y dice cuál: editada a mano, deja de bloquear.
 
 Hay dos atajos: `/odd-ws:cerrar memorias` propone reglas desde las memorias del proyecto, y `/odd-ws:paquetes` trae
 las de otro repo git.
