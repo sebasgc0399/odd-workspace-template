@@ -61,8 +61,9 @@ MARCA_CAMBIADA = "la marca de ticket activo de la instancia ahora es %s, tal vez
 MARCA_QUITADA = "la instancia ya no tiene una marca de ticket activo válida, tal vez porque otra sesión la quitó"
 SIN_TICKET_DE_LA_SESION = ("odd-ws: esta sesión no tiene ticket activo, aunque %s (para trabajar en él desde esta sesión, corre "
                            "`ticket.py --activar <id>`).")
-TICKET_PESADO = ("odd-ws: %s/CLAUDE.md, el ticket activo, pesa %d bytes y su tope es %d (%d KiB): pasa la bitácora de cada tarea cerrada "
-                 "a `bitacora/<ID>.md`, en la carpeta del ticket, y deja en `## Bitácora` una línea por tarea que apunte a su archivo.")
+TICKET_PESADO = ("odd-ws: %s/CLAUDE.md, el ticket activo, pesa %d bytes y su tope es %d (%d KiB). Cuéntaselo al usuario y no muevas nada sin su sí: "
+                 "si lo pide, la bitácora de cada tarea cerrada pasa a `bitacora/<ID>.md`, en la carpeta del ticket, y en `## Bitácora` queda una "
+                 "línea por tarea que apunta a su archivo.")
 ORIGENES_QUE_GUARDAN = ("startup", "resume", "fork")
 RESUMEN_DEL_TICKET = ("%s La sesión corre en la raíz, así que %s no carga su CLAUDE.md solo; este es su resumen, de %s:\n\n%s")
 NOMBRE_DEL_HOST = {"claude-code": "Claude Code", "codex": "Codex", "pi": "Pi"}

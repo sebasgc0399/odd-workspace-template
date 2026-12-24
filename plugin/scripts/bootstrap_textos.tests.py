@@ -142,11 +142,11 @@ def test_el_indice_lleva_el_nombre_y_no_deja_marcas_sin_reemplazar():
     assert textos("{{tickets}}")["CLAUDE.md"].splitlines()[0].count("{{tickets}}") == 1
 
 
-def test_el_indice_tiene_menos_de_200_lineas_segun_el_chequeo_de_conocimiento():
+def test_el_indice_deja_unas_50_lineas_para_el_proyecto_antes_del_tope_del_chequeo_de_conocimiento():
     import conocimiento
 
     texto = textos()["CLAUDE.md"]
-    assert 60 < len(texto.splitlines()) < 200, len(texto.splitlines())
+    assert 60 < len(texto.splitlines()) <= 150, len(texto.splitlines())
     with Escenario() as e:
         e.generar_instancia()
         assert conocimiento.chequear_tope_del_indice(conocimiento.contexto_de(e.raiz)) == []
@@ -236,14 +236,11 @@ def test_la_raiz_dice_que_los_rituales_los_escribe_el_usuario():
     assert "los escribe el usuario" in seccion and "la línea exacta" in seccion, seccion
 
 
-def test_la_raiz_dice_que_en_un_ticket_se_gradua_al_cerrar_y_graduar_es_fuera_de_todo_ticket():
+def test_la_raiz_dice_que_dentro_de_un_ticket_se_gradua_en_el_momento_o_al_cerrarlo():
     texto = textos()["CLAUDE.md"]
     cerrar = " ".join(texto.split("7. **Cerrar**")[1].split("\n## ")[0].split())
-    assert "Dentro de un ticket, una corrección se gradúa al cerrarlo, con `/odd-ws:cerrar`" in cerrar, cerrar
-    assert "`/odd-ws:graduar` es para una corrección fuera de todo ticket" in cerrar, cerrar
-    seccion = " ".join(texto.split("## Skills del plugin")[1].split("\n## ")[0].split())
-    graduar = seccion.split("- `/odd-ws:graduar`")[1].split("- `/odd-ws:")[0]
-    assert "fuera de todo ticket" in graduar and "`/odd-ws:cerrar`" in graduar and "sin ticket" not in graduar, graduar
+    assert "Una corrección se gradúa aquí o en el momento, con `/odd-ws:graduar`" in cerrar, cerrar
+    assert "fuera de todo ticket" not in texto and "sin ticket" not in texto, texto
 
 
 def test_los_rituales_de_la_raiz_son_las_skills_que_solo_invoca_el_usuario_y_cada_skill_esta_en_la_lista():

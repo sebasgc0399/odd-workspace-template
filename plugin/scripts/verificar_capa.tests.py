@@ -2705,8 +2705,9 @@ def ticket_de_bytes(tamano):
 
 
 def tamano_del_ticket(relativa, tamano, tope=TOPE_DEL_TICKET):
-    return ("odd-ws: %s/CLAUDE.md, el ticket activo, pesa %d bytes y su tope es %d (%d KiB): pasa la bitácora de cada tarea cerrada "
-            "a `bitacora/<ID>.md`, en la carpeta del ticket, y deja en `## Bitácora` una línea por tarea que apunte a su archivo."
+    return ("odd-ws: %s/CLAUDE.md, el ticket activo, pesa %d bytes y su tope es %d (%d KiB). Cuéntaselo al usuario y no muevas nada sin su sí: "
+            "si lo pide, la bitácora de cada tarea cerrada pasa a `bitacora/<ID>.md`, en la carpeta del ticket, y en `## Bitácora` queda una "
+            "línea por tarea que apunta a su archivo."
             % (relativa, tamano, tope, tope // 1024))
 
 
