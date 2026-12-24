@@ -24,3 +24,8 @@ Pruebas con `tools/suites.py`, con Python 3.12 y 3.10.
 - **L2** (2026-12-23) De la evaluación del código ([menos-ruido](menos-ruido.md), L5). Lo que se dejó como está: los 14 `_git` repetidos (unirlos ahorra 25 líneas), `reglas.guardar` (valida en orden antes de escribir) y `EMITE` con `EXPRESABLES`, que sostienen pruebas entre los tres hosts.
 - **L3** (2026-12-23) El escritor: 604 líneas menos de producción (141 entran y 745 salen) y 269 menos de pruebas. Comparó el doctor viejo y el nuevo en 20.898 configuraciones de Pi: ninguna pasa de OK a FALTA, y de FALTA a OK solo 156, todas por un paquete ajeno con un glob, que se le cargaba a odd-ws sin razón. Los 15 comandos dan lo mismo que antes en `--help`, opción mala, sin argumentos y error forzado.
   - **Sin probar:** un Pi o un gentle-shell de verdad.
+- **L4** (2026-12-24) El Auditor sobre `87044c9`: pasa. Comparó los dos doctores con el `DefaultPackageManager` de Pi 1.5.2, sin red, en 4.000 configuraciones suyas. El viejo decía OK y Pi no cargaba nada en 12, y decía FALTA y Pi cargaba la copia buena en 356. El nuevo, en 1 y en 11. Quedó hecho lo que pidió:
+  - `HTTPS://` en mayúsculas pasaba de FALTA a OK, y Pi no lo carga: era la única excepción a S3.
+  - Un filtro que solo trae `skills` o `themes` no puede dejar afuera el shim: ya no es AVISO.
+  - **Una excepción a S4 que faltaba decir:** `recibo.py` ya no avisa de una «carpeta vieja sin modo». Se llamaba y tenía pruebas, pero ninguna versión publicada creó esas carpetas.
+  - Dos pruebas que fallaban por azar o se colgaban a mano: `solapes` buscaba `w1` en un texto con una ruta temporal, y la de `entrega` heredaba la entrada estándar.

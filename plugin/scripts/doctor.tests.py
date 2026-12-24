@@ -5084,7 +5084,8 @@ def test_pi_plugin_las_fuentes_que_pi_no_toma_como_git_son_rutas_que_no_existen(
     with Escenario() as e:
         raiz, ctx = instancia_pi_sana(e)
         checkout_de_git(aislado(ctx))
-        for fuente in ("github:" + REPO_DE_ODD_WS, "ssh:git@github.com:" + REPO_DE_ODD_WS, "git@github.com:%s.git" % REPO_DE_ODD_WS):
+        for fuente in ("github:" + REPO_DE_ODD_WS, "ssh:git@github.com:" + REPO_DE_ODD_WS, "git@github.com:%s.git" % REPO_DE_ODD_WS,
+                       "HTTPS://github.com/" + REPO_DE_ODD_WS):
             poner_paquetes(aislado(ctx), fuente)
             r = por_id(ctx)["pi-plugin"]
             assert r.estado == "FALTA" and "ruta local" in r.detalle and "git:" in r.detalle, (fuente, r)
@@ -5178,13 +5179,15 @@ def test_pi_plugin_con_un_filtro_a_mano_es_aviso_y_dice_que_mirar():
     with Escenario() as e:
         raiz, ctx = instancia_pi_sana(e)
         for filtro in ({"extensions": ["-shim/pi.ts"]}, {"extensions": ["+shim/pi.ts"]}, {"extensions": []}, {"extensions": "x"},
-                       {"skills": []}, {"autoload": False}, {"autoload": False, "extensions": ["shim/*.ts"]}):
+                       {"autoload": False}, {"autoload": False, "extensions": ["shim/*.ts"]}):
             filtrada = {"source": str(ctx.plugin), **filtro}
             for paquetes in ([filtrada], [filtrada, str(ctx.plugin)], [str(ctx.plugin), filtrada]):
                 poner_paquetes(aislado(ctx), *paquetes)
                 r = por_id(ctx)["pi-plugin"]
                 assert r.estado == "AVISO" and "filtro propio (%s)" % ", ".join(sorted(filtro)) in r.detalle, (paquetes, r)
                 assert "shim/pi.ts" in r.detalle and str(aislado(ctx) / "settings.json") in r.detalle and r.arreglo is None, (paquetes, r)
+        poner_paquetes(aislado(ctx), {"source": str(ctx.plugin), "skills": [], "themes": ["x"]})
+        assert por_id(ctx)["pi-plugin"].estado == "OK", "lo que filtra otra cosa no puede dejar afuera el shim"
         poner_paquetes(aislado(ctx), {"source": str(e.base / "odd-workspace-template"), "extensions": []})
         assert por_id(ctx)["pi-plugin"].estado == "FALTA", "un filtro no tapa que la carpeta no existe"
 

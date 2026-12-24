@@ -118,7 +118,7 @@ COBERTURA = {
     "agent_before_settle": {WRITER: ("writer_stop.py",), PRINCIPAL: ("revisar_turno.py",)},
 }
 IGNORADOS = (".gitignore", ".ignore", ".fdignore")
-DE_GIT = re.compile(r"(?:git:|(?i:https?|ssh|git)://)")
+DE_GIT = re.compile(r"(?:git:|(?:https?|ssh|git)://)")
 GIT_SIMPLE = re.compile(r"(?i)^(?:(?:https?|ssh|git)://(?:[^@/]*@)?)?((?!www\.)[^/@:]+)/([^/@]+)/([^/@]+?)(?:\.git)?/?(?:@[^/]+)?$")
 GIT_SCP = re.compile(r"^git@([^:/]+):([^/@]+)/([^/@]+?)(?:\.git)?(?:@[^/]+)?$")
 DE_ODD_WS = "odd-workspace-template"
@@ -681,7 +681,7 @@ def _revisar_entrada(paquete, base, settings, ctx, nucleo):
     shim, extensiones = copia / "shim" / "pi.ts", _extensiones_del_paquete(raiz)
     if not suelto and not extensiones:
         return nucleo.FALTA, f"{donde}: {EN_PLUGIN % raiz.parent if _extensiones_del_paquete(raiz.parent) else SIN_MANIFIESTO}"
-    filtro = sorted(set(paquete) - {"source"}) if isinstance(paquete, dict) else []
+    filtro = sorted({"extensions", "autoload"}.intersection(paquete)) if isinstance(paquete, dict) else []
     if filtro:
         return nucleo.AVISO, f"{donde}: {FILTRO % ', '.join(filtro)}"
     if not suelto and (any(entrada.startswith(("!", "+", "-")) for entrada in extensiones)

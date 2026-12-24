@@ -220,7 +220,7 @@ def test_main_y_las_etiquetas_piden_una_corrida_completa_en_verde_de_ese_arbol()
         sha = e.entrega_inicial()
         etiqueta = f"refs/tags/odd-ws--v0.1.0 {sha} refs/tags/odd-ws--v0.1.0 {CEROS}"
         asegurar(e.correr([a_main(sha)]), 0, "entrega limpia\n")
-        otro = e.git_salida("hash-object", "-t", "tree", "-w", "--stdin")
+        otro = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
         for sellar in ((), (otro,)):
             e.sellar()
             e.sellar(*sellar)

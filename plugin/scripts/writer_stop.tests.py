@@ -1436,7 +1436,7 @@ def test_solapes_sesion_lee_solo_la_carpeta_de_esa_sesion():
         codigo, salida, error = solapes(inst, "--sesion", "s1")
         assert (codigo, error) == (0, "") and "(1 writer leído)" in salida, (codigo, salida, error)
         codigo, salida, error = solapes(inst, "--sesion", "s2")
-        assert codigo == 1 and "w2" in salida and "w3" in salida and "w1" not in salida, (codigo, salida, error)
+        assert codigo == 1 and "writer-web w2" in salida and "writer-web w3" in salida and "writer-web w1" not in salida, (codigo, salida, error)
 
 
 def test_solapes_la_misma_ruta_relativa_en_dos_worktrees_no_es_un_solape():
