@@ -794,19 +794,20 @@ def con_historia(r, **segundos):
 
 def test_el_commit_corre_las_rapidas_las_que_no_se_midieron_y_la_lenta_de_cada_archivo_tocado():
     archivos = {nombre + ".tests.py": VERDE for nombre in ("rapida", "sin_medir", "lenta", "otra_lenta", "sub/tocada")}
-    with Repo(dict(archivos, **{"lenta.py": "x\n", "sub/tocada.py": "x\n", "leeme.md": "x\n"})) as r:
+    with Repo(dict(archivos, **{"lenta.py": "x\n", "sub/tocada": "x\n", "sin_suite.py": "x\n", "leeme.md": "x\n"})) as r:
         r.git("commit", "-q", "--no-verify", "-m", "base")
         historia = {"rapida": 30, "lenta": 31, "otra_lenta": 400, "sub/tocada": 90}
         rapidas = ["rapida.tests.py", "sin_medir.tests.py"]
-        casos = (("leeme.md", rapidas), ("lenta.py", ["lenta.tests.py"] + rapidas), ("sub/tocada.py", rapidas + ["tocada.tests.py"]),
-                 ("otra_lenta.tests.py", ["otra_lenta.tests.py"] + rapidas))
+        casos = (("leeme.md", rapidas), ("lenta.py", ["lenta.tests.py"] + rapidas), ("sub/tocada", rapidas + ["tocada.tests.py"]),
+                 ("otra_lenta.tests.py", ["otra_lenta.tests.py"] + rapidas),
+                 ("sin_suite.py", ["lenta.tests.py", "otra_lenta.tests.py"] + rapidas + ["tocada.tests.py"]))
         for tocado, corren in casos:
             con_historia(r, **historia)
             r.escribir({tocado: (r.raiz / tocado).read_text(encoding="utf-8") + "# y\n"})
             r.git("add", "-A")
             codigo, salida, errores = r.correr("--pre-commit")
             assert codigo == 0 and r.marcadas() == corren, (tocado, r.marcadas(), salida, errores)
-            assert "quedan para el CI" in salida and "python tools/suites.py" in salida, salida
+            assert ("quedan para el CI" in salida and "python tools/suites.py" in salida) is (len(corren) < 5), salida
             r.git("commit", "-q", "--no-verify", "-m", tocado)
             _borrar(r.marcas)
         con_historia(r, **historia)
@@ -828,7 +829,12 @@ def test_una_corrida_completa_en_verde_con_el_arbol_limpio_sella_ese_arbol_y_nin
         r.git("checkout", "-q", "--", "b.txt")
         r.escribir({"suelto.txt": "x\n"})
         assert r.correr()[0] == 0 and sellados() == [], "un archivo sin trackear también cuenta"
+        r.escribir({"a.tests.py": suite("Path('mitad.txt').write_text('x', encoding='utf-8')\n")})
+        r.git("commit", "-q", "--no-verify", "-m", "ensucia", "a.tests.py")
         (r.raiz / "suelto.txt").unlink()
+        assert r.correr()[0] == 0 and (r.raiz / "mitad.txt").exists() and sellados() == [], "un cambio a mitad de la corrida"
+        (r.raiz / "mitad.txt").unlink()
+        r.git("reset", "-q", "--keep", "HEAD~1")
         assert r.correr()[0] == 0 and r.correr()[0] == 0 and sellados() == [arbol], sellados()
         r.escribir({"a.tests.py": ROJA})
         r.git("commit", "-q", "--no-verify", "-am", "rota")

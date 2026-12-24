@@ -26,7 +26,7 @@ SIN_NODE = ("pre-commit: node no corre desde el PATH o no corre TypeScript sin f
 USO = ("uso: suites.py [--pre-commit] [--plazo <segundos>] [--cupo <lugares>] [--carpeta-del-cupo <carpeta>] [<suite>...]\n"
        "  sin suites, corre todas las *.tests.py y *.test.ts de git ls-files; ODD_WS_HILOS dice cuántas a la vez (%d por defecto)\n"
        "  --pre-commit: las que la vez anterior tardaron %d s o menos, las que no se midieron y la de cada archivo stageado\n"
-       "    (x.py, x.tests.py); si todo lo stageado está bajo odd/, ninguna\n"
+       "    (x.py, x.tests.py); si un .py o un .ts no tiene suite propia, todas; si todo lo stageado está bajo odd/, ninguna\n"
        "  sin --pre-commit ni suites, si todas dan verde con el árbol limpio, lo anota: es lo que tools/entrega.py pide para main\n"
        "  --plazo: los segundos que puede tardar cada suite antes de cortarla (%d por defecto)\n"
        "  --cupo y --carpeta-del-cupo: los lugares que comparten todos los corredores de la máquina (%d, en %s);\n"
@@ -114,8 +114,12 @@ def _stageado(raiz):
 
 
 def _del_commit(suites, stageado, duraciones):
-    propias = {ruta if ruta.endswith((".tests.py", ".test.ts")) else ruta[:-3] + (".tests.py" if ruta.endswith(".py") else ".test.ts")
-               for ruta in stageado if ruta.endswith((".py", ".ts"))}
+    propias = set()
+    for ruta in stageado:
+        suya = {ruta, os.path.splitext(ruta)[0] + ".tests.py", os.path.splitext(ruta)[0] + ".test.ts"}.intersection(suites)
+        if not suya and ruta.endswith((".py", ".ts")):
+            return suites
+        propias |= suya
     return [ruta for ruta in suites if ruta in propias or duraciones.get(ruta, 0) <= RAPIDA]
 
 

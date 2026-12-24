@@ -29,8 +29,8 @@ El chequeo de marcadores (`plugin/scripts/odd_ws/marcadores.py`) frena el commit
 
 **Un commit corre lo rápido y lo suyo; `main` pide todo.** 26 de las 89 suites gastan el 91 % del tiempo, y correrlas todas en cada commit costaba 15 minutos.
 
-- **En el commit:** las suites que la última vez tardaron 30 s o menos, las que esta máquina todavía no midió, y la de cada archivo que tocas (`x.py` corre `x.tests.py`). El resto queda para el CI, que corre todas en cada push de cualquier rama.
-- **Para empujar a `main` o una etiqueta:** el pre-push pide una corrida completa en verde de ese mismo árbol. Se hace con `python tools/suites.py`, sin cambios sin commitear, y queda anotada en `.git/odd-ws/verde.json`.
+- **En el commit:** las suites que la última vez tardaron 30 s o menos, las que esta máquina todavía no midió, y la de cada archivo que tocas (`x.py` corre `x.tests.py`). Si tocas un `.py` o un `.ts` sin suite propia, corren todas, porque sus pruebas viven en otra. El resto queda para el CI, que corre todas en cada push de cualquier rama.
+- **Para empujar a `main` o una etiqueta:** el pre-push pide una corrida completa en verde de ese mismo árbol. Se hace con `python tools/suites.py`, sin cambios sin commitear, y queda anotada en `.git/odd-ws/verde.json`. Empuja desde el worktree de ese commit: el hook que corre es el de la carpeta donde estás, y el de un worktree viejo no lo pide.
 - **Un rojo del CI se arregla antes del siguiente commit** en esa rama.
 - **Se vuelve a correr todo en cada commit** si en un mes dos defectos reales llegan al CI y el commit completo los habría frenado.
 
