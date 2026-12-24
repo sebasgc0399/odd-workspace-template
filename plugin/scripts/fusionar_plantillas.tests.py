@@ -242,6 +242,18 @@ def test_un_conflicto_en_una_copia_que_es_codigo_no_escribe_nada_y_dice_como_pon
                 assert m().revisar(e.raiz, e.plugin).pendientes == (), (ruta, "con la salida del mensaje, la copia queda al día")
 
 
+def test_un_choque_en_codigo_tampoco_deja_entrar_lo_que_no_choca():
+    suya = PRE_01.replace("set -e\n", "set -e\ncd \"$raiz\"\n")
+    nueva = PRE_02.replace("echo fin\n", "echo fin\necho nuevo\n")
+    with Escenario(copias={"CLAUDE.md": renderizada(INDICE_02), ".githooks/pre-commit": suya}, nuevas={"pre-commit": nueva}) as e:
+        codigo, salida, error = e.correr("--fusionar", ".githooks/pre-commit", "--escribir")
+        assert codigo == 1 and error == "" and "No se escribió nada: es código" in salida, (codigo, salida, error)
+        assert e.leer(".githooks/pre-commit") == suya.encode("utf-8"), "entró la mitad que no choca"
+        texto = m().fusion_de_3_vias(m().preparar_fusion(e.raiz, e.plugin, m().revisar(e.raiz, e.plugin).pendientes[0], "0.1.0", "0.2.0",
+                                                         m().leer_tabla(e.plugin)[0]), "--ours").stdout
+        assert b"echo nuevo\n" in texto and b'cd "$raiz"\n' in texto, "control: había algo que no chocaba"
+
+
 def test_un_conflicto_en_la_plantilla_del_ticket_se_escribe_como_en_el_claude_md():
     ruta, suya = "tickets/_plantilla/CLAUDE.md", TICKET.replace("## Specs", "## Specs mías")
     with Escenario(copias={ruta: suya}, nuevas={"ticket.md": TICKET.replace("# ticket\n", "# ticket nuevo\n").replace("## Specs", "## Specs, S1..Sn")}) as e:

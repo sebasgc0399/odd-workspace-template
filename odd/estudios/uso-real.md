@@ -15,7 +15,7 @@ Medido el 2026-12-24 sobre la `0.57.0` (R66, [uso-real](../tasks/uso-real.md)). 
 - **De esas 20, solo 2 podían ser un chequeo.** 11 cabían en una línea, y 7 eran de gusto o de producto.
 - **La revisión sí encontró cosas:** 165 hallazgos en la primera ronda, 142 corregidos, y unos 40 cambian algo que se ve. A cambio, revisar y corregir gastó 2,4 veces los tokens de escribir.
 - **Proponer guardar por un commit `fix(`** habría salido 63 veces y acertado una. Salió en la `0.58.0`.
-- **El porqué de las líneas reemplazadas** salió 3.030 veces, con 2 usos visibles. Ya no viene prendido.
+- **El porqué de las líneas reemplazadas** salió 3.030 veces, con 2 usos visibles. Eso fue con la `0.36.0`: la `0.43.0` ya había quitado cerca del 90 %, y con el código de hoy habrían sido 328 como mucho. Aun así, ya no viene prendido: sumaba unos 0,3 s por edición.
 
 ## 23.293 comandos
 

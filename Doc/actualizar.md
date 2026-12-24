@@ -43,10 +43,11 @@ Corre `/odd-ws:doctor` (en Codex, `$doctor`; en Pi, `/skill:doctor`) y dile que 
 | Desde | Qué hacer | Solo si |
 |---|---|---|
 | `0.12.0` | Calibrar las reglas que bloquean: sin eso, solo avisan ([los pasos](#después-de-actualizar-calibrar-las-reglas-que-bloquean)) | Tienes reglas de antes |
-| `0.24.0` | Copiar a mano la sección `## Moldes` de `plugin/plantillas/capa.md` a cada `.claude/skills/capa-<capa>/SKILL.md`, y las dos líneas del Paso 0 de `plugin/plantillas/criterios.md` a la skill `criterios` | Usas `completo` |
+| `0.24.0` | Copiar a mano la sección `## Moldes` de `plugin/plantillas/capa.md` a cada `.claude/skills/capa-<capa>/SKILL.md`, y, de `plugin/plantillas/criterios.md` a la skill `criterios`, los dos párrafos del Paso 0 que empiezan por «Sin hermano» y «Si una regla vigente y el hermano no coinciden» | Usas `completo` |
 | `0.39.0` | Copiar a la skill `criterios` la sección `## Antes del código`, con sus dos marcas, y escribir ahí tus reglas ([para qué sirve](hooks.md#lo-que-se-pide-antes-del-código)) | Quieres pedir algo antes del código |
 | `0.41.0` | Sacar `.rules` y `.rego` de `sin_capa` y darles una capa: son reglas de seguridad | Las habías puesto ahí |
-| `0.43.0` | Cambiar «La precargan writer-… y revisor-…» en la descripción de cada skill de capa: ahí no hay writers | Usas `controles` |
+| `0.43.0` | Cambiar, en la descripción de cada skill de capa, «La precargan writer-… y revisor-…» por «Las reglas llegan solas al leer o editar un archivo de la capa»: ahí no hay writers | Usas `controles` |
+| `0.45.0` | Tener [Git para Windows](https://git-scm.com/download/win): sin él no arranca ningún hook y se frenan las herramientas | Usas Claude Code en Windows |
 | `0.46.0` | Agregar `## Verificación`, con sus comandos, después de «Contexto técnico» | Tienes tickets abiertos |
 | `0.47.0` | Encender odd-ws en cada repo de código: el comando de `registro-repos` y, en Claude Code, `claude plugin install odd-ws@odd-workspace-template --scope local` ahí | Solo lo tenías en la instancia |
 | `0.48.0` | Tener Python 3.10 o más | |

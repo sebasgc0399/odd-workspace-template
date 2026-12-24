@@ -82,7 +82,7 @@ Hace de Log de ODD: la primera entrada lleva el pedido tal cual, y después van 
 decisiones y lo que sigue. En un ticket grande, al cerrar una tarea, sus entradas pasan a
 `bitacora/<ID>.md`, en la carpeta del ticket, y aquí queda en su lugar una sola línea que lo apunta,
 `- <ID>: bitacora/<ID>.md`; la del pedido se queda. Así este archivo, que se carga entero, no crece
-con cada tarea, y el inicio de la sesión avisa cuando pasa su tope.
+con cada tarea; `/odd-ws:doctor` avisa cuando pasa su tope.
 
 - <fecha> — el pedido, tal cual: «<…>»
 - <fecha> — <qué se hizo, qué sigue>

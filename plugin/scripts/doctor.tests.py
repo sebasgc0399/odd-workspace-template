@@ -2648,7 +2648,7 @@ AYUDA_SIN_TOCAR = ('--arreglar plantillas reemplaza las copias sin tocar con la 
 AYUDA_EDITADAS = ("Fusiona cada editada ({}) con plugin/scripts/fusionar_plantillas.py --fusionar <copia> --escribir: mientras a una le falte lo "
                   "nuevo, la versión no se anota. Si ya la fusionaste a mano o la dejas como está, corre --arreglar plantillas "
                   "--dejar-editadas.")
-AYUDA_QUE_CAMBIO = ("Con --diff <copia>, el mismo script muestra qué cambió. Lo que el doctor no hace por ti está en la tabla de Doc/actualizar.md, en el "
+AYUDA_QUE_CAMBIO = ("fusionar_plantillas.py --diff <copia> muestra qué cambió en cada una. Lo que el doctor no hace por ti está en la tabla de Doc/actualizar.md, en el "
                     "repo del plugin. Después, commitea las copias.")
 
 
@@ -3523,7 +3523,8 @@ def test_instancias_registro_nombra_los_repos_con_el_plugin_mas_viejo_que_el_del
         poner(arbol, ".claude/settings.local.json", json.dumps({"enabledPlugins": {CLAVE_PLUGIN: True}}))
         poner_instalada(ctx, "local", arbol, "0.9.1")
         r = por_id(ctx)["registro-repos"]
-        assert r.estado == "AVISO" and r.detalle.endswith(f"de la instancia: db, en {arbol} (0.9.1)"), r.detalle
+        nombrado = re.search(r"de la instancia: db, en (.+) \(0\.9\.1\)$", r.detalle)
+        assert r.estado == "AVISO" and nombrado and os.path.samefile(nombrado.group(1), arbol), r.detalle
         poner_instalada(ctx, "local", rutas["db"], "0.9.1")
         con_hosts(raiz, ["codex"])
         assert por_id(con_hooks_del_plugin(ctx))["registro-repos"].estado == "OK", "solo Claude Code instala por carpeta"

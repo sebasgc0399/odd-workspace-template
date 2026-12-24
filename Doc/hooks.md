@@ -55,7 +55,7 @@ En el perfil `completo` hay algunos más: [los mensajes de `completo`](#solo-en-
 | Al abrir, retomar o compactar una sesión | Avisa si la config está rota o si un hook falló. En `completo`, trae el ticket activo. | `verificar_capa` |
 | Al leer por primera vez un archivo de una capa | Le da los no-negociables de esa capa (las reglas que se leen antes de escribir) y la lista de sus chequeos. | `verificar_capa` |
 | Antes de editar | Si todavía no los tiene, frena una vez y se los da. Si la edición toca una desviación conocida, pregunta. | `verificar_capa` |
-| Después de editar | Corre las reglas de la capa y le muestra por qué existían las líneas que reemplazó. | `verificar_capa` |
+| Después de editar | Corre las reglas de la capa. Con `"porque_al_editar": "todo"`, le muestra además por qué existían las líneas que reemplazó. | `verificar_capa` |
 | Antes de un comando | Frena un push forzado, `git reset --hard`, `git clean -f`, un borrado recursivo y la escritura por la shell en una capa con reglas. Pregunta por lo que solo tú puedes autorizar. | `guard_comandos` |
 | Al empezar y al terminar el turno | Compara los archivos de las capas y corre las reglas sobre lo que cambió, también por la shell, un script o git. | `revisar_turno` |
 
@@ -70,7 +70,7 @@ Los hooks frenan los errores y los atajos del agente, no a un agente que los esq
 **Frenan siempre,** también dentro de `bash -c '…'` o `powershell -Command "…"`:
 
 - todo push forzado, `git reset --hard` y `git clean -f`;
-- un borrado recursivo, salvo el de una carpeta que se regenera y que git ignora (`node_modules`, `dist`, `bin`, `.venv`…) el de una ruta dentro de la carpeta temporal que nombra el mensaje, o el de una carpeta que creó `mktemp -d`;
+- un borrado recursivo, salvo el de una carpeta que se regenera y que git ignora (`node_modules`, `dist`, `bin`, `.venv`…), el de una ruta dentro de la carpeta temporal que nombra el mensaje, o el de una carpeta que creó `mktemp -d`;
 - la escritura por la shell de un archivo de una capa con reglas.
 
 **No frenan:**
@@ -102,7 +102,7 @@ porqué de lo que reemplazaste en src/ventas.sql (git blame en HEAD, de lo más 
 Los valores de `porque_al_editar`:
 
 - `"indice"`, el valor por defecto desde la `0.58.0`: solo la pregunta de las desviaciones.
-- `"todo"`: la pregunta y el porqué. Suma entre 0,2 y 0,4 s a cada edición. En una semana de uso real salió miles de veces y casi nunca cambió lo que hacía el agente, y por eso no viene prendido.
+- `"todo"`: la pregunta y el porqué. Suma entre 0,2 y 0,4 s a cada edición. En una semana de uso real, con la `0.36.0`, salió 3.030 veces con 2 usos visibles. Desde la `0.43.0` sale unas diez veces menos (en esa semana habrían sido 328 como mucho), pero no hay señal de que se use más, y por eso no viene prendido.
 - `"apagado"`: nada.
 
 El porqué es texto que escribió quien hizo el commit. No lo prendas en un repo cuya historia no te da confianza: un mensaje malicioso puede empujar al agente.

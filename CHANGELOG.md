@@ -31,7 +31,7 @@ Hasta ahora probábamos con repos de juguete. Para esta versión miramos dos sem
 - **El guard** acepta el nombre exacto de `mktemp -d`, una variable asignada al empezar con una ruta literal del scratch, `"$D"` de `mktemp -d` y una ruta relativa justo después de `cd <literal> &&`. Todo lo demás sigue frenado: sobre 23.049 comandos reales se sueltan 48.
 - **El inicio de sesión ya no avisa que un ticket pesa mucho.** Después de actualizar, el agente tomaba un «sí» a otra cosa para partir el ticket. Lo sigue midiendo el doctor, en `carga-entera`.
 - **El perfil `completo` también avisa** de los `AGENTS.md` que dejan de leerse, y las skills que solo sirven ahí lo dicen en su descripción.
-- **Riesgo:** cambia el valor por defecto de `porque_al_editar`, y el guard de comandos afloja las cuatro formas de arriba. Las dos cosas pasaron por un verificador aparte.
+- **Riesgo:** cambia el valor por defecto de `porque_al_editar`, y el guard de comandos afloja las cuatro formas de arriba. El guard y la fusión de plantillas pasaron por un verificador aparte; el valor por defecto lo decidió un juez con los datos del uso real.
 
 ## 0.57.0
 

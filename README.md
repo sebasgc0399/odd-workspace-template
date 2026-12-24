@@ -170,7 +170,7 @@ Una instancia puede usarse con los tres CLI a la vez: las reglas son las mismas.
 | `/odd-ws:abrir` | Empezar un ticket (perfil `completo`) |
 | `/odd-ws:revisar` | Revisar un cambio antes del commit (perfil `completo`) |
 | `/odd-ws:cerrar` | Cerrar un ticket y graduar lo aprendido; con `memorias`, las del proyecto |
-| `/odd-ws:graduar` | Convertir en regla una corrección de la sesión, sin ticket |
+| `/odd-ws:graduar` | Convertir en regla una corrección de la sesión |
 | `/odd-ws:paquetes` | Traer, listar, cambiar de etiqueta o sacar las reglas de otro repo |
 | `/odd-ws:enlaces` | Revisar, abrir y copiar los enlaces de un ticket o de cualquier `.md` |
 | `/odd-ws:conocimiento` | Revisar la salud de los docs del proyecto (con la clave `knowledge` en la config) |

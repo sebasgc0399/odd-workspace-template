@@ -7,4 +7,4 @@ Es la detección en JSON, que no escribe nada. La usa `references/completo.md`.
   - `reglas_escritas`: los archivos de reglas que el repo ya tiene versionados (su `CLAUDE.md` o `AGENTS.md`, un `CONTRIBUTING`, los agentes, skills o comandos de su `.claude/` y una carpeta de gotchas). Se usan en «Lo que sigue».
 - **`mismo_lenguaje`:** los grupos de extensiones de esos repos que son de un mismo lenguaje, como `[".ts", ".mjs"]` o `[".kt", ".kts"]`. Son lo único que se ofrece sumar a una capa.
 - **`repo_de_codigo`:** `true` si la raíz es la raíz de un repo git con archivos versionados y sin `workspace.config.json`: la ubicación se pregunta antes, con el paso 1 del `SKILL.md`.
-- **`avisos`:** una carpeta del workspace que no es repo, un workspace que no se pudo leer demasiados repos al lado para elegir, o un `AGENTS.md` que Claude Code va a dejar de leer. Pásaselos al usuario: van en «Lo que pide atención».
+- **`avisos`:** una carpeta del workspace que no es repo, un workspace que no se pudo leer, demasiados repos al lado para elegir, o un `AGENTS.md` que Claude Code va a dejar de leer. Pásaselos al usuario: van en «Lo que pide atención».
