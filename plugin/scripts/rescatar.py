@@ -15,6 +15,7 @@ from pathlib import Path
 from odd_ws import secretos
 from odd_ws.capas import TICKETS
 from odd_ws.comandos_de_codex import alcances_de_codex
+from odd_ws.comun import correr_cli
 from odd_ws.hosts import codex, pi
 from odd_ws.transcripcion import (CACHE_ESCRITA, CACHE_LEIDA, ENTRADA, HANDBACK, LECTURA, SALIDA, USO_DE_CODEX, _instante, bloques,
                                   comandos, costo, costo_codex, en_serie, lanzamientos, leer)
@@ -410,13 +411,6 @@ def _rollout(ruta):
     if leidos is None or not leidos[0] or leidos[0][0].get("type") != "session_meta":
         return None
     return _corrida_de_rollout(*leidos)
-
-
-def extraer_corrida_codex(ruta):
-    datos = _rollout(ruta)
-    if datos is None:
-        raise OSError("%s no es un rollout de Codex que se pueda leer" % ruta)
-    return datos
 
 
 def carpeta_de_sesiones(sesion=None):
@@ -973,13 +967,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    for flujo in (sys.stdout, sys.stderr):
-        try:
-            flujo.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        print("rescatar: error interno (%s)" % exc, file=sys.stderr)
-        sys.exit(2)
+    correr_cli(main, "rescatar")

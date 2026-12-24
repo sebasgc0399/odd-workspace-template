@@ -12,7 +12,7 @@ import config_loader
 from odd_ws import capas
 from odd_ws import entregas
 from odd_ws import porque
-from odd_ws.comun import raiz_de_instancia
+from odd_ws.comun import correr_cli, raiz_de_instancia
 
 DESCRIPCION = ("Lista los tickets activos con la entrega pendiente: por cada repo de su «Worktree y rama», cambios sin commitear en la "
                "carpeta de la rama, commits que no están en origin/<rama> o una rama que nunca se empujó. Mira solo las refs locales, "
@@ -91,13 +91,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    for flujo in (sys.stdout, sys.stderr):
-        try:
-            flujo.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        print("entregas: error interno (%s)" % exc, file=sys.stderr)
-        sys.exit(2)
+    correr_cli(main, "entregas")

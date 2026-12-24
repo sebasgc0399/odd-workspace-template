@@ -18,7 +18,7 @@ from collections import namedtuple
 import config_loader
 import verificar_capa
 from odd_ws import secretos
-from odd_ws.comun import entorno_git
+from odd_ws.comun import correr_cli, entorno_git
 
 VERSION = 1
 TIMEOUT_GIT = 120
@@ -930,14 +930,6 @@ def _recibos_del_ticket(revision, modo=None):
     return hallados
 
 
-def _avisar_carpetas_viejas(revision):
-    for d in sorted(os.listdir(revision)):
-        candidato = os.path.join(revision, d, "recibo.json")
-        if FECHA_RE.fullmatch(d) and os.path.isfile(candidato):
-            print("recibo: aviso, se ignora %s (carpeta vieja sin modo; el recibo se escribe en revision/<fecha>-<modo>/)"
-                  % candidato.replace("\\", "/"), file=sys.stderr)
-
-
 def modo_del_recibo(archivo, datos):
     m = CARPETA_RE.fullmatch(os.path.basename(os.path.dirname(os.path.abspath(archivo))))
     if m:
@@ -955,7 +947,6 @@ def ubicar_recibo(ruta, modo=None):
             return directo
         revision = os.path.join(ruta, "revision")
         if os.path.isdir(revision):
-            _avisar_carpetas_viejas(revision)
             candidatas = sorted(_recibos_del_ticket(revision, modo), key=lambda c: (c[0], MODOS.index(c[1]), c[2]))
             if candidatas:
                 return candidatas[-1][3]
@@ -1475,13 +1466,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    for flujo in (sys.stdout, sys.stderr):
-        try:
-            flujo.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        print("recibo: error interno (%s)" % exc, file=sys.stderr)
-        sys.exit(2)
+    correr_cli(main, "recibo")

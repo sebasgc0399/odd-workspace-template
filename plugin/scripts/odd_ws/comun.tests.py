@@ -848,6 +848,17 @@ def _version_plugin():
     return json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
 
 
+def test_correr_cli_sale_con_lo_que_devuelve_main_y_un_error_interno_sale_con_2_y_escribe_en_utf8():
+    script = ("import sys\nsys.path.insert(0, sys.argv[1])\nfrom odd_ws.comun import correr_cli\n\n\n"
+              "def main():\n    print('sí')\n    %s\n\n\ncorrer_cli(main, 'prueba')\n")
+    entorno = dict(os.environ, PYTHONIOENCODING="ascii", PYTHONUTF8="0")
+    for final, codigo, error in (("return 3", 3, ""), ("raise ValueError('ñ')", 2, "prueba: error interno (ñ)\n"),
+                                 ("sys.exit(4)", 4, "")):
+        r = subprocess.run([sys.executable, "-B", "-c", script % final, str(SCRIPTS)], capture_output=True, env=entorno)
+        salida, errores = (flujo.decode("utf-8").replace("\r\n", "\n") for flujo in (r.stdout, r.stderr))
+        assert (r.returncode, salida, errores) == (codigo, "sí\n", error), (final, r)
+
+
 def test_la_api_es_la_version_del_schema():
     assert paquete().API == importlib.import_module("config_loader").VERSION_SOPORTADA
 

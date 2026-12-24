@@ -8,7 +8,7 @@ from pathlib import Path
 
 import config_loader
 from odd_ws import desviaciones
-from odd_ws.comun import raiz_de_instancia
+from odd_ws.comun import correr_cli, raiz_de_instancia
 
 DESCRIPCION = ("Imprime las desviaciones conocidas de la instancia (%s: código que parece un error y es a propósito, con su "
                "porqué), una por línea, para el prompt de los revisores de /odd-ws:revisar; sin el archivo, «%s». Solo lectura."
@@ -54,13 +54,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    for flujo in (sys.stdout, sys.stderr):
-        try:
-            flujo.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        print("desviaciones: error interno (%s)" % exc, file=sys.stderr)
-        sys.exit(2)
+    correr_cli(main, "desviaciones")

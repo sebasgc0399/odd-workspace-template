@@ -2330,7 +2330,8 @@ def inicio_con_el_ticket_grande(w, source="compact"):
 
 def test_el_inicio_con_un_ticket_grande_entra_en_el_tope_de_los_hosts_con_la_nota_de_estado_y_las_tareas_primero():
     with Toque() as w:
-        assert medida(M._resumen_del_ticket(ticket_grande())) > TOPE_CON_MARGEN, "control: el resumen entero no entra"
+        entero = M.SEPARADOR.join(parte for _, parte in M._partes_del_resumen(ticket_grande()))
+        assert medida(entero) > TOPE_CON_MARGEN, "control: el resumen entero no entra"
         texto = inicio_con_el_ticket_grande(w)
         assert entra_en_los_hosts(texto), (medida(texto), texto[-400:])
         assert texto.startswith("odd-ws: el ticket activo de esta instancia es tickets/T-9-grande."), texto[:300]

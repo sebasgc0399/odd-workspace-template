@@ -577,8 +577,8 @@ def test_check_del_ticket_ignora_carpetas_que_no_son_fecha_modo():
         otra = ticket / "revision" / "zzzz-rapido"
         otra.mkdir()
         (otra / "recibo.json").write_text("{}", encoding="utf-8")
-        codigo, salida, _ = correr(["--check", str(ticket)])
-        assert codigo == 0 and "2026-10-21-rapido" in salida.replace("\\", "/"), salida
+        codigo, salida, error = correr(["--check", str(ticket)])
+        assert codigo == 0 and error == "" and "2026-10-21-rapido" in salida.replace("\\", "/"), (salida, error)
 
 
 def test_modo_0_se_escribe_y_se_encuentra():
@@ -713,26 +713,6 @@ def test_write_con_recibo_es_error_de_uso():
         assert codigo == 2 and salida == "", (codigo, salida, error)
         assert "--recibo" in error, error
         assert not (ticket / "revision").exists()
-
-
-def test_carpeta_vieja_sin_modo_se_ignora_pero_avisa_en_stderr():
-    with temporal() as t:
-        repo, ticket, recibo = preparar_recibo(t)
-        vieja = ticket / "revision" / "2026-10-30"
-        vieja.mkdir()
-        (vieja / "recibo.json").write_text(recibo.read_text(encoding="utf-8"), encoding="utf-8")
-        codigo, salida, error = correr(["--check", str(ticket)])
-        assert codigo == 0 and "2026-10-21-rapido" in salida.replace("\\", "/"), (salida, error)
-        assert "2026-10-30" in error.replace("\\", "/") and "recibo.json" in error, error
-        codigo, salida, error = correr(["--check", str(recibo)])
-        assert codigo == 0 and error == "", error
-
-
-def test_sin_carpetas_viejas_no_avisa():
-    with temporal() as t:
-        repo, ticket, recibo = preparar_recibo(t)
-        codigo, salida, error = correr(["--check", str(ticket)])
-        assert codigo == 0 and error == "", (salida, error)
 
 
 def test_check_recibo_inexistente_es_error_de_uso():

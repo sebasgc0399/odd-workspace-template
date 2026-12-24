@@ -10,7 +10,7 @@ from pathlib import Path
 import config_loader
 from odd_ws import auditoria_de_ramas
 from odd_ws import entregas
-from odd_ws.comun import raiz_de_instancia
+from odd_ws.comun import correr_cli, raiz_de_instancia
 
 DESCRIPCION = ("Audita, antes de publicar, las ramas de los tickets activos: hace fetch de cada repo de la config, que solo actualiza "
                "sus refs de origin, y lista por ticket y repo los cambios sin commitear, los commits sin empujar y el trabajo que no "
@@ -64,13 +64,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    for flujo in (sys.stdout, sys.stderr):
-        try:
-            flujo.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        print("auditar_ramas: error interno (%s)" % exc, file=sys.stderr)
-        sys.exit(2)
+    correr_cli(main, "auditar_ramas")

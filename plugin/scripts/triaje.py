@@ -18,12 +18,11 @@ from odd_ws import capas as convencion
 from odd_ws import marcadores
 from odd_ws import secretos
 from odd_ws import tsql
-from odd_ws.comun import cargar_por_ruta, lineas, raiz_de_instancia
+from odd_ws.comun import cargar_por_ruta, correr_cli, lineas, raiz_de_instancia
 
 TOPE_BYTES = 2000000
 UMBRAL_CONSUMIDORES = 2
 TOPE_OBJETOS = 20
-DOC_EXT = config_loader.EXTENSIONES_DE_DOCS
 CARPETA_GENERADA = "__pycache__"
 EXT_GENERADA = (".pyc", ".pyo")
 SENALES = recibo.SENALES
@@ -836,13 +835,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    for flujo in (sys.stdout, sys.stderr):
-        try:
-            flujo.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        print("triaje: error interno (%s)" % exc, file=sys.stderr)
-        sys.exit(2)
+    correr_cli(main, "triaje")

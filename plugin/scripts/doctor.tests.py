@@ -3465,11 +3465,6 @@ def test_el_doctor_desde_un_repo_registrado_encuentra_su_instancia_como_los_hook
         assert {i: (r.estado, r.detalle) for i, r in resultados.items()} == {i: (r.estado, r.detalle) for i, r in desde_la_instancia.items()}
         assert INSTANCIA in correr([], ctx)[1].splitlines()
 
-def test_las_extensiones_de_docs_del_doctor_son_las_del_triaje():
-    import config_loader
-    import triaje
-    assert config_loader.EXTENSIONES_DE_DOCS == triaje.DOC_EXT
-
 
 def test_instancia_eol_no_aplica_si_la_raiz_no_esta_en_un_repo_git():
     with Escenario() as e:

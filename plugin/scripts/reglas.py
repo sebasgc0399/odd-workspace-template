@@ -25,7 +25,7 @@ from odd_ws import escapes
 from odd_ws import linea_base
 from odd_ws import paquetes
 from odd_ws import porque
-from odd_ws.comun import cargar_por_ruta, decodificar, entorno_git, lineas, raiz_de_instancia
+from odd_ws.comun import cargar_por_ruta, correr_cli, decodificar, entorno_git, lineas, raiz_de_instancia
 from verificar_capa import LARGO_DE_LA_CITA, _recontar, es_hallazgo
 
 IGNORADAS = (".git", "node_modules")
@@ -1400,13 +1400,4 @@ def main(argv=None, elegir=None):
 
 
 if __name__ == "__main__":
-    for flujo in (sys.stdout, sys.stderr):
-        try:
-            flujo.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        print("reglas: error interno (%s)" % exc, file=sys.stderr)
-        sys.exit(2)
+    correr_cli(main, "reglas")

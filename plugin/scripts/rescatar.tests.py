@@ -1599,7 +1599,7 @@ def test_codex_rescata_el_reporte_sin_el_veredicto_las_lecturas_y_el_costo_y_no_
         (base / "o" / "c1.prompt.txt").write_bytes("El prompt que guardó el orquestador.\n".encode("utf-8"))
         assert cli_codex(base, "--destino", base / "o", "--corrida", "c1=" + HILO_CODEX)[0] == 0
         assert (base / "o" / "c1.prompt.txt").read_bytes() == "El prompt que guardó el orquestador.\n".encode("utf-8")
-        r = m().extraer_corrida_codex(next((base / "codex" / "sessions").glob("*/*/*/rollout-*.jsonl")))
+        r = m()._rollout(next((base / "codex" / "sessions").glob("*/*/*/rollout-*.jsonl")))
         assert (r["prompt"], r["reporte"], r["veredicto"], r["rol"]) == (
             None, REPORTE_CODEX, "VEREDICTO: 0 CRITICAL, 0 WARNING, 0 SUGGESTION", "revisor-capa-a"), r
 
@@ -1779,12 +1779,12 @@ def test_codex_reconoce_las_formas_del_veredicto_al_final_del_reporte_y_un_repor
     with Temporal() as base:
         for i, forma in enumerate(FORMAS_DEL_VEREDICTO):
             ruta = guardar_rollout(base / "codex", rollout_codex(final="%s\n\n%s\n" % (reporte, forma)), hilo="f%d" % i)
-            r = m().extraer_corrida_codex(ruta)
+            r = m()._rollout(ruta)
             assert (r["reporte"], r["veredicto"]) == (reporte, forma.strip()), (forma, r)
-            r = m().extraer_corrida_codex(guardar_rollout(base / "codex", rollout_codex(final=forma), hilo="s%d" % i))
+            r = m()._rollout(guardar_rollout(base / "codex", rollout_codex(final=forma), hilo="s%d" % i))
             assert (r["reporte"], r["origen"]) == (None, "solo_veredicto"), (forma, r)
         for devolucion in (VEREDICTO + "\n## Hallazgos\n[WARNING] sin ID a.sql:3", "Sin hallazgos.", "El veredicto final: revisa a.sql"):
-            r = m().extraer_corrida_codex(guardar_rollout(base / "codex", rollout_codex(final=devolucion), hilo="g"))
+            r = m()._rollout(guardar_rollout(base / "codex", rollout_codex(final=devolucion), hilo="g"))
             assert (r["reporte"], r["veredicto"]) == (devolucion, None), (devolucion, r)
 
 

@@ -10,6 +10,7 @@ import re
 
 import recibo
 from odd_ws import capas, entregas
+from odd_ws.comun import correr_cli
 from triaje import decodificar
 
 SIN_TOMLLIB = "requiere Python 3.11 o más para leer TOML"
@@ -462,13 +463,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    for flujo in (sys.stdout, sys.stderr):
-        try:
-            flujo.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        print("quitado: error interno (%s)" % exc, file=sys.stderr)
-        sys.exit(2)
+    correr_cli(main, "quitado")

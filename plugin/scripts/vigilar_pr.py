@@ -16,7 +16,7 @@ from collections import namedtuple
 from urllib.parse import urlsplit
 
 from odd_ws import auditoria_de_ramas, porque
-from odd_ws.comun import decodificar, entorno_git
+from odd_ws.comun import correr_cli, decodificar, entorno_git
 
 DESCRIPCION = ("Lee una vez, a pedido y de solo lectura, el PR de la rama actual de un repo en GitHub, con gh: su estado, si tiene "
                "conflictos, los checks que pasaron, los pendientes y los que fallaron, la decisión de la revisión y cuántos hilos de "
@@ -369,13 +369,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    for flujo in (sys.stdout, sys.stderr):
-        try:
-            flujo.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        print("vigilar_pr: error interno (%s)" % exc, file=sys.stderr)
-        sys.exit(2)
+    correr_cli(main, "vigilar_pr")

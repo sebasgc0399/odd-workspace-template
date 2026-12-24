@@ -399,6 +399,19 @@ def correr_con_plazo(argumentos, plazo, **opciones):
     raise valor
 
 
+def correr_cli(main, nombre):
+    for flujo in (sys.stdout, sys.stderr):
+        try:
+            flujo.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    try:
+        sys.exit(main())
+    except Exception as exc:
+        print("%s: error interno (%s)" % (nombre, exc), file=sys.stderr)
+        sys.exit(2)
+
+
 def correr_hook(manejador, entrada=None, salida=None, error=None, hook=None):
     try:
         return con_una_busqueda(_correr_hook, manejador, entrada, salida, error, hook)

@@ -13,7 +13,6 @@ from odd_ws.comun import entorno_git, lineas
 RUTA_HELPER = Path(__file__).resolve().with_name("scriptdom.ps1")
 TOPE_HELPER = 20
 MIN_HELPER = 1.0
-INVOCACIONES_HELPER = 0
 
 SIN_TIEMPO = "sin_tiempo"
 SIN_HELPER = "sin_helper"
@@ -192,7 +191,6 @@ def estado_del_helper(timeout=TOPE_HELPER):
 
 
 def _correr_helper(rutas, timeout):
-    global INVOCACIONES_HELPER
     if _ESTADO["roto"] or not RUTA_HELPER.exists() or not rutas:
         return None, SIN_HELPER
     if timeout < MIN_HELPER:
@@ -205,7 +203,6 @@ def _correr_helper(rutas, timeout):
         lista, salida = os.path.join(tmp, "lista.txt"), os.path.join(tmp, "salida.json")
         with open(lista, "wb") as f:
             f.write("\n".join(rutas).encode("utf-8"))
-        INVOCACIONES_HELPER += 1
         r = subprocess.run(_comando(ps, lista, salida), capture_output=True, timeout=timeout, env=entorno_git())
         if r.returncode != 0 or not os.path.exists(salida):
             _ESTADO["roto"] = True

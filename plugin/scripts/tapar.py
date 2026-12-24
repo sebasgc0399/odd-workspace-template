@@ -9,6 +9,7 @@ import os
 
 from odd_ws import secretos
 from odd_ws.archivos import reemplazar
+from odd_ws.comun import correr_cli
 
 DESCRIPCION = ("Tapa en el lugar los secretos de cada archivo (tokens y claves con un formato concreto), cada uno con su "
                "marcador, como <GITHUB_TOKEN>; conserva la codificacion y los fines de linea, y dice cuantos tapo en cada uno.")
@@ -91,13 +92,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    for flujo in (sys.stdout, sys.stderr):
-        try:
-            flujo.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        print("tapar: error interno (%s)" % exc, file=sys.stderr)
-        sys.exit(2)
+    correr_cli(main, "tapar")

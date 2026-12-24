@@ -1212,10 +1212,6 @@ def _partes_del_resumen(texto):
     return [(titulo, parte) for titulo, parte in partes if parte]
 
 
-def _resumen_del_ticket(texto):
-    return SEPARADOR.join(parte for _, parte in _partes_del_resumen(texto))
-
-
 def _medida(texto):
     return len(texto.encode("utf-8", "replace"))
 

@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from config_loader import NOMBRE as CONFIG
 import config_loader
 from odd_ws import paquetes, secretos
-from odd_ws.comun import entorno_git, raiz_de_instancia
+from odd_ws.comun import correr_cli, entorno_git, raiz_de_instancia
 
 PLAZO_DE_GIT = 120
 MODOS_QUE_NO_SON_ARCHIVOS = ("120000", "160000")
@@ -545,13 +545,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    for flujo in (sys.stdout, sys.stderr):
-        try:
-            flujo.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        print("paquetes: error interno (%s)" % exc, file=sys.stderr)
-        sys.exit(2)
+    correr_cli(main, "paquetes")

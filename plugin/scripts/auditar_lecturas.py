@@ -12,7 +12,7 @@ from pathlib import Path
 import config_loader
 from odd_ws import capas as convencion
 from odd_ws.comandos_de_codex import COMODINES, LECTURA_DE_CODEX, alcances_de_codex, carpeta_de_codex, sin_prefijos
-from odd_ws.comun import raiz_de_instancia
+from odd_ws.comun import correr_cli, raiz_de_instancia
 from odd_ws.hosts import pi
 from odd_ws.transcripcion import HANDBACK, LECTURA, bloques, leer
 
@@ -376,13 +376,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    for flujo in (sys.stdout, sys.stderr):
-        try:
-            flujo.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        print("auditar_lecturas: error interno (%s)" % exc, file=sys.stderr)
-        sys.exit(2)
+    correr_cli(main, "auditar_lecturas")

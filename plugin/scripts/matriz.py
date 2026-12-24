@@ -15,7 +15,7 @@ import config_loader
 from odd_ws import capas as convencion
 from odd_ws import paquetes
 from odd_ws.capas import partir_bloque
-from odd_ws.comun import raiz_de_instancia
+from odd_ws.comun import correr_cli, raiz_de_instancia
 
 ENCABEZADO = ["id", "origen", "tipo", "destino", "severidad", "numeros", "resumen", "motivo"]
 TIPOS = ("CE", "CC", "PR", "CR", "MT", "META")
@@ -501,13 +501,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    for flujo in (sys.stdout, sys.stderr):
-        try:
-            flujo.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        print("matriz: error interno (%s)" % exc, file=sys.stderr)
-        sys.exit(2)
+    correr_cli(main, "matriz")

@@ -8,7 +8,7 @@ import re
 
 import config_loader
 import reglas
-from odd_ws.comun import raiz_de_instancia
+from odd_ws.comun import correr_cli, raiz_de_instancia
 
 SIN_ALCANCE = "sin archivos en su alcance: el corpus no prueba nada, así que esta señal no basta para graduar la regla"
 SIN_POSITIVO = ("sin caso positivo: «%s» no aparece en ningún archivo de la capa del corpus, así que este conteo no prueba nada: "
@@ -130,13 +130,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    for flujo in (sys.stdout, sys.stderr):
-        try:
-            flujo.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        print("senales: error interno (%s)" % exc, file=sys.stderr)
-        sys.exit(2)
+    correr_cli(main, "senales")

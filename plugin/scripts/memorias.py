@@ -15,7 +15,7 @@ import config_loader
 import matriz
 from odd_ws import capas
 from odd_ws.capacidades import SOPORTADO
-from odd_ws.comun import raiz_de_instancia
+from odd_ws.comun import correr_cli, raiz_de_instancia
 from odd_ws.hosts import NOMBRES, adaptador
 from odd_ws.hosts.base import SinMemorias
 from odd_ws.hosts.claude_code import NOMBRE_PROPIO, nombre_de_proyecto, raiz_del_proyecto
@@ -443,13 +443,4 @@ def main(argv=None, entorno=None):
 
 
 if __name__ == "__main__":
-    for flujo in (sys.stdout, sys.stderr):
-        try:
-            flujo.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    try:
-        sys.exit(main())
-    except Exception as exc:
-        print("memorias: error interno (%s)" % exc, file=sys.stderr)
-        sys.exit(2)
+    correr_cli(main, "memorias")
