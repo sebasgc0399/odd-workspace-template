@@ -2,7 +2,7 @@
 
 Lo que viene, en orden, y las ideas abiertas. El detalle de cada ítem vive en su documento de `odd/tasks/`. Lo hecho y lo descartado, con su porqué, está en [historial](historial.md).
 
-Actualizado: 2026-12-23, con la `0.56.0` por publicar. La próxima idea es la I242.
+Actualizado: 2026-12-24, con la `0.56.0` publicada. La próxima idea es la I242.
 
 ## Cómo se mueve
 
@@ -17,8 +17,9 @@ Actualizado: 2026-12-23, con la `0.56.0` por publicar. La próxima idea es la I2
 
 | # | Qué | Detalle | Estado |
 |---|---|---|---|
-| R62 | Quitar lo que nadie usa: el `MANIFIESTO` de los adaptadores, que solo leen las pruebas, la simulación de Pi en el doctor, restos muertos y un marco común para los comandos | Sale de las evaluaciones de [menos-ruido](tasks/menos-ruido.md) (L5) | en curso |
-| R63 | Commits rápidos y una puerta para publicar: el commit corre las pruebas rápidas y la lenta de cada archivo tocado, y `main` exige una corrida completa en verde | Lo decidió un juez independiente ([menos-ruido](tasks/menos-ruido.md), L7). Sin versión: no toca `plugin/` | nueva |
+| R62 | Quitar lo que nadie usa: 604 líneas menos de producción, y el doctor deja de simular a Pi | [quitar-lo-que-nadie-usa](tasks/quitar-lo-que-nadie-usa.md) | hecha en su rama; sale con la próxima versión que se note, porque sola casi no le cambia nada a nadie |
+| R63 | Commits rápidos y una puerta para publicar: el commit corre las pruebas rápidas y la lenta de cada archivo tocado, y `main` exige una corrida completa en verde | [commits-rapidos](tasks/commits-rapidos.md) | hecha en su rama; en revisión del Auditor |
+| R64 | La espera de los hooks en Windows: un estudio de si se puede dejar de arrancar Git Bash sin perder la protección contra el alias de la tienda | La evaluación de [menos-ruido](tasks/menos-ruido.md) (L5): unos 23 s en una sesión de 200 llamadas | estudiando; vivida: cada edición espera cerca de un segundo |
 
 ## Esperando
 

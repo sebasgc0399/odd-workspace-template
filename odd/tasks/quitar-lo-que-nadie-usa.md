@@ -1,6 +1,6 @@
 # Quitar lo que nadie usa (R62)
 
-Objetivo: menos código sin que el usuario note nada, salvo el diagnóstico de Pi, que pasa a decir «no sé» donde antes adivinaba. Rama `feat/r62-quitar`. Versión `0.57.0`.
+Objetivo: menos código sin que el usuario note nada, salvo el diagnóstico de Pi, que pasa a decir «no sé» donde antes adivinaba. Rama `feat/r62-quitar`. Sale con la próxima versión que se note.
 Pruebas con `tools/suites.py`, con Python 3.12 y 3.10.
 
 ## Specs
@@ -14,9 +14,9 @@ Pruebas con `tools/suites.py`, con Python 3.12 y 3.10.
 
 | ID | Specs | Qué | Ruta | Estado | Commit |
 |---|---|---|---|---|---|
-| T1 | S1, S4 | restos muertos y `comun.correr_cli`. Riesgo: ninguno | delegada: contexto | hecha | |
-| T2 | S2 | `MANIFIESTO`. Riesgo: ninguno | delegada: contexto | hecha | |
-| T3 | S3 | `pi-plugin` sin simular a Pi. Riesgo: ninguno | delegada: contexto | hecha | |
+| T1 | S1, S4 | restos muertos y `comun.correr_cli`. Riesgo: ninguno | delegada: contexto | hecha | `2e7ce18` |
+| T2 | S2 | `MANIFIESTO`. Riesgo: ninguno | delegada: contexto | hecha | `a87ac83` |
+| T3 | S3 | `pi-plugin` sin simular a Pi. Riesgo: ninguno | delegada: contexto | hecha | `87044c9` |
 
 ## Log
 

@@ -1,6 +1,6 @@
 # Commits rápidos y una puerta para publicar (R63)
 
-Objetivo: que un commit chico no espere 15 minutos, sin que se publique algo que nadie probó entero. Rama `feat/r63-commits`. Sin versión: no toca `plugin/`.
+Objetivo: que un commit chico no espere 15 minutos, sin que se publique algo que nadie probó entero. Rama `feat/r63-commits`. Viaja con la próxima versión, porque corrige una prueba de `plugin/shim`.
 Pruebas con `tools/suites.py`, con Python 3.12 y 3.10.
 
 ## Specs
@@ -13,10 +13,11 @@ Pruebas con `tools/suites.py`, con Python 3.12 y 3.10.
 
 | ID | Specs | Qué | Ruta | Estado | Commit |
 |---|---|---|---|---|---|
-| T1 | S1, S2 | `tools/suites.py`, `tools/entrega.py` y `CONTRIBUTING.md`. Riesgo: ítem 5 (entrega) | directa | en curso | |
+| T1 | S1, S2 | `tools/suites.py`, `tools/entrega.py` y `CONTRIBUTING.md`. Riesgo: ítem 5 (entrega) | directa | hecha | `83274ed` |
 
 ## Log
 
 - **L1** (2026-12-23) El autor: «También evalúa, ahora recuerda que tienes autonomía, como qué cosas podemos refactorizar o mejorar», y después, «cada decisión puedes utilizar un juez que revise todos los frentes y criterios y recomendaciones de decisión tomar».
 - **L2** (2026-12-23) La evaluación: 26 de las 89 suites son el 91 % del tiempo. Elegir por imports casi no ahorra, porque `comun.py` y `config_loader.py` alcanzan a 71 de 89.
 - **L3** (2026-12-23) El juez, sin mi preferencia, descartó correr solo las rápidas: 88 de 131 commits tocan un módulo con suite lenta y entrarían sin su propia prueba. Simuló esta regla en esos 131: de 14,5 minutos a una mediana de 2,8, con media de 5,1. También encontró que nada comprobaba el «CI verde antes de publicar»: era costumbre, y ya hubo un CI en rojo varios días sin que nadie lo viera. Lo que se escapa del commit tiene cota: en 28 de esos 131 cambió una suite lenta sin su módulo.
+- **L4** (2026-12-24) El primer commit con la regla nueva se frenó solo: en 3 minutos encontró una prueba en rojo, un texto que fija `corredores.test.ts`. Corregido, tardó 2 min 50 s. Los de la R62: 8 min 52 s el que toca 15 módulos, 58 s y 3 min 8 s los otros dos.
