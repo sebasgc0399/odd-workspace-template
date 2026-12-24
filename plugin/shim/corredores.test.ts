@@ -185,14 +185,14 @@ test("pre-commit: una suite de Python en rojo sigue frenando el commit con su no
   conRepo(["verde.tests.py", "rojo.tests.py", "verde.test.ts"], (base, raiz) => {
     const corrida = preCommit(base, raiz);
     assert.equal(corrida.status, 1, corrida.stdout + corrida.stderr);
-    assert.match(corrida.stdout, /^suite en rojo: sub\/rojo\.tests\.py \(correla a mano para ver el detalle\)$/m);
+    assert.match(corrida.stdout, /^suite en rojo: sub\/rojo\.tests\.py \(córrela a mano para ver el detalle\)$/m);
   }));
 
 test("pre-commit: una suite de TypeScript en rojo frena el commit con su nombre",
   conRepo(["verde.tests.py", "verde.test.ts", "rojo.test.ts"], (base, raiz) => {
     const corrida = preCommit(base, raiz);
     assert.equal(corrida.status, 1, corrida.stdout + corrida.stderr);
-    assert.match(corrida.stdout, /^suite en rojo: sub\/rojo\.test\.ts \(correla a mano con node --test para ver el detalle\)$/m);
+    assert.match(corrida.stdout, /^suite en rojo: sub\/rojo\.test\.ts \(córrela a mano con node --test para ver el detalle\)$/m);
   }));
 
 test("pre-commit: sin node y con suites de TypeScript, falla fuerte en vez de saltearlas",

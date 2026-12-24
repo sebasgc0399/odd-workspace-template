@@ -13,6 +13,8 @@ from pathlib import Path
 HILOS = 6
 CUPO = 8
 PLAZO = 1800
+RAPIDA = 30
+SELLOS = 20
 CARPETA_DEL_CUPO = Path(tempfile.gettempdir()) / "odd-ws-cupo-de-suites"
 DENTRO_DEL_CUPO = "ODD_WS_DENTRO_DEL_CUPO"
 AISLAMIENTO_GIT = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
@@ -23,11 +25,13 @@ SIN_NODE = ("pre-commit: node no corre desde el PATH o no corre TypeScript sin f
             "el CI usa 24), y hay suites .test.ts que correr")
 USO = ("uso: suites.py [--pre-commit] [--plazo <segundos>] [--cupo <lugares>] [--carpeta-del-cupo <carpeta>] [<suite>...]\n"
        "  sin suites, corre todas las *.tests.py y *.test.ts de git ls-files; ODD_WS_HILOS dice cuántas a la vez (%d por defecto)\n"
-       "  --pre-commit: si todo lo stageado está bajo odd/, no corre ninguna\n"
+       "  --pre-commit: las que la vez anterior tardaron %d s o menos, las que no se midieron y la de cada archivo stageado\n"
+       "    (x.py, x.tests.py); si todo lo stageado está bajo odd/, ninguna\n"
+       "  sin --pre-commit ni suites, si todas dan verde con el árbol limpio, lo anota: es lo que tools/entrega.py pide para main\n"
        "  --plazo: los segundos que puede tardar cada suite antes de cortarla (%d por defecto)\n"
        "  --cupo y --carpeta-del-cupo: los lugares que comparten todos los corredores de la máquina (%d, en %s);\n"
        "    una corrida sin --pre-commit deja el último para el pre-commit, salvo con --cupo 1"
-       % (HILOS, PLAZO, CUPO, CARPETA_DEL_CUPO))
+       % (HILOS, RAPIDA, PLAZO, CUPO, CARPETA_DEL_CUPO))
 
 
 class Uso(Exception):
@@ -104,10 +108,15 @@ def _listar(raiz):
     return [ruta for ruta in r.stdout.decode("utf-8").split("\0") if ruta]
 
 
-def _solo_odd(raiz):
+def _stageado(raiz):
     r = _git(raiz, "diff", "--cached", "--name-only", "--no-renames", "-z")
-    rutas = [ruta for ruta in r.stdout.decode("utf-8", "replace").split("\0") if ruta]
-    return r.returncode == 0 and bool(rutas) and all(ruta.startswith("odd/") for ruta in rutas)
+    return [ruta for ruta in r.stdout.decode("utf-8", "replace").split("\0") if ruta] if r.returncode == 0 else None
+
+
+def _del_commit(suites, stageado, duraciones):
+    propias = {ruta if ruta.endswith((".tests.py", ".test.ts")) else ruta[:-3] + (".tests.py" if ruta.endswith(".py") else ".test.ts")
+               for ruta in stageado if ruta.endswith((".py", ".ts"))}
+    return [ruta for ruta in suites if ruta in propias or duraciones.get(ruta, 0) <= RAPIDA]
 
 
 def _de_la_linea(raiz, argumento):
@@ -161,7 +170,7 @@ def _argumentos(argv):
             opciones["suites"].append(argumento)
         posicion += 1
     if opciones["pre_commit"] and opciones["suites"]:
-        raise Uso("--pre-commit corre todas las suites: no se le pasan suites")
+        raise Uso("--pre-commit elige sus suites: no se le pasan suites")
     return opciones
 
 
@@ -177,11 +186,45 @@ def _node():
     return node if r.returncode == 0 else None
 
 
-def _archivo_de_duraciones(raiz):
+def _en_git(raiz, nombre):
     r = _git(raiz, "rev-parse", "--git-common-dir")
     if r.returncode != 0:
         return None
-    return (raiz / r.stdout.decode("utf-8").strip()) / "odd-ws" / "suites.json"
+    return (Path(raiz) / r.stdout.decode("utf-8").strip()) / "odd-ws" / nombre
+
+
+def _reemplazar(archivo, datos):
+    temporal = archivo.with_name("%s.%d.tmp" % (archivo.stem, os.getpid()))
+    try:
+        archivo.parent.mkdir(parents=True, exist_ok=True)
+        temporal.write_text(json.dumps(datos, indent=1, sort_keys=True), encoding="utf-8")
+        os.replace(temporal, archivo)
+    except OSError:
+        try:
+            temporal.unlink()
+        except OSError:
+            pass
+
+
+def arboles_en_verde(raiz):
+    archivo = _en_git(raiz, "verde.json")
+    try:
+        datos = json.loads(archivo.read_text(encoding="utf-8")) if archivo else []
+    except (OSError, ValueError):
+        return []
+    return [arbol for arbol in datos if isinstance(arbol, str)] if isinstance(datos, list) else []
+
+
+def _arbol_limpio(raiz):
+    estado, arbol = _git(raiz, "status", "--porcelain", "--untracked-files=all"), _git(raiz, "rev-parse", "--verify", "-q", "HEAD^{tree}")
+    return arbol.stdout.decode("ascii").strip() if estado.returncode == arbol.returncode == 0 and not estado.stdout.strip() else None
+
+
+def _sellar(raiz, arbol):
+    if arbol is None or arbol != _arbol_limpio(raiz):
+        return "suites: todo en verde, pero con cambios sin commitear: no cuenta para empujar a main"
+    _reemplazar(_en_git(raiz, "verde.json"), [*(otro for otro in arboles_en_verde(raiz) if otro != arbol), arbol][-SELLOS:])
+    return "suites: %s quedó anotado en verde para empujar a main" % arbol[:7]
 
 
 def _leer_duraciones(archivo):
@@ -201,16 +244,7 @@ def _guardar_duraciones(archivo, resultados):
         return
     datos = _leer_duraciones(archivo)
     datos.update({resultado.ruta: round(resultado.segundos, 1) for resultado in resultados})
-    temporal = archivo.with_name("suites.%d.tmp" % os.getpid())
-    try:
-        archivo.parent.mkdir(parents=True, exist_ok=True)
-        temporal.write_text(json.dumps(datos, indent=1, sort_keys=True), encoding="utf-8")
-        os.replace(temporal, archivo)
-    except OSError:
-        try:
-            temporal.unlink()
-        except OSError:
-            pass
+    _reemplazar(archivo, datos)
 
 
 def _orden(suites, raiz, duraciones):
@@ -338,7 +372,7 @@ class Corrida:
             return Resultado(ruta, "verde", segundos)
         if vencida:
             texto += "suites: %s no terminó en %d s; se cortó junto con lo que lanzó\n" % (ruta, self.plazo)
-        detalle = "correla a mano con node --test para ver el detalle" if typescript else "correla a mano para ver el detalle"
+        detalle = "córrela a mano con node --test para ver el detalle" if typescript else "córrela a mano para ver el detalle"
         self.avisar("suite en rojo: %s (%s)" % (ruta, detalle), error=texto)
         return Resultado(ruta, "vencida" if vencida else "rojo", segundos)
 
@@ -393,9 +427,19 @@ def main(argv=None):
     except Uso as error:
         print("suites: %s\n%s" % (error, USO), file=sys.stderr)
         return 2
-    if opciones["pre_commit"] and _solo_odd(raiz):
+    archivo = _en_git(raiz, "suites.json")
+    duraciones = _leer_duraciones(archivo)
+    stageado = _stageado(raiz) if opciones["pre_commit"] else None
+    if stageado and all(ruta.startswith("odd/") for ruta in stageado):
         print("suites: todo lo stageado está bajo odd/; no corre ninguna suite")
         return 0
+    if stageado is not None:
+        todas, suites = suites, _del_commit(suites, stageado, duraciones)
+        if len(suites) < len(todas):
+            print("suites: %d lentas quedan para el CI y para antes de empujar a main; «python tools/suites.py» las corre todas"
+                  % (len(todas) - len(suites)), flush=True)
+    completa = not opciones["pre_commit"] and not opciones["suites"]
+    arbol = _arbol_limpio(raiz) if completa else None
     node = None
     if any(ruta.endswith(".test.ts") for ruta in suites):
         node = _node()
@@ -405,14 +449,13 @@ def main(argv=None):
     corrida = Corrida(raiz, node, None, opciones["plazo"])
     if not os.environ.get(DENTRO_DEL_CUPO):
         corrida.cupo = Cupo(opciones["carpeta"], opciones["cupo"], corrida.esperando, suelta=not opciones["pre_commit"])
-    archivo = _archivo_de_duraciones(raiz)
     hilos = max(1, min(hilos, len(suites)))
     inicio = time.monotonic()
     previos = {senal: signal.getsignal(senal) for senal in SENALES_DE_CORTE}
     try:
         for senal in SENALES_DE_CORTE:
             signal.signal(senal, corrida.anotar_senal)
-        resultados = _correr_todas(corrida, _orden(suites, raiz, _leer_duraciones(archivo)), hilos)
+        resultados = _correr_todas(corrida, _orden(suites, raiz, duraciones), hilos)
         rojas = 0
         if corrida.senal is None:
             _guardar_duraciones(archivo, resultados.values())
@@ -422,6 +465,8 @@ def main(argv=None):
             rojas = sum(1 for resultado in resultados.values() if resultado.estado != "verde")
             print("suites: %d en verde y %d en rojo de %d, en %s con %d a la vez"
                   % (len(suites) - rojas, rojas, len(suites), _duracion(time.monotonic() - inicio), hilos))
+            if completa and not rojas:
+                print(_sellar(raiz, arbol))
         if corrida.senal is not None:
             print("suites: se cortó con %s; suites paradas, con todo lo que lanzaron: %d"
                   % (signal.Signals(corrida.senal).name, corrida.paradas), file=sys.stderr)

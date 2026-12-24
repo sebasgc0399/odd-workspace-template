@@ -134,7 +134,14 @@ class Escenario:
             destino.write_text(contenido, encoding="utf-8")
             self.git("add", ruta)
         self.git("commit", "-q", "--no-verify", "-m", mensaje)
+        self.sellar(self.git_salida("rev-parse", "HEAD^{tree}"))
         return self.git_salida("rev-parse", "HEAD")
+
+    def sellar(self, *arboles):
+        carpeta = self.obra / ".git" / "odd-ws"
+        carpeta.mkdir(exist_ok=True)
+        self.sellados = [*getattr(self, "sellados", []), *arboles] if arboles else []
+        (carpeta / "verde.json").write_text(json.dumps(self.sellados), encoding="utf-8")
 
     def etiquetar(self, version, sha=None):
         self.git("tag", "-a", f"odd-ws--v{version}", "-m", f"entrega {version}", *([sha] if sha else []))
@@ -204,8 +211,28 @@ def test_main_con_cambios_en_plugin_sin_subir_la_version_bloquea():
         asegurar(
             e.correr([a_main(sha)]), 1, "",
             "ENTREGA BLOQUEADA", "cambia plugin/ desde odd-ws--v0.1.0", f"{sha[:7]} no tiene la etiqueta odd-ws--v0.1.0",
-            "la versión sigue en 0.1.0", "Subí «version» en plugin/.claude-plugin/plugin.json", "claude plugin tag ./plugin", "junto con la rama",
+            "la versión sigue en 0.1.0", "Sube «version» en plugin/.claude-plugin/plugin.json", "claude plugin tag ./plugin", "junto con la rama",
         )
+
+
+def test_main_y_las_etiquetas_piden_una_corrida_completa_en_verde_de_ese_arbol():
+    with Escenario() as e:
+        sha = e.entrega_inicial()
+        etiqueta = f"refs/tags/odd-ws--v0.1.0 {sha} refs/tags/odd-ws--v0.1.0 {CEROS}"
+        asegurar(e.correr([a_main(sha)]), 0, "entrega limpia\n")
+        otro = e.git_salida("hash-object", "-t", "tree", "-w", "--stdin")
+        for sellar in ((), (otro,)):
+            e.sellar()
+            e.sellar(*sellar)
+            asegurar(e.correr([a_main(sha)]), 1, "", "ENTREGA BLOQUEADA", f"{sha[:7]} no tiene una corrida completa en verde", "python tools/suites.py")
+            asegurar(e.correr([f"refs/heads/feature {sha} refs/heads/feature {CEROS}"]), 0, "")
+        (e.obra / ".git" / "odd-ws" / "verde.json").write_text("roto", encoding="utf-8")
+        asegurar(e.correr([a_main(sha)]), 1, "", "no tiene una corrida completa en verde")
+        con_workflow = e.commit(CON_WORKFLOW)
+        e.git("tag", "-f", "-a", "odd-ws--v0.1.0", "-m", "x", con_workflow)
+        etiqueta = f"refs/tags/odd-ws--v0.1.0 {con_workflow} refs/tags/odd-ws--v0.1.0 {CEROS}"
+        e.sellar()
+        assert e.correr([etiqueta])[0] == 1, "la etiqueta que publica también lo pide"
 
 
 def test_version_subida_sin_etiqueta_bloquea():
@@ -347,7 +374,7 @@ def test_una_etiqueta_a_mano_con_otro_nombre_que_la_version_bloquea_y_dice_como_
             e.etiquetar(nombre)
             asegurar(
                 e.correr([a_main(sha)]), 1, "",
-                "ENTREGA BLOQUEADA", f"odd-ws--v{nombre}", "dice 0.3.0", "debería ser odd-ws--v0.3.0", "claude plugin tag ./plugin", "Subí «version»",
+                "ENTREGA BLOQUEADA", f"odd-ws--v{nombre}", "dice 0.3.0", "debería ser odd-ws--v0.3.0", "claude plugin tag ./plugin", "Sube «version»",
             )
             e.git("tag", "-d", f"odd-ws--v{nombre}")
 
@@ -696,7 +723,7 @@ def test_sin_pagina_y_con_el_readme_desfasado_un_cambio_de_plugin_sin_etiqueta_s
         sha = e.commit({"plugin/skills/uno.md": "dos\n", **docs_al_dia("9.9.9")})
         e.git("update-ref", "-d", GH_PAGES)
         resultado = e.correr([a_main(sha)])
-        asegurar(resultado, 1, "", "ENTREGA BLOQUEADA", f"{sha[:7]} no tiene la etiqueta odd-ws--v0.1.0", "Subí «version»", "junto con la rama")
+        asegurar(resultado, 1, "", "ENTREGA BLOQUEADA", f"{sha[:7]} no tiene la etiqueta odd-ws--v0.1.0", "Sube «version»", "junto con la rama")
         sin_chequeo_de_pagina(resultado)
 
 
@@ -717,6 +744,7 @@ class RepoConHook:
         shutil.copy(BARRIDO, e.obra / "tools" / "barrido.py")
         shutil.copy(SCRIPT, e.obra / "tools" / "entrega.py")
         shutil.copy(NOTAS, e.obra / "tools" / "notas.py")
+        shutil.copy(AQUI / "suites.py", e.obra / "tools" / "suites.py")
         shutil.copy(AQUI / "huellas.py", e.obra / "tools" / "huellas.py")
         shutil.copytree(AQUI.parent / "plugin" / "scripts", e.obra / "plugin" / "scripts",
                         ignore=shutil.ignore_patterns("__pycache__", "*.tests.py"))

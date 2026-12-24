@@ -11,6 +11,7 @@ sys.dont_write_bytecode = True
 
 import huellas
 import notas
+import suites
 
 CEROS = "0" * 40
 REF_MAIN = "refs/heads/main"
@@ -119,7 +120,7 @@ def no_es_entrega(cual, commit, version):
     return (
         f"{cual} no es una entrega: el plugin.json de su commit {commit[:7]} dice {version} "
         f"y su nombre debería ser {PREFIJO_ETIQUETA}{version}. "
-        f"Subí «version» en {PLUGIN_JSON} y etiquetá con «claude plugin tag ./plugin», que crea el nombre que corresponde"
+        f"Sube «version» en {PLUGIN_JSON} y etiqueta con «claude plugin tag ./plugin», que crea el nombre que corresponde"
     )
 
 
@@ -196,7 +197,7 @@ def revisar_push_a_main(raiz, sha):
         faltante = f"la etiqueta {etiqueta} apunta a {apunta_a[:7]} y no a {sha[:7]}"
     return (
         f"el push a main cambia plugin/ desde {desde} y {faltante}. "
-        f"Subí «version» en {PLUGIN_JSON}, etiquetá con «claude plugin tag ./plugin» y empujá la etiqueta junto con la rama"
+        f"Sube «version» en {PLUGIN_JSON}, etiqueta con «claude plugin tag ./plugin» y empuja la etiqueta junto con la rama"
     )
 
 
@@ -400,6 +401,14 @@ def historial_incompleto(raiz, sha):
     )
 
 
+def sin_corrida_en_verde(raiz, sha):
+    r = git(raiz, "rev-parse", "--verify", "-q", sha + "^{tree}")
+    if r.returncode == 0 and r.stdout.decode("ascii").strip() in suites.arboles_en_verde(raiz):
+        return None
+    return (f"{sha[:7]} no tiene una corrida completa en verde: párate en ese commit, sin cambios sin commitear, "
+            "corre «python tools/suites.py» y vuelve a empujar")
+
+
 def revisar(entrada):
     raiz = None
     revisadas = 0
@@ -433,7 +442,8 @@ def revisar(entrada):
     pagina = la_pagina(raiz)
     avisos = [SIN_PAGINA] if pagina is None else []
     for commit in dict.fromkeys(commits):
-        problema = desfases_de_la_entrega(raiz, commit, pagina) or tabla_desfasada(raiz, commit) or historial_incompleto(raiz, commit)
+        problema = desfases_de_la_entrega(raiz, commit, pagina) or tabla_desfasada(raiz, commit) or historial_incompleto(raiz, commit) \
+            or sin_corrida_en_verde(raiz, commit)
         if problema:
             return revisadas, problema, avisos
     return revisadas, None, avisos

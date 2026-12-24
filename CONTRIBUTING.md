@@ -15,9 +15,9 @@ Necesitas Python 3.10 o más, el mínimo del plugin, que también corre las suit
 
 | Hook | Qué corre |
 |---|---|
-| `.githooks/pre-commit` | La autoprueba del barrido, el barrido de lo stageado, el chequeo de marcadores de conflicto, el filtro de ideas del roadmap (abajo) y, después, todas las suites `*.tests.py` y las `*.test.ts` del shim de Pi, en paralelo con `tools/suites.py` (abajo, «El gate de las suites»). En un commit en el que todo lo stageado está bajo `odd/`, las suites no corren; el barrido, los marcadores y el filtro, sí |
+| `.githooks/pre-commit` | La autoprueba del barrido, el barrido de lo stageado, el chequeo de marcadores de conflicto, el filtro de ideas del roadmap (abajo) y, después, las suites rápidas y la de cada archivo que tocas, en paralelo con `tools/suites.py` (abajo, «El gate de las suites»). En un commit en el que todo lo stageado está bajo `odd/`, las suites no corren; el barrido, los marcadores y el filtro, sí |
 | `.githooks/commit-msg` | El barrido del mensaje del commit |
-| `.githooks/pre-push` | El barrido de todo lo que se empuja (contenido, rutas y mensajes) y después el chequeo de la entrega (`tools/entrega.py`): la etiqueta de la versión, sus notas en `CHANGELOG.md`, que el README y la página digan esa versión y los mismos requisitos, y que la tabla de huellas de las plantillas esté al día |
+| `.githooks/pre-push` | El barrido de todo lo que se empuja (contenido, rutas y mensajes) y después el chequeo de la entrega (`tools/entrega.py`): la etiqueta de la versión, sus notas en `CHANGELOG.md`, que el README y la página digan esa versión y los mismos requisitos, que la tabla de huellas de las plantillas esté al día y que ese árbol tenga una corrida completa en verde |
 
 Los tres corren Python con el primero que arranca de `python3`, `python` y `py` (`.githooks/python.sh`); si no arranca ninguno, frenan con el motivo.
 
@@ -27,9 +27,16 @@ El chequeo de marcadores (`plugin/scripts/odd_ws/marcadores.py`) frena el commit
 
 ### El gate de las suites
 
+**Un commit corre lo rápido y lo suyo; `main` pide todo.** 26 de las 89 suites gastan el 91 % del tiempo, y correrlas todas en cada commit costaba 15 minutos.
+
+- **En el commit:** las suites que la última vez tardaron 30 s o menos, las que esta máquina todavía no midió, y la de cada archivo que tocas (`x.py` corre `x.tests.py`). El resto queda para el CI, que corre todas en cada push de cualquier rama.
+- **Para empujar a `main` o una etiqueta:** el pre-push pide una corrida completa en verde de ese mismo árbol. Se hace con `python tools/suites.py`, sin cambios sin commitear, y queda anotada en `.git/odd-ws/verde.json`.
+- **Un rojo del CI se arregla antes del siguiente commit** en esa rama.
+- **Se vuelve a correr todo en cada commit** si en un mes dos defectos reales llegan al CI y el commit completo los habría frenado.
+
 `tools/suites.py` corre las suites que lista `git ls-files`, o las que le pases, cada una en su proceso: las `*.tests.py` con el mismo Python que eligió el hook y las `*.test.ts` con `node --test`. Si hay suites `.test.ts` y `node` no corre TypeScript sin flags, frena antes de correr ninguna, con el mismo mensaje de antes; el hook de antes corría primero las de Python y frenaba después.
 
-- **Corre todas aunque alguna falle.** Cada suite en rojo deja su línea `suite en rojo: <ruta> (correla a mano para ver el detalle)` (en las de TypeScript, `correla a mano con node --test para ver el detalle`) y lo que escribió en stderr; lo que escribió en stdout no sale. Si hubo alguna en rojo, sale con 1. Al final imprime un resumen en el orden de `git ls-files`, con lo que tardó cada una.
+- **Corre todas aunque alguna falle.** Cada suite en rojo deja su línea `suite en rojo: <ruta> (córrela a mano para ver el detalle)` (en las de TypeScript, `córrela a mano con node --test para ver el detalle`) y lo que escribió en stderr; lo que escribió en stdout no sale. Si hubo alguna en rojo, sale con 1. Al final imprime un resumen en el orden de `git ls-files`, con lo que tardó cada una.
 - **6 a la vez.** En Windows, así tardó 11 min 59 s en una corrida suelta y 10 min 22 s en un commit real, contra casi una hora de a una. `ODD_WS_HILOS` cambia cuántas corren juntas, y `ODD_WS_HILOS=1` las corre de a una, como el gate de antes: es la salida si sospechas que una falla viene del reloj y no del código.
 - **8 en toda la máquina, y uno es del commit.** Todos los corredores de la máquina comparten un cupo de 8 suites a la vez, con candados de archivo en la carpeta temporal (`odd-ws-cupo-de-suites`). Así, dos pre-commits en dos worktrees y las corridas sueltas de los agentes se reparten esos 8 lugares en vez de sumarse. Una corrida sin `--pre-commit` usa 7 y deja el último para el pre-commit, así la compuerta de un commit no espera detrás de las suites de los agentes (con `--cupo 1` no deja nada). Si están todos ocupados, lo avisa y espera. Una suite que lanza el corredor por dentro, como las pruebas del propio corredor, no pide otro lugar: ya tiene el suyo.
 - **Lo que la reserva no cubre.** Es un solo lugar: con los agentes ocupando los otros 7, el commit corre sus suites de a una y puede avisar que espera, porque sus otros hilos esperan ese lugar. Vale cuando el `tools/suites.py` de todos los clones y worktrees de la máquina es de la 0.44.0 o posterior: el de una versión anterior recorre los 8 lugares y toma el último si los demás están ocupados, y lo mismo hace una corrida con un `--cupo` mayor que 8. Y una corrida suelta con `ODD_WS_HILOS` igual o mayor que el cupo llena los lugares que no son del pre-commit y avisa que espera aunque no corra nada más: espera a sus propias suites, no a otra corrida. Con los valores por defecto (6 a la vez y 8 lugares) no pasa.
@@ -38,7 +45,7 @@ El chequeo de marcadores (`plugin/scripts/odd_ws/marcadores.py`) frena el commit
 - **Si lo cortas.** Con Ctrl+C, o en Linux y macOS con un SIGTERM o un SIGHUP, para las suites que corrían, junto con todo lo que lanzaron, lo dice y sale con error.
 - **Las más largas primero.** Empieza por las que más tardaron la vez anterior. Esas duraciones quedan en `.git/odd-ws/suites.json`, nunca en el árbol.
 
-Saltarse las suites en un commit que solo toca `odd/` es seguro porque ninguna suite lee el `odd/` del repo; `tools/suites.tests.py` falla si alguna empieza a leerlo. El hook solo ve lo stageado, así que un `git commit --amend` que stagea solo cosas de `odd/` también las salta, aunque el commit que corrige traiga código que entró sin pasar por el hook (con un cherry-pick o un rebase). Para ese caso, el control es el CI, que sigue corriendo todas las suites de a una. También lo es para el reloj: una suite que falla solo en el paralelo local y pasa en el CI apunta al reloj, no a un defecto.
+Un commit que solo toca `odd/` no corre ninguna. Es seguro porque ninguna suite lee el `odd/` del repo; `tools/suites.tests.py` falla si alguna empieza a leerlo. El hook solo ve lo stageado, así que un `git commit --amend` que stagea solo cosas de `odd/` también las salta, aunque el commit que corrige traiga código que entró sin pasar por el hook (con un cherry-pick o un rebase). Para ese caso, el control es el CI, que sigue corriendo todas las suites de a una. También lo es para el reloj: una suite que falla solo en el paralelo local y pasa en el CI apunta al reloj, no a un defecto.
 
 ## Dependencias
 
@@ -55,7 +62,7 @@ python3 tools/suites.py
 node --test plugin/shim/*.test.ts
 ```
 
-La primera línea muestra el detalle de cada prueba. La segunda corre la misma suite por el corredor, que toma su lugar del cupo de la máquina: es la forma de correrla mientras otro pre-commit o un agente corren las suyas. La tercera corre todas, como el pre-commit.
+La primera línea muestra el detalle de cada prueba. La segunda corre la misma suite por el corredor, que toma su lugar del cupo de la máquina: es la forma de correrla mientras otro pre-commit o un agente corren las suyas. La tercera corre todas, como el CI, y es la que hace falta antes de empujar a `main`.
 
 Una prueba que no mide un plazo le pasa al hook uno holgado (`PLAZO_HOLGADO`), y una que sí lo mide escala su margen con una medición de referencia tomada en el momento (`tope_con_carga`): así aguanta el paralelo y una máquina cargada sin dejar de fallar si el plazo no se respeta.
 

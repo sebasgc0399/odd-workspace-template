@@ -3,6 +3,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -216,8 +217,8 @@ class Repo:
 
 def linea_roja(ruta):
     if ruta.endswith(".test.ts"):
-        return "suite en rojo: %s (correla a mano con node --test para ver el detalle)" % ruta
-    return "suite en rojo: %s (correla a mano para ver el detalle)" % ruta
+        return "suite en rojo: %s (córrela a mano con node --test para ver el detalle)" % ruta
+    return "suite en rojo: %s (córrela a mano para ver el detalle)" % ruta
 
 
 def resumen(salida):
@@ -783,6 +784,55 @@ def test_con_pre_commit_un_commit_que_solo_toca_odd_no_corre_las_suites():
         r.git("mv", "fuera.txt", "odd/fuera.txt")
         r.correr("--pre-commit")
         assert r.marcadas() == ["a.tests.py"], "un renombre hacia odd/ también borra algo de afuera"
+
+
+def con_historia(r, **segundos):
+    carpeta = r.raiz / ".git" / "odd-ws"
+    carpeta.mkdir(exist_ok=True)
+    (carpeta / "suites.json").write_text(json.dumps({nombre + ".tests.py": n for nombre, n in segundos.items()}), encoding="utf-8")
+
+
+def test_el_commit_corre_las_rapidas_las_que_no_se_midieron_y_la_lenta_de_cada_archivo_tocado():
+    archivos = {nombre + ".tests.py": VERDE for nombre in ("rapida", "sin_medir", "lenta", "otra_lenta", "sub/tocada")}
+    with Repo(dict(archivos, **{"lenta.py": "x\n", "sub/tocada.py": "x\n", "leeme.md": "x\n"})) as r:
+        r.git("commit", "-q", "--no-verify", "-m", "base")
+        historia = {"rapida": 30, "lenta": 31, "otra_lenta": 400, "sub/tocada": 90}
+        rapidas = ["rapida.tests.py", "sin_medir.tests.py"]
+        casos = (("leeme.md", rapidas), ("lenta.py", ["lenta.tests.py"] + rapidas), ("sub/tocada.py", rapidas + ["tocada.tests.py"]),
+                 ("otra_lenta.tests.py", ["otra_lenta.tests.py"] + rapidas))
+        for tocado, corren in casos:
+            con_historia(r, **historia)
+            r.escribir({tocado: (r.raiz / tocado).read_text(encoding="utf-8") + "# y\n"})
+            r.git("add", "-A")
+            codigo, salida, errores = r.correr("--pre-commit")
+            assert codigo == 0 and r.marcadas() == corren, (tocado, r.marcadas(), salida, errores)
+            assert "quedan para el CI" in salida and "python tools/suites.py" in salida, salida
+            r.git("commit", "-q", "--no-verify", "-m", tocado)
+            _borrar(r.marcas)
+        con_historia(r, **historia)
+        assert r.correr()[0] == 0 and len(r.marcadas()) == 5, "sin --pre-commit corre todas: %r" % r.marcadas()
+
+
+def test_una_corrida_completa_en_verde_con_el_arbol_limpio_sella_ese_arbol_y_ninguna_otra_lo_hace():
+    with Repo({"a.tests.py": VERDE, "b.txt": "x\n"}) as r:
+        def sellados():
+            return _modulo().arboles_en_verde(r.raiz)
+
+        r.git("commit", "-q", "--no-verify", "-m", "base")
+        arbol = r.git("rev-parse", "HEAD^{tree}").stdout.decode().strip()
+        for args in (("--pre-commit",), ("a.tests.py",)):
+            assert r.correr(*args)[0] == 0 and sellados() == [], (args, sellados())
+        r.escribir({"b.txt": "y\n"})
+        codigo, salida, _ = r.correr()
+        assert codigo == 0 and sellados() == [] and "sin commitear" in salida, (salida, sellados())
+        r.git("checkout", "-q", "--", "b.txt")
+        r.escribir({"suelto.txt": "x\n"})
+        assert r.correr()[0] == 0 and sellados() == [], "un archivo sin trackear también cuenta"
+        (r.raiz / "suelto.txt").unlink()
+        assert r.correr()[0] == 0 and r.correr()[0] == 0 and sellados() == [arbol], sellados()
+        r.escribir({"a.tests.py": ROJA})
+        r.git("commit", "-q", "--no-verify", "-am", "rota")
+        assert r.correr()[0] == 1 and sellados() == [arbol], "una roja no sella"
 
 
 def test_corre_solo_las_suites_que_se_le_pasan_y_rechaza_lo_que_no_es_una_suite():
