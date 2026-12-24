@@ -673,6 +673,12 @@ def _ignorados(raiz, rutas):
     return set(filter(None, respuesta[1].split("\0"))) if respuesta is not None and respuesta[0] == 0 else set()
 
 
+def _la_linea_que_ignora_las_reglas(raiz):
+    respuesta = _git(["-C", str(raiz), "check-ignore", "-v", "--", convencion.MATRIZ])
+    hallada = re.match(r"(.+?):\d+:([^!].*)\t", respuesta[1]) if respuesta is not None and respuesta[0] == 0 else None
+    return (hallada.group(2), hallada.group(1)) if hallada else None
+
+
 def _sin_trackear_ni_ignorar(raiz, rutas):
     if not rutas:
         return []
@@ -1172,6 +1178,9 @@ def _lo_que_cambia(spec, plan, raiz):
     pendientes = {paso.tipo: paso.motivo.split("; ", 1)[1] for paso in plan.pasos_git if paso.modo != "hacer" and "; " in paso.motivo}
     tipos = (GIT_INIT,) if GIT_INIT in pendientes else (GIT_HOOKS, GIT_COMMIT)
     cambios += [textos.SIN_GIT[tipo].format(pendientes[tipo]) for tipo in tipos if tipo in pendientes]
+    ignoradas = _la_linea_que_ignora_las_reglas(raiz)
+    if ignoradas:
+        cambios.append(textos.GIT_LAS_IGNORA.format(raiz, *ignoradas) + textos.MEJOR_APARTE)
     for repo, ruta in repos_de_la_spec(spec):
         linea, _ = _registrar_uno(repo, ruta, raiz, True)
         _, de_otra, otra = (linea or "").partition(ANTES_APUNTABA.format(otra=""))
@@ -1181,7 +1190,7 @@ def _lo_que_cambia(spec, plan, raiz):
             cambios.append(textos.SIN_REGISTRAR.format(_a_la_vista(raiz, ruta), linea.split(": ", 1)[1]))
         if _instalado_sin_commitear(raiz, ruta):
             cambios.append(textos.INSTALADO.format(_a_la_vista(raiz, ruta)))
-    return cambios, set(pendientes) | ({SETTINGS} & set(existentes))
+    return cambios, set(pendientes) | ({SETTINGS} if ignoradas or SETTINGS in existentes else set())
 
 
 def _instalado_sin_commitear(raiz, ruta):
@@ -1243,6 +1252,8 @@ def _cierre_en_palabras(spec, resultados, raiz, commiteado):
     pendientes = [linea for linea in resultados.git if linea.startswith("commit: ") and not commiteado and "no hace falta" not in linea]
     pendientes += [SOBRANTE.format(*sobrante) for sobrante in resultados.sobrantes]
     completo = not pendientes and not any(isinstance(estado, str) for _, estado in repos)
+    ignoradas = _la_linea_que_ignora_las_reglas(raiz)
+    pendientes += [textos.GIT_LAS_IGNORA.format(raiz, *ignoradas)] if ignoradas else []
     creados = {r.ruta for r in resultados if r.estado == CREADO}
     se_apagan, ya_estaban = _de_la_spec_sin_leer(spec, raiz, convencion.INDICE in creados)
     escritas = _escritas(spec, raiz, creados, se_apagan + ya_estaban)

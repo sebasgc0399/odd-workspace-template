@@ -4525,6 +4525,28 @@ def test_una_spec_que_quedo_de_otra_carpeta_no_se_usa_ni_se_pisa():
         assert (e.base / "propuesta.json").read_bytes() == crudo and not (e.base / "otra-ws").exists()
 
 
+def test_si_git_ignora_las_reglas_la_propuesta_y_el_cierre_lo_dicen():
+    ignora = "Git ignora tus reglas en `%s`, por la línea `.claude` de `.gitignore`"
+    with Escenario() as e:
+        repo = repo_ts(e)
+        (repo / ".gitignore").write_text("node_modules\n.claude\n", encoding="utf-8")
+        assert commit_aislado(repo, "base")[0] == 0
+        codigo, salida, _ = en_palabras(e, "--confirmar-repo", raiz=repo)
+        assert codigo == 0 and ignora % repo in salida and "Te recomiendo la carpeta aparte" in salida, salida
+        assert "se lo enciende a quien lo baje" not in salida and not jerga(e, salida), (jerga(e, salida), salida)
+        codigo, salida, _ = en_palabras(e, "--confirmar-repo", "--aplicar", raiz=repo)
+        assert codigo == 0 and salida.startswith("**Casi listo.**") and ignora % repo in salida, salida
+        assert "carpeta aparte" not in salida, salida
+    for gitignore in ("node_modules\n", ".claude/*\n!.claude/reglas/\n"):
+        with Escenario() as e:
+            repo = repo_ts(e)
+            (repo / ".gitignore").write_text(gitignore, encoding="utf-8")
+            assert commit_aislado(repo, "base")[0] == 0
+            for extra in ((), ("--aplicar",)):
+                salida = en_palabras(e, "--confirmar-repo", *extra, raiz=repo)[1]
+                assert "Git ignora" not in salida, salida
+
+
 def test_en_la_raiz_de_un_repo_de_codigo_pregunta_la_ubicacion_con_sus_dos_opciones_y_no_escribe_nada():
     with Escenario() as e:
         repo = repo_ts(e)
