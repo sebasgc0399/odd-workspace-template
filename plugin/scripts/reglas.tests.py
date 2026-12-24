@@ -3758,8 +3758,32 @@ def test_medir_junta_el_hook_el_guard_los_escapes_y_la_matriz_sin_escribir_nada(
             "== los escapes", "escapes de cada regla desde 2026-12-03 (%s):" % ESCAPES, "docs DOC-01 escapes=0", "sql SQL-01 escapes=3",
             "== la matriz", "filas vivas=8: chequeo=3 pasiva=2 criterios=1 evidencia=1 guard=1",
             "chequeo: 3 de 8 filas vivas (38 %), 1 pueden bloquear y 2 solo avisan",
-            "nunca saltaron: sql SQL-04 en 3 ediciones (o el agente las cumple, o ya no cuidan nada: mira si ese código sigue ahí)", "sembradas=2 y sin la marca de sembrada=6"], out
+            "sembradas=2 y sin la marca de sembrada=6"], out
         assert instantanea(raiz) == antes, "--medir no escribe nada"
+
+
+def test_medir_nombra_la_regla_que_nunca_salto_con_las_ediciones_desde_que_se_calibro():
+    with temporal() as raiz, git_aislado(raiz):
+        caso_de_medir(raiz)
+        assert "nunca saltaron" not in medir(raiz)[1], "SQL-04 no se calibró, y SQL-01 y SQL-02 ya saltaron"
+        ruta = Path(raiz) / ".claude" / "registro" / "calibracion.json"
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+        for fecha, linea in (("2026-11-19", "nunca saltaron: sql SQL-04 en 2 ediciones desde que se calibró"), ("2026-11-17", "SQL-04 en 3 ediciones"),
+                             ("2026-11-20", None)):
+            datos["capas"]["sql"]["SQL-04"] = dict(datos["capas"]["sql"]["SQL-01"], fecha=fecha)
+            ruta.write_text(json.dumps(datos), encoding="utf-8")
+            out = medir(raiz)[1]
+            assert linea in out if linea else "nunca saltaron" not in out, (fecha, out)
+
+
+def test_medir_en_corto_no_nombra_las_reglas_que_saltaron_antes_de_la_primera_edicion_anotada():
+    with temporal() as raiz:
+        instancia(raiz, modulo=None, capas=CAPAS_DE_MEDIR)
+        base = {"clave": "s/principal", "capa": "sql", "repo": "db", "ruta": "a.sql", "host": "claude-code"}
+        lineas_ = [dict(base, momento="2026-11-01T09:00:00", id="SQL-09", evento="bloqueo", n=1), dict(base, momento="2026-12-01T09:00:00", id="SQL-01", evento="bloqueo", n=1),
+                   dict(base, momento="2026-12-01T09:00:00", evento="edicion", n=1), dict(base, momento="2026-12-02T09:00:00", id="SQL-08", evento="corregido")]
+        escribir(raiz, {DISPAROS_RUTA: "".join(json.dumps(l) + "\n" for l in lineas_)})
+        assert medir(raiz)[1].splitlines()[0] == "En corto: desde el 2026-12-01 los chequeos miraron 1 edición y 1 incumplió una regla (SQL-01). El agente lo supo en el momento."
 
 
 def test_medir_con_todas_las_ediciones_limpias_lo_dice_y_no_promete_lo_que_no_puede_contar():

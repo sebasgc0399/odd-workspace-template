@@ -31,6 +31,7 @@ CABEZA = b"# branch.oid "
 MARCAS_DEL_WRITER = (".foto", ".nuevo")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 NO_ES_TUYO = "si este cambio no es tuyo, avísale al usuario y no lo toques"
+SIN_REPETIR = "Si ya se lo explicaste al usuario, no lo repitas: termina con una línea que diga qué regla sigue saltando y en qué archivo."
 EDICION = "{{host:edicion}}"
 EDICION_POR_DEFECTO = "la herramienta de edición"
 INICIO_EN_CURSO = ".inicio"
@@ -433,7 +434,7 @@ def _chequear(archivos, config, limite):
         except (Exception, SystemExit):
             continue
         for h in hallazgos:
-            (bloqueos if h.get("modo") == "bloqueo" else avisos).append(dict(h, texto=describir(h, ruta), ruta=ruta))
+            (bloqueos if h.get("modo") == "bloqueo" else avisos).append(dict(h, texto=describir(h, ruta)))
     return bloqueos, avisos
 
 
@@ -486,7 +487,7 @@ def _razon(bloqueos, avisos, host, raiz):
     partes = ["revisar-turno: todavía no cierres el turno. Estos archivos de capa cambiaron en este turno, sin importar cómo se "
               "escribieron, y tienen chequeos de capa en bloqueo; corrígelos con %s (es tu única vuelta):"
               % textos.get(EDICION, EDICION_POR_DEFECTO)]
-    partes += ["- " + h["texto"] for h in bloqueos] + [_verificar_capa().calibracion.si_se_equivoca(bloqueos, raiz)]
+    partes += ["- " + h["texto"] for h in bloqueos] + [_verificar_capa().calibracion.si_se_equivoca(bloqueos, raiz), SIN_REPETIR]
     if avisos:
         partes.append("Avisos (no bloquean; corrígelos si son tuyos):")
         partes += ["- " + h["texto"] for h in avisos]
@@ -494,16 +495,8 @@ def _razon(bloqueos, avisos, host, raiz):
     return "\n".join(partes)
 
 
-def _ya_lo_dijo(hallazgo, evento, raiz):
-    if not re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(hallazgo["id"]), evento.ultimo_mensaje or "", re.IGNORECASE):
-        return False
-    disparos = _verificar_capa().disparos
-    return hallazgo["id"] in disparos.leer_ultimos(disparos.archivo_de_ultimos(raiz, evento.sesion, "principal", hallazgo["ruta"]))[1]
-
-
-def _revisar(config, carpeta, limite, host, evento):
-    bloqueos, avisos = _chequear(_cambiados(config, carpeta, limite, evento.segundo_plano is True), config, limite)
-    bloqueos = [h for h in bloqueos if not _ya_lo_dijo(h, evento, config["raiz"])]
+def _revisar(config, carpeta, limite, host, segundo_plano):
+    bloqueos, avisos = _chequear(_cambiados(config, carpeta, limite, segundo_plano), config, limite)
     return Seguir(_razon(bloqueos, avisos, host, config["raiz"])) if bloqueos else Permitir()
 
 
@@ -541,7 +534,7 @@ def _revision_del_fin(config, evento, limite, host):
     decision = Permitir()
     try:
         if not evento.continuado:
-            decision = _revisar(config, carpeta, limite, host, evento)
+            decision = _revisar(config, carpeta, limite, host, evento.segundo_plano is True)
     finally:
         if not isinstance(decision, Seguir):
             _borrar(carpeta)

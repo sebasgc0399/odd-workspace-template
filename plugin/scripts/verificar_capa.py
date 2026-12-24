@@ -25,7 +25,7 @@ from odd_ws import porque
 from odd_ws import raiz_del_plugin
 from odd_ws import sesiones
 from odd_ws.capacidades import INICIO, POST, PRE
-from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, _aislada, buscar_instancia, cargar_por_ruta, combinar,
+from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, _aislada, buscar_instancia, cargar_por_ruta, clave_foto, combinar,
                           correr_hook, decodificar, entorno_git, host_de, id_valido, lineas, plazo_de, por_ruta)
 from odd_ws.eventos import Bloquear, Contexto, Herramienta, InicioSesion, Permitir, Preguntar, replace
 
@@ -676,8 +676,8 @@ def _medir(evento, config, resultado, completa):
     info = config_loader.clasificar(evento.rutas[0], config)
     if clave is None or info is None:
         return
-    archivo = disparos.archivo_de_ultimos(config["raiz"], *clave, evento.rutas[0])
-    base = os.path.dirname(os.path.dirname(os.path.dirname(archivo)))
+    base = os.path.join(config["raiz"], *convencion.ULTIMOS_DISPAROS.split("/"))
+    archivo = os.path.join(base, clave[0], clave[1], clave_foto(evento.rutas[0]) + ".json")
     revision_previa, previos = disparos.leer_ultimos(archivo)
     if not resultado[1] and not previos:
         disparos.agregar(config["raiz"], disparos.lineas(clave, info[0], info[1], resultado[0], _HOST, [], [], completa)[0])

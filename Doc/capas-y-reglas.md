@@ -267,7 +267,7 @@ sql SQL-01 escapes=2
 == la matriz
 filas vivas=5: chequeo=2 pasiva=3
 chequeo: 2 de 5 filas vivas (40 %), 1 pueden bloquear y 1 solo avisan
-nunca saltaron: sql SQL-02 en 48 ediciones (o el agente las cumple, o ya no cuidan nada: mira si ese código sigue ahí)
+nunca saltaron: sql SQL-02 en 31 ediciones desde que se calibró (o el agente la cumple, o ya no cuida nada: mira si ese código sigue ahí)
 sembradas=0 y sin la marca de sembrada=5
 ```
 

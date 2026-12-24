@@ -13,8 +13,8 @@ Hasta ahora cada guard traía su propio lector de comandos de Bash y PowerShell.
 - **Se frenan formas que antes pasaban:** `F=--force; git push $F`, o un script peligroso que el agente escribe y corre en el mismo comando, aunque lo arme con una variable, un `printf` o un heredoc.
 - **Menos preguntas en un repo con `agent_readonly`:** cerca de un 25 % menos, medido con unos 66.000 comandos reales.
 - **Un script que el agente solo escribe ya no se frena,** aunque adentro lleve un push forzado, y el guard tampoco lo ve cuando lo corre en otro comando. Antes dependía de cómo lo escribiera: `cat > a.sh <<E` se frenaba y `cat <<E > a.sh` no. Está en [lo que los hooks no frenan](Doc/hooks.md).
-- **El cierre del turno no se repite.** Si una regla se equivoca y el agente ya te lo contó, el turno espera tu respuesta. Antes lo obligaba a decírtelo todo otra vez.
-- **`reglas.py --medir` se entiende.** Empieza con una frase, como «los chequeos miraron 48 ediciones y 7 incumplieron una regla», y dice qué reglas nunca saltaron, para que decidas si todavía cuidan algo.
+- **El cierre del turno se repite menos.** Si una regla se equivoca y el agente ya te lo explicó, cierra con una línea que dice qué regla sigue saltando. Antes te lo contaba todo otra vez.
+- **`reglas.py --medir` se entiende.** Empieza con una frase, como «los chequeos miraron 48 ediciones y 7 incumplieron una regla», y dice qué reglas nunca saltaron desde que se calibraron, para que decidas si todavía cuidan algo.
 - **El doctor no toca otro repo.** Si tu terminal tenía `GIT_DIR` apuntando a otro lado, `--arreglar` configuraba los hooks de ese otro repo y decía que todo estaba bien.
 - **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Esta versión no te pide ningún paso más.
 

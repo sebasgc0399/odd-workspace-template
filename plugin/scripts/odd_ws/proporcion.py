@@ -69,11 +69,16 @@ def _pueden_bloquear(raiz, chequeo, repos, capas, avisos):
 
 
 def _las_que_callan(raiz, chequeo):
-    por_regla, por_capa = disparos.cuentas(raiz)[0], disparos.ediciones(raiz)[0]
-    callan = ["%s %s en %d %s" % (capa, id_, n, "edición" if n == 1 else "ediciones")
-              for capa, id_, n in sorted((f["capa"], f["id"], por_capa[f["capa"]]["verificadas"]) for f in chequeo if (f["capa"], f["id"]) not in por_regla)
-              if n]
-    return ["nunca saltaron: %s (o el agente las cumple, o ya no cuidan nada: mira si ese código sigue ahí)" % ", ".join(callan)] if callan else []
+    saltaron, capas, ediciones = disparos.cuentas(raiz)[0], calibracion.registro(raiz).capas, list(disparos.leer_ediciones(raiz))
+    callan = []
+    for capa, id_ in sorted((fila["capa"], fila["id"]) for fila in chequeo):
+        desde = capas.get(capa, {}).get(id_, {}).get("fecha")
+        n = sum(e["capa"] == capa and e["momento"][:10] >= desde for e in ediciones) if desde and (capa, id_) not in saltaron else 0
+        callan += ["%s %s en %d %s" % (capa, id_, n, "edición" if n == 1 else "ediciones")] if n else []
+    if not callan:
+        return []
+    return ["nunca saltaron: %s desde que se calibró (o el agente la cumple, o ya no cuida nada: mira si ese código sigue ahí)"
+            % ", ".join(callan)]
 
 
 def resumen(raiz, capas, repos):
