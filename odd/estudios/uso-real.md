@@ -41,4 +41,4 @@ El chequeo no frenó ningún error de verdad: las cuatro veces que actuó fue so
 
 - Es un solo autor, con versiones de la `0.7` a la `0.36`. Nadie de afuera lo ha usado una semana.
 - Los controles son pocos: 0 de 15 deja lugar a un 22 % de fallas.
-- Si el chequeo puede correr una sola vez, al terminar el turno. En la semana en `completo`, mirando cada edición bloqueó 18 veces por 2 incidentes y dio 26 avisos falsos, porque miraba trabajo a medias. Al terminar habrían sido 2 bloqueos y 1 aviso falso. El experimento está escrito y no se ha corrido.
+- Si el chequeo puede correr una sola vez, al terminar el turno. En la semana en `completo`, mirando cada edición bloqueó 18 veces por 2 incidentes y dio 26 avisos falsos, porque miraba trabajo a medias. Al terminar habrían sido 2 bloqueos y 1 aviso falso. Se probó con 48 sesiones, y por ahora se queda en cada edición ([chequear al terminar](chequear-al-terminar.md)).

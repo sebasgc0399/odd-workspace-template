@@ -2,7 +2,7 @@
 
 Lo que viene, en orden, y las ideas abiertas. El detalle de cada ítem vive en su documento de `odd/tasks/`. Lo hecho y lo descartado, con su porqué, está en [historial](historial.md).
 
-Actualizado: 2026-12-24, con la `0.58.0` lista. La próxima idea es la I242.
+Actualizado: 2026-12-24, con la `0.58.0` publicada. La próxima idea es la I242.
 
 ## Cómo se mueve
 
@@ -17,7 +17,7 @@ Actualizado: 2026-12-24, con la `0.58.0` lista. La próxima idea es la I242.
 
 | # | Qué | Detalle | Estado |
 |---|---|---|---|
-| R66 | Lo que dice el uso real: las sesiones del autor, actualizar instancias de verdad, los guards contra comandos reales, el primer día en repos públicos y los docs comprobados | [uso-real](tasks/uso-real.md). Los arreglos salen en la `0.58.0`. Sigue la T10: si el chequeo puede correr una sola vez, al terminar | en curso |
+| R67 | Que las reglas de `reviewer-PR` lleguen a quien escribe: hoy solo las lee el revisor, y el writer las incumple una y otra vez (62 de 64 hallazgos con ID de una semana real) | Para la `0.59.0`, de la decisión del juez en [uso-real](tasks/uso-real.md), L6 | en la cola |
 
 ## Esperando
 

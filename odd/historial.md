@@ -64,6 +64,7 @@ Lo que ya se hizo o se descartó, fila por fila, como quedó en el [roadmap](roa
 | R63 | Commits rápidos y una puerta para publicar: el commit corre las pruebas rápidas y la lenta de cada archivo tocado, y `main` exige una corrida completa en verde | [commits-rapidos](tasks/commits-rapidos.md) | hecha (viaja con la `0.57.0`) |
 | R64 | La espera de los hooks en Windows: si se puede dejar de arrancar Git Bash | [hooks-sin-shell](estudios/hooks-sin-shell.md) | estudiada y descartada (2026-12-24): ahorra unos 15 s por sesión y trae de vuelta una falla que bloqueaba todo |
 | R65 | Un repo que ya tiene `AGENTS.md`: odd-ws no lo apaga | [repo-con-agents](tasks/repo-con-agents.md) | hecha (`0.57.0`) |
+| R66 | Lo que dice el uso real: las sesiones del autor, actualizar instancias de verdad, los guards contra comandos reales, el primer día en repos públicos, los docs comprobados y si el chequeo puede correr solo al terminar | [uso-real](tasks/uso-real.md), con los estudios [uso-real](estudios/uso-real.md) y [chequear al terminar](estudios/chequear-al-terminar.md) | hecha (`0.58.0`, publicada el 2026-12-24) |
 
 ## Las ideas cerradas
 

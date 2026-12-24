@@ -31,7 +31,7 @@ Rama: `feat/v058`. Entrega: por unidad de trabajo, y una versión cuando haya al
   - [x] U7: el agente borra su propio temporal (delegada: unidad en paralelo). Riesgo: ítem 2, un guard; verificador aparte, sin bloqueantes. `e8cb05f`.
   - [x] U8: en `completo`, el aviso del ticket pesado no ordena y el `CLAUDE.md` baja a 139 líneas. `da02cf6`, `79c835e` y `9ead554`.
 - [x] T9 (S6): repetir el primer día dentro de un repo, las tres actualizaciones y los comandos reales.
-- [ ] T10 (S6): el experimento del chequeo una sola vez, al terminar (L7).
+- [x] T10 (S6): el experimento del chequeo una sola vez, al terminar (L7, L12).
 
 ## Log
 
@@ -55,3 +55,5 @@ Rama: `feat/v058`. Entrega: por unidad de trabajo, y una versión cuando haya al
   - En el repo que ignora `.claude`, la persona que aceptó la carpeta aparte guardó su regla en dos mensajes. Los hooks de una edición bajaron de 0,89 a 0,61 s.
   - Nada va peor. Quedan abiertos, y son menores: el agente aplica una regla más allá de donde toca, algo que también pasa con la línea sola, y en `controles` salen dos avisos por la misma revisión apagada.
 - **L10, un CI en rojo** (`da02cf6`): al acortar la guía se perdieron dos frases que `bootstrap.tests.py` cuida. Es una suite larga, así que el commit no la corrió: al tocar una plantilla hay que correrla a mano.
+- **L11 (2026-12-24), la `0.58.0`.** Publicada en `b681a95`. El Auditor pidió 13 correcciones, entre ellas una prueba que faltaba para el bloqueante de U4, y que el 3.030 llevara al lado con qué versión se contó.
+- **L12, T10: el chequeo de cada edición se queda** ([chequear al terminar](../estudios/chequear-al-terminar.md)). Con el criterio escrito, el cierre solo pasó la prueba, por poco. No alcanza, porque no mide los commits dentro del turno. El Auditor leyó el resultado contra el preregistro, y el criterio de tiempo lo eligió él antes de correr, porque quien lo diseñó ya había visto el piloto.
