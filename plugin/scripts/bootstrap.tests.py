@@ -4212,6 +4212,24 @@ def instancia_aplicada(e, hosts=None):
     return e.raiz
 
 
+def test_un_AGENTS_md_que_ya_estaba_en_la_raiz_se_importa_para_que_claude_code_lo_siga_leyendo():
+    import bootstrap_textos
+    textos = ("textos", bootstrap_textos.generar, {"claves": bootstrap_textos.CLAVES})
+    for perfil in ("completo", "controles"):
+        with Escenario() as e, generadores_temporales(textos):
+            spec = spec_estandar(e)
+            spec["config"]["profile"] = perfil
+
+            def indice():
+                return next(a.contenido for a in b().planificar(spec, e.raiz) if a.ruta == "CLAUDE.md").decode("utf-8")
+
+            sin = indice()
+            assert "@AGENTS.md" not in sin, perfil
+            e.raiz.mkdir(parents=True, exist_ok=True)
+            (e.raiz / "AGENTS.md").write_text("# mis reglas\n", encoding="utf-8")
+            assert indice() == sin + "\n@AGENTS.md\n", perfil
+
+
 def test_registrar_registra_los_repos_de_una_instancia_que_ya_existe_y_da_los_pasos():
     with Escenario() as e:
         raiz = instancia_aplicada(e, ["claude-code", "pi"])

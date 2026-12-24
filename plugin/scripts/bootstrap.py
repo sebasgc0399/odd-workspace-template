@@ -115,6 +115,7 @@ Generador = namedtuple("Generador", "nombre funcion claves validar")
 Opciones = namedtuple("Opciones", "spec raiz ensayo commitear proponer confirmar_repo registrar repos", defaults=(False, None))
 
 GENERADORES = []
+AGENTS = "AGENTS.md"
 
 
 class Plan(list):
@@ -443,6 +444,12 @@ def _armar_plan(raiz, acciones, vistas):
     return plan
 
 
+def _sin_apagar_el_agents(raiz, valor):
+    if valor[0] != convencion.INDICE or not (Path(raiz) / AGENTS).is_file():
+        return valor
+    return (valor[0], f"{valor[1]}\n@{AGENTS}\n", *valor[2:])
+
+
 def planificar(spec, raiz):
     raiz = _revisar_raiz(raiz)
     vistas = {}
@@ -459,7 +466,7 @@ def planificar(spec, raiz):
                 fuente = _ruta_relativa(valor.fuente)
                 _sumar_accion(raiz, (valor.ruta, valor.contenido), generador.nombre, vistas, acciones, fuente, valor.arreglo)
                 continue
-            _sumar_accion(raiz, valor, generador.nombre, vistas, acciones)
+            _sumar_accion(raiz, _sin_apagar_el_agents(raiz, valor), generador.nombre, vistas, acciones)
     plan = _armar_plan(raiz, acciones, vistas)
     plan.acciones_git = acciones_git
     plan.pasos_git = _planificar_git(raiz, acciones_git)

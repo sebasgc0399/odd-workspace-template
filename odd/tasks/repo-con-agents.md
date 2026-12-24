@@ -1,0 +1,23 @@
+# Un repo que ya tiene `AGENTS.md` (R65)
+
+Objetivo: que odd-ws no apague las instrucciones de un repo que usa `AGENTS.md` y no `CLAUDE.md`. Rama `feat/r62-quitar`. Versión `0.57.0`.
+Pruebas con `tools/suites.py`, con Python 3.12 y 3.10.
+
+## Specs
+
+- **S1**: Claude Code lee `AGENTS.md` solo si el proyecto no tiene `CLAUDE.md` (sus notas de versión). Si odd-ws crea un `CLAUDE.md` en una carpeta con `AGENTS.md`, el `CLAUDE.md` lo importa.
+- **S2**: `graduar` agrega la línea al archivo que el repo ya tiene, y no crea el otro.
+
+## Tasks
+
+| ID | Specs | Qué | Ruta | Estado | Commit |
+|---|---|---|---|---|---|
+| T1 | S1 | `bootstrap.planificar` suma `@AGENTS.md`. Riesgo: ninguno | directa | hecha | |
+| T2 | S2 | el texto de `graduar`. Riesgo: ninguno | directa | hecha | |
+
+## Log
+
+- **L1** (2026-12-24) De dónde sale: el segundo paso del plan de un juez independiente, después de medir que la línea basta también con un modelo pequeño ([el estudio](../estudios/linea-contra-regla.md)). El autor delegó esas decisiones («cada decisión puedes utilizar un juez…»).
+- **L2** (2026-12-24) `graduar`, en tres sesiones reales con Sonnet 5.5 sobre un repo con solo `AGENTS.md`: las tres agregaron la línea ahí y ninguna creó un `CLAUDE.md`. Dos hablaron de «tu `CLAUDE.md`» antes de mirar, y una ofreció crearlo. El texto ahora dice «el que tenga ese repo».
+- **L3** (2026-12-24) El bootstrap **dentro** de un repo con `AGENTS.md` sí lo apagaba. Con el `CLAUDE.md` que genera, una sesión real contesta que sus instrucciones no dicen lo que el `AGENTS.md` dice. Con `@AGENTS.md` al final, recibe los dos. El doctor ve la copia como editada, sin pedir nada.
+- **Un error de montaje que conviene recordar:** en la carpeta temporal de Windows, una sesión de Claude Code no cargó ni `CLAUDE.md` ni `AGENTS.md`, y en `D:` sí. Las pruebas de instrucciones van fuera de la temporal.

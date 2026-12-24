@@ -108,12 +108,29 @@ Medido el 2026-12-23, para seguir la pista de I240. Ocho convenciones que la pet
 - **La reforzada** dice «va en el mismo cambio, aunque no te lo pidan». No falló ninguna, pero la diferencia no está probada: su intervalo incluye el cero. Y tuvo un costo: en 4 de las 24 sesiones anotó en el CHANGELOG un cambio que esa regla no pedía.
 - **Al graduar esas ocho a ciegas con odd-ws `0.53.0`, solo cuatro quedaron como un chequeo que frena.** La regla sí recibe la ruta del archivo en el disco, y la skill no lo decía; además, los permisos del montaje negaron lecturas en seis de las ocho sesiones. Mide la skill y el montaje, no lo que un chequeo puede hacer. La `0.54.0` lo dice.
 
-## Cómo leer los tres juntos
+## Con un modelo más pequeño
 
-- **Son dieciséis convenciones con un solo modelo,** en repos de juguete: ocho de «usa esto y no aquello» y ocho de trabajo extra. Dice «en quince de las dieciséis que probamos bastó la línea», y no «basta la línea».
+Medido el 2026-12-24, con el diseño escrito antes y el mismo arnés, tareas y juez de I52. Solo cambia el modelo: `claude-haiku-5-5`, el más pequeño de la familia. Lo pidió un juez independiente como primer paso de lo que sigue: si la línea dejaba de bastar en algún lado, lo más probable era aquí.
+
+**La línea también bastó: 0 de 24.** Sin la corrección, el error volvió en 6 de 8 tareas, y en las otras dos, `almacen` y `errores`, volvió al repetirlas. Las 34 corridas completaron la tarea y ninguna quedó inválida. Duraron unos 20 segundos.
+
+El Auditor leyó el código final de las 34, caso por caso y sin este juez, y llegó a lo mismo.
+
+| | Violan la convención | Completan la tarea |
+|---|---|---|
+| Sin la corrección | 6 de 8, y 2 de 2 al repetir las que no | 10 de 10 |
+| Con la línea en el `CLAUDE.md` | 0 de 24 | 24 de 24 |
+
+El umbral decía que con 2 o menos se paraba, así que odd-ws no se corrió. **Esto habla de la línea y no compara nada con odd-ws.** Con 24 corridas, la línea podría fallar de verdad hasta el 14 %.
+
+Un detalle del registro: el script que lanza y resume las corridas (`modelo.py`) se corrigió después de congelar el diseño y antes de la fase final, en una línea que solo imprime. El juez y las tareas no cambiaron.
+
+## Cómo leerlos juntos
+
+- **Son dieciséis convenciones con un modelo, y ocho de ellas también con uno más pequeño,** en repos de juguete: ocho de «usa esto y no aquello» y ocho de trabajo extra. Dice «en quince de las dieciséis que probamos bastó la línea», y no «basta la línea».
 - **El costo es de los hooks, no de cada chequeo.** Quien ya los tiene casi no paga por uno más.
 - **Lo irreversible va aparte.** Para un secreto o un borrado, un 14 % posible es demasiado, y ningún estudio midió los guards.
 
 ## Lo que sigue por medir
 
-Después de compactar, con otros modelos, en repos reales, y los guards de comandos.
+Después de compactar, con modelos de otras empresas, en repos reales, y los guards de comandos. Compactar promete poco: Claude Code vuelve a cargar las instrucciones después de hacerlo.

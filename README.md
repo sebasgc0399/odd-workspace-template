@@ -48,13 +48,15 @@ Un chequeo que nunca dijo que sí no prueba nada cuando dice que no. Por eso una
 
 ## ¿Te hace falta, o te basta una línea?
 
-Si tu agente repite un error, prueba primero lo gratis: escribe la corrección en tu `CLAUDE.md`. Lo medimos con ocho convenciones, en sesiones cortas, repos pequeños y un solo modelo:
+Si tu agente repite un error, prueba primero lo gratis: escribe la corrección en tu `CLAUDE.md`, o en tu `AGENTS.md` si es el que usas. Lo medimos con ocho convenciones, en sesiones cortas y repos pequeños:
 
 | La corrección quedó… | Sesiones que repitieron el error |
 |---|---|
 | Solo en un chat viejo | 16 de 16 |
 | En una línea del `CLAUDE.md` | 0 de 24 |
 | En una regla de `odd-ws` | 0 de 24, y cada tarea tardó unos 7 segundos más |
+
+Con el modelo más pequeño de Claude, la línea también bastó: 0 de 24. Ahí no medimos `odd-ws`. Con 24 sesiones, la línea podría fallar hasta un 14 % de las veces.
 
 **Si el agente vuelve a fallar con la línea escrita,** esa línea ya no alcanza. Nos pasó con una de las dieciséis convenciones que probamos. Corre `/odd-ws:graduar` y dile cuál incumplió:
 
@@ -65,7 +67,7 @@ La línea se queda en tu `CLAUDE.md`: bastó en quince de las dieciséis, y el c
 
 **No esperes a que falle** si el error no tiene vuelta atrás, como un secreto en un commit, un borrado o un push forzado. El guard de comandos ya frena varios desde el primer día.
 
-No medimos sesiones compactadas, otros modelos, repos reales ni el guard de comandos. Está todo en [el estudio](odd/estudios/linea-contra-regla.md).
+No medimos sesiones compactadas, modelos de otras empresas, repos reales ni el guard de comandos. Está todo en [el estudio](odd/estudios/linea-contra-regla.md).
 
 ## Inicio rápido
 
