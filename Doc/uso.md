@@ -52,7 +52,7 @@ Debajo salen los archivos del commit. Antes de decir que sí, mira que el error 
 - **Solo avisa,** si queda algo por corregir. El ensayo dice qué, y lo repites después.
 - **Pregunta antes de un `git add`.** Es para un archivo que no debía entrar a un repo, como un JSON de credenciales. Se llama [guard](hooks.md#tus-guards-de-lo-que-entra-a-un-repo).
 
-**Si ningún código puede comprobar la corrección,** no hay ensayo. El agente te propone una línea para el `CLAUDE.md` o el `AGENTS.md` que ya tenga ese repo, y con tu sí la escribe ahí, sin commit, para que la revises. Si la línea ya estaba y el agente la incumplió, queda como una regla que se le recuerda antes de escribir en la capa. No frena nada.
+**Si ningún código puede comprobar la corrección,** no hay ensayo. El agente te propone una línea para el `CLAUDE.md` de ese repo, o su `AGENTS.md` si no tiene `CLAUDE.md`, y con tu sí la escribe ahí, sin commit, para que la revises. Si la línea ya estaba y el agente la incumplió, queda como una regla que se le recuerda antes de escribir en la capa. No frena nada.
 
 El agente no gradúa por su cuenta. Si en un turno entra un commit que empieza con `fix(`, te propone hacerlo, y decides tú.
 

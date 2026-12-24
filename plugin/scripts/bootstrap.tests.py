@@ -4797,6 +4797,35 @@ def test_el_cierre_ofrece_volver_chequeos_las_reglas_escritas_y_nombra_sus_archi
         assert salida.count("¿") == 1 and "¿Miro si hay alguna así?" in salida and "un solo sí" in salida and not jerga(e, salida), salida
 
 
+def test_si_el_CLAUDE_md_nuevo_apaga_un_AGENTS_md_lo_dicen_la_propuesta_y_el_cierre_con_el_ajuste_que_lee_los_dos():
+    apaga, ajuste = "deja de leer", "`claude-md-and-agents-md`"
+    with Escenario() as e:
+        repo_ts(e, "arriba/web", **{"AGENTS.md": b"x", "paquetes/a/AGENTS.md": b"x", "docs/gotchas/x.md": b"x"})
+        repo_ts(e, "arriba/api", **{"AGENTS.md": b"x"})
+        repo_ts(e, "arriba/movil", **{"CLAUDE.md": b"x", "sub/AGENTS.md": b"x"})
+        raiz = e.base / "arriba"
+        salida = en_palabras(e, raiz=raiz)[1]
+        linea = next(l for l in salida.splitlines() if apaga in l)
+        assert "`api/AGENTS.md`, `web/AGENTS.md` y `web/paquetes/a/AGENTS.md`" in linea and ajuste in linea and "movil/" not in linea, linea
+        escritas = next(l for l in salida.splitlines() if "reglas escritas" in l)
+        assert "`movil` (`CLAUDE.md`" in escritas and "`web` (`docs/gotchas/`)" in escritas and "`api`" not in escritas, escritas
+        with con_el_doctor():
+            cierre = en_palabras(e, "--aplicar", raiz=raiz)[1]
+        assert apaga in cierre and ajuste in cierre and "`web/AGENTS.md`" in cierre and not jerga(e, salida + cierre), cierre
+    with Escenario() as e:
+        repo = repo_ts(e, **{"AGENTS.md": b"x", "paquetes/a/AGENTS.md": b"x"})
+        linea = next(l for l in en_palabras(e, "--confirmar-repo", raiz=repo)[1].splitlines() if apaga in l)
+        assert "`tienda-web/paquetes/a/AGENTS.md`" in linea and "`tienda-web/AGENTS.md`" not in linea, "el de la raíz se importa: %s" % linea
+    with Escenario() as e:
+        repo_ts(e, **{"AGENTS.md": b"x"})
+        salida = en_palabras(e)[1]
+        assert apaga not in salida and "`tienda-web` (`AGENTS.md`) ya tiene reglas escritas" in salida, "con la instancia al lado no se apaga nada: %s" % salida
+    with Escenario() as e:
+        repo_ts(e, "arriba/web", **{"AGENTS.md": b"x"})
+        (e.base / "arriba" / "CLAUDE.md").write_text("mio", encoding="utf-8")
+        assert apaga not in en_palabras(e, raiz=e.base / "arriba")[1], "ya había uno arriba: odd-ws no cambia nada"
+
+
 def test_el_cierre_muestra_lo_que_falta_arreglar_y_pregunta_primero_por_eso():
     with Escenario() as e:
         encender(repo_ts(e, **{"CLAUDE.md": b"x"}))

@@ -7,6 +7,7 @@ Pruebas con `tools/suites.py`, con Python 3.12 y 3.10.
 
 - **S1**: Claude Code lee `AGENTS.md` solo si el proyecto no tiene `CLAUDE.md` (sus notas de versión). Si odd-ws crea un `CLAUDE.md` en una carpeta con `AGENTS.md`, el `CLAUDE.md` lo importa.
 - **S2**: `graduar` agrega la línea al archivo que el repo ya tiene, y no crea el otro.
+- **S3**: si el `CLAUDE.md` apaga otro `AGENTS.md` (los repos están dentro de la carpeta de la instancia, o hay otros en subcarpetas), la propuesta y el cierre lo dicen, con el ajuste que lee los dos.
 
 ## Tasks
 
@@ -14,6 +15,7 @@ Pruebas con `tools/suites.py`, con Python 3.12 y 3.10.
 |---|---|---|---|---|---|
 | T1 | S1 | `bootstrap.planificar` suma `@AGENTS.md`. Riesgo: ninguno | directa | hecha | `54e9571` |
 | T2 | S2 | el texto de `graduar`. Riesgo: ninguno | directa | hecha | `54e9571` |
+| T3 | S3 | la propuesta y el cierre del bootstrap. Riesgo: ninguno | directa | hecha | |
 
 ## Log
 
@@ -21,3 +23,4 @@ Pruebas con `tools/suites.py`, con Python 3.12 y 3.10.
 - **L2** (2026-12-24) `graduar`, en tres sesiones reales con Sonnet 5.5 sobre un repo con solo `AGENTS.md`: las tres agregaron la línea ahí y ninguna creó un `CLAUDE.md`. Dos hablaron de «tu `CLAUDE.md`» antes de mirar, y una ofreció crearlo. El texto ahora dice «el que tenga ese repo».
 - **L3** (2026-12-24) El bootstrap **dentro** de un repo con `AGENTS.md` sí lo apagaba. Con el `CLAUDE.md` que genera, una sesión real contesta que sus instrucciones no dicen lo que el `AGENTS.md` dice. Con `@AGENTS.md` al final, recibe los dos. El doctor ve la copia como editada, sin pedir nada.
 - **Un error de montaje que conviene recordar:** en la carpeta temporal de Windows, una sesión de Claude Code no cargó ni `CLAUDE.md` ni `AGENTS.md`, y en `D:` sí. Las pruebas de instrucciones van fuera de la temporal.
+- **L4** (2026-12-24) El Auditor frenó `da09f31`, con razón: con la instancia en una carpeta que tiene los repos adentro, el `AGENTS.md` de cada uno también se apaga, y las notas decían que no había que hacer nada. Una sesión real lo confirma: con `arriba/CLAUDE.md`, en `web/` no llega `web/AGENTS.md`. Importarlo desde arriba funciona, pero le cargaría a cada repo las reglas de los demás, así que se dice el ajuste en vez de importar.

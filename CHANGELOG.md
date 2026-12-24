@@ -4,11 +4,12 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 ## 0.57.0
 
-**Si tu repo usa `AGENTS.md`, odd-ws ya no lo apaga. Y salen unas 600 líneas que nadie usaba.**
+**Si tu repo usa `AGENTS.md`, odd-ws ya no lo apaga sin avisarte. Y salen unas 600 líneas que nadie usaba.**
 
 ### Lo que cambia para ti
 
-- **Tu `AGENTS.md` se sigue leyendo.** Claude Code lo lee solo si no hay un `CLAUDE.md`, y si creabas la instancia dentro de tu repo, el `CLAUDE.md` nuevo lo dejaba sin leer, sin aviso. Ahora lo importa. **Si ya tienes una instancia así,** agrega una línea con `@AGENTS.md` al final de su `CLAUDE.md`. Si la instancia está en su propia carpeta, no te toca hacer nada.
+- **Tu `AGENTS.md` ya no se apaga en silencio.** Claude Code lo lee solo si no hay un `CLAUDE.md` en esa carpeta ni más arriba, y odd-ws crea uno donde viven tus reglas. Si es la raíz de tu repo, ahora lo importa. Si es una carpeta con tus repos adentro, o si tienes otros `AGENTS.md` en subcarpetas, el montaje te lo dice, con el ajuste de Claude Code que lee los dos.
+- **Si ya montaste odd-ws, revisa dónde quedó.** Al lado de tus repos, no tienes que hacer nada. En los otros dos casos, el agente no está leyendo esos `AGENTS.md`: [Doc/actualizar.md](Doc/actualizar.md) dice qué hacer. No lo causa esta versión: pasa desde que Claude Code lee `AGENTS.md`.
 - **`/odd-ws:graduar` escribe la línea en el archivo que tu repo ya tenga,** `CLAUDE.md` o `AGENTS.md`.
 - **El README dice algo más en contra nuestra.** Medimos la línea en el `CLAUDE.md` con el modelo más pequeño de Claude, y también bastó: 0 fallas en 24 sesiones cortas ([el estudio](odd/estudios/linea-contra-regla.md)).
 - **Si usas Pi, el doctor acierta más en `pi-plugin`.** Dejó de imitar los filtros de Pi y comprueba lo directo. Comparado con el gestor de paquetes de Pi en 4.000 configuraciones, el de antes se equivocaba al decir que odd-ws no cargaba en 356, y el nuevo, en 11. Lo que no entiende te lo avisa, con qué mirar.
@@ -16,7 +17,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 ### Detalle técnico
 
-- **El bootstrap** suma `@AGENTS.md` al final del `CLAUDE.md` que genera, en los dos perfiles, solo si la raíz ya tiene un `AGENTS.md`. El doctor ve esa copia como editada y no pide nada.
+- **El bootstrap** suma `@AGENTS.md` al final del `CLAUDE.md` que genera, en los dos perfiles, solo si la raíz ya tiene un `AGENTS.md`. Esa copia cuenta como editada: cuando cambie la plantilla, el doctor te va a pedir fusionarla.
 - **Salen** el `MANIFIESTO` de los tres adaptadores, que solo leían las pruebas, la simulación de Pi y varios restos sin uso, entre ellos el aviso de `recibo.py` sobre una carpeta que ninguna versión publicada creó. Quince comandos comparten su arranque.
 - **Un estudio que terminó en «se deja como está»:** quitar Git Bash de los hooks en Windows ahorraría unos 15 segundos en una sesión de 200 llamadas, y traería de vuelta una falla que bloqueaba todo ([por qué](odd/estudios/hooks-sin-shell.md)).
 - **Para quien contribuye:** un commit corre las suites rápidas y la de cada archivo que tocas, en unos 3 minutos y no en 15. A cambio, empujar a `main` pide una corrida completa en verde ([CONTRIBUTING](CONTRIBUTING.md)).

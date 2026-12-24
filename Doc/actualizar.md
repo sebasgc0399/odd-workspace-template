@@ -186,9 +186,11 @@ En la `0.52.0`:
 - **Si tu instancia es de `controles`,** su `CLAUDE.md` cambió: es más corto y ya no supone gentle-ai. El doctor detecta la copia vieja y la reemplaza con tu sí, o te ofrece fusionarla si la editaste.
 - **En un equipo, actualicen todos.** `graduar` escribe filas con el origen `sesion:<fecha>`, que un plugin anterior marca como mal formadas en `matriz.py`; sus chequeos corren igual.
 
-En la `0.57.0`, solo si tu instancia está dentro de un repo que ya tenía un `AGENTS.md`:
+En la `0.57.0`, solo si usas Claude Code y alguno de tus repos tiene un `AGENTS.md`. Claude Code lo lee solo si no hay un `CLAUDE.md` en esa carpeta ni más arriba, y la instancia trae uno. Mira dónde está tu instancia:
 
-- **El `CLAUDE.md` de la raíz**: agrega al final una línea con `@AGENTS.md`. Claude Code lee `AGENTS.md` solo si no hay un `CLAUDE.md`, así que desde que creaste la instancia el agente no lo está leyendo.
+- **Al lado de tus repos:** no hay que hacer nada.
+- **En la raíz de un repo:** agrega al final de su `CLAUDE.md` una línea con `@AGENTS.md`.
+- **En una carpeta con tus repos adentro, o si hay otros `AGENTS.md` en subcarpetas:** abre `/config` y pon «Project instructions» en `claude-md-and-agents-md`. Es un ajuste tuyo, para todos tus proyectos, y Claude Code lo ignora si va en el de un repo ([su documentación](https://code.claude.com/docs/en/memory#agents-md)).
 
 ## Después de actualizar: regenerar los writers
 

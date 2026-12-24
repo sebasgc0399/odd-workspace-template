@@ -55,6 +55,8 @@ def _error(mensaje):
 
 def _nombre_valido(nombre):
     return isinstance(nombre, str) and nombre.strip() != "" and nombre == nombre.strip() and nombre.isprintable()
+SE_DEJA_DE_LEER = ("**Claude Code deja de leer** {}: lee un `AGENTS.md` solo si no hay un `CLAUDE.md` en esa carpeta ni más arriba, y aquí va uno. Para que "
+                   "lea los dos, abre `/config` y pon «Project instructions» en `claude-md-and-agents-md`.")
 
 
 def validar(spec):
@@ -126,7 +128,11 @@ def que_codigo(repos):
     return "\n\n".join([*lineas, "¿Qué extensiones son tu código?"])
 
 
-def propuesta(raiz, repos, dentro, sin_hacer, hosts, apagados, cambios, fuera, escritas):
+def _sin_leer(archivos):
+    return [SE_DEJA_DE_LEER.format(entre_comillas(archivos))] if archivos else []
+
+
+def propuesta(raiz, repos, dentro, sin_hacer, hosts, apagados, cambios, fuera, escritas, sin_leer):
     lineas = ["**Voy a vigilar:**", ""]
     for repo, vigila in repos:
         lenguajes = [f"{nombre} ({n if puesto else _archivos(n)})" for puesto, (nombre, n) in enumerate(vigila)]
@@ -141,7 +147,7 @@ def propuesta(raiz, repos, dentro, sin_hacer, hosts, apagados, cambios, fuera, e
     if not dentro:
         enciende = [repo for repo, _ in repos if repo not in apagados] if "claude-code" in hosts else []
         lineas.append(EN_TUS_REPOS.format(entre_comillas(enciende)) if enciende else SIN_ENCENDER.format(entre_comillas(repo for repo, _ in repos)))
-    atencion = cambios + [APAGADO.format(repo, raiz) for repo in apagados] + ([FUERA.format(_con_su_cuenta(fuera))] if fuera else [])
+    atencion = cambios + [APAGADO.format(repo, raiz) for repo in apagados] + ([FUERA.format(_con_su_cuenta(fuera))] if fuera else []) + _sin_leer(sin_leer)
     if escritas:
         atencion.append(_con_reglas(escritas) + ". Se quedan ahí, y está bien: el agente las lee y casi siempre las cumple. Al terminar te ofrezco un "
                         "chequeo solo para las que no tienen vuelta atrás o que ya incumplió.")
@@ -150,7 +156,7 @@ def propuesta(raiz, repos, dentro, sin_hacer, hosts, apagados, cambios, fuera, e
     return "\n".join([*lineas, "", "¿Lo hago, o cambio algo?"])
 
 
-def cierre(raiz, repos, hosts, pendientes, filas, escritas):
+def cierre(raiz, repos, hosts, pendientes, filas, escritas, sin_leer):
     menores = [fila.id for fila in filas if fila.estado == "AVISO" and (fila.id in NO_FRENAN or fila.id.startswith("rdd-"))]
     faltan = [fila for fila in filas if fila.id not in menores]
     listos, fallas = [repo for repo, estado in repos if estado is True], [par for par in repos if isinstance(par[1], str)]
@@ -165,6 +171,7 @@ def cierre(raiz, repos, hosts, pendientes, filas, escritas):
                f"sesiones abiertas en `{raiz}`." for repo, falla in fallas]
     lineas.append(f"- **Tu primera regla:** cuando le corrijas al agente algo que no quieres que repita, escribe {_graduar(hosts)}. Te la muestra y, "
                   "con tu sí, la guarda.")
+    lineas += [f"- {linea}" for linea in _sin_leer(sin_leer)]
     pendientes = pendientes + [f"`{fila.id}`: {fila.detalle}. " + ("Con tu sí, lo arreglo yo." if fila.comando or fila.arreglo else fila.ayuda)
                                for fila in faltan]
     if pendientes:
