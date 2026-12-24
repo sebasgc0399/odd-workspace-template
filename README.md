@@ -196,7 +196,7 @@ Una instancia puede usarse con los tres CLI a la vez: las reglas son las mismas.
 
 | CLI | Windows | Linux | macOS |
 |---|---|---|---|
-| Claude Code | Sesiones de prueba reales, y el CI | Solo el CI | Solo el CI |
+| Claude Code | El autor en sus proyectos, y el CI | Solo el CI | Solo el CI |
 | Codex CLI | Prueba de humo a mano con la 0.144 y la 0.167, y el CI | Solo el CI | Solo el CI |
 | gentle-shell (Pi) | Prueba de humo a mano con gentle-shell 4.8.0 y Pi 1.5.2, y el CI | Solo el CI | Solo el CI |
 
