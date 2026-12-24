@@ -2,7 +2,7 @@
 
 Lo que viene, en orden, y las ideas abiertas. El detalle de cada ítem vive en su documento de `odd/tasks/`. Lo hecho y lo descartado, con su porqué, está en [historial](historial.md).
 
-Actualizado: 2026-12-24, con la `0.57.0` publicada. La próxima idea es la I242.
+Actualizado: 2026-12-24, con la `0.58.0` lista. La próxima idea es la I242.
 
 ## Cómo se mueve
 
@@ -17,7 +17,7 @@ Actualizado: 2026-12-24, con la `0.57.0` publicada. La próxima idea es la I242.
 
 | # | Qué | Detalle | Estado |
 |---|---|---|---|
-| R66 | Lo que dice el uso real: las sesiones del autor, actualizar instancias de verdad, los guards contra comandos reales, el primer día en repos públicos y los docs comprobados | [uso-real](tasks/uso-real.md). En `feat/v058` esperan, sin versión, el aviso del `AGENTS.md` en el perfil `completo` ([repo-con-agents](tasks/repo-con-agents.md), L6) y las skills opcionales marcadas | en curso |
+| R66 | Lo que dice el uso real: las sesiones del autor, actualizar instancias de verdad, los guards contra comandos reales, el primer día en repos públicos y los docs comprobados | [uso-real](tasks/uso-real.md). Los arreglos salen en la `0.58.0`. Sigue la T10: si el chequeo puede correr una sola vez, al terminar | en curso |
 
 ## Esperando
 

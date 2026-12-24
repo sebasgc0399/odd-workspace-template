@@ -7,7 +7,7 @@
 
 **Funciona con** Claude Code · Codex CLI · gentle-shell (Pi)
 
-**Versión actual:** `0.57.0` ([qué cambió en cada versión](CHANGELOG.md)).
+**Versión actual:** `0.58.0` ([qué cambió en cada versión](CHANGELOG.md)).
 
 [Inicio rápido](#inicio-rápido) · [Instalación](#instalación) · [Guía de uso](Doc/uso.md) · [Página del proyecto](https://sebasgc0399.github.io/odd-workspace-template/) · [La instalación en video](https://youtu.be/-92eWjnwjtw)
 
@@ -67,7 +67,7 @@ Un chequeo que nunca dijo que sí no prueba nada cuando dice que no. Por eso una
 - **Atrapa el defecto que tiene que atrapar.** Mejor si son las líneas del incidente real, leídas de git.
 - **No salta en tu código real.** Un bloqueo tiene que ser una falla, no ruido. Si salta en código viejo que no puedes tocar, aceptas esos casos viejos y bloquea solo lo nuevo.
 
-`/odd-ws:graduar` corre las dos pruebas por ti y te dice si la regla ya bloquea o por qué solo avisa. Si un día bloquea algo correcto, abres una disputa y la regla solo avisa hasta que se arregle. Las condiciones exactas están en [Cuándo bloquea una regla](Doc/capas-y-reglas.md#cuándo-bloquea-una-regla), y el porqué, en [Por qué odd-ws funciona así](Doc/porque.md).
+`/odd-ws:graduar` corre las dos pruebas por ti y te dice si la regla ya bloquea o por qué solo avisa. Si un día bloquea algo correcto, la corriges con el mismo comando y sigue bloqueando; si no puedes ahora, una disputa la vuelve aviso. Las condiciones exactas están en [Cuándo bloquea una regla](Doc/capas-y-reglas.md#cuándo-bloquea-una-regla), y el porqué, en [Por qué odd-ws funciona así](Doc/porque.md).
 
 ## Inicio rápido
 
@@ -151,7 +151,7 @@ gentle-shell es Pi con subagentes.
 
    ```text
    npm i -g gentle-pi
-   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.57.0
+   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.58.0
    ```
 
 2. **Crea la instancia.** En una carpeta nueva, abre gentle-shell, corre `/skill:bootstrap` y dile que usas Pi.

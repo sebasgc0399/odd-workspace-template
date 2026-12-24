@@ -2,6 +2,37 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.58.0
+
+**Lo que salió de mirar cómo se usa de verdad: menos ruido, menos frenos de más, y tres casos en los que odd-ws decía que todo estaba bien y no era cierto.**
+
+Hasta ahora probábamos con repos de juguete. Para esta versión miramos dos semanas de trabajo real, 23.000 comandos, tres instancias viejas y cuatro repos públicos. [Lo que encontramos](odd/estudios/uso-real.md), también lo que no nos favorece.
+
+### Lo que decía y no era cierto
+
+- **Montar en un repo que ignora `.claude`.** Decía «Listo», y ninguna regla se podía guardar. Ahora la propuesta nombra la línea que las ignora y recomienda la carpeta aparte.
+- **Actualizar con una plantilla editada.** El doctor la daba por actualizada sin tenerla. Ahora dice cuál falta. **Si te pasó antes,** [Doc/actualizar.md](Doc/actualizar.md#después-de-actualizar-las-plantillas-de-la-instancia) dice cómo recuperarla.
+- **Los docs.** De 351 afirmaciones, 16 eran falsas. La peor: siguiendo los pasos para clonar o mudar una instancia, tus repos quedaban sin el guard. **Si lo hiciste,** corre el doctor y mira `registro-repos`.
+
+### Lo que cambia para ti
+
+- **Menos interrupciones, y ediciones más rápidas.** odd-ws ya no propone guardar una regla por cada commit `fix(`, y el porqué de las líneas que cambia el agente ya no viene prendido. Los hooks de una edición bajan de 0,9 a 0,6 segundos. Si lo quieres, pon `"porque_al_editar": "todo"` en `workspace.config.json`.
+- **Guardar una corrección sale a la primera.** En Windows, Git Bash cambiaba un texto que empieza por `/` y la regla quedaba mal guardada: ahora te dice cómo repetirlo. Lo que muestra `--corrige` se puede devolver tal cual, y `--fuera-de` acepta nombres como `*_test.go`.
+- **El agente puede borrar su propia carpeta temporal,** la de `mktemp -d` o una ruta de su scratch. Era la causa de dos de cada tres frenos.
+- **Actualizar es más corto.** Un solo sí para los arreglos que git deshace. Si tu cambio choca con el de la plantilla, entra todo lo demás y tu versión se queda. Y el doctor te dice qué repos y worktrees corren un odd-ws más viejo.
+- **Si tienes dos instancias,** quitar odd-ws de una ya no lo quita de la otra.
+- **En el perfil `completo`,** el `CLAUDE.md` baja de 192 a 139 líneas, y puedes graduar una corrección dentro de un ticket, sin esperar a cerrarlo.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md), que ahora se lee en cinco minutos. Córrelos en la instancia y en cada repo.
+
+### Detalle técnico
+
+- **`doctor.py --arreglar plantillas`** no anota la versión mientras a una copia editada le falte lo nuevo, y `--dejar-editadas` la anota igual. **`fusionar_plantillas.py --escribir`** escribe con conflictos solo en el `CLAUDE.md` y en la plantilla del ticket: a medias, el pre-commit y la prueba de una capa se rompen.
+- **`plugin_root`** no baja a una versión más vieja al abrir una sesión en un repo sin actualizar.
+- **El guard** acepta el nombre exacto de `mktemp -d`, una variable asignada al empezar con una ruta literal del scratch, `"$D"` de `mktemp -d` y una ruta relativa justo después de `cd <literal> &&`. Todo lo demás sigue frenado: sobre 23.049 comandos reales se sueltan 48.
+- **El inicio de sesión ya no avisa que un ticket pesa mucho.** Después de actualizar, el agente tomaba un «sí» a otra cosa para partir el ticket. Lo sigue midiendo el doctor, en `carga-entera`.
+- **El perfil `completo` también avisa** de los `AGENTS.md` que dejan de leerse, y las skills que solo sirven ahí lo dicen en su descripción.
+- **Riesgo:** cambia el valor por defecto de `porque_al_editar`, y el guard de comandos afloja las cuatro formas de arriba. Las dos cosas pasaron por un verificador aparte.
+
 ## 0.57.0
 
 **Si tu repo usa `AGENTS.md`, odd-ws ya no lo apaga sin avisarte. Y salen unas 600 líneas que nadie usaba.**

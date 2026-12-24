@@ -21,16 +21,16 @@ Rama: `feat/v058`. Entrega: por unidad de trabajo, y una versión cuando haya al
 - [x] T5 (S4): el primer día en repos públicos (delegada, solo lectura).
 - [x] T6 (S5): los docs de usuario (delegada, solo lectura).
 - [x] T7 (S6): elegir con un juez qué se arregla, en qué orden y qué no.
-- [ ] T8 (S6): los arreglos de la `0.58.0`, en el orden del juez (L6). Cada uno es una unidad con su commit:
-  - [ ] U1: montar no dice «Listo» si git ignora las reglas.
-  - [ ] U2: `graduar` sale a la primera (delegada: unidad en paralelo).
-  - [x] U3: quitar odd-ws no se lo quita a otra instancia. Riesgo: ítem 1, datos. `0e2132a` y el commit de esta entrega.
-  - [ ] U4: actualizar no dice «al día» con una copia sin fusionar (delegada: unidad en paralelo). Riesgo: ítem 1.
-  - [ ] U5: `plugin_root` no baja de versión. Espera a U4.
-  - [ ] U6: sale lo que nadie usa: las propuestas de graduar al cerrar el turno y el porqué por defecto. Riesgo: ítem 3, un valor por defecto.
-  - [ ] U7: el agente borra su propio temporal (delegada: unidad en paralelo). Riesgo: ítem 2, un guard.
-  - [ ] U8: en `completo`, el aviso del ticket pesado no ordena y el `CLAUDE.md` baja a 150 líneas.
-- [ ] T9 (S6): repetir el primer día dentro de un repo, las tres actualizaciones y los comandos reales.
+- [x] T8 (S6): los arreglos de la `0.58.0`, en el orden del juez (L6). Cada uno es una unidad con su commit:
+  - [x] U1: montar no dice «Listo» si git ignora las reglas. `6cc03f0`.
+  - [x] U2: `graduar` sale a la primera (delegada: unidad en paralelo). `1724611`.
+  - [x] U3: quitar odd-ws no se lo quita a otra instancia. Riesgo: ítem 1, datos. `0e2132a` y `59760e0`.
+  - [x] U4: actualizar no dice «al día» con una copia sin fusionar (delegada: unidad en paralelo). Riesgo: ítem 1; verificador aparte, con un bloqueante corregido. `7686e5b`.
+  - [x] U5: `plugin_root` no baja de versión, y el doctor nombra los repos atrasados. `3301d4a`.
+  - [x] U6: sale lo que nadie usa: las propuestas de graduar al cerrar el turno y el porqué por defecto. Riesgo: ítem 3, un valor por defecto. `17cb162`.
+  - [x] U7: el agente borra su propio temporal (delegada: unidad en paralelo). Riesgo: ítem 2, un guard; verificador aparte, sin bloqueantes. `e8cb05f`.
+  - [x] U8: en `completo`, el aviso del ticket pesado no ordena y el `CLAUDE.md` baja a 139 líneas. `da02cf6`, `79c835e` y `9ead554`.
+- [x] T9 (S6): repetir el primer día dentro de un repo, las tres actualizaciones y los comandos reales.
 - [ ] T10 (S6): el experimento del chequeo una sola vez, al terminar (L7).
 
 ## Log
@@ -49,3 +49,9 @@ Rama: `feat/v058`. Entrega: por unidad de trabajo, y una versión cuando haya al
   - **Se le guarda al autor:** cuántas corridas de diseño, el rechequeo solo a veces, menos preguntas por entrega, que `graduar` proponga primero la línea, y la actualización automática.
   - **No se hace:** preguntar por los borrados en la nube (los había pedido el usuario; basta decirlo en los docs), aflojar los repos de solo lectura, abrir todo el temporal, otra señal para proponer graduar, ni arreglar el texto del porqué, que queda apagado y sale si en dos versiones nadie lo prende.
 - **L7, la pregunta grande:** el juez propone que, por defecto, odd-ws sea un guard desde el primer día y, desde la primera corrección, una regla que el agente lee antes de escribir y un chequeo que corre una vez, al terminar. En una semana real, el chequeo por edición bloqueó 18 veces por 2 incidentes y dio 26 avisos falsos de 26, porque miraba trabajo a medias. Antes de quitarlo va un experimento: si una sola violación queda al final sin él y no con él, se queda.
+- **L8 (2026-12-24), los verificadores.** U4 tenía un bloqueante: con un choque, `--escribir` metía media fusión en el pre-commit y ningún commit volvía a pasar. Ahora solo escribe en los archivos de texto. U7 pasó 53.324 comandos con un borrado falso; del verificador salió que un enlace creado en el mismo comando podía llevar el `cd` a otra carpeta, y se cerró.
+- **L9, T9: la misma simulación, con los arreglos.**
+  - Las tres instancias se actualizan con 5, 7 y 4 respuestas, y no 8, 8 y 7. Pero suavizar el aviso del ticket pesado no bastó: dos de tres sesiones siguieron partiendo el ticket. El aviso salió del inicio de sesión, y lo mide el doctor (`9ead554`).
+  - En el repo que ignora `.claude`, la persona que aceptó la carpeta aparte guardó su regla en dos mensajes. Los hooks de una edición bajaron de 0,89 a 0,61 s.
+  - Nada va peor. Quedan abiertos, y son menores: el agente aplica una regla más allá de donde toca, algo que también pasa con la línea sola, y en `controles` salen dos avisos por la misma revisión apagada.
+- **L10, un CI en rojo** (`da02cf6`): al acortar la guía se perdieron dos frases que `bootstrap.tests.py` cuida. Es una suite larga, así que el commit no la corrió: al tocar una plantilla hay que correrla a mano.
