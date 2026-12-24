@@ -8,7 +8,7 @@ from collections import namedtuple
 from pathlib import Path
 
 from odd_ws import capas
-from odd_ws.capacidades import DEGRADADO, FIN_SUBAGENTE, FIN_TURNO, INICIO, INICIO_TURNO, NO_DISPONIBLE, POST, PRE, SOPORTADO
+from odd_ws.capacidades import FIN_SUBAGENTE, FIN_TURNO, INICIO, INICIO_TURNO, NO_DISPONIBLE, POST, PRE
 from odd_ws.comun import SILENCIO, archivos_de_la_bitacora, combinar, comandos_de_la_bitacora, plazo_de
 from odd_ws.eventos import (POSIX, POWERSHELL, Bloquear, Contexto, FinSubagente, FinTurno, Herramienta, InicioSesion, InicioTurno,
                             Permitir, Preguntar, Seguir)
@@ -20,98 +20,6 @@ EXPRESABLES = {PRE: (Bloquear, Preguntar), POST: (Bloquear, Contexto), INICIO: (
 DEGRADACIONES = {PRE: {Preguntar: Bloquear}}
 BITACORA = True
 PRECARGA_SKILLS = False
-MANIFIESTO = {
-    "P1": (SOPORTADO, "session_start (startup, reload, new, resume y fork) y session_compact: el adaptador los pasa a los orígenes "
-                      "de verificar_capa (new es clear; reload es resume, porque recarga las extensiones sin perder la "
-                      "conversación; y session_compact es compact) y responde la acción contexto por JSON con exit 0, que el shim "
-                      "de F2b suma una vez a systemPromptOptions.appendSystemPrompt en before_agent_start, donde lo ven Pi y los "
-                      "puentes de proveedor, y al systemPrompt solo si otra extensión ya lo forzó; corre solo en el agente "
-                      "principal: en un hijo de gentle-shell (GENTLE_PI_AGENTS_CHILD=1) el shim no lanza Python al iniciar ni al "
-                      "compactar y no suma nada al prompt, como el SessionStart de Claude Code, que no llega a los subagentes"),
-    "P2": (SOPORTADO, "tool_call de edit y write: la acción bloquear por JSON con exit 0, que el shim de F2b devuelve como block "
-                      "(un error del shim también bloquea); una ruta por llamada, resuelta como Pi: sin la @ inicial, con ~ "
-                      "expandido, en Windows las rutas de Git Bash pasan a su unidad, y las relativas van contra el cwd"),
-    "P3": (DEGRADADO, "tool_call de bash (POSIX en todas las plataformas: en Windows es Git Bash), de bash_background y monitor, "
-                      "que gentle-shell corre en segundo plano con el bash configurado en Pi (también POSIX), y de powershell: la "
-                      "acción bloquear por JSON con exit 0; preguntar sale como la acción preguntar, que el shim de F2b confirma con "
-                      "ctx.ui.confirm, solo si ctx.hasUI es true: sin pantalla, o con hasUI ausente o raro, se degrada a bloquear, "
-                      "con el motivo y el pedido de que el usuario corra el comando"),
-    "P4": (SOPORTADO, "tool_result de edit, write y read: las acciones bloquear y contexto por JSON con exit 0, que el shim de F2b "
-                      "pone en el resultado de la herramienta; read es la lectura, y grep, find y ls no, como Glob y Grep en "
-                      "Claude Code"),
-    "P5": (DEGRADADO, "solo en gentle-shell, dentro del proceso hijo: el shim corre writer_stop en agent_before_settle si el hijo "
-                      "es un writer marcado (P6) y el cierre es completed, con los archivos y los comandos de la bitácora de writer_guard, y la acción "
-                      "seguir vuelve como una entrada custom_message y continue: true, una sola vez por cierre; si la compuerta "
-                      "misma falla (el shim o Python), el writer cierra, como con un SubagentStop que no corre en Claude Code; "
-                      "en un gentle-shell real (F2g), la marca llegó al hijo y la compuerta midió y dejó cerrar a un writer que "
-                      "cerró bien; la acción seguir se probó en vivo (0.6.1): frenó una vez a un writer que cerró sin el "
-                      "bloque de resultado, y el writer volvió a cerrar con el bloque completo; "
-                      "con Pi a secas no hay subagent_run ni hijos, y un writer queda sin "
-                      "compuerta, cosa que el doctor avisa en el ítem gentle-shell"),
-    "P6": (DEGRADADO, "ni Pi ni gentle-shell le pasan al hijo el nombre del agente: la extensión del padre lo pone en la tarea "
-                      "de subagent_run (una marca en su última línea), borra las marcas que haya escrito el modelo y bloquea "
-                      "el lanzamiento de un writer que no puede marcar; el hijo (GENTLE_PI_AGENTS_CHILD=1) la lee del primer "
-                      "mensaje del usuario de su sesión y la fija en memoria, con su id de sesión como id del agente, y la manda "
-                      "en oddWs; los guards del hijo buscan la instancia desde su cwd, así que el padre también bloquea el "
-                      "lanzamiento de un writer que gentle-shell correría fuera de la raíz de la instancia o dentro de otra "
-                      "instancia: con un repository_root o un workspace_root afuera o en otra instancia, como un worktree dentro de "
-                      "ella con su propia config (el workspace_root se lee como gentle-shell, sin la @ inicial y con ~/ expandido), o "
-                      "sin ellos con la instancia en una subcarpeta de su repo git, porque entonces gentle-shell corre al hijo en la "
-                      "raíz de ese repo; subagent_continue retoma la tarea en el cwd de su lanzamiento, salvo que cambie la topología git "
-                      "sobre la instancia (un .git que aparece arriba de una instancia que no estaba en un repo), y eso el padre no lo "
-                      "ve; con Pi a secas no hay subagent_run y todo corre como el agente principal; el rodeo se borra cuando "
-                      "gentle-shell pase el nombre al hijo"),
-    "P7": (DEGRADADO, "los agentes de gentle-shell son .pi/agents/<nombre>.md, derivados del .md de .claude/agents, que es la "
-                      "fuente, y generados solo si la instancia declara pi en hosts: name, description y tools en el frontmatter, "
-                      "y de cuerpo el del .md con los textos de Pi; las herramientas son las del frontmatter pasadas a las de Pi "
-                      "(Read a read, Glob a find, Grep a grep, Edit a edit, Write a write, Bash a bash y PowerShell a "
-                      "powershell), que gentle-shell le da al hijo con --tools; sin skills precargadas: el agente abre sus SKILL.md "
-                      "con read al arrancar; sin model, thinking ni mode, así que rigen los de subagents.json; gentle-shell lee "
-                      "solo <cwd>/.pi/agents y no sube a los padres, así que se abre en la raíz de la instancia; el doctor no ve "
-                      "los overlays de herramientas de gentle-shell (#3223), que pueden cambiar las herramientas de un agente al "
-                      "cargarlo, sin tocar su .md: en un writer, la extensión del hijo lee una sola vez, al fijar su identidad, el "
-                      "tools de .pi/agents/<writer>.md en la raíz de la instancia y bloquea toda herramienta que no está ahí "
-                      "(bash_background y monitor cuentan como bash), y sin el archivo, ilegible o sin tools le bloquea todas; en "
-                      "los demás agentes, un overlay sí les cambia las herramientas; con Pi a secas no hay subagentes"),
-    "P8": (SOPORTADO, "las skills del plugin llegan por el paquete de Pi: pi.skills del package.json de la raíz del repositorio "
-                      "apunta a plugin/skills, y Pi carga cada SKILL.md que trae description, sin namespace, con los nombres que "
-                      "valida su regla, sin chocar con las de gentle-pi, que se llaman gentle-, y respetando "
-                      "disable-model-invocation: esas se invocan solo con /skill:<nombre>, como /skill:bootstrap; sus comandos "
-                      "usan ${CLAUDE_PLUGIN_ROOT}, que Pi no define: la define la extensión al registrarse, con la carpeta del "
-                      "plugin, si no estaba, y el bash de Pi la hereda; las de la instancia llegan aparte: Pi no lee "
-                      ".claude/skills, así que la extensión las publica por resources_discover con la carpeta .claude/skills de "
-                      "la raíz de la instancia (la más cercana que tiene workspace.config.json, subiendo desde el cwd), y Pi "
-                      "carga las que traen description en su frontmatter, como las que genera el bootstrap; solo con el "
-                      "proyecto en confianza, que revisa el ítem pi-confianza del doctor; el catálogo del prompt solo las "
-                      "lleva dentro de una instancia: en before_agent_start, el shim saca de systemPromptOptions.skills, por su "
-                      "filePath, las del plugin fuera de una instancia, y en un hijo de gentle-shell las del plugin y las de la "
-                      "instancia, y no toca las de otros paquetes; Pi le pasa a ese evento una copia, "
-                      "así que /skill:<nombre> sigue andando: pi.skills se queda y /skill:bootstrap crea una instancia; en el "
-                      "hijo, no las publica ni las lista, porque el writer y los revisores abren sus SKILL.md con read"),
-    "P9": (SOPORTADO, "el paquete de Pi es la raíz del repositorio: su package.json (privado, sin dependencias ni scripts) "
-                      "declara pi.extensions = ./plugin/shim/pi.ts y pi.skills = ./plugin/skills, y se instala con "
-                      "gentle-shell install (o pi install) desde git, con la etiqueta de la versión, o desde la ruta de un clon; "
-                      "va en la raíz porque Pi clona el repositorio entero y no admite un paquete en una subcarpeta, y no se "
-                      "publica en npm; sin PLUGIN_ROOT: el shim saca la raíz del plugin de su propia carpeta; el ítem pi-plugin "
-                      "del doctor decide, con la regla de Pi (las fuentes, el manifiesto pi.extensions, los filtros, autoload y "
-                      "el proyecto contra el home), si los packages del home activo y de .pi/settings.json, este solo con "
-                      "confianza, cargan shim/pi.ts; en un gentle-shell real (F2g) se instaló desde un clon y, después, "
-                      "desde la fuente git (0.6.1), y en los dos casos el ítem pi-plugin dio OK"),
-    "P10": (DEGRADADO, "Pi lee un archivo de instrucciones por carpeta, desde el cwd hasta la raíz y solo al arrancar: el primero "
-                       "que encuentra de AGENTS.override.md, AGENTS.md y CLAUDE.md, así que un AGENTS.md tapa el CLAUDE.md de su "
-                       "carpeta, y los de las subcarpetas que se tocan después no se cargan; no se genera nada"),
-    "P11": (DEGRADADO, "agent_before_settle en el padre, el agente principal (o el único proceso, con Pi a secas): el shim corre "
-                       "el grupo principal de hooks.pi.json, revisar_turno, solo en un cierre completed y si otra extensión no pidió "
-                       "seguir antes, con child false, el último mensaje y continued en oddWs; revisar_turno revisa los archivos de capa "
-                       "que cambiaron en el turno, por cualquier vía, y un bloqueo vuelve como la acción seguir, que el shim agrega "
-                       "como una entrada custom_message con continue: true, conservando las entries previas, una sola vez por turno; "
-                       "en un hijo de gentle-shell corre solo el grupo writer (writer_stop, si el hijo es un writer) y el padre nunca "
-                       "lo corre; Pi no le pone tope ni timeout, pero el shim corta el hook a su timeout; si el hook o el shim fallan, "
-                       "o un abort corta el turno, el turno cierra igual, sin revisión, y la foto queda para el turno siguiente"),
-    "P12": (SOPORTADO, "before_agent_start en el padre, que Pi no dispara en una continuación: el shim corre el grupo principal de "
-                       "hooks.pi.json, revisar_turno, sin oddWs, y lo espera antes de que el turno arranque; revisar_turno saca la "
-                       "foto de los archivos de capa que ya estaban sucios; Pi no da un id de turno, y un hijo de gentle-shell no la saca"),
-}
 TEXTOS = {
     "{{host:arranque-writer}}": (
         "Las skills `criterios` y `capa-{{capa}}` no vienen precargadas en tu contexto: antes de escribir, abre\n"

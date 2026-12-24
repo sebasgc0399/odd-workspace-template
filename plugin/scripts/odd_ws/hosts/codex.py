@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 from odd_ws import capas
-from odd_ws.capacidades import DEGRADADO, FIN_SUBAGENTE, FIN_TURNO, INICIO, INICIO_TURNO, NO_DISPONIBLE, POST, PRE, SOPORTADO
+from odd_ws.capacidades import FIN_SUBAGENTE, FIN_TURNO, INICIO, INICIO_TURNO, NO_DISPONIBLE, POST, PRE
 from odd_ws.comun import SILENCIO, archivos_de_la_bitacora, comandos_de_la_bitacora
 from odd_ws.eventos import (POSIX, POWERSHELL, Bloquear, Contexto, FinSubagente, FinTurno, Herramienta, InicioSesion, InicioTurno,
                             Permitir, Preguntar, Seguir)
@@ -16,40 +16,6 @@ EXPRESABLES = {PRE: (Bloquear, Preguntar), POST: (Bloquear, Contexto), INICIO: (
 DEGRADACIONES = {PRE: {Preguntar: Bloquear}}
 BITACORA = True
 PRECARGA_SKILLS = False
-MANIFIESTO = {
-    "P1": (SOPORTADO, "SessionStart con additionalContext en startup, resume, clear, compact y fork"),
-    "P2": (SOPORTADO, "PreToolUse de apply_patch: permissionDecision deny por JSON con exit 0, con las rutas sacadas del "
-                      "parche (Add, Update, Delete y Move to); nunca exit 2, que PowerShell convierte en 1 y no bloquea"),
-    "P3": (DEGRADADO, "PreToolUse de Bash: permissionDecision deny por JSON con exit 0; preguntar se degrada a bloquear, "
-                      "porque permissionDecision ask falla abierto, y el motivo pide que el usuario corra el comando"),
-    "P4": (DEGRADADO, "PostToolUse de apply_patch: decision block o additionalContext por JSON con exit 0; no hay "
-                      "herramienta de lectura, así que el primer toque no llega al leer sino al editar, con el bloqueo de pre"),
-    "P5": (SOPORTADO, "SubagentStop con matcher por agent_type y decision block; los archivos y los comandos del writer "
-                      "salen de la bitácora que writer_guard anota en pre, no del transcript (F1b)"),
-    "P6": (SOPORTADO, "agent_type y agent_id dentro de un subagente"),
-    "P7": (DEGRADADO, "agentes TOML en .codex/agents (name, description y developer_instructions), derivados del .md de "
-                      ".claude/agents, que es la fuente, y generados solo si la instancia declara codex en hosts; sin lista "
-                      "de herramientas ni skills precargadas: las del frontmatter van escritas en developer_instructions, el "
-                      "agente lee los SKILL.md por la shell y el límite de herramientas es solo de texto. Codex carga "
-                      ".codex/ solo con el proyecto en confianza ([projects] de ~/.codex/config.toml)"),
-    "P8": (DEGRADADO, "skills del plugin (SKILL.md), pero no respeta disable-model-invocation; el equivalente es "
-                      "agents/openai.yaml con allow_implicit_invocation: false"),
-    "P9": (SOPORTADO, ".codex-plugin/plugin.json apunta a hooks/hooks.codex.json, con cada comando como texto, la ruta de "
-                      "PLUGIN_ROOT entre comillas y --host codex; los hooks necesitan confianza en /hooks, que se pide de "
-                      "nuevo con cada actualización"),
-    "P10": (DEGRADADO, "CLAUDE.md por project_doc_fallback_filenames en .codex/config.toml, que el bootstrap genera si la "
-                       "instancia declara codex en hosts y el archivo no existe, sin ningún AGENTS.md; se lee desde la raíz "
-                       "hasta el cwd, solo al arrancar y con un tope de 32 KiB, y .codex/ carga solo con el proyecto en "
-                       "confianza"),
-    "P11": (DEGRADADO, "Stop, que corre solo en el hilo raíz: revisar_turno revisa los archivos de capa que cambiaron en el "
-                       "turno, por cualquier vía, y un bloqueo vuelve como decision block por JSON con exit 0 (nunca exit 2, que "
-                       "PowerShell convierte en 1), con el motivo como prompt nuevo dentro del mismo turn_id, una sola vez por turno "
-                       "(stop_hook_active queda en true el resto del turno); Codex no tiene tope de continuaciones, y si el hook "
-                       "falla, el turno cierra igual, sin revisión; como todo hook, necesita confianza en /hooks"),
-    "P12": (SOPORTADO, "UserPromptSubmit, con su turn_id: revisar_turno saca la foto de los archivos de capa que ya estaban "
-                       "sucios; también corre dentro de un subagente, con agent_id y agent_type, y ahí no saca foto; no corre en la "
-                       "continuación de Stop"),
-}
 TEXTOS = {
     "{{host:arranque-writer}}": (
         "Las skills `criterios` y `capa-{{capa}}` no vienen precargadas en tu contexto: antes de escribir, abre\n"

@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 from odd_ws import transcripcion
-from odd_ws.capacidades import DEGRADADO, FIN_SUBAGENTE, FIN_TURNO, INICIO, INICIO_TURNO, POST, PRE, SOPORTADO
+from odd_ws.capacidades import FIN_SUBAGENTE, FIN_TURNO, INICIO, INICIO_TURNO, POST, PRE, SOPORTADO
 from odd_ws.comun import SILENCIO
 from odd_ws.eventos import (POSIX, POWERSHELL, Bloquear, Contexto, FinSubagente, FinTurno, Herramienta, InicioSesion, InicioTurno,
                             Permitir, Preguntar, Seguir)
@@ -25,26 +25,6 @@ EXPRESABLES = {PRE: (Bloquear, Preguntar), POST: (Bloquear, Contexto), INICIO: (
 DEGRADACIONES = {}
 BITACORA = False
 PRECARGA_SKILLS = True
-MANIFIESTO = {
-    "P1": (SOPORTADO, "SessionStart con additionalContext en startup, resume, compact y clear"),
-    "P2": (SOPORTADO, "PreToolUse de Edit y Write: exit 2 con el motivo en stderr"),
-    "P3": (SOPORTADO, "PreToolUse de Bash y PowerShell: exit 2, o permissionDecision ask"),
-    "P4": (SOPORTADO, "PostToolUse de Edit, Write y Read: exit 2 o additionalContext"),
-    "P5": (SOPORTADO, "SubagentStop con matcher por agent_type y decision block"),
-    "P6": (SOPORTADO, "agent_type y agent_id dentro de un subagente"),
-    "P7": (SOPORTADO, ".claude/agents con tools y skills precargadas"),
-    "P8": (SOPORTADO, "skills del plugin con el namespace /odd-ws:"),
-    "P9": (SOPORTADO, "marketplace y CLAUDE_PLUGIN_ROOT"),
-    "P10": (SOPORTADO, "CLAUDE.md que se apilan por carpeta"),
-    "P11": (DEGRADADO, "Stop, solo del agente principal (un subagente dispara SubagentStop): revisar_turno revisa los archivos de "
-                       "capa que cambiaron en el turno, por cualquier vía, y un bloqueo vuelve como decision block, una sola vez por "
-                       "turno (stop_hook_active); si el hook se cae o se pasa de su timeout, el turno cierra igual, sin revisión; "
-                       "Claude Code corta tras 8 bloqueos seguidos de Stop, un tope que se reinicia con cada herramienta y que "
-                       "revisar_turno solo no alcanza, porque sigue una sola vez"),
-    "P12": (SOPORTADO, "UserPromptSubmit, con su prompt_id: revisar_turno saca la foto de los archivos de capa que ya estaban "
-                       "sucios; también corre con las tareas programadas y con los avisos de los subagentes en segundo plano, que "
-                       "empiezan un turno del principal; agent_type llega también con --agent, así que solo agent_id marca un subagente"),
-}
 FASES = {"PreToolUse": "pre", "PostToolUse": "post"}
 NOMBRES = {fase: nombre for nombre, fase in FASES.items()}
 TIPOS = {"Edit": "edicion", "Write": "edicion", "MultiEdit": "edicion", "Read": "lectura", "Bash": "shell",

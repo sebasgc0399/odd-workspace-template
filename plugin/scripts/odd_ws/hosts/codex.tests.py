@@ -250,8 +250,6 @@ def test_el_inicio_de_hooks_codex_json_corre_en_cada_origen_que_manda_codex_tamb
     assert len(grupos) == 1, grupos
     origenes = grupos[0]["matcher"].split("|")
     assert origenes == ["startup", "resume", "compact", "clear", "fork"], origenes
-    for origen in origenes:
-        assert origen in m().MANIFIESTO["P1"][1], (origen, m().MANIFIESTO["P1"])
 
 
 def test_session_start_dentro_de_un_subagente_trae_su_agent_id():
@@ -414,12 +412,6 @@ def test_las_degradaciones_estan_declaradas():
     cap = importlib.import_module("odd_ws.capacidades")
     assert m().DEGRADACIONES == {cap.PRE: {E.Preguntar: E.Bloquear}}
     assert importlib.import_module("odd_ws.hosts.claude_code").DEGRADACIONES == {}
-    assert m().MANIFIESTO["P3"][0] == cap.DEGRADADO and "bloque" in m().MANIFIESTO["P3"][1], m().MANIFIESTO["P3"]
-    assert m().MANIFIESTO["P5"][0] == cap.SOPORTADO and "bitácora" in m().MANIFIESTO["P5"][1], m().MANIFIESTO["P5"]
-    for clave in ("P2", "P3", "P4"):
-        nota = m().MANIFIESTO[clave][1]
-        assert "JSON con exit 0" in nota and "stderr" not in nota, (clave, nota)
-    assert ".codex-plugin" in m().MANIFIESTO["P9"][1] and "F1c" not in m().MANIFIESTO["P9"][1], m().MANIFIESTO["P9"]
 
 
 def test_el_registro_elige_el_adaptador_por_su_nombre_de_cli():
@@ -749,13 +741,6 @@ def test_el_scratch_del_writer_en_codex_es_una_carpeta_explicita_bajo_el_scratch
     texto = m().TEXTOS["{{host:scratch}}"]
     assert texto == ("en una carpeta nueva bajo `%TEMP%\\claude` (en macOS, `/tmp/claude-<uid>`; en Linux, `claude-<uid>` dentro "
                      "del temp del sistema), por ejemplo `%TEMP%\\claude\\writer-{{capa}}-<fecha y hora>`"), texto
-
-
-def test_el_manifiesto_ya_no_deja_p7_ni_p10_para_despues():
-    for clave, cita in (("P7", "developer_instructions"), ("P10", "project_doc_fallback_filenames")):
-        estado, nota = m().MANIFIESTO[clave]
-        assert "(F1d)" not in nota and cita in nota, (clave, nota)
-    assert "confianza" in m().MANIFIESTO["P7"][1] and "confianza" in m().MANIFIESTO["P10"][1]
 
 
 def test_la_memoria_de_claude_code_no_esta_disponible_en_codex_y_su_nota_lo_dice():

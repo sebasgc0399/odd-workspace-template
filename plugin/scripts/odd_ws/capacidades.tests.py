@@ -83,17 +83,10 @@ def test_los_adaptadores_son_claude_code_codex_y_pi_en_ese_orden():
     assert [nombre for nombre, _ in adaptadores()] == ["claude_code", "codex", "pi"]
 
 
-def test_los_puntos_de_evento_son_los_seis_del_modelo():
-    C = cap()
-    assert C.PUNTOS_DE_EVENTO == (C.PRE, C.POST, C.INICIO, C.FIN_SUBAGENTE, C.INICIO_TURNO, C.FIN_TURNO)
-    assert len(set(C.PUNTOS_DE_EVENTO)) == len(C.PUNTOS_DE_EVENTO)
-    assert set(eventos_por_punto()) == set(C.PUNTOS_DE_EVENTO)
-
-
 def test_cada_adaptador_responde_justo_lo_que_declara_expresable():
-    C, E = cap(), ev()
+    E = ev()
     for nombre, adaptador in adaptadores():
-        assert set(adaptador.EXPRESABLES) <= set(C.PUNTOS_DE_EVENTO), nombre
+        assert set(adaptador.EXPRESABLES) <= set(eventos_por_punto()), nombre
         for punto, evento in eventos_por_punto().items():
             assert adaptador.responder(evento, E.Permitir()) == SILENCIO, (nombre, punto)
             for decision in decisiones():
@@ -111,15 +104,15 @@ def test_cada_hook_emite_solo_lo_que_cada_adaptador_puede_expresar():
                 for tipo in tipos:
                     assert tipo in adaptador.EXPRESABLES.get(punto, ()), (
                         "%s emite %s en %s y el host %s no lo puede expresar: hay que degradarlo en su adaptador, "
-                        "que falle cerrado, y declararlo en su MANIFIESTO" % (hook, tipo.__name__, punto, nombre))
+                        "que falle cerrado, y declararlo en su DEGRADACIONES" % (hook, tipo.__name__, punto, nombre))
 
 
 def test_emite_usa_puntos_y_decisiones_del_modelo():
-    C, E = cap(), ev()
+    E = ev()
     validas = {getattr(E, nombre) for nombre in DECISIONES_DE_HOOK}
     for hook, modulo in hooks():
         assert modulo.EMITE, hook
-        assert set(modulo.EMITE) <= set(C.PUNTOS_DE_EVENTO), hook
+        assert set(modulo.EMITE) <= set(eventos_por_punto()), hook
         for tipos in modulo.EMITE.values():
             assert tipos and set(tipos) <= validas, hook
 
@@ -131,18 +124,6 @@ def test_emite_nombra_cada_tipo_de_decision_que_el_hook_construye():
                        if isinstance(nodo, ast.Call) and isinstance(nodo.func, ast.Name) and nodo.func.id in DECISIONES_DE_HOOK}
         declaradas = {tipo.__name__ for tipos in modulo.EMITE.values() for tipo in tipos}
         assert construidas == declaradas, "%s construye %s y EMITE declara %s" % (hook, sorted(construidas), sorted(declaradas))
-
-
-def test_el_manifiesto_de_cada_adaptador_declara_los_doce_puntos():
-    C = cap()
-    assert list(C.CAPACIDADES) == ["P%d" % n for n in range(1, 13)]
-    for nombre, adaptador in adaptadores():
-        assert list(adaptador.MANIFIESTO) == list(C.CAPACIDADES), nombre
-        for clave, (estado, nota) in adaptador.MANIFIESTO.items():
-            assert estado in C.ESTADOS, (nombre, clave, estado)
-            assert isinstance(nota, str), (nombre, clave)
-            if estado != C.SOPORTADO:
-                assert nota.strip(), "%s: %s es %s y no escribe su fallback" % (nombre, clave, estado)
 
 
 def test_el_registro_tiene_un_nombre_de_cli_por_adaptador():
@@ -184,10 +165,10 @@ def test_la_forma_de_una_salida_tapa_solo_el_motivo():
 
 
 def test_cada_degradacion_falla_cerrada_y_se_responde_como_su_destino():
-    C, E = cap(), ev()
+    E = ev()
     for nombre, adaptador in adaptadores():
         assert isinstance(adaptador.DEGRADACIONES, dict), nombre
-        assert set(adaptador.DEGRADACIONES) <= set(C.PUNTOS_DE_EVENTO), nombre
+        assert set(adaptador.DEGRADACIONES) <= set(eventos_por_punto()), nombre
         for punto, cambios in adaptador.DEGRADACIONES.items():
             evento = eventos_por_punto()[punto]
             for origen, destino in cambios.items():
@@ -213,42 +194,13 @@ def test_una_decision_que_sale_como_bloqueo_esta_declarada_como_degradada():
                     nombre, tipo.__name__, punto, "igual que" if forma(salida) == bloqueo else "distinto de", declarada)
 
 
-def test_soportado_implica_que_el_adaptador_expresa_lo_que_pide_sin_degradarlo():
-    C = cap()
-    assert set(C.REQUISITOS) <= set(C.CAPACIDADES)
-    for nombre, adaptador in adaptadores():
-        for clave, requisitos in C.REQUISITOS.items():
-            cumple = all(nativo(adaptador, punto, tipo) for punto, tipo in requisitos)
-            estado, nota = adaptador.MANIFIESTO[clave]
-            if estado == C.SOPORTADO:
-                assert cumple, "%s: %s está declarado soportado, pero el adaptador no expresa en forma nativa lo que pide" % (
-                    nombre, clave)
-            else:
-                assert nota.strip(), "%s: %s es %s y su nota no explica por qué" % (nombre, clave, estado)
-
-
-def test_ningun_requisito_se_cumple_sin_pedir_nada():
+def test_los_tres_hosts_expresan_todo_lo_que_pide_el_modelo_y_solo_claude_code_pregunta_sin_degradar():
     C, E = cap(), ev()
-    for clave, requisitos in C.REQUISITOS.items():
-        assert requisitos, "%s no pide nada, así que cualquier adaptador lo podría declarar soportado" % clave
-        for punto, tipo in requisitos:
-            assert punto in C.PUNTOS_DE_EVENTO, (clave, punto)
-            assert tipo in {E.Permitir} | {getattr(E, nombre) for nombre in DECISIONES_DE_HOOK}, (clave, tipo)
-    assert C.REQUISITOS["P11"] == ((C.FIN_TURNO, E.Seguir),), C.REQUISITOS["P11"]
-    assert C.REQUISITOS["P12"] == ((C.INICIO_TURNO, E.Permitir),), (
-        "el inicio de turno solo necesita que el evento llegue: el adaptador lo declara con Permitir en EXPRESABLES")
-    assert (C.CAPACIDADES["P11"], C.CAPACIDADES["P12"]) == ("compuerta de fin de turno del principal", "inicio de turno")
-
-
-def test_un_punto_que_el_adaptador_no_alcanza_figura_no_disponible():
-    C = cap()
+    pedidos = [(C.INICIO, E.Contexto), (C.PRE, E.Bloquear), (C.PRE, E.Preguntar), (C.POST, E.Bloquear), (C.POST, E.Contexto),
+               (C.FIN_SUBAGENTE, E.Seguir), (C.INICIO_TURNO, E.Permitir), (C.FIN_TURNO, E.Seguir)]
+    sin_expresar = {"claude_code": [], "codex": [(C.PRE, E.Preguntar)], "pi": [(C.PRE, E.Preguntar)]}
     for nombre, adaptador in adaptadores():
-        for clave, requisitos in C.REQUISITOS.items():
-            alcanza = any(punto in adaptador.EXPRESABLES for punto, _ in requisitos)
-            estado = adaptador.MANIFIESTO[clave][0]
-            if not alcanza:
-                assert estado == C.NO_DISPONIBLE, "%s: %s figura %s y el adaptador no alcanza %s" % (
-                    nombre, clave, estado, [punto for punto, _ in requisitos])
+        assert [pedido for pedido in pedidos if not nativo(adaptador, *pedido)] == sin_expresar[nombre], nombre
 
 
 def test_cada_adaptador_dice_si_su_cli_precarga_skills():
@@ -257,55 +209,14 @@ def test_cada_adaptador_dice_si_su_cli_precarga_skills():
             "%s: PRECARGA_SKILLS decide si verificar_capa saltea el primer toque de un agente que precarga la skill" % nombre)
 
 
-def test_p5_soportado_implica_saber_que_toco_el_writer():
-    C = cap()
+def test_cada_adaptador_sabe_que_toco_el_writer():
     for nombre, adaptador in adaptadores():
         assert isinstance(adaptador.BITACORA, bool), "%s: BITACORA dice si writer_guard le anota al writer" % nombre
-        if adaptador.MANIFIESTO["P5"][0] == C.SOPORTADO:
-            for puerto in ("archivos_del_writer", "comandos_del_writer"):
-                assert callable(getattr(adaptador, puerto, None)), "%s: P5 soportado sin %s" % (nombre, puerto)
-
-
-def test_un_requisito_degradado_no_puede_figurar_como_soportado():
-    C, E = cap(), ev()
-    codex = importlib.import_module("odd_ws.hosts.codex")
-    assert not nativo(codex, C.PRE, E.Preguntar) and nativo(codex, C.PRE, E.Bloquear)
-    assert codex.MANIFIESTO["P3"][0] == C.DEGRADADO, codex.MANIFIESTO["P3"]
-    assert all(nativo(codex, punto, tipo) for punto, tipo in C.REQUISITOS["P5"]), "P5 se expresa en Codex"
-    assert codex.MANIFIESTO["P5"][0] == C.SOPORTADO, "y writer_stop corre en Codex con la bitácora (F1b)"
-    claude = importlib.import_module("odd_ws.hosts.claude_code")
-    for clave, requisitos in C.REQUISITOS.items():
-        assert all(nativo(claude, punto, tipo) for punto, tipo in requisitos), clave
-        assert claude.MANIFIESTO[clave][0] == (C.DEGRADADO if clave == "P11" else C.SOPORTADO), (clave, claude.MANIFIESTO[clave])
-    pi = importlib.import_module("odd_ws.hosts.pi")
-    assert not nativo(pi, C.PRE, E.Preguntar) and pi.MANIFIESTO["P3"][0] == C.DEGRADADO, pi.MANIFIESTO["P3"]
-    assert all(nativo(pi, punto, tipo) for punto, tipo in C.REQUISITOS["P5"]), "P5 se expresa en Pi"
-    assert pi.MANIFIESTO["P5"][0] == C.DEGRADADO, "la compuerta corre solo en el hijo de gentle-shell, con el rodeo de F2c"
-    assert pi.MANIFIESTO["P6"][0] == C.DEGRADADO, "el nombre lo pone en la tarea la extensión del padre"
-    assert pi.MANIFIESTO["P7"][0] == C.DEGRADADO, "los .pi/agents traen la lista de herramientas, pero no las skills precargadas"
-
-
-def test_la_revision_del_fin_del_turno_corre_en_los_tres_hosts_y_falla_abierta():
-    C = cap()
-    for nombre, adaptador in adaptadores():
-        for clave in ("P11", "P12"):
-            assert all(nativo(adaptador, punto, tipo) for punto, tipo in C.REQUISITOS[clave]), (nombre, clave)
-        estado, nota = adaptador.MANIFIESTO["P11"]
-        assert estado == C.DEGRADADO, "%s: si revisar_turno se cae, el turno cierra igual: %r" % (nombre, adaptador.MANIFIESTO["P11"])
-        assert "revisar_turno" in nota and "cierra" in nota and "una sola vez" in nota, (nombre, nota)
-        assert adaptador.MANIFIESTO["P12"][0] == C.SOPORTADO, (nombre, adaptador.MANIFIESTO["P12"])
-        assert "foto" in adaptador.MANIFIESTO["P12"][1], (nombre, adaptador.MANIFIESTO["P12"])
-        assert "pendiente" not in adaptador.MANIFIESTO["P11"][1] + adaptador.MANIFIESTO["P12"][1], nombre
-    notas = {nombre: adaptador.MANIFIESTO["P11"][1] for nombre, adaptador in adaptadores()}
-    assert "Stop" in notas["claude_code"] and "8" in notas["claude_code"], notas["claude_code"]
-    assert "Stop" in notas["codex"] and "hilo raíz" in notas["codex"], notas["codex"]
-    assert "agent_before_settle" in notas["pi"] and "padre" in notas["pi"] and "writer_stop" in notas["pi"], notas["pi"]
-    assert "agent_id" in adaptadores()[1][1].MANIFIESTO["P12"][1], "en Codex, UserPromptSubmit también corre en los subagentes"
-    assert "before_agent_start" in adaptadores()[2][1].MANIFIESTO["P12"][1]
+        for puerto in ("archivos_del_writer", "comandos_del_writer"):
+            assert callable(getattr(adaptador, puerto, None)), "%s: sin %s" % (nombre, puerto)
 
 
 def test_cada_agente_que_genera_un_host_deriva_del_md_de_su_agente_con_el_arreglo_de_su_doctor():
-    C = cap()
     plantilla_writer = importlib.import_module("plantilla_writer")
     bootstrap_agentes = importlib.import_module("bootstrap_agentes")
     capas = importlib.import_module("odd_ws.capas")
@@ -316,11 +227,10 @@ def test_cada_agente_que_genera_un_host_deriva_del_md_de_su_agente_con_el_arregl
         agentes = [plantilla_writer.agente(bootstrap_agentes.armar(agente, None, cli)) for agente in nombres]
         derivados = [archivo for archivo in adaptador.archivos(agentes) if archivo.fuente is not None]
         if nombre == "claude_code":
-            assert derivados == [] and adaptador.MANIFIESTO["P7"][0] == C.SOPORTADO, derivados
+            assert derivados == [], derivados
             continue
         assert [archivo.fuente for archivo in derivados] == [capas.agente(agente) for agente in nombres], (nombre, derivados)
         assert {archivo.arreglo for archivo in derivados} == {adaptador.ID_AGENTES}, (nombre, derivados)
-        assert adaptador.MANIFIESTO["P7"][0] == C.DEGRADADO, (nombre, adaptador.MANIFIESTO["P7"])
 
 
 def test_las_herramientas_de_los_agentes_de_pi_son_las_que_vigilan_los_hooks_de_pi():
@@ -667,7 +577,7 @@ def test_cada_adaptador_declara_su_memoria_y_soportado_implica_el_puerto_que_la_
     estados = {}
     for nombre, adaptador in adaptadores():
         estado, nota = getattr(adaptador, "MEMORIAS", (None, None))
-        assert estado in C.ESTADOS and isinstance(nota, str) and nota.strip(), (
+        assert isinstance(nota, str) and nota.strip(), (
             "%s: MEMORIAS dice si el host tiene la memoria en archivos que lee memorias.py, con su nota" % nombre)
         resuelve = callable(getattr(adaptador, "directorio_de_memorias", None))
         assert resuelve == (estado == C.SOPORTADO), "%s: MEMORIAS %s y directorio_de_memorias %s" % (

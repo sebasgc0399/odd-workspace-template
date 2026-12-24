@@ -679,65 +679,11 @@ def test_las_degradaciones_estan_declaradas_y_preguntar_solo_se_degrada_sin_pant
     assert m().EXPRESABLES == {C.PRE: (E.Bloquear, E.Preguntar), C.POST: (E.Bloquear, E.Contexto), C.INICIO: (E.Contexto,),
                                C.FIN_SUBAGENTE: (E.Seguir,), C.INICIO_TURNO: (E.Permitir,), C.FIN_TURNO: (E.Seguir,)}
     assert m().DEGRADACIONES == {C.PRE: {E.Preguntar: E.Bloquear}}
-    estado, nota = m().MANIFIESTO["P3"]
-    assert estado == C.DEGRADADO and "hasUI" in nota and "ctx.ui.confirm" in nota and "Git Bash" in nota, nota
     crudo = llamada("bash", {"command": "ls"})
     bloqueo = atendido(crudo, E.Bloquear("x"))[0]
     assert atendido(crudo, E.Preguntar("x"))[0][0] == bloqueo[0] and json.loads(atendido(crudo, E.Preguntar("x"))[0][1])["accion"] == "bloquear"
     con_pantalla = dict(crudo, ctx=ctx(hasUI=True))
     assert json.loads(atendido(con_pantalla, E.Preguntar("x"))[0][1])["accion"] == "preguntar"
-
-
-def test_el_manifiesto_dice_lo_que_falta_y_la_tarea_que_lo_trae():
-    C = cap()
-    estados = {clave: estado for clave, (estado, _) in m().MANIFIESTO.items()}
-    assert estados == {"P1": C.SOPORTADO, "P2": C.SOPORTADO, "P3": C.DEGRADADO, "P4": C.SOPORTADO, "P5": C.DEGRADADO,
-                       "P6": C.DEGRADADO, "P7": C.DEGRADADO, "P8": C.SOPORTADO, "P9": C.SOPORTADO,
-                       "P10": C.DEGRADADO, "P11": C.DEGRADADO, "P12": C.SOPORTADO}, estados
-    for clave in ("P5", "P9"):
-        nota = m().MANIFIESTO[clave][1]
-        assert "gentle-shell real (F2g)" in nota, (clave, nota)
-        assert "hasta F2g" not in nota, "F2g ya no es lo que falta: %r" % (nota,)
-    p9 = m().MANIFIESTO["P9"][1]
-    assert "desde la fuente git (0.6.1)" in p9 and "sin probar" not in p9, m().MANIFIESTO["P9"]
-    for clave in ("P7", "P8", "P9"):
-        for tarea in ("F2d", "F2f"):
-            assert tarea not in m().MANIFIESTO[clave][1], "%s ya no es lo que falta: %r" % (tarea, m().MANIFIESTO[clave])
-    assert "new es clear" in m().MANIFIESTO["P1"][1] and "reload es resume" in m().MANIFIESTO["P1"][1], m().MANIFIESTO["P1"]
-    assert "@" in m().MANIFIESTO["P2"][1] and "~" in m().MANIFIESTO["P2"][1], m().MANIFIESTO["P2"]
-    assert "read" in m().MANIFIESTO["P4"][1], m().MANIFIESTO["P4"]
-    assert "CLAUDE.md" in m().MANIFIESTO["P10"][1] and "AGENTS.md" in m().MANIFIESTO["P10"][1], m().MANIFIESTO["P10"]
-
-
-def test_p7_dice_el_mecanismo_de_los_agentes_de_pi_y_su_fallback_y_p8_las_skills_de_la_instancia():
-    p7, p8 = m().MANIFIESTO["P7"][1], m().MANIFIESTO["P8"][1]
-    for frase in (".pi/agents", ".claude/agents", "hosts", "gentle-shell", "--tools", "Read a read", "Glob a find", "Grep a grep",
-                  "Edit a edit", "Write a write", "Bash a bash", "sin skills precargadas", "raíz de la instancia", "no sube",
-                  "subagents.json", "Pi a secas"):
-        assert frase in p7, (frase, p7)
-    for frase in ("resources_discover", ".claude/skills", "workspace.config.json", "description", "disable-model-invocation",
-                  "pi.skills", "package.json", "/skill:", "gentle-", "${CLAUDE_PLUGIN_ROOT}", "la define la extensión"):
-        assert frase in p8, (frase, p8)
-    assert "el modelo saca la carpeta" not in p8, p8
-
-
-def test_p1_y_p8_dicen_que_el_hijo_y_el_padre_fuera_de_una_instancia_no_suman_odd_ws_al_prompt():
-    p1, p8 = m().MANIFIESTO["P1"][1], m().MANIFIESTO["P8"][1]
-    for frase in ("solo en el agente principal", "GENTLE_PI_AGENTS_CHILD", "no lanza Python", "no suma nada al prompt"):
-        assert frase in p1, (frase, p1)
-    for frase in ("systemPromptOptions.skills", "before_agent_start", "filePath", "fuera de una instancia", "en un hijo de gentle-shell",
-                  "no las publica", "/skill:<nombre> sigue andando", "otros paquetes"):
-        assert frase in p8, (frase, p8)
-
-
-def test_p7_dice_que_el_doctor_no_ve_los_overlays_y_que_a_un_writer_la_extension_le_bloquea_lo_que_no_declara():
-    p7 = m().MANIFIESTO["P7"][1]
-    for frase in ("overlays de herramientas", "#3223", "al cargarlo", "sin tocar su .md", "en un writer", "una sola vez",
-                  "al fijar su identidad", ".pi/agents/<writer>.md", "bloquea toda herramienta que no está ahí",
-                  "bash_background y monitor cuentan como bash", "sin el archivo, ilegible o sin tools le bloquea todas",
-                  "en los demás agentes, un overlay sí les cambia las herramientas"):
-        assert frase in p7, (frase, p7)
-    assert "a un writer, la extensión le bloquea toda herramienta que su .md no declara" in m().SIN_OVERLAYS, m().SIN_OVERLAYS
 
 
 def test_el_home_de_gentle_agents_sigue_la_regla_de_gentle_shell():
@@ -763,23 +709,6 @@ def test_el_glob_decide_el_segmento_vacio_de_una_ruta_absoluta_de_posix():
     for texto, patron in (("/x", "*/x"), ("/x", "**/x"), (absoluta, "**/shim/pi.ts")):
         assert m()._minimatch(texto, patron) is None, (texto, patron)
     assert m()._minimatch("shim/pi.ts", "**/shim/pi.ts") is True
-
-
-def test_p9_dice_el_paquete_de_la_raiz_y_como_se_instala():
-    p9 = m().MANIFIESTO["P9"][1]
-    for frase in ("package.json", "raíz del repositorio", "./plugin/shim/pi.ts", "./plugin/skills", "gentle-shell install", "git",
-                  "etiqueta", "ruta", "subcarpeta", "npm", "PLUGIN_ROOT", "pi-plugin"):
-        assert frase in p9, (frase, p9)
-
-
-def test_p3_nombra_las_tres_herramientas_de_shell_de_gentle_shell_y_p6_el_cwd_del_writer():
-    p3, p6 = m().MANIFIESTO["P3"][1], m().MANIFIESTO["P6"][1]
-    for frase in ("bash_background", "monitor", "gentle-shell", "bash configurado"):
-        assert frase in p3, (frase, p3)
-    for frase in ("repository_root", "workspace_root", "raíz de la instancia", "bloquea", "subagent_continue", "otra instancia",
-                  "sin la @ inicial y con ~/ expandido", "topología git"):
-        assert frase in p6, (frase, p6)
-    assert "no mueve el cwd" not in p6, p6
 
 
 INDICADORES_DE_YAML = "-?:,[]{}#&*!|>'\"%@`"
@@ -962,18 +891,6 @@ def test_el_port_de_las_skills_de_pi_sabe_decir_que_no():
         assert skills_del_paquete_de_pi(paquete) == INDECIDIBLE
 
 
-def test_p5_y_p6_dicen_el_rodeo_de_gentle_shell_y_que_con_pi_a_secas_el_writer_queda_sin_compuerta():
-    p5, p6 = m().MANIFIESTO["P5"][1], m().MANIFIESTO["P6"][1]
-    for frase in ("gentle-shell", "agent_before_settle", "hijo", "writer_stop", "continue", "Pi a secas", "sin compuerta",
-                  "SubagentStop", "dejó cerrar a un writer que cerró bien", "la acción seguir se probó en vivo (0.6.1)"):
-        assert frase in p5, (frase, p5)
-    assert "sin probar en vivo" not in p5, p5
-    for frase in ("Pi", "gentle-shell", "subagent_run", "marca", "GENTLE_PI_AGENTS_CHILD", "id de sesión", "Pi a secas",
-                  "el rodeo se borra"):
-        assert frase in p6, (frase, p6)
-    assert "F2c" not in p5 + p6, "F2c ya no es lo que falta"
-
-
 def test_los_textos_de_pi_describen_su_realidad():
     juntos = "\n".join(m().TEXTOS.values())
     for frase in ("`edit` o `write`", "`bash` (en Windows corre Git Bash)", "por `bash`", "bitácora", "con `read`", "SKILL.md",
@@ -1053,11 +970,6 @@ def test_la_version_corre_pi_y_sin_pi_en_el_path_pregunta_a_gentle_shell():
         version, instalado = m().version(ctx_, nucleo)
         assert (version.estado, instalado) == (nucleo.OK, True) and "gentle-shell" in version.detalle, version
         assert ctx_.llamadas == [("pi", "--version"), ("gentle-shell", "--version")], ctx_.llamadas
-
-
-def test_el_manifiesto_nombra_el_item_del_doctor_que_revisa_lo_que_falta():
-    for clave, item in (("P5", "ítem gentle-shell"), ("P8", "pi-confianza"), ("P9", "pi-plugin")):
-        assert item in m().MANIFIESTO[clave][1], (clave, m().MANIFIESTO[clave])
 
 
 def test_sin_agent_before_settle_la_version_es_falta_y_cita_el_changelog():

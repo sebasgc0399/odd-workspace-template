@@ -796,15 +796,6 @@ def test_memorias_pasada_gana_a_los_settings_y_a_la_derivacion():
         assert resultado == (base / "pasada", "pasada", "--memorias", None), resultado
 
 
-def test_el_puerto_de_memorias_se_declara_soportado_sin_tocar_el_manifiesto():
-    capacidades = importlib.import_module("odd_ws.capacidades")
-    estado, nota = m().MEMORIAS
-    assert estado == capacidades.SOPORTADO and nota.strip(), m().MEMORIAS
-    assert list(m().MANIFIESTO) == list(capacidades.CAPACIDADES)
-    assert all(estado == capacidades.SOPORTADO for clave, (estado, _) in m().MANIFIESTO.items() if clave != "P11")
-    assert m().MANIFIESTO["P11"][0] == capacidades.DEGRADADO, "si revisar_turno se cae, el turno cierra igual"
-
-
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")
