@@ -3500,6 +3500,28 @@ def test_instancias_registro_avisa_los_repos_sin_entrada_con_el_comando_exacto_y
         assert r.estado == "AVISO" and r.detalle.endswith(": app no tiene entrada"), r
 
 
+def test_instancias_registro_nombra_los_repos_con_el_plugin_mas_viejo_que_el_del_doctor():
+    with Escenario() as e:
+        raiz, rutas = instancia_con_repos_de_git(e, "db")
+        ctx = Falso(e.base, cwd=raiz)
+        poner_registro(ctx, {rutas["db"]: raiz})
+        poner(rutas["db"], ".claude/settings.local.json", json.dumps({"enabledPlugins": {CLAVE_PLUGIN: True}}))
+        poner_instalada(ctx, "local", rutas["db"], "0.9.1")
+        assert por_id(ctx)["registro-repos"].estado == "OK", "desde una copia de prueba no hay con qué comparar"
+        plugin_bajo_el_home(ctx)
+        r = por_id(ctx)["registro-repos"]
+        assert (r.estado, r.comando, r.arreglo) == ("AVISO", None, None), r
+        assert r.detalle == "estos repos corren un odd-ws más viejo que el 0.13.0 de la instancia: db (0.9.1)", r.detalle
+        assert r.ayuda == ("Corre `claude plugin update odd-ws@odd-workspace-template` dentro de cada repo atrasado: actualiza solo la carpeta "
+                           "en la que estás."), r.ayuda
+        for version in ("0.13.0", "0.14.0"):
+            poner_instalada(ctx, "local", rutas["db"], version)
+            assert por_id(ctx)["registro-repos"].estado == "OK", version
+        poner_instalada(ctx, "local", rutas["db"], "0.9.1")
+        con_hosts(raiz, ["codex"])
+        assert por_id(con_hooks_del_plugin(ctx))["registro-repos"].estado == "OK", "solo Claude Code instala por carpeta"
+
+
 def test_instancias_registro_nombra_las_entradas_sin_confirmar_o_invalidas_y_el_registro_ilegible():
     with Escenario() as e:
         raiz, rutas = instancia_con_repos_de_git(e, "db")

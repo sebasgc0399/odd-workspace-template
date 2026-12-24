@@ -201,6 +201,9 @@ SIN_REPOS_QUE_REGISTRAR = ("ningún repo de la config necesita entrada en " + co
                            "instancia al subir desde ellos, o no son repos de git")
 AYUDA_REGISTRO = ("El registro lo escribe el bootstrap, no el doctor, que no escribe fuera de la instancia. Regístralos con: {comando}. "
                   "Después, para Claude Code, haz el paso que te da esa salida.")
+REPOS_ATRASADOS = "estos repos corren un odd-ws más viejo que el {} de la instancia: {}"
+AYUDA_REPOS_ATRASADOS = (f"Corre `claude plugin update {CLAVE_PLUGIN}` dentro de cada repo atrasado: actualiza solo la carpeta en la que "
+                         "estás.")
 AYUDA_REGISTRO_INVALIDAS = "Corrige o borra a mano esas entradas de {ruta}: el doctor no escribe fuera de la instancia."
 AYUDA_REGISTRO_ROTO = ("Corrígelo o bórralo a mano (el doctor no escribe fuera de la instancia), y después registra los repos de esta "
                        "instancia con: {comando}")
@@ -568,6 +571,18 @@ def pendiente_del_registro(clave, ruta, raiz, entorno):
     return f"{clave} no tiene entrada", False
 
 
+def repos_atrasados(ctx, raiz, repos):
+    suya = version_instalada(ctx.plugin)
+    if suya is None or CLAUDE_CODE not in (hosts_declarados(raiz)[0] or ()):
+        return None
+    atrasados = []
+    for clave, repo in repos.items():
+        instalada = registro_de_hosts.adaptador(CLAUDE_CODE).instalada_habilitada(ctx, Path(repo["path"]), NUCLEO)
+        if instalada and raiz_del_plugin.VERSION.fullmatch(instalada[0]) and plantillas_instancia.orden(instalada[0]) < plantillas_instancia.orden(suya):
+            atrasados.append(f"{clave} ({instalada[0]})")
+    return REPOS_ATRASADOS.format(suya, ", ".join(atrasados)) if atrasados else None
+
+
 def chequear_registro(ctx):
     raiz = raiz_de_instancia(ctx)
     if raiz is None:
@@ -590,16 +605,17 @@ def chequear_registro(ctx):
         registrados += registrado
         if pendiente is not None:
             pendientes.append(pendiente)
-    invalidas = config_loader.entradas_invalidas(registro)
-    if not pendientes and invalidas is None:
+    invalidas, atrasados = config_loader.entradas_invalidas(registro), repos_atrasados(ctx, raiz, config["repos"])
+    if not pendientes and invalidas is None and atrasados is None:
         if not registrados:
             return [resultado(ID_REGISTRO, OK, SIN_REPOS_QUE_REGISTRAR)]
         cuantos = "1 repo" if registrados == 1 else f"{registrados} repos"
         return [resultado(ID_REGISTRO, OK, f"{cuantos} con su entrada en {config_loader.REGISTRO_A_LA_VISTA}: desde ahí, los hooks "
                                            "encuentran esta instancia")]
-    detalle = "; ".join(filter(None, (f"{DESDE_ESOS_REPOS}: {'; '.join(pendientes)}" if pendientes else None, invalidas)))
+    detalle = "; ".join(filter(None, (f"{DESDE_ESOS_REPOS}: {'; '.join(pendientes)}" if pendientes else None, invalidas, atrasados)))
     ayuda = " ".join(filter(None, (AYUDA_REGISTRO.format(comando=comando) if pendientes else None,
-                                   AYUDA_REGISTRO_INVALIDAS.format(ruta=registro.ruta) if invalidas else None)))
+                                   AYUDA_REGISTRO_INVALIDAS.format(ruta=registro.ruta) if invalidas else None,
+                                   AYUDA_REPOS_ATRASADOS if atrasados else None)))
     return [resultado(ID_REGISTRO, AVISO, detalle, None, ayuda)]
 
 

@@ -78,6 +78,18 @@ def test_una_version_vieja_del_mismo_plugin_pasa_a_la_vigente_y_conserva_las_otr
         assert m().seguir_al_vigente(c.raiz, vigente) is None, "una segunda sesión ya no cambia nada"
 
 
+def test_una_sesion_con_el_plugin_mas_viejo_no_baja_la_version_anotada():
+    for vieja, nueva in (("0.56.0", "0.57.0"), ("0.9.1", "0.10.0"), ("0.13.2-rc.1", "0.13.2")):
+        with Cache() as c:
+            sesion, anotada = c.version(vieja), c.version(nueva)
+            c.anotar({"plugin_root": str(anotada)})
+            antes = c.bytes()
+            assert m().seguir_al_vigente(c.raiz, sesion) is None and c.bytes() == antes, (vieja, nueva, c.leido())
+            shutil.rmtree(anotada)
+            assert m().seguir_al_vigente(c.raiz, sesion), "si la nueva ya no está, sirve la de la sesión: %s" % nueva
+            assert c.leido() == {"plugin_root": str(sesion)}, c.leido()
+
+
 def test_una_version_borrada_o_a_medio_barrer_del_mismo_plugin_tambien_pasa_a_la_vigente():
     for vieja_con_reglas in (None, False):
         with Cache() as c:

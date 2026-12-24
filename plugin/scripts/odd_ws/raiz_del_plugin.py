@@ -28,6 +28,8 @@ def anotar(local, datos, plugin):
 
 
 def seguir_al_vigente(raiz, plugin=None):
+    from odd_ws.plantillas_instancia import orden
+
     plugin = Path(plugin) if plugin is not None else vigente()
     raiz = Path(raiz)
     if (raiz / COPIA_DE_EMERGENCIA / "scripts" / "reglas.py").is_file():
@@ -47,9 +49,11 @@ def seguir_al_vigente(raiz, plugin=None):
         return None
     if not (plugin / "scripts" / "reglas.py").is_file():
         return None
+    if orden(plugin.name) < orden(anterior.name) and (anterior / "scripts" / "reglas.py").is_file():
+        return None
     try:
         anotar(local, datos, plugin)
     except OSError:
         return None
     return (f"odd-ws: {config_loader.NOMBRE_LOCAL} apuntaba a la versión {anterior.name} del plugin y ahora apunta a la "
-            f"{plugin.name}, la de esta sesión: el pre-commit de la instancia corre las reglas de la versión vigente.")
+            f"{plugin.name}, la de esta sesión: el pre-commit de la instancia corre las reglas de esa versión.")
