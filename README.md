@@ -167,14 +167,14 @@ Una instancia puede usarse con los tres CLI a la vez: las reglas son las mismas.
 |---|---|
 | `/odd-ws:bootstrap` | Crear la instancia, o completar una que ya existe |
 | `/odd-ws:doctor` | Revisar tu máquina y la instancia, y decir cómo arreglar lo que falta |
-| `/odd-ws:abrir` | Empezar un ticket |
-| `/odd-ws:revisar` | Revisar un cambio antes del commit |
+| `/odd-ws:abrir` | Empezar un ticket (perfil `completo`) |
+| `/odd-ws:revisar` | Revisar un cambio antes del commit (perfil `completo`) |
 | `/odd-ws:cerrar` | Cerrar un ticket y graduar lo aprendido; con `memorias`, las del proyecto |
 | `/odd-ws:graduar` | Convertir en regla una corrección de la sesión, sin ticket |
 | `/odd-ws:paquetes` | Traer, listar, cambiar de etiqueta o sacar las reglas de otro repo |
 | `/odd-ws:enlaces` | Revisar, abrir y copiar los enlaces de un ticket o de cualquier `.md` |
 | `/odd-ws:conocimiento` | Revisar la salud de los docs del proyecto (con la clave `knowledge` en la config) |
-| `/odd-ws:eval-reviewers` | Medir un revisor contra la revisión real de un líder |
+| `/odd-ws:eval-reviewers` | Medir un revisor contra la revisión real de un líder (perfil `completo`) |
 
 `abrir`, `revisar`, `eval-reviewers` y el cierre de un ticket son del perfil `completo`. Cuándo usar cada una y quién la dispara está en la [guía de uso](Doc/uso.md#skills).
 
@@ -196,7 +196,7 @@ Una instancia puede usarse con los tres CLI a la vez: las reglas son las mismas.
 
 | CLI | Windows | Linux | macOS |
 |---|---|---|---|
-| Claude Code | Uso diario del autor, y el CI | Solo el CI | Solo el CI |
+| Claude Code | Sesiones de prueba reales, y el CI | Solo el CI | Solo el CI |
 | Codex CLI | Prueba de humo a mano con la 0.144 y la 0.167, y el CI | Solo el CI | Solo el CI |
 | gentle-shell (Pi) | Prueba de humo a mano con gentle-shell 4.8.0 y Pi 1.5.2, y el CI | Solo el CI | Solo el CI |
 

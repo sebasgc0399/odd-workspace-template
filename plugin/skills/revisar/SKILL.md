@@ -1,11 +1,11 @@
 ---
 name: revisar
-description: Revisa un cambio de un ticket con los revisores de la instancia, antes del commit o antes de mostrárselo a un líder. Hace el triaje y deja un recibo atado al diff.
+description: Solo en el perfil `completo`. Revisa un cambio de un ticket con los revisores de la instancia, antes del commit o antes de mostrárselo a un líder. Hace el triaje y deja un recibo atado al diff.
 ---
 
 # /odd-ws:revisar
 
-Orquesta la revisión de un cambio con los agentes de `.claude/agents/`: `revisor-diseno` (entre capas) y el `revisor-<capa>` de cada capa que toca el cambio. Los revisores solo leen: **el orquestador arma la entrada, lanza las corridas, rescata los reportes, los consolida y escribe el recibo.** Ningún revisor edita código ni commitea, y esta skill solo commitea al sellar, en la instancia.
+Orquesta la revisión de un cambio con los agentes de `.claude/agents/`: `revisor-diseno` (entre capas) y el `revisor-<capa>` de cada capa que toca el cambio. Los revisores solo leen: **el orquestador arma la entrada, lanza las corridas, rescata los reportes, los consolida y escribe el recibo.** Esta skill solo commitea al sellar, en la instancia.
 
 En los comandos, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts` y `<ticket>` es la carpeta del ticket. Los comandos van con `python3`; solo Codex y Pi en Windows usan `python`. El detalle está en `references/`, junto a este archivo: se lee solo cuando un paso lo pide, y ahí `<S>` quiere decir lo mismo.
 

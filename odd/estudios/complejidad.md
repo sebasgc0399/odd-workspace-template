@@ -69,3 +69,11 @@ Ninguna abrió una sesión real de un CLI: los eventos de los hooks se simularon
 El autor, 2026-12-22: «Vale me parece bien» a que la `0.51.0` sea la primera versión que simplifica, con las ideas 1 a 4 y sin I203, I210 ni I239 ([simplificar-0-51](../tasks/simplificar-0-51.md)). El resto espera su decisión.
 
 Después aprobó la `0.52.0` con las ideas 5 y 6, y un comando que hace de `graduar` un solo sí ([un-solo-si](../tasks/un-solo-si.md)). Con el autor de vacaciones y con libertad para seguir, la `0.53.0` hizo la 8, la 9 y los docs de la 7 ([menos-pendientes](../tasks/menos-pendientes.md)). Quedan el `CLAUDE.md` más corto del perfil completo y de la 10 a la 14.
+
+**La 14 no se hace por ahora** (2026-12-24, un juez independiente con los datos y las opciones, sin saber qué se prefería):
+
+- Quien usa `controles` casi no ve esa parte: la instancia nace con 15 archivos contra 24, sin agentes ni tickets. Quedan tres skills en el menú, y desde ahora su descripción empieza por «Solo en el perfil `completo`».
+- Separar no quita código. Son 5.429 líneas en 8 módulos que el núcleo importa y que importan al núcleo, y habría que publicar dos plugins para tres CLI.
+- La queja de que odd-ws es complejo es de antes de que `controles` fuera el perfil por defecto. Nadie de afuera ha opinado desde entonces, que se sepa.
+
+Se reabre si, de tres personas que lo usen una semana en `controles`, dos dicen que los tickets o la revisión les estorbaron, o si el agente carga `revisar` donde no aplica.

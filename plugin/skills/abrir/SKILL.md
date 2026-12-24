@@ -1,6 +1,6 @@
 ---
 name: abrir
-description: Abre un ticket nuevo de la instancia desde la plantilla, con su objetivo, sus criterios y su alcance. Solo lo invoca el usuario.
+description: Solo en el perfil `completo`. Abre un ticket nuevo de la instancia desde la plantilla, con su objetivo, sus criterios y su alcance. Solo lo invoca el usuario.
 disable-model-invocation: true
 ---
 
