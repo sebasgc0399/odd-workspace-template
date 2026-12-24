@@ -16,11 +16,11 @@ Pruebas con `tools/suites.py`, con Python 3.12 y 3.10.
 
 | ID | Specs | Qué | Ruta | Estado | Commit |
 |---|---|---|---|---|---|
-| T1 | S1 | el roadmap con lo vivo y `odd/historial.md` con lo cerrado. Riesgo: ninguno | directa | hecha | |
-| T2 | S2, S3 | los dos textos. Riesgo: ninguno | directa | en curso | |
-| T3 | S4 | el cierre no repite lo que el agente ya le dijo al usuario, y `--medir` empieza con una frase que se entiende. Riesgo: ninguno | directa | en curso | |
-| T4 | S5 | `--medir` dice qué reglas nunca saltaron y en cuántas ediciones. Riesgo: ninguno | directa | en curso | |
-| T5 | S6 | los dos defectos. Riesgo: ninguno | directa | en curso | |
+| T1 | S1 | el roadmap con lo vivo y `odd/historial.md` con lo cerrado. Riesgo: ninguno | directa | hecha | `85f197a` |
+| T2 | S2, S3 | los dos textos. Riesgo: ninguno | directa | hecha | `a4ca63a` |
+| T3 | S4 | el cierre no repite lo que el agente ya le dijo al usuario, y `--medir` empieza con una frase que se entiende. Riesgo: ninguno | directa | hecha | `a4ca63a` |
+| T4 | S5 | `--medir` dice qué reglas nunca saltaron y en cuántas ediciones. Riesgo: ninguno | directa | hecha | `a4ca63a` |
+| T5 | S6 | los dos defectos. Riesgo: ninguno | directa | hecha | `a4ca63a` |
 
 ## Log
 
@@ -34,3 +34,4 @@ Pruebas con `tools/suites.py`, con Python 3.12 y 3.10.
   - **Hooks:** unos 77 a 98 s en una sesión de 200 llamadas en Windows. Cerca de la mitad es arrancar Git Bash y Python. Lo que depende del código ahorra un 10 %. Llamar a Python sin shell ahorra unos 23 s, pero pierde la protección contra el alias de WindowsApps.
   - **Pruebas:** 26 de las 89 suites son el 91 % del tiempo del pre-commit. Las otras 63 corren en poco más de un minuto.
   - **`Doc/diseno.md`** está al día (sus 302 referencias a funciones existen). Su problema es el tamaño.
+- **L6** (2026-12-23) T3 en una sesión real de Claude Code con Sonnet 5.5, sobre `a4ca63a`: se pidió la distancia a la tienda en kilómetros, y TS-01 («los montos se muestran con formatearMoneda») saltó por un `toFixed(1)` que no es dinero. El agente lo explicó una vez, pidió el sí y el turno cerró: un solo mensaje final. El registro tiene el bloqueo de la edición, y la foto del turno quedó borrada, así que el cierre corrió. Con la `0.54.0`, el mismo caso dio dos mensajes casi iguales. No lo probé en Codex ni en Pi, que también pasan el último mensaje.
