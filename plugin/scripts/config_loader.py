@@ -27,6 +27,7 @@ CLAVE_DE_PERFIL = "profile"
 CLAVE_DEL_PORQUE = "porque_al_editar"
 MODOS_DEL_PORQUE = ("todo", "indice", "apagado")
 PORQUE_TODO, PORQUE_INDICE, PORQUE_APAGADO = MODOS_DEL_PORQUE
+PORQUE_POR_DEFECTO = PORQUE_INDICE
 CLAVE_DE_TICKETS = "tickets"
 CLAVE_DE_ARCHIVOS_LOCALES = "local_files"
 PREFIJO_DE_TICKETS_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
@@ -656,7 +657,7 @@ def es_controles(raiz):
 
 def porque_al_editar_de(config):
     if CLAVE_DEL_PORQUE not in config:
-        return PORQUE_TODO
+        return PORQUE_POR_DEFECTO
     valor = config[CLAVE_DEL_PORQUE]
     if not isinstance(valor, str) or valor not in MODOS_DEL_PORQUE:
         raise ConfigRota(f"{CLAVE_DEL_PORQUE} {valor!r} no es válido ({' | '.join(MODOS_DEL_PORQUE)})")
@@ -671,11 +672,11 @@ def porque_al_editar(raiz):
 
 def modo_del_porque(raiz):
     if raiz is None:
-        return PORQUE_TODO
+        return PORQUE_POR_DEFECTO
     try:
         return porque_al_editar(raiz)
     except ConfigRota:
-        return PORQUE_TODO
+        return PORQUE_POR_DEFECTO
 
 
 def tickets_de(config):

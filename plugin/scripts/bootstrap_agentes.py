@@ -12,8 +12,8 @@ PLANTILLA_REVISOR = PLANTILLAS / "revisor.md"
 PLANTILLA_REVISOR_DISENO = PLANTILLAS / "revisor-diseno.md"
 PLANTILLA_CAPA = PLANTILLAS / "capa.md"
 PLANTILLA_CRITERIOS = PLANTILLAS / "criterios.md"
-DESCRIPCION_DE_CAPA_EN_CONTROLES = ('description: "Reglas, convenciones y moldes de la capa {{capa}} de esta instancia. La lee quien '
-                                    'edita un archivo de la capa; la edita el usuario."')
+DESCRIPCION_DE_CAPA_EN_CONTROLES = ('description: "Reglas y convenciones escritas de la capa {{capa}} de esta instancia. Las reglas '
+                                    'llegan solas al leer o editar un archivo de la capa: no hace falta abrirla antes; la edita el usuario."')
 
 
 def _fecha(hoy):

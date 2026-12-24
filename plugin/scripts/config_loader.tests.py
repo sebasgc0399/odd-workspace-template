@@ -1536,11 +1536,11 @@ def test_profile_invalido_es_rota_y_no_es_controles():
             assert m().es_controles(i.raiz) is False, malo
 
 
-def test_porque_al_editar_sin_la_clave_es_todo_y_cada_valor_valido_sale_tal_cual():
+def test_porque_al_editar_sin_la_clave_es_indice_y_cada_valor_valido_sale_tal_cual():
     assert (m().CLAVE_DEL_PORQUE, m().MODOS_DEL_PORQUE) == ("porque_al_editar", ("todo", "indice", "apagado"))
-    assert m().porque_al_editar_de({}) == "todo"
+    assert m().porque_al_editar_de({}) == "indice"
     with Instancia() as i:
-        assert m().porque_al_editar(i.raiz) == "todo" and m().modo_del_porque(i.raiz) == "todo"
+        assert m().porque_al_editar(i.raiz) == "indice" and m().modo_del_porque(i.raiz) == "indice"
     for valor in ("todo", "indice", "apagado"):
         assert m().porque_al_editar_de({"porque_al_editar": valor}) == valor
         with Instancia(config=con_clave("porque_al_editar", valor)) as i:
@@ -1549,7 +1549,7 @@ def test_porque_al_editar_sin_la_clave_es_todo_y_cada_valor_valido_sale_tal_cual
             assert "porque_al_editar" not in cargada, cargada
 
 
-def test_porque_al_editar_invalido_es_rota_y_el_hook_lo_lee_como_todo():
+def test_porque_al_editar_invalido_es_rota_y_el_hook_lo_lee_como_si_no_estuviera():
     for malo in ("Todo", "off", "índice", " todo", "", None, 1, True, ["todo"], {"todo": True}):
         try:
             m().porque_al_editar_de({"porque_al_editar": malo})
@@ -1565,10 +1565,10 @@ def test_porque_al_editar_invalido_es_rota_y_el_hook_lo_lee_como_todo():
                 pass
             else:
                 raise AssertionError(f"porque_al_editar() debe lanzar ConfigRota para {malo!r}")
-            assert m().modo_del_porque(i.raiz) == "todo", malo
+            assert m().modo_del_porque(i.raiz) == "indice", malo
     with Instancia(config='{"schema_version": 1, "porque_al_editar": "apagado"') as i:
-        assert m().modo_del_porque(i.raiz) == "todo"
-    assert m().modo_del_porque(None) == "todo"
+        assert m().modo_del_porque(i.raiz) == "indice"
+    assert m().modo_del_porque(None) == "indice"
 
 
 def test_cargar_ignora_profile_y_es_controles_lee_solo_la_clave_y_la_version():

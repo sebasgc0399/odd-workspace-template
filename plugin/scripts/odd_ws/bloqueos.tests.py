@@ -90,8 +90,6 @@ def test_una_linea_sin_accion_cuenta_como_bloqueo_y_una_rota_o_con_otra_accion_n
             "bloqueos y preguntas de guard_comandos desde 2026-12-05T08:00:00 (.claude/medicion/bloqueos.jsonl):",
             "push-forzado codex bloqueos=1 preguntas=0",
         ], m().resumen(str(raiz))
-        assert [m().es_bloqueo(x) for x in ({}, {"accion": "bloqueo"}, {"accion": "pregunta"}, {"accion": None})] == [
-            True, True, False, False]
 
 
 def test_sin_registro_el_resumen_lo_dice_en_una_linea():
@@ -99,22 +97,6 @@ def test_sin_registro_el_resumen_lo_dice_en_una_linea():
         assert m().resumen(str(raiz)) == ["sin bloqueos ni preguntas anotados en .claude/medicion/bloqueos.jsonl"]
         escribir(raiz, convencion.BLOQUEOS, b"no es json")
         assert m().resumen(str(raiz)) == ["sin bloqueos ni preguntas anotados en .claude/medicion/bloqueos.jsonl"]
-
-
-def test_el_turno_lee_solo_el_archivo_vigente_desde_su_inicio_y_entero_si_roto():
-    with temporal() as raiz:
-        ruta = escribir(raiz, convencion.BLOQUEOS, linea("2026-12-01T09:00:00", "reset-hard", "claude-code"))
-        inicio = os.path.getsize(ruta)
-        escribir(raiz, convencion.BLOQUEOS_ANTERIORES, linea("2026-11-01T09:00:00", "clean-f", "claude-code"))
-        with open(ruta, "ab") as archivo:
-            archivo.write(json.dumps(linea("2026-12-01T09:01:00", "clean-f", "codex", "pregunta")).encode("ascii") + b"\n")
-        assert [x["clave"] for x in m().del_turno(str(raiz), inicio)] == ["clean-f"]
-        for sin_inicio in (None, 0, -5, True, "12"):
-            assert [x["clave"] for x in m().del_turno(str(raiz), sin_inicio)] == ["reset-hard", "clean-f"], sin_inicio
-        assert [x["clave"] for x in m().del_turno(str(raiz), inicio * 10)] == ["reset-hard", "clean-f"], "tras rotar, lee todo"
-        os.remove(ruta)
-        assert m().del_turno(str(raiz), inicio) == []
-        assert [x["clave"] for x in m().leer(str(raiz))] == ["clean-f"]
 
 
 def main():

@@ -11,10 +11,10 @@ decide él.
 - **Los comandos peligrosos** (`guard_comandos`): bloquea un force push, un `reset --hard`, un `clean -f` y los
   borrados recursivos fuera del scratch. En un repo con `"agent_readonly": true`, pregunta antes de cualquier
   git que no sea de lectura.
-- **Las ediciones en una capa** (`verificar_capa`): la primera se bloquea si no cargaste los no-negociables de la
-  skill `capa-<capa>`, y te los da; después de cada una corren las reglas de la capa.
+- **Las ediciones en una capa** (`verificar_capa`): si la capa ya tiene reglas, te las da antes de tu primera
+  edición, que se bloquea si no las leíste; después de cada una corren sus chequeos.
 - **El fin del turno** (`revisar_turno`): las reglas corren sobre lo que cambió en el turno, aunque se haya
-  escrito por la terminal. Si una línea propone graduar algo, díselo al usuario y no corras la skill.
+  escrito por la terminal.
 - **El commit de la instancia** (`.githooks/pre-commit`): corre las pruebas de las reglas.
 
 `/odd-ws:doctor` revisa que todo esté bien instalado. Un hook se apaga con `"disabled_hooks"` en

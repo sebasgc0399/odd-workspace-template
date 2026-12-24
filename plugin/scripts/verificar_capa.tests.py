@@ -4701,18 +4701,21 @@ def commitear_con_fecha(repo, mensaje, fecha):
     return git(repo, "rev-parse", "HEAD")
 
 
+def con_el_porque(mundo, modo="todo"):
+    ruta = mundo.raiz / "workspace.config.json"
+    config = json.loads(ruta.read_text(encoding="utf-8"))
+    escribir(mundo.raiz, "workspace.config.json", json.dumps(dict(config, porque_al_editar=modo)))
+
+
 class Porque(Mundo):
-    def __init__(self, modo=None):
+    def __init__(self, modo="todo"):
         super().__init__(db={"src/base.sql": "x\n"})
         self.modo = modo
 
     def __enter__(self):
         super().__enter__()
         if self.modo is not None:
-            ruta = self.raiz / "workspace.config.json"
-            config = json.loads(ruta.read_text(encoding="utf-8"))
-            config["porque_al_editar"] = self.modo
-            escribir(self.raiz, "workspace.config.json", json.dumps(config))
+            con_el_porque(self, self.modo)
         self.ventas = self.db / "src" / "ventas.sql"
         self.hashes = {}
         lineas = ["linea %02d" % n for n in range(1, 21)]
@@ -5011,8 +5014,8 @@ def test_porque_un_archivo_que_no_esta_en_head_calla_con_edit_y_con_write():
 
 
 def test_porque_al_editar_prende_la_pausa_y_el_contexto_por_separado():
-    for modo, pausa, con_contexto in ((None, True, True), ("todo", True, True), ("indice", True, False), ("apagado", False, False),
-                                      ("off", True, True)):
+    for modo, pausa, con_contexto in ((None, True, False), ("todo", True, True), ("indice", True, False), ("apagado", False, False),
+                                      ("off", True, False)):
         with Porque(modo) as w:
             w.desviacion(5, 6)
             pre = w.correr(editar(w.ventas, "redondeo 05", nombre="PreToolUse"))
@@ -5034,6 +5037,7 @@ def test_porque_una_falla_del_subchequeo_no_borra_el_primer_toque_ni_los_hallazg
         with que_falle(M.porque, "pausa"):
             assert w.correr(editar(w.sql, "a", nombre="PreToolUse", session_id="s2")) == esperado
     with Mundo() as w:
+        con_el_porque(w)
         w.modulo("web", STUB_MALO)
         w.calibrar("web")
         git(w.web, "commit", "-q", "--allow-empty", "-m", "inicio")
@@ -5062,6 +5066,7 @@ def test_porque_una_falla_del_subchequeo_queda_anotada_y_el_veredicto_no_cambia(
             assert w.correr(editar(w.sql, "a", nombre="PreToolUse", session_id="s2")) == esperado
         assert anotada_de(w.raiz) == ("verificar_capa", "PreToolUse", "RuntimeError", "el porqué se rompió")
     with git_aislado(), Mundo() as w:
+        con_el_porque(w)
         w.modulo("web", STUB_MALO)
         w.calibrar("web")
         ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")

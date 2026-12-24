@@ -55,7 +55,7 @@ Debajo salen los archivos del commit. Antes de decir que sí, mira que el error 
 
 **Si ningún código puede comprobar la corrección,** no hay ensayo. El agente te propone una línea para el `CLAUDE.md` de ese repo, o su `AGENTS.md` si no tiene `CLAUDE.md`, y con tu sí la escribe ahí, sin commit, para que la revises. Si la línea ya estaba y el agente la incumplió, queda como una regla que se le recuerda antes de escribir en la capa. No frena nada.
 
-El agente no gradúa por su cuenta. Si en un turno entra un commit que empieza con `fix(`, te propone hacerlo, y decides tú.
+El agente no gradúa por su cuenta ni te lo propone: escribes `/odd-ws:graduar` cuando quieres que una corrección quede. Si lo que corriges es de gusto o de producto, y no algo que se pueda comprobar, muchas veces basta la memoria de tu agente.
 
 Para no empezar de cero, [`/odd-ws:cerrar memorias`](tickets.md#graduar-las-memorias-del-proyecto) propone las reglas que ya están en las memorias del proyecto, y [`/odd-ws:paquetes`](#odd-wspaquetes) trae las de otro repo.
 
@@ -145,7 +145,7 @@ Otras claves de ese archivo que puedes cambiar:
 | `ask_before_commit` | Con `true`, las skills te piden otro sí antes de cada commit en la instancia. En `graduar`, el sí al ensayo ya cubre el commit. |
 | `disabled_hooks` | Los hooks que no corren. |
 | `sin_capa` | Las extensiones que van sin capa a propósito, como `[".png", ".xml"]`. El doctor deja de avisarte de ellas. |
-| `porque_al_editar` | Cuánto del porqué de las líneas que reemplaza recibe el agente, sacado de git: `"todo"`, `"indice"` o `"apagado"`. |
+| `porque_al_editar` | Cuánto del porqué de las líneas que reemplaza recibe el agente, sacado de git: `"indice"` (por defecto, solo pregunta antes de tocar una desviación conocida), `"todo"` o `"apagado"`. |
 
 ### `/odd-ws:doctor`
 

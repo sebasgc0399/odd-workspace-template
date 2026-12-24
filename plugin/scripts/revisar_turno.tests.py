@@ -967,10 +967,6 @@ def gits_contados(anotar=lambda cwd, args: canonica(cwd)):
         cierre._git = original
 
 
-def carpeta_y_subcomando(cwd, args):
-    return os.path.basename(cwd), next(arg for arg in args if not arg.startswith("-"))
-
-
 def escenario_de_dos(base):
     app, web = Path(base) / "equipo" / "app", Path(base) / "equipo" / "web"
     for repo, rel in ((app, "db/a.sql"), (web, "src/a.js")):
@@ -1433,16 +1429,6 @@ def commitear(repo, cambios, mensaje, **entorno):
     return git(repo, "rev-parse", "HEAD").strip()
 
 
-def correccion(sha, repo, asunto):
-    return "%s en %s: «%s»" % (sha[:7], repo, asunto)
-
-
-def propuesta(correcciones=(), repetidos=()):
-    lineas = [R.PROPUESTA_DE_CORRECCION % "; ".join(correcciones)] if correcciones else []
-    lineas += [R.PROPUESTA_DE_BLOQUEO % ", ".join("%s %d veces" % par for par in repetidos)] if repetidos else []
-    return "\n".join(lineas + [R.CIERRE_DE_LA_PROPUESTA])
-
-
 def turno(host, inst, entre=lambda: None):
     empezar, terminar, continuacion = _turno_por_host(host, inst)
     assert R.correr(empezar, raiz=str(inst), plazo=60, host=host) == SILENCIO, host
@@ -1450,239 +1436,30 @@ def turno(host, inst, entre=lambda: None):
     return R.correr(terminar, raiz=str(inst), plazo=60, host=host), R.correr(continuacion, raiz=str(inst), plazo=60, host=host)
 
 
-def test_en_controles_un_fix_del_turno_en_cualquier_repo_de_la_config_propone_graduar_una_vez_en_los_tres_hosts():
+def test_un_commit_fix_o_un_bloqueo_repetido_no_piden_otra_vuelta_ni_corren_git():
     for host in ("claude-code", "codex", "pi"):
-        with temporal() as base:
-            app, web, inst = escenario_controles(base)
-            hechos = []
-
-            def corregir():
-                hechos.append(commitear(web, {"src/a.js": "dos\n"}, "fix(js): el cero no es vacío"))
-                hechos.append(commitear(app, {"db/a.sql": "dos\n", "README.md": "chau\n"}, "fix(sql): la fecha sin hora"))
-
-            salida, continuacion = turno(host, inst, corregir)
-            texto = _motivo_de_la_salida(host, salida)
-            assert texto == propuesta([correccion(hechos[1], "app", "fix(sql): la fecha sin hora"),
-                                       correccion(hechos[0], "web", "fix(js): el cero no es vacío")]), (host, texto)
-            assert "/odd-ws:graduar" in texto and "/odd-ws:cerrar memorias" not in texto, texto
-            assert continuacion == SILENCIO, "la continuación no vuelve a proponer: %s" % host
-            assert R.correr(_turno_por_host(host, inst)[1], raiz=str(inst), plazo=60, host=host) == SILENCIO, (
-                "un cierre sin su inicio no propone lo del turno anterior: %s" % host)
-            assert os.listdir(turnos(inst)) == [], os.listdir(turnos(inst))
+        for perfil in ("controles", "completo"):
+            with temporal() as base:
+                _app, web, inst = escenario_controles(base, perfil=perfil)
+                with gits_contados() as carpetas:
+                    salida = turno(host, inst, lambda: (commitear(web, {"src/a.js": "dos\n"}, "fix(js): el cero no es vacío"),
+                                                        bloquear(inst, "git reset --hard"), bloquear(inst, "git reset --hard")))
+                assert salida == (SILENCIO, SILENCIO), (host, perfil, salida)
+                assert carpetas == [] and not turnos(inst).exists(), (host, perfil, carpetas)
 
 
-def test_en_controles_un_merge_un_fix_de_solo_docs_u_otro_tipo_de_commit_no_proponen_graduar():
-    with temporal() as base:
-        app, web, inst = escenario_controles(base)
-
-        def sin_codigo():
-            commitear(app, {"README.md": "chau\n", "Doc/guia.rst": "x\n", "notas.txt": "y\n"}, "fix(docs): la guía")
-            git(web, "checkout", "-q", "-b", "otra")
-            commitear(web, {"src/b.js": "x\n"}, "feat(js): algo")
-            git(web, "checkout", "-q", "main")
-            git(web, "merge", "-q", "--no-ff", "-m", "fix(js): la mezcla", "otra")
-            commitear(web, {"src/a.js": "tres\n"}, "refactor(js): sin fix( al principio")
-            commitear(web, {"src/a.js": "cuatro\n"}, "Fix(js): con mayúscula")
-
-        assert turno("claude-code", inst, sin_codigo) == (SILENCIO, SILENCIO)
-        sha = []
-        salida, _ = turno("claude-code", inst, lambda: sha.append(commitear(app, {"db/a.sql": "tres\n"}, "fix(sql): con código")))
-        assert _motivo_de_la_salida("claude-code", salida) == propuesta([correccion(sha[0], "app", "fix(sql): con código")]), \
-            "control: el mismo repo con un fix( que toca código sí propone"
-
-
-def test_en_controles_un_fix_traido_de_antes_del_turno_no_propone_graduar():
-    with temporal() as base:
-        app, _web, inst = escenario_controles(base)
-        git(app, "checkout", "-q", "-b", "remota")
-        commitear(app, {"db/a.sql": "de otro\n"}, "fix(sql): de un compañero", GIT_COMMITTER_DATE="2001-02-03T04:05:06+00:00")
-        git(app, "checkout", "-q", "main")
-        assert turno("claude-code", inst, lambda: git(app, "merge", "-q", "--ff-only", "remota")) == (SILENCIO, SILENCIO)
-
-
-def cabezas_anotadas(inst, sesion="s1"):
-    datos = json.loads((turnos(inst) / (sesion + R.GRADUAR) / R.INICIO_DEL_TURNO).read_text(encoding="ascii"))
-    return {arbol["repo"]: arbol["cabeza"] for arbol in datos["arboles"]}
-
-
-def test_en_controles_el_commit_de_cada_repo_sale_del_status_que_ya_corre_y_solo_se_pregunta_aparte_donde_no_corre():
-    with temporal() as base:
-        app, web, inst = escenario_controles(base, modulo=STUB)
-        git(app, "checkout", "-q", "--detach")
-        cabezas = {"app": git(app, "rev-parse", "HEAD").strip(), "web": git(web, "rev-parse", "HEAD").strip()}
-        with gits_contados(carpeta_y_subcomando) as pedidos:
-            assert inicio(inst) == Permitir()
-        assert pedidos == [("app", "status"), ("web", "rev-parse")], "web no tiene reglas, así que ahí no corre un status: %r" % pedidos
-        assert cabezas_anotadas(inst) == cabezas and list(manifiesto(inst)["cabezas"].values()) == [cabezas["app"]], manifiesto(inst)
-        with gits_contados(carpeta_y_subcomando) as pedidos:
-            assert fin(inst) == Permitir()
-        assert pedidos == [("app", "status"), ("web", "rev-parse")], pedidos
-        assert inicio(inst) == Permitir()
-        hechos = [commitear(app, {"db/a.sql": "dos\n"}, "fix(sql): la fecha sin hora"),
-                  commitear(web, {"src/a.js": "dos\n"}, "fix(js): el cero no es vacío")]
-        with gits_contados(carpeta_y_subcomando) as pedidos:
-            texto = motivo(fin(inst))
-        assert texto == propuesta([correccion(hechos[0], "app", "fix(sql): la fecha sin hora"),
-                                   correccion(hechos[1], "web", "fix(js): el cero no es vacío")]), texto
-        assert ("app", "rev-parse") not in pedidos and pedidos.count(("app", "status")) == 1, pedidos
-
-
-def test_en_controles_un_repo_sin_commits_o_cuyo_status_falla_se_pregunta_aparte_como_antes():
-    with temporal() as base:
-        app, web, inst = escenario_controles(base, modulo=STUB)
-        git(app, "checkout", "-q", "--orphan", "vacia")
-        with gits_contados(carpeta_y_subcomando) as pedidos:
-            assert inicio(inst) == Permitir()
-        assert pedidos == [("app", "status"), ("app", "rev-parse"), ("web", "rev-parse")], pedidos
-        assert set(cabezas_anotadas(inst)) == {"web"} and list(manifiesto(inst)["cabezas"].values()) == [None], manifiesto(inst)
-        assert fin(inst) == Permitir()
-        git(app, "checkout", "-q", "-f", "main")
-        cierre = R._cierre()
-        original = cierre._git
-
-        def sin_status(cwd, *args, **kwargs):
-            r = original(cwd, *args, **kwargs)
-            return subprocess.CompletedProcess(r.args, 128, b"", b"fatal: x") if "status" in args else r
-
-        cierre._git = sin_status
-        try:
-            assert inicio(inst) == Permitir()
-        finally:
-            cierre._git = original
-        assert cabezas_anotadas(inst)["app"] == git(app, "rev-parse", "HEAD").strip(), cabezas_anotadas(inst)
-
-
-def test_otro_perfil_no_anota_el_inicio_ni_propone_graduar_y_no_corre_git():
-    for perfil in (None, "completo"):
-        with temporal() as base:
-            app, web, inst = escenario_controles(base, perfil=perfil)
-            with gits_contados() as carpetas:
-                salida = turno("claude-code", inst, lambda: (commitear(web, {"src/a.js": "dos\n"}, "fix(js): x"),
-                                                             bloquear(inst, "git reset --hard"), bloquear(inst, "git reset --hard")))
-            assert salida == (SILENCIO, SILENCIO), (perfil, salida)
-            assert carpetas == [], (perfil, carpetas)
-            assert not turnos(inst).exists(), perfil
-
-
-def test_en_controles_un_turno_ya_continuado_no_propone_y_consume_el_inicio():
-    with temporal() as base:
-        _app, web, inst = escenario_controles(base)
-        assert inicio(inst) == Permitir()
-        commitear(web, {"src/a.js": "dos\n"}, "fix(js): x")
-        bloquear(inst, "git reset --hard")
-        bloquear(inst, "git reset --hard")
-        assert fin(inst, continuado=True) == Permitir()
-        assert fin(inst) == Permitir(), "el inicio ya se consumió"
-        assert os.listdir(turnos(inst)) == [], os.listdir(turnos(inst))
-
-
-def test_en_controles_el_mismo_bloqueo_repetido_en_el_turno_propone_cerrar_memorias():
-    with temporal() as base:
-        _app, _web, inst = escenario_controles(base)
-        bloquear(inst, "git reset --hard")
-        bloquear(inst, "git reset --hard")
-
-        def sueltos():
-            bloquear(inst, "git reset --hard")
-            bloquear(inst, "git clean -fd")
-            bloquear(inst, "git push --force origin main", sesion="s2")
-            bloquear(inst, "git push --force origin main", sesion="s2")
-
-        assert turno("claude-code", inst, sueltos) == (SILENCIO, SILENCIO), "antes del turno, de otra sesión o una sola vez no cuenta"
-
-        def repetidos():
-            for comando in ("git reset --hard", "git clean -fd", "git reset --hard HEAD~2", "git clean -f", "git clean -xf"):
-                bloquear(inst, comando)
-
-        salida, continuacion = turno("claude-code", inst, repetidos)
-        texto = _motivo_de_la_salida("claude-code", salida)
-        assert texto == propuesta(repetidos=[("clean-f", 3), ("reset-hard", 2)]), texto
-        assert "/odd-ws:cerrar memorias" in texto and "a regla con /odd-ws:graduar" not in texto, texto
-        assert continuacion == SILENCIO
-
-
-def anotar_a_mano(inst, *lineas):
-    ruta = Path(inst) / ".claude" / "medicion" / "bloqueos.jsonl"
-    ruta.parent.mkdir(parents=True, exist_ok=True)
-    with open(ruta, "ab") as archivo:
-        archivo.write(b"".join(json.dumps(linea).encode("ascii") + b"\n" for linea in lineas))
-
-
-def del_guard(clave, host, accion=None):
-    linea = {"momento": "2026-12-14T10:00:00", "clave": clave, "host": host, "sesion": "s1"}
-    if accion is not None:
-        linea["accion"] = accion
-    return linea
-
-
-def test_en_controles_la_propuesta_cuenta_solo_los_bloqueos_y_una_linea_sin_accion_es_un_bloqueo():
-    with temporal() as base:
-        _app, _web, inst = escenario_controles(base)
-
-        def preguntas():
-            anotar_a_mano(inst, *[del_guard("repo-de-solo-lectura", "claude-code", "pregunta")] * 3)
-
-        assert turno("claude-code", inst, preguntas) == (SILENCIO, SILENCIO), "una pregunta del guard no es un bloqueo"
-
-        def mezcla():
-            anotar_a_mano(inst, del_guard("guard-DOC-01", "codex", "bloqueo"), del_guard("guard-DOC-01", "claude-code", "pregunta"),
-                          del_guard("reset-hard", "claude-code"), del_guard("guard-DOC-01", "pi", "bloqueo"),
-                          del_guard("reset-hard", "claude-code"), del_guard("clean-f", "claude-code", "pregunta"),
-                          del_guard("clean-f", "claude-code", "bloqueo"))
-
-        salida, continuacion = turno("claude-code", inst, mezcla)
-        texto = _motivo_de_la_salida("claude-code", salida)
-        assert texto == propuesta(repetidos=[("guard-DOC-01", 2), ("reset-hard", 2)]), texto
-        assert continuacion == SILENCIO
-
-
-def test_en_controles_con_las_dos_senales_sale_un_solo_seguir():
-    with temporal() as base:
-        app, _web, inst = escenario_controles(base)
-        sha = []
-
-        def las_dos():
-            bloquear(inst, "git reset --hard")
-            sha.append(commitear(app, {"db/a.sql": "dos\n"}, "fix(sql): x"))
-            bloquear(inst, "git reset --hard")
-
-        salida, continuacion = turno("claude-code", inst, las_dos)
-        assert _motivo_de_la_salida("claude-code", salida) == propuesta([correccion(sha[0], "app", "fix(sql): x")], [("reset-hard", 2)])
-        assert continuacion == SILENCIO
-
-
-def test_en_controles_con_reglas_la_revision_de_hoy_sale_igual_y_la_propuesta_va_en_el_mismo_seguir():
+def test_con_reglas_la_revision_del_turno_sale_igual_en_los_dos_perfiles_y_sin_nada_mas():
     textos = {}
-    for perfil in (None, "controles"):
+    for perfil in ("completo", "controles"):
         with temporal() as base:
             app, web, inst = escenario_controles(base, perfil=perfil, modulo=STUB)
             a = app / "db" / "a.sql"
-            salida, continuacion = turno("claude-code", inst, lambda: agregar(a, "x MALO BLOQ\n"))
-            textos[perfil] = _motivo_de_la_salida("claude-code", salida).replace(str(base), "<base>")
-            assert nombra(textos[perfil].replace("<base>", str(base)), a) and continuacion == SILENCIO, textos[perfil]
-            if perfil == "controles":
-                sha = []
-                salida, continuacion = turno("claude-code", inst, lambda: (agregar(a, "y MALO BLOQ\n"),
-                                                                           sha.append(commitear(web, {"src/a.js": "dos\n"}, "fix(js): y"))))
-                texto = _motivo_de_la_salida("claude-code", salida)
-                revision, _, resto = texto.partition("\n" + R.PROPUESTA_DE_CORRECCION.split("%s")[0])
-                assert nombra(revision, a) and FRASE in revision and "línea 3" in revision, texto
-                assert texto.endswith(propuesta([correccion(sha[0], "web", "fix(js): y")])) and resto, texto
-                assert continuacion == SILENCIO
-    assert textos[None] == textos["controles"], textos
-
-
-def test_en_controles_si_la_propuesta_falla_la_revision_sale_igual_y_la_falla_queda_anotada():
-    with temporal() as base:
-        app, web, inst = escenario_controles(base, modulo=STUB)
-        (inst / ".claude" / "medicion" / "bloqueos.jsonl").mkdir(parents=True)
-        a = app / "db" / "a.sql"
-        salida, continuacion = turno("claude-code", inst, lambda: (agregar(a, "x MALO BLOQ\n"),
-                                                                   commitear(web, {"src/a.js": "dos\n"}, "fix(js): y")))
-        texto = _motivo_de_la_salida("claude-code", salida)
-        assert nombra(texto, a) and texto.endswith(FRASE + "."), texto
-        assert R.CIERRE_DE_LA_PROPUESTA not in texto and continuacion == SILENCIO, texto
-        assert [(falla["hook"], falla["evento"]) for falla in fallas_anotadas(inst)] == [("revisar_turno", "FinTurno")], fallas_anotadas(inst)
+            salida, continuacion = turno("claude-code", inst, lambda: (agregar(a, "x MALO BLOQ\n"),
+                                                                       commitear(web, {"src/a.js": "dos\n"}, "fix(js): y")))
+            texto = _motivo_de_la_salida("claude-code", salida)
+            assert nombra(texto, a) and texto.endswith(FRASE + ".") and continuacion == SILENCIO, texto
+            textos[perfil] = texto.replace(str(base), "<base>")
+    assert textos["completo"] == textos["controles"], textos
 
 
 def main():

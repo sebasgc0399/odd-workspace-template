@@ -40,8 +40,6 @@ En Codex, y en Pi sin pantalla, no se puede preguntar: llega como un bloqueo que
 | `verificar-capa (aviso): SQL-01 bloqueaba y ahora solo avisa` | El agente editó a mano el código de tus reglas. | Que corra el comando del aviso al terminar. |
 | `verificar-capa: no se pudo revisar` | Git tardó demasiado y esa edición quedó sin revisar. | Nada: se revisa otra vez al terminar el turno. |
 | `revisar-turno: todavía no cierres el turno` | Un archivo con reglas cambió en el turno y tiene un problema. | Nada: el agente lo corrige. Si el cambio es tuyo, te avisa y no lo toca. |
-| `revisar-turno: en este turno entró una corrección` | Es una propuesta, no un bloqueo: hubo un commit `fix(`. | Si el error no debe repetirse, corre `/odd-ws:graduar`. |
-| `revisar-turno: en este turno guard-comandos bloqueó lo mismo` | Otra propuesta: el agente insiste con un comando frenado. | Pídele que lo guarde como memoria y corre `/odd-ws:cerrar memorias`. |
 | `odd-ws: el chequeo … no pudo correr` | Falta un archivo del plugin o está roto, y la herramienta queda frenada. | [Actualiza o reinstala el plugin](actualizar.md). |
 | `odd-python: no hay un python3` | No hay un Python para los hooks. | [Si Python no arranca](#si-python-no-arranca). |
 | `odd-ws: la configuración de esta instancia está rota` | Ninguna regla corre hasta que la arregles. | Corre `/odd-ws:doctor`: ítem `config`. |
@@ -91,22 +89,22 @@ Cada bloqueo y cada pregunta de `guard_comandos` queda en `.claude/medicion/bloq
 
 ## El porqué antes de editar
 
-Cuando el agente reemplaza líneas de un repo tuyo, recibe por qué estaban así, sacado de `git blame`, si el commit que las escribió lo explica debajo del asunto. Con un commit de una sola línea no sale nada. Le llega justo después de editar, para que reconsidere si choca con su cambio:
+Antes de que el agente cambie líneas de una desviación conocida, el hook pregunta. Una desviación es código que parece un error y es a propósito, anotado con `/odd-ws:cerrar` en `.claude/reglas/desviaciones.csv`.
+
+Si además quieres que el agente reciba por qué estaban así las líneas que reemplaza, préndelo con `"porque_al_editar": "todo"` en `workspace.config.json`. Sale de `git blame`, y solo si el commit que las escribió lo explica debajo del asunto. Le llega justo después de editar, para que reconsidere si choca con su cambio:
 
 ```text
 porqué de lo que reemplazaste en src/ventas.sql (git blame en HEAD, de lo más nuevo a lo más viejo; si un porqué choca con tu cambio, reconsidéralo):
 2026-02-15 3f2a9c1: Se redondea a dos decimales porque el banco rechaza tres.
 ```
 
-Solo pregunta antes de editar si las líneas son de una desviación conocida: código que parece un error y es a propósito, anotado con `/odd-ws:cerrar` en `.claude/reglas/desviaciones.csv`.
+Los valores de `porque_al_editar`:
 
-Se ajusta con `porque_al_editar` en `workspace.config.json`:
-
-- `"todo"`, el valor por defecto: la pregunta y el porqué. Suma entre 0,2 y 0,4 s a cada edición.
-- `"indice"`: solo la pregunta de las desviaciones.
+- `"indice"`, el valor por defecto desde la `0.58.0`: solo la pregunta de las desviaciones.
+- `"todo"`: la pregunta y el porqué. Suma entre 0,2 y 0,4 s a cada edición. En una semana de uso real salió miles de veces y casi nunca cambió lo que hacía el agente, y por eso no viene prendido.
 - `"apagado"`: nada.
 
-El porqué es texto que escribió quien hizo el commit. En un repo cuya historia no te da confianza, usa `"indice"`: un mensaje malicioso puede empujar al agente.
+El porqué es texto que escribió quien hizo el commit. No lo prendas en un repo cuya historia no te da confianza: un mensaje malicioso puede empujar al agente.
 
 ## Los secretos que entran a un repo de código
 
@@ -155,7 +153,7 @@ Agrega su nombre a `disabled_hooks` en el `workspace.config.json` de la instanci
 |---|---|
 | `guard_comandos` | Lo más caro: nada frena un push forzado ni un borrado, ni pregunta por los secretos. Apágalo solo si otra herramienta cumple ese papel, como el sandbox de tu CLI. |
 | `verificar_capa` | El primer toque, las reglas al editar, el porqué y los avisos al abrir la sesión. Las reglas siguen corriendo al terminar el turno. |
-| `revisar_turno` | La revisión de lo que no pasó por la herramienta de edición, y las propuestas de graduar. |
+| `revisar_turno` | La revisión de lo que no pasó por la herramienta de edición. |
 | `writer_guard`, `writer_stop` | Los controles de los writers. En `controles` no hacen nada. |
 
 Antes mira si alcanza con menos: si molesta una regla, [corrígela](capas-y-reglas.md#cambiar-o-retirar-una-regla) o abre [una disputa](capas-y-reglas.md#las-disputas); si molesta el porqué, cambia `porque_al_editar`. Para quitar todo: [Desinstalar](uso.md#desinstalar).
