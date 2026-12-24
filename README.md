@@ -3,7 +3,7 @@
 [![Pruebas](https://github.com/sebasgc0399/odd-workspace-template/actions/workflows/pruebas.yml/badge.svg?branch=main)](https://github.com/sebasgc0399/odd-workspace-template/actions/workflows/pruebas.yml)
 [![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-blue.svg)](LICENSE)
 
-**Que tu agente no vuelva a cometer el mismo error.** `odd-ws` es un plugin que convierte lo que le corriges al agente en un proyecto en reglas de tu repo, en vez de notas que tiene que recordar: un chequeo que corre solo cuando algo del repo la hace comprobable (una carpeta, un nombre, un patrón); si no, una regla que el agente lee antes de escribir.
+**Que tu agente no vuelva a cometer el mismo error.** `odd-ws` es un plugin: le corriges algo al agente, lo guardas con un comando y queda como regla de tu proyecto. Si un programa puede comprobarla, revisa cada edición y frena el error. Si no, el agente la lee antes de escribir.
 
 **Funciona con** Claude Code · Codex CLI · gentle-shell (Pi)
 
@@ -11,9 +11,32 @@
 
 [Inicio rápido](#inicio-rápido) · [Instalación](#instalación) · [Guía de uso](Doc/uso.md) · [Página del proyecto](https://sebasgc0399.github.io/odd-workspace-template/) · [La instalación en video](https://youtu.be/-92eWjnwjtw)
 
+## ¿Te hace falta, o te basta una línea?
+
+Si tu agente repite un error, prueba primero lo gratis: escribe la corrección en tu `CLAUDE.md`, o en tu `AGENTS.md` si es el que usas. Lo medimos con ocho convenciones, en sesiones cortas y repos pequeños:
+
+| La corrección quedó… | Sesiones que repitieron el error |
+|---|---|
+| Solo en un chat viejo | 16 de 16 |
+| En una línea del `CLAUDE.md` | 0 de 24 |
+| En una regla de `odd-ws` | 0 de 24, y cada tarea tardó unos 7 segundos más |
+
+Con el modelo más pequeño de Claude, la línea también bastó: 0 de 24. Ahí no medimos `odd-ws`. Con 24 sesiones, la línea podría fallar hasta un 14 % de las veces. En cuatro repos públicos de tamaño real pasó lo mismo: 0 de 15 con la línea, y 6 de 10 sin nada ([el uso real](odd/estudios/uso-real.md)).
+
+**Si el agente vuelve a fallar con la línea escrita,** esa línea ya no alcanza. Nos pasó con una de las dieciséis convenciones que probamos. Corre `/odd-ws:graduar` y dile cuál incumplió:
+
+- **Si un código la puede comprobar,** se vuelve un chequeo. Corre solo en cada edición, le dice al agente qué corregir y, ya calibrado, bloquea.
+- **Si no,** queda como una regla que se le recuerda al agente cuando va a escribir en esa parte del proyecto.
+
+La línea se queda en tu `CLAUDE.md`: bastó en quince de las dieciséis, y el chequeo atrapa lo que se escapa.
+
+**No esperes a que falle** si el error no tiene vuelta atrás, como un secreto en un commit, un borrado o un push forzado. El guard de comandos ya frena varios desde el primer día.
+
+No medimos sesiones compactadas ni modelos de otras empresas. Está todo en [el estudio](odd/estudios/linea-contra-regla.md).
+
 ## La corrección se vuelve regla
 
-Le corriges algo al agente y, en la sesión siguiente, lo repite, porque la corrección quedó en el chat. `odd-ws` sigue el principio *Mecanismo > Memoria*. Con `/odd-ws:graduar`, esa corrección se vuelve una regla de tu repo. Si algo del repo la hace comprobable, como una carpeta (`vistas/`), un nombre o un patrón, la regla es, con tu sí, un chequeo que corre solo desde ahí. Si no, es una regla que el agente lee antes de escribir.
+Le corriges algo al agente y, en la sesión siguiente, lo repite, porque la corrección quedó en el chat. Con `/odd-ws:graduar`, esa corrección se vuelve una regla de tu repo. Si se puede comprobar con código, por una carpeta (`vistas/`), un nombre o un patrón, es un chequeo que desde ahí corre por su cuenta. Si no, es una regla que el agente lee antes de escribir.
 
 ```mermaid
 flowchart LR
@@ -35,39 +58,16 @@ Tres palabras que vas a ver en todo el proyecto:
 |---|---|
 | Instancia | Una carpeta aparte, al lado de tus repos y con su propio git, donde viven tus reglas. Apunta a tus repos por su ruta |
 | Capa | Una tecnología de tu proyecto (SQL, C#, Android…) con sus reglas |
-| Regla | Una corrección convertida en regla de tu repo: un chequeo cuando algo del repo la hace comprobable, o una regla que el agente lee antes de escribir. Un chequeo avisa hasta que se calibra contra tu código; después bloquea |
+| Regla | Una corrección convertida en regla de tu repo: un chequeo si se puede comprobar con código, o una regla que el agente lee antes de escribir. Un chequeo avisa hasta que se calibra contra tu código; después bloquea |
 
 ## La calibración decide qué bloquea
 
 Un chequeo que nunca dijo que sí no prueba nada cuando dice que no. Por eso una regla que pide bloquear empieza avisando, y bloquea recién cuando pasa dos pruebas contra tu código:
 
 - **Atrapa el defecto que tiene que atrapar.** Mejor si son las líneas del incidente real, leídas de git.
-- **No salta en tu código real.** Un bloqueo tiene que ser una falla, no ruido. Si salta en código viejo que no puedes tocar, aceptas esos aciertos y bloquea solo lo nuevo.
+- **No salta en tu código real.** Un bloqueo tiene que ser una falla, no ruido. Si salta en código viejo que no puedes tocar, aceptas esos casos viejos y bloquea solo lo nuevo.
 
 `/odd-ws:graduar` corre las dos pruebas por ti y te dice si la regla ya bloquea o por qué solo avisa. Si un día bloquea algo correcto, abres una disputa y la regla solo avisa hasta que se arregle. Las condiciones exactas están en [Cuándo bloquea una regla](Doc/capas-y-reglas.md#cuándo-bloquea-una-regla), y el porqué, en [Por qué odd-ws funciona así](Doc/porque.md).
-
-## ¿Te hace falta, o te basta una línea?
-
-Si tu agente repite un error, prueba primero lo gratis: escribe la corrección en tu `CLAUDE.md`, o en tu `AGENTS.md` si es el que usas. Lo medimos con ocho convenciones, en sesiones cortas y repos pequeños:
-
-| La corrección quedó… | Sesiones que repitieron el error |
-|---|---|
-| Solo en un chat viejo | 16 de 16 |
-| En una línea del `CLAUDE.md` | 0 de 24 |
-| En una regla de `odd-ws` | 0 de 24, y cada tarea tardó unos 7 segundos más |
-
-Con el modelo más pequeño de Claude, la línea también bastó: 0 de 24. Ahí no medimos `odd-ws`. Con 24 sesiones, la línea podría fallar hasta un 14 % de las veces.
-
-**Si el agente vuelve a fallar con la línea escrita,** esa línea ya no alcanza. Nos pasó con una de las dieciséis convenciones que probamos. Corre `/odd-ws:graduar` y dile cuál incumplió:
-
-- **Si un código la puede comprobar,** se vuelve un chequeo. Corre solo en cada edición, le dice al agente qué corregir y, ya calibrado, bloquea.
-- **Si no,** queda como una regla que se le recuerda al agente cuando va a escribir en esa parte del proyecto.
-
-La línea se queda en tu `CLAUDE.md`: bastó en quince de las dieciséis, y el chequeo atrapa lo que se escapa.
-
-**No esperes a que falle** si el error no tiene vuelta atrás, como un secreto en un commit, un borrado o un push forzado. El guard de comandos ya frena varios desde el primer día.
-
-No medimos sesiones compactadas, modelos de otras empresas, repos reales ni el guard de comandos. Está todo en [el estudio](odd/estudios/linea-contra-regla.md).
 
 ## Inicio rápido
 
@@ -80,7 +80,7 @@ Con Claude Code, en tres pasos. Con [Codex](#con-codex-cli) o [gentle-shell](#co
    claude plugin install odd-ws@odd-workspace-template --scope project
    ```
 
-   **`--scope project` es obligatorio:** sin él, los hooks correrían en todos tus proyectos.
+   **`--scope project` es obligatorio:** sin él, sus chequeos (los hooks) correrían en todos tus proyectos.
 
 2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Te dice qué va a vigilar y en qué repos, y te hace una sola pregunta. Con tu sí, crea la instancia y enciende odd-ws en cada repo (instala ahí el plugin con `--scope local`), para que también corra en las sesiones que abres en tu código.
 3. **Crea tu primera regla.** Trabaja como siempre en tu repo y, cuando le corrijas al agente algo que no quieres que repita, escribe `/odd-ws:graduar`: te muestra la regla y, con tu sí, la guarda. Las reglas que ya tienes escritas en un `CLAUDE.md` se quedan ahí, y está bien: al terminar el paso 2 te ofrece un chequeo solo para las que no tienen vuelta atrás o que el agente ya incumplió.
@@ -89,7 +89,7 @@ Con Claude Code, en tres pasos. Con [Codex](#con-codex-cli) o [gentle-shell](#co
 
 ## Qué te da
 
-El bootstrap propone el perfil `controles`:
+Al instalarlo te propone el perfil `controles`, el básico: reglas y guards, sin tickets.
 
 - **Tus correcciones se vuelven reglas** con `/odd-ws:graduar`, en un commit de la instancia. Ves un ensayo antes, y tu sí cubre también el commit.
 - **Los hooks revisan cada edición y cada comando.** Corren las reglas de la capa del archivo y frenan los comandos peligrosos, también cuando el agente escribe por la shell. Frenan errores y atajos, no a un agente que los esquiva a propósito (para eso está el sandbox de tu sistema). Fuera de una instancia, o de un repo de código que el bootstrap registró para ella, dejan pasar todo.
@@ -99,7 +99,7 @@ El bootstrap propone el perfil `controles`:
 Si lo pides, el perfil `completo` suma:
 
 - **Una carpeta por ticket,** con su objetivo, sus criterios de aceptación y su alcance. Lo aprendido en él sube a reglas y docs al cerrarlo.
-- **Agentes con compuerta** para los cambios grandes, y revisores que dejan un recibo atado al diff, con su costo.
+- **Agentes que escriben los cambios grandes,** con tus reglas revisadas antes de que terminen, y otros que revisan antes del commit y dejan anotado qué revisaron y cuánto costó.
 
 ### Así se ve un bloqueo
 
@@ -110,7 +110,7 @@ Tu agente intenta `git push --force origin main`. El hook de comandos lo frena a
 
 Este guard viene con el plugin y frena desde el primer día, sin calibrarse. En tu stack pasa algo parecido. Si una capa ya tiene reglas y el agente no las cargó, su primera edición ahí se bloquea y las recibe, y después de cada edición corren las reglas de la capa. El detalle está en [Hooks](Doc/hooks.md).
 
-**Qué esperar.** No toda corrección se vuelve un chequeo: muchas solo se pueden escribir como una regla que el agente lee, y ahí `/odd-ws:graduar` te propone la línea para tu `CLAUDE.md`. En dos proyectos reales, el 26 % y el 9 % de las reglas vivas son chequeos. El primer día frena el guard de comandos. Lo demás llega a medida que conviertes correcciones en reglas. [`reglas.py --medir`](Doc/capas-y-reglas.md#medir-si-funciona) te da la proporción de tu instancia.
+**Qué esperar.** No toda corrección se vuelve un chequeo: muchas solo se pueden escribir como una regla que el agente lee, y ahí `/odd-ws:graduar` te propone la línea para tu `CLAUDE.md`. En dos proyectos reales, el 26 % y el 9 % de las reglas vigentes son chequeos. El primer día frena el guard de comandos. Lo demás llega a medida que conviertes correcciones en reglas. [`reglas.py --medir`](Doc/capas-y-reglas.md#medir-si-funciona) te da la proporción de tu instancia.
 
 ## Instalación
 
@@ -180,7 +180,7 @@ Una instancia puede usarse con los tres CLI a la vez: las reglas son las mismas.
 
 ## Junto a gentle-ai y engram
 
-`odd-ws` no reemplaza a ninguno de los dos: cada uno cubre una parte distinta, y ninguno es obligatorio. Se pisan en una sola cosa, la revisión, y solo en una instancia con el perfil `completo`: ahí revisa `odd-ws`.
+Si no usas [gentle-ai](https://github.com/Gentleman-Programming/gentle-ai) ni [engram](https://github.com/Gentleman-Programming/engram), sáltate esta sección. `odd-ws` no reemplaza a ninguno de los dos: cada uno cubre una parte distinta, y ninguno es obligatorio. Se pisan en una sola cosa, la revisión, y solo en una instancia con el perfil `completo`: ahí revisa `odd-ws`.
 
 | Herramienta | De qué se encarga |
 |---|---|
@@ -190,7 +190,7 @@ Una instancia puede usarse con los tres CLI a la vez: las reglas son las mismas.
 
 - **Con engram,** `/odd-ws:cerrar memorias` suma las memorias del proyecto a la propuesta y te muestra cuáles vale la pena convertir en reglas.
 - **Con gentle-ai y el perfil `controles`,** la revisión sigue siendo la suya, y el doctor avisa si está apagada. Ver [El perfil `controles`](Doc/uso.md#el-perfil-controles).
-- **Con gentle-ai y el perfil `completo`,** el doctor te propone apagar su revisión nativa (`rdd`) solo en el clon de la instancia, que trae revisores propios. Lo aplica con tu sí (`--arreglar rdd`), nunca solo. En tus repos de código no la toca: lee el RDD de cada uno (`rdd-<repo>`) y te avisa si sigue encendido.
+- **Con gentle-ai y el perfil `completo`,** el doctor te propone apagar su revisión automática (`rdd`) solo en el clon de la instancia, que trae revisores propios. Lo aplica con tu sí (`--arreglar rdd`), nunca solo. En tus repos de código no la toca: lee el RDD de cada uno (`rdd-<repo>`) y te avisa si sigue encendido.
 
 ## Dónde funciona
 

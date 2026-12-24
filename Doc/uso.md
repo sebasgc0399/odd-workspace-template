@@ -291,10 +291,12 @@ Si es la única, sigue este orden:
    | gentle-shell (Pi) | `gentle-shell remove <la fuente que instalaste>`, con `--link` si la instalaste así |
 
    En Claude Code, `claude plugin list --json` dice en qué carpetas está (`projectPath`) y con qué `scope`. Si quitas antes el marketplace, `odd-ws` queda en el `enabledPlugins` de cada repo y lo borras a mano.
-3. **Borra lo que queda en tu carpeta de usuario:**
+3. **Borra tú lo que queda en tu carpeta de usuario** (al agente se lo frena el guard mientras su sesión siga abierta):
    - `~/.odd-ws/instancias.json`, su `.candado` y `~/.odd-ws/memorias/`.
    - `~/.claude/plugins/cache/odd-workspace-template/`.
    - Con Codex, las tablas `[hooks.state."odd-ws@…"]` de `~/.codex/config.toml`.
+
+**Si tu instancia está dentro de tu repo de código,** quedan ahí `.claude/`, `.githooks/`, `workspace.config.json`, `workspace.local.json`, unas líneas en `.gitattributes` y `.gitignore`, y su `CLAUDE.md`. Borra lo que no quieras, y mira antes si `.claude/` tiene algo tuyo.
 
 **No borres sin mirar** `~/.odd-ws/denylist.txt`, que escribiste tú, ni el `.claude/settings.local.json` de un repo, que puede tener otras claves tuyas.
 
