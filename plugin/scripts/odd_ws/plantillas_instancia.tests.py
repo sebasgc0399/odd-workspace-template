@@ -183,6 +183,61 @@ def test_sin_la_clave_la_revision_dice_hasta_que_version_coinciden_las_copias_y_
         assert (revision.anotada, revision.inferida, revision.base, revision.hasta) == ("0.9.0", None, "0.9.0", None), revision
 
 
+def instancia_de_la(raiz, spec, version, anotada=None):
+    copiar(raiz, generado_por_el_bootstrap(spec))
+    copiar(raiz, {copia.ruta: de_la_version(copia.plantilla, version) for copia in m().copias(raiz)})
+    config = {clave: valor for clave, valor in spec["config"].items() if clave != "plantillas"}
+    copiar(raiz, {"workspace.config.json": json.dumps(config if anotada is None else {**config, "plantillas": anotada})})
+
+
+def estados_de(raiz):
+    return {r.ruta: r.estado for r in m().revisar(raiz, PLUGIN).pendientes}
+
+
+def test_con_varias_copias_se_reemplazan_las_sin_tocar_y_la_version_no_se_anota_hasta_que_no_falta_ninguna_editada():
+    spec, actual = spec_de("completo"), m().version_del_plugin(PLUGIN)[0]
+    prueba, pre_commit = ".claude/reglas/verificar_sql.tests.py", ".githooks/pre-commit"
+    for anotada in ("0.9.0", None):
+        with Instancia(spec["config"]) as raiz:
+            instancia_de_la(raiz, spec, "0.9.0", anotada)
+            suyas = {"CLAUDE.md": de_la_version("CLAUDE.md", "0.9.0") + "\n## Lo mío\n",
+                     prueba: de_la_version("reglas/verificar.tests.py", "0.9.0") + "# mía\n"}
+            copiar(raiz, suyas)
+            assert m().reemplazar(raiz, PLUGIN) == (
+                f"tickets/_plantilla/CLAUDE.md, {pre_commit}, .claude/reglas/verificar_web.tests.py con la plantilla de la {actual}; "
+                f'"plantillas" queda en la 0.9.0, porque falta fusionar CLAUDE.md, {prueba}'), anotada
+            assert json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8")) == {**spec["config"], "plantillas": "0.9.0"}, anotada
+            assert (raiz / pre_commit).read_bytes() == (PLUGIN / "plantillas" / "pre-commit").read_bytes().replace(b"\r\n", b"\n"), anotada
+            assert estados_de(raiz) == {"CLAUDE.md": m().EDITADA, prueba: m().EDITADA}, (anotada, estados_de(raiz))
+            assert not m().al_dia(m().revisar(raiz, PLUGIN)), anotada
+            copiar(raiz, {pre_commit: de_la_version("pre-commit", "0.30.0")})
+            assert estados_de(raiz)[pre_commit] == m().SIN_TOCAR, "una copia más nueva que la versión anotada se sigue reemplazando"
+            assert {ruta: (raiz / ruta).read_text(encoding="utf-8") for ruta in suyas} == suyas, "las editadas no se tocan"
+
+
+def test_dejar_las_editadas_como_estan_anota_la_version_y_las_nombra():
+    spec, actual = spec_de("completo"), m().version_del_plugin(PLUGIN)[0]
+    for anotada in ("0.9.0", None):
+        with Instancia(spec["config"]) as raiz:
+            instancia_de_la(raiz, spec, "0.9.0", anotada)
+            suya = de_la_version("CLAUDE.md", "0.9.0") + "\n## Lo mío\n"
+            copiar(raiz, {"CLAUDE.md": suya})
+            hecho = m().reemplazar(raiz, PLUGIN, dejar_editadas=True)
+            assert hecho.startswith("tickets/_plantilla/CLAUDE.md, .githooks/pre-commit, ") and hecho.endswith(
+                f'; "plantillas": "{actual}" en workspace.config.json; las editadas quedan como están: CLAUDE.md'), hecho
+            assert (raiz / "CLAUDE.md").read_text(encoding="utf-8") == suya
+            assert m().al_dia(m().revisar(raiz, PLUGIN)) and estados_de(raiz) == {}, anotada
+
+
+def test_el_aviso_de_inicio_nombra_las_copias_y_manda_al_doctor_sin_decir_que_se_fusionan_a_mano():
+    spec = spec_de("completo")
+    with Instancia(spec["config"]) as raiz:
+        instancia_de_la(raiz, spec, "0.9.0", "0.9.0")
+        aviso = m().aviso_de_inicio(raiz, PLUGIN)
+        assert "CLAUDE.md, tickets/_plantilla/CLAUDE.md, .githooks/pre-commit" in aviso and "a mano" not in aviso, aviso
+        assert aviso.endswith("Cuéntaselo al usuario: /odd-ws:doctor, en el ítem plantillas, dice qué hacer con cada una."), aviso
+
+
 def test_una_copia_que_es_un_enlace_cuenta_como_editada_y_no_se_reemplaza():
     spec = spec_de("completo")
     with Instancia(spec["config"]) as raiz:

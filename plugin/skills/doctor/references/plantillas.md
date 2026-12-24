@@ -1,10 +1,10 @@
-# El ítem `plantillas`: fusionar antes de arreglar
+# El ítem `plantillas`: qué hacer con cada copia
 
-Detalle de la regla de `plantillas` del `SKILL.md` de `/odd-ws:doctor`. Se lee cuando el ítem sale en AVISO, antes de ofrecer `--arreglar plantillas`.
+Detalle de la regla de `plantillas` del `SKILL.md` de `/odd-ws:doctor`. Se lee cuando el ítem sale en AVISO y nombra copias «editadas».
 
-Lee cada copia del detalle: las «sin tocar» no tienen nada del usuario y `--arreglar` las reemplaza; las «editadas» tienen cambios suyos.
+Las copias «sin tocar» no tienen nada del usuario, y `--arreglar plantillas` las reemplaza. Las «editadas» tienen cambios suyos, y el arreglo no las toca. El orden no importa: la versión de `"plantillas"` en `workspace.config.json` no se anota mientras a una editada le falte lo nuevo.
 
-1. **Las editadas, primero y de a una,** con `python3 "<S>/fusionar_plantillas.py"`: muéstrale qué cambió la plantilla desde la versión de su copia (`--diff <copia>`, no escribe), propón la fusión de 3 vías (`--fusionar <copia>`, tampoco escribe) y, con su sí, escríbela (`--fusionar <copia> --escribir`).
-2. **Si choca,** sale con la cantidad de conflictos, muestra solo esos bloques y no escribe nada: resuélvelos con el usuario en la copia, con lo que dice `Doc/actualizar.md` del repo del plugin para esas versiones, y escribe con su sí. Si sale con 255, pásale el motivo y fusiona la copia a mano con él, con `Doc/actualizar.md`.
-3. **Recién después, `--arreglar plantillas`,** que reemplaza las sin tocar y anota la versión en `"plantillas"` de `workspace.config.json`: anotarla antes deja las editadas sin fusionar y el ítem en OK. Antes de pedir el sí, di qué copias va a reemplazar.
+1. **Las editadas, de a una,** con `python3 "<S>/fusionar_plantillas.py"`: muéstrale qué cambió la plantilla desde la versión de su copia (`--diff <copia>`, no escribe), propón la fusión de 3 vías (`--fusionar <copia>`, tampoco escribe) y, con su sí, escríbela (`--fusionar <copia> --escribir`).
+2. **Si choca,** sale con la cantidad de conflictos y muestra solo esos bloques. Con su sí, escríbela igual (`--escribir`): entra todo lo que no choca y, en cada bloque, queda la versión del usuario. Muéstrale lo que quedó fuera de cada bloque, pregúntale si quiere algo de ahí y pásalo a la copia. Pero si la copia es código (el pre-commit o la prueba de una capa), con un choque no escribe nada: con su sí, copia encima la plantilla nueva y vuelve a poner sus cambios, que el mensaje muestra. Si sale con 255, pásale el motivo y fusiona la copia a mano con él, con `Doc/actualizar.md` del repo del plugin.
+3. **Para cerrar,** si todas se fusionaron sin chocar, `--arreglar plantillas` anota la versión. Si alguna chocó, se fusionó a mano o el usuario la deja como está, corre `--arreglar plantillas --dejar-editadas`: anota la versión, reemplaza las sin tocar y deja como están todas las editadas que queden. Antes, nombra unas y otras, y pide su propio sí.
 4. **Después,** propón commitear las copias.

@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -47,8 +48,8 @@ def renderizada(texto, nombre=NOMBRE):
 
 
 class Escenario:
-    def __init__(self, anotada="0.1.0", copias=None):
-        self.anotada, self.copias = anotada, copias or {}
+    def __init__(self, anotada="0.1.0", copias=None, nuevas=None):
+        self.anotada, self.copias, self.nuevas = anotada, copias or {}, nuevas or {}
 
     def __enter__(self):
         self.base = Path(os.path.realpath(tempfile.mkdtemp(prefix="fusionar-")))
@@ -60,7 +61,7 @@ class Escenario:
         self.plugin = self.base / "plugin"
         escribir(self.plugin, ".claude-plugin/plugin.json", json.dumps({"name": "odd-ws", "version": "0.2.0"}))
         tabla = {}
-        for version, textos in POR_VERSION.items():
+        for version, textos in (POR_VERSION | {"0.2.0": {**POR_VERSION["0.2.0"], **self.nuevas}}).items():
             for plantilla, texto in textos.items():
                 forma = m().texto_de_la_huella(plantilla, texto.encode("utf-8"))
                 huella = m().huella(forma)
@@ -181,28 +182,163 @@ def test_tras_fusionar_la_copia_sale_fusionada_y_el_aviso_de_inicio_ya_no_la_nom
         assert "que no se actualizan solas: CLAUDE.md. " in despues, despues
 
 
-def test_fusionar_con_conflictos_muestra_solo_los_bloques_sale_con_cuantos_son_y_no_escribe_nada():
+def bloque(suyo, de_la_plantilla):
+    return f"\n<<<<<<< tu copia\n{suyo}=======\n{de_la_plantilla}>>>>>>> plantilla de la 0.2.0\n"
+
+
+def test_fusionar_con_conflictos_y_sin_escribir_muestra_solo_los_bloques_sale_con_cuantos_son_y_no_escribe_nada():
     editada = renderizada(INDICE_01).replace("- dos\n", "- dos mío\n").replace("Cierre.\n", "Cierre mío.\n")
-    for argumentos in ((), ("--escribir",)):
-        with Escenario(copias={"CLAUDE.md": editada}) as e:
-            codigo, salida, error = e.correr("--fusionar", "CLAUDE.md", *argumentos)
-            assert codigo == 2 and error == "", (codigo, salida, error)
-            assert salida == ("CLAUDE.md: 2 conflictos entre tu copia y la plantilla de la 0.2.0, desde la de la 0.1.0. "
-                              "No se escribió nada: resuélvelos en la copia.\n"
-                              "\n"
-                              "<<<<<<< tu copia\n"
-                              "- dos mío\n"
-                              "=======\n"
-                              "- dos, de **Mi proyecto**\n"
-                              ">>>>>>> plantilla de la 0.2.0\n"
-                              "\n"
-                              "<<<<<<< tu copia\n"
-                              "Cierre mío.\n"
-                              "=======\n"
-                              "Cierre nuevo.\n"
-                              ">>>>>>> plantilla de la 0.2.0\n"), salida
-            assert e.leer("CLAUDE.md") == editada.encode("utf-8"), argumentos
+    with Escenario(copias={"CLAUDE.md": editada}) as e:
+        codigo, salida, error = e.correr("--fusionar", "CLAUDE.md")
+        assert codigo == 2 and error == "", (codigo, salida, error)
+        assert salida == ("CLAUDE.md: 2 conflictos entre tu copia y la plantilla de la 0.2.0, desde la de la 0.1.0. No se escribió nada. "
+                          "Con --escribir se escribe la fusión y, donde chocan, queda tu versión.\n"
+                          + bloque("- dos mío\n", "- dos, de **Mi proyecto**\n") + bloque("Cierre mío.\n", "Cierre nuevo.\n")), salida
+        assert e.leer("CLAUDE.md") == editada.encode("utf-8")
+        assert sorted(p.name for p in e.raiz.iterdir()) == [".claude", ".githooks", "CLAUDE.md", "tickets", "workspace.config.json"]
+
+
+def test_fusionar_con_conflictos_y_escribir_deja_tu_version_donde_chocan_trae_lo_demas_y_muestra_lo_que_quedo_fuera():
+    editada = renderizada(INDICE_01).replace("- dos\n", "- dos mío\n")
+    with Escenario(copias={"CLAUDE.md": editada}) as e:
+        for vez in ("la primera", "otra vez"):
+            codigo, salida, error = e.correr("--fusionar", "CLAUDE.md", "--escribir")
+            assert codigo == 1 and error == "", (vez, codigo, salida, error)
+            assert salida == ("CLAUDE.md: fusionada con la plantilla de la 0.2.0. Donde chocan (1 conflicto) quedó tu versión, y lo de la "
+                              "plantilla quedó fuera: es lo que va después de ======= en cada bloque. Pasa a la copia lo que quieras de ahí, "
+                              "revisa el cambio con git diff y commitéala. Cuando no te falte ninguna editada, corre /odd-ws:doctor "
+                              "--arreglar plantillas --dejar-editadas.\n" + bloque("- dos mío\n", "- dos, de **Mi proyecto**\n")), (vez, salida)
+            assert e.leer("CLAUDE.md") == editada.replace("Cierre.\n", "Cierre nuevo.\n").encode("utf-8"), vez
             assert sorted(p.name for p in e.raiz.iterdir()) == [".claude", ".githooks", "CLAUDE.md", "tickets", "workspace.config.json"]
+
+
+def test_un_conflicto_en_una_copia_que_es_codigo_no_escribe_nada_y_dice_como_ponerla_al_dia_con_tus_lineas():
+    prueba = ".claude/reglas/verificar_sql.tests.py"
+    casos = {".githooks/pre-commit": ("pre-commit", PRE_01, PRE_01.replace("set -e\n", "set -e\ncd \"$raiz\"\n"), PRE_02, 'cd "$raiz"\n',
+                                      " #!/bin/sh\n set -e\n+cd \"$raiz\"\n echo uno\n echo medio\n echo fin\n", "@@ -1,5 +1,6 @@\n"),
+             prueba: ("reglas/verificar.tests.py", PRUEBA, "import json\n" + PRUEBA, "import re\n" + PRUEBA, "import json\n",
+                      "+import json\n print('prueba')\n", "@@ -1 +1,2 @@\n")}
+    for ruta, (plantilla, vieja, suya, nueva, linea, cambio, donde) in casos.items():
+        for argumentos in ((), ("--escribir",)):
+            with Escenario(copias={"CLAUDE.md": renderizada(INDICE_02), ".githooks/pre-commit": PRE_02, ruta: suya}, nuevas={plantilla: nueva}) as e:
+                codigo, salida, error = e.correr("--fusionar", ruta, *argumentos)
+                nueva_del_plugin = e.plugin / "plantillas" / plantilla
+                assert codigo == 1 and error == "", (ruta, codigo, salida, error)
+                assert salida == (f"{ruta}: 1 conflicto entre tu copia y la plantilla de la 0.2.0, desde la de la 0.1.0. No se escribió nada: es "
+                                  f"código, y una fusión a medias puede romperlo. Copia encima la plantilla nueva ({nueva_del_plugin.as_posix()}), "
+                                  "vuelve a poner a mano tus cambios, que son los de abajo, y commitéala. Cuando no te falte ninguna editada, corre "
+                                  "/odd-ws:doctor --arreglar plantillas --dejar-editadas.\n\n"
+                                  f"--- plantilla de la 0.1.0\n+++ tu copia\n{donde}{cambio}"), (ruta, salida)
+                assert e.leer(ruta) == suya.encode("utf-8"), (ruta, "una fusión a medias rompe el código")
+                assert [r.ruta for r in m().revisar(e.raiz, e.plugin).pendientes] == [ruta]
+                escribir(e.raiz, ruta, nueva_del_plugin.read_text(encoding="utf-8") + linea)
+                assert m().revisar(e.raiz, e.plugin).pendientes == (), (ruta, "con la salida del mensaje, la copia queda al día")
+
+
+def test_un_conflicto_en_la_plantilla_del_ticket_se_escribe_como_en_el_claude_md():
+    ruta, suya = "tickets/_plantilla/CLAUDE.md", TICKET.replace("## Specs", "## Specs mías")
+    with Escenario(copias={ruta: suya}, nuevas={"ticket.md": TICKET.replace("# ticket\n", "# ticket nuevo\n").replace("## Specs", "## Specs, S1..Sn")}) as e:
+        codigo, salida, _ = e.correr("--fusionar", ruta, "--escribir")
+        assert codigo == 1 and "Donde chocan (1 conflicto) quedó tu versión" in salida, (codigo, salida)
+        assert e.leer(ruta) == b"# ticket nuevo\n" + suya.split("\n", 1)[1].encode("utf-8"), e.leer(ruta)
+
+
+def test_una_copia_con_marcadores_de_conflicto_no_cuenta_como_fusionada_y_no_se_fusiona():
+    for plantilla_nueva in (INDICE_02, INDICE_01.replace("Una nota.\n", "")):
+        pegada = renderizada(plantilla_nueva).replace("- uno\n", "<<<<<<< tu copia\n- uno mío\n=======\n- uno\n>>>>>>> plantilla de la 0.2.0\n")
+        with Escenario(copias={"CLAUDE.md": pegada, ".githooks/pre-commit": PRE_02}, nuevas={"CLAUDE.md": plantilla_nueva}) as e:
+            assert [r.ruta for r in m().revisar(e.raiz, e.plugin).pendientes] == ["CLAUDE.md"], plantilla_nueva
+            codigo, salida, error = e.correr("--fusionar", "CLAUDE.md", "--escribir")
+            assert (codigo, salida) == (255, "") and "CLAUDE.md tiene marcadores de conflicto (<<<<<<<)" in error, (codigo, salida, error)
+            assert e.leer("CLAUDE.md") == pegada.encode("utf-8")
+
+
+def test_si_la_plantilla_quita_una_linea_que_tienes_repetida_la_fusion_quita_una_y_deja_la_tuya():
+    suya = renderizada(INDICE_01) + "\n## Lo mío\n\n- dos\n"
+    for plantilla_nueva in (INDICE_01.replace("- dos\n", ""), INDICE_01.replace("- dos\n", "").replace("- uno\n", "- cero\n- uno\n")):
+        with Escenario(copias={"CLAUDE.md": suya, ".githooks/pre-commit": PRE_02}, nuevas={"CLAUDE.md": plantilla_nueva}) as e:
+            for vez in ("la primera", "otra vez"):
+                codigo, salida, error = e.correr("--fusionar", "CLAUDE.md", "--escribir")
+                assert codigo == 0 and error == "", (vez, codigo, salida, error)
+                assert e.leer("CLAUDE.md").decode("utf-8") == renderizada(plantilla_nueva) + "\n## Lo mío\n\n- dos\n", (vez, salida)
+                assert m().revisar(e.raiz, e.plugin).pendientes == (), vez
+
+
+def lineas_del_usuario(copia, base):
+    return Counter(copia.splitlines()) - Counter(base.splitlines())
+
+
+def test_fusionar_con_escribir_nunca_pierde_una_linea_del_usuario_ni_deja_marcadores():
+    base, sin_dos = renderizada(INDICE_01), INDICE_01.replace("- dos\n", "").replace("Cierre.\n", "Cierre nuevo.\n")
+    del_medio = INDICE_01.replace("## Notas\n\nUna nota.\n", "## Notas\n\nOtra nota.\nY una más.\n")
+    nuevo, dos = "Cierre nuevo.\n", "- dos, de **Mi proyecto**\n"
+    casos = {
+        "un cambio encima": (base.replace("- dos\n", "- dos mío\n"), INDICE_02, lambda t: t.replace("Cierre.\n", nuevo),
+                             [("- dos mío\n", dos)]),
+        "un cambio al lado": (base.replace("- dos\n", "- dos\n- mía\n"), INDICE_02, lambda t: t.replace("Cierre.\n", nuevo),
+                              [("- dos\n- mía\n", dos)]),
+        "un cambio lejos": (base.replace("Una nota.\n", "Una nota.\n\nMi nota.\n"), INDICE_02,
+                            lambda t: t.replace("- dos\n", dos).replace("Cierre.\n", nuevo), []),
+        "borraste lo que la plantilla cambió": (base.replace("- dos\n", ""), INDICE_02, lambda t: t.replace("Cierre.\n", nuevo), [("", dos)]),
+        "cambiaste lo que la plantilla borró": (base.replace("- dos\n", "- dos mío\n"), sin_dos, lambda t: t.replace("Cierre.\n", nuevo),
+                                                [("- dos mío\n", "")]),
+        "una sección tuya debajo de lo que cambió": (base.replace("Una nota.\n", "Una nota.\n\n## Lo mío\n\nHablo español.\n"), del_medio,
+                                                     lambda t: t.replace("Una nota.\n", "Otra nota.\nY una más.\n"), []),
+        "una sección tuya en lugar de lo que cambió": (base.replace("Una nota.\n", "Mi nota.\n\n## Lo mío\n\nHablo español.\n"), del_medio,
+                                                       lambda t: t, [("Mi nota.\n\n## Lo mío\n\nHablo español.\n", "Otra nota.\nY una más.\n")]),
+        "sin fin de línea": (base.replace("Cierre.\n", "Cierre mío."), INDICE_02, lambda t: t.replace("- dos\n", dos),
+                             [("Cierre mío.\n", nuevo)]),
+        "sin fin de línea y con lo tuyo al final": (base + "\nMi final.", INDICE_02, lambda t: t.replace("- dos\n", dos),
+                                                    [("Cierre.\n\nMi final.\n", nuevo)]),
+        "una línea tuya igual a una que la plantilla borró": (base.replace("- dos\n", "- dos\n- dos\n"), sin_dos,
+                                                              lambda t: t.replace("Cierre.\n", nuevo), [("- dos\n- dos\n", "")]),
+    }
+    for caso, (editada, plantilla_nueva, esperada, fuera) in casos.items():
+        for forma, crudo in (("LF", editada.encode("utf-8")), ("CRLF", m().BOM + editada.replace("\n", "\r\n").encode("utf-8"))):
+            with Escenario(copias={"CLAUDE.md": crudo}, nuevas={"CLAUDE.md": plantilla_nueva}) as e:
+                codigo, salida, error = e.correr("--fusionar", "CLAUDE.md", "--escribir")
+                escrita = e.leer("CLAUDE.md").decode("utf-8")
+                assert not lineas_del_usuario(editada, base) - Counter(escrita.splitlines()), (caso, forma, "se perdió una línea", escrita)
+                assert escrita == esperada(editada), (caso, forma, escrita)
+                assert not any(marca in escrita for marca in ("<<<<<<<", "=======", ">>>>>>>")), (caso, forma, escrita)
+                assert codigo == len(fuera) and error == "", (caso, forma, codigo, error)
+                assert salida[salida.index("\n") + 1:] == "".join(bloque(*par) for par in fuera), (caso, forma, salida)
+
+
+def test_fusionar_dos_veces_no_repite_una_seccion_nueva_junto_a_una_linea_tuya():
+    nueva = INDICE_01.replace("Una nota.\n", "Una nota.\n\n## Nueva\n\nTexto nuevo.\n")
+    choque = nueva.replace("- dos\n", "- dos, de **{{nombre}}**\n")
+    editada = renderizada(INDICE_01).replace("Una nota.\n", "Una nota mía.\n")
+    casos = {"sin choque": (nueva, editada, 0, ["CLAUDE.md"], []),
+             "con un choque": (choque, editada.replace("- dos\n", "- dos mío\n"), 1, ["CLAUDE.md"], ["CLAUDE.md"])}
+    for caso, (plantilla_nueva, suya, codigo, antes, despues) in casos.items():
+        with Escenario(copias={"CLAUDE.md": suya, ".githooks/pre-commit": PRE_02}, nuevas={"CLAUDE.md": plantilla_nueva}) as e:
+            assert [r.ruta for r in m().revisar(e.raiz, e.plugin).pendientes] == antes, caso
+            for vez in ("la primera", "otra vez"):
+                assert e.correr("--fusionar", "CLAUDE.md", "--escribir")[0] == codigo, (caso, vez)
+                assert e.leer("CLAUDE.md").decode("utf-8") == suya.replace("mía.\n", "mía.\n\n## Nueva\n\nTexto nuevo.\n"), (caso, vez, e.leer("CLAUDE.md"))
+                assert [r.ruta for r in m().revisar(e.raiz, e.plugin).pendientes] == despues, (caso, vez)
+
+
+def test_una_copia_fusionada_a_mano_se_reconoce_solo_si_tiene_todo_lo_nuevo_y_nada_de_lo_quitado():
+    base, suya = renderizada(INDICE_01), "- mía\n- uno\n"
+    con_uno = base.replace("- uno\n", suya).replace("- dos\n", "").replace("Una nota.\n", "Una nota.\n- dos, de **Mi proyecto**\n")
+    casos = {"sin fusionar": (base.replace("- uno\n", suya), INDICE_02, True),
+             "uno de los dos cambios": (con_uno, INDICE_02, True),
+             "los dos, en otro lugar": (con_uno.replace("Cierre.\n", "Cierre nuevo.\n"), INDICE_02, False),
+             "lo nuevo sin sacar lo viejo": (con_uno.replace("Cierre.\n", "Cierre.\nCierre nuevo.\n"), INDICE_02, True),
+             "la plantilla solo quitó, y cambiaste esa línea": (base.replace("- dos\n", "- dos mío\n"), INDICE_01.replace("- dos\n", ""), True)}
+    for caso, (copia, plantilla_nueva, pendiente) in casos.items():
+        with Escenario(copias={"CLAUDE.md": copia, ".githooks/pre-commit": PRE_02}, nuevas={"CLAUDE.md": plantilla_nueva}) as e:
+            assert [r.ruta for r in m().revisar(e.raiz, e.plugin).pendientes] == (["CLAUDE.md"] if pendiente else []), caso
+
+
+def test_una_copia_editada_y_anotada_en_la_version_del_plugin_no_se_llama_al_dia():
+    editada = renderizada(INDICE_01).replace("- dos\n", "- dos mío\n")
+    with Escenario(anotada="0.2.0", copias={"CLAUDE.md": editada}) as e:
+        codigo, salida, error = e.correr("--fusionar", "CLAUDE.md")
+        assert (codigo, error) == (0, "") and "ya está al día" not in salida, (codigo, salida, error)
+        assert salida == ("CLAUDE.md está editada, y workspace.config.json ya anota la 0.2.0, la del plugin: no hay nada que fusionar\n"), salida
 
 
 def test_lo_que_no_se_puede_fusionar_sale_con_255_y_dice_por_que():

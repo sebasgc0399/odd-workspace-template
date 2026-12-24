@@ -21,6 +21,8 @@ INDICE, INDICE_DE_CONTROLES, TICKET, PRE_COMMIT, PRUEBA = ("CLAUDE.md", "CLAUDE.
                                                            "reglas/verificar.tests.py")
 PLANTILLAS = (INDICE, INDICE_DE_CONTROLES, TICKET, PRE_COMMIT, PRUEBA)
 INDICES = (INDICE, INDICE_DE_CONTROLES)
+DE_TEXTO = (*INDICES, TICKET)
+CON_MARCADORES = re.compile(r"^<{7} .*?^>{7} ", re.MULTILINE | re.DOTALL)
 PRE_COMMIT_DE_LA_INSTANCIA = ".githooks/pre-commit"
 MARCA_NOMBRE, MARCA_TICKETS = "{{nombre}}", "{{tickets}}"
 BOM = b"\xef\xbb\xbf"
@@ -28,8 +30,10 @@ PREFIJO_DE_LA_HUELLA = "sha256:"
 HUELLA_RE = re.compile(r"sha256:[0-9a-f]{64}")
 VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)(.*)")
 AL_DIA, SIN_TOCAR, EDITADA, FUSIONADA = "al día", "sin tocar", "editada", "fusionada"
+DEJAR_EDITADAS = "--dejar-editadas"
 QUE_HACER = {SIN_TOCAR: "sin tocar: se reemplaza",
-             EDITADA: f"editada: fusiónala con fusionar_plantillas.py --fusionar --escribir (o a mano); después, --arreglar {ID}"}
+             EDITADA: "editada: fusiónala con fusionar_plantillas.py --fusionar --escribir, o déjala como está con "
+                      f"--arreglar {ID} {DEJAR_EDITADAS}"}
 DONDE_LEER = "Doc/actualizar.md"
 AYUDA_DEL_PLUGIN = "Reinstala el plugin: le falta o tiene roto un archivo que trae de fábrica. Después, otra vez el doctor."
 TU_COPIA = "tu copia"
@@ -226,7 +230,7 @@ def preparar_fusion(raiz, plugin, revisada, base, actual, tabla):
                   renderizar(revisada.plantilla, de_la_actual, nombre))
 
 
-def fusion_de_3_vias(fusion):
+def fusion_de_3_vias(fusion, *opciones):
     import subprocess
     import tempfile
 
@@ -237,15 +241,32 @@ def fusion_de_3_vias(fusion):
             with open(rutas[-1], "wb") as archivo:
                 archivo.write(texto.encode("utf-8"))
         try:
-            return subprocess.run(["git", "merge-file", "-p", "-L", TU_COPIA, "-L", etiqueta(fusion.desde),
+            return subprocess.run(["git", "merge-file", "-p", *opciones, "-L", TU_COPIA, "-L", etiqueta(fusion.desde),
                                    "-L", etiqueta(fusion.actual), *rutas], capture_output=True, stdin=subprocess.DEVNULL)
         except OSError as error:
             raise NoSeFusiona(f"no se pudo correr git merge-file ({error})")
 
 
+def _lineas(texto):
+    return {linea for linea in texto.split("\n") if linea.strip()}
+
+
+def lo_que_falta(fusion, copia):
+    suya, base, nueva = map(_lineas, (copia, fusion.base, fusion.nueva))
+    return nueva - base - suya, [linea for linea in copia.split("\n") if linea in base - nueva]
+
+
+def trae_lo_nuevo(fusion):
+    return bool(_lineas(fusion.nueva) - _lineas(fusion.base)) and not any(lo_que_falta(fusion, fusion.copia))
+
+
 def _ya_fusionada(raiz, plugin, revisada, base, actual, tabla):
     try:
         fusion = preparar_fusion(raiz, plugin, revisada, base, actual, tabla)
+        if CON_MARCADORES.search(fusion.copia):
+            return False
+        if trae_lo_nuevo(fusion):
+            return True
         resultado = fusion_de_3_vias(fusion)
         return resultado.returncode == 0 and resultado.stdout.decode("utf-8") == fusion.copia
     except (NoSeFusiona, OSError, UnicodeDecodeError):
@@ -353,22 +374,32 @@ def anotar_version(raiz, version):
     ruta.write_bytes((BOM if bom else b"") + texto.encode("utf-8"))
 
 
-def reemplazar(raiz, plugin):
+def reemplazar(raiz, plugin, dejar_editadas=False):
     raiz, plugin = Path(raiz), Path(plugin)
     revision = revisar(raiz, plugin)
     if revision.rota or revision.error:
         return f"nada: {revision.rota or revision.error}"
+    editadas = ", ".join(r.ruta for r in revision.pendientes if r.estado == EDITADA)
+    por_fusionar = editadas and not dejar_editadas
     reemplazadas = []
     try:
+        if por_fusionar and revision.inferida is not None:
+            anotar_version(raiz, revision.inferida)
         for revisada in revision.pendientes:
             if revisada.estado == SIN_TOCAR:
                 (raiz / revisada.ruta).write_bytes(contenido_nuevo(plugin, revisada.plantilla, revisada.nombre))
                 reemplazadas.append(revisada.ruta)
-        anotar_version(raiz, revision.actual)
+        if not por_fusionar:
+            anotar_version(raiz, revision.actual)
     except (OSError, ValueError) as error:
         hechas = f" (alcanzó a reemplazar {', '.join(reemplazadas)})" if reemplazadas else ""
         return f"no se pudo terminar{hechas}: {error}"
-    anotada = f'"{config_loader.CLAVE_PLANTILLAS}": "{revision.actual}" en {config_loader.NOMBRE}'
+    if por_fusionar:
+        anotada = f'"{config_loader.CLAVE_PLANTILLAS}" queda en la {revision.base}, porque falta fusionar {editadas}'
+    else:
+        anotada = f'"{config_loader.CLAVE_PLANTILLAS}": "{revision.actual}" en {config_loader.NOMBRE}'
+        if editadas:
+            anotada += f"; las editadas quedan como están: {editadas}"
     if not reemplazadas:
         return anotada
     return f"{', '.join(reemplazadas)} con la plantilla de la {revision.actual}; {anotada}"
@@ -380,4 +411,4 @@ def aviso_de_inicio(raiz, plugin):
         return None
     nombres = ", ".join(r.ruta for r in revision.pendientes)
     return (f"odd-ws: con la {revision.actual} cambiaron plantillas que esta instancia copió y que no se actualizan solas: {nombres}. "
-            f"Cuéntaselo al usuario: /odd-ws:doctor, en el ítem {ID}, dice cuáles se reemplazan con --arreglar y cuáles se fusionan a mano.")
+            f"Cuéntaselo al usuario: /odd-ws:doctor, en el ítem {ID}, dice qué hacer con cada una.")

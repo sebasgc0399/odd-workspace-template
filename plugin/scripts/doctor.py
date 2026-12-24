@@ -39,7 +39,9 @@ VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 SEGURO_EN_CMD = re.compile(r"[A-Za-z0-9_@+./:\\-]+")
 ID_EOL = "instancia-eol"
 RENORMALIZAR = "--renormalizar"
-USO = f"uso: doctor.py [--arreglar <id> | --arreglar {ID_EOL} {RENORMALIZAR}]"
+CON_RENORMALIZAR = ["--arreglar", ID_EOL, RENORMALIZAR]
+CON_DEJAR_EDITADAS = ["--arreglar", plantillas_instancia.ID, plantillas_instancia.DEJAR_EDITADAS]
+USO = f"uso: doctor.py [--arreglar <id> | {' '.join(CON_RENORMALIZAR)} | {' '.join(CON_DEJAR_EDITADAS)}]"
 APAGAR_RDD = ["gentle-ai", "review", "mode", "disable"]
 OPCIONAL = "opcional: ningún script del plugin lo invoca"
 OPCIONAL_CREDENCIALES = "opcional: solo hace falta para empujar a GitHub"
@@ -141,10 +143,11 @@ AYUDA_FALLAS = ("Un hook que falla deja pasar lo que le tocaba revisar, así que
                 "Si la misma falla se repite, repórtala con el hook, el evento y el error. Cuando ya las viste, --arreglar vacía el registro.")
 AYUDA_FALLAS_ILEGIBLE = "Bórralo a mano: el próximo hook que falle lo vuelve a crear."
 ULTIMAS_FALLAS = 3
-AYUDA_PLANTILLAS = ("Fusiona las editadas con plugin/scripts/fusionar_plantillas.py --fusionar --escribir (o a mano) "
-                    f"ANTES de correr --arreglar {plantillas_instancia.ID}: reemplaza las copias sin tocar con "
-                    f'la plantilla del plugin y anota su versión en "{config_loader.CLAVE_PLANTILLAS}" de {config_loader.NOMBRE}. Qué '
-                    f"cambió en cada versión está en {plantillas_instancia.DONDE_LEER}, en el repo del plugin («Después de actualizar: las "
+AYUDA_SIN_TOCAR = (f"--arreglar {plantillas_instancia.ID} reemplaza las copias sin tocar con la plantilla del plugin y anota su versión en "
+                   f'"{config_loader.CLAVE_PLANTILLAS}" de {config_loader.NOMBRE}.')
+AYUDA_EDITADAS = ("Fusiona cada editada ({}) con plugin/scripts/fusionar_plantillas.py --fusionar <copia> --escribir: mientras a una le falte lo "
+                  f"nuevo, la versión no se anota. Si ya la fusionaste a mano o la dejas como está, corre {' '.join(CON_DEJAR_EDITADAS)}.")
+AYUDA_QUE_CAMBIO = (f"Qué cambió en cada versión está en {plantillas_instancia.DONDE_LEER}, en el repo del plugin («Después de actualizar: las "
                     "plantillas de la instancia»). Después, commitea las copias.")
 AYUDA_PLANTILLAS_ANOTAR = (f'--arreglar {plantillas_instancia.ID} anota la versión del plugin en "{config_loader.CLAVE_PLANTILLAS}" de '
                            f"{config_loader.NOMBRE}: no toca ninguna copia.")
@@ -656,7 +659,7 @@ def _base_de_las_plantillas(revision):
     return f"sin versión anotada en {config_loader.NOMBRE} ({de_donde})"
 
 
-def chequear_plantillas(ctx):
+def chequear_plantillas(ctx, dejar_editadas=False):
     raiz = raiz_de_instancia(ctx)
     if raiz is None:
         return []
@@ -674,7 +677,7 @@ def chequear_plantillas(ctx):
         return [resultado(id, OK, f"anotadas en la {revision.anotada}: ninguna plantilla copiada cambió hasta la {actual}, la del plugin")]
 
     def arreglo():
-        return plantillas_instancia.reemplazar(raiz, ctx.plugin)
+        return plantillas_instancia.reemplazar(raiz, ctx.plugin, dejar_editadas)
 
     detalle = f"{_base_de_las_plantillas(revision)} y el plugin es la {actual}"
     if not revision.pendientes:
@@ -682,7 +685,10 @@ def chequear_plantillas(ctx):
     cambiaron = ", ".join(f"{r.ruta} ({plantillas_instancia.QUE_HACER[r.estado]})" for r in revision.pendientes)
     desde = f"después de la {revision.base}" if revision.base is not None else "todas las versiones"
     detalle = f"{detalle}; cambiaron: {cambiaron}; lee en {plantillas_instancia.DONDE_LEER} lo de {desde} hasta la {actual}"
-    return [resultado(id, AVISO, detalle, None, AYUDA_PLANTILLAS, arreglo)]
+    editadas = ", ".join(r.ruta for r in revision.pendientes if r.estado == plantillas_instancia.EDITADA)
+    sin_tocar = any(r.estado == plantillas_instancia.SIN_TOCAR for r in revision.pendientes)
+    ayudas = (AYUDA_SIN_TOCAR if sin_tocar else None, AYUDA_EDITADAS.format(editadas) if editadas else None, AYUDA_QUE_CAMBIO)
+    return [resultado(id, AVISO, detalle, None, " ".join(filter(None, ayudas)), arreglo if sin_tocar or dejar_editadas else None)]
 
 
 def chequear_desviaciones(ctx):
@@ -818,7 +824,8 @@ def chequear_eol(ctx, raiz, hay_gentle=False):
         if not ignora_atl:
             sumar_lineas(raiz / convencion.GITIGNORE, [], [CARPETA_ATL])
             escritos.append(f"{convencion.GITIGNORE} (+ {CARPETA_ATL})")
-        return ", ".join(escritos) + (f"\n{PEDIR_RENORMALIZAR}" if al_principio else "")
+        hay_crlf = al_principio and entradas_con_crlf(leer_el_indice(ctx, raiz)[1])[0]
+        return ", ".join(escritos) + (f"\n{PEDIR_RENORMALIZAR}" if hay_crlf else "")
 
     return resultado(id, AVISO, "; ".join(problemas), arreglo=arreglo)
 
@@ -1714,7 +1721,7 @@ def renormalizar(ctx, resultados):
         print(f"{ID_EOL}: falta {LINEA_LF} en {GITATTRIBUTES}; primero --arreglar {ID_EOL} y después {RENORMALIZAR}")
         return 2
     git = ["git", "-C", str(raiz)]
-    codigo, indice, error = ctx.ejecutar_en_bytes([*git, "ls-files", "-s", "-v", "--eol", "-z"])
+    codigo, indice, error = leer_el_indice(ctx, raiz)
     if codigo != 0:
         print(f"no se pudo leer el índice: {primera_linea(error)[:200] or '(sin salida)'}")
         return 1
@@ -1747,6 +1754,10 @@ def renormalizar(ctx, resultados):
     if eol.estado == AVISO:
         print(SIGUE_EN_AVISO.format(eol.detalle))
     return 0
+
+
+def leer_el_indice(ctx, raiz):
+    return ctx.ejecutar_en_bytes(["git", "-C", str(raiz), "ls-files", "-s", "-v", "--eol", "-z"])
 
 
 def leer_blobs(ctx, git, shas):
@@ -1825,14 +1836,18 @@ def principal(argv, ctx=None):
     for flujo in (sys.stdout, sys.stderr):
         if hasattr(flujo, "reconfigure"):
             flujo.reconfigure(encoding="utf-8", errors="replace")
-    renormaliza = argv in (["--arreglar", ID_EOL, RENORMALIZAR], [RENORMALIZAR, "--arreglar", ID_EOL])
-    if argv and not renormaliza and (argv[0] != "--arreglar" or len(argv) != 2 or RENORMALIZAR in argv):
+    renormaliza, deja_editadas = (argv in (forma, forma[-1:] + forma[:-1]) for forma in (CON_RENORMALIZAR, CON_DEJAR_EDITADAS))
+    if argv and not renormaliza and not deja_editadas and (
+            argv[0] != "--arreglar" or len(argv) != 2 or argv[1] in (RENORMALIZAR, plantillas_instancia.DEJAR_EDITADAS)):
         print(USO)
         return 2
     ctx = ctx or Contexto()
     resultados = diagnosticar(ctx)
     if renormaliza:
         return renormalizar(ctx, resultados)
+    if deja_editadas:
+        id = plantillas_instancia.ID
+        return arreglar(ctx, [r for r in resultados if r.id != id] + chequear_plantillas(ctx, dejar_editadas=True), id)
     if argv:
         return arreglar(ctx, resultados, argv[1])
     imprimir(resultados)

@@ -2550,7 +2550,7 @@ VERSIONES_FALSAS = ("0.1.0", "0.2.0", "0.2.1", "0.3.0")
 CAMBIOS_FALSOS = {"CLAUDE.md": ("0.1.0", "0.2.0", "0.3.0"), "CLAUDE.controles.md": ("0.2.0", "0.3.0"), "ticket.md": ("0.1.0",),
                   "pre-commit": ("0.1.0", "0.3.0"), "reglas/verificar.tests.py": ("0.1.0",)}
 NOMBRE_DEL_PROYECTO = "Mi proyecto"
-EDITADA = "editada: fusiónala con fusionar_plantillas.py --fusionar --escribir (o a mano); después, --arreglar plantillas"
+EDITADA = "editada: fusiónala con fusionar_plantillas.py --fusionar --escribir, o déjala como está con --arreglar plantillas --dejar-editadas"
 
 
 def plantilla_falsa(plantilla, version):
@@ -2636,12 +2636,37 @@ def test_plantillas_avisa_que_copias_cambiaron_y_separa_las_sin_tocar_de_las_edi
         assert r.estado == "AVISO" and r.arreglo is not None and r.comando is None, r
         assert r.detalle == ("anotadas en la 0.1.0 y el plugin es la 0.3.0; cambiaron: CLAUDE.md (sin tocar: se reemplaza), "
                              f".githooks/pre-commit ({EDITADA}); lee en Doc/actualizar.md lo de después de la 0.1.0 hasta la 0.3.0"), r.detalle
-        assert "ANTES de correr --arreglar plantillas" in r.ayuda and "Doc/actualizar.md" in r.ayuda, r.ayuda
-        assert "fusionar_plantillas.py --fusionar --escribir" in r.ayuda and "Fusiona a mano" not in r.ayuda, r.ayuda
+        assert r.ayuda == f"{AYUDA_SIN_TOCAR} {AYUDA_EDITADAS.format('.githooks/pre-commit')} {AYUDA_QUE_CAMBIO}", r.ayuda
         lineas = correr([], ctx)[1].splitlines()
         i = next(i for i, linea in enumerate(lineas) if linea.startswith("plantillas "))
         assert lineas[i].split()[:2] == ["plantillas", "AVISO"], lineas[i]
         assert lineas[i + 1].strip() == "arreglo: --arreglar plantillas" and lineas[i + 2].strip() == "cómo: " + r.ayuda, lineas[i:i + 3]
+
+
+AYUDA_SIN_TOCAR = ('--arreglar plantillas reemplaza las copias sin tocar con la plantilla del plugin y anota su versión en "plantillas" de '
+                   "workspace.config.json.")
+AYUDA_EDITADAS = ("Fusiona cada editada ({}) con plugin/scripts/fusionar_plantillas.py --fusionar <copia> --escribir: mientras a una le falte lo "
+                  "nuevo, la versión no se anota. Si ya la fusionaste a mano o la dejas como está, corre --arreglar plantillas "
+                  "--dejar-editadas.")
+AYUDA_QUE_CAMBIO = ("Qué cambió en cada versión está en Doc/actualizar.md, en el repo del plugin («Después de actualizar: las plantillas de la "
+                    "instancia»). Después, commitea las copias.")
+
+
+def test_plantillas_habla_de_las_editadas_o_de_las_sin_tocar_solo_si_las_hay():
+    with Escenario() as e:
+        raiz = instancia_copiada(e, "0.1.0", anotada="0.1.0")
+        ctx = con_plugin(Falso(e.base, cwd=raiz), plugin_falso(e.base))
+        r = por_id(ctx)["plantillas"]
+        assert r.ayuda == f"{AYUDA_SIN_TOCAR} {AYUDA_QUE_CAMBIO}" and r.arreglo is not None, r
+        for relativa in ("CLAUDE.md", ".githooks/pre-commit"):
+            poner(raiz, relativa, (raiz / relativa).read_text(encoding="utf-8") + "propio\n")
+        r = por_id(ctx)["plantillas"]
+        assert r.estado == "AVISO" and r.ayuda == f"{AYUDA_EDITADAS.format('CLAUDE.md, .githooks/pre-commit')} {AYUDA_QUE_CAMBIO}", r
+        assert r.arreglo is None, "sin copias sin tocar, --arreglar plantillas no tiene nada que hacer y no se ofrece"
+        antes = arbol_de_bytes(raiz)
+        codigo, salida = correr(["--arreglar", "plantillas"], ctx)
+        assert (codigo, salida) == (2, f"plantillas no tiene arreglo automático. {r.ayuda}\n"), (codigo, salida)
+        assert arbol_de_bytes(raiz) == antes
 
 
 def test_plantillas_compara_el_claude_md_raiz_con_el_nombre_de_la_instancia_vuelto_a_su_marcador():
@@ -2733,7 +2758,66 @@ def test_una_copia_fusionada_con_fusionar_plantillas_deja_de_estar_pendiente_y_e
         assert (raiz / "CLAUDE.md").read_text(encoding="utf-8") == fusionada, "el arreglo no toca la copia fusionada"
 
 
-def test_arreglar_plantillas_reemplaza_solo_las_copias_sin_tocar_y_anota_la_version():
+def fusionar(raiz, plugin, *args):
+    r = subprocess.run([sys.executable, str(AQUI / "fusionar_plantillas.py"), "--fusionar", *args, "--raiz", str(raiz), "--plugin", str(plugin)],
+                       capture_output=True, env=entorno_sin_git())
+    return r.returncode, r.stdout.decode("utf-8").replace("\r\n", "\n")
+
+
+def test_arreglar_plantillas_antes_de_fusionar_no_da_por_puesta_al_dia_la_editada_y_la_fusion_sigue_disponible():
+    for anotada in ("0.1.0", None):
+        with Escenario() as e:
+            raiz = instancia_copiada(e, "0.1.0", anotada=anotada)
+            editada = renderizada("CLAUDE.md", "0.1.0").replace("\n\n", "\n\nNota propia.\n\n", 1)
+            poner(raiz, "CLAUDE.md", editada)
+            plugin = plugin_falso(e.base)
+            ctx = con_plugin(Falso(e.base, cwd=raiz), plugin)
+            codigo, salida = correr(["--arreglar", "plantillas"], ctx)
+            r = por_id(ctx)["plantillas"]
+            assert (codigo, salida) == (0, 'escribiendo: .githooks/pre-commit con la plantilla de la 0.3.0; "plantillas" queda en la 0.1.0, porque '
+                                           f"falta fusionar CLAUDE.md\nplantillas: AVISO — {r.detalle}\n"), salida
+            assert r.detalle == (f"anotadas en la 0.1.0 y el plugin es la 0.3.0; cambiaron: CLAUDE.md ({EDITADA}); lee en Doc/actualizar.md lo de "
+                                 "después de la 0.1.0 hasta la 0.3.0"), r.detalle
+            assert fusionar(raiz, plugin, "CLAUDE.md", "--escribir")[0] == 0
+            assert (raiz / "CLAUDE.md").read_text(encoding="utf-8") == editada.replace("Cambió en la 0.1.0.", "Cambió en la 0.3.0.")
+            codigo, salida = correr(["--arreglar", "plantillas"], ctx)
+            assert codigo == 0 and salida.endswith("plantillas: OK — las plantillas copiadas están anotadas en la 0.3.0, la del plugin\n"), salida
+
+
+def test_arreglar_plantillas_con_dejar_editadas_cierra_el_aviso_de_una_fusion_con_conflicto_o_hecha_a_mano():
+    for orden in (["--arreglar", "plantillas", "--dejar-editadas"], ["--dejar-editadas", "--arreglar", "plantillas"]):
+        with Escenario() as e:
+            raiz = instancia_copiada(e, "0.1.0", anotada="0.1.0")
+            editada = renderizada("CLAUDE.md", "0.1.0").replace("Cambió en la 0.1.0.", "Lo cambié yo.")
+            poner(raiz, "CLAUDE.md", editada)
+            plugin = plugin_falso(e.base)
+            ctx = con_plugin(Falso(e.base, cwd=raiz), plugin)
+            codigo, salida = fusionar(raiz, plugin, "CLAUDE.md", "--escribir")
+            assert codigo == 1 and "Cambió en la 0.3.0." in salida, salida
+            assert (raiz / "CLAUDE.md").read_text(encoding="utf-8") == editada
+            assert f"CLAUDE.md ({EDITADA})" in por_id(ctx)["plantillas"].detalle, "un choque sin decidir no cierra el aviso"
+            codigo, salida = correr(orden, ctx)
+            assert (codigo, salida.splitlines()) == (0, [
+                'escribiendo: .githooks/pre-commit con la plantilla de la 0.3.0; "plantillas": "0.3.0" en workspace.config.json; las editadas quedan '
+                "como están: CLAUDE.md", "plantillas: OK — las plantillas copiadas están anotadas en la 0.3.0, la del plugin"]), salida
+            assert (raiz / "CLAUDE.md").read_text(encoding="utf-8") == editada
+            codigo, salida = correr(orden, ctx)
+            assert (codigo, salida) == (0, "plantillas: OK; no hay nada que arreglar\n"), salida
+    with Escenario() as e:
+        codigo, salida = correr(["--arreglar", "plantillas", "--dejar-editadas"], Falso(e.base))
+        assert codigo == 2 and salida.startswith("no existe el ítem «plantillas». Ítems: repo-hooks, "), salida
+
+
+def test_dejar_editadas_solo_va_con_arreglar_plantillas():
+    for argv in (["--dejar-editadas"], ["--arreglar", "instancia-eol", "--dejar-editadas"], ["--arreglar", "--dejar-editadas"],
+                 ["--arreglar", "plantillas", "--renormalizar"], ["--arreglar", "plantillas", "--dejar-editadas", "--dejar-editadas"]):
+        with Escenario() as e:
+            ctx = Falso(e.base)
+            assert correr(argv, ctx) == (2, USO_DEL_DOCTOR), argv
+            assert ctx.llamadas == [], (argv, ctx.llamadas)
+
+
+def test_arreglar_plantillas_reemplaza_solo_las_copias_sin_tocar_y_con_las_editadas_como_estan_anota_la_version():
     with Escenario() as e:
         raiz = instancia_copiada(e, "0.1.0", anotada="0.1.0")
         editada = renderizada("pre-commit", "0.1.0") + "echo propio\n"
@@ -2744,8 +2828,12 @@ def test_arreglar_plantillas_reemplaza_solo_las_copias_sin_tocar_y_anota_la_vers
         intactas = {r: (raiz / r).read_bytes() for r in ("tickets/_plantilla/CLAUDE.md", ".claude/reglas/verificar_sql.tests.py")}
         ctx = con_plugin(Falso(e.base, cwd=raiz), plugin_falso(e.base))
         codigo, salida = correr(["--arreglar", "plantillas"], ctx)
+        assert codigo == 0 and salida.startswith('escribiendo: CLAUDE.md con la plantilla de la 0.3.0; "plantillas" queda en la 0.1.0, '), salida
+        assert (raiz / "workspace.config.json").read_bytes() == ("﻿" + config).encode("utf-8"), "con una editada pendiente, la config no cambia"
+        codigo, salida = correr(["--arreglar", "plantillas", "--dejar-editadas"], ctx)
         assert codigo == 0, salida
-        assert salida.splitlines() == ['escribiendo: CLAUDE.md con la plantilla de la 0.3.0; "plantillas": "0.3.0" en workspace.config.json',
+        assert salida.splitlines() == ['escribiendo: "plantillas": "0.3.0" en workspace.config.json; las editadas quedan como están: '
+                                       ".githooks/pre-commit",
                                        "plantillas: OK — las plantillas copiadas están anotadas en la 0.3.0, la del plugin"], salida
         assert (raiz / "CLAUDE.md").read_text(encoding="utf-8") == renderizada("CLAUDE.md", "0.3.0"), "con el nombre de la instancia"
         assert (raiz / ".githooks/pre-commit").read_text(encoding="utf-8") == editada, "la editada no se toca"
@@ -2755,7 +2843,10 @@ def test_arreglar_plantillas_reemplaza_solo_las_copias_sin_tocar_y_anota_la_vers
         raiz = instancia_copiada(e, "0.2.0")
         antes = json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8"))
         ctx = con_plugin(Falso(e.base, cwd=raiz), plugin_falso(e.base))
-        assert correr(["--arreglar", "plantillas"], ctx)[0] == 0
+        codigo, salida = correr(["--arreglar", "plantillas"], ctx)
+        assert codigo == 0 and salida.splitlines() == [
+            'escribiendo: CLAUDE.md, .githooks/pre-commit con la plantilla de la 0.3.0; "plantillas": "0.3.0" en workspace.config.json',
+            "plantillas: OK — las plantillas copiadas están anotadas en la 0.3.0, la del plugin"], salida
         assert json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8")) == {**antes, "plantillas": "0.3.0"}
         assert (raiz / ".githooks/pre-commit").read_text(encoding="utf-8") == renderizada("pre-commit", "0.3.0")
         assert por_id(ctx)["plantillas"].estado == "OK"
@@ -3514,7 +3605,7 @@ def test_instancia_eol_con_solo_la_linea_del_hook_es_aviso_y_el_arreglo_deja_tod
         codigo, salida = correr(["--arreglar", "instancia-eol"], ctx)
         assert codigo == 0 and "instancia-eol: OK" in salida, salida
         assert "escribiendo: .gitattributes (+ * text=auto eol=lf)\n" in salida, salida
-        assert PEDIR_RENORMALIZAR in salida and "y commitea" not in salida, salida
+        assert "--renormalizar" not in salida, ("sin CRLF en el índice no hay nada que renormalizar", salida)
         assert (raiz / ".gitattributes").read_bytes() == LINEAS_LF
         assert not (raiz / ".gitignore").exists(), "sin gentle-ai no toca el .gitignore"
         assert avisos_de_crlf(raiz) == []
@@ -3687,8 +3778,8 @@ def test_instancia_eol_reconoce_la_linea_de_lf_por_sus_atributos_y_no_la_repite(
             r = por_id(ctx)["instancia-eol"]
             assert r.estado == "AVISO" and r.detalle.startswith("la instancia no queda en LF") and r.detalle.endswith(SOLO_EL_HOOK), (linea, r)
             codigo, salida = correr(["--arreglar", "instancia-eol"], ctx)
-            assert (codigo, salida) == (0, "escribiendo: .gitattributes (+ * text=auto eol=lf, + .githooks/* text eol=lf)\n" + PEDIR_RENORMALIZAR
-                                        + f"\ninstancia-eol: OK — {DECIDE_EL_USUARIO}\n"), (linea, salida)
+            assert (codigo, salida) == (0, "escribiendo: .gitattributes (+ * text=auto eol=lf, + .githooks/* text eol=lf)\n"
+                                           f"instancia-eol: OK — {DECIDE_EL_USUARIO}\n"), (linea, salida)
             assert (raiz / ".gitattributes").read_bytes() == b"* text=auto eol=lf\n" + previo + b".githooks/* text eol=lf\n", linea
 
 
@@ -4087,6 +4178,9 @@ def test_instancia_eol_renormalizar_dice_que_sigue_en_aviso_si_el_hook_no_queda_
         assert not (raiz / ".gitignore").exists()
 
 
+USO_DEL_DOCTOR = ("uso: doctor.py [--arreglar <id> | --arreglar instancia-eol --renormalizar | --arreglar plantillas --dejar-editadas]\n")
+
+
 def test_renormalizar_solo_va_con_arreglar_instancia_eol():
     for argv in (["--renormalizar"], ["--arreglar", "rdd", "--renormalizar"], ["--arreglar", "--renormalizar"],
                  ["--arreglar", "instancia-eol", "--renormalizar", "--renormalizar"], ["instancia-eol", "--renormalizar", "--arreglar"],
@@ -4094,7 +4188,7 @@ def test_renormalizar_solo_va_con_arreglar_instancia_eol():
         with Escenario() as e:
             ctx = Falso(e.base)
             codigo, salida = correr(argv, ctx)
-            assert (codigo, salida) == (2, "uso: doctor.py [--arreglar <id> | --arreglar instancia-eol --renormalizar]\n"), (argv, salida)
+            assert (codigo, salida) == (2, USO_DEL_DOCTOR), (argv, salida)
             assert ctx.llamadas == [], (argv, ctx.llamadas)
 
 
@@ -6417,6 +6511,20 @@ def test_en_controles_los_items_de_pi_no_hablan_de_writers():
 
 
 SKILL_DEL_DOCTOR = AQUI.parent / "skills" / "doctor"
+
+
+def test_la_skill_pide_un_solo_si_para_los_arreglos_de_la_instancia_y_uno_aparte_para_los_demas():
+    skill = (SKILL_DEL_DOCTOR / "SKILL.md").read_text(encoding="utf-8")
+    juntos, aparte = (next(linea for linea in skill.splitlines() if linea.lstrip().startswith(inicio))
+                      for inicio in ("- **Los de la instancia que git deshace, con un solo sí:**", "- **Los demás son los arreglos de a uno:**"))
+    for id in ("plantillas", "writer-<capa>", "writer-sin-capa", "instancia-eol", "codex-config", "codex-agentes", "pi-agentes"):
+        assert f"`{id}`" in juntos and f"`{id}`" not in aparte, id
+    for id in ("plugin-root", "marketplace", "repo-hooks", "instancia-hooks", "rdd", "hooks-fallas", "--renormalizar", "--dejar-editadas"):
+        assert f"`{id}`" in aparte and f"`{id}`" not in juntos, id
+    assert "cada uno con su sí" not in skill, skill
+    fusion = (SKILL_DEL_DOCTOR / "references" / "plantillas.md").read_text(encoding="utf-8")
+    assert "`--arreglar plantillas --dejar-editadas`: anota la versión, reemplaza las sin tocar y deja como están" in fusion, fusion
+    assert "si la copia es código" in fusion and "no escribe nada" in fusion, fusion
 
 
 def test_la_skill_sabe_como_quitar_odd_ws_con_los_mismos_pasos_de_la_guia_y_un_si_por_paso():
