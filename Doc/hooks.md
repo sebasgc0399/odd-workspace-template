@@ -81,7 +81,7 @@ Los hooks frenan los errores y los atajos del agente, no a un agente que los esq
 - **Otras formas de perder trabajo:** `git checkout -- .`, `git restore .`, `git stash drop`, `git branch -D`, `git push --delete`, `find -delete` o un `rm` sin `-r`. Los de git preguntan en un repo con `agent_readonly`.
 - **La escritura de un error.** Las reglas corren después de editar: el archivo ya cambió, y el bloqueo le pide al agente corregirlo.
 - **Lo que hace un script por dentro.** `python limpiar.py` o `npx rimraf dist` borran sin que nadie pregunte. Lo que escriba en una capa lo revisa el fin del turno.
-- **Un comando escondido:** un alias que ya estaba en tu configuración de git, un comando en una variable o una palabra partida con comillas (`gi''t`).
+- **Un comando escondido:** un alias que ya estaba en tu configuración de git, un comando en una variable que llega de afuera (de un `. env.sh`) o una palabra partida con comillas (`gi''t`).
 - **Una sesión fuera de la instancia** y de [tus repos registrados](#desde-un-repo-de-código): ahí dejan pasar todo.
 
 **Una pregunta sale también con `bypassPermissions` y en el modo `auto`.** Si nadie puede contestar, como en `claude -p`, la llamada se niega. Si otro contesta por ti (un host del SDK, un hook `PermissionRequest` o un mod), puede pasar sin que la veas.
