@@ -393,7 +393,7 @@
 Comando: «git push --force origin main»</code></pre>
       </div>
       <p>Lo mismo vale para tu stack: si el agente no cargó los no-negociables de una capa, su primera edición ahí se bloquea y los recibe, y después de cada edición corren las reglas de la capa. El detalle está en <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/hooks.md">Hooks</a>, y lo que no frenan, en <a href="#faq-guards">la FAQ</a>.</p>
-      <p><b>Qué esperar.</b> No toda corrección se vuelve un chequeo: muchas solo se pueden escribir como una regla que el agente lee. En dos proyectos reales, el 26 % y el 9 % de las reglas vivas son chequeos. El primer día frenan el guard de comandos y la carga de los no-negociables de cada capa; los chequeos llegan a medida que conviertes correcciones en reglas. <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/capas-y-reglas.md#medir-si-funciona"><code>reglas.py --medir</code></a> te da la proporción de tu instancia.</p>
+      <p><b>Qué esperar.</b> No toda corrección se vuelve un chequeo: muchas solo se pueden escribir como una regla que el agente lee. En dos proyectos reales, el 26 % y el 9 % de las reglas vivas son chequeos. El primer día frena el guard de comandos; los chequeos llegan a medida que conviertes correcciones en reglas. <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/capas-y-reglas.md#medir-si-funciona"><code>reglas.py --medir</code></a> te da la proporción de tu instancia.</p>
     </div></div>
   </section>
 
@@ -602,11 +602,11 @@ Comando: «git push --force origin main»</code></pre>
       </details>
       <details id="faq-guards">
         <summary>¿Los guards lo frenan todo?</summary>
-        <div><p>No. Frenan los errores y los atajos del agente, también cuando escribe el comando dentro de un shell (<code>bash -c '…'</code>) o llama a git por su ruta completa. No frenan a un agente que los esquiva a propósito: para eso está el sandbox de tu sistema. Y fuera de una instancia dejan pasar todo. Ver <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/hooks.md#qué-frenan-y-qué-no">Qué frenan y qué no</a>.</p></div>
+        <div><p>No. Frenan los errores y los atajos del agente, también cuando escribe el comando dentro de un shell (<code>bash -c '…'</code>) o llama a git por su ruta completa. No frenan a un agente que los esquiva a propósito: para eso está el sandbox de tu sistema. Y fuera de una instancia y de los repos que registró el bootstrap, dejan pasar todo. Ver <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/hooks.md#qué-frenan-y-qué-no">Qué frenan y qué no</a>.</p></div>
       </details>
       <details>
         <summary>¿Por qué está en español?</summary>
-        <div><p>Los comandos y los mensajes de odd-ws están en español, y el modelo te habla en tu idioma.</p></div>
+        <div><p>Los comandos y los mensajes de odd-ws están en español. El resto de la conversación va en tu idioma.</p></div>
       </details>
       <details>
         <summary>¿Necesito gentle-ai o engram?</summary>
