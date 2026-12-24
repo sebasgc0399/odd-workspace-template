@@ -11,7 +11,7 @@ Esta guía es para un equipo que ya tiene su instancia. Para crearla, empieza po
 | `workspace.config.json`: los repos, las capas y los CLI | `workspace.local.json`: la ruta de cada repo y `plugin_root`. El bootstrap lo pone en `.gitignore` |
 | `.claude/reglas/`: `matriz.csv`, `evidencia.md` y `verificar_<capa>.py` con su prueba, y los paquetes de reglas con su lock (`paquetes/` y `paquetes.json`) | `.claude/estado/`: el estado de las sesiones, también en `.gitignore` |
 | `.claude/skills/` (`capa-<capa>` y `criterios`) y `.claude/agents/` | `core.hooksPath`: es config de git, y `git clone` no la copia |
-| `.githooks/pre-commit` y `.gitattributes`, que deja en LF toda la instancia y el hook | La instalación del plugin: Claude Code la registra para la carpeta donde la hiciste |
+| `.githooks/pre-commit` y `.gitattributes`, que deja en LF toda la instancia y el hook | La instalación del plugin: Claude Code la registra para la carpeta donde la hiciste, la instancia y cada repo. También `~/.odd-ws/instancias.json`, que dice de qué instancia es cada repo |
 | `.claude/settings.json`, con el plugin habilitado | Las memorias de cada uno, y el registro de las que ya viste en `/odd-ws:cerrar memorias` |
 | `CLAUDE.md` y `tickets/` | `.atl/`, el registro de skills que gentle-ai crea en cada sesión: va en `.gitignore` |
 
@@ -50,6 +50,7 @@ Cada dev hace esto una vez por clon, y también tú en la máquina nueva si te m
    ```
 
 4. **Corre el doctor otra vez** hasta que no quede ninguna FALTA. `git status` tiene que seguir limpio: `workspace.local.json` está en `.gitignore`.
+5. **Enciende odd-ws en tus repos de código.** Corre el comando que da el doctor en `registro-repos` y, en Claude Code, `claude plugin install odd-ws@odd-workspace-template --scope local` en cada repo. Sin esto, en una sesión abierta en el repo no corre nada, tampoco el guard de comandos, y el doctor solo lo dice como AVISO.
 
 ## Graduar una regla
 

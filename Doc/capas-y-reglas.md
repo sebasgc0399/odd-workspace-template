@@ -26,7 +26,7 @@ Tres cosas que decides ahí:
 
 - **`rule_prefix`** es el comienzo del ID de sus reglas (`PY-01`), en mayúsculas y distinto en cada capa. Sin él no puedes graduar reglas ni importar paquetes en la capa.
 - **`match`** separa dos capas con la misma extensión, por carpeta: `"match": ["api/**"]`. Un archivo es de la primera capa que lo reclama, así que la que tiene `match` va antes.
-- **El nombre.** `sin-capa`, `antes-del-codigo` y `diseno` están reservados.
+- **El nombre.** `sin-capa` y `antes-del-codigo` están reservados. `diseno` tampoco sirve en `completo`: choca con `revisor-diseno`.
 
 ## De qué está hecha una regla
 

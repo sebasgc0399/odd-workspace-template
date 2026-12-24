@@ -82,7 +82,7 @@ Los hooks frenan los errores y los atajos del agente, no a un agente que los esq
 - **La escritura de un error.** Las reglas corren después de editar: el archivo ya cambió, y el bloqueo le pide al agente corregirlo.
 - **Un script que el agente escribe y no corre en ese mismo comando,** aunque adentro lleve un push forzado, ni cuando lo corre después. Si lo escribe y lo corre en el mismo comando, sí se mira.
 - **Lo que hace un script por dentro.** `python limpiar.py` o `npx rimraf dist` borran sin que nadie pregunte. Lo que escriba en una capa lo revisa el fin del turno.
-- **Un comando escondido:** un alias que ya estaba en tu configuración de git, un comando en una variable que llega de afuera (de un `. env.sh`) o una palabra partida con comillas (`gi''t`).
+- **Un comando escondido:** un alias que ya estaba en tu configuración de git, un comando en una variable que llega de afuera (de un `. env.sh`) o una palabra partida con un escape (`gi\t`).
 - **Una sesión fuera de la instancia** y de [tus repos registrados](#desde-un-repo-de-código): ahí dejan pasar todo.
 
 **Una pregunta sale también con `bypassPermissions` y en el modo `auto`.** Si nadie puede contestar, como en `claude -p`, la llamada se niega. Si otro contesta por ti (un host del SDK, un hook `PermissionRequest` o un mod), puede pasar sin que la veas.
@@ -91,7 +91,7 @@ Cada bloqueo y cada pregunta de `guard_comandos` queda en `.claude/medicion/bloq
 
 ## El porqué antes de editar
 
-Cuando el agente reemplaza líneas de un repo tuyo, recibe por qué estaban así, sacado de `git blame`. Le llega justo después de editar, para que reconsidere si choca con su cambio:
+Cuando el agente reemplaza líneas de un repo tuyo, recibe por qué estaban así, sacado de `git blame`, si el commit que las escribió lo explica debajo del asunto. Con un commit de una sola línea no sale nada. Le llega justo después de editar, para que reconsidere si choca con su cambio:
 
 ```text
 porqué de lo que reemplazaste en src/ventas.sql (git blame en HEAD, de lo más nuevo a lo más viejo; si un porqué choca con tu cambio, reconsidéralo):

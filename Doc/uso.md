@@ -39,6 +39,7 @@ El error, tal cual:
     SELECT * FROM pedidos
 
 La regla (CRITICAL): Las consultas nombran sus columnas
+Busca `SELECT\s+\*` en cada línea nueva.
 Atrapa el error. Se probó en «api»: en 120 archivos salta 2 veces.
 Desde ahora bloquea lo nuevo; lo que ya estaba (2 lugares) no se frena:
   db/clientes.sql:14: SELECT * FROM clientes
@@ -129,7 +130,7 @@ Las cuatro últimas son del perfil `completo`. «Solo tú» quiere decir que el 
 
 Crea la instancia, o completa la que ya existe sin pisar ningún archivo. Te dice qué va a vigilar, en qué repos y qué hace desde hoy, y te hace una sola pregunta. Puedes corregirlo con tus palabras («también el CSS», «ese repo no»):
 
-- **Los repos.** Propone los que están al lado de la carpeta y se llaman parecido, o los de tu `.code-workspace`. Pregunta solo si no encuentra ninguno o si hay más de cuatro.
+- **Los repos.** Propone los de tu `.code-workspace`, o los que están al lado de la carpeta: los que se llaman parecido y, si ninguno se parece, todos. Pregunta solo si no encuentra ninguno o si hay más de cuatro.
 - **La carpeta.** Usa una aparte, al lado de tus repos. En la raíz de un repo de código te pregunta antes: ahí, sus archivos entran al historial de ese repo, también un `.claude/settings.json` que le enciende odd-ws a quien lo baje. En una subcarpeta de un repo se queda sin su propio git, sin su pre-commit y sin el primer commit.
 - **Las capas,** una por cada lenguaje con al menos el 10 % del código de un repo. Te nombra lo que deja sin vigilar y lo anota en `sin_capa`.
 - **El perfil** es `controles`. Si quieres tickets, o agentes que escriban y revisen, pídelo: es `completo`. Se puede pasar después, pero no volver.
@@ -140,7 +141,7 @@ Otras claves de ese archivo que puedes cambiar:
 
 | Clave | Qué cambia |
 |---|---|
-| `repos.<repo>.agent_readonly` | Con `true`, el agente pregunta antes de todo git que no sea de lectura en ese repo, salvo `fetch` y `worktree add`. |
+| `repos.<repo>.agent_readonly` | Con `true`, el agente pregunta antes de todo git que no sea de lectura en ese repo, salvo `fetch` y `worktree add`, y antes de un `gh` que no sea de lectura. |
 | `ask_before_commit` | Con `true`, las skills te piden otro sí antes de cada commit en la instancia. En `graduar`, el sí al ensayo ya cubre el commit. |
 | `disabled_hooks` | Los hooks que no corren. |
 | `sin_capa` | Las extensiones que van sin capa a propósito, como `[".png", ".xml"]`. El doctor deja de avisarte de ellas. |
@@ -167,7 +168,7 @@ Convierte en regla el error que acabas de corregir ([Corrige y gradúa](#corrige
 
 ### `/odd-ws:conocimiento`
 
-Revisa los docs de tu proyecto y te lista los problemas: enlaces rotos, docs que el índice no nombra, docs vencidos (los que llevan una línea `verificado: <fecha>`) y citas `ruta:línea` que ya no existen. Solo lee.
+Revisa los docs de tu proyecto y te lista los problemas: enlaces rotos, docs que el índice no nombra, docs vencidos (los que llevan `verificado: AAAA-MM-DD` en el frontmatter, el bloque entre `---` del comienzo, y pasaron 90 días) y citas `ruta:línea` que ya no existen. Solo lee.
 
 Antes, dile dónde están en `workspace.config.json`. Son rutas dentro de la instancia: no puede mirar los docs de un repo de código.
 

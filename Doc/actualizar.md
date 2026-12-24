@@ -9,6 +9,8 @@ claude plugin marketplace update odd-workspace-template
 claude plugin update odd-ws@odd-workspace-template
 ```
 
+**Corre el segundo comando en la instancia y también en cada repo y worktree donde esté odd-ws:** actualiza solo la carpeta en la que estás. `claude plugin list --json` dice en cuáles está y con qué versión.
+
 Después, `/plugin` dentro de una sesión debe mostrar la versión nueva, con la pestaña de errores vacía. Los dos comandos van juntos: sin el primero, el clon local del marketplace no ve la versión nueva, y la instancia sigue en la anterior sin avisar. En una instancia real pasó eso: corrió la `0.7.0` con la `0.8.0` ya publicada.
 
 ## En Codex
@@ -151,7 +153,7 @@ En la `0.44.0`:
 En la `0.45.0`:
 
 - **El `.githooks/pre-commit`**: cópialo encima desde `plugin/plantillas/pre-commit`. El nuevo saca del PATH las carpetas de WindowsApps antes de probar `python3`, `python` y `py`, salvo la que tiene el alias de un Python de la Microsoft Store, así que no arranca Python por el alias del Instalador de aplicaciones ni por el del Python install manager. Si lo editaste, copia el bloque que arma `limpio` y las dos líneas que vuelven a poner el `PATH` después de elegir el intérprete.
-- **Claude Code en Windows corre sus hooks con Git Bash.** Cada hook de `hooks.json` es ahora `sh ".../odd-python" <script>.py`: sin Git Bash no arranca ninguno y se frenan las herramientas. Si usas Claude Code sin Git para Windows, instálalo y abre una sesión nueva (ver [Lo que cada CLI no permite](hooks.md#lo-que-cada-cli-no-permite)).
+- **Claude Code en Windows corre sus hooks con Git Bash.** Sin él no arranca ninguno y se frenan las herramientas. Si usas Claude Code sin Git para Windows, instálalo y abre una sesión nueva (ver [Lo que cada CLI no permite](hooks.md#lo-que-cada-cli-no-permite)).
 
 En la `0.46.0`:
 

@@ -10,7 +10,7 @@ Si solo quiere apagar una parte, no hace falta quitarlo: un hook se apaga con `d
 
 - **Dónde está el plugin.** En Claude Code, `claude plugin list --json` dice en qué carpetas (`projectPath`) y con qué `scope`: en la instancia con `project`, y en cada repo de código con `local`.
 - **Un repo no está limpio porque git no muestre nada.** Si su `.claude/settings.local.json` tiene `odd-ws@odd-workspace-template` en `enabledPlugins`, el plugin está encendido ahí, y sus hooks siguen corriendo en ese repo aunque borres la carpeta de las reglas.
-- **De quién es cada repo.** `~/.odd-ws/instancias.json` dice de qué instancia es cada uno. Si hay más de una, haz solo el paso 2 en esta y en sus repos, y del registro borra solo sus entradas: lo demás lo comparten.
+- **De quién es cada repo.** `~/.odd-ws/instancias.json` dice de qué instancia es cada uno. Si hay más de una, haz solo el paso 1 y el `uninstall` del paso 2, en esta y en sus repos, y del registro borra solo sus entradas. No corras `marketplace remove`: desinstala odd-ws también de la otra.
 
 ## Los pasos, si es la única instancia
 

@@ -38,7 +38,7 @@ Viaja todo lo commiteado: la config, las reglas, las skills, los agentes, el `CL
 | `core.hooksPath`, que es config de git | El doctor: `--arreglar instancia-hooks` |
 | `.claude/settings.local.json`, si lo tienes | Lo copias tú, o lo vuelves a escribir |
 | `.claude/estado/`: el ticket activo y el estado de las sesiones | `ticket.py --activar <id>` |
-| La instalación del plugin, y la confianza del proyecto y de los hooks en Codex y en Pi | Instalas y confías de nuevo |
+| La instalación del plugin en la instancia y en cada repo, el registro `~/.odd-ws/instancias.json`, y la confianza del proyecto y de los hooks en Codex y en Pi | Instalas y confías de nuevo |
 | La memoria de Claude Code, de la instancia y de cada repo, y el registro de las memorias vistas (`~/.odd-ws/memorias/`) | La copias tú (abajo) |
 | La base de engram y el estado de gentle-ai, que viven en tu home | Con su propio mecanismo; el doctor te muestra el `rdd` |
 | Las ramas sin empujar de tus repos de código, y sus worktrees | Las empujas antes y recreas los worktrees |
@@ -82,3 +82,4 @@ odd-ws no copia la memoria ni escribe fuera de la instancia para eso: la copias 
 7. **Marca el ticket en curso:** `ticket.py --activar <id>`. En su primera revisión, pasa la base que anotaste: `--repo <ruta>#<base>`.
 8. **Comprueba que cada ruta sea la raíz de su repo,** porque el doctor solo mira que la carpeta exista: `git -C <ruta> rev-parse --show-toplevel` tiene que devolver esa misma ruta.
 9. **Corre `/odd-ws:doctor`** (en Codex, `$doctor`; en Pi, `/skill:doctor`) y aplica sus arreglos de a uno: `--arreglar plugin-root`, las rutas a mano en `workspace.local.json` y `--arreglar instancia-hooks`. Si apagaste el RDD de gentle-ai en la instancia, el ítem `rdd` te dice si sigue así. Repite hasta que no quede ninguna FALTA.
+10. **Enciende odd-ws en tus repos de código,** con el paso 5 de [Al clonar la instancia](equipo.md#al-clonar-la-instancia). Sin eso, en ellos no corre ningún guard.
