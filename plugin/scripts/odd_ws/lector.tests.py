@@ -71,6 +71,14 @@ def test_separa_las_ordenes_y_anota_el_tubo():
     assert [orden.tubo for orden in leer("a | & b", POWERSHELL)] == [False, True]
 
 
+def test_una_orden_dice_si_la_anterior_decide_que_corra():
+    casos = {"a && b || c; d": ["", "&&", "||", ""], "a &&\n b": ["", "&&"], "a ||  # x\n\n b\nc": ["", "||", ""], "a & b | c && d": ["", "", "", "&&"],
+             "(a) && b": ["", ""], "(a) || b": ["", "||"], "{ a & } && b": ["", ""], "f() { a; } && b": ["", "", ""],
+             "a && { b; c; }": ["", "&&", ""], "a && (b)": ["", ""], "a && $(b)": ["", "", "&&"]}
+    vistos = {texto: [orden.tras for orden in leer(texto)] for texto in casos}
+    assert vistos == casos, vistos
+
+
 def test_una_orden_dice_cuantos_bloques_de_powershell_la_encierran():
     ordenes = leer("a; if ($x) { b; & { c } }; icm -cn s { d; (e) }; f", POWERSHELL)
     assert {orden.nombre: orden.bloques for orden in ordenes if orden.nombre in tuple("abcdef")} == dict(a=0, b=1, c=2, d=1, e=1, f=0)

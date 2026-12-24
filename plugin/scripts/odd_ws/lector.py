@@ -111,6 +111,7 @@ class Orden:
         self.previas, self.programa, self.nombre, self.args = [], "", "", []
         self.powershell, self.nivel, self.bloques, self.texto, self.lote, self.indirecta = False, 0, 0, "", None, False
         self.invocada = self.incierta = self.de_un_valor = False
+        self.tras = ""
         self.carpetas, self.visitadas = (None,), []
 
     @property
@@ -186,7 +187,7 @@ class _Lectura:
             if c != "\n" and c.isspace():
                 self.i += 1
             elif c == "\n":
-                if orden.palabras or orden.salidas or orden.cuerpos or not orden.tubo:
+                if orden.palabras or orden.salidas or orden.cuerpos or not (orden.tubo or orden.tras):
                     orden = self.cerrar(orden)
                 self.i += 1
                 self.cuerpos()
@@ -198,8 +199,9 @@ class _Lectura:
                 orden = self.cerrar(orden, True)
                 self.i += 2 if sig == "&" else 1
             elif c in ";|" or (c == "&" and sig != ">"):
+                tras = c + sig if c + sig == "||" or c + sig == "&&" and orden.palabras else ""
                 orden = self.cerrar(orden) if orden.palabras or not self.ps else orden
-                orden.invocada = self.ps and c == "&"
+                orden.invocada, orden.tras = self.ps and c == "&", tras
                 self.i += 2 if sig == c else 1
             elif c in "<>&":
                 self.juntar(orden, inicio)

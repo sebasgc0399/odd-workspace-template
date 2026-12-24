@@ -14,7 +14,7 @@ from odd_ws import fallas
 from odd_ws import hosts, lector, rutas
 from odd_ws.capacidades import PRE
 from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, carpeta_scratch, correr_hook, host_de, id_valido, plazo_de,
-                          raiz_de_instancia)
+                          raiz_de_instancia, temporal)
 from odd_ws.eventos import POSIX, POWERSHELL, Bloquear, Herramienta, Permitir, Preguntar
 from odd_ws.hosts.base import cargar
 
@@ -207,6 +207,13 @@ CAMBIA_UNA_VARIABLE = re.compile(r"(?<![\w./-])(?:source|\.|eval|trap|command|bu
 MKTEMP = re.compile(r"\s*([a-z][a-z0-9_]*)=(\"?)\$\(\s*mktemp((?:[ \t]+(?:-[dqtu]+|--(?:directory|quiet|dry-run)))*)[ \t]*\)\2"
                     r"[ \t]*(?:;|&&|\|\||\r?\n)")
 CARPETA_DE_MKTEMP = "/tmp.XXXXXXXXXX"
+NOMBRE_DE_MKTEMP = re.compile(r"(?i)[\\/]tmp\.[a-z0-9]{10}(?:[\\/]|$)")
+LEE_UNA_VARIABLE = re.compile(r"\$(?:\{([A-Za-z]\w*)\}|([A-Za-z]\w*))(/.*)?", re.S)
+VALOR_LITERAL = r"""(?:"(?:[^"$`\\\r\n]|\\[^"$`\\\r\n])*"|'[^'\r\n]*'|[^\s;&|()<>"'$`\\]+)"""
+EMPIEZA_ASIGNANDO = (r"(?:\s*\w+=" + VALOR_LITERAL + r"[ \t]*(?:;|\r?\n))*?\s*NOMBRE=(" + VALOR_LITERAL
+                     + r"""|("?)\$\([ \t]*mktemp[ \t]+-d[ \t]*\)\2)[ \t]*(?:;|\r?\n|(&&|\|\|))""")
+AL_FONDO = re.compile(r"(?<![&<>])&(?![&>])")
+LAS_LLEVA_EL_SHELL = ("PWD", "OLDPWD", "DIRSTACK", "FUNCNAME", "GROUPS", "RANDOM", "SECONDS", "LINENO")
 ENLAZA = re.compile(r"(?<![\w./-])(?:(?:/[\w.-]+)*/)?(?i:ln|link|mklink|fsutil|subst|junction|symboliclink|hardlink|mount|bindfs)"
                     r"(?i:\.exe)?(?![\w./-])|\bos\.(?:sym)?link\b|(?<![\w-])--(?:link|symbolic-link|link-dest)\b"
                     r"|(?<![\w./-])(?:(?:/[\w.-]+)*/)?cp(?:\.exe)?(?![\w./-])[^;&|\r\n]*?\s-[a-zA-Z]*[ls]")
@@ -311,13 +318,15 @@ def _git_destructivo(orden):
     return None
 
 
-def _bajo_scratch(pieza, scratch, casa, barra_separa, suelta):
+def _bajo_scratch(pieza, scratch, temporales, casa, barra_separa, suelta):
     if PROHIBIDOS.search(pieza):
         return False
     posix = rutas.PLATAFORMA != "win32"
     if not barra_separa and "\\" in pieza and (posix or suelta):
         return False
     ruta = pieza.replace("\\", "/")
+    if not posix and not barra_separa and ruta.startswith("/tmp/tmp."):
+        ruta = temporales()[0].replace("\\", "/") + ruta[len("/tmp"):]
     m = TILDE.match(ruta)
     if m:
         if not casa:
@@ -351,7 +360,8 @@ def _bajo_scratch(pieza, scratch, casa, barra_separa, suelta):
             return False
         pila.append(parte)
     destino = config_loader.canonica(raiz + "/".join(pila))
-    return destino != scratch and config_loader._dentro(destino, scratch)
+    return (destino != scratch and config_loader._dentro(destino, scratch)
+            or any(config_loader._dentro(destino, base) and NOMBRE_DE_MKTEMP.match(destino, len(base)) is not None for base in temporales()))
 
 
 def _la_ignora_git(carpeta):
@@ -416,7 +426,7 @@ def _borra(orden, comando, ordenes, permite, powershell):
     if not any(_recursiva(p, estilo) for p in todas):
         return None
     barra_separa = powershell or orden.nombre in SOLO_DE_POWERSHELL
-    destinos = [(pieza, suelta) for p, suelta in _destinos(orden) for pieza in p.split(",") if pieza]
+    destinos = [(pieza, suelta) for p, suelta in _destinos(orden) for pieza in _con_su_valor(p, orden, comando).split(",") if pieza]
     if (destinos and not (orden.tubo or orden.lote or orden.dudosa or orden.previas or orden.bloques)
             and all(permite(pieza, barra_separa, suelta, orden) for pieza, suelta in destinos)):
         return None
@@ -428,17 +438,51 @@ def _borra(orden, comando, ordenes, permite, powershell):
     return BORRADO_RECURSIVO if orden.lote is None or orden.dudosa or orden.lote.nombre == "find" or orden.tras_un_envoltorio() else None
 
 
+def _tras_el_cd(pieza, previa, orden):
+    if previa is None or previa.nombre != "cd" or len(previa.args) != 1 or previa.args[0].real is not None or orden.powershell:
+        return ""
+    if (orden.tras != "&&" or previa.tras == "||" or previa.ambito != orden.ambito or previa.previas or previa.tubo or previa.dudosa
+            or ENLAZA.search(orden.texto)):
+        return ""
+    ruta = previa.args[0] + "/" + pieza
+    return ruta if rutas.es_relativa(pieza.replace("\\", "/")) and not DOS_PUNTOS.search(ruta.replace("\\", "/")) else ""
+
+
+def _con_su_valor(p, orden, comando):
+    leida = LEE_UNA_VARIABLE.fullmatch(p)
+    if leida is None or not p.citada or orden.texto != comando or orden.powershell:
+        return p
+    nombre, resto = leida.group(1) or leida.group(2), leida.group(3) or ""
+    asigna = re.match(EMPIEZA_ASIGNANDO.replace("NOMBRE", nombre), comando)
+    if asigna is None or asigna.group(3) and AL_FONDO.search(comando) or DOS_PUNTOS.search(resto.replace("\\", "/")):
+        return p
+    activos = _dolares_activos(comando)
+    if (activos is None or nombre in ESPECIALES_DE_ZSH + LAS_LLEVA_EL_SHELL or "IFS" in comando
+            or not _nada_asigna(comando[asigna.end():]) or not _solo_se_lee(comando, activos, nombre, asigna.end())):
+        return p
+    valor = asigna.group(1)
+    if valor.lstrip('"').startswith("$"):
+        return p if resto else "/tmp" + CARPETA_DE_MKTEMP
+    valor = valor.strip("\"'")
+    return p if ESPACIO.search(valor) else valor + resto
+
+
 def _capa_1(ordenes, comando, cwd, entorno, powershell):
     carpeta = carpeta_scratch(entorno)
     scratch = config_loader.canonica(carpeta) if carpeta else None
     casa = entorno.get("HOME") or entorno.get("USERPROFILE")
-    pista = " (solo pasa si todos los destinos son carpetas regenerables que git ignora, como node_modules o dist, o rutas absolutas literales " \
-            "dentro de %s)" % (carpeta.replace("\\", "/") if carpeta else "<temporal>/claude")
+    pista = " (solo pasa si todos los destinos son carpetas regenerables que git ignora, como node_modules o dist, una carpeta de `mktemp -d` " \
+            "o rutas absolutas literales dentro de %s)" % (carpeta.replace("\\", "/") if carpeta else "<temporal>/claude")
+
+    def temporales():
+        return [config_loader.canonica(base) for base in (rutas.PLATAFORMA != "win32" and "/tmp", temporal(entorno)) if base]
 
     def permite(pieza, barra_separa, suelta, orden):
-        return (scratch is not None and _bajo_scratch(pieza, scratch, casa, barra_separa, suelta)
+        return (scratch is not None and any(_bajo_scratch(ruta, scratch, temporales, casa, barra_separa, suelta)
+                                            for ruta in (pieza, _tras_el_cd(pieza, previas.get(orden), orden)))
                 or bool(cwd) and _regenerable(pieza, orden.visitadas, barra_separa))
 
+    previas = dict(zip(ordenes[1:], ordenes))
     for orden in (anidada for orden in ordenes for anidada in orden.anidadas(("git",) + BORRAN)):
         _vigente()
         motivo = _git_destructivo(orden) if orden.nombre == "git" else None
@@ -1049,6 +1093,14 @@ def _frase_literal(m):
     return frase
 
 
+def _nada_asigna(texto):
+    texto = _sin_comillas(FRASE_O_ESCAPE.sub(_frase_literal, texto))
+    if CAMBIA_EN_ZSH.search(texto) or ENLAZA.search(texto):
+        return False
+    return all(cambia.group(0) == "printf" and not texto[cambia.end():].lstrip().startswith("-")
+               for cambia in CAMBIA_UNA_VARIABLE.finditer(texto))
+
+
 def _de_mktemp(texto, nombre):
     m = MKTEMP.match(texto)
     if m is None or m.group(1) != nombre or nombre in ESPECIALES_DE_ZSH or nombre.startswith("dis_"):
@@ -1060,13 +1112,7 @@ def _de_mktemp(texto, nombre):
     lectura = re.compile(r"\$(?:\{(?:%s)\}|(?:%s)(?!\w))" % ("|".join(nombres), "|".join(nombres)))
     if not all(lectura.match(texto, i) for i in activos if i >= m.end()):
         return False
-    resto = _sin_comillas(FRASE_O_ESCAPE.sub(_frase_literal, texto[m.end():]))
-    if CAMBIA_EN_ZSH.search(resto) or ENLAZA.search(resto):
-        return False
-    for cambia in CAMBIA_UNA_VARIABLE.finditer(resto):
-        if cambia.group(0) != "printf" or resto[cambia.end():].lstrip().startswith("-"):
-            return False
-    return all(_solo_se_lee(texto, activos, otro, m.end()) for otro in nombres)
+    return _nada_asigna(texto[m.end():]) and all(_solo_se_lee(texto, activos, otro, m.end()) for otro in nombres)
 
 
 def _temporal_del_shell(nombre, entorno, host, powershell):

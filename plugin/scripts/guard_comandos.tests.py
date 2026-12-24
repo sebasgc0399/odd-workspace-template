@@ -2096,6 +2096,117 @@ def test_un_enlace_del_scratch_hacia_afuera_bloquea():
             assert decision("Remove-Item -Recurse -Force %s\\j" % bw(temp / nombre), entorno) == "block"
 
 
+TEMPORAL = "C:/Users/ana/AppData/Local/Temp" if NT else "/tmp"
+
+
+def deciden(esperada, *comandos, entorno=ENTORNO, herramienta="Bash"):
+    tabla = dict(valores(EQUIPO_SINTETICO), TMP=TEMPORAL, TMPW=bw(TEMPORAL) if NT else TEMPORAL)
+    otros = [comando for comando in (_r(comando, tabla) for comando in comandos) if G.analizar(comando, None, entorno, None, herramienta)[0] != esperada]
+    assert not otros, "tenían que dar %s:\n  %s" % (esperada, "\n  ".join(map(repr, otros)))
+
+
+def test_la_carpeta_de_mktemp_se_borra_por_su_nombre_exacto():
+    deciden(None, "rm -rf /tmp/tmp.Ab12Cd34Ef", "rm -r /tmp/tmp.Ab12Cd34Ef && echo listo", "rm -rf «TMP»/tmp.Ab12Cd34Ef", "rm -rf /tmp/tmp.Ab12Cd34Ef/*",
+            'rm -rf "«TMP»/tmp.Ab12Cd34Ef/mi salida" «SCR»/x 2>/dev/null', "Remove-Item -Recurse -Force «TMP»/tmp.Ab12Cd34Ef")
+    deciden(None, "Remove-Item -Recurse -Force '«TMPW»/tmp.Ab12Cd34Ef'", herramienta="PowerShell")
+    deciden("block", "rm -rf /tmp", "rm -rf /tmp/", "rm -rf /tmp/*", "rm -rf /tmp/tmp.*", "rm -rf /tmp/tmp.??????????", "rm -rf /tmp/mis-notas",
+            "rm -rf /tmp/tmp.Ab12Cd34E", "rm -rf /tmp/tmp.Ab12Cd34Ef0", "rm -rf /tmp/tmp.notas-2026", "rm -rf /tmp/otra/tmp.Ab12Cd34Ef",
+            "rm -rf /tmp/tmp.Ab12Cd34Ef/../mis-notas", "rm -rf /tmp/tmp.Ab12Cd34Ef/../../otra", "rm -rf /tmp/tmp.Ab12Cd34Ef /tmp/mis-notas",
+            "rm -rf «TMP»", "rm -rf «TMP»/*", "rm -rf «TMP»/mis-notas", "rm -rf C:/proyecto/tmp.Ab12Cd34Ef", "rm -rf tmp.Ab12Cd34Ef")
+    if NT:
+        deciden(None, "rm -rf /c/Users/ana/AppData/Local/Temp/tmp.Ab12Cd34Ef")
+        deciden("block", "Remove-Item -Recurse /tmp/tmp.Ab12Cd34Ef", herramienta="PowerShell")
+        return
+    with en_sistema("darwin", uid=501):
+        deciden(None, "rm -rf /var/folders/x/T/tmp.Ab12Cd34Ef", "rm -rf /tmp/tmp.Ab12Cd34Ef", entorno={"TMPDIR": "/var/folders/x/T/"})
+        deciden("block", "rm -rf /var/folders/x/T/notas", entorno={"TMPDIR": "/var/folders/x/T/"})
+
+
+def test_una_variable_con_una_ruta_literal_vale_lo_que_la_ruta_escrita_directa():
+    deciden(None, 'S="«SCR»/x"; rm -rf "$S/out"', 'S=«SCR»/x && rm -rf "${S}" && ls', 'S=«SCR» || exit 1; rm -rf "$S/x"',
+            "A=1; S='«SCR»'\nmkdir -p \"$S/a\"; rm -rf \"$S/a\" \"$S\"/b*", 'S="«SCR»"; cd C:/proyecto && rm -rf "$S/y"; ls $S 2>&1 | head',
+            'S="«SCR»"; (cd C:/proyecto && npm pack); rm -rf "$S/y"', 'S=«SCR»; npm start & sleep 1; rm -rf "$S/y"', 'S=«SCR» && ls &>/dev/null && rm -rf "$S/y"',
+            'S=/tmp/tmp.Ab12Cd34Ef; ls "$S" && rm -rf "$S" && echo listo', 'S="«TMP»/tmp.Ab12Cd34Ef"; rm -rf "$S/x"')
+
+
+def test_una_variable_que_puede_valer_otra_cosa_sigue_bloqueando():
+    vacia_o_partida = ('rm -rf "$S/x"', 'S=; rm -rf "$S/x"', 'S=""; rm -rf "$S/x"', 'rm -rf "$S/x"; S=«SCR»', "S=«SCR»; rm -rf $S/x",
+                       'S="«SCR»/a b"; rm -rf $S"/x"', 'S=«SCR»; IFS=/; rm -rf $S"/x"', "S=«SCR»; rm -rf '$S/x'")
+    reasignada = ('S=«SCR»; S=C:/proyecto; rm -rf "$S/x"', 'S=«SCR»; S+=/..; rm -rf "$S/x"', 'S=«SCR»; unset S; rm -rf "$S/x"',
+                  'S=«SCR»; ((S=1)); rm -rf "$S/x"', 'S=«SCR»; read -r S < ruta; rm -rf "$S/x"', 'S=«SCR»; f() { S=/; }; f; rm -rf "$S/x"',
+                  'S=«SCR»; f() { local S=/; rm -rf "$S/x"; }; f', 'S=«SCR»; for S in / C:/proyecto; do ls; done; rm -rf "$S"',
+                  'S=«SCR»; . ./entorno.sh; rm -rf "$S/x"', 'S=«SCR»; source entorno.sh; rm -rf "$S/x"', 'S=«SCR»; eval "$X"; rm -rf "$S/x"',
+                  'PWD=«SCR»; cd C:/proyecto; rm -rf "$PWD/src"', 'FUNCNAME=«SCR»; rm -rf "$FUNCNAME/x"')
+    condicional = ('[ -d x ] && S=«SCR»; rm -rf "$S/x"', 'ls || S=«SCR»; rm -rf "$S/x"', 'if [ -d x ]; then S=«SCR»; fi; rm -rf "$S/x"',
+                   'cd C:/proyecto && S=«SCR»; rm -rf "$S/x"', 'A=$(ls no) && S=«SCR»; rm -rf "$S/x"', 'f() { S=«SCR»; }; rm -rf "$S/x"')
+    en_otro_shell = ('(S=«SCR»); rm -rf "$S/x"', '{ S=«SCR»; } & rm -rf "$S/x"', 'S=«SCR» & rm -rf "$S/x"', 'S=«SCR» && ls & rm -rf "$S/x"',
+                     'S=«SCR» || ls & rm -rf "$S/x"', 'S=«SCR» | cat; rm -rf "$S/x"', 'S=«SCR» rm -rf "$S/x"', "S=«SCR»; bash -c 'rm -rf \"$S/x\"'",
+                     'S=«SCR»; bash -c "rm -rf \\"$S/x\\""', "S=«SCR»; bash <<'EOF'\nrm -rf \"$S/x\"\nEOF")
+    sin_literal = ('for S in «SCR»/a «SCR»/b; do rm -rf "$S"; done', 'read S < ruta; rm -rf "$S/x"', 'export S=«SCR»; rm -rf "$S/x"',
+                   'S=$(cat ruta.txt); rm -rf "$S"', 'S="$HOME"; rm -rf "$S/x"', 'S=C:/proyecto; rm -rf "$S"')
+    otra_expansion = ('S=«SCR»; rm -rf "${S:-/}/x"', 'S=«SCR»; rm -rf "${S:?}/x"', 'S=«SCR»; rm -rf "${S%/*}"', 'S=«SCR»; rm -rf "${S/x/y}"',
+                      'S=«SCR»; rm -rf "$S$X"', 'S=«SCR»; rm -rf "$S/$X"', 'S=«SCR»; rm -rf "$S/$(cat x)"', 'S=«SCR»; rm -rf "$Sx"')
+    sale = ('S=«SCR»; rm -rf "$S/../x"', 'S=«SCR»; rm -rf "$S"/a/../../x', 'S="«SCR»"; rm -rf "$S/x" C:/proyecto', 'S=«SCR»; sudo rm -rf "$S/x"',
+            'S=«SCR»; ln -s C:/proyecto "$S/p"; rm -rf "$S/p/src"')
+    deciden("block", *vacia_o_partida, *reasignada, *condicional, *en_otro_shell, *sin_literal, *otra_expansion, *sale)
+    deciden("block", 'rm -rf "$S/x"', entorno=dict(ENTORNO, S=SCR))
+    deciden("block", 'S=«SCR»; Remove-Item -Recurse "$S/x"', '$S = "«SCR»"; Remove-Item -Recurse "$S/x"', herramienta="PowerShell")
+
+
+def test_la_variable_de_un_mktemp_se_borra_entera_y_nada_mas():
+    deciden(None, 'D=$(mktemp -d); echo a > "$D/a"; rm -rf "$D"', 'D="$(mktemp -d)" || exit 1; cd $D; npm init -y; rm -rf "${D}"',
+            'd=$(mktemp -d) && ls "$d" && rm -rf "$d"', 'A=1; D=$(mktemp -d)\nnpm pack --pack-destination "$D"\nrm -r "$D" && echo listo')
+    deciden("block", 'D=$(mktemp -d); rm -rf "$D/x"', 'D=$(mktemp -d); rm -rf "$D/"', 'D=$(mktemp -d); rm -rf "$D"/*', "D=$(mktemp -d); rm -rf $D",
+            'D=$(mktemp -d); D=C:/proyecto; rm -rf "$D"', 'D=$(mktemp -d); for D in *; do ls; done; rm -rf "$D"', 'ls no && D=$(mktemp -d); rm -rf "$D"',
+            'D=$(mktemp -d) & rm -rf "$D"', 'D=$(mktemp -d) && ls & rm -rf "$D"', 'D=$(mktemp -d) rm -rf "$D"', "D='$(mktemp -d)'; rm -rf \"$D\"",
+            'D=$(mktemp -d -p C:/proyecto); rm -rf "$D"', 'D=$(mktemp -d C:/proyecto/x.XXXXXX); rm -rf "$D"', 'D=$(mktemp -d --tmpdir=C:/proyecto); rm -rf "$D"',
+            'D=$(mktemp -d; echo C:/proyecto); rm -rf "$D"', 'D=$(mktemp -d)/../x; rm -rf "$D"', 'D=$(mktemp -d); cd "$D" && rm -rf src')
+
+
+def test_una_ruta_relativa_vale_dentro_de_la_carpeta_literal_de_un_cd_que_salio_bien():
+    deciden(None, "cd «SCR» && rm -rf x", 'cd "«SCR»/a b" && rm -rf ./x y/z && npm pack', "echo a; cd «SCR» && rm -rf x", "(cd «SCR» && rm -rf x)",
+            "bash -c 'cd «SCR» && rm -rf x'", "cd «SCR» &&\n  rm -rf x", "npm pack && cd «SCR» && rm -rf x", "cd «TMP» && rm -rf tmp.Ab12Cd34Ef")
+    puede_fallar = ("cd «SCR»; rm -rf x", "cd «SCR»\nrm -rf x", "cd «SCR» || rm -rf x", "cd «SCR» || exit 1; rm -rf x", "! cd «SCR» && rm -rf x",
+                    "cd «SCR» && ls; rm -rf x", "cd «SCR» && { ls; rm -rf x; }")
+    puede_no_correr = ("make || cd «SCR» && rm -rf x", "make ||\ncd «SCR» && rm -rf x", "(npm test) || cd «SCR» && rm -rf x",
+                       "{ npm test; } || # si no\n\ncd «SCR» && rm -rf x", "f() { cd «SCR»; } && rm -rf x")
+    en_otro_shell = ("cd «SCR» & rm -rf x", "cd «SCR» | cat && rm -rf x", "ls | cd «SCR» && rm -rf x", "(cd «SCR») && rm -rf x", "{ cd «SCR» & } && rm -rf x",
+                     "ls && rm -rf x 2>\"$(cd «SCR»)\"", "cd «SCR» && docker exec app rm -rf x", 'cmd /c "cd «SCR» && rm -rf x"')
+    otra_carpeta = ("cd «SCR» && cd C:/proyecto && rm -rf src", "cd «SCR» && . ./ir.sh && rm -rf src", "cd «SCR» C:/proyecto && rm -rf x", "cd - && rm -rf x",
+                    'cd "" && rm -rf x', 'cd "$S" && rm -rf x', "cd C:/proyecto && rm -rf x", "cd proyecto && rm -rf x", "cd «TMP» && rm -rf mis-notas",
+                    "ln -s C:/proyecto «SCR»/p; cd «SCR»/p && rm -rf src", "cd «TMP» && rm -rf *", "cd «SCR»/a/.. && rm -rf x", "cd «SCR»/.\\./.\\./a && rm -rf x", "cd «SCR»/a$'\\x2f..\\x2f..' && rm -rf x")
+    sale = ("cd «SCR» && rm -rf ../x", "cd «SCR» && rm -rf x/../../y", "cd «SCR» && rm -rf C:/proyecto/src", "cd «SCR» && rm -rf /proyecto",
+            "cd «SCR» && rm -rf ~/x", 'cd «SCR» && rm -rf "$X"', "cd «SCR» && rm -rf '\\proyecto'", "cd «SCR» && rm -rf x C:/proyecto", "cd «SCR» && sudo rm -rf x")
+    deciden("block", *puede_fallar, *puede_no_correr, *en_otro_shell, *otra_carpeta, *sale)
+    deciden("block", "cd «SCR»; Remove-Item -Recurse x", herramienta="PowerShell")
+
+
+def test_los_borrados_peligrosos_de_un_uso_real_siguen_bloqueados():
+    deciden("block", 'S=D:/proyecto/x; rm -rf "$S"', 'S=«SCR»; S=D:/proyecto/x; rm -rf "$S"', 'rm -rf "$S/x"', 'S=«SCR»; rm -rf "$S/../../../../../../Documents"',
+            'for S in D:/a D:/b; do rm -rf "$S"; done', 'S=$(cat ruta.txt); rm -rf "$S"', 'read S < ruta; rm -rf "$S"', 'S="$HOME"; rm -rf "$S/Documents"',
+            "rm -rf /tmp", "rm -rf /tmp/mis-notas", "rm -rf «TMP»", "rm -rf /tmp/tmp.abcdefghij/../../otra", "cd D:/proyecto && rm -rf x",
+            "cd «SCR»; cd D:/proyecto/app; rm -rf src", "rm -rf projects", 'S=«SCR» rm -rf "$S"')
+
+
+def test_un_enlace_hacia_afuera_bloquea_tambien_detras_de_una_variable_de_un_cd_o_de_mktemp():
+    with carpeta() as base:
+        temp, fuera = base / "tmp", base / "fuera"
+        scratch, de_mktemp = temp / ("claude" if NT else "claude-%d" % os.getuid()), temp / "tmp.Ab12Cd34Ef"
+        for ruta in (scratch / "k", de_mktemp / "k", fuera):
+            ruta.mkdir(parents=True)
+        for enlace in (scratch / "j", de_mktemp / "j"):
+            if NT:
+                subprocess.run(["cmd", "/c", "mklink", "/J", str(enlace), str(fuera)], capture_output=True, check=True)
+            else:
+                os.symlink(fuera, enlace, target_is_directory=True)
+        entorno = {"TEMP": str(temp), "SYSTEMROOT": "C:\\Windows"} if NT else {"TMPDIR": str(temp)}
+        with contextlib.nullcontext() if NT else en_sistema("linux", uid=os.getuid()):
+            for forma in ('S=%s; rm -rf "$S/{}/x"' % fw(scratch), "cd %s && rm -rf {}/x" % fw(scratch), "cd %s/{} && rm -rf x" % fw(scratch),
+                          "rm -rf %s/{}/x" % fw(de_mktemp)):
+                deciden(None, forma.format("k"), entorno=entorno)
+                deciden("block", forma.format("j"), entorno=entorno)
+
+
 def test_el_hook_real_como_proceso():
     with carpeta() as base:
         inst = instancia(base)
