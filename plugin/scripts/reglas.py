@@ -25,6 +25,7 @@ from odd_ws import escapes
 from odd_ws import linea_base
 from odd_ws import paquetes
 from odd_ws import porque
+from odd_ws import rutas
 from odd_ws.comun import cargar_por_ruta, correr_cli, decodificar, entorno_git, lineas, motivo_sin_instancia, raiz_de_instancia
 from verificar_capa import LARGO_DE_LA_CITA, _recontar, es_hallazgo
 
@@ -438,7 +439,7 @@ def _rutas_de_git(crudo):
 
 def _prefijo(real, raiz_git):
     try:
-        prefijo = os.path.relpath(real, os.path.realpath(raiz_git)).replace("\\", "/")
+        prefijo = rutas.relativa(real, raiz_git)
     except ValueError:
         return None
     return None if prefijo == ".." or prefijo.startswith("../") or not linea_base.ruta_guardable(prefijo) else prefijo
