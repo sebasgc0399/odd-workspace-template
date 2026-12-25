@@ -22,7 +22,7 @@ Salen de la segunda ronda de uso real (2026-12-24): 73 afirmaciones de los docs 
 | T1 | S1, S7: `codex.version`, `codex-hooks`, `cmd.exe` con su ruta | en línea | hecha, en el commit de la versión |
 | T2 | S2, S5: docs y nombres por CLI | en línea | hecha, en el commit de la versión |
 | T3 | S3: `apply_patch` por la shell | en línea | hecha, en el commit de la versión |
-| T4 | S4: `_sin_lo_que_llego_hecho` | en línea | hecha, en el commit de la versión |
+| T4 | S4: `_llegadas` y `_del_cambio` | en línea | hecha, en el commit de la versión |
 | T5 | S6: una casa vacía por suite | en línea | hecha, en el commit de la versión |
 | T6 | S7: `rutas.programa` | en línea | hecha, en el commit de la versión |
 | T7 | S8: los repos sin encender y el worktree de la instancia | en línea | hecha, en el commit de la versión |

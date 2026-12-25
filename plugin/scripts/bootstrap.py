@@ -1608,7 +1608,7 @@ def principal(argv):
             except OSError as error:
                 resultados.sin_aceptar = SIN_ANOTAR.format(error=error)
             if "codex" in config_loader.hosts_de(spec["config"]):
-                registro_de_hosts.adaptador("codex").anotar_la_instalada(raiz, SimpleNamespace(entorno=os.environ, home=config_loader.home_de(os.environ)))
+                registro_de_hosts.adaptador("codex").anotar_que_es_nueva(raiz, SimpleNamespace(entorno=os.environ, home=config_loader.home_de(os.environ)))
         elif not config_loader.aceptada(os.environ, raiz):
             resultados.sin_aceptar = YA_ESTABA_SIN_ACEPTAR
         resultados.registro.extend([resultados.sin_aceptar] if resultados.sin_aceptar else [])

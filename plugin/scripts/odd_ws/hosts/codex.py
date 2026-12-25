@@ -87,6 +87,8 @@ FRESCURA = "si el plugin cambió, Codex pide confiar de nuevo"
 SIN_CORRER = "con la {version} no ha corrido ninguno en esta instancia: o no has abierto Codex aquí desde que actualizaste, o Codex espera que los confíes otra vez"
 YA_CORRIERON = "y esta instancia ya trabajó en Codex con la {version}"
 DESDE_QUE_ANOTA = "0.60.0"
+NUEVA = "nueva "
+RECIEN_CREADA = "; la instancia es nueva y en ella todavía no ha corrido ninguno: si al abrir Codex los pide, confíalos en /hooks"
 NO_CARGA = "Codex no carga .codex/ (ni los agentes ni el fallback a CLAUDE.md)"
 AYUDA_CODEX = "Instala o actualiza Codex a 0.144 o superior (npm i -g @openai/codex)."
 AYUDA_TOML = "Arréglalo a mano: tiene que ser TOML en UTF-8, y así tampoco lo lee Codex. Después, otra vez el doctor."
@@ -474,16 +476,21 @@ def _corta(clave):
     return clave.split(ARCHIVO_DE_HOOKS + ":", 1)[-1]
 
 
+def _anotar(raiz, texto):
+    ruta = Path(raiz) / capas.VERSION_EN_CODEX
+    try:
+        if _la_que_corrio(raiz) != texto:
+            ruta.parent.mkdir(parents=True, exist_ok=True)
+            reemplazar(ruta, texto.encode("utf-8"))
+    except OSError:
+        pass
+
+
 def anotar_corrida(raiz, plugin):
     from odd_ws import raiz_del_plugin
 
-    ruta = Path(raiz) / capas.VERSION_EN_CODEX
-    try:
-        if raiz_del_plugin.VERSION.fullmatch(plugin.name) and (not ruta.is_file() or ruta.read_text(encoding="utf-8") != plugin.name):
-            ruta.parent.mkdir(parents=True, exist_ok=True)
-            reemplazar(ruta, plugin.name.encode("utf-8"))
-    except (OSError, ValueError):
-        pass
+    if raiz_del_plugin.VERSION.fullmatch(plugin.name):
+        _anotar(raiz, plugin.name)
 
 
 def _la_instalada(ctx, nucleo):
@@ -492,12 +499,12 @@ def _la_instalada(ctx, nucleo):
     return max(_versiones(carpeta_de_codex(ctx) / "plugins" / "cache" / nucleo.MARKETPLACE / nucleo.PLUGIN), key=orden, default=None)
 
 
-def anotar_la_instalada(raiz, ctx):
+def anotar_que_es_nueva(raiz, ctx):
     import doctor
 
     version = _la_instalada(ctx, doctor)
     if version is not None:
-        anotar_corrida(raiz, Path(version))
+        _anotar(raiz, NUEVA + version)
 
 
 def _la_que_corrio(raiz):
@@ -536,6 +543,8 @@ def _confianza_de_hooks(ctx, raiz, nucleo, usuario, datos, error):
         version = _la_instalada(ctx, nucleo)
         if raiz is None or version is None or orden(version) < orden(DESDE_QUE_ANOTA) or _sin_el_que_anota(raiz):
             return nucleo.resultado(id, nucleo.OK, f"{confiados}; {FRESCURA}")
+        if _la_que_corrio(raiz) == NUEVA + version:
+            return nucleo.resultado(id, nucleo.OK, confiados + RECIEN_CREADA)
         if _la_que_corrio(raiz) != version:
             return nucleo.resultado(id, nucleo.AVISO, f"{confiados}, pero " + SIN_CORRER.format(version=version), None, AYUDA_HOOKS)
         return nucleo.resultado(id, nucleo.OK, f"{confiados}, " + YA_CORRIERON.format(version=version))

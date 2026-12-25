@@ -472,6 +472,28 @@ def test_lo_que_trae_un_merge_de_un_commit_anterior_al_turno_no_cuenta_y_lo_prop
             assert nombra(texto, repo / archivo) and texto.count("[T-01") == 1, (archivo, texto)
 
 
+def test_el_perdon_de_una_linea_que_ya_estaba_mal_lo_gasta_primero_la_que_trajo_el_merge():
+    for commitear in (False, True):
+        for final in ("mia MALO BLOQ\nfecha2 MALO BLOQ\n", "fecha2 MALO BLOQ\nmia MALO BLOQ\n"):
+            with temporal() as base:
+                repo, inst = escenario(base, {"db/a.sql": "uno\nfecha MALO BLOQ\ndos\n", "db/b.sql": "tres\n"})
+                a = repo / "db" / "a.sql"
+                with hace_dos_horas():
+                    git(repo, "switch", "-qc", "suya")
+                    escribir(repo, "db/a.sql", "uno\nfecha2 MALO BLOQ\ndos\n")
+                    git(repo, "commit", "-qam", "suya")
+                    git(repo, "switch", "-q", "-")
+                    agregar(repo / "db" / "b.sql", "limpia\n")
+                    git(repo, "commit", "-qam", "aparte")
+                assert inicio(inst) == Permitir()
+                git(repo, "merge", "-q", "--no-commit", "suya")
+                escribir(repo, "db/a.sql", "uno\n" + final + "dos\n")
+                if commitear:
+                    git(repo, "commit", "-qam", "merge")
+                texto = motivo(fin(inst))
+                assert nombra(texto, a) and texto.count("[T-01") == 1, (commitear, final, texto)
+
+
 def test_cambiar_una_linea_que_trajo_el_merge_y_dejarla_mal_si_cuenta():
     with temporal() as base:
         repo, inst = escenario(base)

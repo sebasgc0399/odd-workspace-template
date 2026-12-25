@@ -41,7 +41,7 @@ En Codex, y en Pi sin pantalla, no se puede preguntar: llega como un bloqueo que
 | `verificar-capa: no se pudo revisar` | Git tardó demasiado y esa edición quedó sin revisar. | Nada: se revisa otra vez al terminar el turno. |
 | `revisar-turno: todavía no cierres el turno` | Un archivo con reglas cambió en el turno y tiene un problema. | Nada: el agente lo corrige. Si el cambio es tuyo, te avisa y no lo toca. |
 | `odd-ws: el chequeo … no pudo correr` | Falta un archivo del plugin o está roto, y la herramienta queda frenada. | [Actualiza o reinstala el plugin](actualizar.md). |
-| `odd-python: no hay un python3`; en Pi, `… no pudo correr (no hay un python`; en Codex, `hook exited with code 1` | No hay un Python para los hooks. | [Si Python no arranca](#si-python-no-arranca). |
+| `odd-python: no hay un python3`, `python3: not found`, `no pudo correr (no hay un python`, `no se pudo lanzar python3` o, en Codex, `hook exited with code 1` o `127` | No hay un Python para los hooks. Cambia según el CLI y el sistema. | [Si Python no arranca](#si-python-no-arranca). |
 | `Gentle AI safety policy` | Lo frenó gentle-shell, no odd-ws. Frena más: también `.env.example` y `git restore --staged .env`, y pregunta por cada `git push`. | Si lo quieres, córrelo tú. |
 | `odd-ws: la configuración de esta instancia está rota` | Ninguna regla corre hasta que la arregles. | Corre `/odd-ws:doctor`: ítem `config`. |
 | `odd-ws: … trae reglas de odd-ws que esta máquina no ha aceptado` | Abriste una instancia que no creaste aquí, por ejemplo un clon. Sus reglas son código, y no corren. | Si confías en ella, corre `/odd-ws:doctor` y acéptala. Si es de un desconocido, no hagas nada. |

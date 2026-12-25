@@ -4274,7 +4274,7 @@ def test_registrar_registra_los_repos_de_una_instancia_que_ya_existe_y_da_los_pa
 
 
 def test_al_crear_una_instancia_con_codex_anota_la_version_instalada_ahi_y_sin_codex_no():
-    for hosts, versiones, esperada in ((["codex"], ("0.60.0", "0.61.0"), "0.61.0"), (["codex"], (), None), (["claude-code"], ("0.61.0",), None)):
+    for hosts, versiones, esperada in ((["codex"], ("0.60.0", "0.61.0"), "nueva 0.61.0"), (["codex"], (), None), (["claude-code"], ("0.61.0",), None)):
         with Escenario() as e:
             for version in versiones:
                 (e.home / ".codex/plugins/cache/odd-workspace-template/odd-ws" / version).mkdir(parents=True)

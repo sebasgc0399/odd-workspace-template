@@ -4746,8 +4746,12 @@ def test_codex_hooks_avisa_si_con_la_version_instalada_todavia_no_corrio_ninguno
         cx().anotar_corrida(raiz, Path("plugin"))
         assert marca.read_text(encoding="utf-8") == VERSION_EN_CODEX, "una copia sin versión no la cambia"
         marca.unlink()
-        cx().anotar_la_instalada(raiz, ctx)
-        assert marca.read_text(encoding="utf-8") == VERSION_EN_CODEX and por_id(ctx)["codex-hooks"].estado == "OK", "recién creada, no hay nada viejo"
+        cx().anotar_que_es_nueva(raiz, ctx)
+        r = por_id(ctx)["codex-hooks"]
+        assert r.estado == "OK" and "todavía no ha corrido ninguno" in r.detalle and "/hooks" in r.detalle and "ya trabajó" not in r.detalle, r
+        shutil.rmtree(ctx.home / ".codex" / "plugins" / "cache")
+        poner_cache_de_codex(ctx, "0.62.0")
+        assert por_id(ctx)["codex-hooks"].estado == "AVISO", "se actualizó sin que corriera ninguno"
 
 
 def test_codex_hooks_no_avisa_de_una_version_que_todavia_no_anotaba_la_suya():

@@ -338,13 +338,13 @@ def armar_ctx(ruta, capa, origen, config, contra=None, previo=None):
     }
 
 
-def filtrar_preexistentes(hallazgos, hunks):
+def filtrar_preexistentes(hallazgos, hunks, primero=()):
     por_linea = {}
     for h in hunks:
         for n, _ in h["agregadas"]:
             por_linea[n] = h
     cupos, descartados = {}, set()
-    orden = sorted(range(len(hallazgos)), key=lambda i: (hallazgos[i].get("linea") is None, hallazgos[i].get("linea") or 0))
+    orden = sorted(range(len(hallazgos)), key=lambda i: (hallazgos[i].get("linea") is None, hallazgos[i].get("linea") not in primero, hallazgos[i].get("linea") or 0))
     for i in orden:
         hallazgo = hallazgos[i]
         fragmento, linea = hallazgo.get("fragmento"), hallazgo.get("linea")
@@ -397,15 +397,14 @@ def es_hallazgo(h):
     return isinstance(h, dict) and bool(h.get("id")) and bool(h.get("mensaje"))
 
 
-def _sin_lo_que_llego_hecho(ruta, hallazgos, contra, desde):
-    lineas = sorted({h["linea"] for h in hallazgos if isinstance(h.get("linea"), int)})
-    if desde is None or not lineas:
-        return hallazgos
-    rangos = [parte for n in lineas for parte in ("-L", "%d,%d" % (n, n))]
+def _llegadas(ruta, hallazgos, contra, desde):
+    rangos = [parte for n in sorted({h["linea"] for h in hallazgos if isinstance(h.get("linea"), int)}) for parte in ("-L", "%d,%d" % (n, n))]
+    if not rangos:
+        return set()
     try:
         blame = _git(os.path.dirname(ruta), "blame", "--line-porcelain", *rangos, "^" + (contra or "HEAD"), "--", os.path.basename(ruta))
     except (OSError, subprocess.TimeoutExpired):
-        return hallazgos
+        return set()
     llegadas = set()
     for linea in LINEA_DEL_BLAME_RE.split(blame.stdout)[1:]:
         cabecera = linea.split(b"\n\t", 1)[0].split(b"\n")
@@ -413,7 +412,13 @@ def _sin_lo_que_llego_hecho(ruta, hallazgos, contra, desde):
         fecha = next(int(campo.split(b" ")[1]) for campo in cabecera if campo.startswith(b"committer-time "))
         if int(commit, 16) and b"boundary" not in cabecera and fecha < desde:
             llegadas.add(int(n))
-    return [h for h in hallazgos if h.get("linea") not in llegadas]
+    return llegadas
+
+
+def _del_cambio(ruta, hallazgos, hunks, contra, desde):
+    nuevos = filtrar_preexistentes(hallazgos, hunks)
+    llegadas = _llegadas(ruta, hallazgos, contra, desde) if nuevos and desde is not None else ()
+    return [h for h in filtrar_preexistentes(hallazgos, hunks, llegadas) if h.get("linea") not in llegadas] if llegadas else nuevos
 
 
 def verificar_archivo(ruta, config, limite=None, aislar_la_capa=False, contra=None, errores=None, previo=None, antes=None, desde=None):
@@ -523,7 +528,7 @@ def _verificar_archivo(ruta, config, aislar_la_capa, contra, errores=None, previ
     actual = calibracion.registro_de(grupos, config["raiz"])
     de_la_capa = calibracion.aplicar(grupos[:1], config["raiz"], config["repos"], config["layers"], actual)
     hallazgos = de_la_capa + calibracion.aplicar(grupos[1:], config["raiz"], config["repos"], config["layers"], actual)
-    hallazgos = _sin_lo_que_llego_hecho(ruta, filtrar_preexistentes(hallazgos, ctx["hunks"]), contra, desde)
+    hallazgos = _del_cambio(ruta, hallazgos, ctx["hunks"], contra, desde)
     if antes is None:
         return ctx["relativa"], _sin_el_legado(hallazgos, de_la_capa, actual, ctx, capa, origen, modulo, errores)
     hallazgos, exceso = _del_turno(hallazgos, de_la_capa, actual, ctx, capa, origen, modulo, antes, errores)
