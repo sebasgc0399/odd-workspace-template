@@ -96,8 +96,8 @@ Elige lo más chico que te sirva:
 Corre `/odd-ws:doctor` en la carpeta donde estás trabajando.
 
 - **El comando no existe.** El plugin no está en esa carpeta: en Claude Code se instala también en cada repo, y un worktree cuenta como otra carpeta ([Reglas de la instalación](#reglas-de-la-instalación)). Si la sesión ya estaba abierta cuando lo instalaste, corre `/reload-plugins`.
-- **El doctor marca `config` en FALTA.** Con la config rota, tus reglas no corren. Corrige lo que dice la fila.
-- **El doctor marca `capas-cobertura`.** El archivo puede no ser de ninguna capa. Suma su extensión a una.
+- **El doctor marca `config` en FALTA.** Con la config rota, tus reglas no corren. Si solo falta la carpeta de un repo, corren en los demás. Corrige lo que dice la fila.
+- **El doctor marca `capas-cobertura`.** El archivo puede no ser de ninguna capa: suma su extensión a una. O renombraste la carpeta que miraba una capa o una regla: la fila dice cuál, y cómo corregirla.
 - **El doctor marca `registro-repos`.** Los hooks no saben de qué instancia es tu repo. Corre el comando que te da ([Desde un repo de código](hooks.md#desde-un-repo-de-código)).
 - **Usas Codex.** Confía los hooks desde `/hooks`: sin eso no corren.
 

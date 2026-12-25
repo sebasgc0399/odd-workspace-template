@@ -172,7 +172,7 @@ Los hooks también corren si abres la sesión en uno de tus repos: el agente rec
 1. **El registro.** `~/.odd-ws/instancias.json` dice de qué instancia es cada repo. Lo escribe el bootstrap; si falta algo, el doctor te da el comando en `registro-repos`.
 2. **El plugin en ese repo, solo en Claude Code.** Se instala ahí con `--scope local`, y en cada worktree donde abras una sesión: el comando está en [Reglas de la instalación](uso.md#reglas-de-la-instalación).
 
-Si el aviso nombra el registro, lee lo que dice de la instancia. Si su config está rota, corre ahí `/odd-ws:doctor`: hasta que la arregles, en el repo no corre nada, ni el guard de comandos. Si no reclama el repo, falta su ruta en el `workspace.local.json` de ella; y si el repo ya no es suyo, borra la entrada del registro.
+Si el aviso nombra el registro, lee lo que dice de la instancia. Si su config está rota, corre ahí `/odd-ws:doctor`: hasta que la arregles, en el repo no corre ninguna regla, y el guard de comandos pregunta antes de cada git que escriba. Si no reclama el repo, falta su ruta en el `workspace.local.json` de ella; y si el repo ya no es suyo, borra la entrada del registro.
 
 ## Si Python no arranca
 

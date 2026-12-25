@@ -14,7 +14,7 @@ También revisa sus hooks y la lista negra.
 - `instancia-hooks`: que su `core.hooksPath` apunte a `.githooks`.
 - `instancia-eol`: que su `.gitattributes` deje en LF toda la instancia y el hook (con gentle-ai instalado, también que su `.gitignore` ignore `.atl/`). Si una regla del usuario pisa `* text=auto eol=lf`, los saltos de línea de la instancia los decide esa regla; el hook tiene que quedar en LF igual. La línea se reconoce por sus atributos: vale escrita con ellos en otro orden o separados por tabs o por más de un espacio.
 - `instancia-remoto`: que la instancia tenga remoto cuando ya tiene tickets.
-- `capas-cobertura`: las extensiones versionadas de sus repos que ninguna capa cubre.
+- `capas-cobertura`: las extensiones versionadas de sus repos que ninguna capa cubre, y la capa o la regla que se quedó sin archivos porque se renombró su carpeta.
 - `hooks-apagados`: los hooks que apaga `disabled_hooks` en `workspace.config.json`.
 - `perfil`: solo si el `CLAUDE.md` raíz es el reducido del perfil `controles` y la config no lo declara.
 - `hooks-de-repos`: los repos de la config que traen hooks propios de un CLI declarado (como su `.claude/settings.json`).

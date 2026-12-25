@@ -1311,6 +1311,18 @@ def test_con_la_config_rota_todo_git_que_no_es_de_lectura_pregunta_en_cualquier_
         assert "agent_readonly" in _razon(correr(evento("git commit -m x", cwd=PROYECTO), entorno=entorno_de(m.inst)))
 
 
+def test_si_falta_un_repo_los_demas_siguen_igual_y_uno_protegido_que_falta_pregunta():
+    for bandera, pregunta in ((None, False), (True, True)):
+        with mundo(bandera) as m:
+            local = {"repos": {clave: {"path": str(ruta)} for clave, ruta in m.repos.items() if clave != "movil"}}
+            (m.inst / "workspace.local.json").write_text(json.dumps(local), encoding="utf-8")
+            prot = m.protegidos()
+            assert prot.rota == ("falta la ruta del repo 'movil' en workspace.local.json" if pregunta else None), prot.rota
+            assert prot.activa is pregunta and (prot.config is None) is pregunta
+            assert (_razon(correr(evento("git commit -m x", cwd=PROYECTO), entorno=entorno_de(m.inst))) is not None) is pregunta
+            assert correr(evento("git push --force origin x", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst))[0] == 2
+
+
 def test_una_config_que_revienta_al_leerse_cuenta_como_rota():
     with carpeta() as base:
         inst = instancia(base, {"schema_version": 1, "repos": {"db": "texto"}, "layers": {"doc": {"extensions": [".x"]}}})
@@ -2809,6 +2821,30 @@ def test_desde_el_repo_reset_hard_bloquea_gracias_al_registro_en_los_tres_hosts(
         for host in hosts:
             assert hook(host) == (0, "", b""), (host, "una entrada sin confirmar deja pasar, como hoy")
 
+
+def test_desde_un_repo_registrado_el_guard_frena_lo_mismo_con_la_config_rota():
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        limpio = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_") or k.upper() in AISLAMIENTO_GIT}
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True, env=limpio)
+        entorno = {**ENTORNO, "HOME": str(base), "USERPROFILE": str(base), "CLAUDE_PROJECT_DIR": str(repo)}
+        config, local = ((inst / nombre).read_text(encoding="utf-8") for nombre in ("workspace.config.json", "workspace.local.json"))
+        (base / ".odd-ws").mkdir(exist_ok=True)
+        (base / ".odd-ws" / "instancias.json").write_text(json.dumps({"version": 1, "repos": {str(repo): str(inst)}}), encoding="utf-8")
+        empuja, comitea = evento("git push --force origin x", cwd=str(repo)), evento("git commit -m x", cwd=str(repo))
+        assert correr(empuja, entorno=entorno)[0] == 2 and correr(comitea, entorno=entorno) == (0, "", b""), "control: con la config sana"
+        otra = {**json.loads(config), "schema_version": 9}
+        sin_ruta = {"repos": {}}
+        for nombre, texto in (("workspace.config.json", "<<<<<<< HEAD\n" + config), ("workspace.config.json", json.dumps(otra)),
+                              ("workspace.local.json", "{roto"), ("workspace.local.json", json.dumps(sin_ruta))):
+            (inst / nombre).write_text(texto, encoding="utf-8")
+            assert correr(empuja, entorno=entorno)[0] == 2, (nombre, texto[:40])
+            pregunta = _razon(correr(comitea, entorno=entorno))
+            assert pregunta and pregunta == _razon(correr(comitea, entorno={**entorno, "CLAUDE_PROJECT_DIR": str(inst)})), (nombre, pregunta)
+            (inst / "workspace.config.json").write_text(config, encoding="utf-8")
+            (inst / "workspace.local.json").write_text(local, encoding="utf-8")
+        (inst / "workspace.config.json").unlink()
+        assert correr(empuja, entorno=entorno) == (0, "", b""), "una instancia que ya no existe no frena"
 
 
 def test_un_valor_del_registro_por_junction_o_en_otra_grafia_da_lo_mismo_que_claude_project_dir_igual_escrito():

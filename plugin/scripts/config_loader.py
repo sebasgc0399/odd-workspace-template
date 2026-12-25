@@ -53,6 +53,7 @@ RECONOCER_SIN_CAPA = (f"Si van sin capa a propósito (imágenes, recursos, archi
                       "línea, sin las extensiones que sí son código:")
 SUMAR_A_SIN_CAPA = (f'Si van sin capa a propósito (imágenes, recursos, archivos de build), súmalos a la lista "{CLAVE_SIN_CAPA}" que ya '
                     f"tienes en {NOMBRE}, sin las extensiones que sí son código:")
+YA_SON_DE_UNA_CAPA = f"Ya hay una capa para esas extensiones, y no cubre esos archivos: si se movieron, corrige su match o sus repos en {NOMBRE}."
 SENSIBLES_A_LA_SEGURIDAD = (".rules", ".rego")
 NO_VAN_SIN_CAPA = (f'No sumes {{}} a "{CLAVE_SIN_CAPA}": son reglas de seguridad, que deciden quién accede a qué, y ahí ningún aviso '
                    "las vería.")
@@ -83,6 +84,7 @@ EN_CLAUDE_CODE = "odd-ws@odd-workspace-template"
 DESDE_QUE_SE_PIDE = "2026-12-26"
 
 Estado = namedtuple("Estado", "tipo raiz config razon")
+Ausente = namedtuple("Ausente", "motivo valores")
 Cobertura = namedtuple("Cobertura", "aviso detalle ayuda")
 Dueno = namedtuple("Dueno", "repo arbol")
 Busqueda = namedtuple("Busqueda", "raiz por_registro candidata motivo sin_aceptar", defaults=(None,))
@@ -387,10 +389,16 @@ def _confirmar(candidata, inicio):
     if not (Path(candidata) / NOMBRE).is_file():
         return NO_ES_INSTANCIA
     try:
-        config = cargar(candidata)
+        config, ausentes = lo_que_hay(candidata)
     except ConfigRota as error:
         return CONFIG_ROTA % error
-    return None if repo_de(inicio, config) is not None else NO_RECLAMA
+    if repo_de(inicio, config) is not None:
+        return None
+    return CONFIG_ROTA % "; ".join(ausente.motivo for ausente in ausentes.values()) if ausentes else NO_RECLAMA
+
+
+def con_la_config_rota(busqueda):
+    return None if busqueda.motivo in (None, NO_ES_INSTANCIA, NO_RECLAMA) else Path(os.path.abspath(busqueda.candidata))
 
 
 def encontrar_aceptada(entorno, inicio, anotar=True):
@@ -464,15 +472,16 @@ def _banderas(config):
 def _repos(config, local):
     _banderas(config)
     rutas = local.get("repos") or {}
-    repos = {}
+    repos, ausentes = {}, {}
     for clave, valores in (config.get("repos") or {}).items():
         ruta = (rutas.get(clave) or {}).get("path")
         if not ruta:
-            raise ConfigRota(f"falta la ruta del repo {clave!r} en {NOMBRE_LOCAL}")
-        if not os.path.isdir(ruta):
-            raise ConfigRota(f"la ruta del repo {clave!r} no existe: {ruta}")
-        repos[clave] = {**(valores or {}), "path": ruta, "worktrees": _worktrees(ruta)}
-    return repos
+            ausentes[clave] = Ausente(f"falta la ruta del repo {clave!r} en {NOMBRE_LOCAL}", valores or {})
+        elif not os.path.isdir(ruta):
+            ausentes[clave] = Ausente(f"la ruta del repo {clave!r} no existe: {ruta}", valores or {})
+        else:
+            repos[clave] = {**(valores or {}), "path": ruta, "worktrees": _worktrees(ruta)}
+    return repos, ausentes
 
 
 def _worktrees(ruta):
@@ -886,15 +895,31 @@ def archivos_locales(raiz):
 
 
 def cargar(raiz):
+    config, ausentes = _leer(raiz)
+    if ausentes:
+        raise ConfigRota(next(iter(ausentes.values())).motivo)
+    return config
+
+
+def lo_que_hay(raiz):
+    config, ausentes = _leer(raiz)
+    if ausentes and not config["repos"]:
+        raise ConfigRota(next(iter(ausentes.values())).motivo)
+    return config, ausentes
+
+
+def _leer(raiz):
     raiz = Path(raiz)
     config = _leer_objeto(raiz / NOMBRE)
     version = _version(config)
     ruta_local = raiz / NOMBRE_LOCAL
     local = _leer_objeto(ruta_local) if ruta_local.is_file() else {}
     molde = _molde((config.get("defaults") or {}).get("mold_source", "repo"), "defaults.mold_source")
-    repos = _repos(config, local)
-    capas = _capas(config, repos, molde)
-    return {"raiz": str(raiz), "schema_version": version, "defaults": {"mold_source": molde}, "repos": repos, "layers": capas}
+    repos, ausentes = _repos(config, local)
+    capas = _capas(config, {**repos, **ausentes}, molde)
+    if ausentes:
+        capas = {nombre: {**capa, "repos": [clave for clave in capa.get("repos") or [] if clave in repos]} for nombre, capa in capas.items()}
+    return {"raiz": str(raiz), "schema_version": version, "defaults": {"mold_source": molde}, "repos": repos, "layers": capas}, ausentes
 
 
 def estado(inicio):
@@ -902,7 +927,8 @@ def estado(inicio):
     if raiz is None:
         return Estado("ausente", None, None, None)
     try:
-        return Estado("ok", str(raiz), cargar(raiz), None)
+        config, ausentes = lo_que_hay(raiz)
+        return Estado("ok", str(raiz), config, "; ".join(ausente.motivo for ausente in ausentes.values()) or None)
     except ConfigRota as error:
         return Estado("rota", str(raiz), None, str(error))
 
@@ -987,10 +1013,13 @@ def lista_de_extensiones(cuenta):
     return lista + resto
 
 
-def ayuda_de_cobertura(cuenta, sin_capa=(), controles=False):
-    listadas = {extension.lower() for extension in sin_capa}
+def ayuda_de_cobertura(cuenta, sin_capa=(), controles=False, capas=None):
+    de_una_capa = {extension.lower() for capa in (capas or {}).values() for extension in capa["extensions"]}
+    listadas = de_una_capa.union(extension.lower() for extension in sin_capa)
     faltan = [clave for clave, _ in _ordenadas(cuenta) if clave.startswith(".") and clave not in listadas]
     sensibles = [clave for clave in faltan if clave in SENSIBLES_A_LA_SEGURIDAD]
+    if not faltan and de_una_capa.intersection(cuenta):
+        return f"{CAUSA_COBERTURA_CONTROLES if controles else CAUSA_COBERTURA} {YA_SON_DE_UNA_CAPA}"
     ayuda = _ayuda_para_sin_capa([clave for clave in faltan if clave not in sensibles], sin_capa, controles)
     if not sensibles:
         return ayuda
@@ -1021,7 +1050,7 @@ def cobertura_de_los_repos(config, versionados, controles=False, sin_capa=()):
     no_esperadas = {clave: n for clave, n in cuenta.items() if clave not in esperadas}
     if no_esperadas:
         return Cobertura(True, "extensiones versionadas sin capa: " + lista_de_extensiones(no_esperadas),
-                         ayuda_de_cobertura(no_esperadas, sin_capa, controles))
+                         ayuda_de_cobertura(no_esperadas, sin_capa, controles, config["layers"]))
     nota = NOTA_ESPERADOS_CONTROLES if controles else NOTA_ESPERADOS
     return Cobertura(False, f"sin capa y esperados: {lista_de_extensiones(cuenta)}; {nota}", "")
 

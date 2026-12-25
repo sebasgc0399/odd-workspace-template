@@ -26,6 +26,7 @@ import reglas
 from odd_ws import calibracion, procesos
 from odd_ws import capas as convencion
 from odd_ws import desviaciones, escapes, fallas, linea_base, paquetes
+from odd_ws.alcance import cae_en
 from odd_ws.archivos import con_paciencia, reemplazar
 from odd_ws.comun import cargar_por_ruta, entorno_git, motivo_sin_instancia, raiz_de_instancia
 
@@ -230,10 +231,6 @@ def _parte_de_la_ruta(opcion, texto):
     return parte
 
 
-def _cae_en(parte, ruta):
-    return re.search("(^|/)%s(/|$)" % re.escape(parte).replace(r"\*", "[^/]*"), ruta)
-
-
 def _comprobar_donde(raiz, args):
     if not args.en and not args.fuera_de:
         return
@@ -245,7 +242,7 @@ def _comprobar_donde(raiz, args):
     for opcion, partes in (("--en", args.en), ("--fuera-de", args.fuera_de)):
         partes[:] = [_parte_de_la_ruta(opcion, parte) for parte in partes]
         for parte in partes:
-            if parte and not any(_cae_en(parte, ruta) for ruta in rutas):
+            if parte and not any(cae_en(parte, ruta) for ruta in rutas):
                 raise NoSirve("%s %s no coincide con ningún archivo de la capa %s: va una carpeta, un archivo o %s" % (opcion, parte, args.capa, UN_NOMBRE))
 
 
@@ -265,8 +262,8 @@ def _revisar(simple, errores):
         if all(any(patron.search(linea) for patron in salvo) for linea in encontradas):
             raise NoSirve("--salvo deja pasar el error: también está en «%s»" % cita)
         ruta = _ruta_del_error(donde) or ""
-        for opcion, fuera in (("--en", simple.en and not any(_cae_en(parte, ruta) for parte in simple.en)),
-                              ("--fuera-de", any(_cae_en(parte, ruta) for parte in simple.fuera_de))):
+        for opcion, fuera in (("--en", simple.en and not any(cae_en(parte, ruta) for parte in simple.en)),
+                              ("--fuera-de", any(cae_en(parte, ruta) for parte in simple.fuera_de))):
             if donde and fuera:
                 raise NoSirve("%s deja fuera el error, que está en %s" % (opcion, ruta))
 

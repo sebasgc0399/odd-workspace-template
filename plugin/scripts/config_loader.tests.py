@@ -158,6 +158,44 @@ def test_ruta_del_repo_inexistente_es_rota():
         assert e.tipo == "rota" and "no existe" in e.razon, e
 
 
+def config_de_dos():
+    config = config_valida()
+    config["repos"]["api"] = {}
+    config["layers"]["sql"].update(repos=["db", "api"], workshop_baseline={"repo": "api"})
+    config["layers"]["ts"] = {"extensions": [".ts"], "repos": ["api"]}
+    return config
+
+
+def test_un_repo_sin_su_carpeta_no_apaga_a_los_demas():
+    for api, motivo in (({}, "falta la ruta del repo 'api' en workspace.local.json"),
+                        ({"path": "Z:/no/existe/nunca"}, "la ruta del repo 'api' no existe: Z:/no/existe/nunca")):
+        with Instancia(config=config_de_dos()) as i:
+            (i.raiz / "workspace.local.json").write_text(json.dumps({"repos": {"db": {"path": str(i.repo)}, "api": api}}), encoding="utf-8")
+            e = m().estado(i.ticket)
+            assert (e.tipo, e.razon, list(e.config["repos"])) == ("ok", motivo, ["db"]), e
+            assert {nombre: capa["repos"] for nombre, capa in e.config["layers"].items()} == {"sql": ["db"], "ts": []}, e
+            assert m().clasificar(i.repo / "a.sql", e.config) == ("sql", "db"), e
+            assert m().lo_que_hay(i.raiz) == (e.config, {"api": m().Ausente(motivo, {})})
+            try:
+                m().cargar(i.raiz)
+            except m().ConfigRota as error:
+                assert str(error) == motivo, error
+            else:
+                raise AssertionError("cargar, que usan el doctor y el bootstrap, sigue sin aceptarlo")
+
+
+def test_con_todos_los_repos_en_su_lugar_no_hay_ausentes():
+    with Instancia() as i:
+        config, ausentes = m().lo_que_hay(i.raiz)
+        assert (config, ausentes) == (m().cargar(i.raiz), {}) and m().estado(i.raiz).razon is None
+
+
+def test_sin_la_carpeta_de_ningun_repo_sigue_rota():
+    with Instancia(config=config_de_dos(), local={"repos": {}}) as i:
+        e = m().estado(i.raiz)
+        assert e.tipo == "rota" and e.razon == "falta la ruta del repo 'db' en workspace.local.json", e
+
+
 def test_mold_source_invalido_es_rota():
     config = config_valida()
     config["defaults"]["mold_source"] = "boy_scout"
@@ -464,6 +502,17 @@ def test_los_datos_la_configuracion_y_los_archivos_sin_extension_son_esperados()
             assert cobertura is not None and cobertura.aviso is False, (versionados, cobertura)
         assert m().cobertura_de_los_repos(cargada, lambda ruta: sin_extension).detalle.startswith(
             "sin capa y esperados: (sin extensión) (5); ")
+
+
+def test_una_extension_que_ya_es_de_una_capa_no_se_ofrece_para_sin_capa():
+    config = config_valida()
+    config["layers"]["sql"]["match"] = ["sp/**"]
+    with Instancia(config=config) as i:
+        cargada = m().cargar(i.raiz)
+        sola = m().cobertura_de_los_repos(cargada, lambda ruta: ["otra/a.sql", "sp/b.sql"])
+        assert sola == (True, "extensiones versionadas sin capa: .sql (1)", m().CAUSA_COBERTURA + " " + m().YA_SON_DE_UNA_CAPA), sola
+        con_otra = m().cobertura_de_los_repos(cargada, lambda ruta: ["otra/a.sql", "x.mjs"], controles=True)
+        assert con_otra.ayuda == m().ayuda_de_cobertura({".mjs": 1}, controles=True) and '[".mjs"]' in con_otra.ayuda, con_otra
 
 
 def test_en_controles_la_nota_de_los_esperados_no_habla_de_revisar():
@@ -1658,6 +1707,27 @@ def test_desde_el_repo_la_busqueda_encuentra_la_instancia_por_el_registro():
         assert por_el_registro(busqueda, i.raiz), busqueda
         assert isinstance(busqueda.raiz, Path), busqueda
         assert por_el_registro(m().buscar_instancia(dict(entorno, CLAUDE_PROJECT_DIR=str(i.repo)), str(suelta)), i.raiz)
+
+
+def test_desde_un_repo_registrado_la_instancia_aparece_aunque_falte_otro():
+    with Instancia(config=config_de_dos()) as i:
+        repo_con_commit(i.repo)
+        busqueda = m().buscar_instancia(home_con_registro(i.base, {i.repo: i.raiz}), str(i.repo))
+        assert por_el_registro(busqueda, i.raiz), busqueda
+
+
+def test_si_falta_la_ruta_de_este_repo_la_config_esta_rota_y_no_es_que_no_lo_reclame():
+    with Instancia(config=config_de_dos()) as i:
+        repo_con_commit(i.repo)
+        otro = i.base / "repos" / "API"
+        otro.mkdir()
+        (i.raiz / "workspace.local.json").write_text(json.dumps({"repos": {"api": {"path": str(otro)}}}), encoding="utf-8")
+        busqueda = m().buscar_instancia(home_con_registro(i.base, {i.repo: i.raiz}), str(i.repo))
+        assert busqueda.raiz is None and busqueda.motivo == m().CONFIG_ROTA % "falta la ruta del repo 'db' en workspace.local.json", busqueda
+        assert mismo(m().con_la_config_rota(busqueda), i.raiz)
+        (i.raiz / "workspace.local.json").write_text(json.dumps({"repos": {"api": {"path": str(otro)}, "db": {"path": str(otro)}}}), encoding="utf-8")
+        busqueda = m().buscar_instancia(home_con_registro(i.base, {i.repo: i.raiz}), str(i.repo))
+        assert busqueda.motivo == m().NO_RECLAMA and m().con_la_config_rota(busqueda) is None, busqueda
 
 
 def test_desde_un_worktree_enlazado_fuera_del_repo_la_busqueda_va_por_su_repo_principal():

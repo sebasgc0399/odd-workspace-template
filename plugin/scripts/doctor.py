@@ -17,6 +17,7 @@ import despachar
 import paquetes as importador_de_paquetes
 import plantilla_writer
 import verificar_capa
+from odd_ws import alcance
 from odd_ws import calibracion
 from odd_ws import capas as convencion
 from odd_ws import desviaciones
@@ -537,6 +538,10 @@ def chequear_instancia(ctx, hay_gentle=False):
     return resultados + [chequear_cobertura(ctx, raiz)]
 
 
+AYUDA_SIN_ARCHIVOS = (f"¿Se renombró una carpeta o un repo? Si es una capa, corrige su match, sus extensions o sus repos en {config_loader.NOMBRE}. "
+                      "Si es una regla, corrígela con graduar.py --corrige <ID> --en <carpeta nueva>. Si ya no hace falta, retírala.")
+
+
 def chequear_cobertura(ctx, raiz):
     id = config_loader.ID_COBERTURA
     try:
@@ -546,9 +551,13 @@ def chequear_cobertura(ctx, raiz):
     if not config["repos"]:
         return resultado(id, NO_APLICA, "la instancia no declara repos")
 
+    listados = {}
+
     def versionados(ruta):
-        codigo, salida = ctx.ejecutar(["git", "-C", ruta, "ls-files", "-z"])
-        return list(filter(None, salida.split("\0"))) if codigo == 0 else None
+        if ruta not in listados:
+            codigo, salida = ctx.ejecutar(["git", "-C", ruta, "ls-files", "-z"])
+            listados[ruta] = list(filter(None, salida.split("\0"))) if codigo == 0 else None
+        return listados[ruta]
 
     try:
         sin_capa = config_loader.sin_capa(raiz)
@@ -556,6 +565,15 @@ def chequear_cobertura(ctx, raiz):
         return resultado(id, NO_APLICA, "la config está rota: lo dice el ítem config")
     controles = config_loader.es_controles(raiz)
     cobertura = config_loader.cobertura_de_los_repos(config, versionados, controles, sin_capa)
+    def existio(carpetas, pathspecs):
+        historias = (ctx.ejecutar(["git", "-C", carpeta, "log", "-1", "--format=%H", "HEAD", "--", *pathspecs]) for carpeta in carpetas)
+        return any(codigo == 0 and salida.strip() for codigo, salida in historias)
+
+    vacios = alcance.lo_que_ya_no_mira_nada(raiz, config, versionados, existio)
+    if vacios:
+        falta = cobertura if cobertura is not None and cobertura.aviso else None
+        return resultado(id, AVISO, "; ".join([*vacios, *([falta.detalle] if falta else [])]), None,
+                         " ".join([AYUDA_SIN_ARCHIVOS, *([falta.ayuda] if falta else [])]))
     if cobertura is None:
         return resultado(id, OK, "todo lo versionado en los repos tiene capa o es doc")
     if not cobertura.aviso:

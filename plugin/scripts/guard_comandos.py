@@ -511,7 +511,9 @@ class Protegidos:
     @classmethod
     def de_instancia(cls, raiz):
         try:
-            return cls(config_loader.cargar(raiz))
+            config, ausentes = config_loader.lo_que_hay(raiz)
+            protegidos = [ausente.motivo for ausente in ausentes.values() if ausente.valores.get("agent_readonly") is True]
+            return cls(None, protegidos[0]) if protegidos else cls(config)
         except config_loader.ConfigRota as error:
             return cls(None, str(error))
         except Exception as error:
@@ -1808,7 +1810,7 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
         entorno = os.environ if entorno is None else entorno
         cwd = evento.cwd if isinstance(evento.cwd, str) else None
         busqueda = buscar_instancia(entorno, cwd or os.getcwd())
-        raiz = busqueda.raiz
+        raiz = busqueda.raiz or config_loader.con_la_config_rota(busqueda)
         if raiz is None and busqueda.sin_aceptar is None:
             return Permitir()
         if raiz is None:

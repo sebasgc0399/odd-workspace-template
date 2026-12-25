@@ -49,6 +49,8 @@ AVISO_LISTA_ROTA = "odd-ws: %s. Mientras tanto no corre ninguna regla. Díselo a
 AVISO_SIN_CONFIRMAR = ("odd-ws: el registro " + config_loader.REGISTRO_A_LA_VISTA + " apunta este repo a %s, pero %s, así que los "
                        "hooks no verifican nada en esta sesión. Si el repo es de esa instancia, corrígela; si no, borra la entrada del "
                        "registro.")
+AVISO_CON_LA_CONFIG_ROTA = ("odd-ws: este repo es de la instancia %s, pero %s. Hasta arreglarla, aquí no corre ninguna regla; el guard de "
+                            "comandos, sí. Corre /odd-ws:doctor en la instancia.")
 AVISO_DEL_REGISTRO = "odd-ws: %s."
 TOPE_DEL_MOTIVO = 200
 LARGO_DE_LA_CITA = 120
@@ -120,6 +122,7 @@ APAGADAS = ("verificar-capa (aviso): %s bloqueaba%s y ahora solo avisa%s, porque
             "que vuelva%s a bloquear.")
 ERRORES_DE_GIT = ("fatal:", "error:")
 SIN_REVISAR = "verificar-capa: no se pudo revisar %s: git no terminó a tiempo"
+FALTA_UN_REPO = "odd-ws: %s. Ahí no corre ninguna regla; en los demás repos, sí. Lo arregla /odd-ws:doctor."
 
 Fuente = collections.namedtuple("Fuente", "prefijo etiqueta matriz verificador filas con_resumen")
 
@@ -186,8 +189,8 @@ def _rama_por_defecto(repo):
 
 
 def _contraparte(ruta, base, config):
-    repo = config["repos"][base["repo"]]["path"]
-    if not os.path.isdir(repo):
+    repo = config["repos"].get(base["repo"], {}).get("path")
+    if repo is None or not os.path.isdir(repo):
         return None
     rama = _rama_por_defecto(repo)
     if not rama:
@@ -1477,7 +1480,9 @@ def _aviso_sin_instancia(evento, busqueda):
     if busqueda is None or not isinstance(evento, InicioSesion) or evento.origen not in ORIGENES_DEL_AVISO:
         return Permitir()
     textos = [texto for texto in (_aviso_sin_aceptar(evento, busqueda),) if texto]
-    textos += [AVISO_SIN_CONFIRMAR % (busqueda.candidata, _motivo_corto(busqueda.motivo))] if busqueda.candidata is not None else []
+    if busqueda.candidata is not None:
+        aviso = AVISO_SIN_CONFIRMAR if config_loader.con_la_config_rota(busqueda) is None else AVISO_CON_LA_CONFIG_ROTA
+        textos.append(aviso % (busqueda.candidata, _motivo_corto(busqueda.motivo)))
     textos += [texto for texto in (_aviso_del_registro(evento, busqueda),) if texto]
     return Contexto(SEPARADOR.join(textos)) if textos else Permitir()
 
@@ -1521,7 +1526,8 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
         if estado.tipo != "ok":
             return Permitir()
         if manejador is _session_start:
-            return _session_start(evento, estado.config, _lineas_de_la_busqueda(evento, busqueda, estado.raiz))
+            falta = FALTA_UN_REPO % _motivo_corto(estado.razon) if estado.razon else None
+            return _session_start(evento, estado.config, (*_lineas_de_la_busqueda(evento, busqueda, estado.raiz), falta))
         return manejador(evento, estado.config)
     finally:
         _LIMITE = None

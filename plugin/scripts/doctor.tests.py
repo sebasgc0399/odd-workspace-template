@@ -3391,6 +3391,30 @@ def test_capas_cobertura_con_solo_esperados_es_ok_y_los_nombra_con_su_conteo():
         assert "cómo:" not in salida[linea + 1], salida[linea + 1]
 
 
+def test_capas_cobertura_nombra_la_capa_y_la_regla_que_se_quedaron_sin_archivos():
+    alcance = d().alcance
+    with Escenario() as e:
+        raiz = instancia_con_repo_versionado(e, {"sp/a.sql": "x", "sp/viejos/b.sql": "x"})
+        config = json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8"))
+        config["layers"]["sql"].update(match=["sp/**"], rule_prefix="SQ")
+        poner(raiz, "workspace.config.json", json.dumps(config))
+        poner(raiz, ".claude/reglas/matriz.csv", ",".join(alcance.matriz.ENCABEZADO) + "\nSQ-01,sesion:2026-07-01,CE,chequeo,CRITICAL,,sin eso,porque\n")
+        poner(raiz, ".claude/reglas/verificar_sql.py", 'class Regla:\n    id = "SQ-01"\n    en = ("viejos",)\n')
+        ctx = Falso(e.base, cwd=raiz, git_real=True)
+        assert por_id(ctx)["capas-cobertura"].estado == "OK", "control: antes de renombrar"
+        git_en(e.base / "db", "mv", "sp/viejos", "sp/nuevos")
+        assert por_id(ctx)["capas-cobertura"].estado == "OK", "sin historia, no se sabe si alguna vez existió"
+        git_en(e.base / "db", "mv", "sp/nuevos", "sp/viejos")
+        git_en(e.base / "db", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base")
+        git_en(e.base / "db", "mv", "sp/viejos", "sp/nuevos")
+        r = por_id(ctx)["capas-cobertura"]
+        assert (r.estado, r.detalle, r.ayuda) == ("AVISO", alcance.LUGAR_VACIO % ("SQ-01", "viejos", "sql"), d().AYUDA_SIN_ARCHIVOS), r
+        git_en(e.base / "db", "mv", "sp", "procedimientos")
+        r = por_id(ctx)["capas-cobertura"]
+        assert (r.estado, r.detalle) == ("AVISO", alcance.CAPA_VACIA % ("sql", "db") + "; extensiones versionadas sin capa: .sql (2)"), r
+        assert r.ayuda.startswith(d().AYUDA_SIN_ARCHIVOS) and "sin_capa" not in r.ayuda and d().config_loader.YA_SON_DE_UNA_CAPA in r.ayuda, r.ayuda
+
+
 def test_capas_cobertura_avisa_las_extensiones_sin_capa_con_su_cantidad():
     with Escenario() as e:
         raiz = instancia_con_repo_versionado(e, {"a.sql": "x", "scripts/x.mjs": "x", "scripts/y.mjs": "x", "scripts/z.sh": "x",

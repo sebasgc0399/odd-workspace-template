@@ -1740,6 +1740,23 @@ def test_inicio_con_la_ruta_local_de_un_repo_que_falta_o_no_existe_avisa():
         assert "falta la ruta" in aviso_de(w.correr(inicio("resume"))[1])
 
 
+def test_si_falta_la_carpeta_de_un_repo_las_reglas_de_los_demas_corren_y_el_inicio_lo_dice():
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.modulo("sql", STUB_MALO)
+        w.calibrar("web")
+        w.calibrar("sql")
+        ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")
+        completa = w.correr(evento(ruta))
+        assert completa[0] == 2 and "falta" not in w.correr(inicio("startup"))[1], "control: con los dos repos"
+        escribir(w.raiz, "workspace.local.json", json.dumps({"repos": {"web": {"path": str(w.web)}}}))
+        assert w.correr(evento(ruta)) == completa
+        assert w.correr(evento(w.taller("esq.A.sql", "MALO BLOQ\n")))[0] == 2, "el taller de una capa sin su repo también se revisa"
+        texto = aviso_de(w.correr(inicio("startup"))[1])
+        assert texto == M.FALTA_UN_REPO % "falta la ruta del repo 'db' en workspace.local.json" and "\n" not in texto, texto
+        assert "en los demás repos, sí" in texto and "/odd-ws:doctor" in texto, texto
+
+
 def test_el_aviso_queda_en_una_linea_y_corto_aunque_el_motivo_sea_largo_y_traiga_saltos():
     with Mundo() as w:
         larga = "x\n" + "y" * 600
@@ -2855,6 +2872,20 @@ def test_inicio_con_una_entrada_sin_confirmar_avisa_una_vez_y_los_hooks_dejan_pa
             assert hook_en(entorno, evento(ruta, cwd=str(w.web)), w.web) == (0, "", b""), destino
             assert hook_en(entorno, dict(a_escribir(ruta), cwd=str(w.web)), w.web) == (0, "", b""), destino
 
+
+
+def test_inicio_desde_un_repo_con_la_config_de_su_instancia_rota_dice_que_corre_y_que_no():
+    with git_aislado(), Mundo() as w:
+        entorno = entorno_desde_el_repo(registro_en_el_home(w, {w.web: w.raiz}))
+        for nombre, texto, motivo in (("workspace.config.json", "{rota", "workspace.config.json"),
+                                      ("workspace.local.json", json.dumps({"repos": {"db": {"path": str(w.db)}}}), "falta la ruta del repo 'web'")):
+            previo = (w.raiz / nombre).read_text(encoding="utf-8")
+            escribir(w.raiz, nombre, texto)
+            codigo, out, err = hook_en(entorno, inicio_en("startup", w.web), w.web)
+            aviso = aviso_de(out)
+            assert (codigo, err) == (0, b"") and aviso.startswith("odd-ws: este repo es de la instancia %s, pero su configuración está rota: " % w.raiz), aviso
+            assert motivo in aviso and aviso.endswith("aquí no corre ninguna regla; el guard de comandos, sí. Corre /odd-ws:doctor en la instancia."), aviso
+            escribir(w.raiz, nombre, previo)
 
 
 def registro_crudo_en_el_home(w, crudo):
