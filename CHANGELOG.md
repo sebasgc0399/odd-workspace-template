@@ -22,7 +22,7 @@ Corre `/odd-ws:doctor` en tu instancia. Puede mostrar avisos nuevos de cosas que
 
 ### Detalle técnico
 
-- **`config_loader.lo_que_hay`** da los repos presentes y, aparte, los que faltan. `cargar` sigue estricta para el doctor, el bootstrap y `graduar`. Sin ningún repo presente, o si el que falta tiene `agent_readonly`, la config cuenta como rota.
+- **`config_loader.lo_que_hay`** da los repos presentes y, aparte, los que faltan. `cargar` sigue estricta para el doctor, el bootstrap y `graduar`. Sin ningún repo presente, la config cuenta como rota. Si el que falta tiene `agent_readonly`, el guard pregunta solo en una carpeta que la config no reconoce.
 - **`verificar_archivo`** deja en `errores` el módulo que no carga. Sale el parámetro `aislar_la_capa`.
 - **`revisar_turno`** saca las líneas de un `git diff` por repo.
 - **`matriz.py --destinos`** busca un chequeo en las `REGLAS` que carga el módulo, no en su texto. Si falta el archivo de un chequeo, de una regla pasiva o de un guard, ahora es `FALLA` y no `PENDIENTE`.

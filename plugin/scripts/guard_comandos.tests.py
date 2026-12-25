@@ -1311,16 +1311,36 @@ def test_con_la_config_rota_todo_git_que_no_es_de_lectura_pregunta_en_cualquier_
         assert "agent_readonly" in _razon(correr(evento("git commit -m x", cwd=PROYECTO), entorno=entorno_de(m.inst)))
 
 
-def test_si_falta_un_repo_los_demas_siguen_igual_y_uno_protegido_que_falta_pregunta():
-    for bandera, pregunta in ((None, False), (True, True)):
+def test_si_falta_un_repo_protegido_los_que_estan_siguen_igual_y_solo_pregunta_donde_podria_estar():
+    escriben = ("git commit -m x", "git add .", "git stash", "git push origin tema")
+    for bandera in (None, True):
         with mundo(bandera) as m:
+            config = json.loads((m.inst / "workspace.config.json").read_text(encoding="utf-8"))
+            for clave in ("db", "api"):
+                config["repos"][clave] = {}
+            (m.inst / "workspace.config.json").write_text(json.dumps(config), encoding="utf-8")
             local = {"repos": {clave: {"path": str(ruta)} for clave, ruta in m.repos.items() if clave != "movil"}}
             (m.inst / "workspace.local.json").write_text(json.dumps(local), encoding="utf-8")
-            prot = m.protegidos()
-            assert prot.rota == ("falta la ruta del repo 'movil' en workspace.local.json" if pregunta else None), prot.rota
-            assert prot.activa is pregunta and (prot.config is None) is pregunta
-            assert (_razon(correr(evento("git commit -m x", cwd=PROYECTO), entorno=entorno_de(m.inst))) is not None) is pregunta
-            assert correr(evento("git push --force origin x", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst))[0] == 2
+            entorno, db, movil, api = entorno_de(m.inst), m.repos["db"], m.repos["movil"], m.repos["api"]
+            assert m.protegidos().rota is None and m.protegidos().config["repos"].keys() == {"db", "api"}
+            for comando in escriben:
+                for cwd in (db, m.inst, m.worktree, db / "sub"):
+                    assert correr(evento(comando, cwd=str(cwd)), entorno=entorno) == (0, "", b""), (bandera, comando, cwd)
+                razon = _razon(correr(evento(comando, cwd=str(movil)), entorno=entorno))
+                assert (razon is not None) is (bandera is True), (bandera, comando, razon)
+                assert razon is None or "falta la ruta del repo 'movil' en workspace.local.json" in razon and "rota" not in razon, razon
+            for comando, pregunta in (('git -C "%s" commit -m x' % movil, True), ('cd "%s" && git commit -m x' % movil, True),
+                                      ("git -C ../web/movil commit -m x", True), ("cd .. && git -C web/movil add .", True),
+                                      ('git --git-dir=../web/movil/.git --work-tree=../web/movil add -A', True),
+                                      ("(cd ../web/movil && git commit -m x)", True), ("git -C ../web -C movil commit -m x", True),
+                                      ("git -C ../web/api commit -m x", False), ("cd ../web && git -C api add .", False), ("git -C . add .", False),
+                                      ('git -C "%s" commit -m x' % api, False), ('cd "%s" && git add .' % api, False),
+                                      ('git commit -m "ver %s/a.txt"' % movil.as_posix(), False), ('git -C "%s" status' % movil, False)):
+                razon = _razon(correr(evento(comando, cwd=str(db)), entorno=entorno))
+                assert (razon is not None) is (pregunta and bandera is True), (bandera, comando, razon)
+            for comando in ('git -C "%s" commit -m x' % db, "git -C ../../db commit -m x", "cd ../../db && git commit -m x"):
+                assert correr(evento(comando, cwd=str(movil)), entorno=entorno) == (0, "", b""), (bandera, comando, "manda la carpeta de git")
+            assert correr(evento("git push --force origin x", cwd=str(db)), entorno=entorno)[0] == 2
 
 
 def test_una_config_que_revienta_al_leerse_cuenta_como_rota():

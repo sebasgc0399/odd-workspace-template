@@ -497,23 +497,25 @@ def _capa_1(ordenes, comando, cwd, entorno, powershell):
 
 
 class Protegidos:
-    def __init__(self, config=None, rota=None):
+    def __init__(self, config=None, rota=None, falta=None):
         self.config = config
         self.rota = rota
+        self.falta = falta
         self.arboles = []
         for clave, repo in ((config or {}).get("repos") or {}).items():
             if repo.get("agent_readonly") is True:
                 for ruta in [repo["path"], *repo.get("worktrees", [])]:
                     self.arboles.append((config_loader.canonica(ruta), clave))
-        self.activa = rota is not None or bool(self.arboles)
+        self.conocidas = [config_loader.canonica(ruta) for ruta in (config["raiz"], *(arbol for repo in config["repos"].values()
+                                                                                     for arbol in (repo["path"], *repo.get("worktrees", []))))] if falta else []
+        self.activa = rota is not None or falta is not None or bool(self.arboles)
         self._carpetas, self._menciones, self._reales = {}, {}, {}
 
     @classmethod
     def de_instancia(cls, raiz):
         try:
             config, ausentes = config_loader.lo_que_hay(raiz)
-            protegidos = [ausente.motivo for ausente in ausentes.values() if ausente.valores.get("agent_readonly") is True]
-            return cls(None, protegidos[0]) if protegidos else cls(config)
+            return cls(config, falta=next((ausente.motivo for ausente in ausentes.values() if ausente.valores.get("agent_readonly") is True), None))
         except config_loader.ConfigRota as error:
             return cls(None, str(error))
         except Exception as error:
@@ -581,7 +583,10 @@ class Protegidos:
         if r is None:
             return None
         c = self._canonica(r)
-        return next((clave for arbol, clave in self.arboles if _bajo(c, arbol)), None)
+        return next((clave for arbol, clave in self.arboles if _bajo(c, arbol)), None) or self._desconocida(c)
+
+    def _desconocida(self, canonica):
+        return None if self.falta is None or any(_bajo(canonica, conocida) for conocida in self.conocidas) else ROTA
 
     def menciona(self, texto, cwd, variable, profundidad=0):
         if self.rota is not None:
@@ -620,6 +625,8 @@ class Protegidos:
         return clave, absoluta
 
     def donde(self, clave):
+        if clave is ROTA and self.rota is None:
+            return ("una carpeta que la configuración no reconoce, y que puede ser un repo que el agente solo lee (%s)" % self.falta)
         if clave is ROTA:
             return ("un repo cualquiera, con la configuración de la instancia rota (%s; mientras no se arregle, todo git que no "
                     "sea de lectura pregunta)" % self.rota)
@@ -715,11 +722,20 @@ def _opcion_mala(sub, resto):
     return ""
 
 
+def _donde_corre(git, clave, prot, variable):
+    if git.nombre != "git" or clave not in (None, ROTA):
+        return clave
+    carpeta, otras = _carpeta_de_git(PasoDeGit(git.carpeta, _globales(git.args)[0], *[None] * 6), variable)
+    if carpeta is None:
+        return clave
+    return ROTA if any(prot.del_cwd(ruta) is ROTA for ruta in (carpeta, *(ruta for _, ruta in otras))) else None
+
+
 def _invocacion(av, ambiente, prot, cwd, variable):
     propias, malas, sub, i = _globales(av)
     mala = malas[-1] if malas else ""
     clave, absoluta = prot.propias(propias, cwd, variable)
-    if clave is None and (absoluta or ambiente is None):
+    if clave is None and (absoluta and ambiente is not ROTA or ambiente is None):
         return None
     clave = ambiente if clave is None else clave
     if mala:
@@ -805,7 +821,8 @@ def _capa_2(ordenes, comando, cwd, variable, prot, sobran):
         if clave is not None and ALIAS.search(orden.nombre) and any(MENCIONA_GIT.search(p) for p in orden.args):
             return _pregunta(prot, "(un alias hacia git)", "no se puede leer si es git ni qué hace", clave)
         for git in [orden] if orden.nombre == "git" else orden.anidadas(("git",)):
-            motivo = _invocacion(git.args, clave, prot, cwd, variable) if git.nombre == "git" else None
+            ambiente = clave if prot.falta is None else _donde_corre(git, clave, prot, variable)
+            motivo = _invocacion(git.args, ambiente, prot, cwd, variable) if git.nombre == "git" else None
             if motivo:
                 return motivo
     return None

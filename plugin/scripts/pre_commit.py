@@ -5,6 +5,7 @@ sys.dont_write_bytecode = True
 import argparse
 import codecs
 import os
+import re
 import shlex
 import subprocess
 import tempfile
@@ -13,6 +14,7 @@ from fnmatch import fnmatchcase
 
 from odd_ws import capas, secretos
 
+SE_SALE_DE_LA_CARPETA = re.compile(r"[\\:]|(^|/)\.\.(/|$)|^/")
 REGLAS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reglas.py")
 REVISION = "revision"
 SIN_TOCAR_EL_INDICE = ("--no-optional-locks", "-c", "diff.autoRefreshIndex=false")
@@ -272,7 +274,8 @@ def _copiar(raiz, listado, destino):
     for registro in filter(None, listado.split(b"\0")):
         meta, _, ruta = registro.partition(b"\t")
         ruta = ruta.decode("utf-8", "replace")
-        if meta.startswith(b"100") and (ruta.endswith(".md") or not ruta.startswith((".claude/skills/", capas.PAQUETES + "/"))):
+        hace_falta = ruta.endswith(".md") or not ruta.startswith((".claude/skills/", capas.PAQUETES + "/"))
+        if hace_falta and meta.startswith(b"100") and SE_SALE_DE_LA_CARPETA.search(ruta) is None:
             blobs[ruta] = next(campo for campo in meta.decode("ascii").split() if len(campo) >= 40)
     medidos = tamanos(raiz, sorted(set(blobs.values()))) if blobs else {}
     with Lector(raiz) as lector:

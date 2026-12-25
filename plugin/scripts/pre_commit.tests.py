@@ -687,6 +687,21 @@ def test_el_primer_commit_y_una_instancia_sin_matriz_siguen_igual():
         pasa(r, "sin HEAD no se sabe qué corría: puede ser una instancia vieja que entra a git hoy")
 
 
+def test_un_nombre_que_se_sale_de_la_carpeta_temporal_no_se_copia():
+    sys.path.insert(0, str(PRE_COMMIT.parent))
+    import pre_commit
+
+    with Repo() as r:
+        r.stagear("a.txt")
+        oid = r.git("rev-parse", ":a.txt").stdout.decode("ascii").strip()
+        nombres = (".claude/reglas/bien.py", ".claude/reglas/..\\..\\..\\fuera.py", ".claude/../../fuera.py", "../fuera.py", ".claude/reglas/a:b.py")
+        destino = r.base / "copia" / "commit"
+        destino.mkdir(parents=True)
+        antes = {ruta for ruta in r.base.rglob("*") if ruta.is_file()}
+        pre_commit._copiar(str(r.raiz), b"".join(("100644 %s 0\t%s\0" % (oid, nombre)).encode("utf-8") for nombre in nombres), str(destino))
+        assert {ruta for ruta in r.base.rglob("*") if ruta.is_file()} - antes == {destino / ".claude" / "reglas" / "bien.py"}
+
+
 def test_lo_que_falla_al_mirar_la_matriz_avisa_y_no_frena():
     with Repo() as r:
         con_matriz(r)

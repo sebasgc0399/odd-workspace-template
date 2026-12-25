@@ -86,6 +86,7 @@ DESDE_QUE_SE_PIDE = "2026-12-26"
 Estado = namedtuple("Estado", "tipo raiz config razon")
 Ausente = namedtuple("Ausente", "motivo valores")
 Cobertura = namedtuple("Cobertura", "aviso detalle ayuda")
+Reparto = namedtuple("Reparto", "por_capa sin_capa sin_listar")
 Dueno = namedtuple("Dueno", "repo arbol")
 Busqueda = namedtuple("Busqueda", "raiz por_registro candidata motivo sin_aceptar", defaults=(None,))
 NADA = Busqueda(None, False, None, None)
@@ -1036,14 +1037,29 @@ def _ayuda_para_sin_capa(nuevas, sin_capa, controles):
     return f"{CAUSA_COBERTURA_CONTROLES if controles else CAUSA_COBERTURA} {SUMAR}. {propuesta}"
 
 
-def cobertura_de_los_repos(config, versionados, controles=False, sin_capa=()):
-    cuenta = {}
-    for repo in config["repos"].values():
+def repartir(config, versionados):
+    de_una_capa = {extension.lower() for capa in config["layers"].values() for extension in capa["extensions"]}
+    por_capa, sin_capa, sin_listar = {}, [], set()
+    for clave, repo in config["repos"].items():
         relativas = versionados(repo["path"])
         if relativas is None:
-            continue
-        for clave, n in extensiones_sin_capa([os.path.join(repo["path"], relativa) for relativa in relativas], config).items():
-            cuenta[clave] = cuenta.get(clave, 0) + n
+            sin_listar.add(clave)
+        for relativa in relativas or ():
+            extension = os.path.splitext(relativa)[1].lower()
+            suya = clasificar(os.path.join(repo["path"], relativa), config) if extension in de_una_capa else None
+            if suya is not None:
+                por_capa.setdefault(suya[0], []).append(relativa)
+            elif extension not in EXTENSIONES_DE_DOCS:
+                sin_capa.append(relativa)
+    return Reparto(por_capa, contar_extensiones(sin_capa), sin_listar)
+
+
+def cobertura_de_los_repos(config, versionados, controles=False, sin_capa=()):
+    return cobertura_del_reparto(config, repartir(config, versionados), controles, sin_capa)
+
+
+def cobertura_del_reparto(config, reparto, controles=False, sin_capa=()):
+    cuenta = reparto.sin_capa
     if not cuenta:
         return None
     esperadas = set(ESPERADOS_SIN_CAPA) | {extension.lower() for extension in sin_capa}

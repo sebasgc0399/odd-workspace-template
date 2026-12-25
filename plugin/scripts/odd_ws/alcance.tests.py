@@ -64,7 +64,8 @@ class Montaje:
             self.preguntas.append((carpetas, pathspecs))
             return existio
 
-        return alcance.lo_que_ya_no_mira_nada(self.raiz, config_loader.cargar(self.raiz), versionados.get, historia)
+        config = config_loader.cargar(self.raiz)
+        return alcance.lo_que_ya_no_mira_nada(self.raiz, config, config_loader.repartir(config, versionados.get), historia)
 
 
 def capa(prefijo, **extra):

@@ -559,25 +559,22 @@ def chequear_cobertura(ctx, raiz):
     if not config["repos"]:
         return resultado(id, NO_APLICA, "la instancia no declara repos")
 
-    listados = {}
-
     def versionados(ruta):
-        if ruta not in listados:
-            codigo, salida = ctx.ejecutar(["git", "-C", ruta, "ls-files", "-z"])
-            listados[ruta] = list(filter(None, salida.split("\0"))) if codigo == 0 else None
-        return listados[ruta]
+        codigo, salida = ctx.ejecutar(["git", "-C", ruta, "ls-files", "-z"])
+        return list(filter(None, salida.split("\0"))) if codigo == 0 else None
 
     try:
         sin_capa = config_loader.sin_capa(raiz)
     except config_loader.ConfigRota:
         return resultado(id, NO_APLICA, "la config está rota: lo dice el ítem config")
     controles = config_loader.es_controles(raiz)
-    cobertura = config_loader.cobertura_de_los_repos(config, versionados, controles, sin_capa)
+    reparto = config_loader.repartir(config, versionados)
+    cobertura = config_loader.cobertura_del_reparto(config, reparto, controles, sin_capa)
     def existio(carpetas, pathspecs):
         historias = (ctx.ejecutar(["git", "-C", carpeta, "log", "-1", "--format=%H", "HEAD", "--", *pathspecs]) for carpeta in carpetas)
         return any(codigo == 0 and salida.strip() for codigo, salida in historias)
 
-    vacios = alcance.lo_que_ya_no_mira_nada(raiz, config, versionados, existio)
+    vacios = alcance.lo_que_ya_no_mira_nada(raiz, config, reparto, existio)
     if vacios:
         falta = cobertura if cobertura is not None and cobertura.aviso else None
         return resultado(id, AVISO, "; ".join([*vacios, *([falta.detalle] if falta else [])]), None,

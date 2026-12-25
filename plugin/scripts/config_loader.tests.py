@@ -515,6 +515,21 @@ def test_una_extension_que_ya_es_de_una_capa_no_se_ofrece_para_sin_capa():
         assert con_otra.ayuda == m().ayuda_de_cobertura({".mjs": 1}, controles=True) and '[".mjs"]' in con_otra.ayuda, con_otra
 
 
+def test_el_reparto_mira_cada_archivo_una_vez_y_solo_clasifica_las_extensiones_de_una_capa():
+    config = config_valida()
+    config["layers"]["docs"] = {"extensions": [".MD"], "repos": ["db"], "match": ["guias/**"]}
+    with Instancia(config=config) as i:
+        cargada, original, vistos = m().cargar(i.raiz), m().clasificar, []
+        m().clasificar = lambda ruta, config: vistos.append(os.path.basename(ruta)) or original(ruta, config)
+        try:
+            reparto = m().repartir(cargada, lambda ruta: ["a.sql", "B.SQL", "x.mjs", "guias/g.md", "README.md", "LICENSE", "n.txt"])
+        finally:
+            m().clasificar = original
+        assert reparto == ({"sql": ["a.sql", "B.SQL"], "docs": ["guias/g.md"]}, {".mjs": 1, "(sin extensión)": 1}, set()), reparto
+        assert vistos == ["a.sql", "B.SQL", "g.md", "README.md"], vistos
+        assert m().repartir(cargada, lambda ruta: None) == ({}, {}, {"db"})
+
+
 def test_en_controles_la_nota_de_los_esperados_no_habla_de_revisar():
     with Instancia() as i:
         cargada = m().cargar(i.raiz)

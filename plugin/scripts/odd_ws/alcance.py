@@ -1,9 +1,7 @@
 import ast
-import os
 import re
 from pathlib import Path
 
-import config_loader
 import matriz
 from odd_ws import capas as convencion
 
@@ -59,31 +57,20 @@ def _vivas(raiz, config):
     return vivas
 
 
-def lo_que_ya_no_mira_nada(raiz, config, versionados, existio):
+def lo_que_ya_no_mira_nada(raiz, config, reparto, existio):
     vivas = _vivas(raiz, config)
-    if not vivas:
-        return []
-    por_capa, ilegibles = {}, set()
-    for clave, repo in config["repos"].items():
-        relativas = versionados(repo["path"])
-        if relativas is None:
-            ilegibles.add(clave)
-        for relativa in relativas or ():
-            suya = config_loader.clasificar(os.path.join(repo["path"], relativa), config)
-            if suya is not None:
-                por_capa.setdefault(suya[0], []).append(relativa)
     dichos = []
     for nombre, capa in config["layers"].items():
         repos = capa.get("repos") or []
-        if not repos or nombre not in vivas or ilegibles.intersection(repos):
+        if not repos or nombre not in vivas or reparto.sin_listar.intersection(repos):
             continue
         carpetas = [config["repos"][clave]["path"] for clave in repos]
-        if nombre not in por_capa:
+        if nombre not in reparto.por_capa:
             if existio(carpetas, _pathspecs_de_la_capa(capa)):
                 dichos.append(CAPA_VACIA % (nombre, ", ".join(repos)))
             continue
         for id_, partes in lugares_de(_texto(raiz, convencion.chequeo(nombre))):
-            if (id_ in vivas[nombre] and not any(cae_en(parte, relativa) for parte in partes for relativa in por_capa[nombre])
+            if (id_ in vivas[nombre] and not any(cae_en(parte, relativa) for parte in partes for relativa in reparto.por_capa[nombre])
                     and existio(carpetas, _pathspecs_del_lugar(partes))):
                 dichos.append(LUGAR_VACIO % (id_, " ni ".join(partes), nombre))
     return dichos
