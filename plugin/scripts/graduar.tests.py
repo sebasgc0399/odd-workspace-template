@@ -101,7 +101,7 @@ class Mundo:
         self.poner({
             "workspace.config.json": json.dumps({"schema_version": 1, "profile": "controles", "repos": {r: {} for r in repos}, "layers": layers}),
             "workspace.local.json": json.dumps({"repos": {r: {"path": str(c)} for r, c in self.repos.items()}}),
-            ".gitignore": "workspace.local.json\n", MATRIZ: CABECERA, EVIDENCIA: "# Evidencia de las reglas\n\nAquí se anota.\n",
+            ".gitignore": "workspace.local.json\n.claude/estado/\n", MATRIZ: CABECERA, EVIDENCIA: "# Evidencia de las reglas\n\nAquí se anota.\n",
             MODULO: (plantillas / "reglas" / "verificar.py").read_text(encoding="utf-8"),
             SUITE: (plantillas / "reglas" / "verificar.tests.py").read_text(encoding="utf-8"),
             CAPA: (plantillas / "capa.md").read_text(encoding="utf-8").replace("{{capa}}", "sql").replace("{{fecha}}", "2026-12-22"),
@@ -185,7 +185,7 @@ class Mundo:
 
     def foto(self):
         return {p.relative_to(self.raiz).as_posix(): p.read_bytes()
-                for p in sorted(self.raiz.rglob("*")) if p.is_file() and ".git" not in p.relative_to(self.raiz).parts}
+                for p in sorted(self.raiz.rglob("*")) if p.is_file() and ".git" not in p.relative_to(self.raiz).parts and p.name != "graduar.candado"}
 
     def estado(self):
         return self.foto(), self.git("rev-parse", "HEAD"), self.git("ls-files", "-s"), self.git("status", "--porcelain")
@@ -353,6 +353,20 @@ def test_la_regla_llega_por_la_entrada_sin_un_archivo_y_con_sus_tildes_intactas(
             assert (codigo, err) == (0, "") and m.del_commit() == DEL_CHEQUEO, (codigo, out, err)
             assert "señor ñandú: nombra las columnas, no uses «*» ni $(git push --force)" in m.leer(MODULO) and "\r" not in m.leer(MODULO)
             assert m.pueden() == ["SQL-01"]
+
+
+def test_si_otra_sesion_esta_guardando_una_regla_no_escribe_nada_y_lo_dice():
+    from odd_ws import fallas
+
+    with mundo() as m:
+        clave = clave_de(m.graduar()[1])
+        candado = m.raiz / ".claude" / "estado" / "graduar.candado"
+        candado.parent.mkdir(parents=True, exist_ok=True)
+        with fallas.candado(candado) as tomado:
+            assert tomado, "control: la prueba tomó el candado"
+            nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar", clave), "otra sesión está guardando una regla", "repite el mismo comando", SIN_ESCRIBIR)
+        codigo, out, err = m.graduar(REGLA, "--aplicar", clave)
+        assert (codigo, err) == (0, "") and m.pueden() == ["SQL-01"] and m.git("status", "--porcelain") == "", (codigo, out, err)
 
 
 def test_aplicar_solo_acepta_la_regla_que_se_ensayo():
@@ -1540,7 +1554,7 @@ def test_los_otros_destinos_agregan_la_fila_y_la_evidencia_y_dicen_donde_va_el_t
         nada_cambio(m, lambda: m.graduar(None, "--destino", "skill", "--aplicar", motivo="(e) molde"), "--sin-commit", codigo=2, antes=antes)
         nada_cambio(m, lambda: m.graduar("ID: x", "--destino", "skill", motivo="(e) molde"), "--regla", codigo=2, antes=antes)
         nada_cambio(m, lambda: m.graduar(None), "--regla", codigo=2, antes=antes)
-        nada_cambio(m, lambda: m.graduar(None, "--destino", "reviewer-PR", motivo="(a) x"), ".claude/agents/revisor-sql.md", antes=antes)
+        nada_cambio(m, lambda: m.graduar(None, "--destino", "reviewer-PR", motivo="(a) x"), "solo las lee el revisor", "--destino skill", antes=antes)
         codigo, out, err = m.graduar(None, "--destino", "skill", motivo="(e) molde del caso de uso")
         assert (codigo, err) == (0, "") and "SQL-01" in out and CAPA in out, (codigo, out, err)
         out = m.aplicar(None, "--destino", "skill", "--sin-commit", motivo="(e) molde del caso de uso")
@@ -1755,7 +1769,7 @@ def test_lo_que_esta_sin_commitear_se_nombra_solo_si_explica_la_falla():
 
 def test_en_controles_un_destino_de_completo_no_manda_al_bootstrap():
     with mundo() as m:
-        for destino in ("criterios", "reviewer-PR"):
+        for destino in ("criterios",):
             err = nada_cambio(m, lambda: m.graduar(None, "--destino", destino, motivo="(a) x"), "controles", "--destino pasiva")
             assert "bootstrap" not in err, err
 
@@ -1827,7 +1841,7 @@ def test_si_el_index_lock_llega_despues_del_add_dice_lo_que_quedo_stageado_y_com
 
 def test_si_un_gitignore_ignora_uno_de_sus_archivos_no_queda_nada_stageado():
     with mundo() as m:
-        m.poner({".gitignore": "workspace.local.json\n.claude/registro/\n"})
+        m.poner({".gitignore": "workspace.local.json\n.claude/estado/\n.claude/registro/\n"})
         m.commitear()
         nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar"), "ignored", COMO_ESTABAN)
 

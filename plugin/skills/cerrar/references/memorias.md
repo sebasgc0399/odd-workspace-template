@@ -28,7 +28,7 @@ Detalle de `/odd-ws:cerrar memorias`. `<S>` es la carpeta `scripts` del plugin, 
 3. **El slug viaja en el `origen`.** Si el nombre del archivo trae el nombre de una persona o algo que no debe salir de la máquina, no la gradúes. Dilo en la propuesta, con dos salidas: que el usuario renombre la memoria (el archivo está fuera de la instancia, así que lo renombra él, con su link en `MEMORY.md`) y vuelva a correr el modo, o que quede como `vista`. Nunca inventes otro slug para el `origen`. Lo mismo si el slug tiene algo que no sea letra, dígito, `_`, `.` o `-`, porque `matriz.py` no lo acepta.
 4. **La propuesta muestra exactamente lo que va a quedar escrito:** la fila con todos sus campos, el texto de la regla en su destino y la entrada de `evidencia.md`.
 5. **Esta revisión es la única barrera.** La matriz viaja en el repo de la instancia, y ahí no corre ningún barrido de confidencialidad.
-6. **En una instancia con `"profile": "controles"` no hay revisores ni `criterios`:** el destino de una fila es `chequeo`, `pasiva`, `skill`, `evidencia`, `guard` o `descarte`, nunca `reviewer-PR` ni `criterios`.
+6. **En una instancia con `"profile": "controles"` no hay revisores ni `criterios`:** el destino de una fila es `chequeo`, `pasiva`, `skill`, `evidencia`, `guard` o `descarte`, nunca `criterios`.
 
 ### M1. Correr `memorias.py`
 
@@ -75,7 +75,7 @@ Lo consultas tú, no el script.
 
 Clasifica cada candidato con la regla de los hechos, las decisiones y los comportamientos: los hechos van a la búsqueda, las decisiones a la memoria y los comportamientos a las skills. En este modo, eso elige su destino:
 
-- **Un comportamiento** de una capa (un criterio de revisión o una convención) suena a regla: va a una fila de la matriz, con destino `skill`, `pasiva`, `criterios`, `reviewer-PR` o `chequeo` (en `controles`, sin los dos de revisión: regla dura 6). Uno de metodología de trabajo no tiene fila, como dice el triaje.
+- **Un comportamiento** de una capa (un criterio de revisión o una convención) suena a regla: va a una fila de la matriz, con destino `skill`, `pasiva`, `criterios` o `chequeo` (en `controles`, sin `criterios`: regla dura 6). Uno de metodología de trabajo no tiene fila, como dice el triaje.
 - **Algo que no debe entrar a un repo de código**, por nombre o por contenido, va a una fila con destino `guard` (en `matriz.md`, «Un guard de lo que entra a un repo»). Un patrón de comando no se gradúa.
 - **Un hecho** (cómo funciona algo, dónde vive) queda «sin fila»: se encuentra buscando, en el código o en los docs, y no se gradúa desde aquí.
 - **Una decisión** (qué se eligió y por qué) se queda en la memoria: va «sin fila» y queda como `vista`.

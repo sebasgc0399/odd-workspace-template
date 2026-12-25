@@ -110,7 +110,7 @@ Una regla que falla al correr, con una excepción de Python, no bloquea ni avisa
 | `id` | El prefijo de la capa y el número siguiente: `SQL-03`. Un ID no se reutiliza. |
 | `origen` | De dónde salió: `sesion:<AAAA-MM-DD>`, `memoria:<nombre>` o unas líneas en un commit, `<ruta>@<hash>:<ini>-<fin>`. |
 | `tipo` | `CE`, convención de escritura; `CC`, convención con caso; `PR`, procedimiento de revisión; `CR`, contexto de repos; `MT`, matiz transversal; `META`, metadatos del agente. |
-| `destino` | `chequeo`, `pasiva`, `guard`, `skill` (la skill de la capa, fuera del bloque), `evidencia` (una medición) o `descarte` (retirada). El perfil `completo` suma `criterios` y `reviewer-PR`. |
+| `destino` | `chequeo`, `pasiva`, `guard`, `skill` (la skill de la capa, fuera del bloque), `evidencia` (una medición) o `descarte` (retirada). El perfil `completo` suma `criterios`. Una fila vieja con `reviewer-PR` sigue valiendo, pero solo la lee el revisor: las nuevas van a `skill`. |
 | `severidad` | `CRITICAL`, `WARNING`, `SUGGESTION` o nada. |
 | `numeros` | Las cifras que el texto de la regla tiene que citar, separadas por `;`. |
 | `resumen` | La regla en una línea. |

@@ -25,11 +25,13 @@ import matriz
 import reglas
 from odd_ws import afirmaciones, calibracion
 from odd_ws import capas as convencion
-from odd_ws import desviaciones, escapes, linea_base, paquetes
+from odd_ws import desviaciones, escapes, fallas, linea_base, paquetes
 from odd_ws.archivos import con_paciencia, reemplazar
 from odd_ws.comun import cargar_por_ruta, entorno_git, raiz_de_instancia
 
-SIN_SU_TEXTO = ("skill", "reviewer-PR", "criterios")
+SIN_SU_TEXTO = ("skill", "criterios")
+DEL_REVISOR = "reviewer-PR"
+SOLO_DEL_REVISOR = ("las reglas de %s solo las lee el revisor, y quien escribe las incumple sin saberlo: usa --destino skill, que la leen los dos" % DEL_REVISOR)
 SIN_PORQUE = ("chequeo", "guard", "descarte")
 POSIBLES = (convencion.MATRIZ, convencion.EVIDENCIA, linea_base.RUTA, calibracion.RUTA, escapes.RUTA)
 TOPE_DE_ERRORES = 3
@@ -77,6 +79,8 @@ EN_CLARO = ((re.compile(r"escapes de (\S+): (\d+) .*"), r"\1 salta en código qu
 OTRO_ENSAYO = ("la regla, o el código viejo que se aceptaría, no es lo que mostró un ensayo: corre el mismo comando sin --aplicar, muéstraselo "
                "al usuario y, con su sí, usa el --aplicar que da")
 POR_LA_ENTRADA = "-"
+CANDADO = convencion.ESTADO + "/graduar.candado"
+OTRA_GUARDANDO = "otra sesión está guardando una regla en esta instancia: espera unos segundos y repite el mismo comando"
 NO_ESCRIBIO = "No se escribió nada."
 SE_DESHIZO = "Se deshizo todo: los archivos y el índice quedaron como estaban."
 
@@ -576,11 +580,13 @@ def ensayar(raiz, args, regla, base):
     prefijo = next(p for p, nombre in matriz._prefijos(raiz, args.capa).items() if nombre == args.capa)
     if args.destino not in SIN_PORQUE and matriz.porque_de(args.motivo) is None:
         raise NoSirve(LOS_PORQUES)
+    if args.destino == DEL_REVISOR:
+        raise NoSirve(SOLO_DEL_REVISOR)
     copia = _copiar(raiz, base, args.capa)
     canon = matriz.archivos_destino(args.destino, args.capa, {})[1]
     rutas = [ruta for ruta in dict.fromkeys((canon, *POSIBLES)) if ruta is not None]
     antes = {ruta: reglas._como_esta(copia, ruta) for ruta in rutas}
-    if args.destino in ("criterios", "reviewer-PR") and config_loader.es_controles(raiz):
+    if args.destino == "criterios" and config_loader.es_controles(raiz):
         raise NoSirve("el perfil controles no tiene %s: usa --destino pasiva" % canon)
     for ruta in (convencion.MATRIZ, canon):
         if ruta not in (None, convencion.GUARDS, convencion.EVIDENCIA) and antes[ruta] is None:
@@ -857,6 +863,15 @@ def _deshacer(raiz, puestos, stageadas):
 
 
 def aplicar(raiz, cambios, mensaje=None):
+    candado = raiz / CANDADO
+    candado.parent.mkdir(parents=True, exist_ok=True)
+    with fallas.candado(candado) as tomado:
+        if not tomado:
+            raise NoSirve(OTRA_GUARDANDO)
+        return _aplicar(raiz, cambios, mensaje)
+
+
+def _aplicar(raiz, cambios, mensaje):
     for cambio in cambios:
         if reglas._como_esta(raiz, cambio.ruta) != cambio.antes:
             raise NoSirve("otra sesión cambió %s mientras se probaba la regla: repite" % cambio.ruta)
@@ -903,7 +918,7 @@ def construir_parser():
     p.add_argument("--nombre", metavar="REGEX", help="con --destino guard: lo que tiene la ruta del archivo que no debe entrar")
     p.add_argument("--capa", help="una capa de %s con rule_prefix; por defecto, la que cubre el archivo del error o la de --corrige" % config_loader.NOMBRE)
     p.add_argument("--destino", choices=matriz.DESTINOS, default="chequeo",
-                   help="chequeo (por defecto), pasiva o guard, con su regla; con skill, reviewer-PR o criterios, el texto lo escribes tú con el "
+                   help="chequeo (por defecto), pasiva o guard, con su regla; con skill o criterios, el texto lo escribes tú con el "
                    "id que da el comando; evidencia y descarte no llevan regla")
     p.add_argument("--regla", metavar="ARCHIVO",
                    help="para lo que --busca no alcanza: el archivo con la regla, en UTF-8, o - para leerla de la entrada, como un heredoc. chequeo: una "
