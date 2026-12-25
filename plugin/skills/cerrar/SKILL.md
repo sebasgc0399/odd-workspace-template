@@ -10,7 +10,7 @@ Ritual de cierre de un ticket: que lo aprendido no quede atrapado en su carpeta.
 
 **Di por dónde vas.** Armar la propuesta puede tardar minutos: al empezar cada paso, una línea con lo que haces (por ejemplo, «Reviso los enlaces del ticket…»). **Sin jerga**, en la propuesta y al final: cada cosa por lo que hace, no por su nombre interno; no «el fetch o el molde de vista», sino «traer los cambios del remoto» o «la pantalla que sirve de modelo».
 
-**Con el argumento `memorias`** (`/odd-ws:cerrar memorias`; en Codex, `$cerrar memorias`) no se cierra ningún ticket: lee `references/memorias.md` y sigue su «Modo memorias», no los pasos 1 a 10.
+**Con el argumento `memorias`** (`/odd-ws:cerrar memorias`; en Codex, `$odd-ws:cerrar memorias`) no se cierra ningún ticket: lee `references/memorias.md` y sigue su «Modo memorias», no los pasos 1 a 10.
 
 **Perfil `controles`.** Antes de nada, lee `workspace.config.json` en la raíz de la instancia: si dice `"profile": "controles"` y no vino el argumento `memorias`, el cierre de un ticket no aplica, porque esa instancia no tiene tickets. Dilo en una línea, recuerda que sus reglas nacen ahí con `/odd-ws:cerrar memorias` y `/odd-ws:graduar`, y detente. Con `memorias`, sigue el «Modo memorias» como en cualquier instancia.
 

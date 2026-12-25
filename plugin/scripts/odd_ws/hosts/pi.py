@@ -20,6 +20,7 @@ EXPRESABLES = {PRE: (Bloquear, Preguntar), POST: (Bloquear, Contexto), INICIO: (
 DEGRADACIONES = {PRE: {Preguntar: Bloquear}}
 BITACORA = True
 PRECARGA_SKILLS = False
+NOMBRES_AQUI = ("/skill:", "edit o write")
 TEXTOS = {
     "{{host:arranque-writer}}": (
         "Las skills `criterios` y `capa-{{capa}}` no vienen precargadas en tu contexto: antes de escribir, abre\n"
@@ -313,7 +314,7 @@ def con_pantalla(payload):
 
 
 def _limpio(texto):
-    return texto.encode("utf-8", "replace").decode("utf-8")
+    return base.limpio(texto, NOMBRES_AQUI)
 
 
 def _accion(accion, texto):

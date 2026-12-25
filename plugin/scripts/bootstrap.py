@@ -8,11 +8,13 @@ import time
 import uuid
 from collections import namedtuple
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import config_loader
 import vigilar_pr
 from odd_ws import capas as convencion
+from odd_ws import hosts as registro_de_hosts
 from odd_ws import plantillas_instancia
 from odd_ws.comun import COMANDO_RUTAS_DE_HOOKS, decidir_hooks, entorno_git
 
@@ -1605,6 +1607,8 @@ def principal(argv):
                 config_loader.aceptar(os.environ, raiz)
             except OSError as error:
                 resultados.sin_aceptar = SIN_ANOTAR.format(error=error)
+            if "codex" in config_loader.hosts_de(spec["config"]):
+                registro_de_hosts.adaptador("codex").anotar_la_instalada(raiz, SimpleNamespace(entorno=os.environ, home=config_loader.home_de(os.environ)))
         elif not config_loader.aceptada(os.environ, raiz):
             resultados.sin_aceptar = YA_ESTABA_SIN_ACEPTAR
         resultados.registro.extend([resultados.sin_aceptar] if resultados.sin_aceptar else [])

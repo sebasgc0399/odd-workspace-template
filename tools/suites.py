@@ -19,6 +19,7 @@ CARPETA_DEL_CUPO = Path(tempfile.gettempdir()) / "odd-ws-cupo-de-suites"
 DENTRO_DEL_CUPO = "ODD_WS_DENTRO_DEL_CUPO"
 AISLAMIENTO_GIT = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
 PATRONES = ("*.tests.py", "*.test.ts")
+DE_UN_CLI = (".odd-ws", ".claude", ".codex", ".pi", ".gentle-shell")
 NT = os.name == "nt"
 SENALES_DE_CORTE = tuple(getattr(signal, nombre) for nombre in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, nombre))
 SIN_NODE = ("pre-commit: node no corre desde el PATH o no corre TypeScript sin flags (hace falta Node 22.18 o mas; "
@@ -346,7 +347,8 @@ class Corrida:
         entorno[DENTRO_DEL_CUPO] = "1"
         inicio = time.monotonic()
         vencida = False
-        with tempfile.TemporaryFile() as errores:
+        with tempfile.TemporaryFile() as errores, tempfile.TemporaryDirectory(prefix="odd-ws-casa-", ignore_cleanup_errors=True) as casa:
+            entorno.update(HOME=casa, USERPROFILE=casa)
             try:
                 proceso = _lanzar(comando, self.raiz, entorno, errores)
             except OSError as error:
@@ -369,6 +371,9 @@ class Corrida:
                         self.vivos.discard(proceso)
                 errores.seek(0)
                 texto = errores.read().decode("utf-8", "replace")
+            sobran = [nombre for nombre in DE_UN_CLI if os.path.lexists(os.path.join(casa, nombre))]
+        if codigo == 0 and sobran:
+            codigo, texto = 1, texto + "suites: %s dejó %s en la carpeta del usuario: aísla su HOME y su USERPROFILE\n" % (ruta, ", ".join(sobran))
         segundos = time.monotonic() - inicio
         if codigo != 0 and self.cortar.is_set():
             return None

@@ -268,6 +268,18 @@ def test_un_archivo_en_conflicto_entra_en_la_foto():
         assert fotografiados(inst) == [canonica(repo / "db" / "a.sql")], fotografiados(inst)
 
 
+def test_en_codex_cada_mensaje_anota_con_que_version_corrio():
+    with temporal() as base:
+        _, inst = escenario(base)
+        original, R.raiz_del_plugin.vigente = R.raiz_del_plugin.vigente, lambda: Path("cache") / "0.61.0"
+        try:
+            for host in ("claude-code", "pi", "codex"):
+                R.decidir(InicioTurno(sesion=host, cwd=str(inst), turno="t1"), raiz=str(inst), plazo=60, host=host)
+                assert (inst / ".claude" / "estado" / "codex.version").is_file() == (host == "codex"), host
+        finally:
+            R.raiz_del_plugin.vigente = original
+
+
 def test_una_foto_pendiente_no_se_pisa():
     with temporal() as base:
         repo, inst = escenario(base)
@@ -421,6 +433,79 @@ def test_un_commit_durante_el_turno_no_saca_los_cambios_de_la_revision():
         assert nombra(texto, a) and "línea 3" in texto, texto
         assert nombra(texto, nuevo) and "línea 1" in texto, texto
         assert "README" not in texto, texto
+
+
+@contextlib.contextmanager
+def hace_dos_horas():
+    fecha = "@%d +0000" % (time.time() - 7200)
+    os.environ.update(GIT_AUTHOR_DATE=fecha, GIT_COMMITTER_DATE=fecha)
+    try:
+        yield
+    finally:
+        del os.environ["GIT_AUTHOR_DATE"], os.environ["GIT_COMMITTER_DATE"]
+
+
+def en_la_rama(repo, rama, texto, archivo="db/b.sql"):
+    with hace_dos_horas():
+        git(repo, "switch", "-qc", rama)
+        agregar(repo / archivo, texto)
+        git(repo, "commit", "-qam", "de " + rama)
+        git(repo, "switch", "-q", "-")
+
+
+def test_lo_que_trae_un_merge_de_un_commit_anterior_al_turno_no_cuenta_y_lo_propio_si():
+    for archivo in ("db/a.sql", "db/b.sql"):
+        with temporal() as base:
+            repo, inst = escenario(base)
+            en_la_rama(repo, "suya", "de otra persona MALO BLOQ\n")
+            assert inicio(inst) == Permitir()
+            git(repo, "merge", "-q", "suya")
+            assert fin(inst) == Permitir(), "lo que trajo el merge no lo escribió el agente"
+            assert inicio(inst, turno="t2") == Permitir()
+            git(repo, "reset", "-q", "--hard", "HEAD~1")
+            assert fin(inst) == Permitir()
+            assert inicio(inst, turno="t3") == Permitir()
+            git(repo, "merge", "-q", "suya")
+            agregar(repo / archivo, "mia MALO BLOQ\n")
+            git(repo, "commit", "-qam", "mia")
+            texto = motivo(fin(inst))
+            assert nombra(texto, repo / archivo) and texto.count("[T-01") == 1, (archivo, texto)
+
+
+def test_cambiar_una_linea_que_trajo_el_merge_y_dejarla_mal_si_cuenta():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        en_la_rama(repo, "suya", "de otra persona MALO BLOQ\n")
+        assert inicio(inst) == Permitir()
+        git(repo, "merge", "-q", "suya")
+        b = repo / "db" / "b.sql"
+        b.write_bytes(b.read_bytes().replace(b"de otra persona", b"cambiada"))
+        assert nombra(motivo(fin(inst)), b)
+
+
+def test_un_commit_del_mismo_segundo_en_que_empezo_el_turno_cuenta():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        assert inicio(inst) == Permitir()
+        fecha = "@%d +0000" % manifiesto(inst)["empezo"]
+        a = repo / "db" / "a.sql"
+        agregar(a, "mia MALO BLOQ\n")
+        os.environ.update(GIT_AUTHOR_DATE=fecha, GIT_COMMITTER_DATE=fecha)
+        try:
+            git(repo, "commit", "-qam", "mia")
+        finally:
+            del os.environ["GIT_AUTHOR_DATE"], os.environ["GIT_COMMITTER_DATE"]
+        assert nombra(motivo(fin(inst)), a)
+
+
+def test_un_commit_que_nace_en_el_turno_cuenta_aunque_lo_traiga_otra_rama():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        en_la_rama(repo, "suya", "de otra persona MALO BLOQ\n")
+        git(repo, "commit", "-q", "--allow-empty", "-m", "aparte")
+        assert inicio(inst) == Permitir()
+        git(repo, "cherry-pick", "suya")
+        assert nombra(motivo(fin(inst)), repo / "db" / "b.sql")
 
 
 def test_lo_commiteado_en_el_turno_se_sigue_viendo_si_el_archivo_se_vuelve_a_editar():

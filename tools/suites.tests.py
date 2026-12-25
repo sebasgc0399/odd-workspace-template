@@ -538,6 +538,22 @@ def test_el_corredor_les_dice_a_sus_suites_que_ya_tienen_lugar_en_el_cupo():
         assert r.registro() == ["1"], ("un corredor que una suite lance por dentro no debe pedir otro lugar", r.registro())
 
 
+def test_cada_suite_corre_con_su_propia_carpeta_de_usuario_vacia_y_en_rojo_si_deja_ahi_algo_de_un_cli():
+    mirar = "import pathlib\ncasa = pathlib.Path.home()\nanotar('%s '.strip() + ' ' + str(casa) + ' ' + str(sorted(p.name for p in casa.iterdir())))\n"
+    ensucia = mirar + "(casa / %r).mkdir(parents=True)\n(casa / %r / 'x.json').write_text('{}')\n"
+    with Repo({"a.tests.py": suite(mirar % "a"), "b.tests.py": suite(ensucia % ("b", ".odd-ws", ".odd-ws")),
+               "c.tests.py": suite(ensucia % ("c", "AppData", "AppData"))}) as r:
+        real = r.base / "casa-real"
+        real.mkdir()
+        codigo, salida, errores = r.correr(hilos=1, env={"HOME": str(real), "USERPROFILE": str(real)})
+        assert codigo == 1 and linea_roja("b.tests.py") in salida.splitlines() and salida.count("suite en rojo") == 1, (codigo, salida, errores)
+        assert "b.tests.py dejó .odd-ws en la carpeta del usuario" in errores, errores
+        casas = [linea.split(" ", 2) for linea in r.registro()]
+        assert len({casa for _, casa, _ in casas}) == 3 and str(real) not in {casa for _, casa, _ in casas}, casas
+        assert {vista for _, _, vista in casas} == {"[]"} and not list(real.iterdir()), casas
+        assert not [casa for _, casa, _ in casas if Path(casa).exists()], "las borra al terminar"
+
+
 def test_las_suites_no_heredan_el_repo_del_hook_que_lanzo_el_corredor():
     mirar = "anotar(' '.join(sorted(c for c in os.environ if c in %r)))\n"
     del_hook = {"GIT_DIR": ".git", "GIT_INDEX_FILE": ".git/index", "GIT_WORK_TREE": ".", "GIT_PREFIX": "",

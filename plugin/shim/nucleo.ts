@@ -252,7 +252,7 @@ export async function correrEvento(corrida: Corrida): Promise<Resultado[]> {
   const python = interpreteDeLaSesion(nombre);
   if (python === undefined) {
     return hooks.map((hook) => falla(hook.script, `no hay un ${nombre} fuera del alias de WindowsApps, ni en el PATH ni en `
-      + "%LOCALAPPDATA%\\Python\\bin; /odd-ws:doctor lo revisa"));
+      + "%LOCALAPPDATA%\\Python\\bin; /skill:doctor lo revisa"));
   }
   const entrada = JSON.stringify(corrida.entrada);
   return Promise.all(hooks.map((hook) => correrHook(python, corrida.plugin, hook, entrada, corrida.cwd)));

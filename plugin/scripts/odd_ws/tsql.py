@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from odd_ws.comun import entorno_git, lineas
+from odd_ws.rutas import programa
 
 RUTA_HELPER = Path(__file__).resolve().with_name("scriptdom.ps1")
 TOPE_HELPER = 20
@@ -160,7 +161,7 @@ def _comando(ps, lista, salida):
 def estado_del_helper(timeout=TOPE_HELPER):
     if not RUTA_HELPER.exists():
         return "falta %s junto a tsql.py" % RUTA_HELPER.name
-    ps = shutil.which("powershell.exe") or shutil.which("powershell")
+    ps = programa("powershell.exe")
     if not ps:
         return "no hay Windows PowerShell (powershell.exe), y ScriptDom corre con él"
     tmp = None
@@ -195,7 +196,7 @@ def _correr_helper(rutas, timeout):
         return None, SIN_HELPER
     if timeout < MIN_HELPER:
         return None, SIN_TIEMPO
-    ps = shutil.which("powershell.exe") or shutil.which("powershell")
+    ps = programa("powershell.exe")
     if not ps:
         return None, SIN_HELPER
     tmp = tempfile.mkdtemp(prefix="tsql-scriptdom-")

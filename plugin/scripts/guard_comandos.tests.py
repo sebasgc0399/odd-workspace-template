@@ -2942,7 +2942,7 @@ def test_capa_el_mensaje_nombra_el_archivo_y_manda_a_la_herramienta_de_edicion()
         inst, repo = instancia_con_capa(base)
         mensaje = bloqueo_de_capa(por_la_shell("echo x > db/a.sql", inst, repo))
         assert mensaje and "a.sql" in mensaje and "capa sql" in mensaje, mensaje
-        for pieza in ("Edit", "apply_patch", "git mv"):
+        for pieza in ("Escríbelo con Edit o Write.", "git mv"):
             assert pieza in mensaje, (pieza, mensaje)
         assert "que la corra el usuario a mano" not in mensaje, mensaje
         assert "se salta el hook de la capa: su primer toque, que carga sus no negociables, y sus reglas." in mensaje, mensaje
@@ -2953,7 +2953,7 @@ def test_capa_codex_y_pi_tambien_bloquean():
     with carpeta() as base:
         inst, repo = instancia_con_capa(base)
         codex = correr(evento("echo x > db/a.sql", cwd=str(repo)), entorno=entorno_de(inst), host="codex")
-        assert "a.sql" in (negado_en_codex(codex) or ""), codex
+        assert "a.sql" in (negado_en_codex(codex) or "") and "Escríbelo con apply_patch." in negado_en_codex(codex), codex
         pi = {"type": "tool_call", "toolName": "bash", "input": {"command": "echo x > db/a.sql"},
               "ctx": {"cwd": str(repo), "sessionId": "s1", "hasUI": False, "mode": "rpc"},
               "oddWs": {"agent": None, "agentId": None, "lastAssistantMessage": "", "continued": False}}
@@ -3387,6 +3387,11 @@ def test_en_una_instancia_sin_aceptar_frena_lo_que_no_tiene_vuelta_atras_y_no_le
             assert correr(evento_pi("git push --force origin main", inst), entorno=entorno, host="pi") \
                 != correr(evento_pi("git status", inst), entorno=entorno, host="pi"), config
         assert sorted(base.rglob("*")) == antes, "no escribe nada"
+        original, G.Protegidos.de_instancia = G.Protegidos.de_instancia, classmethod(lambda cls, raiz: 1 / 0)
+        try:
+            assert G.correr(frenados[0][0], entorno)[0] == 2, "no abre su config ni para saber si está rota"
+        finally:
+            G.Protegidos.de_instancia = original
 
 
 def test_disabled_hooks_invalido_o_con_otros_hooks_no_apaga_guard_comandos():
@@ -3561,9 +3566,9 @@ class Unidad:
         motivo = _pregunta(claude)
         assert motivo, (comando, claude)
         negado = negado_en_codex(codex)
-        assert negado == motivo + NOTA_CODEX, (comando, negado)
+        assert negado == motivo.replace("/odd-ws:", "$odd-ws:") + NOTA_CODEX, (comando, negado)
         datos = json.loads(pi[1]) if pi[0] == 0 and pi[1] else {}
-        assert datos == {"accion": "bloquear", "texto": motivo + NOTA_PI}, (comando, pi)
+        assert datos == {"accion": "bloquear", "texto": motivo.replace("/odd-ws:", "/skill:") + NOTA_PI}, (comando, pi)
         return motivo
 
     def pregunta_en_claude(self, comando, cwd=None):

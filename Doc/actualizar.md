@@ -22,21 +22,21 @@ codex plugin marketplace upgrade odd-workspace-template
 codex plugin add odd-ws@odd-workspace-template
 ```
 
-Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. **Hazlo cada vez que actualices:** desde Codex 0.177 ningún hook corre hasta que lo apruebas otra vez, y el doctor todavía no lo ve.
+Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. **Hazlo cada vez que actualices:** desde Codex 0.177 ningún hook corre hasta que lo apruebas otra vez. Si se te pasa, el doctor lo dice en `codex-hooks`.
 
 ## En gentle-shell (Pi)
 
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.59.0
+gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.60.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
 
 ## Después de actualizar: el doctor
 
-Corre `/odd-ws:doctor` (en Codex, `$doctor`; en Pi, `/skill:doctor`) y dile que sí a los arreglos que te ofrece. Cubre casi todo, vengas de la versión que vengas: las plantillas, los writers, la configuración de Codex y de Pi, y `plugin_root`, que la primera sesión en la instancia ya pone al día sola.
+Corre `/odd-ws:doctor` (en Codex, `$odd-ws:doctor`; en Pi, `/skill:doctor`) y dile que sí a los arreglos que te ofrece. Cubre casi todo, vengas de la versión que vengas: las plantillas, los writers, la configuración de Codex y de Pi, y `plugin_root`, que la primera sesión en la instancia ya pone al día sola.
 
 **Lo que el doctor no hace por ti.** Lee las versiones que te saltaste:
 
@@ -49,7 +49,7 @@ Corre `/odd-ws:doctor` (en Codex, `$doctor`; en Pi, `/skill:doctor`) y dile que 
 | `0.43.0` | Cambiar, en la descripción de cada skill de capa, «La precargan writer-… y revisor-…» por «Las reglas llegan solas al leer o editar un archivo de la capa»: ahí no hay writers | Usas `controles` |
 | `0.45.0` | Tener [Git para Windows](https://git-scm.com/download/win): sin él no arranca ningún hook y se frenan las herramientas | Usas Claude Code en Windows |
 | `0.46.0` | Agregar `## Verificación`, con sus comandos, después de «Contexto técnico» | Tienes tickets abiertos |
-| `0.47.0` | Encender odd-ws en cada repo de código: el comando de `registro-repos` y, en Claude Code, `claude plugin install odd-ws@odd-workspace-template --scope local` ahí | Solo lo tenías en la instancia |
+| `0.47.0` | Encender odd-ws en cada repo de código: el comando de `registro-repos` y, en Claude Code, `claude plugin install odd-ws@odd-workspace-template --scope local` ahí y en cada worktree donde abras una sesión | Solo lo tenías en la instancia |
 | `0.48.0` | Tener Python 3.10 o más | |
 | `0.49.0` | Commitear `.claude/registro/escapes.jsonl` junto con la calibración | Calibras a mano |
 | `0.52.0` | Actualizar todos a la vez: `graduar` escribe filas que un plugin anterior marca como mal formadas | Trabajas en equipo |

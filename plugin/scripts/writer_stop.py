@@ -223,7 +223,7 @@ def _chequear(archivos, config, limite):
     for ruta in archivos:
         errores = []
         try:
-            r = verificar.verificar_archivo(ruta, config, limite, errores=errores)
+            r = verificar.verificar_archivo(ruta, config, limite, errores=errores, desde=verificar.CUALQUIER_COMMIT)
         except (Exception, SystemExit) as exc:
             internos.append("%s: %r" % (ruta, exc))
             continue

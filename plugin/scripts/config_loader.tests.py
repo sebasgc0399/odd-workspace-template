@@ -1886,6 +1886,55 @@ def test_una_lista_de_aceptadas_rota_no_acepta_a_nadie_y_aceptar_no_la_pisa():
         assert m().buscar_instancia(entorno, str(i.raiz)).raiz is None
 
 
+def test_aceptar_otra_no_vuelve_a_sembrar():
+    with Instancia() as i:
+        entorno = home_con_registro(i.base)
+        assert m().buscar_instancia(entorno, str(i.raiz)).raiz is None and aceptadas_en(entorno) == []
+        instalada(i)
+        home_con_registro(i.base, {i.repo: i.raiz})
+        otra = i.base / "otra"
+        otra.mkdir()
+        assert [mismo(ruta, otra) for ruta in m().aceptar(entorno, otra)] == [True] == [mismo(ruta, otra) for ruta in aceptadas_en(entorno)]
+
+
+def test_sin_el_candado_no_se_escribe_la_lista():
+    import odd_ws.fallas as fallas
+
+    @contextlib.contextmanager
+    def ocupado(_ruta):
+        yield False
+
+    with Instancia() as i:
+        entorno = home_con_registro(i.base)
+        original, fallas.candado = fallas.candado, ocupado
+        try:
+            m().aceptar(entorno, i.raiz)
+            raise AssertionError("escribió sin el candado")
+        except OSError as error:
+            assert "no se tomó el candado" in str(error) and aceptadas_en(entorno) is None, error
+        finally:
+            fallas.candado = original
+
+
+def test_con_dos_sin_aceptar_se_nombra_la_mas_cercana():
+    with Instancia() as i:
+        adentro = i.raiz / "clones" / "otra"
+        adentro.mkdir(parents=True)
+        (adentro / "workspace.config.json").write_text("{}", encoding="utf-8")
+        assert m().buscar_instancia(home_con_registro(i.base), str(adentro)).sin_aceptar == adentro
+
+
+def test_una_instancia_aceptada_vale_tambien_vista_por_un_enlace_y_al_reves():
+    with Instancia() as i:
+        enlace = i.base / "enlace"
+        i.junction("enlace", i.raiz) if EN_WINDOWS else enlace.symlink_to(i.raiz)
+        for aceptar_por, abrir_por in ((i.raiz, enlace), (enlace, i.raiz)):
+            entorno = home_con_registro(i.base)
+            registro_de(entorno).with_name("aceptadas.json").unlink(missing_ok=True)
+            m().aceptar(entorno, aceptar_por)
+            assert m().buscar_instancia(entorno, str(abrir_por)).raiz == abrir_por, (aceptar_por, abrir_por)
+
+
 def test_si_la_lista_no_se_puede_escribir_la_de_antes_sigue_valiendo():
     with Instancia() as i:
         entorno = instalada(i)

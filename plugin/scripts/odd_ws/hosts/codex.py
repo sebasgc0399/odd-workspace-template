@@ -9,6 +9,7 @@ from odd_ws.comun import SILENCIO, archivos_de_la_bitacora, comandos_de_la_bitac
 from odd_ws.eventos import (POSIX, POWERSHELL, Bloquear, Contexto, FinSubagente, FinTurno, Herramienta, InicioSesion, InicioTurno,
                             Permitir, Preguntar, Seguir)
 from odd_ws.hosts import Archivo, base, leer_hooks, manejadores, tokens_de
+from odd_ws.archivos import reemplazar
 
 cargar = base.cargar
 EXPRESABLES = {PRE: (Bloquear, Preguntar), POST: (Bloquear, Contexto), INICIO: (Contexto,), FIN_SUBAGENTE: (Seguir,),
@@ -16,6 +17,7 @@ EXPRESABLES = {PRE: (Bloquear, Preguntar), POST: (Bloquear, Contexto), INICIO: (
 DEGRADACIONES = {PRE: {Preguntar: Bloquear}}
 BITACORA = True
 PRECARGA_SKILLS = False
+NOMBRES_AQUI = ("$odd-ws:", "apply_patch")
 TEXTOS = {
     "{{host:arranque-writer}}": (
         "Las skills `criterios` y `capa-{{capa}}` no vienen precargadas en tu contexto: antes de escribir, abre\n"
@@ -81,7 +83,10 @@ PYTHON_EN_WINDOWS = "python"
 VERSION_MINIMA = (0, 144, 0)
 CONFIANZA = "trusted"
 FALLBACK = "CLAUDE.md"
-FRESCURA = "la frescura del hash no se verifica: si el plugin cambió, Codex pide confiar de nuevo"
+FRESCURA = "si el plugin cambió, Codex pide confiar de nuevo"
+SIN_CORRER = "con la {version} no ha corrido ninguno en esta instancia: o no has abierto Codex aquí desde que actualizaste, o Codex espera que los confíes otra vez"
+YA_CORRIERON = "y esta instancia ya trabajó en Codex con la {version}"
+DESDE_QUE_ANOTA = "0.60.0"
 NO_CARGA = "Codex no carga .codex/ (ni los agentes ni el fallback a CLAUDE.md)"
 AYUDA_CODEX = "Instala o actualiza Codex a 0.144 o superior (npm i -g @openai/codex)."
 AYUDA_TOML = "Arréglalo a mano: tiene que ser TOML en UTF-8, y así tampoco lo lee Codex. Después, otra vez el doctor."
@@ -89,8 +94,8 @@ SIN_TOMLLIB = "requiere Python 3.11 o más para leer la config de Codex"
 AYUDA_SIN_TOMLLIB = "Corre el doctor con Python 3.11 o más: lo necesita para leer la config de Codex (tomllib)."
 AYUDA_PLUGIN = ("En Codex, agrega el marketplace %s, instala odd-ws y déjalo habilitado. El doctor no escribe en la carpeta de "
                 "Codex.")
-AYUDA_HOOKS = ("Abre Codex, entra a /hooks y confía los hooks de odd-ws (y activa los apagados): Codex no corre un hook sin "
-               "confianza, y en 0.167 la pide de nuevo con cada actualización del plugin. El doctor no escribe en la carpeta de Codex.")
+AYUDA_HOOKS = ("Abre Codex en la instancia, entra a /hooks y confía los hooks de odd-ws (y activa los apagados): Codex no corre un hook sin "
+               "confianza, y la pide de nuevo con cada actualización del plugin. El doctor no escribe en la carpeta de Codex.")
 AYUDA_PROYECTO = ("Abre Codex en la raíz de la instancia y acepta confiar en la carpeta, o agrega a %s la tabla %s, con la ruta tal "
                   "cual: entre comillas simples, con sus barras y sin barra al final, porque Codex compara el texto (en Windows, sin "
                   "distinguir mayúsculas). El doctor no escribe en la carpeta de Codex.")
@@ -111,7 +116,7 @@ def _dialecto():
     return POWERSHELL if SISTEMA == "nt" else POSIX
 
 
-def _en_el_parche(texto):
+def en_el_parche(texto):
     rutas, cambiando = [], False
     for linea in texto.split("\n"):
         linea = linea.rstrip("\r")
@@ -137,7 +142,7 @@ def _resuelta(ruta, cwd):
 
 def rutas_del_parche(texto, cwd):
     rutas = []
-    for ruta in _en_el_parche(texto):
+    for ruta in en_el_parche(texto):
         ruta = _resuelta(ruta, cwd)
         if ruta not in rutas:
             rutas.append(ruta)
@@ -219,7 +224,7 @@ def leer(payload, pre_por_defecto=False):
 
 
 def _limpio(texto):
-    return texto.encode("utf-8", "replace").decode("utf-8")
+    return base.limpio(texto, NOMBRES_AQUI)
 
 
 def _contexto(nombre, texto):
@@ -403,7 +408,7 @@ def chequeos(ctx, raiz, nucleo, cli):
     if cli == nucleo.CLI_INSTALADO:
         usuario = carpeta_de_codex(ctx) / "config.toml"
         datos, error = leer_toml(usuario)
-        resultados += [_plugin(ctx, nucleo, usuario, datos, error), _confianza_de_hooks(ctx, nucleo, usuario, datos, error)]
+        resultados += [_plugin(ctx, nucleo, usuario, datos, error), _confianza_de_hooks(ctx, raiz, nucleo, usuario, datos, error)]
         if raiz is not None:
             resultados.append(_proyecto(ctx, raiz, nucleo, usuario, datos, error))
     else:
@@ -469,7 +474,51 @@ def _corta(clave):
     return clave.split(ARCHIVO_DE_HOOKS + ":", 1)[-1]
 
 
-def _confianza_de_hooks(ctx, nucleo, usuario, datos, error):
+def anotar_corrida(raiz, plugin):
+    from odd_ws import raiz_del_plugin
+
+    ruta = Path(raiz) / capas.VERSION_EN_CODEX
+    try:
+        if raiz_del_plugin.VERSION.fullmatch(plugin.name) and (not ruta.is_file() or ruta.read_text(encoding="utf-8") != plugin.name):
+            ruta.parent.mkdir(parents=True, exist_ok=True)
+            reemplazar(ruta, plugin.name.encode("utf-8"))
+    except (OSError, ValueError):
+        pass
+
+
+def _la_instalada(ctx, nucleo):
+    from odd_ws.plantillas_instancia import orden
+
+    return max(_versiones(carpeta_de_codex(ctx) / "plugins" / "cache" / nucleo.MARKETPLACE / nucleo.PLUGIN), key=orden, default=None)
+
+
+def anotar_la_instalada(raiz, ctx):
+    import doctor
+
+    version = _la_instalada(ctx, doctor)
+    if version is not None:
+        anotar_corrida(raiz, Path(version))
+
+
+def _la_que_corrio(raiz):
+    try:
+        return (Path(raiz) / capas.VERSION_EN_CODEX).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+
+
+def _sin_el_que_anota(raiz):
+    import config_loader
+
+    try:
+        return config_loader.hook_apagado(raiz, "revisar_turno")
+    except config_loader.ConfigRota:
+        return True
+
+
+def _confianza_de_hooks(ctx, raiz, nucleo, usuario, datos, error):
+    from odd_ws.plantillas_instancia import orden
+
     id = "codex-hooks"
     if error is not None:
         return _ilegible(id, nucleo, usuario, error)
@@ -483,8 +532,13 @@ def _confianza_de_hooks(ctx, nucleo, usuario, datos, error):
     sin_confianza = [clave for clave in claves if not _confiado(estados.get(clave))]
     apagados = [clave for clave in claves if isinstance(estados.get(clave), dict) and estados[clave].get("enabled") is False]
     if not sin_confianza and not apagados:
-        return nucleo.resultado(id, nucleo.OK, f"los {len(claves)} handlers de {ARCHIVO_DE_HOOKS} tienen trusted_hash en [hooks.state]; "
-                                               f"{FRESCURA}")
+        confiados = f"los {len(claves)} handlers de {ARCHIVO_DE_HOOKS} tienen trusted_hash en [hooks.state]"
+        version = _la_instalada(ctx, nucleo)
+        if raiz is None or version is None or orden(version) < orden(DESDE_QUE_ANOTA) or _sin_el_que_anota(raiz):
+            return nucleo.resultado(id, nucleo.OK, f"{confiados}; {FRESCURA}")
+        if _la_que_corrio(raiz) != version:
+            return nucleo.resultado(id, nucleo.AVISO, f"{confiados}, pero " + SIN_CORRER.format(version=version), None, AYUDA_HOOKS)
+        return nucleo.resultado(id, nucleo.OK, f"{confiados}, " + YA_CORRIERON.format(version=version))
     partes = []
     if sin_confianza:
         partes.append(f"{len(sin_confianza)} de {len(claves)} handlers sin trusted_hash en [hooks.state] de {usuario} "

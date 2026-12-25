@@ -127,6 +127,22 @@ def test_control_positivo_sin_entorno_git_el_diff_si_reescribe_el_indice():
         assert indice.read_bytes() != antes, "el instrumento no sabe decir que si: el diff tampoco reescribio el indice"
 
 
+def test_en_windows_un_git_plantado_en_la_carpeta_de_la_sesion_no_corre():
+    if os.name != "nt":
+        print("      (fuera de Windows la carpeta actual no entra en la búsqueda: prueba omitida)")
+        return
+    with tempfile.TemporaryDirectory() as base:
+        shutil.copy(os.path.join(os.environ["SystemRoot"], "System32", "whoami.exe"), os.path.join(base, "git.exe"))
+        lanzar = "import subprocess; print(subprocess.run(['git', '--version'], capture_output=True).stdout.decode('ascii', 'replace'))"
+        entorno = {clave: valor for clave, valor in os.environ.items() if clave.upper() != "NODEFAULTCURRENTDIRECTORYINEXEPATH"}
+
+        def correr(antes):
+            return subprocess.run([sys.executable, "-B", "-c", antes + lanzar], cwd=base, env=entorno, capture_output=True, text=True).stdout
+
+        assert not correr("").startswith("git version"), "el instrumento no sabe decir que sí"
+        assert correr("import sys; sys.path.insert(0, %r); import odd_ws.comun; " % str(AQUI.parent)).startswith("git version")
+
+
 def test_git_con_indice_heredado_de_un_hook_lee_el_repo_correcto():
     with Temporal() as base:
         repo, _ = repo_con_archivo(base)

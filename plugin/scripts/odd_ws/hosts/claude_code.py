@@ -275,15 +275,18 @@ def raiz_de_plugins(entorno, home):
     return Path(valor) if valor else carpeta_de_config(entorno, home) / "plugins"
 
 
-def instalada_habilitada(ctx, raiz, nucleo):
-    clave = nucleo.CLAVE_PLUGIN
-
+def habilitada(ctx, raiz, nucleo):
     def habilitado(datos):
         habilitados = datos.get("enabledPlugins")
-        return habilitados.get(clave) if isinstance(habilitados, dict) else None
+        return habilitados.get(nucleo.CLAVE_PLUGIN) if isinstance(habilitados, dict) else None
 
-    habilitada, donde = _el_que_decide(ctx.entorno, ctx.home, raiz, habilitado)
-    if habilitada is not True:
+    return _el_que_decide(ctx.entorno, ctx.home, raiz, habilitado)
+
+
+def instalada_habilitada(ctx, raiz, nucleo):
+    clave = nucleo.CLAVE_PLUGIN
+    encendida, donde = habilitada(ctx, raiz, nucleo)
+    if encendida is not True:
         return None
     plugins = (_objeto(raiz_de_plugins(ctx.entorno, ctx.home) / INSTALADOS) or {}).get("plugins")
     entradas = plugins.get(clave) if isinstance(plugins, dict) else None

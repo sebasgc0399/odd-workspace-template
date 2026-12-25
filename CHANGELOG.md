@@ -2,6 +2,30 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.60.0
+
+**Codex y gentle-shell, probados de verdad. Y si resuelves un merge, odd-ws ya no le hace cambiar al agente el código de otra persona.**
+
+Corrimos odd-ws en dos versiones de Codex, en gentle-shell y en Pi, y comprobamos 73 afirmaciones de los docs: 9 no eran ciertas. También hicimos 51 sesiones con un merge de por medio.
+
+### Lo que cambia para ti
+
+- **Traer `main` y seguir.** Cuando el merge chocaba, el agente cambiaba las líneas de la otra persona para cumplir tus reglas: 4 de 5 veces. Ahora lo que llega en un commit de antes no cuenta, y lo que escribe el agente sí.
+- **En Codex, después de actualizar, ningún hook corre hasta que lo apruebas en `/hooks`,** y el doctor decía que todo estaba bien. Ahora lo dice.
+- **El doctor te dice en qué repos no corre odd-ws.** Un repo registrado donde Claude Code no lo tiene encendido salía como que todo estaba bien.
+- **Los nombres son los de tu CLI.** En Codex, las skills van con su nombre completo, como `$odd-ws:graduar`: con el corto no cargaban.
+- **Los docs dicen lo que ves:** quién frena primero en gentle-shell, qué mensaje sale si falta Python, y qué no puede ver ningún hook.
+- **Cómo actualizar:** con los comandos de [Doc/actualizar.md](Doc/actualizar.md). En Codex, confía los hooks otra vez.
+
+### Detalle técnico
+
+- **`verificar_capa` y `revisar_turno`** descartan los hallazgos de una línea que llegó en un commit anterior al turno, con `git blame` contra la base. Solo corre si hay hallazgos: de 0,09 a 0,14 s más. `/odd-ws:revisar` no usa ese filtro.
+- **`codex-hooks`** es AVISO si la instancia no ha trabajado en Codex con la versión instalada (`.claude/estado/codex.version`), y **`registro-repos`**, si falta encender el plugin en un repo. **`plugin-root`** anota el de un worktree de la instancia, donde el commit quedaba frenado sin salida.
+- **El guard** ve `apply_patch` y `applypatch` por la shell como una escritura, para Codex 0.144.
+- **En Windows,** odd-ws busca los programas solo en el PATH, nunca en la carpeta de la sesión, también con Python 3.10 y 3.11; y los hooks de Codex llaman a `cmd.exe` por su ruta completa.
+- **`tools/suites.py`** le da a cada suite una carpeta de usuario vacía, y sale en rojo si deja algo ahí.
+- **Riesgo:** un error que commiteaste antes en otra rama, sin que nada lo revisara, ya no salta al traerlo.
+
 ## 0.59.0
 
 **Actualiza pronto: abrir un repo de otra persona, preparado para eso, podía correr su código en tu máquina.**

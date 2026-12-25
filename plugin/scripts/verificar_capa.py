@@ -122,6 +122,9 @@ SIN_REVISAR = "verificar-capa: no se pudo revisar %s: git no terminó a tiempo"
 
 Fuente = collections.namedtuple("Fuente", "prefijo etiqueta matriz verificador filas con_resumen")
 
+LINEA_DEL_BLAME_RE = re.compile(rb"^(?=[0-9a-f]{40,64} \d+ \d+)", re.M)
+CUALQUIER_COMMIT = float("inf")
+
 _LIMITE = None
 _HOST = HOST_POR_DEFECTO
 
@@ -394,12 +397,31 @@ def es_hallazgo(h):
     return isinstance(h, dict) and bool(h.get("id")) and bool(h.get("mensaje"))
 
 
-def verificar_archivo(ruta, config, limite=None, aislar_la_capa=False, contra=None, errores=None, previo=None, antes=None):
+def _sin_lo_que_llego_hecho(ruta, hallazgos, contra, desde):
+    lineas = sorted({h["linea"] for h in hallazgos if isinstance(h.get("linea"), int)})
+    if desde is None or not lineas:
+        return hallazgos
+    rangos = [parte for n in lineas for parte in ("-L", "%d,%d" % (n, n))]
+    try:
+        blame = _git(os.path.dirname(ruta), "blame", "--line-porcelain", *rangos, "^" + (contra or "HEAD"), "--", os.path.basename(ruta))
+    except (OSError, subprocess.TimeoutExpired):
+        return hallazgos
+    llegadas = set()
+    for linea in LINEA_DEL_BLAME_RE.split(blame.stdout)[1:]:
+        cabecera = linea.split(b"\n\t", 1)[0].split(b"\n")
+        commit, _, n = cabecera[0].split(b" ")[:3]
+        fecha = next(int(campo.split(b" ")[1]) for campo in cabecera if campo.startswith(b"committer-time "))
+        if int(commit, 16) and b"boundary" not in cabecera and fecha < desde:
+            llegadas.add(int(n))
+    return [h for h in hallazgos if h.get("linea") not in llegadas]
+
+
+def verificar_archivo(ruta, config, limite=None, aislar_la_capa=False, contra=None, errores=None, previo=None, antes=None, desde=None):
     global _LIMITE
     anterior = _LIMITE
     _LIMITE = limite
     try:
-        return _verificar_archivo(ruta, config, aislar_la_capa, contra, errores, previo, antes)
+        return _verificar_archivo(ruta, config, aislar_la_capa, contra, errores, previo, antes, desde)
     finally:
         _LIMITE = anterior
 
@@ -459,7 +481,7 @@ def _hallazgos_del_paquete(paquete, ctx, raiz, errores=None):
     return calibracion.fuente_del_paquete(paquete, modulo), hallazgos
 
 
-def _verificar_archivo(ruta, config, aislar_la_capa, contra, errores=None, previo=None, antes=None):
+def _verificar_archivo(ruta, config, aislar_la_capa, contra, errores=None, previo=None, antes=None, desde=None):
     info = config_loader.clasificar(ruta, config)
     if info is None:
         return None
@@ -501,7 +523,7 @@ def _verificar_archivo(ruta, config, aislar_la_capa, contra, errores=None, previ
     actual = calibracion.registro_de(grupos, config["raiz"])
     de_la_capa = calibracion.aplicar(grupos[:1], config["raiz"], config["repos"], config["layers"], actual)
     hallazgos = de_la_capa + calibracion.aplicar(grupos[1:], config["raiz"], config["repos"], config["layers"], actual)
-    hallazgos = filtrar_preexistentes(hallazgos, ctx["hunks"])
+    hallazgos = _sin_lo_que_llego_hecho(ruta, filtrar_preexistentes(hallazgos, ctx["hunks"]), contra, desde)
     if antes is None:
         return ctx["relativa"], _sin_el_legado(hallazgos, de_la_capa, actual, ctx, capa, origen, modulo, errores)
     hallazgos, exceso = _del_turno(hallazgos, de_la_capa, actual, ctx, capa, origen, modulo, antes, errores)
@@ -708,7 +730,7 @@ def lo_ignora_git(ruta):
 
 def _verificar_ruta(evento, config):
     errores = []
-    resultado = verificar_archivo(evento.rutas[0], config, _LIMITE, aislar_la_capa=True, errores=errores)
+    resultado = verificar_archivo(evento.rutas[0], config, _LIMITE, aislar_la_capa=True, errores=errores, desde=CUALQUIER_COMMIT)
     if resultado is not None and resultado[1] and lo_ignora_git(evento.rutas[0]):
         return Permitir()
     if resultado is not None:

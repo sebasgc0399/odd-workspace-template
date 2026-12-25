@@ -13,6 +13,7 @@ from odd_ws import capas as convencion
 from odd_ws import entregas
 from odd_ws import fallas
 from odd_ws import hosts
+from odd_ws import raiz_del_plugin
 from odd_ws import sesiones
 from odd_ws.capacidades import FIN_TURNO
 from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, cargar_por_ruta, clave_foto, correr_hook, host_de, id_valido,
@@ -236,7 +237,7 @@ def _sacar_foto(raiz, sesion, turno, archivos, cabezas, raices, ticket):
         tope = _verificar_capa().TOPE_BYTES
         entradas = [entrada for entrada in (_entrada(ruta, temporal, tope) for ruta in archivos) if entrada is not None]
         datos = {"sesion": sesion, "turno": turno if isinstance(turno, str) else None,
-                 "momento": time.strftime("%Y-%m-%dT%H:%M:%S"), "cabezas": cabezas, "archivos": entradas,
+                 "momento": time.strftime("%Y-%m-%dT%H:%M:%S"), "empezo": int(time.time()), "cabezas": cabezas, "archivos": entradas,
                  "raices": [config_loader.canonica(carpeta) for carpeta in raices], "ticket": ticket}
         with open(os.path.join(temporal, MANIFIESTO), "w", encoding="utf-8") as f:
             json.dump(datos, f, ensure_ascii=False, indent=2)
@@ -260,12 +261,14 @@ def _config(evento, raiz):
     return estado.config
 
 
-def _inicio(evento, raiz, limite):
+def _inicio(evento, raiz, limite, host):
     if evento.agente or evento.id_agente:
         return
     config = _config(evento, raiz)
     if config is None:
         return
+    if host == "codex":
+        hosts.adaptador(host).anotar_corrida(config["raiz"], raiz_del_plugin.vigente())
     sesiones.tocar(config["raiz"], evento.sesion)
     _foto_del_inicio(config, evento, limite)
 
@@ -291,12 +294,12 @@ def _foto_del_inicio(config, evento, limite):
     _borrar(marca)
 
 
-def _chequear(archivos, config, limite):
+def _chequear(archivos, config, limite, desde=None):
     verificar, describir = _verificar_capa(), _cierre()._describir
     bloqueos, avisos = [], []
     for ruta, anterior, viejo in archivos:
         try:
-            resultado = verificar.verificar_archivo(ruta, config, limite, aislar_la_capa=True, contra=viejo, antes=anterior)
+            resultado = verificar.verificar_archivo(ruta, config, limite, aislar_la_capa=True, contra=viejo, antes=anterior, desde=desde)
             if resultado is None:
                 continue
             hallazgos = resultado[1]
@@ -348,7 +351,7 @@ def _cambiados(config, carpeta, limite, segundo_plano):
                 cambiados.append((ruta, anterior, viejo))
         elif clave_foto(ruta) not in sin_foto:
             cambiados.append((ruta, None, viejo))
-    return cambiados
+    return cambiados, manifiesto.get("empezo")
 
 
 def _razon(bloqueos, avisos, host, raiz):
@@ -365,7 +368,8 @@ def _razon(bloqueos, avisos, host, raiz):
 
 
 def _revisar(config, carpeta, limite, host, segundo_plano):
-    bloqueos, avisos = _chequear(_cambiados(config, carpeta, limite, segundo_plano), config, limite)
+    cambiados, desde = _cambiados(config, carpeta, limite, segundo_plano)
+    bloqueos, avisos = _chequear(cambiados, config, limite, desde)
     return Seguir(_razon(bloqueos, avisos, host, config["raiz"])) if bloqueos else Permitir()
 
 
@@ -409,7 +413,7 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
     limite = time.monotonic() + plazo
     try:
         if isinstance(evento, InicioTurno):
-            _inicio(evento, raiz, limite)
+            _inicio(evento, raiz, limite, host)
         elif isinstance(evento, FinTurno):
             return _fin(evento, raiz, limite, host)
     except (Exception, SystemExit) as error:

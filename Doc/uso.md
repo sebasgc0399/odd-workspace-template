@@ -2,7 +2,7 @@
 
 Esta guía es para el uso diario con `controles`, el perfil que propone el bootstrap. Para instalarlo, ve al [README](../README.md#instalación). Para trabajar con tickets, writers y revisores, que son del perfil `completo`, ve a [Tickets](tickets.md).
 
-Los comandos van como en Claude Code. En Codex, `/odd-ws:graduar` se escribe `$graduar`; en gentle-shell, `/skill:graduar`. En Windows, si usas solo Codex o Pi, escribe `python` donde dice `python3`.
+Los comandos van como en Claude Code. En Codex, `/odd-ws:graduar` se escribe `$odd-ws:graduar`; en gentle-shell, `/skill:graduar`. En Windows, si usas solo Codex o Pi, escribe `python` donde dice `python3`.
 
 | Tu pregunta | Dónde está la respuesta |
 |---|---|
@@ -228,13 +228,12 @@ gentle-shell es Pi con subagentes, y usa la misma instancia. En una nueva, dile 
 1. Instala el paquete. Necesita `npm` en el PATH.
 
    ```text
-   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.59.0
+   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.60.0
    ```
 
    Si abres gentle-shell con `--link`, instala con `gentle-shell --link install …`.
 2. Declara Pi en `workspace.config.json`: `"hosts": ["claude-code", "pi"]`.
-3. Abre gentle-shell en la raíz de la instancia y corre `/trust`. Sin esa confianza no llegan las skills de la instancia.
-4. Corre `/skill:doctor`. En `completo`, acepta el arreglo `pi-agentes`.
+3. Abre gentle-shell en la raíz de la instancia y corre `/skill:doctor`. Si marca `pi-confianza`, corre `/trust`: sin esa confianza no llegan las skills de la instancia. En `completo`, acepta el arreglo `pi-agentes`.
 
 Los guards cubren sus herramientas de shell: `bash`, `bash_background`, `monitor` y `powershell`.
 

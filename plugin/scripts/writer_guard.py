@@ -52,7 +52,8 @@ COPIAN_CON_BARRAS = {"xcopy", "robocopy"}
 SIN_CONTENIDO = {"rm", "del", "erase", "rmdir", "rd", "ri", "remove-item", "unlink", "shred", "truncate", "clear-content", "touch"}
 MUEVEN = {"mv", "move", "move-item", "mi", "ren", "rename", "rename-item", "rni"}
 RENOMBRAN = {"ren", "rename-item", "rni"}
-ESCRIBEN = {"git", "sed", "gsed", "perl", "python", "python3", "py", "dd", "tee", "rm", "cp", "mv", "touch", "truncate"} | {
+PARCHES = ("apply_patch", "applypatch")
+ESCRIBEN = {*PARCHES, "git", "sed", "gsed", "perl", "python", "python3", "py", "dd", "tee", "rm", "cp", "mv", "touch", "truncate"} | {
     nombre for nombre in ESCRIBEN_TODO | COPIAN if "-" in nombre}
 DE_UNA_VARIABLE = re.compile(r"\$[{(]?(\w+)")
 SUELTA = re.compile(r"(?<![\w${(])(\w+)(?!\w|[ \t]*\+?=)")
@@ -499,6 +500,10 @@ def _escribe(cmd, rest, cwd, cuerpos=()):
         return next((t for t in objetivos if _protegida(t, cwd)), None)
     if PYTHON_RE.fullmatch(cmd):
         return _python_escribe(rest, cwd, cuerpos)
+    if cmd in PARCHES:
+        from odd_ws.hosts.codex import en_el_parche
+
+        return next((ruta for texto in (*cuerpos, *rest) for ruta in en_el_parche(texto) if _protegida(ruta, cwd)), None)
     if cmd in COPIAN_CON_BARRAS:
         posicionales = [t for t in rest if not t.startswith("-") and not OPCION_BARRA.match(t)]
         destino = posicionales[1] if len(posicionales) >= 2 else None

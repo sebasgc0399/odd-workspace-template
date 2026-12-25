@@ -7,7 +7,7 @@
 
 **Funciona con** Claude Code · Codex CLI · gentle-shell (Pi)
 
-**Versión actual:** `0.59.0` ([qué cambió en cada versión](CHANGELOG.md)).
+**Versión actual:** `0.60.0` ([qué cambió en cada versión](CHANGELOG.md)).
 
 [Inicio rápido](#inicio-rápido) · [Instalación](#instalación) · [Guía de uso](Doc/uso.md) · [Página del proyecto](https://sebasgc0399.github.io/odd-workspace-template/) · [La instalación en video](https://youtu.be/-92eWjnwjtw)
 
@@ -138,10 +138,10 @@ Si `marketplace add` falla con «its source doesn't match its extraKnownMarketpl
    codex plugin add odd-ws@odd-workspace-template
    ```
 
-2. **Crea la instancia.** En una carpeta nueva, abre `codex`, corre `$bootstrap` y dile que usas Codex.
-3. **Confía los hooks.** Abre `codex` en la raíz de la instancia, acepta confiar en la carpeta y confía los hooks de `odd-ws` cuando Codex lo pida, o desde `/hooks`. Sin esa confianza no corren.
+2. **Abre `codex` en una carpeta nueva y confía los hooks.** Acepta confiar en la carpeta y en los hooks de `odd-ws` cuando Codex lo pida, o desde `/hooks`. Sin esa confianza no corren, y Codex la vuelve a pedir cada vez que actualizas.
+3. **Crea la instancia.** Corre `$odd-ws:bootstrap` y dile que usas Codex.
 
-Las skills se invocan con `$`, por ejemplo `$graduar`. Para sumar Codex a una instancia que ya existe, ve a [Usarlo desde Codex](Doc/uso.md#usarlo-desde-codex).
+Las skills se invocan con `$` y su nombre completo, por ejemplo `$odd-ws:graduar`. Para sumar Codex a una instancia que ya existe, ve a [Usarlo desde Codex](Doc/uso.md#usarlo-desde-codex).
 
 ### Con gentle-shell (Pi)
 
@@ -151,11 +151,11 @@ gentle-shell es Pi con subagentes.
 
    ```text
    npm i -g gentle-pi
-   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.59.0
+   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.60.0
    ```
 
 2. **Crea la instancia.** En una carpeta nueva, abre gentle-shell, corre `/skill:bootstrap` y dile que usas Pi.
-3. **Confía el proyecto.** Abre gentle-shell en la raíz de la instancia y corre `/trust`. Sin esa confianza no llegan las skills de la instancia.
+3. **Corre `/skill:doctor`.** Si marca `pi-confianza`, corre `/trust`: sin esa confianza no llegan las skills de la instancia.
 
 Las skills se invocan con `/skill:<nombre>`, por ejemplo `/skill:graduar`. Para sumar Pi a una instancia que ya existe, o antes de lanzar un writer, ve a [Usarlo desde gentle-shell](Doc/uso.md#usarlo-desde-gentle-shell). Para pasar a otra versión, a [Actualizar el plugin](Doc/actualizar.md#en-gentle-shell-pi).
 

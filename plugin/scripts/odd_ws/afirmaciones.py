@@ -3,7 +3,6 @@ import math
 import os
 import re
 import shlex
-import shutil
 import signal
 import subprocess
 import tempfile
@@ -12,6 +11,7 @@ from collections import namedtuple
 from pathlib import Path
 
 from odd_ws.comun import decodificar, entorno_git
+from odd_ws.rutas import programa
 
 VERSION = 1
 SISTEMA = os.name
@@ -323,7 +323,7 @@ def tramo_git_sin_ref(comando):
 
 def carpeta_de_filtros():
     if os.name == "nt":
-        git_exe = shutil.which("git")
+        git_exe = programa("git")
         if git_exe:
             for padre in Path(git_exe).parents:
                 candidato = padre / "usr" / "bin"
@@ -338,7 +338,7 @@ def resolver_argv(argv):
         return None, "tramo vacío"
     nombre = argv[0]
     if nombre == "git":
-        git_exe = shutil.which("git")
+        git_exe = programa("git")
         if not git_exe:
             return None, "git no encontrado en el PATH"
         verbo = argv[1:2]
@@ -362,7 +362,7 @@ def ruta_de_bash():
             if os.path.isfile(ruta):
                 return ruta
         return None
-    return "/bin/bash" if os.path.isfile("/bin/bash") else shutil.which("bash")
+    return "/bin/bash" if os.path.isfile("/bin/bash") else programa("bash")
 
 
 def entorno_de_corrida(base=None):

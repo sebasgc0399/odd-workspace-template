@@ -4273,6 +4273,15 @@ def test_registrar_registra_los_repos_de_una_instancia_que_ya_existe_y_da_los_pa
             os.chdir(anterior)
 
 
+def test_al_crear_una_instancia_con_codex_anota_la_version_instalada_ahi_y_sin_codex_no():
+    for hosts, versiones, esperada in ((["codex"], ("0.60.0", "0.61.0"), "0.61.0"), (["codex"], (), None), (["claude-code"], ("0.61.0",), None)):
+        with Escenario() as e:
+            for version in versiones:
+                (e.home / ".codex/plugins/cache/odd-workspace-template/odd-ws" / version).mkdir(parents=True)
+            marca = instancia_aplicada(e, hosts) / ".claude" / "estado" / "codex.version"
+            assert (marca.read_text(encoding="utf-8") if marca.is_file() else None) == esperada, (hosts, versiones)
+
+
 def test_registrar_una_instancia_que_nadie_habia_aceptado_la_acepta_y_lo_dice():
     with Escenario() as e:
         raiz = instancia_aplicada(e, ["claude-code"])
@@ -4470,6 +4479,14 @@ def test_propone_los_repos_de_al_lado_que_se_llaman_como_la_carpeta_y_ninguno_de
         assert commit_aislado(e.base / "tienda-web", "base")[0] == 0
         assert git_aislado("worktree", "add", "-q", str(e.base / "tienda-wt"), cwd=e.base / "tienda-web")[0] == 0
         assert en_palabras(e, spec="d.json")[0] == 0 and list(spec_escrita(e, "d.json")["config"]["repos"]) == ["tienda-web"], spec_escrita(e, "d.json")
+
+
+def test_no_propone_un_repo_que_ya_trae_una_instancia_que_nadie_acepto():
+    with Escenario() as e:
+        for nombre in ("tienda-web", "tienda-db"):
+            repo_ts(e, nombre)
+        (e.base / "tienda-db" / "workspace.config.json").write_text('{"schema_version": 1}', encoding="utf-8")
+        assert en_palabras(e)[0] == 0 and list(spec_escrita(e)["config"]["repos"]) == ["tienda-web"], spec_escrita(e)
 
 
 def test_los_repos_que_estan_dentro_de_la_carpeta_van_antes_que_los_de_al_lado():
@@ -4772,6 +4789,18 @@ def test_repetir_el_mismo_comando_despues_de_un_corte_termina_lo_que_falta_y_da_
             assert not (e.base / "propuesta.json").exists(), "terminó: el archivo del montaje ya no hace falta"
 
 
+def test_si_el_corte_fue_antes_de_aceptarla_el_cierre_dice_que_falta():
+    with Escenario() as e:
+        encender(repo_ts(e))
+        assert en_palabras(e)[0] == 0
+        with cortado_en("_encender"):
+            en_palabras(e, "--aplicar")
+        registro_del_home(e).with_name("aceptadas.json").write_text('{"version": 1, "instancias": []}', encoding="utf-8")
+        with con_el_doctor():
+            codigo, salida, errores = en_palabras(e, "--aplicar")
+        assert (codigo, errores) == (0, "") and b().YA_ESTABA_SIN_ACEPTAR in salida, (salida, errores)
+
+
 def test_el_archivo_del_montaje_se_quita_solo_cuando_no_falta_nada_y_nada_mas_que_ese():
     with Escenario() as e:
         repo_ts(e)
@@ -4931,7 +4960,7 @@ def test_con_otro_cli_el_cierre_nombra_su_comando_y_no_pide_recargar():
         repo_ts(e)
         assert en_palabras(e)[0] == 0
         spec = spec_escrita(e)
-        for hosts, comando in ((["codex"], "`$graduar`"), (["pi"], "`/skill:graduar`"), (["claude-code", "codex"], "`/odd-ws:graduar` (en Codex, `$graduar`)")):
+        for hosts, comando in ((["codex"], "`$odd-ws:graduar`"), (["pi"], "`/skill:graduar`"), (["claude-code", "codex"], "`/odd-ws:graduar` (en Codex, `$odd-ws:graduar`)")):
             spec["config"]["hosts"] = hosts
             (e.base / "propuesta.json").write_text(json.dumps(spec), encoding="utf-8")
             salida = en_palabras(e)[1]
@@ -4940,7 +4969,7 @@ def test_con_otro_cli_el_cierre_nombra_su_comando_y_no_pide_recargar():
         (e.base / "propuesta.json").write_text(json.dumps(spec), encoding="utf-8")
         with con_el_doctor():
             salida = en_palabras(e, "--aplicar")[1]
-        assert "**Trabaja como siempre en `tienda-web`.**" in salida and "`$graduar`" in salida and "reload" not in salida and "encender" not in salida, salida
+        assert "**Trabaja como siempre en `tienda-web`.**" in salida and "`$odd-ws:graduar`" in salida and "reload" not in salida and "encender" not in salida, salida
 
 
 def test_la_propuesta_en_palabras_rechaza_una_instancia_que_ya_existe_y_una_spec_dentro_de_la_raiz():

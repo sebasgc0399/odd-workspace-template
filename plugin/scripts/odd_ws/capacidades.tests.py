@@ -28,7 +28,7 @@ DESPACHADOR = "despachar"
 COMANDO_DE_CLAUDE = re.compile(r'\. "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/odd-python" && odd_python ([a-z_]+)\.py --plazo (\d+)((?: [a-z_]+)*)')
 COMANDO_DE_CODEX = re.compile(r'python3 "\$\{PLUGIN_ROOT\}/scripts/([a-z_]+)\.py" --plazo (\d+)((?: [a-z_]+)*) --host codex')
 COMANDO_WINDOWS_DE_CODEX = re.compile(
-    r'cmd\.exe /d /c call "\$\{PLUGIN_ROOT\}/scripts/odd-python\.cmd" ([a-z_]+)\.py --plazo (\d+)((?: [a-z_]+)*) --host codex')
+    r'C:\\Windows\\System32\\cmd\.exe /d /c call "\$\{PLUGIN_ROOT\}/scripts/odd-python\.cmd" ([a-z_]+)\.py --plazo (\d+)((?: [a-z_]+)*) --host codex')
 NOMBRE_DEL_LANZADOR = re.compile(r'^(?:set ")?nombre=([a-z0-9]+)"?$', re.MULTILINE)
 EVENTOS_DE_PI = {"SessionStart": ("session_start", "session_compact"), "UserPromptSubmit": ("before_agent_start",),
                  "PreToolUse": ("tool_call",), "PostToolUse": ("tool_result",), "SubagentStop": ("agent_before_settle",),

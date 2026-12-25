@@ -18,7 +18,7 @@ También revisa sus hooks y la lista negra.
 - `hooks-apagados`: los hooks que apaga `disabled_hooks` en `workspace.config.json`.
 - `perfil`: solo si el `CLAUDE.md` raíz es el reducido del perfil `controles` y la config no lo declara.
 - `hooks-de-repos`: los repos de la config que traen hooks propios de un CLI declarado (como su `.claude/settings.json`).
-- `registro-repos`: que cada repo de git de la config que no está dentro de la instancia tenga su entrada en `~/.odd-ws/instancias.json`, y las entradas inválidas o el registro ilegible.
+- `registro-repos`: que cada repo de git de la config que no está dentro de la instancia tenga su entrada en `~/.odd-ws/instancias.json`, que Claude Code tenga odd-ws encendido ahí, y las entradas inválidas o el registro ilegible.
 - `hooks-fallas`: las fallas de los hooks anotadas en `.claude/estado/fallas-de-hooks.jsonl`.
 - `plantillas`: las copias de las plantillas del plugin (`CLAUDE.md` raíz, `tickets/_plantilla/CLAUDE.md`, `.githooks/pre-commit` y la prueba de las reglas de cada capa) que cambiaron desde la versión anotada en `"plantillas"` de `workspace.config.json`.
 - `desviaciones`: que cada fila de `.claude/reglas/desviaciones.csv`, las desviaciones conocidas de la instancia, esté bien formada (sin el archivo es OK).
@@ -38,7 +38,7 @@ Con `codex` declarado, suma:
 
 - `codex`: versión ≥ 0.144.
 - `codex-plugin`: instalado en el caché de Codex y habilitado en `[plugins]`.
-- `codex-hooks`: cada hook con su confianza en `[hooks.state]`.
+- `codex-hooks`: cada hook con su confianza en `[hooks.state]`, y que esta instancia ya trabajó en Codex con la versión instalada.
 - `codex-proyecto`: la raíz o su repo con confianza en `[projects]`.
 - `codex-config`: `.codex/config.toml` con el fallback a `CLAUDE.md`.
 - `codex-agentes`: cada `.codex/agents/<agente>.toml` igual al que sale de su `.md`.

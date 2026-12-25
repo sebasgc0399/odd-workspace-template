@@ -492,6 +492,11 @@ def test_responder_al_terminar_el_turno_es_la_accion_seguir_y_al_empezar_calla()
         assert atendido(payload("before_agent_start"), decision)[0] == SILENCIO, decision
 
 
+def test_lo_que_sale_por_un_hook_nombra_las_skills_y_la_herramienta_de_edicion_como_en_pi():
+    texto, esperado = "corre /odd-ws:doctor, o usa Edit o Write", "corre /skill:doctor, o usa edit o write"
+    assert atendido(llamada("bash", {"command": "ls"}), ev().Bloquear(texto))[0] == accion("bloquear", esperado)
+
+
 def test_lo_que_no_es_un_evento_calla_sin_correr_el_nucleo():
     bash = llamada("bash", {"command": "ls"})
     for no_es in (None, 5, "texto", [], [bash]):

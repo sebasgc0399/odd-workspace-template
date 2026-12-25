@@ -619,7 +619,7 @@ def test_desde_una_copia_de_prueba_con_odd_ws_habilitado_en_codex_dice_que_codex
         return
     with Escenario() as e:
         raiz, ctx = instancia_codex_sana(e)
-        de_codex = (f"en Codex, odd-ws está habilitado en {os.path.join('~', '.codex', 'config.toml')} con 0.3.0 en su caché: Codex "
+        de_codex = (f"en Codex, odd-ws está habilitado en {os.path.join('~', '.codex', 'config.toml')} con {VERSION_EN_CODEX} en su caché: Codex "
                     "corre la de su caché, no esta copia")
         r = por_id(ctx)["plugin-prueba"]
         assert (r.estado, r.arreglo, r.comando, r.ayuda) == ("OK", None, None, ""), r
@@ -3551,11 +3551,17 @@ def test_hooks_de_repos_calla_con_un_settings_ilegible_o_sin_hooks_y_no_aplica_s
 
 
 
-def instancia_con_repos_de_git(e, *claves):
+def encender_en(ruta):
+    poner(ruta, ".claude/settings.local.json", json.dumps({"enabledPlugins": {CLAVE_PLUGIN: True}}))
+
+
+def instancia_con_repos_de_git(e, *claves, encendidos=True):
     raiz = instancia_sana(e)
     rutas = con_repos(e, raiz, *claves)
     for ruta in rutas.values():
         subprocess.run(["git", "init", "-q"], cwd=ruta, env=entorno_sin_git(), check=True)
+        if encendidos:
+            encender_en(ruta)
     return raiz, rutas
 
 
@@ -3595,6 +3601,43 @@ def test_instancias_registro_avisa_los_repos_sin_entrada_con_el_comando_exacto_y
         poner_registro(ctx, {rutas["db"]: raiz})
         r = por_id(ctx)["registro-repos"]
         assert r.estado == "AVISO" and r.detalle.endswith(": app no tiene entrada"), r
+
+
+def test_instancias_registro_nombra_los_repos_registrados_donde_claude_code_no_tiene_odd_ws_encendido():
+    with Escenario() as e:
+        raiz, rutas = instancia_con_repos_de_git(e, "db", "app", encendidos=False)
+        ctx = Falso(e.base, cwd=raiz)
+        poner_registro(ctx, {rutas["db"]: raiz, rutas["app"]: raiz})
+        encender_en(rutas["db"])
+        r = por_id(ctx)["registro-repos"]
+        assert (r.estado, r.detalle) == ("AVISO", "en Claude Code, odd-ws no está encendido en app: una sesión abierta ahí no corre ningún hook"), r
+        assert "claude plugin install odd-ws@odd-workspace-template --scope local" in r.ayuda and r.arreglo is None, r
+        poner(rutas["app"], ".claude/settings.local.json", json.dumps({"enabledPlugins": {CLAVE_PLUGIN: False}}))
+        assert por_id(ctx)["registro-repos"].estado == "OK", "apagado a propósito"
+        arbol = e.base / "db-ticket"
+        git_en(rutas["db"], "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base")
+        git_en(rutas["db"], "worktree", "add", "-q", "--detach", str(arbol))
+        r = por_id(ctx)["registro-repos"]
+        assert r.estado == "OK" and r.detalle.endswith("; en 1 worktree no está encendido: enciéndelo ahí si vas a abrir una sesión"), r
+        encender_en(arbol)
+        assert "worktree" not in por_id(ctx)["registro-repos"].detalle
+        (rutas["db"] / ".claude" / "settings.local.json").unlink()
+        con_hosts(raiz, ["codex"])
+        assert "encendido" not in por_id(ctx)["registro-repos"].detalle, "sin Claude Code no aplica"
+
+
+def test_en_un_worktree_de_la_instancia_dentro_de_ella_plugin_root_se_anota_en_el_worktree():
+    with Escenario() as e:
+        raiz = e.instancia("{}")
+        git_en(raiz, "init", "-q")
+        git_en(raiz, "add", "-f", "workspace.config.json")
+        git_en(raiz, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base")
+        arbol = raiz / ".claude" / "worktrees" / "x"
+        git_en(raiz, "worktree", "add", "-q", "--detach", str(arbol))
+        ctx = Falso(e.base, cwd=arbol)
+        assert correr(["--arreglar", "plugin-root"], ctx)[0] == 0
+        assert json.loads((arbol / "workspace.local.json").read_text(encoding="utf-8")) == {"plugin_root": str(ctx.plugin)}
+        assert (raiz / "workspace.local.json").read_text(encoding="utf-8") == "{}" and por_id(ctx)["plugin-root"].estado == "OK"
 
 
 def test_instancias_registro_nombra_los_repos_con_el_plugin_mas_viejo_que_el_del_doctor():
@@ -4478,8 +4521,11 @@ def poner_config_de_codex(ctx, plugin=True, claves=CLAVES_DE_CODEX, proyecto=Non
     return poner(carpeta or ctx.home / ".codex", "config.toml", "\n".join(partes) + extra)
 
 
+VERSION_EN_CODEX = "0.61.0"
+
+
 def poner_cache_de_codex(ctx, *versiones):
-    for version in versiones or ("0.3.0",):
+    for version in versiones or (VERSION_EN_CODEX,):
         (ctx.home / ".codex" / "plugins" / "cache" / "odd-workspace-template" / "odd-ws" / version).mkdir(parents=True)
 
 
@@ -4520,6 +4566,7 @@ def instancia_codex_sana(e, hosts=("codex",)):
     ctx = falso_de_codex(e, raiz)
     poner_cache_de_codex(ctx)
     poner_config_de_codex(ctx, proyecto=(raiz, "trusted"))
+    poner(raiz, ".claude/estado/codex.version", VERSION_EN_CODEX)
     return raiz, ctx
 
 
@@ -4594,7 +4641,7 @@ def test_una_instancia_codex_sana_da_ok_en_todos_sus_items():
         r = por_id(ctx)
         assert all(r[i].estado == "OK" for i in ITEMS_DE_CODEX + ["hooks-host"]), {i: r[i] for i in ITEMS_DE_CODEX + ["hooks-host"]}
         assert r["codex"].detalle == "0.167.0", r["codex"]
-        assert "frescura" in r["codex-hooks"].detalle and "no se verifica" in r["codex-hooks"].detalle, r["codex-hooks"]
+        assert r["codex-hooks"].detalle.endswith("ya trabajó en Codex con la " + VERSION_EN_CODEX), r["codex-hooks"]
         codigo, salida = correr([], ctx)
         assert codigo == 0, salida
 
@@ -4683,6 +4730,38 @@ def test_codex_plugin_sale_del_cache_y_de_plugins_y_respeta_codex_home():
         assert not (ctx.home / ".codex").exists()
 
 
+def test_codex_hooks_avisa_si_con_la_version_instalada_todavia_no_corrio_ninguno():
+    if falta_tomllib():
+        return
+    with Escenario() as e:
+        raiz, ctx = instancia_codex_sana(e)
+        marca = raiz / ".claude" / "estado" / "codex.version"
+        for vista in ("0.1.0", None):
+            marca.unlink() if vista is None else marca.write_text(vista, encoding="utf-8")
+            r = por_id(ctx)["codex-hooks"]
+            assert r.estado == "AVISO" and f"con la {VERSION_EN_CODEX} no ha corrido ninguno en esta instancia" in r.detalle, (vista, r)
+            assert "/hooks" in r.ayuda and r.arreglo is None, r
+        cx().anotar_corrida(raiz, Path("cache") / VERSION_EN_CODEX)
+        assert marca.read_text(encoding="utf-8") == VERSION_EN_CODEX and por_id(ctx)["codex-hooks"].estado == "OK"
+        cx().anotar_corrida(raiz, Path("plugin"))
+        assert marca.read_text(encoding="utf-8") == VERSION_EN_CODEX, "una copia sin versión no la cambia"
+        marca.unlink()
+        cx().anotar_la_instalada(raiz, ctx)
+        assert marca.read_text(encoding="utf-8") == VERSION_EN_CODEX and por_id(ctx)["codex-hooks"].estado == "OK", "recién creada, no hay nada viejo"
+
+
+def test_codex_hooks_no_avisa_de_una_version_que_todavia_no_anotaba_la_suya():
+    if falta_tomllib():
+        return
+    with Escenario() as e:
+        raiz, ctx = instancia_codex_sana(e)
+        (raiz / ".claude" / "estado" / "codex.version").unlink()
+        shutil.rmtree(ctx.home / ".codex" / "plugins" / "cache")
+        poner_cache_de_codex(ctx, "0.59.0")
+        r = por_id(ctx)["codex-hooks"]
+        assert r.estado == "OK" and "si el plugin cambió, Codex pide confiar de nuevo" in r.detalle, r
+
+
 def test_codex_hooks_pide_la_clave_exacta_de_cada_handler_con_trusted_hash():
     if falta_tomllib():
         return
@@ -4693,7 +4772,7 @@ def test_codex_hooks_pide_la_clave_exacta_de_cada_handler_con_trusted_hash():
             poner_config_de_codex(ctx, claves=[c for c in CLAVES_DE_CODEX if c != falta], proyecto=(raiz, "trusted"))
             r = por_id(ctx)["codex-hooks"]
             assert r.estado == "AVISO" and "1 de 7" in r.detalle and falta.split("json:")[1] in r.detalle, (falta, r)
-            assert "/hooks" in r.ayuda and r.arreglo is None and "no se verifica" in r.detalle, r
+            assert "/hooks" in r.ayuda and r.arreglo is None, r
         claves = [c for c in CLAVES_DE_CODEX if c != CLAVES_DE_CODEX[2]]
         poner_config_de_codex(ctx, claves=claves, proyecto=(raiz, "trusted"),
                               extra='\n[hooks.state."%s"]\nenabled = false\ntrusted_hash = "sha256:abc"\n' % CLAVES_DE_CODEX[2])

@@ -2,7 +2,7 @@
 
 Lo que viene, en orden, y las ideas abiertas. El detalle de cada ítem vive en su documento de `odd/tasks/`. Lo hecho y lo descartado, con su porqué, está en [historial](historial.md).
 
-Actualizado: 2026-12-24, con la `0.59.0` lista. La próxima idea es la I242.
+Actualizado: 2026-12-25, con la `0.60.0` lista. La próxima idea es la I242.
 
 ## Cómo se mueve
 
@@ -17,7 +17,7 @@ Actualizado: 2026-12-24, con la `0.59.0` lista. La próxima idea es la I242.
 
 | # | Qué | Detalle | Estado |
 |---|---|---|---|
-| R68 | Codex y gentle-shell probados de verdad: que el doctor vea los hooks sin aprobar, un parche por la shell y las skills con su nombre completo. Y que el chequeo no le cargue al agente lo que trajo un merge | Para la `0.60.0`, de la segunda ronda de uso real | en curso |
+| R69 | Que arranque en un Mac y en Linux: los CLI de verdad, con un modelo falso, en el CI. Y que salga lo que nadie usa | Para la `0.61.0`, de la decisión de un juez con la evidencia de las dos rondas de uso real | en la cola |
 
 ## Esperando
 

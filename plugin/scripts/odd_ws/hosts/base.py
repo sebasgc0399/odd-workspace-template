@@ -1,8 +1,10 @@
 import json
+import re
 from collections import namedtuple
 
 from odd_ws.comun import SILENCIO
 
+SKILL_RE = re.compile(r"(?<![\w./:-])/odd-ws:(?=[a-z])")
 PASADA = "pasada"
 DERIVADA = "derivada"
 
@@ -21,6 +23,12 @@ def cargar(crudo):
 def atender(leer, responder, crudo, decidir, pre_por_defecto=False):
     evento = leer(cargar(crudo), pre_por_defecto)
     return SILENCIO if evento is None else responder(evento, decidir(evento))
+
+
+def limpio(texto, nombres):
+    skill, edicion = nombres
+    texto = SKILL_RE.sub(lambda _: skill, texto).replace("Edit o Write", edicion)
+    return texto.encode("utf-8", "replace").decode("utf-8")
 
 
 def crear(ruta, texto):

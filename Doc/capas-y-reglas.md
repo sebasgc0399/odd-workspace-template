@@ -4,7 +4,7 @@ Para crear una regla no necesitas escribir código: corrígele algo al agente y 
 
 Este doc es para lo demás: agregar una capa, escribir o cambiar una regla a mano, hacer que bloquee, y usar o publicar un paquete de reglas.
 
-Los comandos de terminal se corren en tu instancia, la carpeta donde corriste `/odd-ws:bootstrap`. `<plugin_root>` es la ruta que dice su `workspace.local.json`. En Codex, `/odd-ws:graduar` se escribe `$graduar`; en Pi, `/skill:graduar`. En Windows con Codex o Pi, escribe `python` donde dice `python3`.
+Los comandos de terminal se corren en tu instancia, la carpeta donde corriste `/odd-ws:bootstrap`. `<plugin_root>` es la ruta que dice su `workspace.local.json`. En Codex, `/odd-ws:graduar` se escribe `$odd-ws:graduar`; en Pi, `/skill:graduar`. En Windows con Codex o Pi, escribe `python` donde dice `python3`.
 
 ## Qué es una capa y cómo agrego una
 

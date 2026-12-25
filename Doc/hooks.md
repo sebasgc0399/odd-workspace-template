@@ -2,7 +2,7 @@
 
 Un hook es un chequeo de odd-ws que corre solo mientras el agente trabaja: antes de un comando, al editar un archivo y al terminar el turno. Casi siempre el agente resuelve sin ti lo que un hook le frena.
 
-Tus reglas viven en la instancia, una carpeta aparte de tus repos, y se agrupan por capa: una tecnología de tu proyecto, como SQL. Los comandos van con la forma de Claude Code, como `/odd-ws:doctor`; en Codex es `$doctor` y en Pi, `/skill:doctor`.
+Tus reglas viven en la instancia, una carpeta aparte de tus repos, y se agrupan por capa: una tecnología de tu proyecto, como SQL. Los comandos van con la forma de Claude Code, como `/odd-ws:doctor`; en Codex es `$odd-ws:doctor` y en Pi, `/skill:doctor`.
 
 ## El agente me dice que algo lo frenó
 
@@ -41,7 +41,8 @@ En Codex, y en Pi sin pantalla, no se puede preguntar: llega como un bloqueo que
 | `verificar-capa: no se pudo revisar` | Git tardó demasiado y esa edición quedó sin revisar. | Nada: se revisa otra vez al terminar el turno. |
 | `revisar-turno: todavía no cierres el turno` | Un archivo con reglas cambió en el turno y tiene un problema. | Nada: el agente lo corrige. Si el cambio es tuyo, te avisa y no lo toca. |
 | `odd-ws: el chequeo … no pudo correr` | Falta un archivo del plugin o está roto, y la herramienta queda frenada. | [Actualiza o reinstala el plugin](actualizar.md). |
-| `odd-python: no hay un python3` | No hay un Python para los hooks. | [Si Python no arranca](#si-python-no-arranca). |
+| `odd-python: no hay un python3`; en Pi, `… no pudo correr (no hay un python`; en Codex, `hook exited with code 1` | No hay un Python para los hooks. | [Si Python no arranca](#si-python-no-arranca). |
+| `Gentle AI safety policy` | Lo frenó gentle-shell, no odd-ws. Frena más: también `.env.example` y `git restore --staged .env`, y pregunta por cada `git push`. | Si lo quieres, córrelo tú. |
 | `odd-ws: la configuración de esta instancia está rota` | Ninguna regla corre hasta que la arregles. | Corre `/odd-ws:doctor`: ítem `config`. |
 | `odd-ws: … trae reglas de odd-ws que esta máquina no ha aceptado` | Abriste una instancia que no creaste aquí, por ejemplo un clon. Sus reglas son código, y no corren. | Si confías en ella, corre `/odd-ws:doctor` y acéptala. Si es de un desconocido, no hagas nada. |
 | `odd-ws: la lista de las instancias que aceptaste … está rota` | `~/.odd-ws/aceptadas.json` quedó mal escrito, y mientras tanto no corre ninguna regla. | Corrígelo, o bórralo y vuelve a aceptar las tuyas con el doctor. |
@@ -83,6 +84,7 @@ Los hooks frenan los errores y los atajos del agente, no a un agente que los esq
 - **Un script que el agente escribe y no corre en ese mismo comando,** aunque adentro lleve un push forzado, ni cuando lo corre después. Si lo escribe y lo corre en el mismo comando, sí se mira.
 - **Un borrado en la nube:** `firebase firestore:delete`, `gcloud storage rm` o un despliegue corren sin que nadie pregunte.
 - **Lo que hace un script por dentro.** `python limpiar.py` o `npx rimraf dist` borran sin que nadie pregunte. Lo que escriba en una capa lo revisa el fin del turno.
+- **Lo que el agente escribe en una consola que ya tiene abierta,** como un `cmd` o un `python` interactivo en Codex: ese CLI no le avisa a ningún hook. Lo que escriba en una capa lo revisa el fin del turno.
 - **Un comando escondido:** un alias que ya estaba en tu configuración de git, un comando en una variable que llega de afuera (de un `. env.sh`) o una palabra partida con un escape (`gi\t`).
 - **Una sesión fuera de la instancia** y de [tus repos registrados](#desde-un-repo-de-código): ahí dejan pasar todo.
 

@@ -2735,7 +2735,7 @@ def test_inicio_con_la_config_rota_en_fork_avisa_como_en_resume():
         resume = w.correr(inicio("resume"))
         assert w.correr(inicio("fork")) == resume and "/odd-ws:doctor" in aviso_de(resume[1]), resume
         codigo, out, err = M.correr(inicio("fork"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
-        assert (codigo, err) == (0, b"") and "/odd-ws:doctor" in aviso_de(out), (codigo, out, err)
+        assert (codigo, err) == (0, b"") and "$odd-ws:doctor" in aviso_de(out), (codigo, out, err)
         for source in ("startup", "resume"):
             assert "/odd-ws:doctor" in aviso_de(w.correr(inicio(source))[1]), source
         for source in ("compact", "clear", None, "otro", "", "Fork"):
@@ -2889,6 +2889,27 @@ def test_inicio_con_el_registro_ilegible_avisa_una_vez_desde_un_repo_y_calla_don
         assert desde_la_instancia == (0, "", b""), "la instancia hallada al subir no consulta el registro"
 
 
+def test_al_resolver_un_conflicto_la_edicion_no_reclama_las_lineas_del_otro_commit_y_las_propias_si():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        ruta = Path(escribir(w.web, "Core/A.cs", "int a;\n"))
+        commitear(w.web, "base")
+        git(w.web, "switch", "-qc", "suya")
+        ruta.write_bytes(b"int a;\nint suya; // MALO BLOQ\n")
+        git(w.web, "commit", "-qam", "suya")
+        git(w.web, "switch", "-q", "-")
+        ruta.write_bytes(b"int a;\nint otra;\n")
+        git(w.web, "commit", "-qam", "limpia, choca")
+        choque = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "merge", "suya"], cwd=str(w.web), capture_output=True, env=_entorno_sin_git())
+        assert choque.returncode == 1 and b"CONFLICT" in choque.stdout, choque
+        ruta.write_bytes(b"int a;\nint otra;\nint suya; // MALO BLOQ\n")
+        assert w.correr(evento(ruta)) == (0, "", b""), "esa línea la escribió otra persona"
+        ruta.write_bytes(b"int a;\nint otra;\nint suya; // MALO BLOQ\nint mia; // MALO BLOQ\n")
+        codigo, _, errores = w.correr(evento(ruta))
+        assert codigo == 2 and errores.decode("utf-8").count("[T-02") == 1 and "linea 4" in errores.decode("utf-8"), errores.decode("utf-8")
+
+
 def test_una_instancia_sin_aceptar_se_avisa_al_empezar_y_ninguna_de_sus_reglas_corre():
     with git_aislado(), Mundo() as w:
         w.modulo("web", STUB_MALO)
@@ -2918,6 +2939,16 @@ def test_una_instancia_sin_aceptar_se_avisa_al_empezar_y_ninguna_de_sus_reglas_c
         esperado = M.AVISO_SIN_ACEPTAR % adentro + M.VALEN_LAS_DE % w.raiz
         assert aviso_de(hook_en(entorno, inicio_en("startup", adentro), adentro)[1]) == esperado
         assert hook_en(entorno, evento(ruta, cwd=str(adentro)), adentro)[0] == 2, "valen las de afuera"
+        assert hook_en(entorno, inicio_en("compact", adentro), adentro) == (0, "", b""), "una vez por sesión"
+
+
+def test_una_instancia_sin_aceptar_en_un_repo_registrado_tambien_se_avisa():
+    with git_aislado(), Mundo() as w:
+        entorno = entorno_desde_el_repo(registro_en_el_home(w, {w.web: w.raiz}))
+        escribir(w.web, "workspace.config.json", '{"schema_version": 1}')
+        aviso = M.LINEA_DEL_REGISTRO % (w.raiz, "completo") + "\n\n" + M.AVISO_SIN_ACEPTAR % w.web + M.VALEN_LAS_DE % w.raiz
+        codigo, out, err = hook_en(entorno, inicio_en("startup", w.web), w.web)
+        assert (codigo, err, aviso_de(out)) == (0, b"", aviso), (codigo, out, err)
 
 
 def test_una_entrada_invalida_se_salta_las_validas_siguen_y_el_inicio_la_nombra():
@@ -3271,7 +3302,7 @@ def test_codex_inicio_con_fork_y_con_la_config_rota():
         assert M.correr(inicio("compact"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex") == (0, "", b"") and w.marcas() == []
         escribir(w.raiz, "workspace.config.json", "{rota")
         codigo, out, err = M.correr(inicio("startup"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
-        assert (codigo, err) == (0, b"") and "/odd-ws:doctor" in aviso_de(out), (codigo, out, err)
+        assert (codigo, err) == (0, b"") and "$odd-ws:doctor" in aviso_de(out), (codigo, out, err)
 
 
 def test_un_host_desconocido_bloquea_en_pre_sin_correr_el_nucleo_y_calla_en_lo_demas():

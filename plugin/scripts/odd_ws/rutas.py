@@ -13,6 +13,21 @@ COMODIN = re.compile(r"[*?\[{]|[@+!]$")
 VARIABLE_RE = re.compile(r"\$\{(\w+)\}|\$env:(\w+)|\$(\w+)|%(\w+)%", re.IGNORECASE)
 
 
+def programa(nombre):
+    if os.name != "nt" or os.path.dirname(nombre):
+        import shutil
+
+        return shutil.which(nombre)
+    sufijos = [sufijo for sufijo in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if sufijo]
+    nombres = [nombre] if nombre.lower().endswith(tuple(sufijo.lower() for sufijo in sufijos)) else [nombre + sufijo for sufijo in sufijos]
+    for carpeta in os.environ.get("PATH", "").split(os.pathsep):
+        carpeta = carpeta.strip('"')
+        for candidato in nombres if os.path.isabs(carpeta) else ():
+            if os.path.isfile(os.path.join(carpeta, candidato)):
+                return os.path.join(carpeta, candidato)
+    return None
+
+
 def normalizar(ruta):
     r = ruta.strip().replace("\\", "/")
     m = GIT_BASH_DRIVE.match(r.lower())

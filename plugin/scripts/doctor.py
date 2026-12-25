@@ -1,7 +1,6 @@
 import json
 import os
 import re
-import shutil
 import statistics
 import struct
 import subprocess
@@ -30,6 +29,7 @@ from odd_ws import paquetes
 from odd_ws import plantillas_instancia
 from odd_ws import raiz_del_plugin
 from odd_ws.comun import COMANDO_RUTAS_DE_HOOKS, VARIABLES_DE_REPO_GIT, cargar_por_ruta, decidir_hooks, host_de
+from odd_ws.rutas import programa
 
 MARKETPLACE = "odd-workspace-template"
 URL_MARKETPLACE = "https://github.com/sebasgc0399/odd-workspace-template.git"
@@ -212,6 +212,10 @@ AYUDA_REGISTRO = ("El registro lo escribe el bootstrap, no el doctor, que no esc
 REPOS_ATRASADOS = "estos repos corren un odd-ws más viejo que el {} de la instancia: {}"
 AYUDA_REPOS_ATRASADOS = (f"Corre `claude plugin update {CLAVE_PLUGIN}` dentro de cada repo atrasado: actualiza solo la carpeta en la que "
                          "estás.")
+REPOS_APAGADOS = "en Claude Code, odd-ws no está encendido en {}: una sesión abierta ahí no corre ningún hook"
+WORKTREES_APAGADOS = "; en {} no está encendido: enciéndelo ahí si vas a abrir una sesión"
+AYUDA_REPOS_APAGADOS = (f"Corre `claude plugin install {CLAVE_PLUGIN} --scope local` dentro de cada uno, y en cada worktree donde abras una "
+                        "sesión.")
 AYUDA_REGISTRO_INVALIDAS = "Corrige o borra a mano esas entradas de {ruta}: el doctor no escribe fuera de la instancia."
 AYUDA_REGISTRO_ROTO = ("Corrígelo o bórralo a mano (el doctor no escribe fuera de la instancia), y después registra los repos de esta "
                        "instancia con: {comando}")
@@ -275,8 +279,7 @@ def entorno_de_subprocesos():
 
 
 def donde(nombre):
-    ruta = shutil.which(nombre)
-    return ruta if ruta and (os.name != "nt" or os.path.isabs(ruta)) else None
+    return programa(nombre)
 
 
 def _para_cmd(argumento):
@@ -435,6 +438,7 @@ def chequear_plugin_root(ctx):
         ajena = busqueda_de_instancia(ctx).sin_aceptar
         return resultado("plugin-root", NO_APLICA, f"no estás dentro de una instancia (no hay {config_loader.NOMBRE})" if ajena is None
                          else f"se revisa cuando la instancia esté aceptada: lo dice {ID_ACEPTADA}")
+    raiz = config_loader.worktree_de(raiz, ctx.cwd) or raiz
     if (raiz / COPIA_DE_EMERGENCIA / "scripts" / "reglas.py").is_file():
         return resultado("plugin-root", OK, f"la instancia usa la copia de emergencia en {COPIA_DE_EMERGENCIA}")
     local = raiz / config_loader.NOMBRE_LOCAL
@@ -617,6 +621,16 @@ def repos_atrasados(ctx, raiz, repos):
     return REPOS_ATRASADOS.format(suya, ", ".join(atrasados)) if atrasados else None
 
 
+def apagados_en_claude_code(ctx, raiz, repos):
+    if CLAUDE_CODE not in (hosts_declarados(raiz)[0] or ()):
+        return [], 0
+    habilitada = registro_de_hosts.adaptador(CLAUDE_CODE).habilitada
+    sin = {clave: [arbol for arbol in (repo["path"], *repo.get("worktrees", [])) if habilitada(ctx, Path(arbol), NUCLEO)[0] is None]
+           for clave, repo in repos.items()}
+    return ([clave for clave, arboles in sin.items() if repos[clave]["path"] in arboles],
+            sum(arbol != repos[clave]["path"] and os.path.isdir(arbol) for clave, arboles in sin.items() for arbol in arboles))
+
+
 def chequear_registro(ctx):
     raiz = raiz_de_instancia(ctx)
     if raiz is None:
@@ -633,23 +647,26 @@ def chequear_registro(ctx):
     if registro.roto is not None:
         return [resultado(ID_REGISTRO, AVISO, f"{registro.roto}. {config_loader.SIN_EL_REGISTRO}", None,
                           AYUDA_REGISTRO_ROTO.format(comando=comando))]
-    pendientes, registrados = [], 0
+    pendientes, registrados = [], {}
     for clave, repo in config["repos"].items():
         pendiente, registrado = pendiente_del_registro(clave, repo["path"], raiz, entorno)
-        registrados += registrado
+        registrados.update({clave: repo} if registrado else {})
         if pendiente is not None:
             pendientes.append(pendiente)
     invalidas, atrasados = config_loader.entradas_invalidas(registro), repos_atrasados(ctx, raiz, config["repos"])
-    if not pendientes and invalidas is None and atrasados is None:
+    apagados, arboles = apagados_en_claude_code(ctx, raiz, registrados)
+    if not pendientes and invalidas is None and atrasados is None and not apagados:
         if not registrados:
             return [resultado(ID_REGISTRO, OK, SIN_REPOS_QUE_REGISTRAR)]
-        cuantos = "1 repo" if registrados == 1 else f"{registrados} repos"
+        cuantos = "1 repo" if len(registrados) == 1 else f"{len(registrados)} repos"
+        en_worktrees = WORKTREES_APAGADOS.format("1 worktree" if arboles == 1 else f"{arboles} worktrees") if arboles else ""
         return [resultado(ID_REGISTRO, OK, f"{cuantos} con su entrada en {config_loader.REGISTRO_A_LA_VISTA}: desde ahí, los hooks "
-                                           "encuentran esta instancia")]
-    detalle = "; ".join(filter(None, (f"{DESDE_ESOS_REPOS}: {'; '.join(pendientes)}" if pendientes else None, invalidas, atrasados)))
+                                           f"encuentran esta instancia{en_worktrees}")]
+    apagados = REPOS_APAGADOS.format(", ".join(apagados)) if apagados else None
+    detalle = "; ".join(filter(None, (f"{DESDE_ESOS_REPOS}: {'; '.join(pendientes)}" if pendientes else None, invalidas, atrasados, apagados)))
     ayuda = " ".join(filter(None, (AYUDA_REGISTRO.format(comando=comando) if pendientes else None,
                                    AYUDA_REGISTRO_INVALIDAS.format(ruta=registro.ruta) if invalidas else None,
-                                   AYUDA_REPOS_ATRASADOS if atrasados else None)))
+                                   AYUDA_REPOS_ATRASADOS if atrasados else None, AYUDA_REPOS_APAGADOS if apagados else None)))
     return [resultado(ID_REGISTRO, AVISO, detalle, None, ayuda)]
 
 

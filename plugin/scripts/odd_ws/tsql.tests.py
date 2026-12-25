@@ -121,15 +121,15 @@ class Espia:
 @contextlib.contextmanager
 def helper_falso(espia):
     modulo = m()
-    previo_run, previo_which = modulo.subprocess.run, modulo.shutil.which
+    previo_run, previo_which = modulo.subprocess.run, modulo.programa
     modulo.subprocess.run = espia
-    modulo.shutil.which = lambda nombre: "powershell.exe"
+    modulo.programa = lambda nombre: "powershell.exe"
     modulo.limpiar_cache()
     try:
         yield espia
     finally:
         modulo.subprocess.run = previo_run
-        modulo.shutil.which = previo_which
+        modulo.programa = previo_which
         modulo.limpiar_cache()
 
 
@@ -415,7 +415,7 @@ def test_estado_del_helper_dice_por_que_no_corre_y_no_lo_deja_roto():
                 m().subprocess.run = sano
                 assert m().analizar(ctx_de(raiz, "a.sql", "SELECT 1\n"))[1] is None, nombre
     with helper_falso(Espia()) as espia:
-        m().shutil.which = lambda nombre: None
+        m().programa = lambda nombre: None
         assert m().estado_del_helper() == "no hay Windows PowerShell (powershell.exe), y ScriptDom corre con él"
         assert espia.llamadas == []
 
@@ -450,7 +450,7 @@ def test_analizar_con_el_helper_ausente_es_sin_helper():
 
 def test_analizar_sin_powershell_es_sin_helper():
     with temporal() as raiz, helper_falso(Espia()) as espia:
-        m().shutil.which = lambda nombre: None
+        m().programa = lambda nombre: None
         assert m().analizar(ctx_de(raiz, "a.sql", "SELECT 1\n")) == (None, "sin_helper")
         assert espia.llamadas == []
 

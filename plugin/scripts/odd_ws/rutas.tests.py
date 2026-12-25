@@ -2,6 +2,7 @@ import contextlib
 import importlib
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -15,6 +16,27 @@ def m():
 
 def entorno(**valores):
     return lambda nombre: valores.get(nombre)
+
+
+def test_un_programa_sale_del_path_y_nunca_de_la_carpeta_actual():
+    propio, ajeno = (".exe", ".cmd") if NT else ("", "")
+    with tempfile.TemporaryDirectory() as base:
+        path, repo = Path(base, "bin"), Path(base, "repo")
+        for carpeta, sufijo in ((path, propio), (repo, ajeno), (repo, propio)):
+            carpeta.mkdir(exist_ok=True)
+            (carpeta / ("mi-programa" + sufijo)).write_bytes(b"")
+            (carpeta / ("mi-programa" + sufijo)).chmod(0o755)
+        (repo / ("solo-aqui" + propio)).write_bytes(b"")
+        previo, donde = os.environ["PATH"], os.getcwd()
+        os.environ["PATH"] = os.pathsep.join([".", "", '"%s"' % path if NT else str(path)]) if NT else str(path)
+        os.chdir(repo)
+        try:
+            hallado = m().programa("mi-programa")
+            assert hallado is not None and os.path.samefile(os.path.dirname(hallado), path), hallado
+            assert m().programa("mi-programa" + propio) is not None and m().programa("solo-aqui") is None
+        finally:
+            os.chdir(donde)
+            os.environ["PATH"] = previo
 
 
 def test_una_relativa_necesita_un_cwd_y_nunca_cae_en_el_del_proceso():

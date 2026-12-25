@@ -2,7 +2,7 @@
 
 Esta guía es para el perfil `completo`: una carpeta por tarea, agentes que escriben los cambios grandes y agentes que los revisan. Si tu instancia es `controles`, pasa antes a [`completo`](uso.md#pasar-a-completo). Lo que vale para los dos perfiles está en [Usar odd-ws](uso.md).
 
-Los comandos van como en Claude Code. En Codex, `/odd-ws:abrir` se escribe `$abrir`; en gentle-shell, `/skill:abrir`. En Windows, si usas solo Codex o Pi, escribe `python` donde dice `python3`. Los comandos de `python3` se corren desde la raíz de la instancia, y `<plugin>` es el `plugin_root` de `workspace.local.json`.
+Los comandos van como en Claude Code. En Codex, `/odd-ws:abrir` se escribe `$odd-ws:abrir`; en gentle-shell, `/skill:abrir`. En Windows, si usas solo Codex o Pi, escribe `python` donde dice `python3`. Los comandos de `python3` se corren desde la raíz de la instancia, y `<plugin>` es el `plugin_root` de `workspace.local.json`.
 
 | Palabra | Qué es |
 |---|---|

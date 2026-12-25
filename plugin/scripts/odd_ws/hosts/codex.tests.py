@@ -348,6 +348,16 @@ def test_responder_en_pre_bloquea_por_json_y_degrada_preguntar_a_bloquear():
     assert m().responder(parche_, E.Bloquear("primer toque")) == negado("primer toque")
 
 
+def test_lo_que_sale_por_un_hook_nombra_las_skills_y_la_herramienta_de_edicion_como_en_codex():
+    E = ev()
+    texto, esperado = "corre /odd-ws:doctor, o usa Edit o Write", "corre $odd-ws:doctor, o usa apply_patch"
+    assert m().responder(m().leer(pre("Bash", {"command": "ls"})), E.Bloquear(texto)) == negado(esperado)
+    ajeno = "usa ghcr.io/acme/odd-ws:1.4, C:/odd-ws:x y /odd-ws:1"
+    assert m().responder(m().leer(pre("Bash", {"command": "ls"})), E.Bloquear(ajeno)) == negado(ajeno), "no es una skill"
+    en_post = m().responder(m().leer(post("Bash", {"command": "ls"})), E.Contexto(texto))
+    assert json.loads(en_post[1])["hookSpecificOutput"]["additionalContext"] == esperado
+
+
 def test_preguntar_por_una_edicion_se_degrada_a_bloquear_con_el_texto_de_una_edicion():
     E = ev()
     for leido in (m().leer(de_parche(parche("*** Update File: a.py", "-x", "+y"))),
@@ -626,7 +636,7 @@ def test_los_hooks_registrados_salen_del_plugin_y_de_cada_config_toml_de_codex()
         propios = list(m().hooks_registrados(ctx, None))
         assert len(propios) == PROPIOS and all(propio for _, _, propio in propios), propios
         argumentos = ["--plazo", "50", "--host", "codex"]
-        lanzador = ["cmd.exe", "/d", "/c", "call", "${PLUGIN_ROOT}/scripts/odd-python.cmd"]
+        lanzador = ["C:/Windows/System32/cmd.exe", "/d", "/c", "call", "${PLUGIN_ROOT}/scripts/odd-python.cmd"]
         assert propios[-4:-2] == [
             ("hooks/hooks.codex.json SubagentStop[0][0]", ["python3", "${PLUGIN_ROOT}/scripts/writer_stop.py", *argumentos], True),
             ("hooks/hooks.codex.json SubagentStop[0][0] (commandWindows)", [*lanzador, "writer_stop.py", *argumentos], True)], propios

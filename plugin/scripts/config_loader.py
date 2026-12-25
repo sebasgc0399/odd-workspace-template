@@ -405,6 +405,11 @@ def _es_worktree_de(carpeta, raiz):
     return principal is not None and canonica(principal) == canonica(raiz_principal(raiz) or raiz)
 
 
+def worktree_de(raiz, cwd):
+    carpeta = encontrar_raiz(cwd)
+    return carpeta if carpeta is not None and canonica(carpeta) != canonica(raiz) and _es_worktree_de(carpeta, raiz) else None
+
+
 def buscar_instancia(entorno, cwd, anotar=True):
     inicio = inicio_de_sesion(entorno, cwd)
     raiz, sin_aceptar = encontrar_aceptada(entorno, inicio, anotar)

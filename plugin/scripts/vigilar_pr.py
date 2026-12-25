@@ -7,7 +7,6 @@ import json
 import math
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 import time
@@ -17,6 +16,7 @@ from urllib.parse import urlsplit
 
 from odd_ws import auditoria_de_ramas, porque
 from odd_ws.comun import correr_cli, decodificar, entorno_git
+from odd_ws.rutas import programa
 
 DESCRIPCION = ("Lee una vez, a pedido y de solo lectura, el PR de la rama actual de un repo en GitHub, con gh: su estado, si tiene "
                "conflictos, los checks que pasaron, los pendientes y los que fallaron, la decisión de la revisión y cuántos hilos de "
@@ -112,7 +112,7 @@ def _lista(elementos):
 
 
 def programa_de(ruta):
-    encontrado = shutil.which(ruta or GH)
+    encontrado = programa(ruta or GH)
     if encontrado is None:
         raise NoSePudo(SIN_GH % ("" if ruta is None else " en %s" % ruta))
     return encontrado
