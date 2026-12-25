@@ -2103,10 +2103,9 @@ def test_en_controles_el_rdd_apagado_de_un_repo_es_aviso_sin_arreglo_y_el_inform
         assert filas["rdd-app"].detalle == "RDD off, lo decide el interruptor de este clon" + sin_revision, filas["rdd-app"]
         for r in filas.values():
             assert (r.estado, r.comando, r.arreglo, r.ayuda) == ("AVISO", None, None, d().AYUDA_RDD_CONTROLES), r
-        assert por_id(ctx)["rdd"].estado == "AVISO", por_id(ctx)["rdd"]
         _, salida = correr([], ctx)
-        del_rdd = [l for l in salida.splitlines() if l.startswith("rdd")]
-        assert len(del_rdd) == 3 and all(l.split()[1] == "AVISO" and "sin revisión" in l for l in del_rdd), del_rdd
+        del_rdd = [l for l in salida.splitlines() if l.startswith("rdd-")]
+        assert len(del_rdd) == 2 and all(l.split()[1] == "AVISO" and "sin revisión" in l for l in del_rdd), del_rdd
         codigo, salida = correr(["--arreglar", "rdd-db"], ctx)
         assert codigo == 2 and "no tiene arreglo automático" in salida, salida
         assert not [c for c in ctx.llamadas if c[0] == "gentle-ai" and {"enable", "disable"} & set(c)], ctx.llamadas
@@ -6578,31 +6577,16 @@ def test_con_profile_completo_los_writers_son_los_de_siempre():
 RDD_APAGADO = {("gentle-ai", "review", "mode", "status"): (0, "receipt-driven development: off (decided by global)\n")}
 
 
-def test_en_controles_el_rdd_encendido_es_ok_porque_es_la_revision_y_no_se_ofrece_apagarlo():
-    with Escenario() as e:
-        raiz = e.instancia()
-        con_profile(raiz, "controles")
-        ctx = Falso(e.base, cwd=raiz, respuestas={**RDD_ENCENDIDO, ("git", "-C", str(raiz), "rev-parse", "--show-toplevel"): (0, str(raiz) + "\n")})
-        r = por_id(ctx)["rdd"]
-        assert r.estado == "OK" and r.comando is None and r.arreglo is None, r
-        assert r.detalle.startswith("receipt-driven development: on") and "controles" in r.detalle, r.detalle
-        codigo, salida = correr(["--arreglar", "rdd"], ctx)
-        assert codigo == 0 and "no hay nada que arreglar" in salida and not [c for c in ctx.llamadas if c[:4] == APAGAR_RDD], salida
-
-
-def test_en_controles_el_rdd_apagado_o_ilegible_es_aviso_sin_arreglo_porque_la_instancia_queda_sin_revision():
-    for respuestas, inicio in ((RDD_APAGADO, "receipt-driven development: off"),
-                               ({("gentle-ai", "review", "mode", "status"): (1, "boom\n")}, "no se pudo leer el estado del RDD")):
+def test_en_controles_el_rdd_de_la_instancia_no_aplica_porque_lo_dice_cada_repo():
+    for respuestas in (RDD_ENCENDIDO, RDD_APAGADO, {("gentle-ai", "review", "mode", "status"): (1, "boom\n")}):
         with Escenario() as e:
             raiz = e.instancia()
             con_profile(raiz, "controles")
             ctx = Falso(e.base, cwd=raiz, respuestas=respuestas)
             r = por_id(ctx)["rdd"]
-            assert r.estado == "AVISO" and r.comando is None and r.arreglo is None, r
-            assert r.detalle.startswith(inicio) and "sin revisión" in r.detalle, r.detalle
-            assert "controles" in r.ayuda and "D3" not in r.ayuda and "disable" not in r.ayuda, r.ayuda
+            assert (r.estado, r.comando, r.arreglo) == ("NO APLICA", None, None) and "rdd-<repo>" in r.detalle, r
             codigo, salida = correr(["--arreglar", "rdd"], ctx)
-            assert codigo == 2 and "no tiene arreglo automático" in salida and not [c for c in ctx.llamadas if c[:4] == APAGAR_RDD], salida
+            assert codigo == 0 and "no hay nada que arreglar" in salida and not [c for c in ctx.llamadas if c[:4] == APAGAR_RDD], salida
 
 
 def test_en_completo_el_rdd_apagado_sigue_ok_y_sin_gentle_ai_sigue_no_aplicando():

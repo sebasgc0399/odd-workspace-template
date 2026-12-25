@@ -23,7 +23,7 @@ from pathlib import Path
 import config_loader
 import matriz
 import reglas
-from odd_ws import afirmaciones, calibracion
+from odd_ws import calibracion, procesos
 from odd_ws import capas as convencion
 from odd_ws import desviaciones, escapes, fallas, linea_base, paquetes
 from odd_ws.archivos import con_paciencia, reemplazar
@@ -1089,7 +1089,7 @@ def graduar(raiz, args, regla):
 
 
 def _comprobar_git_bash(args):
-    carpeta = afirmaciones.carpeta_de_filtros()
+    carpeta = procesos.carpeta_de_filtros()
     if carpeta is None or os.environ.get("MSYS_NO_PATHCONV"):
         return
     textos = [("--" + nombre.replace("_", "-"), texto.replace("\\", "/")) for nombre, valor in vars(args).items() if nombre not in DEL_DISCO

@@ -176,8 +176,6 @@ Antes, dile dónde están en `workspace.config.json`. Son rutas dentro de la ins
 "knowledge": {"docs": "docs", "index": "CLAUDE.md"}
 ```
 
-Si se lo pides, busca también cifras que se contradicen entre docs: son candidatos, no errores confirmados.
-
 ### `/odd-ws:enlaces`
 
 Lista los enlaces de un `.md`, con los rotos aparte, y abre el que elijas. Pásale la ruta, por ejemplo `/odd-ws:enlaces docs/guia.md`, o el id de un ticket.

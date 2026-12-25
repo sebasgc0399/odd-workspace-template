@@ -15,7 +15,8 @@ NOMBRE_LOCAL = "workspace.local.json"
 VERSION_SOPORTADA = 1
 MOLDES = ("repo", "propio")
 PREFIJO_RE = re.compile(r"[A-Z][A-Z0-9]*")
-CLAVES_DE_CONOCIMIENTO = ("docs", "index", "index_max_lines", "scan", "quantities", "claims")
+CLAVES_DE_CONOCIMIENTO = ("docs", "index", "index_max_lines", "scan", "quantities")
+CLAVES_DE_CONOCIMIENTO_SIN_USO = ("claims",)
 INDICE_POR_DEFECTO = "CLAUDE.md"
 TOPE_DEL_INDICE_POR_DEFECTO = 200
 HOSTS_POR_DEFECTO = ("claude-code",)
@@ -624,7 +625,7 @@ def _conocimiento(config):
     seccion = config.get("knowledge", {})
     if not isinstance(seccion, dict):
         raise ConfigRota("knowledge debe ser un objeto con las claves " + ", ".join(CLAVES_DE_CONOCIMIENTO))
-    desconocidas = sorted(set(seccion) - set(CLAVES_DE_CONOCIMIENTO))
+    desconocidas = sorted(set(seccion).difference(CLAVES_DE_CONOCIMIENTO, CLAVES_DE_CONOCIMIENTO_SIN_USO))
     if desconocidas:
         raise ConfigRota(f"knowledge.{desconocidas[0]} no es una clave conocida ({', '.join(CLAVES_DE_CONOCIMIENTO)})")
     docs = _ruta_de_conocimiento(seccion["docs"], "knowledge.docs") if "docs" in seccion else None
@@ -639,11 +640,7 @@ def _conocimiento(config):
         except re.error as error:
             raise ConfigRota(f"knowledge.scan: el glob {patron!r} no es válido ({error})")
     cantidades = _lista_de_textos(seccion.get("quantities", []), "knowledge.quantities")
-    if "claims" in seccion:
-        afirmaciones = _ruta_de_conocimiento(seccion["claims"], "knowledge.claims")
-    else:
-        afirmaciones = posixpath.normpath(docs + "/_claims.json") if docs is not None else None
-    return {"docs": docs, "index": indice, "index_max_lines": tope, "scan": escaneo, "quantities": cantidades, "claims": afirmaciones}
+    return {"docs": docs, "index": indice, "index_max_lines": tope, "scan": escaneo, "quantities": cantidades}
 
 
 def capas(raiz):
@@ -908,10 +905,6 @@ def estado(inicio):
         return Estado("ok", str(raiz), cargar(raiz), None)
     except ConfigRota as error:
         return Estado("rota", str(raiz), None, str(error))
-
-
-def molde_de(config, capa):
-    return config["layers"][capa].get("mold_source", config["defaults"]["mold_source"])
 
 
 def _dentro(ruta, carpeta):

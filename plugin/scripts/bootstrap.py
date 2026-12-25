@@ -1219,7 +1219,7 @@ def _plugin_en(ruta):
 
 def _encender(ruta, limite):
     from doctor import CLAVE_PLUGIN, donde, entorno_de_subprocesos, orden, primera_linea
-    from odd_ws import afirmaciones
+    from odd_ws import procesos
 
     decidido, queda = _plugin_en(ruta), limite - time.monotonic()
     if decidido is not None:
@@ -1229,8 +1229,8 @@ def _encender(ruta, limite):
     if queda <= 0:
         return "no alcanzó el tiempo"
     try:
-        salida, error, (codigo,) = afirmaciones._lanzar([orden([CLAUDE, "plugin", "install", CLAVE_PLUGIN, "--scope", "local"])], ruta,
-                                                        entorno_de_subprocesos(), queda)
+        codigo, salida, error = procesos.lanzar(orden([CLAUDE, "plugin", "install", CLAVE_PLUGIN, "--scope", "local"]), ruta,
+                                                entorno_de_subprocesos(), queda)
     except subprocess.TimeoutExpired:
         return "`claude` no respondió a tiempo"
     except OSError as error:

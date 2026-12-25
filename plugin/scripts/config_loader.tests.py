@@ -172,8 +172,8 @@ def test_mold_source_por_defecto_es_repo_y_la_capa_lo_puede_cambiar():
     config["layers"]["ts"] = {"extensions": [".ts"], "mold_source": "propio"}
     with Instancia(config=config) as i:
         cargada = m().cargar(i.raiz)
-        assert m().molde_de(cargada, "sql") == "repo"
-        assert m().molde_de(cargada, "ts") == "propio"
+        assert cargada["defaults"]["mold_source"] == "repo" and "mold_source" not in cargada["layers"]["sql"]
+        assert cargada["layers"]["ts"]["mold_source"] == "propio"
 
 
 def test_capa_con_repo_no_declarado_es_rota():
@@ -974,7 +974,7 @@ def test_en_macos_la_forma_canonica_pliega_mayusculas_y_nfd_como_apfs():
             assert m().canonica(variantes[1]) != m().canonica(real), "fuera de macOS, la forma NFD es otro nombre"
 
 
-KNOWLEDGE_POR_DEFECTO = {"docs": None, "index": "CLAUDE.md", "index_max_lines": 200, "scan": [], "quantities": [], "claims": None}
+KNOWLEDGE_POR_DEFECTO = {"docs": None, "index": "CLAUDE.md", "index_max_lines": 200, "scan": [], "quantities": []}
 
 
 def con_knowledge(valor):
@@ -1034,29 +1034,22 @@ def test_knowledge_completo_se_devuelve_tal_cual():
         "index_max_lines": 50,
         "scan": ["notas/**/*.md", "otro.md"],
         "quantities": ["tablas", "módulos"],
-        "claims": "docs/afirmaciones.json",
     }
     with Instancia(config=con_knowledge(dict(completo))) as i:
         assert m().conocimiento(i.raiz) == completo
 
 
-def test_knowledge_claims_por_defecto_cuelga_de_docs():
-    for docs, claims in (("docs", "docs/_claims.json"), ("docs/", "docs/_claims.json"), ("a/b", "a/b/_claims.json"), (".", "_claims.json")):
-        with Instancia(config=con_knowledge({"docs": docs})) as i:
-            conocimiento = m().conocimiento(i.raiz)
-            assert conocimiento["claims"] == claims, (docs, conocimiento)
-            assert conocimiento["docs"] == os.path.normpath(docs).replace("\\", "/"), (docs, conocimiento)
-
-
-def test_knowledge_sin_docs_no_inventa_el_archivo_de_afirmaciones():
-    with Instancia(config=con_knowledge({"index": "LEEME.md"})) as i:
-        assert m().conocimiento(i.raiz)["claims"] is None
+def test_knowledge_claims_de_una_config_vieja_se_acepta_y_se_ignora():
+    for valor in ("docs/_claims.json", "../fuera.json", "", 3, None, ["x"]):
+        with Instancia(config=con_knowledge({"docs": "docs", "claims": valor})) as i:
+            assert m().conocimiento(i.raiz) == {**KNOWLEDGE_POR_DEFECTO, "docs": "docs"}, valor
+    _rota_por_knowledge({"claims": "docs/_claims.json", "claimz": 1}, ["claimz", "(docs, index, index_max_lines, scan, quantities)"])
 
 
 def test_conocimiento_se_lee_sin_exigir_las_rutas_locales_de_los_repos():
     with Instancia(config=con_knowledge({"docs": "docs"}), local=False) as i:
         assert m().estado(i.raiz).tipo == "rota"
-        assert m().conocimiento(i.raiz) == {**KNOWLEDGE_POR_DEFECTO, "docs": "docs", "claims": "docs/_claims.json"}
+        assert m().conocimiento(i.raiz) == {**KNOWLEDGE_POR_DEFECTO, "docs": "docs"}
 
 
 def test_conocimiento_sin_la_seccion_da_los_valores_por_defecto_y_valida_la_version():
@@ -1096,17 +1089,19 @@ def test_knowledge_con_una_clave_desconocida_es_rota():
 
 def test_knowledge_rutas_invalidas_son_rota():
     malas = (3, True, None, ["x"], {}, "", "/abs", "C:/x", "C:\\x", "a\\b", "../fuera", "a/../b", "..")
-    for campo in ("docs", "index", "claims"):
+    for campo in ("docs", "index"):
         for malo in malas:
             _rota_por_knowledge({campo: malo}, [f"knowledge.{campo}"])
 
 
 def test_knowledge_rutas_relativas_validas_se_aceptan_y_se_normalizan():
-    with Instancia(config=con_knowledge({"docs": "./docs//sub/", "index": "./LEEME.md", "claims": "x/./c.json"})) as i:
+    with Instancia(config=con_knowledge({"docs": "./docs//sub/", "index": "./LEEME.md"})) as i:
         conocimiento = m().conocimiento(i.raiz)
         assert conocimiento["docs"] == "docs/sub", conocimiento
         assert conocimiento["index"] == "LEEME.md", conocimiento
-        assert conocimiento["claims"] == "x/c.json", conocimiento
+    for docs, normal in (("docs/", "docs"), ("a/b", "a/b"), (".", ".")):
+        with Instancia(config=con_knowledge({"docs": docs})) as i:
+            assert m().conocimiento(i.raiz)["docs"] == normal, docs
 
 
 def test_knowledge_tope_del_indice_invalido_es_rota():

@@ -8,26 +8,22 @@ import posixpath
 import re
 import subprocess
 import unicodedata
-from collections import Counter, namedtuple
+from collections import namedtuple
 from datetime import date
 from pathlib import Path
 
 import config_loader
-from odd_ws import afirmaciones as motor
 from odd_ws.comun import decodificar, entorno_git, lineas, motivo_sin_instancia, raiz_de_instancia
 from odd_ws.enlaces import ESQUEMA_RE, LINK_MD_RE, existe, resolver
 
-FAIL, WARN, INFO, WORKLIST, NOAPLICA = "FAIL", "warn", "info", "worklist", "n/a"
+FAIL, WARN, INFO, NOAPLICA = "FAIL", "warn", "info", "n/a"
 MAX_ITEMS = 6
-CRUCE_MIN_DOCS = 6
 VOLATILIDAD_DIAS = {"alta": 30, "media": 90, "baja": None}
 IGNORADAS = (".git", "node_modules")
 LINK_SECCION_RE = re.compile(r"\[[^\]]*\]\(([^)#\s]+\.md)?#([^)\s]+)\)")
 ANCLA_HTML_RE = re.compile(r"""<a\s[^>]*\b(?:id|name)\s*=\s*["']([^"']+)["']""")
 HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*$", re.M)
 HEADING_CON_CIFRA_RE = re.compile(r"^#{2,4}\s+(.+?)\s*$", re.M)
-ENTIDAD_RE = re.compile(r"`([A-Za-z_][A-Za-z0-9_.]{2,})`")
-CITA_RE = re.compile(r"[\"“”«»][^\"“”«»]{0,80}[\"“”«»]")
 PORCELAIN_RE = re.compile(r"^([A-Z?! ]{2}) (.*)$")
 CODIGO_EN_LINEA_RE = re.compile(r"`([^`\n]+)`")
 RUTA_LINEA_RE = re.compile(r"([^\s`:\\@]+):([0-9]+)(?:-([0-9]+))?")
@@ -35,7 +31,6 @@ SOLO_CIFRAS_RE = re.compile(r"[0-9.]+")
 ABREVIADOS = {"...", "…"}
 TOPE_DE_PATHSPECS = 6000
 
-Modo = namedtuple("Modo", "funcion argumentos ayuda", defaults=("",))
 Cita = namedtuple("Cita", "doc linea ruta ini fin")
 
 
@@ -48,7 +43,7 @@ class Contexto:
     def __init__(self, raiz, datos, hoy):
         self.raiz = Path(raiz)
         self.docs, self.indice, self.tope = datos["docs"], datos["index"], datos["index_max_lines"]
-        self.escaneo, self.cantidades, self.afirmaciones = datos["scan"], datos["quantities"], datos["claims"]
+        self.escaneo, self.cantidades = datos["scan"], datos["quantities"]
         self.hoy = hoy
 
     @property
@@ -99,11 +94,6 @@ def frontmatter(ruta):
             clave, _, valor = linea.partition(":")
             campos[clave.strip()] = valor.split("#")[0].strip()
     return campos
-
-
-def rol_de(ruta):
-    declarado = (frontmatter(ruta) or {}).get("rol")
-    return declarado if declarado in ("resumen", "autoritativo") else None
 
 
 def docs_de_dominio(ctx):
@@ -257,14 +247,12 @@ def chequear_frescura(ctx):
     ausente = _sin_docs(ctx)
     if ausente:
         return ausente
-    sin_campo, sin_rol, salida, total = [], [], [], 0
+    sin_campo, salida, total = [], [], 0
     for doc in docs_de_dominio(ctx):
         if doc.name == "README.md":
             continue
         total += 1
         campos = frontmatter(doc) or {}
-        if rol_de(doc) is None:
-            sin_rol.append(doc.name)
         verificado = campos.get("verificado")
         if not verificado:
             sin_campo.append(doc.name)
@@ -283,7 +271,7 @@ def chequear_frescura(ctx):
                 "%s sin verificar hace %dd (volatilidad %s -> %dd)" % (doc.name, dias, volatilidad, limite),
                 "revisarlo contra el código y actualizar 'verificado:'",
             ))
-    salida.append(Hallazgo(INFO, "%d/%d docs declaran 'verificado:' (opt-in) y %d sin 'rol:' en el frontmatter" % (total - len(sin_campo), total, len(sin_rol))))
+    salida.append(Hallazgo(INFO, "%d/%d docs declaran 'verificado:' (opt-in)" % (total - len(sin_campo), total)))
     return salida
 
 
@@ -426,8 +414,6 @@ def chequear_citas(ctx):
 
 def _es_conocimiento(ctx, ruta):
     clave = ruta.casefold()
-    if ctx.afirmaciones is not None and clave == ctx.afirmaciones.casefold():
-        return True
     if not clave.endswith(".md"):
         return False
     if clave == ctx.indice.casefold():
@@ -477,8 +463,6 @@ def _pathspecs(ctx):
     if ctx.docs is not None:
         rutas.append(ctx.docs)
     rutas.append(ctx.indice)
-    if ctx.afirmaciones is not None:
-        rutas.append(ctx.afirmaciones)
     for patron in ctx.escaneo:
         rutas.append("/".join(_prefijo_fijo(patron)) or ".")
     return list(dict.fromkeys(rutas))
@@ -526,268 +510,6 @@ def chequear_sin_trackear(ctx):
     return salida
 
 
-def docs_de_cruce(ctx):
-    return [d for d in [ctx.ruta_indice, *docs_de_dominio(ctx)] if d.is_file()]
-
-
-def superficie_de_cruce(ctx):
-    presencia = {}
-    for doc in docs_de_cruce(ctx):
-        for entidad in {m.group(1) for m in ENTIDAD_RE.finditer(leer(doc))}:
-            presencia.setdefault(entidad, set()).add(doc.name)
-    return sorted(((e, d) for e, d in presencia.items() if len(d) >= CRUCE_MIN_DOCS), key=lambda x: -len(x[1]))
-
-
-def cifras_comparables(ctx):
-    if not ctx.cantidades:
-        return {}
-    patron = patron_de_cantidad(ctx.cantidades)
-    grupos = {}
-    for doc in docs_de_cruce(ctx):
-        for n, linea in enumerate(leer(doc).splitlines(), 1):
-            limpia = CITA_RE.sub(" ", linea)
-            for m in patron.finditer(limpia):
-                frase = linea.strip()
-                if len(frase) > 150:
-                    i = max(0, m.start() - 60)
-                    frase = ("..." if i else "") + frase[i:i + 150] + "..."
-                grupos.setdefault(m.group(2).lower(), []).append((doc, n, m.group(1), frase))
-    return {s: filas for s, filas in sorted(grupos.items()) if len({f[0] for f in filas}) > 1 and len({f[2] for f in filas}) > 1}
-
-
-def modo_cruce(ctx, args):
-    ausente = _sin_docs(ctx)
-    if ausente:
-        print("  no aplica: %s" % ausente[0].texto)
-        return 0
-    docs = docs_de_cruce(ctx)
-    resumenes = [d.name for d in docs if rol_de(d) == "resumen"]
-    print("\n[Prioridad de lectura]")
-    print("  El desfase entre docs vive sobre todo en los resúmenes: se leen primero.")
-    print("  Empezar por: %s" % (", ".join(resumenes) or "(ninguno declarado)"))
-    sin_rol = [d.name for d in docs if d.name != "README.md" and rol_de(d) is None]
-    if sin_rol:
-        print("  %d doc(s) sin 'rol:' declarado -- se leen al final, sin prioridad." % len(sin_rol))
-
-    print("\n[Detector 1 - superficie de cruce (entidades en >=%d docs)]" % CRUCE_MIN_DOCS)
-    for entidad, nombres in superficie_de_cruce(ctx)[:15]:
-        print("  %-32s %2d docs  %s" % (entidad, len(nombres), ", ".join(sorted(nombres)[:4]) + (" ..." if len(nombres) > 4 else "")))
-
-    print("\n[Detector 2 - cifras comparables (CANDIDATOS, no hallazgos)]")
-    if not ctx.cantidades:
-        print("  no aplica: sin knowledge.quantities en la config")
-    else:
-        grupos = cifras_comparables(ctx)
-        if not grupos:
-            print("  (ninguna cifra del mismo sustantivo difiere entre docs)")
-        marca = {"resumen": "R", "autoritativo": "A", None: "?"}
-        for sustantivo, filas in grupos.items():
-            print("  ~ %s" % sustantivo)
-            for doc, linea, cifra, frase in filas[:8]:
-                print("      (%s) %s:%d  [%s]  %s" % (marca[rol_de(doc)], doc.name, linea, cifra, frase))
-        if grupos:
-            print("\n  (A)=autoritativo (R)=resumen (?)=sin declarar. Desempate: gana el")
-            print("  autoritativo. Si ambos discrepan, verificar contra el código o los datos vivos.")
-            print("  NUNCA promediar ni 'conciliar' dos cifras en una tercera.")
-    print("\n  RECORDATORIO: una cifra distinta NO es una divergencia. Dos conteos pueden medir")
-    print("  cosas distintas (una lista de interfaz y un catálogo completo). Leer la frase")
-    print("  antes de reportar nada.")
-    print("\n  La propagación no se automatiza: al CORREGIR un dato, buscar sus copias en el")
-    print("  resto de los docs antes de cerrar.")
-    return 0
-
-
-def nombre_de_doc(ruta):
-    return str(ruta).replace("\\", "/").rsplit("/", 1)[-1]
-
-
-def _lista_de_afirmaciones(datos):
-    lista = datos.get("claims")
-    return [c for c in lista if isinstance(c, dict)] if isinstance(lista, list) else []
-
-
-def docs_con_afirmacion(datos):
-    nombres = set()
-    for c in _lista_de_afirmaciones(datos):
-        doc = c.get("doc")
-        for ruta in (doc if isinstance(doc, list) else [doc] if doc else []):
-            nombres.add(nombre_de_doc(ruta))
-    return nombres
-
-
-def cifras_afirmadas(texto, patron):
-    return Counter("%s %s" % par for par in patron.findall(texto))
-
-
-def triaje_de_cobertura(datos):
-    triados, problemas = {}, []
-    arreglo = "completarla en %s: doc, cifras (una por aparición), motivo y fecha; hasta entonces el doc sigue en el ranking"
-    entradas = datos.get("cobertura_triada") or []
-    if not isinstance(entradas, list):
-        return triados, [Hallazgo(WARN, "cobertura_triada: tiene que ser una lista de entradas", "una entrada por doc: doc, cifras, motivo y fecha")]
-    for i, e in enumerate(entradas, 1):
-        e = e if isinstance(e, dict) else {}
-        faltan = [k for k in ("doc", "cifras", "motivo", "fecha") if not e.get(k)]
-        if not faltan and not isinstance(e["cifras"], list):
-            faltan = ["cifras como lista"]
-        if faltan:
-            problemas.append(Hallazgo(WARN, "cobertura_triada: la entrada %d (%s) no trae %s -- no calla nada" % (i, e.get("doc") or "sin doc", ", ".join(faltan)), arreglo))
-            continue
-        nombre = nombre_de_doc(e["doc"])
-        if nombre in triados:
-            problemas.append(Hallazgo(WARN, "cobertura_triada: %s tiene más de una entrada; vale la primera" % nombre, "unirlas en una sola, con las cifras de las dos"))
-            continue
-        triados[nombre] = {"cifras": Counter(" ".join(str(c).split()) for c in e["cifras"]), "fecha": str(e["fecha"])}
-    return triados, problemas
-
-
-def chequear_cobertura(ctx):
-    ausente = _sin_docs(ctx)
-    if ausente:
-        return ausente
-    if not ctx.cantidades:
-        return [Hallazgo(NOAPLICA, "sin knowledge.quantities en la config")]
-    ruta = ctx.raiz / ctx.afirmaciones
-    if not ruta.is_file():
-        return [Hallazgo(NOAPLICA, "no existe %s (sin afirmaciones no hay cobertura que medir)" % ctx.afirmaciones)]
-    try:
-        datos = motor.cargar(ruta)
-    except (OSError, ValueError) as error:
-        return [Hallazgo(WARN, "no se pudo leer %s (%s)" % (ctx.afirmaciones, error), "el tier 2 tampoco va a correr: arreglarlo primero")]
-    cubiertos = docs_con_afirmacion(datos)
-    triados, registro = triaje_de_cobertura(datos)
-    patron = patron_de_cantidad(ctx.cantidades)
-    candidatos = [d for d in [ctx.ruta_indice, *docs_de_dominio(ctx)] if d.is_file() and d.name != "README.md"]
-    huecos, callados = [], []
-    for doc in candidatos:
-        if doc.name in cubiertos:
-            continue
-        cifras = cifras_afirmadas(leer(doc), patron)
-        triaje = triados.get(doc.name)
-        if triaje:
-            callados.append(doc.name)
-            for cifra, n in sorted((triaje["cifras"] - cifras).items()):
-                registro.append(Hallazgo(
-                    WARN,
-                    "cobertura_triada de %s lista '%s' y el doc ya no la afirma (sobra %d en la lista)" % (doc.name, cifra, n),
-                    "sacarla de la lista: una cifra triada que ya no está callaría a la próxima frase que la repita",
-                ))
-            cifras = cifras - triaje["cifras"]
-        if cifras:
-            huecos.append((len(cifras), doc.name, triaje, sorted(cifras)))
-    huecos.sort(key=lambda x: (-x[0], x[1]))
-    vistos = {d.name for d in candidatos}
-    for nombre in sorted(set(triados) - vistos):
-        registro.append(Hallazgo(
-            WARN,
-            "cobertura_triada: '%s' no es un doc que este chequeo mida (el índice o los .md de knowledge.docs)" % nombre,
-            "corregir la ruta o borrar la entrada: así no calla nada",
-        ))
-    for nombre in sorted(set(triados) & cubiertos):
-        registro.append(Hallazgo(
-            WARN,
-            "cobertura_triada: %s ya tiene afirmación; la entrada sobra" % nombre,
-            "borrarla: la afirmación ya lo saca del ranking, y mientras exista la lista no se valida",
-        ))
-    info_triados = (
-        "%d doc(s) con cifras triadas en %s (cobertura_triada), callados salvo cifra nueva: %s" % (len(callados), ctx.afirmaciones, ", ".join(callados))
-        if callados else None
-    )
-    if not huecos:
-        return registro + [Hallazgo(INFO, "todos los docs que afirman cifras tienen afirmación o triaje registrado" + ("; " + info_triados if info_triados else ""))]
-    backfill = [h for h in huecos if not h[2]]
-    salida = []
-    for n, nombre, triaje, nuevas in [h for h in huecos if h[2]]:
-        salida.append(Hallazgo(
-            WARN,
-            "%s: %d afirmación(es) numérica(s) que el triaje del %s no cubre (%s), CERO afirmaciones" % (nombre, n, triaje["fecha"], ", ".join("'%s'" % c for c in nuevas)),
-            "cifra nueva en un doc triado: o escribirle una afirmación, o bajarla a prosa sin número, o sumarla a su entrada de cobertura_triada con el motivo",
-        ))
-    for n, nombre, _, _ in backfill[:5]:
-        salida.append(Hallazgo(
-            WORKLIST,
-            "%s: %d afirmación(es) numérica(s), CERO afirmaciones" % (nombre, n),
-            "candidato a backfill: o escribirle una afirmación, o bajar la cifra a prosa sin número si no sostiene nada",
-        ))
-    resumen = "%d/%d docs sin afirmación afirman cifras sin triar (%d con afirmación)" % (len(huecos), len(candidatos), len(cubiertos))
-    if backfill:
-        resumen += "; los %d de arriba sin triaje son el orden de backfill sugerido" % min(len(backfill), 5)
-    salida.append(Hallazgo(INFO, resumen))
-    if info_triados:
-        salida.append(Hallazgo(INFO, info_triados))
-    return salida + registro
-
-
-MARCAS = {motor.OK: "ok  ", motor.CRECIO: "+   ", motor.DRIFT: "ROJO", motor.ERROR: "err "}
-
-
-def _imprimir_hallazgo(h):
-    print("  %s %s" % ("ok  " if h.sev == motor.INFO else h.sev.ljust(4), h.texto))
-    if h.arreglo:
-        print("       -> %s" % h.arreglo)
-
-
-def modo_claims(ctx, args):
-    if ctx.afirmaciones is None:
-        print("\n[Claims]\n  no aplica: sin knowledge.claims ni knowledge.docs en la config")
-        return 0
-    ruta = ctx.raiz / ctx.afirmaciones
-    if not ruta.is_file():
-        print("\n[Claims]\n  no aplica: no existe %s (sin afirmaciones no hay nada que verificar)" % ctx.afirmaciones)
-        return 0
-    try:
-        datos = motor.cargar(ruta)
-    except (OSError, ValueError) as error:
-        print("\n[Claims]\n  FAIL no se pudo cargar: %s" % error)
-        print("       -> arreglar el archivo; hasta entonces el tier 2 no verifica nada.")
-        return 1
-    repos = config_loader.cargar(ctx.raiz)["repos"]
-    print("\n[Claims - lint del archivo]")
-    problemas = motor.lint(datos, repos_conocidos=set(repos))
-    for h in problemas:
-        _imprimir_hallazgo(h)
-    lista = datos.get("claims") if isinstance(datos.get("claims"), list) else []
-    if not problemas:
-        print("  ok   las %d afirmaciones son ejecutables y bien formadas" % len(lista))
-    print("\n[Claims - último fetch por repo (solo lectura: el motor no hace fetch)]")
-    usados = sorted({c.get("repo") for c in lista if isinstance(c, dict) and c.get("ejecutor") == "repo" and c.get("repo") in repos})
-    for clave in usados:
-        _imprimir_hallazgo(motor.fetch_viejo(repos[clave]["path"], nombre=clave))
-    bloqueados = {}
-    for h in problemas:
-        if h.sev == motor.FAIL and h.claim is not None and h.claim not in bloqueados:
-            bloqueados[h.claim] = h.texto.split(": ", 1)[-1]
-    cuenta = {motor.OK: 0, motor.CRECIO: 0, motor.DRIFT: 0, motor.ERROR: 0}
-    print("\n[Claims - ejecución 'repo']")
-    for i, c in enumerate(lista):
-        if not isinstance(c, dict) or c.get("ejecutor") != "repo":
-            continue
-        cid = c.get("id") if isinstance(c.get("id"), str) and c.get("id") else "<sin id>"
-        if i in bloqueados:
-            veredicto = motor.Veredicto(motor.ERROR, "no se ejecuta: FAIL del lint (%s)" % bloqueados[i])
-        else:
-            veredicto = motor.correr(c, repos[c["repo"]]["path"])
-        print("  %s %-32s %s" % (MARCAS[veredicto.estado], cid, veredicto.detalle))
-        if veredicto.estado == motor.CRECIO:
-            print("       -> inventario que creció: mover la línea base (expected + expected_verificado). No es un hallazgo.")
-        cuenta[veredicto.estado] += 1
-    sqls = [c for c in lista if isinstance(c, dict) and c.get("ejecutor") == "sql"]
-    if sqls:
-        print("\n[Claims - 'sql' sin juicio (U12c en espera)]")
-        for c in sqls:
-            cid = c.get("id") if isinstance(c.get("id"), str) and c.get("id") else "<sin id>"
-            print("  ~    %-32s sin juicio (U12c en espera)" % cid)
-    print("\nCLAIMS: %d verde(s), %d crecido(s), %d ROJO(s), %d error(es) de ejecución, %d SQL sin veredicto." % (
-        cuenta[motor.OK], cuenta[motor.CRECIO], cuenta[motor.DRIFT], cuenta[motor.ERROR], len(sqls)))
-    if sqls:
-        print("TIER 2 ABIERTO: %d de %d afirmación(es) SQL sin veredicto" % (len(sqls), len(sqls)))
-        print("  El código de salida no las cuenta: salir con 0 con SQL abiertas NO significa que se verificaron todas.")
-    print("Los crecidos NO son hallazgos: son inventarios haciendo lo que hacen.")
-    print("Este conteo NO se mezcla con los hallazgos del nivel 1 ni con los candidatos de --cruce: son veredictos, no sugerencias.")
-    fallo = cuenta[motor.DRIFT] or cuenta[motor.ERROR] or any(h.sev == motor.FAIL for h in problemas)
-    return 1 if fallo else 0
-
-
 GRUPOS = [
     ("Índice y navegación", [
         ("docs indexados en el índice", chequear_indexados),
@@ -799,26 +521,20 @@ GRUPOS = [
     ("Frescura", [
         ("verificación de docs", chequear_frescura),
         ("citas ruta:línea", chequear_citas),
-        ("cobertura de afirmaciones", chequear_cobertura),
     ]),
     ("Higiene", [
         ("todo commiteado", chequear_sin_trackear),
     ]),
 ]
 
-MODOS = {
-    "claims": Modo(modo_claims, (), "tier 2: ejecuta las afirmaciones de repo y las juzga (sale con 1 si hay ROJO, err o FAIL del lint)"),
-    "cruce": Modo(modo_cruce, (), "tier 3: candidatos de divergencia entre docs (siempre sale con 0)"),
-}
-
 
 def informe(ctx, verboso):
-    fallas = advertencias = listas = 0
+    fallas = advertencias = 0
     for grupo, chequeos in GRUPOS:
         lineas = []
         for etiqueta, chequeo in chequeos:
             hallazgos = chequeo(ctx)
-            duros = [h for h in hallazgos if h.sev in (FAIL, WARN, WORKLIST)]
+            duros = [h for h in hallazgos if h.sev in (FAIL, WARN)]
             if not duros:
                 no_aplica = [h for h in hallazgos if h.sev == NOAPLICA]
                 infos = [h for h in hallazgos if h.sev == INFO]
@@ -827,15 +543,13 @@ def informe(ctx, verboso):
                 else:
                     lineas.append("  ok   %s%s" % (etiqueta, (" -- " + infos[0].texto) if infos else ""))
                 continue
-            peor = next(s for s in (FAIL, WARN, WORKLIST) if any(h.sev == s for h in duros))
+            peor = FAIL if any(h.sev == FAIL for h in duros) else WARN
             fallas += sum(1 for h in duros if h.sev == FAIL)
             advertencias += sum(1 for h in duros if h.sev == WARN)
-            listas += sum(1 for h in duros if h.sev == WORKLIST)
             lineas.append("  %s %s (%d)" % (peor.ljust(4), etiqueta, len(duros)))
             mostrar = duros if verboso else duros[:MAX_ITEMS]
             for h in mostrar:
-                marca = "(worklist) " if h.sev == WORKLIST and peor != WORKLIST else ""
-                lineas.append("       - %s%s" % (marca, h.texto))
+                lineas.append("       - %s" % h.texto)
                 if h.arreglo:
                     lineas.append("         -> %s" % h.arreglo)
             if len(duros) > len(mostrar):
@@ -852,19 +566,12 @@ def informe(ctx, verboso):
         print("DIAGNÓSTICO: sin fallas, %d advertencia(s) de deuda." % advertencias)
     else:
         print("DIAGNÓSTICO: sistema de conocimiento SANO.")
-    if listas:
-        print("WORKLIST: %d item(s) para cruzar o decidir. No son deuda ni cuentan en el exit." % listas)
     return 1 if fallas else 3 if advertencias else 0
 
 
 def _parser():
     parser = argparse.ArgumentParser(prog="conocimiento", allow_abbrev=False, description="Chequeo de salud de los documentos de conocimiento de la instancia (solo lectura).")
     parser.add_argument("--v", "-v", dest="verboso", action="store_true", help="lista todos los hallazgos, sin acotar")
-    exclusivos = parser.add_mutually_exclusive_group()
-    for nombre, modo in MODOS.items():
-        exclusivos.add_argument("--" + nombre, dest="modo", action="store_const", const=nombre, help=modo.ayuda)
-        for bandera, opciones in modo.argumentos:
-            parser.add_argument(bandera, **opciones)
     return parser
 
 
@@ -881,11 +588,7 @@ def main(argv=None, entorno=None, cwd=None):
             falta = "no hay %s en %s ni en sus carpetas padre" % (config_loader.NOMBRE, cwd)
             print("conocimiento: " + motivo_sin_instancia(entorno, cwd, falta), file=sys.stderr)
             return 2
-        ctx = contexto_de(raiz)
-        modo = MODOS.get(args.modo)
-        if modo is not None:
-            return modo.funcion(ctx, args)
-        return informe(ctx, args.verboso)
+        return informe(contexto_de(raiz), args.verboso)
     except config_loader.ConfigRota as error:
         print("conocimiento: config rota (%s)" % error, file=sys.stderr)
         return 2

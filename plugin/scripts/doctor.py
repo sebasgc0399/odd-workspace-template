@@ -17,7 +17,6 @@ import despachar
 import paquetes as importador_de_paquetes
 import plantilla_writer
 import verificar_capa
-from odd_ws import afirmaciones
 from odd_ws import calibracion
 from odd_ws import capas as convencion
 from odd_ws import desviaciones
@@ -27,6 +26,7 @@ from odd_ws import hosts as registro_de_hosts
 from odd_ws import linea_base
 from odd_ws import paquetes
 from odd_ws import plantillas_instancia
+from odd_ws import procesos
 from odd_ws import raiz_del_plugin
 from odd_ws.comun import COMANDO_RUTAS_DE_HOOKS, VARIABLES_DE_REPO_GIT, cargar_por_ruta, decidir_hooks, host_de
 from odd_ws.rutas import programa
@@ -311,7 +311,7 @@ class Contexto:
 
     def ejecutar(self, args, cwd=None):
         try:
-            salida, error, (codigo,) = afirmaciones._lanzar([orden(args)], cwd or self.cwd, entorno_de_subprocesos(), self.plazo)
+            codigo, salida, error = procesos.lanzar(orden(args), cwd or self.cwd, entorno_de_subprocesos(), self.plazo)
         except subprocess.TimeoutExpired:
             return 124, "se pasó del tiempo"
         except OSError:
@@ -1488,10 +1488,10 @@ def chequear_gentle(ctx):
 def chequear_rdd(ctx, hay_gentle):
     if not hay_gentle:
         return resultado("rdd", NO_APLICA, "gentle-ai no está instalado")
+    if config_loader.es_controles(raiz_de_instancia(ctx)):
+        return resultado("rdd", NO_APLICA, "en el perfil controles se mira en cada repo, donde está el código: rdd-<repo>")
     codigo, salida = ctx.ejecutar(["gentle-ai", "review", "mode", "status"])
     estado = primera_linea(salida)
-    if config_loader.es_controles(raiz_de_instancia(ctx)):
-        return rdd_en_controles(codigo, estado)
     if codigo == 0 and re.search(r":\s*off\b", estado):
         return resultado("rdd", OK, estado)
     if codigo == 0 and re.search(r":\s*on\b", estado):
@@ -1503,16 +1503,6 @@ def chequear_rdd(ctx, hay_gentle):
             return resultado("rdd", AVISO, estado, None, AYUDA_RDD_SIN_REPO)
         return resultado("rdd", AVISO, estado, [*APAGAR_RDD, "--scope", "clone", "--cwd", str(repo)], AYUDA_RDD)
     return resultado("rdd", AVISO, f"no se pudo leer el estado del RDD: {estado or '(vacío)'}", None, AYUDA_RDD)
-
-
-def rdd_en_controles(codigo, estado):
-    if codigo == 0 and re.search(r":\s*on\b", estado):
-        return resultado("rdd", OK, f"{estado}; en el perfil controles, el RDD nativo es la revisión de la instancia")
-    if codigo == 0 and re.search(r":\s*off\b", estado):
-        detalle = f"{estado}: la instancia tiene el perfil controles y queda sin revisión"
-    else:
-        detalle = f"no se pudo leer el estado del RDD: {estado or '(vacío)'}; con el perfil controles, la instancia puede quedar sin revisión"
-    return resultado("rdd", AVISO, detalle, None, AYUDA_RDD_CONTROLES)
 
 
 def chequear_rdd_de_repos(ctx, hay_gentle):

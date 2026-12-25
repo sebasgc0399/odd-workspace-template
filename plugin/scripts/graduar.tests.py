@@ -585,8 +585,8 @@ def test_una_pasiva_y_un_guard_tambien_van_sin_heredoc():
 DE_GIT = "C:/Program Files/Git/"
 CON_GIT_BASH = """import os, runpy, sys
 sys.path.insert(0, %r)
-from odd_ws import afirmaciones
-afirmaciones.carpeta_de_filtros = lambda: "C:/Program Files/Git/usr/bin"
+from odd_ws import procesos
+procesos.carpeta_de_filtros = lambda: "C:/Program Files/Git/usr/bin"
 os.environ.update(%r)
 sys.argv[0] = %r
 runpy.run_path(sys.argv[0], run_name="__main__")
@@ -625,14 +625,15 @@ def test_un_texto_que_de_verdad_nombra_la_carpeta_de_git_pasa():
 
 
 def test_los_textos_de_la_skill_llegan_enteros_por_git_bash():
-    from odd_ws import afirmaciones
+    from odd_ws import procesos
+    bash = str(Path(procesos.carpeta_de_filtros(), "bash.exe")) if os.name == "nt" else "/bin/bash"
     texto = SKILL.read_text(encoding="utf-8")
     simple, = [comando for comando in comandos_de(texto) if "--busca '" in comando]
     guard, = re.findall(r"`(--destino guard --nombre '.*?')`", texto)
     ver = [sys.executable, "-c", "import json, sys; print(json.dumps(sys.argv[1:]))"]
     with mundo() as m:
         def llega(comando):
-            r = subprocess.run([afirmaciones.ruta_de_bash(), "-c", '"$0" "$@" ' + comando, *ver], capture_output=True, env=m.entorno())
+            r = subprocess.run([bash, "-c", '"$0" "$@" ' + comando, *ver], capture_output=True, env=m.entorno())
             return json.loads(r.stdout)
         assert os.name != "nt" or llega("'(^|/)x'") != ["(^|/)x"], "control positivo: este bash cambia una / suelta"
         for comando in (simple, guard):

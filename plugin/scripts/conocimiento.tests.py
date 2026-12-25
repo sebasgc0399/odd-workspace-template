@@ -143,7 +143,7 @@ def test_hallazgo_guarda_severidad_texto_y_arreglo():
     h = m().Hallazgo(m().WARN, "algo", "arreglo")
     assert (h.sev, h.texto, h.arreglo) == ("warn", "algo", "arreglo"), h
     assert m().Hallazgo(m().FAIL, "x").arreglo is None
-    assert (m().FAIL, m().WARN, m().INFO, m().WORKLIST, m().NOAPLICA) == ("FAIL", "warn", "info", "worklist", "n/a")
+    assert (m().FAIL, m().WARN, m().INFO, m().NOAPLICA) == ("FAIL", "warn", "info", "n/a")
 
 
 def test_slug_estilo_github_sin_colapsar_espacios_y_con_acentos():
@@ -177,12 +177,12 @@ def test_frontmatter_lee_campos_y_descarta_comentarios():
 def test_contexto_toma_la_config_y_sus_valores_por_defecto():
     with Arbol() as a:
         c = a.ctx()
-        assert (c.docs, c.indice, c.tope, c.escaneo, c.cantidades, c.afirmaciones) == (None, "CLAUDE.md", 200, [], [], None), vars(c)
+        assert (c.docs, c.indice, c.tope, c.escaneo, c.cantidades) == (None, "CLAUDE.md", 200, [], []), vars(c)
         assert Path(c.raiz) == a.raiz and c.hoy == HOY
-    cfg = {"docs": "notas", "index": "LEEME.md", "index_max_lines": 7, "scan": ["x/*.md"], "quantities": ["tablas"], "claims": "notas/a.json"}
+    cfg = {"docs": "notas", "index": "LEEME.md", "index_max_lines": 7, "scan": ["x/*.md"], "quantities": ["tablas"]}
     with Arbol(knowledge=cfg) as a:
         c = a.ctx()
-        assert (c.docs, c.indice, c.tope, c.escaneo, c.cantidades, c.afirmaciones) == ("notas", "LEEME.md", 7, ["x/*.md"], ["tablas"], "notas/a.json")
+        assert (c.docs, c.indice, c.tope, c.escaneo, c.cantidades) == ("notas", "LEEME.md", 7, ["x/*.md"], ["tablas"])
 
 
 def test_indexados_un_doc_no_nombrado_en_el_indice_es_warn_con_arreglo():
@@ -419,7 +419,7 @@ def test_frescura_vence_segun_la_volatilidad_y_el_borde_no_vence():
         ("vencido-media.md sin verificar hace 100d (volatilidad media -> 90d)", "revisarlo contra el código y actualizar 'verificado:'"),
     ], avisos
     infos = [h.texto for h in hs if h.sev == "info"]
-    assert infos == ["11/13 docs declaran 'verificado:' (opt-in) y 3 sin 'rol:' en el frontmatter"], infos
+    assert infos == ["11/13 docs declaran 'verificado:' (opt-in)"], infos
     assert len(hs) == 5
 
 
@@ -427,7 +427,7 @@ def test_frescura_no_pide_agregar_el_frontmatter_ni_usa_roles_por_nombre():
     archivos = {"docs/glosario.md": "# g\n", "docs/flujo-x.md": "# f\n", "CLAUDE.md": "# c\n"}
     with Arbol(archivos, {"docs": "docs"}) as a:
         hs = m().chequear_frescura(a.ctx())
-    assert pares(hs) == [("info", "0/2 docs declaran 'verificado:' (opt-in) y 2 sin 'rol:' en el frontmatter")], pares(hs)
+    assert pares(hs) == [("info", "0/2 docs declaran 'verificado:' (opt-in)")], pares(hs)
     assert all("agregar" not in (h.arreglo or "") for h in hs)
 
 
@@ -445,7 +445,7 @@ def test_frescura_no_aplica_sin_docs():
 
 
 def _es_conocimiento(ruta):
-    return ruta.endswith(".md") or ruta.endswith("_claims.json")
+    return ruta.endswith(".md")
 
 
 def test_agrupar_porcelain_clasifica_cada_estado_sin_perder_la_primera_linea():
@@ -465,7 +465,7 @@ def test_agrupar_porcelain_clasifica_cada_estado_sin_perder_la_primera_linea():
         "R  docs/viejo.md -> docs/renombrado.md",
         "C  docs/origen.md -> docs/copia.md",
         " M docs/imagen.png",
-        "?? docs/_claims.json",
+        "?? docs/datos.json",
         " M otro/sin-md.txt",
     ]
     for giro in range(len(lineas)):
@@ -475,7 +475,7 @@ def test_agrupar_porcelain_clasifica_cada_estado_sin_perder_la_primera_linea():
             "docs/modificado-sin-stagear.md", "docs/modificado-stageado.md", "docs/nuevo-y-editado.md", "docs/cambio-de-tipo.md",
             "docs/viejo.md -> docs/renombrado.md", "docs/origen.md -> docs/copia.md",
         ]), (giro, g)
-        assert sorted(g["nuevos"]) == ["docs/_claims.json", "docs/nuevo.md"], (giro, g)
+        assert g["nuevos"] == ["docs/nuevo.md"], (giro, g)
         assert sorted(g["borrados"]) == ["docs/borrado-sin-stagear.md", "docs/borrado-stageado.md"], (giro, g)
         assert sorted(g["conflictos"]) == ["docs/conflicto-aa.md", "docs/conflicto-dd.md", "docs/conflicto-du.md", "docs/conflicto-ud.md", "docs/conflicto-uu.md"], (giro, g)
 
@@ -502,14 +502,14 @@ def test_sin_trackear_un_arbol_limpio_no_da_hallazgos():
 
 def test_sin_trackear_ve_modificados_nuevos_borrados_y_renombrados_solo_del_conocimiento():
     archivos = {
-        "CLAUDE.md": "# c\n", "docs/a.md": "# A\n", "docs/d.md": "# D\n", "docs/img.png": "x", "docs/_claims.json": "{}\n",
+        "CLAUDE.md": "# c\n", "docs/a.md": "# A\n", "docs/d.md": "# D\n", "docs/img.png": "x",
         "notas/b.md": "# B\n", "afuera/z.md": "# Z\n",
     }
     knowledge = {"docs": "docs", "scan": ["notas/**/*.md", "nuevas/**/*.md"]}
     with Arbol(archivos, knowledge, git=True) as a:
         a.commitear()
         a.escribir({
-            "docs/a.md": "# A editado\n", "docs/img.png": "y", "docs/_claims.json": '{"a": 1}\n', "docs/nuevo.md": "# N\n", "docs/ñandú.md": "# Ñ\n",
+            "docs/a.md": "# A editado\n", "docs/img.png": "y", "docs/nuevo.md": "# N\n", "docs/ñandú.md": "# Ñ\n",
             "docs/con espacio.md": "# E\n", "docs/sub/hondo.md": "# H\n", "docs/d.md": None, "nuevas/hondo/n.md": "# n\n",
             "afuera/z.md": "# Z editado\n", "afuera/nuevo.md": "# x\n",
         })
@@ -517,9 +517,9 @@ def test_sin_trackear_ve_modificados_nuevos_borrados_y_renombrados_solo_del_cono
         hs = m().chequear_sin_trackear(a.ctx())
     textos = {h.texto.split(":")[0]: h for h in hs}
     assert all(h.sev == "warn" for h in hs), pares(hs)
-    assert list(textos) == ["1 doc(s) BORRADOS sin commitear", "3 doc(s) MODIFICADOS sin commitear", "4 ruta(s) nuevas sin commitear"], pares(hs)
+    assert list(textos) == ["1 doc(s) BORRADOS sin commitear", "2 doc(s) MODIFICADOS sin commitear", "4 ruta(s) nuevas sin commitear"], pares(hs)
     assert hs[0].texto == "1 doc(s) BORRADOS sin commitear: docs/d.md"
-    assert hs[1].texto == "3 doc(s) MODIFICADOS sin commitear: docs/_claims.json, docs/a.md, notas/b.md -> notas/movido.md", hs[1].texto
+    assert hs[1].texto == "2 doc(s) MODIFICADOS sin commitear: docs/a.md, notas/b.md -> notas/movido.md", hs[1].texto
     assert hs[2].texto == "4 ruta(s) nuevas sin commitear: docs/con espacio.md, docs/nuevo.md, docs/ñandú.md, nuevas/hondo/n.md", hs[2].texto
     assert hs[0].arreglo == "si el borrado es a propósito, corregir los links que lo citaban y commitearlo; si no, recuperarlo"
     assert hs[1].arreglo == "un doc ya citado y editado a medias es el estado más riesgoso: commitear o revertir antes de seguir"
@@ -619,7 +619,7 @@ def test_sin_trackear_un_fallo_de_git_distinto_de_no_ser_repo_es_error_interno()
             subprocess.run = original
 
 
-def test_sin_trackear_sin_docs_mira_solo_el_indice_y_las_afirmaciones():
+def test_sin_trackear_sin_docs_mira_solo_el_indice():
     with Arbol({"CLAUDE.md": "# c\n", "otros/x.md": "x\n"}, git=True) as a:
         a.commitear()
         a.escribir({"CLAUDE.md": "# editado\n", "otros/x.md": "editado\n"})
@@ -645,124 +645,6 @@ def test_sin_trackear_si_git_falla_es_un_error_interno_y_no_un_hallazgo():
             subprocess.run = original
 
 
-def _arbol_de_cruce():
-    archivos = {
-        "CLAUDE.md": "---\nrol: resumen\n---\nEl motor tiene 10 módulos.\n",
-        "docs/a.md": "---\nrol: autoritativo\n---\nEl motor tiene 12 módulos y 4 tablas.\n",
-        "docs/b.md": 'Dice "antes eran 7 módulos" y hoy 12 módulos; hay 4 tablas.\n',
-        "docs/solo.md": "Una sola capa con 3 capas y nada que comparar.\n",
-        "docs/otra.md": "Hay 5 capas aquí.\n",
-    }
-    for i in range(1, 7):
-        archivos[f"docs/e{i}.md"] = f"Usa `Entidad_Uno` y {'`Otra_Cosa` ' if i <= 5 else ''}`fn` y `X1`.\n"
-    return archivos
-
-
-def test_cifras_comparables_agrupa_por_sustantivo_y_solo_lo_que_difiere_entre_docs():
-    with Arbol(_arbol_de_cruce(), {"docs": "docs", "quantities": ["módulos", "tablas", "capas"]}) as a:
-        grupos = m().cifras_comparables(a.ctx())
-        assert sorted(grupos) == ["capas", "módulos"], sorted(grupos)
-        filas = sorted((Path(d).name, n, cifra) for d, n, cifra, _ in grupos["módulos"])
-        assert filas == [("CLAUDE.md", 4, "10"), ("a.md", 4, "12"), ("b.md", 1, "12")], filas
-        assert all("módulos" in f for *_, f in grupos["módulos"])
-        capas = sorted((Path(d).name, cifra) for d, _, cifra, _ in grupos["capas"])
-        assert capas == [("otra.md", "5"), ("solo.md", "3")], capas
-
-
-def test_cifras_comparables_descarta_la_cifra_citada_entre_comillas_y_recorta_la_frase():
-    larga = "x" * 200 + " 12 módulos " + "y" * 200 + "\n"
-    justo = "j" * 140 + " 9 módulos"
-    pasado = "h" * 141 + " 8 módulos"
-    archivos = {"CLAUDE.md": larga, "docs/a.md": 'dice «antes 99 módulos» y hoy 3 módulos\n', "docs/b.md": justo + "\n", "docs/c.md": pasado + "\n"}
-    with Arbol(archivos, {"docs": "docs", "quantities": ["módulos"]}) as a:
-        filas = m().cifras_comparables(a.ctx())["módulos"]
-        cifras = sorted(c for _, _, c, _ in filas)
-        assert cifras == ["12", "3", "8", "9"], cifras
-        frase = next(f for _, _, c, f in filas if c == "12")
-        assert frase == "..." + "x" * 59 + " 12 módulos " + "y" * 79 + "...", frase
-        corta = next(f for _, _, c, f in filas if c == "3")
-        assert corta == "dice «antes 99 módulos» y hoy 3 módulos", corta
-        assert len(justo) == 150 and next(f for _, _, c, f in filas if c == "9") == justo
-        recortada = next(f for _, _, c, f in filas if c == "8")
-        assert recortada == "..." + pasado[82:] + "...", recortada
-
-
-def test_cifras_comparables_el_mas_cuenta_como_otra_cifra_y_no_distingue_mayusculas():
-    with Arbol({"CLAUDE.md": "hay 10+ MÓDULOS\n", "docs/a.md": "hay 10 módulos\n"}, {"docs": "docs", "quantities": ["módulos"]}) as a:
-        filas = m().cifras_comparables(a.ctx())["módulos"]
-        assert sorted(c for _, _, c, _ in filas) == ["10", "10+"], filas
-
-
-def test_superficie_de_cruce_pide_seis_docs_y_ordena_por_presencia():
-    with Arbol(_arbol_de_cruce(), {"docs": "docs"}) as a:
-        sup = m().superficie_de_cruce(a.ctx())
-    assert [(e, len(d)) for e, d in sup] == [("Entidad_Uno", 6)], sup
-
-
-def test_superficie_de_cruce_cuenta_el_indice_y_no_las_entidades_cortas():
-    archivos = {"CLAUDE.md": "`Alfa_Uno` `ab`\n"}
-    for i in range(5):
-        archivos[f"docs/d{i}.md"] = "`Alfa_Uno` `ab` `Beta.Dos`\n"
-    with Arbol(archivos, {"docs": "docs"}) as a:
-        sup = m().superficie_de_cruce(a.ctx())
-    assert [(e, sorted(d)) for e, d in sup] == [("Alfa_Uno", ["CLAUDE.md", "d0.md", "d1.md", "d2.md", "d3.md", "d4.md"])], sup
-
-
-def test_cruce_imprime_prioridad_superficie_y_candidatos_con_su_marca_de_rol():
-    with Arbol(_arbol_de_cruce(), {"docs": "docs", "quantities": ["módulos", "capas"]}) as a:
-        codigo, salida, error = correr_main(a, "--cruce")
-    assert (codigo, error) == (0, ""), (codigo, error)
-    lineas = salida.splitlines()
-    assert "[Prioridad de lectura]" in lineas
-    assert "  Empezar por: CLAUDE.md" in lineas, lineas
-    assert "  9 doc(s) sin 'rol:' declarado -- se leen al final, sin prioridad." in lineas, lineas
-    assert "[Detector 1 - superficie de cruce (entidades en >=6 docs)]" in lineas
-    assert any(l.startswith("  Entidad_Uno") and " 6 docs  " in l for l in lineas), lineas
-    assert "[Detector 2 - cifras comparables (CANDIDATOS, no hallazgos)]" in lineas
-    assert "  ~ módulos" in lineas and "  ~ capas" in lineas, lineas
-    assert any(l.startswith("      (R) CLAUDE.md:4  [10]  ") for l in lineas), lineas
-    assert any(l.startswith("      (A) a.md:4  [12]  ") for l in lineas), lineas
-    assert any(l.startswith("      (?) b.md:1  [12]  ") for l in lineas), lineas
-    assert any("Desempate" in l for l in lineas) and any("NUNCA" in l for l in lineas)
-
-
-def test_cruce_sin_candidatos_lo_dice_y_sigue_en_cero():
-    with Arbol({"CLAUDE.md": "nada\n", "docs/a.md": "nada\n"}, {"docs": "docs", "quantities": ["módulos"]}) as a:
-        codigo, salida, _ = correr_main(a, "--cruce")
-    assert codigo == 0 and "  (ninguna cifra del mismo sustantivo difiere entre docs)" in salida.splitlines(), salida
-    assert "Desempate" not in salida
-
-
-def test_cruce_sin_docs_no_aplica_y_sin_vocabulario_solo_corre_el_detector_uno():
-    with Arbol({"CLAUDE.md": "x\n"}) as a:
-        codigo, salida, error = correr_main(a, "--cruce")
-        assert (codigo, error) == (0, "") and "no aplica: sin knowledge.docs en la config" in salida, (codigo, salida, error)
-        assert "Detector" not in salida
-    with Arbol(_arbol_de_cruce(), {"docs": "docs"}) as a:
-        codigo, salida, _ = correr_main(a, "--cruce")
-        assert codigo == 0
-        lineas = salida.splitlines()
-        assert any(l.startswith("  Entidad_Uno") for l in lineas), lineas
-        assert "  no aplica: sin knowledge.quantities en la config" in lineas, lineas
-        assert "  ~ módulos" not in lineas
-
-
-def test_cruce_nunca_sale_con_deuda_aunque_haya_candidatos_y_un_error_interno_da_dos():
-    with Arbol(_arbol_de_cruce(), {"docs": "docs", "quantities": ["módulos"]}) as a:
-        assert correr_main(a, "--cruce")[0] == 0
-        original = m().cifras_comparables
-
-        def roto(_ctx):
-            raise ValueError("boom")
-
-        m().cifras_comparables = roto
-        try:
-            codigo, salida, error = correr_main(a, "--cruce")
-        finally:
-            m().cifras_comparables = original
-        assert codigo == 2 and "error interno (boom)" in error, (codigo, error)
-
-
 SANO = {"CLAUDE.md": "- [a](docs/a.md)\n", "docs/a.md": "# A\n"}
 
 
@@ -782,9 +664,8 @@ def test_cli_arbol_sano_sale_con_cero_y_el_informe_exacto():
         "  ok   cifras en headings\n"
         "  ok   tope del índice\n"
         "\n[Frescura]\n"
-        "  ok   verificación de docs -- 0/1 docs declaran 'verificado:' (opt-in) y 1 sin 'rol:' en el frontmatter\n"
+        "  ok   verificación de docs -- 0/1 docs declaran 'verificado:' (opt-in)\n"
         "  ok   citas ruta:línea -- los docs no citan ruta:línea\n"
-        "  n/a  cobertura de afirmaciones -- no existe docs/_claims.json (sin afirmaciones no hay cobertura que medir)\n"
         "\n[Higiene]\n"
         "  ok   todo commiteado\n"
         "\n"
@@ -887,9 +768,22 @@ def test_cli_con_la_config_rota_sale_con_dos_y_nombra_la_clave():
 
 def test_cli_un_argumento_desconocido_sale_con_dos():
     with Arbol(SANO, {"docs": "docs"}) as a:
-        for args in (("--no-existe",), ("--c",), ("--cruce", "extra")):
+        for args in (("--no-existe",), ("--c",), ("--v", "extra"), ("--claims",), ("--cruce",)):
             codigo, salida, error = a.cli(*args)
-            assert codigo == 2 and salida == "" and error != "", (args, codigo, salida, error)
+            assert codigo == 2 and salida == "" and error.rstrip().endswith("unrecognized arguments: " + args[-1]), (args, codigo, salida, error)
+            assert "Traceback" not in error, error
+
+
+def test_cli_una_config_vieja_con_knowledge_claims_se_acepta_y_no_cambia_nada():
+    with Arbol(SANO, {"docs": "docs"}, git=True) as a:
+        a.commitear()
+        sin_la_clave = a.cli()
+    assert sin_la_clave[0] == 0, sin_la_clave
+    for valor in ("docs/_claims.json", "../fuera.json", 3):
+        with Arbol(SANO, {"docs": "docs", "claims": valor}, git=True) as a:
+            a.commitear()
+            a.escribir({"docs/_claims.json": "{ no es json"})
+            assert a.cli() == sin_la_clave, valor
 
 
 def test_main_un_error_interno_de_un_chequeo_sale_con_dos_sin_disfrazarlo_de_hallazgo():
@@ -917,28 +811,17 @@ def _con_grupos(arbol, grupos, *args):
         m().GRUPOS = original
 
 
-def test_main_la_worklist_no_es_deuda_y_el_exit_sigue_a_la_severidad():
+def test_main_el_exit_sigue_a_la_severidad():
     H = m().Hallazgo
     with Arbol(SANO, {"docs": "docs"}) as a:
-        solo_lista = [("G", [("lista", lambda _c: [H("worklist", "a decidir 1", "cruzar"), H("worklist", "a decidir 2")])])]
-        codigo, salida, _ = _con_grupos(a, solo_lista)
+        codigo, salida, _ = _con_grupos(a, [("G", [("deuda", lambda _c: [H("warn", "deuda 1", "arreglo"), H("warn", "deuda 2")])])])
         lineas = salida.splitlines()
-        assert codigo == 0, codigo
-        assert "  worklist lista (2)" in lineas, lineas
-        assert "       - a decidir 1" in lineas and "         -> cruzar" in lineas
-        assert "DIAGNÓSTICO: sistema de conocimiento SANO." in lineas
-        assert "WORKLIST: 2 item(s) para cruzar o decidir. No son deuda ni cuentan en el exit." in lineas
-        mixto = [("G", [("mixto", lambda _c: [H("warn", "deuda"), H("worklist", "lista")])])]
-        codigo, salida, _ = _con_grupos(a, mixto)
-        lineas = salida.splitlines()
-        assert codigo == 3, codigo
-        assert "  warn mixto (2)" in lineas and "       - deuda" in lineas and "       - (worklist) lista" in lineas, lineas
-        assert "DIAGNÓSTICO: sin fallas, 1 advertencia(s) de deuda." in lineas
-        assert "WORKLIST: 1 item(s) para cruzar o decidir. No son deuda ni cuentan en el exit." in lineas
-        con_fail = [("G", [("duro", lambda _c: [H("FAIL", "roto"), H("warn", "deuda"), H("info", "nota")])])]
+        assert codigo == 3 and "  warn deuda (2)" in lineas and "       - deuda 1" in lineas and "         -> arreglo" in lineas, (codigo, lineas)
+        assert lineas[-1] == "DIAGNÓSTICO: sin fallas, 2 advertencia(s) de deuda.", lineas
+        con_fail = [("G", [("duro", lambda _c: [H("warn", "deuda"), H("FAIL", "roto"), H("info", "nota")])])]
         codigo, salida, _ = _con_grupos(a, con_fail)
-        assert codigo == 1 and "       info: nota" in salida.splitlines(), salida
-        assert "WORKLIST" not in salida
+        lineas = salida.splitlines()
+        assert codigo == 1 and "  FAIL duro (2)" in lineas and "       info: nota" in lineas, (codigo, lineas)
 
 
 def test_main_una_info_sola_se_muestra_junto_al_ok_y_no_cuenta():
@@ -948,644 +831,19 @@ def test_main_una_info_sola_se_muestra_junto_al_ok_y_no_cuenta():
         assert codigo == 0 and "  ok   nota -- dato 1" in salida.splitlines(), salida
 
 
-def test_un_tier_nuevo_se_suma_con_una_funcion_y_una_entrada():
-    H = m().Hallazgo
+def test_un_chequeo_nuevo_se_suma_con_una_funcion_y_una_entrada():
+    nuevo = ("Nuevo", [("chequeo nuevo", lambda _c: [m().Hallazgo("warn", "del chequeo nuevo", "arreglarlo")])])
     with Arbol(SANO, {"docs": "docs"}) as a:
-        visto = {}
-
-        def modo_prueba(ctx, args):
-            visto["ctx"] = ctx
-            visto["args"] = (args.extra, args.ruta)
-            print("modo de prueba")
-            return 7
-
-        def chequeo_nuevo(ctx):
-            return [H("warn", "del chequeo nuevo", "arreglarlo")]
-
-        grupos, modos = m().GRUPOS, m().MODOS
-        m().MODOS = {**modos, "prueba": m().Modo(modo_prueba, (("--extra", {"action": "store_true"}), ("--ruta", {"metavar": "RUTA"})))}
-        m().GRUPOS = [*grupos, ("Nuevo", [("chequeo nuevo", chequeo_nuevo)])]
-        try:
-            codigo, salida, error = correr_main(a, "--prueba", "--extra", "--ruta", "x.json")
-            assert (codigo, salida, error) == (7, "modo de prueba\n", ""), (codigo, salida, error)
-            assert visto["args"] == (True, "x.json") and visto["ctx"].docs == "docs"
-            codigo, salida, _ = correr_main(a)
-            assert codigo == 3 and "[Nuevo]" in salida and "  warn chequeo nuevo (1)" in salida.splitlines(), salida
-            codigo, salida, error = correr_main(a, "--prueba", "--cruce")
-            assert codigo == 2 and salida == "" and error != "", (codigo, salida, error)
-        finally:
-            m().GRUPOS, m().MODOS = grupos, modos
-
-
-def test_el_registro_real_declara_los_grupos_y_el_modo_cruce():
-    nombres = [g for g, _ in m().GRUPOS]
-    assert nombres == ["Índice y navegación", "Frescura", "Higiene"], nombres
-    etiquetas = [e for _, cs in m().GRUPOS for e, _ in cs]
-    assert etiquetas == [
-        "docs indexados en el índice", "links .md", "anclas de sección", "cifras en headings", "tope del índice",
-        "verificación de docs", "citas ruta:línea", "cobertura de afirmaciones", "todo commiteado",
-    ], etiquetas
-    assert list(m().MODOS) == ["claims", "cruce"], list(m().MODOS)
-    assert m().MODOS["claims"].funcion is m().modo_claims and m().MODOS["claims"].argumentos == ()
-    assert [e for e, _ in dict(m().GRUPOS)["Frescura"]] == ["verificación de docs", "citas ruta:línea", "cobertura de afirmaciones"]
-
-
-CONTEO = r"git ls-tree -r {ref} --name-only | grep -c '\.txt$'"
-KNOWLEDGE_CLAIMS = {"docs": "docs", "claims": "docs/afirmaciones.json", "quantities": ["tablas"]}
-
-
-def repo_medido(ruta, archivos):
-    ruta.mkdir(parents=True)
-    git_en(ruta, "init", "-q", "-b", "main")
-    escribir(ruta, archivos)
-    git_en(ruta, "add", "-A")
-    git_en(ruta, "commit", "-q", "-m", "uno")
-    git_en(ruta, "update-ref", "refs/remotes/origin/main", "HEAD")
-    git_en(ruta, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-    escribir(ruta, {"extra.txt": "x\n"})
-    git_en(ruta, "add", "-A")
-    git_en(ruta, "commit", "-q", "-m", "dos")
-
-
-def af(comando=None, expected=1, **extra):
-    datos = {"id": "a1", "tipo": "contrato", "naturaleza": "invariante", "claim": "texto", "doc": "docs/a.md",
-             "ejecutor": "repo", "repo": "principal", "expected": expected, "expected_verificado": "2026-01-01", "notas": ""}
-    if comando is not None:
-        datos["comando"] = comando
-    datos.update(extra)
-    return datos
-
-
-def archivo(*claims, **extra):
-    datos = {"version": 1, "reglas": {}, "claims": list(claims), "rechazados": [], "cobertura_triada": []}
-    datos.update(extra)
-    return datos
-
-
-class ArbolDeAfirmaciones(Arbol):
-    def __init__(self, afirmaciones=None, archivos=None, knowledge=None, repos=("principal",), local=True, contenidos=None,
-                 ruta="docs/afirmaciones.json"):
-        knowledge = KNOWLEDGE_CLAIMS if knowledge is None else knowledge
-        config = config_de(knowledge)
-        if repos:
-            config["repos"] = {clave: {} for clave in repos}
-        archivos = {"CLAUDE.md": "- [a](docs/a.md)\n", "docs/a.md": "# A\n", **(archivos or {})}
-        if afirmaciones is not None:
-            archivos[ruta] = afirmaciones if isinstance(afirmaciones, str) else json.dumps(afirmaciones)
-        super().__init__(archivos, config=config)
-        self.claves, self.local, self.contenidos = repos, local, contenidos or {}
-
-    def __enter__(self):
-        super().__enter__()
-        self.medidos = {}
-        for clave in self.claves:
-            self.medidos[clave] = self.base / ("medido-" + clave)
-            repo_medido(self.medidos[clave], self.contenidos.get(clave, {"alfa.txt": "uno\n"}))
-        if self.local:
-            self.escribir({"workspace.local.json": json.dumps({"repos": {c: {"path": str(r)} for c, r in self.medidos.items()}})})
-        return self
-
-
-def fila(marca, cid, detalle):
-    return "  %s %-32s %s" % (marca, cid, detalle)
-
-
-def claims(a, *args):
-    codigo, salida, error = correr_main(a, "--claims", *args)
-    return codigo, salida.splitlines(), error
-
-
-def test_claims_sin_archivo_de_afirmaciones_no_aplica_y_sale_con_cero():
-    with Arbol(SANO, {"docs": "docs"}) as a:
-        codigo, salida, error = correr_main(a, "--claims")
-        assert (codigo, error) == (0, ""), (codigo, error)
-        assert salida == "\n[Claims]\n  no aplica: no existe docs/_claims.json (sin afirmaciones no hay nada que verificar)\n", salida
-    with Arbol(SANO, {"docs": "docs", "claims": "datos/otro.json"}) as a:
-        codigo, salida, error = correr_main(a, "--claims")
-        assert (codigo, error) == (0, ""), (codigo, error)
-        assert "no existe datos/otro.json" in salida and "CLAIMS" not in salida, salida
-    with Arbol(SANO, None) as a:
-        codigo, salida, error = correr_main(a, "--claims")
-        assert (codigo, error) == (0, "") and salida == "\n[Claims]\n  no aplica: sin knowledge.claims ni knowledge.docs en la config\n", (codigo, salida, error)
-
-
-def test_claims_un_archivo_roto_es_fail_con_su_motivo_y_sale_con_uno():
-    casos = (("{", "no es JSON válido"), ("[]", "tiene que ser un objeto"),
-             ('{"version": 1, "claims": [], "claims": []}', "clave(s) duplicada(s): claims"))
-    for contenido, motivo in casos:
-        with ArbolDeAfirmaciones(contenido) as a:
-            antes = a.instantanea()
-            codigo, salida, error = correr_main(a, "--claims")
-            assert (codigo, error) == (1, ""), (contenido, codigo, error)
-            lineas = salida.splitlines()
-            fallas = [l for l in lineas if l.startswith("  FAIL no se pudo cargar: ")]
-            assert len(fallas) == 1 and motivo in fallas[0], (contenido, salida)
-            assert "       -> arreglar el archivo; hasta entonces el tier 2 no verifica nada." in lineas
-            assert not any(l.startswith("CLAIMS") or "ejecución" in l for l in lineas), salida
-            assert a.instantanea() == antes
-
-
-def test_claims_la_config_rota_sale_con_dos_y_dice_cual():
-    with ArbolDeAfirmaciones(archivo(af(CONTEO)), local=False) as a:
-        codigo, salida, error = correr_main(a, "--claims")
-        assert codigo == 2 and salida == "", (codigo, salida)
-        assert error == "conocimiento: config rota (falta la ruta del repo 'principal' en workspace.local.json)\n", error
-    with ArbolDeAfirmaciones(archivo(af(CONTEO)), local=False) as a:
-        a.escribir({"workspace.local.json": json.dumps({"repos": {"principal": {"path": str(a.base / "no-existe")}}})})
-        codigo, salida, error = correr_main(a, "--claims")
-        assert codigo == 2 and "la ruta del repo 'principal' no existe" in error, (codigo, error)
-
-
-def test_claims_el_archivo_roto_se_dice_antes_que_la_config():
-    with ArbolDeAfirmaciones("{", local=False) as a:
-        codigo, salida, error = correr_main(a, "--claims")
-        assert codigo == 1 and error == "", (codigo, error)
-
-
-def test_claims_el_lint_conoce_las_claves_de_repos_y_lo_bloqueado_no_se_ejecuta():
-    with ArbolDeAfirmaciones(archivo(af(CONTEO, id="bueno"), af("touch escrito", id="malo"), af(CONTEO, id="sin-repo", repo="otro"))) as a:
-        antes = a.instantanea()
-        codigo, lineas, error = claims(a)
-        assert (codigo, error) == (1, ""), (codigo, error)
-        assert "\n".join(lineas).count("[Claims - lint del archivo]") == 1
-        assert any(l.startswith("  FAIL sin-repo: el repo 'otro' no es una clave de repos de la config") for l in lineas), lineas
-        assert "       -> claves declaradas: principal" in lineas
-        assert any(l.startswith("  FAIL malo: comando no ejecutable (comando no permitido: touch)") for l in lineas), lineas
-        assert fila("err ", "malo", "no se ejecuta: FAIL del lint (comando no ejecutable (comando no permitido: touch))") in lineas, lineas
-        assert any(l.startswith("  err  sin-repo") and "no se ejecuta: FAIL del lint (el repo 'otro' no es una clave" in l for l in lineas)
-        assert fila("ok  ", "bueno", "1") in lineas, lineas
-        assert not (a.medidos["principal"] / "escrito").exists()
-        assert a.instantanea() == antes
-
-
-def test_claims_sin_repos_declarados_toda_afirmacion_de_repo_es_fail():
-    with ArbolDeAfirmaciones(archivo(af(CONTEO)), repos=()) as a:
-        codigo, lineas, error = claims(a)
-        assert codigo == 1 and any("el repo 'principal' no es una clave de repos" in l for l in lineas), lineas
-        assert "       -> claves declaradas: (ninguna)" in lineas
-
-
-def test_claims_cada_veredicto_tiene_su_marca_su_linea_y_su_cuenta():
-    datos = archivo(
-        af(CONTEO, 1, id="a-ok"),
-        af(CONTEO, 0, id="b-crecio", naturaleza="inventario"),
-        af(CONTEO, 5, id="c-rojo"),
-        af("git ls-tree -r {ref} --name-only | grep nada", 0, id="d-err"),
-        af(CONTEO, 3, id="e-baja", naturaleza="inventario"),
-    )
-    with ArbolDeAfirmaciones(datos) as a:
-        codigo, lineas, error = claims(a)
-        assert (codigo, error) == (1, ""), (codigo, error)
-        assert fila("ok  ", "a-ok", "1") in lineas, lineas
-        i = lineas.index(fila("+   ", "b-crecio", "+1 (linea base 0 -> 1)"))
-        assert lineas[i + 1] == "       -> inventario que creció: mover la línea base (expected + expected_verificado). No es un hallazgo."
-        assert fila("ROJO", "c-rojo", "esperado ['5'], obtenido ['1']") in lineas, lineas
-        assert fila("err ", "d-err", "sin salida: git ls-tree -r origin/HEAD --name-only | grep nada") in lineas, lineas
-        assert fila("ROJO", "e-baja", "BAJO -2 (linea base 3 -> 1)") in lineas, lineas
-        assert "CLAIMS: 1 verde(s), 1 crecido(s), 2 ROJO(s), 1 error(es) de ejecución, 0 SQL sin veredicto." in lineas, lineas
-        assert not any(l.startswith("TIER 2 ABIERTO") for l in lineas)
-        assert "Los crecidos NO son hallazgos: son inventarios haciendo lo que hacen." in lineas
-        assert "Este conteo NO se mezcla con los hallazgos del nivel 1 ni con los candidatos de --cruce: son veredictos, no sugerencias." in lineas
-
-
-def test_claims_todo_verde_sale_con_cero_y_el_lint_dice_cuantas():
-    with ArbolDeAfirmaciones(archivo(af(CONTEO, 1, id="a"), af(CONTEO, 1, id="b"))) as a:
-        codigo, lineas, error = claims(a)
-        assert (codigo, error) == (0, ""), (codigo, lineas)
-        assert "[Claims - lint del archivo]" in lineas and "  ok   las 2 afirmaciones son ejecutables y bien formadas" in lineas, lineas
-        assert "[Claims - ejecución 'repo']" in lineas
-        assert "CLAIMS: 2 verde(s), 0 crecido(s), 0 ROJO(s), 0 error(es) de ejecución, 0 SQL sin veredicto." in lineas
-
-
-def test_claims_el_codigo_de_salida_sigue_a_rojo_err_y_fail_del_lint_y_no_a_lo_que_crecio():
-    casos = [
-        (archivo(af(CONTEO, 0, naturaleza="inventario")), 0),
-        (archivo(af(CONTEO, 2)), 1),
-        (archivo(af("git ls-tree -r {ref} --name-only | grep nada", 0)), 1),
-        (archivo(af(CONTEO, 1), version=2), 1),
-        (archivo(af(CONTEO, 1), claim_de_mas=[]), 0),
-    ]
-    for datos, esperado in casos:
-        with ArbolDeAfirmaciones(datos) as a:
-            codigo, lineas, error = claims(a)
-            assert (codigo, error) == (esperado, ""), (datos, codigo, lineas)
-
-
-def test_claims_un_warn_del_lint_se_muestra_y_no_rompe_el_codigo():
-    with ArbolDeAfirmaciones(archivo(af(CONTEO, 1, tipo="volumen"))) as a:
-        codigo, lineas, error = claims(a)
-        assert codigo == 0, (codigo, lineas)
-        assert any(l.startswith("  warn a1: tipo 'volumen' no es estructura|contrato") for l in lineas), lineas
-        assert "       -> los volúmenes de datos vivos se rechazan" in lineas
-
-
-def test_claims_las_afirmaciones_sql_salen_sin_juicio_y_no_cuentan_en_el_codigo():
-    sql = {"id": "s%d", "tipo": "contrato", "naturaleza": "invariante", "claim": "t", "doc": "docs/a.md", "ejecutor": "sql",
-           "query": "SELECT 1 AS n", "expected": 1}
-    datos = archivo(af(CONTEO, 1, id="r1"), {**sql, "id": "s1"}, {**sql, "id": "s2"})
-    with ArbolDeAfirmaciones(datos) as a:
-        codigo, lineas, error = claims(a)
-        assert (codigo, error) == (0, ""), (codigo, lineas)
-        assert "[Claims - 'sql' sin juicio (U12c en espera)]" in lineas, lineas
-        assert fila("~   ", "s1", "sin juicio (U12c en espera)") in lineas, lineas
-        assert fila("~   ", "s2", "sin juicio (U12c en espera)") in lineas
-        assert "CLAIMS: 1 verde(s), 0 crecido(s), 0 ROJO(s), 0 error(es) de ejecución, 2 SQL sin veredicto." in lineas, lineas
-        assert "TIER 2 ABIERTO: 2 de 2 afirmación(es) SQL sin veredicto" in lineas, lineas
-        j = lineas.index("TIER 2 ABIERTO: 2 de 2 afirmación(es) SQL sin veredicto")
-        assert lineas[j + 1].startswith("  El código de salida no las cuenta"), lineas[j + 1]
-        assert not any("r1" in l and "sin juicio" in l for l in lineas)
-    with ArbolDeAfirmaciones(archivo(af(CONTEO, 1))) as a:
-        codigo, lineas, error = claims(a)
-        assert not any(l.startswith("TIER 2 ABIERTO") or "sin juicio" in l for l in lineas), lineas
-
-
-def test_claims_un_claims_que_no_es_lista_es_fail_y_no_rompe_la_corrida():
-    for valor in ({"a1": {}}, "x", None):
-        with ArbolDeAfirmaciones({"version": 1, "claims": valor}) as a:
-            codigo, lineas, error = claims(a)
-            assert (codigo, error) == (1, ""), (valor, codigo, error)
-            assert "  FAIL claims: tiene que ser una lista de afirmaciones" in lineas, lineas
-            assert "CLAIMS: 0 verde(s), 0 crecido(s), 0 ROJO(s), 0 error(es) de ejecución, 0 SQL sin veredicto." in lineas
-
-
-def test_claims_una_afirmacion_sin_id_sale_como_sin_id_y_bloqueada():
-    sin_id = af(CONTEO)
-    del sin_id["id"]
-    sql = {"tipo": "contrato", "naturaleza": "invariante", "claim": "t", "doc": "d.md", "ejecutor": "sql", "query": "SELECT 1", "expected": 1}
-    with ArbolDeAfirmaciones(archivo(sin_id, sql, "suelta")) as a:
-        codigo, lineas, error = claims(a)
-        assert codigo == 1, lineas
-        assert fila("err ", "<sin id>", "no se ejecuta: FAIL del lint (sin id (una cadena no vacía))") in lineas, lineas
-        assert fila("~   ", "<sin id>", "sin juicio (U12c en espera)") in lineas, lineas
-        assert "  FAIL afirmación 2: no es un objeto" in lineas
-
-
-def test_claims_una_afirmacion_sql_con_fail_del_lint_rompe_el_codigo_por_el_fail():
-    sql = {"id": "s1", "tipo": "contrato", "naturaleza": "otra", "claim": "t", "doc": "d.md", "ejecutor": "sql", "query": "SELECT 1", "expected": 1}
-    with ArbolDeAfirmaciones(archivo(sql)) as a:
-        codigo, lineas, error = claims(a)
-        assert codigo == 1 and any(l.startswith("  FAIL s1: naturaleza 'otra'") for l in lineas), lineas
-        assert "TIER 2 ABIERTO: 1 de 1 afirmación(es) SQL sin veredicto" in lineas
-
-
-def test_claims_un_nul_en_el_comando_es_err_y_la_corrida_sigue():
-    datos = archivo(af("git log -1 --format=%s {ref}\x00", 1, id="con-nul"), af(CONTEO, 1, id="sana"))
-    with ArbolDeAfirmaciones(datos) as a:
-        codigo, lineas, error = claims(a)
-        assert (codigo, error) == (1, ""), (codigo, error)
-        assert any(l.startswith("  err  con-nul") and "NUL" in l for l in lineas), lineas
-        assert fila("ok  ", "sana", "1") in lineas, lineas
-        assert "CLAIMS: 1 verde(s), 0 crecido(s), 0 ROJO(s), 1 error(es) de ejecución, 0 SQL sin veredicto." in lineas, lineas
-
-
-def test_claims_las_llaves_y_los_globs_fuera_de_comillas_son_err_y_no_escriben_nada():
-    datos = archivo(af("git log -1 --format=%s --{,}output=escrito.txt {ref}", 1, id="llaves"), af("git log -1 --format=%s --o* {ref}", 1, id="glob"))
-    with ArbolDeAfirmaciones(datos) as a:
-        antes = a.instantanea()
-        codigo, lineas, error = claims(a)
-        assert (codigo, error) == (1, ""), (codigo, error)
-        assert sum(1 for l in lineas if l.startswith("  err  ") and "fuera de comillas" in l) == 2, lineas
-        assert a.instantanea() == antes
-        assert not (a.medidos["principal"] / "escrito.txt").exists()
-
-
-def test_claims_un_filtro_con_llaves_entre_comillas_no_sobrescribe_un_archivo_trackeado_y_el_regex_mide_como_bash():
-    datos = archivo(af("git ls-tree -r {ref} --name-only | uniq '{-,alfa.txt}'", 1, id="llaves"),
-                    af(r"git ls-tree -r {ref} --name-only | grep -c '^.*\.xt$'", 0, id="regex"),
-                    af('git ls-tree -r {ref} --name-only | grep -c "sig' + "'" + 'ned"', 0, id="comilla"))
-    with ArbolDeAfirmaciones(datos) as a:
-        antes = a.instantanea()
-        contenido = (a.medidos["principal"] / "alfa.txt").read_bytes()
-        codigo, lineas, error = claims(a)
-        assert (codigo, error) == (1, ""), (codigo, error)
-        assert "  ok   las 3 afirmaciones son ejecutables y bien formadas" in lineas, lineas
-        assert any(l.startswith("  err  llaves") for l in lineas), lineas
-        assert fila("ok  ", "regex", "0") in lineas and fila("ok  ", "comilla", "0") in lineas, lineas
-        assert (a.medidos["principal"] / "alfa.txt").read_bytes() == contenido
-        assert a.instantanea() == antes
-
-
-def test_claims_cada_repo_se_mide_en_su_ruta_de_la_config():
-    datos = archivo(af(CONTEO, 1, id="en-uno", repo="uno"), af(CONTEO, 3, id="en-dos", repo="dos"),
-                    af(CONTEO, 3, id="cruzada", repo="uno"))
-    contenidos = {"uno": {"a.txt": "1\n"}, "dos": {"a.txt": "1\n", "b.txt": "1\n", "c.txt": "1\n"}}
-    with ArbolDeAfirmaciones(datos, repos=("uno", "dos"), contenidos=contenidos) as a:
-        codigo, lineas, error = claims(a)
-        assert fila("ok  ", "en-uno", "1") in lineas, lineas
-        assert fila("ok  ", "en-dos", "3") in lineas, lineas
-        assert fila("ROJO", "cruzada", "esperado ['3'], obtenido ['1']") in lineas, lineas
-        assert codigo == 1
-
-
-def test_claims_el_fetch_solo_mira_los_repos_de_las_afirmaciones_de_repo():
-    sql = {"id": "s1", "tipo": "contrato", "naturaleza": "invariante", "claim": "t", "doc": "d.md", "ejecutor": "sql",
-           "query": "SELECT 1", "expected": 1, "repo": "principal"}
-    with ArbolDeAfirmaciones(archivo(sql)) as a:
-        codigo, lineas, error = claims(a)
-        i = lineas.index("[Claims - último fetch por repo (solo lectura: el motor no hace fetch)]")
-        assert not any("principal" in l for l in lineas[i:]), lineas
-
-
-def test_claims_el_fetch_se_avisa_una_vez_por_repo_usado():
-    datos = archivo(af(CONTEO, 1, id="a", repo="uno"), af(CONTEO, 1, id="b", repo="uno"))
-    with ArbolDeAfirmaciones(datos, repos=("uno", "libre")) as a:
-        codigo, lineas, error = claims(a)
-        i = lineas.index("[Claims - último fetch por repo (solo lectura: el motor no hace fetch)]")
-        bloque = []
-        for l in lineas[i + 1:]:
-            if l.startswith("["):
-                break
-            bloque.append(l)
-        bloque = [l for l in bloque if l]
-        assert len(bloque) == 2, bloque
-        assert bloque[0].startswith("  warn uno: sin FETCH_HEAD"), bloque
-        assert bloque[1].startswith("       -> git -C ") and bloque[1].endswith(" fetch (el motor no lo hace: solo lee)"), bloque
-        assert not any("libre" in l for l in lineas), "un repo sin afirmaciones no se mide"
-        fetch_head = Path(git_en(a.medidos["uno"], "rev-parse", "--git-path", "FETCH_HEAD"))
-        fetch_head = fetch_head if fetch_head.is_absolute() else a.medidos["uno"] / fetch_head
-        fetch_head.write_text("x\n", encoding="utf-8")
-        codigo, lineas, error = claims(a)
-        assert "  ok   uno: último fetch hace 0 día(s)" in lineas, lineas
-        viejo = os.stat(fetch_head).st_mtime - 40 * 86400
-        os.utime(fetch_head, (viejo, viejo))
-        codigo, lineas, error = claims(a)
-        assert any(l.startswith("  warn uno: último fetch hace 40 días (> 7)") for l in lineas), lineas
-        assert codigo == 0, "un fetch viejo es un aviso, no rompe el código"
-
-
-def test_claims_corre_sobre_repos_temporales_y_no_escribe_nada_en_ninguna_parte():
-    datos = archivo(af(CONTEO, 1, id="a"), af("git ls-tree -r {ref} | wc -l > escrito", 1, id="b"))
-    with ArbolDeAfirmaciones(datos) as a:
-        antes = a.instantanea()
-        codigo, lineas, error = claims(a)
-        assert codigo == 1
-        assert a.instantanea() == antes, "el modo claims no debe escribir nada"
-
-
-def test_claims_no_admite_los_argumentos_del_juicio_sql_ni_mezclarse_con_cruce():
-    with ArbolDeAfirmaciones(archivo(af(CONTEO))) as a:
-        for extra in (["--worklist-json"], ["--resultados", "x.json"], ["--cruce"]):
-            codigo, salida, error = a.cli("--claims", *extra)
-            assert codigo == 2 and salida == "" and error != "", (extra, codigo, salida, error)
-
-
-def test_claims_por_la_cli_sale_con_el_codigo_y_en_utf8():
-    with ArbolDeAfirmaciones(archivo(af(CONTEO, 1))) as a:
-        codigo, salida, error = a.cli("--claims")
-        assert (codigo, error) == (0, ""), (codigo, error)
-        assert "ejecución 'repo'" in salida and "CLAIMS: 1 verde(s)" in salida
-    with ArbolDeAfirmaciones(archivo(af(CONTEO, 9))) as a:
-        codigo, salida, error = a.cli("--claims")
-        assert codigo == 1 and "ROJO" in salida
-
-
-def test_claims_fuera_de_windows_corre_sin_el_timeout_de_gnu():
-    motor = m().motor
-    guiones, original, previo = [], motor.subprocess.Popen, motor.SISTEMA
-
-    class Espia(original):
-        def __init__(self, argv, *args, **kw):
-            if len(argv) == 2 and str(argv[1]).endswith(".sh"):
-                guiones.append(Path(kw["cwd"], argv[1]).read_text(encoding="utf-8"))
-            super().__init__(argv, *args, **kw)
-
-    with ArbolDeAfirmaciones(archivo(af(CONTEO, 1, id="a"), af(CONTEO, 2, id="b"))) as a:
-        motor.subprocess.Popen, motor.SISTEMA = Espia, "posix"
-        try:
-            codigo, lineas, error = claims(a)
-        finally:
-            motor.subprocess.Popen, motor.SISTEMA = original, previo
-    assert len(guiones) == 2, guiones
-    assert not any("timeout" in g for g in guiones), "el tier 2 llama a un timeout que macOS no trae:\n%s" % guiones[0]
-    assert (codigo, error) == (1, ""), (codigo, lineas)
-    assert fila("ok  ", "a", "1") in lineas and fila("ROJO", "b", "esperado ['2'], obtenido ['1']") in lineas, lineas
-
-
-def test_claims_el_informe_normal_no_ejecuta_las_afirmaciones():
-    with ArbolDeAfirmaciones(archivo(af("touch escrito", 1))) as a:
-        codigo, salida, error = correr_main(a)
-        assert "CLAIMS" not in salida and "ejecución" not in salida
-
-
-def _cobertura(a):
-    return m().chequear_cobertura(a.ctx())
-
-
-def _con_cobertura(docs, afirmaciones=None, triada=(), claims=(), knowledge=None, extra=None):
-    datos = afirmaciones if afirmaciones is not None else archivo(*claims, cobertura_triada=list(triada))
-    ubicados = {(k if "/" in k or k == "CLAUDE.md" else "docs/" + k): v for k, v in docs.items()}
-    return ArbolDeAfirmaciones(datos, {**ubicados, **(extra or {})}, knowledge=knowledge, repos=())
-
-
-DOC2 = "Hay 3 tablas y 2 tablas.\n"
-DOC1 = "Hay 4 tablas.\n"
-TRIADA = {"doc": "x.md", "cifras": ["3 tablas"], "motivo": "foto fechada", "fecha": "2026-09-01"}
-
-
-def test_cobertura_no_aplica_sin_docs_sin_vocabulario_o_sin_archivo_y_nunca_es_fail():
-    with Arbol(SANO, None) as a:
-        assert pares(_cobertura(a)) == [("n/a", "sin knowledge.docs en la config")]
-    with Arbol(SANO, {"docs": "docs", "claims": "docs/afirmaciones.json"}) as a:
-        assert pares(_cobertura(a)) == [("n/a", "sin knowledge.quantities en la config")]
-    with Arbol(SANO, {"docs": "docs", "quantities": ["tablas"]}) as a:
-        assert pares(_cobertura(a)) == [("n/a", "no existe docs/_claims.json (sin afirmaciones no hay cobertura que medir)")]
-    with Arbol(SANO, {"docs": "docs", "claims": "datos/x.json", "quantities": ["tablas"]}) as a:
-        assert pares(_cobertura(a)) == [("n/a", "no existe datos/x.json (sin afirmaciones no hay cobertura que medir)")]
-    with Arbol({"CLAUDE.md": "x\n"}, {"docs": "docs", "quantities": ["tablas"]}) as a:
-        sev = [h.sev for h in _cobertura(a)]
-        assert sev == ["n/a"], sev
-    with _con_cobertura({"x.md": DOC1}, knowledge={"docs": "docs", "claims": "docs/afirmaciones.json", "quantities": ["tablas"]}) as a:
-        assert all(h.sev != "FAIL" for h in _cobertura(a))
-
-
-def test_cobertura_un_archivo_que_no_se_lee_es_warn_con_su_motivo():
-    for contenido in ("{", "[]", '{"claims": [], "claims": []}'):
-        with _con_cobertura({"x.md": DOC1}, afirmaciones=contenido) as a:
-            h = _cobertura(a)
-            assert len(h) == 1 and h[0].sev == "warn", pares(h)
-            assert h[0].texto.startswith("no se pudo leer docs/afirmaciones.json (") and h[0].texto.endswith(")"), h[0].texto
-            assert h[0].arreglo == "el tier 2 tampoco va a correr: arreglarlo primero"
-
-
-def test_cobertura_un_doc_con_cifras_y_sin_afirmacion_es_worklist_y_sin_cifras_no():
-    with _con_cobertura({"x.md": DOC2, "y.md": "sin numeros\n", "README.md": DOC2}) as a:
-        h = _cobertura(a)
-        assert pares(h) == [
-            ("worklist", "x.md: 2 afirmación(es) numérica(s), CERO afirmaciones"),
-            ("info", "1/4 docs sin afirmación afirman cifras sin triar (0 con afirmación); los 1 de arriba sin triaje son el orden de backfill sugerido"),
-        ], pares(h)
-        assert h[0].arreglo == "candidato a backfill: o escribirle una afirmación, o bajar la cifra a prosa sin número si no sostiene nada"
-
-
-def test_cobertura_el_indice_cuenta_como_candidato_y_el_readme_no():
-    with _con_cobertura({"CLAUDE.md": "- [a](docs/a.md) 5 tablas\n", "docs/README.md": DOC2}) as a:
-        assert pares(_cobertura(a))[0] == ("worklist", "CLAUDE.md: 1 afirmación(es) numérica(s), CERO afirmaciones")
-        assert [t for _, t in pares(_cobertura(a)) if "README" in t] == []
-
-
-def test_cobertura_el_ranking_va_por_cifras_distintas_y_luego_por_nombre_con_tope_de_cinco():
-    docs = {"docs/g.md": "1 tablas, 2 tablas, 3 tablas\n", "docs/f.md": "1 tablas\n", "docs/e.md": "1 tablas\n",
-            "docs/d.md": "1 tablas\n", "docs/c.md": "1 tablas\n", "docs/b.md": "1 tablas\n", "docs/a.md": "1 tablas\n"}
-    with _con_cobertura(docs) as a:
-        h = pares(_cobertura(a))
-        nombres = [t.split(":")[0] for s, t in h if s == "worklist"]
-        assert nombres == ["g.md", "a.md", "b.md", "c.md", "d.md"], h
-        assert h[-1] == ("info", "7/8 docs sin afirmación afirman cifras sin triar (0 con afirmación); los 5 de arriba sin triaje son el orden de backfill sugerido"), h[-1]
-
-
-def test_cobertura_una_cifra_repetida_es_una_sola_en_el_ranking_pero_cuenta_por_aparicion():
-    with _con_cobertura({"x.md": "3 tablas, 3 tablas, 3 tablas, 3 tablas, 3 tablas\n"}) as a:
-        assert pares(_cobertura(a))[0] == ("worklist", "x.md: 1 afirmación(es) numérica(s), CERO afirmaciones")
-
-
-def test_cobertura_el_vocabulario_es_el_de_la_config_sin_mayusculas_ni_saltos_ni_mas_de_cuatro_digitos():
-    docs = {"a-ajeno.md": "7 tipos y 8 valores\n", "b-mayus.md": "7 TABLAS\n", "c-salto.md": "(2\ntablas)\n",
-            "d-mas.md": "9+ tablas\n", "e-largo.md": "12345 tablas\n", "f-pegado.md": "7tablas\n"}
-    with _con_cobertura(docs) as a:
-        h = pares(_cobertura(a))
-        nombres = sorted(t.split(":")[0] for s, t in h if s == "worklist")
-        assert nombres == ["b-mayus.md", "c-salto.md", "d-mas.md", "e-largo.md"], h
-    with _con_cobertura({"x.md": "7 tipos\n"}, knowledge={"docs": "docs", "claims": "docs/afirmaciones.json", "quantities": ["tipos", "valores"]}) as a:
-        assert pares(_cobertura(a))[0][1].startswith("x.md: 1 afirmación(es)")
-
-
-def test_cobertura_un_doc_con_afirmacion_sale_del_ranking_sea_cual_sea_la_forma_del_campo_doc():
-    for campo in ("docs/x.md", "x.md", "otra/carpeta\\x.md", ["z.md", "docs/x.md"], ["x.md"]):
-        with _con_cobertura({"x.md": DOC2}, claims=[af(CONTEO, doc=campo)]) as a:
-            assert pares(_cobertura(a)) == [("info", "todos los docs que afirman cifras tienen afirmación o triaje registrado")], (campo, pares(_cobertura(a)))
-    for campo in ("y.md", ["y.md"], None, "", [], 5):
-        with _con_cobertura({"x.md": DOC2}, claims=[af(CONTEO, doc=campo)]) as a:
-            assert pares(_cobertura(a))[0][0] == "worklist", (campo, pares(_cobertura(a)))
-    with _con_cobertura({"x.md": DOC2}, claims=["suelto", af(CONTEO, doc="x.md")]) as a:
-        assert pares(_cobertura(a))[0][0] == "info"
-
-
-def test_cobertura_el_resumen_cuenta_los_docs_con_afirmacion():
-    with _con_cobertura({"x.md": DOC1, "y.md": DOC2, "z.md": DOC1}, claims=[af(CONTEO, doc="x.md"), af(CONTEO, id="a2", doc="z.md")]) as a:
-        h = pares(_cobertura(a))
-        assert h == [
-            ("worklist", "y.md: 2 afirmación(es) numérica(s), CERO afirmaciones"),
-            ("info", "1/5 docs sin afirmación afirman cifras sin triar (2 con afirmación); los 1 de arriba sin triaje son el orden de backfill sugerido"),
-        ], h
-
-
-def test_cobertura_la_triada_calla_al_doc_y_lo_dice_en_una_linea_info():
-    with _con_cobertura({"x.md": "Hay 3 tablas.\n"}, triada=[TRIADA]) as a:
-        assert pares(_cobertura(a)) == [
-            ("info", "todos los docs que afirman cifras tienen afirmación o triaje registrado; "
-                     "1 doc(s) con cifras triadas en docs/afirmaciones.json (cobertura_triada), callados salvo cifra nueva: x.md"),
-        ], pares(_cobertura(a))
-
-
-def test_cobertura_la_triada_resta_por_aparicion_y_la_cifra_nueva_es_warn_y_sale_primera():
-    docs = {"x.md": "3 tablas y otra vez 3 tablas, y 8 tablas.\n", "y.md": "1 tablas\n", "z.md": "1 tablas\n"}
-    triada = {**TRIADA, "cifras": ["3 tablas"]}
-    with _con_cobertura(docs, triada=[triada]) as a:
-        h = _cobertura(a)
-        assert pares(h) == [
-            ("warn", "x.md: 2 afirmación(es) numérica(s) que el triaje del 2026-09-01 no cubre ('3 tablas', '8 tablas'), CERO afirmaciones"),
-            ("worklist", "y.md: 1 afirmación(es) numérica(s), CERO afirmaciones"),
-            ("worklist", "z.md: 1 afirmación(es) numérica(s), CERO afirmaciones"),
-            ("info", "3/5 docs sin afirmación afirman cifras sin triar (0 con afirmación); los 2 de arriba sin triaje son el orden de backfill sugerido"),
-            ("info", "1 doc(s) con cifras triadas en docs/afirmaciones.json (cobertura_triada), callados salvo cifra nueva: x.md"),
-        ], pares(h)
-        assert h[0].arreglo == "cifra nueva en un doc triado: o escribirle una afirmación, o bajarla a prosa sin número, o sumarla a su entrada de cobertura_triada con el motivo"
-    triada2 = {**TRIADA, "cifras": ["3 tablas", "3 tablas"]}
-    with _con_cobertura({"x.md": "3 tablas, 3 tablas, 3 tablas\n"}, triada=[triada2]) as a:
-        assert pares(_cobertura(a))[0] == ("warn", "x.md: 1 afirmación(es) numérica(s) que el triaje del 2026-09-01 no cubre ('3 tablas'), CERO afirmaciones")
-
-
-def test_cobertura_la_triada_normaliza_los_espacios_de_sus_cifras():
-    with _con_cobertura({"x.md": "3\ntablas\n"}, triada=[{**TRIADA, "cifras": ["3   tablas"]}]) as a:
-        assert pares(_cobertura(a))[0][0] == "info"
-
-
-def test_cobertura_una_cifra_triada_que_el_doc_ya_no_afirma_es_warn_del_registro():
-    with _con_cobertura({"x.md": "Hay 3 tablas.\n"}, triada=[{**TRIADA, "cifras": ["3 tablas", "9 tablas", "9 tablas"]}]) as a:
-        h = _cobertura(a)
-        assert pares(h) == [
-            ("warn", "cobertura_triada de x.md lista '9 tablas' y el doc ya no la afirma (sobra 2 en la lista)"),
-            ("info", "todos los docs que afirman cifras tienen afirmación o triaje registrado; "
-                     "1 doc(s) con cifras triadas en docs/afirmaciones.json (cobertura_triada), callados salvo cifra nueva: x.md"),
-        ], pares(h)
-        assert h[0].arreglo == "sacarla de la lista: una cifra triada que ya no está callaría a la próxima frase que la repita"
-
-
-def test_cobertura_una_entrada_incompleta_no_calla_nada_y_lo_dice():
-    for faltante in ("doc", "cifras", "motivo", "fecha"):
-        entrada = {k: v for k, v in TRIADA.items() if k != faltante}
-        with _con_cobertura({"x.md": DOC1}, triada=[entrada]) as a:
-            h = pares(_cobertura(a))
-            nombre = "x.md" if faltante != "doc" else "sin doc"
-            assert ("warn", "cobertura_triada: la entrada 1 (%s) no trae %s -- no calla nada" % (nombre, faltante)) in h, (faltante, h)
-            if faltante != "doc":
-                assert h[0] == ("worklist", "x.md: 1 afirmación(es) numérica(s), CERO afirmaciones"), h
-    with _con_cobertura({"x.md": DOC1}, triada=[{**TRIADA, "cifras": "3 tablas"}]) as a:
-        assert ("warn", "cobertura_triada: la entrada 1 (x.md) no trae cifras como lista -- no calla nada") in pares(_cobertura(a))
-    with _con_cobertura({"x.md": DOC1}, triada=["suelta"]) as a:
-        assert ("warn", "cobertura_triada: la entrada 1 (sin doc) no trae doc, cifras, motivo, fecha -- no calla nada") in pares(_cobertura(a))
-    with _con_cobertura({"x.md": DOC1}, triada=[{**TRIADA, "cifras": []}]) as a:
-        assert any("no trae cifras" in t for _, t in pares(_cobertura(a)))
-
-
-def test_cobertura_dos_entradas_para_un_doc_valen_la_primera():
-    otra = {**TRIADA, "cifras": ["4 tablas"], "fecha": "2026-10-01"}
-    with _con_cobertura({"x.md": "3 tablas y 4 tablas\n"}, triada=[TRIADA, otra]) as a:
-        h = pares(_cobertura(a))
-        assert ("warn", "cobertura_triada: x.md tiene más de una entrada; vale la primera") in h, h
-        assert h[0] == ("warn", "x.md: 1 afirmación(es) numérica(s) que el triaje del 2026-09-01 no cubre ('4 tablas'), CERO afirmaciones"), h
-
-
-def test_cobertura_una_entrada_de_un_doc_que_no_se_mide_es_warn():
-    with _con_cobertura({"x.md": DOC1}, triada=[{**TRIADA, "doc": "fantasma.md"}]) as a:
-        h = _cobertura(a)
-        assert ("warn", "cobertura_triada: 'fantasma.md' no es un doc que este chequeo mida (el índice o los .md de knowledge.docs)") in pares(h), pares(h)
-        assert [x for x in h if x.sev == "warn"][0].arreglo == "corregir la ruta o borrar la entrada: así no calla nada"
-    with _con_cobertura({"x.md": "3 tablas\n"}, triada=[{**TRIADA, "doc": "otra/carpeta/x.md"}]) as a:
-        assert pares(_cobertura(a))[0][0] == "info", "el campo doc se compara por nombre de archivo"
-
-
-def test_cobertura_una_entrada_de_un_doc_con_afirmacion_sobra():
-    with _con_cobertura({"x.md": DOC1}, claims=[af(CONTEO, doc="x.md")], triada=[TRIADA]) as a:
-        h = _cobertura(a)
-        assert pares(h) == [
-            ("warn", "cobertura_triada: x.md ya tiene afirmación; la entrada sobra"),
-            ("info", "todos los docs que afirman cifras tienen afirmación o triaje registrado"),
-        ], pares(h)
-        assert h[0].arreglo == "borrarla: la afirmación ya lo saca del ranking, y mientras exista la lista no se valida"
-
-
-def test_cobertura_la_triada_tiene_que_ser_una_lista():
-    for valor in ({"doc": "x.md"}, "x", 5):
-        with _con_cobertura({"x.md": DOC1}, afirmaciones=archivo(cobertura_triada=valor)) as a:
-            assert pares(_cobertura(a)) == [
-                ("worklist", "x.md: 1 afirmación(es) numérica(s), CERO afirmaciones"),
-                ("info", "1/3 docs sin afirmación afirman cifras sin triar (0 con afirmación); los 1 de arriba sin triaje son el orden de backfill sugerido"),
-                ("warn", "cobertura_triada: tiene que ser una lista de entradas"),
-            ], (valor, pares(_cobertura(a)))
-
-
-def test_cobertura_sin_cifras_que_cubrir_es_una_sola_linea_info():
-    with _con_cobertura({"x.md": "nada que contar\n"}) as a:
-        assert pares(_cobertura(a)) == [("info", "todos los docs que afirman cifras tienen afirmación o triaje registrado")]
-
-
-def test_cobertura_vive_en_frescura_y_la_worklist_no_es_deuda_en_la_cli():
-    with _con_cobertura({"x.md": DOC2}, extra={"CLAUDE.md": "- [a](docs/a.md) [x](docs/x.md)\n"}) as a:
-        antes = a.instantanea()
-        codigo, salida, error = correr_main(a)
-        lineas = salida.splitlines()
-        assert codigo == 0, (codigo, salida)
-        assert "  worklist cobertura de afirmaciones (1)" in lineas, lineas
-        assert "       - x.md: 2 afirmación(es) numérica(s), CERO afirmaciones" in lineas
-        assert "WORKLIST: 1 item(s) para cruzar o decidir. No son deuda ni cuentan en el exit." in lineas
-        assert a.instantanea() == antes
-    with _con_cobertura({"x.md": "3 tablas\n"}, triada=[TRIADA]) as a:
-        codigo, salida, error = correr_main(a)
-        assert "  ok   cobertura de afirmaciones -- todos los docs que afirman cifras tienen afirmación o triaje registrado; 1 doc(s)" in salida, salida
-    with _con_cobertura({"x.md": DOC1}, afirmaciones="{") as a:
-        codigo, salida, error = correr_main(a)
-        assert "  warn cobertura de afirmaciones (1)" in salida.splitlines() and codigo == 3, (codigo, salida)
+        codigo, salida, _ = _con_grupos(a, [*m().GRUPOS, nuevo])
+    assert codigo == 3 and "[Nuevo]" in salida and "  warn chequeo nuevo (1)" in salida.splitlines(), salida
+
+
+def test_el_registro_real_declara_los_grupos():
+    assert [(g, [e for e, _ in cs]) for g, cs in m().GRUPOS] == [
+        ("Índice y navegación", ["docs indexados en el índice", "links .md", "anclas de sección", "cifras en headings", "tope del índice"]),
+        ("Frescura", ["verificación de docs", "citas ruta:línea"]),
+        ("Higiene", ["todo commiteado"]),
+    ], m().GRUPOS
 
 
 def commit_fechado(repo, fecha, archivos):

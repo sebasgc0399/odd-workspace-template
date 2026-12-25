@@ -1040,7 +1040,7 @@ El de una instancia nueva desde la `0.52.0` (R55): trae solo los controles, los 
 - **Las skills.** `revisar`, `abrir`, `cerrar` y `eval-reviewers` llevan una línea de guarda antes de su primer paso: leen `profile` en `workspace.config.json` y, con `controles`, dicen que no aplican y paran. `cerrar memorias` sigue, porque es por donde nacen las reglas sin tickets, y no propone los destinos `reviewer-PR` ni `criterios`. Un test fija las cuatro guardas y que ninguna otra skill la lleve. `graduar` (I119) corre en los dos perfiles, sin guarda, y la guarda de `cerrar` la nombra junto a `cerrar memorias`.
 - **El doctor:**
   - `writers` da un solo NO APLICA y no propone crear writers;
-  - `rdd` encendido es OK, porque ahí el RDD es la revisión; apagado, o ilegible, es AVISO sin arreglo, porque la instancia queda sin revisión. Cada `rdd-<repo>` sigue a `rdd` (R42, S10): encendido es OK, y apagado es AVISO sin arreglo, «con el perfil controles, este repo queda sin revisión», con `AYUDA_RDD_CONTROLES`. En `completo` sigue como en R9;
+  - `rdd` no aplica (R69): el código está en los repos, y decía lo mismo que ellos, sin forma de callarlo. Lo dice cada `rdd-<repo>` (R42, S10): encendido es OK, y apagado es AVISO sin arreglo, «con el perfil controles, este repo queda sin revisión», con `AYUDA_RDD_CONTROLES`. En `completo` sigue como en R9;
   - la ayuda de `capas-cobertura` empieza por `config_loader.CAUSA_COBERTURA_CONTROLES`, que no habla del triaje de `revisar`, y la nota de los esperados (I67) es `NOTA_ESPERADOS_CONTROLES`, «ninguna regla de capa los chequea». Si entre las extensiones del aviso hay una de seguridad (`.rules`, `.rego`), suma `UNA_CAPA_PARA_LOS_SENSIBLES`: darles una capa propia y volver a correr el bootstrap (R42, S8; ver el ítem `capas-cobertura`);
   - los ítems de Pi no hablan de writers: sin gentle-shell, el ítem `gentle-shell` es NO APLICA, sin el aviso de la subcarpeta, y un Pi sin `agent_before_settle` dice solo que no corre la revisión del fin del turno. Para eso `NUCLEO` lleva `raiz_de_instancia`, que usa la versión de Pi;
   - **`perfil`** sale solo si el `CLAUDE.md` raíz tiene la marca y la instancia no es `controles`: AVISO sin arreglo, con cómo pasar a completo. Va en su propia función, después de `hooks-apagados`, para no cambiar los ids de `chequear_instancia`.
@@ -1229,10 +1229,9 @@ Diagnostica la salud del conocimiento de la instancia con la skill `/odd-ws:cono
     - `index`: el índice, por defecto `CLAUDE.md`;
     - `index_max_lines`: el tope del índice, por defecto 200;
     - `scan`: globs de `.md` extra para links y anclas, con la semántica de R-3;
-    - `quantities`: los sustantivos de las cifras;
-    - `claims`: el archivo de afirmaciones, por defecto `<docs>/_claims.json`.
-  - Son rutas relativas con `/`. Una clave desconocida o un tipo inválido hacen que `conocimiento.py` salga con 2 y nombre la clave.
-- **Nivel 1**, `conocimiento.py [--v]`. Los hallazgos son FAIL o warn, más una worklist que no cuenta como deuda. Sale con 0 si está sano, con 1 si hay algún FAIL, con 3 si solo hay deuda y con 2 ante un error.
+    - `quantities`: los sustantivos de las cifras.
+  - Son rutas relativas con `/`. Una clave desconocida o un tipo inválido hacen que `conocimiento.py` salga con 2 y nombre la clave. `claims` se acepta y se ignora, con cualquier valor: era de un modo que se quitó, y así una config vieja no se rompe.
+- **El chequeo**, `conocimiento.py [--v]`. Los hallazgos son FAIL o warn. Sale con 0 si está sano, con 1 si hay algún FAIL, con 3 si solo hay deuda y con 2 ante un error.
   - **Docs indexados:** cada doc de `docs` aparece nombrado en el índice. Es un warn por doc.
   - **Links:** un link `.md` cuyo destino no existe es FAIL. Se revisan el índice, los docs y el `scan`, y se ignoran los esquemas (`https:` y `mailto:`). La regla vive en `odd_ws/enlaces.py` y es la misma de `ticket.py --enlaces` (ver «Tickets»).
   - **Anclas:** una `#ancla` que no existe en el destino es warn. Se compara contra el slug de GitHub y contra `<a id|name>`.
@@ -1246,73 +1245,9 @@ Diagnostica la salud del conocimiento de la instancia con la skill `/odd-ws:cono
     - Sin citas, sale ok sin leer los repos. Si la config no da la ruta de un repo, sale «no aplica» con el motivo, nunca con 2; un repo sin historia de git se comprueba sin fecha, y la línea info lo dice.
   - **Sin commitear:** `git status --porcelain -uall`, acotado a los archivos de conocimiento, separa conflictos, borrados, modificados y nuevos.
   - **Sin `docs`**, los chequeos que la necesitan dan «no aplica», nunca un FAIL.
-  - **Cobertura de afirmaciones** (U12b):
-    - Busca los docs que afirman cifras del vocabulario sin una afirmación que los cite en su `doc`.
-    - Resta las cifras declaradas en `cobertura_triada`, por aparición.
-    - Es worklist (hasta 5 docs); una cifra nueva en un doc ya triado y los problemas de la triada son warn.
-- **Nivel 2**, `--claims` (U12b, L92): **veredictos** sobre afirmaciones verificables del código, con el motor en `odd_ws/afirmaciones.py`.
-  - **El archivo** es JSON (por defecto `<docs>/_claims.json`) y rechaza las claves duplicadas. Lleva `version: 1`, `claims`, `rechazados` y `cobertura_triada`.
-    - Cada afirmación tiene `id`, `naturaleza` (invariante o inventario), `ejecutor` (`repo` o `sql`) y `expected`.
-    - Las de `repo` suman `repo`, que es una **clave** de `repos` de la config; `ref`, por defecto `origin/HEAD`; y `comando`, con `{ref}`.
-  - **Lista blanca:**
-    - git solo con `ls-tree`, `show`, `log`, `cat-file`, `rev-parse`, `diff-tree` y `grep`, siempre como primer tramo de cada comando;
-    - después, por `|`, solo los filtros `grep`, `wc`, `sort`, `uniq`, `head`, `tail`, `cut` y `tr`.
-    - Fuera de comillas simples se rechazan `$`, el backtick y `\`.
-    - Fuera de toda comilla se rechazan `#`, `<`, `>`, `&`, `{`, `}`, `*`, `?`, `[`, `]` y `~`. Por eso `{ref}~1` va entre comillas: `'{ref}~1'`.
-    - El NUL se rechaza en cualquier parte.
-    - Se rechazan los flags que escriben, leen el disco o ejecutan:
-      - `sort -o` y `-T`;
-      - `uniq` con dos operandos, contados de dos maneras: como GNU, que permuta, y como el `uniq` de macOS, que deja de leer opciones en el primer operando (`getopt_long` con `+`). Por eso `uniq - -c` es FAIL: en macOS escribe el archivo `-c`;
-      - en `sort` y `uniq`, un `-` dentro de un grupo de opciones cortas, antes de una opción con argumento. El getopt de BSD (macOS) y el de Cygwin (Git for Windows) leen `-X-larga` como `-X --larga`: `uniq -i-ignore-cas - x` escribía `x` y `sort -u-t=DIR` creaba temporales en DIR. `sort -t-` y `uniq -f-1` siguen valiendo, porque ahí el `-` es el argumento;
-      - en git, `--output`, `-O`, `--ext-diff`, `--textconv`, `--filters`, `--no-index` y `--show-signature`, con las opciones largas comparadas por prefijo;
-      - un formato que cumpla `%[-+ ]?G` (`afirmaciones.REGEX_DE_FIRMAS`).
-    - El `ref` se valida con una regex, así que no puede ser una opción ni meter shell.
-  - **Ejecución: un script de bash generado, con cada token citado (L93-L95):**
-    - Cada comando se parte en tramos, y cada tramo en un argv con `shlex` en modo POSIX. Se valida ese argv.
-    - El motor **genera** un script con `shlex.quote` en cada token de ese argv. Dentro de comillas simples, bash no expande nada, y entre procesos MSYS los argumentos pasan sin reinterpretarse: cada programa recibe exactamente lo validado.
-    - **No se ejecuta sin shell.** Un filtro MSYS lanzado desde un proceso nativo reinterpreta su línea de comandos: expande llaves, globs y `~`, quita las `\` y toma la `'` como comilla (medido, L94).
-    - El script va en un archivo temporal. Lo corre el `bash` real de Git for Windows (`usr\bin\bash.exe`, ubicado a partir de `git`, sin depender del PATH; `/bin/bash` en POSIX), que recibe **solo la ruta del archivo**, nunca el texto por `-c`. Después se borra.
-    - El script entra al repo con `cd --`. El stdin del primer tramo es `/dev/null`.
-    - **El plazo en Windows:** cada tramo va con `/usr/bin/timeout -k 2 <plazo>`, que es el de Git for Windows, en la misma carpeta que los filtros. Si algún tramo sale con 124 o 137 (lo mira con `PIPESTATUS`), el plazo se agotó. Windows conserva `timeout` porque, sin él, `taskkill /T /F` sobre `bash.exe` deja vivo un descendiente MSYS (medido).
-    - **El plazo fuera de Windows:** no hay `timeout` externo, porque macOS no lo trae: GNU coreutils llega solo con brew, y el de busybox tiene otras opciones. El plazo lo pone Python: bash arranca con `start_new_session` y, al vencer el plazo exacto, `os.killpg` mata el grupo, con cada tramo y sus descendientes.
-    - git va por su ruta absoluta. Justo después del verbo se le insertan `--no-textconv`, `--no-ext-diff` y `--no-show-signature` en `show` y `log`, y las dos primeras en `diff-tree`.
-    - Los filtros van por su ruta MSYS absoluta (`/usr/bin/<filtro>`), nunca por el PATH: en Windows, `sort` resolvería a otro programa.
-    - **El respaldo en Python, solo en Windows,** mata el árbol con `taskkill /T /F` cuando pasan el plazo más 10 s. Lo hace con archivos temporales en lugar de pipes, y alcanza a los descendientes nativos de `git.exe`, que `timeout` no mata. En los dos sistemas, un plazo agotado sale como `TimeoutExpired(argvs, plazo)`.
-    - El `rev-parse --verify` previo y la antigüedad del fetch corren nativos, con la misma maquinaria de archivos y del árbol.
-    - **La semántica es la de bash:** un diferencial **de ejecución** sobre 1 170 comandos aceptados da lo mismo que bash leyendo un script. El origen corría `bash -c "<texto>"` desde Python y sufría la misma reinterpretación: reducía `\\` a `\`.
-    - El entorno parte de `comun.entorno_git` y quita `BASH_*`, `ENV`, `SHELLOPTS`, `GREP_OPTIONS`, `POSIXLY_CORRECT` y todo `GIT_*` ajeno. El test de `GREP_OPTIONS` usa `/usr/bin/env` como instrumento, porque el GNU grep actual ignora la variable.
-    - Por `GIT_CONFIG_COUNT`, que gana a la config local del repo medido, fuerza:
-      - `core.fsmonitor=false` y `log.showSignature=false`;
-      - `gpg.program`, `gpg.openpgp.program`, `gpg.ssh.program` y `gpg.x509.program` apuntando a una ruta inexistente. Falla cerrado: la afirmación queda `err`.
-    - Suma `GIT_NO_LAZY_FETCH=1`, porque en un clon parcial `git show` haría fetch por red y podría ejecutar un remoto `ext::`.
-    - Cualquier stderr, una salida vacía o un plazo agotado es error. Un comando que no se puede lanzar es `err` de esa afirmación, y la corrida sigue.
-  - **Veredictos:** `ok`, `+` (creció; solo los inventarios, y no es un hallazgo), `ROJO` (drift) y `err`.
-    - Una afirmación con un FAIL del lint no se ejecuta.
-    - Las SQL salen «sin juicio» (U12c, en espera), con la línea `TIER 2 ABIERTO`, y no cuentan en el código de salida.
-    - Por cada repo usado se informa la antigüedad de su último fetch: el motor no hace fetch.
-  - **Salidas:** 0 si está todo verde (crecidos y SQL abiertas incluidos); 1 si hay algún `ROJO`, algún `err`, un FAIL del lint o un archivo que no carga; 2 si la config está rota (por ejemplo, falta la ruta local de un repo).
-  - **Diferencias con el origen:**
-    - JSON en lugar de YAML;
-    - `repo` como clave;
-    - el `ref` validado;
-    - una lista blanca **más estricta en todo**: sobre 215 107 comandos, el port no acepta ninguno que el origen rechace y rechaza 13 333 que el origen aceptaba;
-    - un script con cada token citado, config forzada, sin fetch perezoso y un plazo que mata el árbol de procesos.
-  - **No ve:**
-    - un filtro que, fuera del primer tramo, lee un archivo como operando (solo lectura);
-    - `git grep -f`;
-    - otros ejecutables de la config local, más allá de los medidos y cerrados: `textconv`, `smudge`, `diff.external`, los cuatro programas de firma, `core.fsmonitor` y el fetch perezoso;
-    - en Windows, un nieto MSYS nacido por fork/exec bajo un `git.exe` nativo sobrevive al plazo: `timeout` mata solo al hijo directo. Desde un archivo de afirmaciones no se alcanza, porque haría falta un fetch perezoso y `GIT_NO_LAZY_FETCH` está forzado (L96);
-    - `grep -r` sin operando lee el working tree, aunque la entrada llegue por un pipe;
-    - entre GNU y BSD cambia el espaciado interno de las salidas de varias columnas (`wc -lc`, `uniq -c`), y eso puede dar `ROJO` en un solo OS. Un flag solo de GNU da `err`;
-    - una capa mal declarada en la config, que también da 2 en `--claims`.
-- **Nivel 3**, `--cruce`: propone **candidatos**, no hallazgos, y sale siempre con 0. No usa git, red ni repos.
-  - Busca entidades entre backticks que aparecen en 6 docs o más.
-  - Busca cifras del mismo sustantivo (de `quantities`) que difieren entre docs, siempre con la frase que las rodea.
-  - Lee primero los docs con `rol: resumen`.
 - **Diferencias con el origen:**
   - la config reemplaza las constantes de rutas;
   - el vocabulario de cifras viene vacío por defecto;
-  - el rol sale solo del frontmatter;
   - un link con esquema ya no es FAIL;
   - lo nuevo se lista archivo por archivo (`-uall`), no por carpeta;
   - fuera de un repo git, «sin commitear» da «no aplica».
@@ -1361,7 +1296,7 @@ Genera una instancia desde una spec. En `controles`, la spec y lo que lee la per
   - **Un `AGENTS.md` que ya estaba (R65).** Claude Code lee `AGENTS.md` solo si no hay un `CLAUDE.md` en esa carpeta ni más arriba ([su documentación](https://code.claude.com/docs/en/memory#agents-md)), y el bootstrap crea uno. Si está en la raíz, `planificar` suma `@AGENTS.md` al final del `CLAUDE.md` que genera (`_sin_apagar_el_agents`). Esa copia cuenta como editada: con una plantilla nueva se fusiona, no se reemplaza sola. Los demás que se apagan (los repos dentro de la raíz, y las subcarpetas) los calcula `_agents_sin_leer`, y la propuesta, el cierre y los `avisos` del JSON (que usa el perfil `completo`) los nombran con el ajuste que lee los dos (`claude-md-and-agents-md`), que es del usuario y odd-ws no puede poner: Claude Code lo ignora en el settings de un proyecto. Los que ya tenían un `CLAUDE.md` en esa carpeta o más arriba no se cuentan, y tampoco se dice que el agente los lee. No hay aviso en el doctor, que tendría que leer también ese ajuste.
   - **La raíz de un repo de código (I56)** se pregunta aparte, con el mismo comando y las dos opciones de siempre, y no escribe nada. Con `--confirmar-repo`, el repo de la instancia es esa misma carpeta, y la propuesta dice que sus archivos entran al historial del repo (o que quedan sin commitear, si el commit no se puede hacer) y que `.claude/settings.json` le enciende odd-ws a quien lo baje. En un repo aparte no se commitea nada; si `claude plugin install --scope project` dejó ahí un `.claude/settings.json` sin commitear, la propuesta lo nombra. El `settings.local.json` no, porque Claude Code hace que git lo ignore.
   - **`--aplicar`** hace lo que la persona aceptó: escribe, commitea y registra como `--commitear`, corre `claude plugin install … --scope local` en cada repo que no tenga el plugin encendido (solo con `claude-code` en `hosts`) y corre el doctor. Lo enciende el script, y no el modelo, porque en las pruebas el modelo juntaba dos `cd` en un comando, el permiso lo negaba y el cierre salía antes de tiempo. Un repo que falla no detiene nada: el cierre da el motivo y el comando.
-    - **El tiempo.** `PLAZO_DE_CLAUDE` (45 s) es uno solo para todos los repos, y el doctor espera a cada comando 20 s y no 120, porque la terminal del agente corta a los 120 s en total. Lo lanza `afirmaciones._lanzar`, que mata el árbol: en Windows, cortar solo el `.cmd` dejaba al nieto con el pipe abierto y el script colgado igual.
+    - **El tiempo.** `PLAZO_DE_CLAUDE` (45 s) es uno solo para todos los repos, y el doctor espera a cada comando 20 s y no 120, porque la terminal del agente corta a los 120 s en total. Lo lanza `lanzar`, de `odd_ws/procesos.py`, que al vencer el plazo mata el árbol y guarda la salida en archivos temporales, no en pipes: en Windows, cortar solo el `.cmd` dejaba al nieto con el pipe abierto y el script colgado igual. El `ejecutar` del doctor lanza con la misma función.
     - **Un `false` en la configuración del repo** (`.claude/settings.json` o `settings.local.json`) es una decisión de alguien: no se instala encima, y lo dicen la propuesta y el cierre. El `false` del usuario no cuenta, porque no habla de ese repo.
     - **Repetir es seguro.** Sobre una instancia con la misma config que la spec, el mismo comando no se rechaza: crea lo que falte, commitea lo suyo que quedó sin trackear (solo si es igual, byte a byte, a lo que escribiría), enciende lo que falte y da el cierre. Con otra config, o sin `--aplicar`, manda a `references/completar.md`.
   - **El cierre** (`bootstrap_textos.cierre`) empieza con «Listo» solo si no falta nada; si no, «Casi listo». Dice dónde trabajar, que es el repo de siempre: los hooks y `graduar` encuentran la instancia por el registro. Del doctor muestra lo que está en FALTA y los AVISO, sin los opcionales; los de `NO_FRENAN`, solo por su nombre. Hace como mucho una pregunta: el primer arreglo o, si no hay, volver chequeos las `reglas_escritas` de los repos.
@@ -2126,7 +2061,7 @@ La lista negra vive fuera del repo, en `~/.odd-ws/denylist.txt` (o donde diga `O
 - **Dónde tiene que estar un archivo marcado:** nombrado en la sección del inventario, o en `EXCEPCIONES` con su porqué. Hoy las excepciones son los dos guards, que leen esos verbos como datos.
 - **Por qué junta constantes y no llamadas:** los verbos llegan por envoltorios y tuplas, como `_git("ls-remote", …)` y `*FETCH`.
 - **Cuándo más falla:** si una excepción ya no hace falta, si el inventario nombra un archivo que no existe, o si un enlace de `SECURITY.md` a `Doc/` apunta a un título que no está.
-- **Por qué el verbo entero y no dentro de un texto:** los mensajes nombran `fetch` o `push` en prosa (`afirmaciones`, `triaje`, `entregas`), y contarlos llenaría las excepciones de ruido. El costo es que un comando entero en un solo string, como `"git fetch origin"`, no se ve. odd-ws no usa `shell=True`.
+- **Por qué el verbo entero y no dentro de un texto:** los mensajes nombran `fetch` o `push` en prosa (`triaje`, `entregas`), y contarlos llenaría las excepciones de ruido. El costo es que un comando entero en un solo string, como `"git fetch origin"`, no se ve. odd-ws no usa `shell=True`.
 
 `registro.tests.py` barre `SECURITY.md` en busca de voseo, como el README.
 

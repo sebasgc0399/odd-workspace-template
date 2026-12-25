@@ -88,7 +88,7 @@ Si el ticket usó un worktree («Worktree y rama»), lee «El worktree» en `ref
 
 ## 8. El conocimiento
 
-Después de editar los docs, corre `python3 "<S>/conocimiento.py"`, el nivel 1 de `/odd-ws:conocimiento`. Sale con 0 si está sano, con 1 si hay algún `FAIL` (corrígelo antes del commit), con 3 si solo hay deuda y con 2 por un error de entorno. El aviso «todo commiteado» es esperado aquí: el commit de cierre lo resuelve.
+Después de editar los docs, corre `python3 "<S>/conocimiento.py"`, el chequeo de `/odd-ws:conocimiento`. Sale con 0 si está sano, con 1 si hay algún `FAIL` (corrígelo antes del commit), con 3 si solo hay deuda y con 2 por un error de entorno. El aviso «todo commiteado» es esperado aquí: el commit de cierre lo resuelve.
 
 ## 9. El commit de cierre
 
