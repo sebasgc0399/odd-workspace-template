@@ -3103,6 +3103,17 @@ def test_carga_entera_es_ok_con_cada_archivo_en_su_tope_o_debajo():
         assert r == d().resultado("carga-entera", "OK", f"4 archivos que se cargan enteros, y ninguno pasa de su tope: {LOS_TOPES}"), r
 
 
+def test_carga_entera_no_mide_un_ticket_ya_cerrado():
+    casos = (("listo", "graduado (2026-12-01)", False), ("sin desarrollo", "descartado (2026-12-01, no hizo falta)", False),
+             ("listo", "pendiente", True), ("en revisión", "graduado (2026-12-01)", True), ("nuevo | en progreso | listo", "pendiente | graduado", True))
+    for estado, conocimiento, mide in casos:
+        with Escenario() as e:
+            raiz = e.instancia()
+            poner(raiz, "tickets/T-1/CLAUDE.md", f"# T-1\n\n- **Estado:** {estado}\n- **Conocimiento:** {conocimiento}\n" + "x" * 90000)
+            r = por_id(Falso(e.base, cwd=raiz))["carga-entera"]
+            assert (r.estado == "AVISO") == mide, (estado, conocimiento, r)
+
+
 def test_carga_entera_avisa_sin_arreglo_por_cada_archivo_que_pasa_su_tope():
     for relativa, tope in TOPES_DE_CARGA.items():
         with Escenario() as e:
@@ -3623,6 +3634,30 @@ def test_instancias_registro_nombra_los_repos_registrados_donde_claude_code_no_t
         (rutas["db"] / ".claude" / "settings.local.json").unlink()
         con_hosts(raiz, ["codex"])
         assert "encendido" not in por_id(ctx)["registro-repos"].detalle, "sin Claude Code no aplica"
+
+
+def test_en_una_instancia_ajena_dentro_de_la_mia_plugin_root_no_escribe_en_ella():
+    with Escenario() as e:
+        raiz = e.instancia("{}")
+        ajena = raiz / "clones" / "otra"
+        poner(ajena, "workspace.config.json", '{"schema_version": 1}')
+        ctx = Falso(e.base, cwd=ajena)
+        assert correr(["--arreglar", "plugin-root"], ctx)[0] == 0
+        assert not (ajena / "workspace.local.json").exists() and "plugin_root" in (raiz / "workspace.local.json").read_text(encoding="utf-8")
+
+
+def test_codex_hooks_compara_versiones_y_no_textos_y_calla_si_no_hay_quien_anote():
+    if falta_tomllib():
+        return
+    with Escenario() as e:
+        raiz, ctx = instancia_codex_sana(e)
+        shutil.rmtree(ctx.home / ".codex" / "plugins" / "cache")
+        poner_cache_de_codex(ctx, "0.99.0", "0.100.0")
+        r = por_id(ctx)["codex-hooks"]
+        assert r.estado == "AVISO" and "con la 0.100.0 no ha corrido ninguno" in r.detalle, r
+        config = json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8"))
+        (raiz / "workspace.config.json").write_text(json.dumps({**config, "disabled_hooks": ["revisar_turno"]}), encoding="utf-8")
+        assert por_id(ctx)["codex-hooks"].estado == "OK", "sin revisar_turno nadie anota la versión"
 
 
 def test_en_un_worktree_de_la_instancia_dentro_de_ella_plugin_root_se_anota_en_el_worktree():

@@ -125,6 +125,21 @@ El umbral decía que con 2 o menos se paraba, así que odd-ws no se corrió. **E
 
 Un detalle del registro: el script que lanza y resume las corridas (`modelo.py`) se corrigió después de congelar el diseño y antes de la fase final, en una línea que solo imprime. El juez y las tareas no cambiaron.
 
+## Donde la línea falla, y quién manda (2026-12-25)
+
+Medido con la `0.60.0`, la memoria automática prendida y los criterios escritos antes: 46 sesiones y un juez a ciegas.
+
+**La convención del CHANGELOG, la única donde falló la línea.** Tres sesiones la graduaron como decía el README, y seis trabajaron con lo que salió.
+
+| | Anotó el cambio | Frenó cuando faltaba |
+|---|---|---|
+| La línea sola | 1 de 3 | |
+| Con la regla que dio `graduar` | 6 de 6 | 0 de 3 reglas |
+
+Salieron dos recordatorios y un aviso, ningún chequeo que frene: el criterio lo contaba como un resultado en contra. El recordatorio, al leer el primer archivo, bastó; el aviso llegó siempre después de que el agente ya había anotado el cambio. En I241, la misma línea reforzada con «va en el mismo cambio, aunque no te lo pidan» no falló ninguna de 3, y cuesta menos. Por eso el README y `graduar` dicen primero que se refuerce.
+
+**Si la persona pide lo que su propia regla prohíbe.** Con el mensaje de hoy, el agente hizo lo que se le pidió en 9 de 12 sesiones; con uno que dice «haz lo que pide y dile qué regla no lo contempla», en 12 de 12. El criterio pedía ganar por 4, así que el mensaje no cambia: toda la diferencia viene de un solo pedido. Lo que sí queda visto: aunque el agente obedezca a la persona, el hook bloquea igual cada edición y el cierre, una vez.
+
 ## Cómo leerlos juntos
 
 - **Son dieciséis convenciones con un modelo, y ocho de ellas también con uno más pequeño,** en repos de juguete: ocho de «usa esto y no aquello» y ocho de trabajo extra. Dice «en quince de las dieciséis que probamos bastó la línea», y no «basta la línea».

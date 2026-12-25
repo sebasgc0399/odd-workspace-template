@@ -1,0 +1,30 @@
+# Que arranque en un Mac y en Linux, y que salga lo que nadie usa (R69)
+
+**Objetivo:** probar odd-ws con Claude Code, Codex y gentle-shell reales en macOS y Linux, arreglar lo que falle, y quitar lo que en dos meses de uso real nadie usó. **Rama:** `feat/v061`, sobre la `0.60.0`. **Pruebas:** `python tools/suites.py`.
+
+## Specs
+
+- **S1.** Los tres CLI, instalados de verdad en `ubuntu-latest` y `macos-latest`, con un modelo falso: instalar, crear la instancia, frenar un push forzado, la regla al editar, la escritura por la shell, el fin del turno, desde un repo de código, una instancia sin aceptar, sin `python3`, rutas con tildes y otras mayúsculas, y desinstalar.
+- **S2.** En macOS, la regla corre al editar aunque la ruta llegue con otras mayúsculas o con las tildes en otra forma.
+- **S3.** El doctor dice de qué shell es el Python que mira cuando lo corre Codex, y fuera de Windows no da consejos de Windows.
+- **S4.** Los docs dicen lo que pasa sin Python en cada sistema.
+- **S5.** Sale lo que nadie usó: `conocimiento.py --claims` y `--cruce` con su motor, la fila `rdd` repetida en `controles` y una función sin llamadas.
+- **S6.** Lo que estorbó al actualizar instancias reales: el tope de un ticket ya cerrado, `ticket.py` desde un worktree de la instancia, y el inicio del turno con decenas de worktrees.
+
+## Tasks
+
+| | Specs | Ruta | Estado |
+|---|---|---|---|
+| T1 | S1: el arnés y su workflow, a mano y semanal | delegada | en curso |
+| T2 | S2 a S4 | delegada, con el macOS del CI | en curso |
+| T3 | S5 | delegada, y simplificada en línea | hecha, sin commit |
+| T4 | S6 | en línea | hecha, sin commit |
+| T5 | Cerrar en el roadmap lo que ya tiene respuesta | en línea | hecha, sin commit |
+
+## Log
+
+- **L1** (2026-12-25, un juez independiente con la evidencia de las dos rondas de uso real): toda la evidencia con CLI de verdad era de una máquina con Windows, y ahí 9 de 73 afirmaciones de los docs eran falsas con las suites en verde. De ahí S1 y S5.
+- **L2, S1, con la `0.59.0`:** arranca y frena en los dos sistemas y en los tres CLI. En Linux no falló ningún hook. En macOS, dos fallas: S2 y S3.
+- **L3, S5:** `--claims` y `--cruce` no salen ni una vez en 378 sesiones reales, ninguna instancia tiene `_claims.json`, y el cruce acertaba un 8 %. `--claims` además ejecutaba comandos escritos en un archivo de la instancia. La clave `knowledge.claims` se sigue aceptando y se ignora. También salió `rol:` del frontmatter, que solo usaba el cruce.
+- **L4, S6:** el inicio del turno mira las carpetas a la vez cuando son más de tres. Con 11, de 1,1 a 0,4 s.
+- **L5, T5:** se cierran I6, I54, I102, I121, I122, I133, I222, I223 e I240, cada una con su porqué en el [historial](../historial.md). De «Esperando» salen también el lector de `ratchet-handoff/v1` (sin respuesta desde el 16/11) y renombrar `## Tus límites`, que nadie vivió como un problema.

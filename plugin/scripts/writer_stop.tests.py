@@ -262,6 +262,28 @@ def test_s20_solo_actua_para_un_writer():
         assert not (inst / convencion.ESTADO_WRITERS).exists(), "un ajeno no escribe sidecar"
 
 
+def test_a_un_writer_que_resuelve_un_conflicto_no_se_le_carga_lo_de_la_otra_rama():
+    with temporal() as base:
+        repo, archivo, inst = escenario(base, nuevo_texto="a\nb\nc\n")
+        git(repo, "switch", "-qc", "suya")
+        escribir(repo, "Core/A/B.cs", "a\nb\nc\nsuya = MALO BLOQ;\n")
+        git(repo, "commit", "-qam", "suya")
+        git(repo, "switch", "-q", "-")
+        escribir(repo, "Core/A/B.cs", "a\nb\nc\nlimpia;\n")
+        git(repo, "commit", "-qam", "choca")
+        try:
+            git(repo, "merge", "suya")
+            raise AssertionError("no hubo conflicto")
+        except RuntimeError:
+            pass
+        e = evento(transcript(base, [("Edit", {"file_path": str(archivo)})]), "sin formato")
+        escribir(repo, "Core/A/B.cs", "a\nb\nc\nlimpia;\nsuya = MALO BLOQ;\n")
+        assert "MALO" not in bloqueo(correr(e, inst)[1]), "esa línea la escribió otra persona"
+        escribir(repo, "Core/A/B.cs", "a\nb\nc\nlimpia;\nsuya = MALO BLOQ;\nmia = MALO BLOQ;\n")
+        texto = bloqueo(correr(dict(e, agent_id="otro1"), inst)[1])
+        assert "línea 6" in texto and "línea 5" not in texto, texto
+
+
 def test_s20_main_como_hook_real_con_un_ajeno():
     with temporal() as base:
         repo, archivo, inst = escenario(base)

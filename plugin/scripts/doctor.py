@@ -196,6 +196,7 @@ COPIA_DE_PRUEBA = "plugin-prueba"
 INSTALADA_EN_CLAUDE_CODE = ("la instalada {version} está habilitada en {donde}: si esta sesión cargó la copia con --plugin-dir, la instalada "
                             "no carga en ella, porque Claude Code deja una sola copia por nombre; si no, sus hooks son los de la instalada")
 SIN_CLON = "no estás en un clon de odd-workspace-template con su propio doctor (python3 plugin/scripts/doctor.py)"
+CAMPO_DEL_TICKET = re.compile(r"^- \*\*(Estado|Conocimiento):\*\* (.+?)\s*$", re.M)
 ID_REGISTRO = "registro-repos"
 ID_ACEPTADA = "instancia-aceptada"
 SIN_ACEPTAR = "{} trae reglas de odd-ws que esta máquina no ha aceptado: ninguna corre, y el resto de la instancia no se revisa"
@@ -777,8 +778,13 @@ def chequear_desviaciones(ctx):
     return [resultado(id, OK, f"{cuantas} en {desviaciones.ARCHIVO}")]
 
 
+def cerrado(raiz, ticket):
+    campos = dict(CAMPO_DEL_TICKET.findall(entregas._texto_del_ticket(raiz, ticket)))
+    return campos.get("Estado") in ("listo", "sin desarrollo") and campos.get("Conocimiento", "").startswith(("graduado (", "descartado ("))
+
+
 def cargados_enteros(raiz):
-    tickets = [(f"{convencion.TICKETS}/{ticket}/{convencion.INDICE}", TOPE_DEL_TICKET) for ticket in entregas.activos(raiz)]
+    tickets = [(f"{convencion.TICKETS}/{ticket}/{convencion.INDICE}", TOPE_DEL_TICKET) for ticket in entregas.activos(raiz) if not cerrado(raiz, ticket)]
     skills = [(convencion.skill_de(ruta.parent.name), TOPE_DE_UNA_SKILL) for ruta in sorted(raiz.glob(convencion.skill_de("*")))]
     return [(convencion.INDICE, TOPE_DEL_INDICE), *tickets, *skills]
 

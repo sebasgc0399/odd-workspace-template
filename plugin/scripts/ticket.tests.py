@@ -188,6 +188,18 @@ def test_en_una_instancia_sin_aceptar_sale_con_dos_y_dice_como_se_acepta():
         assert errores.startswith(f"ticket: {ajena} trae una instancia de odd-ws que esta máquina no ha aceptado") and "no hay" not in errores, errores
 
 
+def test_desde_un_worktree_de_la_instancia_se_niega_y_dice_donde_viven_los_tickets():
+    with Escenario() as e:
+        quien = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-C", str(e.raiz)]
+        arbol = e.raiz / ".claude" / "worktrees" / "x"
+        for args in (["init", "-q"], ["add", "-f", "workspace.config.json"], ["commit", "-q", "-m", "base"],
+                     ["worktree", "add", "-q", "--detach", str(arbol)]):
+            subprocess.run([*quien, *args], check=True, capture_output=True)
+        antes = sorted(e.raiz.rglob("*"))
+        errores = rechazado(e, 2, "worktree de la instancia", "12", "mi-ticket", cwd=arbol)
+        assert str(e.raiz) in errores and sorted(e.raiz.rglob("*")) == antes, errores
+
+
 def test_con_raiz_la_carpeta_debe_tener_la_config_y_no_la_busca_arriba():
     with Escenario() as e:
         sub = e.raiz / "tickets"

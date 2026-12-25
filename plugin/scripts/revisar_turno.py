@@ -22,6 +22,8 @@ from odd_ws.eventos import FinTurno, InicioTurno, Permitir, Seguir
 
 EMITE = {FIN_TURNO: (Seguir,)}
 TURNOS = convencion.ESTADO + "/turnos"
+POCAS_CARPETAS = 3
+HILOS = 8
 MANIFIESTO = "manifiesto.json"
 RENOMBRE = b"2"
 CAMPOS_ANTES_DE_LA_RUTA = {b"1": 8, RENOMBRE: 9, b"u": 10, b"?": 1}
@@ -179,20 +181,35 @@ def _arboles_del_ticket(config, sesion):
     return arboles | {config_loader.canonica(config["raiz"])} if arboles else None
 
 
+def _mirar(carpeta, cabezas, limite):
+    arriba = _arriba(carpeta, limite) if os.path.isdir(carpeta) else None
+    if arriba is None:
+        return None
+    rutas, nuevo = _estado(carpeta, arriba, limite)
+    id_carpeta = config_loader.canonica(carpeta)
+    viejo = cabezas.get(id_carpeta)
+    if _avanzo(carpeta, viejo, nuevo, limite):
+        return id_carpeta, nuevo, viejo, rutas + _commiteados(carpeta, arriba, viejo, nuevo, limite)
+    return id_carpeta, nuevo, None, rutas
+
+
+def _miradas(raices, cabezas, limite):
+    if len(raices) <= POCAS_CARPETAS:
+        return [_mirar(carpeta, cabezas, limite) for carpeta in raices]
+    from concurrent.futures import ThreadPoolExecutor
+
+    _cierre()
+    with ThreadPoolExecutor(max_workers=HILOS) as pool:
+        return list(pool.map(lambda carpeta: _mirar(carpeta, cabezas, limite), raices))
+
+
 def _candidatos(config, raices, cabezas, limite):
     vistos, candidatos, actuales = set(), [], {}
-    for carpeta in raices:
-        arriba = _arriba(carpeta, limite) if os.path.isdir(carpeta) else None
-        if arriba is None:
+    for mirada in _miradas(raices, cabezas, limite):
+        if mirada is None:
             continue
-        rutas, nuevo = _estado(carpeta, arriba, limite)
-        id_carpeta = config_loader.canonica(carpeta)
+        id_carpeta, nuevo, viejo, rutas = mirada
         actuales[id_carpeta] = nuevo
-        viejo = cabezas.get(id_carpeta)
-        if _avanzo(carpeta, viejo, nuevo, limite):
-            rutas += _commiteados(carpeta, arriba, viejo, nuevo, limite)
-        else:
-            viejo = None
         for ruta in rutas:
             clave = config_loader.canonica(ruta)
             if clave in vistos or not os.path.isfile(ruta):

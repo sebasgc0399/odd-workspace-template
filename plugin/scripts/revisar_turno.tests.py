@@ -1354,6 +1354,34 @@ def marcar_la_instancia(inst, relativa):
     escribir(inst, convencion.TICKET_ACTIVO, relativa + "\n")
 
 
+def test_con_muchos_worktrees_el_turno_los_mira_todos_y_varios_a_la_vez():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        arboles = [Path(base) / "equipo" / ("arbol-%d" % n) for n in range(6)]
+        for arbol in arboles:
+            git(repo, "worktree", "add", "-q", "--detach", str(arbol))
+        original, dentro, a_la_vez = R._estado, [], []
+
+        def contada(*args):
+            dentro.append(1)
+            a_la_vez.append(len(dentro))
+            time.sleep(0.2)
+            try:
+                return original(*args)
+            finally:
+                dentro.pop()
+
+        R._estado = contada
+        try:
+            assert inicio(inst) == Permitir()
+        finally:
+            R._estado = original
+        assert len(a_la_vez) == 8 and max(a_la_vez) > 1, a_la_vez
+        malos = [escribir(arboles[n], "db/n%d.sql" % n, "x MALO BLOQ\n") for n in (0, 3, 5)]
+        texto = motivo(fin(inst))
+        assert all(nombra(texto, malo) for malo in malos) and texto.count("[T-01") == 3, texto
+
+
 def test_con_un_ticket_guardado_el_turno_mira_solo_la_raiz_y_los_worktrees_de_ese_ticket():
     with temporal() as base:
         repo, propio, ajeno, inst = escenario_con_tickets(base)

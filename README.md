@@ -23,16 +23,18 @@ Si tu agente repite un error, prueba primero lo gratis: escribe la corrección e
 
 Con el modelo más pequeño de Claude, la línea también bastó: 0 de 24. Ahí no medimos `odd-ws`. Con 24 sesiones, la línea podría fallar hasta un 14 % de las veces. En cuatro repos públicos de tamaño real pasó lo mismo: 0 de 15 con la línea, y 6 de 10 sin nada ([el uso real](odd/estudios/uso-real.md)).
 
-**Si el agente vuelve a fallar con la línea escrita,** esa línea ya no alcanza. Nos pasó con una de las dieciséis convenciones que probamos. Corre `/odd-ws:graduar` y dile cuál incumplió:
+**Si el agente vuelve a fallar con la línea escrita** y esa línea pide algo más junto al cambio, refuérzala primero: agrégale «va en el mismo cambio, aunque no te lo pidan». Nos pasó con una de las dieciséis convenciones que probamos, la de anotar en el `CHANGELOG.md` lo que ve el cliente: la línea normal falló 5 de 6 veces, y la reforzada, ninguna de 3.
+
+**Si aun así falla,** corre `/odd-ws:graduar` y dile cuál incumplió:
 
 - **Si un código la puede comprobar,** se vuelve un chequeo. Corre solo en cada edición, le dice al agente qué corregir y, ya calibrado, bloquea.
-- **Si no,** queda como una regla que se le recuerda al agente cuando va a escribir en esa parte del proyecto.
+- **Si no,** queda como una regla que se le recuerda al agente cuando va a escribir en esa parte del proyecto. No frena nada. Con la del `CHANGELOG.md`, tres intentos dieron dos recordatorios y un aviso, y el agente la cumplió en 6 de 6 sesiones.
 
-La línea se queda en tu `CLAUDE.md`: bastó en quince de las dieciséis, y el chequeo atrapa lo que se escapa.
+La línea se queda en tu `CLAUDE.md`: bastó en quince de las dieciséis.
 
 **No esperes a que falle** si el error no tiene vuelta atrás, como un secreto en un commit, un borrado o un push forzado. El guard de comandos ya frena varios desde el primer día.
 
-No medimos sesiones compactadas ni modelos de otras empresas. Está todo en [el estudio](odd/estudios/linea-contra-regla.md).
+La tabla se midió con la memoria automática de Claude Code apagada; en otras sesiones, prendida, guardó una de diez correcciones, la que pedía quedar como regla. No medimos sesiones compactadas ni modelos de otras empresas. Está todo en [el estudio](odd/estudios/linea-contra-regla.md).
 
 ## La corrección se vuelve regla
 

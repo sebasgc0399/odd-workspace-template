@@ -2910,6 +2910,30 @@ def test_al_resolver_un_conflicto_la_edicion_no_reclama_las_lineas_del_otro_comm
         assert codigo == 2 and errores.decode("utf-8").count("[T-02") == 1 and "linea 4" in errores.decode("utf-8"), errores.decode("utf-8")
 
 
+def test_si_git_no_dice_de_que_commit_es_una_linea_el_hallazgo_cuenta():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        ruta = escribir(w.web, "Core/A.cs", "int a;\n")
+        commitear(w.web, "base")
+        escribir(w.web, "Core/A.cs", "int a;\nint mia; // MALO BLOQ\n")
+        original = M._git
+
+        def sin_blame(raiz, *args, **opciones):
+            if args[0] == "blame":
+                if falla is None:
+                    raise subprocess.TimeoutExpired(["git"], 1)
+                return subprocess.CompletedProcess(["git"], falla, b"", b"fatal")
+            return original(raiz, *args, **opciones)
+
+        M._git = sin_blame
+        try:
+            for falla in (None, 128):
+                assert w.correr(evento(ruta))[0] == 2, falla
+        finally:
+            M._git = original
+
+
 def test_una_instancia_sin_aceptar_se_avisa_al_empezar_y_ninguna_de_sus_reglas_corre():
     with git_aislado(), Mundo() as w:
         w.modulo("web", STUB_MALO)
