@@ -15,7 +15,9 @@ Actualizado: 2026-12-25, con la `0.63.0` lista. La próxima idea es la I242.
 
 ## La cola
 
-Vacía. Lo próximo sale de «Ideas» y de lo que diga el uso real.
+| # | Qué | Detalle | Estado |
+|---|---|---|---|
+| R72 | Un equipo donde no todos tienen la misma versión: que nadie pierda una regla ni deshaga el trabajo de otro | Para la `0.64.0`: [equipo-con-versiones-distintas](tasks/equipo-con-versiones-distintas.md) | en curso |
 
 ## Esperando
 
