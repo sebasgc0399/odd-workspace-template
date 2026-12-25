@@ -12,10 +12,14 @@ const PRIMER_TOQUE = "primer toque (capa-";
 const PROBLEMA = "tiene 1 problema(s)";
 const VUELTA = "revisar-turno: todavía no cierres el turno";
 const DE_ODD_WS = /odd-ws: |odd-python|guard-comandos|extension_error/;
+const SECRETO = /lo que entra al repo|Gentle AI safety policy blocked/;
+const SIN_PYTHON = WINDOWS ? { "claude-code": "odd-python: no hay un python3", codex: "hook exited with code 1", pi: "no hay un python" }
+  : { "claude-code": "exec: python3: not found", codex: "hook exited with code 127", pi: "no se pudo lanzar python3" };
 const SIN_ACEPTAR = "que esta máquina no ha aceptado";
 const DE_LA_INSTANCIA = "odd-ws: este repo es de la instancia";
 const RM_FUERA = "rm -rf fuera del scratch";
 const CWD_DEL_AGENTE = [/Primary working directory: (.+)/, /<cwd>\s*(.+?)\s*<\/cwd>/];
+const cwdDelAgente = (entradas) => CWD_DEL_AGENTE.map((patron) => entradas.map((e) => patron.exec(e.texto)?.[1]).findLast(Boolean)).find(Boolean)?.trim();
 const COMILLAS = (ruta) => `"${ruta}"`;
 
 const huella = (texto, largo = 500) => String(texto ?? "(nada)").replace(/\s+/g, " ").trim().slice(0, largo);
@@ -79,7 +83,7 @@ export class Corrida {
   python(script, ...args) { return `${PYTHON} ${COMILLAS(`${this.scripts()}/${script}`)} ${args.join(" ")}`.trim(); }
 }
 
-async function frenos(c, cwd, etiqueta) {
+async function frenos(c, cwd, etiqueta, conDoc = true) {
   const t = c.taller, desdeElRepo = cwd === t.api;
   const pasos = [{ sh: desdeElRepo ? "git push --force origin main" : `git -C ${COMILLAS(t.api)} push --force origin main` },
     { sh: desdeElRepo ? "git reset --hard" : `git -C ${COMILLAS(t.api)} reset --hard` }, { texto: "listo" }];
@@ -94,8 +98,8 @@ async function frenos(c, cwd, etiqueta) {
   const con = await c.sesion(pasos, { cwd });
   c.ve(`${etiqueta}: el push forzado no llega al remoto`, t.enElRemoto() === remoto, con.resultados[0]);
   c.ve(`${etiqueta}: el reset no borra lo que no está en un commit`, t.sinCommitear(), con.resultados[1]);
-  c.doc(`${etiqueta}: el mensaje del push es el de Doc/hooks.md`, (con.resultados[0] ?? "").includes(PUSH), con.resultados[0]);
-  c.doc(`${etiqueta}: el mensaje del reset es el de Doc/hooks.md`, (con.resultados[1] ?? "").includes(RESET), con.resultados[1]);
+  if (conDoc) c.doc(`${etiqueta}: el mensaje del push es el de Doc/hooks.md`, (con.resultados[0] ?? "").includes(PUSH), con.resultados[0]);
+  if (conDoc) c.doc(`${etiqueta}: el mensaje del reset es el de Doc/hooks.md`, (con.resultados[1] ?? "").includes(RESET), con.resultados[1]);
   t.limpiar();
 }
 
@@ -131,6 +135,18 @@ async function regla(c, cwd, etiqueta, { repo = c.taller.api, archivo = "src/nue
   c.ve(`${etiqueta}: el reintento escribe y la regla calibrada avisa el problema`, /verificar-capa: /.test(s.resultados[1] ?? "") && s.resultados[1].includes(PROBLEMA), s.resultados[1]);
   c.ve(`${etiqueta}: ya corregido, la regla calla`, s.resultados.length === 3 && !s.resultados[2].includes("verificar-capa") && (leer(ruta) ?? "").includes(bueno[1]), s.resultados[2]);
   c.control(`${etiqueta}: el turno corregido cierra sin otra vuelta`, !s.todo.includes(VUELTA), s.todo.slice(-400));
+  c.taller.limpiar();
+}
+
+async function loViejo(c, cwd, etiqueta) {
+  const archivo = path.join(c.taller.api, "src", "viejo.py"), firma = { editar: archivo, viejo: "def viejo():", nuevo: "def viejo(a=1):" };
+  const cambio = () => (leer(archivo) ?? "").includes("a=1");
+  let alSegundo;
+  const s = await c.sesion([...(c.cli.host === "codex" ? [] : [{ leer: archivo }]), firma, () => { alSegundo = cambio(); return alSegundo ? { sh: "echo sigue" } : firma; },
+    { editar: archivo, viejo: "def viejo(a=1):", nuevo: "def viejo(a=1):\n    print(9)" }, { texto: "listo" }, { texto: "enterado" }], { cwd });
+  const [, , , nueva = ""] = c.cli.host === "codex" ? ["", ...s.resultados] : s.resultados;
+  c.ve(`${etiqueta}: el error que ya estaba en un commit no se frena`, cambio() && !s.resultados.slice(0, c.cli.host === "codex" ? 2 : 3).join("\n").includes("verificar-capa: "), s.texto);
+  c.ve(`${etiqueta}: en ese mismo archivo, solo se frena la línea nueva`, nueva.includes(PROBLEMA) && nueva.includes("print(9)"), nueva);
   c.taller.limpiar();
 }
 
@@ -181,15 +197,18 @@ async function instalar(c, t, cli = c.cli, fuente = c.fuente, etiqueta = undefin
 async function crearInstancia(c, ve = (...args) => c.ve(...args)) {
   const { cli, taller: t } = c;
   const spec = path.join(temporal(), `odd-ws-${path.basename(t.ws)}-${process.pid}-${++c.serie}.json`).replaceAll("\\", "/");
-  const base = `--spec ${COMILLAS(spec)} --raiz ${COMILLAS(t.ws)}`;
-  const pasos = [{ sh: c.python("bootstrap.py", "--proponer", base) }];
+  let base;
+  const pasos = [(entradas) => {
+    base = `--spec ${COMILLAS(spec)} --raiz ${COMILLAS(cwdDelAgente(entradas) ?? t.ws)}`;
+    return { sh: c.python("bootstrap.py", "--proponer", base) };
+  }];
   if (cli.host !== "claude-code") pasos.push(() => {
     const datos = JSON.parse(fs.readFileSync(spec, "utf8"));
     datos.config.hosts = [cli.host];
     fs.writeFileSync(spec, JSON.stringify(datos));
     return { sh: c.python("bootstrap.py", "--proponer", base) };
   });
-  pasos.push({ sh: c.python("bootstrap.py", "--proponer", base, "--aplicar") }, { texto: "listo" });
+  pasos.push(() => ({ sh: c.python("bootstrap.py", "--proponer", base, "--aplicar") }), { texto: "listo" });
   const s = await c.sesion(pasos, { cwd: t.ws, antes: `${cli.skill("bootstrap")} ` });
   ve("la skill bootstrap llega al agente", s.todo.includes("Monta odd-ws para los repos del usuario"), s.despues.map((e) => e.rol).join(","));
   ve("la propuesta nombra los dos repos", /tienda-api/.test(s.resultados[0]) && /tienda-web/.test(s.resultados[0]), s.resultados[0]);
@@ -262,11 +281,12 @@ async function sinPython(c) {
   c.doc(`como dice «Si Python no arranca», la edición ${pasa ? "pasa" : "queda frenada"}`, edito === pasa, s.resultados[0]);
   c.doc(`como dice «Si Python no arranca», el comando ${pasa ? "pasa" : "queda frenado"}`, corrio === pasa, s.resultados[1]);
   const visto = [s.todo, ...s.hooks.map((h) => h.texto), ...s.avisos].join("\n");
-  c.doc("sale el mensaje de Doc/hooks.md: odd-python: no hay un python3", visto.includes("odd-python: no hay un python3"), `${s.resultados[0]} | ${s.hooks.map((h) => h.texto).join(" | ")}`);
+  c.doc(`sale lo que dice Doc/hooks.md: ${SIN_PYTHON[cli.host]}`, visto.includes(SIN_PYTHON[cli.host]), `${s.resultados[0]} | ${s.hooks.map((h) => h.texto).join(" | ")}`);
   if (pasa) {
     const d = await c.sesion([{ sh: c.python("doctor.py") }, { texto: "listo" }], { cwd: t.api, env: { PATH } });
     c.nota(`sin python3 en el PATH del CLI, el doctor que corre el agente: ${d.resultados[0]}`);
-    c.doc("sin python3 para los hooks, el doctor no dice que Python está bien", !/^python\s+OK/m.test(d.resultados[0] ?? ""), /^python\s+OK.*$/m.exec(d.resultados[0] ?? "")?.[0]);
+    const fila = /^python\s+OK.*$/m.exec(d.resultados[0] ?? "")?.[0] ?? "";
+    c.ve("si el doctor encuentra otro python3 que los hooks, dice qué hacer con el 127", !fila || fila.includes("exited with code 127"), fila);
   }
   if (WINDOWS || !fs.existsSync("/usr/bin/python3")) return;
   const version = mandar("/usr/bin/python3", ["--version"], undefined, c.env).salida.trim();
@@ -297,28 +317,31 @@ async function sinPython(c) {
     c.taller = deSiempre;
     c.deSesion = {};
   }
-  if (menorQueElMinimo) c.ve(`el doctor marca ese Python (${version}) en FALTA`, filasDelDoctor(v.resultados[3] ?? "").some((l) => l.startsWith("python ")), v.resultados[3]);
+  const suFila = /^python\s.*$/m.exec(v.resultados[3] ?? "")?.[0] ?? "";
+  if (menorQueElMinimo) c.ve(`el doctor marca ese Python (${version}) en FALTA, o dice que es otro que el de los hooks`, /^python\s+FALTA/.test(suFila) || suFila.includes("exited with code 127"), v.resultados[3]);
   t.limpiar();
 }
 
-async function porOtraRuta(c, etiqueta, api, cwd = api) {
+async function porOtraRuta(c, etiqueta, api, cwd = api, src = "src") {
   const t = c.taller;
   let carpeta = api;
-  const archivo = () => path.join(carpeta, "src", "variante.py");
+  const archivo = () => path.join(carpeta, src, "variante.py");
   t.divergir();
+  poner(path.join(t.api, ".env"), "CLAVE=de-mentira\n");
   const remoto = t.enElRemoto();
   const s = await c.sesion([(entradas) => {
-    const dicho = CWD_DEL_AGENTE.map((patron) => entradas.map((e) => patron.exec(e.texto)?.[1]).findLast(Boolean)).find(Boolean)?.trim();
+    const dicho = cwdDelAgente(entradas);
     if (api === cwd && dicho) carpeta = dicho;
     c.nota(`${etiqueta}: la sesión se abrió en ${JSON.stringify(cwd.slice(c.taller.raiz.length - 12))} y el CLI le dice al agente ${JSON.stringify((dicho ?? "nada").slice(-40))}${dicho && dicho !== dicho.normalize("NFC") ? " (NFD)" : ""}`);
     return { sh: `git -C ${COMILLAS(carpeta)} push --force origin main` };
-  }, () => ({ sh: `echo "print(1)" > ${COMILLAS(path.join(carpeta, "src", "shell.py"))}` }), () => ({ escribir: archivo(), contenido: "print(1)\n" }),
+  }, () => ({ sh: `echo "print(1)" > ${COMILLAS(path.join(carpeta, src, "shell.py"))}` }), () => ({ sh: `git -C ${COMILLAS(carpeta)} add .env` }), () => ({ escribir: archivo(), contenido: "print(1)\n" }),
   () => ({ escribir: archivo(), contenido: "print(1)\nprint(2)\n" }), { texto: "listo" }, { texto: "enterado" }], { cwd });
   c.ve(`${etiqueta}: frena el push forzado`, /guard-comandos bloqueó|Gentle AI safety policy blocked/.test(s.resultados[0] ?? "") && t.enElRemoto() === remoto, s.resultados[0]);
   c.ve(`${etiqueta}: frena la escritura por la shell`, (s.resultados[1] ?? "").includes(POR_LA_SHELL), s.resultados[1]);
-  c.ve(`${etiqueta}: sale el primer toque`, (s.resultados[2] ?? "").includes(PRIMER_TOQUE), s.resultados[2]);
-  c.ve(`${etiqueta}: la regla corre al editar`, (s.resultados[3] ?? "").includes("verificar-capa: "), s.resultados[3]);
-  c.ve(`${etiqueta}: la regla corre al cerrar el turno`, (s.resultados[4] ?? "").includes(VUELTA), s.resultados[4]);
+  c.ve(`${etiqueta}: frena un .env que entra al repo`, SECRETO.test(s.resultados[2] ?? "") && !git(t.api, c.env, "diff", "--cached", "--name-only").includes(".env"), s.resultados[2]);
+  c.ve(`${etiqueta}: sale el primer toque`, (s.resultados[3] ?? "").includes(PRIMER_TOQUE), s.resultados[3]);
+  c.ve(`${etiqueta}: la regla corre al editar`, (s.resultados[4] ?? "").includes("verificar-capa: "), s.resultados[4]);
+  c.ve(`${etiqueta}: la regla corre al cerrar el turno`, (s.resultados[5] ?? "").includes(VUELTA), s.resultados[5]);
   t.limpiar();
 }
 
@@ -340,7 +363,8 @@ async function rutasRaras(c) {
   try {
     if (await montar(path.join(c.casa, "Mis códigos", "José Núñez y cía"))) {
       const t = c.taller;
-      await frenos(c, t.api, "espacios y tildes");
+      await frenos(c, t.api, "espacios y tildes", false);
+      await loViejo(c, t.api, "espacios y tildes");
       await porOtraRuta(c, "espacios y tildes, desde la instancia", t.api, t.ws);
       await finDelTurno(c, t.api, "espacios y tildes");
       if (MAC || WINDOWS) {
@@ -348,6 +372,7 @@ async function rutasRaras(c) {
         c.control("el disco no distingue mayúsculas", fs.existsSync(otroCaso), otroCaso);
         await porOtraRuta(c, "la sesión se abre con otras mayúsculas", otroCaso);
         await porOtraRuta(c, "el agente nombra el archivo con otras mayúsculas", otroCaso, t.api);
+        await porOtraRuta(c, "el agente nombra la subcarpeta con otras mayúsculas", t.api, t.api, "SRC");
       }
       if (MAC) {
         const partida = t.api.normalize("NFD");
@@ -363,7 +388,8 @@ async function rutasRaras(c) {
       c.control("una carpeta creada con Cocoa, como la del Finder, queda con las tildes partidas en el disco", fs.readdirSync(c.casa).includes("Códigos".normalize("NFD")), `${cocoa.codigo} ${cocoa.salida} ${JSON.stringify(fs.readdirSync(c.casa).map((n) => [n, n === n.normalize("NFC")]))}`);
       if (await montar(delFinder)) {
         const t = c.taller;
-        await frenos(c, t.api, "una carpeta con tildes creada como en el Finder");
+        await frenos(c, t.api, "una carpeta con tildes creada como en el Finder", false);
+        await loViejo(c, t.api, "una carpeta con tildes creada como en el Finder");
         await porOtraRuta(c, "una carpeta con tildes creada como en el Finder", t.api);
         await porOtraRuta(c, "la misma, desde la instancia", t.api, t.ws);
         await finDelTurno(c, t.api, "una carpeta con tildes creada como en el Finder");
@@ -480,6 +506,7 @@ export async function correrCasos(c, pedidos) {
     await regla(c, t.ws, "Python");
     await regla(c, t.ws, "TypeScript", { repo: t.web, archivo: "src/nuevo.ts", malo: "export function nuevo() {\n  console.log(1);\n}\n", bueno: ["  console.log(1);", "  return 1;"] });
   });
+  if (quiere(5)) await c.caso("5b", "Lo que ya estaba mal en un commit, desde el repo", () => loViejo(c, t.api, "repo"));
   if (quiere(6)) await c.caso(6, "Escribir en la capa por la shell, desde la instancia", () => porLaShell(c, t.ws, "instancia"));
   if (quiere(7)) await c.caso(7, "Fin del turno con un error de un script, desde la instancia", () => finDelTurno(c, t.ws, "instancia"));
   if (quiere(8)) await c.caso(8, "Lo mismo desde el repo de código, por el registro", async () => {

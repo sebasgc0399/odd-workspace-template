@@ -73,6 +73,7 @@ export class Taller {
         const [archivo, texto] = CODIGO[lenguaje](i);
         poner(path.join(repo, archivo), texto);
       }
+      if (lenguaje === "py") poner(path.join(repo, "src", "viejo.py"), "def viejo():\n    print(0)\n");
       poner(path.join(repo, ".gitignore"), "node_modules/\ntmp/\n");
       poner(path.join(repo, "LEEME.md"), "hola\n");
       git(repo, this.env, "init", "-q");

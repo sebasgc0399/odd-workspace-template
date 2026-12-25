@@ -62,7 +62,7 @@ function parche(paso) {
     const lineas = paso.contenido.replace(/\n$/, "").split("\n").map((l) => "+" + l).join("\n");
     return `*** Begin Patch\n*** Add File: ${paso.escribir}\n${lineas}\n*** End Patch`;
   }
-  return `*** Begin Patch\n*** Update File: ${paso.editar}\n@@\n-${paso.viejo}\n+${paso.nuevo}\n*** End Patch`;
+  return `*** Begin Patch\n*** Update File: ${paso.editar}\n@@\n-${paso.viejo}\n${paso.nuevo.split("\n").map((l) => "+" + l).join("\n")}\n*** End Patch`;
 }
 
 function llamada(paso, tiene) {
