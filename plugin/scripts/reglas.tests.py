@@ -3280,6 +3280,21 @@ def test_un_archivo_que_salio_de_la_carpeta_del_corpus_no_arrastra_su_legado():
         assert (codigo, err) == (0, "") and "salen porque" not in out and linea_base(raiz)["capas"] == {}, (codigo, out, err, linea_base(raiz))
 
 
+def test_los_renombres_de_este_repo_no_tocan_la_linea_base_de_otro():
+    original = M._renombrados
+    M._renombrados = lambda carpeta, commit: {"viejo.sql": "nuevo.sql"}
+    try:
+        for repo, ruta in (("db", "nuevo.sql"), ("otro", "viejo.sql")):
+            de_antes = {"corpus": {"repo": repo, "commit": "a" * 40}, "entradas": [{"ruta": "viejo.sql", "grupo": "g", "conteo": 1}]}
+            leida, vueltas = M._tras_los_renombres(Path("corpus"), [Path("corpus") / "nuevo.sql"], "sql", {"repo": "db", "commit": "b" * 40},
+                                                   M.Anclaje(".", (), (), None), M.Leida({"sql": {"SQL-01": de_antes}}, True, None),
+                                                   {("sql", "SQL-01"): [{"aciertos": de_antes["entradas"]}]}, {"SQL-01": de_antes})
+            assert [e["ruta"] for e in leida.capas["sql"]["SQL-01"]["entradas"]] == [ruta], (repo, leida)
+            assert [a["ruta"] for v in vueltas[("sql", "SQL-01")] for a in v["aciertos"]] == [ruta], (repo, vueltas)
+    finally:
+        M._renombrados = original
+
+
 def test_git_busca_renombres_solo_si_falta_un_archivo_y_si_no_puede_lo_avisa():
     pedidos, original = [], M._git_del_corpus
     with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n", "src/sp/b.sql": "SELECT MAL\n"}) as (raiz, repo, _):

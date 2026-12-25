@@ -27,6 +27,7 @@ CARPETA_GENERADA = "__pycache__"
 EXT_GENERADA = (".pyc", ".pyo")
 SENALES = recibo.SENALES
 LENGUAJES = {".sql": tsql}
+ARCHIVO_DE_PRUEBA_RE = re.compile(r"test_.+\.py|.+_test\.\w+|.+\.(?:test|spec)\.\w+|.*[a-z0-9]Tests?\.(?:cs|java|kt)")
 COTA = "solo en los repos declarados en workspace.config.json"
 ARBOL_VACIO = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 CORREGIR_ANTES = "corregir antes de lanzar"
@@ -442,6 +443,16 @@ class Clones:
         return [c for c in self.rutas if c not in self.ok]
 
 
+def _es_prueba_sin_consumidores(c, clones):
+    nombre = c["ruta"].rsplit("/", 1)[-1]
+    if not ARCHIVO_DE_PRUEBA_RE.fullmatch(nombre) or not clones.ok or clones.faltantes():
+        return False
+    try:
+        return not any(grep_archivos(clon, clones.rama(clon), os.path.splitext(nombre)[0], True) - {c["ruta"]} for clon in clones.ok)
+    except ErrorEntorno:
+        return False
+
+
 def evaluar_consumidores(cambios, clones, cota):
     detalle, nivel, objetos, vistos = [], "negativa", [], set()
     for c in cambios:
@@ -449,6 +460,8 @@ def evaluar_consumidores(cambios, clones, cota):
         if c["ilegible"]:
             nivel = "invalida"
             detalle.append("%s: archivo demasiado grande para leer, el conteo no vale" % c["ruta"])
+        elif lenguaje is None and _es_prueba_sin_consumidores(c, clones):
+            detalle.append("%s: es una prueba, y ningún otro archivo la nombra, %s" % (c["ruta"], cota))
         elif lenguaje is None:
             nivel = "invalida"
             detalle.append("%s: sin biblioteca de señales para %s, el conteo no vale"

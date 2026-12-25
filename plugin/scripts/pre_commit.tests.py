@@ -626,6 +626,15 @@ def test_lo_que_ya_estaba_mal_no_frena_un_commit_que_antes_pasaba():
         frena(r, "SQL-03: no aparece en REGLAS de " + MODULO)
 
 
+def test_una_regla_retirada_que_se_queda_sin_su_reemplazo_no_frena_porque_no_corre():
+    with Repo() as r:
+        con_matriz(r)
+        r.poner(MODULO, reglas_sql(1))
+        r.poner(MATRIZ, "".join(linea for linea in (r.raiz / MATRIZ).read_text(encoding="utf-8").splitlines(True) if not linea.startswith("SQL-03,")))
+        r.git("add", "-A")
+        pasa(r, "SQL-02 dice «reemplazada por SQL-03», que ya no está")
+
+
 def test_mira_lo_que_lleva_el_commit_y_no_lo_que_quedo_en_el_disco():
     with Repo() as r:
         con_matriz(r)
