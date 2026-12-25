@@ -270,6 +270,7 @@ async function sinPython(c) {
   }
   if (WINDOWS || !fs.existsSync("/usr/bin/python3")) return;
   const version = mandar("/usr/bin/python3", ["--version"], undefined, c.env).salida.trim();
+  const menorQueElMinimo = / 3\.\d\b/.test(version);
   c.nota(`el python3 del sistema: ${version}`);
   const viejo = { PATH: pathSinPython(c.env, path.join(c.casa, "bin-del-sistema"), "/usr/bin/python3") };
   const remoto = (t.divergir(), t.enElRemoto());
@@ -289,12 +290,14 @@ async function sinPython(c) {
     await crearInstancia(c, () => undefined);
     c.ve(`con el python3 del sistema (${version}), el bootstrap crea la instancia`, fs.existsSync(path.join(c.taller.ws, "workspace.config.json")), "no quedó workspace.config.json");
     const regla = await graduar(c, c.taller.api, REGLA_DE_PYTHON);
-    c.ve(`con el python3 del sistema (${version}), se gradúa una regla`, /[Bb]loquea/.test(regla[1] ?? ""), regla.join(" || "));
+    const gradua = /[Bb]loquea/.test(regla[1] ?? "");
+    if (menorQueElMinimo) c.nota(`con el python3 del sistema (${version}), menor que el mínimo del README, graduar ${gradua ? "funciona" : `falla: ${regla.join(" || ")}`}`);
+    else c.ve(`con el python3 del sistema (${version}), se gradúa una regla`, gradua, regla.join(" || "));
   } finally {
     c.taller = deSiempre;
     c.deSesion = {};
   }
-  if (/ 3\.\d\b/.test(version)) c.ve(`el doctor marca ese Python (${version}) en FALTA`, filasDelDoctor(v.resultados[3] ?? "").some((l) => l.startsWith("python ")), v.resultados[3]);
+  if (menorQueElMinimo) c.ve(`el doctor marca ese Python (${version}) en FALTA`, filasDelDoctor(v.resultados[3] ?? "").some((l) => l.startsWith("python ")), v.resultados[3]);
   t.limpiar();
 }
 
