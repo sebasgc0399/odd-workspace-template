@@ -2494,6 +2494,17 @@ def test_en_un_monorepo_la_ruta_se_guarda_desde_la_raiz_de_git_como_la_ve_el_hoo
         assert registro(raiz)["capas"]["sql"]["SQL-01"]["corpus"]["ruta"] == "src/sp", "calibracion.json no cambia de anclaje"
 
 
+def test_en_macos_la_linea_base_vale_aunque_la_carpeta_vaya_con_otras_mayusculas():
+    if sys.platform != "darwin":
+        print("      (sin otras mayúsculas fuera de macOS: prueba omitida)")
+        return
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        en_mayusculas = Path(repo).parent / Path(repo).name.upper()
+        codigo, out, err = calibrar_legado(raiz, en_mayusculas, "--legado", "SQL-01=" + grupo("SELECT MAL"))
+        assert codigo == 0, (codigo, out, err)
+        assert entradas(raiz, "SQL-01") == [("src/sp/a.sql", "SELECT MAL", 1)], linea_base(raiz)
+
+
 def test_la_linea_base_queda_atada_a_su_calibracion_y_se_escribe_antes_que_ella():
     with repo_con_legado({"src/sp/a.sql": "SELECT MAL\nSELECT MAL\n"}) as (raiz, repo, _):
         assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
