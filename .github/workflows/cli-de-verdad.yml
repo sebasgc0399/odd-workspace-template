@@ -1,0 +1,54 @@
+name: cli-de-verdad
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 9 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  casos:
+    name: ${{ matrix.cli }} en ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        cli: [claude-code, codex, gentle-shell, pi]
+        include:
+          - cli: claude-code
+            paquete: "@anthropic-ai/claude-code"
+            version: "2.1.358"
+          - cli: codex
+            paquete: "@openai/codex"
+            version: "0.180.0"
+          - cli: gentle-shell
+            paquete: "gentle-pi"
+            version: "5.5.0"
+          - cli: pi
+            paquete: "@earendil-works/pi-coding-agent"
+            version: "1.11.0"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Instalar el CLI
+        run: npm install --global "${{ matrix.paquete }}@${{ github.event_name == 'schedule' && 'latest' || matrix.version }}"
+      - name: Los casos, contra un modelo falso
+        run: |
+          publicada=$(git ls-remote --refs --tags --sort=-v:refname origin 'odd-ws--v*' | sed -n '1s#.*refs/tags/##p')
+          node tools/cli_de_verdad/correr.mjs "${{ matrix.cli }}" --casa "$RUNNER_TEMP/casa" --salida "$RUNNER_TEMP/salida" --publicado "$publicada"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.cli }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/salida
