@@ -155,7 +155,7 @@ def id_valido(valor):
 def clave_foto(ruta):
     import hashlib
 
-    return hashlib.sha1(os.path.normcase(os.path.abspath(ruta)).encode("utf-8")).hexdigest()
+    return hashlib.sha1(rutas.plegar(os.path.normcase(os.path.abspath(ruta))).encode("utf-8")).hexdigest()
 
 
 def anotar_en_bitacora(carpeta, registro):

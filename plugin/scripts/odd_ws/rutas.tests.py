@@ -3,11 +3,14 @@ import importlib
 import os
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI.parent))
 NT = os.name == "nt"
+MACOS = sys.platform == "darwin"
+SOLO_EN_MACOS = "      (macOS es el único que guarda una ruta y acepta otras: prueba omitida)"
 
 
 def m():
@@ -157,6 +160,64 @@ def test_en_windows_los_dos_puntos_se_colapsan_como_texto():
 
 def test_la_plataforma_por_defecto_es_la_del_proceso():
     assert m().PLATAFORMA == sys.platform
+
+
+@contextlib.contextmanager
+def repo_en_macos():
+    with tempfile.TemporaryDirectory(prefix="odd-ws-rutas-", dir="/tmp") as base:
+        repo = os.path.join("/private" + base, unicodedata.normalize("NFD", "Códigos"), "tienda")
+        os.makedirs(os.path.join(repo, "src"))
+        archivo = os.path.join(repo, "src", "x.py")
+        Path(archivo).write_bytes(b"")
+        yield repo, archivo
+
+
+def test_en_macos_la_ruta_real_es_la_que_guarda_el_disco():
+    if not MACOS:
+        print(SOLO_EN_MACOS)
+        return
+    with repo_en_macos() as (repo, archivo):
+        en_mayusculas = os.path.join(os.path.dirname(repo), "TIENDA")
+        formas = {"igual": archivo, "otro archivo": repo + "/src/X.PY", "otra subcarpeta": repo + "/SRC/x.py", "otro repo": en_mayusculas + "/src/x.py",
+                  "tildes juntas": unicodedata.normalize("NFC", archivo), "por /tmp": archivo[len("/private"):]}
+        for nombre, forma in formas.items():
+            assert nombre == "igual" or forma != archivo, nombre
+            assert m().real(forma) == archivo, (nombre, ascii(m().real(forma)))
+            for carpeta in (repo, en_mayusculas, unicodedata.normalize("NFC", repo), repo[len("/private"):]):
+                assert m().relativa(forma, carpeta) == "src/x.py", (nombre, ascii(carpeta))
+        assert m().real(en_mayusculas + "/SRC/nuevo.py") == repo + "/src/nuevo.py", "de lo que no existe, corrige la carpeta"
+
+
+def test_en_macos_un_enlace_se_sigue_y_lo_que_no_es_archivo_ni_carpeta_no_se_abre():
+    if not MACOS:
+        print(SOLO_EN_MACOS)
+        return
+    with repo_en_macos() as (repo, archivo):
+        blando, duro, tubo = (os.path.join(repo, nombre) for nombre in ("blando.py", "duro.py", "tubo"))
+        os.symlink(archivo, blando)
+        assert m().real(blando) == archivo
+        os.link(archivo, duro)
+        assert (m().real(duro), m().real(archivo)) == (duro, archivo), "con dos nombres, vale el que se pidió"
+        os.mkfifo(tubo)
+        assert m().en_el_disco(tubo) is None and m().real(tubo) == tubo
+
+
+def test_en_macos_la_relativa_va_con_las_tildes_juntas_como_la_da_git():
+    with plataforma("darwin"):
+        assert m().como_git(unicodedata.normalize("NFD", "src/José.py")) == "src/José.py"
+    for nombre in ("win32", "linux"):
+        with plataforma(nombre):
+            partida = unicodedata.normalize("NFD", "src/José.py")
+            assert m().como_git(partida.replace("/", "\\")) == partida, nombre
+
+
+def test_fuera_de_macos_o_si_el_sistema_no_contesta_la_ruta_real_es_la_de_realpath():
+    ruta = os.path.join(os.path.dirname(__file__), "..", "odd_ws", "rutas.py")
+    for nombre in ("win32", "linux") if MACOS else ("win32", "linux", "darwin"):
+        with plataforma(nombre):
+            assert m().en_el_disco(ruta) is None, nombre
+            for pedida in (ruta, ruta + ".no-existe"):
+                assert m().real(pedida) == os.path.realpath(pedida), (nombre, pedida)
 
 
 def main():

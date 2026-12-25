@@ -23,6 +23,7 @@ from odd_ws import paquetes
 from odd_ws import plantillas_instancia
 from odd_ws import porque
 from odd_ws import raiz_del_plugin
+from odd_ws import rutas
 from odd_ws import sesiones
 from odd_ws.capacidades import INICIO, POST, PRE
 from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, _aislada, buscar_instancia, cargar_por_ruta, clave_foto, combinar,
@@ -268,7 +269,7 @@ def diffs_por_archivo(raiz, revision, timeout=TIMEOUT_GIT):
 
 
 def _relativa_en_git(ruta, raiz):
-    return os.path.relpath(os.path.realpath(ruta), os.path.realpath(raiz)).replace("\\", "/")
+    return rutas.relativa(ruta, raiz)
 
 
 def _sin_trackear(raiz, rel_git):
@@ -276,7 +277,7 @@ def _sin_trackear(raiz, rel_git):
 
 
 def _en_git(ruta, revision):
-    carpeta, nombre = os.path.dirname(ruta), os.path.basename(os.path.realpath(ruta))
+    carpeta, nombre = os.path.dirname(ruta), os.path.basename(rutas.real(ruta))
     r = _git(carpeta, "rev-parse", "--show-toplevel", "--show-prefix", "%s:./%s" % (revision, nombre), ":./" + nombre, "--")
     if not r.stdout:
         return None

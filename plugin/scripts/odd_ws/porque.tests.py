@@ -147,6 +147,11 @@ def test_la_ruta_relativa_al_arbol_y_afuera_none():
         assert m().relativa(base / "repo" / "src" / "a.sql", base / "repo") == "src/a.sql"
         assert m().relativa(base / "otro" / "a.sql", base / "repo") is None
         assert m().relativa(base / "repo", base / "repo") is None
+        if sys.platform != "darwin":
+            print("      (sin otras mayúsculas fuera de macOS: esa parte se omite)")
+            return
+        (base / "repo" / "src" / "a.sql").write_bytes(b"")
+        assert m().relativa(base / "REPO" / "SRC" / "A.sql", base / "repo") == "src/a.sql", "si no, no encuentra la desviación anotada"
 
 
 def test_la_pausa_sin_desviaciones_no_corre_git():

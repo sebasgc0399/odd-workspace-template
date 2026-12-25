@@ -1309,8 +1309,9 @@ def _carpeta_de_git(paso, variable):
 def _clave_de_archivo(ruta):
     padre, nombre = os.path.split(ruta.rstrip("/\\"))
     if not nombre:
-        return os.path.normcase(os.path.realpath(ruta))
-    return os.path.normcase(os.path.join(os.path.realpath(padre or "."), nombre))
+        return os.path.normcase(rutas.real(ruta))
+    archivo = os.path.join(rutas.real(padre or "."), nombre)
+    return os.path.normcase(archivo if os.path.islink(archivo) else rutas.en_el_disco(archivo) or archivo)
 
 
 def _relativa(texto, carpeta, clave_top, variable):
@@ -1318,7 +1319,7 @@ def _relativa(texto, carpeta, clave_top, variable):
     if ruta is None:
         return None
     try:
-        rel = os.path.relpath(_clave_de_archivo(ruta), clave_top).replace("\\", "/")
+        rel = rutas.como_git(os.path.relpath(_clave_de_archivo(ruta), clave_top))
     except ValueError:
         return None
     if rel == ".":

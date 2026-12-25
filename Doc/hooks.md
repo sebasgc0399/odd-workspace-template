@@ -180,9 +180,20 @@ Con Claude Code 2.1.295 o más, y en Pi, el agente no puede editar ni correr com
 
 1. Instala Python 3.10 o más ([Requisitos](uso.md#requisitos-de-la-máquina)). Tiene que llamarse `python3`; en Windows, los hooks de Codex y de Pi buscan `python`.
 2. En Windows, `python3` lo crean el Python install manager de python.org y la Microsoft Store, no el instalador clásico. El alias que solo abre la Store no cuenta.
-3. Abre una sesión nueva y corre `/odd-ws:doctor`: el ítem `python` dice cuál usan los hooks.
+3. En macOS, el `python3` de las herramientas de Xcode suele ser 3.9 y no alcanza: instala otro.
+4. Abre una sesión nueva y corre `/odd-ws:doctor`: el ítem `python` dice cuál encontró.
 
-**Con una versión anterior de Claude Code, y siempre en Codex, pasa lo contrario:** la herramienta corre sin ningún chequeo. Ahí la única defensa es el ítem `python` del doctor.
+**Con una versión anterior de Claude Code, y siempre en Codex, pasa lo contrario:** la herramienta corre sin ningún chequeo.
+
+En Linux y macOS, si falta `python3`, cada CLI lo dice a su manera:
+
+| CLI | Qué dice | La edición o el comando |
+|---|---|---|
+| Claude Code | `exec: python3: not found` | Se frena, desde la 2.1.295 |
+| Codex | `hook exited with code 127` | Pasa sin ningún chequeo |
+| Pi | `no se pudo lanzar python3`, con `ENOENT` | Se frena |
+
+**En Codex, el doctor puede ver un Python que los hooks no ven.** Los hooks buscan `python3` con el PATH del programa que abrió Codex. El doctor lo busca desde la terminal del agente, que en macOS puede tener otro PATH. Si Codex muestra `exited with code 127` y el doctor dice que Python está bien, cierra Codex y ábrelo desde una terminal donde `python3` funcione.
 
 ## Si un hook falla
 

@@ -28,6 +28,7 @@ from odd_ws import paquetes
 from odd_ws import plantillas_instancia
 from odd_ws import procesos
 from odd_ws import raiz_del_plugin
+from odd_ws import rutas
 from odd_ws.comun import COMANDO_RUTAS_DE_HOOKS, VARIABLES_DE_REPO_GIT, cargar_por_ruta, decidir_hooks, host_de
 from odd_ws.rutas import programa
 
@@ -70,6 +71,10 @@ DEJO_DE_BLOQUEAR = "{} bloqueaba{} y ahora solo avisa{}: cambió el módulo de s
 AYUDA_DEJO_DE_BLOQUEAR = "Para que vuelva a bloquear, corre {} y commitea .claude/registro/."
 PYTHON_MINIMO = (3, 10, 0)
 AYUDA_CREDENCIALES = "Instala Git for Windows con Git Credential Manager, o corre git config --global credential.helper manager."
+AYUDA_CREDENCIALES_MACOS = "Corre git config --global credential.helper osxkeychain: guarda la clave en el llavero de macOS."
+AYUDA_CREDENCIALES_LINUX = "Corre git config --global credential.helper cache: recuerda la clave 15 minutos. O usa una llave SSH, y no hace falta."
+PYTHON_DE_ESTA_SHELL = ("{}. Así lo ve esta shell. Los hooks de Codex usan el PATH del programa que abrió Codex: si Codex muestra «exited with "
+                        "code 127», ahí falta python3. Cierra Codex y ábrelo desde una terminal donde python3 funcione")
 AYUDA_GENTLE = "Instala o actualiza gentle-ai (en Windows: go install github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@latest) y corre sync con Claude Code cerrado."
 AYUDA_RDD = ("D3: el RDD nativo no ve el dominio (su reviewer corre sin herramientas); la plantilla trae el propio. Se apaga solo en el clon "
              "de esta instancia, y solo si lo pides con --arreglar rdd: tus otros proyectos siguen con el RDD como estaba.")
@@ -1396,6 +1401,12 @@ def chequear_un_python(ctx, python, hosts):
 
 
 def chequear_python(ctx):
+    r = _revisar_los_pythons(ctx)
+    en_codex = not ctx.windows and any("codex" in hosts for hosts in pythons_de_los_hosts(ctx)[0].values())
+    return r._replace(detalle=PYTHON_DE_ESTA_SHELL.format(r.detalle)) if en_codex else r
+
+
+def _revisar_los_pythons(ctx):
     pythons, nombrar = pythons_de_los_hosts(ctx)
     revisados = [(python, chequear_un_python(ctx, python, hosts if nombrar else None)) for python, hosts in pythons.items()]
     if len(revisados) == 1:
@@ -1463,14 +1474,20 @@ def chequear_arranque(ctx, python):
     return resultado(ARRANQUE, estado, "; ".join(detalle for _, _, detalle, _ in medidos), None, ayuda)
 
 
+def ayuda_para_las_credenciales(ctx):
+    if ctx.windows:
+        return AYUDA_CREDENCIALES
+    return AYUDA_CREDENCIALES_MACOS if rutas.PLATAFORMA == "darwin" else AYUDA_CREDENCIALES_LINUX
+
+
 def chequear_credenciales(ctx):
     codigo, salida = ctx.ejecutar(["git", "config", "--get", "credential.helper"])
     if codigo is None:
-        return resultado("git-credenciales", FALTA, "git no está instalado", None, "Instala Git for Windows.")
+        return resultado("git-credenciales", FALTA, "git no está instalado", None, "Instala Git for Windows." if ctx.windows else "Instala Git.")
     if codigo == 0 and primera_linea(salida):
         return resultado("git-credenciales", OK, f"credential.helper = {primera_linea(salida)}")
     return resultado("git-credenciales", AVISO, f"sin credential.helper: git no puede guardar la credencial de GitHub ({OPCIONAL_CREDENCIALES})",
-                     None, AYUDA_CREDENCIALES)
+                     None, ayuda_para_las_credenciales(ctx))
 
 
 def chequear_version(ctx, id, args, minimo, ayuda, opcional=False):

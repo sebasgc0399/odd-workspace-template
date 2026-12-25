@@ -1528,6 +1528,8 @@ def test_python3_anterior_a_3_10_es_falta_y_3_10_alcanza():
         assert (r.estado, r.ayuda) == ("FALTA", "Instala Python 3 (3.10 o más) y deja python3 en el PATH."), r
 
 
+PYTHON_DE_LA_SHELL = (". Así lo ve esta shell. Los hooks de Codex usan el PATH del programa que abrió Codex: si Codex muestra «exited with code "
+                      "127», ahí falta python3. Cierra Codex y ábrelo desde una terminal donde python3 funcione")
 PYTHON_CLASICO = "C:/Python312/python.exe"
 PYTHON3_SANO = "C:/py/bin/python3.exe"
 
@@ -1581,8 +1583,18 @@ def test_fuera_de_windows_con_codex_declarado_se_sigue_revisando_solo_python3():
         assert (r.estado, sondas) == ("OK", [PYTHON3_SANO]), (r, sondas)
     with Escenario() as e:
         r, sondas = item_python_con_hosts(e, ["claude-code", "codex"], windows=False, which={"python3": None, "python": PYTHON_CLASICO})
-        assert (r.estado, r.detalle) == ("FALTA", "python3 no está en el PATH: los hooks de claude-code, codex lo llaman por nombre"), r
+        assert (r.estado, r.detalle) == ("FALTA", "python3 no está en el PATH: los hooks de claude-code, codex lo llaman por nombre"
+                                         + PYTHON_DE_LA_SHELL), r
         assert sondas == [] and "Python 3" in r.ayuda, (r, sondas)
+
+
+def test_fuera_de_windows_con_codex_el_item_python_dice_de_que_shell_es_y_que_hacer_con_el_127():
+    for hosts, windows, lo_dice in ((["codex"], False, True), (["claude-code", "codex"], False, True), (["codex"], True, False),
+                                    (["claude-code"], False, False), (["pi"], False, False)):
+        with Escenario() as e:
+            r, _ = item_python_con_hosts(e, hosts, windows=windows)
+            assert r.estado == "OK" and r.detalle.endswith(PYTHON_DE_LA_SHELL) == lo_dice, (hosts, windows, r)
+            assert ("127" in r.detalle) == lo_dice, (hosts, windows, r)
 
 
 def test_solo_con_claude_code_o_con_hosts_invalido_el_item_python_es_el_de_fuera_de_una_instancia():
@@ -1794,6 +1806,28 @@ def test_sin_credential_helper_es_aviso_opcional_y_sin_git_es_falta():
         assert r.estado == "AVISO" and "opcional" in r.detalle and "empujar" in r.detalle, r
         sin_git = Falso(e.base / "b", respuestas={("git", "config", "--get", "credential.helper"): None})
         assert por_id(sin_git)["git-credenciales"].estado == "FALTA"
+
+
+def test_el_consejo_de_las_credenciales_de_git_es_el_del_sistema():
+    from odd_ws import rutas
+
+    sin_helper, sin_git = {("git", "config", "--get", "credential.helper"): (1, "")}, {("git", "config", "--get", "credential.helper"): None}
+    previa = rutas.PLATAFORMA
+    for windows, plataforma, dice, instala in ((True, "win32", "credential.helper manager", "Instala Git for Windows."),
+                                               (False, "darwin", "credential.helper osxkeychain", "Instala Git."),
+                                               (False, "linux", "credential.helper cache", "Instala Git.")):
+        rutas.PLATAFORMA = plataforma
+        try:
+            with Escenario() as e:
+                ayudas = []
+                for nombre, respuestas in (("a", sin_helper), ("b", sin_git)):
+                    ctx = Falso(e.base / nombre, respuestas=respuestas)
+                    ctx.windows = windows
+                    ayudas.append(por_id(ctx)["git-credenciales"].ayuda)
+        finally:
+            rutas.PLATAFORMA = previa
+        assert dice in ayudas[0] and ("Git for Windows" in ayudas[0]) == windows, (plataforma, ayudas)
+        assert ayudas[1] == instala, (plataforma, ayudas)
 
 
 CLI_FALSO = """import json, sys, time

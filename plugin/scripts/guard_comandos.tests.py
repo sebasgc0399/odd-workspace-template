@@ -1709,6 +1709,20 @@ def test_cada_camino_que_pregunta_anota_su_clave_estable_en_los_tres_hosts():
         assert claves_anotadas(u.inst) == [("guards-rotos", h, a) for h, a in EN_LOS_TRES], claves_anotadas(u.inst)
 
 
+def test_en_macos_un_secreto_se_ve_aunque_la_ruta_vaya_con_otras_mayusculas():
+    if sys.platform != "darwin":
+        print("      (sin otras mayúsculas fuera de macOS: prueba omitida)")
+        return
+    with unidad(con_recibo=False) as u:
+        u.escribir({".env": "TOKEN=abc\n", "claves/.env": "TOKEN=abc\n"})
+        otra = u.app.parent / "APP"
+        esperado = {"git add .env": ".env", "git add .": ".env", "git add CLAVES/.env": "claves/.env", 'git add "%s"' % (otra / ".env"): ".env"}
+        for cwd in (u.app, otra):
+            for comando, archivo in esperado.items():
+                motivo = u.pregunta_en_claude(comando, cwd=cwd)
+                assert motivo and archivo in motivo, (comando, str(cwd), motivo)
+
+
 def test_con_el_plazo_vencido_o_una_falla_interna_la_pregunta_tambien_queda_anotada():
     def revienta(*_a, **_k):
         raise RuntimeError("falla sembrada")

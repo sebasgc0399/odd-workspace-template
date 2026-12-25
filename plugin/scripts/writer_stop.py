@@ -16,6 +16,7 @@ from odd_ws import calibracion
 from odd_ws import capas as convencion
 from odd_ws import fallas
 from odd_ws import hosts
+from odd_ws import rutas
 from odd_ws.capacidades import FIN_SUBAGENTE
 from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, correr_hook, entorno_git, host_de, id_valido, motivo_sin_instancia, plazo_de,
                           raiz_de_instancia)
@@ -187,7 +188,7 @@ def lineas_reales(archivos, carpeta_fotos=None, limite=None):
             if r.returncode != 0:
                 continue
             raiz = r.stdout.decode("utf-8", errors="replace").strip()
-            relativa = os.path.relpath(os.path.realpath(ruta), os.path.realpath(raiz)).replace("\\", "/")
+            relativa = rutas.relativa(ruta, raiz)
             if relativa.startswith(".."):
                 continue
             base, foto = _base_del_archivo(carpeta_fotos, ruta)
