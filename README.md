@@ -197,8 +197,8 @@ Si no usas [gentle-ai](https://github.com/Gentleman-Programming/gentle-ai) ni [e
 | CLI | Windows | Linux | macOS |
 |---|---|---|---|
 | Claude Code | El autor en sus proyectos, y el CI | Solo el CI | Solo el CI |
-| Codex CLI | Prueba de humo a mano con la 0.144 y la 0.167, y el CI | Solo el CI | Solo el CI |
-| gentle-shell (Pi) | Prueba de humo a mano con gentle-shell 4.8.0 y Pi 1.5.2, y el CI | Solo el CI | Solo el CI |
+| Codex CLI | Probado a mano con la 0.144 y la 0.177, y el CI | Solo el CI | Solo el CI |
+| gentle-shell (Pi) | Probado a mano con gentle-shell 4.8.0 y Pi 1.5.2, y el CI | Solo el CI | Solo el CI |
 
 El CI (`.github/workflows/pruebas.yml`) corre todas las suites en Ubuntu, Windows y macOS. No instala ningún CLI. En Linux y macOS nadie lo probó a mano todavía.
 
