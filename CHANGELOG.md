@@ -2,6 +2,32 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.62.0
+
+**Ninguna regla se apaga sin decirlo.** Simulamos seis meses de uso de una instancia, y encontramos siete formas en que una regla dejaba de correr mientras todo decía OK.
+
+### Lo que cambia para ti
+
+- **Si te falta la carpeta de un repo, los demás siguen protegidos.** Bastaba un `git pull` donde un compañero sumó un repo a la config para apagar las reglas de todos, y en una sesión abierta nadie avisaba.
+- **Con la config de la instancia rota, el guard de comandos sigue** cuando trabajas desde un repo de código. Unas marcas de merge en `workspace.config.json` dejaban pasar un `git push --force`.
+- **Si el archivo de una regla no carga, te enteras.** Pasa con un merge a medias, un paquete de Python que falta o un error de sintaxis. El agente te lo dice una vez, y si lo rompió él, lo arregla antes de terminar.
+- **Un turno que cambia cientos de archivos se revisa entero.** Con 250, el cierre pasa de 50 segundos sin terminar a unos 2. Si aun así no alcanza, te dice cuántos faltaron.
+- **Renombrar ya no apaga reglas.** El doctor te dice qué capa o qué regla se quedó sin archivos cuando renombras una carpeta. Y graduar otra regla después de un renombre ya no vuelve aviso a las que bloqueaban.
+- **El commit de la instancia frena si deja una regla sin correr,** por ejemplo cuando un merge pierde una línea. Solo mira lo que trae ese commit: lo que ya estaba mal te lo dice el doctor.
+- **El doctor nombra las disputas abiertas,** con su fecha. Una disputa olvidada apaga esa regla para todo el equipo.
+
+### Después de actualizar
+
+Corre `/odd-ws:doctor` en tu instancia. Puede mostrar avisos nuevos de cosas que ya estaban así y nadie decía. Ninguno te frena.
+
+### Detalle técnico
+
+- **`config_loader.lo_que_hay`** da los repos presentes y, aparte, los que faltan. `cargar` sigue estricta para el doctor, el bootstrap y `graduar`. Sin ningún repo presente, o si el que falta tiene `agent_readonly`, la config cuenta como rota.
+- **`verificar_archivo`** deja en `errores` el módulo que no carga. Sale el parámetro `aislar_la_capa`.
+- **`revisar_turno`** saca las líneas de un `git diff` por repo.
+- **`matriz.py --destinos`** busca un chequeo en las `REGLAS` que carga el módulo, no en su texto. Si falta el archivo de un chequeo, de una regla pasiva o de un guard, ahora es `FALLA` y no `PENDIENTE`.
+- **Riesgo:** el pre-commit de la instancia puede frenar por un motivo nuevo, y `--destinos` puede salir con 1 donde antes salía con 0.
+
 ## 0.61.0
 
 **Probado por primera vez con los programas de verdad en Mac y Linux. Y salen unas 900 líneas de código que nadie usó.**

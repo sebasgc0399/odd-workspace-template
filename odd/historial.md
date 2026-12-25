@@ -68,6 +68,7 @@ Lo que ya se hizo o se descartó, fila por fila, como quedó en el [roadmap](roa
 | R67 | Una instancia no cuenta hasta que esta máquina la acepta, y las reglas nuevas ya no van solo al revisor (62 de 64 hallazgos con ID de una semana real eran de reglas que quien escribe no veía) | [diseno](../Doc/diseno.md), «Solo una instancia aceptada», y la decisión del juez en [uso-real](tasks/uso-real.md), L6 | hecha (`0.59.0`) |
 | R68 | Codex y gentle-shell probados de verdad, y que el chequeo no le cargue al agente lo que trajo un merge | [codex-y-pi-de-verdad](tasks/codex-y-pi-de-verdad.md) | hecha (`0.60.0`) |
 | R69 | Que arranque en un Mac y en Linux: los CLI de verdad, con un modelo falso, en el CI. Y que salga lo que nadie usa | [cli-en-mac-y-linux](tasks/cli-en-mac-y-linux.md) | hecha (`0.61.0`) |
+| R70 | Que ninguna regla se apague sin decirlo: lo que encontró una simulación de seis meses de uso | [que-no-se-apague-callado](tasks/que-no-se-apague-callado.md), S1 a S7 | hecha (`0.62.0`) |
 
 ## Las ideas cerradas
 

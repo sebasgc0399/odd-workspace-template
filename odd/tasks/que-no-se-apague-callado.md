@@ -8,10 +8,10 @@ La vara de esta ronda: si algo no se pudo revisar, se dice; y si se puede revisa
 
 Primera entrega, la `0.62.0`: lo que deja de proteger.
 
-- **S1. Un repo sin carpeta en esta máquina no apaga a los demás.** Los hooks saltan ese repo y revisan los otros, y el guard de comandos sigue activo desde un repo registrado. Al abrir la sesión, una línea nombra los repos que faltan y dice que ahí no corre nada. El doctor lo sigue contando como falta, y quien valida lo que la persona escribió (el bootstrap) lo sigue rechazando. Un repo con `agent_readonly` que falta no se puede proteger: se dice.
-- **S2. Si el archivo de chequeos de una capa no carga, se dice.** Al editar y al terminar el turno: qué capa, qué error, y que sus reglas no corrieron. Nada de salir en silencio.
-- **S3. Lo que la matriz promete, corre.** `matriz.py --destinos` falla si una fila `chequeo` no está en las `REGLAS` del módulo, o si el módulo no existe. Lo corren el pre-commit de la instancia y el doctor. Una regla pasiva que ya no está en el bloque que llega al agente también es falla. Sale de `Doc/equipo.md` la revisión a mano que esto reemplaza.
-- **S4. Una carpeta renombrada no mata su capa ni su regla en silencio.** El doctor nombra la capa cuyo `match` no cubre ningún archivo versionado, y la regla puesta con `--en` cuyo lugar ya no existe. No ofrece para `sin_capa` una extensión que ya es de una capa.
+- **S1. Un repo sin carpeta en esta máquina no apaga a los demás.** Los hooks saltan ese repo y revisan los otros, y el guard de comandos sigue activo desde un repo registrado. Al abrir la sesión, una línea nombra los repos que faltan y dice que ahí no corre nada. El doctor lo sigue contando como falta, y quien valida lo que la persona escribió (el bootstrap) lo sigue rechazando. Un repo con `agent_readonly` que falta no se puede proteger: el guard pregunta, como con la config rota. Y con cualquier config rota, el guard sigue cuando la sesión se abre en un repo registrado: basta con el registro, sin leer la config.
+- **S2. Si el archivo de chequeos de una capa no carga, se dice.** Al editar, una vez por sesión, agente y error: qué capa, qué error, y que sus reglas no corrieron. El cierre del turno frena solo si el módulo cambió en ese turno.
+- **S3. Lo que la matriz promete, corre.** `matriz.py --destinos` falla si una fila `chequeo` no está en las `REGLAS` del módulo, o si el módulo no existe. Lo corren el pre-commit de la instancia, que frena solo por lo que trae ese commit, y el doctor. Una regla pasiva que ya no está en el bloque que llega al agente también es falla. Sale de `Doc/equipo.md` la revisión a mano que esto reemplaza.
+- **S4. Una carpeta renombrada no mata su capa ni su regla en silencio.** El doctor nombra la capa cuyo `match` no cubre ningún archivo versionado, y la regla puesta con `--en` cuyo lugar ya no existe, si git los conoció alguna vez. No ofrece para `sin_capa` una extensión que ya es de una capa.
 - **S5. El fin de un turno con muchos archivos se revisa entero, o dice cuánto quedó sin revisar.** Primero, que cueste menos por archivo: hoy son unos 0,22 s, y a los 50 s se corta en silencio.
 - **S6. Después de renombrar un archivo, graduar otra regla no apaga las que tenían código viejo aceptado.** La calibración sigue el renombre como ya lo sigue el hook, y no anota escapes que no son.
 - **S7. El doctor nombra las disputas abiertas,** con la fecha en que se abrieron.
@@ -27,9 +27,9 @@ Segunda entrega, la `0.63.0`: lo que estorba.
 
 | | Specs | Ruta | Estado |
 |---|---|---|---|
-| T1 | S1 y S4 | en línea: cambia una decisión que hoy fijan siete pruebas | pendiente |
-| T2 | S2 y S5 | delegada, en paralelo | pendiente |
-| T3 | S3, S6 y S7 | delegada, en paralelo | pendiente |
+| T1 | S1 y S4 | en línea | hecha, `48e655a` |
+| T2 | S2 y S5 | delegada, en paralelo | hecha, `bd249b4` |
+| T3 | S3, S6 y S7 | delegada, en paralelo | hecha, `80a0cbc` |
 | T4 | S8, S9 y S11 | después de la `0.62.0` | pendiente |
 | T5 | S10 | después de la `0.62.0` | pendiente |
 
@@ -38,3 +38,7 @@ Segunda entrega, la `0.63.0`: lo que estorba.
 - **L1** (el autor, 2026-12-24, verbatim): «podemos hacer pruebas, o simulaciones con proyectos, y podemos hacer diferentes auditorias del proyecto y simulaciones debemos poder ir solucionando o mejorando y puliendo».
 - **L2** (2026-12-25): la simulación montó una instancia `controles` y una `completo` con dos repos de seis meses de historia, y llamó a los hooks como los llama Claude Code. Cada hallazgo se reprodujo dos veces, con un control que sí frena. Lo que aguantó: `git mv`, reindentar, los finales de línea, un compañero con otras rutas y las marcas de un merge en la calibración, la línea base y los guards.
 - **L3, el número de reglas no pesa.** Con 5, 20 o 60 reglas, cada edición tarda lo mismo. De la I22 se cierra el tope de reglas por capa.
+- **L4, S1, la decisión.** Hoy siete pruebas fijaban que un repo ausente es una config rota. Se cambió sin tocarlas: si queda algún repo presente, se sigue con esos; si no queda ninguno, sigue rota. El doctor, el bootstrap y `graduar` piden todos.
+- **L5** (el Auditor, al leer la spec): el guard caía desde un repo con cualquier config rota, no solo si faltaba una carpeta; un aviso al cerrar el turno no puede costar una vuelta en cada turno por un paquete que falta; el pre-commit no puede frenar por algo que ya estaba; y «ya no existe» no es «todavía no existe». Las cuatro entraron.
+- **L6, S5, medido:** el hook entero, mediana de 3. Con 20 archivos, de 6,2 a 1,1 s; con 250, de 50,6 s sin atrapar el error a 2,2 s, y lo atrapa.
+- **Sin cubrir:** un repo movido a otra carpeta, en una sesión abierta en la carpeta nueva, no sabe que es de una instancia. Un archivo de más de 2 MB se salta sin aviso. Un `paquetes.json` roto apaga los paquetes, y solo lo dice el doctor.
