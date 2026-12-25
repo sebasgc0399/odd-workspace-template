@@ -1,0 +1,48 @@
+name: cli-de-verdad
+
+on:
+  push:
+    branches:
+      - prueba/cli-mac-linux
+
+permissions:
+  contents: read
+
+jobs:
+  casos:
+    name: ${{ matrix.cli }} en ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        cli: [claude-code, codex, gentle-shell, pi]
+        include:
+          - cli: claude-code
+            paquete: "@anthropic-ai/claude-code@2.1.358"
+          - cli: codex
+            paquete: "@openai/codex@0.180.0"
+          - cli: gentle-shell
+            paquete: "gentle-pi@5.5.0"
+          - cli: pi
+            paquete: "@earendil-works/pi-coding-agent@1.11.0"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Instalar el CLI
+        run: npm install --global "${{ matrix.paquete }}"
+      - name: Los casos, contra un modelo falso
+        run: node tools/cli_de_verdad/correr.mjs "${{ matrix.cli }}" --casa "$RUNNER_TEMP/casa" --salida "$RUNNER_TEMP/salida" --publicado odd-ws--v0.59.0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.cli }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/salida
