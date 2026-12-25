@@ -2,6 +2,24 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.63.0
+
+**Lo que estorba después de meses de uso.** Es la segunda mitad de la simulación de la `0.62.0`: nada de esto apagaba reglas, pero hacía perder tiempo.
+
+### Lo que cambia para ti
+
+- **Al crear una regla, te enteras si otra ya habla de lo mismo.** El ensayo dice si una regla de la capa ya atrapa ese error, o si salta con lo que pide la nueva. Dos reglas que se contradicen dejaban al agente frenado hiciera lo que hiciera. Te da el comando para retirar la vieja.
+- **Corregir el mensaje de una regla ya no deja el viejo por ahí.** El agente leía un texto al empezar y el chequeo le exigía otro.
+- **Una regla que solo se recuerda se retira con un comando:** `graduar.py --retira <ID>`. Antes eran cinco pasos a mano.
+- **Un arreglo en una prueba ya no pide la revisión completa.** En el perfil `completo`, tres líneas en un archivo de prueba lanzaban cuatro revisores. Ahora alcanza con la rápida si ningún otro archivo lo nombra, y se comprueba con `git grep`, no se supone. El resto de tu código sigue igual.
+
+### Detalle técnico
+
+- **El aviso al crear una regla** corre las de la capa sobre el error y sobre el texto del mensaje. No frena, y no mira las reglas de un paquete.
+- **`--corrige`** cambia el resumen de la matriz solo si era igual al mensaje viejo. Si lo escribiste a mano, lo deja y te lo dice.
+- **`triaje.py`** reconoce como prueba `test_*.py`, `*_test.*`, `*.test.*`, `*.spec.*` y `*Test.cs`, `.java` o `.kt`, también en plural.
+- **Riesgo:** un archivo de prueba que otro usa sin nombrarlo, por ejemplo por su carpeta, puede pasar por la revisión rápida.
+
 ## 0.62.0
 
 **Ninguna regla se apaga sin decirlo.** Simulamos seis meses de uso de una instancia, y encontramos siete formas en que una regla dejaba de correr mientras todo decía OK.

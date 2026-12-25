@@ -30,8 +30,8 @@ Segunda entrega, la `0.63.0`: lo que estorba.
 | T1 | S1 y S4 | en línea | hecha, `48e655a` |
 | T2 | S2 y S5 | delegada, en paralelo | hecha, `bd249b4` |
 | T3 | S3, S6 y S7 | delegada, en paralelo | hecha, `80a0cbc` |
-| T4 | S8, S9 y S11 | después de la `0.62.0` | pendiente |
-| T5 | S10 | después de la `0.62.0` | pendiente |
+| T4 | S8, S9 y S11 | en línea | hecha, `752560c` |
+| T5 | S10 | en línea | hecha, `791fabc` |
 
 ## Log
 
@@ -42,4 +42,6 @@ Segunda entrega, la `0.63.0`: lo que estorba.
 - **L5** (el Auditor, al leer la spec): el guard caía desde un repo con cualquier config rota, no solo si faltaba una carpeta; un aviso al cerrar el turno no puede costar una vuelta en cada turno por un paquete que falta; el pre-commit no puede frenar por algo que ya estaba; y «ya no existe» no es «todavía no existe». Las cuatro entraron.
 - **L6, S5, medido:** el hook entero, mediana de 3. Con 20 archivos, de 6,2 a 1,1 s; con 250, de 50,6 s sin atrapar el error a 2,2 s, y lo atrapa.
 - **L7** (el Auditor, B1 sobre la primera versión): tratar un repo protegido ausente como una config rota dejaba sin git, en los otros repos, a quien no tiene acceso a él. Ahora se decide por la carpeta donde corre el comando.
+- **L8, S8:** el aviso no afirma que dos reglas se contradicen: dice que la vieja salta con el texto del mensaje nuevo, porque ese texto también puede nombrar lo prohibido. Va solo en `graduar`, que sirve a los dos perfiles; dos reglas pasivas opuestas no se detectan.
+- **L9, S10:** reproducido con el triaje: tres líneas en un test pedían cuatro corridas. Un test que otro archivo nombra y el código que no es de prueba siguen igual.
 - **Sin cubrir:** un repo movido a otra carpeta, en una sesión abierta en la carpeta nueva, no sabe que es de una instancia. Un archivo de más de 2 MB se salta sin aviso. Un `paquetes.json` roto apaga los paquetes, y solo lo dice el doctor.
