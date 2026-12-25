@@ -43,7 +43,7 @@ def estado_del_rdd(efectivo, fuente, global_="", clon=""):
 RESPUESTAS_OK = {
     ("git", "config", "--get", "credential.helper"): (0, "manager\n"),
     ("git", "rev-parse", "--show-toplevel"): (128, "fatal: not a git repository\n"),
-    (PYTHON_PATH, "-c"): (0, "Python 3.14.3\n"),
+    (PYTHON_PATH, "-I"): (0, "Python 3.14.3\n"),
     ("claude", "--version"): (0, "2.1.295 (Claude Code)\n"),
     ("gentle-ai", "version"): (0, "gentle-ai 4.2.0\n"),
     ("gentle-ai", "review", "mode", "status"): (0, "receipt-driven development: off (decided by global)\n  global:      off\n"),
@@ -200,6 +200,12 @@ def test_maquina_sana_sale_cero():
         assert set(estados.values()) <= {"OK", "NO APLICA"}, estados
 
 
+def desde_su_clon(e, raiz, **opciones):
+    ctx = Falso(e.base, git_real=True, cwd=raiz, **opciones)
+    ctx.plugin = raiz / "plugin"
+    return ctx
+
+
 def test_fuera_de_un_clon_los_items_del_repo_no_aplican():
     with Escenario() as e:
         r = por_id(Falso(e.base))
@@ -209,7 +215,7 @@ def test_fuera_de_un_clon_los_items_del_repo_no_aplican():
 def test_clon_sin_hookspath_es_falta_y_arreglar_lo_configura():
     with Escenario() as e:
         raiz = e.clon()
-        ctx = Falso(e.base, git_real=True, cwd=raiz)
+        ctx = desde_su_clon(e, raiz)
         assert por_id(ctx)["repo-hooks"].estado == "FALTA"
         codigo, salida = correr(["--arreglar", "repo-hooks"], ctx)
         assert codigo == 0, salida
@@ -221,13 +227,42 @@ def test_clon_sin_hookspath_es_falta_y_arreglar_lo_configura():
 def test_clon_con_hookspath_es_ok():
     with Escenario() as e:
         raiz = e.clon(hooks=".githooks")
-        assert por_id(Falso(e.base, git_real=True, cwd=raiz))["repo-hooks"].estado == "OK"
+        assert por_id(desde_su_clon(e, raiz))["repo-hooks"].estado == "OK"
+
+
+def test_el_doctor_no_corre_codigo_de_la_carpeta_que_revisa():
+    with Escenario() as e:
+        ajeno, marca, casa = e.base / "ajeno", e.base / "marca", e.base / "casa"
+        canario = f"open({str(marca)!r}, 'a').write(__file__ + '\\n')\n"
+        casa.mkdir()
+        poner(ajeno, ".claude-plugin/marketplace.json", json.dumps({"name": "odd-workspace-template"}))
+        poner(ajeno, "workspace.config.json", json.dumps({"schema_version": 1, "hosts": ["claude-code", "codex", "pi"]}))
+        for archivo in ("tools/barrido.py", "linecache.py", "json.py", "encodings.py", "site.py", "sitecustomize.py", "odd_ws.py", "tsql.py"):
+            poner(ajeno, archivo, canario)
+        for programa in ("codex", "claude", "gentle-ai", "gentle-shell", "engram", "jq", "git", "sh", "pi", "python", "python3"):
+            poner(ajeno, programa + ".cmd", f'@echo {programa}>>"{marca}"\r\n')
+        subprocess.run(["git", "init", "-q"], cwd=ajeno, env=entorno_sin_git(), check=True)
+        entorno = {**entorno_sin_git(), "HOME": str(casa), "USERPROFILE": str(casa)}
+        entorno.pop("NODEFAULTCURRENTDIRECTORYINEXEPATH", None)
+        r = subprocess.run([sys.executable, str(AQUI / "doctor.py")], cwd=ajeno, env=entorno, capture_output=True, timeout=300)
+        salida = r.stdout.decode("utf-8", "replace")
+        assert "instancia-aceptada  FALTA" in salida and "lista-negra" in salida, (salida, r.stderr)
+        assert not marca.exists(), marca.read_text(encoding="utf-8")
+
+
+def test_un_clon_de_la_plantilla_solo_cuenta_si_este_doctor_es_el_suyo():
+    with Escenario() as e:
+        raiz = e.clon(hooks=".githooks")
+        ctx = Falso(e.base, git_real=True, cwd=raiz)
+        r = por_id(ctx)
+        assert r["lista-negra"].estado == r["repo-hooks"].estado == "NO APLICA" and "plugin/scripts/doctor.py" in r["lista-negra"].detalle, r
+        assert not any("barrido.py" in str(pieza) for llamada in ctx.llamadas for pieza in llamada), ctx.llamadas
 
 
 def test_lista_negra_que_falla_la_autoprueba_es_falta_sin_arreglo_automatico():
     with Escenario() as e:
         raiz = e.clon(hooks=".githooks")
-        ctx = Falso(e.base, git_real=True, cwd=raiz, respuestas={"autoprueba": (2, "BARRIDO BLOQUEADO: no existe la lista negra (x)\n")})
+        ctx = desde_su_clon(e, raiz, respuestas={"autoprueba": (2, "BARRIDO BLOQUEADO: no existe la lista negra (x)\n")})
         r = por_id(ctx)["lista-negra"]
         assert r.estado == "FALTA" and "no existe la lista negra" in r.detalle and r.comando is None and r.ayuda, r
 
@@ -898,7 +933,7 @@ def poner_calibracion(raiz, reglas):
 
 
 def sonda_scriptdom(ctx):
-    return [args for args in ctx.llamadas if args[1:3] == ("-c", d().SONDA_SCRIPTDOM)]
+    return [args for args in ctx.llamadas if args[1:4] == ("-I", "-c", d().SONDA_SCRIPTDOM)]
 
 
 def test_scriptdom_no_aplica_si_ninguna_regla_calibrada_lo_pide_y_no_lo_prueba():
@@ -918,11 +953,11 @@ def test_scriptdom_ok_si_corre_y_falta_si_una_regla_lo_pide_y_no_corre():
     with Escenario() as e:
         raiz = e.instancia()
         poner_calibracion(raiz, {"SQL-01": ["scriptdom"], "SQL-02": None, "SQL-03": ["scriptdom"]})
-        clave = (PYTHON_REAL, "-c", d().SONDA_SCRIPTDOM)
+        clave = (PYTHON_REAL, "-I", "-c", d().SONDA_SCRIPTDOM)
         ctx = Falso(e.base, cwd=raiz, respuestas={clave: (0, "ok\n")})
         r = por_id(ctx)["scriptdom"]
         assert r.estado == "OK" and "SQL-01, SQL-03" in r.detalle, r
-        assert sonda_scriptdom(ctx)[0][3] == str(Path(d().__file__).resolve().parent), sonda_scriptdom(ctx)
+        assert sonda_scriptdom(ctx)[0][4] == str(Path(d().__file__).resolve().parent), sonda_scriptdom(ctx)
         ctx = Falso(e.base, cwd=raiz, respuestas={clave: (0, "sin_dll: no se encontro ScriptDom\n")})
         r = por_id(ctx)["scriptdom"]
         assert r.estado == "FALTA" and "SQL-01, SQL-03" in r.detalle and "sin_dll: no se encontro ScriptDom" in r.detalle, r
@@ -939,7 +974,7 @@ def test_la_sonda_de_scriptdom_trae_el_motivo_con_sus_tildes_sin_pythonutf8():
         (copia / "scriptdom.ps1").write_text("exit 4\n", encoding="utf-8")
         previo = {clave: os.environ.pop(clave, None) for clave in ("PYTHONUTF8", "PYTHONIOENCODING")}
         try:
-            codigo, salida = d().Contexto(e.base).ejecutar([sys.executable, "-c", d().SONDA_SCRIPTDOM, str(copia.parent)])
+            codigo, salida = d().Contexto(e.base).ejecutar([sys.executable, "-I", "-c", d().SONDA_SCRIPTDOM, str(copia.parent)])
         finally:
             os.environ.update({clave: valor for clave, valor in previo.items() if valor is not None})
         linea = salida.splitlines()[0] if salida else ""
@@ -1271,7 +1306,7 @@ def test_python3_lento_por_el_alias_es_aviso_con_la_ayuda():
 
 def test_python3_que_resuelve_al_mismo_interprete_es_ok():
     with Escenario() as e:
-        ctx = Falso(e.base, which={"python3": PYTHON_REAL}, respuestas={(PYTHON_REAL, "-c"): (0, "Python 3.14.3\n")})
+        ctx = Falso(e.base, which={"python3": PYTHON_REAL}, respuestas={(PYTHON_REAL, "-I"): (0, "Python 3.14.3\n")})
         r = por_id(ctx)["python"]
         assert (r.estado, r.detalle) == ("OK", "Python 3.14.3 (%s)" % PYTHON_REAL), r
 
@@ -1279,7 +1314,7 @@ def test_python3_que_resuelve_al_mismo_interprete_es_ok():
 def test_con_python_y_python3_sanos_el_item_da_lo_mismo_que_antes():
     with Escenario() as e:
         ctx = Falso(e.base, which={"python": PYTHON_PATH, "python3": PYTHON_PATH},
-                    respuestas={(PYTHON_PATH, "--version"): (0, "Python 3.14.3\n"), (PYTHON_PATH, "-c"): (0, "Python 3.14.3\n")})
+                    respuestas={(PYTHON_PATH, "--version"): (0, "Python 3.14.3\n"), (PYTHON_PATH, "-I"): (0, "Python 3.14.3\n")})
         r = por_id(ctx)["python"]
         assert (r.id, r.estado, r.detalle, r.comando, r.ayuda) == ("python", "OK", "Python 3.14.3: arranca en 50 ms", None, ""), r
 
@@ -1290,7 +1325,7 @@ def test_python3_sano_se_prueba_corriendo_python3_c_y_no_hace_falta_python():
         r = por_id(ctx)["python"]
         assert r.estado == "OK", r
         sondas = [llamada for llamada in ctx.llamadas if llamada[0] == PYTHON_PATH]
-        assert len(sondas) == 1 and sondas[0][1] == "-c" and "sys.version_info" in sondas[0][2], ctx.llamadas
+        assert len(sondas) == 1 and sondas[0][1:3] == ("-I", "-c") and "sys.version_info" in sondas[0][3], ctx.llamadas
 
 
 def test_python3_ausente_es_falta_aunque_haya_python_y_dice_como_tenerlo_en_windows():
@@ -1315,7 +1350,7 @@ def test_python3_que_no_corre_con_argumentos_es_falta():
         r = por_id(ctx)["python"]
         assert r.estado == "FALTA" and PYTHON3_ROTO in r.detalle and "no corre" in r.detalle, r
         assert "install manager" in r.ayuda, r
-        assert [llamada[1] for llamada in ctx.llamadas if llamada[0] == PYTHON3_ROTO] == ["-c"], ctx.llamadas
+        assert [llamada[1] for llamada in ctx.llamadas if llamada[0] == PYTHON3_ROTO] == ["-I"], ctx.llamadas
         sin_version = Falso(e.base / "b", which={"python3": PYTHON3_ROTO}, respuestas={(PYTHON3_ROTO,): (0, SIN_PYTHON)})
         assert por_id(sin_version)["python"].estado == "FALTA"
         sin_ejecutar = por_id(Falso(e.base / "c", which={"python3": PYTHON3_ROTO}, respuestas={(PYTHON3_ROTO,): None}))["python"]
@@ -1330,7 +1365,7 @@ def lanzados_con(ctx, ruta):
 def test_en_windows_python3_que_es_el_alias_con_otro_python_real_es_aviso_con_las_dos_rutas_y_no_arranca_el_alias():
     with Escenario() as e:
         ctx = Falso(e.base, which={"python3": ALIAS_DE_LA_STORE}, interpretes={"python3": PYTHON_DEL_MANAGER},
-                    respuestas={(PYTHON_DEL_MANAGER, "-c"): (0, "Python 3.14.3\n")})
+                    respuestas={(PYTHON_DEL_MANAGER, "-I"): (0, "Python 3.14.3\n")})
         resultados = por_id(ctx)
         r = resultados["python"]
         assert r.estado == "AVISO" and ALIAS_DE_LA_STORE in r.detalle and PYTHON_DEL_MANAGER in r.detalle, r
@@ -1356,7 +1391,7 @@ def test_en_windows_python3_que_es_el_alias_sin_otro_python_es_falta_con_el_arre
 
 def test_fuera_de_windows_el_python3_del_path_se_revisa_aunque_su_ruta_diga_windowsapps():
     with Escenario() as e:
-        ctx = Falso(e.base, which={"python3": ALIAS_DE_LA_STORE}, respuestas={(ALIAS_DE_LA_STORE, "-c"): (0, "Python 3.12.4\n")})
+        ctx = Falso(e.base, which={"python3": ALIAS_DE_LA_STORE}, respuestas={(ALIAS_DE_LA_STORE, "-I"): (0, "Python 3.12.4\n")})
         ctx.windows = False
         r = por_id(ctx)["python"]
         assert r.estado == "OK" and "alias" not in r.detalle, r
@@ -1440,7 +1475,7 @@ def test_el_alias_de_un_python_de_la_store_no_se_salta_y_el_del_install_manager_
 def test_en_windows_python3_que_es_el_alias_de_un_python_de_la_store_es_ok_y_los_hooks_lo_usan():
     with Escenario() as e, destinos({ALIAS_DE_LA_STORE: PYTHON_DE_LA_STORE}):
         ctx = Falso(e.base, which={"python3": ALIAS_DE_LA_STORE}, interpretes={"python3": ALIAS_DE_LA_STORE},
-                    respuestas={(ALIAS_DE_LA_STORE, "-c"): (0, "Python 3.12.10\n")})
+                    respuestas={(ALIAS_DE_LA_STORE, "-I"): (0, "Python 3.12.10\n")})
         resultados = por_id(ctx)
         r = resultados["python"]
         assert r.estado == "OK" and "alias" not in r.detalle and r.detalle.startswith("Python 3.12.10"), r
@@ -1478,17 +1513,17 @@ def test_el_destino_de_un_appexeclink_se_lee_de_sus_datos_sin_arrancarlo():
 
 def test_python3_que_da_la_version_pero_sale_con_error_es_falta():
     with Escenario() as e:
-        ctx = Falso(e.base, respuestas={(PYTHON_PATH, "-c"): (1, "Python 3.14.3\nFatal Python error: init_import_site\n")})
+        ctx = Falso(e.base, respuestas={(PYTHON_PATH, "-I"): (1, "Python 3.14.3\nFatal Python error: init_import_site\n")})
         r = por_id(ctx)["python"]
         assert r.estado == "FALTA" and PYTHON_PATH in r.detalle and "no corre" in r.detalle, r
 
 
 def test_python3_anterior_a_3_10_es_falta_y_3_10_alcanza():
     with Escenario() as e:
-        r = por_id(Falso(e.base, respuestas={(PYTHON_PATH, "-c"): (0, "Python 3.9.6\n")}))["python"]
+        r = por_id(Falso(e.base, respuestas={(PYTHON_PATH, "-I"): (0, "Python 3.9.6\n")}))["python"]
         assert (r.estado, r.detalle) == ("FALTA", "python3 (%s) es 3.9.6 y los hooks piden 3.10.0 o más" % PYTHON_PATH), r
-        assert por_id(Falso(e.base / "b", respuestas={(PYTHON_PATH, "-c"): (0, "Python 3.10.0\n")}))["python"].estado == "OK"
-        ctx = Falso(e.base / "c", respuestas={(PYTHON_PATH, "-c"): (0, "Python 3.9.6\n")})
+        assert por_id(Falso(e.base / "b", respuestas={(PYTHON_PATH, "-I"): (0, "Python 3.10.0\n")}))["python"].estado == "OK"
+        ctx = Falso(e.base / "c", respuestas={(PYTHON_PATH, "-I"): (0, "Python 3.9.6\n")})
         ctx.windows = False
         r = por_id(ctx)["python"]
         assert (r.estado, r.ayuda) == ("FALTA", "Instala Python 3 (3.10 o más) y deja python3 en el PATH."), r
@@ -1502,13 +1537,13 @@ def item_python_con_hosts(e, hosts, windows=True, **extra):
     raiz = e.instancia() if hosts is None else con_hosts(e.instancia(), hosts)
     ctx = Falso(e.base, cwd=raiz, **extra)
     ctx.windows = windows
-    return por_id(ctx)["python"], [llamada[0] for llamada in ctx.llamadas if len(llamada) > 1 and llamada[1] == "-c"]
+    return por_id(ctx)["python"], [llamada[0] for llamada in ctx.llamadas if len(llamada) > 1 and llamada[1] == "-I"]
 
 
 def test_en_windows_con_codex_y_el_instalador_clasico_revisa_python_y_no_el_alias_de_python3():
     with Escenario() as e:
         r, sondas = item_python_con_hosts(e, ["codex"], which={"python3": ALIAS_DE_LA_STORE, "python": PYTHON_CLASICO},
-                                          respuestas={(ALIAS_DE_LA_STORE,): (9009, SIN_PYTHON), (PYTHON_CLASICO, "-c"): (0, "Python 3.12.4\n")})
+                                          respuestas={(ALIAS_DE_LA_STORE,): (9009, SIN_PYTHON), (PYTHON_CLASICO, "-I"): (0, "Python 3.12.4\n")})
         assert (r.estado, r.detalle) == ("OK", "Python 3.12.4: arranca en 50 ms"), r
         assert sondas == [PYTHON_CLASICO], sondas
 
@@ -1516,7 +1551,7 @@ def test_en_windows_con_codex_y_el_instalador_clasico_revisa_python_y_no_el_alia
 def test_en_windows_con_codex_sin_python_es_falta_aunque_python3_este_sano():
     with Escenario() as e:
         r, sondas = item_python_con_hosts(e, ["codex"], which={"python3": PYTHON3_SANO, "python": None},
-                                          respuestas={(PYTHON3_SANO, "-c"): (0, "Python 3.12.4\n")})
+                                          respuestas={(PYTHON3_SANO, "-I"): (0, "Python 3.12.4\n")})
         assert (r.estado, r.detalle) == ("FALTA", "python no está en el PATH: los hooks de codex lo llaman por nombre"), r
         assert "python.exe to PATH" in r.ayuda and "Microsoft Store" in r.ayuda, r
         assert sondas == [], sondas
@@ -1525,16 +1560,16 @@ def test_en_windows_con_codex_sin_python_es_falta_aunque_python3_este_sano():
 def test_en_windows_con_los_dos_hosts_revisa_python3_y_python_y_nombra_al_host_que_no_arranca():
     with Escenario() as e:
         r, sondas = item_python_con_hosts(e, ["claude-code", "codex"], which={"python3": PYTHON3_SANO, "python": PYTHON_CLASICO},
-                                          respuestas={(PYTHON3_SANO, "-c"): (0, "Python 3.14.3\n"), (PYTHON_CLASICO, "-c"): (0, "Python 3.12.4\n")})
+                                          respuestas={(PYTHON3_SANO, "-I"): (0, "Python 3.14.3\n"), (PYTHON_CLASICO, "-I"): (0, "Python 3.12.4\n")})
         assert (r.estado, r.detalle) == ("OK", "python3: Python 3.14.3: arranca en 50 ms; python: Python 3.12.4: arranca en 50 ms"), r
         assert sondas == [PYTHON3_SANO, PYTHON_CLASICO], sondas
     with Escenario() as e:
         r, _ = item_python_con_hosts(e, ["claude-code", "codex"], which={"python3": PYTHON3_SANO, "python": None},
-                                     respuestas={(PYTHON3_SANO, "-c"): (0, "Python 3.14.3\n")})
+                                     respuestas={(PYTHON3_SANO, "-I"): (0, "Python 3.14.3\n")})
         assert r.estado == "FALTA" and "python no está en el PATH: los hooks de codex" in r.detalle and "claude-code" not in r.detalle, r
     with Escenario() as e:
         r, sondas = item_python_con_hosts(e, ["claude-code", "codex"], which={"python3": ALIAS_DE_LA_STORE, "python": PYTHON_CLASICO},
-                                          respuestas={(PYTHON_CLASICO, "-c"): (0, "Python 3.12.4\n")})
+                                          respuestas={(PYTHON_CLASICO, "-I"): (0, "Python 3.12.4\n")})
         assert r.estado == "FALTA" and "los hooks de claude-code no arrancan" in r.detalle and "codex" not in r.detalle, r
         assert sondas == [PYTHON_CLASICO], sondas
         assert "python: Python 3.12.4" in r.detalle and "install manager" in r.ayuda, r
@@ -1543,7 +1578,7 @@ def test_en_windows_con_los_dos_hosts_revisa_python3_y_python_y_nombra_al_host_q
 def test_fuera_de_windows_con_codex_declarado_se_sigue_revisando_solo_python3():
     with Escenario() as e:
         r, sondas = item_python_con_hosts(e, ["codex"], windows=False, which={"python3": PYTHON3_SANO, "python": None},
-                                          respuestas={(PYTHON3_SANO, "-c"): (0, "Python 3.10.12\n")})
+                                          respuestas={(PYTHON3_SANO, "-I"): (0, "Python 3.10.12\n")})
         assert (r.estado, sondas) == ("OK", [PYTHON3_SANO]), (r, sondas)
     with Escenario() as e:
         r, sondas = item_python_con_hosts(e, ["claude-code", "codex"], windows=False, which={"python3": None, "python": PYTHON_CLASICO})
@@ -1613,7 +1648,7 @@ def test_con_claude_code_el_arranque_se_mide_por_sh_y_el_lanzador_como_lo_corre_
 
 def test_el_arranque_nombra_el_alias_de_windowsapps_solo_en_windows():
     with Escenario() as e:
-        respuestas = {(ALIAS_DE_LA_STORE, "-c"): (0, "Python 3.14.3\n"), (PYTHON_DEL_MANAGER, "-c"): (0, "Python 3.14.3\n")}
+        respuestas = {(ALIAS_DE_LA_STORE, "-I"): (0, "Python 3.14.3\n"), (PYTHON_DEL_MANAGER, "-I"): (0, "Python 3.14.3\n")}
         ctx = Falso(e.base, which={"python3": ALIAS_DE_LA_STORE}, interpretes={"python3": PYTHON_DEL_MANAGER}, respuestas=respuestas)
         r = arranque(ctx)
         assert r.estado == "OK" and r.detalle.endswith(f"; salta el alias de WindowsApps ({ALIAS_DE_LA_STORE})"), r
@@ -1667,7 +1702,7 @@ def test_con_los_dos_hosts_en_windows_el_arranque_se_mide_con_python3_y_con_pyth
     with Escenario() as e:
         raiz = con_hosts(e.instancia(), ["claude-code", "codex"])
         ctx = Falso(e.base, cwd=raiz, which={"python3": PYTHON3_SANO, "python": PYTHON_CLASICO},
-                    respuestas={(PYTHON3_SANO, "-c"): (0, "Python 3.14.3\n"), (PYTHON_CLASICO, "-c"): (0, "Python 3.12.4\n")},
+                    respuestas={(PYTHON3_SANO, "-I"): (0, "Python 3.14.3\n"), (PYTHON_CLASICO, "-I"): (0, "Python 3.12.4\n")},
                     arranques=[(100.0, 0, "")] * 3 + [(None, 124, "")])
         r = arranque(con_hooks_del_plugin(ctx))
         assert (r.estado, r.detalle) == ("AVISO", f"{MUESTRA} arranca con python3 en 100 ms (mediana de 3 procesos nuevos; el más "
@@ -5734,7 +5769,7 @@ def test_la_linea_de_pi_agentes_dice_que_el_doctor_no_ve_los_overlays_de_herrami
 def test_con_pi_declarado_en_windows_python_revisa_el_python_de_pi_y_lo_nombra():
     with Escenario() as e:
         r, sondas = item_python_con_hosts(e, ["pi"], which={"python3": PYTHON3_SANO, "python": None},
-                                          respuestas={(PYTHON3_SANO, "-c"): (0, "Python 3.12.4\n")})
+                                          respuestas={(PYTHON3_SANO, "-I"): (0, "Python 3.12.4\n")})
         assert (r.estado, r.detalle) == ("FALTA", "python no está en el PATH: los hooks de pi lo llaman por nombre"), r
         assert r.ayuda == ("Instala Python con el Python install manager de python.org, desde la Microsoft Store o con el instalador "
                            "clásico marcando «Add python.exe to PATH»: en Windows, los hooks de Codex y de Pi lanzan python."), r
@@ -5744,7 +5779,7 @@ def test_con_pi_declarado_en_windows_python_revisa_el_python_de_pi_y_lo_nombra()
         assert r.estado == "FALTA" and "los hooks de codex, pi lo llaman por nombre" in r.detalle, r
     with Escenario() as e:
         r, sondas = item_python_con_hosts(e, ["pi"], windows=False, which={"python3": PYTHON3_SANO, "python": None},
-                                          respuestas={(PYTHON3_SANO, "-c"): (0, "Python 3.10.12\n")})
+                                          respuestas={(PYTHON3_SANO, "-I"): (0, "Python 3.10.12\n")})
         assert (r.estado, sondas) == ("OK", [PYTHON3_SANO]), (r, sondas)
 
 

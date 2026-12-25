@@ -25,6 +25,7 @@ Las reglas de odd-ws son código, y hasta hoy corrían solas si la carpeta que a
 
 - **`~/.odd-ws/aceptadas.json`** es la lista, y nada de lo que trae la carpeta cuenta. La primera vez se llena sola con las que se reconocen solas. Después entran la que crea el bootstrap y la que aceptas con `doctor.py --arreglar instancia-aceptada`.
 - **`buscar_instancia`** salta la que no está aceptada y sigue subiendo; `sin_aceptar` dice cuál fue. Una instancia dentro de otra usa las reglas de la de afuera hasta que la aceptas, y el agente lo dice.
+- **El doctor no corre nada de la carpeta que revisa:** los ítems de la plantilla solo aplican con el doctor de ese clon, y las sondas de Python van aisladas.
 - **En Windows,** los hooks ya no toman un `git.exe` de la carpeta de la sesión.
 - **`graduar.py aplicar`** toma `.claude/estado/graduar.candado`, y rechaza `reviewer-PR` como destino de una regla nueva.
 - **Lo que no cubre:** lo que llega después a una instancia que ya aceptaste, con un `git pull` o al pasar a otra rama. Si está dentro de tu repo de código, mira qué cambia en `.claude/` antes de pasarte al PR de un desconocido ([SECURITY.md](SECURITY.md)).

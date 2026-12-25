@@ -11,6 +11,9 @@ from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI.parent.parent))
+
+from odd_ws import casa_de_pruebas  # noqa: E402, F401
+
 PLUGIN = AQUI.parent.parent.parent
 SILENCIO = (0, "", b"")
 CWD = os.path.abspath(os.path.join(os.sep, "w"))

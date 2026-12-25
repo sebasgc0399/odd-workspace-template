@@ -30,6 +30,7 @@ def tope_con_carga(segundos, referencia):
 
 
 from odd_ws import capas as convencion  # noqa: E402
+from odd_ws import casa_de_pruebas  # noqa: E402, F401
 from odd_ws import comun  # noqa: E402
 from odd_ws import sesiones  # noqa: E402
 from odd_ws.capacidades import FIN_TURNO  # noqa: E402

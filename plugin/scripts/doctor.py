@@ -195,6 +195,7 @@ AYUDA_PLUGIN_ROOT_DE_PRUEBA = ("Elige qué copia corre el pre-commit de la insta
 COPIA_DE_PRUEBA = "plugin-prueba"
 INSTALADA_EN_CLAUDE_CODE = ("la instalada {version} está habilitada en {donde}: si esta sesión cargó la copia con --plugin-dir, la instalada "
                             "no carga en ella, porque Claude Code deja una sola copia por nombre; si no, sus hooks son los de la instalada")
+SIN_CLON = "no estás en un clon de odd-workspace-template con su propio doctor (python3 plugin/scripts/doctor.py)"
 ID_REGISTRO = "registro-repos"
 ID_ACEPTADA = "instancia-aceptada"
 SIN_ACEPTAR = "{} trae reglas de odd-ws que esta máquina no ha aceptado: ninguna corre, y el resto de la instancia no se revisa"
@@ -336,7 +337,7 @@ class Contexto:
         tiempos = []
         for _ in range(5):
             inicio = time.perf_counter()
-            subprocess.run([ruta, "-c", "pass"], capture_output=True, env=entorno_de_subprocesos())
+            subprocess.run([ruta, "-I", "-c", "pass"], capture_output=True, env=entorno_de_subprocesos())
             tiempos.append((time.perf_counter() - inicio) * 1000)
         return statistics.median(tiempos)
 
@@ -362,12 +363,13 @@ def raiz_del_clon(ctx):
         datos = json.loads((raiz / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return raiz if isinstance(datos, dict) and datos.get("name") == MARKETPLACE else None
+    es_la_plantilla = isinstance(datos, dict) and datos.get("name") == MARKETPLACE
+    return raiz if es_la_plantilla and misma_carpeta(raiz, Path(ctx.plugin).parent) else None
 
 
 def chequear_repo_hooks(ctx, raiz):
     if raiz is None:
-        return resultado("repo-hooks", NO_APLICA, "no estás dentro de un clon de odd-workspace-template")
+        return resultado("repo-hooks", NO_APLICA, SIN_CLON)
     valor = primera_linea(ctx.ejecutar(["git", "-C", str(raiz), "config", "--get", "core.hooksPath"])[1])
     if valor == ".githooks":
         return resultado("repo-hooks", OK, "core.hooksPath = .githooks")
@@ -377,7 +379,7 @@ def chequear_repo_hooks(ctx, raiz):
 
 def chequear_lista_negra(ctx, raiz):
     if raiz is None:
-        return resultado("lista-negra", NO_APLICA, "no estás dentro de un clon de odd-workspace-template")
+        return resultado("lista-negra", NO_APLICA, SIN_CLON)
     codigo, salida = ctx.ejecutar([ctx.ejecutable, str(raiz / "tools" / "barrido.py"), "--autoprueba"], cwd=raiz)
     lineas = [linea.strip() for linea in salida.splitlines() if linea.strip()]
     if codigo == 0:
@@ -1052,7 +1054,7 @@ def chequear_scriptdom_de(ctx, raiz):
         return resultado(id, AVISO, f"no se sabe qué reglas lo piden: {calibracion.RUTA}: {error}")
     if not reglas:
         return resultado(id, NO_APLICA, "ninguna regla calibrada lo pide (requiere=(\"scriptdom\",) en REGLAS)")
-    codigo, salida = ctx.ejecutar([ctx.ejecutable, "-c", SONDA_SCRIPTDOM, str(Path(__file__).resolve().parent)])
+    codigo, salida = ctx.ejecutar([ctx.ejecutable, "-I", "-c", SONDA_SCRIPTDOM, str(Path(__file__).resolve().parent)])
     linea, lista = primera_linea(salida), ", ".join(reglas)
     if codigo == 0 and linea == "ok":
         return resultado(id, OK, f"corre, y lo piden {lista}")
@@ -1349,7 +1351,7 @@ def chequear_un_python(ctx, python, hosts):
                          f"{ayuda} {AYUDA_PYTHON.format(python)}")
     if not ruta:
         return resultado("python", FALTA, f"{python} no está en el PATH: {quien} lo llaman por nombre", None, ayuda)
-    codigo, salida = ctx.ejecutar([ruta, "-c", SONDA_PYTHON])
+    codigo, salida = ctx.ejecutar([ruta, "-I", "-c", SONDA_PYTHON])
     numero = leer_version(salida) if codigo == 0 else None
     if numero is None:
         motivo = primera_linea(salida)[:80] or ("no se pudo ejecutar" if codigo is None else f"sale con {codigo}")

@@ -54,8 +54,8 @@ Corre `/odd-ws:doctor` (en Codex, `$doctor`; en Pi, `/skill:doctor`) y dile que 
 | `0.49.0` | Commitear `.claude/registro/escapes.jsonl` junto con la calibración | Calibras a mano |
 | `0.52.0` | Actualizar todos a la vez: `graduar` escribe filas que un plugin anterior marca como mal formadas | Trabajas en equipo |
 | `0.57.0` | Hacer que tu `AGENTS.md` se siga leyendo ([cómo](#si-tus-repos-usan-agentsmd)) | Tienes uno y usas Claude Code |
-| `0.59.0` | Si al abrir tu instancia el agente dice que esta máquina no la ha aceptado, acéptala con el doctor: mientras tanto, sus reglas no corren. Se reconocen solas las que instalaste en Claude Code con `--scope project` y las que tienen un repo en el registro | |
 | `0.58.0` | Poner `"porque_al_editar": "todo"` en `workspace.config.json`: ya no viene prendido | Quieres seguir viendo por qué estaban así las líneas que cambia el agente |
+| `0.59.0` | Si al abrir tu instancia el agente dice que esta máquina no la ha aceptado, acéptala con el doctor: mientras tanto, sus reglas no corren. Se reconocen solas las que instalaste en Claude Code con `--scope project` y las que tienen un repo en el registro | |
 
 ### Si tus repos usan AGENTS.md
 
