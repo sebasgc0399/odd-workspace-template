@@ -325,7 +325,7 @@
           <a class="boton principal" href="#instalar">Instalar paso a paso</a>
           <a class="boton" href="https://github.com/sebasgc0399/odd-workspace-template">Ver en GitHub</a>
         </div>
-        <p class="version">Versión actual: <b>0.59.0</b> · <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">qué cambió en cada versión</a></p>
+        <p class="version">Versión actual: <b>0.60.0</b> · <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">qué cambió en cada versión</a></p>
       </div>
       <figure class="demo">
         <img src="https://raw.githubusercontent.com/sebasgc0399/odd-workspace-template/main/Doc/img/odd-ws-portada.gif" width="960" height="640" alt="Ejemplo del ciclo de odd-ws: el agente escribe una vista sin el filtro WHERE activo = 1, el usuario lo corrige en el ticket, /odd-ws:cerrar lo vuelve la regla SQL-01 y en el próximo ticket el chequeo la marca solo como SQL-01 CRITICAL.">
@@ -529,7 +529,7 @@ Comando: «git push --force origin main»</code></pre>
             <li><b>Instala gentle-shell y el paquete de odd-ws.</b> El paquete no está en npm: se instala desde git, con la etiqueta de la versión actual, y necesita <code>npm</code> en el <code>PATH</code>.
               <div class="bloque">
                 <div class="barra"><span class="barra-etiqueta">gentle-shell</span><button type="button" class="copiar" hidden></button></div>
-                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.59.0</span></code></pre>
+                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.60.0</span></code></pre>
               </div>
             </li>
             <li><b>Crea o completa la instancia.</b> En una carpeta nueva, abre gentle-shell, corre <code>/skill:bootstrap</code> y dile que usas Pi: así lo declara en los hosts de la config. En una instancia que ya existe, declara Pi en <code>workspace.config.json</code> con <code class="ajusta">"hosts": ["claude-code", "pi"]</code>, o solo <code>["pi"]</code>; los agentes de <code>.pi/agents</code> los genera el doctor en el paso 4.</li>
@@ -621,11 +621,11 @@ Comando: «git push --force origin main»</code></pre>
     <section id="novedades" aria-labelledby="titulo-novedades">
       <h2 id="titulo-novedades">Novedades</h2>
       <ul class="novedades">
+        <li><b>0.60.0</b><span>Codex y gentle-shell, probados de verdad: el doctor te dice si en Codex los hooks esperan tu aprobación, y en qué repos no corre odd-ws. Y si resuelves un merge, el agente ya no cambia el código de otra persona para cumplir tus reglas. Si usas Windows con Codex, o con Python 3.10 o 3.11, actualiza pronto: cierra una falla de seguridad.</span></li>
         <li><b>0.59.0</b><span>Actualiza pronto. Abrir un repo de otra persona, preparado para eso, podía correr su código en tu máquina. Ahora una instancia no cuenta hasta que la aceptas, y casi todas las que ya tienes se reconocen solas.</span></li>
         <li><b>0.58.0</b><span>Lo que salió de mirar cómo se usa de verdad: odd-ws interrumpe menos, el agente puede borrar su propia carpeta temporal, guardar una corrección sale a la primera, y ya no dice que todo está bien cuando a tu instancia le falta algo.</span></li>
         <li><b>0.57.0</b><span>Si tu repo usa <code>AGENTS.md</code>, odd-ws ya no lo apaga cuando creas la instancia adentro. El doctor de Pi acierta más, y salen unas 600 líneas que nadie usaba.</span></li>
         <li><b>0.56.0</b><span>Los dos guards leen tus comandos con el mismo código: frenan más de lo que hace daño y preguntan menos en lo normal. El cierre del turno se repite menos, y <code>reglas.py --medir</code> te dice en una frase si las reglas funcionan.</span></li>
-        <li><b>0.55.0</b><span>A veces basta una línea: el README dice cuándo te alcanza con tu <code>CLAUDE.md</code> y cuándo no, y <code>/odd-ws:graduar</code> te propone esa línea cuando ningún código puede comprobar la corrección.</span></li>
       </ul>
       <p><a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">Todas las versiones, en el CHANGELOG</a>.</p>
     </section>
@@ -636,8 +636,8 @@ Comando: «git push --force origin main»</code></pre>
         <thead><tr><th>CLI</th><th>Windows</th><th>Linux y macOS</th></tr></thead>
         <tbody>
           <tr><td><span class="nw">Claude Code</span></td><td>El autor en sus proyectos, y el CI</td><td>Solo el CI</td></tr>
-          <tr><td><span class="nw">Codex CLI</span></td><td>Prueba de humo a mano con la 0.144 y la 0.167, y el CI</td><td>Solo el CI</td></tr>
-          <tr><td><span class="nw">gentle-shell</span> (Pi)</td><td>Prueba de humo a mano con gentle-shell 4.8.0 y Pi 1.5.2, y el CI</td><td>Solo el CI</td></tr>
+          <tr><td><span class="nw">Codex CLI</span></td><td>Probado a mano con la 0.144 y la 0.177, y el CI</td><td>Solo el CI</td></tr>
+          <tr><td><span class="nw">gentle-shell</span> (Pi)</td><td>Probado a mano con gentle-shell 4.8.0 y Pi 1.5.2, y el CI</td><td>Solo el CI</td></tr>
         </tbody>
       </table>
       <p>El CI corre todas las suites en Ubuntu, Windows y macOS, y no instala ningún CLI. En Linux y macOS nadie lo probó a mano todavía.</p>
@@ -674,7 +674,7 @@ Comando: «git push --force origin main»</code></pre>
 
 <footer class="pie">
   <div class="contenedor">
-    <p>odd-ws 0.59.0 · <a href="https://github.com/sebasgc0399/odd-workspace-template">github.com/sebasgc0399/odd-workspace-template</a> · Licencia MIT</p>
+    <p>odd-ws 0.60.0 · <a href="https://github.com/sebasgc0399/odd-workspace-template">github.com/sebasgc0399/odd-workspace-template</a> · Licencia MIT</p>
     <p>Íconos de <a href="https://lucide.dev">Lucide</a>, con licencia ISC (<a href="assets/icons.txt">cuáles y su licencia</a>). Fuentes Shantell Sans y Red Hat Mono, con licencia OFL (<a href="assets/fonts/OFL-shantell-sans.txt">Shantell Sans</a>, <a href="assets/fonts/OFL-red-hat-mono.txt">Red Hat Mono</a>).</p>
   </div>
 </footer>
