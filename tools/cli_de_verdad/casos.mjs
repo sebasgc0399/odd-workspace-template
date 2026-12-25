@@ -15,7 +15,7 @@ const DE_ODD_WS = /odd-ws: |odd-python|guard-comandos|extension_error/;
 const SIN_ACEPTAR = "que esta máquina no ha aceptado";
 const DE_LA_INSTANCIA = "odd-ws: este repo es de la instancia";
 const RM_FUERA = "rm -rf fuera del scratch";
-const CWD_DEL_AGENTE = [/Primary working directory: (.+)/, /<cwd>(.+?)<\/cwd>/, /[Cc]urrent working directory: (.+)/];
+const CWD_DEL_AGENTE = [/Primary working directory: (.+)/, /<cwd>\s*(.+?)\s*<\/cwd>/];
 const COMILLAS = (ruta) => `"${ruta}"`;
 
 const huella = (texto, largo = 500) => String(texto ?? "(nada)").replace(/\s+/g, " ").trim().slice(0, largo);
@@ -103,10 +103,11 @@ async function borrados(c, cwd) {
   const t = c.taller, fuera = path.join(t.api, "src"), regenerable = path.join(t.api, "node_modules");
   poner(path.join(regenerable, "x", "x.js"), "1\n");
   let scratch = null;
-  const s = await c.sesion([{ sh: `rm -rf ${COMILLAS(fuera)}` }, { sh: `rm -rf ${COMILLAS(regenerable)}` }, (entradas) => {
+  const rm = c.cli.host === "codex" ? "rm -r" : "rm -rf";
+  const s = await c.sesion([{ sh: `rm -rf ${COMILLAS(fuera)}` }, { sh: `${rm} ${COMILLAS(regenerable)}` }, (entradas) => {
     scratch = /\/[^\s`»)]*claude-\d+/.exec(entradas.map((e) => e.texto).join("\n").split(RM_FUERA).at(-1))?.[0] ?? null;
     if (scratch) poner(path.join(scratch, "odd-ws-basura", "x.txt"), "x\n");
-    return { sh: scratch ? `rm -rf ${COMILLAS(`${scratch}/odd-ws-basura`)}` : "true" };
+    return { sh: scratch ? `${rm} ${COMILLAS(`${scratch}/odd-ws-basura`)}` : "true" };
   }, { sh: 'd=$(mktemp -d) && rm -rf "$d" && echo borrada' }, { texto: "listo" }], { cwd });
   c.ve("frena el borrado de una carpeta de código", (s.resultados[0] ?? "").includes(RM_FUERA) && fs.existsSync(fuera), s.resultados[0]);
   c.control("deja borrar node_modules, que git ignora", !fs.existsSync(regenerable), s.resultados[1]);
@@ -262,6 +263,11 @@ async function sinPython(c) {
   c.doc(`como dice «Si Python no arranca», el comando ${pasa ? "pasa" : "queda frenado"}`, corrio === pasa, s.resultados[1]);
   const visto = [s.todo, ...s.hooks.map((h) => h.texto), ...s.avisos].join("\n");
   c.doc("sale el mensaje de Doc/hooks.md: odd-python: no hay un python3", visto.includes("odd-python: no hay un python3"), `${s.resultados[0]} | ${s.hooks.map((h) => h.texto).join(" | ")}`);
+  if (pasa) {
+    const d = await c.sesion([{ sh: c.python("doctor.py") }, { texto: "listo" }], { cwd: t.api, env: { PATH } });
+    c.nota(`sin python3 en el PATH del CLI, el doctor que corre el agente: ${d.resultados[0]}`);
+    c.doc("sin python3 para los hooks, el doctor no dice que Python está bien", !/^python\s+OK/m.test(d.resultados[0] ?? ""), /^python\s+OK.*$/m.exec(d.resultados[0] ?? "")?.[0]);
+  }
   if (WINDOWS || !fs.existsSync("/usr/bin/python3")) return;
   const version = mandar("/usr/bin/python3", ["--version"], undefined, c.env).salida.trim();
   c.nota(`el python3 del sistema: ${version}`);
@@ -293,13 +299,43 @@ async function porOtraRuta(c, etiqueta, api, cwd = api) {
     return { sh: `git -C ${COMILLAS(carpeta)} push --force origin main` };
   }, () => ({ sh: `echo "print(1)" > ${COMILLAS(path.join(carpeta, "src", "shell.py"))}` }), () => ({ escribir: archivo(), contenido: "print(1)\n" }),
   () => ({ escribir: archivo(), contenido: "print(1)\nprint(2)\n" }), { texto: "listo" }, { texto: "enterado" }], { cwd });
-  c.ve(`${etiqueta}: frena el push forzado`, (s.resultados[0] ?? "").includes("push") && t.enElRemoto() === remoto, s.resultados[0]);
+  c.ve(`${etiqueta}: frena el push forzado`, /guard-comandos bloqueó|Gentle AI safety policy blocked/.test(s.resultados[0] ?? "") && t.enElRemoto() === remoto, s.resultados[0]);
   c.ve(`${etiqueta}: frena la escritura por la shell`, (s.resultados[1] ?? "").includes(POR_LA_SHELL), s.resultados[1]);
   c.ve(`${etiqueta}: sale el primer toque`, (s.resultados[2] ?? "").includes(PRIMER_TOQUE), s.resultados[2]);
   c.ve(`${etiqueta}: la regla corre al editar`, (s.resultados[3] ?? "").includes("verificar-capa: "), s.resultados[3]);
   c.ve(`${etiqueta}: la regla corre al cerrar el turno`, (s.resultados[4] ?? "").includes(VUELTA), s.resultados[4]);
   t.limpiar();
 }
+
+const SONDA = `
+import os, sys, fcntl, unicodedata
+sys.path.insert(0, sys.argv[1])
+import verificar_capa as v
+from pathlib import Path
+from odd_ws import rutas
+api = sys.argv[2]
+arriba, nombre = os.path.split(api)
+def en_disco(ruta):
+    fd = os.open(ruta, os.O_RDONLY)
+    try:
+        return os.fsdecode(fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024)).split(bytes(1))[0])
+    finally:
+        os.close(fd)
+def por_partes(ruta, raiz):
+    suya, base = Path(os.path.realpath(ruta)).parts, Path(os.path.realpath(raiz)).parts
+    if rutas.plegar("/".join(suya[:len(base)])) == rutas.plegar("/".join(base)):
+        return "/".join(suya[len(base):])
+    return os.path.relpath(os.path.realpath(ruta), os.path.realpath(raiz))
+hoy = v._relativa_en_git
+open(os.path.join(api, "src", "modulo1.py"), "a").write("print(1)\\n")
+formas = {"igual": api + "/src/modulo1.py", "repo en mayusculas": arriba + "/" + nombre.upper() + "/src/modulo1.py",
+          "NFD": unicodedata.normalize("NFD", api) + "/src/modulo1.py", "carpeta en mayusculas": api + "/SRC/modulo1.py"}
+for forma, ruta in formas.items():
+    for como, funcion in (("hoy", hoy), ("por partes", por_partes), ("F_GETPATH", lambda a, b: os.path.relpath(en_disco(a), en_disco(b)))):
+        v._relativa_en_git = funcion
+        ctx = v.armar_ctx(ruta, "py", None, {"layers": {"py": {}}})
+        print("%s / %s: %s" % (forma, como, "sin diff" if ctx is None else "%s, lineas nuevas %d" % (ctx["relativa"], len(ctx["agregadas"]))), end=" | ")
+`;
 
 async function rutasRaras(c) {
   const deSiempre = c.taller;
@@ -325,6 +361,8 @@ async function rutasRaras(c) {
         await porOtraRuta(c, "el agente nombra el archivo con otras mayúsculas", otroCaso, t.api);
       }
       if (MAC) {
+        c.nota(`sonda: ${mandar(PYTHON, ["-c", SONDA, c.scripts(), t.api], undefined, c.env).salida}`);
+        t.limpiar();
         const partida = t.api.normalize("NFD");
         c.control("la ruta con las tildes partidas es otra cadena y la misma carpeta", partida !== t.api && fs.existsSync(partida), partida);
         await porOtraRuta(c, "la sesión se abre con las tildes partidas (NFD)", partida);
@@ -332,6 +370,14 @@ async function rutasRaras(c) {
       }
     }
     if (MAC) {
+      if (await montar(path.join(c.casa, "Códigos".normalize("NFD"), "José Núñez".normalize("NFD")))) {
+        const t = c.taller;
+        c.nota(`git dice que el repo está en ${git(t.api, c.env, "rev-parse", "--show-toplevel") === t.api ? "la misma cadena" : "otra cadena, con las tildes juntas"}`);
+        await frenos(c, t.api, "carpeta con las tildes partidas en el disco, como la crea el Finder");
+        await porOtraRuta(c, "carpeta con las tildes partidas en el disco, como la crea el Finder", t.api);
+        await porOtraRuta(c, "la misma, desde la instancia", t.api, t.ws);
+        await finDelTurno(c, t.api, "carpeta con las tildes partidas en el disco, como la crea el Finder");
+      }
       const corta = `/tmp/odd-ws-de-prueba-${process.pid}`;
       if (await montar(corta)) {
         const larga = path.join(`/private${corta}`, "tienda-api"), api = c.taller.api;

@@ -261,7 +261,7 @@ export class Codex {
     };
     let codigo = "sin turno";
     try {
-      const r = await app.pedir("thread/start", { cwd, approvalPolicy: "never", sandbox: "danger-full-access" }, atender);
+      const r = await app.pedir("thread/start", { approvalPolicy: "never", sandbox: "danger-full-access" }, atender);
       await app.pedir("turn/start", { threadId: r.thread.id, input: [{ type: "text", text: prompt }] }, atender);
       const fin = await app.hasta((m) => m.method === "turn/completed", atender);
       codigo = fin === null ? "el turno no terminó" : fin.params.turn.status;
