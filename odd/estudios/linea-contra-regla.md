@@ -144,6 +144,7 @@ Salieron dos recordatorios y un aviso, ningún chequeo que frene: el criterio lo
 
 - **Son dieciséis convenciones con un modelo, y ocho de ellas también con uno más pequeño,** en repos de juguete: ocho de «usa esto y no aquello» y ocho de trabajo extra. Dice «en quince de las dieciséis que probamos bastó la línea», y no «basta la línea».
 - **El costo es de los hooks, no de cada chequeo.** Quien ya los tiene casi no paga por uno más.
+- **La memoria automática de Claude Code no cambió nada.** Las tablas de I52, I240, I241 y el modelo pequeño se midieron con ella apagada. Prendida, en las 46 sesiones cortas del 2026-12-25 no guardó nada. En las de la R66, el día anterior, guardó una de diez correcciones de código: la que pedía «que quede como regla». Ninguna mide meses de uso.
 - **Lo irreversible va aparte.** Para un secreto o un borrado, un 14 % posible es demasiado, y ningún estudio midió los guards.
 
 ## Lo que sigue por medir

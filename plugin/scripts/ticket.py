@@ -434,7 +434,7 @@ def _raiz(texto):
             raise ErrorDeEntorno(motivo_sin_instancia(os.environ, os.getcwd(),
                                                       f"no hay {config_loader.NOMBRE} en la carpeta de la sesión ni en sus padres (pasa --raiz)"))
         if config_loader.worktree_de(raiz, os.getcwd()) is not None:
-            raise ErrorDeEntorno(f"estás en un worktree de la instancia: corre en {raiz}, o pasa --raiz")
+            raise ErrorDeEntorno(f"estás en un worktree de la instancia, y esto va en la carpeta principal: córrelo en {raiz}")
     else:
         raiz = Path(texto)
         if not (raiz / config_loader.NOMBRE).is_file():

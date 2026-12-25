@@ -197,7 +197,7 @@ def test_desde_un_worktree_de_la_instancia_se_niega_y_dice_donde_viven_los_ticke
             subprocess.run([*quien, *args], check=True, capture_output=True)
         antes = sorted(e.raiz.rglob("*"))
         errores = rechazado(e, 2, "worktree de la instancia", "12", "mi-ticket", cwd=arbol)
-        assert str(e.raiz) in errores and sorted(e.raiz.rglob("*")) == antes, errores
+        assert str(e.raiz) in errores and "--raiz" not in errores and sorted(e.raiz.rglob("*")) == antes, errores
 
 
 def test_con_raiz_la_carpeta_debe_tener_la_config_y_no_la_busca_arriba():

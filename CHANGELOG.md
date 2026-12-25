@@ -12,7 +12,7 @@ Instalamos Claude Code, Codex y gentle-shell en las máquinas del CI y corrimos 
 
 - **En Mac, si tu carpeta tiene tildes, tus reglas podían no correr.** Pasaba con una carpeta creada por una app de Mac, o si el agente escribía la ruta con otras mayúsculas. No avisaba. Los comandos peligrosos sí se frenaban.
 - **Sin Python, los docs dicen lo que ves en tu sistema,** y el doctor ya no le da consejos de Windows a un Mac.
-- **Primero, refuerza la línea.** Medimos la única convención en la que falló una línea del `CLAUDE.md`: `/odd-ws:graduar` sacó un recordatorio, y ninguna regla que frene. Reforzar la línea con «va en el mismo cambio, aunque no te lo pidan» cuesta menos y no falló. Ahora el README y `graduar` lo dicen primero ([el estudio](odd/estudios/linea-contra-regla.md)).
+- **Primero, refuerza la línea.** Medimos la única convención en la que falló una línea del `CLAUDE.md`: `/odd-ws:graduar` sacó un recordatorio, y ninguna regla que frene. Reforzar la línea con «va en el mismo cambio, aunque no te lo pidan» cuesta menos y no falló, aunque en 4 de 24 sesiones anotó de más. Ahora el README y `graduar` lo dicen primero ([el estudio](odd/estudios/linea-contra-regla.md)).
 - **Con muchos worktrees,** el inicio de cada mensaje tarda menos: con 11 carpetas, de 1,1 a 0,4 segundos.
 - **El doctor deja de pedir** que recortes un ticket que ya cerraste.
 
@@ -20,7 +20,8 @@ Instalamos Claude Code, Codex y gentle-shell en las máquinas del CI y corrimos 
 
 Lo miramos en 378 sesiones reales de tres proyectos. Si usabas algo de esto, [cuéntanos](https://github.com/sebasgc0399/odd-workspace-template/issues):
 
-- **`conocimiento.py --claims` y `--cruce`,** y la cobertura de afirmaciones del chequeo normal: nadie los usó, y el cruce acertaba un 8 %. El chequeo de docs, links y citas sigue igual. La clave `knowledge.claims` de tu config se acepta y se ignora.
+- **`conocimiento.py --claims` y `--cruce`,** y la cobertura de afirmaciones del chequeo normal: nadie los usó, y el cruce acertaba un 8 %. El chequeo de docs, links y citas sigue igual.
+- **El `rol:` del frontmatter de tus docs y la clave `knowledge.claims`** ya no hacen nada: puedes dejarlos o borrarlos.
 - **La fila `rdd` de la instancia en el perfil `controles`:** decía lo mismo que la de cada repo.
 
 ### Detalle técnico

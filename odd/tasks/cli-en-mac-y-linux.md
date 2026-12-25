@@ -31,7 +31,7 @@ Todo lo que ve quien usa odd-ws. La evidencia es la misma en cada fila: 378 sesi
 | `conocimiento.py --cruce` | La misma skill, y una frase de `Doc/uso.md` | 0. Acertaba un 8 % | Igual |
 | La cobertura de afirmaciones, y `cobertura_triada` dentro de `_claims.json` | El chequeo normal de `conocimiento.py` | Siempre «no aplica»: nadie tiene el archivo | No sale. Un `_claims.json` se ignora |
 | La clave `knowledge.claims` | `workspace.config.json` | 0 | Se acepta y se ignora, con cualquier valor |
-| `rol:` en el frontmatter de un doc, y la cuenta de docs sin él | El chequeo normal de `conocimiento.py` | Solo servía al cruce | Se ignora. La cuenta ya no lo nombra |
+| `rol:` en el frontmatter de un doc, y la cuenta de docs sin él | El chequeo normal de `conocimiento.py` | **En uso:** diez docs de una de las tres instancias lo llevan, porque el chequeo contaba los que no. Solo servía al cruce | Se ignora: se puede dejar o borrar |
 | La fila `rdd` del doctor en el perfil `controles`, con su aviso | El doctor | Salía siempre, repetida con `rdd-<repo>` y sin forma de callarla | Dice «no aplica» y manda a `rdd-<repo>` |
 
 `config_loader.molde_de` era interna y nadie la llamaba. Lanzar un proceso con plazo no se fue: pasó de `odd_ws/afirmaciones.py` a `odd_ws/procesos.py`.
