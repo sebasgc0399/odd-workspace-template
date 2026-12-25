@@ -64,6 +64,8 @@ SE_DESHIZO = "reglas: se deshizo lo guardado (%s), así que los escapes de esta 
 SIN_DESHACER = "reglas: no se pudo devolver %s a como estaba: %s; quedó guardado sin los escapes de esta recalibración"
 AVISO_SIN_LA_VUELTA = ("reglas: aviso, no se guardaron en %s los aciertos de esta calibración (%s): la próxima recalibración cuenta "
                        "los escapes por número")
+SIN_LOS_RENOMBRES = ("reglas: aviso, git no pudo decir qué archivos se renombraron desde la última calibración (%s): si uno se renombró, su código "
+                     "viejo cuenta como nuevo")
 CORPUS_VACIO = ("reglas: el corpus quedó vacío: sus %d archivos de la capa quedan fuera (los ignora un .gitignore o son un enlace), "
                 "así que ninguna regla se calibró contra código y no se guarda la calibración; calibra la carpeta donde está el código "
                 "de la capa, o una carpeta vacía si el proyecto todavía no tiene código")
@@ -554,6 +556,41 @@ def _vueltas_anteriores(registrados, corpus, anclado):
     return escapes.vueltas(registrados.crudo) if registrados.crudo is not None and _comparables(corpus, anclado) else {}
 
 
+def _renombrados(carpeta, commit):
+    try:
+        r = _git_del_corpus(carpeta, "-c", "diff.relative=false", "diff", "-M", "--name-status", "-z", "--no-color", "--diff-filter=R", commit, "--")
+    except subprocess.TimeoutExpired:
+        falla = GitSinLeer("no terminó en %d s" % TOPE_DE_GIT)
+    except (OSError, subprocess.SubprocessError) as exc:
+        falla = GitSinLeer("%s: %s" % (type(exc).__name__, exc))
+    else:
+        if r.returncode == 0:
+            return {vieja: nueva for nueva, vieja in linea_base.renombres(r.stdout).items()}
+        falla = _sin_leer(r, "diff")
+    print(SIN_LOS_RENOMBRES % falla.motivo, file=sys.stderr)
+    return {}
+
+
+def _tras_los_renombres(carpeta, archivos, capa, corpus, anclaje, leida, vueltas, anteriores):
+    if anclaje is None:
+        return leida, vueltas
+    estan, por_commit = {_en_git(anclaje.prefijo, Path(ruta).relative_to(carpeta).as_posix()) for ruta in archivos}, {}
+
+    def al_dia(desde, aciertos):
+        commit = desde["commit"]
+        if desde["repo"] != corpus["repo"] or commit is None or all(uno["ruta"] in estan for uno in aciertos):
+            return aciertos
+        if commit not in por_commit:
+            por_commit[commit] = {vieja: nueva for vieja, nueva in _renombrados(carpeta, commit).items() if nueva in estan}
+        return [dict(uno, ruta=por_commit[commit].get(uno["ruta"], uno["ruta"])) for uno in aciertos]
+
+    de_la_capa = {id_: dict(regla, entradas=al_dia(regla["corpus"], regla["entradas"])) for id_, regla in leida.capas.get(capa, {}).items()}
+    if de_la_capa:
+        leida = leida._replace(capas=dict(leida.capas, **{capa: de_la_capa}))
+    return leida, {(una, id_): [dict(vuelta, aciertos=al_dia(anteriores[id_]["corpus"], vuelta["aciertos"])) for vuelta in suyas]
+                   for (una, id_), suyas in vueltas.items() if una == capa and id_ in anteriores}
+
+
 def _escapes(capa, ids, caidas, corpus, conteos, anteriores, leida, vueltas):
     hallados = []
     for id_ in dict.fromkeys(ids):
@@ -576,7 +613,7 @@ def _vueltas_nuevas(capa, ids, calibradas, de_la_linea_base, conteos):
     return nuevas
 
 
-def _escapes_sin_guardar(raiz, modulo, capa, carpeta, ids, caidas, por_regla, anclaje):
+def _escapes_sin_guardar(raiz, modulo, capa, carpeta, ids, caidas, por_regla, anclaje, archivos):
     try:
         anteriores = calibracion.cargar(raiz).capas.get(capa)
     except calibracion.RegistroRoto:
@@ -588,7 +625,9 @@ def _escapes_sin_guardar(raiz, modulo, capa, carpeta, ids, caidas, por_regla, an
         return []
     anclado = _anclado(anclaje, corpus)
     conteos = _conteos(ids, por_regla, anclado, linea_base.ignoran_mayusculas(modulo))
-    return _escapes(capa, ids, caidas, corpus, conteos, anteriores, leida, _vueltas_anteriores(_leer_escapes(raiz), corpus, anclado))
+    vueltas = _vueltas_anteriores(_leer_escapes(raiz), corpus, anclado)
+    leida, vueltas = _tras_los_renombres(carpeta, archivos, capa, corpus, anclado, leida, vueltas, anteriores)
+    return _escapes(capa, ids, caidas, corpus, conteos, anteriores, leida, vueltas)
 
 
 def _mostrar_escapes(hallados):
@@ -792,9 +831,9 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
     except ErrorEntorno as exc:
         print("reglas: %s" % exc, file=sys.stderr)
         return 2
-    registrados = _leer_escapes(guardado.raiz)
-    hallados = _escapes(capa, del_modulo, caidas, corpus, conteos, previas.capas.get(capa, {}), leida,
-                        _vueltas_anteriores(registrados, corpus, anclaje))
+    registrados, anteriores = _leer_escapes(guardado.raiz), previas.capas.get(capa, {})
+    leida, vueltas = _tras_los_renombres(carpeta, archivos, capa, corpus, anclaje, leida, _vueltas_anteriores(registrados, corpus, anclaje), anteriores)
+    hallados = _escapes(capa, del_modulo, caidas, corpus, conteos, anteriores, leida, vueltas)
     capas, de_paquetes = dict(previas.capas), dict(previas.paquetes)
     capas.pop(capa, None)
     de_paquetes[capa] = {}
@@ -935,7 +974,7 @@ def calibrar(ruta_modulo, capa, carpeta, extensiones, detalle, guardado=None, ra
         _anotar_caidas(id_, propios)
     if guardado is None:
         if raiz is not None and ids is not None and not errores:
-            _mostrar_escapes(_escapes_sin_guardar(raiz, modulo, capa, carpeta, ids, caidas, por_regla, anclaje))
+            _mostrar_escapes(_escapes_sin_guardar(raiz, modulo, capa, carpeta, ids, caidas, por_regla, anclaje, archivos))
         return 1 if errores or caidas else 0
     return guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guardado, detalle, anclaje, caidas, elegir)
 
@@ -1274,7 +1313,7 @@ def construir_parser():
                    "confirmo --legado y, con %d o mas, la marca de conteo alto; aparte, los aciertos sin fragmento y los de una "
                    "ruta o un fragmento que no se pueden guardar. "
                    "Si %s existe, lo recalcula aunque no se pase --legado: solo "
-                   "baja, y sigue al corpus de esta calibracion; si git no puede leer el estado del corpus y la capa tiene linea "
+                   "baja, y sigue al corpus de esta calibracion y a un archivo renombrado en git; si git no puede leer el estado del corpus y la capa tiene linea "
                    "base o se pasa --legado, no escribe nada y sale con 1. "
                    "Al recalibrar la misma carpeta, dice por regla del modulo ya calibrada sus escapes, con la fecha de la "
                    "calibracion anterior: los aciertos en bloqueo de hoy que no estaban en su linea base ni en esa calibracion, "

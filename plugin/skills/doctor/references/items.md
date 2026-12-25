@@ -27,7 +27,7 @@ También revisa sus hooks y la lista negra.
 - Un ítem `writer-<capa>` por cada capa declarada, que revisa `.claude/agents/writer-<capa>.md` contra la plantilla del plugin, y en el perfil completo el ítem `writer-sin-capa`, con su propia plantilla (con `"profile": "controles"`, un solo `writers` en NO APLICA).
 - Dos ítems de sus agentes: `agentes-skills`, que las skills de `skills:` existan y se precarguen de verdad (en Codex y Pi, en la instancia, que es de donde las leen), y `agentes-hooks`, que ningún agente declare `hooks:` en el frontmatter.
 - `scriptdom`: que el análisis de ScriptDom corra si una regla calibrada lo pide con `requiere=("scriptdom",)`.
-- `linea-base`: la deuda por regla: cuántos aciertos confirmados como legado guarda `.claude/registro/linea-base.json` y en cuántos archivos (sin el archivo es NO APLICA). También, las reglas que bloqueaban y solo avisan porque cambió el módulo de su capa.
+- `linea-base`: la deuda por regla: cuántos aciertos confirmados como legado guarda `.claude/registro/linea-base.json` y en cuántos archivos (sin el archivo es NO APLICA). También, las reglas que hoy no frenan: la que la matriz lista y no corre, la que solo avisa porque cambió el módulo de su capa o porque salta en código que nadie aceptó, y la que está en disputa, con su fecha.
 - Con gentle-ai instalado, un ítem `rdd-<repo>` por cada repo de la config, con el estado del RDD en ese repo.
 
 ## Los ítems de cada CLI

@@ -54,7 +54,7 @@ python3 "<S>/matriz.py" --destinos --capa <capa>
 python3 "<S>/matriz.py" --severidad --capa <capa>
 ```
 
-Salen con 0 si todo cuadra, con 1 si hay `FALLA` o `ESQUEMA` (muestra el mensaje y corrige la fila o la regla) y con 2 por un error de entorno (por ejemplo, una capa sin `rule_prefix`). Un `PENDIENTE` significa que el destino todavía no existe: no es una falla, pero tampoco una regla escrita.
+Salen con 0 si todo cuadra, con 1 si hay `FALLA` o `ESQUEMA` (muestra el mensaje y corrige la fila o la regla) y con 2 por un error de entorno (por ejemplo, una capa sin `rule_prefix`). `--destinos` busca un `chequeo` en las `REGLAS` que carga su módulo, no en su texto. Si falta el archivo de un `chequeo`, una `pasiva` o un `guard`, es una `FALLA`, porque esa regla no corre; el de otro destino queda `PENDIENTE`: no es una falla, pero tampoco una regla escrita. El pre-commit de la instancia comprueba lo mismo y frena si el commit trae una fila sin su regla o deja sin correr una que corría: el commit va después de escribirla.
 
 ## Retirar una regla
 

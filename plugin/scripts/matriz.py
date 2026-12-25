@@ -9,17 +9,19 @@ import io
 import json
 import os
 import re
+from collections import namedtuple
 from pathlib import Path
 
 import config_loader
 from odd_ws import capas as convencion
 from odd_ws import paquetes
 from odd_ws.capas import partir_bloque
-from odd_ws.comun import correr_cli, motivo_sin_instancia, raiz_de_instancia
+from odd_ws.comun import cargar_por_ruta, correr_cli, motivo_sin_instancia, raiz_de_instancia
 
 ENCABEZADO = ["id", "origen", "tipo", "destino", "severidad", "numeros", "resumen", "motivo"]
 TIPOS = ("CE", "CC", "PR", "CR", "MT", "META")
 DESTINOS = ("chequeo", "pasiva", "skill", "reviewer-PR", "criterios", "evidencia", "descarte", "guard")
+LOS_QUE_CORREN = ("chequeo", "pasiva", "guard")
 DESTINOS_DE_PAQUETE = ("chequeo", "pasiva", "evidencia", "descarte")
 ARCHIVO_DE_PAQUETE = {"chequeo": paquetes.MODULO, "pasiva": paquetes.NO_NEGOCIABLES, "evidencia": paquetes.EVIDENCIA}
 SEVERIDADES = ("CRITICAL", "WARNING", "SUGGESTION")
@@ -30,6 +32,13 @@ RE_RANGO = re.compile(r"([^@:\\\s]+)(?:@([0-9a-f]{7,40}))?:([0-9]+)-([0-9]+)")
 RE_REEMPLAZO = re.compile(r"\s*reemplazada\s+por\b\s*([^\s,;.:()]*)", re.IGNORECASE)
 RE_PORQUE = re.compile(r"\s*\(([a-e])\)(?![^\s,;.:])", re.IGNORECASE)
 RE_FORMA_ID = re.compile(r"[A-Z][A-Z0-9]*-[0-9]{2,}")
+VERIFICAR_DE_LA_PLANTILLA = "def verificar(ctx): return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]"
+Declaradas = namedtuple("Declaradas", ("ids", "motivo", "solo_ellas"))
+Suelta = namedtuple("Suelta", ("clave", "quien", "motivo", "fila"))
+Cuadre = namedtuple("Cuadre", ("legible", "filas", "sueltas"))
+COMO_CUADRARLA = ("Una regla que no está en su lugar no corre, aunque la matriz la liste. Arregla el módulo que no carga, o devuelve la regla a su lugar: "
+                  "git dice qué commit la quitó. Si la capa cambió de nombre, mueve sus archivos al nuevo. Si una regla ya no va, pon `descarte` en su "
+                  "fila y borra su línea de %s." % convencion.EVIDENCIA)
 
 
 class ErrorEntorno(Exception):
@@ -149,16 +158,20 @@ def _errores_fila(reg, vistos, n, prefijos, re_id, forma, destinos=DESTINOS):
     return d, []
 
 
+def _registros(texto):
+    lector = csv.reader(io.StringIO(texto, newline=""))
+    registros, previa = [], 0
+    for reg in lector:
+        registros.append((previa + 1, reg))
+        previa = lector.line_num
+    return [(n, reg) for n, reg in registros if reg]
+
+
 def cargar_matriz(texto, prefijos, destinos=DESTINOS):
     try:
-        lector = csv.reader(io.StringIO(texto, newline=""))
-        registros, previa = [], 0
-        for reg in lector:
-            registros.append((previa + 1, reg))
-            previa = lector.line_num
+        registros = _registros(texto)
     except csv.Error as exc:
         return [], [(1, "csv ilegible: %s" % exc)]
-    registros = [(n, reg) for n, reg in registros if reg]
     if not registros:
         return [], [(1, "archivo vacio: falta el encabezado %s" % ",".join(ENCABEZADO))]
     n0, cabecera = registros[0]
@@ -252,7 +265,23 @@ def _zona(destino, paquete):
     return "" if paquete is not None else _ZONA.get(destino, "")
 
 
-def verificar_destinos(filas, capa, archivos, paquete=None):
+def _declaradas(raiz, filas, capa, archivos):
+    from odd_ws import calibracion
+
+    relativa = convencion.chequeo(capa)
+    if relativa not in archivos or not any(f["capa"] == capa and f["destino"] == "chequeo" for f in filas):
+        return None
+    try:
+        modulo = cargar_por_ruta(str(Path(raiz) / relativa), "modulo_de_la_matriz_%s" % capa)
+        ids = [regla.id for regla in getattr(modulo, "REGLAS", None) or ()]
+    except (Exception, SystemExit) as exc:
+        return Declaradas([], "%s no carga: %s: %s" % (relativa, type(exc).__name__, exc), True)
+    texto = " ".join(archivos[relativa].split())
+    return Declaradas(ids, None, calibracion.funciones_por_regla(modulo) is not None
+                      or VERIFICAR_DE_LA_PLANTILLA in texto and texto.count("def verificar(ctx") == 1)
+
+
+def verificar_destinos(filas, capa, archivos, paquete=None, declaradas=None):
     fallas, pendientes = [], []
     for f in filas:
         if f["capa"] != capa:
@@ -265,22 +294,26 @@ def verificar_destinos(filas, capa, archivos, paquete=None):
             continue
         existentes, canon = archivos_destino(destino, capa, archivos, paquete)
         if not existentes:
-            pendientes.append("PENDIENTE %s: %s no existe todavia" % (id_, canon))
+            if paquete is None and destino in LOS_QUE_CORREN:
+                fallas.append("FALLA %s: %s no existe" % (id_, canon))
+            else:
+                pendientes.append("PENDIENTE %s: %s no existe todavia" % (id_, canon))
             continue
-        total, problema = 0, None
-        for ruta in existentes:
-            ls, problema = _alcance(destino, ruta, archivos, paquete)
-            if problema:
-                break
-            total += contar_id(id_, "\n".join(ls))
-        rutas = ", ".join(existentes)
+        total, problema, donde = 0, None, ", ".join(existentes) + _zona(destino, paquete)
+        if destino == "chequeo" and declaradas is not None and (declaradas.solo_ellas or id_ in declaradas.ids):
+            total, problema, donde = declaradas.ids.count(id_), declaradas.motivo, "REGLAS de " + canon
+        else:
+            for ruta in existentes:
+                ls, problema = _alcance(destino, ruta, archivos, paquete)
+                if problema:
+                    break
+                total += contar_id(id_, "\n".join(ls))
         if problema:
             fallas.append("FALLA %s: %s" % (id_, problema))
         elif total == 0:
-            fallas.append("FALLA %s: no aparece en %s%s" % (id_, rutas, _zona(destino, paquete)))
+            fallas.append("FALLA %s: no aparece en %s" % (id_, donde))
         elif total > 1:
-            fallas.append("FALLA %s: aparece %d veces en %s%s (debe ser exactamente 1)"
-                          % (id_, total, rutas, _zona(destino, paquete)))
+            fallas.append("FALLA %s: aparece %d veces en %s (debe ser exactamente 1)" % (id_, total, donde))
     return fallas, pendientes
 
 
@@ -404,13 +437,58 @@ def _decodificada(crudo, prefijos, destinos):
         return [], [(1, "no es UTF-8 valido")]
 
 
-def _reportar(filas, errores, archivos, capa, modo, paquete=None, prefijo=""):
+def _los_destinos(raiz, filas, capa, archivos, paquete=None):
+    fallas, pendientes = verificar_destinos(filas, capa, archivos, paquete, None if paquete else _declaradas(raiz, filas, capa, archivos))
+    return fallas + verificar_reemplazos(filas, capa) + verificar_porques(filas, capa), pendientes
+
+
+def _sin_saber(filas, capa, declaradas, lo_que_no_carga):
+    if declaradas is None or declaradas.solo_ellas and (lo_que_no_carga or declaradas.motivo is None):
+        return set()
+    return {f["id"] for f in filas if f["capa"] == capa and f["destino"] == "chequeo" and f["id"] not in declaradas.ids}
+
+
+def cuadre(raiz, lo_que_no_carga=True):
+    ruta = Path(raiz) / convencion.MATRIZ
+    if not ruta.is_file():
+        return Cuadre(True, frozenset(), [])
+    prefijos = {datos["rule_prefix"]: nombre for nombre, datos in config_loader.capas(raiz).items() if "rule_prefix" in datos}
+    crudo = ruta.read_bytes()
+    filas, errores = _decodificada(crudo, prefijos, DESTINOS)
+    if any(n == 1 for n, _ in errores):
+        return Cuadre(False, frozenset(), [Suelta("", "fila %d" % n, motivo, ()) for n, motivo in errores])
+    crudas = {n: tuple(reg) for n, reg in _registros(crudo.decode("utf-8"))}
+    sueltas = [Suelta(crudas[n], "fila %d" % n, motivo, crudas[n]) for n, motivo in errores]
+    archivos, por_id = cargar_archivos(raiz, sorted(prefijos.values())), {f["id"]: crudas[f["n"]] for f in filas}
+    for capa in prefijos.values():
+        declaradas = _declaradas(raiz, filas, capa, archivos)
+        sin_saber = _sin_saber(filas, capa, declaradas, lo_que_no_carga)
+        fallas = verificar_destinos([f for f in filas if f["id"] not in sin_saber], capa, archivos, None, declaradas)[0]
+        for falla in fallas + verificar_reemplazos(filas, capa) + verificar_porques(filas, capa):
+            quien, _, motivo = falla.removeprefix("FALLA ").partition(": ")
+            sueltas.append(Suelta(quien, quien, motivo, por_id[quien]))
+    return Cuadre(True, frozenset(crudas.values()), sueltas)
+
+
+def lo_que_descuadra(ahora, antes):
+    if not antes or not all(uno.legible for uno in antes):
+        return []
+    viejas, estaban = {una.clave for uno in antes for una in uno.sueltas}, {fila for uno in antes for fila in uno.filas}
+    return [una for una in ahora.sueltas if una.clave not in viejas and (una.fila not in estaban or una.fila[3:4] != ("descarte",))]
+
+
+def en_lineas(sueltas):
+    por_motivo = {}
+    for una in sueltas:
+        por_motivo.setdefault(una.motivo, []).append(una.quien)
+    return ["%s: %s" % (", ".join(quienes), motivo) for motivo, quienes in por_motivo.items()]
+
+
+def _reportar(raiz, filas, errores, archivos, capa, modo, paquete=None, prefijo=""):
     fallas, pendientes = [], []
     if not any(n == 1 for n, _ in errores):
-        verificar = verificar_destinos if modo == "destinos" else verificar_severidad
-        fallas, pendientes = verificar(filas, capa, archivos(), paquete)
-        if modo == "destinos":
-            fallas += verificar_reemplazos(filas, capa) + verificar_porques(filas, capa)
+        fallas, pendientes = (_los_destinos(raiz, filas, capa, archivos(), paquete) if modo == "destinos"
+                              else verificar_severidad(filas, capa, archivos(), paquete))
     filas = [f for f in filas if f["capa"] == capa]
     for n, msg in errores:
         print("%sESQUEMA fila %d: %s" % (prefijo, n, msg))
@@ -430,7 +508,7 @@ def validar_paquete(raiz, paquete, capa, modo):
         filas, errores = [], [(1, "no se puede leer %s (%s)" % (relativa, exc.strerror or exc))]
     else:
         filas, errores = _decodificada(crudo, {paquete.prefijo: capa}, DESTINOS_DE_PAQUETE)
-    return _reportar(filas, errores, lambda: cargar_archivos_del_paquete(raiz, carpeta), capa, modo, carpeta,
+    return _reportar(raiz, filas, errores, lambda: cargar_archivos_del_paquete(raiz, carpeta), capa, modo, carpeta,
                      "paquete %s: " % paquete.nombre)
 
 
@@ -465,7 +543,9 @@ def construir_parser():
                                             % (paquetes.LOCK, "|".join(DESTINOS_DE_PAQUETE)))
     modo = p.add_mutually_exclusive_group(required=True)
     modo.add_argument("--destinos", dest="modo", action="store_const", const="destinos",
-                      help="cada regla de la capa aparece una vez en su destino")
+                      help="cada regla de la capa aparece una vez en su destino. Un chequeo se busca en las REGLAS que carga su modulo, y no en "
+                      "su texto (sin REGLAS, por su texto); si falta el archivo de un chequeo, una pasiva o un guard, es una FALLA, porque esa "
+                      "regla no corre, y el de otro destino queda PENDIENTE")
     modo.add_argument("--severidad", dest="modo", action="store_const", const="severidad",
                       help="severidad y numeros presentes en el segmento del ID")
     p.add_argument("--capa", required=True, help="capa declarada en workspace.config.json, con rule_prefix")
@@ -495,7 +575,7 @@ def main(argv=None):
         print("matriz: %s" % exc, file=sys.stderr)
         return 2
     filas, errores = _decodificada(crudo, prefijos, DESTINOS)
-    malo = _reportar(filas, errores, lambda: cargar_archivos(raiz, sorted(set(prefijos.values()))), args.capa, args.modo)
+    malo = _reportar(raiz, filas, errores, lambda: cargar_archivos(raiz, sorted(set(prefijos.values()))), args.capa, args.modo)
     for paquete in de_paquetes:
         malo = validar_paquete(raiz, paquete, args.capa, args.modo) or malo
     return 1 if malo else 0

@@ -61,6 +61,11 @@ def csv_texto(filas, encabezado=ENC):
     return buf.getvalue()
 
 
+def con_reglas(*ids, resto=""):
+    return ("REGLAS = tuple(type('Regla', (), {'id': id_}) for id_ in %r)\n\n\ndef verificar(ctx):\n"
+            "    return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]\n%s" % (ids, resto))
+
+
 def cargar(filas, encabezado=ENC, prefijos=PREFIJOS):
     return M.cargar_matriz(csv_texto(filas, encabezado), prefijos)
 
@@ -410,16 +415,14 @@ def test_destinos_criterios_suma_skill_y_references():
     assert len(fallas) == 1 and "no aparece" in fallas[0], "una subcarpeta de references no cuenta: %r" % fallas
 
 
-def test_destinos_pendiente_si_el_archivo_no_existe():
+def test_destinos_si_falta_el_archivo_lo_que_promete_correr_falla_y_lo_demas_queda_pendiente():
     filas = filas_validas(
         ("SQL-01", "pasiva", {}), ("SQL-02", "skill", {}), ("SQL-03", "chequeo", {}),
-        ("SQL-04", "reviewer-PR", {}), ("SQL-05", "criterios", {}), ("SQL-06", "evidencia", {}))
+        ("SQL-04", "reviewer-PR", {}), ("SQL-05", "criterios", {}), ("SQL-06", "evidencia", {}), ("SQL-07", "guard", {}))
     fallas, pendientes = M.verificar_destinos(filas, "sql", {})
-    assert not fallas
+    assert fallas == ["FALLA SQL-01: " + P_SQL + " no existe", "FALLA SQL-03: " + H_SQL + " no existe", "FALLA SQL-07: " + GUARDS + " no existe"], fallas
     assert pendientes == [
-        "PENDIENTE SQL-01: " + P_SQL + " no existe todavia",
         "PENDIENTE SQL-02: " + P_SQL + " no existe todavia",
-        "PENDIENTE SQL-03: " + H_SQL + " no existe todavia",
         "PENDIENTE SQL-04: " + A_SQL + " no existe todavia",
         "PENDIENTE SQL-05: " + CRIT + " no existe todavia",
         "PENDIENTE SQL-06: " + EVID + " no existe todavia",
@@ -428,7 +431,7 @@ def test_destinos_pendiente_si_el_archivo_no_existe():
 
 def test_destinos_solo_filas_de_la_capa():
     filas, _ = cargar([fila("SQL-01", destino="chequeo"), fila("WEB-01", destino="chequeo"), fila("MOV-01", destino="chequeo")])
-    assert M.verificar_destinos(filas, "web", {}) == ([], ["PENDIENTE WEB-01: .claude/reglas/verificar_web.py no existe todavia"])
+    assert M.verificar_destinos(filas, "web", {}) == (["FALLA WEB-01: .claude/reglas/verificar_web.py no existe"], [])
 
 
 def test_destinos_descarte():
@@ -547,11 +550,11 @@ def test_cli_encabezado_invalido_corta():
 def test_cli_esquema_invalido_sigue_con_filas_validas():
     with temporal() as raiz:
         instancia(raiz)
-        matriz = escribir_matriz(raiz, [fila("SQL-01", destino="chequeo"), fila("xx-9")])
+        matriz = escribir_matriz(raiz, [fila("SQL-01", destino="evidencia"), fila("xx-9")])
         codigo, out, _ = correr(args("--destinos", "sql", raiz, matriz))
         ls = lineas(out)
         assert codigo == 1 and sum(l.startswith("ESQUEMA") for l in ls) == 1, out
-        assert "PENDIENTE SQL-01: " + H_SQL + " no existe todavia" in ls, out
+        assert "PENDIENTE SQL-01: " + EVID + " no existe todavia" in ls, out
 
 
 def test_cli_matriz_no_utf8_es_esquema_invalido():
@@ -573,6 +576,7 @@ def test_cli_matriz_inexistente_es_error_de_entorno():
 def test_cli_no_necesita_git():
     with temporal() as raiz:
         instancia(raiz)
+        escribir(raiz, {H_SQL: con_reglas("SQL-01")})
         matriz = escribir_matriz(raiz, [fila("SQL-01", destino="chequeo")])
         for modo in ("--destinos", "--severidad"):
             codigo, out, err = correr(args(modo, "sql", raiz, matriz))
@@ -582,6 +586,7 @@ def test_cli_no_necesita_git():
 def test_cli_no_necesita_las_rutas_de_la_maquina():
     with temporal() as raiz:
         instancia(raiz, repos={"db": {}})
+        escribir(raiz, {H_SQL: con_reglas("SQL-01")})
         matriz = escribir_matriz(raiz, [fila("SQL-01", destino="chequeo")])
         codigo, out, err = correr(args("--destinos", "sql", raiz, matriz))
         assert codigo == 0, (codigo, out, err)
@@ -631,7 +636,7 @@ def test_cli_config_rota_es_error_de_entorno():
 def test_cli_defaults_raiz_desde_la_sesion_y_matriz_de_la_convencion():
     with temporal() as raiz:
         instancia(raiz)
-        escribir(raiz, {H_SQL: "SQL-01\n"})
+        escribir(raiz, {H_SQL: con_reglas("SQL-01")})
         escribir_matriz(raiz, [fila("SQL-01", destino="chequeo")], nombre=MATRIZ_DEFECTO)
         ticket = Path(raiz) / "tickets" / "T-1"
         ticket.mkdir(parents=True)
@@ -656,22 +661,22 @@ def test_cli_destinos_pendiente_contra_falla():
         instancia(raiz)
         escribir(raiz, {CRIT: "criterios\n", A_SQL: "SQL-04 esta\n"})
         matriz = escribir_matriz(raiz, [
-            fila("SQL-01", destino="pasiva"), fila("SQL-02", destino="criterios"), fila("SQL-03", destino="chequeo"),
+            fila("SQL-01", destino="skill"), fila("SQL-02", destino="criterios"), fila("SQL-03", destino="chequeo"),
             fila("SQL-04", destino="reviewer-PR"), fila("WEB-01", destino="criterios")])
         codigo, out, _ = correr(args("--destinos", "sql", raiz, matriz))
     ls = lineas(out)
     for e in ["FALLA SQL-02: no aparece en " + CRIT, "PENDIENTE SQL-01: " + P_SQL + " no existe todavia",
-              "PENDIENTE SQL-03: " + H_SQL + " no existe todavia"]:
+              "FALLA SQL-03: " + H_SQL + " no existe"]:
         assert any(l.startswith(e) for l in ls), (e, ls)
     assert not any("SQL-04" in l or "WEB-01" in l for l in ls[:-1]), ls
     assert codigo == 1
-    assert ls[-1].startswith("RESUMEN") and "fallas=1" in ls[-1] and "pendientes=2" in ls[-1] and "filas=4" in ls[-1], ls[-1]
+    assert ls[-1].startswith("RESUMEN") and "fallas=2" in ls[-1] and "pendientes=1" in ls[-1] and "filas=4" in ls[-1], ls[-1]
 
 
 def test_cli_destinos_solo_pendientes_sale_0():
     with temporal() as raiz:
         instancia(raiz)
-        matriz = escribir_matriz(raiz, [fila("SQL-01", destino="pasiva"), fila("SQL-02", destino="descarte")])
+        matriz = escribir_matriz(raiz, [fila("SQL-01", destino="skill"), fila("SQL-02", destino="descarte")])
         codigo, out, _ = correr(args("--destinos", "sql", raiz, matriz))
     ls = lineas(out)
     assert codigo == 0
@@ -710,7 +715,7 @@ def test_cli_severidad():
 def test_cli_utf8_en_consola_cp1252():
     with temporal() as raiz:
         instancia(raiz, capas={"diseño": {"extensions": [".md"], "rule_prefix": "DIS"}})
-        matriz = escribir_matriz(raiz, [fila("DIS-01", destino="pasiva")])
+        matriz = escribir_matriz(raiz, [fila("DIS-01", destino="skill")])
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONPATH")}
         env["PYTHONIOENCODING"] = "cp1252"
         r = subprocess.run([sys.executable, str(_RUTA), "--destinos", "--capa", "diseño", "--matriz", matriz,
@@ -735,7 +740,7 @@ def paquete(raiz, nombre, capa, prefijo, filas=None, archivos=None):
 
 def instancia_con_paquetes(raiz):
     instancia(raiz)
-    escribir(raiz, {H_SQL: "SQL-01\n"})
+    escribir(raiz, {H_SQL: con_reglas("SQL-01")})
     escribir_matriz(raiz, [fila("SQL-01", destino="chequeo")], nombre=MATRIZ_DEFECTO)
     paquete(raiz, "alfa", "sql", "ALF",
             [fila("ALF-01", destino="chequeo"), fila("ALF-02", destino="pasiva"), fila("ALF-03", destino="evidencia"),
@@ -771,11 +776,11 @@ def test_cli_paquetes_en_verde_y_la_instancia_en_rojo_sale_1():
     with temporal() as raiz:
         instancia(raiz)
         escribir_matriz(raiz, [fila("SQL-01", destino="chequeo")], nombre=MATRIZ_DEFECTO)
-        escribir(raiz, {H_SQL: "nada\n"})
+        escribir(raiz, {H_SQL: con_reglas()})
         paquete(raiz, "alfa", "sql", "ALF", [fila("ALF-01", destino="chequeo")], {"verificar.py": "ALF-01\n"})
         codigo, out, _ = correr(["--destinos", "--capa", "sql", "--raiz", str(raiz)])
         assert codigo == 1 and lineas(out)[-1] == "paquete alfa: RESUMEN destinos: filas=1 esquema=0 fallas=0 pendientes=0", out
-        escribir(raiz, {H_SQL: "SQL-01\n"})
+        escribir(raiz, {H_SQL: con_reglas("SQL-01")})
         codigo, out, _ = correr(["--destinos", "--capa", "sql", "--raiz", str(raiz)])
         assert codigo == 0, out
 
@@ -823,8 +828,8 @@ def test_cli_paquetes_con_el_lock_roto_es_error_de_entorno():
 def test_cli_sin_paquetes_de_la_capa_la_salida_es_la_de_siempre():
     with temporal() as raiz:
         instancia(raiz)
-        escribir(raiz, {H_SQL: "SQL-01\n"})
-        escribir_matriz(raiz, [fila("SQL-01", destino="chequeo"), fila("SQL-02", destino="pasiva")], nombre=MATRIZ_DEFECTO)
+        escribir(raiz, {H_SQL: con_reglas("SQL-01")})
+        escribir_matriz(raiz, [fila("SQL-01", destino="chequeo"), fila("SQL-02", destino="skill")], nombre=MATRIZ_DEFECTO)
         sin = [correr([modo, "--capa", "sql", "--raiz", str(raiz)]) for modo in ("--destinos", "--severidad")]
         paquete(raiz, "de-web", "web", "DWE", [fila("DWE-01", destino="chequeo")])
         con = [correr([modo, "--capa", "sql", "--raiz", str(raiz)]) for modo in ("--destinos", "--severidad")]
@@ -862,13 +867,13 @@ def correr_matriz(filas, archivos=None, modo="--destinos", capa="sql"):
 def test_reemplazo_por_una_regla_viva_de_la_misma_capa_pasa():
     for motivo in ("reemplazada por SQL-02", "Reemplazada por SQL-02 (viva en abc1234): la forma A dejo de usarse",
                    "reemplazada por SQL-02, viva en abc1234", "  reemplazada  por SQL-02."):
-        resultado = correr_matriz([fila("SQL-01", motivo=motivo), fila("SQL-02", destino="chequeo")], {H_SQL: "SQL-02\n"})
+        resultado = correr_matriz([fila("SQL-01", motivo=motivo), fila("SQL-02", destino="chequeo")], {H_SQL: con_reglas("SQL-02")})
         assert resultado == (0, ["RESUMEN destinos: filas=2 esquema=0 fallas=0 pendientes=0"], ""), (motivo, resultado)
 
 
 def test_el_porque_de_lo_que_no_es_chequeo_en_una_fila_chequeo_falla():
     for motivo, letra in (("(d) podria ser chequeo", "d"), ("  (B): sin AST es caro", "b")):
-        codigo, ls, err = correr_matriz([fila("SQL-01", destino="chequeo", motivo=motivo)], {H_SQL: "SQL-01\n"})
+        codigo, ls, err = correr_matriz([fila("SQL-01", destino="chequeo", motivo=motivo)], {H_SQL: con_reglas("SQL-01")})
         assert (codigo, err) == (1, ""), (motivo, codigo, err)
         assert ls == ["FALLA SQL-01: el motivo empieza con '(%s)', el porque de una fila que no es chequeo, "
                       "pero su destino es chequeo" % letra,
@@ -877,7 +882,7 @@ def test_el_porque_de_lo_que_no_es_chequeo_en_una_fila_chequeo_falla():
 
 def test_el_porque_de_lo_que_no_es_chequeo_pasa_fuera_de_una_fila_chequeo_o_lejos_del_comienzo():
     casos = [("skill", "(%s) molde del caso de uso" % letra, {P_SQL: "SQL-01\n"}) for letra in "abcde"]
-    casos += [("chequeo", motivo, {H_SQL: "SQL-01\n"})
+    casos += [("chequeo", motivo, {H_SQL: con_reglas("SQL-01")})
               for motivo in ("ver la nota (d) del ticket", "(f) no es una categoria", "(d)escartada la otra forma")]
     for destino, motivo, archivos in casos:
         resultado = correr_matriz([fila("SQL-01", destino=destino, motivo=motivo)], archivos)
@@ -912,7 +917,7 @@ def test_reemplazo_la_cadena_de_una_reversion_que_llega_a_una_regla_viva_pasa():
     resultado = correr_matriz([fila("SQL-01", motivo="reemplazada por SQL-02, viva en abc1234"),
                                fila("SQL-02", motivo="reemplazada por SQL-03, viva en def5678"),
                                fila("SQL-03", destino="chequeo", motivo="se vuelve a la forma de SQL-01")],
-                              {H_SQL: "SQL-03\n"})
+                              {H_SQL: con_reglas("SQL-03")})
     assert resultado == (0, ["RESUMEN destinos: filas=3 esquema=0 fallas=0 pendientes=0"], ""), resultado
 
 
@@ -932,7 +937,7 @@ def test_reemplazo_sin_un_id_despues_de_la_marca_falla():
                    "reemplazada por SQL-2",
                    "reemplazada por", "reemplazada por: SQL-02"):
         codigo, ls, _ = correr_matriz([fila("SQL-01", motivo=motivo), fila("SQL-02", destino="chequeo")],
-                                      {H_SQL: "SQL-02\n"})
+                                      {H_SQL: con_reglas("SQL-02")})
         assert codigo == 1 and ls == [
             "FALLA SQL-01: el motivo empieza con 'reemplazada por' y no sigue un ID: la forma es 'reemplazada por <ID>'",
             "RESUMEN destinos: filas=2 esquema=0 fallas=1 pendientes=0"], (motivo, codigo, ls)
@@ -942,13 +947,13 @@ def test_reemplazo_la_marca_fuera_del_comienzo_del_motivo_es_texto_libre():
     resultado = correr_matriz([fila("SQL-01", motivo="duplica SQL-02, reemplazada por la nueva"),
                                fila("SQL-02", destino="chequeo", motivo="la forma A fue reemplazada por SQL-99"),
                                fila("SQL-03", motivo="reemplazada porque nadie la usa")],
-                              {H_SQL: "SQL-02\n"})
+                              {H_SQL: con_reglas("SQL-02")})
     assert resultado == (0, ["RESUMEN destinos: filas=3 esquema=0 fallas=0 pendientes=0"], ""), resultado
 
 
 def test_reemplazo_en_una_fila_que_no_es_descarte_falla():
     codigo, ls, _ = correr_matriz([fila("SQL-01", destino="chequeo", motivo="reemplazada por SQL-02"),
-                                   fila("SQL-02", destino="chequeo")], {H_SQL: "SQL-01\nSQL-02\n"})
+                                   fila("SQL-02", destino="chequeo")], {H_SQL: con_reglas("SQL-01", "SQL-02")})
     assert codigo == 1 and ls == [
         "FALLA SQL-01: el motivo empieza con 'reemplazada por', la marca de una regla retirada, "
         "pero su destino es chequeo y no descarte",
@@ -965,14 +970,14 @@ def test_reemplazo_el_descarte_sigue_fallando_si_la_regla_nueva_nombra_a_la_reti
 
 def test_reemplazo_la_severidad_no_lo_valida_y_su_salida_es_la_de_siempre():
     filas = [fila("SQL-01", motivo="reemplazada por SQL-09"), fila("SQL-02", destino="chequeo", motivo="reemplazada por x")]
-    resultado = correr_matriz(filas, {H_SQL: "SQL-02\n"}, modo="--severidad")
+    resultado = correr_matriz(filas, {H_SQL: con_reglas("SQL-02")}, modo="--severidad")
     assert resultado == (0, ["RESUMEN severidad: filas=2 esquema=0 fallas=0 pendientes=0"], ""), resultado
 
 
 def test_reemplazo_en_el_paquete_se_valida_contra_su_propia_matriz():
     with temporal() as raiz:
         instancia(raiz)
-        escribir(raiz, {H_SQL: "SQL-01\n"})
+        escribir(raiz, {H_SQL: con_reglas("SQL-01")})
         escribir_matriz(raiz, [fila("SQL-01", destino="chequeo")], nombre=MATRIZ_DEFECTO)
         paquete(raiz, "alfa", "sql", "ALF",
                 [fila("ALF-01", destino="chequeo"), fila("ALF-02", motivo="reemplazada por ALF-01"),
@@ -1004,13 +1009,12 @@ def test_guard_es_un_destino_de_la_instancia_y_no_de_un_paquete():
     assert errores == [(2, "destino 'guard' no es chequeo|pasiva|evidencia|descarte")], errores
 
 
-def test_guard_aparece_una_vez_en_guards_json_y_sin_el_archivo_queda_pendiente():
+def test_guard_aparece_una_vez_en_guards_json_y_sin_el_archivo_falla():
     filas = [fila("SQL-01", destino="guard"), fila("SQL-02", destino="evidencia")]
     resultado = correr_matriz(filas, {GUARDS: guards_json(guard("SQL-01")), EVID: "SQL-01 y SQL-02\n"})
     assert resultado == (0, ["RESUMEN destinos: filas=2 esquema=0 fallas=0 pendientes=0"], ""), resultado
     resultado = correr_matriz(filas, {EVID: "SQL-02\n"})
-    assert resultado == (0, ["PENDIENTE SQL-01: %s no existe todavia" % GUARDS,
-                             "RESUMEN destinos: filas=2 esquema=0 fallas=0 pendientes=1"], ""), resultado
+    assert resultado == (1, ["FALLA SQL-01: %s no existe" % GUARDS, "RESUMEN destinos: filas=2 esquema=0 fallas=1 pendientes=0"], ""), resultado
     for guards, falla in ((guards_json(guard("SQL-09")), "no aparece en %s" % GUARDS),
                           (guards_json(guard("SQL-01"), guard("SQL-03", "como SQL-01")),
                            "aparece 2 veces en %s (debe ser exactamente 1)" % GUARDS)):
@@ -1043,6 +1047,138 @@ def test_guard_cargar_archivos_lee_guards_json_y_los_destinos_de_siempre_no_camb
         assert set(M.cargar_archivos(raiz, ["sql"])) == {P_SQL, EVID, GUARDS}
     for destino in ("chequeo", "pasiva", "skill", "reviewer-PR", "criterios", "evidencia"):
         assert GUARDS not in M.archivos_destino(destino, "sql", {GUARDS: "SQL-01\n"})[0], destino
+
+
+EN_REGLAS = "REGLAS de " + H_SQL
+
+
+def fallas_de_las_reglas(modulo, *ids):
+    codigo, ls, err = correr_matriz([fila(id_, destino="chequeo") for id_ in ids or ("SQL-01",)], None if modulo is None else {H_SQL: modulo})
+    assert err == "" and codigo == (1 if len(ls) > 1 else 0), (codigo, ls, err)
+    return ls[:-1]
+
+
+def test_un_chequeo_se_busca_en_las_reglas_que_carga_el_modulo_y_no_en_su_texto():
+    assert fallas_de_las_reglas(con_reglas("SQL-01", "SQL-02"), "SQL-01", "SQL-02") == []
+    perdida = con_reglas("SQL-02", resto="\n\nclass Regla_SQL_01:\n    id = 'SQL-01'\n")
+    assert fallas_de_las_reglas(perdida, "SQL-01", "SQL-02") == ["FALLA SQL-01: no aparece en " + EN_REGLAS], "la clase quedó y su línea de REGLAS no"
+    assert fallas_de_las_reglas(con_reglas("SQL-01", "SQL-01")) == ["FALLA SQL-01: aparece 2 veces en %s (debe ser exactamente 1)" % EN_REGLAS]
+    citada = con_reglas("SQL-01", resto="MENSAJE = 'SQL-01 asume que toda vista es de reporte'\n")
+    assert fallas_de_las_reglas(citada) == [], "nombrarla en su mensaje no la repite"
+    assert fallas_de_las_reglas(None) == ["FALLA SQL-01: %s no existe" % H_SQL]
+
+
+def test_un_modulo_que_no_carga_falla_con_su_error():
+    for modulo, error in (("def roto(:\n", "SyntaxError: "), ("import no_existe_en_ningun_lado\n", "ModuleNotFoundError: No module named 'no_existe_en_ningun_lado'"),
+                          ("raise SystemExit(3)\n", "SystemExit: 3"), ("REGLAS = ['SQL-01']\n", "AttributeError: ")):
+        fallas = fallas_de_las_reglas(modulo)
+        assert len(fallas) == 1 and fallas[0].startswith("FALLA SQL-01: %s no carga: %s" % (H_SQL, error)), (modulo, fallas)
+
+
+A_MANO = "%sdef verificar(ctx):\n    return [{'id': '%s'}]\n"
+
+
+def test_un_modulo_que_puede_correr_reglas_fuera_de_REGLAS_se_sigue_buscando_por_su_texto():
+    for reglas in ("", "REGLAS = ()\n", "REGLAS = (type('Regla', (), {'id': 'SQL-07'}),)\n"):
+        assert fallas_de_las_reglas(A_MANO % (reglas, "SQL-01")) == [], (reglas, "su `verificar` puede correrla sin que esté en REGLAS")
+        assert fallas_de_las_reglas(A_MANO % (reglas, "SQL-02")) == ["FALLA SQL-01: no aparece en " + H_SQL], reglas
+    plantilla = (AQUI.parent / "plantillas" / "reglas" / "verificar.py").read_text(encoding="utf-8")
+    assert fallas_de_las_reglas(plantilla + "\n\nclass Regla_SQL_01:\n    id = 'SQL-01'\n") == ["FALLA SQL-01: no aparece en " + EN_REGLAS], \
+        "el `verificar` de la plantilla corre solo las de REGLAS, y ahí no quedó ninguna"
+
+
+def test_sin_filas_de_chequeo_el_modulo_no_se_carga():
+    with temporal() as raiz:
+        instancia(raiz)
+        escribir(raiz, {H_SQL: "from pathlib import Path\nPath(__file__).with_name('corrio').write_text('')\n", P_SQL: SKILL_OK})
+        for filas, corre in (([], False), ([fila("SQL-01", destino="pasiva"), fila("SQL-03"), fila("WEB-01", destino="chequeo")], False),
+                             ([fila("SQL-03", destino="chequeo")], True)):
+            escribir_matriz(raiz, filas, nombre=MATRIZ_DEFECTO)
+            codigo, out, err = correr(["--destinos", "--capa", "sql", "--raiz", str(raiz)])
+            assert (codigo == 0) is not corre and (Path(raiz) / H_SQL).with_name("corrio").exists() is corre, (filas, codigo, out, err)
+        (Path(raiz) / H_SQL).with_name("corrio").unlink()
+        correr(["--severidad", "--capa", "sql", "--raiz", str(raiz)])
+        assert not (Path(raiz) / H_SQL).with_name("corrio").exists(), "la severidad mira solo el texto"
+
+
+def no_cuadra(raiz):
+    return M.en_lineas(M.cuadre(raiz).sueltas)
+
+
+def lo_que_no_cuadra(filas, archivos=None, capas=None):
+    with temporal() as raiz:
+        instancia(raiz, capas)
+        escribir(raiz, archivos or {})
+        if filas is not None:
+            escribir_matriz(raiz, filas, nombre=MATRIZ_DEFECTO)
+        return no_cuadra(raiz)
+
+
+def test_lo_que_no_cuadra_mira_todas_las_capas_y_junta_las_que_fallan_por_lo_mismo():
+    filas = [fila("SQL-01", destino="chequeo"), fila("SQL-02", destino="chequeo"), fila("WEB-01", destino="chequeo"), fila("SQL-03", destino="pasiva"),
+             fila("SQL-03", destino="evidencia"), fila("SQL-04", destino="skill"), fila("MOV-01", motivo="reemplazada por MOV-09")]
+    archivos = {".claude/reglas/verificar_web.py": con_reglas("WEB-02"), P_SQL: "<!-- no-negociables -->\nSQL-03: x\n"}
+    assert lo_que_no_cuadra(filas, archivos) == [
+        "fila 6: id duplicado 'SQL-03' (ya en fila 5)", "SQL-01, SQL-02: %s no existe" % H_SQL,
+        "SQL-03: en %s el bloque <!-- no-negociables --> no se cierra con <!-- /no-negociables -->" % P_SQL,
+        "SQL-04: no aparece en %s (fuera del bloque no-negociables)" % P_SQL,
+        "WEB-01: no aparece en REGLAS de .claude/reglas/verificar_web.py", "MOV-01: reemplazada por MOV-09, que no esta en la matriz"], lo_que_no_cuadra(filas, archivos)
+
+
+def test_lo_que_no_cuadra_calla_con_lo_viejo_legitimo():
+    assert lo_que_no_cuadra(None) == [], "una instancia sin matriz"
+    assert lo_que_no_cuadra([]) == [], "una plantilla recién creada"
+    viejas = [fila("SQL-01"), fila("SQL-02", motivo="reemplazada por SQL-03, viva en 3f2a1bc"), fila("SQL-03", destino="chequeo"), fila("SQL-04", destino="reviewer-PR"),
+              fila("WEB-01", destino="criterios"), fila("WEB-02", destino="skill"), fila("MOV-01", destino="evidencia"), fila("MOV-02")]
+    assert lo_que_no_cuadra(viejas, {H_SQL: con_reglas("SQL-03")}) == [], "retiradas, descartes, lo que no es chequeo y capas sin módulo"
+
+
+def test_lo_que_no_cuadra_dice_si_la_matriz_no_se_puede_leer_y_no_mira_los_paquetes():
+    marcas = "<<<<<<< HEAD\n" + csv_texto([fila("SQL-01")])
+    with temporal() as raiz:
+        instancia_con_paquetes(raiz)
+        assert no_cuadra(raiz) == [], "un paquete se corrige en su repo, y su huella la mira el doctor"
+        for crudo, motivo in ((marcas, "encabezado distinto de " + ",".join(ENC)), (b"\xff\n", "no es UTF-8 valido")):
+            escribir(raiz, {MATRIZ_DEFECTO: crudo})
+            assert no_cuadra(raiz) == ["fila 1: " + motivo] and not M.cuadre(raiz).legible, no_cuadra(raiz)
+
+
+def test_lo_que_no_cuadra_calla_si_no_puede_saber_que_una_regla_no_corre():
+    filas = [fila("SQL-01", destino="chequeo"), fila("SQL-02", destino="chequeo")]
+    for reglas in ("", "REGLAS = ()\n"):
+        assert lo_que_no_cuadra(filas, {H_SQL: A_MANO % (reglas, "SQL-0%d")}) == [], (reglas, "el id puede armarse al correr")
+    assert lo_que_no_cuadra(filas, {H_SQL: con_reglas("SQL-01")}) == ["SQL-02: no aparece en " + EN_REGLAS], "control: con su función cada una, se sabe"
+    with temporal() as raiz:
+        instancia(raiz)
+        escribir(raiz, {H_SQL: "import no_existe_en_ningun_lado\n"})
+        escribir_matriz(raiz, filas, nombre=MATRIZ_DEFECTO)
+        assert [s.quien for s in M.cuadre(raiz).sueltas] == ["SQL-01", "SQL-02"] and M.cuadre(raiz, lo_que_no_carga=False).sueltas == []
+
+
+def test_lo_que_descuadra_es_solo_lo_que_antes_estaba_bien_o_no_estaba():
+    def cuadre(filas, archivos):
+        with temporal() as raiz:
+            instancia(raiz)
+            escribir(raiz, archivos)
+            escribir_matriz(raiz, filas, nombre=MATRIZ_DEFECTO)
+            return M.cuadre(raiz)
+
+    def descuadra(ahora, *antes):
+        return M.en_lineas(M.lo_que_descuadra(cuadre(*ahora), [cuadre(*uno) for uno in antes]))
+
+    vieja, sana, rara = fila("SQL-01", destino="chequeo"), fila("SQL-02", destino="chequeo"), ["SQL-9", "x"]
+    base = ([vieja, rara, sana], {H_SQL: con_reglas("SQL-02")})
+    assert descuadra(base, base) == [], "lo que ya estaba mal"
+    otra = fila("SQL-03", destino="chequeo")
+    assert descuadra(([otra, vieja, rara, sana], base[1]), base) == ["SQL-03: no aparece en " + EN_REGLAS], "la fila que agrega, y las viejas aunque se corran"
+    assert descuadra(([fila("SQL-01", destino="chequeo", resumen="otro"), rara, sana], base[1]), base) == [], "tocar una que ya no corría no la rompe"
+    assert descuadra(([vieja, ["SQL-9", "y"], sana], base[1]), base) == ["fila 3: 2 columnas en vez de 8"]
+    assert descuadra((base[0], {H_SQL: con_reglas()}), base) == ["SQL-02: no aparece en " + EN_REGLAS], "la que sí corría"
+    retirada = [fila("SQL-05", motivo="sobra")]
+    assert descuadra((retirada, {EVID: "SQL-05\n"}), (retirada, {})) == [], "una retirada que ya estaba no corre: no frena"
+    assert descuadra((retirada, {EVID: "SQL-05\n"}), ([], {})) == ["SQL-05: descarte aparece en " + EVID]
+    assert descuadra(base) == [], "sin un antes no se sabe qué corría"
+    assert descuadra(([sana], {}), ([], {}), ([sana], {})) == [], "en un merge, lo que ya estaba mal en la otra rama tampoco es suyo"
 
 
 def main():

@@ -14,6 +14,7 @@ from pathlib import Path
 import bootstrap_agentes
 import config_loader
 import despachar
+import matriz
 import paquetes as importador_de_paquetes
 import plantilla_writer
 import verificar_capa
@@ -70,6 +71,13 @@ AYUDA_LINEA_BASE_OTRA = ("Esa línea base no vale hasta que recalibres su capa c
                          ".claude/registro/.")
 DEJO_DE_BLOQUEAR = "{} bloqueaba{} y ahora solo avisa{}: cambió el módulo de su capa y falta recalibrarla"
 AYUDA_DEJO_DE_BLOQUEAR = "Para que vuelva a bloquear, corre {} y commitea .claude/registro/."
+NO_CUADRA = "la matriz de reglas no cuadra: {}"
+SIN_ACEPTAR_LO_VIEJO = "solo avisa{0}, porque salta{0} en código que nadie corrigió ni aceptó: {1}"
+AYUDA_SIN_ACEPTAR_LO_VIEJO = "Corrige ese código y corre {}; o, si puede quedar como está, suma --legado <ID>=<grupo> con los grupos que da ese comando."
+EN_DISPUTA = "en disputa, así que solo avisa{}: {}"
+SIN_LEER_LAS_DISPUTAS = f"{calibracion.DISPUTAS} no se puede leer, y mientras tanto ninguna regla bloquea"
+AYUDA_DISPUTAS = (f"Una disputa apaga su regla para todo el equipo hasta que se cierra: corrige la regla con graduar.py --corrige <ID>, que la cierra, "
+                  f"o, si la regla tenía razón, borra su archivo de {calibracion.DISPUTAS}/.")
 PYTHON_MINIMO = (3, 10, 0)
 AYUDA_CREDENCIALES = "Instala Git for Windows con Git Credential Manager, o corre git config --global credential.helper manager."
 AYUDA_CREDENCIALES_MACOS = "Corre git config --global credential.helper osxkeychain: guarda la clave en el llavero de macOS."
@@ -1111,7 +1119,7 @@ def chequear_scriptdom_de(ctx, raiz):
 
 def chequear_linea_base(ctx):
     raiz = raiz_de_instancia(ctx)
-    return [] if raiz is None else [chequear_linea_base_de(raiz)]
+    return [] if raiz is None else [chequear_linea_base_de(ctx, raiz)]
 
 
 def deuda_de(id_, capa, regla):
@@ -1120,25 +1128,74 @@ def deuda_de(id_, capa, regla):
     return f"{id_} ({capa}) {aciertos} acierto{'' if aciertos == 1 else 's'} en {archivos} archivo{'' if archivos == 1 else 's'}{alto}"
 
 
-def dejaron_de_bloquear(raiz):
+def lo_que_no_cuadra(raiz):
+    try:
+        sueltas = matriz.en_lineas(matriz.cuadre(raiz).sueltas)
+    except config_loader.ConfigRota:
+        return []
+    except OSError as error:
+        sueltas = [f"no se puede leer {error.filename} ({error.strerror or error})"]
+    return [(NO_CUADRA.format("; ".join(sueltas)), matriz.COMO_CUADRARLA)] if sueltas else []
+
+
+def dejaron_de_bloquear(raiz, config, actual):
     import reglas
 
+    apagadas = list(reglas.dejaron_de_bloquear(raiz, config, actual))
+    ids, comandos = [f"{id_} ({capa})" for capa, suyas, _ in apagadas for id_ in suyas], [f"`{comando}`" for _, _, comando in apagadas]
+    return [(DEJO_DE_BLOQUEAR.format(", ".join(ids), *("nn" if len(ids) > 1 else ("", ""))), AYUDA_DEJO_DE_BLOQUEAR.format(" y ".join(comandos)))] if ids else []
+
+
+def sin_aceptar_lo_viejo(raiz, config, actual):
     try:
-        apagadas = list(reglas.dejaron_de_bloquear(raiz, config_loader.cargar(raiz), calibracion.registro(raiz)))
+        linea_base.leer(raiz)
+    except linea_base.Ilegible:
+        return []
+    solo_avisan, comandos = [], []
+    for capa, id_, calibrada in ((capa, id_, suyas[id_]) for capa, suyas in sorted(actual.capas.items()) for id_ in sorted(suyas)):
+        vigente = calibracion.de_la_linea_base(actual, capa, id_)
+        if not calibrada["atrapa_su_sembrado"] or (vigente is None and id_ in actual.linea_base.get(capa, {})):
+            continue
+        aviso = calibracion.modo_efectivo({"id": id_, "modo": "bloqueo"}, calibracion.Fuente(capa, calibrada["huella"], {id_: id_}), actual,
+                                          config["repos"], config["layers"]).get(calibracion.CLAVE, {})
+        if aviso.get("motivo") == calibracion.NO_PASO:
+            n = calibrada["aciertos_en_bloqueo"] - calibracion.confirmados(vigente)
+            solo_avisan.append(f"{id_} ({capa}) en {n} lugar{'' if n == 1 else 'es'}")
+            comandos.append(f"`{aviso['accion'].split('`')[1]}`")
+    return [(SIN_ACEPTAR_LO_VIEJO.format("n" if len(solo_avisan) > 1 else "", ", ".join(solo_avisan)),
+             AYUDA_SIN_ACEPTAR_LO_VIEJO.format(" y ".join(dict.fromkeys(comandos))))] if solo_avisan else []
+
+
+def en_disputa(ctx, raiz, actual):
+    if actual.disputas_ilegibles:
+        return [(SIN_LEER_LAS_DISPUTAS, "")]
+    abiertas = sorted(filter(matriz.RE_FORMA_ID.fullmatch, actual.disputas))
+    if not abiertas:
+        return []
+    codigo, salida = ctx.ejecutar(["git", "-C", str(raiz), "log", "--diff-filter=A", "--format=%as", "--name-only", "--", calibracion.DISPUTAS + "/"])
+    desde, fecha = {}, None
+    for linea in salida.splitlines() if codigo == 0 else ():
+        if calibracion.FECHA_RE.fullmatch(linea):
+            fecha = linea
+        else:
+            desde.setdefault(Path(linea).stem.upper(), f" (desde el {fecha})")
+    cuales = [id_ + ("" if codigo != 0 else desde.get(id_, " (sin commitear)")) for id_ in abiertas]
+    return [(EN_DISPUTA.format("n" if len(abiertas) > 1 else "", ", ".join(cuales)), AYUDA_DISPUTAS)]
+
+
+def chequear_linea_base_de(ctx, raiz):
+    r, partes, actual = deuda_de_la_linea_base(raiz), lo_que_no_cuadra(raiz), calibracion.registro(raiz)
+    try:
+        config = config_loader.cargar(raiz)
     except config_loader.ConfigRota:
-        return [], []
-    return [f"{id_} ({capa})" for capa, ids, _ in apagadas for id_ in ids], [f"`{comando}`" for _, _, comando in apagadas]
-
-
-def chequear_linea_base_de(raiz):
-    r = deuda_de_la_linea_base(raiz)
-    ids, comandos = dejaron_de_bloquear(raiz)
-    if not ids:
+        pass
+    else:
+        partes += dejaron_de_bloquear(raiz, config, actual) + sin_aceptar_lo_viejo(raiz, config, actual)
+    partes += en_disputa(ctx, raiz, actual)
+    if not partes:
         return r
-    detalles, ayudas = [DEJO_DE_BLOQUEAR.format(", ".join(ids), *("nn" if len(ids) > 1 else ("", "")))], [AYUDA_DEJO_DE_BLOQUEAR.format(" y ".join(comandos))]
-    if r.estado != NO_APLICA:
-        detalles, ayudas = detalles + [r.detalle], ayudas + [r.ayuda]
-    return r._replace(estado=AVISO, detalle="; ".join(detalles), ayuda=" ".join(filter(None, ayudas)))
+    partes += [] if r.estado == NO_APLICA else [(r.detalle, r.ayuda)]
+    return r._replace(estado=AVISO, detalle="; ".join(detalle for detalle, _ in partes), ayuda=" ".join(ayuda for _, ayuda in partes if ayuda))
 
 
 def deuda_de_la_linea_base(raiz):

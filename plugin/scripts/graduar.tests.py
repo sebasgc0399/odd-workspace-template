@@ -1441,16 +1441,65 @@ def test_una_regla_que_ya_solo_avisaba_o_con_la_calibracion_vieja_no_frena_a_la_
         assert m.pueden() == ["SQL-02"]
 
 
+def para_aceptarlo(out):
+    return [linea.strip().strip("`") for linea in out.splitlines() if "--legado" in linea]
+
+
 def test_si_otra_regla_deja_de_bloquear_por_codigo_que_entro_despues_lo_dice_y_sigue():
     with mundo() as m:
         m.aplicar()
         assert m.pueden() == ["SQL-01"]
         con_codigo_viejo(m)
         codigo, out, err = m.graduar(regla())
-        assert (codigo, err) == (0, "") and "SQL-01 salta en código que entró después de ponerla (3)" in out, (codigo, out, err)
-        assert "SQL-01 solo avisa: salta en código que ya está (3)" in out and BLOQUEA in out and not DE_ADENTRO.search(out), out
+        assert (codigo, err) == (0, "") and CODIGO_QUE_NO_TENIA % ("SQL-01", 3) in out.splitlines(), (codigo, out, err)
+        assert "SQL-01 solo avisa: salta en código que ya está (3)" in out and BLOQUEA in out, out
+        comando, = para_aceptarlo(out)
+        assert not DE_ADENTRO.search(out.replace(comando, "")), "lo de adentro va solo en el comando: %s" % out
         m.aplicar(regla())
         assert m.pueden() == ["SQL-02"] and ESCAPES in m.del_commit(), m.del_commit()
+
+
+CODIGO_QUE_NO_TENIA = "  %s salta en código que su última prueba no tenía (%d): es nuevo, o el de antes cambió de forma, como con un formateador"
+
+
+def test_tras_un_reformateo_el_ensayo_dice_la_causa_sin_acusar_y_da_el_comando_que_acepta_lo_viejo():
+    with mundo() as m:
+        m.poner({"db/a.sql": "SELECT * FROM a\nSELECT 1\n", "db/b.sql": "SELECT * FROM b\nDROP TABLE x\nSELECT 1\n"}, m.api)
+        m.commitear(en=m.api)
+        m.con_el_si()
+        m.con_el_si(regla())
+        assert m.pueden() == ["SQL-01", "SQL-02"]
+        m.poner({"db/a.sql": "SELECT *  FROM a;\nSELECT 1;\n", "db/b.sql": "SELECT * FROM b;\nDROP TABLE x;\nSELECT 1;\n"}, m.api)
+        m.commitear(en=m.api)
+        otra = regla("SinTruncate", "TRUNCATE", "TRUNCATE t")
+        for corrida in (lambda: m.graduar(otra), lambda: m.graduar(otra, "--aplicar")):
+            codigo, out, err = corrida()
+            assert (codigo, err) == (0, "") and "entró después" not in out, (codigo, out, err)
+            lineas = out.splitlines()
+            ini = lineas.index("Además, al recalibrar la capa:")
+            assert lineas[ini + 1:ini + 6] == [
+                CODIGO_QUE_NO_TENIA % ("SQL-01", 2), CODIGO_QUE_NO_TENIA % ("SQL-02", 1), "  SQL-01 solo avisa: salta en código que ya está (2)",
+                "  SQL-02 solo avisa: salta en código que ya está (1)",
+                "  Corrige ese código o, si puede quedar como está, acéptalo con esto después de aplicar, y commitea .claude/registro/:"], out
+            comando, = para_aceptarlo(out)
+        assert m.pueden() == ["SQL-03"], "control: sin aceptarlo, las otras dos solo avisan"
+        args = shlex.split(comando.replace("\\", "/"))
+        assert Path(args[1]) == AQUI / "reglas.py" and args[2:4] == ["--calibrar", "sql"] and Path(args[4]) == m.api, comando
+        codigo, out, err = m.correr(*args[2:], script=AQUI / "reglas.py")
+        assert (codigo, err) == (0, "") and m.pueden() == ["SQL-01", "SQL-02", "SQL-03"], (codigo, out, err)
+
+
+def test_tras_renombrar_un_archivo_graduar_otra_regla_no_apaga_las_que_tenian_codigo_viejo():
+    with mundo() as m:
+        m.poner({"db/a.sql": "SELECT * FROM a\nSELECT 1\nSELECT 2\n"}, m.api)
+        m.commitear(en=m.api)
+        m.con_el_si()
+        m.git("mv", "db/a.sql", "db/ventas.sql", en=m.api)
+        m.commitear(en=m.api)
+        out = m.aplicar(regla())
+        assert "Además, al recalibrar" not in out and m.pueden() == ["SQL-01", "SQL-02"], out
+        assert not (m.raiz / ESCAPES).exists(), m.leer(ESCAPES)
+        assert [e["ruta"] for e in json.loads(m.leer(LINEA_BASE))["capas"]["sql"]["SQL-01"]["entradas"]] == ["db/ventas.sql"]
 
 
 # ---------------------------------------------------------------- en qué código se prueba

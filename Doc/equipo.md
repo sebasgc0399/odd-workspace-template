@@ -58,7 +58,7 @@ Gradúa quien cierra el ticket, con `/odd-ws:cerrar`, o quien corre `/odd-ws:cer
 
 **Gradúa desde un `main` al día.** El ID de la regla nueva es el siguiente libre de la matriz de tu rama. Si dos devs gradúan a la vez, los dos sacan el mismo ID, y el segundo pull request choca en `matriz.csv`, en `.claude/skills/capa-<capa>/SKILL.md` y en `evidencia.md`.
 
-**Si choca, no unas las dos filas.** Quedarían dos reglas con el mismo ID, y el pre-commit no lo frena. Rehaz la graduación sobre el `main` nuevo:
+**Si choca, no unas las dos filas.** Quedarían dos reglas con el mismo ID, y el pre-commit de la instancia frena el commit. Rehaz la graduación sobre el `main` nuevo:
 
 1. Trae `main` (`git fetch origin`).
 2. Deja tu rama sin el commit de la graduación. Si la rama solo tenía ese commit: `git reset --hard origin/main`.
@@ -67,24 +67,9 @@ Gradúa quien cierra el ticket, con `/odd-ws:cerrar`, o quien corre `/odd-ws:cer
 
 ## Revisar la matriz en un pull request
 
-El pre-commit de la instancia corre las pruebas de las reglas de cada capa (`reglas.py --test`), pero no valida la matriz: una fila con un ID repetido pasa en verde. La matriz la revisa quien revisa el pull request.
+El pre-commit de la instancia corre las pruebas de las reglas y comprueba lo que el commit le hace a la matriz: frena si repite un ID, agrega una regla que no está en su lugar o deja sin correr una que corría. Lo que se perdió por otro camino, como un merge hecho en el servidor, lo dice `/odd-ws:doctor`. Quien revisa el pull request mira lo que un código no puede:
 
-En la rama del pull request, por cada capa que toca:
-
-```text
-python3 "<plugin_root>/scripts/matriz.py" --destinos --capa <capa>
-python3 "<plugin_root>/scripts/matriz.py" --severidad --capa <capa>
-```
-
-`<plugin_root>` es el de tu `workspace.local.json`. Los dos tienen que salir con 0, con `esquema=0 fallas=0` en su línea `RESUMEN`. Con dos filas `SQ-01`, por ejemplo, `--destinos` sale con 1:
-
-```text
-ESQUEMA fila 3: id duplicado 'SQ-01' (ya en fila 2)
-FALLA SQ-01: aparece 2 veces en .claude/skills/capa-sql/SKILL.md (dentro del bloque no-negociables) (debe ser exactamente 1)
-```
-
-Además de los dos comandos:
-
+- [ ] La severidad de la fila es la misma que la de la regla.
 - [ ] La regla dice lo que el equipo quiere exigir, y su destino es el que corresponde (un chequeo, los no-negociables, el revisor…).
 - [ ] La fila, la regla y la evidencia no copian nada que no deba quedar en el repo. En la instancia no corre ningún barrido de confidencialidad: lo que se aprueba es lo que queda escrito.
 

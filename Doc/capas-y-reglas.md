@@ -99,7 +99,7 @@ El ejemplo agrega un chequeo y una regla pasiva a una capa `sql` que todavía no
 
    El primero prueba que la regla atrapa su `sembrado`. El segundo, que cada ID está una sola vez en su lugar (`fallas=0`). El tercero dice si ya puede bloquear: `SQL-01 puede bloquear`.
 
-6. **Commitea** la instancia. Su pre-commit vuelve a correr las pruebas.
+6. **Commitea** la instancia. Su pre-commit vuelve a correr las pruebas, y frena si el commit deja una regla de la matriz fuera de su lugar.
 
 Si una regla falla al correr, con una excepción de Python, las demás siguen. Si el módulo entero no carga (un error de sintaxis, las marcas de un merge, un paquete de Python que falta), no corre ninguna regla de la capa. En los dos casos el agente te dice cuál y con qué error, una vez por sesión, y si él lo rompió en ese turno, no lo cierra sin intentar arreglarlo.
 
@@ -220,7 +220,8 @@ Lo aceptado se cuenta por archivo y por fragmento, y eso tiene consecuencias:
 - **Una copia más bloquea,** en el mismo archivo o en otro.
 - **Lo que corriges y commiteas deja de estar aceptado.** Si vuelve, bloquea, aunque no hayas calibrado: un lugar vale mientras siga en el último commit. Si git no contesta, vale lo que dice la lista.
 - **Mientras no commitees la corrección,** otra copia igual en ese archivo ocupa el lugar de la que corregiste: no bloquea, y un ensayo la aceptaría. Es raro, y el ensayo te muestra su línea.
-- **Un archivo renombrado con `git mv` conserva lo aceptado** hasta la próxima calibración, que te lo pide otra vez. Uno movido sin git cuenta entero como nuevo.
+- **Un archivo renombrado con `git mv` conserva lo aceptado,** también al calibrar otra vez. Uno movido sin git cuenta entero como nuevo.
+- **Un formateador que cambia el texto de esas líneas,** como el que pasa las comillas de simples a dobles, las vuelve nuevas. Al graduar otra regla de la capa, el ensayo te da el comando que las acepta otra vez.
 - **Calibrar otra carpeta borra lo que queda fuera de ella,** y habría que aceptarlo de nuevo.
 
 Graduar otra regla recalibra toda la capa. Si por eso una regla de antes deja de bloquear, el ensayo la nombra.
@@ -235,7 +236,7 @@ Bloqueo: SQL-01 en db/pedidos.sql, línea 42
 Por qué: salta sobre un comentario, no sobre código
 ```
 
-Lo escribes tú, o el agente con tu sí. El nombre lleva el ID de la regla (`SQL-01.md`). El contenido es para las personas: ningún script lo lee.
+Lo escribes tú, o el agente con tu sí. El nombre lleva el ID de la regla (`SQL-01.md`). El contenido es para las personas: ningún script lo lee. Mientras siga abierta, `/odd-ws:doctor` la nombra con la fecha en que se abrió.
 
 Para cerrarla, [corrige la regla](#cambiar-o-retirar-una-regla): el mismo commit borra la disputa. Si el código correcto que bloqueó sigue en el repo, el ensayo te dice si la regla todavía salta ahí. A mano son cuatro pasos: arregla el módulo, borra la disputa, calibra y commitea todo junto, con `.claude/registro/`.
 

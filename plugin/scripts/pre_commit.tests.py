@@ -545,6 +545,183 @@ def test_un_registro_o_una_config_que_no_se_leen_no_frenan_el_commit():
             assert "no se pudo ver si alguna regla dejó de bloquear" in errores and "no frena el commit" in errores, (relativa, errores)
 
 
+MATRIZ = ".claude/reglas/matriz.csv"
+SKILL = ".claude/skills/capa-sql/SKILL.md"
+CONFIG = "workspace.config.json"
+DESCUADRA = "pre-commit: commit frenado. Este commit descuadra la matriz de reglas:"
+SIN_LA_PRIMERA = "SQL-01: no aparece en REGLAS de " + MODULO
+
+
+def con_matriz(r, base=True):
+    r.poner(CONFIG, json.dumps({"schema_version": 1, "layers": {"sql": {"extensions": [".sql"], "rule_prefix": "SQL"}}}))
+    r.poner(MODULO, reglas_sql(1, 3))
+    r.poner(SKILL, "# sql\n\n<!-- no-negociables -->\nSQL-04: nombra el índice\n<!-- /no-negociables -->\n")
+    r.poner(MATRIZ, "id,origen,tipo,destino,severidad,numeros,resumen,motivo\n" + "".join(
+        "%s,memoria:x,CE,%s,,,regla,%s\n" % fila for fila in (("SQL-01", "chequeo", "porque"), ("SQL-02", "descarte", "reemplazada por SQL-03"),
+                                                              ("SQL-03", "chequeo", "porque"), ("SQL-04", "pasiva", "(a) nadie lo mide"))))
+    if base:
+        guardar(r)
+
+
+def guardar(r, mensaje="base"):
+    r.git("add", "-A")
+    r.git("commit", "-q", "--no-verify", "-m", mensaje)
+
+
+def agregar(r, relativa, texto):
+    r.poner(relativa, (r.raiz / relativa).read_text(encoding="utf-8") + texto)
+
+
+def frena(r, *dice):
+    codigo, salida, errores = r.correr()
+    lineas = errores.splitlines()
+    assert codigo == 1 and lineas[:1 + len(dice)] == [DESCUADRA, *("  " + linea for linea in dice)] and len(lineas) == 2 + len(dice), (dice, codigo, errores)
+    assert "no corre, aunque la matriz la liste" in lineas[-1] and "`descarte`" in lineas[-1], errores
+
+
+def pasa(r, motivo):
+    codigo, salida, errores = r.correr()
+    assert (codigo, errores) == (0, ""), (motivo, codigo, errores)
+
+
+def test_un_commit_que_deja_una_regla_sin_correr_frena_aunque_las_suites_pasen():
+    def renombrar(r):
+        r.poner(CONFIG, json.dumps({"schema_version": 1, "layers": {"tsql": {"extensions": [".sql"], "rule_prefix": "SQL"}}}))
+
+    def sin_modulo(r):
+        (r.raiz / MODULO).unlink()
+        (r.raiz / MODULO.replace(".py", ".tests.py")).unlink()
+
+    casos = ((sin_modulo, ["SQL-01, SQL-03: %s no existe" % MODULO]),
+             (lambda r: r.poner(MODULO, reglas_sql(3, nota='un merge perdió la línea REGLAS += de "SQL-01"')), [SIN_LA_PRIMERA]),
+             (lambda r: r.poner(SKILL, (r.raiz / SKILL).read_text(encoding="utf-8").replace("<!-- /no-negociables -->", "")),
+              ["SQL-04: en %s el bloque <!-- no-negociables --> no se cierra con <!-- /no-negociables -->" % SKILL]),
+             (renombrar, ["SQL-01, SQL-03: .claude/reglas/verificar_tsql.py no existe", "SQL-04: .claude/skills/capa-tsql/SKILL.md no existe"]),
+             (lambda r: agregar(r, MATRIZ, "SQL-03,memoria:y,CE,evidencia,,,otra,porque\n"), ["fila 6: id duplicado 'SQL-03' (ya en fila 4)"]),
+             (lambda r: agregar(r, MATRIZ, "SQL-05,memoria:y,CE,chequeo,,,otra,porque\n"), ["SQL-05: no aparece en REGLAS de " + MODULO]))
+    with Repo() as r:
+        con_matriz(r)
+        for romper, dice in casos:
+            romper(r)
+            r.git("add", "-A")
+            frena(r, *dice)
+            r.git("reset", "-q", "--hard")
+
+
+def test_lo_que_ya_estaba_mal_no_frena_un_commit_que_antes_pasaba():
+    with Repo() as r:
+        con_matriz(r)
+        r.poner(MODULO, reglas_sql(3))
+        agregar(r, MATRIZ, "SQL-9,memoria:y,CE\n")
+        guardar(r, "se rompió hace meses")
+        r.stagear("otro.md")
+        pasa(r, "un commit que no toca las reglas")
+        agregar(r, MODULO, "# un comentario\n")
+        r.poner(MATRIZ, (r.raiz / MATRIZ).read_text(encoding="utf-8").replace("SQL-01,memoria:x,CE,chequeo,,,regla", "SQL-01,memoria:x,CE,chequeo,,,otro texto"))
+        r.poner(MATRIZ, (r.raiz / MATRIZ).read_text(encoding="utf-8").replace("motivo\n", "motivo\nSQL-08,memoria:y,CE,descarte,,,otra,sobra\n"))
+        r.git("add", "-A")
+        pasa(r, "toca el módulo, la fila de la regla que ya no corría y corre la fila rota un lugar")
+        r.poner(MODULO, reglas_sql(1))
+        r.git("add", "-A")
+        frena(r, "SQL-03: no aparece en REGLAS de " + MODULO)
+
+
+def test_mira_lo_que_lleva_el_commit_y_no_lo_que_quedo_en_el_disco():
+    with Repo() as r:
+        con_matriz(r)
+        r.poner(MODULO, reglas_sql(3))
+        r.stagear(SKILL.replace("capa-sql", "otra"))
+        pasa(r, "el módulo cambió solo en el disco")
+        r.poner(MODULO, reglas_sql(1, 3, 5))
+        agregar(r, MATRIZ, "SQL-05,memoria:y,CE,chequeo,,,otra,porque\n")
+        r.git("add", MATRIZ)
+        frena(r, "SQL-05: no aparece en REGLAS de " + MODULO)
+        r.git("add", MODULO)
+        pasa(r, "con el módulo adentro, corre")
+
+
+def test_en_un_merge_frena_lo_que_se_perdio_y_no_lo_que_ya_estaba_mal_en_la_otra_rama():
+    with Repo() as r:
+        con_matriz(r)
+        principal = r.git("rev-parse", "--abbrev-ref", "HEAD").stdout.decode().strip()
+        r.git("checkout", "-q", "-b", "otra")
+        agregar(r, MATRIZ, "SQL-05,memoria:y,CE,chequeo,,,sin su regla,porque\nSQL-06,memoria:y,CE,chequeo,,,con su regla,porque\n")
+        r.poner(MODULO, reglas_sql(1, 3, 6))
+        guardar(r, "la otra")
+        r.git("checkout", "-q", principal)
+        r.stagear("otro.md")
+        guardar(r, "la principal")
+        r.git("merge", "-q", "--no-commit", "--no-ff", "otra")
+        pasa(r, "SQL-05 ya no corría en la otra")
+        r.poner(MODULO, reglas_sql(3))
+        r.git("add", "-A")
+        frena(r, "SQL-01, SQL-06: no aparece en REGLAS de " + MODULO)
+
+
+def test_si_no_se_puede_saber_que_una_regla_deja_de_correr_no_frena():
+    a_mano = "def verificar(ctx):\n    return []\n"
+    with Repo() as r:
+        con_matriz(r)
+        for modulo in ("import no_existe_aqui\n", a_mano, "REGLAS = ()\n" + a_mano):
+            r.poner(MODULO, modulo)
+            r.git("add", "-A")
+            pasa(r, modulo)
+            r.git("reset", "-q", "--hard")
+        r.poner(CONFIG, "{rota")
+        guardar(r, "config rota")
+        con_matriz(r, base=False)
+        r.poner(MODULO, reglas_sql(3))
+        r.git("add", "-A")
+        pasa(r, "sin config en HEAD no se sabe qué corría")
+
+
+def test_el_primer_commit_y_una_instancia_sin_matriz_siguen_igual():
+    with Repo() as r:
+        r.stagear("otro.md")
+        sin_matriz = r.correr()
+        con_matriz(r, base=False)
+        r.git("add", "-A")
+        assert r.correr() == sin_matriz == (0, sin_matriz[1], ""), (sin_matriz, r.correr())
+        r.poner(MODULO, reglas_sql(3))
+        r.git("add", "-A")
+        pasa(r, "sin HEAD no se sabe qué corría: puede ser una instancia vieja que entra a git hoy")
+
+
+def test_lo_que_falla_al_mirar_la_matriz_avisa_y_no_frena():
+    with Repo() as r:
+        con_matriz(r)
+        sana = (r.raiz / CONFIG).read_bytes()
+        r.poner(CONFIG, "{rota")
+        r.git("add", CONFIG)
+        r.poner(CONFIG, sana)
+        codigo, _, errores = r.correr()
+        assert codigo == 0 and len(errores.splitlines()) == 1 and "Traceback" not in errores, (codigo, errores)
+        assert errores.startswith("pre-commit: aviso, no se pudo ver si este commit deja una regla sin correr (workspace.config.json no se puede leer") and \
+            errores.endswith("); no frena el commit\n"), errores
+
+
+def test_con_la_matriz_descuadrada_no_pide_calibrar_que_dejaria_la_regla_perdida():
+    with Repo() as r:
+        con_reglas_calibradas(r, reglas_sql(1, 3))
+        r.poner(MATRIZ, "id,origen,tipo,destino,severidad,numeros,resumen,motivo\nSQL-01,memoria:x,CE,chequeo,,,regla,porque\n")
+        config = json.loads((r.raiz / CONFIG).read_text(encoding="utf-8"))
+        config["layers"]["sql"]["rule_prefix"] = "SQL"
+        r.poner(CONFIG, json.dumps(config))
+        guardar(r)
+        r.poner(MODULO, reglas_sql(3))
+        r.git("add", "-A")
+        frena(r, SIN_LA_PRIMERA)
+
+
+def test_con_una_suite_en_rojo_sale_su_error_y_no_el_de_la_matriz():
+    with Repo(suite=1) as r:
+        con_matriz(r)
+        (r.raiz / MODULO).unlink()
+        r.git("add", "-A")
+        codigo, salida, errores = r.correr()
+        assert codigo == 1 and "suites en rojo: sql" in salida and DESCUADRA not in errores, (codigo, salida, errores)
+
+
 def test_si_git_no_puede_leer_lo_stageado_frena_y_lo_dice():
     with Repo() as r:
         roto = r.base / "indice-roto"

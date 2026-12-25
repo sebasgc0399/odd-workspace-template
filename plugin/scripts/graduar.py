@@ -75,8 +75,11 @@ POR_QUE_SOLO_AVISA = (
     (POR_CORREGIR, "falta corregir el error aquí:", "Corrígelo y repite el ensayo."),
     (SIN_PEDIR, "también salta en código que ya está y que no aceptaste:", "Corrígelo, o quita --legado para aceptarlo, y repite el ensayo."),
 )
-EN_CLARO = ((re.compile(r"escapes de (\S+): (\d+) .*"), r"\1 salta en código que entró después de ponerla (\2)"),
+EN_CLARO = ((re.compile(r"escapes de (\S+): (\d+) .*"), r"\1 salta en código que su última prueba no tenía (\2): es nuevo, o el de antes "
+             "cambió de forma, como con un formateador"),
             (re.compile(r"(\d+) aciertos en bloqueo .*"), r"salta en código que ya está (\1)"))
+PARA_ACEPTARLO = ("Corrige ese código o, si puede quedar como está, acéptalo con esto después de aplicar, y commitea %s/:"
+                  % convencion.REGISTRO)
 OTRO_ENSAYO = ("la regla, o el código viejo que se aceptaría, no es lo que mostró un ensayo: corre el mismo comando sin --aplicar, muéstraselo "
                "al usuario y, con su sí, usa el --aplicar que da")
 POR_LA_ENTRADA = "-"
@@ -497,9 +500,17 @@ def _ya_estaba(raiz, args):
     return ""
 
 
-def _al_recalibrar(copia, capa, salida, error, bloqueaban):
-    lineas = {linea.partition(" ")[0]: linea for linea in salida}
-    ademas = [linea for linea in salida if linea.startswith("escapes de ")] + [lineas[otra] for otra in sorted(bloqueaban - _bloquean(copia, capa))]
+def _sin_aceptar(copia, capa, id_):
+    confirmados = linea_base.confirmados_por_grupo(linea_base.cargar(copia).get(capa, {}).get(id_))
+    return sorted({uno["grupo"] for vuelta in escapes.vueltas(escapes.leer(copia)).get((capa, id_), ()) for uno in vuelta["aciertos"]
+                   if uno["conteo"] > confirmados.get((uno["ruta"], uno["grupo"]), 0)})
+
+
+def _al_recalibrar(copia, capa, salida, error, bloqueaban, corpus):
+    lineas, apagadas = {linea.partition(" ")[0]: linea for linea in salida}, sorted(bloqueaban - _bloquean(copia, capa))
+    ademas = [linea for linea in salida if linea.startswith("escapes de ")] + [lineas[otra] for otra in apagadas]
+    legado = ["--legado %s=%s" % (otra, ",".join(grupos)) for otra in apagadas for grupos in [_sin_aceptar(copia, capa, otra)] if grupos]
+    ademas += [PARA_ACEPTARLO, "  `%s %s`" % (_para_calibrar(capa, corpus), " ".join(legado))] if legado else []
     ademas += _pocas(error)
     return ["Además, al recalibrar la capa:", *("  " + _en_claro(linea) for linea in ademas)] if ademas else []
 
@@ -520,7 +531,7 @@ def _probar(copia, args, id_, corpus, errores, bloqueaban):
     dice = ["%s el error. Se probó en %s: en %s %s." % ("Sigue atrapando" if args.corrige else "Atrapa", donde,
                                                         reglas._cuantos(guardada["archivos_del_corpus"], "archivo"), veces),
             *_lo_que_hace(veredicto, lugares, args.aplicar is None and not args.legado)]
-    dice += _al_recalibrar(copia, capa, salida, error, bloqueaban)
+    dice += _al_recalibrar(copia, capa, salida, error, bloqueaban, corpus)
     aceptadas = linea_base.cargar(copia).get(capa, {}).get(id_)
     return dice, aceptadas["entradas"] if aceptadas else [], sorted(set(lugares) - {ACEPTADO})
 
@@ -785,7 +796,7 @@ def _retirar(raiz, copia, args, _, id_, suya, corpus, bloqueaban):
     _poner(copia, convencion.MATRIZ, filas.encode("utf-8"))
     salida, error = _correr(reglas.main, "--calibrar", args.capa, str(corpus[0]), "--guardar", "--raiz", str(copia))
     return (["Por qué: " + _una_linea(args.motivo)], ["Deja de vigilar: lo que frenaba pasa desde ahora. Su fila queda, como retirada.",
-                                                     *_al_recalibrar(copia, args.capa, salida, error, bloqueaban)], suya.codigo + motivo, [], [])
+                                                     *_al_recalibrar(copia, args.capa, salida, error, bloqueaban, corpus)], suya.codigo + motivo, [], [])
 
 
 def ensayar_el_cambio(raiz, args, regla, base):

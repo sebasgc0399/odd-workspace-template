@@ -267,6 +267,48 @@ def explicar_grandes(grandes):
     return "pre-commit: %s: solo se buscó la clave privada" % cuantos
 
 
+def _copiar(raiz, listado, destino):
+    blobs = {}
+    for registro in filter(None, listado.split(b"\0")):
+        meta, _, ruta = registro.partition(b"\t")
+        ruta = ruta.decode("utf-8", "replace")
+        if meta.startswith(b"100") and (ruta.endswith(".md") or not ruta.startswith((".claude/skills/", capas.PAQUETES + "/"))):
+            blobs[ruta] = next(campo for campo in meta.decode("ascii").split() if len(campo) >= 40)
+    medidos = tamanos(raiz, sorted(set(blobs.values()))) if blobs else {}
+    with Lector(raiz) as lector:
+        for ruta, blob in blobs.items():
+            lector.pedir(blob, medidos[blob])
+            archivo = os.path.join(destino, *ruta.split("/"))
+            os.makedirs(os.path.dirname(archivo), exist_ok=True)
+            with open(archivo, "wb") as salida:
+                salida.write(lector.leer(blob, medidos[blob]))
+            lector.terminar(blob)
+    return destino
+
+
+def lo_que_descuadra(raiz):
+    rutas = ("--", capas.REGLAS, ".claude/skills", capas.AGENTES, "workspace.config.json")
+    if not git(raiz, "diff", "--cached", "--name-only", "-z", "--no-renames", *rutas):
+        return None
+    import config_loader
+    import matriz
+
+    with tempfile.TemporaryDirectory(prefix="odd-ws-pre-commit-", ignore_cleanup_errors=True) as base:
+        ahora = matriz.cuadre(_copiar(raiz, git(raiz, "ls-files", "-s", "-z", *rutas), os.path.join(base, "commit")), lo_que_no_carga=False)
+        if not ahora.sueltas:
+            return None
+        antes = []
+        for padre in ("HEAD", "MERGE_HEAD"):
+            if subprocess.run(["git", "rev-parse", "--verify", "--quiet", padre], cwd=raiz, capture_output=True).returncode == 0:
+                try:
+                    antes.append(matriz.cuadre(_copiar(raiz, git(raiz, "ls-tree", "-r", "-z", padre, *rutas), os.path.join(base, padre))))
+                except config_loader.ConfigRota:
+                    return None
+        sueltas = matriz.lo_que_descuadra(ahora, antes)
+    return "\n".join(["pre-commit: commit frenado. Este commit descuadra la matriz de reglas:", *("  " + linea for linea in matriz.en_lineas(sueltas)),
+                      matriz.COMO_CUADRARLA]) if sueltas else None
+
+
 def dejaron_de_bloquear(raiz):
     import json
 
@@ -307,8 +349,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="pre_commit.py", allow_abbrev=False,
                                      description="El pre-commit de la instancia: frena los archivos de secretos, las claves "
                                      "privadas y el material de medición de una revisión stageados, avisa de las rutas "
-                                     "personales, corre reglas.py --test y avisa de las reglas que dejan de bloquear porque "
-                                     "cambió su módulo y nadie las calibró. En un archivo de más de 5 MiB o binario solo busca la "
+                                     "personales, corre reglas.py --test, frena si lo que trae el commit deja una regla de la matriz "
+                                     "fuera de su destino (matriz.py --destinos; lo que ya estaba mal lo dice el doctor) y avisa de las reglas que dejan de "
+                                     "bloquear porque cambió su módulo y nadie las calibró. En un archivo de más de 5 MiB o binario solo busca la "
                                      "clave privada, también en UTF-16. Del material de medición frena lo que la poda de "
                                      "/odd-ws:cerrar borra (podar_revision.py), nunca una baja.")
     parser.add_argument("--raiz", required=True, help="raíz de la instancia (la del repo que commitea)")
@@ -330,6 +373,14 @@ def main(argv=None):
         return 1
     codigo = correr_reglas(args.raiz)
     if codigo == 0:
+        try:
+            descuadra = lo_que_descuadra(args.raiz)
+        except Exception as error:
+            print("pre-commit: aviso, no se pudo ver si este commit deja una regla sin correr (%s); no frena el commit" % error, file=sys.stderr)
+        else:
+            if descuadra:
+                print(descuadra, file=sys.stderr)
+                return 1
         try:
             for ids, comando in dejaron_de_bloquear(args.raiz):
                 print(explicar_apagadas(ids, comando), file=sys.stderr)

@@ -999,11 +999,11 @@ def de_su_calibracion(raiz, id_, capa="sql"):
     return d().calibracion.huella_de_la_regla(calibradas[capa][id_])
 
 
-def calibrar_con_corpus(raiz, ids, aciertos_en_bloqueo=50):
-    entrada = {"huella": "sha256:" + "a" * 64, "atrapa_su_sembrado": True, "aciertos": aciertos_en_bloqueo,
-               "aciertos_en_bloqueo": aciertos_en_bloqueo, "archivos_del_corpus": 1,
+def calibrar_con_corpus(raiz, aciertos):
+    entrada = {"huella": "sha256:" + "a" * 64, "atrapa_su_sembrado": True, "archivos_del_corpus": 1,
                "corpus": {"repo": "db", "commit": "c" * 40, "ruta": "."}, "fecha": "2026-12-03"}
-    poner(raiz, ".claude/registro/calibracion.json", json.dumps({"version": 1, "capas": {"sql": {id_: dict(entrada) for id_ in ids}}}))
+    poner(raiz, ".claude/registro/calibracion.json", json.dumps(
+        {"version": 1, "capas": {"sql": {id_: dict(entrada, aciertos=n, aciertos_en_bloqueo=n) for id_, n in aciertos.items()}}}))
 
 
 def regla_de_la_linea_base(huella, *entradas):
@@ -1031,7 +1031,7 @@ def test_linea_base_no_aplica_sin_el_archivo_y_no_sale_fuera_de_una_instancia():
 def test_la_deuda_de_una_linea_base_vigente_sale_por_regla_en_ok():
     with Escenario() as e:
         raiz = e.instancia()
-        calibrar_con_corpus(raiz, ("SQL-01", "SQL-02"))
+        calibrar_con_corpus(raiz, {"SQL-01": 3, "SQL-02": 1})
         poner_linea_base(raiz, {"sql": {
             "SQL-02": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-02"), ("db/c.sql", "WITH (NOLOCK)", 1)),
             "SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "SELECT *", 2), ("db/b.sql", "SELECT *", 1)),
@@ -1044,7 +1044,7 @@ def test_la_deuda_de_una_linea_base_vigente_sale_por_regla_en_ok():
 def test_la_linea_base_de_otra_calibracion_se_nombra_aparte_y_es_aviso():
     with Escenario() as e:
         raiz = e.instancia()
-        calibrar_con_corpus(raiz, ("SQL-01", "SQL-02"))
+        calibrar_con_corpus(raiz, {"SQL-01": 1, "SQL-02": 4})
         poner_linea_base(raiz, {"sql": {
             "SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "SELECT *", 1)),
             "SQL-02": regla_de_la_linea_base("sha256:" + "b" * 64, ("db/a.sql", "WITH (NOLOCK)", 4)),
@@ -1054,6 +1054,7 @@ def test_la_linea_base_de_otra_calibracion_se_nombra_aparte_y_es_aviso():
         assert r.estado == "AVISO" and r.detalle == (f"deuda confirmada en {LINEA_BASE}: SQL-01 (sql) 1 acierto en 1 archivo; "
                                                      "línea base de otra calibración: recalibra SQL-02 (sql), SQL-03 (sql)"), r
         assert r.ayuda == d().AYUDA_LINEA_BASE_OTRA and r.arreglo is None and r.comando is None, r
+        calibrar_con_corpus(raiz, {"SQL-02": 4})
         poner_linea_base(raiz, {"sql": {"SQL-02": regla_de_la_linea_base("sha256:" + "b" * 64, ("db/a.sql", "WITH (NOLOCK)", 4))}})
         r = linea_base_de(raiz)
         assert r.estado == "AVISO" and r.detalle == (f"ninguna regla con deuda vigente en {LINEA_BASE}; "
@@ -1063,7 +1064,7 @@ def test_la_linea_base_de_otra_calibracion_se_nombra_aparte_y_es_aviso():
 def test_la_linea_base_que_el_hook_ignora_tambien_es_de_otra_calibracion():
     with Escenario() as e:
         raiz = e.instancia()
-        calibrar_con_corpus(raiz, ("SQL-01", "SQL-02", "SQL-03", "SQL-04"), aciertos_en_bloqueo=2)
+        calibrar_con_corpus(raiz, dict.fromkeys(("SQL-01", "SQL-02", "SQL-03", "SQL-04"), 2))
         otro_commit = regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-02"), ("db/a.sql", "GOTO", 1))
         otro_commit["corpus"]["commit"] = "d" * 40
         otro_repo = regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-03"), ("db/a.sql", "GOTO", 1))
@@ -1082,7 +1083,7 @@ def test_la_linea_base_que_el_hook_ignora_tambien_es_de_otra_calibracion():
 def test_una_linea_base_ilegible_es_aviso_con_el_motivo():
     with Escenario() as e:
         raiz = e.instancia()
-        calibrar_con_corpus(raiz, ("SQL-01",))
+        calibrar_con_corpus(raiz, {"SQL-01": 1})
         poner(raiz, LINEA_BASE, "{no es json")
         r = linea_base_de(raiz)
         assert r.estado == "AVISO" and r.detalle.startswith(f"{LINEA_BASE}: no se puede leer como JSON"), r
@@ -1096,7 +1097,7 @@ def test_una_linea_base_ilegible_es_aviso_con_el_motivo():
 def test_con_la_calibracion_rota_no_se_sabe_que_linea_base_vale_y_es_aviso():
     with Escenario() as e:
         raiz = e.instancia()
-        calibrar_con_corpus(raiz, ("SQL-01",))
+        calibrar_con_corpus(raiz, {"SQL-01": 1})
         poner_linea_base(raiz, {"sql": {"SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "GOTO", 1))}})
         poner(raiz, ".claude/registro/calibracion.json", "{no es json")
         r = linea_base_de(raiz)
@@ -1107,7 +1108,7 @@ def test_una_deuda_alta_propone_acotar_la_regla_y_nunca_es_falta():
     with Escenario() as e:
         raiz = e.instancia()
         alto = importlib.import_module("odd_ws.linea_base").CONTEO_ALTO
-        calibrar_con_corpus(raiz, ("SQL-01", "SQL-02"))
+        calibrar_con_corpus(raiz, {"SQL-01": alto, "SQL-02": alto - 1})
         poner_linea_base(raiz, {"sql": {
             "SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "SELECT *", alto - 3), ("db/b.sql", "GOTO", 3)),
             "SQL-02": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-02"), ("db/a.sql", "WITH (NOLOCK)", alto - 1)),
@@ -1121,10 +1122,11 @@ def test_una_deuda_alta_propone_acotar_la_regla_y_nunca_es_falta():
 def test_una_capa_sin_entradas_en_la_linea_base_no_se_lista():
     with Escenario() as e:
         raiz = e.instancia(capas=("sql", "ts"))
-        calibrar_con_corpus(raiz, ("SQL-01",))
+        calibrar_con_corpus(raiz, {"SQL-01": 1})
         poner_linea_base(raiz, {"ts": {}, "sql": {"SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "GOTO", 1))}})
         r = linea_base_de(raiz)
         assert r.estado == "OK" and r.detalle == f"deuda confirmada en {LINEA_BASE}: SQL-01 (sql) 1 acierto en 1 archivo", r
+        calibrar_con_corpus(raiz, {"SQL-01": 0})
         poner_linea_base(raiz, {"ts": {}})
         r = linea_base_de(raiz)
         assert r.estado == "OK" and r.detalle == f"{LINEA_BASE} no confirma ningún acierto: no hay deuda", r
@@ -1151,13 +1153,14 @@ def test_una_regla_que_bloqueaba_y_solo_avisa_porque_cambio_su_modulo_es_aviso_c
         modulo = poner(raiz, ".claude/reglas/verificar_sql.py", REGLAS_QUE_PIDEN)
         entrada = {"huella": d().calibracion.huella_del_archivo(modulo), "atrapa_su_sembrado": True, "aciertos": 0, "aciertos_en_bloqueo": 0,
                    "archivos_del_corpus": 1, "corpus": {"repo": "db", "commit": None, "ruta": "."}, "fecha": "2026-12-22"}
-        capa = {**{id_: dict(entrada) for id_ in ("SQL-01", "SQL-02", "SQL-04")}, "SQL-03": dict(entrada, aciertos=2, aciertos_en_bloqueo=2)}
+        capa = {**{id_: dict(entrada) for id_ in ("SQL-01", "SQL-02", "SQL-04")}, "SQL-03": dict(entrada, atrapa_su_sembrado=False)}
         poner(raiz, ".claude/registro/calibracion.json", json.dumps({"version": 1, "capas": {"sql": capa}}))
-        poner(raiz, ".claude/registro/disputas/SQL-04.md", "se equivoca")
         assert linea_base_de(raiz).estado == "NO APLICA", "calibrada con el módulo de ahora, no hay nada que decir"
+        poner(raiz, ".claude/registro/disputas/SQL-04.md", "se equivoca")
         poner(raiz, ".claude/reglas/verificar_sql.py", REGLAS_QUE_PIDEN.replace('"sin "', '"evita "'))
         r = linea_base_de(raiz)
-        assert (r.estado, r.detalle) == ("AVISO", "SQL-01 (sql) bloqueaba y ahora solo avisa: cambió el módulo de su capa y falta recalibrarla"), r
+        assert (r.estado, r.detalle) == ("AVISO", "SQL-01 (sql) bloqueaba y ahora solo avisa: cambió el módulo de su capa y falta recalibrarla; "
+                                                  "en disputa, así que solo avisa: SQL-04"), r
         assert "reglas.py" in r.ayuda and f'--calibrar sql "{db}" --guardar' in r.ayuda and ".claude/registro/" in r.ayuda, r.ayuda
         assert r.comando is None and r.arreglo is None, r
         poner_linea_base(raiz, {"sql": {"SQL-03": regla_de_la_linea_base("sha256:" + "b" * 64, ("db/a.sql", "GOTO", 2))}})
@@ -1169,6 +1172,99 @@ def test_una_regla_que_bloqueaba_y_solo_avisa_porque_cambio_su_modulo_es_aviso_c
         assert detalle.startswith("SQL-01 (sql), SQL-04 (sql) bloqueaban y ahora solo avisan: cambió el módulo de su capa y falta recalibrarla"), detalle
         poner(raiz, ".claude/reglas/verificar_sql.py", "import no_existe_odd_ws\n")
         assert "bloqueaba" not in linea_base_de(raiz).detalle, "un módulo que no carga lo dice el pre-commit, y el doctor sigue"
+
+
+def test_una_regla_que_solo_avisa_porque_salta_en_codigo_sin_aceptar_se_nombra_con_el_comando():
+    with Escenario() as e:
+        raiz = e.instancia()
+        db = con_repos(e, raiz, "db")["db"]
+        calibrar_con_corpus(raiz, {"SQL-01": 3, "SQL-02": 1, "SQL-03": 0, "SQL-04": 2})
+        poner(raiz, ".claude/registro/disputas/SQL-04.md", "se equivoca")
+        r = linea_base_de(raiz)
+        assert (r.estado, r.detalle) == ("AVISO", "solo avisan, porque saltan en código que nadie corrigió ni aceptó: SQL-01 (sql) en 3 lugares, SQL-02 (sql) en 1 lugar; "
+                                                  "en disputa, así que solo avisa: SQL-04"), r
+        assert f'--calibrar sql "{db}" --guardar' in r.ayuda and "--legado <ID>=<grupo>" in r.ayuda and r.comando is None and r.arreglo is None, r
+        poner_linea_base(raiz, {"sql": {"SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "SELECT *", 2)),
+                                        "SQL-02": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-02"), ("db/a.sql", "GOTO", 1))}})
+        (raiz / ".claude/registro/disputas/SQL-04.md").unlink()
+        r = linea_base_de(raiz)
+        assert r.detalle.startswith("solo avisan, porque saltan en código que nadie corrigió ni aceptó: SQL-01 (sql) en 1 lugar, SQL-04 (sql) en 2 lugares; deuda "), r
+        calibrar_con_corpus(raiz, {"SQL-02": 1})
+        r = linea_base_de(raiz)
+        assert r.estado == "AVISO" and r.detalle.startswith(f"deuda confirmada en {LINEA_BASE}: SQL-02 (sql) 1 acierto"), r
+
+
+def test_las_disputas_abiertas_se_nombran_con_la_fecha_en_que_se_abrieron():
+    with Escenario() as e:
+        raiz = e.instancia()
+        carpeta = ".claude/registro/disputas/"
+
+        def en_git(mensaje, fecha):
+            git_en(raiz, "add", "-A")
+            subprocess.run(["git", "-c", "user.name=Luis", "-c", "user.email=luis@example.com", "commit", "-q", "-m", mensaje], cwd=raiz, check=True,
+                           env={**entorno_sin_git(), "GIT_AUTHOR_DATE": fecha, "GIT_COMMITTER_DATE": "2026-12-01T10:00:00-05:00"})
+
+        def dice():
+            r = por_id(Falso(e.base, git_real=True, cwd=raiz))["linea-base"]
+            return r.estado, r.detalle, r.ayuda
+
+        poner(raiz, carpeta + "SQL-01.md", "Abre: Luis\n")
+        poner(raiz, carpeta + "README.md", "qué es esta carpeta\n")
+        assert dice()[:2] == ("AVISO", "en disputa, así que solo avisa: SQL-01"), "sin git no hay fecha"
+        git_en(raiz, "init", "-q")
+        en_git("abre dos", "2026-03-02T10:00:00-05:00")
+        (raiz / carpeta / "SQL-01.md").unlink()
+        en_git("cierra", "2026-05-02T10:00:00-05:00")
+        poner(raiz, carpeta + "sql-01.md", "Abre: Ana\n")
+        en_git("la abre otra vez", "2026-08-15T10:00:00-05:00")
+        poner(raiz, carpeta + "sql-01.md", "Abre: Ana\nPor qué: era un script\n")
+        en_git("suma el porqué", "2026-09-15T10:00:00-05:00")
+        poner(raiz, carpeta + "SQL-02.md", "Abre: Beto\n")
+        estado, detalle, ayuda = dice()
+        assert (estado, detalle) == ("AVISO", "en disputa, así que solo avisan: SQL-01 (desde el 2026-08-15), SQL-02 (sin commitear)"), detalle
+        assert "graduar.py --corrige <ID>" in ayuda and carpeta in ayuda, ayuda
+        shutil.rmtree(raiz / carpeta)
+        assert dice()[0] == "NO APLICA", dice()
+        poner(raiz, carpeta.rstrip("/"), "no soy una carpeta")
+        assert dice()[:2] == ("AVISO", ".claude/registro/disputas no se puede leer, y mientras tanto ninguna regla bloquea"), dice()
+
+
+MATRIZ_CON_DOS = ("id,origen,tipo,destino,severidad,numeros,resumen,motivo\nSQL-01,memoria:x,CE,chequeo,,,una,porque\n"
+                  "SQL-02,memoria:x,CE,chequeo,,,otra,porque\nSQL-03,memoria:x,CE,pasiva,,,la tercera,(a) nadie lo mide\n")
+
+
+def test_una_regla_de_la_matriz_que_no_corre_es_aviso_y_solo_si_la_instancia_esta_aceptada():
+    with Escenario() as e:
+        raiz, marca = e.instancia(), e.base / "corrio"
+        config = json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8"))
+        config["layers"]["sql"]["rule_prefix"] = "SQL"
+        poner(raiz, "workspace.config.json", json.dumps(config))
+        poner(raiz, ".claude/skills/capa-sql/SKILL.md", "<!-- no-negociables -->\nSQL-03: x\n<!-- /no-negociables -->\n")
+        poner(raiz, ".claude/reglas/matriz.csv", MATRIZ_CON_DOS)
+        poner(raiz, ".claude/reglas/verificar_sql.py", REGLAS_QUE_PIDEN)
+        assert linea_base_de(raiz).estado == "NO APLICA", linea_base_de(raiz)
+        poner(raiz, ".claude/reglas/verificar_sql.py", f"open({str(marca)!r}, 'a').close()\n" + REGLAS_QUE_PIDEN.replace('regla("SQL-02", "aviso"), ', ""))
+        poner(raiz, ".claude/skills/capa-sql/SKILL.md", "<!-- no-negociables -->\nSQL-03: x\n")
+        r = linea_base_de(raiz)
+        assert (r.estado, r.detalle) == ("AVISO", "la matriz de reglas no cuadra: SQL-02: no aparece en REGLAS de "
+                                                  ".claude/reglas/verificar_sql.py; SQL-03: en .claude/skills/capa-sql/SKILL.md el bloque "
+                                                  "<!-- no-negociables --> no se cierra con <!-- /no-negociables -->"), r
+        assert "no corre, aunque la matriz la liste" in r.ayuda and r.comando is None and r.arreglo is None and marca.exists(), r
+        poner(raiz, ".claude/registro/disputas/SQL-01.md", "se equivoca")
+        r = linea_base_de(raiz)
+        assert r.estado == "AVISO" and r.detalle.endswith("; en disputa, así que solo avisa: SQL-01") and "--corrige" in r.ayuda, r
+        marca.unlink()
+        (e.base / "home" / ".odd-ws" / "aceptadas.json").unlink()
+        assert "linea-base" not in por_id(Falso(e.base, cwd=raiz)) and not marca.exists(), "sin aceptarla, no carga su módulo"
+
+
+def test_con_la_config_rota_la_linea_base_sigue_y_la_matriz_la_dice_config():
+    with Escenario() as e:
+        raiz = e.instancia()
+        poner(raiz, ".claude/reglas/matriz.csv", MATRIZ_CON_DOS)
+        poner(raiz, "workspace.config.json", "{rota")
+        r = por_id(Falso(e.base, cwd=raiz))
+        assert r["config"].estado == "FALTA" and r["linea-base"].estado == "NO APLICA", (r["config"], r["linea-base"])
 
 
 def test_instancia_sin_agentes_los_items_de_agentes_no_aplican():

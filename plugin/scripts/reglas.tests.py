@@ -3236,6 +3236,70 @@ def test_con_un_escapes_jsonl_de_antes_sin_los_aciertos_de_la_vuelta_la_cuenta_s
         assert (codigo, err) == (0, "") and escapes_de("SQL-01", 1, "2026-12-14") in out.splitlines(), "la siguiente ya cuenta por acierto"
 
 
+def renombrar(repo, vieja, nueva, mensaje=None):
+    (repo / nueva).parent.mkdir(parents=True, exist_ok=True)
+    git_de_prueba(repo, "mv", vieja, nueva)
+    if mensaje:
+        git_de_prueba(repo, "commit", "-q", "-m", mensaje)
+
+
+def test_un_archivo_renombrado_conserva_su_legado_al_recalibrar_y_no_deja_escapes():
+    for commiteado in (True, False):
+        with repo_con_legado({"src/sp/a.sql": "SELECT MAL\nx ojo\nSELECT 1\n", "src/sp/b.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+            legado = ("--legado", "SQL-01=" + grupo("SELECT MAL"), "--legado", "SQL-02=" + grupo("x ojo"))
+            assert calibrar_legado(raiz, repo, *legado)[0] == 0
+            renombrar(repo, "src/sp/a.sql", "src/sp/ventas/pedidos.sql", "mueve a" if commiteado else None)
+            assert "escapes" not in calibrar_sin_guardar(raiz, repo)[1], "sin --guardar tampoco los dice"
+            codigo, out, err = calibrar_legado(raiz, repo)
+            assert (codigo, err) == (0, "") and "escapes" not in out and "salen porque" not in out, (commiteado, codigo, out, err)
+            assert "SQL-01 puede bloquear lo nuevo (2 aciertos en bloqueo confirmados en la línea base)" in out.splitlines(), out
+            assert "SQL-02 puede bloquear lo nuevo (1 aciertos en bloqueo confirmados en la línea base)" in out.splitlines(), out
+            assert entradas(raiz, "SQL-01") == [("src/sp/b.sql", "SELECT MAL", 1), ("src/sp/ventas/pedidos.sql", "SELECT MAL", 1)], linea_base(raiz)
+            assert entradas(raiz, "SQL-02") == [("src/sp/ventas/pedidos.sql", "x ojo", 1)], linea_base(raiz)
+            assert renglones_de_escapes(raiz) == [], renglones_de_escapes(raiz)
+            escribir(repo, {"src/sp/ventas/pedidos.sql": "SELECT MAL\nx ojo\nSELECT 1\nSELECT MAL\n"})
+            codigo, out, err = calibrar_legado(raiz, repo)
+            assert codigo == 0 and [e["escapes"] for e in escapes_anotados(raiz)] == [1], "control: lo que sí es nuevo se sigue contando"
+
+
+def test_lo_que_no_se_acepto_en_un_archivo_renombrado_tampoco_es_un_escape():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\nSELECT PEOR MAL\nSELECT 1\n"}) as (raiz, repo, _):
+        assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        renombrar(repo, "src/sp/a.sql", "src/sp/pedidos.sql", "renombra")
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert (codigo, err) == (0, "") and "escapes" not in out and escapes_anotados(raiz) == [], (codigo, out, err)
+        assert "SQL-01 solo avisa: 1 aciertos en bloqueo sin confirmar en el corpus (1 confirmados en la línea base)" in out.splitlines(), out
+        assert [[a["ruta"] for a in v["aciertos"]] for v in vueltas_anotadas(raiz)] == [["src/sp/pedidos.sql"] * 2], vueltas_anotadas(raiz)
+
+
+def test_un_archivo_que_salio_de_la_carpeta_del_corpus_no_arrastra_su_legado():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n", "src/sp/b.sql": "SELECT 1\n"}) as (raiz, repo, _):
+        assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        renombrar(repo, "src/sp/a.sql", "otra/a.sql", "la saca")
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert (codigo, err) == (0, "") and "salen porque" not in out and linea_base(raiz)["capas"] == {}, (codigo, out, err, linea_base(raiz))
+
+
+def test_git_busca_renombres_solo_si_falta_un_archivo_y_si_no_puede_lo_avisa():
+    pedidos, original = [], M._git_del_corpus
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n", "src/sp/b.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        M._git_del_corpus = lambda real, *args: pedidos.append(args) or original(real, *args)
+        try:
+            escribir(repo, {"src/sp/a.sql": "SELECT 1\n"})
+            assert calibrar_legado(raiz, repo)[0] == 0 and not [args for args in pedidos if "diff" in args], "corregir un archivo no lo busca"
+            shutil.rmtree(repo / ".git", onerror=_quitar)
+            (repo / "src/sp/b.sql").rename(repo / "src/sp/c.sql")
+            git_de_prueba(repo, "init", "-q")
+            commitear(repo, {}, "un clon sin la historia")
+            codigo, out, err = calibrar_legado(raiz, repo)
+        finally:
+            M._git_del_corpus = original
+        assert codigo == 0 and len([args for args in pedidos if "diff" in args]) == 1, (codigo, out, err, pedidos)
+        assert err.startswith("reglas: aviso, git no pudo decir qué archivos se renombraron desde la última calibración (fatal: bad object ") and \
+            err.endswith("): si uno se renombró, su código viejo cuenta como nuevo\n"), err
+
+
 def test_la_ayuda_documenta_los_escapes():
     [guardar] = [a for a in M.construir_parser()._actions if "--guardar" in a.option_strings]
     assert ESCAPES in guardar.help and "escape" in guardar.help and "sin --guardar" in guardar.help.lower(), guardar.help
