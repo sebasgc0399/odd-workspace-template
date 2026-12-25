@@ -1,9 +1,9 @@
 name: cli-de-verdad
 
 on:
-  workflow_dispatch:
-  schedule:
-    - cron: "17 9 * * 1"
+  push:
+    branches:
+      - prueba/cli-mac-linux
 
 permissions:
   contents: read
