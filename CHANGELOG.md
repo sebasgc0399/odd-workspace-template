@@ -8,6 +8,8 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 Corrimos odd-ws en dos versiones de Codex, en gentle-shell y en Pi, y comprobamos 73 afirmaciones de los docs: 9 no eran ciertas. También hicimos 51 sesiones con un merge de por medio.
 
+**Si usas Windows con Codex, o con Python 3.10 o 3.11, actualiza pronto.** Un programa puesto en la carpeta que abres, con el nombre de uno del sistema, podía correr en lugar del tuyo. Es de la misma clase que la falla de la `0.59.0`, y tampoco sabemos de nadie a quien le haya pasado.
+
 ### Lo que cambia para ti
 
 - **Traer `main` y seguir.** Cuando el merge chocaba, el agente cambiaba las líneas de la otra persona para cumplir tus reglas: 4 de 5 veces. Ahora lo que llega en un commit de antes no cuenta, y lo que escribe el agente sí.
