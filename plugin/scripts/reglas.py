@@ -182,7 +182,7 @@ def _corpus(raiz, carpeta, avisar=True):
                   % (carpeta, nombre["ruta"]), file=sys.stderr)
         return nombre
     _, clave, arbol = max(arboles)
-    return {"repo": clave, "commit": _commit(real), "ruta": Path(os.path.relpath(real, os.path.realpath(arbol))).as_posix()}
+    return {"repo": clave, "commit": _commit(real), "ruta": rutas.relativa(real, arbol)}
 
 
 def _de_la_regla(id_):
