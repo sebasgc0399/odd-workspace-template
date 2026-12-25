@@ -27,7 +27,7 @@ CARPETA_GENERADA = "__pycache__"
 EXT_GENERADA = (".pyc", ".pyo")
 SENALES = recibo.SENALES
 LENGUAJES = {".sql": tsql}
-ARCHIVO_DE_PRUEBA_RE = re.compile(r"test_.+\.py|.+_test\.\w+|.+\.(?:test|spec)\.\w+|.*[a-z0-9]Tests?\.(?:cs|java|kt)")
+ARCHIVO_DE_PRUEBA_RE = re.compile(r"test_.+\.py|.+_test\.py|.+\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)")
 COTA = "solo en los repos declarados en workspace.config.json"
 ARBOL_VACIO = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 CORREGIR_ANTES = "corregir antes de lanzar"
@@ -445,7 +445,8 @@ class Clones:
 
 def _es_prueba_sin_consumidores(c, clones):
     nombre = c["ruta"].rsplit("/", 1)[-1]
-    if not ARCHIVO_DE_PRUEBA_RE.fullmatch(nombre) or not clones.ok or clones.faltantes():
+    entera = c["actual"] is not None and (c["nuevo"] or c["base_texto"] is not None) and len(c["quitadas"]) <= len(c["agregadas"])
+    if not entera or not ARCHIVO_DE_PRUEBA_RE.fullmatch(nombre) or not clones.ok or clones.faltantes():
         return False
     try:
         return not any(grep_archivos(clon, clones.rama(clon), os.path.splitext(nombre)[0], True) - {c["ruta"]} for clon in clones.ok)

@@ -867,6 +867,13 @@ def test_el_ensayo_dice_si_otra_regla_ya_atrapa_el_error_o_salta_con_lo_que_pide
         assert "ya atrapa" not in otra and "SQL-01" not in otra, otra
         opuesta = m.simple(busca="SELECT id", error="SELECT id FROM t", mensaje="usa SELECT * FROM t, y no las columnas una por una")[1]
         assert "SQL-01 salta con lo que pide tu mensaje" in opuesta and "ya atrapa" not in opuesta and "--retira SQL-01" in opuesta, opuesta
+        rotas = ("raise RuntimeError('boom')", "raise SystemExit(3)", "return 42", "return [{'id': 'SQL-07'}]")
+        for n, cuerpo in enumerate(rotas):
+            nombre = "Rota%d" % n
+            m.poner({MODULO: "%s\n\nclass %s:\n    id = 'SQL-0%d'\n\n    def verificar(self, ctx):\n        %s\n\n\nREGLAS = (%s(), *REGLAS)\n"
+                     % (m.leer(MODULO).rstrip(), nombre, 6 + n, cuerpo, nombre)})
+        m.commitear()
+        assert "SQL-01 ya atrapa este error" in m.simple(mensaje="sin asterisco")[1], "una vecina rota no calla a las demás"
 
 
 def test_lo_que_muestra_corrige_de_una_regla_con_codigo_se_puede_devolver_tal_cual():
@@ -1036,12 +1043,25 @@ def test_una_pasiva_de_varias_lineas_o_repetida_y_un_guard_se_retiran_a_mano_y_d
     with mundo() as m:
         opciones = ("--destino", "pasiva", "--severidad", "WARNING")
         m.aplicar("ID: Un importe con IVA lo dice en su nombre (WARNING)", *opciones, motivo="(a) el nombre no lo dice")
-        for texto in ("SQL-01: Un importe con IVA lo dice en su nombre (WARNING)\n  y sigue aquí\n", "SQL-01: Una (WARNING)\nSQL-01: Dos (WARNING)\n"):
+        una = "SQL-01: Un importe con IVA lo dice en su nombre (WARNING)\n"
+        for texto in (una + "  y sigue aquí\n", "SQL-01: Una (WARNING)\nSQL-01: Dos (WARNING)\n", una + "Salvo en los reportes.\n",
+                      una + "\nSalvo en los reportes.\n", una + "```sql\nSELECT 1\n```\n", una + "### Salvo\n", "Un importe con IVA lo dice en su nombre.\nEs SQL-01 (WARNING)\n"):
             m.poner({CAPA: m.leer(CAPA).replace("SQL-01: Un importe con IVA lo dice en su nombre (WARNING)\n", texto)})
             m.commitear()
             nada_cambio(m, lambda: m.correr("--retira", "SQL-01", "--motivo", "x"), "SQL-01", CAPA, EVIDENCIA, "`descarte`")
             m.git("revert", "--no-edit", "HEAD")
         nada_cambio(m, lambda: m.correr("--corrige", "SQL-01"), "destino pasiva", CAPA)
+
+
+def test_retirar_una_pasiva_entre_otras_no_toca_a_sus_vecinas():
+    with mundo() as m:
+        opciones = ("--destino", "pasiva", "--severidad", "WARNING")
+        for texto in ("ID: Una (WARNING)", "- **ID**: Dos (WARNING)", "- `ID` Tres (WARNING)"):
+            m.aplicar(texto, *opciones, motivo="(b) hace falta un AST")
+        antes = m.leer(CAPA)
+        ensayo = m.correr("--retira", "SQL-02", "--motivo", "x")[1]
+        assert m.correr("--retira", "SQL-02", "--motivo", "x", "--aplicar", clave_de(ensayo))[0] == 0
+        assert m.leer(CAPA) == antes.replace("- **SQL-02**: Dos (WARNING)\n", ""), m.leer(CAPA)
 
 
 def test_retirar_una_regla_escrita_a_mano_dice_que_quitar_y_no_escribe():

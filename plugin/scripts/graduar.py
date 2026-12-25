@@ -40,6 +40,7 @@ TOPE_DE_LUGARES = 5
 LARGO_DE_LA_CLAVE = 6
 RE_ID = re.compile(r"(?m)^([ \t]+id[ \t]*=[ \t]*)ID\b")
 RE_ID_DE_LA_PASIVA = re.compile(r"\s*([-*+]?[ \t]*[*`]*)ID\b")
+RE_EMPIEZA_CON_SU_ID = re.compile(r"[-*+]?[ \t]*[*`]*%s(?![0-9])" % matriz.RE_FORMA_ID.pattern)
 OTRA_EVIDENCIA = re.compile(r"#|[A-Z][A-Z0-9]*-\d+:")
 ESCAPADOS = re.compile(r"\\x(22|24|27)")
 DE_TEXTO = ("--busca", "--mensaje", "--ruta", "--error", "--salvo", "--en", "--fuera-de", "--nombre", "--resumen", "--motivo")
@@ -595,11 +596,14 @@ def _las_que_ya_hablan_de_esto(modulo, capa, errores, mensaje, nueva):
     donde, texto = errores[0]
     ruta, dice = _ruta_del_error(donde) or "x", {}
     for lo_dicho, forma in ((texto, YA_LO_ATRAPA), (mensaje or "", SALTA_CON_EL_MENSAJE)):
-        try:
-            hallazgos = modulo.verificar(reglas._ctx(ruta, ruta, lo_dicho.encode("utf-8"), capa))
-            dice.update((h["id"], forma % (h["id"], _una_linea(h["mensaje"]), h["id"], nueva)) for h in hallazgos if h["id"] not in dice)
-        except calibracion.FALLAS_DEL_MODULO:
-            continue
+        ctx = reglas._ctx(ruta, ruta, lo_dicho.encode("utf-8"), capa)
+        for _, funcion in calibracion.funciones_por_regla(modulo) or [(None, getattr(modulo, "verificar", None))]:
+            try:
+                hallazgos = [h for h in calibracion.correr_regla(funcion, ctx) if reglas.es_hallazgo(h)]
+            except calibracion.FALLAS_DEL_MODULO:
+                continue
+            for h in hallazgos:
+                dice.setdefault(h["id"], forma % (h["id"], _una_linea(h["mensaje"]), h["id"], nueva))
     return list(dice.values())
 
 
@@ -820,10 +824,13 @@ def _retirar_su_fila(copia, id_, motivo):
 def _su_linea(raiz, copia, args, id_, canon):
     lineas = _lineas(_texto_de(copia, canon) or "")
     suyas = [n for n, linea in enumerate(lineas) if matriz.contar_id(id_, linea)]
-    sigue = len(suyas) == 1 and "".join(lineas[suyas[0] + 1:suyas[0] + 2])[:1].isspace() and lineas[suyas[0] + 1].strip()
-    if len(suyas) != 1 or sigue:
-        motivo = _motivo_del_retiro(raiz, copia, args, id_)
-        raise NoSirve(A_MANO % (id_, "ocupa varias líneas" if sigue else "aparece %d veces" % len(suyas), canon, convencion.EVIDENCIA, motivo))
+    porque = "aparece %d veces" % len(suyas)
+    if len(suyas) == 1:
+        despues = next((linea for linea in lineas[suyas[0] + 1:] if linea.strip()), "")
+        sola = RE_EMPIEZA_CON_SU_ID.match(lineas[suyas[0]]) and (RE_EMPIEZA_CON_SU_ID.match(despues) or despues.strip() == convencion.MARCA_CIERRA)
+        porque = None if sola else "no ocupa una línea sola que empiece con su ID"
+    if porque:
+        raise NoSirve(A_MANO % (id_, porque, canon, convencion.EVIDENCIA, _motivo_del_retiro(raiz, copia, args, id_)))
     return Suya(suyas[0], suyas[0] + 1, None, lineas[suyas[0]].strip())
 
 

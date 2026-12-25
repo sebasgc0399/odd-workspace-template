@@ -135,7 +135,7 @@ Las razones son cinco: `(a)` ningún código lo puede comprobar, `(b)` haría fa
   python3 "<plugin_root>/scripts/graduar.py" --retira SQL-01 --motivo 'reemplazada por SQL-04'
   ```
 
-  Quita su código y su evidencia, y deja su fila como `descarte`, con el motivo y el commit donde seguía viva. Sirve también para una regla pasiva: quita su línea de la skill. Un chequeo que escribiste a mano y un guard se retiran a mano: borra su clase o su entrada de `guards.json`, y su línea de `evidencia.md`, pon `descarte` en su fila y `reemplazada por <ID>, viva en <commit>` en el motivo y, si tocaste el módulo, calibra. `matriz.py --destinos` te dice si quedó algo suelto.
+  Quita su código y su evidencia, y deja su fila como `descarte`, con el motivo y el commit donde seguía viva. Sirve también para una regla pasiva de una sola línea: la quita de la skill. Un chequeo que escribiste a mano y un guard se retiran a mano: borra su clase o su entrada de `guards.json`, y su línea de `evidencia.md`, pon `descarte` en su fila y `reemplazada por <ID>, viva en <commit>` en el motivo y, si tocaste el módulo, calibra. `matriz.py --destinos` te dice si quedó algo suelto.
 
 ## Cuándo bloquea una regla
 

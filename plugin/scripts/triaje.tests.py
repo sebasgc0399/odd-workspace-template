@@ -420,7 +420,7 @@ def test_consumidores_un_lenguaje_sin_biblioteca_invalida_el_conteo():
 
 
 def test_consumidores_un_archivo_de_prueba_que_nadie_nombra_no_invalida_el_conteo():
-    for nombre in ("Data/ServicioTests.cs", "tests/test_servicio.py", "src/vista.test.ts", "src/vista.spec.tsx", "pkg/servicio_test.go"):
+    for nombre in ("tests/test_servicio.py", "tests/servicio_test.py", "src/vista.test.ts", "src/vista.spec.tsx", "src/vista.test.mjs"):
         with Mundo() as w:
             commitear(w.web, {nombre: "uno\n"})
             publicar(w.web)
@@ -437,7 +437,8 @@ def test_consumidores_un_archivo_de_prueba_que_nadie_nombra_no_invalida_el_conte
 
 def test_consumidores_un_archivo_que_no_es_de_prueba_o_que_no_se_puede_buscar_sigue_invalidando():
     with Mundo() as w:
-        escribir(w.web, {"tests/conftest.py": "x\n", "src/latest.ts": "x\n", "src/contest.py": "x\n", "src/Attests.py": "x\n"})
+        escribir(w.web, {nombre: "x\n" for nombre in ("tests/conftest.py", "src/latest.ts", "src/contest.py", "Data/ServicioTests.cs", "pkg/servicio_test.go",
+                                                      "app/UtilTest.kt", "app/UtilTest.java", "api.spec.yaml", "config.test.json", "deploy_test.sh")})
         r = w.analizar(repos=[w.web])
         assert nivel(r, "consumidores") == "invalida" and "es una prueba" not in detalle(r, "consumidores"), detalle(r, "consumidores")
     with Mundo() as w:
@@ -448,6 +449,22 @@ def test_consumidores_un_archivo_que_no_es_de_prueba_o_que_no_se_puede_buscar_si
         git(w.db, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
         escribir(w.web, {"tests/test_servicio.py": "x\n"})
         assert nivel(w.analizar(repos=[w.web]), "consumidores") == "invalida", "sin origin/HEAD no se pudo buscar"
+
+
+def test_consumidores_borrar_vaciar_o_recortar_una_prueba_si_pide_la_revision_completa():
+    prueba, lineas = "tests/test_pagos.py", ["def test_%d():\n    assert cobrar(%d) == %d\n" % (n, n, n) for n in range(6)]
+    casos = ((None, "invalida"), ("", "invalida"), ("".join(lineas[:1]), "invalida"), ("".join(lineas[:5]), "invalida"),
+             ("".join(lineas).replace("cobrar(3) == 3", "cobrar(3) == 4"), "negativa"), ("".join([*lineas, "def test_9():\n    pass\n"]), "negativa"))
+    for texto, esperado in casos:
+        with Mundo() as w:
+            commitear(w.web, {prueba: "".join(lineas)})
+            publicar(w.web)
+            if texto is None:
+                (w.web / prueba).unlink()
+            else:
+                escribir(w.web, {prueba: texto})
+            r = w.analizar(repos=[w.web])
+            assert nivel(r, "consumidores") == esperado, (texto, detalle(r, "consumidores"))
 
 
 def test_consumidores_sin_objetos_que_contar_es_negativa():
