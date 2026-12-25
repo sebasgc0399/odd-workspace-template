@@ -7,7 +7,7 @@
 
 **Funciona con** Claude Code · Codex CLI · gentle-shell (Pi)
 
-**Versión actual:** `0.60.0` ([qué cambió en cada versión](CHANGELOG.md)).
+**Versión actual:** `0.61.0` ([qué cambió en cada versión](CHANGELOG.md)).
 
 [Inicio rápido](#inicio-rápido) · [Instalación](#instalación) · [Guía de uso](Doc/uso.md) · [Página del proyecto](https://sebasgc0399.github.io/odd-workspace-template/) · [La instalación en video](https://youtu.be/-92eWjnwjtw)
 
@@ -153,7 +153,7 @@ gentle-shell es Pi con subagentes.
 
    ```text
    npm i -g gentle-pi
-   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.60.0
+   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.61.0
    ```
 
 2. **Crea la instancia.** En una carpeta nueva, abre gentle-shell, corre `/skill:bootstrap` y dile que usas Pi.
@@ -198,11 +198,11 @@ Si no usas [gentle-ai](https://github.com/Gentleman-Programming/gentle-ai) ni [e
 
 | CLI | Windows | Linux | macOS |
 |---|---|---|---|
-| Claude Code | El autor en sus proyectos, y el CI | Solo el CI | Solo el CI |
-| Codex CLI | Probado a mano con la 0.144 y la 0.177, y el CI | Solo el CI | Solo el CI |
-| gentle-shell (Pi) | Probado a mano con gentle-shell 4.8.0 y Pi 1.5.2, y el CI | Solo el CI | Solo el CI |
+| Claude Code | El autor en sus proyectos, y el CI | El CI, con el programa real | El CI, con el programa real |
+| Codex CLI | Probado a mano con la 0.144 y la 0.177, y el CI | El CI, con el programa real | El CI, con el programa real |
+| gentle-shell (Pi) | Probado a mano con gentle-shell 4.8.0 y Pi 1.5.2, y el CI | El CI, con el programa real | El CI, con el programa real |
 
-El CI (`.github/workflows/pruebas.yml`) corre todas las suites en Ubuntu, Windows y macOS. No instala ningún CLI. En Linux y macOS nadie lo probó a mano todavía.
+El CI (`.github/workflows/pruebas.yml`) corre todas las suites en Ubuntu, Windows y macOS. Además, cada lunes instala los tres programas en Ubuntu y macOS y corre doce casos en cada uno con un modelo falso, desde instalar odd-ws hasta frenar un push forzado (`cli-de-verdad.yml`). En Linux y macOS nadie lo usa a diario todavía.
 
 <details>
 <summary><strong>Limitaciones conocidas</strong></summary>

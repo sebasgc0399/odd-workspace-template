@@ -15,11 +15,26 @@
 
 | | Specs | Ruta | Estado |
 |---|---|---|---|
-| T1 | S1: el arnés y su workflow, a mano y semanal | delegada | en curso |
-| T2 | S2 a S4 | delegada, con el macOS del CI | en curso |
-| T3 | S5 | delegada, y simplificada en línea | hecha, sin commit |
-| T4 | S6 | en línea | hecha, sin commit |
-| T5 | Cerrar en el roadmap lo que ya tiene respuesta | en línea | hecha, sin commit |
+| T1 | S1: el arnés y su workflow, a mano y semanal | delegada | hecha |
+| T2 | S2 a S4 | delegada, con el macOS del CI | hecha |
+| T3 | S5 | delegada, y simplificada en línea | hecha |
+| T4 | S6 | en línea | hecha |
+| T5 | Cerrar en el roadmap lo que ya tiene respuesta | en línea | hecha |
+
+## Lo que deja de existir
+
+Todo lo que ve quien usa odd-ws. La evidencia es la misma en cada fila: 378 sesiones reales de tres proyectos, y las tres instancias.
+
+| Qué | Dónde se veía | Usos | Qué pasa ahora |
+|---|---|---|---|
+| `conocimiento.py --claims` | La skill `/odd-ws:conocimiento` | 0. Ninguna instancia tiene `_claims.json` | Sale con 2: la opción no existe |
+| `conocimiento.py --cruce` | La misma skill, y una frase de `Doc/uso.md` | 0. Acertaba un 8 % | Igual |
+| La cobertura de afirmaciones, y `cobertura_triada` dentro de `_claims.json` | El chequeo normal de `conocimiento.py` | Siempre «no aplica»: nadie tiene el archivo | No sale. Un `_claims.json` se ignora |
+| La clave `knowledge.claims` | `workspace.config.json` | 0 | Se acepta y se ignora, con cualquier valor |
+| `rol:` en el frontmatter de un doc, y la cuenta de docs sin él | El chequeo normal de `conocimiento.py` | Solo servía al cruce | Se ignora. La cuenta ya no lo nombra |
+| La fila `rdd` del doctor en el perfil `controles`, con su aviso | El doctor | Salía siempre, repetida con `rdd-<repo>` y sin forma de callarla | Dice «no aplica» y manda a `rdd-<repo>` |
+
+`config_loader.molde_de` era interna y nadie la llamaba. Lanzar un proceso con plazo no se fue: pasó de `odd_ws/afirmaciones.py` a `odd_ws/procesos.py`.
 
 ## Log
 
@@ -28,3 +43,5 @@
 - **L3, S5:** `--claims` y `--cruce` no salen ni una vez en 378 sesiones reales, ninguna instancia tiene `_claims.json`, y el cruce acertaba un 8 %. `--claims` además ejecutaba comandos escritos en un archivo de la instancia. La clave `knowledge.claims` se sigue aceptando y se ignora. También salió `rol:` del frontmatter, que solo usaba el cruce.
 - **L4, S6:** el inicio del turno mira las carpetas a la vez cuando son más de tres. Con 11, de 1,1 a 0,4 s.
 - **L5, T5:** se cierran I6, I54, I102, I121, I122, I133, I222, I223 e I240, cada una con su porqué en el [historial](../historial.md). De «Esperando» salen también el lector de `ratchet-handoff/v1` (sin respuesta desde el 16/11) y renombrar `## Tus límites`, que nadie vivió como un problema.
+- **L6, S2, segunda vuelta:** era peor de lo que decía L2. Si la carpeta con tildes la creó una app de Mac y el bootstrap corrió con la ruta que Claude Code le da al agente, no corría ninguna regla, tampoco al cerrar el turno. Con el arreglo, los casos pasan en los cuatro CLI (Pi a secas también).
+- **Sin cubrir:** el Finder de verdad, la ventana de cada CLI, Codex abierto desde una app, un disco de red, y un archivo (no la carpeta) con tildes creado por una app de Mac.

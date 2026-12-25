@@ -2,7 +2,7 @@
 
 Lo que viene, en orden, y las ideas abiertas. El detalle de cada ítem vive en su documento de `odd/tasks/`. Lo hecho y lo descartado, con su porqué, está en [historial](historial.md).
 
-Actualizado: 2026-12-25, con la `0.60.0` lista. La próxima idea es la I242.
+Actualizado: 2026-12-25, con la `0.61.0` lista. La próxima idea es la I242.
 
 ## Cómo se mueve
 
@@ -15,9 +15,7 @@ Actualizado: 2026-12-25, con la `0.60.0` lista. La próxima idea es la I242.
 
 ## La cola
 
-| # | Qué | Detalle | Estado |
-|---|---|---|---|
-| R69 | Que arranque en un Mac y en Linux: los CLI de verdad, con un modelo falso, en el CI. Y que salga lo que nadie usa | Para la `0.61.0`: [cli-en-mac-y-linux](tasks/cli-en-mac-y-linux.md) | en curso |
+Vacía. Lo próximo sale de «Ideas» y de lo que diga el uso real.
 
 ## Esperando
 

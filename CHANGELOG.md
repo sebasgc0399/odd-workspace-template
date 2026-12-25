@@ -2,6 +2,35 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.61.0
+
+**Probado por primera vez con los programas de verdad en Mac y Linux. Y salen unas 900 líneas de código que nadie usó.**
+
+Instalamos Claude Code, Codex y gentle-shell en las máquinas del CI y corrimos doce casos en cada uno. En Linux arrancó y frenó todo. En Mac apareció una falla seria, y ya está arreglada.
+
+### Lo que cambia para ti
+
+- **En Mac, si tu carpeta tiene tildes, tus reglas podían no correr.** Pasaba con una carpeta creada por una app de Mac, o si el agente escribía la ruta con otras mayúsculas. No avisaba. Los comandos peligrosos sí se frenaban.
+- **Sin Python, los docs dicen lo que ves en tu sistema,** y el doctor ya no le da consejos de Windows a un Mac.
+- **Primero, refuerza la línea.** Medimos la única convención en la que falló una línea del `CLAUDE.md`: `/odd-ws:graduar` sacó un recordatorio, y ninguna regla que frene. Reforzar la línea con «va en el mismo cambio, aunque no te lo pidan» cuesta menos y no falló. Ahora el README y `graduar` lo dicen primero ([el estudio](odd/estudios/linea-contra-regla.md)).
+- **Con muchos worktrees,** el inicio de cada mensaje tarda menos: con 11 carpetas, de 1,1 a 0,4 segundos.
+- **El doctor deja de pedir** que recortes un ticket que ya cerraste.
+
+### Lo que sale
+
+Lo miramos en 378 sesiones reales de tres proyectos. Si usabas algo de esto, [cuéntanos](https://github.com/sebasgc0399/odd-workspace-template/issues):
+
+- **`conocimiento.py --claims` y `--cruce`,** y la cobertura de afirmaciones del chequeo normal: nadie los usó, y el cruce acertaba un 8 %. El chequeo de docs, links y citas sigue igual. La clave `knowledge.claims` de tu config se acepta y se ignora.
+- **La fila `rdd` de la instancia en el perfil `controles`:** decía lo mismo que la de cada repo.
+
+### Detalle técnico
+
+- **`rutas.real`** le pide a macOS el nombre que guarda el disco. La usan la revisión al editar, el cierre, el porqué, el recibo, la calibración y el guard de lo que entra a un repo.
+- **`revisar_turno`** mira hasta ocho carpetas a la vez cuando son más de tres.
+- **`ticket.py`** se niega desde un worktree de la instancia: cambiaba el ticket de la carpeta principal sin decirlo.
+- **`tools/cli_de_verdad/`** y su workflow corren los CLI reales cada lunes, con un modelo falso y sin credenciales.
+- **Riesgo:** en macOS cambia cómo se comparan las rutas. Las suites y los casos corrieron ahí en verde.
+
 ## 0.60.0
 
 **Codex y gentle-shell, probados de verdad. Y si resuelves un merge, odd-ws ya no le hace cambiar al agente el código de otra persona.**
