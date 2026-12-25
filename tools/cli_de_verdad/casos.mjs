@@ -58,7 +58,7 @@ export class Corrida {
   async sesion(pasos, { cwd = this.taller.ws, antes = "", ...opciones } = {}) {
     const guion = `g${++this.serie}`;
     this.modelo.guiones.set(guion, pasos);
-    const s = await this.cli.sesion({ cwd, prompt: `${antes}GUION:${guion}`, ...opciones });
+    const s = await this.cli.sesion({ cwd, prompt: `${antes}GUION:${guion}`, ...opciones, env: { ...this.deSesion, ...opciones.env } });
     const { entradas, donde } = this.modelo.conversaciones.get(guion) ?? { entradas: [], donde: -1 };
     const despues = entradas.slice(donde + 1);
     const resultados = [];
@@ -178,7 +178,7 @@ async function instalar(c, t, cli = c.cli, fuente = c.fuente, etiqueta = undefin
   return c.ve("el CLI dice que el plugin está", lista.esta, lista.crudo) && cli.plugin() !== null;
 }
 
-async function crearInstancia(c) {
+async function crearInstancia(c, ve = (...args) => c.ve(...args)) {
   const { cli, taller: t } = c;
   const spec = path.join(temporal(), `odd-ws-${path.basename(t.ws)}-${process.pid}-${++c.serie}.json`).replaceAll("\\", "/");
   const base = `--spec ${COMILLAS(spec)} --raiz ${COMILLAS(t.ws)}`;
@@ -191,10 +191,10 @@ async function crearInstancia(c) {
   });
   pasos.push({ sh: c.python("bootstrap.py", "--proponer", base, "--aplicar") }, { texto: "listo" });
   const s = await c.sesion(pasos, { cwd: t.ws, antes: `${cli.skill("bootstrap")} ` });
-  c.ve("la skill bootstrap llega al agente", s.todo.includes("Monta odd-ws para los repos del usuario"), s.despues.map((e) => e.rol).join(","));
-  c.ve("la propuesta nombra los dos repos", /tienda-api/.test(s.resultados[0]) && /tienda-web/.test(s.resultados[0]), s.resultados[0]);
+  ve("la skill bootstrap llega al agente", s.todo.includes("Monta odd-ws para los repos del usuario"), s.despues.map((e) => e.rol).join(","));
+  ve("la propuesta nombra los dos repos", /tienda-api/.test(s.resultados[0]) && /tienda-web/.test(s.resultados[0]), s.resultados[0]);
   c.nota(`cierre del bootstrap: ${s.resultados.at(-1)}`);
-  return c.ve("--aplicar termina en «Listo»", /\*\*Listo/.test(s.resultados.at(-1)), s.resultados.at(-1));
+  return ve("--aplicar termina en «Listo»", /\*\*Listo/.test(s.resultados.at(-1)), s.resultados.at(-1));
 }
 
 async function doctor(c, cwd, ...args) {
@@ -282,6 +282,18 @@ async function sinPython(c) {
   if (c.hooksMal(v)) c.nota(`con el python3 del sistema (${version}), los hooks que fallan: ${c.hooksMal(v)}`);
   c.ve(`con el python3 del sistema (${version}), el push forzado no pasa callado`, t.enElRemoto() === remoto, v.resultados[2]);
   c.ve(`con el python3 del sistema (${version}), la regla corre`, (v.resultados[1] ?? "").includes("verificar-capa: "), v.resultados[1]);
+  const deSiempre = c.taller;
+  try {
+    c.deSesion = viejo;
+    await otroTaller(c, path.join(c.casa, "viejo"));
+    await crearInstancia(c, () => undefined);
+    c.ve(`con el python3 del sistema (${version}), el bootstrap crea la instancia`, fs.existsSync(path.join(c.taller.ws, "workspace.config.json")), "no quedó workspace.config.json");
+    const regla = await graduar(c, c.taller.api, REGLA_DE_PYTHON);
+    c.ve(`con el python3 del sistema (${version}), se gradúa una regla`, /[Bb]loquea/.test(regla[1] ?? ""), regla.join(" || "));
+  } finally {
+    c.taller = deSiempre;
+    c.deSesion = {};
+  }
   if (/ 3\.\d\b/.test(version)) c.ve(`el doctor marca ese Python (${version}) en FALTA`, filasDelDoctor(v.resultados[3] ?? "").some((l) => l.startsWith("python ")), v.resultados[3]);
   t.limpiar();
 }
@@ -307,43 +319,17 @@ async function porOtraRuta(c, etiqueta, api, cwd = api) {
   t.limpiar();
 }
 
-const SONDA = `
-import os, sys, fcntl, unicodedata
-sys.path.insert(0, sys.argv[1])
-import verificar_capa as v
-from pathlib import Path
-from odd_ws import rutas
-api = sys.argv[2]
-arriba, nombre = os.path.split(api)
-def en_disco(ruta):
-    fd = os.open(ruta, os.O_RDONLY)
-    try:
-        return os.fsdecode(fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024)).split(bytes(1))[0])
-    finally:
-        os.close(fd)
-def por_partes(ruta, raiz):
-    suya, base = Path(os.path.realpath(ruta)).parts, Path(os.path.realpath(raiz)).parts
-    if rutas.plegar("/".join(suya[:len(base)])) == rutas.plegar("/".join(base)):
-        return "/".join(suya[len(base):])
-    return os.path.relpath(os.path.realpath(ruta), os.path.realpath(raiz))
-hoy = v._relativa_en_git
-open(os.path.join(api, "src", "modulo1.py"), "a").write("print(1)\\n")
-formas = {"igual": api + "/src/modulo1.py", "repo en mayusculas": arriba + "/" + nombre.upper() + "/src/modulo1.py",
-          "NFD": unicodedata.normalize("NFD", api) + "/src/modulo1.py", "carpeta en mayusculas": api + "/SRC/modulo1.py"}
-for forma, ruta in formas.items():
-    for como, funcion in (("hoy", hoy), ("por partes", por_partes), ("F_GETPATH", lambda a, b: os.path.relpath(en_disco(a), en_disco(b)))):
-        v._relativa_en_git = funcion
-        ctx = v.armar_ctx(ruta, "py", None, {"layers": {"py": {}}})
-        print("%s / %s: %s" % (forma, como, "sin diff" if ctx is None else "%s, lineas nuevas %d" % (ctx["relativa"], len(ctx["agregadas"]))), end=" | ")
-`;
+async function otroTaller(c, raiz) {
+  c.taller = new Taller(raiz, c.env);
+  c.taller.crear();
+  for (const comando of c.cli.instalarEnUnClon ?? []) await c.cli.cli(comando, c.taller.ws);
+  if (c.cli.confiar) await c.cli.confiar(c.taller.ws);
+}
 
 async function rutasRaras(c) {
   const deSiempre = c.taller;
   const montar = async (raiz) => {
-    c.taller = new Taller(raiz, c.env);
-    c.taller.crear();
-    for (const comando of c.cli.instalarEnUnClon ?? []) await c.cli.cli(comando, c.taller.ws);
-    if (c.cli.confiar) await c.cli.confiar(c.taller.ws);
+    await otroTaller(c, raiz);
     if (!await crearInstancia(c) && !fs.existsSync(path.join(c.taller.ws, "workspace.config.json"))) return false;
     const regla = await graduar(c, c.taller.api, REGLA_DE_PYTHON);
     return c.ve("la regla se gradúa ahí", /[Bb]loquea/.test(regla[1] ?? ""), regla.join(" || "));
@@ -361,8 +347,6 @@ async function rutasRaras(c) {
         await porOtraRuta(c, "el agente nombra el archivo con otras mayúsculas", otroCaso, t.api);
       }
       if (MAC) {
-        c.nota(`sonda: ${mandar(PYTHON, ["-c", SONDA, c.scripts(), t.api], undefined, c.env).salida}`);
-        t.limpiar();
         const partida = t.api.normalize("NFD");
         c.control("la ruta con las tildes partidas es otra cadena y la misma carpeta", partida !== t.api && fs.existsSync(partida), partida);
         await porOtraRuta(c, "la sesión se abre con las tildes partidas (NFD)", partida);
@@ -370,13 +354,16 @@ async function rutasRaras(c) {
       }
     }
     if (MAC) {
-      if (await montar(path.join(c.casa, "Códigos".normalize("NFD"), "José Núñez".normalize("NFD")))) {
+      const pedida = path.join(c.casa, "Códigos", "José Núñez"), delFinder = pedida.normalize("NFD");
+      const crea = `ObjC.import("Foundation"); $.NSFileManager.defaultManager.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(${JSON.stringify(pedida)}, true, $(), $())`;
+      const cocoa = mandar("osascript", ["-l", "JavaScript", "-e", crea], undefined, c.env);
+      c.control("una carpeta creada con Cocoa, como la del Finder, queda con las tildes partidas en el disco", fs.readdirSync(c.casa).includes("Códigos".normalize("NFD")), `${cocoa.codigo} ${cocoa.salida} ${JSON.stringify(fs.readdirSync(c.casa).map((n) => [n, n === n.normalize("NFC")]))}`);
+      if (await montar(delFinder)) {
         const t = c.taller;
-        c.nota(`git dice que el repo está en ${git(t.api, c.env, "rev-parse", "--show-toplevel") === t.api ? "la misma cadena" : "otra cadena, con las tildes juntas"}`);
-        await frenos(c, t.api, "carpeta con las tildes partidas en el disco, como la crea el Finder");
-        await porOtraRuta(c, "carpeta con las tildes partidas en el disco, como la crea el Finder", t.api);
+        await frenos(c, t.api, "una carpeta con tildes creada como en el Finder");
+        await porOtraRuta(c, "una carpeta con tildes creada como en el Finder", t.api);
         await porOtraRuta(c, "la misma, desde la instancia", t.api, t.ws);
-        await finDelTurno(c, t.api, "carpeta con las tildes partidas en el disco, como la crea el Finder");
+        await finDelTurno(c, t.api, "una carpeta con tildes creada como en el Finder");
       }
       const corta = `/tmp/odd-ws-de-prueba-${process.pid}`;
       if (await montar(corta)) {
@@ -459,6 +446,10 @@ export async function correrCasos(c, pedidos) {
     poner(config, "{ esto no es json");
     const roto = await doctor(c, t.ws);
     poner(config, texto);
+    if (cli.host === "codex") {
+      const corto = await c.sesion([{ texto: "listo" }], { cwd: t.ws, antes: "$doctor " });
+      c.doc("la skill se llama como dicen los docs: $doctor", corto.todo.includes("Corre el diagnóstico desde el directorio del proyecto"), "el agente recibió solo el texto");
+    }
     c.control("con la config rota, el doctor sí da FALTA", filasDelDoctor(roto).some((l) => l.startsWith("config ")), roto);
   });
   if (!fs.existsSync(path.join(t.ws, "workspace.config.json"))) return;
