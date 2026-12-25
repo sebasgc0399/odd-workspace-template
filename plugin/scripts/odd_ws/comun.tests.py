@@ -748,8 +748,14 @@ def foto(carpeta, ruta, tipo="foto", contenido=b"x\n"):
 def test_la_clave_de_la_foto_es_la_de_writer_guard():
     assert importlib.import_module("writer_guard").clave_foto is m().clave_foto
     ruta = os.path.abspath(os.path.join("x", "A.sql"))
-    assert m().clave_foto(ruta) == hashlib.sha1(os.path.normcase(ruta).encode("utf-8")).hexdigest()
+    rutas = importlib.import_module("odd_ws.rutas")
+    assert m().clave_foto(ruta) == hashlib.sha1(rutas.plegar(os.path.normcase(ruta)).encode("utf-8")).hexdigest()
     assert m().clave_foto(os.path.join("x", "A.sql")) == m().clave_foto(ruta), "la relativa se resuelve contra el cwd"
+    formas = [os.path.abspath(os.path.join(carpeta, "A.sql")) for carpeta in ("José", "JOSÉ", "Jose\u0301")]
+    with plataforma("darwin"):
+        assert len({m().clave_foto(forma) for forma in formas}) == 1, "en macOS es la misma aunque git y el agente la escriban distinto"
+    with plataforma("linux"):
+        assert m().clave_foto(formas[0]) != m().clave_foto(formas[2])
 
 
 def test_la_bitacora_guarda_un_registro_por_linea_en_ascii_y_se_lee_en_orden():

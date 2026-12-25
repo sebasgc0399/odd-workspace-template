@@ -17,7 +17,7 @@ from collections import namedtuple
 
 import config_loader
 import verificar_capa
-from odd_ws import secretos
+from odd_ws import rutas, secretos
 from odd_ws.comun import correr_cli, entorno_git
 
 VERSION = 1
@@ -216,7 +216,7 @@ def elegir_base(top, base_arg, ticket):
 
 def normalizar(raiz, ruta):
     if os.path.isabs(ruta):
-        ruta = os.path.relpath(os.path.realpath(ruta), os.path.realpath(raiz))
+        ruta = rutas.relativa(ruta, raiz)
     limpia = os.path.normpath(ruta).replace("\\", "/")
     if limpia == ".." or limpia.startswith("../") or os.path.isabs(limpia) or limpia == ".":
         raise ErrorUso("la ruta %s esta fuera del repo %s" % (ruta, raiz))
@@ -394,7 +394,7 @@ def _partir_repo(texto):
 
 
 def _clave_ruta(ruta):
-    return os.path.normcase(os.path.realpath(ruta))
+    return os.path.normcase(rutas.real(ruta))
 
 
 def asignar(repos, archivos):

@@ -1,6 +1,7 @@
 import os
 import posixpath
 import re
+import stat
 import sys
 import unicodedata
 
@@ -10,6 +11,7 @@ UNIDAD_ABSOLUTA = re.compile(r"^[a-z]:/")
 UNIDAD_SOLA = re.compile(r"[A-Za-z]:")
 GIT_BASH_DRIVE = re.compile(r"^/([a-z])/")
 COMODIN = re.compile(r"[*?\[{]|[@+!]$")
+TOPE_DE_RUTA = 1024
 VARIABLE_RE = re.compile(r"\$\{(\w+)\}|\$env:(\w+)|\$(\w+)|%(\w+)%", re.IGNORECASE)
 
 
@@ -32,6 +34,48 @@ def caso(r):
 
 def plegar(r):
     return unicodedata.normalize("NFC", r).lower() if PLATAFORMA == "darwin" else r
+
+
+def en_el_disco(ruta):
+    if PLATAFORMA != "darwin":
+        return None
+    try:
+        import fcntl
+
+        estado = os.stat(ruta)
+        if not stat.S_ISDIR(estado.st_mode) and not (stat.S_ISREG(estado.st_mode) and estado.st_nlink == 1):
+            return None
+        descriptor = os.open(ruta, os.O_RDONLY)
+        try:
+            return os.fsdecode(fcntl.fcntl(descriptor, fcntl.F_GETPATH, bytes(TOPE_DE_RUTA)).split(b"\0")[0]) or None
+        finally:
+            os.close(descriptor)
+    except (ImportError, AttributeError, OSError, ValueError):
+        return None
+
+
+def real(ruta):
+    resuelta = os.path.realpath(ruta)
+    if PLATAFORMA != "darwin":
+        return resuelta
+    carpeta, faltan = resuelta, []
+    while True:
+        encontrada = en_el_disco(carpeta)
+        if encontrada is not None:
+            return os.path.join(encontrada, *faltan)
+        padre, nombre = os.path.split(carpeta)
+        if padre == carpeta:
+            return resuelta
+        carpeta, faltan = padre, [nombre, *faltan]
+
+
+def como_git(ruta):
+    r = ruta.replace("\\", "/")
+    return unicodedata.normalize("NFC", r) if PLATAFORMA == "darwin" else r
+
+
+def relativa(ruta, carpeta):
+    return como_git(os.path.relpath(real(ruta), real(carpeta)))
 
 
 def _valor(nombre, cwd, de_entorno, variable):

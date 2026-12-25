@@ -439,6 +439,11 @@ def test_lineas_reales_trackeado_nuevo_y_fuera_de_repo():
         assert por["B.cs"]["relativa"] == "Core/A/B.cs", por["B.cs"]
         assert "Nuevo.cs" in por and (por["Nuevo.cs"]["agregadas"], por["Nuevo.cs"]["quitadas"]) == (3, 0), por.get("Nuevo.cs")
         assert "x.txt" not in por and "Borrado.cs" not in por, sorted(por)
+        if sys.platform != "darwin":
+            print("      (sin otras mayúsculas fuera de macOS: esa parte se omite)")
+            return
+        en_mayusculas = W.lineas_reales([repo.parent / repo.name.upper() / "CORE" / "A" / "b.CS"])
+        assert [(d["relativa"], d["agregadas"], d["quitadas"]) for d in en_mayusculas] == [("Core/A/B.cs", 2, 1)], en_mayusculas
 
 
 def test_lineas_reales_nunca_tocan_el_indice_ni_el_working_tree():

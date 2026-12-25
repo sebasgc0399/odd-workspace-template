@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -2948,6 +2949,34 @@ def test_una_entrada_invalida_se_salta_las_validas_siguen_y_el_inicio_la_nombra(
         partes = texto.split("\n\n")
         assert len(partes) == 2 and partes[0].startswith("odd-ws: el registro ~/.odd-ws/instancias.json apunta este repo a "), texto
         assert partes[1] == invalidas, texto
+
+
+def test_en_macos_la_regla_corre_igual_si_la_ruta_va_con_otras_mayusculas_otras_tildes_o_por_tmp():
+    if sys.platform != "darwin":
+        print("      (macOS es el único que guarda una ruta y acepta otras: prueba omitida)")
+        return
+    juntas, partidas, previa = "Códigos", unicodedata.normalize("NFD", "Códigos"), tempfile.tempdir
+    for en_el_disco in (juntas, partidas):
+        tempfile.tempdir = "/tmp"
+        try:
+            with git_aislado(), Mundo(repos=en_el_disco) as w:
+                escribir(w.web, "Core/A.cs", "vieja MALO BLOQ\n")
+                commitear(w.web, "base")
+                escribir(w.web, "Core/A.cs", "vieja MALO BLOQ\nnueva MALO BLOQ\n")
+                escribir(w.web, "Core/Nuevo.cs", "sin commitear\n")
+                web, repos = str(w.web), str(w.web.parent.parent)
+                formas = {"igual": web, "el repo en mayúsculas": str(w.web.parent / "WEB"), "tildes juntas": "%s/%s/web" % (repos, juntas),
+                          "tildes partidas": "%s/%s/web" % (repos, partidas), "por /private/tmp": "/private" + web}
+                casos = [(nombre, forma + "/Core/") for nombre, forma in formas.items()] + [("la subcarpeta en mayúsculas", web + "/CORE/")]
+                for nombre, carpeta in casos:
+                    for archivo in ("A.cs", "a.CS"):
+                        ctx = reportado(w, carpeta + archivo)
+                        assert (ctx["relativa"], ctx["es_nuevo"]) == ("Core/A.cs", False), (nombre, archivo, ctx)
+                        assert ctx["agregadas"] == [[2, "nueva MALO BLOQ"]], ("solo cuenta la línea nueva", nombre, archivo, ctx)
+                    ctx = reportado(w, carpeta + "nuevo.cs")
+                    assert (ctx["relativa"], ctx["es_nuevo"]) == ("Core/Nuevo.cs", True), (nombre, ctx)
+        finally:
+            tempfile.tempdir = previa
 
 
 def test_un_valor_del_registro_por_junction_o_en_otra_grafia_da_lo_mismo_que_claude_project_dir_igual_escrito():

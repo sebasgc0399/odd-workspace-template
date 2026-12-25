@@ -9,7 +9,7 @@ import re
 import subprocess
 import time
 
-from odd_ws import desviaciones
+from odd_ws import desviaciones, rutas
 from odd_ws.comun import correr_con_plazo, decodificar, entorno_git, lineas
 
 PLAZO = 1.5
@@ -68,7 +68,7 @@ def _git(arbol, limite, *args, entrada=None, literal=False):
 
 def relativa(ruta, arbol):
     try:
-        rel = os.path.relpath(os.path.realpath(ruta), os.path.realpath(arbol)).replace("\\", "/")
+        rel = rutas.relativa(ruta, arbol)
     except ValueError:
         return None
     return None if rel in (".", "..") or rel.startswith("../") else rel
