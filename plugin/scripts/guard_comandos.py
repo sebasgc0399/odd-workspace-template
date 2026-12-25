@@ -13,8 +13,8 @@ from odd_ws import capas as convencion
 from odd_ws import fallas
 from odd_ws import hosts, lector, rutas
 from odd_ws.capacidades import PRE
-from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, carpeta_scratch, correr_hook, host_de, id_valido, plazo_de,
-                          raiz_de_instancia, temporal)
+from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, buscar_instancia, carpeta_scratch, correr_hook, host_de, id_valido, plazo_de,
+                          temporal)
 from odd_ws.eventos import POSIX, POWERSHELL, Bloquear, Herramienta, Permitir, Preguntar
 from odd_ws.hosts.base import cargar
 
@@ -1806,9 +1806,13 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
         _LIMITE = time.monotonic() + plazo
         entorno = os.environ if entorno is None else entorno
         cwd = evento.cwd if isinstance(evento.cwd, str) else None
-        raiz = raiz_de_instancia(entorno, cwd or os.getcwd())
-        if raiz is None:
+        busqueda = buscar_instancia(entorno, cwd or os.getcwd())
+        raiz = busqueda.raiz
+        if raiz is None and busqueda.sin_aceptar is None:
             return Permitir()
+        if raiz is None:
+            resultado, motivo = analizar(comando, cwd, entorno, None, evento.dialecto)
+            return Bloquear(_mensaje(motivo, comando)) if resultado == "block" else Permitir()
         protegidos = Protegidos.de_instancia(raiz)
         if config_loader.hook_apagado(raiz, "guard_comandos"):
             return Permitir()

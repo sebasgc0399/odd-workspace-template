@@ -25,6 +25,8 @@ LINEA_CATCH = "catch-silencioso %s — El CATCH no relanza el error: Lo pide el 
 LINEA_GLOSARIO = "typo-congelado docs/glosario.md — Dice Reponse: Otro sistema consume ese nombre"
 SOBRANTES = []
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 
 def m():
     return importlib.import_module("desviaciones")
@@ -52,7 +54,7 @@ class Instancia:
             ruta = raiz / ".claude" / "reglas" / "desviaciones.csv"
             ruta.parent.mkdir(parents=True)
             ruta.write_text(self.csv, encoding="utf-8")
-        return raiz
+        return casa_de_pruebas.aceptar(raiz)
 
     def __exit__(self, *_):
         if sys.version_info >= (3, 12):

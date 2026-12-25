@@ -21,6 +21,7 @@ SILENCIO = (0, "", b"")
 FACTOR_DE_CARGA = 10
 
 from odd_ws import capas as convencion  # noqa: E402
+from odd_ws import casa_de_pruebas  # noqa: E402
 from odd_ws import comun  # noqa: E402
 from odd_ws.comun import plazo_de  # noqa: E402
 from odd_ws.eventos import FinSubagente  # noqa: E402
@@ -139,7 +140,7 @@ def instancia(base, modulo=STUB_MALO, calibrada=True):
         escribir(inst, convencion.chequeo("web"), modulo)
         if calibrada and modulo is STUB_MALO:
             calibrar(inst, "web")
-    return inst
+    return casa_de_pruebas.aceptar(inst)
 
 
 def transcript(base, herramientas, nombre="agent-1.jsonl", basura=True):

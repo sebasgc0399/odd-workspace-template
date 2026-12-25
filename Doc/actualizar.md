@@ -22,14 +22,14 @@ codex plugin marketplace upgrade odd-workspace-template
 codex plugin add odd-ws@odd-workspace-template
 ```
 
-Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. `/odd-ws:doctor` (en Codex, `$doctor`) avisa si a alguno le falta la confianza.
+Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. **Hazlo cada vez que actualices:** desde Codex 0.177 ningún hook corre hasta que lo apruebas otra vez, y el doctor todavía no lo ve.
 
 ## En gentle-shell (Pi)
 
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.58.0
+gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.59.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
@@ -54,6 +54,7 @@ Corre `/odd-ws:doctor` (en Codex, `$doctor`; en Pi, `/skill:doctor`) y dile que 
 | `0.49.0` | Commitear `.claude/registro/escapes.jsonl` junto con la calibración | Calibras a mano |
 | `0.52.0` | Actualizar todos a la vez: `graduar` escribe filas que un plugin anterior marca como mal formadas | Trabajas en equipo |
 | `0.57.0` | Hacer que tu `AGENTS.md` se siga leyendo ([cómo](#si-tus-repos-usan-agentsmd)) | Tienes uno y usas Claude Code |
+| `0.59.0` | Si al abrir tu instancia el agente dice que esta máquina no la ha aceptado, acéptala con el doctor: mientras tanto, sus reglas no corren. Se reconocen solas las que instalaste en Claude Code con `--scope project` y las que tienen un repo en el registro | |
 | `0.58.0` | Poner `"porque_al_editar": "todo"` en `workspace.config.json`: ya no viene prendido | Quieres seguir viendo por qué estaban así las líneas que cambia el agente |
 
 ### Si tus repos usan AGENTS.md

@@ -34,6 +34,8 @@ HOY = {
 ARCHIVOS = {"claude-code": "hooks.json", "codex": "hooks.codex.json", "pi": "hooks.pi.json"}
 PRE = {"claude-code": "PreToolUse", "codex": "PreToolUse", "pi": "tool_call"}
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 
 def _quitar(func, ruta, _exc):
     try:
@@ -78,6 +80,7 @@ class Instancia:
         self.raiz = base / "inst"
         self.db, self.web = base / "equipo" / "db", base / "equipo" / "web"
         self.scripts = scripts or AQUI
+        casa_de_pruebas.aceptar(self.raiz)
         self.env = entorno(base)
         for repo in (self.db, self.web):
             repo.mkdir(parents=True)

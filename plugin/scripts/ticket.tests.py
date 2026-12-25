@@ -21,6 +21,8 @@ SESION = "CLAUDE_CODE_SESSION_ID"
 for _variable in ("CODEX_THREAD_ID", "PI_SESSION_ID"):
     os.environ.pop(_variable, None)
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 
 def _cargar(nombre):
     especificacion = importlib.util.spec_from_file_location(nombre, AQUI / (nombre + ".tests.py"))
@@ -80,6 +82,7 @@ class Escenario:
         self.git_sistema = self.base / "gitconfig-sistema"
         self.git_global.write_bytes(b"")
         self.git_sistema.write_bytes(b"")
+        casa_de_pruebas.aceptar(self.raiz)
         self.entorno = {k: v for k, v in os.environ.items()
                         if not k.startswith("GIT_") and k not in ("CLAUDE_PROJECT_DIR", "PYTHONIOENCODING", "PYTHONUTF8", SESION)}
         self.entorno.update(GIT_CONFIG_GLOBAL=str(self.git_global), GIT_CONFIG_SYSTEM=str(self.git_sistema), GIT_CONFIG_NOSYSTEM="1", PYTHONDONTWRITEBYTECODE="1")
@@ -174,6 +177,15 @@ def test_sin_instancia_en_la_sesion_sale_con_dos_y_no_escribe():
         fuera.mkdir()
         errores = rechazado(e, 2, "workspace.config.json", "12", "mi-ticket", cwd=fuera)
         assert errores.startswith("ticket: ") and errores.endswith("\n") and errores.count("\n") == 1, errores
+
+
+def test_en_una_instancia_sin_aceptar_sale_con_dos_y_dice_como_se_acepta():
+    with Escenario() as e:
+        ajena = e.base / "ajena"
+        ajena.mkdir()
+        (ajena / "workspace.config.json").write_bytes((e.raiz / "workspace.config.json").read_bytes())
+        errores = rechazado(e, 2, "/odd-ws:doctor", "12", "mi-ticket", cwd=ajena)
+        assert errores.startswith(f"ticket: {ajena} trae una instancia de odd-ws que esta máquina no ha aceptado") and "no hay" not in errores, errores
 
 
 def test_con_raiz_la_carpeta_debe_tener_la_config_y_no_la_busca_arriba():

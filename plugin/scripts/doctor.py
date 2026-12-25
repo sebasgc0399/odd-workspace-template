@@ -196,6 +196,13 @@ COPIA_DE_PRUEBA = "plugin-prueba"
 INSTALADA_EN_CLAUDE_CODE = ("la instalada {version} está habilitada en {donde}: si esta sesión cargó la copia con --plugin-dir, la instalada "
                             "no carga en ella, porque Claude Code deja una sola copia por nombre; si no, sus hooks son los de la instalada")
 ID_REGISTRO = "registro-repos"
+ID_ACEPTADA = "instancia-aceptada"
+SIN_ACEPTAR = "{} trae reglas de odd-ws que esta máquina no ha aceptado: ninguna corre, y el resto de la instancia no se revisa"
+SIN_ACEPTAR_ADENTRO = "{} trae reglas de odd-ws que esta máquina no ha aceptado: ninguna corre, y valen las de {}"
+AYUDA_LISTA_ROTA = "Mientras tanto no corre ninguna regla. Si la borras, el doctor vuelve a pedirte las que falten."
+NO_SE_PUDO = "{}: no se pudo ({}). Si el agente corre en un sandbox, como en Codex, córrelo tú en una terminal: {}"
+AYUDA_ACEPTADA = (f"Esas reglas son código de quien escribió la instancia, y corren en tus hooks con tus permisos. Acéptala solo si confías en "
+                  f"ella: --arreglar la anota en {config_loader.ACEPTADAS_A_LA_VISTA}. Después, vuelve a correr el doctor.")
 DESDE_ESOS_REPOS = "desde estos repos, los hooks no encuentran esta instancia y dejan pasar todo"
 SIN_REPOS_QUE_REGISTRAR = ("ningún repo de la config necesita entrada en " + config_loader.REGISTRO_A_LA_VISTA + ": los hooks encuentran la "
                            "instancia al subir desde ellos, o no son repos de git")
@@ -387,8 +394,29 @@ def entorno_del_registro(ctx):
     return {} if home is None else {"USERPROFILE": str(home), "HOME": str(home)}
 
 
+def busqueda_de_instancia(ctx):
+    return config_loader.buscar_instancia({**ctx.entorno, **entorno_del_registro(ctx)}, str(ctx.cwd), anotar=False)
+
+
 def raiz_de_instancia(ctx):
-    return config_loader.buscar_instancia({**ctx.entorno, **entorno_del_registro(ctx)}, str(ctx.cwd)).raiz
+    return busqueda_de_instancia(ctx).raiz
+
+
+def chequear_aceptada(ctx):
+    busqueda, entorno = busqueda_de_instancia(ctx), {**ctx.entorno, **entorno_del_registro(ctx)}
+    if busqueda.sin_aceptar is None:
+        return []
+    rota = config_loader.lista_rota(entorno)
+    if rota is not None:
+        return [resultado(ID_ACEPTADA, FALTA, rota, None, AYUDA_LISTA_ROTA)]
+
+    def arreglo():
+        config_loader.aceptar(entorno, busqueda.sin_aceptar)
+        return f"{busqueda.sin_aceptar} en {config_loader.ACEPTADAS_A_LA_VISTA}"
+
+    if busqueda.raiz is not None:
+        return [resultado(ID_ACEPTADA, AVISO, SIN_ACEPTAR_ADENTRO.format(busqueda.sin_aceptar, busqueda.raiz), None, AYUDA_ACEPTADA, arreglo)]
+    return [resultado(ID_ACEPTADA, FALTA, SIN_ACEPTAR.format(busqueda.sin_aceptar), None, AYUDA_ACEPTADA, arreglo)]
 
 
 def desde_el_home(ruta, home):
@@ -402,7 +430,9 @@ def desde_el_home(ruta, home):
 def chequear_plugin_root(ctx):
     raiz = raiz_de_instancia(ctx)
     if raiz is None:
-        return resultado("plugin-root", NO_APLICA, f"no estás dentro de una instancia (no hay {config_loader.NOMBRE})")
+        ajena = busqueda_de_instancia(ctx).sin_aceptar
+        return resultado("plugin-root", NO_APLICA, f"no estás dentro de una instancia (no hay {config_loader.NOMBRE})" if ajena is None
+                         else f"se revisa cuando la instancia esté aceptada: lo dice {ID_ACEPTADA}")
     if (raiz / COPIA_DE_EMERGENCIA / "scripts" / "reglas.py").is_file():
         return resultado("plugin-root", OK, f"la instancia usa la copia de emergencia en {COPIA_DE_EMERGENCIA}")
     local = raiz / config_loader.NOMBRE_LOCAL
@@ -559,9 +589,9 @@ def comando_para_registrar(ctx, raiz):
 
 
 def pendiente_del_registro(clave, ruta, raiz, entorno):
-    if config_loader.encontrar_raiz(ruta) is not None or config_loader.raiz_principal(ruta) is None:
+    busqueda = config_loader.buscar_instancia(entorno, ruta, anotar=False)
+    if (busqueda.raiz is not None and not busqueda.por_registro) or config_loader.raiz_principal(ruta) is None:
         return None, False
-    busqueda = config_loader.buscar_instancia(entorno, ruta)
     if busqueda.por_registro and misma_carpeta(busqueda.raiz, raiz):
         return None, True
     if busqueda.por_registro:
@@ -1650,6 +1680,7 @@ def diagnosticar(ctx):
         chequear_lista_negra(ctx, raiz),
         chequear_plugin_root(ctx),
         *chequear_copia_de_prueba(ctx),
+        *chequear_aceptada(ctx),
         *chequear_instancia(ctx, hay_gentle),
         *chequear_hooks_apagados(ctx),
         *chequear_perfil(ctx),
@@ -1705,6 +1736,9 @@ def imprimir(resultados):
 
 def arreglar(ctx, resultados, objetivo):
     elegido = next((r for r in resultados if r.id == objetivo), None)
+    if elegido is None and objetivo == ID_ACEPTADA:
+        print(f"{objetivo}: {OK}; no hay ninguna por aceptar en esta carpeta")
+        return 0
     if elegido is None:
         print(f"no existe el ítem «{objetivo}». Ítems: {', '.join(r.id for r in resultados)}")
         return 2
@@ -1715,13 +1749,20 @@ def arreglar(ctx, resultados, objetivo):
         print(f"{objetivo} no tiene arreglo automático. {elegido.ayuda}")
         return 2
     if elegido.arreglo:
-        print("escribiendo: " + elegido.arreglo())
+        try:
+            print("escribiendo: " + elegido.arreglo())
+        except OSError as error:
+            print(NO_SE_PUDO.format(objetivo, error, f'{calibracion.interprete()} "{Path(ctx.plugin) / "scripts" / "doctor.py"}" --arreglar {objetivo}'))
+            return 1
     else:
         print("ejecutando: " + " ".join(elegido.comando))
         _, salida = ctx.ejecutar(elegido.comando)
         if salida.strip():
             print(salida.strip())
-    nuevo = next(r for r in diagnosticar(ctx) if r.id == objetivo)
+    nuevo = next((r for r in diagnosticar(ctx) if r.id == objetivo), None)
+    if nuevo is None:
+        print(f"{objetivo}: {OK}; vuelve a correr el doctor")
+        return 0
     print(f"{objetivo}: {nuevo.estado} — {nuevo.detalle}")
     return 1 if nuevo.estado == FALTA else 0
 

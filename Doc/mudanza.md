@@ -36,6 +36,7 @@ Viaja todo lo commiteado: la config, las reglas, las skills, los agentes, el `CL
 |---|---|
 | `workspace.local.json`: la ruta de cada repo y `plugin_root` | El doctor: `--arreglar plugin-root`, y las rutas a mano |
 | `core.hooksPath`, que es config de git | El doctor: `--arreglar instancia-hooks` |
+| Que esta máquina la aceptó, en `~/.odd-ws/aceptadas.json` | El doctor: `--arreglar instancia-aceptada` |
 | `.claude/settings.local.json`, si lo tienes | Lo copias tú, o lo vuelves a escribir |
 | `.claude/estado/`: el ticket activo y el estado de las sesiones | `ticket.py --activar <id>` |
 | La instalación del plugin en la instancia y en cada repo, el registro `~/.odd-ws/instancias.json`, y la confianza del proyecto y de los hooks en Codex y en Pi | Instalas y confías de nuevo |
@@ -81,5 +82,5 @@ odd-ws no copia la memoria ni escribe fuera de la instancia para eso: la copias 
 6. **Recrea los worktrees** con el comando de `/odd-ws:abrir`, y corrige la línea «Worktree y rama» del ticket, el `.code-workspace` de la raíz y el del ticket (`<ticket>/<id>.code-workspace`) si las rutas cambiaron.
 7. **Marca el ticket en curso:** `ticket.py --activar <id>`. En su primera revisión, pasa la base que anotaste: `--repo <ruta>#<base>`.
 8. **Comprueba que cada ruta sea la raíz de su repo,** porque el doctor solo mira que la carpeta exista: `git -C <ruta> rev-parse --show-toplevel` tiene que devolver esa misma ruta.
-9. **Corre `/odd-ws:doctor`** (en Codex, `$doctor`; en Pi, `/skill:doctor`) y aplica sus arreglos de a uno: `--arreglar plugin-root`, las rutas a mano en `workspace.local.json` y `--arreglar instancia-hooks`. Si apagaste el RDD de gentle-ai en la instancia, el ítem `rdd` te dice si sigue así. Repite hasta que no quede ninguna FALTA.
+9. **Corre `/odd-ws:doctor`** (en Codex, `$doctor`; en Pi, `/skill:doctor`) y aplica sus arreglos de a uno: primero `--arreglar instancia-aceptada`, porque en una máquina nueva sus reglas no corren hasta que la aceptas; después, `--arreglar plugin-root`, las rutas a mano en `workspace.local.json` y `--arreglar instancia-hooks`. Si apagaste el RDD de gentle-ai en la instancia, el ítem `rdd` te dice si sigue así. Repite hasta que no quede ninguna FALTA.
 10. **Enciende odd-ws en tus repos de código,** con el paso 5 de [Al clonar la instancia](equipo.md#al-clonar-la-instancia). Sin eso, en ellos no corre ningún guard.

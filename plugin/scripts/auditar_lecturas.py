@@ -12,7 +12,7 @@ from pathlib import Path
 import config_loader
 from odd_ws import capas as convencion
 from odd_ws.comandos_de_codex import COMODINES, LECTURA_DE_CODEX, alcances_de_codex, carpeta_de_codex, sin_prefijos
-from odd_ws.comun import correr_cli, raiz_de_instancia
+from odd_ws.comun import correr_cli, motivo_sin_instancia, raiz_de_instancia
 from odd_ws.hosts import pi
 from odd_ws.transcripcion import HANDBACK, LECTURA, bloques, leer
 
@@ -325,7 +325,8 @@ def main(argv=None):
     if not cwd:
         raiz = raiz_de_instancia(os.environ, os.getcwd())
         if raiz is None:
-            print("auditar_lecturas: no hay %s en la carpeta de la sesion ni en sus padres (pasa --cwd)" % config_loader.NOMBRE)
+            falta = "no hay %s en la carpeta de la sesion ni en sus padres (pasa --cwd)" % config_loader.NOMBRE
+            print("auditar_lecturas: " + motivo_sin_instancia(os.environ, os.getcwd(), falta))
             return 2
         cwd = str(raiz)
 

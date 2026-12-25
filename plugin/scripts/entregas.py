@@ -12,7 +12,7 @@ import config_loader
 from odd_ws import capas
 from odd_ws import entregas
 from odd_ws import porque
-from odd_ws.comun import correr_cli, raiz_de_instancia
+from odd_ws.comun import correr_cli, motivo_sin_instancia, raiz_de_instancia
 
 DESCRIPCION = ("Lista los tickets activos con la entrega pendiente: por cada repo de su «Worktree y rama», cambios sin commitear en la "
                "carpeta de la rama, commits que no están en origin/<rama> o una rama que nunca se empujó. Mira solo las refs locales, "
@@ -35,7 +35,8 @@ def _raiz(argumento):
         return argumento
     raiz = raiz_de_instancia(os.environ, os.getcwd())
     if raiz is None:
-        raise ErrorEntorno("no hay %s en la carpeta de la sesión ni en sus padres (pasa --raiz)" % config_loader.NOMBRE)
+        raise ErrorEntorno(motivo_sin_instancia(os.environ, os.getcwd(),
+                                                "no hay %s en la carpeta de la sesión ni en sus padres (pasa --raiz)" % config_loader.NOMBRE))
     return str(raiz)
 
 

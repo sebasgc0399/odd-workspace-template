@@ -18,7 +18,7 @@ from odd_ws import capas as convencion
 from odd_ws import marcadores
 from odd_ws import secretos
 from odd_ws import tsql
-from odd_ws.comun import cargar_por_ruta, correr_cli, lineas, raiz_de_instancia
+from odd_ws.comun import cargar_por_ruta, correr_cli, lineas, motivo_sin_instancia, raiz_de_instancia
 
 TOPE_BYTES = 2000000
 UMBRAL_CONSUMIDORES = 2
@@ -581,7 +581,8 @@ def _cargar_config(raiz):
     if raiz is None:
         raiz = raiz_de_instancia(os.environ, os.getcwd())
         if raiz is None:
-            raise ErrorEntorno("no hay %s en la carpeta de la sesión ni en sus padres (pasa --raiz)" % config_loader.NOMBRE)
+            raise ErrorEntorno(motivo_sin_instancia(os.environ, os.getcwd(),
+                                                    "no hay %s en la carpeta de la sesión ni en sus padres (pasa --raiz)" % config_loader.NOMBRE))
     if not (Path(raiz) / config_loader.NOMBRE).is_file():
         raise ErrorEntorno("no hay %s en %s" % (config_loader.NOMBRE, raiz))
     try:

@@ -22,6 +22,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(AQUI))
 SOBRANTES = []
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 MATRIZ = ".claude/reglas/matriz.csv"
 EVIDENCIA = ".claude/reglas/evidencia.md"
 MODULO = ".claude/reglas/verificar_sql.py"
@@ -108,6 +110,7 @@ class Mundo:
         })
         if con_git:
             self.iniciar(self.raiz)
+        casa_de_pruebas.aceptar(self.raiz, self.entorno())
 
     def entorno(self):
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k not in ("CLAUDE_PROJECT_DIR", "PYTHONDONTWRITEBYTECODE", "MSYS_NO_PATHCONV")}

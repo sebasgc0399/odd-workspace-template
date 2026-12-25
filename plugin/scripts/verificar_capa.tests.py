@@ -18,6 +18,8 @@ _RUTA = AQUI / "verificar_capa.py"
 sys.path.insert(0, str(AQUI))
 SOBRANTES = []
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 
 def _cargar():
     spec = importlib.util.spec_from_file_location("verificar_capa", _RUTA)
@@ -158,6 +160,7 @@ class Mundo:
                   "layers": {"web": {"extensions": [".cs"], "repos": ["web"]}, "sql": sql}}
         escribir(self.raiz, "workspace.config.json", json.dumps(config))
         escribir(self.raiz, "workspace.local.json", json.dumps({"repos": {"web": {"path": str(self.web)}, "db": {"path": str(self.db)}}}))
+        casa_de_pruebas.aceptar(self.raiz)
         self.plazos_internos = [(modulo, nombre, getattr(modulo, nombre)) for modulo, nombre in _plazos_internos()]
         for modulo, nombre, _ in self.plazos_internos:
             setattr(modulo, nombre, GIT_HOLGADO)
@@ -2798,6 +2801,7 @@ def test_desde_el_repo_una_regla_de_capa_aplica_gracias_al_registro():
         editado = evento(ruta, cwd=str(w.web))
         assert hook_en(entorno, editado, w.web) == (0, "", b""), "sin registro calla, como hoy"
         registro_en_el_home(w, {w.web: w.raiz})
+        casa_de_pruebas.aceptar(w.raiz, entorno)
         desde_la_instancia = hook_en(dict(entorno, CLAUDE_PROJECT_DIR=str(w.raiz)), editado, w.web)
         assert desde_la_instancia[0] == 2 and "MALO" in desde_la_instancia[2].decode("utf-8"), desde_la_instancia
         assert hook_en(entorno, editado, w.web) == desde_la_instancia
@@ -2880,8 +2884,40 @@ def test_inicio_con_el_registro_ilegible_avisa_una_vez_desde_un_repo_y_calla_don
         vacia = w.base / "vacia"
         vacia.mkdir()
         assert hook_en(entorno, inicio_en("startup", vacia), vacia) == (0, "", b""), "sin git, el registro no se consulta"
+        casa_de_pruebas.aceptar(w.raiz, entorno)
         desde_la_instancia = hook_en(dict(entorno, CLAUDE_PROJECT_DIR=str(w.raiz)), inicio_en("startup", w.raiz), w.raiz)
         assert desde_la_instancia == (0, "", b""), "la instancia hallada al subir no consulta el registro"
+
+
+def test_una_instancia_sin_aceptar_se_avisa_al_empezar_y_ninguna_de_sus_reglas_corre():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")
+        entorno = dict(entorno_desde_el_repo(w.base / "otra-casa"), CLAUDE_PROJECT_DIR=str(w.raiz))
+        aviso = M.AVISO_SIN_ACEPTAR % w.raiz
+        antes = sorted(w.raiz.rglob("*"))
+        for source in ("startup", "resume", "fork"):
+            codigo, out, err = hook_en(entorno, inicio_en(source, w.raiz), w.raiz)
+            assert (codigo, err, aviso_de(out)) == (0, b"", aviso), (source, codigo, out, err)
+        assert hook_en(entorno, inicio_en("compact", w.raiz), w.raiz) == (0, "", b"")
+        assert hook_en(entorno, evento(ruta, cwd=str(w.raiz)), w.raiz) == (0, "", b"")
+        assert sorted(w.raiz.rglob("*")) == antes, "no escribe nada en ella"
+        lista = w.base / "otra-casa" / ".odd-ws" / "aceptadas.json"
+        assert json.loads(lista.read_text(encoding="utf-8")) == {"version": 1, "instancias": []}
+        lista.write_bytes(b"{rota")
+        assert aviso_de(hook_en(entorno, inicio_en("startup", w.raiz), w.raiz)[1]) == M.AVISO_LISTA_ROTA % M.config_loader.lista_rota(entorno)
+        lista.unlink()
+        casa_de_pruebas.aceptar(w.raiz, entorno)
+        assert hook_en(entorno, inicio_en("startup", w.raiz), w.raiz) == (0, "", b"")
+        bloqueo = hook_en(entorno, evento(ruta, cwd=str(w.raiz)), w.raiz)
+        assert bloqueo[0] == 2 and "MALO" in bloqueo[2].decode("utf-8"), bloqueo
+        adentro = w.raiz / "clones" / "otra"
+        escribir(adentro, "workspace.config.json", '{"schema_version": 1, "disabled_hooks": ["verificar_capa"]}')
+        entorno.pop("CLAUDE_PROJECT_DIR")
+        esperado = M.AVISO_SIN_ACEPTAR % adentro + M.VALEN_LAS_DE % w.raiz
+        assert aviso_de(hook_en(entorno, inicio_en("startup", adentro), adentro)[1]) == esperado
+        assert hook_en(entorno, evento(ruta, cwd=str(adentro)), adentro)[0] == 2, "valen las de afuera"
 
 
 def test_una_entrada_invalida_se_salta_las_validas_siguen_y_el_inicio_la_nombra():

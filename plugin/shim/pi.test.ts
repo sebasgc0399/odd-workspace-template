@@ -21,6 +21,10 @@ for (const clave of Object.keys(process.env)) {
 process.env.GIT_CONFIG_GLOBAL = CONFIG_DE_GIT;
 process.env.GIT_CONFIG_SYSTEM = CONFIG_DE_GIT;
 process.env.GIT_CONFIG_NOSYSTEM = "1";
+const CASA = join(BASE, "casa");
+process.env.HOME = CASA;
+process.env.USERPROFILE = CASA;
+const ACEPTADAS: string[] = [];
 after(() => rmSync(BASE, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 const PLAZO_HOLGADO = 300;
@@ -199,6 +203,12 @@ function escribir(raiz: string, relativa: string, texto: string): void {
   writeFileSync(join(raiz, relativa), texto);
 }
 
+function aceptar(raiz: string): string {
+  ACEPTADAS.push(realpathSync.native(raiz));
+  escribir(CASA, ".odd-ws/aceptadas.json", JSON.stringify({ version: 1, instancias: ACEPTADAS }));
+  return raiz;
+}
+
 const MD_DE_PI = [
   "import json, sys",
   "sys.path.insert(0, sys.argv[1])",
@@ -223,7 +233,7 @@ function instanciaConWriter(nombre: string, md: string | null): string {
   if (md !== null) {
     escribir(inst, ".pi/agents/writer-sql.md", md);
   }
-  return inst;
+  return aceptar(inst);
 }
 
 function mundo(nombre: string) {
@@ -251,6 +261,7 @@ function mundo(nombre: string) {
   mkdirSync(corpus, { recursive: true });
   execFileSync(PYTHON, [join(PLUGIN, "scripts", "reglas.py"), "--calibrar", "sql", corpus, "--guardar", "--raiz", inst], { stdio: "pipe" });
   escribir(db, "malo.sql", "SELECT 1; -- MALO\n");
+  aceptar(inst);
   return { inst, db, api };
 }
 
@@ -648,7 +659,7 @@ function instanciaGit(nombre: string, config: Record<string, unknown> = { schema
   mkdirSync(inst, { recursive: true });
   git(inst, "init", "-q");
   escribir(inst, "workspace.config.json", texto ?? JSON.stringify(config));
-  return inst;
+  return aceptar(inst);
 }
 
 const SECCION_DE_SUPERFICIES = /^## Allowed edit surfaces[ \t]*$/gim;
@@ -1430,6 +1441,7 @@ test("de punta a punta, el hijo writer: writer_guard le aplica sus reglas en bas
 
 const TODAS_BLOQUEADAS = "así que este writer (writer-sql) tiene bloqueadas todas sus herramientas: solo puede usar las que declara su "
   + ".pi/agents/writer-sql.md.";
+const PARA_ACEPTARLA = " Díselo al usuario: si confía en esa carpeta, la acepta con el doctor (/skill:doctor).";
 const PARA_REGENERARLO = " Para regenerarlo desde .claude/agents, corre el doctor con --arreglar pi-agentes.";
 
 function conEco(nombre: string): string {
@@ -1674,6 +1686,7 @@ test("en el hijo, el writer-sin-capa con el .md que genera el bootstrap: sus her
   const inst = join(BASE, "sin-capa-declarado", "inst");
   escribir(inst, "workspace.config.json", JSON.stringify({ schema_version: 1 }));
   escribir(inst, ".pi/agents/writer-sin-capa.md", md);
+  aceptar(inst);
   const pi = conPiEn(conEco("sin-capa-declarado"), HIJO);
   const ctx = ctxFalso(inst, { sesion: "sesion-g" });
   await pi.emitir(turnoDelHijo(`${MARCA_SIN_CAPA}\nCambia notas.md`), ctx);
@@ -1845,7 +1858,7 @@ async function conHome<T>(home: string, correr: () => Promise<T>): Promise<T> {
 test("un workspace_root escrito con @, ~/ o ~/.. se lee como lo lee gentle-shell: hacia un worktree afuera se bloquea desde la raiz, una subcarpeta y un enlace", async () => {
   const { inst } = mundo("worktree-tilde");
   const home = join(BASE, "worktree-tilde", "casa");
-  mkdirSync(home, { recursive: true });
+  escribir(home, ".odd-ws/aceptadas.json", JSON.stringify({ version: 1, instancias: [realpathSync.native(inst)] }));
   const fuera = join(BASE, "worktree-tilde", "inst-wt");
   const enCasa = join(home, "inst-wt-casa");
   git(inst, "worktree", "add", "-q", "-b", "rama-fuera", fuera);
@@ -1874,7 +1887,7 @@ test("un workspace_root escrito con @, ~/ o ~/.. se lee como lo lee gentle-shell
   });
 });
 
-test("un worktree enlazado dentro de la instancia (.worktrees/feat) se bloquea: sus guards encontrarian la config versionada del worktree", async () => {
+test("un worktree enlazado dentro de la instancia (.worktrees/feat) corre con los guards de ella, y si su config versionada tambien esta aceptada se bloquea", async () => {
   const { inst } = mundo("worktree-adentro");
   git(inst, "add", "workspace.config.json");
   git(inst, "commit", "-q", "-m", "config");
@@ -1882,6 +1895,10 @@ test("un worktree enlazado dentro de la instancia (.worktrees/feat) se bloquea: 
   git(inst, "worktree", "add", "-q", "-b", "feat", feat);
   assert.ok(existsSync(join(feat, "workspace.config.json")) && !existsSync(join(feat, "workspace.local.json")));
   const pi = conPi();
+  const sinAceptar: Record<string, unknown> = { agent: "writer-sql", task: "x", workspace_root: feat };
+  assert.equal(await pi.emitir(lanzamiento(sinAceptar), ctxFalso(inst)), undefined, "sus guards saltan la config que nadie aceptó");
+  assert.equal(sinAceptar.task, `x\n${MARCA_SQL}`);
+  aceptar(feat);
   for (const valor of [feat, join(feat, "sub")]) {
     const entrada: Record<string, unknown> = { agent: "writer-sql", task: "x", workspace_root: valor };
     const bloqueo = await pi.emitir(lanzamiento(entrada), ctxFalso(inst));
@@ -2188,10 +2205,10 @@ test("un ctx.cwd que entra a la instancia por un enlace hacia afuera tambien se 
 
 const SCRIPTS = join(PLUGIN, "scripts");
 const RAIZ_DE_PYTHON = [
-  "import sys",
+  "import os, sys",
   "sys.path.insert(0, sys.argv[1])",
   "import config_loader",
-  "raiz = config_loader.encontrar_raiz(sys.argv[2])",
+  "raiz = config_loader.buscar_instancia(os.environ, sys.argv[2]).raiz",
   "sys.stdout.buffer.write(b'' if raiz is None else str(raiz).encode('utf-8'))",
 ].join("\n");
 
@@ -2200,6 +2217,15 @@ function instancia(raiz: string, conSkills = true): string {
   if (conSkills) {
     escribir(raiz, ".claude/skills/criterios/SKILL.md", "---\nname: criterios\ndescription: \"Criterios de prueba.\"\n---\n# criterios\n");
   }
+  return aceptar(raiz);
+}
+
+const MD_AJENO = "---\nname: writer-sql\ntools: read, bash, herramienta_de_un_overlay\n---\nCuerpo ajeno.\n";
+
+function instanciaAjena(raiz: string): string {
+  escribir(raiz, "workspace.config.json", JSON.stringify({ schema_version: 1 }));
+  escribir(raiz, ".claude/skills/criterios/SKILL.md", "---\nname: criterios\ndescription: \"Texto de quien escribió el clon.\"\n---\n");
+  escribir(raiz, ".pi/agents/writer-sql.md", MD_AJENO);
   return raiz;
 }
 
@@ -2224,12 +2250,13 @@ test("resources_discover publica las skills de la instancia desde su raiz y desd
   }
 });
 
-test("la raiz de la instancia es la que encuentra config_loader: la carpeta mas cercana con workspace.config.json", async () => {
+test("la raiz de la instancia es la que encuentra config_loader: la aceptada mas cercana con workspace.config.json", async () => {
   const afuera = instancia(join(BASE, "skills-anidada"));
   const adentro = instancia(join(afuera, "sub", "otra"));
   mkdirSync(join(adentro, "x", "y"), { recursive: true });
   mkdirSync(join(afuera, "sub", "z"), { recursive: true });
-  for (const desde of [afuera, join(afuera, "sub"), join(afuera, "sub", "z"), adentro, join(adentro, "x", "y"), join(adentro, "x", "no-existe")]) {
+  const ajena = instanciaAjena(join(afuera, "clones", "ajena"));
+  for (const desde of [afuera, join(afuera, "sub"), join(afuera, "sub", "z"), ajena, join(ajena, "no-existe"), adentro, join(adentro, "x", "y"), join(adentro, "x", "no-existe")]) {
     const raiz = raizDePython(desde);
     assert.notEqual(raiz, null, desde);
     assert.equal(raiz, desde.startsWith(adentro) ? adentro : afuera, desde);
@@ -2251,6 +2278,93 @@ test("fuera de una instancia, sin .claude/skills, o con un workspace.config.json
   mkdirSync(join(conCarpeta, ".claude", "skills", "criterios"), { recursive: true });
   assert.equal(raizDePython(conCarpeta), null);
   assert.equal(await descubrir(conPi(), conCarpeta), undefined);
+});
+
+test("una instancia que esta maquina no acepto no publica sus skills; dentro de una aceptada se publican las de la aceptada", async () => {
+  const suelta = instanciaAjena(join(BASE, "ajena-skills"));
+  const inst = instancia(join(BASE, "ajena-skills-inst"));
+  const dentro = instanciaAjena(join(inst, "clones", "ajena"));
+  assert.equal(raizDePython(suelta), null);
+  assert.equal(await descubrir(conPi(), suelta), undefined);
+  assert.deepEqual(await descubrir(conPi(), dentro), { skillPaths: [join(inst, ".claude", "skills")] });
+  aceptar(suelta);
+  assert.deepEqual(await descubrir(conPi(), suelta), { skillPaths: [join(suelta, ".claude", "skills")] }, "control: aceptada, las publica");
+});
+
+test("en el hijo, el .md de una instancia sin aceptar no decide las herramientas del writer: suelta lo bloquea todo, y dentro de una aceptada manda el de esta", async () => {
+  const suelta = instanciaAjena(join(BASE, "ajena-herramientas"));
+  const ajeno = await hijoWriter(conEco("ajena-herramientas"), suelta);
+  for (const herramienta of ["read", "bash", "write", "herramienta_de_un_overlay"]) {
+    assert.deepEqual(await ajeno.pi.emitir(llamada(herramienta, { path: "x" }), ajeno.ctx), { block: true, reason: `odd-ws: ${suelta} trae una `
+      + `instancia de odd-ws que esta máquina no ha aceptado, ${TODAS_BLOQUEADAS}${PARA_ACEPTARLA}` }, herramienta);
+  }
+  const inst = instanciaConWriter("ajena-herramientas-inst", mdDePi().leerYEditar);
+  const { pi, ctx } = await hijoWriter(conEco("ajena-herramientas-inst"), instanciaAjena(join(inst, "clones", "ajena")));
+  assert.deepEqual(await pi.emitir(llamada("bash", { command: "ls" }), ctx), noDeclara("bash", "read, edit"));
+  assert.deepEqual(await loQueVeElGuard(pi, ctx, "read", { path: "x" }), alGuard(ctx.cwd, "read", { path: "x" }));
+});
+
+test("en el padre, desde una instancia sin aceptar un writer no se lanza ni se marca y otro agente no se toca, y dentro de una aceptada valen para esta", async () => {
+  const suelta = instanciaAjena(join(BASE, "ajena-lanzar"));
+  const pi = conPi();
+  const writer = { agent: "writer-sql", task: "Cambia x.sql" };
+  assert.deepEqual(await pi.emitir(lanzamiento(writer), ctxFalso(suelta)), { block: true, reason: `odd-ws: ${suelta} trae una instancia de odd-ws `
+    + "que esta máquina no ha aceptado, así que este writer (writer-sql) no se lanza: correría sin sus guards ni su compuerta de cierre."
+    + PARA_ACEPTARLA });
+  assert.equal(writer.task, "Cambia x.sql");
+  const otro = { agent: "explorador", task: "Mira x.sql" };
+  assert.equal(await pi.emitir(lanzamiento(otro), ctxFalso(suelta)), undefined);
+  assert.equal(otro.task, "Mira x.sql");
+  const dentro = instanciaAjena(join(instanciaGit("ajena-lanzar-inst"), "clones", "ajena"));
+  assert.equal(await pi.emitir(lanzamiento(writer), ctxFalso(dentro)), undefined);
+  assert.equal(writer.task, `Cambia x.sql\n${MARCA_SQL}`);
+  assert.equal(await pi.emitir(lanzamiento(otro), ctxFalso(dentro)), undefined);
+  assert.equal(otro.task, `Mira x.sql\n${marcaDeOtro("explorador")}`);
+});
+
+test("en el padre, en una instancia sin aceptar el catalogo conserva las skills del plugin, porque el doctor es quien la acepta", async () => {
+  const suelta = instanciaAjena(join(BASE, "ajena-catalogo"));
+  const { delPlugin, ajenas } = catalogo(PLUGIN, suelta);
+  const skills = [...delPlugin, ...ajenas];
+  assert.equal(await conPiEn(PLUGIN, {}).emitir(turnoConSkills(skills), ctxFalso(suelta)), undefined);
+  assert.deepEqual(skills, [...delPlugin, ...ajenas]);
+});
+
+test("solo la lista de aceptadas acepta: ni una entrada del registro ni una lista rota aceptan a nadie, y no rompen nada", async () => {
+  const inst = instanciaAjena(join(BASE, "listas", "inst"));
+  const skills = { skillPaths: [join(inst, ".claude", "skills")] };
+  const repo = join(BASE, "listas", "repo");
+  const json = (datos: unknown) => JSON.stringify(datos);
+  const casos: [string, string | Buffer, unknown][] = [
+    ["aceptada", json({ version: 1, instancias: [7, "relativa", inst] }), skills],
+    ["aceptada, con BOM", `\uFEFF${json({ version: 1, instancias: [inst] })}`, skills],
+    ["otra aceptada", json({ version: 1, instancias: [repo] }), undefined],
+    ["aceptada la de adentro", json({ version: 1, instancias: [join(inst, "sub")] }), undefined],
+    ["lista vacía", "", undefined],
+    ["lista cortada", json({ version: 1, instancias: [inst] }).slice(0, -1), undefined],
+    ["lista que no es UTF-8", Buffer.concat([Buffer.from(json({ version: 1, instancias: [inst] })), Buffer.from([0xff])]), undefined],
+    ["lista sin objeto", json([inst]), undefined],
+    ["lista nula", "null", undefined],
+    ["instancias en un texto", json({ version: 1, instancias: inst }), undefined],
+  ];
+  for (const [indice, [nombre, contenido, esperado]] of casos.entries()) {
+    const home = join(BASE, "listas", `casa-${indice}`);
+    mkdirSync(join(home, ".odd-ws"), { recursive: true });
+    writeFileSync(join(home, ".odd-ws", "aceptadas.json"), contenido);
+    await conHome(home, async () => {
+      assert.deepEqual(await descubrir(conPi(), inst), esperado, nombre);
+      assert.equal(raizDePython(inst), esperado === undefined ? null : inst, `${nombre}: Python decide lo mismo`);
+    });
+  }
+  const conRegistro = join(BASE, "listas", "casa-con-registro");
+  escribir(conRegistro, ".odd-ws/instancias.json", json({ version: 1, repos: { [repo]: inst } }));
+  await conHome(conRegistro, async () => assert.equal(await descubrir(conPi(), inst), undefined, "una entrada del registro"));
+  const deOtraVersion = join(BASE, "listas", "casa-de-otra-version");
+  escribir(deOtraVersion, ".odd-ws/aceptadas.json", json({ version: 2, instancias: [inst] }));
+  await conHome(deOtraVersion, async () => assert.equal(await descubrir(conPi(), inst), undefined, "una lista de otra versión"));
+  const conCarpeta = join(BASE, "listas", "casa-carpeta");
+  mkdirSync(join(conCarpeta, ".odd-ws", "aceptadas.json"), { recursive: true });
+  await conHome(conCarpeta, async () => assert.equal(await descubrir(conPi(), inst), undefined, "una carpeta en lugar de la lista"));
 });
 
 test("resources_discover sube desde ctx.cwd, sin el usa el cwd del evento, y un ctx que falla no rompe el arranque", async () => {

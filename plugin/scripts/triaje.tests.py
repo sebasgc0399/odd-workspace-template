@@ -19,6 +19,8 @@ _RUTA = AQUI / "triaje.py"
 sys.path.insert(0, str(AQUI))
 SOBRANTES = []
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 
 def _cargar():
     spec = importlib.util.spec_from_file_location("triaje", _RUTA)
@@ -182,6 +184,7 @@ class Mundo:
                   "layers": {"sql": sql, "web": {"extensions": [".cs"], "repos": ["web"]}}}
         escribir(self.raiz, {"workspace.config.json": json.dumps(config),
                              "workspace.local.json": json.dumps({"repos": {"db": {"path": str(self.db)}, "web": {"path": str(self.web)}}})})
+        casa_de_pruebas.aceptar(self.raiz)
         return self
 
     def analizar(self, repos=None, taller=(), clones=None):

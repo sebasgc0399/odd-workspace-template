@@ -41,6 +41,10 @@ REMOTO_HEAD = "refs/remotes/origin/HEAD"
 ORIGENES_DEL_AVISO = ("startup", "resume", "fork")
 LINEA_DEL_REGISTRO = ("odd-ws: este repo es de la instancia %s, con el perfil %s; la encontró el registro "
                       + config_loader.REGISTRO_A_LA_VISTA + ".")
+AVISO_SIN_ACEPTAR = ("odd-ws: %s trae reglas de odd-ws que esta máquina no ha aceptado, así que no corre ninguna. Son código de quien las "
+                     "escribió. Díselo al usuario: si confía en esa carpeta, /odd-ws:doctor las enciende con su sí.")
+VALEN_LAS_DE = " Mientras tanto valen las de %s."
+AVISO_LISTA_ROTA = "odd-ws: %s. Mientras tanto no corre ninguna regla. Díselo al usuario."
 AVISO_SIN_CONFIRMAR = ("odd-ws: el registro " + config_loader.REGISTRO_A_LA_VISTA + " apunta este repo a %s, pero %s, así que los "
                        "hooks no verifican nada en esta sesión. Si el repo es de esa instancia, corrígela; si no, borra la entrada del "
                        "registro.")
@@ -1432,19 +1436,31 @@ def _aviso_del_registro(evento, busqueda):
     return None if texto is None else AVISO_DEL_REGISTRO % " ".join(texto.split())
 
 
+def _aviso_sin_aceptar(evento, busqueda):
+    if busqueda.sin_aceptar is None or evento.origen not in ORIGENES_DEL_AVISO:
+        return None
+    rota = config_loader.lista_rota(os.environ)
+    if rota is not None and busqueda.raiz is None:
+        return AVISO_LISTA_ROTA % rota
+    return AVISO_SIN_ACEPTAR % busqueda.sin_aceptar + (VALEN_LAS_DE % busqueda.raiz if busqueda.raiz is not None else "")
+
+
 def _aviso_sin_instancia(evento, busqueda):
     if busqueda is None or not isinstance(evento, InicioSesion) or evento.origen not in ORIGENES_DEL_AVISO:
         return Permitir()
-    textos = [AVISO_SIN_CONFIRMAR % (busqueda.candidata, _motivo_corto(busqueda.motivo))] if busqueda.candidata is not None else []
+    textos = [texto for texto in (_aviso_sin_aceptar(evento, busqueda),) if texto]
+    textos += [AVISO_SIN_CONFIRMAR % (busqueda.candidata, _motivo_corto(busqueda.motivo))] if busqueda.candidata is not None else []
     textos += [texto for texto in (_aviso_del_registro(evento, busqueda),) if texto]
     return Contexto(SEPARADOR.join(textos)) if textos else Permitir()
 
 
-def _lineas_del_registro(evento, busqueda, raiz):
-    if busqueda is None or not busqueda.por_registro:
+def _lineas_de_la_busqueda(evento, busqueda, raiz):
+    if busqueda is None:
         return ()
+    if not busqueda.por_registro:
+        return (_aviso_sin_aceptar(evento, busqueda),)
     perfil = config_loader.CONTROLES if config_loader.es_controles(raiz) else config_loader.COMPLETO
-    return (LINEA_DEL_REGISTRO % (raiz, perfil), _aviso_del_registro(evento, busqueda))
+    return (LINEA_DEL_REGISTRO % (raiz, perfil), _aviso_sin_aceptar(evento, busqueda), _aviso_del_registro(evento, busqueda))
 
 
 def _manejador(evento):
@@ -1477,7 +1493,7 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
         if estado.tipo != "ok":
             return Permitir()
         if manejador is _session_start:
-            return _session_start(evento, estado.config, _lineas_del_registro(evento, busqueda, estado.raiz))
+            return _session_start(evento, estado.config, _lineas_de_la_busqueda(evento, busqueda, estado.raiz))
         return manejador(evento, estado.config)
     finally:
         _LIMITE = None

@@ -18,6 +18,8 @@ SCRIPTS = AQUI.parent
 PLUGIN = SCRIPTS.parent
 sys.path.insert(0, str(SCRIPTS))
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 
 def m():
     return importlib.import_module("odd_ws.comun")
@@ -223,6 +225,7 @@ def test_correr_hook_anota_la_falla_en_la_instancia_del_evento_solo_si_sabe_de_q
         inst = base / "inst"
         inst.mkdir()
         (inst / "workspace.config.json").write_text("{}", encoding="utf-8")
+        casa_de_pruebas.aceptar(inst)
         crudo = json.dumps({"hook_event_name": "PreToolUse", "cwd": str(inst), "tool_input": {"command": "secreto"}}).encode("utf-8")
         estado = inst / ".claude" / "estado"
 
@@ -261,7 +264,7 @@ def instancia_en(base):
     inst = base / "inst"
     inst.mkdir()
     (inst / "workspace.config.json").write_text("{}", encoding="utf-8")
-    return inst
+    return casa_de_pruebas.aceptar(inst)
 
 
 def evento_en(inst, nombre="PostToolUse"):
@@ -382,11 +385,26 @@ def test_raiz_de_instancia_prefiere_claude_project_dir():
         ticket = instancia / "tickets" / "T-1"
         ticket.mkdir(parents=True)
         (instancia / "workspace.config.json").write_text("{}", encoding="utf-8")
+        casa_de_pruebas.aceptar(instancia)
         otra = base / "otra"
         otra.mkdir()
         assert m().raiz_de_instancia({"CLAUDE_PROJECT_DIR": str(ticket)}, str(otra)) == instancia
         assert m().raiz_de_instancia({}, str(ticket)) == instancia
         assert m().raiz_de_instancia({}, str(otra)) is None
+
+
+def test_el_motivo_sin_instancia_nombra_la_que_nadie_acepto_y_sin_ninguna_deja_el_texto_igual():
+    with Temporal() as base, sin_claude_project_dir():
+        casa = casa_de_pruebas.casa()
+        entorno = {"USERPROFILE": casa, "HOME": casa}
+        hoy = "no hay workspace.config.json en la carpeta de la sesion ni en sus padres (pasa --cwd)"
+        assert m().motivo_sin_instancia(entorno, str(base), hoy) == hoy
+        ajena = base / "ajena"
+        (ajena / "sub").mkdir(parents=True)
+        (ajena / "workspace.config.json").write_text("{}", encoding="utf-8")
+        for cwd in (ajena, ajena / "sub"):
+            motivo = m().motivo_sin_instancia(entorno, str(cwd), hoy)
+            assert motivo == f"{ajena} trae una instancia de odd-ws que esta máquina no ha aceptado. Si confías en ella, acéptala con /odd-ws:doctor", motivo
 
 
 def test_raiz_de_instancia_desde_un_repo_usa_el_registro_solo_si_la_instancia_lo_reclama():
@@ -460,6 +478,8 @@ def test_la_busqueda_recordada_no_cruza_corridas_ni_entradas_distintas():
         for carpeta in (inst, otra, home):
             carpeta.mkdir()
         entorno = {"USERPROFILE": str(home), "HOME": str(home)}
+        for casa in (home, otra):
+            casa_de_pruebas.aceptar(inst, {"USERPROFILE": str(casa), "HOME": str(casa)})
         assert [m().raiz_de_instancia(entorno, str(inst)) for _ in range(2)] == [None, None]
         assert len(llamadas) == 2, "fuera de una corrida no recuerda nada"
         vistas = []
@@ -492,9 +512,10 @@ def test_con_una_busqueda_cada_entrada_da_su_instancia_y_al_salir_no_queda_nada_
         a, b, home = base / "a", base / "b", base / "home"
         for carpeta in (a, b, home):
             carpeta.mkdir()
+        entorno = {"USERPROFILE": str(home), "HOME": str(home)}
         for raiz in (a, b):
             (raiz / "workspace.config.json").write_text("{}", encoding="utf-8")
-        entorno = {"USERPROFILE": str(home), "HOME": str(home)}
+            casa_de_pruebas.aceptar(raiz, entorno)
 
         def buscar():
             return (m().raiz_de_instancia(entorno, str(a)), m().raiz_de_instancia(entorno, str(b)),

@@ -29,7 +29,7 @@ Cada dev hace esto una vez por clon, y también tú en la máquina nueva si te m
    ```
 
    No cambia ningún archivo del repo: `git status` sigue limpio. Si `marketplace add` falla con «its source doesn't match its extraKnownMarketplaces entry», el marketplace ya está registrado con otra fuente: sigue con `plugin install`.
-2. **Abre `claude` en la raíz y corre `/odd-ws:doctor`.** En un clon recién hecho marca tres FALTA:
+2. **Abre `claude` en la raíz, corre `/odd-ws:doctor` y acepta la instancia.** Un clon trae reglas que son código, así que no corre ninguna hasta que lo digas: es el ítem `instancia-aceptada`, y vale para esa carpeta en tu máquina. Corre otra vez el doctor, que ahora marca tres FALTA:
 
    | Ítem | Qué falta | Cómo se arregla |
    |---|---|---|

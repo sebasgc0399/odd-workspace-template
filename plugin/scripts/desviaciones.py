@@ -8,7 +8,7 @@ from pathlib import Path
 
 import config_loader
 from odd_ws import desviaciones
-from odd_ws.comun import correr_cli, raiz_de_instancia
+from odd_ws.comun import correr_cli, motivo_sin_instancia, raiz_de_instancia
 
 DESCRIPCION = ("Imprime las desviaciones conocidas de la instancia (%s: código que parece un error y es a propósito, con su "
                "porqué), una por línea, para el prompt de los revisores de /odd-ws:revisar; sin el archivo, «%s». Solo lectura."
@@ -28,7 +28,8 @@ def _raiz(argumento):
         return argumento
     raiz = raiz_de_instancia(os.environ, os.getcwd())
     if raiz is None:
-        raise ErrorEntorno("no hay %s en la carpeta de la sesión ni en sus padres (pasa --raiz)" % config_loader.NOMBRE)
+        raise ErrorEntorno(motivo_sin_instancia(os.environ, os.getcwd(),
+                                                "no hay %s en la carpeta de la sesión ni en sus padres (pasa --raiz)" % config_loader.NOMBRE))
     return raiz
 
 

@@ -22,6 +22,7 @@ ESPERA_DEL_PROCESO = PLAZO_HOLGADO + 60
 
 import config_loader  # noqa: E402
 from odd_ws import capas as convencion  # noqa: E402
+from odd_ws import casa_de_pruebas  # noqa: E402
 from odd_ws.hosts import claude_code as anfitrion  # noqa: E402
 
 
@@ -118,6 +119,7 @@ def _armar():
     (INST / "workspace.config.json").write_text(json.dumps(CONFIG), encoding="utf-8")
     local = {"repos": {"db": {"path": str(DB)}, "web": {"path": str(WEB)}, "movil": {"path": str(MOVIL)}}}
     (INST / "workspace.local.json").write_text(json.dumps(local), encoding="utf-8")
+    casa_de_pruebas.aceptar(INST)
 
 
 _armar()
@@ -536,7 +538,7 @@ def instancia_temporal():
     try:
         config = {"schema_version": 1, "repos": {}, "layers": {"sql": {"extensions": [".sql"]}}}
         (d / "workspace.config.json").write_text(json.dumps(config), encoding="utf-8")
-        yield d
+        yield casa_de_pruebas.aceptar(d)
     finally:
         _borrar(d)
 
@@ -609,6 +611,7 @@ def test_sin_instancia_o_con_la_config_rota_calla():
         assert correr(evento_escritura(archivo), d) == (0, "", b"")
         assert not (d / ".claude").exists()
         (d / "workspace.config.json").write_text("{ roto", encoding="utf-8")
+        casa_de_pruebas.aceptar(d)
         assert correr(evento_bash("git commit -m x", cwd=str(d)), d) == (0, "", b"")
         assert correr(evento_escritura(archivo), d) == (0, "", b"")
         assert not (d / ".claude").exists()

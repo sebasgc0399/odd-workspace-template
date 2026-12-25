@@ -72,13 +72,19 @@ NO_RECLAMA = f"esa instancia no reclama este repo en su {NOMBRE_LOCAL}"
 CONFIG_ROTA = "su configuración está rota: %s"
 FORMA_DE_UNA_ENTRADA = ("Cada entrada va de la raíz principal de un repo, no de un worktree enlazado, a la raíz de su instancia, las dos "
                         "con ruta absoluta")
+CARPETA_DE_ACEPTADAS = (".odd-ws", "aceptadas.json")
+ACEPTADAS_A_LA_VISTA = "~/" + "/".join(CARPETA_DE_ACEPTADAS)
 SIN_EL_REGISTRO = "Mientras tanto, los hooks no encuentran ninguna instancia por el registro"
 TOPE_DE_INVALIDAS_A_LA_VISTA = 3
+VERSION_DE_LA_LISTA = 1
+UNIDAD_DE_RED = 4
+EN_CLAUDE_CODE = "odd-ws@odd-workspace-template"
+DESDE_QUE_SE_PIDE = "2026-12-26"
 
 Estado = namedtuple("Estado", "tipo raiz config razon")
 Cobertura = namedtuple("Cobertura", "aviso detalle ayuda")
 Dueno = namedtuple("Dueno", "repo arbol")
-Busqueda = namedtuple("Busqueda", "raiz por_registro candidata motivo")
+Busqueda = namedtuple("Busqueda", "raiz por_registro candidata motivo sin_aceptar", defaults=(None,))
 NADA = Busqueda(None, False, None, None)
 Registro = namedtuple("Registro", "ruta repos invalidas roto")
 
@@ -92,6 +98,10 @@ class CapaReservada(ConfigRota):
 
 
 class RegistroRoto(Exception):
+    pass
+
+
+class ListaRota(OSError):
     pass
 
 
@@ -209,7 +219,7 @@ def entradas_invalidas(registro):
 
 def aviso_del_registro(entorno, cwd):
     inicio = inicio_de_sesion(entorno, cwd)
-    if encontrar_raiz(inicio) is not None or raiz_principal(inicio) is None:
+    if encontrar_aceptada(entorno, inicio)[0] is not None or raiz_principal(inicio) is None:
         return None
     registro = leer_registro(entorno)
     if registro.roto is not None:
@@ -273,6 +283,92 @@ def registrar_instancia(entorno, repo, instancia):
     return clave
 
 
+def _leer_aceptadas(ruta):
+    from odd_ws import archivos
+
+    try:
+        datos = json.loads(archivos.con_paciencia(ruta.read_bytes).decode("utf-8-sig"))
+        if datos["version"] != VERSION_DE_LA_LISTA or not isinstance(datos["instancias"], list):
+            raise ValueError(datos)
+        return [raiz for raiz in datos["instancias"] if isinstance(raiz, str) and os.path.isabs(raiz)]
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError):
+        raise ListaRota(f"la lista de las instancias que aceptaste, {ruta}, está rota o no se puede leer. Corrígela, o bórrala y vuelve a "
+                        "aceptar las tuyas")
+
+
+def lista_rota(entorno):
+    try:
+        _leer_aceptadas(home_de(entorno).joinpath(*CARPETA_DE_ACEPTADAS))
+    except ListaRota as error:
+        return str(error)
+    return None
+
+
+def _en_red(ruta):
+    unidad = os.path.splitdrive(ruta)[0]
+    if not WINDOWS or not unidad:
+        return False
+    import ctypes
+
+    return len(unidad) > 2 or ctypes.windll.kernel32.GetDriveTypeW(unidad + "\\") == UNIDAD_DE_RED
+
+
+def _las_de_antes(entorno):
+    from odd_ws.hosts import claude_code
+
+    repos = leer_registro(entorno).repos
+    anotadas, de_codigo = list(repos.values()), {_plegada(repo) for repo in repos}
+    try:
+        instalados = claude_code.raiz_de_plugins(entorno, home_de(entorno)) / claude_code.INSTALADOS
+        anotadas += [entrada["projectPath"] for entrada in json.loads(instalados.read_text(encoding="utf-8-sig"))["plugins"][EN_CLAUDE_CODE]
+                     if entrada["scope"] == "project" and entrada["installedAt"] < DESDE_QUE_SE_PIDE
+                     and _plegada(entrada["projectPath"]) not in de_codigo]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return [os.path.realpath(raiz) for raiz in anotadas if isinstance(raiz, str) and os.path.isabs(raiz) and not _en_red(raiz)
+            and os.path.isfile(os.path.join(raiz, NOMBRE))]
+
+
+def aceptar(entorno, *raices):
+    from odd_ws import archivos, fallas
+
+    ruta = home_de(entorno).joinpath(*CARPETA_DE_ACEPTADAS)
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    with fallas.candado(ruta.with_name(ruta.name + ".candado")) as tomado:
+        if not tomado:
+            raise OSError(f"no se tomó el candado de {ruta}: otro proceso la está escribiendo, o no se puede escribir ahí")
+        lista = _leer_aceptadas(ruta)
+        previas = _las_de_antes(entorno) if lista is None else lista
+        nuevas = list({_plegada(raiz): raiz for raiz in (*previas, *map(os.path.realpath, raices))}.values())
+        if nuevas != lista:
+            texto = json.dumps({"version": VERSION_DE_LA_LISTA, "instancias": nuevas}, ensure_ascii=False, indent=2) + "\n"
+            archivos.reemplazar(ruta, texto.encode("utf-8"))
+    return nuevas
+
+
+def _es_una_de(raiz, instancias):
+    propias = {_plegada(raiz), canonica(raiz)}
+    return any(_plegada(instancia) in propias for instancia in instancias)
+
+
+def _aceptadas(entorno, anotar=True):
+    try:
+        lista = _leer_aceptadas(home_de(entorno).joinpath(*CARPETA_DE_ACEPTADAS))
+        if lista is None:
+            lista = aceptar(entorno) if anotar else _las_de_antes(entorno)
+        return lista
+    except ListaRota:
+        return []
+    except OSError:
+        return _las_de_antes(entorno)
+
+
+def aceptada(entorno, raiz):
+    return _es_una_de(raiz, _aceptadas(entorno))
+
+
 def _candidata(inicio, entorno):
     registro = leer_registro(entorno)
     if registro.roto is not None:
@@ -296,21 +392,35 @@ def _confirmar(candidata, inicio):
     return None if repo_de(inicio, config) is not None else NO_RECLAMA
 
 
-def buscar_instancia(entorno, cwd):
+def encontrar_aceptada(entorno, inicio, anotar=True):
+    aceptadas, sin_aceptar, raiz = _aceptadas(entorno, anotar), None, encontrar_raiz(inicio)
+    while raiz is not None and not _es_una_de(raiz, aceptadas):
+        sin_aceptar = sin_aceptar or raiz
+        raiz = encontrar_raiz(raiz.parent) if raiz.parent != raiz else None
+    return raiz, sin_aceptar
+
+
+def _es_worktree_de(carpeta, raiz):
+    principal = raiz_principal(carpeta) if (carpeta / MARCA_DE_GIT).is_file() else None
+    return principal is not None and canonica(principal) == canonica(raiz_principal(raiz) or raiz)
+
+
+def buscar_instancia(entorno, cwd, anotar=True):
     inicio = inicio_de_sesion(entorno, cwd)
-    raiz = encontrar_raiz(inicio)
+    raiz, sin_aceptar = encontrar_aceptada(entorno, inicio, anotar)
     if raiz is not None:
-        return Busqueda(raiz, False, None, None)
+        return Busqueda(raiz, False, None, None, None if sin_aceptar is None or _es_worktree_de(sin_aceptar, raiz) else sin_aceptar)
+    ninguna = NADA._replace(sin_aceptar=sin_aceptar)
     try:
         candidata = _candidata(inicio, entorno)
         if candidata is None:
-            return NADA
+            return ninguna
         motivo = _confirmar(candidata, inicio)
     except Exception:
-        return NADA
+        return ninguna
     if motivo is None:
-        return Busqueda(Path(os.path.abspath(candidata)), True, None, None)
-    return Busqueda(None, False, candidata, motivo)
+        return Busqueda(Path(os.path.abspath(candidata)), True, None, None, sin_aceptar)
+    return ninguna._replace(candidata=candidata, motivo=motivo)
 
 
 def _leer_objeto(ruta):

@@ -65,6 +65,7 @@ Lo que ya se hizo o se descartó, fila por fila, como quedó en el [roadmap](roa
 | R64 | La espera de los hooks en Windows: si se puede dejar de arrancar Git Bash | [hooks-sin-shell](estudios/hooks-sin-shell.md) | estudiada y descartada (2026-12-24): ahorra unos 15 s por sesión y trae de vuelta una falla que bloqueaba todo |
 | R65 | Un repo que ya tiene `AGENTS.md`: odd-ws no lo apaga | [repo-con-agents](tasks/repo-con-agents.md) | hecha (`0.57.0`) |
 | R66 | Lo que dice el uso real: las sesiones del autor, actualizar instancias de verdad, los guards contra comandos reales, el primer día en repos públicos, los docs comprobados y si el chequeo puede correr solo al terminar | [uso-real](tasks/uso-real.md), con los estudios [uso-real](estudios/uso-real.md) y [chequear al terminar](estudios/chequear-al-terminar.md) | hecha (`0.58.0`, publicada el 2026-12-24) |
+| R67 | Una instancia no cuenta hasta que esta máquina la acepta, y las reglas nuevas ya no van solo al revisor (62 de 64 hallazgos con ID de una semana real eran de reglas que quien escribe no veía) | [diseno](../Doc/diseno.md), «Solo una instancia aceptada», y la decisión del juez en [uso-real](tasks/uso-real.md), L6 | hecha (`0.59.0`) |
 
 ## Las ideas cerradas
 

@@ -22,6 +22,8 @@ AISLAMIENTO_GIT = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTE
 HUELLA_RE = re.compile(r"[0-9a-f]{64}")
 NADA = "nada pendiente\n"
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 
 def m():
     return importlib.import_module("entregas")
@@ -93,6 +95,7 @@ class Instancia:
         config = {"schema_version": 1, "repos": {"web": {}, "db": {}}, "layers": {"web": {"extensions": [".cs"], "repos": ["web"]}}}
         escribir(self.raiz, "workspace.config.json", self.config_cruda if self.config_cruda is not None else json.dumps(config))
         escribir(self.raiz, "workspace.local.json", json.dumps({"repos": {n: {"path": str(r)} for n, r in self.repos.items()}}))
+        casa_de_pruebas.aceptar(self.raiz)
         return self
 
     def ticket(self, nombre, worktree_y_rama, carpeta="tickets"):

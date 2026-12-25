@@ -8,7 +8,7 @@ import re
 
 import config_loader
 import reglas
-from odd_ws.comun import correr_cli, raiz_de_instancia
+from odd_ws.comun import correr_cli, motivo_sin_instancia, raiz_de_instancia
 
 SIN_ALCANCE = "sin archivos en su alcance: el corpus no prueba nada, así que esta señal no basta para graduar la regla"
 SIN_POSITIVO = ("sin caso positivo: «%s» no aparece en ningún archivo de la capa del corpus, así que este conteo no prueba nada: "
@@ -118,7 +118,8 @@ def main(argv=None):
     try:
         raiz = args.raiz or raiz_de_instancia(os.environ, os.getcwd())
         if raiz is None:
-            raise reglas.ErrorEntorno("no hay %s en la carpeta de la sesion ni en sus padres (pasa --raiz)" % config_loader.NOMBRE)
+            raise reglas.ErrorEntorno(motivo_sin_instancia(os.environ, os.getcwd(),
+                                                           "no hay %s en la carpeta de la sesion ni en sus padres (pasa --raiz)" % config_loader.NOMBRE))
         datos = reglas._capa(raiz, args.capa)
         if not os.path.isdir(args.corpus):
             raise reglas.ErrorEntorno("%s no es una carpeta" % args.corpus)

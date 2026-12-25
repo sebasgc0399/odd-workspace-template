@@ -43,6 +43,8 @@ En Codex, y en Pi sin pantalla, no se puede preguntar: llega como un bloqueo que
 | `odd-ws: el chequeo … no pudo correr` | Falta un archivo del plugin o está roto, y la herramienta queda frenada. | [Actualiza o reinstala el plugin](actualizar.md). |
 | `odd-python: no hay un python3` | No hay un Python para los hooks. | [Si Python no arranca](#si-python-no-arranca). |
 | `odd-ws: la configuración de esta instancia está rota` | Ninguna regla corre hasta que la arregles. | Corre `/odd-ws:doctor`: ítem `config`. |
+| `odd-ws: … trae reglas de odd-ws que esta máquina no ha aceptado` | Abriste una instancia que no creaste aquí, por ejemplo un clon. Sus reglas son código, y no corren. | Si confías en ella, corre `/odd-ws:doctor` y acéptala. Si es de un desconocido, no hagas nada. |
+| `odd-ws: la lista de las instancias que aceptaste … está rota` | `~/.odd-ws/aceptadas.json` quedó mal escrito, y mientras tanto no corre ninguna regla. | Corrígelo, o bórralo y vuelve a aceptar las tuyas con el doctor. |
 | `odd-ws: desde el último aviso hubo`, `revisar-turno: este turno no tiene la foto de su inicio` | Un hook falló o se cortó, y algo quedó sin revisar. | [Si un hook falla](#si-un-hook-falla). |
 | `odd-ws: el registro ~/.odd-ws/instancias.json` | La instancia de este repo no lo reconoce o tiene la config rota. Nada se revisa, tampoco los comandos. | [Desde un repo de código](#desde-un-repo-de-código). |
 

@@ -10,6 +10,9 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 AQUI = Path(__file__).resolve().parent
 PLUGIN = AQUI.parent
 SCRIPT = AQUI / "bootstrap.py"
@@ -301,6 +304,8 @@ def test_se_completa_una_instancia_que_solo_tiene_la_config_y_el_local_a_mano():
     assert (caja.raiz / "workspace.config.json").read_bytes() == config
     assert (caja.raiz / "workspace.local.json").read_bytes() == local
     assert lineas[-1] == f"resumen: {len(archivos_esperados()) - 2} creados, 2 ya existían"
+    assert "esta máquina no la ha aceptado" in salida and caja.doctor()["plugin-root"][0] == "NO APLICA", salida
+    casa_de_pruebas.aceptar(caja.raiz, caja.entorno)
     verificar_instancia_ok(caja.doctor())
 
 
@@ -331,6 +336,7 @@ def test_agregando_el_prefijo_a_mano_la_misma_cli_completa_la_instancia_anterior
     assert "ya existía workspace.config.json" in lineas and f"creado .claude/reglas/matriz.csv" in lineas
     assert (caja.raiz / "workspace.config.json").read_bytes() == config_a_mano
     assert (caja.raiz / "workspace.local.json").read_bytes() == local
+    casa_de_pruebas.aceptar(caja.raiz, caja.entorno)
     verificar_instancia_ok(caja.doctor())
 
 

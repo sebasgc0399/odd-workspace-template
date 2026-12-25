@@ -17,7 +17,7 @@ Los chequeos de una capa corren después de cada edición y otra vez al cerrar e
 | Tareas completas | 24 de 24 | 24 de 24 |
 | Minutos por sesión, en promedio | 0,96 | 1,00 |
 
-- **El corte** desde el que deja de convenir quitarlo: un error en el 22,5 % de las sesiones, contra el 20 % que se pedía. El hook ahorra 5,4 s por sesión, y corregir al cierre cuesta 13,4 s.
+- **El corte** desde el que deja de convenir quitarlo: un error en el 22,5 % de las sesiones, contra el 20 % que se pedía. Sale de los límites en contra de los dos intervalos: 3,95 s que ahorra quitar el hook y 17,57 s que cuesta corregir al cierre. Con los promedios, 5,4 y 13,4 s, el corte sería el 40 %.
 - **Lo que B puede fallar** aunque haya terminado en cero: hasta un 16 %.
 
 ## Qué se decidió, y por qué

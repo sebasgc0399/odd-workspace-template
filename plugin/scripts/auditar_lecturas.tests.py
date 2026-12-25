@@ -20,6 +20,8 @@ VERDAD = "C:\\inst\\casos\\uno\\revision\\verdad.md"
 DIFFS = ["C:\\inst\\casos\\uno\\revision\\a.diff", "C:\\inst\\casos\\uno\\revision\\b.diff"]
 CARPETA_CASO = "C:\\inst\\casos\\uno"
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 
 def m():
     return importlib.import_module("auditar_lecturas")
@@ -109,7 +111,7 @@ def desenlazar(enlace):
 def instancia(base):
     base.mkdir(parents=True, exist_ok=True)
     (base / "workspace.config.json").write_text(json.dumps({"schema_version": 1, "repos": {}}), encoding="utf-8")
-    return base
+    return casa_de_pruebas.aceptar(base)
 
 
 def entorno(**sobre):

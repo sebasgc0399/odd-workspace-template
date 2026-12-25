@@ -46,6 +46,8 @@ PAR_DE_GENTLE_PI = re.compile("^([A-Za-z0-9_-]+):%s*(%s*)\\Z" % (CLASE_DE_ESPACI
 NIVELES_DE_GENTLE_PI = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
 MODOS_DE_GENTLE_PI = ("task", "background")
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 
 SOBRANTES = []
 
@@ -912,6 +914,7 @@ def nucleo_del_doctor():
 
 def contexto_del_doctor(base, windows=False, respuestas=None):
     llamadas = []
+    casa_de_pruebas.aceptar(base, {"HOME": str(base / "home"), "USERPROFILE": str(base / "home")})
 
     def ejecutar(args, cwd=None):
         llamadas.append(tuple(args))
@@ -1272,6 +1275,7 @@ def test_un_agente_que_gentle_pi_no_cargaria_o_cuya_herramienta_no_existe_en_pi_
 
 
 def entorno_aislado(base):
+    casa_de_pruebas.aceptar(base / "inst")
     entorno = {k: v for k, v in os.environ.items() if not k.upper().startswith(("GIT_", "CLAUDE_", "PYTHON"))}
     config = base / "gitconfig"
     config.write_text("", encoding="utf-8")

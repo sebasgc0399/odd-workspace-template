@@ -25,6 +25,8 @@ REPOS = ("web", "db")
 PLANTILLA = []
 NADA = "Resumen: ningún ticket nombra una rama de los repos, así que no hay nada que auditar.\n"
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 
 def m():
     return importlib.import_module("auditar_ramas")
@@ -121,6 +123,7 @@ class Instancia:
         config = {"schema_version": 1, "repos": {"web": {}, "db": {}}, "layers": {"web": {"extensions": [".cs"], "repos": ["web"]}}}
         escribir(self.raiz, "workspace.config.json", self.config_cruda if self.config_cruda is not None else json.dumps(config))
         escribir(self.raiz, "workspace.local.json", json.dumps({"repos": {n: {"path": str(r)} for n, r in self.repos.items()}}))
+        casa_de_pruebas.aceptar(self.raiz)
         return self
 
     def ticket(self, nombre, worktree_y_rama, carpeta="tickets"):

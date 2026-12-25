@@ -10,7 +10,7 @@ from pathlib import Path
 import config_loader
 from odd_ws import plantillas_instancia as plantillas
 from odd_ws.archivos import reemplazar
-from odd_ws.comun import raiz_de_instancia
+from odd_ws.comun import motivo_sin_instancia, raiz_de_instancia
 
 DESCRIPCION = ("Ayuda a fusionar una copia editada de una plantilla del plugin (el CLAUDE.md raíz, la plantilla de los tickets, el "
                ".githooks/pre-commit o la prueba de las reglas de una capa). --diff muestra qué cambió la plantilla entre la versión "
@@ -34,7 +34,8 @@ def _raiz(argumento):
         return Path(argumento)
     raiz = raiz_de_instancia(os.environ, os.getcwd())
     if raiz is None:
-        raise NoSePuede(f"no hay {config_loader.NOMBRE} en la carpeta de la sesión ni en sus padres (pasa --raiz)")
+        raise NoSePuede(motivo_sin_instancia(os.environ, os.getcwd(),
+                                             f"no hay {config_loader.NOMBRE} en la carpeta de la sesión ni en sus padres (pasa --raiz)"))
     return Path(raiz)
 
 

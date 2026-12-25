@@ -15,7 +15,7 @@ import config_loader
 import matriz
 from odd_ws import capas
 from odd_ws.capacidades import SOPORTADO
-from odd_ws.comun import correr_cli, raiz_de_instancia
+from odd_ws.comun import correr_cli, motivo_sin_instancia, raiz_de_instancia
 from odd_ws.hosts import NOMBRES, adaptador
 from odd_ws.hosts.base import SinMemorias
 from odd_ws.hosts.claude_code import NOMBRE_PROPIO, nombre_de_proyecto, raiz_del_proyecto
@@ -360,7 +360,8 @@ def _home(entorno):
 def _raiz(args, entorno):
     raiz = Path(os.path.abspath(args.raiz)) if args.raiz else raiz_de_instancia(entorno, os.getcwd())
     if raiz is None:
-        raise ErrorDeEntorno("no hay %s en la carpeta de la sesión ni en sus padres (pasa --raiz)" % config_loader.NOMBRE)
+        raise ErrorDeEntorno(motivo_sin_instancia(entorno, os.getcwd(),
+                                                  "no hay %s en la carpeta de la sesión ni en sus padres (pasa --raiz)" % config_loader.NOMBRE))
     if not (raiz / config_loader.NOMBRE).is_file():
         raise ErrorDeEntorno("no hay %s en %s" % (config_loader.NOMBRE, raiz))
     return raiz

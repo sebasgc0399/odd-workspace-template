@@ -14,7 +14,7 @@ from pathlib import Path
 
 import config_loader
 from odd_ws import afirmaciones as motor
-from odd_ws.comun import decodificar, entorno_git, lineas, raiz_de_instancia
+from odd_ws.comun import decodificar, entorno_git, lineas, motivo_sin_instancia, raiz_de_instancia
 from odd_ws.enlaces import ESQUEMA_RE, LINK_MD_RE, existe, resolver
 
 FAIL, WARN, INFO, WORKLIST, NOAPLICA = "FAIL", "warn", "info", "worklist", "n/a"
@@ -878,7 +878,8 @@ def main(argv=None, entorno=None, cwd=None):
     try:
         raiz = raiz_de_instancia(entorno, cwd)
         if raiz is None:
-            print("conocimiento: no hay %s en %s ni en sus carpetas padre" % (config_loader.NOMBRE, cwd), file=sys.stderr)
+            falta = "no hay %s en %s ni en sus carpetas padre" % (config_loader.NOMBRE, cwd)
+            print("conocimiento: " + motivo_sin_instancia(entorno, cwd, falta), file=sys.stderr)
             return 2
         ctx = contexto_de(raiz)
         modo = MODOS.get(args.modo)

@@ -2,6 +2,34 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.59.0
+
+**Actualiza pronto: abrir un repo de otra persona, preparado para eso, podía correr su código en tu máquina.**
+
+Las reglas de odd-ws son código, y hasta hoy corrían solas si la carpeta que abrías traía una instancia. Ahora una instancia no cuenta hasta que tu máquina la acepta. Lo encontramos revisando odd-ws nosotros mismos; no sabemos de nadie a quien le haya pasado.
+
+### ¿Te toca?
+
+- **Codex y gentle-shell:** sí, con cualquier versión anterior. Ahí odd-ws corre en todas las carpetas que abres.
+- **Claude Code:** solo si lo instalaste sin `--scope project`, para todos tus proyectos, o si en un repo donde lo tienes encendido pasaste a una rama de otra persona preparada para eso.
+- **Qué hacer:** actualizar, con los comandos de [Doc/actualizar.md](Doc/actualizar.md). Se reconocen solas las instancias que instalaste en Claude Code con `--scope project` y las que tienen un repo registrado. Si alguna no, el agente te lo dice al abrirla, y la aceptas una vez con el doctor.
+
+### Lo que cambia para ti
+
+- **Una instancia que clonas no corre hasta que la aceptas.** Al abrirla, el agente te lo dice, y se acepta con el doctor. Mientras tanto no corre ninguna de sus reglas, no puede apagar nada y su texto no llega al agente; el guard sigue frenando los comandos que no tienen vuelta atrás. Si entra alguien a tu equipo, es un paso más: está en [Doc/equipo.md](Doc/equipo.md).
+- **En Codex, vuelve a confiar los hooks en `/hooks` cada vez que actualices.** Desde Codex 0.177, hasta que lo haces no corre ninguno, y Codex casi no lo muestra.
+- **Las reglas nuevas ya no van solo al revisor.** Quien escribía el código no las veía, y el revisor encontraba siempre lo mismo. Ahora van a la skill de la capa, que leen los dos. Las que ya tienes siguen igual.
+- **Dos sesiones que guardan una regla a la vez ya no se pisan:** la segunda te dice que esperes y repitas.
+
+### Detalle técnico
+
+- **`~/.odd-ws/aceptadas.json`** es la lista, y nada de lo que trae la carpeta cuenta. La primera vez se llena sola con las que se reconocen solas. Después entran la que crea el bootstrap y la que aceptas con `doctor.py --arreglar instancia-aceptada`.
+- **`buscar_instancia`** salta la que no está aceptada y sigue subiendo; `sin_aceptar` dice cuál fue. Una instancia dentro de otra usa las reglas de la de afuera hasta que la aceptas, y el agente lo dice.
+- **En Windows,** los hooks ya no toman un `git.exe` de la carpeta de la sesión.
+- **`graduar.py aplicar`** toma `.claude/estado/graduar.candado`, y rechaza `reviewer-PR` como destino de una regla nueva.
+- **Lo que no cubre:** lo que llega después a una instancia que ya aceptaste, con un `git pull` o al pasar a otra rama. Si está dentro de tu repo de código, mira qué cambia en `.claude/` antes de pasarte al PR de un desconocido ([SECURITY.md](SECURITY.md)).
+- **Riesgo:** cambia la búsqueda de la instancia, que usan todos los hooks. Un verificador aparte volvió a probar cada camino contra el arreglo.
+
 ## 0.58.0
 
 **Lo que salió de mirar cómo se usa de verdad: menos ruido, menos frenos de más, y tres casos en los que odd-ws decía que todo estaba bien y no era cierto.**

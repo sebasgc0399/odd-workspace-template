@@ -43,6 +43,7 @@ El bloque de fuera solo delimita la forma: la salida va en su propio bloque de c
 
 4. **Ofrece los arreglos** de los ítems que traen la línea `arreglo: --arreglar <id>`. No corras ninguno sin su sí:
    - **Los de la instancia que git deshace, con un solo sí:** `plantillas`, `writer-<capa>`, `writer-sin-capa`, `instancia-eol`, `codex-config`, `codex-agentes` y `pi-agentes`. Nombra los que salieron y qué escribe cada uno, y pregunta una vez por la lista. Sin git, de a uno.
+   - **`instancia-aceptada`, primero y solo:** di que sus reglas son código de otro.
    - **Los demás son los arreglos de a uno:** `plugin-root`, `marketplace`, `repo-hooks`, `instancia-hooks`, `rdd` y `hooks-fallas` tocan la máquina o algo que git no guarda. Corre cada uno solo con un sí explícito para **ese** ítem. Igual con `--renormalizar` y `--dejar-editadas`.
 
    ```bash

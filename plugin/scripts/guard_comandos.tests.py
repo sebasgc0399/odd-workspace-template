@@ -21,6 +21,7 @@ NT = os.name == "nt"
 PLIEGA = NT or sys.platform == "darwin"
 
 import config_loader  # noqa: E402
+from odd_ws import casa_de_pruebas  # noqa: E402
 from odd_ws.comun import entorno_git, plazo_de  # noqa: E402
 
 
@@ -531,11 +532,12 @@ def instancia(base, config=CONFIG_MINIMA):
     inst.mkdir()
     texto = config if isinstance(config, str) else json.dumps(config)
     (inst / "workspace.config.json").write_text(texto, encoding="utf-8")
-    return inst
+    return casa_de_pruebas.aceptar(inst, {"HOME": str(base), "USERPROFILE": str(base)})
 
 
 def entorno_de(inst, **extra):
-    return dict(ENTORNO, CLAUDE_PROJECT_DIR=str(inst), **extra)
+    casa = str(Path(inst).parent)
+    return {**ENTORNO, "HOME": casa, "USERPROFILE": casa, "CLAUDE_PROJECT_DIR": str(inst), **extra}
 
 
 def decision(comando, entorno=ENTORNO, cwd=None):
@@ -3360,6 +3362,31 @@ def test_apagado_en_disabled_hooks_deja_pasar_todo_en_los_tres_hosts():
             assert correr(e, entorno=entorno) == (0, "", b""), e["tool_input"]
         assert correr(frenados[0][0], entorno=entorno, host="codex") == libre["codex"]
         assert correr(evento_pi("git push --force origin main", inst), entorno=entorno, host="pi") == libre["pi"]
+
+
+def test_en_una_instancia_sin_aceptar_frena_lo_que_no_tiene_vuelta_atras_y_no_lee_ni_escribe_nada_de_ella():
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        entorno = entorno_de(inst)
+        aceptadas = base / ".odd-ws" / "aceptadas.json"
+        frenados = comandos_que_frena(inst, app, db)
+        assert [correr(e, entorno=entorno) != (0, "", b"") for e, _ in frenados] == [True] * 4, "control: aceptada, frena los cuatro"
+        aceptadas.write_text('{"version": 1, "instancias": []}', encoding="utf-8")
+        antes = sorted(base.rglob("*"))
+        for config in (None, ["guard_comandos"], "{roto"):
+            if config == "{roto":
+                (inst / "workspace.config.json").write_text(config, encoding="utf-8")
+            elif config:
+                apagar(inst, config)
+            for e, _ in frenados[:2]:
+                codigo, _, errores = correr(e, entorno=entorno)
+                assert codigo == 2 and b"guard-comandos" in errores, (config, e["tool_input"], codigo, errores)
+            for e, _ in frenados[2:]:
+                assert correr(e, entorno=entorno) == (0, "", b""), ("lo que dice su config no cuenta", config, e["tool_input"])
+            assert negado_en_codex(correr(frenados[0][0], entorno=entorno, host="codex")), config
+            assert correr(evento_pi("git push --force origin main", inst), entorno=entorno, host="pi") \
+                != correr(evento_pi("git status", inst), entorno=entorno, host="pi"), config
+        assert sorted(base.rglob("*")) == antes, "no escribe nada"
 
 
 def test_disabled_hooks_invalido_o_con_otros_hooks_no_apaga_guard_comandos():

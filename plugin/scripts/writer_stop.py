@@ -17,7 +17,7 @@ from odd_ws import capas as convencion
 from odd_ws import fallas
 from odd_ws import hosts
 from odd_ws.capacidades import FIN_SUBAGENTE
-from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, correr_hook, entorno_git, host_de, id_valido, plazo_de,
+from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, correr_hook, entorno_git, host_de, id_valido, motivo_sin_instancia, plazo_de,
                           raiz_de_instancia)
 from odd_ws.eventos import FinSubagente, Permitir, Seguir
 
@@ -580,7 +580,8 @@ def _raiz(argumento):
         return argumento
     raiz = raiz_de_instancia(os.environ, os.getcwd())
     if raiz is None:
-        raise ErrorDeEntorno("no hay %s en esta carpeta ni en sus padres (pasa --raiz)" % config_loader.NOMBRE)
+        raise ErrorDeEntorno(motivo_sin_instancia(os.environ, os.getcwd(),
+                                                  "no hay %s en esta carpeta ni en sus padres (pasa --raiz)" % config_loader.NOMBRE))
     return str(raiz)
 
 

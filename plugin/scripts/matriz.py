@@ -15,7 +15,7 @@ import config_loader
 from odd_ws import capas as convencion
 from odd_ws import paquetes
 from odd_ws.capas import partir_bloque
-from odd_ws.comun import correr_cli, raiz_de_instancia
+from odd_ws.comun import correr_cli, motivo_sin_instancia, raiz_de_instancia
 
 ENCABEZADO = ["id", "origen", "tipo", "destino", "severidad", "numeros", "resumen", "motivo"]
 TIPOS = ("CE", "CC", "PR", "CR", "MT", "META")
@@ -482,7 +482,8 @@ def main(argv=None):
     try:
         raiz = args.raiz or raiz_de_instancia(os.environ, os.getcwd())
         if raiz is None:
-            raise ErrorEntorno("no hay %s en la carpeta de la sesion ni en sus padres (pasa --raiz)" % config_loader.NOMBRE)
+            raise ErrorEntorno(motivo_sin_instancia(os.environ, os.getcwd(),
+                                                    "no hay %s en la carpeta de la sesion ni en sus padres (pasa --raiz)" % config_loader.NOMBRE))
         prefijos = _prefijos(raiz, args.capa)
         de_paquetes = _paquetes_de(raiz, args.capa)
         matriz = Path(args.matriz) if args.matriz else Path(raiz) / convencion.MATRIZ

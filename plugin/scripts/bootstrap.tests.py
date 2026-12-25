@@ -1640,12 +1640,34 @@ def test_publica_con_link_y_no_con_rename_ni_replace():
             raise AssertionError("publicó con rename/replace")
 
         os.link, os.rename, os.replace = espia("link", link), prohibida, prohibida
+        aceptar, b().config_loader.aceptar = b().config_loader.aceptar, lambda entorno, *raices: []
         try:
             codigo, _, errores = correr(["--spec", str(e.archivo_spec()), "--raiz", str(raiz)])
         finally:
-            os.link, os.rename, os.replace = link, rename, replace
+            os.link, os.rename, os.replace, b().config_loader.aceptar = link, rename, replace, aceptar
         assert codigo == 0, errores
         assert llamadas == ["link"] * 3
+
+
+def test_la_instancia_que_crea_el_bootstrap_queda_aceptada_y_la_que_ya_estaba_no():
+    import config_loader
+
+    casa = lambda e: {"HOME": str(e.home), "USERPROFILE": str(e.home)}
+    with Escenario() as e:
+        raiz = e.crear_raiz()
+        codigo, _, errores = correr_con_git(e, raiz)
+        assert codigo == 0 and config_loader.aceptada(casa(e), raiz), errores
+        lista = e.home / ".odd-ws" / "aceptadas.json"
+        lista.unlink()
+        codigo, salida, errores = correr_con_git(e, raiz)
+        assert codigo == 0 and json.loads(lista.read_text(encoding="utf-8"))["instancias"] == [], ("completar una que ya estaba no la acepta", errores)
+        assert b().YA_ESTABA_SIN_ACEPTAR in salida, salida
+    with Escenario() as e:
+        raiz = e.crear_raiz()
+        e.home.mkdir()
+        (e.home / ".odd-ws").write_bytes(b"no es una carpeta")
+        codigo, salida, errores = correr_con_git(e, raiz)
+        assert codigo == 0 and "no quedó anotada como aceptada" in salida and (raiz / "workspace.config.json").is_file(), (codigo, salida, errores)
 
 
 def combinacion_rechazada(e, preparar, fragmento, extra=()):
@@ -4174,7 +4196,7 @@ def test_aplicar_con_repos_que_no_son_de_git_no_registra_ni_cambia_su_salida():
         codigo, salida, errores = correr(["--spec", str(e.archivo_spec()), "--raiz", str(e.raiz)])
         assert codigo == 0 and errores == "", (codigo, errores)
         assert lineas_del_registro(salida) == [] and "registr" not in salida, salida
-        assert not (e.home / ".odd-ws").exists()
+        assert not registro_del_home(e).exists()
 
 
 def test_el_ensayo_dice_que_registraria_sin_escribir_el_registro_ni_dar_pasos():
@@ -4236,7 +4258,7 @@ def test_registrar_registra_los_repos_de_una_instancia_que_ya_existe_y_da_los_pa
         codigo, salida, errores = correr(["--registrar", "--raiz", str(raiz)])
         assert (codigo, salida, errores) == (0, "registro: ningún repo de la instancia necesita entrada; los hooks la encuentran al subir "
                                                 "desde ellos, o no son repos de git\n", ""), (codigo, salida, errores)
-        assert not (e.home / ".odd-ws").exists()
+        assert not registro_del_home(e).exists()
         assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
         codigo, salida, errores = correr(["--registrar", "--raiz", str(raiz)])
         assert (codigo, errores) == (0, ""), (codigo, errores)
@@ -4249,6 +4271,16 @@ def test_registrar_registra_los_repos_de_una_instancia_que_ya_existe_y_da_los_pa
             assert correr(["--registrar"])[:2] == (0, salida), "sin --raiz, la raíz es la carpeta actual"
         finally:
             os.chdir(anterior)
+
+
+def test_registrar_una_instancia_que_nadie_habia_aceptado_la_acepta_y_lo_dice():
+    with Escenario() as e:
+        raiz = instancia_aplicada(e, ["claude-code"])
+        assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
+        registro_del_home(e).with_name("aceptadas.json").write_text('{"version": 1, "instancias": []}', encoding="utf-8")
+        codigo, salida, _ = correr(["--registrar", "--raiz", str(raiz)])
+        assert codigo == 0 and salida.splitlines()[:2] == [b().ACEPTADA_AL_REGISTRAR.format(raiz), registrado("repo-a", e.repo)], salida
+        assert b().config_loader.aceptada(os.environ, raiz)
 
 
 def test_registrar_un_repo_que_apuntaba_a_otra_instancia_dice_a_cual_apuntaba():
@@ -4287,7 +4319,7 @@ def test_registrar_no_pisa_ninguna_forma_de_registro_ilegible_y_sale_con_uno():
         raiz = instancia_aplicada(e)
         assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
         registro = registro_del_home(e)
-        registro.parent.mkdir(parents=True)
+        registro.parent.mkdir(parents=True, exist_ok=True)
         valido = {"version": 1, "repos": {}}
         for crudo in (json.dumps(valido).encode("utf-16"), b"", b"[]", json.dumps(dict(valido, version=2)).encode("utf-8"),
                       json.dumps(dict(valido, otra=1)).encode("utf-8")):
@@ -4306,17 +4338,23 @@ def test_registrar_avisa_y_sale_con_uno_si_el_registro_esta_roto_o_el_repo_ya_es
         raiz = instancia_aplicada(e)
         assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
         registro = registro_del_home(e)
-        registro.parent.mkdir(parents=True)
+        registro.parent.mkdir(parents=True, exist_ok=True)
         registro.write_bytes(b"[]")
         codigo, salida, errores = correr(["--registrar", "--raiz", str(raiz)])
         assert codigo == 1 and errores == "" and salida.startswith(f"no se registró repo-a: el registro {registro} es ilegible: "), salida
         assert registro.read_bytes() == b"[]"
         registro.unlink()
         (e.repo / "workspace.config.json").write_text("{}", encoding="utf-8")
+        aceptadas = registro.with_name("aceptadas.json")
+        antes = aceptadas.read_bytes()
+        b().config_loader.aceptar(os.environ, e.repo)
         codigo, salida, errores = correr(["--registrar", "--raiz", str(raiz)])
         assert (codigo, salida, errores) == (1, f"no se registró repo-a: desde {e.repo}, los hooks ya encuentran otra instancia al subir, "
                                                 f"{e.repo}\n", ""), (codigo, salida, errores)
         assert not registro.exists()
+        aceptadas.write_bytes(antes)
+        codigo, salida, errores = correr(["--registrar", "--raiz", str(raiz)])
+        assert codigo == 0 and salida.splitlines()[0] == registrado("repo-a", e.repo), ("una sin aceptar no estorba", salida, errores)
 
 
 def test_registrar_rechaza_una_raiz_sin_instancia_o_con_la_config_rota_y_no_se_combina():

@@ -20,6 +20,8 @@ SOBRANTES = []
 FALLAS = (".claude", "estado", "fallas-de-hooks.jsonl")
 VISTA = (".claude", "estado", "fallas-de-hooks.vista")
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 
 def m():
     return importlib.import_module("odd_ws.fallas")
@@ -41,6 +43,7 @@ class Instancia:
     def __enter__(self):
         self.raiz = Path(os.path.realpath(tempfile.mkdtemp(prefix="fallas-test-")))
         (self.raiz / "workspace.config.json").write_text("{}", encoding="utf-8")
+        casa_de_pruebas.aceptar(self.raiz)
         return self
 
     def anotar(self, mensaje, evento="PostToolUse"):

@@ -19,6 +19,8 @@ sys.dont_write_bytecode = True
 
 HOY = date(2026, 10, 30)
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 
 def m():
     return importlib.import_module("conocimiento")
@@ -67,6 +69,7 @@ class Arbol:
 
     def __enter__(self):
         self.base = Path(tempfile.mkdtemp(prefix="conocimiento-"))
+        casa_de_pruebas.casa()
         self.previo = dict(os.environ)
         for clave in [c for c in os.environ if c.startswith("GIT_")]:
             del os.environ[clave]
@@ -84,6 +87,7 @@ class Arbol:
         self.raiz.mkdir(parents=True, exist_ok=True)
         datos = self.config if self.config is not None else config_de(self.knowledge)
         (self.raiz / "workspace.config.json").write_text(datos if isinstance(datos, str) else json.dumps(datos), encoding="utf-8")
+        casa_de_pruebas.aceptar(self.raiz)
         escribir(self.raiz, self.archivos)
         if self.git:
             git_en(self.repo, "init", "-q", "-b", "main")

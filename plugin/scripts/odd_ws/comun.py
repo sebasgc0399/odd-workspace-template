@@ -19,11 +19,14 @@ FOTO_RE = re.compile(r"([0-9a-f]{40})\.(foto|nuevo)")
 DIALECTOS = (POSIX, POWERSHELL)
 SILENCIO = (0, "", b"")
 PLAZO_POR_DEFECTO = 8
+SIN_ACEPTAR = "%s trae una instancia de odd-ws que esta máquina no ha aceptado. Si confías en ella, acéptala con /odd-ws:doctor"
 MARGEN_DEL_PLAZO = 0.5
 HOST_POR_DEFECTO = "claude-code"
 PRECEDENCIA = (Bloquear, Preguntar, Contexto)
 CABECERA_DEL_BYTECODE = 16
 _BUSQUEDAS = None
+if os.name == "nt":
+    os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
 
 VARIABLES_DE_REPO_GIT = (
     "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
@@ -322,6 +325,13 @@ def buscar_instancia(entorno, cwd):
 
 def raiz_de_instancia(entorno, cwd):
     return buscar_instancia(entorno, cwd).raiz
+
+
+def motivo_sin_instancia(entorno, cwd, si_no_hay):
+    import config_loader
+
+    ajena = buscar_instancia(entorno, cwd).sin_aceptar
+    return si_no_hay if ajena is None else config_loader.lista_rota(entorno) or SIN_ACEPTAR % ajena
 
 
 def _del_plugin(modulo, scripts):

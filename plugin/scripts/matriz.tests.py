@@ -16,6 +16,8 @@ _RUTA = AQUI / "matriz.py"
 sys.path.insert(0, str(AQUI))
 SOBRANTES = []
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 
 def _cargar():
     spec = importlib.util.spec_from_file_location("matriz", _RUTA)
@@ -95,7 +97,7 @@ def escribir(raiz, archivos):
 def instancia(raiz, capas=None, repos=None):
     config = {"schema_version": 1, "repos": repos or {}, "layers": capas or CAPAS_CONFIG}
     escribir(raiz, {"workspace.config.json": json.dumps(config, ensure_ascii=False)})
-    return Path(raiz)
+    return casa_de_pruebas.aceptar(Path(raiz))
 
 
 def escribir_matriz(raiz, filas, nombre="matriz.csv", encabezado=ENC):

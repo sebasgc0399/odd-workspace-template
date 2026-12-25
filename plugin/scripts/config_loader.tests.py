@@ -1644,7 +1644,7 @@ def registro_de(entorno):
 
 
 def nada(busqueda):
-    return tuple(busqueda) == (None, False, None, None)
+    return tuple(busqueda) == (None, False, None, None, None)
 
 
 def por_el_registro(busqueda, raiz):
@@ -1748,7 +1748,10 @@ def test_la_busqueda_hacia_arriba_gana_al_registro():
         (arriba / "workspace.config.json").write_text(json.dumps(config_valida()), encoding="utf-8")
         entorno = home_con_registro(i.base, {i.repo: i.raiz})
         busqueda = m().buscar_instancia(entorno, str(i.repo))
-        assert tuple(busqueda) == (arriba, False, None, None), busqueda
+        assert por_el_registro(busqueda, i.raiz), "una que esta máquina no aceptó no tapa al registro"
+        m().aceptar(entorno, arriba)
+        busqueda = m().buscar_instancia(entorno, str(i.repo))
+        assert tuple(busqueda) == (arriba, False, None, None, None), busqueda
         assert busqueda.raiz == m().encontrar_raiz(i.repo)
 
 
@@ -1758,9 +1761,137 @@ def test_claude_project_dir_sigue_ganando_al_cwd_como_hoy():
         suelta = i.base / "suelta"
         suelta.mkdir()
         entorno = home_con_registro(i.base, {i.repo: i.raiz})
-        assert tuple(m().buscar_instancia(dict(entorno, CLAUDE_PROJECT_DIR=str(i.ticket)), str(i.repo))) == (i.raiz, False, None, None)
+        assert tuple(m().buscar_instancia(dict(entorno, CLAUDE_PROJECT_DIR=str(i.ticket)), str(i.repo))) == (i.raiz, False, None, None, None)
         assert nada(m().buscar_instancia(dict(entorno, CLAUDE_PROJECT_DIR=str(suelta)), str(i.repo))), "el cwd no entra al registro"
         assert por_el_registro(m().buscar_instancia(dict(entorno, CLAUDE_PROJECT_DIR=""), str(i.repo)), i.raiz), "vacía es como sin ella"
+
+
+def instalada(i, **cambios):
+    entorno = home_con_registro(i.base)
+    entrada = {"scope": "project", "projectPath": str(i.raiz), "version": "0.58.0", "installedAt": "2026-12-24T10:00:00.000Z", **cambios}
+    ruta = i.base / "home" / ".claude" / "plugins" / "installed_plugins.json"
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_text(json.dumps({"version": 2, "plugins": {"odd-ws@odd-workspace-template": [entrada]}}), encoding="utf-8")
+    return entorno
+
+
+def aceptadas_en(entorno):
+    ruta = registro_de(entorno).with_name("aceptadas.json")
+    return json.loads(ruta.read_text(encoding="utf-8"))["instancias"] if ruta.is_file() else None
+
+
+def test_la_instancia_donde_ya_habias_instalado_el_plugin_se_acepta_sola_y_queda_anotada():
+    with Instancia() as i:
+        entorno = instalada(i)
+        assert m().buscar_instancia(entorno, str(i.ticket)).raiz == i.raiz
+        assert [mismo(ruta, i.raiz) for ruta in aceptadas_en(entorno)] == [True], aceptadas_en(entorno)
+        (i.base / "home" / ".claude" / "plugins" / "installed_plugins.json").unlink()
+        assert m().buscar_instancia(entorno, str(i.ticket)).raiz == i.raiz, "ya aceptada, no vuelve a mirar"
+
+
+def test_una_instancia_que_vino_de_afuera_no_se_acepta_sola():
+    casos = {"instalaste después de que se pide": dict(installedAt="2026-12-26T00:00:00.000Z"), "es otra carpeta": dict(projectPath=str(AQUI)),
+             "instalaste para todo": dict(scope="user"), "instalaste como en un repo de código": dict(scope="local"), "sin fecha": dict(installedAt=None), "sin carpeta": dict(projectPath=None),
+             "está en una carpeta de red": dict(projectPath="//servidor-que-no-existe/compartida")}
+    for caso, cambios in casos.items():
+        with Instancia() as i:
+            entorno = instalada(i, **cambios)
+            busqueda = m().buscar_instancia(entorno, str(i.ticket))
+            assert tuple(busqueda) == (None, False, None, None, i.raiz) and aceptadas_en(entorno) == [], (caso, busqueda)
+            m().aceptar(entorno, i.raiz)
+            assert m().buscar_instancia(entorno, str(i.ticket)).raiz == i.raiz, (caso, "con el sí, corre")
+
+
+def test_nada_de_lo_que_trae_la_carpeta_la_acepta():
+    with Instancia() as i:
+        entorno = home_con_registro(i.base)
+        local = {"repos": {"db": {"path": str(i.repo)}}, "plugin_root": str(AQUI.parent)}
+        (i.raiz / "workspace.local.json").write_text(json.dumps(local), encoding="utf-8")
+        (i.raiz / ".gitignore").write_text("workspace.local.json\n", encoding="utf-8")
+        repo_con_commit(i.raiz)
+        assert m().buscar_instancia(entorno, str(i.raiz)).sin_aceptar == i.raiz and aceptadas_en(entorno) == []
+
+
+def test_un_repo_con_el_plugin_no_queda_aceptado_por_lo_que_traiga_despues_una_rama_ajena():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        entorno = instalada(i, scope="local", projectPath=str(i.repo))
+        home_con_registro(i.base, {i.repo: i.raiz})
+        assert m().buscar_instancia(entorno, str(i.raiz)).raiz == i.raiz, "la del registro es de antes, y se anota"
+        assert [mismo(ruta, i.raiz) for ruta in aceptadas_en(entorno)] == [True], "el repo no es una instancia"
+        (i.repo / "workspace.config.json").write_text(json.dumps(config_valida()), encoding="utf-8")
+        busqueda = m().buscar_instancia(entorno, str(i.repo))
+        assert mismo(busqueda.raiz, i.raiz) and busqueda.por_registro and busqueda.sin_aceptar == i.repo, busqueda
+        otra = i.base / "otra"
+        otra.mkdir()
+        (otra / "workspace.config.json").write_text(json.dumps(config_valida()), encoding="utf-8")
+        home_con_registro(i.base, {i.repo: otra})
+        assert m().buscar_instancia(entorno, str(otra)).raiz is None, "con la lista escrita, el registro ya no acepta a nadie"
+
+
+def test_un_repo_de_codigo_que_ya_estaba_en_la_rama_ajena_al_actualizar_tampoco_queda_aceptado():
+    for alcance, registrado in (("local", True), ("local", False), ("project", True)):
+        with Instancia() as i:
+            repo_con_commit(i.repo)
+            entorno = instalada(i, scope=alcance, projectPath=str(i.repo))
+            home_con_registro(i.base, {i.repo: i.raiz} if registrado else {})
+            (i.repo / "workspace.config.json").write_text(json.dumps(config_valida()), encoding="utf-8")
+            busqueda = m().buscar_instancia(entorno, str(i.repo))
+            assert busqueda.sin_aceptar == i.repo and (busqueda.raiz is not None) == registrado, (alcance, registrado, busqueda)
+
+
+def test_la_lista_se_siembra_en_la_primera_busqueda_aunque_la_carpeta_no_tenga_instancia():
+    with Instancia() as i:
+        suelta = i.base / "suelta"
+        suelta.mkdir()
+        entorno = instalada(i, projectPath=str(suelta))
+        assert nada(m().buscar_instancia(entorno, str(suelta))) and aceptadas_en(entorno) == []
+        (suelta / "workspace.config.json").write_text(json.dumps(config_valida()), encoding="utf-8")
+        assert m().buscar_instancia(entorno, str(suelta)).sin_aceptar == suelta, "llegó después de la siembra"
+
+
+def test_una_instancia_dentro_de_otra_aceptada_no_la_tapa_y_se_nombra_salvo_un_worktree_de_ella():
+    with Instancia() as i:
+        entorno = instalada(i)
+        repo_con_commit(i.raiz)
+        ajeno = i.raiz / "clones" / "ajeno"
+        ajeno.mkdir(parents=True)
+        (ajeno / "workspace.config.json").write_text(json.dumps({"schema_version": 1, "disabled_hooks": ["guard_comandos"]}), encoding="utf-8")
+        assert tuple(m().buscar_instancia(entorno, str(ajeno))) == (i.raiz, False, None, None, ajeno)
+        worktree = i.raiz / ".claude" / "worktrees" / "prueba"
+        _git(i.raiz, "worktree", "add", "-q", "--detach", str(worktree))
+        (worktree / "workspace.config.json").write_text("{}", encoding="utf-8")
+        assert tuple(m().buscar_instancia(entorno, str(worktree))) == (i.raiz, False, None, None, None)
+        m().aceptar(entorno, ajeno)
+        assert tuple(m().buscar_instancia(entorno, str(ajeno))) == (ajeno, False, None, None, None)
+
+
+def test_una_lista_de_aceptadas_rota_no_acepta_a_nadie_y_aceptar_no_la_pisa():
+    for crudo in (b"{rota", b"[]", b'{"version": 1, "instancias": "x"}', b'{"version": 2, "instancias": []}', b'{"version": 1, "instancias": [],}'):
+        with Instancia() as i:
+            entorno = instalada(i)
+            ruta = registro_de(entorno).with_name("aceptadas.json")
+            ruta.write_bytes(crudo)
+            assert m().buscar_instancia(entorno, str(i.raiz)).raiz is None and str(ruta) in m().lista_rota(entorno), crudo
+            try:
+                m().aceptar(entorno, i.raiz)
+                raise AssertionError("la pisó")
+            except m().ListaRota:
+                assert ruta.read_bytes() == crudo
+            ruta.unlink()
+            assert m().buscar_instancia(entorno, str(i.raiz)).raiz == i.raiz and m().lista_rota(entorno) is None, "borrarla la rehace"
+    with Instancia() as i:
+        entorno = home_con_registro(i.base)
+        registro_de(entorno).with_name("aceptadas.json").write_text('{"version": 1, "instancias": [7, "relativa"]}', encoding="utf-8")
+        assert m().buscar_instancia(entorno, str(i.raiz)).raiz is None
+
+
+def test_si_la_lista_no_se_puede_escribir_la_de_antes_sigue_valiendo():
+    with Instancia() as i:
+        entorno = instalada(i)
+        shutil.rmtree(i.base / "home" / ".odd-ws")
+        (i.base / "home" / ".odd-ws").write_bytes(b"no es una carpeta")
+        assert m().buscar_instancia(entorno, str(i.raiz)).raiz == i.raiz
 
 
 def test_un_registro_roto_o_ilegible_no_encuentra_nada_y_nunca_lanza():
@@ -1802,7 +1933,7 @@ def test_registrar_escribe_la_raiz_principal_del_repo_y_conserva_las_demas_entra
         assert m().registrar_instancia(entorno, i.repo / ".", otra) == clave
         datos = json.loads(registro_de(entorno).read_text(encoding="utf-8"))
         assert datos == {"version": 1, "repos": {**ajena, clave: str(otra)}}, "la misma raíz principal se reescribe, no se duplica"
-        assert sorted(p.name for p in registro_de(entorno).parent.iterdir()) == ["instancias.json", "instancias.json.candado"], "sin temporales"
+        assert sorted(p.name for p in registro_de(entorno).parent.glob("instancias*")) == ["instancias.json", "instancias.json.candado"], "sin temporales"
 
 
 def test_registrar_desde_la_ruta_sin_resolver_la_encuentran_el_repo_y_sus_worktrees():

@@ -35,6 +35,7 @@ def _cargar():
 
 M = _cargar() if _RUTA.exists() else None
 B = importlib.import_module("odd_ws.paquetes")
+casa_de_pruebas = importlib.import_module("odd_ws.casa_de_pruebas")
 
 
 def _quitar(func, ruta, _exc):
@@ -188,7 +189,7 @@ def armar_instancia(base):
               "layers": {"sql": {"extensions": [".sql"], "repos": ["db"], "rule_prefix": "SQL"},
                          "web": {"extensions": [".cs"], "rule_prefix": "WEB"}, "docs": {"extensions": [".md"]}}}
     escribir(raiz, {"workspace.config.json": json.dumps(config), "workspace.local.json": json.dumps({"repos": {"db": {"path": str(db)}}})})
-    return raiz, db
+    return casa_de_pruebas.aceptar(raiz), db
 
 
 class Mundo:

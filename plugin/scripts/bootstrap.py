@@ -132,6 +132,7 @@ class Resultados(list):
         self.sobrantes = []
         self.git = []
         self.registro = []
+        self.sin_aceptar = None
 
 
 class SpecInvalida(Exception):
@@ -928,7 +929,8 @@ def _de_los_workspaces(raiz):
 
 def _de_otra_instancia(repo, raiz):
     entorno = {clave: valor for clave, valor in os.environ.items() if clave != "CLAUDE_PROJECT_DIR"}
-    otra = config_loader.buscar_instancia(entorno, str(repo)).raiz
+    busqueda = config_loader.buscar_instancia(entorno, str(repo), anotar=False)
+    otra = busqueda.raiz or busqueda.sin_aceptar
     return otra is not None and config_loader.canonica(otra) != config_loader.canonica(raiz)
 
 
@@ -1253,6 +1255,7 @@ def _cierre_en_palabras(spec, resultados, raiz, commiteado):
     pendientes += [SOBRANTE.format(*sobrante) for sobrante in resultados.sobrantes]
     completo = not pendientes and not any(isinstance(estado, str) for _, estado in repos)
     ignoradas = _la_linea_que_ignora_las_reglas(raiz)
+    pendientes += [resultados.sin_aceptar] if resultados.sin_aceptar else []
     pendientes += [textos.GIT_LAS_IGNORA.format(raiz, *ignoradas)] if ignoradas else []
     creados = {r.ruta for r in resultados if r.estado == CREADO}
     se_apagan, ya_estaban = _de_la_spec_sin_leer(spec, raiz, convencion.INDICE in creados)
@@ -1476,8 +1479,13 @@ def repos_de_la_spec(spec):
     return [(clave, (rutas.get(clave) or {}).get("path")) for clave in spec["config"].get("repos") or {}]
 
 
+YA_ESTABA_SIN_ACEPTAR = "la instancia ya estaba y esta máquina no la ha aceptado: sus reglas no corren hasta que lo hagas con /odd-ws:doctor"
+ACEPTADA_AL_REGISTRAR = "aceptada: las reglas de {} corren desde ahora en esta máquina"
+SIN_ANOTAR = "la instancia no quedó anotada como aceptada ({error}): sus reglas no corren hasta que lo hagas con /odd-ws:doctor"
+
+
 def _registrar_uno(clave, ruta, raiz, ensayo):
-    arriba = config_loader.encontrar_raiz(ruta)
+    arriba, _ = config_loader.encontrar_aceptada(os.environ, ruta, anotar=not ensayo)
     if arriba is not None:
         if config_loader.canonica(arriba) == config_loader.canonica(raiz):
             return None, False
@@ -1530,7 +1538,12 @@ def registrar(texto, cwd):
         hosts = config_loader.hosts(raiz)
     except config_loader.ConfigRota as error:
         raise ErrorDePlan(f"la config de la instancia está rota ({error}): arréglala y vuelve a correr --registrar")
-    return registrar_repos([(clave, repo["path"]) for clave, repo in config["repos"].items()], raiz, hosts)
+    nueva = not config_loader.aceptada(os.environ, raiz)
+    try:
+        config_loader.aceptar(os.environ, raiz)
+    except OSError as error:
+        raise ErrorDePlan(SIN_ANOTAR.format(error=error))
+    return ([ACEPTADA_AL_REGISTRAR.format(raiz)] if nueva else []) + registrar_repos([(clave, repo["path"]) for clave, repo in config["repos"].items()], raiz, hosts)
 
 
 def principal(argv):
@@ -1587,6 +1600,14 @@ def principal(argv):
         resultados = aplicar(plan, raiz)
         if retomada:
             _retomar(plan, resultados, raiz)
+        if any(r.ruta == config_loader.NOMBRE and r.estado == CREADO for r in resultados):
+            try:
+                config_loader.aceptar(os.environ, raiz)
+            except OSError as error:
+                resultados.sin_aceptar = SIN_ANOTAR.format(error=error)
+        elif not config_loader.aceptada(os.environ, raiz):
+            resultados.sin_aceptar = YA_ESTABA_SIN_ACEPTAR
+        resultados.registro.extend([resultados.sin_aceptar] if resultados.sin_aceptar else [])
         commiteado = False
         if opciones.commitear:
             lineas, commiteado = commitear(spec, plan, resultados, raiz)

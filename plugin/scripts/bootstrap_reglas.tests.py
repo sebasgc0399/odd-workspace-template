@@ -17,6 +17,8 @@ PLANTILLAS = AQUI.parent / "plantillas" / "reglas"
 ENCABEZADO_LITERAL = "id,origen,tipo,destino,severidad,numeros,resumen,motivo\n"
 CAPAS = {"capa-a": "CAA", "capa-ñ": "CAN"}
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 
 def r():
     return importlib.import_module("bootstrap_reglas")
@@ -69,6 +71,7 @@ class Escenario:
         finally:
             b().GENERADORES[:] = copia
         assert all(x.estado == "creado" for x in resultados), resultados
+        casa_de_pruebas.aceptar(self.raiz)
         return spec
 
     def __exit__(self, *_):

@@ -25,7 +25,7 @@ from odd_ws import escapes
 from odd_ws import linea_base
 from odd_ws import paquetes
 from odd_ws import porque
-from odd_ws.comun import cargar_por_ruta, correr_cli, decodificar, entorno_git, lineas, raiz_de_instancia
+from odd_ws.comun import cargar_por_ruta, correr_cli, decodificar, entorno_git, lineas, motivo_sin_instancia, raiz_de_instancia
 from verificar_capa import LARGO_DE_LA_CITA, _recontar, es_hallazgo
 
 IGNORADAS = (".git", "node_modules")
@@ -1357,7 +1357,8 @@ def main(argv=None, elegir=None):
     try:
         raiz = args.raiz or raiz_de_instancia(os.environ, os.getcwd())
         if raiz is None:
-            raise ErrorEntorno("no hay %s en la carpeta de la sesion ni en sus padres (pasa --raiz)" % config_loader.NOMBRE)
+            raise ErrorEntorno(motivo_sin_instancia(os.environ, os.getcwd(),
+                                                    "no hay %s en la carpeta de la sesion ni en sus padres (pasa --raiz)" % config_loader.NOMBRE))
         if args.disparos:
             print("\n".join(disparos.resumen(raiz)))
             return 0

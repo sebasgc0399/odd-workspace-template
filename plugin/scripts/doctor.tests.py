@@ -17,6 +17,8 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 PYTHON_PATH = "C:/py/bin/python.exe"
 PYTHON_REAL = "C:/py/core/python.exe"
 PYTHON3_ROTO = "C:/roto/bin/python3.exe"
@@ -169,7 +171,10 @@ class Escenario:
         (raiz / "workspace.config.json").write_text(json.dumps({"schema_version": 1, "layers": layers}), encoding="utf-8")
         if local is not None:
             (raiz / "workspace.local.json").write_bytes(local.encode("utf-8") if isinstance(local, str) else local)
-        return raiz
+        return self.aceptar(raiz)
+
+    def aceptar(self, raiz):
+        return casa_de_pruebas.aceptar(raiz, dict.fromkeys(("HOME", "USERPROFILE"), str(self.base / "home")))
 
     def __exit__(self, *_):
         _borrar_arbol(self.base)
@@ -229,6 +234,62 @@ def test_lista_negra_que_falla_la_autoprueba_es_falta_sin_arreglo_automatico():
 
 def leer_local(raiz):
     return (raiz / "workspace.local.json").read_bytes()
+
+
+def test_una_instancia_que_esta_maquina_no_acepto_es_falta_y_solo_arreglarla_la_acepta():
+    with Escenario() as e:
+        raiz = e.instancia("{}")
+        aceptadas = e.base / "home" / ".odd-ws" / "aceptadas.json"
+        aceptadas.unlink()
+        ctx = Falso(e.base, cwd=raiz / "tickets" / "T-1")
+        codigo, salida = correr([], ctx)
+        r = por_id(ctx)
+        assert codigo == 1 and "arreglo: --arreglar instancia-aceptada" in salida, salida
+        assert not aceptadas.exists(), "mirar no escribe"
+        assert r["instancia-aceptada"].estado == "FALTA" and str(raiz) in r["instancia-aceptada"].detalle, r["instancia-aceptada"]
+        assert "solo si confías" in r["instancia-aceptada"].ayuda and r["plugin-root"].estado == "NO APLICA", r
+        assert "no hay workspace.config.json" not in salida, salida
+        codigo, salida = correr(["--arreglar", "instancia-aceptada"], ctx)
+        assert codigo == 0 and "instancia-aceptada: OK; vuelve a correr el doctor" in salida, (codigo, salida)
+        assert json.loads(aceptadas.read_text(encoding="utf-8"))["instancias"] == [os.path.realpath(raiz)]
+        assert correr(["--arreglar", "instancia-aceptada"], ctx) == (0, "instancia-aceptada: OK; no hay ninguna por aceptar en esta carpeta\n")
+        r = por_id(ctx)
+        assert "instancia-aceptada" not in r and r["plugin-root"].estado == "FALTA", r
+
+
+def test_una_instancia_sin_aceptar_dentro_de_otra_es_aviso_y_se_puede_aceptar():
+    with Escenario() as e:
+        raiz = e.instancia("{}")
+        adentro = raiz / "clones" / "otra"
+        adentro.mkdir(parents=True)
+        (adentro / "workspace.config.json").write_text('{"schema_version": 1}', encoding="utf-8")
+        ctx = Falso(e.base, cwd=adentro)
+        r = por_id(ctx)["instancia-aceptada"]
+        assert r.estado == "AVISO" and str(adentro) in r.detalle and r.detalle.endswith(f"valen las de {raiz}"), r
+        assert correr(["--arreglar", "instancia-aceptada"], ctx)[0] == 0
+        assert "instancia-aceptada" not in por_id(ctx) and d().raiz_de_instancia(ctx) == adentro
+
+
+def test_con_la_lista_de_aceptadas_rota_el_doctor_lo_dice_y_no_la_pisa():
+    with Escenario() as e:
+        raiz = e.instancia("{}")
+        lista = e.base / "home" / ".odd-ws" / "aceptadas.json"
+        lista.write_bytes(b"{rota")
+        ctx = Falso(e.base, cwd=raiz)
+        r = por_id(ctx)["instancia-aceptada"]
+        assert r.estado == "FALTA" and str(lista) in r.detalle and r.arreglo is None, r
+        assert correr(["--arreglar", "instancia-aceptada"], ctx)[0] == 2 and lista.read_bytes() == b"{rota"
+
+
+def test_si_no_puede_escribir_la_lista_el_doctor_lo_dice_con_el_comando_para_una_terminal():
+    with Escenario() as e:
+        raiz = e.instancia("{}")
+        shutil.rmtree(e.base / "home" / ".odd-ws")
+        (e.base / "home" / ".odd-ws").write_bytes(b"no es una carpeta")
+        ctx = Falso(e.base, cwd=raiz)
+        codigo, salida = correr(["--arreglar", "instancia-aceptada"], ctx)
+        assert codigo == 1 and salida.startswith("instancia-aceptada: no se pudo (") and "Traceback" not in salida, (codigo, salida)
+        assert salida.rstrip().endswith('doctor.py" --arreglar instancia-aceptada'), salida
 
 
 def test_fuera_de_una_instancia_plugin_root_no_aplica():
@@ -2185,7 +2246,7 @@ def instancia_con_repos(e, local):
     (raiz / "workspace.config.json").write_text(json.dumps(config), encoding="utf-8")
     if local is not None:
         (raiz / "workspace.local.json").write_text(json.dumps(local), encoding="utf-8")
-    return raiz
+    return e.aceptar(raiz)
 
 
 def poner_settings(raiz, contenido):
@@ -3154,6 +3215,7 @@ def test_instancia_hooks_en_un_worktree_enlazado_es_falta_sin_arreglo_y_no_toca_
         git_en(principal, "worktree", "add", "-q", str(raiz))
         poner(raiz, ".githooks/pre-commit", "#!/bin/sh\n")
         (raiz / "workspace.config.json").write_text(json.dumps({"schema_version": 1, "layers": {"sql": {"extensions": [".sql"]}}}), encoding="utf-8")
+        e.aceptar(raiz)
         antes = (principal / ".git" / "config").read_bytes()
         ctx = Falso(e.base, cwd=raiz, git_real=True)
         r = por_id(ctx)["instancia-hooks"]
@@ -3480,6 +3542,7 @@ def test_instancias_registro_avisa_los_repos_sin_entrada_con_el_comando_exacto_y
     with Escenario() as e:
         raiz, rutas = instancia_con_repos_de_git(e, "db", "app")
         ctx = Falso(e.base, cwd=raiz)
+        antes = arbol_de(ctx.home / ".odd-ws")
         r = por_id(ctx)["registro-repos"]
         assert r.estado == "AVISO" and r.comando is None and r.arreglo is None, r
         assert r.detalle == ("desde estos repos, los hooks no encuentran esta instancia y dejan pasar todo: db no tiene entrada; app no tiene "
@@ -3490,7 +3553,7 @@ def test_instancias_registro_avisa_los_repos_sin_entrada_con_el_comando_exacto_y
         assert lineas[i].split()[:2] == ["registro-repos", "AVISO"] and lineas[i + 1].strip() == "cómo: " + r.ayuda, lineas[i:i + 2]
         codigo, salida = correr(["--arreglar", "registro-repos"], ctx)
         assert codigo == 2 and "no tiene arreglo automático" in salida, salida
-        assert not (ctx.home / ".odd-ws").exists(), "el doctor no escribe fuera de la instancia"
+        assert arbol_de(ctx.home / ".odd-ws") == antes, "el doctor no escribe fuera de la instancia"
         poner_registro(ctx, {rutas["db"]: raiz, rutas["app"]: raiz})
         r = por_id(ctx)["registro-repos"]
         assert (r.estado, r.detalle) == ("OK", "2 repos con su entrada en ~/.odd-ws/instancias.json: desde ahí, los hooks encuentran esta "
@@ -4676,6 +4739,7 @@ def test_codex_proyecto_acepta_la_confianza_del_repo_que_contiene_la_instancia()
         raiz = con_hosts(e.instancia(), ["codex"])
         destino = repo / "instancia"
         shutil.move(str(raiz), str(destino))
+        e.aceptar(destino)
         ctx = falso_de_codex(e, destino, git_real=True)
         poner_cache_de_codex(ctx)
         repo_canonico = os.path.realpath(repo)

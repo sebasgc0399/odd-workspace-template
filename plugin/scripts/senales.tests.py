@@ -22,6 +22,8 @@ MATRIZ_MD = AQUI.parent / "skills" / "cerrar" / "references" / "matriz.md"
 MARCADOR_RE = re.compile(r"<[^<>]+>")
 OPCION_RE = re.compile(r"--[a-z][a-z-]*")
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 
 def _cargar():
     spec = importlib.util.spec_from_file_location("senales", _RUTA)
@@ -111,6 +113,7 @@ def instancia(raiz, capas=None, modulo=None):
     if modulo is not None:
         archivos[".claude/reglas/verificar_sql.py"] = modulo
     escribir(raiz, archivos)
+    casa_de_pruebas.aceptar(raiz)
 
 
 def enlazar(raiz, repo):

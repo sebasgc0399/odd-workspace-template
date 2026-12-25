@@ -27,7 +27,7 @@ from odd_ws import afirmaciones, calibracion
 from odd_ws import capas as convencion
 from odd_ws import desviaciones, escapes, fallas, linea_base, paquetes
 from odd_ws.archivos import con_paciencia, reemplazar
-from odd_ws.comun import cargar_por_ruta, entorno_git, raiz_de_instancia
+from odd_ws.comun import cargar_por_ruta, entorno_git, motivo_sin_instancia, raiz_de_instancia
 
 SIN_SU_TEXTO = ("skill", "criterios")
 DEL_REVISOR = "reviewer-PR"
@@ -80,7 +80,7 @@ OTRO_ENSAYO = ("la regla, o el código viejo que se aceptaría, no es lo que mos
                "al usuario y, con su sí, usa el --aplicar que da")
 POR_LA_ENTRADA = "-"
 CANDADO = convencion.ESTADO + "/graduar.candado"
-OTRA_GUARDANDO = "otra sesión está guardando una regla en esta instancia: espera unos segundos y repite el mismo comando"
+OTRA_GUARDANDO = "otra sesión está guardando una regla en esta instancia, o no se puede escribir en .claude/estado: espera unos segundos y repite el mismo comando"
 NO_ESCRIBIO = "No se escribió nada."
 SE_DESHIZO = "Se deshizo todo: los archivos y el índice quedaron como estaban."
 
@@ -1122,7 +1122,8 @@ def main(argv=None):
         _comprobar_git_bash(args)
         raiz = args.raiz or raiz_de_instancia(os.environ, os.getcwd())
         if raiz is None:
-            raise reglas.ErrorEntorno("no hay %s en la carpeta de la sesión ni en sus padres (pasa --raiz)" % config_loader.NOMBRE)
+            raise reglas.ErrorEntorno(motivo_sin_instancia(os.environ, os.getcwd(),
+                                                           "no hay %s en la carpeta de la sesión ni en sus padres (pasa --raiz)" % config_loader.NOMBRE))
         raiz = Path(os.path.abspath(raiz))
         regla = _la_regla(args)
         args.capa = _capa(raiz, args, regla)

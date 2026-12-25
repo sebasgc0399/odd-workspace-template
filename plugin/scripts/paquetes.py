@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from config_loader import NOMBRE as CONFIG
 import config_loader
 from odd_ws import paquetes, secretos
-from odd_ws.comun import correr_cli, entorno_git, raiz_de_instancia
+from odd_ws.comun import correr_cli, entorno_git, motivo_sin_instancia, raiz_de_instancia
 
 PLAZO_DE_GIT = 120
 MODOS_QUE_NO_SON_ARCHIVOS = ("120000", "160000")
@@ -528,7 +528,8 @@ def main(argv=None):
             return revisar(args)
         raiz = args.raiz or raiz_de_instancia(os.environ, os.getcwd())
         if raiz is None:
-            raise ErrorEntorno("no hay %s en la carpeta de la sesión ni en sus padres (pasa --raiz)" % CONFIG)
+            raise ErrorEntorno(motivo_sin_instancia(os.environ, os.getcwd(),
+                                                    "no hay %s en la carpeta de la sesión ni en sus padres (pasa --raiz)" % CONFIG))
         raiz = str(raiz)
         if not os.path.isfile(os.path.join(raiz, CONFIG)):
             raise ErrorEntorno("no hay %s en %s" % (CONFIG, raiz))

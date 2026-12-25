@@ -14,7 +14,7 @@ import config_loader
 import verificar_capa
 from odd_ws import abridor, capas, enlaces, entregas, sesiones
 from odd_ws.archivos import reemplazar
-from odd_ws.comun import decodificar, entorno_git, id_valido, raiz_de_instancia
+from odd_ws.comun import decodificar, entorno_git, id_valido, motivo_sin_instancia, raiz_de_instancia
 
 USO = ("uso: ticket.py <id> <slug> [--raiz <carpeta>] [--ensayo] [--backlog]\n"
        "     ticket.py --renombrar <id> <slug> [--raiz <carpeta>] [--ensayo]\n"
@@ -431,7 +431,8 @@ def _raiz(texto):
     if texto is None:
         raiz = raiz_de_instancia(os.environ, os.getcwd())
         if raiz is None:
-            raise ErrorDeEntorno(f"no hay {config_loader.NOMBRE} en la carpeta de la sesión ni en sus padres (pasa --raiz)")
+            raise ErrorDeEntorno(motivo_sin_instancia(os.environ, os.getcwd(),
+                                                      f"no hay {config_loader.NOMBRE} en la carpeta de la sesión ni en sus padres (pasa --raiz)"))
     else:
         raiz = Path(texto)
         if not (raiz / config_loader.NOMBRE).is_file():

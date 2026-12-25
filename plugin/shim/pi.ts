@@ -16,6 +16,7 @@ export const AGENTES_POR_EVENTO: Readonly<Record<string, readonly string[]>> = {
   agent_before_settle: [WRITER, PRINCIPAL],
 };
 const CONFIG_DE_LA_INSTANCIA = "workspace.config.json";
+const ACEPTADAS = join(".odd-ws", "aceptadas.json");
 const SKILLS_DE_LA_INSTANCIA = join(".claude", "skills");
 const SKILLS_DEL_PLUGIN = "skills";
 const MARCA_DE_GIT = ".git";
@@ -51,6 +52,8 @@ const ITEM_DE_GENTLE_PI = /^\s*-\s+(.*)$/;
 const PAR_DE_GENTLE_PI = /^([A-Za-z0-9_-]+):\s*(.*)$/;
 const CLAVE_DE_HERRAMIENTAS = "tools";
 const SIN_INSTANCIA = "no corre dentro de una instancia de odd-ws (ninguna carpeta, desde la suya hacia arriba, tiene workspace.config.json)";
+const SIN_ACEPTAR = "trae una instancia de odd-ws que esta máquina no ha aceptado";
+const PARA_ACEPTARLA = " Díselo al usuario: si confía en esa carpeta, la acepta con el doctor (/skill:doctor).";
 const NOMBRE_SIN_ARCHIVO = `su nombre no sirve para un archivo de ${AGENTES_DE_PI}`;
 const PARA_REGENERARLO = " Para regenerarlo desde .claude/agents, corre el doctor con --arreglar pi-agentes.";
 
@@ -192,9 +195,13 @@ function marcaDeOtro(nombre: string): string {
   return `<!-- odd-ws:subagente ${nombre} -->`;
 }
 
+function leerJson(ruta: string): unknown {
+  return JSON.parse(UTF8_ESTRICTO.decode(readFileSync(ruta)).replace(/^\uFEFF/, ""));
+}
+
 function esControles(raiz: string): boolean {
   try {
-    const datos: unknown = JSON.parse(UTF8_ESTRICTO.decode(readFileSync(join(raiz, CONFIG_DE_LA_INSTANCIA))).replace(/^\uFEFF/, ""));
+    const datos = leerJson(join(raiz, CONFIG_DE_LA_INSTANCIA));
     return esObjeto(datos) && datos.schema_version === 1 && datos.profile === CONTROLES;
   } catch {
     return false;
@@ -269,7 +276,9 @@ function fueraDeLaInstancia(nombre: string, entrada: Lanzamiento, desde: unknown
   }
   const raiz = raizDeLaInstancia(desde);
   if (raiz === null) {
-    return undefined;
+    const ajena = instanciaMasCercana(desde);
+    return ajena === null ? undefined : `odd-ws: ${ajena} ${SIN_ACEPTAR}, así que este writer (${nombre}) no se lanza: correría sin sus guards `
+      + `ni su compuerta de cierre.${PARA_ACEPTARLA}`;
   }
   const canonicaDeLaRaiz = canonica(raiz);
   const hijo = cwdDelHijo(entrada, desde, canonicaDeLaRaiz);
@@ -406,7 +415,8 @@ function herramientasDelWriter(agente: string, cwd: string | null): Herramientas
   }
   const raiz = cwd === null ? null : raizDeLaInstancia(cwd);
   if (raiz === null) {
-    return cerradas(agente, SIN_INSTANCIA);
+    const ajena = cwd === null ? null : instanciaMasCercana(cwd);
+    return ajena === null ? cerradas(agente, SIN_INSTANCIA) : cerradas(agente, `${ajena} ${SIN_ACEPTAR}`, PARA_ACEPTARLA);
   }
   const relativa = `${AGENTES_DE_PI}/${agente}.md`;
   let texto: string;
@@ -657,8 +667,28 @@ function subir(desde: string, cumple: (carpeta: string) => boolean): string | nu
   }
 }
 
+function esAceptada(carpeta: string): boolean {
+  try {
+    const lista = join(homedir(), ACEPTADAS);
+    const datos = isAbsolute(lista) ? leerJson(lista) : null;
+    const propias = [resolve(carpeta), canonica(carpeta)].map(comparable);
+    return esObjeto(datos) && datos.version === 1 && Array.isArray(datos.instancias)
+      && datos.instancias.some((ruta) => typeof ruta === "string" && isAbsolute(ruta) && propias.includes(comparable(resolve(ruta))));
+  } catch {
+    return false;
+  }
+}
+
+function esInstancia(carpeta: string): boolean {
+  return es(join(carpeta, CONFIG_DE_LA_INSTANCIA), "archivo");
+}
+
+function instanciaMasCercana(desde: string): string | null {
+  return subir(desde, esInstancia);
+}
+
 function raizDeLaInstancia(desde: string): string | null {
-  return subir(desde, (carpeta) => es(join(carpeta, CONFIG_DE_LA_INSTANCIA), "archivo"));
+  return subir(desde, (carpeta) => esInstancia(carpeta) && esAceptada(carpeta));
 }
 
 function existeComoArchivoOEnlace(ruta: string): boolean {
@@ -776,7 +806,7 @@ function carpetasDeOddWs(plugin: string, hijo: boolean, ctx: Partial<ContextoDeP
   if (hijo) {
     return raiz === null ? [delPlugin] : [delPlugin, join(raiz, SKILLS_DE_LA_INSTANCIA)];
   }
-  return cwd !== null && raiz === null ? [delPlugin] : [];
+  return cwd !== null && instanciaMasCercana(cwd) === null ? [delPlugin] : [];
 }
 
 function sinLasSkillsDeOddWs(evento: EventoDePi, ctx: Partial<ContextoDePi>, plugin: string, hijo: boolean): void {

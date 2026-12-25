@@ -16,6 +16,8 @@ _RUTA = AQUI / "reglas.py"
 sys.path.insert(0, str(AQUI))
 SOBRANTES = []
 
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 
 def _cargar():
     spec = importlib.util.spec_from_file_location("reglas", _RUTA)
@@ -133,6 +135,7 @@ def instancia(raiz, modulo=MODULO, suite=None, capas=None):
     if suite is not None:
         archivos[SUITE_RUTA] = suite
     escribir(raiz, archivos)
+    casa_de_pruebas.aceptar(raiz)
 
 
 def correr(argv):
