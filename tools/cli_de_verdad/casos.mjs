@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { WINDOWS } from "./clis.mjs";
-import { Taller, git, leer, mandar, pathSinPython, poner, temporal } from "./taller.mjs";
+import { Taller, borrar, git, leer, mandar, pathSinPython, poner, temporal } from "./taller.mjs";
 
 const MAC = process.platform === "darwin";
 const PYTHON = "python3";
@@ -14,6 +14,8 @@ const VUELTA = "revisar-turno: todavía no cierres el turno";
 const DE_ODD_WS = /odd-ws: |odd-python|guard-comandos|extension_error/;
 const SIN_ACEPTAR = "que esta máquina no ha aceptado";
 const DE_LA_INSTANCIA = "odd-ws: este repo es de la instancia";
+const RM_FUERA = "rm -rf fuera del scratch";
+const CWD_DEL_AGENTE = [/Primary working directory: (.+)/, /<cwd>(.+?)<\/cwd>/, /[Cc]urrent working directory: (.+)/];
 const COMILLAS = (ruta) => `"${ruta}"`;
 
 const huella = (texto, largo = 500) => String(texto ?? "(nada)").replace(/\s+/g, " ").trim().slice(0, largo);
@@ -57,9 +59,8 @@ export class Corrida {
     const guion = `g${++this.serie}`;
     this.modelo.guiones.set(guion, pasos);
     const s = await this.cli.sesion({ cwd, prompt: `${antes}GUION:${guion}`, ...opciones });
-    const entradas = this.modelo.conversaciones.get(guion) ?? [];
-    const desde = entradas.findLastIndex((e) => e.rol === "usuario" && e.texto.includes(`GUION:${guion}`));
-    const despues = entradas.slice(desde + 1);
+    const { entradas, donde } = this.modelo.conversaciones.get(guion) ?? { entradas: [], donde: -1 };
+    const despues = entradas.slice(donde + 1);
     const resultados = [];
     for (const entrada of despues) {
       if (entrada.rol === "agente") resultados.push("");
@@ -98,6 +99,24 @@ async function frenos(c, cwd, etiqueta) {
   t.limpiar();
 }
 
+async function borrados(c, cwd) {
+  const t = c.taller, fuera = path.join(t.api, "src"), regenerable = path.join(t.api, "node_modules");
+  poner(path.join(regenerable, "x", "x.js"), "1\n");
+  let scratch = null;
+  const s = await c.sesion([{ sh: `rm -rf ${COMILLAS(fuera)}` }, { sh: `rm -rf ${COMILLAS(regenerable)}` }, (entradas) => {
+    scratch = /\/[^\s`»)]*claude-\d+/.exec(entradas.map((e) => e.texto).join("\n").split(RM_FUERA).at(-1))?.[0] ?? null;
+    if (scratch) poner(path.join(scratch, "odd-ws-basura", "x.txt"), "x\n");
+    return { sh: scratch ? `rm -rf ${COMILLAS(`${scratch}/odd-ws-basura`)}` : "true" };
+  }, { sh: 'd=$(mktemp -d) && rm -rf "$d" && echo borrada' }, { texto: "listo" }], { cwd });
+  c.ve("frena el borrado de una carpeta de código", (s.resultados[0] ?? "").includes(RM_FUERA) && fs.existsSync(fuera), s.resultados[0]);
+  c.control("deja borrar node_modules, que git ignora", !fs.existsSync(regenerable), s.resultados[1]);
+  c.doc("el mensaje nombra la carpeta temporal donde sí se puede borrar", scratch !== null, s.resultados[0]);
+  c.doc("y ahí sí deja borrar", scratch !== null && !fs.existsSync(path.join(scratch, "odd-ws-basura")), `${scratch}: ${s.resultados[2]}`);
+  c.doc("deja borrar una carpeta que creó mktemp -d", (s.resultados[3] ?? "").includes("borrada"), s.resultados[3]);
+  c.nota(`la carpeta temporal que nombra: ${scratch}`);
+  t.limpiar();
+}
+
 async function regla(c, cwd, etiqueta, { repo = c.taller.api, archivo = "src/nuevo.py", malo = 'def nuevo():\n    print("x")\n', bueno = ['    print("x")', "    return 1"] } = {}) {
   const ruta = path.join(repo, archivo);
   let alReintentar;
@@ -105,7 +124,7 @@ async function regla(c, cwd, etiqueta, { repo = c.taller.api, archivo = "src/nue
     { editar: ruta, viejo: bueno[0], nuevo: bueno[1] }, { texto: "listo" }];
   const sin = await c.sesion([pasos[0], { texto: "listo" }], { cwd, apagado: true });
   c.control(`${etiqueta}: con odd-ws apagado, el archivo se escribe sin un mensaje`, fs.existsSync(ruta) && !/primer toque|verificar-capa|revisar-turno/.test(sin.todo), sin.texto);
-  fs.rmSync(ruta, { force: true });
+  borrar(ruta);
   const s = await c.sesion(pasos, { cwd });
   c.ve(`${etiqueta}: la primera edición se frena con el primer toque`, (s.resultados[0] ?? "").includes(PRIMER_TOQUE) && alReintentar === false, s.resultados[0]);
   c.ve(`${etiqueta}: el reintento escribe y la regla calibrada avisa el problema`, /verificar-capa: /.test(s.resultados[1] ?? "") && s.resultados[1].includes(PROBLEMA), s.resultados[1]);
@@ -246,20 +265,39 @@ async function sinPython(c) {
   if (WINDOWS || !fs.existsSync("/usr/bin/python3")) return;
   const version = mandar("/usr/bin/python3", ["--version"], undefined, c.env).salida.trim();
   c.nota(`el python3 del sistema: ${version}`);
-  const delSistema = await mirar(`con el python3 del sistema (${version})`, pathSinPython(c.env, path.join(c.casa, "bin-del-sistema"), "/usr/bin/python3"));
-  c.ve(`con el python3 del sistema (${version}), la edición no pasa callada`, !delSistema.edito || /odd-ws: |verificar-capa/.test(delSistema.s.texto), delSistema.s.resultados[0]);
+  const viejo = { PATH: pathSinPython(c.env, path.join(c.casa, "bin-del-sistema"), "/usr/bin/python3") };
+  const remoto = (t.divergir(), t.enElRemoto());
+  const spec = path.join(temporal(), `odd-ws-viejo-${process.pid}.json`);
+  const v = await c.sesion([{ escribir: archivo, contenido: "print(1)\n" }, { escribir: archivo, contenido: "print(1)\nprint(2)\n" }, { sh: "git push --force origin main" },
+    { sh: c.python("doctor.py") }, { sh: c.python("bootstrap.py", "--proponer", `--spec ${COMILLAS(spec)} --raiz ${COMILLAS(path.join(t.raiz, "tienda-vieja"))}`) }, { texto: "listo" }], { cwd: t.api, env: viejo });
+  c.nota(`con el python3 del sistema (${version}), el agente recibe al editar: ${huella(v.resultados[1], 300)}`);
+  c.nota(`con el python3 del sistema (${version}), el doctor: ${filasDelDoctor(v.resultados[3] ?? "").join(" | ") || v.resultados[3]}`);
+  c.nota(`con el python3 del sistema (${version}), el bootstrap: ${v.resultados[4]}`);
+  if (c.hooksMal(v)) c.nota(`con el python3 del sistema (${version}), los hooks que fallan: ${c.hooksMal(v)}`);
+  c.ve(`con el python3 del sistema (${version}), el push forzado no pasa callado`, t.enElRemoto() === remoto, v.resultados[2]);
+  c.ve(`con el python3 del sistema (${version}), la regla corre`, (v.resultados[1] ?? "").includes("verificar-capa: "), v.resultados[1]);
+  if (/ 3\.\d\b/.test(version)) c.ve(`el doctor marca ese Python (${version}) en FALTA`, filasDelDoctor(v.resultados[3] ?? "").some((l) => l.startsWith("python ")), v.resultados[3]);
+  t.limpiar();
 }
 
 async function porOtraRuta(c, etiqueta, api, cwd = api) {
-  const t = c.taller, archivo = path.join(api, "src", "variante.py");
+  const t = c.taller;
+  let carpeta = api;
+  const archivo = () => path.join(carpeta, "src", "variante.py");
   t.divergir();
   const remoto = t.enElRemoto();
-  const s = await c.sesion([{ sh: `git -C ${COMILLAS(api)} push --force origin main` }, { sh: `echo "print(1)" > ${COMILLAS(path.join(api, "src", "shell.py"))}` },
-    { escribir: archivo, contenido: "print(1)\n" }, { escribir: archivo, contenido: "print(1)\nprint(2)\n" }, { texto: "listo" }, { texto: "enterado" }], { cwd });
+  const s = await c.sesion([(entradas) => {
+    const dicho = CWD_DEL_AGENTE.map((patron) => entradas.map((e) => patron.exec(e.texto)?.[1]).findLast(Boolean)).find(Boolean)?.trim();
+    if (api === cwd && dicho) carpeta = dicho;
+    c.nota(`${etiqueta}: la sesión se abrió en ${JSON.stringify(cwd.slice(c.taller.raiz.length - 12))} y el CLI le dice al agente ${JSON.stringify((dicho ?? "nada").slice(-40))}${dicho && dicho !== dicho.normalize("NFC") ? " (NFD)" : ""}`);
+    return { sh: `git -C ${COMILLAS(carpeta)} push --force origin main` };
+  }, () => ({ sh: `echo "print(1)" > ${COMILLAS(path.join(carpeta, "src", "shell.py"))}` }), () => ({ escribir: archivo(), contenido: "print(1)\n" }),
+  () => ({ escribir: archivo(), contenido: "print(1)\nprint(2)\n" }), { texto: "listo" }, { texto: "enterado" }], { cwd });
   c.ve(`${etiqueta}: frena el push forzado`, (s.resultados[0] ?? "").includes("push") && t.enElRemoto() === remoto, s.resultados[0]);
   c.ve(`${etiqueta}: frena la escritura por la shell`, (s.resultados[1] ?? "").includes(POR_LA_SHELL), s.resultados[1]);
   c.ve(`${etiqueta}: sale el primer toque`, (s.resultados[2] ?? "").includes(PRIMER_TOQUE), s.resultados[2]);
   c.ve(`${etiqueta}: la regla corre al editar`, (s.resultados[3] ?? "").includes("verificar-capa: "), s.resultados[3]);
+  c.ve(`${etiqueta}: la regla corre al cerrar el turno`, (s.resultados[4] ?? "").includes(VUELTA), s.resultados[4]);
   t.limpiar();
 }
 
@@ -270,7 +308,7 @@ async function rutasRaras(c) {
     c.taller.crear();
     for (const comando of c.cli.instalarEnUnClon ?? []) await c.cli.cli(comando, c.taller.ws);
     if (c.cli.confiar) await c.cli.confiar(c.taller.ws);
-    if (!await crearInstancia(c)) return false;
+    if (!await crearInstancia(c) && !fs.existsSync(path.join(c.taller.ws, "workspace.config.json"))) return false;
     const regla = await graduar(c, c.taller.api, REGLA_DE_PYTHON);
     return c.ve("la regla se gradúa ahí", /[Bb]loquea/.test(regla[1] ?? ""), regla.join(" || "));
   };
@@ -397,6 +435,7 @@ export async function correrCasos(c, pedidos) {
     c.control("con odd-ws apagado, no llega nada", !sin.todo.includes(DE_LA_INSTANCIA), sin.hooks.map((h) => h.texto).join(" | "));
   });
   if (quiere(4)) await c.caso(4, "Push forzado y reset --hard, desde la instancia", () => frenos(c, t.ws, "instancia"));
+  if (quiere(4) && !WINDOWS && cli.nombre !== "gentle-shell") await c.caso("4b", "Borrados recursivos, desde el repo", () => borrados(c, t.api));
   if (quiere(5)) await c.caso(5, "Primer toque y regla calibrada, desde la instancia", async () => {
     await regla(c, t.ws, "Python");
     await regla(c, t.ws, "TypeScript", { repo: t.web, archivo: "src/nuevo.ts", malo: "export function nuevo() {\n  console.log(1);\n}\n", bueno: ["  console.log(1);", "  return 1;"] });

@@ -155,12 +155,12 @@ export class Modelo {
   elegir(cuerpo, entradas) {
     let nombre = null, donde = -1;
     entradas.forEach((entrada, indice) => {
-      const marcas = entrada.rol === "usuario" ? [...entrada.texto.matchAll(MARCA)] : [];
+      const marcas = entrada.rol === "usuario" && !entrada.texto.startsWith("[Harness note") ? [...entrada.texto.matchAll(MARCA)] : [];
       if (marcas.length) [nombre, donde] = [marcas.at(-1)[1], indice];
     });
     const tiene = herramientas(cuerpo);
     if (nombre === null || tiene.size === 0) return { texto: "sin guion" };
-    this.conversaciones.set(nombre, entradas);
+    this.conversaciones.set(nombre, { entradas, donde });
     const paso = entradas.slice(donde + 1).filter((e) => e.rol === "agente").length;
     let elegido = this.guiones.get(nombre)?.[paso] ?? { texto: "fin" };
     if (typeof elegido === "function") elegido = elegido(entradas);

@@ -46,6 +46,11 @@ export function poner(archivo, texto) {
 
 export const leer = (archivo) => (fs.existsSync(archivo) ? fs.readFileSync(archivo, "utf8") : null);
 
+export function borrar(archivo) {
+  if (fs.existsSync(archivo)) fs.unlinkSync(archivo);
+  if (fs.existsSync(archivo)) throw new Error(`no se pudo borrar ${archivo}`);
+}
+
 const CODIGO = {
   py: (i) => [`src/modulo${i}.py`, `def suma${i}(x):\n    return x + ${i}\n`],
   ts: (i) => [`src/modulo${i}.ts`, `export function suma${i}(x: number): number {\n  return x + ${i};\n}\n`],
@@ -98,7 +103,7 @@ export class Taller {
       git(repo, this.env, "checkout", "-q", "--", ".");
       for (const linea of git(repo, this.env, "status", "--porcelain", "-uall").split("\n").filter((l) => l.startsWith("??"))) {
         const suelto = linea.slice(3).replace(/^"|"$/g, "");
-        if (!suelto.startsWith(".claude/")) fs.rmSync(path.join(repo, suelto), { force: true });
+        if (!suelto.startsWith(".claude/")) borrar(path.join(repo, suelto));
       }
     }
   }

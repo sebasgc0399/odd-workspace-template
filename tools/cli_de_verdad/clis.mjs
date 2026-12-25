@@ -6,6 +6,7 @@ export const WINDOWS = process.platform === "win32";
 export const PLUGIN = "odd-ws@odd-workspace-template";
 export const MERCADO = "odd-workspace-template";
 const PLAZO = 240000;
+const DE_FUERA = "Allow access outside the session worktree?";
 
 export function correr(programa, args, { cwd, env, plazo = PLAZO } = {}) {
   return new Promise((listo) => {
@@ -330,7 +331,7 @@ export class GentleShell {
     return dominio ? path.join(this.agente, "git", dominio, ruta, "plugin") : this.fuente ? path.join(this.fuente, "plugin") : null;
   }
 
-  async sesion({ cwd, prompt, env = {}, apagado = false, contesta = "no" }) {
+  async sesion({ cwd, prompt, env = {}, apagado = false }) {
     const inicio = Date.now();
     const hooks = [], avisos = [], crudo = [];
     const guardado = path.join(this.agente, "settings.json");
@@ -340,8 +341,9 @@ export class GentleShell {
     const atender = (m) => {
       if (m.type !== "message_update") crudo.push(JSON.stringify(m).slice(0, 4000));
       if (m.type === "extension_ui_request" && ["confirm", "select", "input", "editor"].includes(m.method)) {
-        hooks.push({ evento: "pregunta", bien: true, codigo: contesta, texto: `${m.title}\n${m.message ?? ""}` });
-        pi.enviar({ type: "extension_ui_response", id: m.id, ...(m.method === "confirm" ? { confirmed: contesta === "si" } : { cancelled: true }) });
+        const si = m.method === "confirm" && m.title === DE_FUERA;
+        hooks.push({ evento: "pregunta", bien: true, codigo: si ? "si" : "no", texto: `${m.title}\n${m.message ?? ""}` });
+        pi.enviar({ type: "extension_ui_response", id: m.id, ...(m.method === "confirm" ? { confirmed: si } : { cancelled: true }) });
       } else if (m.type === "extension_error") avisos.push(`extension_error: ${JSON.stringify(m).slice(0, 600)}`);
       else if (m.type === "extension_ui_request" && m.method === "notify") avisos.push(`${m.notifyType}: ${m.message}`);
     };
