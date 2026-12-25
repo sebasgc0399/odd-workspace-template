@@ -237,7 +237,7 @@ export class Codex {
       const suyos = r.data.flatMap((d) => d.hooks).filter((h) => h.key.startsWith(PLUGIN));
       const estado = Object.fromEntries(suyos.filter((h) => h.trustStatus !== "trusted").map((h) => [h.key, { trusted_hash: h.currentHash }]));
       await app.pedir("config/batchWrite", { edits: [{ keyPath: "hooks.state", value: estado, mergeStrategy: "upsert" },
-        { keyPath: "projects", value: { [cwd]: { trust_level: "trusted" } }, mergeStrategy: "upsert" }], reloadUserConfig: true });
+        { keyPath: "projects", value: { [fs.realpathSync.native(cwd)]: { trust_level: "trusted" } }, mergeStrategy: "upsert" }], reloadUserConfig: true });
       return suyos.length;
     } finally {
       await app.cerrar();
