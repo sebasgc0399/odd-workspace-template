@@ -353,8 +353,8 @@ def test_un_bloqueo_sin_calibrar_no_hace_seguir_y_su_aviso_dice_por_que():
         agregar(a, "x MALO BLOQ\n")
         assert fin(inst) == Permitir(), "sin calibrar, el bloqueo no hace seguir"
         import config_loader
-        bloqueos, avisos = R._chequear([(str(a), None, None)], config_loader.cargar(inst), None)
-        assert bloqueos == [] and len(avisos) == 1, (bloqueos, avisos)
+        bloqueos, avisos, por_archivo = R._chequear([(R.Cambio(str(a), str(repo), None, False), None)], config_loader.cargar(inst), None)
+        assert bloqueos == [] and len(avisos) == 1 and por_archivo == [(str(a), [])], (bloqueos, avisos, por_archivo)
         from odd_ws import calibracion
         assert avisos[0]["texto"].endswith("línea 3 en «MALO»: línea marcada (aviso: sin calibrar; para que bloquee, corregir los hallazgos y después "
                                   'correr `%s "%s" --calibrar sql "%s" --guardar`)' % (calibracion.interprete(), AQUI / "reglas.py", repo)), \
@@ -816,13 +816,120 @@ def test_un_archivo_del_taller_en_la_raiz_de_la_instancia_se_revisa():
         assert nombra(texto, nuevo) and not nombra(texto, viejo), texto
 
 
-def test_un_error_interno_deja_pasar():
+SIN_REVISAR = ("revisar-turno: hay cambios de este turno que quedaron sin revisar con las reglas de su capa. Díselo al usuario en una línea "
+               "antes de terminar el turno:")
+REGLAS_ROTAS = ("revisar-turno: todavía no cierres el turno. En este turno cambió el archivo de chequeos de una capa y hay reglas suyas que no "
+                "corren: corrígelo (es tu única vuelta); %s." % FRASE)
+NO_CORREN = "las reglas de la capa sql no corren: .claude/reglas/verificar_sql.py falló (%s"
+MODULOS_ROTOS = ((STUB_EXPLOTA, "SystemExit: 7)"), ("import paquete_que_no_esta\n" + STUB, "ModuleNotFoundError: "),
+                 (STUB + "<<<<<<< HEAD\nA = 1\n=======\nA = 2\n>>>>>>> otra\n", "SyntaxError: "))
+
+
+def test_con_la_capa_rota_desde_antes_el_turno_cierra_sin_otra_vuelta_y_lo_anota_una_vez_por_sesion():
+    for modulo, error in MODULOS_ROTOS:
+        with temporal() as base:
+            repo, inst = escenario(base)
+            chequeo = escribir(inst, convencion.chequeo("sql"), modulo)
+            for vuelta in range(3):
+                assert inicio(inst) == Permitir()
+                agregar(repo / "db" / "a.sql", "x MALO BLOQ\n")
+                agregar(repo / "db" / "b.sql", "x MALO BLOQ\n")
+                chequeo.write_bytes(chequeo.read_bytes())
+                assert fin(inst) == Permitir(), "el agente no lo puede arreglar: no le cuesta otra vuelta (%s)" % error
+                assert not foto(inst).exists()
+            [anotada] = fallas_anotadas(inst)
+            assert [anotada[k] for k in ("hook", "evento", "tipo")] == ["revisar_turno", "FinTurno", "RuntimeError"], anotada
+            assert anotada["mensaje"].startswith("2 archivos: " + NO_CORREN % error) and not nombra(anotada["mensaje"], repo), anotada
+            assert inicio(inst, sesion="s2") == Permitir()
+            agregar(repo / "db" / "a.sql", "x MALO BLOQ\n")
+            assert fin(inst, sesion="s2") == Permitir() and len(fallas_anotadas(inst)) == 2, "otra sesión lo anota otra vez"
+
+
+def test_si_la_capa_se_rompe_en_el_turno_no_cierra_una_vez_en_cada_host():
+    for host, (modulo, error) in zip(("claude-code", "codex", "pi"), MODULOS_ROTOS):
+        with temporal() as base:
+            repo, inst = escenario(base)
+            empezar, terminar, continuacion = _turno_por_host(host, inst)
+            assert R.correr(empezar, raiz=str(inst), plazo=60, host=host) == SILENCIO, host
+            chequeo = escribir(inst, convencion.chequeo("sql"), modulo)
+            a, b = repo / "db" / "a.sql", repo / "db" / "b.sql"
+            for ruta in (a, b):
+                agregar(ruta, "x MALO BLOQ\n")
+            encabezado, linea = _motivo_de_la_salida(host, R.correr(terminar, raiz=str(inst), plazo=60, host=host)).split("\n")
+            assert encabezado == REGLAS_ROTAS and linea.startswith("- ") and NO_CORREN % error in linea, (host, linea)
+            donde = linea.split(": las reglas")[0]
+            assert nombra(donde, a) and nombra(donde, b) and nombra(donde, chequeo) == (modulo is not STUB_EXPLOTA), (host, linea)
+            assert foto(inst).is_dir() and fallas_anotadas(inst) == [], "el agente lo está por arreglar: %s" % host
+            assert R.correr(continuacion, raiz=str(inst), plazo=60, host=host) == SILENCIO, "una sola vuelta: %s" % host
+            assert not foto(inst).exists(), host
+            assert R.correr(empezar, raiz=str(inst), plazo=60, host=host) == SILENCIO, host
+            agregar(a, "y MALO BLOQ\n")
+            assert R.correr(terminar, raiz=str(inst), plazo=60, host=host) == SILENCIO, "en el turno siguiente ya no cambió: %s" % host
+            assert len(fallas_anotadas(inst)) == 1, host
+
+
+def test_romper_la_capa_sin_tocar_un_archivo_suyo_tampoco_cierra_y_arreglarla_o_borrarla_si():
     with temporal() as base:
-        repo, inst = escenario(base, modulo=STUB_EXPLOTA)
+        repo, inst = escenario(base)
+        for sesion, contenido, frena in (("s1", "def verificar(ctx:\n", True), ("s2", STUB, False), ("s3", None, False)):
+            escribir(inst, convencion.chequeo("sql"), STUB + "# antes\n")
+            assert inicio(inst, sesion=sesion) == Permitir()
+            chequeo = escribir(inst, convencion.chequeo("sql"), contenido or "")
+            if contenido is None:
+                chequeo.unlink()
+            decision = fin(inst, sesion=sesion)
+            assert isinstance(decision, Seguir) == frena, (sesion, decision)
+            if frena:
+                encabezado, linea = decision.motivo.split("\n")
+                assert encabezado == REGLAS_ROTAS and nombra(linea, chequeo) and NO_CORREN % "SyntaxError: " in linea, linea
+
+
+def test_una_foto_sin_la_huella_de_los_chequeos_de_la_version_anterior_no_cuesta_otra_vuelta():
+    with temporal() as base:
+        repo, inst = escenario(base)
         assert inicio(inst) == Permitir()
+        datos = manifiesto(inst)
+        datos.pop("chequeos")
+        (foto(inst) / "manifiesto.json").write_text(json.dumps(datos), encoding="utf-8")
+        escribir(inst, convencion.chequeo("sql"), "def verificar(ctx:\n")
         agregar(repo / "db" / "a.sql", "x MALO BLOQ\n")
-        assert fin(inst) == Permitir(), "una capa que revienta no tumba el cierre"
-        assert not foto(inst).exists()
+        assert fin(inst) == Permitir() and len(fallas_anotadas(inst)) == 1
+
+
+def test_un_turno_con_un_bloqueo_en_una_capa_y_otra_que_se_rompio_dice_las_dos_cosas():
+    with temporal() as base:
+        app, web, inst = escenario_de_dos(base)
+        escribir(inst, convencion.chequeo("js"), STUB + "# antes\n")
+        assert inicio(inst) == Permitir()
+        chequeo = escribir(inst, convencion.chequeo("js"), "import sys\nsys.exit(3)\n")
+        agregar(app / "db" / "a.sql", "x MALO BLOQ\n")
+        agregar(web / "src" / "a.js", "x MALO BLOQ\n")
+        bloqueo, aparte = motivo(fin(inst)).split("\n\n")
+        assert bloqueo.startswith("revisar-turno: todavía no cierres el turno.") and nombra(bloqueo, app / "db" / "a.sql"), bloqueo
+        assert not nombra(bloqueo, web / "src" / "a.js"), bloqueo
+        encabezado, linea = aparte.split("\n")
+        assert encabezado == REGLAS_ROTAS and nombra(linea, web / "src" / "a.js") and nombra(linea, chequeo), aparte
+        assert linea.endswith(": las reglas de la capa js no corren: .claude/reglas/verificar_js.py falló (SystemExit: 3)"), aparte
+
+
+def test_una_regla_que_revienta_no_calla_a_su_hermana_y_solo_frena_si_su_archivo_cambio_en_el_turno():
+    modulo = STUB + ("def t_01(ctx):\n    raise RuntimeError('boom')\n"
+                     "REGLAS = (types.SimpleNamespace(id='T-01', sembrado='x', verificar=t_01),)\n")
+    with temporal() as base:
+        repo, inst = escenario(base)
+        assert inicio(inst) == Permitir()
+        escribir(inst, convencion.chequeo("sql"), modulo)
+        agregar(repo / "db" / "a.sql", "x MALO BLOQ\n")
+        encabezado, linea = motivo(fin(inst)).split("\n")
+        dicho = ".claude/reglas/verificar_sql.py falló en la regla T-01 (RuntimeError: boom)"
+        assert encabezado == REGLAS_ROTAS and nombra(linea, repo / "db" / "a.sql") and linea.endswith(": " + dicho), linea
+        assert fin(inst, continuado=True) == Permitir() and inicio(inst) == Permitir()
+        agregar(repo / "db" / "a.sql", "y MALO BLOQ\n")
+        assert fin(inst) == Permitir()
+        assert [f["mensaje"] for f in fallas_anotadas(inst)] == ["1 archivo: " + dicho]
+
+
+def test_un_error_interno_deja_pasar():
     with temporal() as base:
         repo, inst = escenario(base)
         assert inicio(inst) == Permitir()
@@ -879,11 +986,223 @@ def test_el_plazo_agotado_no_deja_una_foto_a_medias_y_la_revision_lo_respeta():
         for nombre in ("a", "b"):
             agregar(repo / "db" / ("%s.sql" % nombre), "x MALO BLOQ\n")
         antes = time.monotonic()
-        assert fin(inst, plazo=2) == Permitir()
+        texto = motivo(fin(inst, plazo=2))
         duracion = time.monotonic() - antes
         margen = tope_con_carga(2, referencia)
         assert duracion < 2 + margen, "la revisión responde dentro del plazo: %.2f s, con un margen de %.2f s" % (duracion, margen)
-        assert not foto(inst).exists()
+        encabezado, linea = texto.split("\n")
+        assert encabezado == SIN_REVISAR and nombra(linea, repo / "db" / "b.sql") and linea.endswith(": no alcanzó el tiempo"), texto
+        assert fin(inst, plazo=2, continuado=True) == Permitir() and not foto(inst).exists()
+
+
+def test_si_el_tiempo_no_alcanza_para_todos_los_archivos_el_turno_dice_cuantos_faltaron_y_nombra_los_primeros():
+    with temporal() as base:
+        repo, inst = escenario(base, {"db/%02d.sql" % n: "uno\n" for n in range(12)}, modulo=STUB_LENTO)
+        assert inicio(inst) == Permitir()
+        for n in range(12):
+            agregar(repo / "db" / ("%02d.sql" % n), "x MALO BLOQ\n")
+        original, cambios = R._cambiados, []
+
+        def con_poco_tiempo(config, carpeta, limite, segundo_plano):
+            encontrados, empezo = original(config, carpeta, limite, segundo_plano)
+            cambios.extend(encontrados)
+            return encontrados, empezo
+
+        R._cambiados = con_poco_tiempo
+        reloj, R.time.monotonic = R.time.monotonic, lambda: reloj() + (1000 if cambios else 0)
+        try:
+            texto = motivo(fin(inst, plazo=60))
+        finally:
+            R._cambiados, R.time.monotonic = original, reloj
+        encabezado, linea = texto.split("\n")
+        assert encabezado == SIN_REVISAR and linea.startswith("- 12 archivos (") and linea.endswith(" y 9 más): no alcanzó el tiempo"), texto
+        assert [nombra(linea, repo / "db" / ("%02d.sql" % n)) for n in range(12)] == [True] * 3 + [False] * 9, texto
+        [anotada] = fallas_anotadas(inst)
+        assert (anotada["evento"], anotada["mensaje"]) == ("FinTurno", "12 archivos: no alcanzó el tiempo"), anotada
+
+
+STUB_TODAS = '''import types
+REGLAS = (types.SimpleNamespace(id="T-01", sembrado="x"),)
+def verificar(ctx):
+    return [{"id": "T-01", "modo": "bloqueo", "severidad": "ALTA", "linea": n, "fragmento": t.strip() or None, "mensaje": "nuevo: %s" % ctx["es_nuevo"]}
+            for n, t in ctx["agregadas"]]
+'''
+
+
+@contextlib.contextmanager
+def contextos_armados():
+    verificar = R._verificar_capa()
+    original, armados = verificar.armar_ctx, []
+
+    def anotar(ruta, capa, origen, config, contra=None, previo=None):
+        armados.append((ruta, capa, origen, config, contra, previo, original(ruta, capa, origen, config, contra, previo)))
+        return armados[-1][-1]
+
+    verificar.armar_ctx = anotar
+    try:
+        yield armados
+    finally:
+        verificar.armar_ctx = original
+
+
+def situaciones_del_turno(repo):
+    escribir(repo, ".gitattributes", "db/mayus.sql diff=mayus\ndb/eol.sql text eol=lf\n")
+    git(repo, "config", "diff.mayus.textconv", "tr a-z A-Z <")
+    base = {"db/a.sql": "uno\ndos\ntres\n", "db/canción [1].sql": "uno\n", "db/crlf.sql": "uno\r\ndos\r\n", "db/sin salto.sql": "uno\ndos",
+            "db/mayus.sql": "uno\n", "db/binario.sql": b"\x00uno\x00", "db/utf16.sql": "uno\n".encode("utf-16"), "db/bom.sql": "\ufeffuno\n",
+            "db/quitado.sql": "uno\n", "db/borrado.sql": "uno\n", "db/choque.sql": "uno\n", "db/viejo.sql": "uno\ndos\ntres\n",
+            "db/mover.sql": "cuatro\ncinco\nseis\n", "db/eol.sql": "uno\ndos\n", "db/a crlf.sql": "uno\ndos\n", "db/sucio.sql": "uno\ndos\n", "db/vuelve.sql": "uno\n"}
+    for rel, texto in base.items():
+        escribir(repo, rel, texto)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "base")
+    git(repo, "checkout", "-q", "-b", "otra")
+    escribir(repo, "db/choque.sql", "de la otra\n")
+    git(repo, "commit", "-qam", "otra")
+    git(repo, "checkout", "-q", "main")
+    escribir(repo, "db/choque.sql", "de esta\n")
+    git(repo, "commit", "-qam", "esta")
+
+
+def ensuciar(repo):
+    for rel, texto in (("db/a.sql", "uno\nDOS\ntres\n"), ("db/canción [1].sql", "uno\ndos\n"), ("db/crlf.sql", "uno\r\nDOS\r\n"),
+                       ("db/sin salto.sql", "uno\ndos\ntres"), ("db/mayus.sql", "uno\ndos\n"), ("db/binario.sql", b"\x00dos\x00"),
+                       ("db/utf16.sql", "uno\ndos\n".encode("utf-16")), ("db/bom.sql", "\ufeffuno\ndos\n"), ("db/eol.sql", "uno\r\ndos\r\ntres\r\n"),
+                       ("db/a crlf.sql", "uno\r\ndos\r\n"), ("db/sucio.sql", "uno\nde antes\ndel turno\n")):
+        escribir(repo, rel, texto)
+    git(repo, "rm", "-q", "--cached", "--", "db/quitado.sql")
+    (repo / "db" / "borrado.sql").unlink()
+    git(repo, "mv", "db/viejo.sql", "db/renombrado.sql")
+    agregar(repo / "db" / "renombrado.sql", "x\n")
+    (repo / "db" / "mover.sql").rename(repo / "db" / "movido.sql")
+    for rel in ("db/suelto.sql", "db/nueva/ñandú.sql", "db/agregado.sql", "db/anunciado.sql"):
+        escribir(repo, rel, "uno\ndos\n")
+    git(repo, "add", "--", "db/agregado.sql")
+    git(repo, "add", "-N", "--", "db/anunciado.sql")
+    git(repo, "add", "--", escribir(repo, "db/vuelve.sql", "uno\nsucio\n").relative_to(repo).as_posix())
+    escribir(repo, "db/vuelve.sql", "uno\n")
+
+
+def revisados(armados, repo):
+    return {os.path.relpath(os.path.realpath(ruta), os.path.realpath(repo)).replace(os.sep, "/"): previo is not None
+            for ruta, _, _, _, _, previo, _ in armados}
+
+
+def test_con_un_diff_por_repo_cada_archivo_se_revisa_con_las_mismas_lineas_que_uno_por_uno():
+    todos = {"db/a.sql", "db/canción [1].sql", "db/crlf.sql", "db/sin salto.sql", "db/mayus.sql", "db/binario.sql", "db/utf16.sql", "db/bom.sql",
+             "db/quitado.sql", "db/renombrado.sql", "db/movido.sql", "db/suelto.sql", "db/nueva/ñandú.sql", "db/agregado.sql", "db/anunciado.sql",
+             "db/vuelve.sql", "db/eol.sql", "db/a crlf.sql", "db/sucio.sql"}
+    with temporal() as base:
+        repo, inst = escenario(base, modulo=STUB_TODAS)
+        calibrar(inst, "sql")
+        situaciones_del_turno(repo)
+        arbol = base / "equipo" / "arbol"
+        git(repo, "worktree", "add", "-q", "--detach", str(arbol))
+        for commitear in (False, True):
+            for uno in (repo, arbol):
+                git(uno, "reset", "-q", "--hard")
+                git(uno, "clean", "-fdq")
+                escribir(uno, "db/sucio.sql", "uno\nde antes\n")
+            assert inicio(inst) == Permitir() and len(fotografiados(inst)) == 2
+            if not commitear:
+                try:
+                    git(repo, "merge", "-q", "otra")
+                except RuntimeError:
+                    pass
+                assert git(repo, "diff", "--name-only", "--diff-filter=U").split() == ["db/choque.sql"], "control: el merge quedó a medias"
+            for uno in (repo, arbol):
+                ensuciar(uno)
+            if commitear:
+                for uno in (repo, arbol):
+                    git(uno, "add", "-A")
+                    git(uno, "commit", "-qm", "durante el turno")
+                    agregar(uno / "db" / "a.sql", "después\n")
+                    agregar(uno / "db" / "suelto.sql", "después\n")
+                    escribir(uno, "db/tarde.sql", "uno\n")
+            with contextos_armados() as armados:
+                en_lote = motivo(fin(inst))
+            original, R._previos = R._previos, lambda _limite: lambda _cambio: None
+            try:
+                with contextos_armados() as sueltos:
+                    uno_por_uno = motivo(fin(inst))
+            finally:
+                R._previos = original
+            assert fin(inst, continuado=True) == Permitir()
+            assert all(previo is None for *_, previo, _ in sueltos) and any(previo is not None for *_, previo, _ in armados)
+            assert en_lote == uno_por_uno and en_lote.count("[T-01") > 40, (commitear, en_lote, uno_por_uno)
+            assert "del turno" in en_lote and "de antes" not in en_lote, "lo que ya estaba en la foto no cuenta: %s" % en_lote
+            verificar = R._verificar_capa()
+            for ruta, capa, origen, config, contra, previo, ctx in armados:
+                assert dict(ctx, limite=None) == verificar.armar_ctx(ruta, capa, origen, config, contra), (commitear, ruta, previo, ctx)
+            esperados = (todos - {"db/quitado.sql", "db/vuelve.sql"}) | {"db/tarde.sql"} if commitear else todos
+            for uno in (repo, arbol):
+                vistos = revisados([a for a in armados if nombra(a[0], uno)], uno)
+                del_merge = {"db/choque.sql"} if uno == repo and not commitear else set()
+                assert set(vistos) >= esperados | del_merge, (commitear, uno, (esperados | del_merge) - set(vistos))
+                lentos = {rel for rel, en_lote in vistos.items() if not en_lote}
+                assert lentos <= {"db/quitado.sql", "db/choque.sql", "db/vuelve.sql"}, (commitear, uno, lentos)
+
+
+def test_con_el_repo_declarado_en_una_subcarpeta_el_diff_por_repo_da_las_mismas_lineas():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        escribir(inst, "workspace.local.json", json.dumps({"repos": {"app": {"path": str(repo / "db")}}}))
+        assert inicio(inst) == Permitir()
+        agregar(repo / "db" / "a.sql", "limpia\n")
+        escribir(repo, "db/n.sql", "uno\n")
+        escribir(repo, "afuera.sql", "uno\n")
+        with contextos_armados() as armados:
+            assert fin(inst) == Permitir()
+        assert revisados(armados, repo) == {"db/a.sql": True, "db/n.sql": True}, armados
+        assert [(ctx["relativa"], ctx["es_nuevo"], ctx["agregadas"]) for *_, ctx in armados] == [
+            ("db/a.sql", False, [(3, "limpia")]), ("db/n.sql", True, [(1, "uno")])], armados
+
+
+def test_el_turno_corre_los_mismos_git_con_un_archivo_que_con_muchos():
+    cuentas = {}
+    for cuantos in (1, 12):
+        with temporal() as base:
+            repo, inst = escenario(base, {"db/%s%02d.sql" % (que, n): "%s\n%d\n" % (que, n) for que in ("m", "r", "c") for n in range(cuantos)})
+            assert inicio(inst) == Permitir()
+            for n in range(cuantos):
+                escribir(repo, "db/hecho%02d.sql" % n, "c\n%d\n" % n)
+            git(repo, "add", "-A")
+            git(repo, "commit", "-qm", "durante el turno")
+            for n in range(cuantos):
+                agregar(repo / "db" / ("m%02d.sql" % n), "limpia\n")
+                git(repo, "mv", "db/r%02d.sql" % n, "db/s%02d.sql" % n)
+                escribir(repo, "db/nuevo%02d.sql" % n, "uno\n")
+            original, corridos = subprocess.run, []
+
+            def contar(args, *a, **k):
+                corridos.append(args)
+                return original(args, *a, **k)
+
+            subprocess.run = contar
+            try:
+                with contextos_armados() as armados:
+                    assert fin(inst) == Permitir()
+            finally:
+                subprocess.run = original
+            assert len(armados) == 4 * cuantos, [a[0] for a in armados]
+            cuentas[cuantos] = len(corridos)
+    assert cuentas[1] == cuentas[12], "el costo en procesos no crece con los archivos: %s" % cuentas
+
+
+def test_si_el_diff_del_repo_no_sale_cada_archivo_se_revisa_por_su_cuenta():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        verificar = R._verificar_capa()
+        original = verificar.diffs_por_archivo
+        verificar.diffs_por_archivo = lambda *_args, **_kwargs: None
+        try:
+            assert inicio(inst) == Permitir()
+            agregar(repo / "db" / "a.sql", "x MALO BLOQ\n")
+            nuevo = escribir(repo, "db/n.sql", "y MALO BLOQ\n")
+            texto = motivo(fin(inst))
+        finally:
+            verificar.diffs_por_archivo = original
+        assert nombra(texto, repo / "db" / "a.sql") and "línea 3" in texto and nombra(texto, nuevo) and "sin revisar" not in texto, texto
 
 
 def test_una_foto_vieja_de_otra_sesion_se_poda():

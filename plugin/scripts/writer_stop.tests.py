@@ -565,6 +565,33 @@ def verificar(ctx):
 STUB_MAL_FORMADO = "def verificar(ctx):\n    return [{'id': 'T-02', 'modo': 'aviso'}]\n"
 
 
+SIN_CORRER = "Reglas de capa que no corrieron (no las arregles: dilo en `limites:`):"
+
+
+def sin_correr_de(razon):
+    lineas = (razon or "").split("\n")
+    if SIN_CORRER not in lineas:
+        return []
+    desde = lineas.index(SIN_CORRER) + 1
+    return lineas[desde:next(i for i in range(desde, len(lineas)) if not lineas[i].startswith("- "))]
+
+
+def test_con_la_capa_rota_el_writer_no_da_otra_vuelta_solo_por_eso_y_si_la_da_lo_lista():
+    rotos = ((STUB_EXPLOTA, "SystemExit: 7)"), ("import paquete_que_no_esta\n" + STUB_MALO, "ModuleNotFoundError: "),
+             (STUB_MALO + "<<<<<<< HEAD\nA = 1\n=======\nA = 2\n>>>>>>> otra\n", "SyntaxError: "))
+    for modulo, error in rotos:
+        with temporal() as base:
+            repo, archivo, inst = escenario(base, modulo=modulo, extra={"generado/G.cs": "y = MALO BLOQ;\n", ".gitignore": "generado/\n"})
+            t = transcript(base, [("Edit", {"file_path": str(archivo)}), ("Write", {"file_path": str(repo / "generado" / "G.cs")})])
+            assert correr(evento(t, resultado("ok")), inst) == SILENCIO, "no lo puede arreglar, y la edición ya se lo dijo"
+            [interno] = estado_escrito(inst)["errores_internos"]
+            dicho = "las reglas de la capa web no corren: .claude/reglas/verificar_web.py falló (" + error
+            assert interno.startswith("%s: %s" % (archivo, dicho)), interno
+            razon = bloqueo(correr(evento(t, "Listo."), inst)[1])
+            [linea] = sin_correr_de(razon)
+            assert linea.startswith("- Core/A/B.cs: " + dicho) and "Formato del cierre:" in razon, razon
+
+
 def test_la_falla_de_una_regla_de_la_forma_por_regla_queda_en_errores_internos_y_su_hermana_sigue():
     with temporal() as base:
         repo, archivo, inst = escenario(base, nuevo_texto="a // UNO\nb // DOS\n", modulo=STUB_POR_REGLA)
@@ -607,8 +634,8 @@ def test_un_bloqueo_sin_calibrar_no_frena_y_queda_en_los_avisos_con_el_motivo():
         est = estado_escrito(inst)
         assert est["bloqueos"] == [] and [a["id"] for a in est["avisos"]] == ["T-02"], est
         config = W._verificar_capa().config_loader.cargar(inst)
-        bloqueos, avisos, internos = W._chequear([str(archivo)], config, None)
-        assert bloqueos == [] and internos == [] and len(avisos) == 1, (bloqueos, avisos, internos)
+        bloqueos, avisos, internos, sin_correr = W._chequear([str(archivo)], config, None)
+        assert bloqueos == [] and internos == [] and len(avisos) == 1 and sin_correr == {}, (bloqueos, avisos, internos, sin_correr)
         from odd_ws import calibracion
         assert avisos[0]["texto"] == ("[T-02 CRITICAL] Core/A/B.cs línea 4 en «MALO»: está mal → así (aviso: sin calibrar; para que bloquee, "
                                       'corregir los hallazgos y después correr `%s "%s" --calibrar web "%s" --guardar`)'
@@ -700,10 +727,8 @@ def test_otros_eventos_y_basura_callan():
 
 def test_falla_abierto_ante_cualquier_error_interno():
     with temporal() as base:
-        repo, archivo, inst = escenario(base, modulo=STUB_EXPLOTA)
+        repo, archivo, inst = escenario(base)
         t = transcript(base, [("Edit", {"file_path": str(archivo)})])
-        assert correr(evento(t, resultado("ok")), inst)[0] == 0, "un modulo que sale con SystemExit no tumba la compuerta"
-        assert bloqueo(correr(evento(t, resultado("ok")), inst)[1]) is None, "y no bloquea sin poder explicarlo"
         original = W.archivos_tocados
         try:
             W.archivos_tocados = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
@@ -1109,8 +1134,11 @@ def test_r4_una_verificacion_que_agota_el_plazo_no_tumba_la_compuerta():
         assert c == 0 and e == b"" and bloqueo(o) is not None, (c, o, e)
         est = estado_escrito(inst)
         assert sorted(n["relativa"] for n in est["numstat"]) == ["Core/A.cs", "Core/B.cs", "Core/C.cs"], est["numstat"]
-        sin_tiempo = [x for x in est["errores_internos"] if "TimeoutExpired" in x]
-        assert len(sin_tiempo) == 2 and any("B.cs" in x for x in sin_tiempo) and any("C.cs" in x for x in sin_tiempo), est["errores_internos"]
+        assert est["errores_internos"] == ["%s: no alcanzó el tiempo" % archivo for archivo in archivos[1:]], est["errores_internos"]
+        assert sin_correr_de(bloqueo(o)) == ["- Core/B.cs y Core/C.cs: no alcanzó el tiempo"], o
+        razon = bloqueo(correr(evento(t, resultado("ok")), inst, plazo=plazo)[1])
+        assert "Formato del cierre:" not in razon and sin_correr_de(razon) == ["- Core/B.cs y Core/C.cs: no alcanzó el tiempo"], (
+            "el tiempo pasa poco: vale una vuelta aunque sea lo único", razon)
 
 
 def test_r4_main_lee_el_plazo_y_responde_antes_del_timeout():

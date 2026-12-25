@@ -38,7 +38,10 @@ En Codex, y en Pi sin pantalla, no se puede preguntar: llega como un bloqueo que
 | `verificar-capa: src/ventas.sql tiene 1 problema(s)` | Una regla tuya encontró algo en lo recién escrito. | Nada: lo corrige él. Si la regla se equivoca, pídele que [la corrija](capas-y-reglas.md#cambiar-o-retirar-una-regla) o que abra [una disputa](capas-y-reglas.md#las-disputas). |
 | `verificar-capa (aviso):` | Una regla que no bloquea encontró algo; el cambio quedó. | Nada. Por qué solo avisa: [cuándo bloquea una regla](capas-y-reglas.md#cuándo-bloquea-una-regla). |
 | `verificar-capa (aviso): SQL-01 bloqueaba y ahora solo avisa` | El agente editó a mano el código de tus reglas. | Que corra el comando del aviso al terminar. |
-| `verificar-capa: no se pudo revisar` | Git tardó demasiado y esa edición quedó sin revisar. | Nada: se revisa otra vez al terminar el turno. |
+| `verificar-capa: no se pudo revisar` | Git tardó demasiado, o el chequeo falló, y esa edición quedó sin revisar. | Nada: se revisa otra vez al terminar el turno. |
+| `verificar-capa: hay reglas que no corrieron`, `verificar-capa: las reglas de la capa sql no corren` | El código de tus reglas falló: un error de sintaxis, las marcas de un merge o un paquete de Python que falta en esta máquina. El mensaje trae el error, y sale una vez por sesión. | Arréglalo en la instancia, en `.claude/reglas/verificar_<capa>.py`, o instala el paquete. Hasta entonces, esas reglas no revisan nada. |
+| `revisar-turno: todavía no cierres el turno. En este turno cambió el archivo de chequeos` | El agente tocó el código de tus reglas y lo dejó sin correr. | Nada: lo corrige él. Si el cambio es tuyo, te avisa. |
+| `revisar-turno: hay cambios de este turno que quedaron sin revisar` | Cambiaron tantos archivos que no alcanzó el tiempo. Dice cuántos y nombra los primeros. | Mira tú los que faltaron. |
 | `revisar-turno: todavía no cierres el turno` | Un archivo con reglas cambió en el turno y tiene un problema. | Nada: el agente lo corrige. Si el cambio es tuyo, te avisa y no lo toca. |
 | `odd-ws: el chequeo … no pudo correr` | Falta un archivo del plugin o está roto, y la herramienta queda frenada. | [Actualiza o reinstala el plugin](actualizar.md). |
 | `odd-python: no hay un python3`, `python3: not found`, `no pudo correr (no hay un python`, `no se pudo lanzar python3` o, en Codex, `hook exited with code 1` o `127` | No hay un Python para los hooks. Cambia según el CLI y el sistema. | [Si Python no arranca](#si-python-no-arranca). |
@@ -257,7 +260,7 @@ Un writer es un subagente que solo escribe el código de una capa. Esto lo resue
 
 - **`writer-guard bloqueó el comando`:** quiso commitear, cambiar de rama o escribir por la shell. Lo hace el agente principal o tú.
 - **`writer-guard bloqueó la edición`:** `writer-sin-capa` tocó un archivo de una capa, que le toca al writer de esa capa.
-- **`writer-stop: todavía no puedes cerrar`:** una regla calibrada encontró algo o falta el bloque `## Resultado`. Frena una sola vez.
+- **`writer-stop: todavía no puedes cerrar`:** una regla calibrada encontró algo, no alcanzó el tiempo para revisarlo todo o falta el bloque `## Resultado`. Frena una sola vez.
 
 Un renombre lo hace el agente principal: el writer cierra con `estado: partial` y lo nombra. El trabajo con tickets y writers está en [tickets.md](tickets.md).
 

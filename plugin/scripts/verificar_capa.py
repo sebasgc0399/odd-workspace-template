@@ -121,8 +121,16 @@ RENOMBRE_DEL_WRITER = ("Si el arreglo es renombrar o mover un archivo, no reinte
 APAGADAS = ("verificar-capa (aviso): %s bloqueaba%s y ahora solo avisa%s, porque cambió su módulo. Al terminar de editarlo, corre `%s` para "
             "que vuelva%s a bloquear.")
 ERRORES_DE_GIT = ("fatal:", "error:")
-SIN_REVISAR = "verificar-capa: no se pudo revisar %s: git no terminó a tiempo"
 FALTA_UN_REPO = "odd-ws: %s. Ahí no corre ninguna regla; en los demás repos, sí. Lo arregla /odd-ws:doctor."
+SIN_REVISAR = "verificar-capa: no se pudo revisar %s: %s"
+SIN_DIFF = "no se pudo armar su diff"
+NO_CORREN = "las reglas de la capa %s no corren: %s falló (%s: %s)"
+SIN_TIEMPO = "no alcanzó el tiempo"
+REGLAS_SIN_CORRER = ("verificar-capa: hay reglas que no corrieron sobre este cambio. Un error las apaga hasta que se arregle, y esto no se repite en "
+                     "la sesión. %s:")
+AVISO_SIN_CORRER = "sin-correr-%s"
+MODULO_ROTO = "verificar-capa: %s. Si lo acabas de editar, corrígelo; si no, díselo al usuario en una línea."
+ARCHIVOS_NOMBRADOS = 3
 
 Fuente = collections.namedtuple("Fuente", "prefijo etiqueta matriz verificador filas con_resumen")
 
@@ -425,12 +433,12 @@ def _del_cambio(ruta, hallazgos, hunks, contra, desde):
     return [h for h in filtrar_preexistentes(hallazgos, hunks, llegadas) if h.get("linea") not in llegadas] if llegadas else nuevos
 
 
-def verificar_archivo(ruta, config, limite=None, aislar_la_capa=False, contra=None, errores=None, previo=None, antes=None, desde=None):
+def verificar_archivo(ruta, config, limite=None, contra=None, errores=None, previo=None, antes=None, desde=None):
     global _LIMITE
     anterior = _LIMITE
     _LIMITE = limite
     try:
-        return _verificar_archivo(ruta, config, aislar_la_capa, contra, errores, previo, antes, desde)
+        return _verificar_archivo(ruta, config, contra, errores, previo, antes, desde)
     finally:
         _LIMITE = anterior
 
@@ -442,6 +450,47 @@ def _anotar(errores, motivo):
 
 def _sin_tiempo():
     return _LIMITE is not None and time.monotonic() >= _LIMITE
+
+
+def _no_corren(capa, falla):
+    return NO_CORREN % (capa, convencion.chequeo(capa), type(falla).__name__, falla)
+
+
+def modulo_roto(capa, config):
+    try:
+        cargar_por_ruta(os.path.join(config["raiz"], convencion.chequeo(capa)), "verificar_capa_modulo_%s" % capa)
+    except (Exception, SystemExit) as falla:
+        return _no_corren(capa, falla)
+    return None
+
+
+def motivo_de(falla):
+    return SIN_TIEMPO if isinstance(falla, subprocess.TimeoutExpired) else "%s: %s" % (type(falla).__name__, falla)
+
+
+def reglas_sin_correr(por_archivo):
+    archivos = {}
+    for nombre, errores in por_archivo:
+        for error in errores:
+            if not error.startswith((SIN_LA_LINEA_BASE, SIN_DIFF)):
+                archivos.setdefault(_motivo_corto(error), []).append(nombre)
+    return archivos
+
+
+def lista_sin_correr(sin_correr):
+    lista = []
+    for motivo, nombres in sin_correr.items():
+        faltan = len(nombres) - ARCHIVOS_NOMBRADOS
+        donde = _enumerar(nombres) if faltan <= 0 else "%d archivos (%s y %d más)" % (len(nombres), ", ".join(nombres[:ARCHIVOS_NOMBRADOS]), faltan)
+        lista.append("- %s: %s" % (donde, motivo))
+    return lista
+
+
+def sin_decir(sin_correr, raiz, sesion, dueno):
+    import hashlib
+
+    return {motivo: nombres for motivo, nombres in sin_correr.items() if motivo.startswith(SIN_TIEMPO)
+            or primera_vez_en_la_sesion(raiz, AVISO_SIN_CORRER % hashlib.sha1(motivo.encode("utf-8", "replace")).hexdigest(), sesion, dueno)}
 
 
 def _paquetes_de(config, capa):
@@ -490,7 +539,7 @@ def _hallazgos_del_paquete(paquete, ctx, raiz, errores=None):
     return calibracion.fuente_del_paquete(paquete, modulo), hallazgos
 
 
-def _verificar_archivo(ruta, config, aislar_la_capa, contra, errores=None, previo=None, antes=None, desde=None):
+def _verificar_archivo(ruta, config, contra, errores=None, previo=None, antes=None, desde=None):
     info = config_loader.clasificar(ruta, config)
     if info is None:
         return None
@@ -500,35 +549,29 @@ def _verificar_archivo(ruta, config, aislar_la_capa, contra, errores=None, previ
     de_paquetes = _paquetes_de(config, capa)
     if not propio and not de_paquetes:
         return None
+    if previo is not None and _sin_tiempo():
+        raise subprocess.TimeoutExpired("verificar-capa", 0)
     ctx = armar_ctx(ruta, capa, origen, config, contra, previo)
     if ctx is None:
-        _anotar(errores, "no se pudo armar su diff (más de %d bytes, fuera de un repo git o git falló)" % TOPE_BYTES)
+        _anotar(errores, SIN_DIFF + " (más de %d bytes, fuera de un repo git o git falló)" % TOPE_BYTES)
         return None
-    mal_formado = "%s devolvió un hallazgo mal formado" % convencion.chequeo(capa)
-    if not de_paquetes:
-        modulo, hallazgos = _hallazgos_de_la_capa(archivo_modulo, capa, ctx, errores)
+    intacto = copy.deepcopy(ctx) if de_paquetes else None
+    modulo, hallazgos = None, []
+    if propio:
+        try:
+            modulo, hallazgos = _hallazgos_de_la_capa(archivo_modulo, capa, ctx, errores)
+        except (Exception, SystemExit) as falla:
+            if errores is None:
+                raise
+            errores.append(_no_corren(capa, falla))
         if hallazgos is None:
-            _anotar(errores, mal_formado)
-            return None
-        grupos = [(calibracion.fuente_del_modulo(capa, modulo, archivo_modulo), hallazgos)]
-    else:
-        intacto = copy.deepcopy(ctx)
-        modulo, hallazgos = None, []
-        if propio:
-            try:
-                modulo, hallazgos = _hallazgos_de_la_capa(archivo_modulo, capa, ctx, errores)
-            except (Exception, SystemExit) as exc:
-                if not aislar_la_capa:
-                    raise
-                _anotar(errores, "%s falló (%s: %s)" % (convencion.chequeo(capa), type(exc).__name__, exc))
-            if hallazgos is None:
-                _anotar(errores, mal_formado)
-        grupos = [(calibracion.fuente_del_modulo(capa, modulo, archivo_modulo), hallazgos or [])]
-        for paquete in de_paquetes:
-            if _sin_tiempo():
-                _anotar(errores, "se acabó el tiempo antes del paquete %s" % paquete.nombre)
-                break
-            grupos.append(_hallazgos_del_paquete(paquete, copy.deepcopy(intacto), config["raiz"], errores))
+            _anotar(errores, "%s devolvió un hallazgo mal formado" % convencion.chequeo(capa))
+    grupos = [(calibracion.fuente_del_modulo(capa, modulo, archivo_modulo), hallazgos or [])]
+    for paquete in de_paquetes:
+        if _sin_tiempo():
+            _anotar(errores, "%s para el paquete %s" % (SIN_TIEMPO, paquete.nombre))
+            break
+        grupos.append(_hallazgos_del_paquete(paquete, copy.deepcopy(intacto), config["raiz"], errores))
     actual = calibracion.registro_de(grupos, config["raiz"])
     de_la_capa = calibracion.aplicar(grupos[:1], config["raiz"], config["repos"], config["layers"], actual)
     hallazgos = de_la_capa + calibracion.aplicar(grupos[1:], config["raiz"], config["repos"], config["layers"], actual)
@@ -738,16 +781,22 @@ def lo_ignora_git(ruta):
 
 
 def _verificar_ruta(evento, config):
-    errores = []
-    resultado = verificar_archivo(evento.rutas[0], config, _LIMITE, aislar_la_capa=True, errores=errores, desde=CUALQUIER_COMMIT)
-    if resultado is not None and resultado[1] and lo_ignora_git(evento.rutas[0]):
+    ruta, errores, al_fallar = evento.rutas[0], [], _al_fallar(evento, config)
+    resultado = verificar_archivo(ruta, config, _LIMITE, errores=errores, desde=CUALQUIER_COMMIT)
+    sin_correr = reglas_sin_correr([(_nombre_sin_git(ruta, config), errores)] if errores else [])
+    if resultado is None or ((resultado[1] or sin_correr) and lo_ignora_git(ruta)):
         return Permitir()
-    if resultado is not None:
-        completa = _completa(errores)
-        _aislada(lambda una: _medir(una, config, resultado, completa), evento, _al_fallar(evento, config))
-    if resultado is None or not resultado[1]:
-        return Permitir()
-    return _salida(*resultado, config["raiz"], [error for error in errores if error.startswith(SIN_LA_LINEA_BASE)], convencion.es_writer(evento.agente))
+    completa = _completa(errores)
+    _aislada(lambda una: _medir(una, config, resultado, completa), evento, al_fallar)
+    partes, al_writer = [], convencion.es_writer(evento.agente)
+    sin_correr = sin_decir(sin_correr, config["raiz"], *(_clave(evento) or (None, DUENO_DE_LOS_AVISOS)))
+    if resultado[1]:
+        partes.append(_salida(*resultado, config["raiz"], [error for error in errores if error.startswith(SIN_LA_LINEA_BASE)], al_writer))
+    if sin_correr:
+        al_fallar(RuntimeError("; ".join(sin_correr)))
+        encabezado = REGLAS_SIN_CORRER % ("Ponlo en `limites:` de tu cierre" if al_writer else "Díselo al usuario en una línea")
+        partes.append(Contexto("\n".join([encabezado] + lista_sin_correr(sin_correr))))
+    return combinar(partes)
 
 
 def _crudo_de_la_falla(nombre, sesion):
@@ -773,9 +822,10 @@ def _despues_de_editar_una(evento, config):
     contexto_del_porque = _aislada(lambda una: _porque_de_una(una, config), evento, al_fallar)
     try:
         revision = _verificar_ruta(evento, config)
-    except subprocess.TimeoutExpired as vencido:
-        al_fallar(vencido)
-        revision = Contexto(SIN_REVISAR % _nombre_sin_git(evento.rutas[0], config))
+    except (Exception, SystemExit) as falla:
+        al_fallar(falla)
+        motivo = "git no terminó a tiempo" if isinstance(falla, subprocess.TimeoutExpired) else _motivo_corto(motivo_de(falla))
+        revision = Contexto(SIN_REVISAR % (_nombre_sin_git(evento.rutas[0], config), motivo))
     return combinar([revision, _aislada(lambda una: _reglas_apagadas(una, config), evento, al_fallar), contexto_del_porque])
 
 
@@ -784,6 +834,9 @@ def _reglas_apagadas(evento, config):
     editadas = [capa for capa in config["layers"] if os.path.basename(convencion.chequeo(capa)) == os.path.basename(ruta)]
     if not editadas or config_loader.canonica(os.path.join(raiz, convencion.chequeo(editadas[0]))) != config_loader.canonica(ruta):
         return Permitir()
+    roto = modulo_roto(editadas[0], config)
+    if roto is not None:
+        return Contexto(MODULO_ROTO % _motivo_corto(roto))
     import reglas
 
     registro = calibracion.registro(raiz)
@@ -932,13 +985,13 @@ def sesion_del_host():
     return None
 
 
-def primera_vez_en_la_sesion(raiz, aviso, sesion=None):
+def primera_vez_en_la_sesion(raiz, aviso, sesion=None, dueno=DUENO_DE_LOS_AVISOS):
     sesion = sesion_del_host() if sesion is None else sesion
     if not id_valido(sesion):
         return True
-    if os.path.exists(os.path.join(_marcas_dir(raiz), sesion, "%s.%s" % (DUENO_DE_LOS_AVISOS, aviso))):
+    if os.path.exists(os.path.join(_marcas_dir(raiz), sesion, "%s.%s" % (dueno, aviso))):
         return False
-    _marcar(raiz, sesion, DUENO_DE_LOS_AVISOS, aviso)
+    _marcar(raiz, sesion, dueno, aviso)
     return True
 
 

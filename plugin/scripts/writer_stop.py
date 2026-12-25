@@ -220,26 +220,24 @@ def _describir(h, relativa):
 
 def _chequear(archivos, config, limite):
     verificar = _verificar_capa()
-    bloqueos, avisos, internos = [], [], []
+    bloqueos, avisos, internos, por_archivo = [], [], [], []
     for ruta in archivos:
         errores = []
         try:
-            r = verificar.verificar_archivo(ruta, config, limite, errores=errores, desde=verificar.CUALQUIER_COMMIT)
-        except (Exception, SystemExit) as exc:
-            internos.append("%s: %r" % (ruta, exc))
-            continue
-        finally:
+            relativa, hallazgos = verificar.verificar_archivo(ruta, config, limite, errores=errores, desde=verificar.CUALQUIER_COMMIT) or (ruta, [])
+            if (hallazgos or errores) and verificar.lo_ignora_git(ruta):
+                continue
+        except (Exception, SystemExit) as falla:
+            hallazgos = []
+            errores.append(verificar.motivo_de(falla))
+        if errores:
             internos.extend("%s: %s" % (ruta, error) for error in errores)
-        if r is None:
-            continue
-        relativa, hallazgos = r
-        if hallazgos and verificar.lo_ignora_git(ruta):
-            continue
+            por_archivo.append((verificar._nombre_sin_git(ruta, config), errores))
         for h in hallazgos:
             registro = {"ruta": ruta, "relativa": relativa, "id": h["id"], "severidad": h.get("severidad") or "",
                         "linea": h.get("linea"), "mensaje": h["mensaje"], "texto": _describir(h, relativa)}
             (bloqueos if h.get("modo") == "bloqueo" else avisos).append(registro)
-    return bloqueos, avisos, internos
+    return bloqueos, avisos, internos, verificar.reglas_sin_correr(por_archivo)
 
 
 def _texto_reales(numstat):
@@ -248,12 +246,15 @@ def _texto_reales(numstat):
     return "; ".join(partes) + " (total +%d -%d)" % (sum(n["agregadas"] for n in numstat), sum(n["quitadas"] for n in numstat))
 
 
-def _razon(bloqueos, errores, numstat):
+def _razon(bloqueos, sin_correr, errores, numstat):
     partes = ["writer-stop: todavía no puedes cerrar. Esto es todo lo que falta, junto; es tu único aviso."]
     if bloqueos:
         partes.append("Chequeos de capa en bloqueo (corrígelos con Edit o Write; es tu única corrección):")
         partes += ["- " + b["texto"] for b in bloqueos]
         partes.append(_verificar_capa().RENOMBRE_DEL_WRITER)
+    if sin_correr:
+        partes.append("Reglas de capa que no corrieron (no las arregles: dilo en `limites:`):")
+        partes += _verificar_capa().lista_sin_correr(sin_correr)
     if errores:
         partes.append("Formato del cierre:")
         partes += ["- " + e for e in errores]
@@ -331,7 +332,7 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
     datos = _estado_parcial(evento, sesion, agente, archivos, activo, internos)
     _escribir_estado(raiz, sesion, agente, datos)
     numstat = _etapa(internos, "lineas reales", lambda: lineas_reales(archivos, fotos, limite), [])
-    bloqueos, avisos, por_archivo = _etapa(internos, "chequeos de capa", lambda: _chequear(archivos, config, limite), ([], [], []))
+    bloqueos, avisos, por_archivo, sin_correr = _etapa(internos, "chequeos de capa", lambda: _chequear(archivos, config, limite), ([], [], [], {}))
     campos, errores = _etapa(internos, "formato del cierre", lambda: parsear_resultado(evento.ultimo_mensaje), ({}, []))
     etapa_rota = len(internos) > len(faltas)
     escritos = _etapa(internos, "escritos por bash", lambda: escritos_por_bash(evento, fotos, anfitrion), [])
@@ -348,10 +349,11 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
         "momento": time.strftime(MOMENTO),
     })
     _escribir_estado(raiz, sesion, agente, datos)
-    if activo or etapa_rota or not (bloqueos or errores):
+    sin_tiempo = any(motivo.startswith(_verificar_capa().SIN_TIEMPO) for motivo in sin_correr)
+    if activo or etapa_rota or not (bloqueos or sin_tiempo or errores):
         _borrar_fotos(raiz, sesion, agente)
         return Permitir()
-    return Seguir(_razon(bloqueos, errores, numstat))
+    return Seguir(_razon(bloqueos, sin_correr, errores, numstat))
 
 
 def correr(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):

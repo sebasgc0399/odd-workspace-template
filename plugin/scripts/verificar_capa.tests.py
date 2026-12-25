@@ -278,11 +278,6 @@ def test_falla_abierta_ante_cualquier_error_interno():
         commitear(w.web)
         ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")
         assert w.correr(evento(ruta)) == (0, "", b""), "sin modulo de la capa"
-        for fuente in ("def verificar(ctx):\n    raise RuntimeError('boom')\n", "def verificar(ctx) syntax error\n",
-                       "def verificar(ctx):\n    return 42\n", "import sys\ndef verificar(ctx):\n    sys.exit(3)\n",
-                       "def verificar(ctx):\n    return [{'id': 'X'}]\n", "VERIFICAR = 1\n"):
-            w.modulo("web", fuente)
-            assert w.correr(evento(ruta)) == (0, "", b""), fuente
         w.modulo("web", STUB_MALO)
         w.calibrar("web")
         assert w.correr(evento(w.web / "no-existe" / "A.cs")) == (0, "", b""), "archivo inexistente"
@@ -297,12 +292,101 @@ def test_falla_abierta_ante_cualquier_error_interno():
             raise subprocess.TimeoutExpired("git", 5)
 
         with subprocess_falso(sin_git):
-            assert w.correr(evento(ruta)) == (0, "", b""), "sin_git"
+            codigo, out, err = w.correr(evento(ruta))
+        assert (codigo, err, contexto(out)) == (0, b"", "verificar-capa: no se pudo revisar Core/A.cs: FileNotFoundError: git"), (codigo, out, err)
         with subprocess_falso(lento):
             codigo, out, err = w.correr(evento(ruta))
         assert (codigo, err, contexto(out)) == (0, b"", "verificar-capa: no se pudo revisar Core/A.cs: git no terminó a tiempo"), (
             "lento: deja pasar, pero lo dice", codigo, out, err)
         assert w.correr(evento(ruta))[0] == 2, "control: sin las fallas, bloquea"
+
+
+def sin_correr(*lineas, que_hacer="Díselo al usuario en una línea"):
+    return "\n".join(("verificar-capa: hay reglas que no corrieron sobre este cambio. Un error las apaga hasta que se arregle, y esto no se "
+                      "repite en la sesión. %s:" % que_hacer,) + lineas)
+
+
+CAPA_ROTA = "- %s: las reglas de la capa web no corren: .claude/reglas/verificar_web.py falló (%s"
+MAL_FORMADO = "- %s: .claude/reglas/verificar_web.py devolvió un hallazgo mal formado"
+MODULOS_ROTOS = (
+    ("con marcas de un merge", STUB_MALO + "<<<<<<< HEAD\nA = 1\n=======\nA = 2\n>>>>>>> otra\n", CAPA_ROTA % ("%s", "SyntaxError: ")),
+    ("con un error de sintaxis", "def verificar(ctx) syntax error\n", CAPA_ROTA % ("%s", "SyntaxError: ")),
+    ("importa un paquete que no está", "import paquete_que_no_esta\n" + STUB_MALO,
+     CAPA_ROTA % ("%s", "ModuleNotFoundError: No module named 'paquete_que_no_esta')")),
+    ("sale al importarse", "import sys\nsys.exit(3)\n", CAPA_ROTA % ("%s", "SystemExit: 3)")),
+    ("lanza al correr", "def verificar(ctx):\n    raise RuntimeError('boom')\n", CAPA_ROTA % ("%s", "RuntimeError: boom)")),
+    ("sale al correr", "import sys\ndef verificar(ctx):\n    sys.exit(3)\n", CAPA_ROTA % ("%s", "SystemExit: 3)")),
+    ("no tiene verificar", "VERIFICAR = 1\n", CAPA_ROTA % ("%s", "AttributeError: ")),
+    ("no devuelve una lista", "def verificar(ctx):\n    return 42\n", CAPA_ROTA % ("%s", "TypeError: ")),
+    ("devuelve un hallazgo mal formado", "def verificar(ctx):\n    return [{'id': 'X'}]\n", MAL_FORMADO),
+)
+
+
+def test_si_el_archivo_de_chequeos_de_la_capa_no_corre_la_edicion_dice_la_capa_y_el_error_y_queda_anotado():
+    for caso, fuente, linea in MODULOS_ROTOS:
+        with git_aislado(), Mundo() as w:
+            escribir(w.web, ".gitignore", "generado/\n")
+            ruta = archivo_con_malo(w)
+            w.modulo("web", fuente)
+            assert w.correr(evento(escribir(w.web, "generado/G.cs", "a // MALO BLOQ\n"))) == (0, "", b""), (caso, "git lo ignora")
+            dicho = contexto_de(w.correr(evento(ruta)))
+            assert dicho[0] == sin_correr() and len(dicho) == 2 and dicho[1].startswith(linea % "Core/N.cs"), (caso, dicho)
+            assert dicho[1].endswith(")") or linea is MAL_FORMADO, (caso, dicho)
+            [anotada] = fallas_anotadas(w.raiz)
+            assert [anotada[k] for k in ("hook", "evento", "tipo", "sesion")] == ["verificar_capa", "PostToolUse", "RuntimeError", "s1"], (caso, anotada)
+            assert "- Core/N.cs: " + anotada["mensaje"] == dicho[1], (caso, "la falla anotada no lleva la ruta", anotada)
+            assert disparos_anotados(w) == [], (caso, "una edición sin revisar no cuenta como verificada")
+            w.modulo("web", STUB_MALO)
+            w.calibrar("web")
+            assert w.correr(evento(ruta))[0] == 2, (caso, "control: con el módulo sano, bloquea")
+
+
+def test_lo_que_no_corre_se_dice_una_vez_por_error_en_la_sesion_a_cada_agente_y_otra_vez_tras_compactar():
+    with git_aislado(), Mundo() as w:
+        ruta, otro = archivo_con_malo(w), escribir(w.web, "Core/O.cs", "a\n")
+        w.modulo("web", "import sys\nsys.exit(3)\n")
+        linea = CAPA_ROTA % ("Core/N.cs", "SystemExit: 3)")
+        assert "\n".join(contexto_de(w.correr(evento(ruta)))) == sin_correr(linea)
+        for repetida in (ruta, otro):
+            assert w.correr(evento(repetida)) == (0, "", b""), "el mismo error no se repite en la sesión"
+        assert len(fallas_anotadas(w.raiz)) == 1, "ni se anota otra vez"
+        del_writer = evento(ruta, agent_id="a1", agent_type="writer-web")
+        assert "\n".join(contexto_de(w.correr(del_writer))) == sin_correr(linea, que_hacer="Ponlo en `limites:` de tu cierre")
+        assert w.correr(del_writer) == (0, "", b"")
+        w.modulo("web", "import sys\nsys.exit(4)\n")
+        assert "\n".join(contexto_de(w.correr(evento(ruta)))) == sin_correr(CAPA_ROTA % ("Core/N.cs", "SystemExit: 4)")), "otro error sí"
+        assert contexto_de(w.correr(evento(ruta, session_id="s2"))), "otra sesión también"
+        assert w.correr(evento(ruta)) == (0, "", b"")
+        w.correr({"hook_event_name": "SessionStart", "source": "compact", "session_id": "s1"})
+        assert contexto_de(w.correr(evento(ruta))), "al compactar, el agente lo pierde de vista"
+
+
+def test_un_error_se_dice_una_vez_por_sesion_y_agente_y_el_tiempo_que_no_alcanzo_siempre():
+    with Mundo() as w:
+        tiempo, todo = {"no alcanzó el tiempo": ["a.cs"], "no alcanzó el tiempo para el paquete alfa": ["b.cs"]}, {"roto": ["a.cs"]}
+        todo.update(tiempo)
+        for sesion, dueno in (("s1", "principal"), ("s1", "a1"), ("s2", "principal")):
+            assert M.sin_decir(todo, w.raiz, sesion, dueno) == todo and M.sin_decir(todo, w.raiz, sesion, dueno) == tiempo, (sesion, dueno)
+
+
+def test_con_la_capa_rota_un_parche_de_varios_archivos_lo_dice_una_vez():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", "import sys\nsys.exit(3)\n")
+        for nombre in "AB":
+            escribir(w.web, "Core/%s.cs" % nombre, "a = MALO BLOQ;\n")
+        texto = parche_codex("*** Update File: Core/B.cs", "@@", "+a = MALO BLOQ;", "*** Update File: Core/A.cs", "@@", "+a = MALO BLOQ;")
+        salida = M.correr(codex(texto, "PostToolUse", cwd=w.web), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
+        assert (_json_de_codex(salida) or {}).get("hookSpecificOutput", {}).get("additionalContext") == sin_correr(
+            CAPA_ROTA % ("Core/B.cs", "SystemExit: 3)")), salida
+
+
+def test_la_lista_de_lo_que_no_corrio_junta_los_archivos_de_cada_motivo_y_nombra_los_primeros():
+    errores = [M.SIN_LA_LINEA_BASE + "x.cs: git falló", M.SIN_DIFF + " (más de 10 bytes)"]
+    juntos = M.reglas_sin_correr([("%d.cs" % n, errores + ["roto"]) for n in range(5)] + [("a.cs", ["otro"]), ("b.cs", []), ("c.cs", ["otro"])])
+    assert juntos == {"roto": ["0.cs", "1.cs", "2.cs", "3.cs", "4.cs"], "otro": ["a.cs", "c.cs"]}, juntos
+    assert M.lista_sin_correr(juntos) == ["- 5 archivos (0.cs, 1.cs, 2.cs y 2 más): roto", "- a.cs y c.cs: otro"], M.lista_sin_correr(juntos)
+    assert M.lista_sin_correr({"roto": ["0.cs", "1.cs", "2.cs"]}) == ["- 0.cs, 1.cs y 2.cs: roto"]
+    assert M.reglas_sin_correr([("a.cs", ["x" * 300])]) == {"x" * M.TOPE_DEL_MOTIVO + "...": ["a.cs"]}
 
 
 def test_un_hallazgo_invalido_calla_el_archivo_entero():
@@ -318,7 +402,7 @@ def test_un_hallazgo_invalido_calla_el_archivo_entero():
             ruta = escribir(w.web, "Core/A.cs", "int a;\n")
             codigo, out, err = w.correr(evento(ruta))
             if extra:
-                assert (codigo, out, err) == (0, "", b""), extra
+                assert (codigo, contexto(out), err) == (0, sin_correr(MAL_FORMADO % "Core/A.cs"), b""), extra
             else:
                 assert codigo == 2 and b"valido" in err, "control: solo el valido bloquea"
 
@@ -524,9 +608,12 @@ def test_editar_a_mano_el_modulo_de_una_capa_dice_que_reglas_dejaron_de_bloquear
         w.modulo("web", STUB_MALO + "OTRA = 1\n")
         lineas = contexto_de(w.correr(evento(modulo)))
         assert lineas == [apagada % comando(w.web)], lineas
-        w.modulo("web", "def verificar(ctx:\n")
-        assert w.correr(evento(modulo)) == (0, "", b""), "un módulo a medio escribir no revienta el hook"
-        assert not fallas_anotadas(w.raiz), "ni queda como una falla del hook"
+        for fuente, error in (("def verificar(ctx:\n", "SyntaxError: "), ("import sys\nsys.exit(3)\n", "SystemExit: 3)")):
+            w.modulo("web", fuente)
+            dicho = contexto(w.correr(evento(modulo))[1]) or ""
+            assert dicho.startswith("verificar-capa: las reglas de la capa web no corren: .claude/reglas/verificar_web.py falló (" + error), dicho
+            assert dicho.endswith("). Si lo acabas de editar, corrígelo; si no, díselo al usuario en una línea."), dicho
+        assert not fallas_anotadas(w.raiz), "un módulo a medio escribir no es una falla del hook"
 
 
 def test_solo_el_modulo_de_una_capa_paga_por_mirar_que_dejo_de_bloquear():
@@ -1423,7 +1510,7 @@ def test_el_hook_y_la_revision_del_turno_de_una_ruta_comun_salen_como_antes():
         config = w.config()
         esperado = M.armar_ctx(ruta, "web", "repo", config, contra=base)
         assert esperado["es_nuevo"] is False and esperado["agregadas"] == [(2, "dos MALO")], esperado
-        assert [h["linea"] for h in M.verificar_archivo(str(ruta), config, time.monotonic() + PLAZO_HOLGADO, aislar_la_capa=True, contra=base)[1]] == [2]
+        assert [h["linea"] for h in M.verificar_archivo(str(ruta), config, time.monotonic() + PLAZO_HOLGADO, contra=base)[1]] == [2]
         previo = {k: os.environ.get(k) for k in ("GIT_GLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")}
         os.environ.update(GIT_GLOB_PATHSPECS="1", GIT_ICASE_PATHSPECS="1")
         try:
@@ -3571,19 +3658,25 @@ def test_paquetes_uno_roto_no_calla_la_capa_ni_a_los_otros():
             poner_paquete(w, nombre, prefijos[nombre], fuente)
         poner_paquete(w, "pide-mas-api", "API", api=2)
         codigo, out, err = w.correr(evento(archivo_con_malo(w)))
-        assert codigo == 2 and problemas_de(err)[1:] == ["[T-02 CRITICAL] linea 1 en «MALO»: está mal → así, molde: x/y.cs",
-                                                         "[ZZZ-01] linea 1: regla del paquete sano en verificar_capa_paquete_sano"], err
+        dicho = problemas_de(err)
+        assert codigo == 2 and dicho[1:4] == ["[T-02 CRITICAL] linea 1 en «MALO»: está mal → así, molde: x/y.cs",
+                                              "[ZZZ-01] linea 1: regla del paquete sano en verificar_capa_paquete_sano", ""], err
+        assert dicho[4] == sin_correr() and [linea.split(" (")[0] for linea in dicho[5:]] == ["- Core/N.cs: el paquete " + que for que in (
+            "excepcion falló", "fuera-de-prefijo devolvió un hallazgo mal formado", "invalido devolvió un hallazgo mal formado",
+            "mezcla devolvió un hallazgo mal formado", "salida falló", "sintaxis falló", "tipo falló")], dicho
 
 
 def test_paquetes_un_modulo_de_la_capa_roto_no_calla_a_los_paquetes():
-    for fuente in ("def verificar(ctx):\n    raise RuntimeError('boom')\n", "def verificar(ctx):\n    return [{'id': 'X'}]\n",
-                   "import sys\ndef verificar(ctx):\n    sys.exit(3)\n"):
+    for fuente, linea in (("def verificar(ctx):\n    raise RuntimeError('boom')\n", CAPA_ROTA % ("Core/N.cs", "RuntimeError: boom)")),
+                          ("def verificar(ctx):\n    return [{'id': 'X'}]\n", MAL_FORMADO % "Core/N.cs"),
+                          ("import sys\ndef verificar(ctx):\n    sys.exit(3)\n", CAPA_ROTA % ("Core/N.cs", "SystemExit: 3)"))):
         with git_aislado(), Mundo() as w:
             poner_paquete(w, "alfa", "ALF")
             w.calibrar("web")
             w.modulo("web", fuente)
             codigo, _, err = w.correr(evento(archivo_con_malo(w)))
-            assert codigo == 2 and problemas_de(err)[1:] == ["[ALF-01] linea 1: regla del paquete alfa en verificar_capa_paquete_alfa"], (fuente, err)
+            assert codigo == 2 and problemas_de(err)[1:] == ["[ALF-01] linea 1: regla del paquete alfa en verificar_capa_paquete_alfa", ""] + (
+                sin_correr(linea).split("\n")), (fuente, err)
 
 
 def test_paquetes_la_compuerta_del_writer_sigue_viendo_el_error_del_modulo_de_la_capa():
@@ -3601,8 +3694,10 @@ def test_paquetes_la_compuerta_del_writer_sigue_viendo_el_error_del_modulo_de_la
             assert str(error) == "boom"
         else:
             raise AssertionError("con un paquete instalado, quien llama a verificar_archivo sigue viendo el error de la capa")
-        bloqueos, avisos, internos = writer_stop._chequear([str(ruta)], w.config(), None)
-        assert (bloqueos, avisos) == ([], []) and len(internos) == 1 and "boom" in internos[0], (bloqueos, avisos, internos)
+        no_corren = "las reglas de la capa web no corren: .claude/reglas/verificar_web.py falló (RuntimeError: boom)"
+        bloqueos, avisos, internos, sin_correr_ = writer_stop._chequear([str(ruta)], w.config(), None)
+        assert [b["id"] for b in bloqueos] == ["ALF-01"] and avisos == [], "los hallazgos del paquete salen igual: %s" % ((bloqueos, avisos),)
+        assert internos == ["%s: %s" % (ruta, no_corren)] and sin_correr_ == {no_corren: ["Core/N.cs"]}, (internos, sin_correr_)
         codigo, _, err = w.correr(evento(ruta))
         assert codigo == 2 and "ALF-01" in err.decode("utf-8"), "el hook aísla la capa y los hallazgos del paquete salen igual"
 
@@ -3668,15 +3763,17 @@ def test_paquetes_respetan_el_plazo_y_no_corren_si_ya_vencio():
         tope = max(2, 10 * (time.monotonic() - inicio))
         codigo, out, err = w.correr(evento(archivo_con_malo(w)))
         assert vencimiento.momento is not None and time.monotonic() - vencimiento.momento < tope, (vencimiento.momento, tope)
-        assert codigo == 0 and err == b"" and contexto(out).split("\n")[1:] == ["[T-07] archivo: lento"], (codigo, out, err)
+        assert codigo == 0 and err == b"" and contexto(out).split("\n")[1:] == ["[T-07] archivo: lento", ""] + sin_correr(
+            "- Core/N.cs: no alcanzó el tiempo para el paquete alfa").split("\n"), (codigo, out, err)
     with git_aislado(), Mundo() as w, _Vencimiento():
         poner_paquete(w, "a-lento", "ALE", LENTO % "ALE-01")
         poner_paquete(w, "b-rapido", "BRA")
         codigo, out, err = w.correr(evento(archivo_con_malo(w)))
-        assert codigo == 0 and err == b"" and contexto(out).split("\n")[1:] == ["[ALE-01] archivo: lento"], (codigo, out, err)
+        assert codigo == 0 and err == b"" and contexto(out).split("\n")[1:] == ["[ALE-01] archivo: lento", ""] + sin_correr(
+            "- Core/N.cs: no alcanzó el tiempo para el paquete b-rapido").split("\n"), (codigo, out, err)
 
 
-def test_sin_lock_un_modulo_de_la_capa_que_revienta_sigue_subiendo_a_quien_llama():
+def test_un_modulo_de_la_capa_que_revienta_sube_a_quien_llama_o_queda_en_su_lista_de_errores():
     with git_aislado(), Mundo() as w:
         w.modulo("web", "def verificar(ctx):\n    raise RuntimeError('boom')\n")
         ruta = archivo_con_malo(w)
@@ -3685,12 +3782,14 @@ def test_sin_lock_un_modulo_de_la_capa_que_revienta_sigue_subiendo_a_quien_llama
         except RuntimeError as error:
             assert str(error) == "boom"
         else:
-            raise AssertionError("sin paquetes, la compuerta del writer sigue viendo el error del módulo")
-        w.modulo("web", "def verificar(ctx):\n    return [{'id': 'X'}]\n")
-        assert M.verificar_archivo(ruta, w.config()) is None
-        assert w.correr(evento(ruta)) == (0, "", b"")
-        escribir(w.raiz, ".claude/reglas/paquetes.json", json.dumps({"version": 1, "paquetes": {}}))
-        assert M.verificar_archivo(ruta, w.config()) is None, "un lock sin paquetes de la capa es lo mismo que no tenerlo"
+            raise AssertionError("quien no pide la lista de errores recibe la excepción: no se pierde callada")
+        esperado = ["las reglas de la capa web no corren: .claude/reglas/verificar_web.py falló (RuntimeError: boom)"]
+        for lock in (None, json.dumps({"version": 1, "paquetes": {}})):
+            if lock is not None:
+                escribir(w.raiz, ".claude/reglas/paquetes.json", lock)
+            errores = []
+            assert M.verificar_archivo(ruta, w.config(), errores=errores) == ("Core/N.cs", []) and errores == esperado, (
+                "un lock sin paquetes de la capa es lo mismo que no tenerlo", errores)
 
 
 STUB_POR_REGLA = '''import types
@@ -3745,7 +3844,8 @@ def test_en_la_forma_por_regla_una_regla_que_revienta_no_calla_a_sus_hermanas():
             relativa, hallazgos = M.verificar_archivo(ruta, w.config(), errores=errores)
             assert [h["id"] for h in hallazgos] == ["T-21"] and errores == [error], (que, hallazgos, errores)
             lineas = contexto_de(w.correr(evento(ruta)))
-            assert lineas[1:] == ["[T-21] linea 2 en «DOS»: regla T-21" + sin_calibrar(w)], (que, lineas)
+            assert lineas[1:] == ["[T-21] linea 2 en «DOS»: regla T-21" + sin_calibrar(w), ""] + sin_correr("- Core/N.cs: " + error).split("\n"), (
+                que, lineas)
 
 
 def test_en_la_forma_por_regla_lo_que_una_regla_le_hace_a_su_ctx_no_lo_ve_otra_y_una_tupla_vale():
@@ -5145,7 +5245,7 @@ def test_porque_una_falla_del_subchequeo_queda_anotada_y_el_veredicto_no_cambia(
         assert anotada_de(w.raiz) == ("verificar_capa", "PostToolUse", "RuntimeError", "el porqué se rompió")
 
 
-def test_codex_un_archivo_del_parche_que_revienta_queda_anotado_y_los_otros_deciden_igual():
+def test_codex_un_archivo_del_parche_que_revienta_se_dice_queda_anotado_y_los_otros_deciden_igual():
     with git_aislado(), Mundo() as w:
         w.modulo("web", STUB_MALO)
         w.calibrar("web")
@@ -5163,9 +5263,11 @@ def test_codex_un_archivo_del_parche_que_revienta_queda_anotado_y_los_otros_deci
 
         M._verificar_ruta = revienta_en_b
         try:
-            assert M.correr(codex(texto, "PostToolUse", cwd=w.web), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex") == esperado
+            salida = M.correr(codex(texto, "PostToolUse", cwd=w.web), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
         finally:
             M._verificar_ruta = original
+        assert bloqueado_en_codex(salida) == ("verificar-capa: no se pudo revisar Core/B.cs: RuntimeError: B se rompió\n\n"
+                                              + bloqueado_en_codex(esperado)), salida
         assert anotada_de(w.raiz) == ("verificar_capa", "PostToolUse", "RuntimeError", "B se rompió")
 
 
@@ -5642,11 +5744,13 @@ def test_una_corrida_que_no_pudo_mirar_todo_no_cuenta_como_corregido_y_guarda_lo
 def test_los_errores_de_verificar_archivo_dejan_la_corrida_incompleta_y_no_cuentan_como_corregido():
     revienta = "def verificar(ctx):\n    raise RuntimeError('boom')\n"
     mal_formado = "def verificar(ctx):\n    return [{'id': 'X'}]\n"
-    casos = (("el módulo de la capa falla", lambda w: w.modulo("web", revienta), "ALF-01"),
-             ("el módulo de la capa da un hallazgo mal formado", lambda w: w.modulo("web", mal_formado), "ALF-01"),
-             ("el paquete falla", lambda w: poner_paquete(w, "alfa", "ALF", revienta), "T-02"),
-             ("el paquete da un hallazgo mal formado", lambda w: poner_paquete(w, "alfa", "ALF", mal_formado), "T-02"))
-    for caso, romper, queda in casos:
+    casos = (("el módulo de la capa falla", lambda w: w.modulo("web", revienta), "ALF-01", CAPA_ROTA % ("Core/N.cs", "RuntimeError: boom)")),
+             ("el módulo de la capa da un hallazgo mal formado", lambda w: w.modulo("web", mal_formado), "ALF-01", MAL_FORMADO % "Core/N.cs"),
+             ("el paquete falla", lambda w: poner_paquete(w, "alfa", "ALF", revienta), "T-02",
+              "- Core/N.cs: el paquete alfa falló (RuntimeError: boom)"),
+             ("el paquete da un hallazgo mal formado", lambda w: poner_paquete(w, "alfa", "ALF", mal_formado), "T-02",
+              "- Core/N.cs: el paquete alfa devolvió un hallazgo mal formado"))
+    for caso, romper, queda, dicho in casos:
         with git_aislado(), Mundo() as w:
             w.modulo("web", STUB_MALO)
             poner_paquete(w, "alfa", "ALF")
@@ -5655,7 +5759,7 @@ def test_los_errores_de_verificar_archivo_dejan_la_corrida_incompleta_y_no_cuent
             romper(w)
             linea = {"ALF-01": "[ALF-01] linea 1: regla del paquete alfa en verificar_capa_paquete_alfa" + sin_calibrar(w),
                      "T-02": "[T-02 CRITICAL] linea 1 en «MALO»: está mal → así, molde: x/y.cs"}[queda]
-            assert contexto_de(w.correr(evento(ruta)))[1:] == [linea], caso
+            assert contexto_de(w.correr(evento(ruta)))[1:] == [linea, ""] + sin_correr(dicho).split("\n"), caso
             eventos = [(l.get("id"), l["evento"]) for l in disparos_anotados(w)]
             assert eventos == [("ALF-01", "aviso"), ("T-02", "aviso"), (None, "edicion"), (queda, "aviso")], (caso, eventos)
             w.modulo("web", STUB_MALO)

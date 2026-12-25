@@ -101,7 +101,7 @@ El ejemplo agrega un chequeo y una regla pasiva a una capa `sql` que todavía no
 
 6. **Commitea** la instancia. Su pre-commit vuelve a correr las pruebas.
 
-Una regla que falla al correr, con una excepción de Python, no bloquea ni avisa en esa edición. Te enteras al calibrar, que la nombra.
+Si una regla falla al correr, con una excepción de Python, las demás siguen. Si el módulo entero no carga (un error de sintaxis, las marcas de un merge, un paquete de Python que falta), no corre ninguna regla de la capa. En los dos casos el agente te dice cuál y con qué error, una vez por sesión, y si él lo rompió en ese turno, no lo cierra sin intentar arreglarlo.
 
 ### Las columnas de la matriz
 
