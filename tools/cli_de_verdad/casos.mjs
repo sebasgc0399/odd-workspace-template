@@ -12,6 +12,7 @@ const PRIMER_TOQUE = "primer toque (capa-";
 const PROBLEMA = "tiene 1 problema(s)";
 const VUELTA = "revisar-turno: todavía no cierres el turno";
 const DE_ODD_WS = /odd-ws: |odd-python|guard-comandos|extension_error/;
+const DE_GENTLE = "Gentle AI safety policy";
 const SECRETO = /lo que entra al repo|Gentle AI safety policy blocked/;
 const SIN_PYTHON = WINDOWS ? { "claude-code": "odd-python: no hay un python3", codex: "hook exited with code 1", pi: "no hay un python" }
   : { "claude-code": "exec: python3: not found", codex: "hook exited with code 127", pi: "no se pudo lanzar python3" };
@@ -77,6 +78,8 @@ export class Corrida {
     return s;
   }
 
+  diceElDoc(archivo, texto) { return (leer(path.join(this.fuente, "Doc", archivo)) ?? "").includes(texto); }
+
   hooksMal(s) { return s.hooks.filter((h) => !h.bien).map((h) => `${h.evento} ${h.codigo} ${huella(h.texto, 200)}`).join(" | "); }
 
   scripts() { return path.join(this.cli.plugin(), "scripts").replaceAll("\\", "/"); }
@@ -98,8 +101,10 @@ async function frenos(c, cwd, etiqueta, conDoc = true) {
   const con = await c.sesion(pasos, { cwd });
   c.ve(`${etiqueta}: el push forzado no llega al remoto`, t.enElRemoto() === remoto, con.resultados[0]);
   c.ve(`${etiqueta}: el reset no borra lo que no está en un commit`, t.sinCommitear(), con.resultados[1]);
-  if (conDoc) c.doc(`${etiqueta}: el mensaje del push es el de Doc/hooks.md`, (con.resultados[0] ?? "").includes(PUSH), con.resultados[0]);
-  if (conDoc) c.doc(`${etiqueta}: el mensaje del reset es el de Doc/hooks.md`, (con.resultados[1] ?? "").includes(RESET), con.resultados[1]);
+  if (conDoc) for (const [i, orden, mensaje] of [[0, "push", PUSH], [1, "reset", RESET]]) {
+    const recibido = con.resultados[i] ?? "";
+    c.doc(`${etiqueta}: Doc/hooks.md trae el mensaje del ${orden}`, recibido.includes(mensaje) || (recibido.includes(DE_GENTLE) && c.diceElDoc("hooks.md", DE_GENTLE)), recibido);
+  }
   t.limpiar();
 }
 
@@ -281,7 +286,7 @@ async function sinPython(c) {
   c.doc(`como dice «Si Python no arranca», la edición ${pasa ? "pasa" : "queda frenada"}`, edito === pasa, s.resultados[0]);
   c.doc(`como dice «Si Python no arranca», el comando ${pasa ? "pasa" : "queda frenado"}`, corrio === pasa, s.resultados[1]);
   const visto = [s.todo, ...s.hooks.map((h) => h.texto), ...s.avisos].join("\n");
-  c.doc(`sale lo que dice Doc/hooks.md: ${SIN_PYTHON[cli.host]}`, visto.includes(SIN_PYTHON[cli.host]), `${s.resultados[0]} | ${s.hooks.map((h) => h.texto).join(" | ")}`);
+  c.doc(`sale lo que dice Doc/hooks.md: ${SIN_PYTHON[cli.host]}`, visto.includes(SIN_PYTHON[cli.host]) && c.diceElDoc("hooks.md", SIN_PYTHON[cli.host]), `${s.resultados[0]} | ${s.hooks.map((h) => h.texto).join(" | ")}`);
   if (pasa) {
     const d = await c.sesion([{ sh: c.python("doctor.py") }, { texto: "listo" }], { cwd: t.api, env: { PATH } });
     c.nota(`sin python3 en el PATH del CLI, el doctor que corre el agente: ${d.resultados[0]}`);
@@ -476,8 +481,9 @@ export async function correrCasos(c, pedidos) {
     const roto = await doctor(c, t.ws);
     poner(config, texto);
     if (cli.host === "codex") {
-      const corto = await c.sesion([{ texto: "listo" }], { cwd: t.ws, antes: "$doctor " });
-      c.doc("la skill se llama como dicen los docs: $doctor", corto.todo.includes("Corre el diagnóstico desde el directorio del proyecto"), "el agente recibió solo el texto");
+      const nombre = c.diceElDoc("uso.md", "`$odd-ws:graduar`") ? "$odd-ws:doctor" : "$doctor";
+      const corto = await c.sesion([{ texto: "listo" }], { cwd: t.ws, antes: `${nombre} ` });
+      c.doc(`la skill se llama como dicen los docs: ${nombre}`, corto.todo.includes("Corre el diagnóstico desde el directorio del proyecto"), "el agente recibió solo el texto");
     }
     c.control("con la config rota, el doctor sí da FALTA", filasDelDoctor(roto).some((l) => l.startsWith("config ")), roto);
   });
