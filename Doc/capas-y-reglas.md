@@ -127,15 +127,15 @@ Las razones son cinco: `(a)` ningún código lo puede comprobar, `(b)` haría fa
   python3 "<plugin_root>/scripts/graduar.py" --corrige SQL-01 --salvo '^\s*--' --motivo 'saltó en un comentario'
   ```
 
-  El primero muestra cómo es hoy. El segundo la ensaya con lo que cambia, igual que una regla nueva: `--salvo` es lo que tiene una línea que está bien, `--fuera-de` y `--en` son carpetas, archivos o un nombre con `*`, como `'*_test.go'`, y `--busca` y `--mensaje` la cambian entera. Repítelo con el `--aplicar` que da al final: cambia su código, calibra la capa, cierra su disputa y commitea. El ID, la fila y la evidencia quedan. Si editas el módulo a mano, calibra otra vez.
-- **Si cambió la convención,** no reescribas su fila: agrega una regla nueva y retira la vieja.
+  El primero muestra cómo es hoy. El segundo la ensaya con lo que cambia, igual que una regla nueva: `--salvo` es lo que tiene una línea que está bien, `--fuera-de` y `--en` son carpetas, archivos o un nombre con `*`, como `'*_test.go'`, y `--busca` y `--mensaje` la cambian entera. Repítelo con el `--aplicar` que da al final: cambia su código, calibra la capa, cierra su disputa y commitea. El ID, la fila y la evidencia quedan. Si cambias el mensaje, cambia también lo que el agente lee al empezar, salvo que hayas escrito ese resumen a mano: ahí te lo dice. Si editas el módulo a mano, calibra otra vez.
+- **Si cambió la convención,** no reescribas su fila: agrega una regla nueva y retira la vieja. Al graduar la nueva, el ensayo te dice si una regla de la capa ya atrapa ese error, o si salta con lo que la nueva pide, y te da el comando para retirarla.
 - **Si una regla sobra o la reemplaza otra,** retírala. Se ensaya y se aplica igual:
 
   ```bash
   python3 "<plugin_root>/scripts/graduar.py" --retira SQL-01 --motivo 'reemplazada por SQL-04'
   ```
 
-  Quita su código y su evidencia, y deja su fila como `descarte`, con el motivo y el commit donde seguía viva. Un chequeo que escribiste a mano, una pasiva o un guard se retiran a mano: borra su clase, su línea de la skill o la de `guards.json`, y la de `evidencia.md`, pon `descarte` en su fila y `reemplazada por <ID>, viva en <commit>` en el motivo y, si tocaste el módulo, calibra. `matriz.py --destinos` te dice si quedó algo suelto.
+  Quita su código y su evidencia, y deja su fila como `descarte`, con el motivo y el commit donde seguía viva. Sirve también para una regla pasiva: quita su línea de la skill. Un chequeo que escribiste a mano y un guard se retiran a mano: borra su clase o su entrada de `guards.json`, y su línea de `evidencia.md`, pon `descarte` en su fila y `reemplazada por <ID>, viva en <commit>` en el motivo y, si tocaste el módulo, calibra. `matriz.py --destinos` te dice si quedó algo suelto.
 
 ## Cuándo bloquea una regla
 

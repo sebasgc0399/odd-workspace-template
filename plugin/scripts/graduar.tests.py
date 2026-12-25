@@ -840,6 +840,35 @@ def test_corregir_sin_decir_que_cambia_muestra_como_es_hoy():
             assert codigo == 2 and "--motivo" in err, (falta, codigo, err)
 
 
+def test_corregir_el_mensaje_cambia_tambien_lo_que_el_agente_lee_en_el_primer_toque():
+    with mundo() as m:
+        m.con_simple()
+        viejo = m.filas()[0]["resumen"]
+        cambio = ("--corrige", "SQL-01", "--mensaje", "pide las columnas, con su alias", "--motivo", "faltaba el alias")
+        ensayo = m.correr(*cambio)[1]
+        assert m.correr(*cambio, "--aplicar", clave_de(ensayo))[0] == 0 and viejo != m.filas()[0]["resumen"] == "pide las columnas, con su alias", m.filas()
+        m.poner({MATRIZ: m.leer(MATRIZ).replace("pide las columnas, con su alias", "un resumen escrito a mano")})
+        m.commitear()
+        otro = ("--corrige", "SQL-01", "--mensaje", "nombra las columnas", "--motivo", "más claro")
+        ensayo = m.correr(*otro)[1]
+        assert "sigue diciendo «un resumen escrito a mano»" in ensayo, ensayo
+        assert m.correr(*otro, "--aplicar", clave_de(ensayo))[0] == 0 and m.filas()[0]["resumen"] == "un resumen escrito a mano", m.filas()
+        ensayo = m.correr("--corrige", "SQL-01", "--salvo", "^--", "--motivo", "saltó en un comentario")[1]
+        assert "sigue diciendo" not in ensayo, "si el mensaje no cambia, el resumen no viene al caso"
+
+
+def test_el_ensayo_dice_si_otra_regla_ya_atrapa_el_error_o_salta_con_lo_que_pide_la_nueva():
+    with mundo() as m:
+        assert "ya atrapa" not in m.simple()[1], "control: la primera"
+        m.con_simple()
+        repetida = m.simple(mensaje="sin asterisco")[1]
+        assert "SQL-01 ya atrapa este error" in repetida and "--retira SQL-01 --motivo 'reemplazada por SQL-02'" in repetida, repetida
+        otra = m.simple(busca="DROP", error="DROP TABLE t", mensaje="sin DROP")[1]
+        assert "ya atrapa" not in otra and "SQL-01" not in otra, otra
+        opuesta = m.simple(busca="SELECT id", error="SELECT id FROM t", mensaje="usa SELECT * FROM t, y no las columnas una por una")[1]
+        assert "SQL-01 salta con lo que pide tu mensaje" in opuesta and "ya atrapa" not in opuesta and "--retira SQL-01" in opuesta, opuesta
+
+
 def test_lo_que_muestra_corrige_de_una_regla_con_codigo_se_puede_devolver_tal_cual():
     for modulo in (A_MANO, A_MANO.replace('id = "SQL-01"', "id = 'SQL-01'  # la de siempre")):
         with mundo() as m:
@@ -979,6 +1008,40 @@ def test_retirar_una_regla_quita_su_clase_su_evidencia_su_calibracion_y_su_dispu
         codigo, out, err = m.correr("--retira", "SQL-01", "--motivo", "ya no hace falta", "--aplicar", clave_de(ensayo))
         assert (codigo, err) == (0, "") and m.pueden() == [] and json.loads(m.leer(LINEA_BASE))["capas"] == {} and m.matriz_en_verde(), "también la última: %s" % ((codigo, out, err),)
         assert m.simple()[1].startswith("Ensayo de SQL-02:"), "su id no se reutiliza"
+
+
+def test_retirar_una_pasiva_quita_su_linea_y_su_evidencia_y_deja_su_fila():
+    with mundo() as m:
+        opciones = ("--destino", "pasiva", "--severidad", "WARNING")
+        m.aplicar("ID: Un importe con IVA lo dice en su nombre (WARNING)", *opciones, motivo="(a) el nombre no lo dice")
+        sola = m.leer(CAPA)
+        m.aplicar("- ID: La segunda (WARNING)", *opciones, motivo="(b) hace falta un AST")
+        antes = m.estado()
+        codigo, ensayo, err = m.correr("--retira", "SQL-02", "--motivo", "la convención cambió")
+        assert (codigo, err) == (0, "") and m.estado() == antes, (codigo, ensayo, err)
+        assert "Ya no se le recuerda al agente" in ensayo and "Deja de vigilar" not in ensayo and CALIBRACION not in ensayo and MODULO not in ensayo, ensayo
+        codigo, out, err = m.correr("--retira", "SQL-02", "--motivo", "la convención cambió", "--aplicar", clave_de(ensayo))
+        assert (codigo, err) == (0, "") and m.leer(CAPA) == sola, (codigo, out, err)
+        assert m.del_commit() == [EVIDENCIA, MATRIZ, CAPA] and "SQL-02" not in m.leer(EVIDENCIA) and m.matriz_en_verde()
+        fila = m.filas()[1]
+        assert fila["destino"] == "descarte" and fila["motivo"].startswith("la convención cambió, viva en "), fila
+        codigo, ensayo, err = m.correr("--retira", "SQL-01", "--motivo", "tampoco")
+        assert m.correr("--retira", "SQL-01", "--motivo", "tampoco", "--aplicar", clave_de(ensayo))[0] == 0 and m.matriz_en_verde()
+        assert "<!-- no-negociables -->\n<!-- /no-negociables -->" in m.leer(CAPA), m.leer(CAPA)
+        m.aplicar("ID: La tercera (WARNING)", *opciones, motivo="(b) hace falta un AST")
+        assert "<!-- no-negociables -->\nSQL-03: La tercera (WARNING)\n<!-- /no-negociables -->" in m.leer(CAPA), m.leer(CAPA)
+
+
+def test_una_pasiva_de_varias_lineas_o_repetida_y_un_guard_se_retiran_a_mano_y_dice_donde():
+    with mundo() as m:
+        opciones = ("--destino", "pasiva", "--severidad", "WARNING")
+        m.aplicar("ID: Un importe con IVA lo dice en su nombre (WARNING)", *opciones, motivo="(a) el nombre no lo dice")
+        for texto in ("SQL-01: Un importe con IVA lo dice en su nombre (WARNING)\n  y sigue aquí\n", "SQL-01: Una (WARNING)\nSQL-01: Dos (WARNING)\n"):
+            m.poner({CAPA: m.leer(CAPA).replace("SQL-01: Un importe con IVA lo dice en su nombre (WARNING)\n", texto)})
+            m.commitear()
+            nada_cambio(m, lambda: m.correr("--retira", "SQL-01", "--motivo", "x"), "SQL-01", CAPA, EVIDENCIA, "`descarte`")
+            m.git("revert", "--no-edit", "HEAD")
+        nada_cambio(m, lambda: m.correr("--corrige", "SQL-01"), "destino pasiva", CAPA)
 
 
 def test_retirar_una_regla_escrita_a_mano_dice_que_quitar_y_no_escribe():
@@ -1487,6 +1550,21 @@ def test_tras_un_reformateo_el_ensayo_dice_la_causa_sin_acusar_y_da_el_comando_q
         assert Path(args[1]) == AQUI / "reglas.py" and args[2:4] == ["--calibrar", "sql"] and Path(args[4]) == m.api, comando
         codigo, out, err = m.correr(*args[2:], script=AQUI / "reglas.py")
         assert (codigo, err) == (0, "") and m.pueden() == ["SQL-01", "SQL-02", "SQL-03"], (codigo, out, err)
+
+
+def test_el_comando_que_acepta_lo_viejo_no_repite_lo_que_ya_esta_aceptado():
+    from odd_ws import linea_base
+
+    with mundo() as m:
+        m.poner({"db/a.sql": "SELECT * FROM a\nSELECT 1\n", "db/b.sql": "SELECT * FROM b\nSELECT 1\n"}, m.api)
+        m.commitear(en=m.api)
+        m.con_el_si()
+        assert aceptado(m) == [("db/a.sql", "SELECT * FROM a", 1), ("db/b.sql", "SELECT * FROM b", 1)]
+        m.poner({"db/b.sql": "SELECT * FROM b;\nSELECT 1;\n"}, m.api)
+        m.commitear(en=m.api)
+        comando, = para_aceptarlo(m.graduar(regla())[1])
+        _, _, grupos = shlex.split(comando.replace("\\", "/"))[-1].partition("SQL-01=")
+        assert grupos == linea_base.grupo("SELECT * FROM b;"), comando
 
 
 def test_tras_renombrar_un_archivo_graduar_otra_regla_no_apaga_las_que_tenian_codigo_viejo():

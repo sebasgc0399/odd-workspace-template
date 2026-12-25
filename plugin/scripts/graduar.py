@@ -78,6 +78,13 @@ POR_QUE_SOLO_AVISA = (
 EN_CLARO = ((re.compile(r"escapes de (\S+): (\d+) .*"), r"\1 salta en código que su última prueba no tenía (\2): es nuevo, o el de antes "
              "cambió de forma, como con un formateador"),
             (re.compile(r"(\d+) aciertos en bloqueo .*"), r"salta en código que ya está (\1)"))
+YA_LO_ATRAPA = ("%s ya atrapa este error («%s»): con las dos, sale dos veces. Si la nueva la reemplaza, después de aplicar retira la vieja: --retira %s "
+                "--motivo 'reemplazada por %s'.")
+SALTA_CON_EL_MENSAJE = ("%s salta con lo que pide tu mensaje (dice «%s»). Si las dos se contradicen, el agente queda frenado haga lo que haga: después de "
+                        "aplicar, retira la vieja con --retira %s --motivo 'reemplazada por %s'.")
+RESUMEN_DE_ANTES = "En la matriz, su resumen sigue diciendo «%s», y es lo que el agente lee al empezar. Si ya no vale, cámbialo en su fila."
+A_MANO = ("%s no se puede retirar con el comando: %s. A mano, en la instancia: quita su texto de %s y su línea de %s; en su fila, el destino pasa a "
+          "`descarte` y el motivo, a `%s`. Compruébalo con matriz.py --destinos y commitea")
 PARA_ACEPTARLO = ("Corrige ese código o, si puede quedar como está, acéptalo con esto después de aplicar, y commitea %s/:"
                   % convencion.REGISTRO)
 OTRO_ENSAYO = ("la regla, o el código viejo que se aceptaría, no es lo que mostró un ensayo: corre el mismo comando sin --aplicar, muéstraselo "
@@ -584,6 +591,18 @@ def _evidencia(args, incidentes):
     return texto + (" Incidente: %s." % ", ".join("`%s`" % ubicacion for ubicacion in incidentes) if incidentes else "")
 
 
+def _las_que_ya_hablan_de_esto(modulo, capa, errores, mensaje, nueva):
+    donde, texto = errores[0]
+    ruta, dice = _ruta_del_error(donde) or "x", {}
+    for lo_dicho, forma in ((texto, YA_LO_ATRAPA), (mensaje or "", SALTA_CON_EL_MENSAJE)):
+        try:
+            hallazgos = modulo.verificar(reglas._ctx(ruta, ruta, lo_dicho.encode("utf-8"), capa))
+            dice.update((h["id"], forma % (h["id"], _una_linea(h["mensaje"]), h["id"], nueva)) for h in hallazgos if h["id"] not in dice)
+        except calibracion.FALLAS_DEL_MODULO:
+            continue
+    return list(dice.values())
+
+
 def ensayar(raiz, args, regla, base):
     prefijo = next(p for p, nombre in matriz._prefijos(raiz, args.capa).items() if nombre == args.capa)
     if args.destino not in SIN_PORQUE and matriz.porque_de(args.motivo) is None:
@@ -603,7 +622,7 @@ def ensayar(raiz, args, regla, base):
     id_ = _siguiente(prefijo, filas, _texto_de(copia, convencion.chequeo(args.capa)))
     if args.destino == "chequeo":
         corpus = _elegir_corpus(raiz, args.capa, args.repo)
-        bloqueaban = _bloquean(copia, args.capa)
+        bloqueaban, las_de_antes = _bloquean(copia, args.capa), _cargar(copia, canon)
     if args.destino in PIEZAS:
         pieza = PIEZAS[args.destino](copia, canon, regla, id_, args)
     else:
@@ -626,7 +645,7 @@ def ensayar(raiz, args, regla, base):
     dice, entradas, faltan = pieza.dice, [], []
     if args.destino == "chequeo":
         probada, entradas, faltan = _probar(copia, args, id_, corpus, pieza.errores, bloqueaban)
-        dice = [*pieza.dice, *probada]
+        dice = [*pieza.dice, *_las_que_ya_hablan_de_esto(las_de_antes, args.capa, pieza.errores, args.mensaje or args.resumen, id_), *probada]
     cambios = [Cambio(ruta, antes[ruta], reglas._como_esta(copia, ruta)) for ruta in rutas]
     cambios = [cambio for cambio in cambios if cambio.nuevo != cambio.antes]
     de_git = [(ubicacion, _leer_incidente(copia, ubicacion)["texto"]) for ubicacion in args.incidente if args.destino != "guard"]
@@ -672,14 +691,18 @@ def _para_calibrar(capa, corpus):
                                                  calibracion._entre_comillas(os.path.normpath(str(corpus[0]))))
 
 
+def _destinos(copia):
+    filas = [fila for fila in csv.reader(io.StringIO(_texto_de(copia, convencion.MATRIZ) or "", newline="")) if len(fila) > 3]
+    return {fila[0]: fila[3] for fila in filas[1:]}
+
+
 def _que_corrige(raiz, copia, args, corpus, id_, canon):
     paquete = next((paquete for paquete in paquetes.de_la_capa(reglas._lock(copia, config_loader.capas(copia)), args.capa)
                     if paquetes.id_del_paquete(paquete.prefijo, id_)), None)
     if paquete is not None:
         raise NoSirve("%s es del paquete %s: se corrige en su repo (%s), con una etiqueta nueva, y se trae con /odd-ws:paquetes. Mientras tanto, su "
                       "disputa en %s hace que solo avise" % (id_, paquete.nombre, paquete.fuente, calibracion.ruta_de_la_disputa(raiz, id_)))
-    filas = [fila for fila in csv.reader(io.StringIO(_texto_de(copia, convencion.MATRIZ) or "", newline="")) if len(fila) > 3]
-    destinos = {fila[0]: fila[3] for fila in filas[1:]}
+    destinos = _destinos(copia)
     destino = destinos.get(id_)
     if destino is None:
         raise NoSirve("%s no está en %s: las reglas con código de la capa %s son %s"
@@ -754,8 +777,12 @@ def _corregir(raiz, copia, args, regla, id_, suya, corpus, bloqueaban):
     nombre, clase, _ = _cargar_la_clase(modulo, canon, con_id, id_, suya.nombre)
     _poner(copia, canon, _reemplazar(texto, suya, nombre, con_id).encode("utf-8"))
     severidad = getattr(clase, "severidad", "")
-    filas = _con_la_fila(_texto_de(copia, convencion.MATRIZ), id_, lambda fila: [*fila[:4], fila[4] and severidad, *fila[5:]])
+    antes, ahora = (_una_linea(str(getattr(una, "mensaje", ""))) for una in (getattr(modulo, suya.nombre), clase))
+    resumen = next(fila[6] for fila in csv.reader(io.StringIO(_texto_de(copia, convencion.MATRIZ), newline="")) if len(fila) > 7 and fila[0] == id_)
+    nuevo = ahora if ahora and _una_linea(resumen) == antes else resumen
+    filas = _con_la_fila(_texto_de(copia, convencion.MATRIZ), id_, lambda fila: [*fila[:4], fila[4] and severidad, fila[5], nuevo, *fila[7:]])
     _poner(copia, convencion.MATRIZ, filas.encode("utf-8"))
+    dice += [RESUMEN_DE_ANTES % resumen] if ahora not in (antes, _una_linea(nuevo)) else []
     errores = [_leer_sembrado(copia, args.capa, uno) for uno in _sembrados_de_la_clase(clase, id_)]
     probada, entradas, faltan = _probar(copia, args, id_, corpus, errores, bloqueaban)
     return (["El error que tiene que seguir atrapando:", *_a_la_vista(errores)], [*(["Antes: " + _en_palabras(vieja)] if vieja else []), *dice, *probada],
@@ -772,9 +799,8 @@ def _sin_su_evidencia(texto, id_):
     return "".join(lineas)
 
 
-def _retirar(raiz, copia, args, _, id_, suya, corpus, bloqueaban):
-    canon = convencion.chequeo(args.capa)
-    texto, filas = _texto_de(copia, canon), _texto_de(copia, convencion.MATRIZ)
+def _motivo_del_retiro(raiz, copia, args, id_):
+    filas = _texto_de(copia, convencion.MATRIZ)
     viva = _git(raiz, "rev-parse", "--short", "HEAD").stdout.decode("ascii", "replace").strip()
     motivo = _una_linea(args.motivo).rstrip(".") + (", viva en " + viva if viva else "")
     apunta = next((fila[0] for fila in csv.reader(io.StringIO(filas, newline="")) if len(fila) > 7 and matriz.reemplazo_de(fila[7]) == id_), None)
@@ -782,6 +808,37 @@ def _retirar(raiz, copia, args, _, id_, suya, corpus, bloqueaban):
         raise NoSirve("la fila de %s dice «reemplazada por %s», y no puede apuntar a una regla retirada sin reemplazo. Si otra ocupa su lugar, gradúala y "
                       "repite con --motivo 'reemplazada por <ID>'. Si no hace falta ninguna, cambia antes en %s ese comienzo del motivo de %s (por "
                       "ejemplo, a «retirada: …») y commitéalo" % (apunta, id_, convencion.MATRIZ, apunta))
+    return motivo
+
+
+def _retirar_su_fila(copia, id_, motivo):
+    _poner(copia, convencion.EVIDENCIA, _sin_su_evidencia(_texto_de(copia, convencion.EVIDENCIA) or "", id_).encode("utf-8"))
+    filas = _con_la_fila(_texto_de(copia, convencion.MATRIZ), id_, lambda fila: [*fila[:3], "descarte", *fila[4:7], motivo, *fila[8:]])
+    _poner(copia, convencion.MATRIZ, filas.encode("utf-8"))
+
+
+def _su_linea(raiz, copia, args, id_, canon):
+    lineas = _lineas(_texto_de(copia, canon) or "")
+    suyas = [n for n, linea in enumerate(lineas) if matriz.contar_id(id_, linea)]
+    sigue = len(suyas) == 1 and "".join(lineas[suyas[0] + 1:suyas[0] + 2])[:1].isspace() and lineas[suyas[0] + 1].strip()
+    if len(suyas) != 1 or sigue:
+        motivo = _motivo_del_retiro(raiz, copia, args, id_)
+        raise NoSirve(A_MANO % (id_, "ocupa varias líneas" if sigue else "aparece %d veces" % len(suyas), canon, convencion.EVIDENCIA, motivo))
+    return Suya(suyas[0], suyas[0] + 1, None, lineas[suyas[0]].strip())
+
+
+def _retirar_la_pasiva(raiz, copia, args, _, id_, suya, *__):
+    canon, motivo = convencion.skill(args.capa), _motivo_del_retiro(raiz, copia, args, id_)
+    lineas = _lineas(_texto_de(copia, canon))
+    del lineas[suya.ini:suya.fin]
+    _poner(copia, canon, "".join(lineas).encode("utf-8"))
+    _retirar_su_fila(copia, id_, motivo)
+    return ["Por qué: " + _una_linea(args.motivo)], ["Ya no se le recuerda al agente. Su fila queda, como retirada."], suya.codigo + motivo, [], []
+
+
+def _retirar(raiz, copia, args, _, id_, suya, corpus, bloqueaban):
+    canon, motivo = convencion.chequeo(args.capa), _motivo_del_retiro(raiz, copia, args, id_)
+    texto = _texto_de(copia, canon)
     arbol, lineas = ast.parse(texto.lstrip("\ufeff")), _lineas(texto)
     sumas = [nodo for nodo in arbol.body if isinstance(nodo, ast.AugAssign) and ast.unparse(nodo) == SUMA.strip() % suya.nombre]
     if len(sumas) != 1 or _nombra(arbol, suya.nombre) != 1:
@@ -791,18 +848,18 @@ def _retirar(raiz, copia, args, _, id_, suya, corpus, bloqueaban):
     for ini, fin in sorted([(suya.ini, suya.fin), (sumas[0].lineno - 1, sumas[0].end_lineno)], reverse=True):
         _quitar(lineas, ini, fin)
     _poner(copia, canon, "".join(lineas).encode("utf-8"))
-    _poner(copia, convencion.EVIDENCIA, _sin_su_evidencia(_texto_de(copia, convencion.EVIDENCIA) or "", id_).encode("utf-8"))
-    filas = _con_la_fila(filas, id_, lambda fila: [*fila[:3], "descarte", *fila[4:7], motivo, *fila[8:]])
-    _poner(copia, convencion.MATRIZ, filas.encode("utf-8"))
+    _retirar_su_fila(copia, id_, motivo)
     salida, error = _correr(reglas.main, "--calibrar", args.capa, str(corpus[0]), "--guardar", "--raiz", str(copia))
     return (["Por qué: " + _una_linea(args.motivo)], ["Deja de vigilar: lo que frenaba pasa desde ahora. Su fila queda, como retirada.",
                                                      *_al_recalibrar(copia, args.capa, salida, error, bloqueaban, corpus)], suya.codigo + motivo, [], [])
 
 
 def ensayar_el_cambio(raiz, args, regla, base):
-    id_, canon, copia = args.corrige or args.retira, convencion.chequeo(args.capa), _copiar(raiz, base, args.capa)
-    corpus = _elegir_corpus(raiz, args.capa, args.repo)
-    suya = _que_corrige(raiz, copia, args, corpus, id_, canon)
+    id_, copia = args.corrige or args.retira, _copiar(raiz, base, args.capa)
+    pasiva = args.retira and _destinos(copia).get(id_) == "pasiva"
+    canon = (convencion.skill if pasiva else convencion.chequeo)(args.capa)
+    corpus = None if pasiva else _elegir_corpus(raiz, args.capa, args.repo)
+    suya = _su_linea(raiz, copia, args, id_, canon) if pasiva else _que_corrige(raiz, copia, args, corpus, id_, canon)
     disputa = _su_disputa(raiz, id_)
     rutas = [canon, *POSIBLES, *disputa]
     antes = {ruta: reglas._como_esta(copia, ruta) for ruta in rutas}
@@ -812,7 +869,8 @@ def ensayar_el_cambio(raiz, args, regla, base):
     guardadas = calibracion.cargar(copia)
     if guardadas.capas.get(args.capa, {}).pop(id_, None):
         calibracion.escribir(copia, guardadas.capas, guardadas.paquetes)
-    error, dice, regla, entradas, faltan = (_retirar if args.retira else _corregir)(raiz, copia, args, regla, id_, suya, corpus, bloqueaban)
+    cambiar = _retirar_la_pasiva if pasiva else _retirar if args.retira else _corregir
+    error, dice, regla, entradas, faltan = cambiar(raiz, copia, args, regla, id_, suya, corpus, bloqueaban)
     _comprobar_la_matriz(copia, args.capa, id_, False)
     cambios = [Cambio(ruta, antes[ruta], reglas._como_esta(copia, ruta)) for ruta in rutas]
     if all(cambio.nuevo == cambio.antes for cambio in cambios):
