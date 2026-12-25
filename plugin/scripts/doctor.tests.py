@@ -417,8 +417,7 @@ def test_plugin_root_con_otras_mayusculas_es_ok_aunque_la_plataforma_no_las_plie
         if not os.path.isdir(otra):
             print("      (el disco distingue mayúsculas: prueba omitida)")
             return
-        raiz = e.instancia(json.dumps({"plugin_root": otra}))
-        ctx.cwd = raiz
+        ctx.cwd = Path(os.path.realpath(e.instancia(json.dumps({"plugin_root": otra}))))
         normcase, realpath = os.path.normcase, os.path.realpath
         os.path.normcase, os.path.realpath = posixpath.normcase, os.path.abspath
         try:

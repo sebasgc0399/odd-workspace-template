@@ -291,7 +291,7 @@ def _leer_aceptadas(ruta):
         if datos["version"] != VERSION_DE_LA_LISTA or not isinstance(datos["instancias"], list):
             raise ValueError(datos)
         return [raiz for raiz in datos["instancias"] if isinstance(raiz, str) and os.path.isabs(raiz)]
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return None
     except (OSError, ValueError, KeyError, TypeError):
         raise ListaRota(f"la lista de las instancias que aceptaste, {ruta}, está rota o no se puede leer. Corrígela, o bórrala y vuelve a "
