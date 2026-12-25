@@ -3139,7 +3139,8 @@ def test_carga_entera_es_ok_con_cada_archivo_en_su_tope_o_debajo():
 
 def test_carga_entera_no_mide_un_ticket_ya_cerrado():
     casos = (("listo", "graduado (2026-12-01)", False), ("sin desarrollo", "descartado (2026-12-01, no hizo falta)", False),
-             ("listo", "pendiente", True), ("en revisión", "graduado (2026-12-01)", True), ("nuevo | en progreso | listo", "pendiente | graduado", True))
+             ("listo", "pendiente", True), ("en revisión", "graduado (2026-12-01)", True), ("en progreso", "graduado (2026-12-01)", True),
+             ("nuevo | en progreso | listo", "pendiente | graduado", True))
     for estado, conocimiento, mide in casos:
         with Escenario() as e:
             raiz = e.instancia()

@@ -13,7 +13,7 @@ Instalamos Claude Code, Codex y gentle-shell en las máquinas del CI y corrimos 
 - **En Mac, si tu carpeta tiene tildes, tus reglas podían no correr.** Pasaba con una carpeta creada por una app de Mac, o si el agente escribía la ruta con otras mayúsculas. No avisaba. Los comandos peligrosos sí se frenaban.
 - **Sin Python, los docs dicen lo que ves en tu sistema,** y el doctor ya no le da consejos de Windows a un Mac.
 - **Primero, refuerza la línea.** Medimos la única convención en la que falló una línea del `CLAUDE.md`: `/odd-ws:graduar` sacó un recordatorio, y ninguna regla que frene. Reforzar la línea con «va en el mismo cambio, aunque no te lo pidan» cuesta menos y no falló, aunque en 4 de 24 sesiones anotó de más. Ahora el README y `graduar` lo dicen primero ([el estudio](odd/estudios/linea-contra-regla.md)).
-- **Con muchos worktrees,** el inicio de cada mensaje tarda menos: con 11 carpetas, de 1,1 a 0,4 segundos.
+- **Con muchos worktrees,** el inicio de cada mensaje tarda menos: con 11 carpetas, de 1,2 a 0,6 segundos.
 - **El doctor deja de pedir** que recortes un ticket que ya cerraste.
 
 ### Lo que sale
