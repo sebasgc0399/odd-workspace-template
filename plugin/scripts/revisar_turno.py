@@ -35,8 +35,10 @@ CAMPOS_ANTES_DE_LA_RUTA = {b"1": 8, RENOMBRE: 9, b"u": 10, SIN_TRACKEAR: 1}
 CABEZA = b"# branch.oid "
 MARCAS_DEL_WRITER = (".foto", ".nuevo")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
-NO_ES_TUYO = "si este cambio no es tuyo, avísale al usuario y no lo toques"
-SIN_REPETIR = "Si ya se lo explicaste al usuario, no lo repitas: termina con una línea que diga qué regla sigue saltando y en qué archivo."
+LO_RESUELVE_EL_AGENTE = "corrige él ahora; si necesita algo de ti, te lo pregunta."
+CON_UNA_REGLA_SIN_CUMPLIR = "odd-ws: el agente quiso cerrar el turno con una regla sin cumplir. La " + LO_RESUELVE_EL_AGENTE
+ES_TU_UNICA_VUELTA = "Agente: corrígelo con %s, es tu única vuelta. Si ese cambio no es tuyo, no lo toques y avísale al usuario."
+SIN_REPETIR = "Si ya se lo dijiste, no lo repitas: cierra con una línea que diga qué regla sigue saltando y en qué archivo."
 EDICION = "{{host:edicion}}"
 EDICION_POR_DEFECTO = "la herramienta de edición"
 INICIO_EN_CURSO = ".inicio"
@@ -50,8 +52,8 @@ SIN_PLAZO = "%s: hay %d archivos con cambios o sin agregar a git, y " + LA_MAS_L
 CORTADA = "la foto del inicio del turno no terminó: el hook se cortó antes de completarla"
 SIN_REVISAR = ("revisar-turno: hay cambios de este turno que quedaron sin revisar con las reglas de su capa. Díselo al usuario en una línea "
                "antes de terminar el turno:")
-REGLAS_ROTAS = ("revisar-turno: todavía no cierres el turno. En este turno cambió el archivo de chequeos de una capa y hay reglas suyas que no "
-                "corren: corrígelo (es tu única vuelta); " + NO_ES_TUYO + ".")
+REGLAS_ROTAS = ("odd-ws: el agente quiso cerrar el turno, pero en él cambió el código de unas reglas y hay algunas que ya no corren. Lo "
+                + LO_RESUELVE_EL_AGENTE + "\n" + ES_TU_UNICA_VUELTA)
 
 Cambio = collections.namedtuple("Cambio", "ruta arriba viejo sin_trackear")
 
@@ -394,7 +396,8 @@ def _previos(limite):
 
 
 def _chequear(cambiados, config, limite, desde=None):
-    verificar, describir, previo = _verificar_capa(), _cierre()._describir, _previos(limite)
+    verificar, previo = _verificar_capa(), _previos(limite)
+    un_solo_arbol = sum(1 + len(repo.get("worktrees") or []) for repo in config["repos"].values()) == 1
     bloqueos, avisos, por_archivo = [], [], []
     for n, (cambio, anterior) in enumerate(cambiados):
         if limite is not None and time.monotonic() > limite:
@@ -408,8 +411,9 @@ def _chequear(cambiados, config, limite, desde=None):
         except (Exception, SystemExit) as falla:
             errores.append(verificar.motivo_de(falla))
             continue
+        nombre = verificar._nombre_sin_git(cambio.ruta, config) if un_solo_arbol and config_loader.repo_de(cambio.ruta, config) else cambio.ruta
         for h in resultado[1] if resultado is not None else ():
-            (bloqueos if h.get("modo") == "bloqueo" else avisos).append(dict(h, texto=describir(h, cambio.ruta)))
+            (bloqueos if h.get("modo") == "bloqueo" else avisos).append(dict(h, texto=verificar.en_una_linea(h, nombre)))
     return bloqueos, avisos, por_archivo
 
 
@@ -474,17 +478,12 @@ def _cambiados(config, carpeta, limite, segundo_plano):
     return cambiados, manifiesto
 
 
-def _razon(bloqueos, avisos, host, raiz):
-    textos = getattr(hosts.adaptador(host), "TEXTOS", {})
-    partes = ["revisar-turno: todavía no cierres el turno. Estos archivos de capa cambiaron en este turno, sin importar cómo se "
-              "escribieron, y tienen chequeos de capa en bloqueo; corrígelos con %s (es tu única vuelta):"
-              % textos.get(EDICION, EDICION_POR_DEFECTO)]
-    con_tope, su_texto = _verificar_capa().con_tope, _cierre()._su_texto
-    partes += ["- " + texto for texto in con_tope(bloqueos, su_texto)] + [_verificar_capa().calibracion.si_se_equivoca(bloqueos, raiz), SIN_REPETIR]
+def _razon(bloqueos, avisos, edicion):
+    verificar, su_texto = _verificar_capa(), _cierre()._su_texto
+    partes = [CON_UNA_REGLA_SIN_CUMPLIR, *verificar.con_tope(bloqueos, su_texto),
+              ES_TU_UNICA_VUELTA % edicion + " " + verificar.calibracion.si_se_equivoca(bloqueos), SIN_REPETIR]
     if avisos:
-        partes.append("Avisos (no bloquean; corrígelos si son tuyos):")
-        partes += ["- " + texto for texto in con_tope(avisos, su_texto)]
-    partes.append("El chequeo no distingue quién escribió cada cambio: %s." % NO_ES_TUYO)
+        partes += ["Estos solo avisan; corrígelos si son tuyos:", *verificar.con_tope(avisos, su_texto), *verificar.calibracion.por_que_solo_avisan(avisos)]
     return "\n".join(partes)
 
 
@@ -500,9 +499,10 @@ def _revisar(evento, config, carpeta, limite, host):
     for motivo, rutas in {**sin_tiempo, **verificar.sin_decir(de_antes, raiz, evento.sesion, "revisar-turno")}.items():
         cuantos = "1 archivo" if len(rutas) == 1 else "%d archivos" % len(rutas)
         fallas.anotar("revisar_turno", _payload(evento, FinTurno.__name__), RuntimeError("%s: %s" % (cuantos, motivo)), raiz)
-    partes = [_razon(bloqueos, avisos, host, raiz)] if bloqueos else []
+    edicion = getattr(hosts.adaptador(host), "TEXTOS", {}).get(EDICION, EDICION_POR_DEFECTO)
+    partes = [_razon(bloqueos, avisos, edicion)] if bloqueos else []
     partes += ["\n".join([encabezado] + verificar.lista_sin_correr(cuales)) for encabezado, cuales in
-               ((REGLAS_ROTAS, del_turno), (SIN_REVISAR, sin_tiempo)) if cuales]
+               ((REGLAS_ROTAS % edicion, del_turno), (SIN_REVISAR, sin_tiempo)) if cuales]
     if len(cambiados) > MUCHOS and any(verificar.SIN_TIEMPO in motivo for motivo in sin_tiempo):
         partes[-1] += "\n- " + LA_MAS_LLENA % _la_mas_llena([cambio for cambio, _ in cambiados])
     return Seguir("\n\n".join(partes)) if partes else Permitir()

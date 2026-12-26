@@ -244,7 +244,7 @@ def test_el_doctor_no_corre_codigo_de_la_carpeta_que_revisa():
         subprocess.run(["git", "init", "-q"], cwd=ajeno, env=entorno_sin_git(), check=True)
         entorno = {**entorno_sin_git(), "HOME": str(casa), "USERPROFILE": str(casa)}
         entorno.pop("NODEFAULTCURRENTDIRECTORYINEXEPATH", None)
-        r = subprocess.run([sys.executable, str(AQUI / "doctor.py")], cwd=ajeno, env=entorno, capture_output=True, timeout=300)
+        r = subprocess.run([sys.executable, str(AQUI / "doctor.py"), "--todo"], cwd=ajeno, env=entorno, capture_output=True, timeout=300)
         salida = r.stdout.decode("utf-8", "replace")
         assert "instancia-aceptada  FALTA" in salida and "lista-negra" in salida, (salida, r.stderr)
         assert not marca.exists(), marca.read_text(encoding="utf-8")
@@ -593,7 +593,7 @@ def test_desde_una_copia_de_prueba_con_la_instalada_habilitada_sale_un_item_info
                              "carga en ella, porque Claude Code deja una sola copia por nombre; si no, sus hooks son los de la instalada"), r
         ids = [r.id for r in d().diagnosticar(ctx)]
         assert ids[ids.index("plugin-root") + 1] == "plugin-prueba", ids
-        assert grupos_del_doctor(correr([], ctx)[1])[MAQUINA][:2] == ["plugin-root", "plugin-prueba"]
+        assert grupos_del_doctor(correr(["--todo"], ctx)[1])[MAQUINA][:2] == ["plugin-root", "plugin-prueba"]
         plugin_bajo_el_home(ctx)
         assert "plugin-prueba" not in por_id(ctx), "el doctor corre desde la instalada"
 
@@ -1033,76 +1033,87 @@ def linea_base_de(raiz):
     return por_id(Falso(raiz.parent, cwd=raiz))["linea-base"]
 
 
+def con_reglas_en_db(e):
+    raiz = e.instancia()
+    con_repos(e, raiz, "db")
+    config = json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8"))
+    config["layers"]["sql"]["repos"] = ["db"]
+    poner(raiz, "workspace.config.json", json.dumps(config))
+    poner(raiz, ".claude/reglas/verificar_sql.py", REGLAS_QUE_PIDEN)
+    return raiz
+
+
+def calibrar_las_de_ahora(raiz, aciertos):
+    calibrar_con_corpus(raiz, aciertos)
+    ruta, huella = raiz / ".claude/registro/calibracion.json", d().calibracion.huella_del_archivo(raiz / ".claude/reglas/verificar_sql.py")
+    datos = json.loads(ruta.read_text(encoding="utf-8"))
+    for regla in datos["capas"]["sql"].values():
+        regla["huella"] = huella
+    ruta.write_text(json.dumps(datos), encoding="utf-8")
+
+
+PRUEBALA = "falta probarla contra el proyecto. Pídele al agente que la pruebe."
+OTRA_VEZ = "cambió su código y falta probarla otra vez. Pídele al agente que la pruebe otra vez."
+DE_OTRA_PRUEBA = "el código viejo que se aceptó es de otra prueba y falta probarla otra vez. Pídele al agente que la pruebe otra vez."
+SIN_ACEPTAR = "salta en %s con código que nadie corrigió ni aceptó. Pídele al agente que te muestre dónde: ese código se corrige o se acepta como está."
+CON_NOTA = "alguien anotó que se equivoca, en .claude/registro/disputas/%s.md%s. Si es cierto, pídele al agente que corrija la regla; si la regla tenía razón, borra ese archivo."
+NADA_DE_JERGA = re.compile(r"calibra|módulo|línea base|corpus|sembrado|disputa(?!s/)|acierto|hallazgo|deuda", re.I)
+
+
 def test_linea_base_no_aplica_sin_el_archivo_y_no_sale_fuera_de_una_instancia():
     with Escenario() as e:
         raiz = e.instancia()
         poner_calibracion(raiz, {"SQL-01": None})
         r = linea_base_de(raiz)
-        assert r.estado == "NO APLICA" and r.detalle == f"ninguna regla tiene línea base (no hay {LINEA_BASE})", r
+        assert r.estado == "NO APLICA" and r.detalle == f"ninguna regla tiene código viejo aceptado (no hay {LINEA_BASE})", r
         assert "linea-base" not in por_id(Falso(e.base)), "fuera de una instancia no sale"
 
 
-def test_la_deuda_de_una_linea_base_vigente_sale_por_regla_en_ok():
+def test_el_codigo_viejo_aceptado_sale_por_regla_en_ok_y_dice_si_son_muchos():
     with Escenario() as e:
         raiz = e.instancia()
-        calibrar_con_corpus(raiz, {"SQL-01": 3, "SQL-02": 1})
-        poner_linea_base(raiz, {"sql": {
+        alto = importlib.import_module("odd_ws.linea_base").CONTEO_ALTO
+        calibrar_con_corpus(raiz, {"SQL-01": alto, "SQL-02": 1})
+        poner_linea_base(raiz, {"ts": {}, "sql": {
             "SQL-02": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-02"), ("db/c.sql", "WITH (NOLOCK)", 1)),
-            "SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "SELECT *", 2), ("db/b.sql", "SELECT *", 1)),
+            "SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "SELECT *", alto - 1), ("db/b.sql", "SELECT *", 1)),
         }})
         r = linea_base_de(raiz)
-        assert r.estado == "OK" and r.detalle == (f"deuda confirmada en {LINEA_BASE}: SQL-01 (sql) 3 aciertos en 2 archivos; "
-                                                  "SQL-02 (sql) 1 acierto en 1 archivo"), r
+        assert r.estado == "OK" and r.detalle == (f"código viejo aceptado en {LINEA_BASE}: SQL-01 (sql) en {alto} lugares de 2 archivos, muchos: puede ser "
+                                                  "demasiado amplia; SQL-02 (sql) en 1 lugar de 1 archivo"), r
+        poner_linea_base(raiz, {"ts": {}})
+        assert linea_base_de(raiz)[:3] == ("linea-base", "OK", f"código viejo aceptado en {LINEA_BASE}: ninguno"), linea_base_de(raiz)
 
 
-def test_la_linea_base_de_otra_calibracion_se_nombra_aparte_y_es_aviso():
+def test_el_codigo_viejo_aceptado_en_otra_prueba_se_nombra_por_regla_y_se_arregla_probando():
     with Escenario() as e:
-        raiz = e.instancia()
-        calibrar_con_corpus(raiz, {"SQL-01": 1, "SQL-02": 4})
-        poner_linea_base(raiz, {"sql": {
-            "SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "SELECT *", 1)),
-            "SQL-02": regla_de_la_linea_base("sha256:" + "b" * 64, ("db/a.sql", "WITH (NOLOCK)", 4)),
-            "SQL-03": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "GOTO", 2)),
-        }})
-        r = linea_base_de(raiz)
-        assert r.estado == "AVISO" and r.detalle == (f"deuda confirmada en {LINEA_BASE}: SQL-01 (sql) 1 acierto en 1 archivo; "
-                                                     "línea base de otra calibración: recalibra SQL-02 (sql), SQL-03 (sql)"), r
-        assert r.ayuda == d().AYUDA_LINEA_BASE_OTRA and r.arreglo is None and r.comando is None, r
-        calibrar_con_corpus(raiz, {"SQL-02": 4})
-        poner_linea_base(raiz, {"sql": {"SQL-02": regla_de_la_linea_base("sha256:" + "b" * 64, ("db/a.sql", "WITH (NOLOCK)", 4))}})
-        r = linea_base_de(raiz)
-        assert r.estado == "AVISO" and r.detalle == (f"ninguna regla con deuda vigente en {LINEA_BASE}; "
-                                                     "línea base de otra calibración: recalibra SQL-02 (sql)"), r
-
-
-def test_la_linea_base_que_el_hook_ignora_tambien_es_de_otra_calibracion():
-    with Escenario() as e:
-        raiz = e.instancia()
-        calibrar_con_corpus(raiz, dict.fromkeys(("SQL-01", "SQL-02", "SQL-03", "SQL-04"), 2))
-        otro_commit = regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-02"), ("db/a.sql", "GOTO", 1))
+        raiz = con_reglas_en_db(e)
+        calibrar_las_de_ahora(raiz, dict.fromkeys(("SQL-01", "SQL-03", "SQL-04"), 2))
+        otro_commit = regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-03"), ("db/a.sql", "GOTO", 1))
         otro_commit["corpus"]["commit"] = "d" * 40
-        otro_repo = regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-03"), ("db/a.sql", "GOTO", 1))
-        otro_repo["corpus"]["repo"] = "web"
         poner_linea_base(raiz, {"sql": {
             "SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "SELECT *", 2)),
-            "SQL-02": otro_commit,
-            "SQL-03": otro_repo,
-            "SQL-04": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-04"), ("db/a.sql", "WITH (NOLOCK)", 3)),
+            "SQL-03": otro_commit,
+            "SQL-04": regla_de_la_linea_base("sha256:" + "b" * 64, ("db/a.sql", "WITH (NOLOCK)", 3)),
         }})
         r = linea_base_de(raiz)
-        assert r.estado == "AVISO" and r.detalle == (f"deuda confirmada en {LINEA_BASE}: SQL-01 (sql) 2 aciertos en 1 archivo; "
-                                                     "línea base de otra calibración: recalibra SQL-02 (sql), SQL-03 (sql), SQL-04 (sql)"), r
+        assert r.estado == "AVISO" and r.detalle.split("\n") == ["2 reglas que deberían frenar hoy solo avisan", "SQL-03: " + DE_OTRA_PRUEBA,
+                                                                "SQL-04: " + DE_OTRA_PRUEBA], r
+        assert r.arreglo is not None and r.comando is None and r.ayuda == "", r
 
 
 def test_una_linea_base_ilegible_es_aviso_con_el_motivo():
     with Escenario() as e:
-        raiz = e.instancia()
-        calibrar_con_corpus(raiz, {"SQL-01": 1})
+        raiz = con_reglas_en_db(e)
+        calibrar_las_de_ahora(raiz, {"SQL-01": 1, "SQL-03": 0, "SQL-04": 0})
         poner(raiz, LINEA_BASE, "{no es json")
         r = linea_base_de(raiz)
-        assert r.estado == "AVISO" and r.detalle.startswith(f"{LINEA_BASE}: no se puede leer como JSON"), r
-        assert r.ayuda == d().AYUDA_LINEA_BASE_ILEGIBLE, r
-        assert "reglas.py --calibrar <capa> <carpeta> --guardar --legado <ID>=<grupo>" in r.ayuda and "/odd-ws:" not in r.ayuda, r.ayuda
+        assert r.estado == "AVISO" and r.detalle.startswith(f"{LINEA_BASE}: no se puede leer como JSON"), ("no culpa a SQL-01 de lo que no se puede leer", r)
+        assert r.ayuda == d().AYUDA_LINEA_BASE_ILEGIBLE and not NADA_DE_JERGA.search(r.ayuda), r
+        poner(raiz, ".claude/registro/disputas/SQL-03.md", "se equivoca")
+        con_otra = linea_base_de(raiz)
+        assert con_otra.detalle.split("\n") == ["1 regla que debería frenar hoy solo avisa", "SQL-03: " + CON_NOTA % ("SQL-03", ""), r.detalle] and con_otra.ayuda == r.ayuda, con_otra
+        (raiz / ".claude/registro/disputas/SQL-03.md").unlink()
         poner(raiz, LINEA_BASE, json.dumps({"version": 2, "rutas_relativas_a": "git-toplevel", "capas": {}}))
         r = linea_base_de(raiz)
         assert r.estado == "AVISO" and r.detalle == f"{LINEA_BASE}: version 2 no es la que entiende este plugin (1)", r
@@ -1111,42 +1122,21 @@ def test_una_linea_base_ilegible_es_aviso_con_el_motivo():
         assert r.estado == "AVISO" and "más nuevo que el tuyo" in r.detalle and r.ayuda == d().AYUDA_ACTUALIZAR, ("no manda a borrarlo", r)
 
 
-def test_con_la_calibracion_rota_no_se_sabe_que_linea_base_vale_y_es_aviso():
+def test_si_no_se_puede_leer_la_calibracion_o_las_disputas_dice_que_ninguna_frena():
     with Escenario() as e:
-        raiz = e.instancia()
-        calibrar_con_corpus(raiz, {"SQL-01": 1})
-        poner_linea_base(raiz, {"sql": {"SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "GOTO", 1))}})
+        raiz = con_reglas_en_db(e)
         poner(raiz, ".claude/registro/calibracion.json", "{no es json")
         r = linea_base_de(raiz)
-        assert r.estado == "AVISO" and r.detalle.startswith("no se sabe qué línea base vale: .claude/registro/calibracion.json: "), r
-
-
-def test_una_deuda_alta_propone_acotar_la_regla_y_nunca_es_falta():
-    with Escenario() as e:
-        raiz = e.instancia()
-        alto = importlib.import_module("odd_ws.linea_base").CONTEO_ALTO
-        calibrar_con_corpus(raiz, {"SQL-01": alto, "SQL-02": alto - 1})
-        poner_linea_base(raiz, {"sql": {
-            "SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "SELECT *", alto - 3), ("db/b.sql", "GOTO", 3)),
-            "SQL-02": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-02"), ("db/a.sql", "WITH (NOLOCK)", alto - 1)),
-        }})
+        assert r.estado == "AVISO" and r.detalle.startswith("ninguna regla frena hoy: no se puede leer .claude/registro/calibracion.json ("), ("también sin línea base", r)
+        assert r.ayuda == d().AYUDA_CALIBRACION_ILEGIBLE and r.arreglo is None, r
+        poner(raiz, ".claude/registro/calibracion.json", json.dumps({"version": 1, "capas": {}, "nueva": 1}))
         r = linea_base_de(raiz)
-        assert r.estado == "OK" and r.detalle == (f"deuda confirmada en {LINEA_BASE}: SQL-01 (sql) {alto} aciertos en 2 archivos, "
-                                                  f"conteo alto ({alto} o más: propón acotar la regla); "
-                                                  f"SQL-02 (sql) {alto - 1} aciertos en 1 archivo"), r
-
-
-def test_una_capa_sin_entradas_en_la_linea_base_no_se_lista():
-    with Escenario() as e:
-        raiz = e.instancia(capas=("sql", "ts"))
-        calibrar_con_corpus(raiz, {"SQL-01": 1})
-        poner_linea_base(raiz, {"ts": {}, "sql": {"SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "GOTO", 1))}})
+        assert "más nuevo que el tuyo" in r.detalle and r.ayuda == d().AYUDA_ACTUALIZAR, r
+        (raiz / ".claude/registro/calibracion.json").unlink()
+        poner(raiz, ".claude/registro/disputas", "no soy una carpeta")
         r = linea_base_de(raiz)
-        assert r.estado == "OK" and r.detalle == f"deuda confirmada en {LINEA_BASE}: SQL-01 (sql) 1 acierto en 1 archivo", r
-        calibrar_con_corpus(raiz, {"SQL-01": 0})
-        poner_linea_base(raiz, {"ts": {}})
-        r = linea_base_de(raiz)
-        assert r.estado == "OK" and r.detalle == f"{LINEA_BASE} no confirma ningún acierto: no hay deuda", r
+        assert (r.estado, r.detalle) == ("AVISO", "ninguna regla frena hoy: no se puede leer .claude/registro/disputas"), r
+        assert r.ayuda == d().AYUDA_DISPUTAS_ILEGIBLES, r
 
 
 REGLAS_QUE_PIDEN = """def regla(id_, modo):
@@ -1163,52 +1153,65 @@ def verificar(ctx):
 """
 
 
-def test_una_regla_que_bloqueaba_y_solo_avisa_porque_cambio_su_modulo_es_aviso_con_el_comando_que_la_arregla():
+def test_cada_regla_que_no_frena_va_en_su_linea_con_lo_que_le_pasa_y_que_hacer_con_ella():
     with Escenario() as e:
-        raiz = e.instancia()
-        db = con_repos(e, raiz, "db")["db"]
-        modulo = poner(raiz, ".claude/reglas/verificar_sql.py", REGLAS_QUE_PIDEN)
-        entrada = {"huella": d().calibracion.huella_del_archivo(modulo), "atrapa_su_sembrado": True, "aciertos": 0, "aciertos_en_bloqueo": 0,
-                   "archivos_del_corpus": 1, "corpus": {"repo": "db", "commit": None, "ruta": "."}, "fecha": "2026-12-22"}
-        capa = {**{id_: dict(entrada) for id_ in ("SQL-01", "SQL-02", "SQL-04")}, "SQL-03": dict(entrada, atrapa_su_sembrado=False)}
-        poner(raiz, ".claude/registro/calibracion.json", json.dumps({"version": 1, "capas": {"sql": capa}}))
-        assert linea_base_de(raiz).estado == "NO APLICA", "calibrada con el módulo de ahora, no hay nada que decir"
+        raiz = con_reglas_en_db(e)
+        assert linea_base_de(raiz).detalle.split("\n") == ["3 reglas que deberían frenar hoy solo avisan"] + [f"{id_}: {PRUEBALA}" for id_ in ("SQL-01", "SQL-03", "SQL-04")], (
+            "nunca se probaron; la que pide aviso, SQL-02, no sale", linea_base_de(raiz))
+        calibrar_las_de_ahora(raiz, dict.fromkeys(("SQL-01", "SQL-02", "SQL-03", "SQL-04"), 0))
+        assert linea_base_de(raiz).estado == "NO APLICA", "probadas con el código de ahora, no hay nada que decir"
         poner(raiz, ".claude/registro/disputas/SQL-04.md", "se equivoca")
         poner(raiz, ".claude/reglas/verificar_sql.py", REGLAS_QUE_PIDEN.replace('"sin "', '"evita "'))
         r = linea_base_de(raiz)
-        assert (r.estado, r.detalle) == ("AVISO", "SQL-01 (sql) bloqueaba y ahora solo avisa: cambió el módulo de su capa y falta recalibrarla; "
-                                                  "en disputa, así que solo avisa: SQL-04"), r
-        assert "reglas.py" in r.ayuda and f'--calibrar sql "{db}" --guardar' in r.ayuda and ".claude/registro/" in r.ayuda, r.ayuda
-        assert r.comando is None and r.arreglo is None, r
-        poner_linea_base(raiz, {"sql": {"SQL-03": regla_de_la_linea_base("sha256:" + "b" * 64, ("db/a.sql", "GOTO", 2))}})
-        r = linea_base_de(raiz)
-        assert r.estado == "AVISO" and r.detalle.startswith("SQL-01 (sql) bloqueaba") and "recalibra SQL-03 (sql)" in r.detalle, r
-        assert "--calibrar sql" in r.ayuda and d().AYUDA_LINEA_BASE_OTRA in r.ayuda, r.ayuda
+        assert r.estado == "AVISO" and r.detalle.split("\n") == ["3 reglas que deberían frenar hoy solo avisan", "SQL-04: " + CON_NOTA % ("SQL-04", ""),
+                                                                "SQL-01: " + OTRA_VEZ, "SQL-03: " + OTRA_VEZ], r
+        assert not NADA_DE_JERGA.search(r.detalle + r.ayuda) and "reglas.py" not in r.detalle + r.ayuda and "corregir los" not in r.detalle, r
+        assert r.arreglo is not None and r.comando is None, r
         (raiz / ".claude/registro/disputas/SQL-04.md").unlink()
-        detalle = linea_base_de(raiz).detalle
-        assert detalle.startswith("SQL-01 (sql), SQL-04 (sql) bloqueaban y ahora solo avisan: cambió el módulo de su capa y falta recalibrarla"), detalle
         poner(raiz, ".claude/reglas/verificar_sql.py", "import no_existe_odd_ws\n")
-        assert "bloqueaba" not in linea_base_de(raiz).detalle, "un módulo que no carga lo dice el pre-commit, y el doctor sigue"
+        assert linea_base_de(raiz).estado == "NO APLICA", "un código que no carga lo dice el pre-commit, y el doctor sigue"
+        poner(raiz, ".claude/reglas/verificar_sql.py", REGLAS_QUE_PIDEN)
+        calibrar_las_de_ahora(raiz, {"SQL-01": 3, "SQL-02": 0, "SQL-03": 1, "SQL-04": 0})
+        assert linea_base_de(raiz).detalle.split("\n")[1:] == ["SQL-01: " + SIN_ACEPTAR % "3 lugares", "SQL-03: " + SIN_ACEPTAR % "1 lugar"], linea_base_de(raiz)
+        poner(raiz, ".claude/reglas/verificar_sql.py", REGLAS_QUE_PIDEN.replace('"usa " + id_', '{"ubicacion": "db:a.sql@0000001:1-1"}'))
+        calibrar_las_de_ahora(raiz, {"SQL-01": 3, "SQL-02": 0, "SQL-03": 0, "SQL-04": 0})
+        assert linea_base_de(raiz).detalle.split("\n")[1:] == ["SQL-01: " + SIN_ACEPTAR % "3 lugares"], ("se sabe por la prueba, aunque este clon no tenga el commit de su error", linea_base_de(raiz))
 
 
-def test_una_regla_que_solo_avisa_porque_salta_en_codigo_sin_aceptar_se_nombra_con_el_comando():
+def test_arreglar_linea_base_prueba_las_reglas_dice_el_comando_y_que_falta_commitear():
     with Escenario() as e:
-        raiz = e.instancia()
-        db = con_repos(e, raiz, "db")["db"]
-        calibrar_con_corpus(raiz, {"SQL-01": 3, "SQL-02": 1, "SQL-03": 0, "SQL-04": 2})
-        poner(raiz, ".claude/registro/disputas/SQL-04.md", "se equivoca")
+        raiz = con_reglas_en_db(e)
+        db, ctx = e.base / "repos" / "db", Falso(e.base, cwd=raiz)
+        salida = correr([], ctx)[1]
+        assert "arreglo: --arreglar linea-base\n" in salida and "--calibrar" not in salida, salida
+        import reglas
+        original, reglas.main = reglas.main, lambda _: 2
+        try:
+            codigo, salida = correr(["--arreglar", "linea-base"], ctx)
+        finally:
+            reglas.main = original
+        assert "escribiendo: .claude/registro/, salvo lo de sql: arriba dice por qué" in salida.splitlines() and "Falta commitearlo" not in salida, salida
+        codigo, salida = correr(["--arreglar", "linea-base"], ctx)
+        assert codigo == 0 and "ejecutando: " + d().calibracion.comando("sql", str(db)) in salida.splitlines(), salida
+        assert "SQL-01 puede bloquear" in salida.splitlines() and "Falta commitearlo" in salida and "linea-base: NO APLICA" in salida, salida
+        assert set(json.loads((raiz / ".claude/registro/calibracion.json").read_text(encoding="utf-8"))["capas"]["sql"]) == {"SQL-01", "SQL-02", "SQL-03", "SQL-04"}
+        poner(db, "viejo.sql", "usa SQL-01\n")
+        poner(raiz, ".claude/reglas/verificar_sql.py", REGLAS_QUE_PIDEN + "\n")
+        codigo, salida = correr(["--arreglar", "linea-base"], ctx)
+        assert codigo == 0 and "linea-base: AVISO — 1 regla que debería frenar hoy solo avisa\nSQL-01: " + SIN_ACEPTAR % "1 lugar" in salida, salida
+        poner(raiz, "workspace.local.json", json.dumps({"repos": {"db": {"path": str(e.base / "no-esta")}}}))
+        assert linea_base_de(raiz).arreglo is None, "sin la carpeta del repo no hay con qué probarla"
+        poner(raiz, "workspace.local.json", json.dumps({"repos": {"db": {"path": str(db)}}}))
+        poner(raiz, ".claude/registro/disputas/SQL-01.md", "se equivoca")
+        codigo, salida = correr(["--arreglar", "linea-base"], ctx)
+        assert codigo == 2 and "linea-base no tiene arreglo automático" in salida, salida
+    with Escenario() as e:
+        raiz = con_reglas_en_db(e)
+        config = json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8"))
+        config["layers"]["sql"]["repos"] = []
+        poner(raiz, "workspace.config.json", json.dumps(config))
         r = linea_base_de(raiz)
-        assert (r.estado, r.detalle) == ("AVISO", "solo avisan, porque saltan en código que nadie corrigió ni aceptó: SQL-01 (sql) en 3 lugares, SQL-02 (sql) en 1 lugar; "
-                                                  "en disputa, así que solo avisa: SQL-04"), r
-        assert f'--calibrar sql "{db}" --guardar' in r.ayuda and "--legado <ID>=<grupo>" in r.ayuda and r.comando is None and r.arreglo is None, r
-        poner_linea_base(raiz, {"sql": {"SQL-01": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-01"), ("db/a.sql", "SELECT *", 2)),
-                                        "SQL-02": regla_de_la_linea_base(de_su_calibracion(raiz, "SQL-02"), ("db/a.sql", "GOTO", 1))}})
-        (raiz / ".claude/registro/disputas/SQL-04.md").unlink()
-        r = linea_base_de(raiz)
-        assert r.detalle.startswith("solo avisan, porque saltan en código que nadie corrigió ni aceptó: SQL-01 (sql) en 1 lugar, SQL-04 (sql) en 2 lugares; deuda "), r
-        calibrar_con_corpus(raiz, {"SQL-02": 1})
-        r = linea_base_de(raiz)
-        assert r.estado == "AVISO" and r.detalle.startswith(f"deuda confirmada en {LINEA_BASE}: SQL-02 (sql) 1 acierto"), r
+        assert "SQL-01: " + PRUEBALA in r.detalle.split("\n") and r.arreglo is None, ("una capa sin repo no dice con qué carpeta probarla", r)
 
 
 def test_las_disputas_abiertas_se_nombran_con_la_fecha_en_que_se_abrieron():
@@ -1227,7 +1230,7 @@ def test_las_disputas_abiertas_se_nombran_con_la_fecha_en_que_se_abrieron():
 
         poner(raiz, carpeta + "SQL-01.md", "Abre: Luis\n")
         poner(raiz, carpeta + "README.md", "qué es esta carpeta\n")
-        assert dice()[:2] == ("AVISO", "en disputa, así que solo avisa: SQL-01"), "sin git no hay fecha"
+        assert dice()[:2] == ("AVISO", "1 regla que debería frenar hoy solo avisa\nSQL-01: " + CON_NOTA % ("SQL-01", "")), "sin git no hay fecha"
         git_en(raiz, "init", "-q")
         en_git("abre dos", "2026-03-02T10:00:00-05:00")
         (raiz / carpeta / "SQL-01.md").unlink()
@@ -1238,12 +1241,12 @@ def test_las_disputas_abiertas_se_nombran_con_la_fecha_en_que_se_abrieron():
         en_git("suma el porqué", "2026-09-15T10:00:00-05:00")
         poner(raiz, carpeta + "SQL-02.md", "Abre: Beto\n")
         estado, detalle, ayuda = dice()
-        assert (estado, detalle) == ("AVISO", "en disputa, así que solo avisan: SQL-01 (desde el 2026-08-15), SQL-02 (sin commitear)"), detalle
-        assert "graduar.py --corrige <ID>" in ayuda and carpeta in ayuda, ayuda
+        assert (estado, detalle.split("\n")) == ("AVISO", ["2 reglas que deberían frenar hoy solo avisan", "SQL-01: " + CON_NOTA % ("SQL-01", " (desde el 2026-08-15)"),
+                                                         "SQL-02: " + CON_NOTA % ("SQL-02", " (sin commitear)")]) and ayuda == "", (detalle, ayuda)
         shutil.rmtree(raiz / carpeta)
         assert dice()[0] == "NO APLICA", dice()
         poner(raiz, carpeta.rstrip("/"), "no soy una carpeta")
-        assert dice()[:2] == ("AVISO", ".claude/registro/disputas no se puede leer, y mientras tanto ninguna regla bloquea"), dice()
+        assert dice()[:2] == ("AVISO", "ninguna regla frena hoy: no se puede leer .claude/registro/disputas"), dice()
 
 
 MATRIZ_CON_DOS = ("id,origen,tipo,destino,severidad,numeros,resumen,motivo\nSQL-01,memoria:x,CE,chequeo,,,una,porque\n"
@@ -1259,17 +1262,21 @@ def test_una_regla_de_la_matriz_que_no_corre_es_aviso_y_solo_si_la_instancia_est
         poner(raiz, ".claude/skills/capa-sql/SKILL.md", "<!-- no-negociables -->\nSQL-03: x\n<!-- /no-negociables -->\n")
         poner(raiz, ".claude/reglas/matriz.csv", MATRIZ_CON_DOS)
         poner(raiz, ".claude/reglas/verificar_sql.py", REGLAS_QUE_PIDEN)
+        calibrar_las_de_ahora(raiz, dict.fromkeys(("SQL-01", "SQL-02", "SQL-03", "SQL-04"), 0))
         assert linea_base_de(raiz).estado == "NO APLICA", linea_base_de(raiz)
         poner(raiz, ".claude/reglas/verificar_sql.py", f"open({str(marca)!r}, 'a').close()\n" + REGLAS_QUE_PIDEN.replace('regla("SQL-02", "aviso"), ', ""))
         poner(raiz, ".claude/skills/capa-sql/SKILL.md", "<!-- no-negociables -->\nSQL-03: x\n")
+        calibrar_las_de_ahora(raiz, dict.fromkeys(("SQL-01", "SQL-03", "SQL-04"), 0))
         r = linea_base_de(raiz)
-        assert (r.estado, r.detalle) == ("AVISO", "la matriz de reglas no cuadra: SQL-02: no aparece en REGLAS de "
-                                                  ".claude/reglas/verificar_sql.py; SQL-03: en .claude/skills/capa-sql/SKILL.md el bloque "
-                                                  "<!-- no-negociables --> no se cierra con <!-- /no-negociables -->"), r
+        assert (r.estado, r.detalle.split("\n")) == ("AVISO", [
+            "2 reglas que no están en su lugar y no corren", "SQL-02: no aparece en REGLAS de .claude/reglas/verificar_sql.py",
+            "SQL-03: en .claude/skills/capa-sql/SKILL.md el bloque <!-- no-negociables --> no se cierra con <!-- /no-negociables -->"]), r
         assert "no corre, aunque la matriz la liste" in r.ayuda and r.comando is None and r.arreglo is None and marca.exists(), r
         poner(raiz, ".claude/registro/disputas/SQL-01.md", "se equivoca")
         r = linea_base_de(raiz)
-        assert r.estado == "AVISO" and r.detalle.endswith("; en disputa, así que solo avisa: SQL-01") and "--corrige" in r.ayuda, r
+        lineas = r.detalle.split("\n")
+        assert r.estado == "AVISO" and lineas[0] == "2 reglas que no están en su lugar y no corren; 1 regla que debería frenar hoy solo avisa", r
+        assert lineas[-1] == "SQL-01: " + CON_NOTA % ("SQL-01", ""), r
         marca.unlink()
         (e.base / "home" / ".odd-ws" / "aceptadas.json").unlink()
         assert "linea-base" not in por_id(Falso(e.base, cwd=raiz)) and not marca.exists(), "sin aceptarla, no carga su módulo"
@@ -2154,7 +2161,7 @@ def test_el_rdd_encendido_en_un_repo_es_aviso_sin_arreglo_que_dice_en_una_linea_
         assert r.detalle == "RDD on, lo decide el valor por defecto: el RDD nativo revisa el código en este repo, donde vive", r.detalle
         assert "\n" not in r.ayuda and "solo lo lee" in r.ayuda and "high" in r.ayuda and "instancia" in r.ayuda, r.ayuda
         assert filas["rdd-app"].estado == "OK", filas
-        _, salida = correr([], ctx)
+        _, salida = correr(["--todo"], ctx)
         lineas = salida.splitlines()
         fila = next(n for n, linea in enumerate(lineas) if linea.startswith("rdd-db "))
         assert "AVISO" in lineas[fila] and lineas[fila + 1].strip() == f"cómo: {r.ayuda}", lineas[fila:fila + 3]
@@ -2222,7 +2229,7 @@ def test_las_filas_del_rdd_de_repos_van_tras_rdd_y_salen_al_final_de_esta_instan
         ctx = Falso(e.base, cwd=raiz)
         ids = [r.id for r in d().diagnosticar(ctx)]
         assert ids[ids.index("rdd") + 1:ids.index("rdd") + 3] == ["rdd-db", "rdd-app"], ids
-        grupos = grupos_del_doctor(correr([], ctx)[1])
+        grupos = grupos_del_doctor(correr(["--todo"], ctx)[1])
         assert grupos[MAQUINA] == DE_LA_MAQUINA and grupos[INSTANCIA] == DE_LA_INSTANCIA + ["rdd-db", "rdd-app"], grupos
 
 
@@ -2474,10 +2481,10 @@ def grupos_del_doctor(salida):
     return grupos
 
 
-def imprimir_en_texto(resultados):
+def imprimir_en_texto(resultados, todo=True):
     salida = io.StringIO()
     with contextlib.redirect_stdout(salida):
-        d().imprimir(resultados)
+        d().imprimir(resultados, todo)
     return salida.getvalue()
 
 
@@ -2485,7 +2492,7 @@ def test_la_salida_va_en_grupos_plantilla_maquina_e_instancia_y_el_resumen_queda
     with Escenario() as e:
         ctx = Falso(e.base, cwd=instancia_sana(e))
         resultados = d().diagnosticar(ctx)
-        lineas = correr([], ctx)[1].splitlines()
+        lineas = correr(["--todo"], ctx)[1].splitlines()
         grupos = grupos_del_doctor("\n".join(lineas))
         assert list(grupos.items()) == [(PLANTILLA, ["repo-hooks", "lista-negra"]), (MAQUINA, DE_LA_MAQUINA),
                                         (INSTANCIA, DE_LA_INSTANCIA)], lineas
@@ -2498,7 +2505,7 @@ def test_la_salida_va_en_grupos_plantilla_maquina_e_instancia_y_el_resumen_queda
 def test_las_filas_de_los_hosts_van_a_la_maquina_y_lo_que_derivan_en_la_instancia_queda_en_la_instancia():
     with Escenario() as e:
         raiz = con_hosts(instancia_sana(e), ["claude-code", "codex", "pi"])
-        grupos = grupos_del_doctor(correr([], con_hooks_del_plugin(Falso(e.base, cwd=raiz)))[1])
+        grupos = grupos_del_doctor(correr(["--todo"], con_hooks_del_plugin(Falso(e.base, cwd=raiz)))[1])
         assert grupos[MAQUINA] == ["plugin-root", "python", "hooks-arranque", "git-credenciales", "claude", "marketplace", "hooks-usuario", "codex",
                                    "codex-plugin", "codex-hooks",
                                    "codex-proyecto", "pi", "gentle-shell", "pi-plugin", "pi-confianza", "hooks-host", "gentle-ai", "rdd",
@@ -2536,7 +2543,7 @@ def test_cada_fila_que_un_host_hace_depender_de_su_cli_esta_en_el_grupo_de_la_ma
 
 def test_un_grupo_sin_filas_no_imprime_su_encabezado():
     with Escenario() as e:
-        salida = correr([], Falso(e.base))[1]
+        salida = correr(["--todo"], Falso(e.base))[1]
         assert list(grupos_del_doctor(salida)) == [PLANTILLA, MAQUINA] and INSTANCIA not in salida, salida
     salida = imprimir_en_texto([d().resultado("python", "OK", "Python 3.14.3")])
     assert salida == "Tu máquina:\npython  OK         Python 3.14.3\n\n0 FALTA, 0 AVISO\n", salida
@@ -2581,7 +2588,7 @@ def test_cada_fila_sale_con_el_formato_de_antes_y_el_resumen_cuenta_lo_mismo():
         assert any(r.arreglo for r in resultados) and any(r.ayuda and r.estado == "AVISO" for r in resultados), resultados
         ancho = max(len(r.id) for r in resultados)
         sangria = " " * (ancho + 13)
-        codigo, salida = correr([], ctx)
+        codigo, salida = correr(["--todo"], ctx)
         lineas = salida.splitlines()
         for r in resultados:
             i = lineas.index(f"{r.id:<{ancho}}  {r.estado:<9}  {r.detalle}")
@@ -2596,6 +2603,32 @@ def test_cada_fila_sale_con_el_formato_de_antes_y_el_resumen_cuenta_lo_mismo():
             assert lineas[i + 1:i + 1 + len(debajo)] == debajo and not lineas[i + 1 + len(debajo)].startswith(" "), (r, lineas[i:i + 4])
         faltas, avisos = (sum(r.estado == estado for r in resultados) for estado in ("FALTA", "AVISO"))
         assert codigo == 1 and lineas[-2:] == ["", f"{faltas} FALTA, {avisos} AVISO"], salida
+
+
+LO_DEMAS = r"(\d+) en orden y (\d+) que no aplican o no se pudieron mirar; `--todo` los muestra"
+
+
+def test_sin_todo_el_doctor_muestra_solo_lo_que_pide_algo_y_cuenta_lo_demas():
+    with Escenario() as e:
+        ctx = Falso(e.base, cwd=e.instancia(), marketplace=False, respuestas={("jq", "--version"): None})
+        resultados = d().diagnosticar(ctx)
+        piden = [r for r in resultados if r.estado in ("FALTA", "AVISO")]
+        (codigo, corto), (codigo_entero, entero) = correr([], ctx), correr(["--todo"], ctx)
+        grupos = grupos_del_doctor("\n".join(corto.splitlines()[:-2]))
+        assert codigo == codigo_entero == 1 and PLANTILLA not in grupos and "repo-hooks" not in corto and "lista-negra" not in corto, corto
+        assert sorted(sum(grupos.values(), [])) == sorted(r.id for r in piden) and not re.search(r"\s(OK|NO APLICA)\s\s", corto), corto
+        en_orden, no_aplican = map(int, re.fullmatch(LO_DEMAS, corto.splitlines()[-2]).groups())
+        assert en_orden == sum(r.estado == "OK" for r in resultados), corto
+        assert no_aplican == sum(r.estado == "NO APLICA" for r in resultados) - 2 and len(piden) + en_orden + no_aplican == len(resultados) - 2, corto
+        assert corto.splitlines()[-1] == entero.splitlines()[-1] and "en orden" not in entero, (corto, entero)
+        sin_ancho = lambda texto: {re.sub(r"\s+", " ", linea) for linea in texto.splitlines()}
+        assert sin_ancho("\n".join(corto.splitlines()[:-2])) <= sin_ancho(entero), "lo que muestra es lo mismo, con su arreglo y su cómo"
+    en_orden = [d().resultado("python", "OK", "x"), d().resultado("jq", "NO APLICA", "x"), d().resultado("repo-hooks", "NO APLICA", "x")]
+    assert imprimir_en_texto(en_orden, todo=False) == "1 en orden y 1 que no aplican o no se pudieron mirar; `--todo` los muestra\n0 FALTA, 0 AVISO\n", imprimir_en_texto(en_orden, todo=False)
+    roto = imprimir_en_texto([d().resultado("repo-hooks", "FALTA", "x")], todo=False)
+    assert roto.startswith(PLANTILLA + "\nrepo-hooks  FALTA"), "en un clon del plugin, lo que falta sí se ve: %s" % roto
+    varias = imprimir_en_texto([d().resultado("linea-base", "AVISO", "2 reglas\nSQL-01: a\nSQL-02: b", None, "x")], todo=False).splitlines()
+    assert varias[1:5] == ["linea-base  AVISO      2 reglas", " " * 23 + "SQL-01: a", " " * 23 + "SQL-02: b", " " * 23 + "cómo: x"], varias
 
 
 def test_config_con_la_ruta_del_repo_que_existe_es_ok():
@@ -3692,7 +3725,7 @@ def test_capas_cobertura_con_solo_esperados_es_ok_y_los_nombra_con_su_conteo():
         r = por_id(ctx)["capas-cobertura"]
         detalle = "sin capa y esperados: .json (2), (sin extensión) (1); un cambio en ellos lleva /odd-ws:revisar a modo completo"
         assert (r.estado, r.detalle, r.comando, r.arreglo) == ("OK", detalle, None, None), r
-        salida = correr([], ctx)[1].splitlines()
+        salida = correr(["--todo"], ctx)[1].splitlines()
         linea = next(i for i, l in enumerate(salida) if l.startswith("capas-cobertura "))
         assert salida[linea].split()[:2] == ["capas-cobertura", "OK"] and salida[linea].endswith(detalle), salida[linea]
         assert "cómo:" not in salida[linea + 1], salida[linea + 1]
@@ -4748,7 +4781,7 @@ def test_instancia_eol_renormalizar_dice_que_sigue_en_aviso_si_el_hook_no_queda_
         assert not (raiz / ".gitignore").exists()
 
 
-USO_DEL_DOCTOR = ("uso: doctor.py [--arreglar <id> | --arreglar instancia-eol --renormalizar | --arreglar plantillas --dejar-editadas]\n")
+USO_DEL_DOCTOR = ("uso: doctor.py [--todo | --arreglar <id> | --arreglar instancia-eol --renormalizar | --arreglar plantillas --dejar-editadas]\n")
 
 
 def test_renormalizar_solo_va_con_arreglar_instancia_eol():
@@ -6246,7 +6279,7 @@ SIN_OVERLAYS = ("el doctor no ve los overlays de herramientas de gentle-shell (#
 
 
 def linea_del_doctor(ctx, id_):
-    salida = correr([], ctx)[1]
+    salida = correr(["--todo"], ctx)[1]
     lineas = [linea for linea in salida.splitlines() if linea.split(" ", 1)[0] == id_]
     assert len(lineas) == 1, salida
     return lineas[0]
@@ -6787,7 +6820,7 @@ def test_paquetes_sanos_es_ok():
         ctx = Falso(e.base, cwd=raiz)
         r = por_id(ctx)["paquetes"]
         assert r.estado == "OK" and r.detalle.startswith("2 paquetes"), r
-        codigo, salida = correr([], ctx)
+        codigo, salida = correr(["--todo"], ctx)
         assert codigo == 0 and "paquetes" in salida, salida
 
 

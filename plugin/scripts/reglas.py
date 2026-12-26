@@ -29,7 +29,7 @@ from odd_ws import paquetes
 from odd_ws import porque
 from odd_ws import rutas
 from odd_ws.comun import cargar_por_ruta, correr_cli, decodificar, entorno_git, lineas, motivo_sin_instancia, raiz_de_instancia
-from verificar_capa import LARGO_DE_LA_CITA, SinComparar, _recontar, es_hallazgo, guardado_en_git
+from verificar_capa import LARGO_DE_LA_CITA, SinComparar, _paquetes_de, _recontar, es_hallazgo, guardado_en_git
 
 IGNORADAS = (".git", "node_modules")
 TOPE_DETALLE = 20
@@ -78,7 +78,7 @@ CORPUS_VACIO = ("reglas: el corpus quedó vacío: sus %d archivos de la capa que
                 "de la capa, o una carpeta vacía si el proyecto todavía no tiene código")
 
 
-YA_NO_CORRE = ("ya no corre", "su módulo no la trae o no carga: si el equipo no la retiró, devuélvele su fila, su código y su evidencia")
+YA_NO_CORRE = calibracion._aviso("ya no corre", "su código ya no está o no carga", "devuélvele su fila, su código y su evidencia, si el equipo no la retiró")
 
 
 class ErrorEntorno(Exception):
@@ -390,28 +390,44 @@ def _lo_que_piden(raiz, capa, extension, modulo, ids, sembrados):
         return _sembrados_de_la_capa(SimpleNamespace(raiz=str(raiz), extension=extension), modulo, ids, sembrados, capa, str(raiz), [], {})[1]
 
 
-def dejaron_de_bloquear(raiz, config, registro):
-    for capa, calibradas in sorted(registro.capas.items()):
-        ruta = os.path.join(str(raiz), convencion.chequeo(capa))
-        huella = calibracion.huella_del_archivo(ruta) if capa in config["layers"] and os.path.isfile(ruta) else None
-        viejas = [id_ for id_ in sorted(calibradas) if calibradas[id_]["huella"] != huella] if huella else []
-        if not viejas:
-            continue
-        try:
-            modulo = cargar_por_ruta(ruta, "modulo_por_revisar")
-        except calibracion.FALLAS_DEL_MODULO:
-            continue
-        fuente = calibracion.fuente_del_modulo(capa, modulo, ruta)
-        piden = _lo_que_piden(raiz, capa, config["layers"][capa]["extensions"][0], modulo, viejas, fuente.sembrados)
-        ids, accion = [], None
-        for id_ in viejas:
-            antes, ahora = (calibracion.modo_efectivo({"id": id_, "modo": "bloqueo"}, fuente._replace(huella=una), registro, config["repos"], config["layers"])
-                            for una in (calibradas[id_]["huella"], huella))
-            if any(piden.get(id_, ())) and antes["modo"] == "bloqueo" != ahora["modo"]:
-                ids.append(id_)
-                accion = ahora[calibracion.CLAVE]["accion"].split("`")[1]
-        if ids:
-            yield capa, ids, accion
+def _si_carga(ruta, nombre):
+    try:
+        return cargar_por_ruta(ruta, nombre)
+    except calibracion.FALLAS_DEL_MODULO:
+        return None
+
+
+def _fuentes_de(raiz, config, capa):
+    ruta = os.path.join(str(raiz), convencion.chequeo(capa))
+    modulo = _si_carga(ruta, "modulo_por_revisar") if os.path.isfile(ruta) else None
+    fuentes = [] if modulo is None else [(modulo, calibracion.fuente_del_modulo(capa, modulo, ruta))]
+    for paquete in _paquetes_de(config, capa):
+        modulo = _si_carga(os.path.join(str(raiz), paquetes.carpeta(paquete.nombre), paquetes.MODULO), "paquete_por_revisar")
+        fuentes += [] if modulo is None else [(modulo, calibracion.fuente_del_paquete(paquete, modulo))]
+    return fuentes
+
+
+def solo_avisan(raiz, config, registro, capas=None):
+    for capa in config["layers"] if capas is None else capas:
+        for modulo, fuente in _fuentes_de(raiz, config, capa):
+            avisos = {id_: calibracion.modo_efectivo({"id": id_, "modo": "bloqueo"}, fuente, registro, config["repos"], config["layers"]).get(calibracion.CLAVE)
+                      for id_ in fuente.sembrados}
+            apagadas = [id_ for id_ in sorted(avisos) if avisos[id_] is not None]
+            por_probar = [id_ for id_ in apagadas if avisos[id_]["paso"] != calibracion.VER_DONDE_SALTA]
+            piden = _lo_que_piden(raiz, capa, config["layers"][capa]["extensions"][0], modulo, por_probar, fuente.sembrados) if por_probar else {}
+            yield from ((capa, id_, avisos[id_]) for id_ in apagadas if id_ not in por_probar or any(piden.get(id_, ())))
+
+
+def dejaron_de_frenar(raiz, config, capa):
+    registro = calibracion.registro(raiz)
+    guardadas = registro.capas.get(capa) or {}
+
+    def frenaba(id_):
+        fuente = calibracion.Fuente(capa, guardadas[id_]["huella"], {id_: id_})
+        return calibracion.modo_efectivo({"id": id_, "modo": "bloqueo"}, fuente, registro, {})["modo"] == "bloqueo"
+
+    return {id_: aviso for _, id_, aviso in solo_avisan(raiz, config, registro, [capa])
+            if id_ in guardadas and frenaba(id_)}
 
 
 def _las_que_bloquean(copia):
@@ -430,10 +446,7 @@ def _las_que_bloquean(copia):
 def dejan_de_bloquear(raiz, ahora, antes):
     @functools.lru_cache(maxsize=None)
     def cargar(copia, capa):
-        try:
-            return cargar_por_ruta(os.path.join(copia, convencion.chequeo(capa)), "modulo_del_commit")
-        except calibracion.FALLAS_DEL_MODULO:
-            return None
+        return _si_carga(os.path.join(copia, convencion.chequeo(capa)), "modulo_del_commit")
 
     def solo_avisaba(copia, id_, fuente):
         modulo = cargar(copia, fuente.capa) if fuente.paquete is None else None
@@ -461,7 +474,7 @@ def dejan_de_bloquear(raiz, ahora, antes):
             config = config or config_loader.lo_que_hay(raiz)[0]
             aviso = suya and calibracion.modo_efectivo({"id": hoy, "modo": "bloqueo"}, suya._replace(sembrados={hoy: True}), actual, config["repos"],
                                                        config["layers"])[calibracion.CLAVE]
-            apagadas[hoy or id_] = (aviso["motivo"], aviso["accion"]) if aviso else YA_NO_CORRE
+            apagadas[hoy or id_] = aviso or YA_NO_CORRE
         ya_apagadas = {id_ for calibradas in previo.capas.values() for id_ in calibradas} - set(bloqueaban)
     return apagadas
 
@@ -1165,7 +1178,8 @@ def correr_todas(raiz, capas, lock=None):
         codigo = correr_suite(Path(raiz) / relativa) if paquete is None else correr_suite_de_paquete(raiz, paquete, relativa)
         if codigo != 0:
             rojas.append(nombre)
-    print("suites en rojo: %s" % ", ".join(rojas) if rojas else "suites: %d, todas en verde" % len(con))
+    probadas = len({nombre.partition("/")[0] for nombre, _, _ in con})
+    print("suites en rojo: %s" % ", ".join(rojas) if rojas else "odd-ws: %d capa%s, todo en orden" % (probadas, " probada" if probadas == 1 else "s probadas"))
     return 1 if rojas else 0
 
 

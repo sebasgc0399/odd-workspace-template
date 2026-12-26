@@ -413,10 +413,10 @@ def reemplazar(raiz, plugin, dejar_editadas=False):
 def aviso_de_inicio(raiz, plugin):
     revision = revisar(raiz, plugin)
     if mas_nueva(revision.anotada, revision.actual):
-        return (f"odd-ws: esta instancia ya usa las plantillas de la {revision.anotada}, y el odd-ws de esta máquina es la {revision.actual}. Díselo al "
+        return (f"Esta instancia ya usa las plantillas de la {revision.anotada}, y el odd-ws de esta máquina es la {revision.actual}. Díselo al "
                 f"usuario: hay que actualizarlo, con {DONDE_LEER}.")
     if not revision.pendientes:
         return None
-    nombres = ", ".join(r.ruta for r in revision.pendientes)
-    return (f"odd-ws: con la {revision.actual} cambiaron plantillas que esta instancia copió y que no se actualizan solas: {nombres}. "
-            f"Cuéntaselo al usuario: /odd-ws:doctor, en el ítem {ID}, dice qué hacer con cada una.")
+    nombres, n = ", ".join(r.ruta for r in revision.pendientes), "" if len(revision.pendientes) == 1 else "n"
+    return (f"Cuéntaselo al usuario, porque falta un paso: en su carpeta de reglas ({raiz}), {nombres} sigue{n} en su versión vieja, que no se actualiza "
+            f"sola. Corre /odd-ws:doctor: en «{ID}» lo arregla o dice qué hacer.")

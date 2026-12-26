@@ -1310,7 +1310,7 @@ def test_de_punta_a_punta_guard_comandos_con_host_pi_bloquea_por_json_con_exit_0
             r = correr_hook("guard_comandos", llamada(herramienta_, {"command": "git push --force origin main"}, ctx=en_inst), inst, entorno,
                             *bandera)
             datos = decision_de(r)
-            assert datos["accion"] == "bloquear" and datos["texto"].startswith("guard-comandos bloqueó el comando: "), datos
+            assert datos["accion"] == "bloquear" and datos["texto"].startswith("odd-ws frenó el comando y no se "), datos
             r = correr_hook("guard_comandos", llamada(herramienta_, {"command": "git status"}, ctx=en_inst), inst, entorno, *bandera)
             assert (r.returncode, r.stdout, r.stderr) == (0, b"", b""), "control: lo que no bloquea calla: %r" % (r,)
 
@@ -1327,7 +1327,7 @@ def test_de_punta_a_punta_guard_comandos_con_host_pi_bloquea_bash_background_y_m
             push = dict(extra, command="git push origin +main")
             datos = decision_de(correr_hook("guard_comandos", llamada(herramienta_, push, ctx=en_inst), inst, entorno, "--host", "pi"))
             assert datos and datos["accion"] == "bloquear", (herramienta_, datos)
-            assert datos["texto"].startswith("guard-comandos bloqueó el comando: git push forzado (no lo corras tú"), (herramienta_, datos)
+            assert datos["texto"].startswith("odd-ws frenó el comando y no se subió nada: un push forzado "), (herramienta_, datos)
             assert datos["texto"].endswith("\nComando: «git push origin +main»"), (herramienta_, datos)
             control = dict(extra, command="git status")
             r = correr_hook("guard_comandos", llamada(herramienta_, control, ctx=en_inst), inst, entorno, "--host", "pi")
@@ -1466,7 +1466,7 @@ def test_de_punta_a_punta_una_url_file_sucia_decide_como_la_limpia_en_pre_en_pos
         for indice, (nombre, uri) in enumerate(suciedades((db / "x.sql").as_uri()).items()):
             datos = decision_de(correr_hook("verificar_capa", llamada("edit", {"path": uri, "edits": []}, ctx=en_inst("e%d" % indice)),
                                             inst, entorno, "--host", "pi"))
-            assert datos and datos["accion"] == "bloquear" and datos["texto"].startswith("primer toque (capa-sql)"), (nombre, datos)
+            assert datos and datos["accion"] == "bloquear" and datos["texto"].startswith("odd-ws: estas son las reglas de «sql» del proyecto. "), (nombre, datos)
             datos = decision_de(correr_hook("verificar_capa", resultado("read", {"path": uri}, ctx=en_inst("r%d" % indice)),
                                             inst, entorno, "--host", "pi"))
             assert datos and datos["accion"] == "contexto" and "NN-SQL" in datos["texto"], (nombre, datos)

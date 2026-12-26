@@ -6,14 +6,16 @@ Tus reglas viven en la instancia, una carpeta aparte de tus repos, y se agrupan 
 
 ## El agente me dice que algo lo frenó
 
-**Si el mensaje empieza con `guard-comandos bloqueó el comando:`** (tu CLI puede poner algo antes), el comando no corrió. No hay un permiso para una sola vez: si lo quieres, córrelo tú en tu terminal.
+El mensaje dice qué pasó, si algo se frenó y qué te toca a ti. Lo que sigue a «Agente:» es para él. Tu CLI puede poner algo antes.
+
+**Si empieza con `odd-ws frenó el comando`,** el comando no corrió. No hay un permiso para una sola vez: si lo quieres, córrelo tú en tu terminal.
 
 | Sigue con | Qué pasó | Qué haces |
 |---|---|---|
-| `git push forzado` | Quiso reescribir una rama remota. Tampoco pasa `--force-with-lease`. | Si hace falta, usa la forma segura que da el mensaje. |
-| `git reset --hard`, `git clean -f` | Iba a borrar trabajo sin commitear. | Mira `git status` antes de correrlo tú. |
-| `rm -rf fuera del scratch`, `Remove-Item -Recurse -Force fuera del scratch`, `borrado recursivo` | Iba a borrar una carpeta que no se regenera sola ni está en el scratch, la carpeta temporal donde el agente sí puede borrar. | Si sobra, bórrala tú. |
-| `escribe por la shell en`, `codex --codex-run-as-apply-patch` | Quiso escribir un archivo por la shell, y así tus reglas no corren. | Nada: el agente lo repite con su herramienta de edición. |
+| `y no se subió nada: un push forzado` | Quiso reescribir una rama remota. Tampoco pasa `--force-with-lease`. | Si hace falta, corre el comando que trae el mensaje: es la forma segura, con tu rama si el comando la nombra. |
+| `y no se borró nada: git reset --hard`, `git clean -f` | Iba a borrar trabajo sin commitear. | Mira `git status` antes de correrlo tú. |
+| `y no se borró nada:` y una carpeta | Iba a borrar una carpeta, y dice qué lo frenó: git no la ignora, no es de las que se regeneran, tiene un repo adentro o no se pudo saber. | Si sobra, bórrala tú. Si se regenera sola y lo pide, agrégala al `.gitignore`. |
+| `y no se escribió nada:` | Quiso escribir un archivo desde la terminal, y ahí tus reglas no corren. | Nada: el agente lo repite con su herramienta de edición. |
 
 **Si empieza con `guard-comandos pregunta antes de correr el comando:`**, decides tú. Di que sí solo si es lo que pediste.
 
@@ -32,18 +34,18 @@ En Codex, y en Pi sin pantalla, no se puede preguntar: llega como un bloqueo que
 
 | Empieza con | Qué pasó | Qué haces |
 |---|---|---|
-| `primer toque (capa-sql):` | Es normal: antes de su primera edición en una capa, el agente recibe sus reglas. | Nada: el reintento pasa. |
-| `primer toque (criterios):` | Lo mismo, con [lo que se pide antes del código](#lo-que-se-pide-antes-del-código). | Nada, salvo que pida una decisión tuya. |
+| `odd-ws: estas son las reglas de «sql» del proyecto` | Es normal: antes de su primera edición en una capa, el agente recibe sus reglas. | Nada: el segundo intento pasa. |
+| `odd-ws: esto pide el proyecto antes de escribir código` | Lo mismo, con [lo que se pide antes del código](#lo-que-se-pide-antes-del-código). | Nada, salvo que pida una decisión tuya. |
 | `porqué antes de editar:` | La edición toca código que parece un error y es a propósito. | Confirma solo si cambiarlo es a propósito ([el porqué](#el-porqué-antes-de-editar)). |
-| `verificar-capa: src/ventas.sql tiene 1 problema(s)` | Una regla tuya encontró algo en lo recién escrito. | Nada: lo corrige él. Si la regla se equivoca, pídele que [la corrija](capas-y-reglas.md#cambiar-o-retirar-una-regla) o que abra [una disputa](capas-y-reglas.md#las-disputas). |
-| `verificar-capa (aviso):` | Una regla que no bloquea encontró algo; el cambio quedó. | Nada. Por qué solo avisa: [cuándo bloquea una regla](capas-y-reglas.md#cuándo-bloquea-una-regla). |
-| `verificar-capa (aviso): SQL-01 bloqueaba y ahora solo avisa` | El agente editó a mano el código de tus reglas. | Que corra el comando del aviso al terminar. |
+| `odd-ws: 1 problema en src/ventas.sql` | Una regla tuya encontró algo en lo recién escrito. | Nada: lo corrige él. Si la regla se equivoca, pídele que [la corrija](capas-y-reglas.md#cambiar-o-retirar-una-regla) o que abra [una disputa](capas-y-reglas.md#las-disputas). |
+| `odd-ws: 1 aviso en src/ventas.sql` | Una regla que no frena encontró algo; el cambio quedó. | Nada. Si dice «SQL-01 debería frenar y hoy solo avisa», corre `/odd-ws:doctor` y acepta que la pruebe ([cuándo bloquea una regla](capas-y-reglas.md#cuándo-bloquea-una-regla)). |
+| `odd-ws: cambió el código de las reglas de «sql»` | El agente editó a mano el código de tus reglas, y las que nombra dejaron de frenar. | Cuando termine, corre `/odd-ws:doctor` y acepta que las pruebe otra vez. |
 | `verificar-capa: no se pudo revisar` | Git tardó demasiado o no pudo mostrar la versión que guarda, o el chequeo falló, y esa edición quedó sin revisar. | Nada: se revisa otra vez al terminar el turno. Si nombra `git cat-file`, corre ese comando y te dice por qué; con Git LFS, casi siempre falta un `git lfs pull`. |
 | `verificar-capa: hay reglas que no corrieron`, `verificar-capa: las reglas de la capa sql no corren` | El código de tus reglas falló: un error de sintaxis, las marcas de un merge o un paquete de Python que falta en esta máquina. El mensaje trae el error, y sale una vez por sesión. | Arréglalo en la instancia, en `.claude/reglas/verificar_<capa>.py`, o instala el paquete. Hasta entonces, esas reglas no revisan nada. |
-| `revisar-turno: todavía no cierres el turno. En este turno cambió el archivo de chequeos` | El agente tocó el código de tus reglas y lo dejó sin correr. | Nada: lo corrige él. Si el cambio es tuyo, te avisa. |
+| `odd-ws: el agente quiso cerrar el turno, pero en él cambió el código de unas reglas` | El agente tocó el código de tus reglas y lo dejó sin correr. | Nada: lo corrige él. Si el cambio es tuyo, te avisa. |
 | `revisar-turno: hay cambios de este turno que quedaron sin revisar` | Cambiaron tantos archivos que no alcanzó el tiempo. Dice cuántos y nombra los primeros. | Mira tú los que faltaron. Si nombra una carpeta que no es código tuyo, como `node_modules`, agrégala al `.gitignore`. |
-| `revisar-turno: todavía no cierres el turno` | Un archivo con reglas cambió en el turno y tiene un problema. | Nada: el agente lo corrige. Si el cambio es tuyo, te avisa y no lo toca. |
-| `odd-ws: el chequeo … no pudo correr` | Falta un archivo del plugin o está roto, y la herramienta queda frenada. | [Actualiza o reinstala el plugin](actualizar.md). |
+| `odd-ws: el agente quiso cerrar el turno con una regla sin cumplir` | Un archivo con reglas cambió en el turno y tiene un problema. | Nada: el agente lo corrige. Si el cambio es tuyo, te avisa y no lo toca. |
+| `odd-ws frenó la herramienta: su chequeo … no pudo correr` | Falta un archivo del plugin o está roto, y hasta arreglarlo frena todas las ediciones y los comandos. | [Actualiza o reinstala el plugin](actualizar.md). |
 | `odd-python: no hay un python3`, `python3: not found`, `no pudo correr (no hay un python`, `no se pudo lanzar python3` o, en Codex, `hook exited with code 1` o `127` | No hay un Python para los hooks. Cambia según el CLI y el sistema. | [Si Python no arranca](#si-python-no-arranca). |
 | `Gentle AI safety policy` | Lo frenó gentle-shell, no odd-ws. Frena más: también `.env.example` y `git restore --staged .env`, y pregunta por cada `git push`. | Si lo quieres, córrelo tú. |
 | `odd-ws: la configuración de … está rota` | Ninguna regla corre hasta que la arregles. Sale al abrir la sesión y, si se rompe después, en la primera edición. | Corre `/odd-ws:doctor`: ítem `config`. |
@@ -65,8 +67,8 @@ En el perfil `completo` hay algunos más: [los mensajes de `completo`](#solo-en-
 | Antes de un comando | Frena un push forzado, `git reset --hard`, `git clean -f`, un borrado recursivo y la escritura por la shell en una capa con reglas. Pregunta por lo que solo tú puedes autorizar. | `guard_comandos` |
 | Al empezar y al terminar el turno | Compara los archivos de las capas y corre las reglas sobre lo que cambió, también por la shell, un script o git. | `revisar_turno` |
 
-- **El primer toque sale una vez por sesión y por agente,** y otra vez tras `/compact` o `/clear`. Una capa sin reglas no lo tiene.
-- **Una regla tuya frena solo si está calibrada,** o sea, probada contra tu código. Si no, avisa y dice qué le falta.
+- **Las reglas de una capa salen una vez por sesión y por agente,** y otra vez tras `/compact` o `/clear`. Una capa sin reglas no frena.
+- **Una regla tuya frena solo si está calibrada,** o sea, probada contra tu código. Si no, avisa y dice por qué.
 - **En un archivo que git ignora, las reglas de la capa callan,** porque ese código no llega al repo. Vale por `.gitignore`, por `.git/info/exclude` o por tu configuración de git. Si git no contesta, la edición se frena como siempre.
 
 ## Qué frenan y qué no
@@ -200,7 +202,7 @@ Agrega su nombre a `disabled_hooks` en el `workspace.config.json` de la instanci
 | Nombre | Qué pierdes |
 |---|---|
 | `guard_comandos` | Lo más caro: nada frena un push forzado ni un borrado, ni pregunta por los secretos. Apágalo solo si otra herramienta cumple ese papel, como el sandbox de tu CLI. |
-| `verificar_capa` | El primer toque, las reglas al editar, el porqué y los avisos al abrir la sesión. Las reglas siguen corriendo al terminar el turno. |
+| `verificar_capa` | Las reglas antes de la primera edición, las reglas al editar, el porqué y los avisos al abrir la sesión. Las reglas siguen corriendo al terminar el turno. |
 | `revisar_turno` | La revisión de lo que no pasó por la herramienta de edición. |
 | `writer_guard`, `writer_stop` | Los controles de los writers. En `controles` no hacen nada. |
 

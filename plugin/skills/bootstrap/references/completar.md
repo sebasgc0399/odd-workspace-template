@@ -5,7 +5,7 @@ La raíz ya tiene `workspace.config.json`: el script crea lo que falta y no pisa
 1. **La spec.** Lee `workspace.config.json` y `workspace.local.json`, y escribe `<spec>` con la herramienta de archivos, fuera de la instancia: `{"spec_version": 1, "proyecto": {"nombre": "<nombre>"}, "config": <la config>, "local": <el local, sin plugin_root>}`. La config va **tal cual**: es del usuario y el script no la reescribe, así que no la cambies para que la spec pase. Propón solo el nombre del proyecto.
 2. **El ensayo:** `python3 "<S>/bootstrap.py" --spec "<spec>" --raiz "<raíz>" --ensayo --commitear`. En `completo`, muéstralo como dice `references/completo.md`, sin el bloque «Lo que decides». En `controles`, di en una lista corta qué se crearía y, aparte, las líneas que piden atención (`references/propuesta.md` dice cuáles son). Cierra con «¿Lo aplico así, o quieres cambiar algo?».
 3. **Con el sí,** el mismo comando sin `--ensayo`. Lee antes `references/aplicacion.md`, que dice cómo leer su salida.
-4. **El doctor:** `python3 "<S>/doctor.py"`. Muestra solo las filas en FALTA y en AVISO, y ofrece los arreglos de a uno.
+4. **El doctor:** `python3 "<S>/doctor.py"`. Muestra su salida, que trae solo lo que pide algo, y ofrece los arreglos de a uno.
 
 ## El perfil
 

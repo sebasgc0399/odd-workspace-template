@@ -73,7 +73,7 @@ def test_una_version_vieja_del_mismo_plugin_pasa_a_la_vigente_y_conserva_las_otr
         vieja, vigente = c.version("0.13.1"), c.version("0.13.2")
         c.anotar({"repos": REPOS, "plugin_root": str(vieja)})
         aviso = m().seguir_al_vigente(c.raiz, vigente)
-        assert aviso and "0.13.1" in aviso and "0.13.2" in aviso and "pre-commit" in aviso, aviso
+        assert aviso == "odd-ws pasó de la versión 0.13.1 a la 0.13.2.", aviso
         assert c.leido() == {"repos": REPOS, "plugin_root": str(vigente)}, c.leido()
         assert m().seguir_al_vigente(c.raiz, vigente) is None, "una segunda sesión ya no cambia nada"
 

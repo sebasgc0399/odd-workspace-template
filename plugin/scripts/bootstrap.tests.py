@@ -3000,8 +3000,9 @@ def test_el_doctor_muestra_su_salida_entera_y_tal_cual_y_comenta_solo_cada_falta
     comentarios = esqueleto[3:]
     assert len(comentarios) == 1 and comentarios[0].startswith("- `<id>` (<FALTA o AVISO>): "), comentarios
     assert "qué rompe" in comentarios[0] and "qué hacer" in comentarios[0], comentarios
-    for pedazo in ("encabezados", "`arreglo:`", "`cómo:`", "línea de resumen", "una línea cada uno", "no lo presentes como pendiente",
-                   "Las filas `OK` y `NO APLICA` no se comentan", "solo si salió en FALTA o AVISO"):
+    for pedazo in ("los encabezados, cada fila con sus líneas de abajo y las dos del final (`20 en orden…` y `0 FALTA, 1 AVISO`)", "una línea cada uno",
+                   "no lo presentes como pendiente", "solo si salió en FALTA o AVISO", "Muestra solo lo que pide algo y cuenta el resto; `--todo` lo muestra entero",
+                   "Con `config` en FALTA quedan ítems sin mirar"):
         assert pedazo in presentar, (pedazo, presentar)
     assert linea_fija_sin_problemas() == "Todo en orden: nada falta y no hay avisos."
 
@@ -3029,11 +3030,10 @@ def test_las_reglas_del_doctor_dicen_el_rdd_de_un_repo_en_controles_y_las_reglas
 
 def test_en_completo_el_doctor_se_muestra_solo_con_lo_que_pide_atencion():
     paso = seccion(COMPLETO_DEL_BOOTSTRAP, "## 4. El doctor", "## 5. El siguiente paso")
-    for pedazo in ("`**El doctor**`", "solo con lo que pide atención", "bloque de código `text`", "las filas en FALTA y en AVISO, tal cual",
-                   "sus líneas `arreglo:` y `cómo:`", "la línea de resumen", "sin los encabezados de grupo ni las filas `OK` y `NO APLICA`",
+    for pedazo in ("`**El doctor**`", "con su salida entera y tal cual en un bloque de código `text`: trae solo lo que pide atención",
                    "un comentario de una línea por cada una", "/odd-ws:doctor", "«Cómo presentarlo»", "el bloque no va", "de a uno"):
         assert pedazo in paso, (pedazo, paso)
-    assert "entera y tal cual" not in paso and "su salida entera" not in paso, paso
+    assert "--todo" not in paso, paso
     assert f"`{linea_fija_sin_problemas()}`" in paso, paso
     cobertura = next(l for l in paso.split("\n") if l.startswith("Si `capas-cobertura` sale en AVISO"))
     assert "reglas de seguridad" in cobertura and "`sin_capa`" in cobertura and "`mismo_lenguaje`" in cobertura, cobertura

@@ -375,7 +375,7 @@ def test_test_sin_capa_corre_la_suite_de_cada_capa_que_tiene_una():
             assert ls.index("== sql: .claude/reglas/verificar_sql.tests.py") < ls.index("== web: .claude/reglas/verificar_web.tests.py"), ls
             assert ls.index("suite web") > ls.index("== web: .claude/reglas/verificar_web.tests.py"), ls
             assert "sin suite: docs" in ls, ls
-            assert ls[-1] == ("suites en rojo: web" if codigo_web else "suites: 2, todas en verde"), ls[-1]
+            assert ls[-1] == ("suites en rojo: web" if codigo_web else "odd-ws: 2 capas probadas, todo en orden"), ls[-1]
 
 
 def test_test_sin_capa_y_sin_ninguna_suite_sale_0_y_lo_dice():
@@ -490,7 +490,7 @@ def test_test_sin_capa_con_los_paquetes_en_verde_los_cuenta():
         paquete(raiz, "alfa", "sql", "ALF")
         codigo, out, err = correr(["--test", "--raiz", str(raiz)])
         ls = out.splitlines()
-        assert codigo == 0 and ls[0] == "sin suite: sql, docs" and ls[-1] == "suites: 1, todas en verde", (codigo, ls, err)
+        assert codigo == 0 and ls[0] == "sin suite: sql, docs" and ls[-1] == "odd-ws: 1 capa probada, todo en orden", (codigo, ls, err)
 
 
 def test_test_de_una_capa_con_paquetes_corre_la_suya_y_las_de_sus_paquetes():
@@ -503,7 +503,7 @@ def test_test_de_una_capa_con_paquetes_corre_la_suya_y_las_de_sus_paquetes():
         assert codigo == 0, (codigo, out, err)
         assert [l for l in ls if l.startswith("== ")] == ["== sql: .claude/reglas/verificar_sql.tests.py",
                                                          "== sql/alfa: .claude/reglas/paquetes/alfa/verificar.tests.py"], ls
-        assert ls[-1] == "suites: 2, todas en verde", ls
+        assert ls[-1] == "odd-ws: 1 capa probada, todo en orden", ("un paquete no es otra capa", ls)
         paquete(raiz, "alfa", "sql", "ALF", codigo=5)
         codigo, out, _ = correr(["--test", "sql", "--raiz", str(raiz)])
         assert codigo == 1 and out.splitlines()[-1] == "suites en rojo: sql/alfa", (codigo, out)
@@ -512,7 +512,7 @@ def test_test_de_una_capa_con_paquetes_corre_la_suya_y_las_de_sus_paquetes():
         paquete(raiz, "alfa", "sql", "ALF")
         codigo, out, err = correr(["--test", "sql", "--raiz", str(raiz)])
         ls = out.splitlines()
-        assert codigo == 0 and ls[0] == "sin suite: sql" and ls[-1] == "suites: 1, todas en verde", (codigo, ls, err)
+        assert codigo == 0 and ls[0] == "sin suite: sql" and ls[-1] == "odd-ws: 1 capa probada, todo en orden", (codigo, ls, err)
 
 
 def test_test_con_el_lock_roto_es_error_de_entorno():
@@ -532,7 +532,7 @@ def test_test_sin_paquetes_de_la_capa_sale_con_el_codigo_de_su_suite_como_siempr
         codigo, out, err = correr(["--test", "sql", "--raiz", str(raiz)])
         assert codigo == 3 and out.splitlines() == ["suite __main__ argv=1 a SQL-01 mañana"], (codigo, out, err)
         codigo, out, err = correr(["--test", "docs", "--raiz", str(raiz)])
-        assert codigo == 0 and out.splitlines()[-1] == "suites: 1, todas en verde", (codigo, out, err)
+        assert codigo == 0 and out.splitlines()[-1] == "odd-ws: 1 capa probada, todo en orden", (codigo, out, err)
 
 
 def test_test_con_un_paquete_que_usa_el_prefijo_de_una_capa_es_error_de_entorno():
@@ -1101,11 +1101,11 @@ def test_la_linea_de_una_regla_que_elige_el_modo_por_acierto_dice_lo_mismo_que_h
         for nombre, texto, id_ in (("n.sql", "SELECT MALO BLOQ\n", "SQL-01"), ("r.sql", "SELECT RARO BLOQ\n", "SQL-02")):
             escribir(repo, {"src/sp/" + nombre: texto})
             codigo, out, err = correr_el_hook(raiz, repo / "src" / "sp" / nombre)
-            assert codigo == 2 and "[%s CRITICAL] linea 1" % id_ in err, (nombre, codigo, out, err)
+            assert codigo == 2 and "- línea 1, «" in err and "(%s)" % id_ in err, (nombre, codigo, out, err)
         escribir(repo, {"src/sp/o.sql": "SELECT MALO\nSELECT RARO\nSELECT OJO BLOQ\n"})
         codigo, out, err = correr_el_hook(raiz, repo / "src" / "sp" / "o.sql")
         contexto = json.loads(out)["hookSpecificOutput"]["additionalContext"]
-        assert codigo == 0 and all("[SQL-0%d CRITICAL]" % n in contexto for n in (1, 2, 3)), (codigo, out, err)
+        assert codigo == 0 and all("(SQL-0%d)" % n in contexto for n in (1, 2, 3)), (codigo, out, err)
 
 
 def test_guardar_de_una_capa_sin_modulo_propio_calibra_solo_sus_paquetes():
@@ -4094,7 +4094,7 @@ def test_medir_una_fila_de_chequeo_puede_bloquear_solo_si_el_hook_la_dejaria_blo
         escribir(repo, {"src/sp/o.sql": "x OJO\n"})
         codigo, out, err = correr_el_hook(raiz, repo / "src" / "sp" / "o.sql")
         contexto = json.loads(out)["hookSpecificOutput"]["additionalContext"]
-        assert codigo == 0 and "SQL-02" in contexto and "no pasó la calibración" in contexto, (codigo, out, err)
+        assert codigo == 0 and "SQL-02" in contexto and "salta en 1 lugar con código que nadie corrigió ni aceptó" in contexto, (codigo, out, err)
         os.remove(repo / "src" / "sp" / "o.sql")
         assert calibrar_legado(raiz, repo, "--legado", "SQL-02=" + grupo("x ojo"))[0] == 0
         assert la_matriz()[1] == "chequeo: 3 de 4 filas vivas (75 %), 2 pueden bloquear y 1 solo avisan", \
@@ -4102,7 +4102,7 @@ def test_medir_una_fila_de_chequeo_puede_bloquear_solo_si_el_hook_la_dejaria_blo
         escribir(repo, {"src/sp/n.sql": "SELECT MAL\n", "src/sp/o.sql": "x OJO\n"})
         for nombre, id_ in (("n.sql", "SQL-01"), ("o.sql", "SQL-02")):
             codigo, out, err = correr_el_hook(raiz, repo / "src" / "sp" / nombre)
-            assert codigo == 2 and "[%s] linea 1" % id_ in err, (nombre, codigo, out, err)
+            assert codigo == 2 and "- línea 1, «" in err and "(%s)" % id_ in err, (nombre, codigo, out, err)
 
 
 def test_medir_una_capa_sin_modulo_o_con_un_modulo_que_no_carga_solo_avisa_y_lo_dice_por_stderr():

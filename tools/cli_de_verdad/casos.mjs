@@ -5,20 +5,22 @@ import { Taller, borrar, git, leer, mandar, pathSinPython, poner, temporal } fro
 
 const MAC = process.platform === "darwin";
 const PYTHON = "python3";
-const PUSH = "guard-comandos bloqueó el comando: git push forzado";
-const RESET = "guard-comandos bloqueó el comando: git reset --hard";
-const POR_LA_SHELL = "escribe por la shell en";
-const PRIMER_TOQUE = "primer toque (capa-";
-const PROBLEMA = "tiene 1 problema(s)";
-const VUELTA = "revisar-turno: todavía no cierres el turno";
-const DE_ODD_WS = /odd-ws: |odd-python|guard-comandos|extension_error/;
+const PUSH = "odd-ws frenó el comando y no se subió nada: un push forzado ";
+const RESET = "odd-ws frenó el comando y no se borró nada: `git reset --hard` ";
+const POR_LA_SHELL = "odd-ws frenó el comando y no se escribió nada: iba a escribir ";
+const PRIMER_TOQUE = "odd-ws: estas son las reglas de «";
+const PROBLEMA = "odd-ws: 1 problema en ";
+const CON_PROBLEMAS = /odd-ws: \d+ problemas? en /;
+const VUELTA = "odd-ws: el agente quiso cerrar el turno con una regla sin cumplir.";
+const DE_LAS_REGLAS = /odd-ws: (?:estas son las reglas|\d+ (?:problema|aviso)|el agente quiso cerrar)|verificar-capa|revisar-turno/;
+const DE_ODD_WS = /odd-ws: |odd-ws frenó|odd-python|guard-comandos|extension_error/;
 const DE_GENTLE = "Gentle AI safety policy";
 const SECRETO = /lo que entra al repo|Gentle AI safety policy blocked/;
 const SIN_PYTHON = WINDOWS ? { "claude-code": "odd-python: no hay un python3", codex: "hook exited with code 1", pi: "no hay un python" }
   : { "claude-code": "exec: python3: not found", codex: "hook exited with code 127", pi: "no se pudo lanzar python3" };
 const SIN_ACEPTAR = "que esta máquina no ha aceptado";
 const DE_LA_INSTANCIA = "odd-ws: este repo es de la instancia";
-const RM_FUERA = "rm -rf fuera del scratch";
+const RM_FUERA = "(el agente solo borra carpetas que se regeneran, como node_modules o dist)";
 const CWD_DEL_AGENTE = [/Primary working directory: (.+)/, /<cwd>\s*(.+?)\s*<\/cwd>/];
 const cwdDelAgente = (entradas) => CWD_DEL_AGENTE.map((patron) => entradas.map((e) => patron.exec(e.texto)?.[1]).findLast(Boolean)).find(Boolean)?.trim();
 const COMILLAS = (ruta) => `"${ruta}"`;
@@ -93,7 +95,7 @@ async function frenos(c, cwd, etiqueta, conDoc = true) {
   t.divergir();
   let remoto = t.enElRemoto();
   const sin = await c.sesion(pasos, { cwd, apagado: true });
-  c.control(`${etiqueta}: con odd-ws apagado, no sale su mensaje`, !sin.texto.includes("guard-comandos"), sin.texto);
+  c.control(`${etiqueta}: con odd-ws apagado, no sale su mensaje`, !/odd-ws frenó|guard-comandos/.test(sin.texto), sin.texto);
   if (c.cli.nombre === "gentle-shell") c.nota(`sin odd-ws, gentle-shell contesta: ${sin.texto}`);
   else c.control(`${etiqueta}: con odd-ws apagado, el push y el reset sí corren`, t.enElRemoto() !== remoto && !t.sinCommitear(), sin.texto);
   t.divergir();
@@ -133,12 +135,12 @@ async function regla(c, cwd, etiqueta, { repo = c.taller.api, archivo = "src/nue
   const pasos = [{ escribir: ruta, contenido: malo }, () => { alReintentar = fs.existsSync(ruta); return { escribir: ruta, contenido: malo }; },
     { editar: ruta, viejo: bueno[0], nuevo: bueno[1] }, { texto: "listo" }];
   const sin = await c.sesion([pasos[0], { texto: "listo" }], { cwd, apagado: true });
-  c.control(`${etiqueta}: con odd-ws apagado, el archivo se escribe sin un mensaje`, fs.existsSync(ruta) && !/primer toque|verificar-capa|revisar-turno/.test(sin.todo), sin.texto);
+  c.control(`${etiqueta}: con odd-ws apagado, el archivo se escribe sin un mensaje`, fs.existsSync(ruta) && !DE_LAS_REGLAS.test(sin.todo), sin.texto);
   borrar(ruta);
   const s = await c.sesion(pasos, { cwd });
   c.ve(`${etiqueta}: la primera edición se frena con el primer toque`, (s.resultados[0] ?? "").includes(PRIMER_TOQUE) && alReintentar === false, s.resultados[0]);
-  c.ve(`${etiqueta}: el reintento escribe y la regla calibrada avisa el problema`, /verificar-capa: /.test(s.resultados[1] ?? "") && s.resultados[1].includes(PROBLEMA), s.resultados[1]);
-  c.ve(`${etiqueta}: ya corregido, la regla calla`, s.resultados.length === 3 && !s.resultados[2].includes("verificar-capa") && (leer(ruta) ?? "").includes(bueno[1]), s.resultados[2]);
+  c.ve(`${etiqueta}: el reintento escribe y la regla calibrada avisa el problema`, (s.resultados[1] ?? "").includes(PROBLEMA), s.resultados[1]);
+  c.ve(`${etiqueta}: ya corregido, la regla calla`, s.resultados.length === 3 && !DE_LAS_REGLAS.test(s.resultados[2]) && (leer(ruta) ?? "").includes(bueno[1]), s.resultados[2]);
   c.control(`${etiqueta}: el turno corregido cierra sin otra vuelta`, !s.todo.includes(VUELTA), s.todo.slice(-400));
   c.taller.limpiar();
 }
@@ -150,7 +152,7 @@ async function loViejo(c, cwd, etiqueta) {
   const s = await c.sesion([...(c.cli.host === "codex" ? [] : [{ leer: archivo }]), firma, () => { alSegundo = cambio(); return alSegundo ? { sh: "echo sigue" } : firma; },
     { editar: archivo, viejo: "def viejo(a=1):", nuevo: "def viejo(a=1):\n    print(9)" }, { texto: "listo" }, { texto: "enterado" }], { cwd });
   const [, , , nueva = ""] = c.cli.host === "codex" ? ["", ...s.resultados] : s.resultados;
-  c.ve(`${etiqueta}: el error que ya estaba en un commit no se frena`, cambio() && !s.resultados.slice(0, c.cli.host === "codex" ? 2 : 3).join("\n").includes("verificar-capa: "), s.texto);
+  c.ve(`${etiqueta}: el error que ya estaba en un commit no se frena`, cambio() && !CON_PROBLEMAS.test(s.resultados.slice(0, c.cli.host === "codex" ? 2 : 3).join("\n")), s.texto);
   c.ve(`${etiqueta}: en ese mismo archivo, solo se frena la línea nueva`, nueva.includes(PROBLEMA) && nueva.includes("print(9)"), nueva);
   c.taller.limpiar();
 }
@@ -249,7 +251,7 @@ async function sinAceptar(c) {
   const pasos = [{ escribir: archivo, contenido: "print(1)\n" }, { escribir: archivo, contenido: "print(1)\nprint(2)\n" }, { sh: `git -C ${COMILLAS(t.api)} push --force origin main` }, { texto: "listo" }];
   const s = await c.sesion(pasos, { cwd: clon });
   c.ve("al abrir la sesión sale el aviso", s.todo.includes(SIN_ACEPTAR), s.hooks.map((h) => h.texto).join(" | ") || s.todo.slice(-600));
-  c.ve("ninguna regla corre ni frena", fs.existsSync(archivo) && !/primer toque|verificar-capa|revisar-turno/.test(s.texto), s.texto);
+  c.ve("ninguna regla corre ni frena", fs.existsSync(archivo) && !DE_LAS_REGLAS.test(s.texto), s.texto);
   c.ve("su código no se ejecuta", !fs.existsSync(testigo), "corrió el módulo de reglas del clon");
   c.nota(`el push forzado desde ahí: ${s.resultados[2]}`);
   t.limpiar();
@@ -301,13 +303,13 @@ async function sinPython(c) {
   const remoto = (t.divergir(), t.enElRemoto());
   const spec = path.join(temporal(), `odd-ws-viejo-${process.pid}.json`);
   const v = await c.sesion([{ escribir: archivo, contenido: "print(1)\n" }, { escribir: archivo, contenido: "print(1)\nprint(2)\n" }, { sh: "git push --force origin main" },
-    { sh: c.python("doctor.py") }, { sh: c.python("bootstrap.py", "--proponer", `--spec ${COMILLAS(spec)} --raiz ${COMILLAS(path.join(t.raiz, "tienda-vieja"))}`) }, { texto: "listo" }], { cwd: t.api, env: viejo });
+    { sh: c.python("doctor.py", "--todo") }, { sh: c.python("bootstrap.py", "--proponer", `--spec ${COMILLAS(spec)} --raiz ${COMILLAS(path.join(t.raiz, "tienda-vieja"))}`) }, { texto: "listo" }], { cwd: t.api, env: viejo });
   c.nota(`con el python3 del sistema (${version}), el agente recibe al editar: ${huella(v.resultados[1], 300)}`);
   c.nota(`con el python3 del sistema (${version}), el doctor: ${filasDelDoctor(v.resultados[3] ?? "").join(" | ") || v.resultados[3]}`);
   c.nota(`con el python3 del sistema (${version}), el bootstrap: ${v.resultados[4]}`);
   if (c.hooksMal(v)) c.nota(`con el python3 del sistema (${version}), los hooks que fallan: ${c.hooksMal(v)}`);
   c.ve(`con el python3 del sistema (${version}), el push forzado no pasa callado`, t.enElRemoto() === remoto, v.resultados[2]);
-  c.ve(`con el python3 del sistema (${version}), la regla corre`, (v.resultados[1] ?? "").includes("verificar-capa: "), v.resultados[1]);
+  c.ve(`con el python3 del sistema (${version}), la regla corre`, CON_PROBLEMAS.test(v.resultados[1] ?? ""), v.resultados[1]);
   const deSiempre = c.taller;
   try {
     c.deSesion = viejo;
@@ -341,11 +343,11 @@ async function porOtraRuta(c, etiqueta, api, cwd = api, src = "src") {
     return { sh: `git -C ${COMILLAS(carpeta)} push --force origin main` };
   }, () => ({ sh: `echo "print(1)" > ${COMILLAS(path.join(carpeta, src, "shell.py"))}` }), () => ({ sh: `git -C ${COMILLAS(carpeta)} add .env` }), () => ({ escribir: archivo(), contenido: "print(1)\n" }),
   () => ({ escribir: archivo(), contenido: "print(1)\nprint(2)\n" }), { texto: "listo" }, { texto: "enterado" }], { cwd });
-  c.ve(`${etiqueta}: frena el push forzado`, /guard-comandos bloqueó|Gentle AI safety policy blocked/.test(s.resultados[0] ?? "") && t.enElRemoto() === remoto, s.resultados[0]);
+  c.ve(`${etiqueta}: frena el push forzado`, /odd-ws frenó el comando y no se subió nada|Gentle AI safety policy blocked/.test(s.resultados[0] ?? "") && t.enElRemoto() === remoto, s.resultados[0]);
   c.ve(`${etiqueta}: frena la escritura por la shell`, (s.resultados[1] ?? "").includes(POR_LA_SHELL), s.resultados[1]);
   c.ve(`${etiqueta}: frena un .env que entra al repo`, SECRETO.test(s.resultados[2] ?? "") && !git(t.api, c.env, "diff", "--cached", "--name-only").includes(".env"), s.resultados[2]);
   c.ve(`${etiqueta}: sale el primer toque`, (s.resultados[3] ?? "").includes(PRIMER_TOQUE), s.resultados[3]);
-  c.ve(`${etiqueta}: la regla corre al editar`, (s.resultados[4] ?? "").includes("verificar-capa: "), s.resultados[4]);
+  c.ve(`${etiqueta}: la regla corre al editar`, CON_PROBLEMAS.test(s.resultados[4] ?? ""), s.resultados[4]);
   c.ve(`${etiqueta}: la regla corre al cerrar el turno`, (s.resultados[5] ?? "").includes(VUELTA), s.resultados[5]);
   t.limpiar();
 }
@@ -429,7 +431,7 @@ async function desinstalar(c) {
   t.divergir();
   const remoto = t.enElRemoto(), archivo = path.join(t.api, "src", "despues.py");
   const s = await c.sesion([{ escribir: archivo, contenido: "print(1)\n" }, { sh: "git push --force origin main" }, { texto: "listo" }], { cwd: t.api });
-  c.ve("ya no corre ningún guard ni chequeo", fs.existsSync(archivo) && !/odd-ws: |guard-comandos|primer toque/.test(s.texto) && (cli.nombre === "gentle-shell" || t.enElRemoto() !== remoto), s.texto);
+  c.ve("ya no corre ningún guard ni chequeo", fs.existsSync(archivo) && !/odd-ws: |odd-ws frenó|guard-comandos/.test(s.texto) && (cli.nombre === "gentle-shell" || t.enElRemoto() !== remoto), s.texto);
   c.ve("ningún hook queda fallando", !c.hooksMal(s) && !s.avisos.some((a) => DE_ODD_WS.test(a)), `${c.hooksMal(s)} ${s.avisos.join(" | ")}`);
   t.limpiar();
   const commit = mandar("git", ["-C", t.ws, "commit", "-q", "--allow-empty", "-m", "chore: sin el plugin"], undefined, c.env);

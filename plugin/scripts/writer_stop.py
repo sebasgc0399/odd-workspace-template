@@ -12,7 +12,6 @@ import unicodedata
 from collections import namedtuple
 
 import config_loader
-from odd_ws import calibracion
 from odd_ws import capas as convencion
 from odd_ws import fallas
 from odd_ws import hosts
@@ -210,14 +209,6 @@ def lineas_reales(archivos, carpeta_fotos=None, limite=None):
     return datos
 
 
-def _describir(h, relativa):
-    severidad = h.get("severidad") or ""
-    etiqueta = "[%s %s]" % (h["id"], severidad) if severidad else "[%s]" % h["id"]
-    linea = h.get("linea")
-    return "%s %s %s%s: %s%s" % (etiqueta, relativa, "línea %d" % linea if linea is not None else "archivo",
-                                 _verificar_capa().cita_del_fragmento(h), h["mensaje"], calibracion.sufijo(h))
-
-
 def _chequear(archivos, config, limite):
     verificar = _verificar_capa()
     bloqueos, avisos, internos, por_archivo = [], [], [], []
@@ -235,7 +226,7 @@ def _chequear(archivos, config, limite):
             por_archivo.append((verificar._nombre_sin_git(ruta, config), errores))
         for h in hallazgos:
             registro = {"ruta": ruta, "relativa": relativa, "id": h["id"], "severidad": h.get("severidad") or "",
-                        "linea": h.get("linea"), "mensaje": h["mensaje"], "texto": _describir(h, relativa)}
+                        "linea": h.get("linea"), "mensaje": h["mensaje"], "texto": verificar.en_una_linea(h, relativa)}
             (bloqueos if h.get("modo") == "bloqueo" else avisos).append(registro)
     return bloqueos, avisos, internos, verificar.reglas_sin_correr(por_archivo)
 
@@ -254,7 +245,7 @@ def _razon(bloqueos, sin_correr, errores, numstat):
     partes = ["writer-stop: todavía no puedes cerrar. Esto es todo lo que falta, junto; es tu único aviso."]
     if bloqueos:
         partes.append("Chequeos de capa en bloqueo (corrígelos con Edit o Write; es tu única corrección):")
-        partes += ["- " + texto for texto in _verificar_capa().con_tope(bloqueos, _su_texto)]
+        partes += _verificar_capa().con_tope(bloqueos, _su_texto)
         partes.append(_verificar_capa().RENOMBRE_DEL_WRITER)
     if sin_correr:
         partes.append("Reglas de capa que no corrieron (no las arregles: dilo en `limites:`):")

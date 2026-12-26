@@ -40,7 +40,7 @@ SIN_ESCRIBIR = "No se escribió nada."
 COMO_ESTABAN = "quedaron como estaban"
 BLOQUEA = "bloquea ese error"
 BLOQUEA_LO_NUEVO = "Desde ahora bloquea lo nuevo; lo que ya estaba (%s) no se frena:"
-DE_ADENTRO = re.compile(r"[0-9a-f]{12}|acierto|corpus|grupo|línea base|legado", re.I)
+DE_ADENTRO = re.compile(r"[0-9a-f]{12}|acierto|corpus|grupo|línea base|legado|módulo|calibra|sembrado|disputa(?!s/)", re.I)
 
 REGLA = '''import re
 
@@ -277,10 +277,19 @@ def test_el_ensayo_muestra_el_error_la_regla_lo_que_miro_y_el_commit_y_no_escrib
         for pedazo in ("Las consultas nombran sus columnas", "CRITICAL", "Atrapa el error", "«api»", "en 2 archivos no salta",
                        BLOQUEA, "«chore(reglas): gradúa SQL-01»", "--aplicar"):
             assert pedazo in out, (pedazo, out)
-        assert sorted(l.strip().split(": ")[0] for l in lineas if l.startswith("  .claude/")) == DEL_CHEQUEO, out
-        fila = "SQL-01,sesion:%s,CE,chequeo,CRITICAL,,Las consultas nombran sus columnas,el SELECT * rompió el reporte" % date.today().isoformat()
-        assert "  %s: %s" % (MATRIZ, fila) in lineas and any(l.startswith("  %s: SQL-01: el SELECT * rompió" % EVIDENCIA) for l in lineas), out
-        assert len(lineas) <= 20 and not DE_ADENTRO.search(out), out
+        assert "Queda en un commit de tu carpeta de reglas, «chore(reglas): gradúa SQL-01»: tu código no cambia." in lineas, out
+        assert ".claude/" not in out and ",CE,chequeo," not in out, "los archivos de adentro no se listan: %s" % out
+        assert len(lineas) <= 15 and not DE_ADENTRO.search(out), out
+
+
+def test_guardar_dice_que_quedo_desde_cuando_frena_y_el_commit_y_no_repite_la_vista_previa():
+    with mundo() as m:
+        con_codigo_viejo(m)
+        ensayo, puesta = m.con_el_si()
+        commit = m.git("rev-parse", "--short", "HEAD").strip()
+        assert puesta.splitlines() == ["SQL-01 quedó guardada, en el commit %s." % commit,
+                                       "Desde ahora bloquea lo nuevo; lo que ya estaba (3 lugares) no se frena."], puesta
+        assert len(puesta.split()) * 3 < len(ensayo.split()), (len(puesta.split()), len(ensayo.split()))
 
 
 def test_aplicar_escribe_la_regla_la_fila_la_evidencia_y_la_calibracion_y_commitea_solo_eso():
@@ -289,14 +298,13 @@ def test_aplicar_escribe_la_regla_la_fila_la_evidencia_y_la_calibracion_y_commit
         out = m.aplicar()
         assert m.del_commit() == DEL_CHEQUEO and m.git("status", "--porcelain") == "", m.git("status")
         assert m.git("log", "-1", "--format=%s") == "chore(reglas): gradúa SQL-01"
-        assert m.git("rev-parse", "--short", "HEAD") in out and "SQL-01" in out, out
+        assert out == "SQL-01 quedó guardada, en el commit %s.\nDesde ahora bloquea ese error en lo que se escriba.\n" % m.git("rev-parse", "--short", "HEAD"), out
         assert m.filas() == [{"id": "SQL-01", "origen": "sesion:" + date.today().isoformat(), "tipo": "CE", "destino": "chequeo",
                               "severidad": "CRITICAL", "numeros": "", "resumen": "Las consultas nombran sus columnas",
                               "motivo": "el SELECT * rompió el reporte"}], m.filas()
         modulo = m.leer(MODULO)
         assert modulo.startswith(antes) and modulo.endswith("\n\n\nREGLAS += (SinAsterisco(),)\n") and 'id = "SQL-01"' in modulo, modulo
         assert m.leer(EVIDENCIA).startswith("# Evidencia de las reglas\n\nAquí se anota.\n\nSQL-01: el SELECT * rompió el reporte."), m.leer(EVIDENCIA)
-        assert all(m.leer(ruta).splitlines()[-1] in out for ruta in (MATRIZ, EVIDENCIA)), out
         assert m.pueden() == ["SQL-01"] and m.matriz_en_verde() and m.reglas("--test", "sql")[0] == 0
 
 
@@ -425,7 +433,7 @@ def test_con_lo_que_se_busca_y_un_mensaje_el_comando_escribe_la_clase_y_la_regla
         assert [(f["id"], f["resumen"], f["severidad"], f["motivo"]) for f in m.filas()] == [("SQL-01", "nombra las columnas", "CRITICAL", "pidió las columnas")]
         assert 'class Regla_SQL_01:' in m.leer(MODULO) and "salvo" not in m.leer(MODULO) and "fuera_de" not in m.leer(MODULO), m.leer(MODULO)
         codigo, out, err = m.hook("db/ventas.sql", "SELECT id FROM a\nSELECT * FROM ventas\n")
-        assert codigo == 2 and "[SQL-01 CRITICAL] linea 2 en «SELECT * FROM ventas»: nombra las columnas" in err, (codigo, out, err)
+        assert codigo == 2 and "- línea 2, «SELECT * FROM ventas»: nombra las columnas (SQL-01)" in err, (codigo, out, err)
         m.con_simple(busca="(?i)drop table", mensaje="sin DROP", error="DROP TABLE t")
         assert m.pueden() == ["SQL-01", "SQL-02"] and "class Regla_SQL_02:" in m.leer(MODULO)
 
@@ -711,7 +719,7 @@ def test_corregir_una_regla_simple_pide_solo_lo_que_cambia_y_conserva_su_id_su_f
         assert ensayo.startswith("Ensayo de la corrección de SQL-01: no se escribió nada."), ensayo
         assert "Antes: busca `SELECT\\s+\\*` en cada línea nueva, menos en db/lib.sql." in ensayo.splitlines(), ensayo
         assert "Ahora: busca `SELECT\\s+\\*` en cada línea nueva, salvo si tiene `\\bnotas\\b`, menos en db/lib.sql y db/viejo.sql." in ensayo.splitlines(), ensayo
-        assert BLOQUEA in ensayo and "Cierra su disputa" in ensayo and not DE_ADENTRO.search(ensayo), ensayo
+        assert BLOQUEA in ensayo and "Borra la nota que dice que se equivoca" in ensayo and not DE_ADENTRO.search(ensayo), ensayo
         assert (m.leer(MATRIZ), m.leer(EVIDENCIA)) == (filas, evidencia) and m.leer(MODULO).count("class Regla_SQL_01:") == 1
         assert not (m.raiz / ".claude/registro/disputas/SQL-01.md").exists() and m.git("status", "--porcelain") == "", m.git("status")
         assert m.del_commit() == [CALIBRACION, MODULO] and m.git("log", "-1", "--format=%s%n%b").strip() == "fix(reglas): corrige SQL-01\nel 4.3 es una calificación"
@@ -803,6 +811,27 @@ def test_corregir_y_retirar_cuentan_las_lineas_como_python_y_no_tocan_los_textos
         assert [f["destino"] for f in m.filas()] == ["chequeo", "descarte", "evidencia"] and m.filas()[2]["resumen"] == "dos\nlíneas", m.leer(MATRIZ)
 
 
+def test_corrige_sin_mas_opciones_dice_como_apagarla_con_la_ruta_de_su_nota_en_cada_clase_de_regla():
+    def dice_como(m, id_, *pedazos):
+        ruta = m.raiz / ".claude" / "registro" / "disputas" / (id_ + ".md")
+        assert ruta.is_absolute() and not ruta.exists(), ruta
+        return nada_cambio(m, lambda: m.correr("--corrige", id_), str(ruta), *pedazos)
+
+    apagarla = ("Solo si el usuario no quiere corregirla ahora, crea `", "la apaga para todo el equipo, también para los errores de verdad.")
+    with mundo() as m:
+        m.con_simple()
+        dice_como(m, "SQL-01", "--salvo", *apagarla)
+    with mundo() as m:
+        a_mano(m)
+        dice_como(m, "SQL-01", "está escrita a mano", "class SinDrop:", *apagarla)
+        m.poner({MODULO: A_MANO.replace('id = "SQL-01"', 'id = "SQL-" + "01"')})
+        m.commitear()
+        dice_como(m, "SQL-01", "no se sabe con certeza", *apagarla)
+    with mundo() as m:
+        con_un_paquete(m)
+        dice_como(m, "ALF-01", "paquete alfa", "hace que solo avise")
+
+
 def test_corregir_no_adivina_y_dice_que_hacer():
     calibrar = "--calibrar sql"
     with mundo() as m:
@@ -834,6 +863,7 @@ def test_corregir_sin_decir_que_cambia_muestra_como_es_hoy():
         con_archivos(m, "db/lib.sql")
         m.con_simple("--fuera-de", "db/lib.sql")
         err = nada_cambio(m, lambda: m.correr("--corrige", "SQL-01"), "--busca", "--salvo", "--fuera-de")
+        assert "Solo si el usuario no quiere corregirla ahora, crea `%s` con lo que frenó" % (m.raiz / ".claude" / "registro" / "disputas" / "SQL-01.md") in err, err
         assert "busca `SELECT\\s+\\*` en cada línea nueva, menos en db/lib.sql." in err and "nombra las columnas" in err, err
         for falta in (("--corrige", "SQL-01", "--salvo", "x"), ("--busca", "x", "--mensaje", "y", "--ruta", "db/a.sql", "--error", "x")):
             codigo, _, err = m.correr(*falta)
@@ -986,7 +1016,7 @@ def test_retirar_una_regla_quita_su_clase_su_evidencia_su_calibracion_y_su_dispu
         codigo, ensayo, err = m.correr("--retira", "SQL-02", "--motivo", "reemplazada por SQL-01")
         assert (codigo, err) == (0, "") and m.estado() == antes, (codigo, ensayo, err)
         assert ensayo.startswith("Ensayo del retiro de SQL-02: no se escribió nada.") and "sin DROP" in ensayo and "Deja de vigilar" in ensayo, ensayo
-        assert "Cierra su disputa" in ensayo and not DE_ADENTRO.search(ensayo) and "Además" not in ensayo, ensayo
+        assert "Borra la nota que dice que se equivoca" in ensayo and not DE_ADENTRO.search(ensayo) and "Además" not in ensayo, ensayo
         nada_cambio(m, lambda: m.correr("--retira", "SQL-02", "--motivo", "reemplazada por SQL-01", "--aplicar"), "ensayo")
         nada_cambio(m, lambda: m.correr("--retira", "SQL-02", "--motivo", "otro", "--aplicar", clave_de(ensayo)), "ensayo")
         codigo, out, err = m.correr("--retira", "SQL-02", "--motivo", "reemplazada por SQL-01", "--aplicar", clave_de(ensayo))
@@ -1122,7 +1152,8 @@ def test_cerrar_pasa_su_origen_y_su_evidencia_y_deja_el_commit_para_el_final():
         origen = "tickets/T-1/CLAUDE.md@abc1234:3-4"
         cabeza = m.git("rev-parse", "HEAD")
         out = m.aplicar(REGLA, "--sin-commit", "--origen", origen, "--evidencia", "sembrada de `api:CLAUDE.md@abc1234:1-2`", "--tipo", "CC")
-        assert m.git("rev-parse", "HEAD") == cabeza and "sin commitear" in out, out
+        assert m.git("rev-parse", "HEAD") == cabeza and out.splitlines() == ["SQL-01 quedó escrita. Falta commitear:", *("  " + ruta for ruta in (MODULO, MATRIZ, EVIDENCIA, CALIBRACION)),
+                                                                              "Desde ahora bloquea ese error en lo que se escriba."], out
         assert m.git("diff", "--cached", "--name-only") == "", "no stagea"
         m.aplicar(regla(), "--sin-commit", "--origen", "memoria:sin-drop")
         assert [(f["id"], f["origen"], f["tipo"]) for f in m.filas()] == [("SQL-01", origen, "CC"), ("SQL-02", "memoria:sin-drop", "CE")]
@@ -1207,7 +1238,7 @@ def test_lo_que_ya_estaba_se_propone_con_su_archivo_y_su_linea_y_el_mismo_si_dej
         assert "en 4 archivos salta 3 veces" in out and "corregir" in out and "repite el ensayo" in out, out
         assert not DE_ADENTRO.search(out.replace(ESCAPES, "")), out
         _, puesta = m.con_el_si()
-        assert BLOQUEA_LO_NUEVO % "3 lugares" in puesta and "db/b.sql:1" in puesta and "repite el ensayo" not in puesta, puesta
+        assert (BLOQUEA_LO_NUEVO % "3 lugares")[:-1] + "." in puesta.splitlines() and "db/b.sql:1" not in puesta and "repite el ensayo" not in puesta, puesta
         assert m.del_commit() == sorted(DEL_CHEQUEO + [LINEA_BASE]) and m.pueden() == ["SQL-01"], m.del_commit()
         assert aceptado(m) == [("db/a.sql", "SELECT * FROM a", 2), ("db/b.sql", "SELECT * FROM b", 1)], m.leer(LINEA_BASE)
 
@@ -1236,7 +1267,7 @@ def test_con_pocos_lugares_dice_cuantos_son_y_con_10_o_mas_pide_elegir_entre_aco
             assert lineas[i + 3] == "  db/a.sql:1: " + textos[0] and lineas[i + 8] == "  y 7 más", out
             assert re.fullmatch(r"Si elige aceptarlos, el mismo comando con --aplicar [0-9a-f]{6}\.", lineas[-1]) and not DE_ADENTRO.search(out), out
             _, puesta = m.con_el_si()
-            assert BLOQUEA_LO_NUEVO % "12 lugares" in puesta.splitlines() and "Elige" not in puesta, puesta
+            assert (BLOQUEA_LO_NUEVO % "12 lugares")[:-1] + "." in puesta.splitlines() and "Elige" not in puesta, puesta
             assert sum(n for _, _, n in aceptado(m)) == 12 and m.pueden() == ["SQL-01"], m.leer(LINEA_BASE)
 
 
@@ -1277,7 +1308,7 @@ def test_un_lugar_viejo_aceptado_que_se_corrige_y_se_commitea_bloquea_si_vuelve(
         m.poner({"db/a.sql": "SELECT id FROM a\nSELECT * FROM a\n"}, m.api)
         m.commitear("corrige uno", en=m.api)
         codigo, out, err = m.hook("db/a.sql", "SELECT id FROM a\nSELECT * FROM a\nSELECT * FROM a\n")
-        assert codigo == 2 and "SQL-01" in err and "linea 3" in err, (codigo, out, err)
+        assert codigo == 2 and "(SQL-01)" in err and "- línea 3" in err, (codigo, out, err)
         assert m.hook("db/a.sql", "SELECT id FROM a\nSELECT *  FROM a\n")[0] == 0
 
 
@@ -1382,6 +1413,14 @@ def test_una_regla_que_no_da_su_fragmento_no_puede_aceptar_lo_viejo_y_lo_dice():
         assert "sin commitear" not in out, out
 
 
+def test_al_aplicar_una_regla_que_solo_avisa_dice_en_que_lugares_falta_decidir():
+    from odd_ws import linea_base
+    with mundo() as m:
+        con_codigo_viejo(m, veces=10)
+        lineas = m.aplicar(REGLA, "--legado", linea_base.grupo("SELECT * FROM a")).splitlines()
+        assert lineas[0].startswith("SQL-01 quedó guardada, en el commit ") and lineas[1].startswith("Solo avisa") and "  db/b.sql:1: SELECT * FROM b" in lineas, lineas
+
+
 def test_con_legado_se_aceptan_solo_esos_grupos_y_sin_otra_clave():
     from odd_ws import linea_base
     with mundo() as m:
@@ -1391,7 +1430,7 @@ def test_con_legado_se_aceptan_solo_esos_grupos_y_sin_otra_clave():
         assert (codigo, err) == (0, "") and "Solo avisa" in out and "  db/b.sql:1: SELECT * FROM b" in out.splitlines(), (codigo, out, err)
         nada_cambio(m, lambda: m.graduar(REGLA, "--legado", "0" * 12), "no tiene el grupo")
         out = m.aplicar(REGLA, "--legado", "%s,%s" % (a, b))
-        assert BLOQUEA_LO_NUEVO % "11 lugares" in out and m.del_commit() == sorted(DEL_CHEQUEO + [LINEA_BASE]) and m.pueden() == ["SQL-01"], out
+        assert out.splitlines()[1:] == [(BLOQUEA_LO_NUEVO % "11 lugares").rstrip(":") + "."] and m.del_commit() == sorted(DEL_CHEQUEO + [LINEA_BASE]) and m.pueden() == ["SQL-01"], out
 
 
 # ---------------------------------------------------------------- las reglas que ya estaban
@@ -1559,7 +1598,7 @@ def test_tras_un_reformateo_el_ensayo_dice_la_causa_sin_acusar_y_da_el_comando_q
             codigo, out, err = corrida()
             assert (codigo, err) == (0, "") and "entró después" not in out, (codigo, out, err)
             lineas = out.splitlines()
-            ini = lineas.index("Además, al recalibrar la capa:")
+            ini = lineas.index("Además, al probar otra vez la capa:")
             assert lineas[ini + 1:ini + 6] == [
                 CODIGO_QUE_NO_TENIA % ("SQL-01", 2), CODIGO_QUE_NO_TENIA % ("SQL-02", 1), "  SQL-01 solo avisa: salta en código que ya está (2)",
                 "  SQL-02 solo avisa: salta en código que ya está (1)",
@@ -1607,10 +1646,11 @@ def test_con_varios_repos_pide_cual_y_despues_sigue_en_el_de_la_ultima_calibraci
         antes = m.estado()
         nada_cambio(m, lambda: m.graduar(), "--repo", "api, web", codigo=2, antes=antes)
         nada_cambio(m, lambda: m.graduar(REGLA, "--repo", str(m.api)), "--repo", "api, web", codigo=2, antes=antes)
-        out = m.aplicar(REGLA, "--repo", "web")
+        out = m.graduar(REGLA, "--repo", "web")[1]
         assert "«web»" in out and "«api»" not in out, out
-        out = m.aplicar(regla())
-        assert "«web»" in out and "última calibración" in out, out
+        m.aplicar(REGLA, "--repo", "web")
+        out = m.graduar(regla())[1]
+        assert "Se probó en «web», como en la última prueba de la capa: " in out, out
         nada_cambio(m, lambda: m.graduar(regla("Otra", "TRUNCATE", "TRUNCATE t"), "--repo", "api"), "«web»", "--repo", codigo=2)
 
 
@@ -1672,8 +1712,9 @@ def test_un_guard_crea_guards_json_y_el_segundo_entra_al_final_sin_tocar_el_prim
         primero = m.leer(GUARDS)
         assert json.loads(primero) == {"version": 1, "guards": [{"id": "SQL-01", **GUARD}]}, primero
         otro = {"contenido": "firebase-adminsdk", "repos": ["api"], "mensaje": "la cuenta de Firebase no entra"}
-        out = m.aplicar(json.dumps(otro), "--destino", "guard")
+        out = m.graduar(json.dumps(otro), "--destino", "guard")[1]
         assert "No se probó" in out, out
+        m.aplicar(json.dumps(otro), "--destino", "guard")
         segundo = m.leer(GUARDS)
         assert json.loads(segundo)["guards"] == [{"id": "SQL-01", **GUARD}, {"id": "SQL-02", **otro}], segundo
         assert segundo.startswith(primero[:primero.rindex("}\n  ]") + 1]) and m.matriz_en_verde(), (primero, segundo)
@@ -1869,11 +1910,11 @@ def test_si_un_formateador_cambia_el_modulo_en_el_commit_no_dice_que_bloquea_y_s
         poner_hook(m, "#!/bin/sh\nprintf '# formateado\\n' >> %s\ngit add %s\n" % (MODULO, MODULO))
         codigo, out, err = m.graduar(REGLA, "--aplicar")
         assert (codigo, err) == (0, ""), (codigo, out, err)
-        assert out.startswith("SQL-01 quedó puesta, en el commit ") and "bloquea " not in out, out
+        assert out.startswith("SQL-01 quedó guardada, en el commit ") and "bloquea " not in out, out
         assert "Un formateador de tus hooks cambió %s al commitear. %s" % (MODULO, SIN_LO_DE_CLAUDE) in out, out
-        assert "las reglas de la capa sql solo avisan, no bloquean" in out and m.pueden() == [], out
+        assert "las reglas de «sql» solo avisan, no frenan" in out and m.pueden() == [], out
         codigo, sale, error = m.hook("db/ventas.sql", "SELECT * FROM ventas\n")
-        assert codigo == 0 and "calibración vieja" in json.loads(sale)["hookSpecificOutput"]["additionalContext"], "control: de verdad solo avisa: %s" % ((codigo, sale, error),)
+        assert codigo == 0 and "cambió su código y falta probarla otra vez" in json.loads(sale)["hookSpecificOutput"]["additionalContext"], "control: de verdad solo avisa: %s" % ((codigo, sale, error),)
         [comando] = re.findall(r"corre `([^`]+)` y commitea", out)
         r = subprocess.run(comando, shell=True, cwd=str(m.raiz), capture_output=True, env=m.entorno())
         assert r.returncode == 0 and m.pueden() == ["SQL-01"], r

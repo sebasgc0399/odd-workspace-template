@@ -107,7 +107,10 @@ Si lo pides, el perfil `completo` suma:
 
 Tu agente intenta `git push --force origin main`. El hook de comandos lo frena antes de que corra, y el agente recibe este mensaje:
 
-> guard-comandos bloqueó el comando: git push forzado (no lo corras tú: un lease sin `ref:sha` lo satisface cualquier `fetch`; para forzar con seguridad, el usuario mira `git log <remoto>/<rama>` y corre `git push --force-with-lease=<rama>:<sha que esperas> <remoto> <rama>`). Si la operación es deliberada, que la corra el usuario a mano.<br>
+> odd-ws frenó el comando y no se subió nada: un push forzado reemplaza lo que hay en el remoto.<br>
+> Si de verdad quieres forzarlo, hazlo tú: mira `git log origin/main`, copia el último commit que esperas ver ahí y corre<br>
+> `git push --force-with-lease=main:<ese commit> origin main`<br>
+> Agente: no lo fuerces por otro camino, tampoco con `--force-with-lease`.<br>
 > Comando: «git push --force origin main»
 
 Este guard viene con el plugin y frena desde el primer día, sin calibrarse. En tu stack pasa algo parecido. Si una capa ya tiene reglas y el agente no las cargó, su primera edición ahí se bloquea y las recibe, y después de cada edición corren las reglas de la capa. El detalle está en [Hooks](Doc/hooks.md).

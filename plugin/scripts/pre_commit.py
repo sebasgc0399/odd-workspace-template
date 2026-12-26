@@ -31,6 +31,10 @@ DE_LAS_REGLAS = ("--", capas.REGLAS, capas.REGISTRO, ".claude/skills", capas.AGE
 COMO_RECUPERARLA = ("Casi siempre es un choque de git resuelto con un solo lado. %s trae su fila: devuélvela con su código y su evidencia, y con el id "
                     "siguiente si otra ya tiene el suyo. Una regla que ya no va no se borra, se retira: `graduar.py --retira`, o `descarte` en su fila. Para "
                     "quitar una capa entera, retira antes sus reglas, en otro commit. Si deshacías tu último commit, usa `git reset --soft HEAD~1`; si solo cambiaste sus palabras, commitea aparte `evidencia.md`.")
+APAGA = "pre-commit: el commit entra, pero con él %s deja de frenar y solo avisa, para todo el equipo: %s."
+APAGA_VARIAS = "pre-commit: el commit entra, pero con él estas reglas dejan de frenar y solo avisan, para todo el equipo:"
+ERROR_INTERNO = ("pre-commit: commit frenado. Lo que falló es odd-ws (%s), no lo que ibas a commitear.\nCorre /odd-ws:doctor y repite el commit. Si "
+                 "vuelve a fallar, actualiza odd-ws; si sigue, repórtalo con ese error.")
 MARCAS_DE_CLAVE = tuple(("PRIVATE KEY".encode(codificacion), codificacion) for codificacion in ("utf-8", "utf-16-le", "utf-16-be"))
 
 Stageado = namedtuple("Stageado", "ruta modo blob")
@@ -342,18 +346,22 @@ def explicar_descuadre(sueltas, perdidas):
 def explicar_apagadas(apagadas):
     if not apagadas:
         return None
-    por_motivo, n = {}, "n" if len(apagadas) > 1 else ""
-    for id_, por in apagadas.items():
-        por_motivo.setdefault(por, []).append(id_)
-    lineas = ["  %s%s; %s" % (", ".join(ids) + ": " if len(por_motivo) > 1 else "", *por) for por, ids in por_motivo.items()]
-    return "\n".join(["pre-commit: aviso, con este commit deja%s de bloquear y solo avisa%s, para todo el equipo: %s (no frena el commit)"
-                      % (n, n, ", ".join(apagadas)), *lineas])
+    from odd_ws import calibracion
+
+    lineas = ([APAGA % (id_, aviso["porque"]) for id_, aviso in apagadas.items()] if len(apagadas) == 1 else
+              [APAGA_VARIAS, *("  %s: %s." % (id_, aviso["porque"]) for id_, aviso in apagadas.items())])
+    return "\n".join(lineas + calibracion.para_que_frenen(apagadas))
 
 
 def correr_reglas(raiz):
     sys.stdout.flush()
     sys.stderr.flush()
-    return subprocess.run([sys.executable, REGLAS, "--test", "--raiz", raiz]).returncode
+    r = subprocess.run([sys.executable, REGLAS, "--test", "--raiz", raiz], capture_output=True)
+    dicho, errores = (flujo.decode("utf-8", "replace").replace("\r\n", "\n") for flujo in (r.stdout, r.stderr))
+    if r.returncode == 0:
+        lineas = dicho.splitlines(True)
+        dicho = "".join([linea for linea in lineas[:1] if linea.startswith("sin suite: ")] + lineas[-1:])
+    return r.returncode, dicho, errores
 
 
 def main(argv=None):
@@ -382,7 +390,8 @@ def main(argv=None):
     if nombres or claves or medicion:
         print(explicar_frenado(nombres, claves, medicion), file=sys.stderr)
         return 1
-    codigo = correr_reglas(args.raiz)
+    codigo, dicho, errores = correr_reglas(args.raiz)
+    print(errores, end="", file=sys.stderr)
     if codigo == 0:
         try:
             frena, avisa = lo_que_cambia(args.raiz)
@@ -390,7 +399,10 @@ def main(argv=None):
             frena, avisa = None, "pre-commit: aviso, no se pudo ver qué les hace este commit a las reglas (%s); no frena el commit" % error
         if frena or avisa:
             print(frena or avisa, file=sys.stderr)
+        if rutas or grandes or errores or frena or avisa:
+            dicho = dicho.replace(", todo en orden", "")
         codigo = 1 if frena else 0
+    print(dicho, end="")
     return codigo
 
 
@@ -403,5 +415,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except Exception as exc:
-        print("pre-commit: error interno (%s)" % exc, file=sys.stderr)
+        print(ERROR_INTERNO % exc, file=sys.stderr)
         sys.exit(2)

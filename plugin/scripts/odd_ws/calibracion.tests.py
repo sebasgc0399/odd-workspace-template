@@ -18,15 +18,29 @@ HUELLA = "sha256:" + "a" * 64
 OTRA_HUELLA = "sha256:" + "b" * 64
 CORPUS = {"repo": "db", "commit": "0" * 40, "ruta": "src/sp"}
 REGLAS_PY = str(AQUI.parent / "reglas.py")
-CORREGIR = "corregir los hallazgos y después correr %s"
+ACEPTA = "corre /odd-ws:doctor y acepta que la pruebe"
+ACEPTA_OTRA_VEZ = ACEPTA + " otra vez"
 
 
 def m():
     return importlib.import_module("odd_ws.calibracion")
 
 
-def comando(carpeta="<carpeta>", capa="sql"):
-    return '`%s "%s" --calibrar %s %s --guardar`' % (m().interprete(), REGLAS_PY, capa, carpeta)
+def comando(carpeta, capa="sql"):
+    return '%s "%s" --calibrar %s %s --guardar' % (m().interprete(), REGLAS_PY, capa, carpeta)
+
+
+def comando_de(resultado):
+    capa, carpeta = resultado[m().CLAVE]["probar"]
+    return None if carpeta is None else m().comando(capa, carpeta)
+
+
+def dice(resultado):
+    return "\n".join(m().por_que_solo_avisan([resultado]))
+
+
+def solo_avisa(porque, paso=None, id_="SQL-01", corrige=True):
+    return "%s debería frenar y hoy solo avisa: %s.\nPara que frene, %s%s." % (id_, porque, "corrige lo de arriba y después " if corrige else "", paso)
 
 
 def entre_comillas(*partes):
@@ -148,21 +162,20 @@ def test_la_huella_es_el_sha256_del_modulo_con_crlf_pasado_a_lf():
 def test_un_bloqueo_calibrado_bloquea_tal_cual():
     h = hallazgo()
     resultado = efectivo(h, registro_con({"sql": {"SQL-01": entrada()}}))
-    assert resultado == h and resultado["modo"] == "bloqueo" and m().sufijo(resultado) == "", resultado
+    assert resultado == h and resultado["modo"] == "bloqueo" and dice(resultado) == "", resultado
 
 
-def test_sin_registro_un_bloqueo_llega_como_aviso_sin_calibrar_con_el_comando():
+def test_sin_registro_un_bloqueo_llega_como_aviso_y_dice_que_falta_probarla():
     for registro in (registro_con({}), registro_con({"sql": {}}), registro_con({"web": {"SQL-01": entrada()}})):
         resultado = efectivo(hallazgo(), registro)
-        assert resultado["modo"] == "aviso", resultado
-        assert m().sufijo(resultado) == " (aviso: sin calibrar; para que bloquee, %s)" % CORREGIR % comando(), m().sufijo(resultado)
+        assert resultado["modo"] == "aviso" and resultado[m().CLAVE]["motivo"] == "sin calibrar", resultado
+        assert dice(resultado) == solo_avisa("falta probarla contra el proyecto", ACEPTA), dice(resultado)
 
 
 def test_el_comando_corre_el_reglas_py_del_plugin_con_su_ruta_absoluta_entre_comillas():
     assert m().REGLAS_PY == REGLAS_PY, (m().REGLAS_PY, REGLAS_PY)
     assert os.path.isabs(REGLAS_PY) and os.path.isfile(REGLAS_PY), REGLAS_PY
-    resultado = efectivo(hallazgo(), registro_con({}))
-    assert m().sufijo(resultado).endswith('correr `%s "%s" --calibrar sql <carpeta> --guardar`)' % (m().interprete(), REGLAS_PY)),         m().sufijo(resultado)
+    assert m().comando("sql", "x") == '%s "%s" --calibrar sql "x" --guardar' % (m().interprete(), REGLAS_PY)
 
 
 @contextlib.contextmanager
@@ -187,10 +200,9 @@ def solo_en_el_path(*nombres, ejecutable=None):
 
 
 def interprete_del_aviso():
-    sufijo = m().sufijo(efectivo(hallazgo(), registro_con({})))
-    fin = ' "%s" --calibrar sql <carpeta> --guardar`)' % REGLAS_PY
-    assert sufijo.endswith(fin), sufijo
-    return sufijo[sufijo.rindex("`", 0, len(sufijo) - len(fin)) + 1:len(sufijo) - len(fin)]
+    dicho, fin = m().comando("sql", "x"), ' "%s" --calibrar sql "x" --guardar' % REGLAS_PY
+    assert dicho.endswith(fin), dicho
+    return dicho[:-len(fin)]
 
 
 def test_el_comando_llama_por_su_nombre_al_python_del_path_para_correr_en_cualquier_terminal():
@@ -213,55 +225,83 @@ def test_sin_python_en_el_path_el_comando_usa_el_interprete_actual_entre_comilla
             assert interprete_del_aviso() == '"%s"' % sys.executable, "en Linux y macOS, python puede ser Python 2"
 
 
-def test_el_aviso_pide_corregir_los_hallazgos_antes_de_calibrar():
-    antes = "corregir los hallazgos y después correr `"
-    casos = {
-        "sin calibrar": efectivo(hallazgo(), registro_con({})),
-        "calibración vieja": efectivo(hallazgo(), registro_con({"sql": {"SQL-01": entrada()}}), fuente(huella=OTRA_HUELLA)),
-        "sin sembrado": efectivo(hallazgo(), registro_con({"sql": {"SQL-01": entrada()}}), fuente(sembrados={})),
-        "registro roto": efectivo(hallazgo(), m().Registro({}, "roto")),
-    }
-    for que, resultado in casos.items():
-        assert antes in m().sufijo(resultado), (que, m().sufijo(resultado))
-    con_aciertos = m().sufijo(efectivo(hallazgo(), registro_con({"sql": {"SQL-01": entrada(aciertos=1, en_bloqueo=1)}})))
-    assert ("1 aciertos en bloqueo en el corpus: para que bloquee, corregir esos hallazgos, o arreglar la regla si son falsos "
-            "positivos, y después correr `") in con_aciertos, con_aciertos
+PALABRAS_PROPIAS = ("calibra", "módulo", "línea base", "corpus", "sembrado", "disputa", "hallazgo", "acierto")
+
+
+def test_cada_motivo_se_dice_en_palabras_comunes_con_un_solo_paso_y_nunca_con_el_comando():
+    con_aciertos, calibrada = entrada(aciertos=3, en_bloqueo=3), registro_con({"sql": {"SQL-01": entrada()}})
+    casos = (
+        ("falta probarla contra el proyecto", ACEPTA, True, efectivo(hallazgo(), registro_con({}))),
+        ("cambió su código y falta probarla otra vez", ACEPTA_OTRA_VEZ, True, efectivo(hallazgo(), calibrada, fuente(huella=OTRA_HUELLA))),
+        ("no trae un error de ejemplo con qué probarla", "corrígela con /odd-ws:graduar", False, efectivo(hallazgo(), calibrada, fuente(sembrados={}))),
+        ("en la prueba no atrapó su error de ejemplo", "corrígela con /odd-ws:graduar", False,
+         efectivo(hallazgo(), registro_con({"sql": {"SQL-01": entrada(atrapa=False)}}))),
+        ("salta en 3 lugares con código que nadie corrigió ni aceptó", "corre /odd-ws:doctor: ahí decides si ese código se corrige o se acepta", True,
+         efectivo(hallazgo(), registro_con({"sql": {"SQL-01": con_aciertos}}))),
+        ("el código viejo que se aceptó es de otra prueba y falta probarla otra vez", ACEPTA_OTRA_VEZ, True,
+         efectivo(hallazgo(), m().Registro({"sql": {"SQL-01": con_aciertos}}, None, linea_base=linea_base_de(entrada(), ("a.sql", "SELECT MAL", 3))))),
+        ("no se puede leer .claude/registro/calibracion.json", "corre /odd-ws:doctor", False, efectivo(hallazgo(), m().Registro({}, "roto"))),
+        (".claude/registro/calibracion.json puede ser de un odd-ws más nuevo que el tuyo", "corre /odd-ws:doctor", False,
+         efectivo(hallazgo(), m().Registro({}, m().CLAVE_NUEVA % ("x", "y")))),
+        ("no se puede leer .claude/registro/disputas", "corre /odd-ws:doctor", False, efectivo(hallazgo(), m().Registro({}, None, disputas_ilegibles=True))),
+        ("alguien anotó que se equivoca, en .claude/registro/disputas/SQL-01.md", "corre /odd-ws:doctor", False,
+         efectivo(hallazgo(), m().Registro({}, None, disputas=frozenset({"SQL-01"})))),
+    )
+    for porque, paso, corrige, resultado in casos:
+        assert dice(resultado) == solo_avisa(porque, paso, corrige=corrige), dice(resultado)
+        assert bool(resultado[m().CLAVE]["probar"]) == corrige, resultado
+        sin_rutas = dice(resultado).replace(".claude/registro/calibracion.json", "").replace(".claude/registro/disputas", "")
+        assert not [palabra for palabra in PALABRAS_PROPIAS if palabra in sin_rutas.lower()], dice(resultado)
+        assert "reglas.py" not in dice(resultado) and "--guardar" not in dice(resultado), "el comando lo tiene el doctor"
+
+
+def test_varias_reglas_dicen_su_motivo_una_vez_y_el_paso_una_sola_vez_por_clase_de_paso():
+    vieja = [efectivo(hallazgo(id_=id_), registro_con({"sql": {id_: entrada()}}), fuente(OTRA_HUELLA, {id_: "x"})) for id_ in ("SQL-01", "SQL-02", "SQL-01")]
+    assert m().por_que_solo_avisan(vieja) == [
+        "SQL-01 debería frenar y hoy solo avisa: cambió su código y falta probarla otra vez.",
+        "SQL-02 debería frenar y hoy solo avisa: cambió su código y falta probarla otra vez.",
+        "Para que frenen, corrige lo de arriba y después corre /odd-ws:doctor y acepta que las pruebe otra vez."], m().por_que_solo_avisan(vieja)
+    disputada = efectivo(hallazgo(id_="SQL-03"), m().Registro({}, None, disputas=frozenset({"SQL-03"})))
+    assert m().por_que_solo_avisan([*vieja, disputada])[3:] == [
+        "Para que SQL-01, SQL-02 frenen, corrige lo de arriba y después corre /odd-ws:doctor y acepta que las pruebe otra vez.",
+        "Para que SQL-03 frene, corre /odd-ws:doctor."], m().por_que_solo_avisan([*vieja, disputada])
+    assert m().por_que_solo_avisan([hallazgo(modo="aviso"), hallazgo()]) == [], "la que pide aviso y la que frena no dicen nada"
+    assert [m().si_se_equivoca([{"id": id_} for id_ in ids]).endswith(" --corrige %s` muestra cómo)." % cual)
+            for ids, cual in ((("SQL-01", "SQL-01"), "SQL-01"), (("SQL-01", "SQL-02"), "<ID>"))] == [True, True], "con varias reglas no elige una"
 
 
 def test_un_modulo_que_cambio_da_calibracion_vieja_con_la_carpeta_del_corpus():
     repos = {"db": {"path": os.path.join(os.sep, "equipo", "db")}}
     resultado = efectivo(hallazgo(), registro_con({"sql": {"SQL-01": entrada()}}), fuente(huella=OTRA_HUELLA), repos)
     assert resultado["modo"] == "aviso"
-    assert m().sufijo(resultado) == (" (aviso: calibración vieja; para que bloquee, %s)"
-                                     % CORREGIR % comando(entre_comillas(repos["db"]["path"], "src", "sp"))), m().sufijo(resultado)
+    assert resultado[m().CLAVE]["motivo"] == "calibración vieja" and comando_de(resultado) == comando(entre_comillas(repos["db"]["path"], "src", "sp")), resultado
 
 
 def test_las_rutas_del_comando_van_entre_comillas_aunque_tengan_espacios():
     repos = {"db": {"path": os.path.join(os.sep, "mis repos", "db")}}
     vieja = efectivo(hallazgo(), registro_con({"sql": {"SQL-01": entrada()}}), fuente(huella=OTRA_HUELLA), repos)
-    assert m().sufijo(vieja).endswith(comando(entre_comillas(repos["db"]["path"], "src", "sp")) + ")"), m().sufijo(vieja)
+    assert comando_de(vieja) == comando(entre_comillas(repos["db"]["path"], "src", "sp")), dice(vieja)
     del_config = efectivo(hallazgo(), registro_con({}), repos=repos, capas={"sql": {"extensions": [".sql"], "repos": ["db"]}})
-    assert m().sufijo(del_config).endswith(comando(entre_comillas(repos["db"]["path"])) + ")"), m().sufijo(del_config)
+    assert comando_de(del_config) == comando(entre_comillas(repos["db"]["path"])), dice(del_config)
 
 
 def test_una_carpeta_que_termina_en_barra_invertida_la_dobla_para_no_escapar_la_comilla():
     capas = {"sql": {"extensions": [".sql"], "repos": ["db"]}}
     resultado = efectivo(hallazgo(), registro_con({}), repos={"db": {"path": "D:\\"}}, capas=capas)
-    assert m().sufijo(resultado).endswith(comando('"D:\\\\"') + ")"), m().sufijo(resultado)
+    assert comando_de(resultado) == comando('"D:\\\\"'), dice(resultado)
 
 
 def test_sin_regla_calibrada_la_carpeta_sale_del_primer_repo_de_la_capa():
     repos = {"db": {"path": os.path.join(os.sep, "equipo", "db")}, "app": {"path": os.path.join(os.sep, "equipo", "app")}}
     capas = {"sql": {"extensions": [".sql"], "repos": ["app", "db"]}, "web": {"extensions": [".cs"], "repos": ["db"]}}
     sin_registro = efectivo(hallazgo(), registro_con({}), repos=repos, capas=capas)
-    assert m().sufijo(sin_registro) == (" (aviso: sin calibrar; para que bloquee, %s)"
-                                        % CORREGIR % comando(entre_comillas(repos["app"]["path"]))), m().sufijo(sin_registro)
+    assert comando_de(sin_registro) == comando(entre_comillas(repos["app"]["path"])), sin_registro
     suelta = entrada(corpus={"repo": None, "commit": None, "ruta": "corpus"})
     sin_repo = efectivo(hallazgo(), registro_con({"sql": {"SQL-01": suelta}}), fuente(huella=OTRA_HUELLA), repos, capas)
-    assert m().sufijo(sin_repo).endswith(comando(entre_comillas(repos["app"]["path"])) + ")"), m().sufijo(sin_repo)
+    assert comando_de(sin_repo) == comando(entre_comillas(repos["app"]["path"])), dice(sin_repo)
     calibrada = efectivo(hallazgo(), registro_con({"sql": {"SQL-01": entrada()}}), fuente(huella=OTRA_HUELLA), repos, capas)
-    assert m().sufijo(calibrada).endswith(comando(entre_comillas(repos["db"]["path"], "src", "sp")) + ")"), \
-        "una regla calibrada de la capa gana sobre la config: %s" % m().sufijo(calibrada)
+    assert (comando_de(calibrada) == comando(entre_comillas(repos["db"]["path"], "src", "sp"))), \
+        "una regla calibrada de la capa gana sobre la config: %s" % dice(calibrada)
 
 
 def test_sin_regla_calibrada_ni_repo_de_la_capa_queda_carpeta():
@@ -271,7 +311,7 @@ def test_sin_regla_calibrada_ni_repo_de_la_capa_queda_carpeta():
                   {"web": {"extensions": [".cs"], "repos": ["db"]}}):
         for registro in (registro_con({}), registro_con({"sql": {"SQL-01": suelta}})):
             resultado = efectivo(hallazgo(), registro, fuente(huella=OTRA_HUELLA), repos, capas)
-            assert m().sufijo(resultado).endswith(comando() + ")"), (capas, m().sufijo(resultado))
+            assert resultado[m().CLAVE]["probar"] == ("sql", None), (capas, resultado)
 
 
 def test_una_regla_sin_sembrado_o_un_modulo_sin_reglas_no_bloquea():
@@ -279,8 +319,7 @@ def test_una_regla_sin_sembrado_o_un_modulo_sin_reglas_no_bloquea():
     for sembrados in ({}, {"SQL-01": None}, {"SQL-02": "SELECT MAL"}):
         resultado = efectivo(hallazgo(), registro, fuente(sembrados=sembrados))
         assert resultado["modo"] == "aviso", (sembrados, resultado)
-        assert m().sufijo(resultado) == (" (aviso: sin calibrar; para que bloquee, declarar su `sembrado` en REGLAS, %s)"
-                                         % CORREGIR % comando()), m().sufijo(resultado)
+        assert dice(resultado) == solo_avisa("no trae un error de ejemplo con qué probarla", "corrígela con /odd-ws:graduar", corrige=False), dice(resultado)
 
 
 def test_los_sembrados_salen_de_REGLAS_y_sin_REGLAS_no_hay_ninguno():
@@ -303,7 +342,7 @@ def test_un_sembrado_puede_ser_una_ruta_relativa_con_su_texto():
     assert encontrados["A-02"] is not declarado, "una copia: el módulo no la cambia después"
     registro = registro_con({"sql": {"SQL-01": entrada()}})
     resultado = efectivo(hallazgo(), registro, fuente(sembrados={"SQL-01": declarado}))
-    assert resultado["modo"] == "bloqueo" and m().sufijo(resultado) == "", resultado
+    assert resultado["modo"] == "bloqueo" and dice(resultado) == "", resultado
 
 
 SEMBRADOS_INVALIDOS = {
@@ -374,7 +413,7 @@ def test_un_sembrado_puede_ser_la_ubicacion_del_incidente_y_en_el_hook_se_valida
     assert f.sembrados == {"SQL-01": declarado, "SQL-02": de_otro_repo}, f.sembrados
     assert f.sembrados["SQL-01"] is not declarado, "una copia: el módulo no la cambia después"
     for resultado in resultados:
-        assert resultado["modo"] == "bloqueo" and m().sufijo(resultado) == "", resultado
+        assert resultado["modo"] == "bloqueo" and dice(resultado) == "", resultado
 
 
 UBICACIONES_MAL_FORMADAS = {
@@ -420,7 +459,7 @@ def test_un_sembrado_puede_ser_una_lista_de_sembrados_de_las_tres_formas():
     assert encontrados == {"SQL-01": varios, "SQL-02": varios, "SQL-03": [{"ubicacion": UBICACION}]}, encontrados
     assert encontrados["SQL-01"] is not varios and encontrados["SQL-01"][1] is not varios[1], "una copia: el módulo no la cambia después"
     resultado = efectivo(hallazgo(), registro_con({"sql": {"SQL-01": entrada()}}), fuente(sembrados=encontrados))
-    assert resultado["modo"] == "bloqueo" and m().sufijo(resultado) == "", resultado
+    assert resultado["modo"] == "bloqueo" and dice(resultado) == "", resultado
 
 
 def test_una_lista_vacia_o_con_un_sembrado_invalido_es_lo_mismo_que_no_tener_sembrado():
@@ -454,16 +493,15 @@ def test_un_REGLAS_que_sale_con_SystemExit_al_leerse_deja_sin_sembrados_y_no_cor
     f = m().fuente_del_paquete(Paquete(), types.SimpleNamespace(REGLAS=SaleAlRecorrer()))
     assert f == m().Fuente("sql", HUELLA, {}, "alfa"), f
     resultado = m().modo_efectivo(hallazgo(id_="ALF-01"), f, m().Registro({}, None, {"sql": {"alfa": {"ALF-01": entrada()}}}), {})
-    assert resultado["modo"] == "aviso" and "sin calibrar" in m().sufijo(resultado), resultado
+    assert resultado["modo"] == "aviso" and resultado[m().CLAVE]["motivo"] == "sin calibrar", resultado
 
 
 def test_una_calibracion_que_no_atrapa_su_sembrado_o_con_aciertos_en_bloqueo_no_bloquea():
-    for datos, detalle in ((entrada(atrapa=False), "no atrapa su sembrado: para que bloquee, arreglar la regla y correr"),
-                           (entrada(aciertos=4, en_bloqueo=2), "2 aciertos en bloqueo en el corpus: para que bloquee, corregir esos "
-                            "hallazgos, o arreglar la regla si son falsos positivos, y después correr")):
+    for datos, porque in ((entrada(atrapa=False), "en la prueba no atrapó su error de ejemplo"),
+                          (entrada(aciertos=4, en_bloqueo=2), "salta en 2 lugares con código que nadie corrigió ni aceptó")):
         resultado = efectivo(hallazgo(), registro_con({"sql": {"SQL-01": datos}}))
         assert resultado["modo"] == "aviso", resultado
-        assert m().sufijo(resultado) == " (aviso: no pasó la calibración; %s %s)" % (detalle, comando()), m().sufijo(resultado)
+        assert resultado[m().CLAVE]["motivo"] == "no pasó la calibración" and ": %s.\n" % porque in dice(resultado), dice(resultado)
     con_avisos = efectivo(hallazgo(), registro_con({"sql": {"SQL-01": entrada(aciertos=5, en_bloqueo=0)}}))
     assert con_avisos["modo"] == "bloqueo", "los aciertos en aviso no le quitan el bloqueo"
 
@@ -473,10 +511,11 @@ def linea_base_de(calibrada, *entradas, corpus=CORPUS, id_="SQL-01"):
                           "entradas": [{"ruta": ruta, "fragmento": fragmento, "conteo": n} for ruta, fragmento, n in entradas]}}}
 
 
-NO_PASO_CON_LEGADO = (" (aviso: no pasó la calibración; %d aciertos en bloqueo sin confirmar en el corpus (%d confirmados en la línea "
-                      "base): para que bloquee, corregir esos hallazgos, o arreglar la regla si son falsos positivos, y después correr %s)")
-NO_PASO_SIN_LEGADO = (" (aviso: no pasó la calibración; %d aciertos en bloqueo en el corpus: para que bloquee, corregir esos hallazgos, "
-                      "o arreglar la regla si son falsos positivos, y después correr %s)")
+DECIDIRLO = "corre /odd-ws:doctor: ahí decides si ese código se corrige o se acepta"
+
+
+def sin_aceptar(lugares, id_="SQL-01"):
+    return solo_avisa("salta en %s con código que nadie corrigió ni aceptó" % lugares, DECIDIRLO, id_)
 
 
 def test_con_todos_sus_aciertos_en_bloqueo_confirmados_en_su_linea_base_la_regla_pasa_y_con_uno_sin_confirmar_no():
@@ -484,11 +523,11 @@ def test_con_todos_sus_aciertos_en_bloqueo_confirmados_en_su_linea_base_la_regla
     capas = {"sql": {"SQL-01": calibrada}}
     todos = linea_base_de(calibrada, ("src/sp/a.sql", "SELECT MAL", 2), ("src/sp/b.sql", "SELECT MAL", 1))
     resultado = efectivo(hallazgo(), m().Registro(capas, None, linea_base=todos))
-    assert resultado["modo"] == "bloqueo" and m().sufijo(resultado) == "", resultado
+    assert resultado["modo"] == "bloqueo" and dice(resultado) == "", resultado
     falta_uno = linea_base_de(calibrada, ("src/sp/a.sql", "SELECT MAL", 2))
     resultado = efectivo(hallazgo(), m().Registro(capas, None, linea_base=falta_uno))
-    assert resultado["modo"] == "aviso" and m().sufijo(resultado) == NO_PASO_CON_LEGADO % (1, 2, comando()), m().sufijo(resultado)
-    assert m().sufijo(efectivo(hallazgo(), registro_con(capas))) == NO_PASO_SIN_LEGADO % (3, comando()), "sin línea base, como antes"
+    assert resultado["modo"] == "aviso" and dice(resultado) == sin_aceptar("1 lugar"), dice(resultado)
+    assert dice(efectivo(hallazgo(), registro_con(capas))) == sin_aceptar("3 lugares"), "sin línea base, como antes"
 
 
 def test_una_linea_base_de_otra_calibracion_o_que_confirma_de_mas_no_vale_y_un_paquete_no_la_usa():
@@ -501,11 +540,13 @@ def test_una_linea_base_de_otra_calibracion_o_que_confirma_de_mas_no_vale_y_un_p
              "de otra regla": linea_base_de(calibrada, ("src/sp/a.sql", "SELECT MAL", 3), id_="SQL-02")}
     for que, lineas in otras.items():
         resultado = efectivo(hallazgo(), m().Registro(capas, None, linea_base=lineas))
-        assert m().sufijo(resultado) == NO_PASO_SIN_LEGADO % (3, comando()), (que, m().sufijo(resultado))
+        esperado = sin_aceptar("3 lugares") if que == "de otra regla" else solo_avisa(
+            "el código viejo que se aceptó es de otra prueba y falta probarla otra vez", ACEPTA_OTRA_VEZ)
+        assert resultado["modo"] == "aviso" and dice(resultado) == esperado, (que, dice(resultado))
     del_paquete = m().Registro(capas, None, {"sql": {"alfa": {"ALF-01": calibrada}}},
                                linea_base=linea_base_de(calibrada, ("src/sp/a.sql", "SELECT MAL", 3), id_="ALF-01"))
     resultado = efectivo(hallazgo(id_="ALF-01"), del_paquete, fuente_de_paquete())
-    assert resultado["modo"] == "aviso" and "; 3 aciertos en bloqueo en el corpus:" in m().sufijo(resultado), "los paquetes no tienen línea base"
+    assert resultado["modo"] == "aviso" and dice(resultado) == sin_aceptar("3 lugares", "ALF-01"), "los paquetes no tienen línea base"
 
 
 def test_el_registro_lee_la_linea_base_de_la_raiz_y_una_ilegible_es_lo_mismo_que_no_tenerla():
@@ -527,7 +568,7 @@ def test_un_aviso_pedido_queda_igual_sin_mirar_el_registro():
     h = hallazgo(modo="aviso")
     for registro in (registro_con({}), m().Registro({}, "no se puede leer")):
         resultado = efectivo(h, registro)
-        assert resultado is h and m().sufijo(resultado) == "", resultado
+        assert resultado is h and dice(resultado) == "", resultado
 
 
 def test_un_hallazgo_sin_modo_o_con_otro_llega_como_aviso_con_el_motivo():
@@ -535,33 +576,33 @@ def test_un_hallazgo_sin_modo_o_con_otro_llega_como_aviso_con_el_motivo():
     for h in ({"id": "SQL-01", "mensaje": "mal"}, hallazgo(modo="Bloqueo"), hallazgo(modo=None), hallazgo(modo=["bloqueo"])):
         resultado = efectivo(h, registro)
         assert resultado["modo"] == "aviso", resultado
-        assert m().sufijo(resultado) == " (aviso: modo inválido; el módulo tiene que devolver modo aviso o bloqueo)", resultado
+        assert dice(resultado) == solo_avisa("su código no dice si frena o avisa (`modo`)", "corrígela con /odd-ws:graduar", corrige=False), resultado
         sin_fuente = m().modo_efectivo(h, None, registro, {})
-        assert sin_fuente["modo"] == "aviso" and m().sufijo(sin_fuente) == m().sufijo(resultado), sin_fuente
+        assert sin_fuente["modo"] == "aviso" and dice(sin_fuente) == dice(resultado), sin_fuente
 
 
 def test_sin_fuente_un_bloqueo_no_bloquea():
     for registro in (registro_con({"sql": {"SQL-01": entrada()}}), m().Registro({}, "roto")):
         resultado = m().modo_efectivo(hallazgo(), None, registro, {})
         assert resultado["modo"] == "aviso", resultado
-        assert m().sufijo(resultado) == " (aviso: sin calibrar; no viene de un módulo de capa ni de un paquete)", resultado
+        assert dice(resultado) == solo_avisa("no es de una capa ni de un paquete", "corrígela con /odd-ws:graduar", corrige=False), resultado
     h = hallazgo(modo="aviso")
     assert m().modo_efectivo(h, None, registro_con({}), {}) is h
 
 
-DISPUTADA = (" (aviso: disputada; se cierra borrando .claude/registro/disputas/%s.md en el commit que arregla el chequeo, "
-             "y después correr " + comando().replace("%", "%%") + ")")
+def disputada_(id_):
+    return solo_avisa("alguien anotó que se equivoca, en .claude/registro/disputas/%s.md" % id_, "corre /odd-ws:doctor", id_, corrige=False)
 
 
 def test_una_disputa_abierta_vuelve_a_aviso_una_regla_calibrada_y_dice_como_cerrarla():
     calibrada = registro_con({"sql": {"SQL-01": entrada()}})
     disputada = m().Registro(calibrada.capas, None, disputas=frozenset({"SQL-01"}))
     resultado = efectivo(hallazgo(), disputada)
-    assert resultado["modo"] == "aviso" and m().sufijo(resultado) == DISPUTADA % "SQL-01", m().sufijo(resultado)
+    assert resultado["modo"] == "aviso" and dice(resultado) == disputada_("SQL-01"), dice(resultado)
     otra = efectivo(hallazgo(), m().Registro(calibrada.capas, None, disputas=frozenset({"SQL-02"})))
-    assert otra["modo"] == "bloqueo" and m().sufijo(otra) == "", "la disputa es de su ID y de ningún otro"
+    assert otra["modo"] == "bloqueo" and dice(otra) == "", "la disputa es de su ID y de ningún otro"
     sin_calibrar = efectivo(hallazgo(), m().Registro({}, None, disputas=frozenset({"SQL-01"})))
-    assert m().sufijo(sin_calibrar) == DISPUTADA % "SQL-01", "la disputa es lo primero que se dice: es la decisión del usuario"
+    assert dice(sin_calibrar) == disputada_("SQL-01"), "la disputa es lo primero que se dice: es la decisión del usuario"
 
 
 def test_un_id_que_no_es_texto_no_rompe_el_chequeo_de_disputas():
@@ -584,11 +625,11 @@ def test_las_disputas_se_leen_de_la_carpeta_y_borrar_el_archivo_la_cierra():
         f = fuente(sembrados={"SQL-01": "x", "SQL-02": "y", "SQL-03": "z"})
         resultado = m().aplicar([(f, [hallazgo(), hallazgo(id_="SQL-02"), hallazgo(id_="SQL-03")])], str(raiz), {})
         assert [h["modo"] for h in resultado] == ["aviso", "aviso", "aviso"], resultado
-        assert m().sufijo(resultado[0]) == DISPUTADA % "SQL-01" and m().sufijo(resultado[1]) == DISPUTADA % "SQL-02", resultado
-        assert "sin calibrar" in m().sufijo(resultado[2]), "un archivo que no es .md no es una disputa"
+        assert dice(resultado[0]) == disputada_("SQL-01") and dice(resultado[1]) == disputada_("SQL-02"), resultado
+        assert "falta probarla" in dice(resultado[2]), "un archivo que no es .md no es una disputa"
         (carpeta / "SQL-01.md").unlink()
         resultado = m().aplicar([(f, [hallazgo()])], str(raiz), {})
-        assert resultado[0]["modo"] == "bloqueo" and m().sufijo(resultado[0]) == "", resultado
+        assert resultado[0]["modo"] == "bloqueo" and dice(resultado[0]) == "", resultado
         assert sorted(os.listdir(carpeta)) == [".gitkeep", "SQL-03.txt", "sql-02.md"], "ningún script escribe ni borra una disputa"
 
 
@@ -600,8 +641,7 @@ def test_una_carpeta_de_disputas_ilegible_deja_todo_en_aviso_y_lo_dice():
         assert registro.disputas_ilegibles and registro.capas, registro
         resultado = m().aplicar([(fuente(), [hallazgo()])], str(raiz), {})
         assert resultado[0]["modo"] == "aviso", resultado
-        assert m().sufijo(resultado[0]) == (" (aviso: disputas ilegibles; para que bloquee, .claude/registro/disputas tiene que ser una "
-                                            "carpeta legible, con un <ID>.md por disputa abierta)"), m().sufijo(resultado[0])
+        assert dice(resultado[0]) == solo_avisa("no se puede leer .claude/registro/disputas", "corre /odd-ws:doctor", corrige=False), dice(resultado[0])
     with temporal() as raiz:
         assert m().disputas(raiz) == frozenset() and m().registro(raiz) == m().Registro({}, None), "sin carpeta no hay disputas"
 
@@ -629,7 +669,7 @@ def test_una_regla_de_paquete_sin_calibrar_solo_avisa_y_calibrada_bloquea():
     capa_calibrada = m().Registro({"sql": {"ALF-01": entrada()}}, None)
     resultado = m().modo_efectivo(del_paquete, fuente_de_paquete(), capa_calibrada, {})
     assert resultado["modo"] == "aviso", "la entrada de una capa no vale para un paquete: %r" % resultado
-    assert m().sufijo(resultado) == " (aviso: sin calibrar; para que bloquee, %s)" % CORREGIR % comando(), resultado
+    assert dice(resultado) == solo_avisa("falta probarla contra el proyecto", ACEPTA, "ALF-01"), resultado
     calibrado = m().Registro({}, None, {"sql": {"alfa": {"ALF-01": entrada()}}})
     resultado = m().modo_efectivo(del_paquete, fuente_de_paquete(), calibrado, {})
     assert resultado is del_paquete and resultado["modo"] == "bloqueo", resultado
@@ -643,18 +683,19 @@ def test_un_lock_con_otra_huella_deja_vieja_la_calibracion_del_paquete():
     calibrado = m().Registro({}, None, {"sql": {"alfa": {"ALF-01": entrada()}}})
     resultado = m().modo_efectivo(hallazgo(id_="ALF-01"), fuente_de_paquete(huella=OTRA_HUELLA), calibrado, {})
     assert resultado["modo"] == "aviso", resultado
-    assert m().sufijo(resultado) == " (aviso: calibración vieja; para que bloquee, %s)" % CORREGIR % comando(), m().sufijo(resultado)
+    assert dice(resultado) == solo_avisa("cambió su código y falta probarla otra vez", ACEPTA_OTRA_VEZ, "ALF-01"), dice(resultado)
+
+
+EN_SU_REPO = "corrígela en el repo del paquete alfa, con una etiqueta nueva"
 
 
 def test_un_paquete_sin_sembrado_o_que_no_pasa_lo_arregla_su_repo():
     calibrado = m().Registro({}, None, {"sql": {"alfa": {"ALF-01": entrada()}}})
     resultado = m().modo_efectivo(hallazgo(id_="ALF-01"), fuente_de_paquete(sembrados={"ALF-01": None}), calibrado, {})
-    assert m().sufijo(resultado) == (" (aviso: sin calibrar; para que bloquee, declarar su `sembrado` en REGLAS (en el repo del "
-                                     "paquete alfa, con una etiqueta nueva), %s)" % CORREGIR % comando()), resultado
+    assert dice(resultado) == solo_avisa("no trae un error de ejemplo con qué probarla", EN_SU_REPO, "ALF-01", corrige=False), resultado
     no_paso = m().Registro({}, None, {"sql": {"alfa": {"ALF-01": entrada(atrapa=False)}}})
     resultado = m().modo_efectivo(hallazgo(id_="ALF-01"), fuente_de_paquete(), no_paso, {})
-    assert m().sufijo(resultado) == (" (aviso: no pasó la calibración; no atrapa su sembrado: para que bloquee, arreglar la regla (en el "
-                                     "repo del paquete alfa, con una etiqueta nueva) y correr %s)" % comando()), resultado
+    assert dice(resultado) == solo_avisa("en la prueba no atrapó su error de ejemplo", EN_SU_REPO, "ALF-01", corrige=False), resultado
 
 
 def test_la_carpeta_del_comando_de_un_paquete_sale_de_su_corpus_o_del_de_su_capa():
@@ -662,10 +703,10 @@ def test_la_carpeta_del_comando_de_un_paquete_sale_de_su_corpus_o_del_de_su_capa
     carpeta = comando(entre_comillas(repos["db"]["path"], "src", "sp"))
     del_paquete = m().Registro({}, None, {"sql": {"alfa": {"ALF-01": entrada()}}})
     vieja = m().modo_efectivo(hallazgo(id_="ALF-01"), fuente_de_paquete(huella=OTRA_HUELLA), del_paquete, repos)
-    assert m().sufijo(vieja).endswith(carpeta + ")"), m().sufijo(vieja)
+    assert comando_de(vieja) == carpeta, dice(vieja)
     solo_la_capa = m().Registro({"sql": {"SQL-01": entrada()}}, None)
     sin_calibrar = m().modo_efectivo(hallazgo(id_="ALF-01"), fuente_de_paquete(), solo_la_capa, repos)
-    assert m().sufijo(sin_calibrar).endswith(carpeta + ")"), m().sufijo(sin_calibrar)
+    assert comando_de(sin_calibrar) == carpeta, dice(sin_calibrar)
 
 
 def test_la_carpeta_de_un_paquete_sin_corpus_sale_del_primer_repo_de_su_capa():
@@ -673,22 +714,22 @@ def test_la_carpeta_de_un_paquete_sin_corpus_sale_del_primer_repo_de_su_capa():
     capas = {"sql": {"extensions": [".sql"], "repos": ["db"]}}
     for registro in (m().Registro({}, None), m().Registro({}, None, {"sql": {"alfa": {"ALF-01": entrada(corpus=dict(CORPUS, repo=None))}}})):
         resultado = m().modo_efectivo(hallazgo(id_="ALF-01"), fuente_de_paquete(huella=OTRA_HUELLA), registro, repos, capas)
-        assert resultado["modo"] == "aviso" and m().sufijo(resultado).endswith(comando(entre_comillas(repos["db"]["path"])) + ")"), \
-            (registro, m().sufijo(resultado))
+        assert resultado["modo"] == "aviso" and (comando_de(resultado) == comando(entre_comillas(repos["db"]["path"]))), \
+            (registro, dice(resultado))
 
 
 def test_una_disputa_vale_tambien_para_una_regla_de_paquete():
     calibrado = m().Registro({}, None, {"sql": {"alfa": {"ALF-01": entrada()}}}, frozenset({"ALF-01"}))
     resultado = m().modo_efectivo(hallazgo(id_="ALF-01"), fuente_de_paquete(), calibrado, {})
-    assert resultado["modo"] == "aviso" and m().sufijo(resultado) == DISPUTADA % "ALF-01", m().sufijo(resultado)
+    assert resultado["modo"] == "aviso" and dice(resultado) == disputada_("ALF-01"), dice(resultado)
 
 
 def test_un_modulo_no_puede_fingir_el_motivo():
-    falso = {"motivo": "inventado", "accion": "nada"}
+    falso = {"motivo": "inventado", "porque": "x", "paso": "nada", "probar": None}
     h = hallazgo(modo="aviso", **{m().CLAVE: falso})
-    assert m().sufijo(m().modo_efectivo(h, fuente(), registro_con({}), {})) == ""
+    assert dice(m().modo_efectivo(h, fuente(), registro_con({}), {})) == ""
     calibrado = m().modo_efectivo(hallazgo(**{m().CLAVE: falso}), fuente(), registro_con({"sql": {"SQL-01": entrada()}}), {})
-    assert calibrado["modo"] == "bloqueo" and m().sufijo(calibrado) == "", calibrado
+    assert calibrado["modo"] == "bloqueo" and dice(calibrado) == "", calibrado
 
 
 def test_el_registro_ausente_es_vacio_y_no_esta_roto():
@@ -793,11 +834,11 @@ def test_el_registro_roto_o_con_otra_forma_no_deja_bloquear_y_lo_dice():
             assert registro.capas == {} and registro.paquetes == {} and registro.roto, (que, registro)
             resultado = efectivo(hallazgo(), registro)
             assert resultado["modo"] == "aviso", (que, resultado)
-            arreglar, mas_nuevo = "arreglar o borrar .claude/registro/calibracion.json, %s" % CORREGIR % comando(), "de un odd-ws más nuevo que el tuyo"
+            porque, mas_nuevo = "no se puede leer .claude/registro/calibracion.json", "de un odd-ws más nuevo que el tuyo"
             if que.startswith("clave de"):
-                arreglar = "actualizar odd-ws: .claude/registro/calibracion.json puede ser " + mas_nuevo + ", así que no lo borres"
+                porque = ".claude/registro/calibracion.json puede ser " + mas_nuevo
             assert (mas_nuevo in registro.roto) == que.startswith("clave de"), (que, registro.roto)
-            assert m().sufijo(resultado) == " (aviso: registro de calibración roto; para que bloquee, %s)" % arreglar, (que, m().sufijo(resultado))
+            assert dice(resultado) == solo_avisa(porque, "corre /odd-ws:doctor", corrige=False), (que, dice(resultado))
 
 
 def test_un_registro_con_bom_se_lee():
@@ -817,7 +858,7 @@ def test_aplicar_calcula_cada_grupo_con_su_fuente_y_lee_el_registro_de_la_raiz()
                                  (fuente_de_paquete(nombre="beta", sembrados={"BET-01": "x"}), [sin_calibrar])], str(raiz), {})
         assert [(h["id"], h["modo"]) for h in resultado] == [("SQL-01", "bloqueo"), ("SQL-02", "aviso"), ("ALF-01", "bloqueo"),
                                                              ("BET-01", "aviso")], resultado
-        assert "sin calibrar" in m().sufijo(resultado[1]) and "sin calibrar" in m().sufijo(resultado[3]), resultado
+        assert "falta probarla" in dice(resultado[1]) and "falta probarla" in dice(resultado[3]), resultado
 
 
 def test_aplicar_lleva_las_capas_de_la_config_hasta_el_comando():
@@ -827,7 +868,7 @@ def test_aplicar_lleva_las_capas_de_la_config_hasta_el_comando():
                                 {"sql": {"extensions": [".sql"], "repos": ["db"]}})
     assert [h["modo"] for h in resultado] == ["aviso", "aviso"], resultado
     for h in resultado:
-        assert m().sufijo(h).endswith(comando(entre_comillas(repos["db"]["path"])) + ")"), m().sufijo(h)
+        assert comando_de(h) == comando(entre_comillas(repos["db"]["path"])), dice(h)
 
 
 def test_la_forma_por_regla_vale_solo_si_cada_regla_trae_su_funcion_y_ningun_id_se_repite():

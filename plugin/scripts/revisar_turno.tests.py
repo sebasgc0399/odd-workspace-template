@@ -18,7 +18,8 @@ _RUTA = AQUI / "revisar_turno.py"
 sys.path.insert(0, str(AQUI))
 SOBRANTES = []
 SILENCIO = (0, "", b"")
-FRASE = "si este cambio no es tuyo, avísale al usuario y no lo toques"
+FRASE = "Si ese cambio no es tuyo, no lo toques y avísale al usuario."
+NO_CIERRA = "odd-ws: el agente quiso cerrar el turno con una regla sin cumplir. La corrige él ahora; si necesita algo de ti, te lo pregunta."
 AISLAMIENTO = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "CLAUDE_PROJECT_DIR")
 PLAZO_HOLGADO = 120
 ESPERA_DEL_PROCESO = PLAZO_HOLGADO + 60
@@ -201,7 +202,9 @@ def motivo(decision):
 
 
 def nombra(texto, ruta):
-    return any(os.path.normcase(forma) in os.path.normcase(texto) for forma in (str(ruta), os.path.realpath(str(ruta))))
+    partes = Path(ruta).parts
+    formas = (str(ruta), os.path.realpath(str(ruta)), *("- %s," % "/".join(partes[-n:]) for n in range(2, len(partes))))
+    return any(os.path.normcase(forma) in os.path.normcase(texto) for forma in formas)
 
 
 def test_el_inicio_de_un_subagente_no_saca_foto():
@@ -322,11 +325,11 @@ def test_un_archivo_de_capa_escrito_por_cualquier_via_con_un_bloqueo_hace_seguir
         git(repo, "apply", str(parche))
         texto = motivo(fin(inst))
         assert nombra(texto, a) and nombra(texto, b), texto
-        assert "[T-01 ALTA]" in texto and "línea 3 en «MALO»: línea marcada" in texto and "línea 2 en «MALO»: línea marcada" in texto, texto
-        assert "Avisos" in texto and "línea 4 en «MALO»: línea marcada" in texto, "los avisos van en el mismo mensaje: %s" % texto
-        assert texto.index("Avisos") > texto.index("línea 2 en «MALO»: línea marcada"), texto
+        assert texto.startswith(NO_CIERRA + "\n- db/a.sql, línea 3, «MALO»: línea marcada (T-01)\n") and "ALTA" not in texto and "línea 2, «MALO»: línea marcada" in texto, texto
+        assert "Estos solo avisan" in texto and "línea 4, «MALO»: línea marcada" in texto, "los avisos van en el mismo mensaje: %s" % texto
+        assert texto.index("Estos solo avisan") > texto.index("línea 2, «MALO»: línea marcada"), texto
         assert "Si la regla se equivoca, no la esquives" in texto and "graduar.py\" --corrige T-01`" in texto, texto
-        assert nombra(texto, inst / ".claude" / "registro" / "disputas" / "T-01.md"), "con la ruta relativa, lo crean en el repo: %s" % texto
+        assert "disputa" not in texto and str(inst) not in texto, "la nota que la apaga la da --corrige: %s" % texto
         assert FRASE in texto, texto
         assert "Edit o Write" in texto, texto
         assert foto(inst).is_dir(), "con un bloqueo la foto queda para la continuación"
@@ -341,8 +344,8 @@ def test_un_error_que_sigue_hace_seguir_aunque_el_mensaje_nombre_la_regla_y_pide
         agregar(a, "x MALO BLOQ\n")
         for dicho in (None, "Corregí T-01 en a.sql", "Lo dejé así: T-01 se equivoca acá. ¿Creo la disputa?"):
             texto = motivo(fin(inst, ultimo_mensaje=dicho))
-            assert "[T-01" in texto and nombra(texto, a), texto
-            assert "Si ya se lo explicaste al usuario, no lo repitas" in texto and "una línea" in texto, texto
+            assert "(T-01)" in texto and nombra(texto, a), texto
+            assert "Si ya se lo dijiste, no lo repitas" in texto and "una línea" in texto, texto
 
 
 def test_un_bloqueo_sin_calibrar_no_hace_seguir_y_su_aviso_dice_por_que():
@@ -356,9 +359,8 @@ def test_un_bloqueo_sin_calibrar_no_hace_seguir_y_su_aviso_dice_por_que():
         bloqueos, avisos, por_archivo = R._chequear([(R.Cambio(str(a), str(repo), None, False), None)], config_loader.cargar(inst), None)
         assert bloqueos == [] and len(avisos) == 1 and por_archivo == [(str(a), [])], (bloqueos, avisos, por_archivo)
         from odd_ws import calibracion
-        assert avisos[0]["texto"].endswith("línea 3 en «MALO»: línea marcada (aviso: sin calibrar; para que bloquee, corregir los hallazgos y después "
-                                  'correr `%s "%s" --calibrar sql "%s" --guardar`)' % (calibracion.interprete(), AQUI / "reglas.py", repo)), \
-            avisos
+        assert avisos[0]["texto"] == "- db/a.sql, línea 3, «MALO»: línea marcada (T-01)", avisos
+        assert calibracion.por_que_solo_avisan(avisos)[0] == "T-01 debería frenar y hoy solo avisa: falta probarla contra el proyecto.", avisos
 
 
 def fotos_del_writer(inst, sesion="s1", agente="writer-sql"):
@@ -469,7 +471,7 @@ def test_lo_que_trae_un_merge_de_un_commit_anterior_al_turno_no_cuenta_y_lo_prop
             agregar(repo / archivo, "mia MALO BLOQ\n")
             git(repo, "commit", "-qam", "mia")
             texto = motivo(fin(inst))
-            assert nombra(texto, repo / archivo) and texto.count("[T-01") == 1, (archivo, texto)
+            assert nombra(texto, repo / archivo) and texto.count("(T-01)") == 1, (archivo, texto)
 
 
 def test_el_perdon_de_una_linea_que_ya_estaba_mal_lo_gasta_primero_la_que_trajo_el_merge():
@@ -491,7 +493,7 @@ def test_el_perdon_de_una_linea_que_ya_estaba_mal_lo_gasta_primero_la_que_trajo_
                 if commitear:
                     git(repo, "commit", "-qam", "merge")
                 texto = motivo(fin(inst))
-                assert nombra(texto, a) and texto.count("[T-01") == 1, (commitear, final, texto)
+                assert nombra(texto, a) and texto.count("(T-01)") == 1, (commitear, final, texto)
 
 
 def test_cambiar_una_linea_que_trajo_el_merge_y_dejarla_mal_si_cuenta():
@@ -670,7 +672,7 @@ def test_al_terminar_el_turno_un_acierto_confirmado_no_hace_seguir_y_uno_mas_de_
         assert inicio(inst) == Permitir()
         agregar(a, "x MALO\n")
         texto = motivo(fin(inst))
-        assert nombra(texto, a) and "línea 4 en «x MALO»: legado" in texto and "línea 1" not in texto, texto
+        assert nombra(texto, a) and "línea 4, «x MALO»: legado" in texto and "línea 1" not in texto, texto
 
 
 def test_al_terminar_el_turno_la_copia_de_mas_del_turno_hace_seguir_aunque_el_hook_descuente_otra():
@@ -682,7 +684,7 @@ def test_al_terminar_el_turno_la_copia_de_mas_del_turno_hace_seguir_aunque_el_ho
         assert inicio(inst) == Permitir()
         escribir(repo, "db/a.sql", "x MALO\nuno\ncuatro\nx MALO\ndos\ntres\nx MALO\n")
         texto = motivo(fin(inst))
-        assert texto.count("[T-40]") == 1 and nombra(texto, a) and "línea 4 en «x MALO»: legado" in texto, texto
+        assert texto.count("(T-40)") == 1 and nombra(texto, a) and "línea 4, «x MALO»: legado" in texto, texto
 
 
 def test_al_terminar_el_turno_la_copia_de_mas_que_git_empareja_con_el_legado_tambien_hace_seguir():
@@ -692,7 +694,7 @@ def test_al_terminar_el_turno_la_copia_de_mas_que_git_empareja_con_el_legado_tam
         assert inicio(inst) == Permitir()
         escribir(repo, "db/a.sql", "x MALO\nx MALO\ndos\ntres\ncuatro\ncinco\nx MALO\n")
         texto = motivo(fin(inst))
-        assert texto.count("[T-40]") == 1 and nombra(texto, a) and "línea 2 en «x MALO»: legado" in texto, texto
+        assert texto.count("(T-40)") == 1 and nombra(texto, a) and "línea 2, «x MALO»: legado" in texto, texto
 
 
 def test_al_terminar_el_turno_mover_un_confirmado_cambiar_sus_espacios_o_quedar_en_el_cupo_no_hace_seguir():
@@ -709,7 +711,7 @@ def test_al_terminar_el_turno_mover_un_confirmado_cambiar_sus_espacios_o_quedar_
         assert inicio(inst) == Permitir()
         escribir(repo, "db/a.sql", "x MALO\nuno\ndos\nx MALO\ntres\nx\tMALO\n")
         texto = motivo(fin(inst))
-        assert texto.count("[T-40]") == 1 and "línea 1 en «x MALO»: legado" in texto, texto
+        assert texto.count("(T-40)") == 1 and "línea 1, «x MALO»: legado" in texto, texto
 
 
 def test_al_terminar_el_turno_un_error_viejo_corregido_en_un_commit_hace_seguir_si_vuelve_con_foto_o_sin_ella():
@@ -727,7 +729,7 @@ def test_al_terminar_el_turno_un_error_viejo_corregido_en_un_commit_hace_seguir_
             assert inicio(inst) == Permitir()
             escribir(repo, "db/a.sql", "bien\nuno\nx MALO\n" + sucio + "x MALO\n")
             texto = motivo(fin(inst))
-            assert texto.count("[T-40]") == 1 and "línea %d en «x MALO»: legado" % (5 if con_foto else 4) in texto, (con_foto, texto)
+            assert texto.count("(T-40)") == 1 and "línea %d, «x MALO»: legado" % (5 if con_foto else 4) in texto, (con_foto, texto)
 
 
 def stub_legado_forma_vieja(contador):
@@ -767,7 +769,7 @@ def test_al_terminar_el_turno_en_la_forma_vieja_el_recuento_corre_el_modulo_una_
         texto = motivo(fin(inst))
         corridas = len(contador.read_text(encoding="utf-8").splitlines()) - antes
         assert corridas == 3, "una corrida y un recuento por versión, no %d" % corridas
-        assert texto.count("[T-4") == 1 and nombra(texto, a) and "línea 6 en «z OJO»: legado" in texto, texto
+        assert texto.count("(T-4") == 1 and nombra(texto, a) and "línea 6, «z OJO»: legado" in texto, texto
 
 
 def test_continuado_deja_pasar_y_borra_la_foto():
@@ -818,8 +820,17 @@ def test_un_archivo_del_taller_en_la_raiz_de_la_instancia_se_revisa():
 
 SIN_REVISAR = ("revisar-turno: hay cambios de este turno que quedaron sin revisar con las reglas de su capa. Díselo al usuario en una línea "
                "antes de terminar el turno:")
-REGLAS_ROTAS = ("revisar-turno: todavía no cierres el turno. En este turno cambió el archivo de chequeos de una capa y hay reglas suyas que no "
-                "corren: corrígelo (es tu única vuelta); %s." % FRASE)
+EDICION_DE = {"claude-code": "Edit o Write", "codex": "`apply_patch`", "pi": "`edit` o `write`"}
+
+
+def reglas_rotas(texto, edicion="Edit o Write"):
+    persona, agente, linea = texto.split("\n")
+    assert persona == ("odd-ws: el agente quiso cerrar el turno, pero en él cambió el código de unas reglas y hay algunas que ya no corren. Lo corrige él ahora; si "
+                       "necesita algo de ti, te lo pregunta."), texto
+    assert agente == "Agente: corrígelo con %s, es tu única vuelta. %s" % (edicion, FRASE), texto
+    return linea
+
+
 NO_CORREN = "las reglas de la capa sql no corren: .claude/reglas/verificar_sql.py falló (%s"
 MODULOS_ROTOS = ((STUB_EXPLOTA, "SystemExit: 7)"), ("import paquete_que_no_esta\n" + STUB, "ModuleNotFoundError: "),
                  (STUB + "<<<<<<< HEAD\nA = 1\n=======\nA = 2\n>>>>>>> otra\n", "SyntaxError: "))
@@ -855,8 +866,8 @@ def test_si_la_capa_se_rompe_en_el_turno_no_cierra_una_vez_en_cada_host():
             a, b = repo / "db" / "a.sql", repo / "db" / "b.sql"
             for ruta in (a, b):
                 agregar(ruta, "x MALO BLOQ\n")
-            encabezado, linea = _motivo_de_la_salida(host, R.correr(terminar, raiz=str(inst), plazo=60, host=host)).split("\n")
-            assert encabezado == REGLAS_ROTAS and linea.startswith("- ") and NO_CORREN % error in linea, (host, linea)
+            linea = reglas_rotas(_motivo_de_la_salida(host, R.correr(terminar, raiz=str(inst), plazo=60, host=host)), EDICION_DE[host])
+            assert linea.startswith("- ") and NO_CORREN % error in linea, (host, linea)
             donde = linea.split(": las reglas")[0]
             assert nombra(donde, a) and nombra(donde, b) and nombra(donde, chequeo) == (modulo is not STUB_EXPLOTA), (host, linea)
             assert foto(inst).is_dir() and fallas_anotadas(inst) == [], "el agente lo está por arreglar: %s" % host
@@ -880,8 +891,8 @@ def test_romper_la_capa_sin_tocar_un_archivo_suyo_tampoco_cierra_y_arreglarla_o_
             decision = fin(inst, sesion=sesion)
             assert isinstance(decision, Seguir) == frena, (sesion, decision)
             if frena:
-                encabezado, linea = decision.motivo.split("\n")
-                assert encabezado == REGLAS_ROTAS and nombra(linea, chequeo) and NO_CORREN % "SyntaxError: " in linea, linea
+                linea = reglas_rotas(decision.motivo)
+                assert nombra(linea, chequeo) and NO_CORREN % "SyntaxError: " in linea, linea
 
 
 def test_una_foto_sin_la_huella_de_los_chequeos_de_la_version_anterior_no_cuesta_otra_vuelta():
@@ -905,10 +916,10 @@ def test_un_turno_con_un_bloqueo_en_una_capa_y_otra_que_se_rompio_dice_las_dos_c
         agregar(app / "db" / "a.sql", "x MALO BLOQ\n")
         agregar(web / "src" / "a.js", "x MALO BLOQ\n")
         bloqueo, aparte = motivo(fin(inst)).split("\n\n")
-        assert bloqueo.startswith("revisar-turno: todavía no cierres el turno.") and nombra(bloqueo, app / "db" / "a.sql"), bloqueo
+        assert bloqueo.startswith(NO_CIERRA) and nombra(bloqueo, app / "db" / "a.sql"), bloqueo
         assert not nombra(bloqueo, web / "src" / "a.js"), bloqueo
-        encabezado, linea = aparte.split("\n")
-        assert encabezado == REGLAS_ROTAS and nombra(linea, web / "src" / "a.js") and nombra(linea, chequeo), aparte
+        linea = reglas_rotas(aparte)
+        assert nombra(linea, web / "src" / "a.js") and nombra(linea, chequeo), aparte
         assert linea.endswith(": las reglas de la capa js no corren: .claude/reglas/verificar_js.py falló (SystemExit: 3)"), aparte
 
 
@@ -920,9 +931,9 @@ def test_una_regla_que_revienta_no_calla_a_su_hermana_y_solo_frena_si_su_archivo
         assert inicio(inst) == Permitir()
         escribir(inst, convencion.chequeo("sql"), modulo)
         agregar(repo / "db" / "a.sql", "x MALO BLOQ\n")
-        encabezado, linea = motivo(fin(inst)).split("\n")
+        linea = reglas_rotas(motivo(fin(inst)))
         dicho = ".claude/reglas/verificar_sql.py falló en la regla T-01 (RuntimeError: boom)"
-        assert encabezado == REGLAS_ROTAS and nombra(linea, repo / "db" / "a.sql") and linea.endswith(": " + dicho), linea
+        assert nombra(linea, repo / "db" / "a.sql") and linea.endswith(": " + dicho), linea
         assert fin(inst, continuado=True) == Permitir() and inicio(inst) == Permitir()
         agregar(repo / "db" / "a.sql", "y MALO BLOQ\n")
         assert fin(inst) == Permitir()
@@ -1129,7 +1140,7 @@ def test_con_un_diff_por_repo_cada_archivo_se_revisa_con_las_mismas_lineas_que_u
                 R._previos = original
             assert fin(inst, continuado=True) == Permitir()
             assert all(previo is None for *_, previo, _ in sueltos) and any(previo is not None for *_, previo, _ in armados)
-            assert en_lote == uno_por_uno and en_lote.count("[T-01") > 40, (commitear, en_lote, uno_por_uno)
+            assert en_lote == uno_por_uno and en_lote.count("(T-01)") > 40, (commitear, en_lote, uno_por_uno)
             assert "del turno" in en_lote and "de antes" not in en_lote, "lo que ya estaba en la foto no cuenta: %s" % en_lote
             verificar = R._verificar_capa()
             for ruta, capa, origen, config, contra, previo, ctx in armados:
@@ -1668,9 +1679,9 @@ def test_al_terminar_el_turno_se_revisa_lo_que_git_no_muestra_como_texto_con_fot
                 escribir(repo, "db/sindiff.sql", nuevo)
                 escribir(repo, "db/filtro.sql", nuevo)
                 texto = motivo(fin(inst))
-                malas = [linea for linea in texto.split("\n") if linea.startswith("- [T-01")]
+                malas = [linea for linea in texto.split("\n") if linea.endswith("(T-01)")]
                 con_reglas = ["u16.sql", "sindiff.sql"] + (["filtro.sql"] if smudge == "smudge" else [])
-                assert len(malas) == len(con_reglas) and all("línea %d en" % (4 if sucio else 3) in linea for linea in malas), (sucio, smudge, texto)
+                assert len(malas) == len(con_reglas) and all("línea %d, «" % (4 if sucio else 3) in linea for linea in malas), (sucio, smudge, texto)
                 assert all(any(nombra(linea, repo / "db" / nombre) for linea in malas) for nombre in con_reglas), (sucio, smudge, texto)
                 if smudge == "falla":
                     assert texto.split("\n")[-2] == SIN_REVISAR, texto
@@ -1718,7 +1729,7 @@ def test_un_inicio_con_demasiados_archivos_sueltos_para_en_el_plazo_y_el_fin_dic
             texto = motivo(fin(inst))
             assert texto.startswith(SIN_FOTO + " Por qué: no alcanzó el tiempo: hay 33 archivos"), (nombre, texto)
             assert nombra(texto, repo / "web" / "node_modules") and "(30)" in texto and ".gitignore" in texto, (nombre, texto)
-            assert "[T-01" not in texto, "con media foto, lo viejo parecería nuevo: %s" % texto
+            assert "(T-01)" not in texto, "con media foto, lo viejo parecería nuevo: %s" % texto
             [anotada] = fallas_anotadas(inst)
             assert (anotada["evento"], anotada["mensaje"][:20]) == ("InicioTurno", "no alcanzó el tiempo"), anotada
             assert fin(inst) == Permitir(), "lo dice una vez"
@@ -1776,7 +1787,7 @@ def test_un_turno_con_cientos_de_aciertos_muestra_los_primeros_y_cuantos_faltan(
         agregar(repo / "db" / "b.sql", "x MALO BLOQ\n")
         texto = motivo(fin(inst))
         lineas = texto.split("\n")
-        assert sum(linea.startswith("- [T-01") for linea in lineas) == 40, texto
+        assert sum(linea.endswith("(T-01)") for linea in lineas) == 40, texto
         assert [linea for linea in lineas if linea.startswith("- y ")] == ["- y 6 más; en total, T-01: 26", "- y 5 más; en total, T-01: 25"], texto
 
 
@@ -1845,7 +1856,7 @@ def test_con_muchos_worktrees_el_turno_los_mira_todos_y_varios_a_la_vez():
         assert len(a_la_vez) == 8 and max(a_la_vez) > 1, a_la_vez
         malos = [escribir(arboles[n], "db/n%d.sql" % n, "x MALO BLOQ\n") for n in (0, 3, 5)]
         texto = motivo(fin(inst))
-        assert all(nombra(texto, malo) for malo in malos) and texto.count("[T-01") == 3, texto
+        assert all(nombra(texto, malo) for malo in malos) and texto.count("(T-01)") == 3, texto
 
 
 def test_con_un_ticket_guardado_el_turno_mira_solo_la_raiz_y_los_worktrees_de_ese_ticket():
@@ -1993,7 +2004,7 @@ def bloquear(inst, comando, sesion="s1"):
     payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": comando}, "cwd": str(inst),
                "session_id": sesion}
     codigo, _, error = guard().correr(payload, dict(os.environ), PLAZO_HOLGADO)
-    assert codigo == 2 and error.startswith("guard-comandos bloqueó el comando: ".encode("utf-8")), (comando, codigo, error)
+    assert codigo == 2 and error.startswith("odd-ws frenó el comando y no se ".encode("utf-8")), (comando, codigo, error)
 
 
 def escenario_controles(base, perfil="controles", modulo=PLANTILLA):
@@ -2059,7 +2070,7 @@ def test_con_reglas_la_revision_del_turno_sale_igual_en_los_dos_perfiles_y_sin_n
             salida, continuacion = turno("claude-code", inst, lambda: (agregar(a, "x MALO BLOQ\n"),
                                                                        commitear(web, {"src/a.js": "dos\n"}, "fix(js): y")))
             texto = _motivo_de_la_salida("claude-code", salida)
-            assert nombra(texto, a) and texto.endswith(FRASE + ".") and continuacion == SILENCIO, texto
+            assert nombra(texto, a) and FRASE in texto and continuacion == SILENCIO, texto
             textos[perfil] = texto.replace(str(base), "<base>")
     assert textos["completo"] == textos["controles"], textos
 

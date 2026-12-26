@@ -31,7 +31,7 @@ Otros casos:
 
 ## 2. El sí
 
-Si el ensayo dice qué corregir, hazlo y repite. Si no, muestra la salida tal cual y pide el sí, que cubre el código viejo que lista y el commit, aunque la config tenga `ask_before_commit`. Si pide elegir, elige el usuario. Con el sí, el mismo comando con `--aplicar` al final: commitea en la instancia, nunca en otro repo de código.
+Si el ensayo dice qué corregir, hazlo y repite. Si no, muestra la salida tal cual, menos la última línea, y pide el sí: cubre el código viejo que lista y el commit, aunque esté `ask_before_commit`. Si pide elegir, elige el usuario. Con el sí, el mismo con `--aplicar` al final: commitea en la instancia, nunca en otro repo de código.
 
 ## Si necesita código
 

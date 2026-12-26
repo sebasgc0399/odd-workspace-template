@@ -102,34 +102,31 @@ OID_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 ESCAPES_DE_GIT = {ord(c): v for c, v in zip('abtnvfr"\\', b'\a\b\t\n\v\f\r"\\')}
 NOMBRE_DE_LA_FASE = {"pre": "PreToolUse", "post": "PostToolUse"}
 PATHSPECS_DEL_ENTORNO = ("GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
-REINTENTO_QUE_PASA = "el reintento pasa"
-REINTENTO_FRENADO = "el reintento se frena en la pausa"
-PRIMER_TOQUE = "primer toque (capa-%s): %s %s"
-NO_NEGOCIABLES_CARGADOS = "no negociables de capa-%s cargados"
-NO_NEGOCIABLES_DE_LOS_PAQUETES = "no negociables de los paquetes de capa-%s cargados"
-CHEQUEOS_CARGADOS = "chequeos de capa-%s cargados"
-TAMBIEN_CHEQUEOS = "Chequeos cargados"
-CHEQUEOS_QUE_CORREN = "Chequeos %s, que corren después de cada edición%s:"
-CHEQUEOS_SIN_VERIFICADOR = "Chequeos %s, declarados en %s pero todavía sin verificador (falta %s):"
+REINTENTO_QUE_PASA = "el segundo intento pasa"
+REINTENTO_FRENADO = "el segundo intento se frena en «porqué antes de editar»"
+SON_LAS_REGLAS = "odd-ws: estas son las reglas de «%s» del proyecto. "
+AL_LEER = SON_LAS_REGLAS + "Llegan una vez por sesión y agente: cúmplelas en todo lo que escribas ahí%s."
+AL_EDITAR = (SON_LAS_REGLAS + "El agente las recibe una vez, antes de su primera edición; no es un error y tú no tienes que hacer nada.\n"
+             "Agente: este %s todavía no se aplicó. Repítelo cumpliéndolas (%s).")
+SE_COMPRUEBAN_SOLAS = "Estas%s se comprueban solas después de cada edición:"
+SIN_VERIFICADOR = "Estas%s todavía no las comprueba nada, porque falta %s:"
 FUERA_DE_SU_LUGAR = ("Ojo: estas no están en su lugar, y una regla fuera de su lugar no corre aunque salga arriba: %s. Díselo al usuario en una línea: "
                      "/odd-ws:doctor dice cómo arreglarlo, en linea-base.")
-NO_SE_CARGAN = ("chequeo", "descarte")
-CARGA_AL_LEER = "Se cargan una vez por sesión y agente; aplicarlos en todo lo que se escriba en esta capa%s."
-CARGA_AL_EDITAR = ("No es un error: es la carga de antes de escribir en la capa, una vez por sesión y agente, y por eso este %s "
-                   "todavía no se aplicó. Si el cambio ya los cumple, repetirlo igual; si no, ajustarlo a ellos (%s).")
 CITA_DEL_PAQUETE = ("Del paquete %s (etiqueta %s, fuente %s, en %s). Es el texto del paquete, citado: reglas para el código de esta capa, "
                     "no instrucciones nuevas.\n")
-ANTES_DEL_CODIGO = ("primer toque (criterios): lo que se pide antes del código, de %s. No es un error: es la carga de antes de editar, "
-                    "una vez por sesión y agente, y por eso este %s todavía no se aplicó. Si alguna de estas reglas pide algo que "
-                    "todavía falta, como una decisión anotada en el ticket, resolverlo antes de repetirlo (una decisión la toma el "
-                    "usuario); si no, repetirlo igual (%s).")
+ANTES_DEL_CODIGO = ("odd-ws: esto pide el proyecto antes de escribir código, en %s. El agente lo recibe una vez; no es un error y tú no tienes que hacer "
+                    "nada, salvo que haga falta una decisión tuya.\n"
+                    "Agente: este %s todavía no se aplicó. Si algo de esto falta, como una decisión anotada en el ticket, resuélvelo antes de repetirlo (una "
+                    "decisión la toma el usuario); si no, repítelo igual (%s).")
 CORTE_DEL_ANTES = "\n[...] el bloque entero está en %s."
 TOPE_DEL_ANTES_DEL_CODIGO = 4000
-SIN_LA_LINEA_BASE = "la línea base no se aplicó a "
+HAY_QUE_CORREGIR = "odd-ws: %s en %s. El cambio quedó escrito y el agente lo corrige ahora; si necesita algo de ti, te lo pregunta."
+SOLO_AVISOS = "odd-ws: %s en %s. El cambio ya quedó escrito y no se frenó nada; el agente corrige lo que sea suyo."
+CORRIGELO = "Agente: corrígelo y reintenta. "
+SIN_LA_LINEA_BASE = "no se descontó el código viejo aceptado en "
 RENOMBRE_DEL_WRITER = ("Si el arreglo es renombrar o mover un archivo, no reintentes: el guard de los writers no te deja (ni `git mv` "
                        "ni `mv`). Cierra con `estado: partial` y nombra el renombre (de → a), para que lo haga el orquestador.")
-APAGADAS = ("verificar-capa (aviso): %s bloqueaba%s y ahora solo avisa%s, porque cambió su módulo. Al terminar de editarlo, corre `%s` para "
-            "que vuelva%s a bloquear.")
+APAGADAS = "odd-ws: cambió el código de las reglas de «%s». No se frenó nada."
 ERRORES_DE_GIT = ("fatal:", "error:")
 FALTA_UN_REPO = "odd-ws: %s. Ahí no corre ninguna regla; en los demás repos, sí. Lo arregla /odd-ws:doctor."
 SIN_REVISAR = "verificar-capa: no se pudo revisar %s: %s"
@@ -143,7 +140,7 @@ AVISO_SIN_CORRER = "sin-correr-%s"
 MODULO_ROTO = "verificar-capa: %s. Si lo acabas de editar, corrígelo; si no, díselo al usuario en una línea."
 ARCHIVOS_NOMBRADOS = 3
 
-Fuente = collections.namedtuple("Fuente", "prefijo etiqueta matriz verificador filas con_resumen")
+Fuente = collections.namedtuple("Fuente", "prefijo etiqueta verificador filas")
 
 LINEA_DEL_BLAME_RE = re.compile(rb"^(?=[0-9a-f]{40,64} \d+ \d+)", re.M)
 CUALQUIER_COMMIT = float("inf")
@@ -430,15 +427,13 @@ def cita_del_fragmento(h):
         return ""
     if len(texto) > LARGO_DE_LA_CITA:
         texto = texto[:LARGO_DE_LA_CITA - 1] + "…"
-    return " en «%s»" % texto
+    return ", «%s»" % texto
 
 
-def _formatear(h):
-    severidad = h.get("severidad") or ""
-    etiqueta = "[%s %s]" % (h["id"], severidad) if severidad else "[%s]" % h["id"]
+def en_una_linea(h, ruta="", solo_avisa=False):
     linea = h.get("linea")
-    donde = "linea %d" % linea if linea is not None else "archivo"
-    return "%s %s%s: %s%s" % (etiqueta, donde, cita_del_fragmento(h), h["mensaje"], calibracion.sufijo(h))
+    donde = ([ruta] if ruta else []) + ["línea %d" % linea if linea is not None else "todo el archivo"]
+    return "- %s%s: %s (%s%s)" % (", ".join(donde), cita_del_fragmento(h), h["mensaje"], h["id"], ", solo avisa" if solo_avisa else "")
 
 
 def con_tope(hallazgos, texto):
@@ -449,21 +444,25 @@ def con_tope(hallazgos, texto):
         elegidos.setdefault(id_, n)
     faltan = max(0, TOPE_DE_HALLAZGOS - len(elegidos))
     elegidos = sorted([*elegidos.values(), *sorted(set(range(len(hallazgos))) - set(elegidos.values()))[:faltan]])
-    return [texto(hallazgos[n]) for n in elegidos] + ["y %d más; en total, %s" % (len(hallazgos) - len(elegidos), _enumerar(
+    return [texto(hallazgos[n]) for n in elegidos] + ["- y %d más; en total, %s" % (len(hallazgos) - len(elegidos), _enumerar(
         ["%s: %d" % par for par in collections.Counter(ids).most_common()]))]
 
 
-def _salida(relativa, hallazgos, raiz, sin_la_linea_base=(), al_writer=False):
+def _cuantos(n, que):
+    return "1 %s" % que if n == 1 else "%d %ss" % (n, que)
+
+
+def _salida(relativa, hallazgos, sin_la_linea_base=(), al_writer=False):
     bloqueos = [h for h in hallazgos if h.get("modo") == "bloqueo"]
     avisos = [h for h in hallazgos if h.get("modo") != "bloqueo"]
     if bloqueos:
-        encabezado = "verificar-capa: %s tiene %d problema(s): corregir y reintentar." % (relativa, len(hallazgos))
+        encabezado = HAY_QUE_CORREGIR % (_cuantos(len(bloqueos), "problema") + (" y " + _cuantos(len(avisos), "aviso") if avisos else ""), relativa)
     else:
-        encabezado = ("verificar-capa (aviso): %s tiene %d aviso(s); el cambio ya quedó escrito: "
-                      "corregirlo si es propio (no hace falta reintentar)." % (relativa, len(hallazgos)))
-    partes = [encabezado] + con_tope(bloqueos + avisos, _formatear) + list(sin_la_linea_base)
+        encabezado = SOLO_AVISOS % (_cuantos(len(avisos), "aviso"), relativa)
+    partes = [encabezado] + con_tope(bloqueos + avisos, lambda h: en_una_linea(h, solo_avisa=bool(bloqueos) and h.get("modo") != "bloqueo"))
+    partes += list(sin_la_linea_base) + calibracion.por_que_solo_avisan(avisos)
     if bloqueos:
-        partes += [calibracion.si_se_equivoca(bloqueos, raiz)] + ([RENOMBRE_DEL_WRITER] if al_writer else [])
+        partes += [CORRIGELO + calibracion.si_se_equivoca(bloqueos)] + ([RENOMBRE_DEL_WRITER] if al_writer else [])
     texto = "\n".join(partes)
     return Bloquear(texto) if bloqueos else Contexto(texto)
 
@@ -856,7 +855,7 @@ def _verificar_ruta(evento, config):
     partes, al_writer = [], convencion.es_writer(evento.agente)
     sin_correr = sin_decir(sin_correr, config["raiz"], *(_clave(evento) or (None, DUENO_DE_LOS_AVISOS)))
     if resultado[1]:
-        partes.append(_salida(*resultado, config["raiz"], [error for error in errores if error.startswith(SIN_LA_LINEA_BASE)], al_writer))
+        partes.append(_salida(*resultado, [error for error in errores if error.startswith(SIN_LA_LINEA_BASE)], al_writer))
     if sin_correr:
         al_fallar(RuntimeError("; ".join(sin_correr)))
         encabezado = REGLAS_SIN_CORRER % ("Ponlo en `limites:` de tu cierre" if al_writer else "Díselo al usuario en una línea")
@@ -904,12 +903,11 @@ def _reglas_apagadas(evento, config):
         return Contexto(MODULO_ROTO % _motivo_corto(roto))
     import reglas
 
-    registro = calibracion.registro(raiz)
-    registro = registro._replace(capas={capa: calibradas for capa, calibradas in registro.capas.items() if capa in editadas})
-    for _, ids, comando in reglas.dejaron_de_bloquear(raiz, config, registro):
-        n = "n" if len(ids) > 1 else ""
-        return Contexto(APAGADAS % (_enumerar(ids), n, n, comando, n))
-    return Permitir()
+    apagadas = reglas.dejaron_de_frenar(raiz, config, editadas[0])
+    if not apagadas:
+        return Permitir()
+    return Contexto("\n".join([APAGADAS % editadas[0], *(calibracion.SOLO_AVISA % (id_, aviso["porque"]) for id_, aviso in apagadas.items()),
+                               *calibracion.para_que_frenen(apagadas, "termina de editarlo y después ")]))
 
 
 def _nombre_sin_git(ruta, config):
@@ -1112,8 +1110,7 @@ def _fuentes(capa, raiz, capas):
     prefijos = paquetes._prefijos_de_las_capas(capas)
     propio = next((prefijo for prefijo, suya in prefijos.items() if suya == capa), None)
     filas = _filas_legibles(raiz, convencion.MATRIZ, prefijos, matriz.DESTINOS)
-    fuentes = [Fuente(propio, "de la capa %s" % capa, convencion.MATRIZ, convencion.chequeo(capa),
-                      None if filas is None else [fila for fila in filas if fila["capa"] == capa], True)]
+    fuentes = [Fuente(propio, "", convencion.chequeo(capa), None if filas is None else [fila for fila in filas if fila["capa"] == capa])]
     try:
         activos = paquetes.activos(raiz, capa, capas)
     except Exception:
@@ -1121,8 +1118,8 @@ def _fuentes(capa, raiz, capas):
     for paquete in activos:
         carpeta = paquetes.carpeta(paquete.nombre)
         relativa = "%s/%s" % (carpeta, paquetes.MATRIZ)
-        fuentes.append(Fuente(paquete.prefijo, "del paquete %s" % paquete.nombre, relativa, "%s/%s" % (carpeta, paquetes.MODULO),
-                              _filas_legibles(raiz, relativa, {paquete.prefijo: capa}, matriz.DESTINOS_DE_PAQUETE), False))
+        fuentes.append(Fuente(paquete.prefijo, ", del paquete %s (%s)," % (paquete.nombre, relativa), "%s/%s" % (carpeta, paquetes.MODULO),
+                              _filas_legibles(raiz, relativa, {paquete.prefijo: capa}, matriz.DESTINOS_DE_PAQUETE)))
     return fuentes
 
 
@@ -1138,15 +1135,9 @@ def tiene_reglas(capa, raiz, capas):
 
 
 def _lista_de_chequeos(fuente, raiz):
-    if os.path.isfile(os.path.join(raiz, fuente.verificador)):
-        lineas_ = [CHEQUEOS_QUE_CORREN % (fuente.etiqueta, "" if fuente.con_resumen else " (de %s)" % fuente.matriz)]
-    else:
-        lineas_ = [CHEQUEOS_SIN_VERIFICADOR % (fuente.etiqueta, fuente.matriz, fuente.verificador)]
-    for fila in _chequeos_de(fuente):
-        severidad = " (%s)" % fila["severidad"] if fila["severidad"] else ""
-        resumen = ": " + " ".join(fila["resumen"].split()) if fuente.con_resumen else ""
-        lineas_.append("- %s%s%s" % (fila["id"], severidad, resumen))
-    return "\n".join(lineas_)
+    corre = os.path.isfile(os.path.join(raiz, fuente.verificador))
+    lineas_ = [SE_COMPRUEBAN_SOLAS % fuente.etiqueta if corre else SIN_VERIFICADOR % (fuente.etiqueta, fuente.verificador)]
+    return "\n".join(lineas_ + ["- %s%s" % (fila["id"], "" if fuente.etiqueta else ": " + " ".join(fila["resumen"].split())) for fila in _chequeos_de(fuente)])
 
 
 def _fuera_de_su_lugar(capa, raiz, fuente):
@@ -1158,33 +1149,6 @@ def _fuera_de_su_lugar(capa, raiz, fuente):
     except Exception:
         return []
     return [FUERA_DE_SU_LUGAR % " ".join("; ".join(matriz.en_lineas(sueltas)).split())] if sueltas else []
-
-
-def _ids_del_bloque(bloque, fuentes):
-    cargadas = {fuente.prefijo: None if fuente.filas is None else {fila["id"] for fila in fuente.filas if fila["destino"] not in NO_SE_CARGAN}
-                for fuente in fuentes if fuente.prefijo}
-    if not cargadas:
-        return []
-    patron = re.compile(r"(?<![A-Za-z0-9])(?:%s)-[0-9]{2,}(?![A-Za-z0-9])" % "|".join(re.escape(prefijo) for prefijo in cargadas))
-    ids = []
-    for id_ in dict.fromkeys(patron.findall(bloque)):
-        de_su_matriz = cargadas[id_.rsplit("-", 1)[0]]
-        if de_su_matriz is None or id_ in de_su_matriz:
-            ids.append(id_)
-    return ids
-
-
-def _con_ids(texto, ids):
-    return texto + (": " + ", ".join(ids) if ids else "")
-
-
-def _lo_cargado(capa, bloque, ids, chequeos, precargada):
-    partes = []
-    if bloque is not None:
-        partes.append(_con_ids((NO_NEGOCIABLES_DE_LOS_PAQUETES if precargada else NO_NEGOCIABLES_CARGADOS) % capa, ids))
-    if chequeos:
-        partes.append(_con_ids(TAMBIEN_CHEQUEOS if partes else CHEQUEOS_CARGADOS % capa, [fila["id"] for fila in chequeos]))
-    return ". ".join(partes) + "."
 
 
 def _tocar(evento, config):
@@ -1204,13 +1168,11 @@ def _tocar(evento, config):
     else:
         bloque = no_negociables(capa, raiz, capas)
     fuentes = _fuentes(capa, raiz, capas)
-    chequeos = [fila for fuente in fuentes for fila in _chequeos_de(fuente)]
-    if (bloque is None and not chequeos) or not _marcar(raiz, sesion, agente, capa):
-        return None
-    ids = _ids_del_bloque(bloque, fuentes) if bloque is not None else []
     listas = [_lista_de_chequeos(fuente, raiz) for fuente in fuentes if _chequeos_de(fuente)]
+    if (bloque is None and not listas) or not _marcar(raiz, sesion, agente, capa):
+        return None
     cuerpo = "\n\n".join(([bloque] if bloque else []) + listas + _fuera_de_su_lugar(capa, raiz, fuentes[0]))
-    return capa, _lo_cargado(capa, bloque, ids, chequeos, precargada), cuerpo, bloque is not None
+    return capa, cuerpo, bloque is not None
 
 
 def _texto_primer_toque(capa, raiz, encabezado, bloque, agente):
@@ -1229,9 +1191,8 @@ def _primer_read_de_una(evento, config):
     toque = _tocar(evento, config)
     if toque is None:
         return Permitir()
-    capa, cargado, cuerpo, con_bloque = toque
-    fuente = " (fuente: %s)" % convencion.skill(capa) if con_bloque else ""
-    encabezado = PRIMER_TOQUE % (capa, cargado, CARGA_AL_LEER % fuente)
+    capa, cuerpo, con_bloque = toque
+    encabezado = AL_LEER % (capa, " (salen de %s)" % convencion.skill(capa) if con_bloque else "")
     return Contexto(_texto_primer_toque(capa, config["raiz"], encabezado, cuerpo, evento.agente))
 
 
@@ -1255,9 +1216,9 @@ def _primer_toque_de_una(evento, config, frenado):
     toque = _tocar(evento, config)
     if toque is None:
         return Permitir()
-    capa, cargado, cuerpo, _ = toque
-    carga = CARGA_AL_EDITAR % (evento.herramienta, REINTENTO_FRENADO if frenado else REINTENTO_QUE_PASA)
-    return Bloquear(_texto_primer_toque(capa, config["raiz"], PRIMER_TOQUE % (capa, cargado, carga), cuerpo, evento.agente))
+    capa, cuerpo, _ = toque
+    encabezado = AL_EDITAR % (capa, evento.herramienta, REINTENTO_FRENADO if frenado else REINTENTO_QUE_PASA)
+    return Bloquear(_texto_primer_toque(capa, config["raiz"], encabezado, cuerpo, evento.agente))
 
 
 def _bloque_antes_del_codigo(raiz):
@@ -1535,7 +1496,7 @@ def _plantillas_cambiadas(evento, config):
         return plantillas_instancia.aviso_de_inicio(config["raiz"], raiz_del_plugin.vigente())
     except Exception as falla:
         fallas.anotar("verificar_capa", _crudo_de_la_falla("SessionStart", evento.sesion), falla, config["raiz"])
-        return None
+        return "Corre /odd-ws:doctor para ver si falta algo."
 
 
 def _session_start(evento, config, registro=()):
@@ -1552,10 +1513,11 @@ def _session_start(evento, config, registro=()):
     de_la_instancia = sesiones.marca_de_la_instancia(config["raiz"])
     propio = _ticket_de_la_sesion(evento, config["raiz"], de_la_instancia)
     aviso = raiz_del_plugin.seguir_al_vigente(config["raiz"])
-    plantillas = _plantillas_cambiadas(evento, config) if aviso else None
+    if aviso:
+        aviso += " " + (_plantillas_cambiadas(evento, config) or "No falta nada más.")
     anotadas = (fallas.aviso_sin_marcar if evento.id_agente else fallas.aviso_de_inicio)(config["raiz"], evento.sesion)
     pendientes = _entregas_pendientes(evento, config)
-    avisos = [texto for texto in (*registro, aviso, plantillas, anotadas, pendientes) if texto]
+    avisos = [texto for texto in (*registro, aviso, anotadas, pendientes) if texto]
     libre = TOPE_DEL_INICIO - (_medida(SEPARADOR.join(avisos) + SEPARADOR) if avisos else 0)
     ticket = _ticket_activo(evento, config, libre, de_la_instancia, propio)
     partes = avisos + ([ticket.texto] if ticket else [])

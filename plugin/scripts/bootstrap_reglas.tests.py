@@ -234,7 +234,7 @@ def test_reglas_py_test_sale_en_verde_sobre_la_instancia_generada():
             codigo, salida, errores = correr([str(AQUI / "reglas.py"), "--test", capa], cwd=e.raiz)
             assert codigo == 0 and errores == "", (capa, codigo, salida, errores)
         codigo, salida, errores = correr([str(AQUI / "reglas.py"), "--test"], cwd=e.raiz)
-        assert codigo == 0 and errores == "" and salida.splitlines()[-1] == "suites: 2, todas en verde", (codigo, salida, errores)
+        assert codigo == 0 and errores == "" and salida.splitlines()[-1] == "odd-ws: 2 capas probadas, todo en orden", (codigo, salida, errores)
 
 
 def test_la_suite_del_stub_corre_sola_y_no_necesita_el_plugin():

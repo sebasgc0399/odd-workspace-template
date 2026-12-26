@@ -15,7 +15,9 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 PRE_COMMIT = AQUI / "pre_commit.py"
 REGLAS = AQUI / "reglas.py"
-SUITE = "import sys\nprint('suite sql corrio')\nsys.exit(%d)\n"
+SUITE = ("import pathlib, sys\npathlib.Path(__file__).resolve().parents[3].joinpath('corrio').write_text('x')\nprint('ok    una prueba de sql')\n"
+         "print('sql: falta PowerShell', file=sys.stderr) if %d == 3 else None\nsys.exit(%d %% 3)\n")
+PROBADA = "odd-ws: 1 capa probada, todo en orden\n"
 CUERPO = "MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gunVTLw7onLRnrq0/IzW7yWR7Qk"
 SECRETOS = (".env", "config/.env", ".env.local", ".ENV", "deploy/server.pem", "tls.key", "id_rsa", ".ssh/id_ed25519",
             "credentials.json", "gcp/credentials-prod.json", "Credentials.JSON")
@@ -104,8 +106,14 @@ class Repo:
                 json.dumps({"schema_version": 1, "layers": {"sql": {"extensions": [".sql"]}}}), encoding="utf-8")
             suites = self.raiz / ".claude" / "reglas"
             suites.mkdir(parents=True)
-            (suites / "verificar_sql.tests.py").write_text(SUITE % self.suite, encoding="utf-8")
+            (suites / "verificar_sql.tests.py").write_text(SUITE % (self.suite, self.suite), encoding="utf-8")
         return self
+
+    def corrio(self):
+        marca = self.base / "corrio"
+        si = marca.exists()
+        marca.unlink(missing_ok=True)
+        return si
 
     def git(self, *args):
         r = subprocess.run(["git", *args], cwd=self.raiz, capture_output=True, env=self.env)
@@ -166,7 +174,7 @@ def test_cada_nombre_de_secreto_stageado_frena_nombra_el_archivo_y_como_sacarlo_
             assert codigo == 1, (nombre, codigo, salida, errores)
             assert "commit frenado" in errores and f"  {nombre}: " in errores, (nombre, errores)
             assert f"git restore --staged {nombre}\n" in errores and ".example, .sample o .template" in errores, (nombre, errores)
-            assert "== sql" not in salida and r.stageados() == [nombre], (nombre, salida, r.stageados())
+            assert not r.corrio() and r.stageados() == [nombre], (nombre, salida, r.stageados())
             r.git("rm", "-q", "--cached", "--", nombre)
             (r.raiz / nombre).unlink()
 
@@ -177,7 +185,7 @@ def test_las_variantes_de_ejemplo_y_la_clave_publica_pasan_y_las_reglas_corren()
             r.stagear(nombre, "TOKEN=<tu-token>\n")
         codigo, salida, errores = r.correr()
         assert codigo == 0 and "commit frenado" not in errores, (salida, errores)
-        assert "suite sql corrio" in salida and "suites: 1, todas en verde" in salida, salida
+        assert r.corrio() and salida == PROBADA, "con las pruebas en verde, una sola línea: " + salida
 
 
 def test_varios_archivos_salen_todos_y_una_ruta_con_espacios_va_entre_comillas():
@@ -197,7 +205,7 @@ def test_borrar_un_env_del_repo_no_frena():
         r.git("commit", "-q", "-m", "base")
         r.git("rm", "-q", "--cached", "--", ".env")
         codigo, salida, errores = r.correr()
-        assert codigo == 0 and "commit frenado" not in errores and "suite sql corrio" in salida, (salida, errores)
+        assert codigo == 0 and "commit frenado" not in errores and r.corrio(), (salida, errores)
 
 
 def test_una_clave_privada_pegada_en_un_archivo_stageado_frena():
@@ -208,7 +216,7 @@ def test_una_clave_privada_pegada_en_un_archivo_stageado_frena():
             assert codigo == 1 and "commit frenado" in errores, (fin, salida, errores)
             assert "  notas/servidor.md: tiene una clave privada pegada" in errores, errores
             assert "git restore --staged notas/servidor.md\n" in errores and "bórrala del archivo" in errores, errores
-            assert ".example, .sample o .template" not in errores and "== sql" not in salida, (salida, errores)
+            assert ".example, .sample o .template" not in errores and not r.corrio(), (salida, errores)
 
 
 def cuenta_de_servicio(clave):
@@ -221,7 +229,7 @@ def test_una_cuenta_de_servicio_con_su_clave_privada_frena_y_una_que_solo_la_nom
         r.stagear("firebase/admin.json", cuenta_de_servicio(CUERPO))
         r.stagear("firebase/pem.json", cuenta_de_servicio(clave_privada()))
         codigo, salida, errores = r.correr()
-        assert codigo == 1 and "commit frenado" in errores and "== sql" not in salida, (codigo, salida, errores)
+        assert codigo == 1 and "commit frenado" in errores and not r.corrio(), (codigo, salida, errores)
         for nombre in ("firebase/admin.json", "firebase/pem.json"):
             assert f"  {nombre}: tiene una clave privada pegada\n" in errores, (nombre, errores)
     with Repo() as r:
@@ -230,7 +238,7 @@ def test_una_cuenta_de_servicio_con_su_clave_privada_frena_y_una_que_solo_la_nom
         r.stagear("docs/plantilla-sa.json", cuenta_de_servicio("<PRIVATE_KEY>"))
         r.stagear("docs/pem-sa.json", cuenta_de_servicio("-----BEGIN PRIVATE KEY-----\n<PRIVATE_KEY>\n-----END PRIVATE KEY-----\n"))
         codigo, salida, errores = r.correr()
-        assert codigo == 0 and "commit frenado" not in errores and "suite sql corrio" in salida, (codigo, salida, errores)
+        assert codigo == 0 and "commit frenado" not in errores and r.corrio(), (codigo, salida, errores)
 
 
 def test_una_clave_de_ejemplo_sin_cuerpo_de_clave_no_frena():
@@ -240,7 +248,7 @@ def test_una_clave_de_ejemplo_sin_cuerpo_de_clave_no_frena():
     with Repo() as r:
         r.stagear("doc/claves.md", ejemplos)
         codigo, salida, errores = r.correr()
-        assert codigo == 0 and "commit frenado" not in errores and "suite sql corrio" in salida, (salida, errores)
+        assert codigo == 0 and "commit frenado" not in errores and r.corrio(), (salida, errores)
 
 
 def test_una_ruta_personal_avisa_con_archivo_y_linea_sin_frenar():
@@ -251,7 +259,8 @@ def test_una_ruta_personal_avisa_con_archivo_y_linea_sin_frenar():
     with Repo() as r:
         r.stagear("notas.md", texto)
         codigo, salida, errores = r.correr()
-        assert codigo == 0 and "commit frenado" not in errores and "suite sql corrio" in salida, (salida, errores)
+        assert codigo == 0 and "commit frenado" not in errores and r.corrio(), (salida, errores)
+        assert salida == "odd-ws: 1 capa probada\n", ("con un aviso no dice que todo está en orden", salida)
         assert "aviso" in errores and "no frena el commit" in errores and "<usuario>" in errores, errores
         for linea in ("  notas.md:1: /home/ana/", "  notas.md:2: /Users/beto/", "  notas.md:3: C:\\Users\\u\\",
                       "  notas.md:4: C:\\\\Users\\\\ana\\\\"):
@@ -264,7 +273,7 @@ def test_los_marcadores_y_las_carpetas_comunes_no_cuentan_como_ruta_personal():
     with Repo() as r:
         r.stagear("guia.md", "\n".join(MARCADORES) + "\n")
         codigo, salida, errores = r.correr()
-        assert codigo == 0 and "rutas personales" not in errores and "suite sql corrio" in salida, (salida, errores)
+        assert codigo == 0 and "rutas personales" not in errores and r.corrio(), (salida, errores)
 
 
 def test_un_archivo_utf16_con_bom_tambien_se_revisa():
@@ -303,10 +312,13 @@ def test_un_archivo_de_mas_de_5_mib_o_binario_solo_se_revisa_por_la_clave_privad
         r.stagear("imagen.bin", b"\x89PNG\r\n\x1a\n\0\0" + RUTA_PERSONAL.encode("ascii") + bytes(range(256)) * 64)
         r.stagear("limite.txt", relleno(5 * MIB - len(RUTA_PERSONAL)) + RUTA_PERSONAL)
         codigo, salida, errores = r.correr()
-        assert codigo == 0 and "suite sql corrio" in salida and "commit frenado" not in errores, (codigo, salida, errores)
+        assert codigo == 0 and r.corrio() and "commit frenado" not in errores, (codigo, salida, errores)
         assert "pre-commit: 2 grandes o binarios: solo se buscó la clave privada\n" in errores, errores
         assert "  limite.txt:" in errores, "uno de 5 MiB justos sigue avisando: %s" % errores
         assert "grande.txt:" not in errores and "imagen.bin:" not in errores, errores
+    with Repo() as r:
+        r.stagear("imagen.bin", bytes(range(256)))
+        assert r.correr() == (0, "odd-ws: 1 capa probada\n", "pre-commit: 1 grande o binario: solo se buscó la clave privada\n"), r.correr()
     texto = relleno(6 * MIB) + clave_privada()
     con_clave = {"grande.txt": texto.encode("utf-8"),
                  "grande-utf16.txt": codecs.BOM_UTF16_LE + texto.encode("utf-16-le"),
@@ -317,7 +329,7 @@ def test_un_archivo_de_mas_de_5_mib_o_binario_solo_se_revisa_por_la_clave_privad
         for nombre, contenido in con_clave.items():
             r.stagear(nombre, contenido)
         codigo, salida, errores = r.correr()
-        assert codigo == 1 and "commit frenado" in errores and "== sql" not in salida, (codigo, salida, errores)
+        assert codigo == 1 and "commit frenado" in errores and not r.corrio(), (codigo, salida, errores)
         for nombre in con_clave:
             assert f"  {nombre}: tiene una clave privada pegada\n" in errores, (nombre, errores)
         assert "pre-commit: 5 grandes o binarios: solo se buscó la clave privada\n" in errores, errores
@@ -374,7 +386,7 @@ def test_el_prompt_las_lecturas_y_los_comandos_de_un_revisor_frenan():
             r.stagear(ruta, "{}\n")
         r.stagear("notas.md", "una nota\n")
         codigo, salida, errores = r.correr()
-        assert codigo == 1 and "suite sql corrio" not in salida, (codigo, salida, errores)
+        assert codigo == 1 and not r.corrio(), (codigo, salida, errores)
         assert frenadas_por_medicion(errores) == rutas, errores
         for ruta in rutas:
             assert "  git restore --staged %s\n" % ruta in errores, (ruta, errores)
@@ -389,10 +401,10 @@ def test_lo_que_lista_quedan_pasa_y_lo_demas_de_la_ronda_es_justo_lo_que_frena()
         assert quedan == [RONDA + "/" + relativa for relativa in LO_QUE_QUEDA], quedan
         r.git("add", "--", *quedan)
         codigo, salida, errores = r.correr()
-        assert codigo == 0 and "commit frenado" not in errores and "suite sql corrio" in salida, (codigo, salida, errores)
+        assert codigo == 0 and "commit frenado" not in errores and r.corrio(), (codigo, salida, errores)
         r.git("add", "--", TICKET)
         codigo, salida, errores = r.correr()
-        assert codigo == 1 and "suite sql corrio" not in salida, (codigo, salida, errores)
+        assert codigo == 1 and not r.corrio(), (codigo, salida, errores)
         assert frenadas_por_medicion(errores) == [RONDA + "/" + relativa for relativa in DE_MEDICION], errores
 
 
@@ -400,7 +412,7 @@ def test_la_tabla_de_corridas_de_una_ronda_pasa_y_el_prompt_de_la_misma_corrida_
     with Repo() as r:
         r.stagear(RONDA + "/corridas/tabla.json", '{"corridas": [{"nombre": "revisor-sql-r1", "agentId": "a1"}]}\n')
         codigo, salida, errores = r.correr()
-        assert codigo == 0 and "commit frenado" not in errores and "suite sql corrio" in salida, (codigo, salida, errores)
+        assert codigo == 0 and "commit frenado" not in errores and r.corrio(), (codigo, salida, errores)
         r.stagear(RONDA + "/corridas/revisor-sql-r1.prompt.txt", "prompt\n")
         codigo, salida, errores = r.correr()
         assert codigo == 1 and frenadas_por_medicion(errores) == [RONDA + "/corridas/revisor-sql-r1.prompt.txt"], (
@@ -414,7 +426,7 @@ def test_una_carpeta_sombra_o_sin_la_forma_de_una_ronda_se_commitea_entera():
                 r.stagear("%s/revision/%s/%s" % (TICKET, carpeta, relativa), "{}\n")
         r.stagear(TICKET + "/revision/no-reemitir.md")
         codigo, salida, errores = r.correr()
-        assert codigo == 0 and "commit frenado" not in errores and "suite sql corrio" in salida, (codigo, salida, errores)
+        assert codigo == 0 and "commit frenado" not in errores and r.corrio(), (codigo, salida, errores)
 
 
 def test_la_poda_de_cerrar_pasa_porque_sus_bajas_no_frenan_y_cambiar_lo_commiteado_si():
@@ -430,7 +442,7 @@ def test_la_poda_de_cerrar_pasa_porque_sus_bajas_no_frenan_y_cambiar_lo_commitea
         assert sorted(r.git("diff", "--cached", "--name-only", "--diff-filter=D").stdout.decode("utf-8").split()) == \
             [RONDA + "/" + relativa for relativa in DE_MEDICION], r.git("status", "--porcelain").stdout
         codigo, salida, errores = r.correr()
-        assert codigo == 0 and "commit frenado" not in errores and "suite sql corrio" in salida, (codigo, salida, errores)
+        assert codigo == 0 and "commit frenado" not in errores and r.corrio(), (codigo, salida, errores)
 
 
 def test_un_commit_sin_material_de_una_ronda_no_carga_la_poda_y_sale_como_antes():
@@ -447,13 +459,31 @@ def test_un_commit_sin_material_de_una_ronda_no_carga_la_poda_y_sale_como_antes(
         assert (codigo, cargados) == ("0", "podar_revision,recibo"), "control positivo: una ruta de una ronda carga la poda: %s" % errores
 
 
-def test_las_pruebas_de_las_reglas_corren_despues_con_el_mismo_resultado_que_reglas_test():
-    for suite, config, esperado in ((0, True, 0), (1, True, 1), (0, False, 2)):
-        with Repo(suite=suite, config=config) as r:
+def test_las_pruebas_de_las_reglas_en_verde_son_una_linea_y_en_rojo_se_ven_enteras_con_el_codigo_de_reglas_test():
+    entera = "== sql: .claude/reglas/verificar_sql.tests.py\nok    una prueba de sql\nsuites en rojo: sql\n"
+    for suite, esperado, dicho in ((0, 0, (PROBADA, "")), (1, 1, (entera, "")), (3, 0, ("odd-ws: 1 capa probada\n", "sql: falta PowerShell\n"))):
+        with Repo(suite=suite) as r:
             r.stagear("a.txt", "cambio\n")
-            propio = r.correr()
-            directo = r.correr(REGLAS, "--test")
-            assert propio == directo and propio[0] == esperado, (suite, config, propio, directo)
+            assert r.correr() == (esperado, *dicho) and r.corrio(), (suite, r.correr())
+            assert r.correr(REGLAS, "--test")[0] == esperado and "ok    una prueba de sql" in r.correr(REGLAS, "--test")[1], "suelta sigue contando todo"
+    with Repo() as r:
+        config = json.loads((r.raiz / "workspace.config.json").read_text(encoding="utf-8"))
+        config["layers"].update(js={"extensions": [".js"]}, web={"extensions": [".cs"]})
+        r.stagear("workspace.config.json", json.dumps(config))
+        r.stagear(".claude/reglas/verificar_js.tests.py", "print('ok    otra')\n")
+        assert r.correr() == (0, "sin suite: web\nodd-ws: 2 capas probadas, todo en orden\n", ""), ("la capa sin suite se sigue viendo", r.correr())
+    with Repo(config=False) as r:
+        r.stagear("a.txt", "cambio\n")
+        assert r.correr() == r.correr(REGLAS, "--test") and r.correr()[0] == 2, r.correr()
+
+
+def test_un_error_interno_dice_que_lo_que_fallo_es_odd_ws_y_que_hacer():
+    r = subprocess.run([sys.executable, "-c", "import runpy, sys\nsys.path.insert(0, %r)\nimport pre_commit as p\nsys.argv = [%r, '--raiz', 'x']\n"
+                        "import argparse\nargparse.ArgumentParser.parse_args = lambda *_: 1 / 0\nrunpy.run_path(%r, run_name='__main__')"
+                        % (str(AQUI), str(PRE_COMMIT), str(PRE_COMMIT))], capture_output=True)
+    error = r.stderr.decode("utf-8", "replace").replace("\r\n", "\n")
+    assert r.returncode == 2 and error == ("pre-commit: commit frenado. Lo que falló es odd-ws (division by zero), no lo que ibas a commitear.\n"
+                                           "Corre /odd-ws:doctor y repite el commit. Si vuelve a fallar, actualiza odd-ws; si sigue, repórtalo con ese error.\n"), (r.returncode, error)
 
 
 MODULO = ".claude/reglas/verificar_sql.py"
@@ -500,7 +530,9 @@ DESCUADRA = "pre-commit: commit frenado. Este commit descuadra la matriz de regl
 SIN_LA_PRIMERA = "SQL-01: no aparece en REGLAS de " + MODULO
 EVIDENCIA = ".claude/reglas/evidencia.md"
 DISPUTAS = ".claude/registro/disputas/"
-APAGADAS = re.compile(r"pre-commit: aviso, con este commit dejan? de bloquear y solo avisan?, para todo el equipo: (.*) \(no frena el commit\)")
+APAGA_UNA = re.compile(r"pre-commit: el commit entra, pero con él (\S+) deja de frenar y solo avisa, para todo el equipo: (.*)\.")
+APAGA_VARIAS = "pre-commit: el commit entra, pero con él estas reglas dejan de frenar y solo avisan, para todo el equipo:"
+UNA_DE_VARIAS = re.compile(r"  (\S+): (.*)\.")
 PIERDE = re.compile(r"pre-commit: commit frenado\. Este commit pierde (?:una regla|reglas) del equipo: (.*)")
 NO_SE_PUDO = "pre-commit: aviso, no se pudo ver qué les hace este commit a las reglas ("
 
@@ -537,10 +569,15 @@ def las_apagadas(r):
     r.git("add", "-A")
     codigo, salida, errores = r.correr()
     lineas = errores.splitlines()
-    dichas = [encontrada.group(1) for encontrada in map(APAGADAS.fullmatch, lineas) if encontrada]
-    assert codigo == 0 and "suite sql corrio" in salida and "Traceback" not in errores and len(dichas) <= 1, (codigo, salida, errores)
-    assert dichas or not lineas, errores
-    return dichas[0].split(", ") if dichas else [], errores
+    assert codigo == 0 and r.corrio() and "Traceback" not in errores, (codigo, salida, errores)
+    linea = [linea for linea in salida.splitlines() if not linea.startswith("sin suite: ")]
+    assert linea == [PROBADA.rstrip("\n") if not lineas else "odd-ws: 1 capa probada"], ("con algo que avisar no dice que todo está en orden", salida, errores)
+    if not lineas:
+        return [], errores
+    una = APAGA_UNA.fullmatch(lineas[0])
+    dichas = [una] if una else [UNA_DE_VARIAS.fullmatch(linea) for linea in lineas[1:] if linea.startswith("  ")]
+    assert (una or lineas[0] == APAGA_VARIAS) and all(dichas) and all(linea.startswith("Para que ") for linea in lineas[(1 if una else 1 + len(dichas)):]), errores
+    return [dicha.group(1) for dicha in dichas], errores
 
 
 def test_cada_forma_de_apagar_una_regla_la_nombra_con_su_motivo_y_no_frena():
@@ -549,27 +586,30 @@ def test_cada_forma_de_apagar_una_regla_la_nombra_con_su_motivo_y_no_frena():
             regla["corpus"]["repo"] = "web"
 
     cambiado = reglas_sql(1, 2, 3, 4, 5, 6, nota="cambió un mensaje").replace("\n", "\r\n")
-    casos = ((lambda r: r.poner(MODULO, cambiado), ["SQL-01", "SQL-03", "SQL-04"], "calibración vieja"),
-             (lambda r: r.poner(DISPUTAS + "SQL-01.md", "x\n"), ["SQL-01"], "disputada"),
-             (lambda r: recalibrar(r, lambda reglas: reglas["SQL-04"].update(aciertos=1, aciertos_en_bloqueo=1)), ["SQL-04"], "no pasó la calibración"),
-             (lambda r: recalibrar(r, con_otro_repo), ["SQL-03"], "no pasó la calibración"),
-             (lambda r: recalibrar(r, lambda reglas: reglas.pop("SQL-04")), ["SQL-04"], "sin calibrar"),
-             (lambda r: (r.raiz / LINEA_BASE).unlink(), ["SQL-03"], "no pasó la calibración"),
-             (lambda r: r.poner(CALIBRACION, "{roto"), ["SQL-01", "SQL-03", "SQL-04"], "registro de calibración roto"))
+    casos = ((lambda r: r.poner(MODULO, cambiado), ["SQL-01", "SQL-03", "SQL-04"], "cambió su código y falta probarla otra vez"),
+             (lambda r: r.poner(DISPUTAS + "SQL-01.md", "x\n"), ["SQL-01"], "alguien anotó que se equivoca, en .claude/registro/disputas/SQL-01.md"),
+             (lambda r: recalibrar(r, lambda reglas: reglas["SQL-04"].update(aciertos=1, aciertos_en_bloqueo=1)), ["SQL-04"],
+              "salta en 1 lugar con código que nadie corrigió ni aceptó"),
+             (lambda r: recalibrar(r, con_otro_repo), ["SQL-03"], "el código viejo que se aceptó es de otra prueba y falta probarla otra vez"),
+             (lambda r: recalibrar(r, lambda reglas: reglas.pop("SQL-04")), ["SQL-04"], "falta probarla contra el proyecto"),
+             (lambda r: (r.raiz / LINEA_BASE).unlink(), ["SQL-03"], "salta en 1 lugar con código que nadie corrigió ni aceptó"),
+             (lambda r: r.poner(CALIBRACION, "{roto"), ["SQL-01", "SQL-03", "SQL-04"], "no se puede leer .claude/registro/calibracion.json"))
     with Repo() as r:
         con_todo(r, 1, 2, 3, 4, 5, 6)
         for apagar, ids, motivo in casos:
             apagar(r)
             dichas, errores = las_apagadas(r)
             assert dichas == ids and motivo in errores and not any(id_ in errores for id_ in ("SQL-02", "SQL-06")), (ids, motivo, errores)
+            assert "lo de arriba" not in errores and "corregir los" not in errores and "--calibrar" not in errores and "reglas.py" not in errores, errores
             r.git("reset", "-q", "--hard")
         r.poner(MODULO, cambiado)
         _, errores = las_apagadas(r)
-        comandos = [linea for linea in errores.splitlines() if "--calibrar sql" in linea]
-        assert len(comandos) == 1 and str(REGLAS) in comandos[0] and str(r.base / "codigo") in comandos[0] and comandos[0].startswith("  calibración vieja; "), errores
+        assert errores.splitlines()[-1] == "Para que frenen, corre /odd-ws:doctor y acepta que las pruebe otra vez.", errores
         r.poner(DISPUTAS + "SQL-01.md", "x\n")
         _, errores = las_apagadas(r)
-        assert "\n  SQL-01: disputada; " in errores and "\n  SQL-03, SQL-04: calibración vieja; " in errores, errores
+        assert "\n  SQL-01: alguien anotó que se equivoca, en " in errores and "\n  SQL-03: cambió su código" in errores, errores
+        assert errores.splitlines()[-2:] == ["Para que SQL-01 frene, corre /odd-ws:doctor.",
+                                             "Para que SQL-03, SQL-04 frenen, corre /odd-ws:doctor y acepta que las pruebe otra vez."], errores
         (r.raiz / DISPUTAS / "SQL-01.md").unlink()
         guardar(r, "cambia el módulo sin calibrar")
         r.poner("otro.md", "x\n")
@@ -593,7 +633,7 @@ def test_no_dice_que_se_apaga_lo_que_se_retira_lo_que_se_calibra_ni_lo_que_no_va
         con_reglas_calibradas(r, nuevo)
         r.git("reset", "-q", "--", CALIBRACION, LINEA_BASE)
         r.git("add", MODULO, MATRIZ, EVIDENCIA)
-        assert "SQL-01, SQL-03 (" in r.correr()[2], "calibrada en el disco, pero el commit no la lleva"
+        assert "\n  SQL-01: " in r.correr()[2] and "\n  SQL-03: " in r.correr()[2], "calibrada en el disco, pero el commit no la lleva"
         r.poner(CONFIG, r.git("show", "HEAD:" + CONFIG).stdout)
         assert las_apagadas(r)[0] == [], "con la calibración nueva en el mismo commit"
 
@@ -654,7 +694,7 @@ def test_lo_que_no_se_puede_leer_no_frena_el_commit_y_lo_dice():
         r.poner("workspace.local.json", "{roto")
         r.git("add", "-A")
         codigo, salida, errores = r.correr()
-        assert codigo == 0 and "suite sql corrio" in salida and errores.startswith(NO_SE_PUDO) and len(errores.splitlines()) == 1, (codigo, salida, errores)
+        assert codigo == 0 and r.corrio() and errores.startswith(NO_SE_PUDO) and len(errores.splitlines()) == 1, (codigo, salida, errores)
         assert errores.endswith("); no frena el commit\n"), errores
 
 
@@ -793,7 +833,8 @@ def test_un_motivo_repetido_no_salva_a_la_que_se_pierde_ni_frena_a_la_que_sigue(
         no_frena(r, "mismo ID y mismo motivo, con otro resumen y otra evidencia")
         r.git("reset", "-q", "--hard")
         en_dos_ramas(r, lambda: quitar(r), lambda: r.poner("b.md", "b\n"))
-        assert "SQL-03: ya no corre" in no_frena(r, "la quitó la otra rama, aunque su motivo siga en otras"), "y se dice, aunque su motivo siga en otra"
+        dicho = no_frena(r, "la quitó la otra rama, aunque su motivo siga en otras")
+        assert "\n  SQL-03: su código ya no está o no carga.\n" in dicho, dicho
     with Repo() as r:
         con_todo(r, 1, 4, base=False)
         con_un_motivo_repetido(r, *chequeos(1, 4))
@@ -1085,7 +1126,7 @@ def test_si_git_no_puede_leer_lo_stageado_frena_y_lo_dice():
         roto = r.base / "indice-roto"
         roto.write_bytes(b"esto no es un indice de git")
         codigo, salida, errores = r.correr(extra={"GIT_INDEX_FILE": str(roto)})
-        assert codigo == 1 and "no se pudo revisar lo stageado" in errores and "== sql" not in salida, (salida, errores)
+        assert codigo == 1 and "no se pudo revisar lo stageado" in errores and not r.corrio(), (salida, errores)
         assert "Traceback" not in errores, errores
 
 

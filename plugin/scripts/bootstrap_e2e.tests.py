@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from odd_ws import casa_de_pruebas  # noqa: E402
 
 AQUI = Path(__file__).resolve().parent
+TODO_EN_VERDE = b"odd-ws: 1 capa probada, todo en orden"
 PLUGIN = AQUI.parent
 SCRIPT = AQUI / "bootstrap.py"
 CAPA = "capa-a"
@@ -33,7 +34,6 @@ DOCTOR = (
 ) % str(AQUI)
 LIMPIEZA = []
 CAJAS = []
-SUITE_EN_VERDE = b"suites: 1, todas en verde"
 
 
 def _forzar_borrado(funcion, ruta, _error):
@@ -232,7 +232,7 @@ def test_el_pre_commit_generado_sale_con_cero():
         print("      (no hay sh: prueba omitida)")
         return
     assert nueva.pre_commit is not None and nueva.pre_commit.returncode == 0, (nueva.pre_commit.stdout, nueva.pre_commit.stderr)
-    assert SUITE_EN_VERDE in nueva.pre_commit.stdout + nueva.pre_commit.stderr, (nueva.pre_commit.stdout, nueva.pre_commit.stderr)
+    assert (nueva.pre_commit.stdout.splitlines(), nueva.pre_commit.stderr) == ([TODO_EN_VERDE], b""), (nueva.pre_commit.stdout, nueva.pre_commit.stderr)
 
 
 def test_el_bootstrap_hace_el_primer_commit_con_el_hook_ejecutable_y_sin_lo_local():
@@ -725,8 +725,15 @@ def test_una_instancia_de_controles_trae_solo_los_controles_en_los_tres_hosts_y_
     assert not [id for id, (estado, _) in doctor.items() if estado == "FALTA"], doctor
     sh = localizar_sh()
     if sh:
-        pre_commit = subprocess.run([sh, ".githooks/pre-commit"], cwd=caja.raiz, capture_output=True, env=caja.entorno, timeout=300)
-        assert pre_commit.returncode == 0 and SUITE_EN_VERDE in pre_commit.stdout + pre_commit.stderr, (pre_commit.stdout, pre_commit.stderr)
+        pre_commit = [sh, ".githooks/pre-commit"]
+        en_verde = subprocess.run(pre_commit, cwd=caja.raiz, capture_output=True, env=caja.entorno, timeout=300)
+        assert (en_verde.returncode, en_verde.stdout.splitlines(), en_verde.stderr) == (0, [TODO_EN_VERDE], b""), en_verde
+        suite = next((caja.raiz / ".claude" / "reglas").glob("verificar_*.tests.py"))
+        sana = suite.read_bytes()
+        suite.write_bytes(b"print('ok    una')\nprint('FALLA otra: rota')\nraise SystemExit(1)\n")
+        en_rojo = subprocess.run(pre_commit, cwd=caja.raiz, capture_output=True, env=caja.entorno, timeout=300)
+        suite.write_bytes(sana)
+        assert en_rojo.returncode == 1 and b"ok    una" in en_rojo.stdout and b"FALLA otra: rota" in en_rojo.stdout, ("la suite corre de verdad", en_rojo)
     antes = caja.arbol()
     codigo, salida, errores = caja.cli(spec, "--commitear", entorno=IDENTIDAD_ENV)
     assert codigo == 0 and errores == "", (codigo, errores)
@@ -818,7 +825,7 @@ def test_la_propuesta_en_palabras_sin_elegir_nada_crea_una_instancia_de_controle
     hook = subprocess.run([sys.executable, str(AQUI / "verificar_capa.py"), "--plazo", "25"], cwd=caja.repo, capture_output=True,
                           input=json.dumps(evento).encode("utf-8"), env=caja.entorno, timeout=300)
     mensaje = hook.stderr.decode("utf-8")
-    assert hook.returncode == 2 and "[SQL-01 CRITICAL] linea 2" in mensaje and "falta el filtro" in mensaje, (hook.returncode, hook.stdout, mensaje)
+    assert hook.returncode == 2 and "- línea 2" in mensaje and "falta el filtro (SQL-01)" in mensaje, (hook.returncode, hook.stdout, mensaje)
 
 
 def test_una_instancia_con_la_spec_de_la_0_51_sin_profile_sigue_completa_y_completarla_no_acepta_controles():

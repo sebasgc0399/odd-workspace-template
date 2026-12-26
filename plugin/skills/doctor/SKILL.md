@@ -33,8 +33,10 @@ La respuesta tiene siempre la misma forma, para que no cambie de una corrida a o
 
 El bloque de fuera solo delimita la forma: la salida va en su propio bloque de código `text`, y cada comentario, debajo, como texto normal.
 
-1. **La salida, entera y tal cual,** en un bloque de código `text`: los encabezados de cada grupo, cada fila con sus líneas `arreglo:` y `cómo:`, y la línea de resumen del final (`0 FALTA, 1 AVISO`). Van también las filas `OK` y `NO APLICA`.
-2. **Debajo, un comentario por cada FALTA y cada AVISO,** en el orden de la tabla y en una línea cada uno: qué rompe si no se arregla y qué hacer. Un AVISO opcional no rompe el plugin: dilo así y no lo presentes como pendiente. Las filas `OK` y `NO APLICA` no se comentan. Lo que dice «Reglas» de un ítem (por ejemplo, qué explicar de `capas-cobertura`) va en la línea de ese ítem, y solo si salió en FALTA o AVISO.
+Muestra solo lo que pide algo y cuenta el resto; `--todo` lo muestra entero, si el usuario lo pide o pregunta por un ítem que no salió. Con `config` en FALTA quedan ítems sin mirar: dilo, y repítelo cuando esté arreglada.
+
+1. **La salida, entera y tal cual,** en un bloque de código `text`: los encabezados, cada fila con sus líneas de abajo y las dos del final (`20 en orden…` y `0 FALTA, 1 AVISO`).
+2. **Debajo, un comentario por cada FALTA y cada AVISO,** en el orden de la tabla y en una línea cada uno: qué rompe si no se arregla y qué hacer. Un AVISO opcional no rompe el plugin: dilo así y no lo presentes como pendiente. Lo que dice «Reglas» de un ítem (por ejemplo, qué explicar de `capas-cobertura`) va en la línea de ese ítem, y solo si salió en FALTA o AVISO.
 3. **Si no hay ninguna FALTA ni ningún AVISO,** en lugar de los comentarios va esta línea, tal cual y como texto normal (el bloque solo la delimita):
 
    ```text
@@ -42,7 +44,7 @@ El bloque de fuera solo delimita la forma: la salida va en su propio bloque de c
    ```
 
 4. **Ofrece los arreglos** de los ítems que traen la línea `arreglo: --arreglar <id>`. No corras ninguno sin su sí:
-   - **Los de la instancia que git deshace, con un solo sí:** `plantillas`, `writer-<capa>`, `writer-sin-capa`, `instancia-eol`, `codex-config`, `codex-agentes` y `pi-agentes`. Nombra los que salieron y qué escribe cada uno, y pregunta una vez por la lista. Sin git, de a uno.
+   - **Los de la instancia que git deshace, con un solo sí:** `plantillas`, `writer-<capa>`, `writer-sin-capa`, `instancia-eol`, `codex-config`, `codex-agentes`, `pi-agentes` y `linea-base`. Nombra los que salieron y qué escribe cada uno, y pregunta una vez por la lista. Sin git, de a uno.
    - **`instancia-aceptada`, primero y solo:** di que sus reglas son código de otro.
    - **Los demás son los arreglos de a uno:** `plugin-root`, `marketplace`, `repo-hooks`, `instancia-hooks`, `rdd` y `hooks-fallas` tocan la máquina o algo que git no guarda. Corre cada uno solo con un sí explícito para **ese** ítem. Igual con `--renormalizar` y `--dejar-editadas`.
 
@@ -82,7 +84,12 @@ El bloque de fuera solo delimita la forma: la salida va en su propio bloque de c
 - **`carga-entera`:** es AVISO sin arreglo y mide bytes, no líneas. El `CLAUDE.md` raíz, el de cada ticket activo y cada `SKILL.md` de `.claude/skills` se cargan enteros, así que lo que pasa del tope se paga en cada sesión o en cada uso de la skill. Di qué archivo pasó, con su peso y su tope, y propón mover el detalle a lo que se lee a pedido: los docs del índice, un archivo aparte para la bitácora vieja del ticket o el `references/` de la skill. Esos archivos son del usuario: no los recortes sin su sí. El tope de una skill es 17 KiB porque, al compactar, Claude Code vuelve a adjuntar cada skill hasta 20 000 caracteres y corta el resto; 17 KiB dejan lugar para la línea de la carpeta de la skill y los argumentos de la invocación.
 - **`config` por `porque_al_editar`:** una FALTA que nombra esa clave es un valor que no es `"todo"`, `"indice"` ni `"apagado"`, y mientras tanto corre como con `"indice"`, el valor por defecto. La config es del usuario: pásale los tres valores y no la edites sin su sí.
 - **`config` por una capa `sin-capa`:** el nombre está reservado para `writer-sin-capa`, así que la config no carga. Pásale al usuario los pasos que nombra el `cómo:` (`Doc/actualizar.md`): renombrar la capa y mover sus archivos es suyo, no lo hagas sin su sí.
-- **`linea-base`:** dice qué reglas no frenan hoy: es AVISO sin arreglo, nunca FALTA. La matriz no cuadra si promete una regla que no corre: falta su módulo, su lugar en `REGLAS` o el cierre de los no negociables. Nómbrala y propón recuperarla de git. Otras solo avisan: cambió el módulo de su capa después de calibrarla, salta en código que nadie corrigió ni aceptó, su línea base es de otra calibración o tiene una disputa abierta. Nómbralas, di que hoy no frenan nada y ofrece el comando del `cómo:`, con su sí; después se commitea `.claude/registro/`. Una disputa la cierra el usuario: no la borres por tu cuenta. La deuda es informativa: sola sale en OK, y suma «conteo alto» cuando una regla junta 10 aciertos confirmados o más. También es AVISO si `linea-base.json` o `calibracion.json` no se pueden leer: son del usuario, así que no los borres ni los edites por tu cuenta.
+- **`linea-base`:** las reglas que no frenan hoy, una por línea, con lo que le pasa a cada una. Los comandos están en `references/items.md`.
+  - **Falta probarla:** ofrece `--arreglar linea-base`, que la prueba contra el proyecto. Después se commitea `.claude/registro/`. Si no trae `arreglo:`, pregunta con qué carpeta.
+  - **Salta en código que nadie corrigió ni aceptó:** el usuario elige: corregirlo o aceptarlo como está. Con 10 lugares o más, propón antes acotar la regla.
+  - **Alguien anotó que se equivoca:** lo decide el usuario. Corrige la regla con `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/graduar.py" --corrige <ID>`, que cierra la nota, o él borra ese archivo.
+  - **No está en su lugar:** propón recuperarla de git.
+  - **Un archivo ilegible** es del usuario: no lo borres ni lo edites por tu cuenta.
 - **`agentes-skills` y `agentes-hooks`:** no tienen arreglo automático. Pásale al usuario el texto de `cómo:` y no edites los agentes ni las skills por tu cuenta.
 - **Codex:** el doctor solo lee la carpeta de Codex (`CODEX_HOME` o `~/.codex`) y nunca escribe ahí. `codex-plugin`, `codex-hooks` y `codex-proyecto` no tienen arreglo: instalar el plugin, confiar en los hooks desde `/hooks` y confiar en el proyecto los hace el usuario en Codex. Si prefiere escribir la confianza del proyecto a mano, pásale la tabla de `cómo:` tal cual: Codex compara la ruta como texto, así que otra forma de escribirla (con `/`, o con una barra al final) no le sirve. Si `codex-hooks` dice que con la versión instalada no ha corrido ninguno, ahora mismo nada frena en Codex: que los confíe otra vez en `/hooks`.
 - **`codex-config`:** `--arreglar` solo crea `.codex/config.toml` si no existe. Si existe sin el fallback, pásale al usuario la línea de `cómo:`.

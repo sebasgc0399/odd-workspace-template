@@ -75,7 +75,7 @@ Quien se queda atrás casi nunca se entera solo. Desde la `0.64.0`, el doctor le
 
 ## Revisar la matriz en un pull request
 
-El pre-commit de la instancia corre las pruebas de las reglas y comprueba lo que el commit le hace a la matriz: frena si repite un ID, agrega una regla que no está en su lugar, deja sin correr una que corría o pierde una sin retirarla, y avisa de las que dejan de bloquear. Lo que se rompió por otro camino, como un merge hecho en el servidor, lo dice `/odd-ws:doctor`. Quien revisa el pull request mira lo que un código no puede:
+El pre-commit de la instancia corre las pruebas de las reglas, que dicen una sola línea si pasan, y comprueba lo que el commit le hace a la matriz: frena si repite un ID, agrega una regla que no está en su lugar, deja sin correr una que corría o pierde una sin retirarla, y avisa de las que dejan de bloquear. Lo que se rompió por otro camino, como un merge hecho en el servidor, lo dice `/odd-ws:doctor`. Quien revisa el pull request mira lo que un código no puede:
 
 - [ ] La severidad de la fila es la misma que la de la regla.
 - [ ] La regla dice lo que el equipo quiere exigir, y su destino es el que corresponde (un chequeo, los no-negociables, el revisor…).

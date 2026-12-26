@@ -56,5 +56,4 @@ def seguir_al_vigente(raiz, plugin=None):
         anotar(local, datos, plugin)
     except OSError:
         return None
-    return (f"odd-ws: {config_loader.NOMBRE_LOCAL} apuntaba a la versión {anterior.name} del plugin y ahora apunta a la "
-            f"{plugin.name}, la de esta sesión: el pre-commit de la instancia corre las reglas de esa versión.")
+    return f"odd-ws pasó de la versión {anterior.name} a la {plugin.name}."

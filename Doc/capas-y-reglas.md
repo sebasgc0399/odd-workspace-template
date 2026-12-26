@@ -147,24 +147,28 @@ Una regla solo avisa hasta que la calibras, es decir, hasta que la pruebas contr
 4. su módulo no cambió desde la calibración;
 5. no tiene una [disputa](#las-disputas) abierta.
 
-`/odd-ws:graduar` calibra por ti. Si después la regla avisa en vez de bloquear, el aviso trae el motivo y el comando:
+`/odd-ws:graduar` calibra por ti. Si después la regla avisa en vez de bloquear, el aviso dice por qué, una vez y al final:
 
 ```text
-[SQL-01 CRITICAL] linea 2 en «SELECT * FROM factura;»: nombra las columnas, sin SELECT * (aviso: calibración vieja; para que bloquee, corregir los hallazgos y después correr `python3 "…/scripts/reglas.py" --calibrar sql "…/tienda" --guardar`)
+SQL-01 debería frenar y hoy solo avisa: cambió su código y falta probarla otra vez.
+Para que frene, corrige lo de arriba y después corre /odd-ws:doctor y acepta que la pruebe otra vez.
 ```
 
 1. **Corrige lo que la regla marcó.** La calibración mira la carpeta tal como está, también lo que no has commiteado, así que ese error contaría en contra.
-2. **Copia el comando del aviso** y córrelo en la instancia.
+2. **Corre `/odd-ws:doctor`** y acepta el arreglo de `linea-base`: calibra las capas que lo necesitan y muestra el comando que corrió, por si lo quieres correr tú.
 3. **Lee la línea de la regla.** `puede bloquear` es que ya está. `solo avisa:` trae lo que falta.
 4. **Commitea `.claude/registro/`.** Ahí queda la calibración, para ti y para tu equipo.
 
 | Lo que dice el aviso | Qué pasó y qué haces |
 |---|---|
 | Ningún motivo | La regla pide `aviso`. Si tiene que bloquear, cambia su `modo` y calibra. |
-| `sin calibrar` | Nunca se calibró, o su `sembrado` falta o está mal escrito. |
-| `calibración vieja` | Cambió su módulo. Editar el módulo a mano deja viejas todas sus reglas, así que calibra otra vez. Si lo edita el agente, un aviso le dice en el momento cuáles dejaron de bloquear, con el comando; el pre-commit de la instancia lo repite en el commit que las apaga. |
-| `no pasó la calibración` | No atrapa su `sembrado`, o salta en código que ya está. Arregla la regla, corrige ese código o [acéptalo](#la-línea-base). |
-| `disputada` | Alguien dijo que bloquea algo correcto. Ver [Las disputas](#las-disputas). |
+| `falta probarla contra el proyecto` | Nunca se calibró. |
+| `no trae un error de ejemplo con qué probarla` | Su `sembrado` falta o está mal escrito. |
+| `cambió su código y falta probarla otra vez` | Cambió su módulo. Editar el módulo a mano deja viejas todas sus reglas, así que calibra otra vez. Si lo edita el agente, un aviso le dice en el momento cuáles dejaron de bloquear; el pre-commit de la instancia lo repite en el commit que las apaga. |
+| `en la prueba no atrapó su error de ejemplo` | No atrapa su `sembrado`: arregla la regla con `/odd-ws:graduar`. |
+| `salta en 3 lugares con código que nadie corrigió ni aceptó` | Salta en código que ya está. Corrige ese código, [acéptalo](#la-línea-base) o arregla la regla. |
+| `el código viejo que se aceptó es de otra prueba` | La [línea base](#la-línea-base) quedó de una calibración anterior: calibra otra vez. |
+| `alguien anotó que se equivoca` | Hay una disputa abierta. Ver [Las disputas](#las-disputas). |
 
 Cualquier otro motivo señala un archivo o un campo mal escrito, y el aviso dice cuál.
 
@@ -195,7 +199,7 @@ Hay dos cosas que no acepta, y te dice dónde corregirlas:
 - **El error que acabas de corregir,** si sigue en su archivo.
 - **Lo que está sin commitear.** Viejo es lo que ya está commiteado; lo demás cuenta como nuevo. Un archivo que renombraste y no commiteaste también.
 
-**En una regla que ya estaba** se hace a mano:
+**En una regla que ya estaba** te ayuda `/odd-ws:doctor`, o se hace a mano:
 
 1. **Mira los grupos.** Salen al calibrar, debajo de la regla. Un acierto es cada vez que la regla salta, y un grupo junta los que citan el mismo `fragmento`:
 

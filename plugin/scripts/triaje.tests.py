@@ -1765,7 +1765,7 @@ def verificar(ctx):
              "mensaje": "MALO no va"} for n, t in ctx["agregadas"] if "MALO" in t]
 '''
 CONFLICTO = "antes\n%s HEAD\nlo nuestro\n%s\nlo de ellos\n%s otra\ndespues\n" % ("<" * 7, "=" * 7, ">" * 7)
-TEXTO_MALO = "[T-02 CRITICAL] linea %d en «MALO»: MALO no va"
+TEXTO_MALO = "línea %d, «MALO»: MALO no va (T-02)"
 LIMPIO = "chequeos: sin hallazgos ni marcadores de conflicto (%d archivo(s) con chequeos de capa)"
 
 
@@ -1940,7 +1940,7 @@ def test_chequeos_tapan_el_secreto_que_cita_una_regla_en_el_json_y_en_el_texto()
         escribir(w.db, {SQL_ALFA: ALFA.replace("SELECT 1", "SELECT 1 -- MALO " + token)})
         datos, texto = triado(w)
         [hallazgo] = datos["chequeos"]["hallazgos"]
-        citado = "[T-02 CRITICAL] linea 6 en «SELECT 1 -- MALO <GITHUB_TOKEN>»: MALO no va"
+        citado = "línea 6, «SELECT 1 -- MALO <GITHUB_TOKEN>»: MALO no va (T-02)"
         assert hallazgo["texto"] == citado, hallazgo
         assert "  %s [sql] %s" % (en_el_repo(datos, SQL_ALFA), citado) in texto.splitlines(), texto
         assert token not in json.dumps(datos, ensure_ascii=False) and token not in texto, "el token sale sin tapar"

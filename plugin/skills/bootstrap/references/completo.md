@@ -71,7 +71,7 @@ Antes de mostrar la salida, también si sale con 2, lee `references/aplicacion.m
 
 ## 4. El doctor
 
-Corre el doctor, `python3 "<S>/doctor.py"`, y preséntalo bajo el título `**El doctor**`, solo con lo que pide atención: en un bloque de código `text`, las filas en FALTA y en AVISO, tal cual y cada una con sus líneas `arreglo:` y `cómo:`, y la línea de resumen, sin los encabezados de grupo ni las filas `OK` y `NO APLICA`, que en una instancia recién creada son casi todo el informe. Debajo, un comentario de una línea por cada una (qué rompe y qué hacer), como dice `/odd-ws:doctor` en «Cómo presentarlo». Si no hay ninguna, el bloque no va y queda solo la línea `Todo en orden: nada falta y no hay avisos.`, tal cual y como texto normal. No agregues un resumen propio.
+Corre el doctor, `python3 "<S>/doctor.py"`, y preséntalo bajo el título `**El doctor**`, con su salida entera y tal cual en un bloque de código `text`: trae solo lo que pide atención. Debajo, un comentario de una línea por cada una (qué rompe y qué hacer), como dice `/odd-ws:doctor` en «Cómo presentarlo». Si no hay ninguna, el bloque no va y queda solo la línea `Todo en orden: nada falta y no hay avisos.`, tal cual y como texto normal. No agregues un resumen propio.
 
 Los arreglos se ofrecen de a uno, como dice el doctor, y se corren solo con un sí para ese ítem. El paso de Claude Code, si salió, va antes que ellos. Si hay alguno que ofrecer, la respuesta termina con la pregunta del primero, y el cierre va cuando ya no quede ninguno por responder.
 

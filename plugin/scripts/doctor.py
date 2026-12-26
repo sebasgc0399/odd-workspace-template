@@ -44,7 +44,8 @@ ID_EOL = "instancia-eol"
 RENORMALIZAR = "--renormalizar"
 CON_RENORMALIZAR = ["--arreglar", ID_EOL, RENORMALIZAR]
 CON_DEJAR_EDITADAS = ["--arreglar", plantillas_instancia.ID, plantillas_instancia.DEJAR_EDITADAS]
-USO = f"uso: doctor.py [--arreglar <id> | {' '.join(CON_RENORMALIZAR)} | {' '.join(CON_DEJAR_EDITADAS)}]"
+TODO = "--todo"
+USO = f"uso: doctor.py [{TODO} | --arreglar <id> | {' '.join(CON_RENORMALIZAR)} | {' '.join(CON_DEJAR_EDITADAS)}]"
 APAGAR_RDD = ["gentle-ai", "review", "mode", "disable"]
 OPCIONAL = "opcional: ningún script del plugin lo invoca"
 OPCIONAL_CREDENCIALES = "opcional: solo hace falta para empujar a GitHub"
@@ -63,21 +64,13 @@ SONDA_SCRIPTDOM = ("import sys; sys.stdout.reconfigure(encoding='utf-8'); sys.pa
                    "from odd_ws import tsql; m = tsql.estado_del_helper(); print('ok' if m is None else m)")
 AYUDA_SCRIPTDOM = ("ScriptDom corre en Windows, con Windows PowerShell y la DLL que instalan SQL Server Management Studio 22 o "
                    "Visual Studio con sus herramientas de SQL. Fuera de Windows, las reglas que lo piden no revisan nada.")
-AYUDA_LINEA_BASE_ILEGIBLE = ("Mientras no se pueda leer, es como no tener línea base, y --guardar sin --legado no lo toca. Arréglalo a mano "
-                             "(es JSON en UTF-8), o bórralo y vuelve a confirmar el legado de cada regla con reglas.py --calibrar <capa> <carpeta> "
-                             "--guardar --legado <ID>=<grupo>.")
-AYUDA_LINEA_BASE_OTRA = ("Esa línea base no vale hasta que recalibres su capa con reglas.py --calibrar <capa> <carpeta> --guardar, sin "
-                         "--legado: con el mismo corpus, la vuelve a atar a la calibración sin reconfirmar el legado. Después, commitea "
-                         ".claude/registro/.")
-DEJO_DE_BLOQUEAR = "{} bloqueaba{} y ahora solo avisa{}: cambió el módulo de su capa y falta recalibrarla"
-AYUDA_DEJO_DE_BLOQUEAR = "Para que vuelva a bloquear, corre {} y commitea .claude/registro/."
-NO_CUADRA = "la matriz de reglas no cuadra: {}"
-SIN_ACEPTAR_LO_VIEJO = "solo avisa{0}, porque salta{0} en código que nadie corrigió ni aceptó: {1}"
-AYUDA_SIN_ACEPTAR_LO_VIEJO = "Corrige ese código y corre {}; o, si puede quedar como está, suma --legado <ID>=<grupo> con los grupos que da ese comando."
-EN_DISPUTA = "en disputa, así que solo avisa{}: {}"
-SIN_LEER_LAS_DISPUTAS = f"{calibracion.DISPUTAS} no se puede leer, y mientras tanto ninguna regla bloquea"
-AYUDA_DISPUTAS = (f"Una disputa apaga su regla para todo el equipo hasta que se cierra: corrige la regla con graduar.py --corrige <ID>, que la cierra, "
-                  f"o, si la regla tenía razón, borra su archivo de {calibracion.DISPUTAS}/.")
+AYUDA_LINEA_BASE_ILEGIBLE = ("Mientras no se pueda leer, el código viejo que aceptaste cuenta como nuevo, y sus reglas solo avisan. Arréglalo a mano (es JSON en "
+                             "UTF-8), o bórralo y pídele al agente que te muestre otra vez ese código, para corregirlo o aceptarlo.")
+AYUDA_CALIBRACION_ILEGIBLE = "Arréglalo a mano (es JSON en UTF-8), o bórralo, corre otra vez el doctor y acepta que pruebe las reglas."
+AYUDA_DISPUTAS_ILEGIBLES = "Tiene que ser una carpeta, con un archivo <ID>.md por cada regla que alguien anotó que se equivoca."
+QUE_HACER_CON_ELLA = {calibracion.PROBARLA: "Pídele al agente que la pruebe.", calibracion.PROBARLA_OTRA_VEZ: "Pídele al agente que la pruebe otra vez.",
+                      calibracion.VER_DONDE_SALTA: "Pídele al agente que te muestre dónde: ese código se corrige o se acepta como está."}
+QUE_HACER_CON_LA_NOTA = "Si es cierto, pídele al agente que corrija la regla; si la regla tenía razón, borra ese archivo."
 PYTHON_MINIMO = (3, 10, 0)
 AYUDA_CREDENCIALES = "Instala Git for Windows con Git Credential Manager, o corre git config --global credential.helper manager."
 AYUDA_CREDENCIALES_MACOS = "Corre git config --global credential.helper osxkeychain: guarda la clave en el llavero de macOS."
@@ -1184,52 +1177,25 @@ def chequear_linea_base(ctx):
 
 
 def deuda_de(id_, capa, regla):
-    aciertos, archivos = sum(e["conteo"] for e in regla["entradas"]), len({e["ruta"] for e in regla["entradas"]})
-    alto = f", conteo alto ({linea_base.CONTEO_ALTO} o más: propón acotar la regla)" if aciertos >= linea_base.CONTEO_ALTO else ""
-    return f"{id_} ({capa}) {aciertos} acierto{'' if aciertos == 1 else 's'} en {archivos} archivo{'' if archivos == 1 else 's'}{alto}"
+    lugares, archivos = sum(e["conteo"] for e in regla["entradas"]), len({e["ruta"] for e in regla["entradas"]})
+    alto = ", muchos: puede ser demasiado amplia" if lugares >= linea_base.CONTEO_ALTO else ""
+    return f"{id_} ({capa}) en {lugares} lugar{'' if lugares == 1 else 'es'} de {archivos} archivo{'' if archivos == 1 else 's'}{alto}"
+
+
+def cuantas(n, una, varias):
+    return f"1 regla que {una}" if n == 1 else f"{n} reglas que {varias}"
 
 
 def lo_que_no_cuadra(raiz):
     try:
-        sueltas = matriz.en_lineas(matriz.cuadre(raiz).sueltas)
+        return [f"{una.quien}: {una.motivo}" for una in matriz.cuadre(raiz).sueltas]
     except config_loader.ConfigRota:
         return []
     except OSError as error:
-        sueltas = [f"no se puede leer {error.filename} ({error.strerror or error})"]
-    return [(NO_CUADRA.format("; ".join(sueltas)), matriz.COMO_CUADRARLA)] if sueltas else []
-
-
-def dejaron_de_bloquear(raiz, config, actual):
-    import reglas
-
-    apagadas = list(reglas.dejaron_de_bloquear(raiz, config, actual))
-    ids, comandos = [f"{id_} ({capa})" for capa, suyas, _ in apagadas for id_ in suyas], [f"`{comando}`" for _, _, comando in apagadas]
-    return [(DEJO_DE_BLOQUEAR.format(", ".join(ids), *("nn" if len(ids) > 1 else ("", ""))), AYUDA_DEJO_DE_BLOQUEAR.format(" y ".join(comandos)))] if ids else []
-
-
-def sin_aceptar_lo_viejo(raiz, config, actual):
-    try:
-        linea_base.leer(raiz)
-    except linea_base.Ilegible:
-        return []
-    solo_avisan, comandos = [], []
-    for capa, id_, calibrada in ((capa, id_, suyas[id_]) for capa, suyas in sorted(actual.capas.items()) for id_ in sorted(suyas)):
-        vigente = calibracion.de_la_linea_base(actual, capa, id_)
-        if not calibrada["atrapa_su_sembrado"] or (vigente is None and id_ in actual.linea_base.get(capa, {})):
-            continue
-        aviso = calibracion.modo_efectivo({"id": id_, "modo": "bloqueo"}, calibracion.Fuente(capa, calibrada["huella"], {id_: id_}), actual,
-                                          config["repos"], config["layers"]).get(calibracion.CLAVE, {})
-        if aviso.get("motivo") == calibracion.NO_PASO:
-            n = calibrada["aciertos_en_bloqueo"] - calibracion.confirmados(vigente)
-            solo_avisan.append(f"{id_} ({capa}) en {n} lugar{'' if n == 1 else 'es'}")
-            comandos.append(f"`{aviso['accion'].split('`')[1]}`")
-    return [(SIN_ACEPTAR_LO_VIEJO.format("n" if len(solo_avisan) > 1 else "", ", ".join(solo_avisan)),
-             AYUDA_SIN_ACEPTAR_LO_VIEJO.format(" y ".join(dict.fromkeys(comandos))))] if solo_avisan else []
+        return [f"no se puede leer {error.filename} ({error.strerror or error})"]
 
 
 def en_disputa(ctx, raiz, actual):
-    if actual.disputas_ilegibles:
-        return [(SIN_LEER_LAS_DISPUTAS, "")]
     abiertas = sorted(filter(matriz.RE_FORMA_ID.fullmatch, actual.disputas))
     if not abiertas:
         return []
@@ -1240,52 +1206,63 @@ def en_disputa(ctx, raiz, actual):
             fecha = linea
         else:
             desde.setdefault(Path(linea).stem.upper(), f" (desde el {fecha})")
-    cuales = [id_ + ("" if codigo != 0 else desde.get(id_, " (sin commitear)")) for id_ in abiertas]
-    return [(EN_DISPUTA.format("n" if len(abiertas) > 1 else "", ", ".join(cuales)), AYUDA_DISPUTAS)]
+    return [f"{id_}: {calibracion.por_que_solo_avisa(id_, actual)['porque']}{'' if codigo != 0 else desde.get(id_, ' (sin commitear)')}. {QUE_HACER_CON_LA_NOTA}"
+            for id_ in abiertas]
+
+
+def probar_otra_vez(raiz, carpetas):
+    import reglas
+
+    sin_guardar = []
+    for capa, carpeta in carpetas.items():
+        print(f"ejecutando: {calibracion.comando(capa, carpeta)}")
+        if reglas.main(["--calibrar", capa, carpeta, "--guardar", "--raiz", str(raiz)]) != 0:
+            sin_guardar.append(capa)
+    if sin_guardar:
+        return f"{convencion.REGISTRO}/, salvo lo de {', '.join(sin_guardar)}: arriba dice por qué"
+    return f"{convencion.REGISTRO}/. Falta commitearlo: hasta entonces vale solo en esta máquina"
 
 
 def chequear_linea_base_de(ctx, raiz):
-    r, partes, actual = deuda_de_la_linea_base(raiz), lo_que_no_cuadra(raiz), calibracion.registro(raiz)
+    actual = calibracion.registro(raiz)
+    if actual.roto is not None or actual.disputas_ilegibles:
+        porque, detalle = calibracion.por_que_solo_avisa("*", actual)["porque"], "" if actual.disputas_ilegibles else f" ({actual.roto})"
+        ayuda = (AYUDA_DISPUTAS_ILEGIBLES if actual.disputas_ilegibles else AYUDA_ACTUALIZAR if calibracion.MAS_NUEVO in actual.roto else AYUDA_CALIBRACION_ILEGIBLE)
+        return resultado("linea-base", AVISO, f"ninguna regla frena hoy: {porque}{detalle}", None, ayuda)
+    r, sueltas, avisos, carpetas = codigo_viejo_aceptado(raiz, actual), lo_que_no_cuadra(raiz), en_disputa(ctx, raiz, actual), {}
     try:
         config = config_loader.cargar(raiz)
     except config_loader.ConfigRota:
-        pass
-    else:
-        partes += dejaron_de_bloquear(raiz, config, actual) + sin_aceptar_lo_viejo(raiz, config, actual)
-    partes += en_disputa(ctx, raiz, actual)
-    if not partes:
+        config = None
+    if config is not None:
+        import reglas
+
+        for capa, id_, aviso in reglas.solo_avisan(raiz, config, actual):
+            if aviso["paso"] not in QUE_HACER_CON_ELLA or (r.estado == AVISO and aviso["paso"] == calibracion.VER_DONDE_SALTA):
+                continue
+            avisos.append(f"{id_}: {aviso['porque']}. {QUE_HACER_CON_ELLA[aviso['paso']]}")
+            if aviso["probar"][1] is not None:
+                carpetas[capa] = aviso["probar"][1]
+    if not (sueltas or avisos):
         return r
-    partes += [] if r.estado == NO_APLICA else [(r.detalle, r.ayuda)]
-    return r._replace(estado=AVISO, detalle="; ".join(detalle for detalle, _ in partes), ayuda=" ".join(ayuda for _, ayuda in partes if ayuda))
+    titulo = [cuantas(len(sueltas), "no está en su lugar y no corre", "no están en su lugar y no corren")] if sueltas else []
+    titulo += [cuantas(len(avisos), "debería frenar hoy solo avisa", "deberían frenar hoy solo avisan")] if avisos else []
+    lineas = ["; ".join(titulo), *sueltas, *avisos, *([r.detalle] if r.estado == AVISO else [])]
+    ayuda = " ".join(([matriz.COMO_CUADRARLA] if sueltas else []) + ([r.ayuda] if r.estado == AVISO else []))
+    return resultado("linea-base", AVISO, "\n".join(lineas), None, ayuda, (lambda: probar_otra_vez(raiz, carpetas)) if carpetas else None)
 
 
-def deuda_de_la_linea_base(raiz):
+def codigo_viejo_aceptado(raiz, actual):
     id = "linea-base"
     if not os.path.lexists(os.path.join(str(raiz), linea_base.RUTA)):
-        return resultado(id, NO_APLICA, f"ninguna regla tiene línea base (no hay {linea_base.RUTA})")
+        return resultado(id, NO_APLICA, f"ninguna regla tiene código viejo aceptado (no hay {linea_base.RUTA})")
     try:
         capas = linea_base.leer(raiz)
     except linea_base.Ilegible as error:
         return resultado(id, AVISO, f"{linea_base.RUTA}: {error}", None, AYUDA_ACTUALIZAR if calibracion.MAS_NUEVO in str(error) else AYUDA_LINEA_BASE_ILEGIBLE)
-    try:
-        calibradas = calibracion.cargar(raiz).capas
-    except calibracion.RegistroRoto as error:
-        return resultado(id, AVISO, f"no se sabe qué línea base vale: {calibracion.RUTA}: {error}")
-    vigentes, otras = [], []
-    for capa in sorted(capas):
-        for id_ in sorted(capas[capa]):
-            regla, actual = capas[capa][id_], (calibradas.get(capa) or {}).get(id_)
-            if calibracion.linea_vigente(regla, actual) is not None:
-                vigentes.append(deuda_de(id_, capa, regla))
-            else:
-                otras.append(f"{id_} ({capa})")
-    if not (vigentes or otras):
-        return resultado(id, OK, f"{linea_base.RUTA} no confirma ningún acierto: no hay deuda")
-    deuda = (f"deuda confirmada en {linea_base.RUTA}: {'; '.join(vigentes)}" if vigentes
-             else f"ninguna regla con deuda vigente en {linea_base.RUTA}")
-    if not otras:
-        return resultado(id, OK, deuda)
-    return resultado(id, AVISO, f"{deuda}; línea base de otra calibración: recalibra {', '.join(otras)}", None, AYUDA_LINEA_BASE_OTRA)
+    vigentes = [deuda_de(id_, capa, capas[capa][id_]) for capa in sorted(capas) for id_ in sorted(capas[capa])
+                if calibracion.linea_vigente(capas[capa][id_], (actual.capas.get(capa) or {}).get(id_)) is not None]
+    return resultado(id, OK, f"código viejo aceptado en {linea_base.RUTA}: {'; '.join(vigentes) or 'ninguno'}")
 
 
 def leer_texto(ruta):
@@ -1883,13 +1860,14 @@ def agrupar(resultados):
     return [(encabezado, filas) for encabezado, filas in grupos if filas]
 
 
-def imprimir(resultados):
-    ancho = max(len(r.id) for r in resultados)
+def imprimir(resultados, todo=False):
+    visibles = [r for r in resultados if todo or r.estado in (FALTA, AVISO)]
+    ancho = max((len(r.id) for r in visibles), default=0)
     sangria = " " * (ancho + 13)
-    for posicion, (encabezado, filas) in enumerate(agrupar(resultados)):
-        print(f"\n{encabezado}" if posicion else encabezado)
+    for encabezado, filas in agrupar(visibles):
+        print(encabezado)
         for r in filas:
-            print(f"{r.id:<{ancho}}  {r.estado:<9}  {r.detalle}")
+            print(f"{r.id:<{ancho}}  {r.estado:<9}  {r.detalle}".replace("\n", "\n" + sangria))
             if r.estado in (FALTA, AVISO):
                 if r.comando:
                     print(f"{sangria}arreglo: --arreglar {r.id}  ({' '.join(r.comando)})")
@@ -1897,9 +1875,13 @@ def imprimir(resultados):
                     print(f"{sangria}arreglo: --arreglar {r.id}")
                 if r.ayuda:
                     print(f"{sangria}cómo: {r.ayuda}")
+        print()
+    if not todo:
+        en_orden, no_aplican = (sum(r.estado == estado and r.id not in DE_LA_PLANTILLA for r in resultados) for estado in (OK, NO_APLICA))
+        print(f"{en_orden} en orden y {no_aplican} que no aplican o no se pudieron mirar; `{TODO}` los muestra")
     faltas = sum(r.estado == FALTA for r in resultados)
     avisos = sum(r.estado == AVISO for r in resultados)
-    print(f"\n{faltas} FALTA, {avisos} AVISO")
+    print(f"{faltas} FALTA, {avisos} AVISO")
 
 
 def arreglar(ctx, resultados, objetivo):
@@ -2064,7 +2046,7 @@ def principal(argv, ctx=None):
         if hasattr(flujo, "reconfigure"):
             flujo.reconfigure(encoding="utf-8", errors="replace")
     renormaliza, deja_editadas = (argv in (forma, forma[-1:] + forma[:-1]) for forma in (CON_RENORMALIZAR, CON_DEJAR_EDITADAS))
-    if argv and not renormaliza and not deja_editadas and (
+    if argv and argv != [TODO] and not renormaliza and not deja_editadas and (
             argv[0] != "--arreglar" or len(argv) != 2 or argv[1] in (RENORMALIZAR, plantillas_instancia.DEJAR_EDITADAS)):
         print(USO)
         return 2
@@ -2075,9 +2057,9 @@ def principal(argv, ctx=None):
     if deja_editadas:
         id = plantillas_instancia.ID
         return arreglar(ctx, [r for r in resultados if r.id != id] + chequear_plantillas(ctx, dejar_editadas=True), id)
-    if argv:
+    if argv and argv != [TODO]:
         return arreglar(ctx, resultados, argv[1])
-    imprimir(resultados)
+    imprimir(resultados, todo=argv == [TODO])
     _gastar_los_avisos_de_la_sesion(ctx, resultados)
     return 1 if any(r.estado == FALTA for r in resultados) else 0
 

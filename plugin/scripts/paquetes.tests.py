@@ -312,7 +312,7 @@ def test_importado_el_doctor_da_ok_y_el_hook_aplica_su_regla():
     with Mundo() as w:
         assert w.importar()[0] == 0
         env = dict(_entorno(), CLAUDE_PROJECT_DIR=str(w.raiz), PYTHONIOENCODING="utf-8")
-        doctor = subprocess.run([sys.executable, str(AQUI / "doctor.py")], capture_output=True, env=env, cwd=str(w.raiz), timeout=300)
+        doctor = subprocess.run([sys.executable, str(AQUI / "doctor.py"), "--todo"], capture_output=True, env=env, cwd=str(w.raiz), timeout=300)
         filas = [l for l in doctor.stdout.decode("utf-8").splitlines() if l.startswith("paquetes ")]
         assert len(filas) == 1 and filas[0].split()[1] == "OK", filas
         calibrar = [sys.executable, str(AQUI / "reglas.py"), "--calibrar", "sql", str(w.db / "src"), "--guardar"]
@@ -322,14 +322,13 @@ def test_importado_el_doctor_da_ok_y_el_hook_aplica_su_regla():
         evento = {"hook_event_name": "PostToolUse", "tool_name": "Edit", "session_id": "s1", "tool_input": {"file_path": str(w.db / "src" / "Nuevo.sql")}}
         hook = subprocess.run([sys.executable, str(AQUI / "verificar_capa.py"), "--plazo", "20"], input=json.dumps(evento).encode("utf-8"),
                               capture_output=True, env=env, timeout=120)
-        assert hook.returncode == 2 and "[ALF-01] linea 1: regla v1" in hook.stderr.decode("utf-8"), hook
+        assert hook.returncode == 2 and "- línea 1: regla v1 (ALF-01)" in hook.stderr.decode("utf-8"), hook
         assert w.correr("actualizar", "alfa", "--etiqueta", "v2")[0] == 0
         hook = subprocess.run([sys.executable, str(AQUI / "verificar_capa.py"), "--plazo", "20"], input=json.dumps(evento).encode("utf-8"),
                               capture_output=True, env=env, timeout=120)
         contexto = json.loads(hook.stdout)["hookSpecificOutput"]["additionalContext"] if hook.returncode == 0 else hook
-        from odd_ws import calibracion
-        assert ('[ALF-01] linea 1: regla v2 (aviso: calibración vieja; para que bloquee, corregir los hallazgos y después correr `%s "%s" '
-                '--calibrar sql ' % (calibracion.interprete(), AQUI / "reglas.py")) in contexto, \
+        assert ("- línea 1: regla v2 (ALF-01)\nALF-01 debería frenar y hoy solo avisa: cambió su código y falta probarla otra vez.\n"
+                "Para que frene, corrige lo de arriba y después corre /odd-ws:doctor y acepta que la pruebe otra vez.") in contexto, \
             "otra etiqueta es otra huella en el lock: hay que recalibrar (%r)" % (contexto,)
 
 

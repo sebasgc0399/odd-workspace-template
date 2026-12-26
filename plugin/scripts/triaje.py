@@ -565,7 +565,7 @@ def chequear(recolectados, del_taller, config):
         for h in resultado[1] if resultado is not None else []:
             chequeos["hallazgos"].append({"repo": repo, "ruta": ruta, "capa": c["capa"], "id": h["id"], "modo": h.get("modo"),
                                           "severidad": h.get("severidad") or "", "linea": h.get("linea"), "mensaje": h["mensaje"],
-                                          "texto": verificar_capa._formatear(h)})
+                                          "texto": verificar_capa.en_una_linea(h).removeprefix("- ")})
     for r in recolectados:
         _sumar_marcadores(chequeos, r["ruta"], None, lambda: _marcadores_del_repo(r))
     for c in del_taller:

@@ -517,7 +517,7 @@ def test_de_punta_a_punta_el_shell_de_codex_entrega_el_bloqueo_con_exit_0():
         assert (r.returncode, r.stderr) == (0, b""), "PowerShell convierte el exit 2 en 1, que no bloquea: %r" % (r,)
         decision = json_estricto(r.stdout.decode("ascii"))["hookSpecificOutput"]
         assert (decision["hookEventName"], decision["permissionDecision"]) == ("PreToolUse", "deny"), decision
-        assert decision["permissionDecisionReason"].startswith("guard-comandos bloqueó el comando: "), decision
+        assert decision["permissionDecisionReason"].startswith("odd-ws frenó el comando y no se "), decision
         r = hook("git status")
         assert (r.returncode, r.stdout, r.stderr) == (0, b"", b""), "control: lo que no bloquea calla: %r" % (r,)
 

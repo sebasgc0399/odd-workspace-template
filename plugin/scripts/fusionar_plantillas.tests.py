@@ -175,12 +175,12 @@ def test_tras_fusionar_la_copia_sale_fusionada_y_el_aviso_de_inicio_ya_no_la_nom
                     os.environ.pop(clave, None)
                 else:
                     os.environ[clave] = valor
-        assert "que no se actualizan solas: CLAUDE.md, .githooks/pre-commit. " in antes, antes
+        assert "), CLAUDE.md, .githooks/pre-commit siguen en su versión vieja" in antes, antes
         estados = {revisada.ruta: revisada.estado for revisada in revision.revisadas}
         assert estados == {"CLAUDE.md": "sin tocar", "tickets/_plantilla/CLAUDE.md": "al día", ".githooks/pre-commit": "fusionada",
                            ".claude/reglas/verificar_sql.tests.py": "al día"}, estados
         assert [revisada.ruta for revisada in revision.pendientes] == ["CLAUDE.md"], revision.pendientes
-        assert "que no se actualizan solas: CLAUDE.md. " in despues, despues
+        assert "), CLAUDE.md sigue en su versión vieja" in despues, despues
 
 
 def bloque(suyo, de_la_plantilla):

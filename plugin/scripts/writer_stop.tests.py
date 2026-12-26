@@ -499,7 +499,7 @@ def test_bloquea_una_vez_con_todo_junto_y_las_lineas_reales():
         c, o, e = correr(evento(t, resultado("ok", arbol="sin cambios", verificacion="- python -m unittest")), inst)
         razon = bloqueo(o)
         assert c == 0 and e == b"" and razon is not None, (c, o, e)
-        assert "[T-02" in razon and "Core/A/B.cs" in razon, razon
+        assert "- Core/A/B.cs, línea " in razon and "(T-02)" in razon, razon
         assert "está mal" in razon, razon
         assert "+2" in razon and "-1" in razon, razon
         assert "arbol" in razon and "verificacion" in razon, razon
@@ -526,7 +526,7 @@ def test_con_bloqueos_la_razon_dice_que_un_renombre_no_se_reintenta_y_sin_bloque
         assert c == 0 and e == b"" and razon is not None, (c, o, e)
         lineas = razon.split("\n")
         i = lineas.index("Chequeos de capa en bloqueo (corrígelos con Edit o Write; es tu única corrección):")
-        assert lineas[i + 1].startswith("- [T-02") and "Core/A/B.cs" in lineas[i + 1], lineas
+        assert lineas[i + 1].startswith("- Core/A/B.cs, línea ") and lineas[i + 1].endswith("(T-02)"), lineas
         assert lineas[i + 2] == RENOMBRE_DEL_WRITER and razon.count("renombr") == 2, lineas
         assert lineas[i + 3] == "Formato del cierre:", lineas
     with temporal() as base:
@@ -545,7 +545,7 @@ def test_con_cientos_de_bloqueos_la_razon_muestra_veinte_y_el_total_y_el_sidecar
         t = transcript(base, [("Edit", {"file_path": str(archivo)})])
         lineas = bloqueo(correr(evento(t, resultado("ok")), inst)[1]).split("\n")
         i = lineas.index("Chequeos de capa en bloqueo (corrígelos con Edit o Write; es tu única corrección):")
-        assert all(linea.startswith("- [T-02") for linea in lineas[i + 1:i + 21]), lineas
+        assert all(linea.startswith("- Core/A/B.cs, línea ") and linea.endswith("(T-02)") for linea in lineas[i + 1:i + 21]), lineas
         guardados = len(estado_escrito(inst)["bloqueos"])
         assert guardados >= 60 and lineas[i + 21] == "- y %d más; en total, T-02: %d" % (guardados - 20, guardados), (guardados, lineas[i + 21])
 
@@ -649,10 +649,7 @@ def test_un_bloqueo_sin_calibrar_no_frena_y_queda_en_los_avisos_con_el_motivo():
         config = W._verificar_capa().config_loader.cargar(inst)
         bloqueos, avisos, internos, sin_correr = W._chequear([str(archivo)], config, None)
         assert bloqueos == [] and internos == [] and len(avisos) == 1 and sin_correr == {}, (bloqueos, avisos, internos, sin_correr)
-        from odd_ws import calibracion
-        assert avisos[0]["texto"] == ("[T-02 CRITICAL] Core/A/B.cs línea 4 en «MALO»: está mal → así (aviso: sin calibrar; para que bloquee, "
-                                      'corregir los hallazgos y después correr `%s "%s" --calibrar web "%s" --guardar`)'
-                                      % (calibracion.interprete(), AQUI / "reglas.py", repo)), avisos[0]["texto"]
+        assert avisos[0]["texto"] == "- Core/A/B.cs, línea 4, «MALO»: está mal → así (T-02)", avisos[0]["texto"]
 
 
 def test_con_stop_hook_active_deja_pasar_y_escribe_la_verdad():

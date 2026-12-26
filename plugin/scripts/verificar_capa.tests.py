@@ -210,7 +210,7 @@ def evento(ruta, herramienta="Edit", nombre="PostToolUse", **extra):
 def ctx_de(salida):
     d = json.loads(salida)
     linea = [l for l in d["hookSpecificOutput"]["additionalContext"].split("\n") if "CTX " in l][0]
-    return json.loads(linea.split("CTX ", 1)[1])
+    return json.JSONDecoder().raw_decode(linea.split("CTX ", 1)[1])[0]
 
 
 def reportado(mundo, ruta):
@@ -532,9 +532,9 @@ def test_filtro_descarta_lo_que_ya_estaba_en_una_linea_quitada_del_mismo_hunk():
         codigo, out, err = w.correr(evento(ruta))
         contexto = json.loads(out)["hookSpecificOutput"]["additionalContext"]
         assert codigo == 0 and err == b""
-        assert "linea 1 en «MALO»:" not in contexto, contexto
-        assert "linea 4 en «MALO»:" in contexto and "linea 5 en «MALO»:" in contexto, contexto
-        assert "tiene 2 aviso(s)" in contexto, contexto
+        assert "línea 1, «MALO»:" not in contexto, contexto
+        assert "línea 4, «MALO»:" in contexto and "línea 5, «MALO»:" in contexto, contexto
+        assert "odd-ws: 2 avisos en " in contexto, contexto
 
 
 def test_filtro_no_toca_archivos_nuevos_ni_hallazgos_sin_fragmento():
@@ -543,9 +543,9 @@ def test_filtro_no_toca_archivos_nuevos_ni_hallazgos_sin_fragmento():
         commitear(w.web)
         ruta = escribir(w.web, "Core/N.cs", "a // MALO\nb // MALO\n")
         w.modulo("web", STUB_MALO)
-        assert "tiene 2 aviso(s)" in w.correr(evento(ruta))[1]
+        assert "odd-ws: 2 avisos en " in w.correr(evento(ruta))[1]
         w.modulo("web", STUB_SIN_SEVERIDAD)
-        assert "tiene 2 aviso(s)" in w.correr(evento(ruta))[1]
+        assert "odd-ws: 2 avisos en " in w.correr(evento(ruta))[1]
 
 
 def _hall(id_, linea, fragmento):
@@ -582,7 +582,7 @@ def test_filtro_extremo_a_extremo_una_quitada_cancela_uno_de_dos():
         commitear(w.web)
         ruta = escribir(w.web, "Core/A.cs", "int a; // MALO nuevo\nint z; // MALO otro\nint b;\n")
         contexto = json.loads(w.correr(evento(ruta))[1])["hookSpecificOutput"]["additionalContext"]
-        assert "tiene 1 aviso(s)" in contexto and "linea 2 en «MALO»:" in contexto and "linea 1 en «MALO»:" not in contexto, contexto
+        assert contexto.startswith(no_frena("Core/A.cs", 1)) and "- línea 2, «MALO»:" in contexto and "- línea 1, «MALO»:" not in contexto, contexto
 
 
 def test_salida_con_bloqueo_exit_2_stderr_en_bytes_utf8():
@@ -595,16 +595,28 @@ def test_salida_con_bloqueo_exit_2_stderr_en_bytes_utf8():
         codigo, out, err = w.correr(evento(ruta))
         assert codigo == 2 and out == "" and isinstance(err, bytes)
         lineas = err.decode("utf-8").rstrip("\n").split("\n")
-        assert lineas[0] == "verificar-capa: Core/N.cs tiene 2 problema(s): corregir y reintentar.", lineas[0]
-        assert lineas[1] == "[T-02 CRITICAL] linea 2 en «MALO»: está mal → así, molde: x/y.cs", lineas[1]
-        assert lineas[2] == "[T-02 CRITICAL] linea 1 en «MALO»: está mal → así, molde: x/y.cs", lineas[2]
-        assert lineas[3:] == [si_se_equivoca(w, "T-02")], lineas
+        assert lineas[0] == frena("Core/N.cs", 1, 1), lineas[0]
+        assert lineas[1] == "- línea 2, «MALO»: está mal → así, molde: x/y.cs (T-02)", lineas[1]
+        assert lineas[2] == "- línea 1, «MALO»: está mal → así, molde: x/y.cs (T-02, solo avisa)", lineas[2]
+        assert lineas[3:] == [si_se_equivoca("T-02")], lineas
 
 
-def si_se_equivoca(w, id_):
-    return ('Si la regla se equivoca, no la esquives: díselo al usuario y, con su sí, corrígela (`%s "%s" --corrige %s` muestra cómo). Solo si no '
-            "quiere corregirla ahora, crea `%s` con lo que bloqueó y por qué está bien: la apaga, también para los errores de verdad."
-            % (interprete(), AQUI / "graduar.py", id_, w.raiz / ".claude" / "registro" / "disputas" / (id_ + ".md")))
+def _cuantos(n, que):
+    return "%d %s%s" % (n, que, "" if n == 1 else "s")
+
+
+def frena(ruta, problemas, avisos=0):
+    return "odd-ws: %s%s en %s. El cambio quedó escrito y el agente lo corrige ahora; si necesita algo de ti, te lo pregunta." % (
+        _cuantos(problemas, "problema"), " y " + _cuantos(avisos, "aviso") if avisos else "", ruta)
+
+
+def no_frena(ruta, avisos):
+    return "odd-ws: %s en %s. El cambio ya quedó escrito y no se frenó nada; el agente corrige lo que sea suyo." % (_cuantos(avisos, "aviso"), ruta)
+
+
+def si_se_equivoca(id_):
+    return ('Agente: corrígelo y reintenta. Si la regla se equivoca, no la esquives: díselo al usuario y, con su sí, corrígela (`%s "%s" --corrige %s` muestra '
+            "cómo)." % (interprete(), AQUI / "graduar.py", id_))
 
 
 def test_un_bloqueo_dice_que_hacer_si_la_regla_se_equivoca_y_un_aviso_no():
@@ -612,20 +624,36 @@ def test_un_bloqueo_dice_que_hacer_si_la_regla_se_equivoca_y_un_aviso_no():
         ruta = archivo_con_malo(w)
         w.modulo("web", STUB_MALO)
         codigo, out, err = w.correr(evento(ruta))
-        assert codigo == 0 and "disputas" not in out, (codigo, out, err)
+        assert codigo == 0 and "--corrige" not in out and "Agente:" not in out, (codigo, out, err)
         w.calibrar("web")
         codigo, _, err = w.correr(evento(ruta))
-        assert codigo == 2 and err.decode("utf-8").rstrip("\n").endswith("\n" + si_se_equivoca(w, "T-02")), err
-        donde = err.decode("utf-8").rsplit(" crea `", 1)[1].split("`")[0]
-        assert Path(donde).is_absolute(), "tres agentes de tres lo crearon en el repo de código: %s" % donde
-        Path(donde).parent.mkdir(parents=True, exist_ok=True)
-        Path(donde).write_bytes("bloqueó algo correcto\n".encode("utf-8"))
-        assert w.correr(evento(ruta))[0] == 0, "y es cierto: con ese archivo, solo avisa"
+        assert codigo == 2 and err.decode("utf-8").rstrip("\n").endswith("\n" + si_se_equivoca("T-02")), err
 
 
-def test_editar_a_mano_el_modulo_de_una_capa_dice_que_reglas_dejaron_de_bloquear():
-    apagada = ("verificar-capa (aviso): T-02 bloqueaba y ahora solo avisa, porque cambió su módulo. Al terminar de editarlo, "
-               "corre %s para que vuelva a bloquear.")
+SOLO_AVISA = "%s debería frenar y hoy solo avisa: %s."
+CORRIGE_ANTES = "corrige lo de arriba y después "
+SIN_PROBAR = "falta probarla contra el proyecto"
+YA_NO_ES_LA_PROBADA = "cambió su código y falta probarla otra vez"
+SIN_EJEMPLO = "no trae un error de ejemplo con qué probarla"
+SIN_ACEPTAR = "salta en 2 lugares con código que nadie corrigió ni aceptó"
+DE_OTRA_PRUEBA = "el código viejo que se aceptó es de otra prueba y falta probarla otra vez"
+PASOS = {SIN_PROBAR: CORRIGE_ANTES + "corre /odd-ws:doctor y acepta que la pruebe", SIN_EJEMPLO: "corrígela con /odd-ws:graduar",
+         **dict.fromkeys((YA_NO_ES_LA_PROBADA, DE_OTRA_PRUEBA), CORRIGE_ANTES + "corre /odd-ws:doctor y acepta que la pruebe otra vez"),
+         SIN_ACEPTAR: CORRIGE_ANTES + "corre /odd-ws:doctor: ahí decides si ese código se corrige o se acepta"}
+
+
+def solo_avisan(porque, *ids, paso=None):
+    paso = PASOS[porque] if paso is None else paso
+    if len(ids) > 1:
+        paso = paso.replace("la pruebe", "las pruebe").replace("corrígela", "corrígelas")
+    return [SOLO_AVISA % (id_, porque) for id_ in ids] + ["Para que frene%s, %s." % ("n" if len(ids) > 1 else "", paso)]
+
+
+def disputada(id_):
+    return solo_avisan("alguien anotó que se equivoca, en .claude/registro/disputas/%s.md" % id_, id_, paso="corre /odd-ws:doctor")
+
+
+def test_editar_a_mano_el_modulo_de_una_capa_dice_que_reglas_dejaron_de_frenar():
     with Mundo() as w:
         w.modulo("web", STUB_MALO)
         w.calibrar("web")
@@ -633,7 +661,14 @@ def test_editar_a_mano_el_modulo_de_una_capa_dice_que_reglas_dejaron_de_bloquear
         assert w.correr(evento(modulo)) == (0, "", b""), "si el módulo no cambió, no hay nada que decir"
         w.modulo("web", STUB_MALO + "OTRA = 1\n")
         lineas = contexto_de(w.correr(evento(modulo)))
-        assert lineas == [apagada % comando(w.web)], lineas
+        assert lineas == ["odd-ws: cambió el código de las reglas de «web». No se frenó nada.", SOLO_AVISA % ("T-02", YA_NO_ES_LA_PROBADA),
+                          "Para que frene, termina de editarlo y después corre /odd-ws:doctor y acepta que la pruebe otra vez."], lineas
+        disputa = escribir(w.raiz, ".claude/registro/disputas/T-02.md", "x")
+        assert w.correr(evento(modulo)) == (0, "", b""), "la que ya no frenaba no se apagó con esta edición"
+        disputa.unlink()
+        w.calibrar("web", escribir(w.base, "corpus-sucio/A.cs", "x // MALO BLOQ\n").parent)
+        w.modulo("web", STUB_MALO + "OTRA = 2\n")
+        assert w.correr(evento(modulo)) == (0, "", b""), "la que ya solo avisaba, porque salta en código viejo, tampoco"
         for fuente, error in (("def verificar(ctx:\n", "SyntaxError: "), ("import sys\nsys.exit(3)\n", "SystemExit: 3)")):
             w.modulo("web", fuente)
             dicho = contexto(w.correr(evento(modulo))[1]) or ""
@@ -651,13 +686,13 @@ def test_solo_el_modulo_de_una_capa_paga_por_mirar_que_dejo_de_bloquear():
         w.modulo("web", STUB_MALO + "OTRA = 1\n")
         ajeno = escribir(w.web, ".claude/reglas/verificar_web.py", "x\n")
         otra = escribir(w.raiz, ".claude/reglas/verificar_nada.py", "x\n")
-        original, reglas.dejaron_de_bloquear = reglas.dejaron_de_bloquear, None
+        original, reglas.dejaron_de_frenar = reglas.dejaron_de_frenar, None
         try:
             for otro in (ruta, ajeno, otra):
                 assert w.correr(evento(otro)) == (0, "", b""), otro
             assert not fallas_anotadas(w.raiz), "nadie lo llamó"
         finally:
-            reglas.dejaron_de_bloquear = original
+            reglas.dejaron_de_frenar = original
 
 
 RENOMBRE_DEL_WRITER = ("Si el arreglo es renombrar o mover un archivo, no reintentes: el guard de los writers no te deja (ni `git mv` "
@@ -698,10 +733,10 @@ def test_la_cita_del_fragmento_va_en_una_linea_y_corta_lo_largo():
     assert M.cita_del_fragmento({"fragmento": "  \n "}) == ""
     assert M.cita_del_fragmento({"fragmento": 7}) == ""
     assert M.cita_del_fragmento({"fragmento": ["a"]}) == ""
-    assert M.cita_del_fragmento({"fragmento": "a\n   b"}) == " en «a b»"
+    assert M.cita_del_fragmento({"fragmento": "a\n   b"}) == ", «a b»"
     largo = "x" * (M.LARGO_DE_LA_CITA + 5)
-    assert M.cita_del_fragmento({"fragmento": largo}) == " en «%s…»" % ("x" * (M.LARGO_DE_LA_CITA - 1))
-    assert M.cita_del_fragmento({"fragmento": "y" * M.LARGO_DE_LA_CITA}) == " en «%s»" % ("y" * M.LARGO_DE_LA_CITA)
+    assert M.cita_del_fragmento({"fragmento": largo}) == ", «%s…»" % ("x" * (M.LARGO_DE_LA_CITA - 1))
+    assert M.cita_del_fragmento({"fragmento": "y" * M.LARGO_DE_LA_CITA}) == ", «%s»" % ("y" * M.LARGO_DE_LA_CITA)
 
 
 def test_un_hallazgo_de_archivo_con_fragmento_lo_cita():
@@ -710,7 +745,7 @@ def test_un_hallazgo_de_archivo_con_fragmento_lo_cita():
         w.modulo("web", 'def verificar(ctx):\n    return [{"id": "T-12", "modo": "aviso", "severidad": "", "linea": None, '
                         '"fragmento": "namespace Viejo", "mensaje": "todo el archivo"}]\n')
         codigo, out, err = w.correr(evento(ruta))
-        assert codigo == 0 and err == b"" and contexto(out).split("\n")[1:] == ["[T-12] archivo en «namespace Viejo»: todo el archivo"], \
+        assert codigo == 0 and err == b"" and contexto(out).split("\n")[1:] == ["- todo el archivo, «namespace Viejo»: todo el archivo (T-12)"], \
             (codigo, out, err)
 
 
@@ -723,7 +758,6 @@ def contexto_de(salida):
 REGLAS_PY = str(AQUI / "reglas.py")
 
 
-CORREGIR = "corregir los hallazgos y después correr %s"
 
 
 def interprete():
@@ -731,26 +765,20 @@ def interprete():
     return calibracion.interprete()
 
 
-def comando(carpeta, capa="web"):
-    return '`%s "%s" --calibrar %s "%s" --guardar`' % (interprete(), REGLAS_PY, capa, carpeta)
-
-
-def sin_calibrar(w):
-    return " (aviso: sin calibrar; para que bloquee, %s)" % CORREGIR % comando(w.web)
-
-
-def test_un_bloqueo_sin_calibrar_llega_como_aviso_con_el_motivo_y_el_comando():
+def test_un_bloqueo_sin_calibrar_llega_como_aviso_con_el_motivo_una_sola_vez_al_final():
     with Mundo() as w:
         w.modulo("web", STUB_MALO)
         ruta = escribir(w.web, "Core/N.cs", "a // MALO\nb // MALO BLOQ\n")
         lineas = contexto_de(w.correr(evento(ruta)))
-        assert lineas[0] == ("verificar-capa (aviso): Core/N.cs tiene 2 aviso(s); el cambio ya quedó escrito: "
-                             "corregirlo si es propio (no hace falta reintentar)."), lineas[0]
-        assert lineas[1:] == ["[T-02 CRITICAL] linea 1 en «MALO»: está mal → así, molde: x/y.cs",
-                              "[T-02 CRITICAL] linea 2 en «MALO»: está mal → así, molde: x/y.cs" + sin_calibrar(w)], lineas
+        assert lineas[0] == no_frena("Core/N.cs", 2), lineas[0]
+        assert lineas[1:] == ["- línea 1, «MALO»: está mal → así, molde: x/y.cs (T-02)",
+                              "- línea 2, «MALO»: está mal → así, molde: x/y.cs (T-02)", *solo_avisan(SIN_PROBAR, "T-02")], lineas
+        escribir(w.web, "Core/N.cs", "b // MALO BLOQ\n" * 5)
+        texto = "\n".join(contexto_de(w.correr(evento(ruta))))
+        assert texto.count("(T-02)") == 5 and texto.count("falta probarla") == texto.count("/odd-ws:doctor") == 1 and "reglas.py" not in texto, texto
 
 
-def test_el_comando_del_aviso_se_corre_tal_cual_desde_la_raiz_con_espacios_en_las_rutas():
+def test_el_comando_que_prueba_la_regla_se_corre_tal_cual_desde_la_raiz_con_espacios_en_las_rutas():
     with Mundo(repos="mis repos") as w:
         plugin = w.base / "mi plugin"
         shutil.copytree(PLUGIN, plugin, ignore=shutil.ignore_patterns("__pycache__", "*.tests.py"))
@@ -764,7 +792,9 @@ def test_el_comando_del_aviso_se_corre_tal_cual_desde_la_raiz_con_espacios_en_la
         aviso = subprocess.run(hook, input=e, capture_output=True, env=env, timeout=ESPERA_DEL_PROCESO)
         assert aviso.returncode == 0 and aviso.stderr == b"", aviso
         texto = json.loads(aviso.stdout)["hookSpecificOutput"]["additionalContext"]
-        copiado = re.search(r"correr `([^`]+)`", texto).group(1)
+        assert "reglas.py" not in texto and texto.endswith("corre /odd-ws:doctor y acepta que la pruebe."), texto
+        con_su_ruta = "import sys; sys.path.insert(0, sys.argv[1]); from odd_ws import calibracion; sys.stdout.buffer.write(calibracion.comando('web', sys.argv[2]).encode())"
+        copiado = subprocess.run([sys.executable, "-c", con_su_ruta, str(plugin / "scripts"), str(w.web)], capture_output=True, check=True).stdout.decode("utf-8")
         partes = re.fullmatch(r'(\S+) "([^"]+)" --calibrar web "([^"]+)" --guardar', copiado)
         assert partes and partes.group(1) == interprete(), copiado
         assert os.path.realpath(partes.group(2)) == os.path.realpath(plugin / "scripts" / "reglas.py"), copiado
@@ -777,7 +807,7 @@ def test_el_comando_del_aviso_se_corre_tal_cual_desde_la_raiz_con_espacios_en_la
         assert json.loads((w.raiz / ".claude/registro/calibracion.json").read_text(encoding="utf-8"))["capas"]["web"]["T-02"]["corpus"]["repo"] == "web"
         escribir(w.web, "Core/N.cs", "b // MALO BLOQ\n")
         bloqueo = subprocess.run(hook, input=e, capture_output=True, env=env, timeout=ESPERA_DEL_PROCESO)
-        assert bloqueo.returncode == 2 and "[T-02 CRITICAL] linea 1 en «MALO»:" in bloqueo.stderr.decode("utf-8"), bloqueo
+        assert bloqueo.returncode == 2 and "- línea 1, «MALO»:" in bloqueo.stderr.decode("utf-8"), bloqueo
 
 
 def test_calibrado_con_reglas_py_bloquea_y_si_el_modulo_cambia_avisa_que_la_calibracion_es_vieja():
@@ -792,8 +822,7 @@ def test_calibrado_con_reglas_py_bloquea_y_si_el_modulo_cambia_avisa_que_la_cali
         assert w.correr(evento(ruta))[0] == 2, "el fin de línea no invalida la calibración"
         w.modulo("web", STUB_MALO + "\n")
         lineas = contexto_de(w.correr(evento(ruta)))
-        assert lineas[1] == ("[T-02 CRITICAL] linea 1 en «MALO»: está mal → así, molde: x/y.cs (aviso: calibración vieja; para que bloquee, "
-                             "%s)" % CORREGIR % comando(corpus)), lineas
+        assert lineas[1:] == ["- línea 1, «MALO»: está mal → así, molde: x/y.cs (T-02)", *solo_avisan(YA_NO_ES_LA_PROBADA, "T-02")], lineas
 
 
 def test_una_regla_sin_sembrado_o_un_modulo_sin_REGLAS_no_bloquea_aunque_el_registro_diga_que_si():
@@ -808,14 +837,13 @@ def test_una_regla_sin_sembrado_o_un_modulo_sin_REGLAS_no_bloquea_aunque_el_regi
             escribir(w.raiz, ".claude/registro/calibracion.json", json.dumps({"version": 1, "capas": {"web": {"T-02": regla}}}))
             ruta = escribir(w.web, "Core/N.cs", "b // MALO BLOQ\n")
             lineas = contexto_de(w.correr(evento(ruta)))
-            assert lineas[1].endswith(" (aviso: sin calibrar; para que bloquee, declarar su `sembrado` en REGLAS, %s)"
-                                      % CORREGIR % comando(w.web)), lineas
+            assert lineas[2:] == solo_avisan(SIN_EJEMPLO, "T-02"), lineas
 
 
 def test_una_regla_cuyo_sembrado_es_una_ubicacion_bien_formada_bloquea_sin_que_el_hook_mire_su_repo_ni_git():
     ajena = '{"ubicacion": "otro:src/x.cs@%s:1-2"}' % ("f" * 40)
     casos = ((ajena, None), ('[%s, "x = MALO BLOQ;"]' % ajena, None),
-             ('{"ubicacion": "otro:src/x.cs:1-2"}', " (aviso: sin calibrar; para que bloquee, declarar su `sembrado` en REGLAS, %s)"))
+             ('{"ubicacion": "otro:src/x.cs:1-2"}', SIN_EJEMPLO))
     for sembrado, aviso in casos:
         fuente = STUB_MALO.replace('sembrado="x = MALO BLOQ;"', "sembrado=" + sembrado)
         with Mundo() as w:
@@ -827,10 +855,10 @@ def test_una_regla_cuyo_sembrado_es_una_ubicacion_bien_formada_bloquea_sin_que_e
             ruta = escribir(w.web, "Core/N.cs", "b // MALO BLOQ\n")
             resultado = w.correr(evento(ruta))
             if aviso is None:
-                assert resultado[0] == 2 and "[T-02 CRITICAL] linea 1 en «MALO»:" in resultado[2].decode("utf-8"), (sembrado, resultado)
+                assert resultado[0] == 2 and "- línea 1, «MALO»:" in resultado[2].decode("utf-8"), (sembrado, resultado)
             else:
                 lineas = contexto_de(resultado)
-                assert lineas[1].endswith(aviso % CORREGIR % comando(w.web)), (sembrado, lineas)
+                assert lineas[2:] == solo_avisan(aviso, "T-02"), (sembrado, lineas)
 
 
 def test_el_registro_roto_no_deja_bloquear_y_el_aviso_lo_dice():
@@ -841,8 +869,7 @@ def test_el_registro_roto_no_deja_bloquear_y_el_aviso_lo_dice():
         assert w.correr(evento(ruta))[0] == 2, "control: calibrada, bloquea"
         escribir(w.raiz, ".claude/registro/calibracion.json", "{roto")
         lineas = contexto_de(w.correr(evento(ruta)))
-        assert lineas[1].endswith(" (aviso: registro de calibración roto; para que bloquee, arreglar o borrar "
-                                  ".claude/registro/calibracion.json, %s)" % CORREGIR % comando(w.web)), lineas
+        assert lineas[2:] == solo_avisan("no se puede leer .claude/registro/calibracion.json", "T-02", paso="corre /odd-ws:doctor"), lineas
 
 
 def test_un_registro_anidado_sin_fondo_no_calla_el_hook_y_avisa_que_esta_roto():
@@ -853,8 +880,7 @@ def test_un_registro_anidado_sin_fondo_no_calla_el_hook_y_avisa_que_esta_roto():
         assert w.correr(evento(ruta))[0] == 2, "control: calibrada, bloquea"
         escribir(w.raiz, ".claude/registro/calibracion.json", '{"version": 1, "capas": %s}' % ("[" * 100000 + "]" * 100000))
         lineas = contexto_de(w.correr(evento(ruta)))
-        assert lineas[1].endswith(" (aviso: registro de calibración roto; para que bloquee, arreglar o borrar "
-                                  ".claude/registro/calibracion.json, %s)" % CORREGIR % comando(w.web)), lineas
+        assert lineas[2:] == solo_avisan("no se puede leer .claude/registro/calibracion.json", "T-02", paso="corre /odd-ws:doctor"), lineas
 
 
 STUB_CON_RUTAS = '''import types
@@ -883,15 +909,15 @@ def test_una_regla_con_alcance_por_ruta_o_por_extension_calibrada_con_un_sembrad
         w.modulo("web", STUB_CON_RUTAS % {"migracion": "x = MALO;", "vista": "<p>MALO</p>"})
         salida = w.calibrar("web")
         assert {"T-10 solo avisa: no atrapa su sembrado", "T-11 solo avisa: no atrapa su sembrado"} <= set(salida.splitlines()), salida
-        assert "no pasó la calibración; no atrapa su sembrado" in contexto_de(w.correr(evento(migracion)))[1]
+        assert "T-10 debería frenar y hoy solo avisa: en la prueba no atrapó su error de ejemplo." in contexto_de(w.correr(evento(migracion)))
         w.modulo("web", STUB_CON_RUTAS % {"migracion": {"ruta": "Migrations/0001_alta.cs", "texto": "x = MALO;"},
                                           "vista": {"ruta": "Views/alta.cshtml", "texto": "<p>MALO</p>"}})
         salida = w.calibrar("web")
         assert {"T-10 puede bloquear", "T-11 puede bloquear"} <= set(salida.splitlines()), salida
         codigo, _, err = w.correr(evento(migracion))
-        assert codigo == 2 and problemas_de(err)[1:] == ["[T-10] linea 1: migracion"], (codigo, err)
+        assert codigo == 2 and problemas_de(err)[1:] == ["- línea 1: migracion (T-10)"], (codigo, err)
         codigo, _, err = w.correr(evento(vista))
-        assert codigo == 2 and problemas_de(err)[1:] == ["[T-11] linea 1: vista"], (codigo, err)
+        assert codigo == 2 and problemas_de(err)[1:] == ["- línea 1: vista (T-11)"], (codigo, err)
         assert w.correr(evento(fuera)) == (0, "", b""), "fuera de su alcance, la regla no ve nada"
 
 
@@ -911,8 +937,7 @@ def test_un_REGLAS_que_sale_con_SystemExit_al_leerse_avisa_en_vez_de_callar_el_h
         w.modulo("web", REGLAS_QUE_SALEN % {"id": "T-08"})
         ruta = escribir(w.web, "Core/N.cs", "b // MALO BLOQ\n")
         lineas = contexto_de(w.correr(evento(ruta)))
-        assert lineas[1:] == ["[T-08] linea 1: sale (aviso: sin calibrar; para que bloquee, declarar su `sembrado` en REGLAS, "
-                              "%s)" % CORREGIR % comando(w.web)], lineas
+        assert lineas[1:] == ["- línea 1: sale (T-08)", *solo_avisan(SIN_EJEMPLO, "T-08")], lineas
 
 
 def test_un_paquete_cuyo_REGLAS_sale_con_SystemExit_avisa_y_no_calla_a_la_capa():
@@ -922,10 +947,9 @@ def test_un_paquete_cuyo_REGLAS_sale_con_SystemExit_avisa_y_no_calla_a_la_capa()
         poner_paquete(w, "sale", "SAL", REGLAS_QUE_SALEN % {"id": "SAL-01"})
         codigo, out, err = w.correr(evento(archivo_con_malo(w)))
         assert codigo == 2 and out == "", (codigo, out, err)
-        assert problemas_de(err)[1:] == ["[T-02 CRITICAL] linea 1 en «MALO»: está mal → así, molde: x/y.cs",
-                                         "[SAL-01] linea 1: sale (aviso: sin calibrar; para que bloquee, declarar su `sembrado` en "
-                                         "REGLAS (en el repo del paquete sale, con una etiqueta nueva), "
-                                         "%s)" % CORREGIR % comando(w.web)], problemas_de(err)
+        assert problemas_de(err)[1:] == ["- línea 1, «MALO»: está mal → así, molde: x/y.cs (T-02)",
+                                         "- línea 1: sale (SAL-01, solo avisa)",
+                                         *solo_avisan(SIN_EJEMPLO, "SAL-01", paso="corrígela en el repo del paquete sale, con una etiqueta nueva")], problemas_de(err)
 
 
 def test_un_hallazgo_sin_modo_no_calla_el_hook_y_llega_como_aviso_con_el_motivo():
@@ -933,15 +957,11 @@ def test_un_hallazgo_sin_modo_no_calla_el_hook_y_llega_como_aviso_con_el_motivo(
         w.modulo("web", 'def verificar(ctx):\n    return [{"id": "T-09", "linea": 1, "mensaje": "sin modo"}]\n')
         ruta = escribir(w.web, "Core/N.cs", "b\n")
         lineas = contexto_de(w.correr(evento(ruta)))
-        assert lineas[1:] == ["[T-09] linea 1: sin modo (aviso: modo inválido; el módulo tiene que devolver modo aviso o bloqueo)"], lineas
+        assert lineas[1:] == ["- línea 1: sin modo (T-09)", *solo_avisan("su código no dice si frena o avisa (`modo`)", "T-09",
+                                                                             paso="corrígela con /odd-ws:graduar")], lineas
 
 
 DISPUTA = "Abre: Ana, con el sí del usuario\nBloqueo: %s en Core/N.cs\nPor qué: falso positivo en un comentario\n"
-
-
-def disputada(w, id_):
-    return (" (aviso: disputada; se cierra borrando .claude/registro/disputas/%s.md en el commit que arregla el chequeo, "
-            "y después correr %s)" % (id_, comando(w.web)))
 
 
 def test_una_disputa_abierta_vuelve_a_aviso_y_borrarla_vuelve_a_bloquear():
@@ -952,7 +972,7 @@ def test_una_disputa_abierta_vuelve_a_aviso_y_borrarla_vuelve_a_bloquear():
         assert w.correr(evento(ruta))[0] == 2, "control: calibrada, bloquea"
         disputa = escribir(w.raiz, ".claude/registro/disputas/T-02.md", DISPUTA % "T-02")
         lineas = contexto_de(w.correr(evento(ruta)))
-        assert lineas[1:] == ["[T-02 CRITICAL] linea 1 en «MALO»: está mal → así, molde: x/y.cs" + disputada(w, "T-02")], lineas
+        assert lineas[1:] == ["- línea 1, «MALO»: está mal → así, molde: x/y.cs (T-02)", *disputada("T-02")], lineas
         disputa.unlink()
         assert w.correr(evento(ruta))[0] == 2, "cerrada la disputa, vuelve a bloquear"
 
@@ -964,8 +984,7 @@ def test_una_carpeta_de_disputas_ilegible_no_deja_bloquear_y_lo_dice():
         ruta = escribir(w.web, "Core/N.cs", "b // MALO BLOQ\n")
         escribir(w.raiz, ".claude/registro/disputas", "no soy una carpeta")
         lineas = contexto_de(w.correr(evento(ruta)))
-        assert lineas[1].endswith(" (aviso: disputas ilegibles; para que bloquee, .claude/registro/disputas tiene que ser una carpeta "
-                                  "legible, con un <ID>.md por disputa abierta)"), lineas
+        assert lineas[2:] == solo_avisan("no se puede leer .claude/registro/disputas", "T-02", paso="corre /odd-ws:doctor"), lineas
 
 
 def test_salida_solo_avisos_exit_0_con_additional_context():
@@ -978,9 +997,8 @@ def test_salida_solo_avisos_exit_0_con_additional_context():
         datos = json.loads(out)["hookSpecificOutput"]
         assert codigo == 0 and err == b"" and datos["hookEventName"] == "PostToolUse"
         lineas = datos["additionalContext"].split("\n")
-        assert lineas[0] == ("verificar-capa (aviso): Core/N.cs tiene 2 aviso(s); el cambio ya quedó escrito: "
-                             "corregirlo si es propio (no hace falta reintentar)."), lineas[0]
-        assert lineas[1:] == ["[T-03] linea 1: uno", "[T-04] archivo: dos"], lineas
+        assert lineas[0] == no_frena("Core/N.cs", 2), lineas[0]
+        assert lineas[1:] == ["- línea 1: uno (T-03)", "- todo el archivo: dos (T-04)"], lineas
 
 
 def test_salida_sin_hallazgos_nada():
@@ -1006,7 +1024,7 @@ def test_main_como_hook_real_con_un_modulo_que_importa_la_biblioteca():
         r = subprocess.run([sys.executable, str(_RUTA), "--plazo", str(PLAZO_HOLGADO)], input=entrada, capture_output=True,
                            timeout=ESPERA_DEL_PROCESO, env=env, cwd=str(w.base))
         assert r.returncode == 2 and r.stdout == b"", (r.returncode, r.stdout, r.stderr)
-        assert "[T-06] linea 2: lineas de la biblioteca: ñ 2".encode("utf-8") in r.stderr, r.stderr
+        assert "- línea 2: lineas de la biblioteca: ñ 2 (T-06)".encode("utf-8") in r.stderr, r.stderr
 
 
 def foto(raiz):
@@ -1046,7 +1064,7 @@ def test_git_corre_con_timeout_corto_y_sin_variables_de_repo():
             assert 0 < (k.get("timeout") or 0) <= M.TIMEOUT_GIT, k.get("timeout")
             env = k.get("env")
             assert env is not None and not any(v in env for v in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE")), a[0][:5]
-        assert codigo == 0 and "linea 2 en «MALO»:" in contexto(out), (codigo, err)
+        assert codigo == 0 and "línea 2, «MALO»:" in contexto(out), (codigo, err)
         assert not (w.base / "indice-del-commit").exists()
         assert git(trampa, "rev-list", "--all") == ""
 
@@ -1150,7 +1168,7 @@ def test_linea_base_permite_las_reglas_con_alcance_por_carpeta():
         nuevo = w.taller("esq.Proc_B.sql", PROC.replace("Proc_A", "Proc_B").replace("\tSELECT 1;\n", "\tSELECT 1;\n\tXX;\n"))
         assert w.correr(evento(legado, "Write")) == (0, "", b"")
         codigo, _, err = w.correr(evento(nuevo, "Write"))
-        assert codigo == 2 and "[T-05 CRITICAL] linea 5 en «XX»:".encode("utf-8") in err, (codigo, err)
+        assert codigo == 2 and "- línea 5, «XX»:".encode("utf-8") in err, (codigo, err)
 
 
 def test_repo_relativa_repo_es_la_relativa():
@@ -1208,7 +1226,7 @@ def test_post_tool_use_usa_la_funcion_publica_sin_cambiar_la_salida():
         commitear(w.web)
         ruta = escribir(w.web, "Core/A/B.cs", "uno\ny = MALO BLOQ;\n")
         c, o, e = w.correr(evento(ruta))
-        assert c == 2 and o == "" and e.decode("utf-8").startswith("verificar-capa: Core/A/B.cs tiene 1 problema(s)"), (c, o, e)
+        assert c == 2 and o == "" and e.decode("utf-8").startswith(frena("Core/A/B.cs", 1)), (c, o, e)
 
 
 def test_plazo_por_argumento():
@@ -1532,7 +1550,7 @@ def test_el_hook_y_la_revision_del_turno_de_una_ruta_comun_salen_como_antes():
         ruta = escribir(w.web, "Core/a.cs", "uno\ndos MALO\n")
         escribir(w.web, "Core/[ab].cs", "g\nh\nx = MALO BLOQ;\n")
         codigo, out, err = w.correr(evento(ruta, session_id="s-antes"))
-        assert codigo == 0 and err == b"" and "linea 2 en «MALO»:" in contexto(out), (out, err)
+        assert codigo == 0 and err == b"" and "línea 2, «MALO»:" in contexto(out), (out, err)
         config = w.config()
         esperado = M.armar_ctx(ruta, "web", "repo", config, contra=base)
         assert esperado["es_nuevo"] is False and esperado["agregadas"] == [(2, "dos MALO")], esperado
@@ -1595,7 +1613,7 @@ def test_sin_tiempo_para_git_falla_abierto_sin_colgarse():
         codigo, out, err = w.correr(evento(ruta), plazo=-1)
         assert (codigo, err, contexto(out)) == (0, b"", "verificar-capa: no se pudo revisar Core/A.cs: git no terminó a tiempo"), (
             codigo, out, err)
-        assert w.correr(evento(ruta), plazo=PLAZO_HOLGADO)[0] == 0 and "linea 2 en «MALO»:" in contexto(
+        assert w.correr(evento(ruta), plazo=PLAZO_HOLGADO)[0] == 0 and "línea 2, «MALO»:" in contexto(
             w.correr(evento(ruta), plazo=PLAZO_HOLGADO)[1])
 
 
@@ -1620,10 +1638,10 @@ def test_la_raiz_sale_de_la_sesion_si_no_se_pasa():
 
 
 REGLA = "- **%s-01** Abrir el molde antes de escribir → así, con 16 y 151."
-ENCABEZADO_DE_LA_LECTURA = "primer toque (capa-%s): %s Se cargan una vez por sesión y agente; aplicarlos en todo lo que se escriba en esta capa%s."
-ENCABEZADO_DE_LA_EDICION = ("primer toque (capa-%s): %s No es un error: es la carga de antes de escribir en la capa, una vez por sesión y "
-                            "agente, y por eso este %s todavía no se aplicó. Si el cambio ya los cumple, repetirlo igual; si no, "
-                            "ajustarlo a ellos %s")
+SON_LAS_REGLAS = "odd-ws: estas son las reglas de «%s» del proyecto. "
+ENCABEZADO_DE_LA_LECTURA = SON_LAS_REGLAS + "Llegan una vez por sesión y agente: cúmplelas en todo lo que escribas ahí%s."
+ENCABEZADO_DE_LA_EDICION = (SON_LAS_REGLAS + "El agente las recibe una vez, antes de su primera edición; no es un error y tú no tienes que hacer nada.\n"
+                            "Agente: este %s todavía no se aplicó. Repítelo cumpliéndolas %s")
 
 
 def skill(capa, cuerpo=None):
@@ -1745,7 +1763,7 @@ def test_write_sin_inyeccion_previa_bloquea_una_sola_vez_en_bytes_utf8():
         codigo, out, err = w.correr(a_escribir(w.sql))
         assert codigo == 2 and out == "", (codigo, out)
         assert (REGLA % "SQL").encode("utf-8") in err, err
-        assert b"reintent" in err and b"FUERA DEL BLOQUE" not in err, err
+        assert "Repítelo cumpliéndolas (el segundo intento pasa)".encode("utf-8") in err and b"FUERA DEL BLOQUE" not in err, err
         assert w.marcas() == ["s1/principal.sql"], w.marcas()
         assert w.correr(a_escribir(w.sql)) == (0, "", b""), "el reintento pasa"
         assert w.correr(a_escribir(w.sql, "Edit")) == (0, "", b"")
@@ -2150,7 +2168,7 @@ def test_al_iniciar_la_sesion_plugin_root_sigue_a_la_version_vigente_y_lo_dice()
         codigo, out, err = w.correr(inicio_en("startup", w.raiz))
         assert codigo == 0 and err == b"", (codigo, err)
         texto = aviso_de(out)
-        assert "0.13.1" in texto and "0.13.2" in texto and "pre-commit" in texto, texto
+        assert texto == "odd-ws pasó de la versión 0.13.1 a la 0.13.2. No falta nada más.", texto
         assert json.loads(local.read_text(encoding="utf-8")) == {**datos, "plugin_root": str(vigente)}
         assert w.correr(inicio_en("startup", w.raiz)) == (0, "", b""), "la segunda sesión ya no cambia nada"
 
@@ -2196,11 +2214,11 @@ def test_tras_el_salto_de_version_el_inicio_nombra_las_plantillas_copiadas_que_c
         capas = con_plantillas_del_salto(w.raiz, vigente, "viejas")
         escribir(w.raiz, ".claude/reglas/verificar_%s.tests.py" % capas[0], "editada a mano\n")
         texto = aviso_de(w.correr(inicio_en("startup", w.raiz))[1])
-        linea = next(l for l in texto.split("\n\n") if "cambiaron plantillas" in l)
+        linea = next(l for l in texto.split("\n\n") if "falta un paso" in l)
         cambiaron = [".githooks/pre-commit"] + [".claude/reglas/verificar_%s.tests.py" % capa for capa in capas]
         assert all(ruta in linea for ruta in cambiaron) and "CLAUDE.md" not in linea, linea
-        assert "\n" not in linea and "/odd-ws:doctor" in linea and "ítem plantillas" in linea and "0.13.2" in linea, linea
-        assert texto.index("apuntaba a la versión 0.13.1") < texto.index(linea), texto
+        assert "\n" not in linea and linea.startswith("odd-ws pasó de la versión 0.13.1 a la 0.13.2. Cuéntaselo al usuario, porque falta un paso: "), linea
+        assert linea.endswith("Corre /odd-ws:doctor: en «plantillas» lo arregla o dice qué hacer.") and "reglas de esa versión" not in texto, linea
         assert w.correr(inicio_en("startup", w.raiz)) == (0, "", b""), "sin salto no lo repite, aunque las copias sigan viejas"
 
 
@@ -2492,7 +2510,7 @@ def test_el_inicio_con_avisos_y_un_ticket_grande_deja_los_avisos_enteros_en_su_o
         texto = inicio_con_el_ticket_grande(w, "startup")
         assert entra_en_los_hosts(texto), (medida(texto), texto[-400:])
         avisos, ticket = texto.split("\n\nodd-ws: el ticket activo de esta instancia es tickets/T-9-grande.", 1)
-        assert avisos.index("apuntaba a la versión 0.13.1") < avisos.index("desde el último aviso hubo 1 falla"), avisos
+        assert avisos.index("odd-ws pasó de la versión 0.13.1 a la 0.13.2.") < avisos.index("desde el último aviso hubo 1 falla"), avisos
         anotada = "- %s verificar_capa (PostToolUse): RuntimeError: la de antes" % fallas_anotadas(w.raiz)[0]["momento"]
         assert anotada in avisos and "/odd-ws:doctor" in avisos, avisos
         assert "NOTA-DE-ESTADO" in ticket and "| T30 |" in ticket and "SEGUIMIENTO-GRANDE" in ticket, ticket
@@ -3053,7 +3071,7 @@ def test_al_resolver_un_conflicto_la_edicion_no_reclama_las_lineas_del_otro_comm
         assert w.correr(evento(ruta)) == (0, "", b""), "esa línea la escribió otra persona"
         ruta.write_bytes(b"int a;\nint otra;\nint suya; // MALO BLOQ\nint mia; // MALO BLOQ\n")
         codigo, _, errores = w.correr(evento(ruta))
-        assert codigo == 2 and errores.decode("utf-8").count("[T-02") == 1 and "linea 4" in errores.decode("utf-8"), errores.decode("utf-8")
+        assert codigo == 2 and errores.decode("utf-8").count("(T-02)") == 1 and "- línea 4, " in errores.decode("utf-8"), errores.decode("utf-8")
 
 
 def test_si_git_no_dice_de_que_commit_es_una_linea_el_hallazgo_cuenta():
@@ -3314,7 +3332,7 @@ def test_agente_sin_la_skill_o_con_frontmatter_ilegible_inyecta_igual():
         e = a_escribir(w.sql, "Write", agente="b1")
         e["agent_type"] = "roto"
         c, _, err = w.correr(e)
-        assert c == 2 and "capa-sql" in err.decode("utf-8"), c
+        assert c == 2 and err.decode("utf-8").startswith(SON_LAS_REGLAS % "sql"), c
 
 
 def test_skills_del_frontmatter_formas_de_yaml_validas():
@@ -3420,7 +3438,7 @@ def test_codex_no_precarga_skills_y_el_writer_tiene_su_primer_toque():
         texto = parche_codex("*** Update File: %s" % w.sql, "@@", "-a", "+b")
         e = codex(texto, agent_type="writer-sql", agent_id="a1")
         motivo = negado_en_codex(M.correr(e, raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex"))
-        assert motivo is not None and motivo.startswith("primer toque (capa-sql)"), motivo
+        assert motivo is not None and motivo.startswith(SON_LAS_REGLAS % "sql"), motivo
         assert w.marcas() == ["s1/a1.sql"], w.marcas()
         assert M.correr(e, raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex") == (0, "", b""), "el reintento pasa"
         claude = a_escribir(w.sql, "Edit", agente="a2")
@@ -3437,7 +3455,7 @@ def test_codex_un_parche_de_dos_capas_bloquea_una_vez_con_los_dos_primeros_toque
         motivo = negado_en_codex(salida)
         assert motivo is not None, "en Codex se bloquea por JSON con exit 0: %r" % (salida,)
         assert motivo.index(REGLA % "SQL") < motivo.index(REGLA % "WEB"), motivo
-        assert motivo.count("primer toque (capa-") == 2 and "\n\nprimer toque (capa-web)" in motivo, motivo
+        assert motivo.count("odd-ws: estas son las reglas de «") == 2 and "\n\n" + SON_LAS_REGLAS % "web" in motivo, motivo
         assert motivo.startswith(encabezado_del_primer_toque("apply_patch") + "\n"), motivo
         assert w.marcas() == ["s1/principal.sql", "s1/principal.web"], "el tercer archivo es de una capa ya marcada"
         assert M.correr(codex(texto), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex") == (0, "", b""), "el reintento pasa"
@@ -3455,14 +3473,14 @@ def test_codex_post_combina_los_hallazgos_de_cada_archivo_y_salta_los_que_ya_no_
         salida = M.correr(codex(texto, "PostToolUse", cwd=w.web), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
         motivo = bloqueado_en_codex(salida)
         assert motivo is not None, "en Codex post bloquea con decision block y exit 0: %r" % (salida,)
-        assert motivo.startswith("verificar-capa (aviso): Core/B.cs tiene 1 aviso(s)"), motivo
-        assert "\n\nverificar-capa: Core/A.cs tiene 1 problema(s): corregir y reintentar." in motivo, motivo
+        assert motivo.startswith(no_frena("Core/B.cs", 1)), motivo
+        assert "\n\n" + frena("Core/A.cs", 1) in motivo, motivo
         assert "Borrado" not in motivo and "Viejo" not in motivo, motivo
         avisos = parche_codex("*** Update File: Core/B.cs", "*** Delete File: Core/Borrado.cs", "*** Add File: Core/C.cs")
         codigo, out, err = M.correr(codex(avisos, "PostToolUse", cwd=w.web), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
         texto_ = contexto(out)
         assert (codigo, err) == (0, b"") and texto_ is not None, (codigo, out, err)
-        assert texto_.startswith("verificar-capa (aviso): Core/B.cs") and "\n\nverificar-capa (aviso): Core/C.cs" in texto_, texto_
+        assert texto_.startswith(no_frena("Core/B.cs", 1)) and "\n\n" + no_frena("Core/C.cs", 1) in texto_, texto_
         solo_borrado = parche_codex("*** Delete File: Core/Borrado.cs")
         assert M.correr(codex(solo_borrado, "PostToolUse", cwd=w.web), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex") == (0, "", b"")
 
@@ -3478,7 +3496,7 @@ def test_codex_un_archivo_que_revienta_no_silencia_el_bloqueo_de_los_otros():
         sql = ("*** Update File: ../db/src/Proc_X.sql", "@@", "-select 0;", "+select 1;")
         for lineas in (cs + sql, sql + cs):
             salida = M.correr(codex(parche_codex(*lineas), "PostToolUse", cwd=w.web), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
-            assert "Core/A.cs tiene 1 problema(s)" in (bloqueado_en_codex(salida) or ""), (lineas, salida)
+            assert frena("Core/A.cs", 1) in (bloqueado_en_codex(salida) or ""), (lineas, salida)
 
 
 def test_codex_una_capa_que_revienta_en_el_primer_toque_no_silencia_la_otra():
@@ -3565,7 +3583,7 @@ def poner_paquete(w, nombre, prefijo, fuente=None, capa="web", no_negociables=""
 
 
 def problemas_de(err):
-    return [linea for linea in err.decode("utf-8").rstrip("\n").split("\n") if not linea.startswith("Si la regla se equivoca,")]
+    return [linea for linea in err.decode("utf-8").rstrip("\n").split("\n") if not linea.startswith("Agente: corrígelo y reintenta. Si la regla se equivoca,")]
 
 
 def archivo_con_malo(w, texto="a // MALO BLOQ\n"):
@@ -3614,11 +3632,11 @@ def test_paquetes_una_regla_sin_calibrar_solo_avisa_y_calibrada_bloquea():
         poner_paquete(w, "alfa", "ALF")
         ruta = archivo_con_malo(w)
         lineas = contexto_de(w.correr(evento(ruta)))
-        assert lineas[1:] == ["[ALF-01] linea 1: regla del paquete alfa en verificar_capa_paquete_alfa" + sin_calibrar(w)], lineas
+        assert lineas[1:] == ["- línea 1: regla del paquete alfa en verificar_capa_paquete_alfa (ALF-01)", *solo_avisan(SIN_PROBAR, "ALF-01")], lineas
         salida = w.calibrar("web")
         assert "ALF-01 puede bloquear" in salida.splitlines(), salida
         codigo, _, err = w.correr(evento(ruta))
-        assert codigo == 2 and problemas_de(err)[1:] == ["[ALF-01] linea 1: regla del paquete alfa en verificar_capa_paquete_alfa"], err
+        assert codigo == 2 and problemas_de(err)[1:] == ["- línea 1: regla del paquete alfa en verificar_capa_paquete_alfa (ALF-01)"], err
 
 
 def test_paquetes_un_lock_con_otra_huella_deja_vieja_su_calibracion():
@@ -3629,7 +3647,13 @@ def test_paquetes_un_lock_con_otra_huella_deja_vieja_su_calibracion():
         assert w.correr(evento(ruta))[0] == 2, "control: calibrado, bloquea"
         poner_paquete(w, "alfa", "ALF", no_negociables="- **ALF-01** de la etiqueta nueva.\n")
         lineas = contexto_de(w.correr(evento(ruta)))
-        assert lineas[1].endswith(" (aviso: calibración vieja; para que bloquee, %s)" % CORREGIR % comando(w.web)), lineas
+        assert lineas[2:] == solo_avisan(YA_NO_ES_LA_PROBADA, "ALF-01"), lineas
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        poner_paquete(w, "alfa", "ALF", no_negociables="- **ALF-01** de otra etiqueta.\n")
+        w.modulo("web", STUB_MALO + "OTRA = 1\n")
+        dicho = contexto(w.correr(evento(w.raiz / ".claude" / "reglas" / "verificar_web.py"))[1]) or ""
+        assert "T-02" in dicho and "ALF-01" not in dicho and not fallas_anotadas(w.raiz), ("la del paquete no se apagó con esta edición", dicho)
 
 
 def test_paquetes_una_disputa_vale_tambien_para_una_regla_de_paquete():
@@ -3638,7 +3662,7 @@ def test_paquetes_una_disputa_vale_tambien_para_una_regla_de_paquete():
         w.calibrar("web")
         escribir(w.raiz, ".claude/registro/disputas/ALF-01.md", DISPUTA % "ALF-01")
         lineas = contexto_de(w.correr(evento(archivo_con_malo(w))))
-        assert lineas[1:] == ["[ALF-01] linea 1: regla del paquete alfa en verificar_capa_paquete_alfa" + disputada(w, "ALF-01")], lineas
+        assert lineas[1:] == ["- línea 1: regla del paquete alfa en verificar_capa_paquete_alfa (ALF-01)", *disputada("ALF-01")], lineas
 
 
 def test_paquetes_sus_hallazgos_se_suman_a_los_de_la_capa_en_orden_de_nombre():
@@ -3650,10 +3674,10 @@ def test_paquetes_sus_hallazgos_se_suman_a_los_de_la_capa_en_orden_de_nombre():
         w.calibrar("web")
         codigo, out, err = w.correr(evento(archivo_con_malo(w)))
         assert codigo == 2 and out == "", (codigo, out, err)
-        assert problemas_de(err) == ["verificar-capa: Core/N.cs tiene 3 problema(s): corregir y reintentar.",
-                                     "[T-02 CRITICAL] linea 1 en «MALO»: está mal → así, molde: x/y.cs",
-                                     "[ALF-01] linea 1: regla del paquete alfa-uno en verificar_capa_paquete_alfa_uno",
-                                     "[ZET-01] linea 1: regla del paquete zeta en verificar_capa_paquete_zeta"], problemas_de(err)
+        assert problemas_de(err) == [frena("Core/N.cs", 3),
+                                     "- línea 1, «MALO»: está mal → así, molde: x/y.cs (T-02)",
+                                     "- línea 1: regla del paquete alfa-uno en verificar_capa_paquete_alfa_uno (ALF-01)",
+                                     "- línea 1: regla del paquete zeta en verificar_capa_paquete_zeta (ZET-01)"], problemas_de(err)
 
 
 def test_paquetes_corren_aunque_la_capa_no_tenga_modulo_propio():
@@ -3661,7 +3685,7 @@ def test_paquetes_corren_aunque_la_capa_no_tenga_modulo_propio():
         poner_paquete(w, "alfa", "ALF")
         w.calibrar("web")
         codigo, _, err = w.correr(evento(archivo_con_malo(w)))
-        assert codigo == 2 and problemas_de(err)[1:] == ["[ALF-01] linea 1: regla del paquete alfa en verificar_capa_paquete_alfa"], err
+        assert codigo == 2 and problemas_de(err)[1:] == ["- línea 1: regla del paquete alfa en verificar_capa_paquete_alfa (ALF-01)"], err
 
 
 def test_paquetes_uno_roto_no_calla_la_capa_ni_a_los_otros():
@@ -3686,8 +3710,8 @@ def test_paquetes_uno_roto_no_calla_la_capa_ni_a_los_otros():
         poner_paquete(w, "pide-mas-api", "API", api=2)
         codigo, out, err = w.correr(evento(archivo_con_malo(w)))
         dicho = problemas_de(err)
-        assert codigo == 2 and dicho[1:4] == ["[T-02 CRITICAL] linea 1 en «MALO»: está mal → así, molde: x/y.cs",
-                                              "[ZZZ-01] linea 1: regla del paquete sano en verificar_capa_paquete_sano", ""], err
+        assert codigo == 2 and dicho[1:4] == ["- línea 1, «MALO»: está mal → así, molde: x/y.cs (T-02)",
+                                              "- línea 1: regla del paquete sano en verificar_capa_paquete_sano (ZZZ-01)", ""], err
         assert dicho[4] == sin_correr() and [linea.split(" (")[0] for linea in dicho[5:]] == ["- Core/N.cs: el paquete " + que for que in (
             "excepcion falló", "fuera-de-prefijo devolvió un hallazgo mal formado", "invalido devolvió un hallazgo mal formado",
             "mezcla devolvió un hallazgo mal formado", "salida falló", "sintaxis falló", "tipo falló")], dicho
@@ -3702,7 +3726,7 @@ def test_paquetes_un_modulo_de_la_capa_roto_no_calla_a_los_paquetes():
             w.calibrar("web")
             w.modulo("web", fuente)
             codigo, _, err = w.correr(evento(archivo_con_malo(w)))
-            assert codigo == 2 and problemas_de(err)[1:] == ["[ALF-01] linea 1: regla del paquete alfa en verificar_capa_paquete_alfa", ""] + (
+            assert codigo == 2 and problemas_de(err)[1:] == ["- línea 1: regla del paquete alfa en verificar_capa_paquete_alfa (ALF-01)", ""] + (
                 sin_correr(linea).split("\n")), (fuente, err)
 
 
@@ -3737,14 +3761,14 @@ def test_paquetes_con_el_lock_roto_se_ignoran_y_la_capa_sigue_verificando():
             poner_paquete(w, "alfa", "ALF")
             escribir(w.raiz, ".claude/reglas/paquetes.json", lock)
             codigo, _, err = w.correr(evento(archivo_con_malo(w)))
-            assert codigo == 2 and problemas_de(err)[1:] == ["[T-02 CRITICAL] linea 1 en «MALO»: está mal → así, molde: x/y.cs"], (lock, err)
+            assert codigo == 2 and problemas_de(err)[1:] == ["- línea 1, «MALO»: está mal → así, molde: x/y.cs (T-02)"], (lock, err)
 
 
 def test_paquetes_el_hook_no_mira_la_huella():
     with git_aislado(), Mundo() as w:
         poner_paquete(w, "alfa", "ALF", huella=HUELLA_CUALQUIERA)
         lineas = contexto_de(w.correr(evento(archivo_con_malo(w))))
-        assert lineas[1:] == ["[ALF-01] linea 1: regla del paquete alfa en verificar_capa_paquete_alfa" + sin_calibrar(w)], \
+        assert lineas[1:] == ["- línea 1: regla del paquete alfa en verificar_capa_paquete_alfa (ALF-01)", *solo_avisan(SIN_PROBAR, "ALF-01")], \
             "el lock tiene una huella cualquiera y el paquete corre igual, sin calibrar: %r" % lineas
 
 
@@ -3757,7 +3781,7 @@ def test_paquetes_con_el_prefijo_de_una_capa_no_corren():
         w.calibrar("web")
         poner_paquete(w, "alfa", "ALF")
         codigo, _, err = w.correr(evento(archivo_con_malo(w)))
-        assert codigo == 2 and problemas_de(err)[1:] == ["[BET-01] linea 1: regla del paquete beta en verificar_capa_paquete_beta"], err
+        assert codigo == 2 and problemas_de(err)[1:] == ["- línea 1: regla del paquete beta en verificar_capa_paquete_beta (BET-01)"], err
 
 
 VENCIMIENTO = "verificar_capa_tests_vencimiento"
@@ -3790,13 +3814,13 @@ def test_paquetes_respetan_el_plazo_y_no_corren_si_ya_vencio():
         tope = max(2, 10 * (time.monotonic() - inicio))
         codigo, out, err = w.correr(evento(archivo_con_malo(w)))
         assert vencimiento.momento is not None and time.monotonic() - vencimiento.momento < tope, (vencimiento.momento, tope)
-        assert codigo == 0 and err == b"" and contexto(out).split("\n")[1:] == ["[T-07] archivo: lento", ""] + sin_correr(
+        assert codigo == 0 and err == b"" and contexto(out).split("\n")[1:] == ["- todo el archivo: lento (T-07)", ""] + sin_correr(
             "- Core/N.cs: no alcanzó el tiempo para el paquete alfa").split("\n"), (codigo, out, err)
     with git_aislado(), Mundo() as w, _Vencimiento():
         poner_paquete(w, "a-lento", "ALE", LENTO % "ALE-01")
         poner_paquete(w, "b-rapido", "BRA")
         codigo, out, err = w.correr(evento(archivo_con_malo(w)))
-        assert codigo == 0 and err == b"" and contexto(out).split("\n")[1:] == ["[ALE-01] archivo: lento", ""] + sin_correr(
+        assert codigo == 0 and err == b"" and contexto(out).split("\n")[1:] == ["- todo el archivo: lento (ALE-01)", ""] + sin_correr(
             "- Core/N.cs: no alcanzó el tiempo para el paquete b-rapido").split("\n"), (codigo, out, err)
 
 
@@ -3848,10 +3872,6 @@ UNO_Y_DOS = "a // UNO\nb // DOS\n"
 REVIENTA_T_20 = ('def t_20(ctx):\n', 'def t_20(ctx):\n    raise RuntimeError("boom")\n')
 
 
-def vieja(carpeta):
-    return " (aviso: calibración vieja; para que bloquee, %s)" % CORREGIR % comando(carpeta)
-
-
 def test_en_la_forma_por_regla_una_regla_que_revienta_no_calla_a_sus_hermanas():
     capa = ".claude/reglas/verificar_web.py"
     casos = (("revienta", REVIENTA_T_20, "%s falló en la regla T-20 (RuntimeError: boom)" % capa),
@@ -3871,7 +3891,7 @@ def test_en_la_forma_por_regla_una_regla_que_revienta_no_calla_a_sus_hermanas():
             relativa, hallazgos = M.verificar_archivo(ruta, w.config(), errores=errores)
             assert [h["id"] for h in hallazgos] == ["T-21"] and errores == [error], (que, hallazgos, errores)
             lineas = contexto_de(w.correr(evento(ruta)))
-            assert lineas[1:] == ["[T-21] linea 2 en «DOS»: regla T-21" + sin_calibrar(w), ""] + sin_correr("- Core/N.cs: " + error).split("\n"), (
+            assert lineas[1:] == ["- línea 2, «DOS»: regla T-21 (T-21)", *solo_avisan(SIN_PROBAR, "T-21"), ""] + sin_correr("- Core/N.cs: " + error).split("\n"), (
                 que, lineas)
 
 
@@ -3884,7 +3904,7 @@ def test_en_la_forma_por_regla_lo_que_una_regla_le_hace_a_su_ctx_no_lo_ve_otra_y
         relativa, hallazgos = M.verificar_archivo(ruta, w.config(), errores=errores)
         assert [h["id"] for h in hallazgos] == ["T-21"] and errores == [], (hallazgos, errores)
         lineas = contexto_de(w.correr(evento(ruta)))
-        assert lineas[1:] == ["[T-21] linea 2 en «DOS»: regla T-21" + sin_calibrar(w)], lineas
+        assert lineas[1:] == ["- línea 2, «DOS»: regla T-21 (T-21)", *solo_avisan(SIN_PROBAR, "T-21")], lineas
 
 
 def test_en_la_forma_por_regla_editar_una_sola_regla_deja_vieja_la_calibracion_de_toda_la_capa_como_antes():
@@ -3895,11 +3915,11 @@ def test_en_la_forma_por_regla_editar_una_sola_regla_deja_vieja_la_calibracion_d
         assert sorted(os.listdir(w.raiz / ".claude" / "registro")) == ["calibracion.json"], "el registro no suma archivos"
         ruta = archivo_con_malo(w, UNO_Y_DOS)
         codigo, _, err = w.correr(evento(ruta))
-        assert codigo == 2 and problemas_de(err)[1:] == ["[T-20] linea 1 en «UNO»: regla T-20", "[T-21] linea 2 en «DOS»: regla T-21"], err
+        assert codigo == 2 and problemas_de(err)[1:] == ["- línea 1, «UNO»: regla T-20 (T-20)", "- línea 2, «DOS»: regla T-21 (T-21)"], err
         w.modulo("web", STUB_POR_REGLA.replace('return _con(ctx, "DOS", "T-21")', 'return _con(ctx, "DOS", "T-21")[:1]'))
         lineas = contexto_de(w.correr(evento(ruta)))
-        assert lineas[1:] == ["[T-20] linea 1 en «UNO»: regla T-20" + vieja(w.web),
-                              "[T-21] linea 2 en «DOS»: regla T-21" + vieja(w.web)], lineas
+        assert lineas[1:] == ["- línea 1, «UNO»: regla T-20 (T-20)", "- línea 2, «DOS»: regla T-21 (T-21)",
+                              *solo_avisan(YA_NO_ES_LA_PROBADA, "T-20", "T-21")], lineas
 
 
 STUB_LEGADO = '''import types
@@ -3960,7 +3980,7 @@ def bloquea(w, ruta, *problemas):
     codigo, out, err = w.correr(evento(ruta))
     assert (codigo, out) == (2, ""), (codigo, out, err)
     lineas = problemas_de(err)
-    assert re.fullmatch(r"verificar-capa: \S+ tiene %d problema\(s\): corregir y reintentar\." % len(problemas), lineas[0]), lineas
+    assert re.fullmatch(re.escape(frena("RUTA", len(problemas))).replace("RUTA", r"\S+"), lineas[0]), lineas
     assert lineas[1:] == list(problemas), lineas
 
 
@@ -3971,29 +3991,29 @@ def test_linea_base_un_acierto_confirmado_no_bloquea_ni_se_informa_y_uno_mas_de_
             escribir(w.web, "Core/Legado.cs", "x  // MALO\ny\nx // MALO\nz // OJO\n")
             assert w.correr(evento(ruta)) == (0, "", b""), "%s: un confirmado que solo cambió sus espacios no se informa" % forma
             escribir(w.web, "Core/Legado.cs", "x  // MALO\ny\nx // MALO\nz // OJO\nx // MALO\n")
-            bloquea(w, ruta, "[T-30] linea 5 en «x // MALO»: regla T-30")
+            bloquea(w, ruta, "- línea 5, «x // MALO»: regla T-30 (T-30)")
 
 
 def test_linea_base_otro_fragmento_u_otra_mayuscula_bloquean_y_cambiar_los_fines_de_linea_no():
     with git_aislado(), Mundo() as w:
         ruta = con_legado(w)
         escribir(w.web, "Core/Legado.cs", LEGADO_CS + "w // MALO\n")
-        bloquea(w, ruta, "[T-30] linea 5 en «w // MALO»: regla T-30")
+        bloquea(w, ruta, "- línea 5, «w // MALO»: regla T-30 (T-30)")
         escribir(w.web, "Core/Legado.cs", "x // malo\ny\nx // MALO\nz // ojo\n")
-        bloquea(w, ruta, "[T-30] linea 1 en «x // malo»: regla T-30")
+        bloquea(w, ruta, "- línea 1, «x // malo»: regla T-30 (T-30)")
         escribir(w.web, "Core/Legado.cs", "x // MALO\ny\nx // MALO\nz //  Ojo\n")
         assert w.correr(evento(ruta)) == (0, "", b""), "T-31 pide ignorar las mayúsculas"
         escribir(w.web, "Core/Legado.cs", LEGADO_CS.replace("\n", "\r\n"))
         assert w.correr(evento(ruta)) == (0, "", b""), "solo cambiaron los fines de línea"
         otro = escribir(w.web, "Core/Otro.cs", "x // MALO\n")
-        bloquea(w, otro, "[T-30] linea 1 en «x // MALO»: regla T-30")
+        bloquea(w, otro, "- línea 1, «x // MALO»: regla T-30 (T-30)")
 
 
 def test_linea_base_en_una_regla_que_ignora_mayusculas_una_copia_de_mas_con_otras_mayusculas_bloquea():
     with git_aislado(), Mundo() as w:
         ruta = con_legado(w)
         escribir(w.web, "Core/Legado.cs", LEGADO_CS + "z // ojo\n")
-        bloquea(w, ruta, "[T-31] linea 5 en «z // ojo»: regla T-31")
+        bloquea(w, ruta, "- línea 5, «z // ojo»: regla T-31 (T-31)")
 
 
 def test_linea_base_en_una_capa_con_dos_repos_el_cupo_es_solo_del_repo_del_corpus():
@@ -4003,23 +4023,21 @@ def test_linea_base_en_una_capa_con_dos_repos_el_cupo_es_solo_del_repo_del_corpu
         escribir(w.raiz, "workspace.config.json", json.dumps(config))
         con_legado(w)
         otra = escribir(w.db, "Core/Legado.cs", LEGADO_CS)
-        bloquea(w, otra, "[T-30] linea 1 en «x // MALO»: regla T-30", "[T-30] linea 3 en «x // MALO»: regla T-30",
-                "[T-31] linea 4 en «z // OJO»: regla T-31")
+        bloquea(w, otra, "- línea 1, «x // MALO»: regla T-30 (T-30)", "- línea 3, «x // MALO»: regla T-30 (T-30)",
+                "- línea 4, «z // OJO»: regla T-31 (T-31)")
 
 
 def test_linea_base_de_otra_calibracion_no_vale_y_la_regla_vuelve_a_no_pasar():
     with git_aislado(), Mundo() as w:
         ruta = con_legado(w)
         escribir(w.web, "Core/Legado.cs", LEGADO_CS + "x // MALO\n")
-        bloquea(w, ruta, "[T-30] linea 5 en «x // MALO»: regla T-30")
+        bloquea(w, ruta, "- línea 5, «x // MALO»: regla T-30 (T-30)")
         registro = w.raiz / ".claude" / "registro" / "calibracion.json"
         datos = json.loads(registro.read_text(encoding="utf-8"))
         datos["capas"]["web"]["T-30"]["fecha"] = "2000-01-01"
         registro.write_text(json.dumps(datos), encoding="utf-8")
         lineas = contexto_de(w.correr(evento(ruta)))
-        no_paso = (" (aviso: no pasó la calibración; 2 aciertos en bloqueo en el corpus: para que bloquee, corregir esos hallazgos, o "
-                   "arreglar la regla si son falsos positivos, y después correr %s)" % comando(w.web / "Core"))
-        assert lineas[1:] == ["[T-30] linea 5 en «x // MALO»: regla T-30" + no_paso], lineas
+        assert lineas[1:] == ["- línea 5, «x // MALO»: regla T-30 (T-30)", *solo_avisan(DE_OTRA_PRUEBA, "T-30")], lineas
 
 
 def test_linea_base_un_archivo_renombrado_con_git_mv_conserva_su_cupo_y_uno_movido_sin_git_no():
@@ -4029,7 +4047,7 @@ def test_linea_base_un_archivo_renombrado_con_git_mv_conserva_su_cupo_y_uno_movi
         nuevo = w.web / "Core" / "Renombrado.cs"
         assert w.correr(evento(nuevo)) == (0, "", b""), "renombrado en el índice: se ve entero y todo es legado"
         escribir(w.web, "Core/Renombrado.cs", LEGADO_CS + "x // MALO\n")
-        bloquea(w, nuevo, "[T-30] linea 5 en «x // MALO»: regla T-30")
+        bloquea(w, nuevo, "- línea 5, «x // MALO»: regla T-30 (T-30)")
         escribir(w.web, "Core/Renombrado.cs", LEGADO_CS)
         commitear_fechado(w.web, "renombre")
         escribir(w.web, "Core/Renombrado.cs", "x  // MALO\ny\nx // MALO\nz // OJO\n")
@@ -4037,8 +4055,8 @@ def test_linea_base_un_archivo_renombrado_con_git_mv_conserva_su_cupo_y_uno_movi
     with git_aislado(), Mundo() as w:
         con_legado(w)
         os.rename(w.web / "Core" / "Legado.cs", w.web / "Core" / "Movido.cs")
-        bloquea(w, w.web / "Core" / "Movido.cs", "[T-30] linea 1 en «x // MALO»: regla T-30", "[T-30] linea 3 en «x // MALO»: regla T-30",
-                "[T-31] linea 4 en «z // OJO»: regla T-31")
+        bloquea(w, w.web / "Core" / "Movido.cs", "- línea 1, «x // MALO»: regla T-30 (T-30)", "- línea 3, «x // MALO»: regla T-30 (T-30)",
+                "- línea 4, «z // OJO»: regla T-31 (T-31)")
 
 
 def test_linea_base_un_git_mv_que_solo_cambia_mayusculas_conserva_su_cupo():
@@ -4048,12 +4066,12 @@ def test_linea_base_un_git_mv_que_solo_cambia_mayusculas_conserva_su_cupo():
         nuevo = w.web / "Core" / "legado.cs"
         assert w.correr(evento(nuevo)) == (0, "", b""), "renombrado en el índice solo en sus mayúsculas: todo es legado"
         escribir(w.web, "Core/legado.cs", LEGADO_CS + "x // MALO\n")
-        bloquea(w, nuevo, "[T-30] linea 5 en «x // MALO»: regla T-30")
+        bloquea(w, nuevo, "- línea 5, «x // MALO»: regla T-30 (T-30)")
 
 
-LEGADO_SIN_RENOMBRE = ("verificar-capa: Core/Renombrado.cs tiene 3 problema(s): corregir y reintentar.",
-                       "[T-30] linea 1 en «x // MALO»: regla T-30", "[T-30] linea 3 en «x // MALO»: regla T-30",
-                       "[T-31] linea 4 en «z // OJO»: regla T-31")
+LEGADO_SIN_RENOMBRE = (frena("Core/Renombrado.cs", 3),
+                       "- línea 1, «x // MALO»: regla T-30 (T-30)", "- línea 3, «x // MALO»: regla T-30 (T-30)",
+                       "- línea 4, «z // OJO»: regla T-31 (T-31)")
 
 
 def test_linea_base_si_el_renombre_no_se_resuelve_falla_cerrado_y_el_bloqueo_dice_por_que():
@@ -4075,7 +4093,7 @@ def test_linea_base_si_el_renombre_no_se_resuelve_falla_cerrado_y_el_bloqueo_dic
             with subprocess_falso(sin_renombre):
                 codigo, out, err = w.correr(evento(w.web / "Core" / "Renombrado.cs"))
             assert (codigo, out) == (2, ""), (falla, codigo, out, err)
-            assert problemas_de(err) == list(LEGADO_SIN_RENOMBRE) + ["la línea base no se aplicó a Core/Renombrado.cs: " + motivo], err
+            assert problemas_de(err) == list(LEGADO_SIN_RENOMBRE) + ["no se descontó el código viejo aceptado en Core/Renombrado.cs: " + motivo], err
             assert len(renombres) == 1, (falla, renombres)
 
 
@@ -4092,7 +4110,7 @@ def test_linea_base_si_git_diff_m_sale_con_error_el_bloqueo_dice_su_primera_line
         codigo, out, err = w.correr(evento(w.web / "Core" / "Renombrado.cs"))
         assert (codigo, out) == (2, ""), (codigo, out, err)
         assert problemas_de(err) == list(LEGADO_SIN_RENOMBRE) + [
-            "la línea base no se aplicó a Core/Renombrado.cs: git diff -M salió con 128: fatal: bad object " + commit], err
+            "no se descontó el código viejo aceptado en Core/Renombrado.cs: git diff -M salió con 128: fatal: bad object " + commit], err
 
 
 def test_linea_base_lo_aceptado_en_una_rama_no_se_pide_otra_vez_contra_la_base_de_la_rama():
@@ -4124,7 +4142,7 @@ def test_linea_base_dos_busquedas_de_renombre_fallidas_del_mismo_archivo_dan_una
             codigo, out, err = w.correr(evento(w.web / "Core" / "Renombrado.cs"))
         assert (codigo, out) == (2, ""), (codigo, out, err)
         assert problemas_de(err) == list(LEGADO_SIN_RENOMBRE) + [
-            "la línea base no se aplicó a Core/Renombrado.cs: git diff -M no terminó a tiempo"], err
+            "no se descontó el código viejo aceptado en Core/Renombrado.cs: git diff -M no terminó a tiempo"], err
         assert len(renombres) == 2, "T-30 y T-31 guardan rutas distintas: %r" % renombres
 
 
@@ -4133,7 +4151,7 @@ def test_linea_base_una_busqueda_de_renombre_fallida_deja_la_corrida_incompleta_
         con_legado(w)
         git(w.web, "mv", "Core/Legado.cs", "Core/Renombrado.cs")
         ruta = escribir(w.web, "Core/Renombrado.cs", LEGADO_CS + "z // ojo\n")
-        bloquea(w, ruta, "[T-31] linea 5 en «z // ojo»: regla T-31")
+        bloquea(w, ruta, "- línea 5, «z // ojo»: regla T-31 (T-31)")
         escribir(w.web, "Core/Renombrado.cs", "x // MALO\ny\nx // MALO\n")
         original = M.subprocess.run
 
@@ -4166,7 +4184,7 @@ def test_linea_base_el_motivo_de_git_diff_m_es_su_primera_linea_fatal_o_error_y_
                 codigo, out, err = w.correr(evento(w.web / "Core" / "Renombrado.cs"))
             assert (codigo, out) == (2, ""), (stderr, codigo, out, err)
             assert problemas_de(err) == list(LEGADO_SIN_RENOMBRE) + [
-                "la línea base no se aplicó a Core/Renombrado.cs: git diff -M salió con 3" + motivo], err
+                "no se descontó el código viejo aceptado en Core/Renombrado.cs: git diff -M salió con 3" + motivo], err
 
 
 def test_linea_base_con_una_ruta_guardada_con_un_caracter_de_control_no_se_lee_y_el_hook_no_calla():
@@ -4179,9 +4197,7 @@ def test_linea_base_con_una_ruta_guardada_con_un_caracter_de_control_no_se_lee_y
         registro.write_text(json.dumps(datos), encoding="utf-8")
         otro = escribir(w.web, "Core/Otro.cs", "x // MALO\n")
         lineas = contexto_de(w.correr(evento(otro)))
-        no_paso = (" (aviso: no pasó la calibración; 2 aciertos en bloqueo en el corpus: para que bloquee, corregir esos hallazgos, o "
-                   "arreglar la regla si son falsos positivos, y después correr %s)" % comando(w.web / "Core"))
-        assert lineas[1:] == ["[T-30] linea 1 en «x // MALO»: regla T-30" + no_paso], lineas
+        assert lineas[1:] == ["- línea 1, «x // MALO»: regla T-30 (T-30)", *solo_avisan(SIN_ACEPTAR, "T-30")], lineas
         assert not (w.raiz / FALLAS).exists(), "el hook no revienta"
 
 
@@ -4195,7 +4211,7 @@ def test_linea_base_un_acierto_en_un_archivo_sin_legado_no_busca_renombres():
             return original(args, *a, **k)
 
         with subprocess_falso(anota):
-            bloquea(w, escribir(w.web, "Core/Otro.cs", "a\nx // MALO\n"), "[T-30] linea 2 en «x // MALO»: regla T-30")
+            bloquea(w, escribir(w.web, "Core/Otro.cs", "a\nx // MALO\n"), "- línea 2, «x // MALO»: regla T-30 (T-30)")
         assert llamadas and not [a for a in llamadas if "-M" in a], llamadas
 
 
@@ -4222,7 +4238,7 @@ def test_linea_base_en_la_forma_vieja_el_recuento_corre_el_modulo_una_vez_por_ar
         assert w.correr(evento(ruta)) == (0, "", b""), "los dos confirmados solo cambiaron sus espacios"
         assert [l for l in llamadas_de(contador)[antes:] if l == "verificar"] == ["verificar"] * 3, llamadas_de(contador)[antes:]
         escribir(w.web, "Core/Legado.cs", LEGADO_CON_ESPACIOS + "x // MALO\nz // ojo\n")
-        bloquea(w, ruta, "[T-30] linea 5 en «x // MALO»: regla T-30", "[T-31] linea 6 en «z // ojo»: regla T-31")
+        bloquea(w, ruta, "- línea 5, «x // MALO»: regla T-30 (T-30)", "- línea 6, «z // ojo»: regla T-31 (T-31)")
 
 
 def test_linea_base_en_la_forma_por_regla_el_recuento_sigue_corriendo_cada_regla_con_cupo():
@@ -4244,13 +4260,13 @@ def test_linea_base_sin_tiempo_para_el_recuento_falla_cerrado_en_las_dos_formas(
             original = M._sin_tiempo
             M._sin_tiempo = lambda: True
             try:
-                bloquea(w, ruta, "[T-30] linea 1 en «x // MALO»: regla T-30", "[T-31] linea 4 en «z // OJO»: regla T-31")
+                bloquea(w, ruta, "- línea 1, «x // MALO»: regla T-30 (T-30)", "- línea 4, «z // OJO»: regla T-31 (T-31)")
             finally:
                 M._sin_tiempo = original
 
 
 CORREGIDO_CS = "x // bien\ny\nx // MALO\nz // OJO\n"
-VUELVE = "[T-30] linea 4 en «x // MALO»: regla T-30"
+VUELVE = "- línea 4, «x // MALO»: regla T-30 (T-30)"
 
 
 def con_uno_corregido(w, fuente=STUB_LEGADO):
@@ -4346,7 +4362,7 @@ def test_linea_base_el_cupo_vale_lo_de_head_en_una_subcarpeta_con_corchetes_y_co
         escribir(w.web, "Core/[a]/Ñu.cs", "x // MALO\nbien\n")
         commitear_fechado(w.web, "corrige uno")
         escribir(w.web, "Core/[a]/Ñu.cs", "x // MALO\nbien\nx // MALO\n")
-        bloquea(w, ruta, "[T-30] linea 3 en «x // MALO»: regla T-30")
+        bloquea(w, ruta, "- línea 3, «x // MALO»: regla T-30 (T-30)")
     with git_aislado(), Mundo() as w:
         con_legado(w)
         if (w.web / "CORE").exists():
@@ -4406,11 +4422,11 @@ def test_las_reglas_ven_lo_que_se_edita_aunque_el_diff_de_git_no_traiga_sus_line
             assert w.correr(evento(ruta)) == (0, "", b""), "%s: lo viejo no cuenta y lo nuevo está bien" % rel
             escribir(w.web, rel, codificado("cero\r\n" + VIEJO_Y_MALO.replace("tres", "tres MALO BLOQ"), ahora))
             codigo, _, err = w.correr(evento(ruta))
-            assert codigo == 2 and problemas_de(err)[1:] == ["[T-02 CRITICAL] linea 4 en «MALO»: está mal → así, molde: x/y.cs"], (rel, codigo, err)
+            assert codigo == 2 and problemas_de(err)[1:] == ["- línea 4, «MALO»: está mal → así, molde: x/y.cs (T-02)"], (rel, codigo, err)
         for codificacion in ("utf-16-le", "utf-16-be"):
             nuevo = escribir(w.web, "Core/Nuevo.cs", codificado("uno\r\nMALO BLOQ\r\n", codificacion))
             codigo, _, err = w.correr(evento(nuevo, "Write"))
-            assert codigo == 2 and "linea 2 en «MALO»" in "\n".join(problemas_de(err)), (codificacion, codigo, err)
+            assert codigo == 2 and "línea 2, «MALO»" in "\n".join(problemas_de(err)), (codificacion, codigo, err)
 
 
 def test_si_git_no_muestra_lo_que_guarda_de_un_archivo_se_dice_y_no_se_da_por_limpio():
@@ -4488,7 +4504,7 @@ def test_un_script_de_sql_server_con_go_cada_dos_lineas_cabe_en_el_plazo():
         antes = time.monotonic()
         codigo, _, err = w.correr(evento(ruta), plazo=25)
         assert time.monotonic() - antes < 25, "difflib tarda 41 segundos aquí"
-        assert codigo == 2 and [l.split(" en ")[0] for l in problemas_de(err)[1:]] == ["[T-02 CRITICAL] linea 3", "[T-02 CRITICAL] linea 19997"], err
+        assert codigo == 2 and [l.split(", «")[0] for l in problemas_de(err)[1:]] == ["- línea 3", "- línea 19997"], err
 
 
 def test_un_binario_con_la_extension_de_la_capa_sigue_callado_y_un_filtro_que_no_termina_se_dice():
@@ -4519,14 +4535,14 @@ def test_con_cientos_de_aciertos_se_ven_veinte_con_uno_de_cada_regla_y_el_total_
         ruta = escribir(w.web, "Core/A.cs", "".join("x // MALO %d\n" % n for n in range(300)) + "z // OJO\n")
         codigo, _, err = w.correr(evento(ruta))
         lineas = problemas_de(err)
-        assert codigo == 2 and lineas[0] == "verificar-capa: Core/A.cs tiene 301 problema(s): corregir y reintentar.", lineas[0]
-        assert [l.split(" en «")[0] for l in lineas[1:-1]] == ["[T-30] linea %d" % n for n in range(1, 20)] + ["[T-31] linea 301"], lineas
-        assert lineas[-1] == "y 281 más; en total, T-30: 300 y T-31: 1", lineas
+        assert codigo == 2 and lineas[0] == frena("Core/A.cs", 301), lineas[0]
+        assert [(l.split(", «")[0], l[-6:]) for l in lineas[1:-1]] == [("- línea %d" % n, "(T-30)") for n in range(1, 20)] + [("- línea 301", "(T-31)")], lineas
+        assert lineas[-1] == "- y 281 más; en total, T-30: 300 y T-31: 1", lineas
         escribir(w.web, "Core/A.cs", "".join("x // MALO %d\n" % n for n in range(20)))
         assert len(problemas_de(w.correr(evento(ruta))[2])) == 21, "veinte entran sin recorte"
     muchas = [{"id": "T-%02d" % (n % 25), "n": n} for n in range(50)]
     vistas = M.con_tope(muchas, lambda h: "%(id)s-%(n)d" % h)
-    assert vistas[:-1] == ["T-%02d-%d" % (n, n) for n in range(25)] and vistas[-1].startswith("y 25 más; en total, T-00: 2, T-01: 2, "), vistas
+    assert vistas[:-1] == ["T-%02d-%d" % (n, n) for n in range(25)] and vistas[-1].startswith("- y 25 más; en total, T-00: 2, T-01: 2, "), vistas
 
 
 def test_un_archivo_de_muchas_lineas_se_compara_con_git_y_no_se_come_el_plazo():
@@ -4595,7 +4611,7 @@ def test_paquetes_el_primer_toque_suma_sus_no_negociables_tras_el_bloque_de_la_c
         poner_paquete(w, "de-web", "DWE", capa="web", no_negociables=REGLA_DE_PAQUETE % ("DWE", "de-web"))
         texto = contexto(w.correr(leer(w.sql))[1])
         partes = texto.split("\n", 1)
-        assert partes[0].startswith("primer toque (capa-sql):"), partes[0]
+        assert partes[0].startswith(SON_LAS_REGLAS % "sql"), partes[0]
         assert partes[1] == "\n\n".join([REGLA % "SQL", texto_de_paquete("alfa", "ALF"), texto_de_paquete("zeta", "ZET")]), partes[1]
         codigo, _, err = w.correr(a_escribir(w.sql, sesion="s2"))
         assert codigo == 2 and texto_de_paquete("alfa", "ALF").encode("utf-8") in err, err
@@ -4669,27 +4685,18 @@ MATRIZ_CON_CHEQUEOS = ENCABEZADO_DE_LA_MATRIZ + (
     "SQL-04,memoria:viejo,CE,descarte,,,Regla vieja de nombres,reemplazada por SQL-02\n"
     "SQL-05,memoria:roto,XX,chequeo,,,Una fila que no carga,su tipo no existe\n"
     "WEB-01,memoria:web,CE,chequeo,WARNING,,Sin var en C#,lo pidió el líder\n")
-LISTA_DE_CHEQUEOS_SQL = ("Chequeos de la capa sql, que corren después de cada edición:\n"
-                         "- SQL-02 (CRITICAL): El archivo se llama como el SP\n"
-                         "- SQL-03: Sin SELECT *, ni en las vistas")
-LISTA_DE_CHEQUEOS_WEB = ("Chequeos de la capa web, que corren después de cada edición:\n"
-                         "- WEB-01 (WARNING): Sin var en C#")
-LISTA_SIN_VERIFICADOR_SQL = ("Chequeos de la capa sql, declarados en .claude/reglas/matriz.csv pero todavía sin verificador "
-                             "(falta .claude/reglas/verificar_sql.py):\n"
-                             "- SQL-02 (CRITICAL): El archivo se llama como el SP\n"
-                             "- SQL-03: Sin SELECT *, ni en las vistas")
+LOS_DE_SQL = "- SQL-02: El archivo se llama como el SP\n- SQL-03: Sin SELECT *, ni en las vistas"
+LISTA_DE_CHEQUEOS_SQL = "Estas se comprueban solas después de cada edición:\n" + LOS_DE_SQL
+LISTA_DE_CHEQUEOS_WEB = "Estas se comprueban solas después de cada edición:\n- WEB-01: Sin var en C#"
+LISTA_SIN_VERIFICADOR_SQL = "Estas todavía no las comprueba nada, porque falta .claude/reglas/verificar_sql.py:\n" + LOS_DE_SQL
 MATRIZ_DEL_PAQUETE = ENCABEZADO_DE_LA_MATRIZ + (
     "ALF-01,memoria:a,CE,pasiva,,,Regla del paquete,x\n"
     "ALF-02,memoria:b,CE,chequeo,CRITICAL,,Chequeo del paquete,x\n"
     "ALF-03,memoria:c,CE,chequeo,,,Otro chequeo del paquete,x\n"
     "ALF-04,memoria:d,CE,descarte,,,Retirada,reemplazada por ALF-02\n")
-LISTA_DEL_PAQUETE_ALFA = ("Chequeos del paquete alfa, que corren después de cada edición (de .claude/reglas/paquetes/alfa/matriz.csv):\n"
-                          "- ALF-02 (CRITICAL)\n"
-                          "- ALF-03")
-LISTA_DEL_PAQUETE_ALFA_SIN_VERIFICADOR = ("Chequeos del paquete alfa, declarados en .claude/reglas/paquetes/alfa/matriz.csv pero todavía "
-                                          "sin verificador (falta .claude/reglas/paquetes/alfa/verificar.py):\n"
-                                          "- ALF-02 (CRITICAL)\n"
-                                          "- ALF-03")
+LISTA_DEL_PAQUETE_ALFA = "Estas, del paquete alfa (.claude/reglas/paquetes/alfa/matriz.csv), se comprueban solas después de cada edición:\n- ALF-02\n- ALF-03"
+LISTA_DEL_PAQUETE_ALFA_SIN_VERIFICADOR = ("Estas, del paquete alfa (.claude/reglas/paquetes/alfa/matriz.csv), todavía no las comprueba nada, porque falta "
+                                          ".claude/reglas/paquetes/alfa/verificar.py:\n- ALF-02\n- ALF-03")
 DELEGAR_SQL = "Para más que un ajuste mínimo, delegar en `writer-sql`."
 VERIFICADOR_VACIO = "def verificar(ctx):\n    return []\n"
 
@@ -4708,12 +4715,12 @@ def con_matriz(w, texto=MATRIZ_CON_CHEQUEOS, verificadores=("sql", "web")):
         w.modulo(capa, VERIFICADOR_VACIO)
 
 
-def de_la_lectura(capa, cargado, fuente=True):
-    return ENCABEZADO_DE_LA_LECTURA % (capa, cargado, " (fuente: .claude/skills/capa-%s/SKILL.md)" % capa if fuente else "")
+def de_la_lectura(capa, fuente=True):
+    return ENCABEZADO_DE_LA_LECTURA % (capa, " (salen de .claude/skills/capa-%s/SKILL.md)" % capa if fuente else "")
 
 
-def de_la_edicion(capa, cargado, herramienta):
-    return ENCABEZADO_DE_LA_EDICION % (capa, cargado, herramienta, REINTENTO_QUE_PASA)
+def de_la_edicion(capa, herramienta):
+    return ENCABEZADO_DE_LA_EDICION % (capa, herramienta, REINTENTO_QUE_PASA)
 
 
 def bloqueo_de_claude(salida):
@@ -4741,7 +4748,7 @@ def primera_edicion(host, w, ruta, sesion, agente=None, tipo=None):
     return salida, (datos.get("texto") if (salida[0], salida[2], datos.get("accion")) == (0, b"", "bloquear") else None)
 
 
-def test_el_primer_toque_nombra_los_ids_que_carga_del_bloque_de_la_capa_y_de_sus_paquetes():
+def test_el_primer_toque_trae_el_bloque_de_la_capa_y_los_de_sus_paquetes_y_dice_quien_hace_que():
     bloque = ("- **SQL-01** Abrir el molde antes de escribir.\n- Fechas en ISO-8601 y nada en UTF-16 (como WEB-01, y no SQL-1).\n"
               "- **SQL-07** Repite SQL-01 a propósito; XSQL-09 y SQL-10b no son IDs.")
     with git_aislado(), Toque() as w:
@@ -4749,24 +4756,22 @@ def test_el_primer_toque_nombra_los_ids_que_carga_del_bloque_de_la_capa_y_de_sus
         escribir(w.raiz, ".claude/skills/capa-sql/SKILL.md", skill("sql", "<!-- no-negociables -->\n%s\n<!-- /no-negociables -->\n" % bloque))
         poner_paquete(w, "alfa", "ALF", capa="sql", no_negociables=REGLA_DE_PAQUETE % ("ALF", "alfa"))
         cuerpo = bloque + "\n\n" + texto_de_paquete("alfa", "ALF")
-        cargado = "no negociables de capa-sql cargados: SQL-01, SQL-07, ALF-01."
         salida = w.correr(a_escribir(w.sql))
-        assert bloqueo_de_claude(salida) == de_la_edicion("sql", cargado, "Write") + "\n" + cuerpo, salida
+        assert bloqueo_de_claude(salida) == de_la_edicion("sql", "Write") + "\n" + cuerpo, salida
         assert w.correr(a_escribir(w.sql)) == (0, "", b""), "el reintento pasa"
         codigo, out, err = w.correr(leer(w.sql, sesion="s2"))
-        assert (codigo, err) == (0, b"") and contexto(out) == de_la_lectura("sql", cargado) + "\n" + cuerpo, (codigo, out, err)
+        assert (codigo, err) == (0, b"") and contexto(out) == de_la_lectura("sql") + "\n" + cuerpo, (codigo, out, err)
         assert w.marcas() == ["s1/principal.sql", "s2/principal.sql"], w.marcas()
         web = contexto(w.correr(leer(w.cs))[1])
-        assert web == de_la_lectura("web", "no negociables de capa-web cargados: WEB-01.") + "\n" + REGLA % "WEB", web
+        assert web == de_la_lectura("web") + "\n" + REGLA % "WEB", web
 
 
 def test_el_primer_toque_lista_los_chequeos_vivos_de_la_capa_en_los_tres_hosts():
-    cargado = "no negociables de capa-sql cargados: SQL-01. Chequeos cargados: SQL-02, SQL-03."
     for i, (host, herramienta) in enumerate(HERRAMIENTAS_DE_EDICION.items()):
         with git_aislado(), Toque(writers=("sql",)) as w:
             con_prefijos(w, sql="SQL", web="WEB")
             con_matriz(w)
-            esperado = "\n".join([de_la_edicion("sql", cargado, herramienta), REGLA % "SQL" + "\n\n" + LISTA_DE_CHEQUEOS_SQL, DELEGAR_SQL])
+            esperado = "\n".join([de_la_edicion("sql", herramienta), REGLA % "SQL" + "\n\n" + LISTA_DE_CHEQUEOS_SQL, DELEGAR_SQL])
             salida, texto = primera_edicion(host, w, w.sql, "e%d" % i)
             assert texto == esperado, (host, salida)
             assert primera_edicion(host, w, w.sql, "e%d" % i)[0] == (0, "", b""), (host, "el reintento pasa")
@@ -4775,11 +4780,10 @@ def test_el_primer_toque_lista_los_chequeos_vivos_de_la_capa_en_los_tres_hosts()
         con_prefijos(w, sql="SQL", web="WEB")
         con_matriz(w)
         codigo, out, err = w.correr(leer(w.sql))
-        esperado = "\n".join([de_la_lectura("sql", cargado), REGLA % "SQL" + "\n\n" + LISTA_DE_CHEQUEOS_SQL, DELEGAR_SQL])
+        esperado = "\n".join([de_la_lectura("sql"), REGLA % "SQL" + "\n\n" + LISTA_DE_CHEQUEOS_SQL, DELEGAR_SQL])
         assert (codigo, err, contexto(out)) == (0, b"", esperado), (codigo, out, err)
         web = contexto(w.correr(leer(w.cs))[1])
-        cargado_web = "no negociables de capa-web cargados. Chequeos cargados: WEB-01."
-        assert web == de_la_lectura("web", cargado_web) + "\n" + REGLA % "WEB" + "\n\n" + LISTA_DE_CHEQUEOS_WEB, web
+        assert web == de_la_lectura("web") + "\n" + REGLA % "WEB" + "\n\n" + LISTA_DE_CHEQUEOS_WEB, web
 
 
 def test_una_matriz_con_crlf_y_un_resumen_de_varias_lineas_lista_cada_chequeo_en_una_linea():
@@ -4787,9 +4791,8 @@ def test_una_matriz_con_crlf_y_un_resumen_de_varias_lineas_lista_cada_chequeo_en
         con_prefijos(w, sql="SQL", web="WEB")
         con_matriz(w, MATRIZ_CON_CHEQUEOS.replace("\n", "\r\n"))
         assert "\r\ncomo el SP" in (w.raiz / ".claude" / "reglas" / "matriz.csv").read_bytes().decode("utf-8")
-        cargado = "no negociables de capa-sql cargados: SQL-01. Chequeos cargados: SQL-02, SQL-03."
         salida = w.correr(a_escribir(w.sql))
-        assert bloqueo_de_claude(salida) == de_la_edicion("sql", cargado, "Write") + "\n" + REGLA % "SQL" + "\n\n" + LISTA_DE_CHEQUEOS_SQL, salida
+        assert bloqueo_de_claude(salida) == de_la_edicion("sql", "Write") + "\n" + REGLA % "SQL" + "\n\n" + LISTA_DE_CHEQUEOS_SQL, salida
         assert w.correr(a_escribir(w.sql)) == (0, "", b""), "el reintento pasa"
 
 
@@ -4799,19 +4802,18 @@ def test_el_primer_toque_lista_los_chequeos_de_los_paquetes_con_su_id_y_su_sever
         con_matriz(w)
         poner_paquete(w, "alfa", "ALF", capa="sql", no_negociables=REGLA_DE_PAQUETE % ("ALF", "alfa"))
         escribir(w.raiz, ".claude/reglas/paquetes/alfa/matriz.csv", MATRIZ_DEL_PAQUETE)
-        cargado = "no negociables de capa-sql cargados: SQL-01, ALF-01. Chequeos cargados: SQL-02, SQL-03, ALF-02, ALF-03."
         cuerpo = "\n\n".join([REGLA % "SQL", texto_de_paquete("alfa", "ALF"), LISTA_DE_CHEQUEOS_SQL, LISTA_DEL_PAQUETE_ALFA])
         salida = w.correr(a_escribir(w.sql))
         texto = bloqueo_de_claude(salida)
-        assert texto == de_la_edicion("sql", cargado, "Write") + "\n" + cuerpo + "\n" + DELEGAR_SQL, salida
+        assert texto == de_la_edicion("sql", "Write") + "\n" + cuerpo + "\n" + DELEGAR_SQL, salida
         assert "Chequeo del paquete" not in texto and "ALF-04" not in texto, "del paquete sale el ID y la severidad, sin su resumen"
         assert w.correr(a_escribir(w.sql)) == (0, "", b""), "el reintento pasa"
         codigo, out, err = w.correr(leer(w.sql, sesion="s2"))
-        assert (codigo, err, contexto(out)) == (0, b"", de_la_lectura("sql", cargado) + "\n" + cuerpo + "\n" + DELEGAR_SQL), (codigo, out, err)
+        assert (codigo, err, contexto(out)) == (0, b"", de_la_lectura("sql") + "\n" + cuerpo + "\n" + DELEGAR_SQL), (codigo, out, err)
         poner_paquete(w, "beta", "BET", capa="web", no_negociables="")
         escribir(w.raiz, ".claude/reglas/paquetes/beta/matriz.csv", ENCABEZADO_DE_LA_MATRIZ + "BET-01,memoria:b,CE,chequeo,,,De web,x\n")
         salida = w.correr(a_escribir(w.sql, sesion="s3"))
-        assert bloqueo_de_claude(salida) == de_la_edicion("sql", cargado, "Write") + "\n" + cuerpo + "\n" + DELEGAR_SQL, "un paquete de otra capa no suma"
+        assert bloqueo_de_claude(salida) == de_la_edicion("sql", "Write") + "\n" + cuerpo + "\n" + DELEGAR_SQL, "un paquete de otra capa no suma"
 
 
 def test_los_chequeos_dicen_que_corren_solo_si_su_verificador_existe():
@@ -4821,39 +4823,15 @@ def test_los_chequeos_dicen_que_corren_solo_si_su_verificador_existe():
         poner_paquete(w, "alfa", "ALF", capa="sql", no_negociables=REGLA_DE_PAQUETE % ("ALF", "alfa"))
         escribir(w.raiz, ".claude/reglas/paquetes/alfa/matriz.csv", MATRIZ_DEL_PAQUETE)
         (w.raiz / ".claude" / "reglas" / "paquetes" / "alfa" / "verificar.py").unlink()
-        cargado = "no negociables de capa-sql cargados: SQL-01, ALF-01. Chequeos cargados: SQL-02, SQL-03, ALF-02, ALF-03."
         sin = "\n\n".join([REGLA % "SQL", texto_de_paquete("alfa", "ALF"), LISTA_SIN_VERIFICADOR_SQL, LISTA_DEL_PAQUETE_ALFA_SIN_VERIFICADOR])
         salida = w.correr(a_escribir(w.sql))
-        assert bloqueo_de_claude(salida) == de_la_edicion("sql", cargado, "Write") + "\n" + sin, salida
+        assert bloqueo_de_claude(salida) == de_la_edicion("sql", "Write") + "\n" + sin, salida
         assert w.correr(a_escribir(w.sql)) == (0, "", b""), "el reintento pasa"
         w.modulo("sql", VERIFICADOR_VACIO)
         escribir(w.raiz, ".claude/reglas/paquetes/alfa/verificar.py", VERIFICADOR_VACIO)
         con = "\n\n".join([REGLA % "SQL", texto_de_paquete("alfa", "ALF"), LISTA_DE_CHEQUEOS_SQL, LISTA_DEL_PAQUETE_ALFA])
         codigo, out, err = w.correr(leer(w.sql, sesion="s2"))
-        assert (codigo, err, contexto(out)) == (0, b"", de_la_lectura("sql", cargado) + "\n" + con), (codigo, out, err)
-
-
-def test_el_primer_toque_solo_nombra_las_reglas_que_la_matriz_carga_y_sin_matriz_legible_las_de_siempre():
-    bloque = "- **SQL-01** molde; el hook revisa SQL-02, SQL-04 ya no rige y SQL-09 no tiene fila."
-    with git_aislado(), Toque() as w:
-        con_prefijos(w, sql="SQL", web="WEB")
-        con_matriz(w)
-        escribir(w.raiz, ".claude/skills/capa-sql/SKILL.md", skill("sql", "<!-- no-negociables -->\n%s\n<!-- /no-negociables -->\n" % bloque))
-        de_alfa = "- **ALF-01** regla; ALF-02 es un chequeo y ALF-04 está retirada."
-        poner_paquete(w, "alfa", "ALF", capa="sql", no_negociables=de_alfa)
-        escribir(w.raiz, ".claude/reglas/paquetes/alfa/matriz.csv", MATRIZ_DEL_PAQUETE)
-        chequeos = "Chequeos cargados: SQL-02, SQL-03, ALF-02, ALF-03."
-        salida = w.correr(a_escribir(w.sql))
-        primera = bloqueo_de_claude(salida).split("\n", 1)[0]
-        assert primera == de_la_edicion("sql", "no negociables de capa-sql cargados: SQL-01, ALF-01. " + chequeos, "Write"), primera
-        (w.raiz / ".claude" / "reglas" / "paquetes" / "alfa" / "matriz.csv").write_bytes(b"\xff no es utf-8\n")
-        primera = bloqueo_de_claude(w.correr(a_escribir(w.sql, sesion="s2"))).split("\n", 1)[0]
-        cargado = "no negociables de capa-sql cargados: SQL-01, ALF-01, ALF-02, ALF-04. Chequeos cargados: SQL-02, SQL-03."
-        assert primera == de_la_edicion("sql", cargado, "Write"), ("sin la matriz del paquete, sus IDs como antes", primera)
-        (w.raiz / ".claude" / "reglas" / "matriz.csv").unlink()
-        primera = bloqueo_de_claude(w.correr(a_escribir(w.sql, sesion="s3"))).split("\n", 1)[0]
-        cargado = "no negociables de capa-sql cargados: SQL-01, SQL-02, SQL-04, SQL-09, ALF-01, ALF-02, ALF-04."
-        assert primera == de_la_edicion("sql", cargado, "Write"), ("sin matriz legible, como antes", primera)
+        assert (codigo, err, contexto(out)) == (0, b"", de_la_lectura("sql") + "\n" + con), (codigo, out, err)
 
 
 def test_un_writer_no_recibe_la_linea_que_lo_manda_a_delegar_en_si_mismo():
@@ -4862,11 +4840,10 @@ def test_un_writer_no_recibe_la_linea_que_lo_manda_a_delegar_en_si_mismo():
         con_matriz(w)
         w.agente("writer-sql", "---\nname: writer-sql\nskills:\n  - capa-sql\n---\n")
         w.agente("writer-web", "---\nname: writer-web\nskills:\n  - capa-web\n---\n")
-        cargado = "chequeos de capa-sql cargados: SQL-02, SQL-03."
         salida, texto = primera_edicion("claude-code", w, w.sql, "s1", agente="a1", tipo="writer-sql")
-        assert texto == de_la_edicion("sql", cargado, "Edit") + "\n" + LISTA_DE_CHEQUEOS_SQL, ("sin delegar en sí mismo", salida)
+        assert texto == de_la_edicion("sql", "Edit") + "\n" + LISTA_DE_CHEQUEOS_SQL, ("sin delegar en sí mismo", salida)
         salida, texto = primera_edicion("claude-code", w, w.sql, "s1", agente="a2", tipo="writer-web")
-        esperado = "\n".join([de_la_edicion("sql", "no negociables de capa-sql cargados: SQL-01. Chequeos cargados: SQL-02, SQL-03.", "Edit"),
+        esperado = "\n".join([de_la_edicion("sql", "Edit"),
                               REGLA % "SQL" + "\n\n" + LISTA_DE_CHEQUEOS_SQL, DELEGAR_SQL])
         assert texto == esperado, ("el writer de otra capa sí recibe la línea", salida)
         salida, texto = primera_edicion("claude-code", w, w.sql, "s1", agente="a3", tipo="general-purpose")
@@ -4877,12 +4854,11 @@ def test_una_capa_sin_no_negociables_pero_con_chequeos_frena_su_primera_edicion_
     with git_aislado(), Toque(capas=()) as w:
         con_prefijos(w, sql="SQL", web="WEB")
         con_matriz(w, "".join(linea for linea in MATRIZ_CON_CHEQUEOS.splitlines(True) if ",pasiva," not in linea))
-        cargado = "chequeos de capa-sql cargados: SQL-02, SQL-03."
         salida = w.correr(a_escribir(w.sql))
-        assert bloqueo_de_claude(salida) == de_la_edicion("sql", cargado, "Write") + "\n" + LISTA_DE_CHEQUEOS_SQL, salida
+        assert bloqueo_de_claude(salida) == de_la_edicion("sql", "Write") + "\n" + LISTA_DE_CHEQUEOS_SQL, salida
         assert w.correr(a_escribir(w.sql)) == (0, "", b""), "el reintento pasa"
         codigo, out, err = w.correr(leer(w.sql, sesion="s2"))
-        assert (codigo, err) == (0, b"") and contexto(out) == de_la_lectura("sql", cargado, fuente=False) + "\n" + LISTA_DE_CHEQUEOS_SQL, out
+        assert (codigo, err) == (0, b"") and contexto(out) == de_la_lectura("sql", fuente=False) + "\n" + LISTA_DE_CHEQUEOS_SQL, out
         assert w.marcas() == ["s1/principal.sql", "s2/principal.sql"], w.marcas()
 
 
@@ -4891,26 +4867,23 @@ def test_un_writer_con_la_skill_precargada_ve_los_chequeos_una_vez_sin_el_bloque
         con_prefijos(w, sql="SQL", web="WEB")
         con_matriz(w)
         w.agente("writer-sql", "---\nname: writer-sql\nskills:\n  - criterios\n  - capa-sql\n---\ncuerpo\n")
-        cargado = "chequeos de capa-sql cargados: SQL-02, SQL-03."
         salida, texto = primera_edicion("claude-code", w, w.sql, "s1", agente="a1", tipo="writer-sql")
-        assert texto == de_la_edicion("sql", cargado, "Edit") + "\n" + LISTA_DE_CHEQUEOS_SQL, salida
+        assert texto == de_la_edicion("sql", "Edit") + "\n" + LISTA_DE_CHEQUEOS_SQL, salida
         assert primera_edicion("claude-code", w, w.sql, "s1", agente="a1", tipo="writer-sql")[0] == (0, "", b""), "el reintento pasa"
         e = leer(w.sql, agente="a2")
         e["agent_type"] = "writer-sql"
         codigo, out, err = w.correr(e)
-        esperado = de_la_lectura("sql", cargado, fuente=False) + "\n" + LISTA_DE_CHEQUEOS_SQL
+        esperado = de_la_lectura("sql", fuente=False) + "\n" + LISTA_DE_CHEQUEOS_SQL
         assert (codigo, err, contexto(out)) == (0, b"", esperado), (codigo, out, err)
         assert w.correr(e) == (0, "", b""), "una vez por sesión y agente"
         poner_paquete(w, "alfa", "ALF", capa="sql", no_negociables=REGLA_DE_PAQUETE % ("ALF", "alfa"))
         escribir(w.raiz, ".claude/reglas/paquetes/alfa/matriz.csv", MATRIZ_DEL_PAQUETE)
-        cargado = "no negociables de los paquetes de capa-sql cargados: ALF-01. Chequeos cargados: SQL-02, SQL-03, ALF-02, ALF-03."
         salida, texto = primera_edicion("claude-code", w, w.sql, "s1", agente="a3", tipo="writer-sql")
         cuerpo = "\n\n".join([texto_de_paquete("alfa", "ALF"), LISTA_DE_CHEQUEOS_SQL, LISTA_DEL_PAQUETE_ALFA])
-        assert texto == de_la_edicion("sql", cargado, "Edit") + "\n" + cuerpo, salida
+        assert texto == de_la_edicion("sql", "Edit") + "\n" + cuerpo, salida
         assert w.marcas() == ["s1/a1.sql", "s1/a2.sql", "s1/a3.sql"], w.marcas()
         salida, texto = primera_edicion("codex", w, w.sql, "s1", agente="a4", tipo="writer-sql")
-        cargado = "no negociables de capa-sql cargados: SQL-01, ALF-01. Chequeos cargados: SQL-02, SQL-03, ALF-02, ALF-03."
-        assert texto == de_la_edicion("sql", cargado, "apply_patch") + "\n" + REGLA % "SQL" + "\n\n" + cuerpo, ("en Codex no hay skill precargada", salida)
+        assert texto == de_la_edicion("sql", "apply_patch") + "\n" + REGLA % "SQL" + "\n\n" + cuerpo, ("en Codex no hay skill precargada", salida)
 
 
 REGLAS_DE_SQL = """class Regla:
@@ -4932,7 +4905,7 @@ def verificar(ctx):
 def test_el_primer_toque_dice_que_reglas_de_la_capa_no_estan_en_su_lugar_y_con_la_matriz_sana_no_cambia():
     sano, sin_cierre = REGLAS_DE_SQL % 'Regla("SQL-02"), Regla("SQL-03")', skill("sql").replace("<!-- /no-negociables -->", "")
     sin_una = REGLAS_DE_SQL % 'Regla("SQL-02"),'
-    con_bloque, sin_bloque = "no negociables de capa-sql cargados: SQL-01. Chequeos cargados: SQL-02, SQL-03.", "chequeos de capa-sql cargados: SQL-02, SQL-03."
+    con_bloque, sin_bloque = True, False
     aviso = ("Ojo: estas no están en su lugar, y una regla fuera de su lugar no corre aunque salga arriba: %s. Díselo al usuario en una línea: "
              "/odd-ws:doctor dice cómo arreglarlo, en linea-base.")
     no_carga = ".claude/reglas/verificar_sql.py no carga: "
@@ -4944,7 +4917,7 @@ def test_el_primer_toque_dice_que_reglas_de_la_capa_no_estan_en_su_lugar_y_con_l
              ("el bloque sin cerrar", {"skill": sin_cierre}, sin_bloque, "SQL-01: en .claude/skills/capa-sql/SKILL.md el bloque <!-- no-negociables --> "
               "no se cierra con <!-- /no-negociables -->"),
              ("el daño es de otra capa", {"matriz": "WEB-02,memoria:x,CE,guard,,,Otra,x\n"}, con_bloque, None))
-    for caso, roto, cargado, dice in casos:
+    for caso, roto, trae_el_bloque, dice in casos:
         with git_aislado(), Toque() as w:
             con_prefijos(w, sql="SQL", web="WEB")
             con_matriz(w, MATRIZ_CON_CHEQUEOS + roto.get("matriz", ""))
@@ -4952,8 +4925,8 @@ def test_el_primer_toque_dice_que_reglas_de_la_capa_no_estan_en_su_lugar_y_con_l
             if "skill" in roto:
                 escribir(w.raiz, ".claude/skills/capa-sql/SKILL.md", roto["skill"])
             texto = bloqueo_de_claude(w.correr(a_escribir(w.sql)))
-            partes = ([REGLA % "SQL"] if cargado is con_bloque else []) + [LISTA_DE_CHEQUEOS_SQL]
-            esperado = de_la_edicion("sql", cargado, "Write") + "\n" + "\n\n".join(partes)
+            partes = ([REGLA % "SQL"] if trae_el_bloque else []) + [LISTA_DE_CHEQUEOS_SQL]
+            esperado = de_la_edicion("sql", "Write") + "\n" + "\n\n".join(partes)
             assert texto.startswith(esperado) and texto.count("Ojo: ") == (dice is not None), (caso, texto)
             cola = texto[len(esperado):]
             assert cola == "" if dice is None else cola.count("\n") == 2 and cola.startswith("\n\n" + aviso.partition("%s")[0] + dice) and cola.endswith(
@@ -4982,11 +4955,10 @@ def test_sin_chequeos_de_la_capa_el_primer_toque_trae_el_mismo_cuerpo_que_antes(
             con_prefijos(w, sql="SQL", web="WEB")
             if matriz is not None:
                 escribir(w.raiz, ".claude/reglas/matriz.csv", matriz)
-            cargado = "no negociables de capa-sql cargados: SQL-01."
             codigo, out, err = w.correr(leer(w.sql))
-            assert (codigo, err, contexto(out)) == (0, b"", de_la_lectura("sql", cargado) + "\n" + REGLA % "SQL"), (nombre, out)
+            assert (codigo, err, contexto(out)) == (0, b"", de_la_lectura("sql") + "\n" + REGLA % "SQL"), (nombre, out)
             salida = w.correr(a_escribir(w.sql, sesion="s2"))
-            assert bloqueo_de_claude(salida) == de_la_edicion("sql", cargado, "Write") + "\n" + REGLA % "SQL", (nombre, salida)
+            assert bloqueo_de_claude(salida) == de_la_edicion("sql", "Write") + "\n" + REGLA % "SQL", (nombre, salida)
             assert w.correr(a_escribir(w.sql, sesion="s2")) == (0, "", b""), (nombre, "el reintento pasa")
             w.agente("writer-sql", "---\nname: writer-sql\nskills:\n  - capa-sql\n---\n")
             for herramienta in ("Read", "Write", "Edit"):
@@ -4997,7 +4969,7 @@ def test_sin_chequeos_de_la_capa_el_primer_toque_trae_el_mismo_cuerpo_que_antes(
             poner_paquete(w, "alfa", "ALF", capa="sql", no_negociables=REGLA_DE_PAQUETE % ("ALF", "alfa"))
             e = leer(w.sql, agente="a2")
             e["agent_type"] = "writer-sql"
-            esperado = de_la_lectura("sql", "no negociables de los paquetes de capa-sql cargados: ALF-01.") + "\n" + texto_de_paquete("alfa", "ALF")
+            esperado = de_la_lectura("sql") + "\n" + texto_de_paquete("alfa", "ALF")
             assert contexto(w.correr(e)[1]) == esperado, (nombre, "un writer no se delega a sí mismo")
 
 
@@ -5434,7 +5406,7 @@ def test_si_git_no_termina_a_tiempo_despues_de_editar_lo_dice_lo_anota_y_deja_el
         w.calibrar("sql")
         escribir(w.db, "src/ventas.sql", w.ventas.read_text(encoding="utf-8").replace("redondeo 05", "x = MALO BLOQ;"))
         codigo, out, err = w.correr(editar(w.ventas, "redondeo 05"))
-        assert (codigo, out) == (2, "") and "[T-02 CRITICAL] linea 5" in err.decode("utf-8"), "control: con tiempo, la capa bloquea"
+        assert (codigo, out) == (2, "") and "- línea 5, «MALO»:" in err.decode("utf-8"), "control: con tiempo, la capa bloquea"
         M.TIMEOUT_GIT = 0
         codigo, out, err = w.correr(editar(w.ventas, "redondeo 05", session_id="s2"))
         assert (codigo, err) == (0, b""), "el cambio ya quedó escrito: no se bloquea (%r, %r, %r)" % (codigo, out, err)
@@ -5497,7 +5469,7 @@ def test_porque_una_falla_del_subchequeo_no_borra_el_primer_toque_ni_los_hallazg
     with Toque() as w:
         escribir(w.db, "src/Proc_X.sql", "a\n")
         esperado = w.correr(editar(w.sql, "a", nombre="PreToolUse", session_id="s1"))
-        assert esperado[0] == 2 and b"primer toque (capa-sql)" in esperado[2], esperado
+        assert esperado[0] == 2 and (SON_LAS_REGLAS % "sql").encode("utf-8") in esperado[2], esperado
         with que_falle(M.porque, "pausa"):
             assert w.correr(editar(w.sql, "a", nombre="PreToolUse", session_id="s2")) == esperado
     with Mundo() as w:
@@ -5548,7 +5520,7 @@ def test_codex_un_archivo_del_parche_que_revienta_se_dice_queda_anotado_y_los_ot
         escribir(w.web, "Core/B.cs", "b = 1;\n")
         texto = parche_codex("*** Update File: Core/B.cs", "@@", "+b = 1;", "*** Update File: Core/A.cs", "@@", "+a = MALO BLOQ;")
         esperado = M.correr(codex(texto, "PostToolUse", cwd=w.web), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
-        assert "Core/A.cs tiene 1 problema(s)" in (bloqueado_en_codex(esperado) or ""), esperado
+        assert frena("Core/A.cs", 1) in (bloqueado_en_codex(esperado) or ""), esperado
         original = M._verificar_ruta
 
         def revienta_en_b(una, config):
@@ -5584,10 +5556,10 @@ def test_inicio_una_falla_del_aviso_de_plantillas_queda_anotada_y_los_demas_avis
         assert codigo == 0 and err == b"", (codigo, err)
         texto = aviso_de(out)
         anotada = "- %s verificar_capa (SessionStart): RuntimeError: las plantillas se rompieron" % fallas_anotadas(w.raiz)[0]["momento"]
-        partes = ["apuntaba a la versión 0.13.1", "desde el último aviso hubo 1 falla", anotada, ENCABEZADO_DEL_RESUMEN]
+        partes = ["odd-ws pasó de la versión 0.13.1 a la 0.13.2.", "desde el último aviso hubo 1 falla", anotada, ENCABEZADO_DEL_RESUMEN]
         posiciones = [texto.find(parte) for parte in partes]
         assert -1 not in posiciones and posiciones == sorted(posiciones), (posiciones, texto)
-        assert "cambiaron plantillas" not in texto and texto.endswith(CIERRE_DEL_TICKET), texto
+        assert "falta un paso" not in texto and "Corre /odd-ws:doctor para ver si falta algo." in texto and texto.endswith(CIERRE_DEL_TICKET), texto
         assert anotada_de(w.raiz) == ("verificar_capa", "SessionStart", "RuntimeError", "las plantillas se rompieron")
 
 
@@ -5654,12 +5626,12 @@ def test_porque_en_pi_la_pausa_pregunta_con_pantalla_y_sin_ella_bloquea_con_el_t
 
 
 HERRAMIENTAS_DE_EDICION = {"claude-code": "Edit", "codex": "apply_patch", "pi": "edit"}
-REINTENTO_QUE_PASA = "(el reintento pasa)."
-REINTENTO_FRENADO = "(el reintento se frena en la pausa)."
+REINTENTO_QUE_PASA = "(el segundo intento pasa)."
+REINTENTO_FRENADO = "(el segundo intento se frena en «porqué antes de editar»)."
 
 
 def encabezado_del_primer_toque(herramienta, cierre=REINTENTO_QUE_PASA):
-    return ENCABEZADO_DE_LA_EDICION % ("sql", "no negociables de capa-sql cargados.", herramienta, cierre)
+    return ENCABEZADO_DE_LA_EDICION % ("sql", herramienta, cierre)
 
 
 def antes_de_editar_ventas(host, w, viejo, pantalla=False):
@@ -5730,12 +5702,12 @@ def test_codex_el_primer_toque_de_un_archivo_con_la_pausa_de_otro_tampoco_dice_q
             escribir(w.raiz, ".claude/skills/capa-%s/SKILL.md" % capa, skill(capa))
         w.desviacion(5, 6)
         otro_sql = parche_codex("*** Update File: %s" % (w.db / "src" / "base.sql"), "@@", "-x", "+y")
-        assert negado_en_codex(M.correr(codex(otro_sql), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")).startswith("primer toque (capa-sql)")
+        assert negado_en_codex(M.correr(codex(otro_sql), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")).startswith(SON_LAS_REGLAS % "sql")
         cs = escribir(w.web, "Core/A.cs", "int a;\n")
         texto = parche_codex("*** Update File: %s" % cs, "@@", "-int a;", "+int b;",
                              "*** Update File: %s" % w.ventas, "@@", " linea 04", "-redondeo 05", "+cinco")
         motivo = negado_en_codex(M.correr(codex(texto), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex"))
-        primera = encabezado_del_primer_toque("apply_patch", REINTENTO_FRENADO).replace("capa-sql", "capa-web").replace("capa sql", "capa web")
+        primera = encabezado_del_primer_toque("apply_patch", REINTENTO_FRENADO).replace("«sql»", "«web»")
         assert motivo == primera + "\n" + (REGLA % "WEB") + "\n\n" + pausa_de_ventas(w), motivo
         reintento = negado_en_codex(M.correr(codex(texto), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex"))
         assert reintento == pausa_de_ventas(w) + "\n" + de_codex.SIN_CONFIRMACION_DE_EDICION, reintento
@@ -5748,12 +5720,12 @@ def test_codex_con_la_pausa_arriba_del_primer_toque_el_encabezado_no_la_ubica_ab
             escribir(w.raiz, ".claude/skills/capa-%s/SKILL.md" % capa, skill(capa))
         w.desviacion(5, 6)
         otro_sql = parche_codex("*** Update File: %s" % (w.db / "src" / "base.sql"), "@@", "-x", "+y")
-        assert negado_en_codex(M.correr(codex(otro_sql), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")).startswith("primer toque (capa-sql)")
+        assert negado_en_codex(M.correr(codex(otro_sql), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")).startswith(SON_LAS_REGLAS % "sql")
         cs = escribir(w.web, "Core/A.cs", "int a;\n")
         texto = parche_codex("*** Update File: %s" % w.ventas, "@@", " linea 04", "-redondeo 05", "+cinco",
                              "*** Update File: %s" % cs, "@@", "-int a;", "+int b;")
         motivo = negado_en_codex(M.correr(codex(texto), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex"))
-        primera = encabezado_del_primer_toque("apply_patch", REINTENTO_FRENADO).replace("capa-sql", "capa-web").replace("capa sql", "capa web")
+        primera = encabezado_del_primer_toque("apply_patch", REINTENTO_FRENADO).replace("«sql»", "«web»")
         assert motivo == pausa_de_ventas(w) + "\n\n" + primera + "\n" + (REGLA % "WEB"), motivo
         reintento = negado_en_codex(M.correr(codex(texto), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex"))
         assert reintento == pausa_de_ventas(w) + "\n" + de_codex.SIN_CONFIRMACION_DE_EDICION, reintento
@@ -6052,9 +6024,9 @@ def test_los_errores_de_verificar_archivo_dejan_la_corrida_incompleta_y_no_cuent
             ruta = archivo_con_malo(w, "a // MALO\n")
             w.correr(evento(ruta))
             romper(w)
-            linea = {"ALF-01": "[ALF-01] linea 1: regla del paquete alfa en verificar_capa_paquete_alfa" + sin_calibrar(w),
-                     "T-02": "[T-02 CRITICAL] linea 1 en «MALO»: está mal → así, molde: x/y.cs"}[queda]
-            assert contexto_de(w.correr(evento(ruta)))[1:] == [linea, ""] + sin_correr(dicho).split("\n"), caso
+            lineas = {"ALF-01": ["- línea 1: regla del paquete alfa en verificar_capa_paquete_alfa (ALF-01)", *solo_avisan(SIN_PROBAR, "ALF-01")],
+                      "T-02": ["- línea 1, «MALO»: está mal → así, molde: x/y.cs (T-02)"]}[queda]
+            assert contexto_de(w.correr(evento(ruta)))[1:] == lineas + [""] + sin_correr(dicho).split("\n"), caso
             eventos = [(l.get("id"), l["evento"]) for l in disparos_anotados(w)]
             assert eventos == [("ALF-01", "aviso"), ("T-02", "aviso"), (None, "edicion"), (queda, "aviso")], (caso, eventos)
             w.modulo("web", STUB_MALO)
@@ -6122,7 +6094,7 @@ def test_si_no_se_puede_anotar_el_hook_decide_igual_y_lo_deja_como_falla():
         escribir(w.raiz, ".claude/medicion", "no soy una carpeta\n")
         ruta = escribir(w.web, "Core/N.cs", "b // MALO BLOQ\n")
         codigo, _, err = w.correr(evento(ruta))
-        assert codigo == 2 and "[T-02 CRITICAL] linea 1" in err.decode("utf-8"), (codigo, err)
+        assert codigo == 2 and "- línea 1, «MALO»:" in err.decode("utf-8"), (codigo, err)
         fallas = (w.raiz / ".claude/estado/fallas-de-hooks.jsonl").read_text(encoding="utf-8").splitlines()
         assert [json.loads(l)["hook"] for l in fallas] == ["verificar_capa"], fallas
 
@@ -6268,10 +6240,9 @@ def test_reglas_disparos_dice_por_capa_cuantas_ediciones_se_verificaron_y_cuanta
 
 BLOQUE_ANTES = "<!-- antes-del-codigo -->\n%s\n<!-- /antes-del-codigo -->\n"
 DECISION = "- **SEG-01** Un cambio en las reglas de seguridad lleva su decisión anotada en el ticket antes del código."
-ENCABEZADO_DEL_ANTES = ("primer toque (criterios): lo que se pide antes del código, de .claude/skills/criterios/SKILL.md. No es un error: "
-                        "es la carga de antes de editar, una vez por sesión y agente, y por eso este %s todavía no se aplicó. Si alguna "
-                        "de estas reglas pide algo que todavía falta, como una decisión anotada en el ticket, resolverlo antes de "
-                        "repetirlo (una decisión la toma el usuario); si no, repetirlo igual %s")
+ENCABEZADO_DEL_ANTES = ("odd-ws: esto pide el proyecto antes de escribir código, en .claude/skills/criterios/SKILL.md. El agente lo recibe una vez; no es un error y tú "
+                        "no tienes que hacer nada, salvo que haga falta una decisión tuya.\nAgente: este %s todavía no se aplicó. Si algo de esto falta, como "
+                        "una decisión anotada en el ticket, resuélvelo antes de repetirlo (una decisión la toma el usuario); si no, repítelo igual %s")
 CORTE_DEL_ANTES = "\n[...] el bloque entero está en .claude/skills/criterios/SKILL.md."
 MARCA_DEL_ANTES = "principal.antes-del-codigo"
 
@@ -6290,7 +6261,7 @@ def antes_del_codigo(herramienta, cierre=REINTENTO_QUE_PASA, bloque=DECISION):
 
 
 def de_la_capa_sql(herramienta, cierre=REINTENTO_QUE_PASA):
-    return ENCABEZADO_DE_LA_EDICION % ("sql", "no negociables de capa-sql cargados.", herramienta, cierre) + "\n" + (REGLA % "SQL")
+    return ENCABEZADO_DE_LA_EDICION % ("sql", herramienta, cierre) + "\n" + (REGLA % "SQL")
 
 
 def editado_por(w, ruta, herramienta="Edit", agente=None, tipo=None, sesion="s1"):
@@ -6387,7 +6358,7 @@ def test_sin_el_bloque_antes_del_codigo_todo_calla_y_el_primer_toque_de_la_capa_
                 assert editado_por(w, ruta, herramienta) == (0, "", b""), (nombre, ruta, herramienta)
             assert bloqueo_de_claude(editado_por(w, w.sql, "Write")) == de_la_capa_sql("Write"), nombre
             salida, texto = primera_edicion("codex", w, w.cs, "s2")
-            assert texto == de_la_capa_sql("apply_patch").replace("capa-sql", "capa-web").replace("capa sql", "capa web").replace(
+            assert texto == de_la_capa_sql("apply_patch").replace("«sql»", "«web»").replace(
                 REGLA % "SQL", REGLA % "WEB"), (nombre, salida)
             assert w.marcas() == ["s1/principal.sql", "s2/principal.web"], (nombre, w.marcas())
 
@@ -6450,7 +6421,7 @@ def test_antes_del_codigo_entra_en_su_tope_cortado_por_lineas_y_dice_donde_sigue
         texto = bloqueo_de_claude(editado_por(w, w.web / "build.gradle", "Write"))
         assert len(texto.encode("utf-8")) <= M.TOPE_DEL_ANTES_DEL_CODIGO < 10000, len(texto.encode("utf-8"))
         assert texto.startswith(antes_del_codigo("Write", bloque=reglas[0] + "\n")) and texto.endswith(CORTE_DEL_ANTES), texto[-200:]
-        cuerpo = texto[:-len(CORTE_DEL_ANTES)].split("\n")[1:]
+        cuerpo = texto[:-len(CORTE_DEL_ANTES)].split("\n")[2:]
         assert 10 < len(cuerpo) < len(reglas) and cuerpo == reglas[:len(cuerpo)], "cortado por líneas enteras"
         con_la_siguiente = antes_del_codigo("Write", bloque="\n".join(reglas[:len(cuerpo) + 1])) + CORTE_DEL_ANTES
         assert len(con_la_siguiente.encode("utf-8")) > M.TOPE_DEL_ANTES_DEL_CODIGO, "entra todo lo que cabe"

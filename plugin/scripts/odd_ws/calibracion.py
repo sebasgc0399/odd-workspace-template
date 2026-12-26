@@ -27,7 +27,6 @@ FALLAS_DEL_MODULO = (Exception, SystemExit)
 CONTADORES = ("aciertos", "aciertos_en_bloqueo", "archivos_del_corpus")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 FECHA_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-SIN_CARPETA = "<carpeta>"
 REGLAS_PY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "reglas.py")
 GRADUAR_PY = os.path.join(os.path.dirname(REGLAS_PY), "graduar.py")
 PYTHONS_DEL_PATH = ("python", "python3") if os.name == "nt" else ("python3",)
@@ -42,6 +41,13 @@ ID_INVALIDO = "id inválido"
 DISPUTADA = "disputada"
 DISPUTAS_ILEGIBLES = "disputas ilegibles"
 MAS_NUEVO = "puede ser de un odd-ws más nuevo que el tuyo"
+PROBARLA = "corre /odd-ws:doctor y acepta que la{s} pruebe"
+PROBARLA_OTRA_VEZ = PROBARLA + " otra vez"
+VER_DONDE_SALTA = "corre /odd-ws:doctor: ahí decides si ese código se corrige o se acepta"
+EN_EL_DOCTOR = "corre /odd-ws:doctor"
+CORREGIRLA = "corrígela{s} con /odd-ws:graduar"
+CORREGIRLA_EN_SU_PAQUETE = "corrígela{s} en el repo del paquete %s, con una etiqueta nueva"
+SOLO_AVISA = "%s debería frenar y hoy solo avisa: %s."
 CLAVE_NUEVA = "%s no es una clave conocida (%s); " + MAS_NUEVO + ": actualízalo antes de tocar el archivo"
 
 Fuente = namedtuple("Fuente", ("capa", "huella", "sembrados", "paquete"), defaults=(None,))
@@ -369,15 +375,17 @@ def interprete():
     return _interprete(os.environ.get("PATH"), sys.executable or "")
 
 
+def comando(capa, carpeta):
+    return "%s %s --calibrar %s %s --guardar" % (interprete(), _entre_comillas(REGLAS_PY), capa, _entre_comillas(carpeta))
+
+
 def _carpeta(id_, reglas, repos, otras=(), repos_de_la_capa=()):
     for calibrada in ([reglas[id_]] if id_ in reglas else []) + list(reglas.values()) + list(otras):
         repo = repos.get(calibrada["corpus"]["repo"]) if calibrada["corpus"]["repo"] else None
         if isinstance(repo, dict) and repo.get("path"):
-            return _entre_comillas(os.path.normpath(os.path.join(repo["path"], *calibrada["corpus"]["ruta"].split("/"))))
+            return os.path.normpath(os.path.join(repo["path"], *calibrada["corpus"]["ruta"].split("/")))
     primero = repos.get(repos_de_la_capa[0]) if repos_de_la_capa else None
-    if isinstance(primero, dict) and primero.get("path"):
-        return _entre_comillas(os.path.normpath(primero["path"]))
-    return SIN_CARPETA
+    return os.path.normpath(primero["path"]) if isinstance(primero, dict) and primero.get("path") else None
 
 
 def _repos_de_la_capa(capas, capa):
@@ -385,46 +393,39 @@ def _repos_de_la_capa(capas, capa):
     return list(declarada.get("repos") or []) if isinstance(declarada, dict) else []
 
 
-def _aviso(motivo, accion):
-    return {"motivo": motivo, "accion": accion}
+def _aviso(motivo, porque, paso, probar=None):
+    return {"motivo": motivo, "porque": porque, "paso": paso, "probar": probar}
 
 
 def _motivo(id_, fuente, actual, repos, capas):
     de_la_capa = actual.capas.get(fuente.capa) or {}
     if fuente.paquete is None:
-        reglas, otras, donde = de_la_capa, (), ""
+        reglas, otras, corregirla = de_la_capa, (), CORREGIRLA
     else:
         reglas = (actual.paquetes.get(fuente.capa) or {}).get(fuente.paquete) or {}
-        otras, donde = de_la_capa.values(), " (en el repo del paquete %s, con una etiqueta nueva)" % fuente.paquete
-    carpeta = _carpeta(id_, reglas, repos, otras, _repos_de_la_capa(capas, fuente.capa))
-    comando = "`%s %s --calibrar %s %s --guardar`" % (interprete(), _entre_comillas(REGLAS_PY), fuente.capa, carpeta)
-    corregir = "corregir los hallazgos y después correr %s" % comando
+        otras, corregirla = de_la_capa.values(), CORREGIRLA_EN_SU_PAQUETE % fuente.paquete
     if actual.disputas_ilegibles:
-        return _aviso(DISPUTAS_ILEGIBLES, "para que bloquee, %s tiene que ser una carpeta legible, con un <ID>.md por disputa abierta"
-                      % DISPUTAS)
+        return _aviso(DISPUTAS_ILEGIBLES, "no se puede leer %s" % DISPUTAS, EN_EL_DOCTOR)
     if str(id_).upper() in actual.disputas:
-        return _aviso(DISPUTADA, "se cierra borrando %s/%s.md en el commit que arregla el chequeo, y después correr %s"
-                      % (DISPUTAS, id_, comando))
-    if actual.roto is not None and MAS_NUEVO in actual.roto:
-        return _aviso(ROTO, "para que bloquee, actualizar odd-ws: %s %s, así que no lo borres" % (RUTA, MAS_NUEVO))
+        return _aviso(DISPUTADA, "alguien anotó que se equivoca, en %s/%s.md" % (DISPUTAS, id_), EN_EL_DOCTOR)
     if actual.roto is not None:
-        return _aviso(ROTO, "para que bloquee, arreglar o borrar %s, %s" % (RUTA, corregir))
+        return _aviso(ROTO, "%s %s" % (RUTA, MAS_NUEVO) if MAS_NUEVO in actual.roto else "no se puede leer %s" % RUTA, EN_EL_DOCTOR)
     if not fuente.sembrados.get(id_):
-        return _aviso(SIN_CALIBRAR, "para que bloquee, declarar su `sembrado` en REGLAS%s, %s" % (donde, corregir))
-    calibrada = reglas.get(id_)
+        return _aviso(SIN_CALIBRAR, "no trae un error de ejemplo con qué probarla", corregirla)
+    calibrada, probar = reglas.get(id_), (fuente.capa, _carpeta(id_, reglas, repos, otras, _repos_de_la_capa(capas, fuente.capa)))
     if calibrada is None:
-        return _aviso(SIN_CALIBRAR, "para que bloquee, %s" % corregir)
+        return _aviso(SIN_CALIBRAR, "falta probarla contra el proyecto", PROBARLA, probar)
     if calibrada["huella"] != fuente.huella:
-        return _aviso(VIEJA, "para que bloquee, %s" % corregir)
+        return _aviso(VIEJA, "cambió su código y falta probarla otra vez", PROBARLA_OTRA_VEZ, probar)
     if not calibrada["atrapa_su_sembrado"]:
-        return _aviso(NO_PASO, "no atrapa su sembrado: para que bloquee, arreglar la regla%s y correr %s" % (donde, comando))
-    legado = confirmados(de_la_linea_base(actual, fuente.capa, id_)) if fuente.paquete is None else 0
-    if calibrada["aciertos_en_bloqueo"] > legado:
-        cuantos = ("%d aciertos en bloqueo sin confirmar en el corpus (%d confirmados en la línea base)"
-                   % (calibrada["aciertos_en_bloqueo"] - legado, legado) if legado else
-                   "%d aciertos en bloqueo en el corpus" % calibrada["aciertos_en_bloqueo"])
-        return _aviso(NO_PASO, "%s: para que bloquee, corregir esos hallazgos, o arreglar la regla%s si son falsos positivos, y después "
-                      "correr %s" % (cuantos, donde, comando))
+        return _aviso(NO_PASO, "en la prueba no atrapó su error de ejemplo", corregirla)
+    vigente = de_la_linea_base(actual, fuente.capa, id_) if fuente.paquete is None else None
+    faltan = calibrada["aciertos_en_bloqueo"] - confirmados(vigente)
+    if faltan > 0 and vigente is None and fuente.paquete is None and id_ in (actual.linea_base.get(fuente.capa) or {}):
+        return _aviso(NO_PASO, "el código viejo que se aceptó es de otra prueba y falta probarla otra vez", PROBARLA_OTRA_VEZ, probar)
+    if faltan > 0:
+        return _aviso(NO_PASO, "salta en %d lugar%s con código que nadie corrigió ni aceptó" % (faltan, "" if faltan == 1 else "es"),
+                      VER_DONDE_SALTA, probar)
     return None
 
 
@@ -432,16 +433,20 @@ def modo_efectivo(hallazgo, fuente, actual, repos, capas=None):
     propio = {k: v for k, v in hallazgo.items() if k != CLAVE} if CLAVE in hallazgo else hallazgo
     modo = propio.get("modo")
     if not (isinstance(modo, str) and modo in MODOS):
-        return dict(propio, modo="aviso", **{CLAVE: _aviso(MODO_INVALIDO, "el módulo tiene que devolver modo aviso o bloqueo")})
+        return dict(propio, modo="aviso", **{CLAVE: _aviso(MODO_INVALIDO, "su código no dice si frena o avisa (`modo`)", CORREGIRLA)})
     if modo == "aviso":
         return propio
     if fuente is None:
-        return dict(propio, modo="aviso", **{CLAVE: _aviso(SIN_CALIBRAR, "no viene de un módulo de capa ni de un paquete")})
+        return dict(propio, modo="aviso", **{CLAVE: _aviso(SIN_CALIBRAR, "no es de una capa ni de un paquete", CORREGIRLA)})
     id_ = propio.get("id")
     if not (isinstance(id_, str) and id_):
-        return dict(propio, modo="aviso", **{CLAVE: _aviso(ID_INVALIDO, "el hallazgo tiene que traer el id de su regla, como texto")})
+        return dict(propio, modo="aviso", **{CLAVE: _aviso(ID_INVALIDO, "su código no dice de qué regla es (`id`)", CORREGIRLA)})
     motivo = _motivo(id_, fuente, actual, repos, capas)
     return propio if motivo is None else dict(propio, modo="aviso", **{CLAVE: motivo})
+
+
+def por_que_solo_avisa(id_, actual):
+    return modo_efectivo({"id": id_, "modo": "bloqueo"}, Fuente("", None, {}), actual, {})[CLAVE]
 
 
 def registro_de(grupos, raiz):
@@ -458,16 +463,23 @@ def ruta_de_la_disputa(raiz, id_):
     return os.path.join(raiz, *DISPUTAS.split("/"), id_ + ".md")
 
 
-def si_se_equivoca(hallazgos, raiz):
+def si_se_equivoca(hallazgos):
     ids = {h["id"] for h in hallazgos}
-    cual = ids.pop() if len(ids) == 1 else "<ID>"
-    return ('Si la regla se equivoca, no la esquives: díselo al usuario y, con su sí, corrígela (`%s "%s" --corrige %s` muestra cómo). Solo si no '
-            "quiere corregirla ahora, crea `%s` con lo que bloqueó y por qué está bien: la apaga, también para los errores de verdad."
-            % (interprete(), GRADUAR_PY, cual, ruta_de_la_disputa(raiz, cual)))
+    return ('Si la regla se equivoca, no la esquives: díselo al usuario y, con su sí, corrígela (`%s "%s" --corrige %s` muestra cómo).'
+            % (interprete(), GRADUAR_PY, ids.pop() if len(ids) == 1 else "<ID>"))
 
 
-def sufijo(hallazgo):
-    aviso = hallazgo.get(CLAVE)
-    if not isinstance(aviso, dict) or not {"motivo", "accion"} <= set(aviso):
-        return ""
-    return " (aviso: %s; %s)" % (aviso["motivo"], aviso["accion"])
+def para_que_frenen(avisos, antes=""):
+    por_paso = {}
+    for id_, aviso in avisos.items():
+        por_paso.setdefault(aviso["paso"], []).append(id_)
+    lineas = []
+    for paso, ids in por_paso.items():
+        quienes, n, s = "" if len(por_paso) == 1 else ", ".join(ids) + " ", "n" if len(ids) > 1 else "", "s" if len(ids) > 1 else ""
+        lineas.append("Para que %sfrene%s, %s%s." % (quienes, n, antes if avisos[ids[0]]["probar"] else "", paso.format(s=s)))
+    return lineas
+
+
+def por_que_solo_avisan(hallazgos):
+    avisos = {str(h.get("id")): h[CLAVE] for h in hallazgos if isinstance(h.get(CLAVE), dict)}
+    return [SOLO_AVISA % (id_, aviso["porque"]) for id_, aviso in avisos.items()] + para_que_frenen(avisos, "corrige lo de arriba y después ")

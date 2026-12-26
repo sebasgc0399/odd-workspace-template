@@ -40,7 +40,7 @@ Cuadre = namedtuple("Cuadre", ("legible", "filas", "sueltas"))
 Escrita = namedtuple("Escrita", ("destino", "resumen", "valores", "propios"))
 Escritas = namedtuple("Escritas", ("reglas", "valores"))
 NADA_ESCRITO = Escritas({}, frozenset())
-COMO_CUADRARLA = ("Una regla que no está en su lugar no corre, aunque la matriz la liste. Arregla el módulo que no carga, o devuelve la regla a su lugar: "
+COMO_CUADRARLA = ("Una regla que no está en su lugar no corre, aunque la matriz la liste. Arregla el código que no carga, o devuelve la regla a su lugar: "
                   "git dice qué commit la quitó. Si la capa cambió de nombre, mueve sus archivos al nuevo. Si una regla ya no va, pon `descarte` en su "
                   "fila y borra su línea de %s." % convencion.EVIDENCIA)
 

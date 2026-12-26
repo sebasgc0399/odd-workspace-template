@@ -47,7 +47,7 @@ Desde ahora bloquea lo nuevo; lo que ya estaba (2 lugares) no se frena:
 Si prefieres corregir lo que ya estaba, hazlo y repite el ensayo.
 ```
 
-Debajo salen los archivos del commit. Antes de decir que sí, mira que el error sea el que corregiste, porque la regla se prueba contra ese texto. Después mira qué va a hacer la regla:
+Con tu sí queda en un commit de tu instancia, y tu código no cambia. Antes de decir que sí, mira que el error sea el que corregiste, porque la regla se prueba contra ese texto. Después mira qué va a hacer la regla:
 
 - **Bloquea lo nuevo.** El mismo error en código que ya estaba commiteado no se frena: tu sí lo acepta como viejo, y el ensayo te lo lista. Si son 10 lugares o más, te hace elegir: acotar la regla, si marca código que está bien, o aceptarlos ([La línea base](capas-y-reglas.md#la-línea-base)).
 - **Solo avisa,** si queda algo por corregir. El ensayo dice qué, y lo repites después.
@@ -64,21 +64,24 @@ Para no empezar de cero, [`/odd-ws:cerrar memorias`](tickets.md#graduar-las-memo
 Casi siempre, nada: el agente lee el mensaje y lo resuelve. Te toca a ti en tres casos:
 
 - **`guard-comandos pregunta antes de correr el comando:`** El comando necesita tu sí, por ejemplo porque mete un `.env` en un repo. Di que sí solo si es lo que pediste. En Codex llega como un bloqueo, porque ahí un hook no puede preguntar.
-- **`guard-comandos bloqueó el comando:`** No corrió, y no hay un permiso para una sola vez. Si lo quieres de verdad, córrelo tú en tu terminal.
-- **`verificar-capa:` sobre algo que está bien.** La regla se equivoca: [corrígela](#apagar-una-regla-un-hook-o-todo).
+- **`odd-ws frenó el comando`.** No corrió, y no hay un permiso para una sola vez. Si lo quieres de verdad, córrelo tú en tu terminal.
+- **`odd-ws: 1 problema en …`, sobre algo que está bien.** La regla se equivoca: [corrígela](#apagar-una-regla-un-hook-o-todo).
 
 Para cualquier otro mensaje, búscalo por cómo empieza en [El agente me dice que algo lo frenó](hooks.md#el-agente-me-dice-que-algo-lo-frenó).
 
 ### Hacer que una regla bloquee
 
-Calíbrala: un chequeo bloquea cuando atrapa su error y no salta en tu código. `/odd-ws:graduar` ya lo hace por ti. Si después la regla vuelve a avisar, por ejemplo porque editaste a mano el archivo de los chequeos, el aviso trae el motivo y el comando para calibrarla:
+Calíbrala: un chequeo bloquea cuando atrapa su error y no salta en tu código. `/odd-ws:graduar` ya lo hace por ti. Si después la regla vuelve a avisar, por ejemplo porque editaste a mano el archivo de los chequeos, el aviso lo dice:
 
 ```text
-[SQL-01 CRITICAL] linea 3 en «SELECT * FROM pedidos»: nombra las columnas, sin SELECT * (aviso: calibración vieja; para que bloquee, corregir los hallazgos y después correr `python3 "<plugin>/scripts/reglas.py" --calibrar sql "<repo>" --guardar`)
+odd-ws: 1 aviso en db/pedidos.sql. El cambio ya quedó escrito y no se frenó nada; el agente corrige lo que sea suyo.
+- línea 3, «SELECT * FROM pedidos»: nombra las columnas, sin SELECT * (SQL-01)
+SQL-01 debería frenar y hoy solo avisa: cambió su código y falta probarla otra vez.
+Para que frene, corrige lo de arriba y después corre /odd-ws:doctor y acepta que la pruebe otra vez.
 ```
 
-1. Corrige primero lo que marcó. La calibración lee el código como está en el disco, y ese error contaría en contra.
-2. Corre el comando desde la raíz de la instancia, o pídeselo al agente.
+1. Corrige primero lo que marcó. La prueba lee el código como está en el disco, y ese error contaría en contra.
+2. Corre `/odd-ws:doctor` y acepta el arreglo de `linea-base`.
 3. Commitea `.claude/registro/` en la instancia. Hasta que lo hagas, `/odd-ws:graduar` no guarda otro chequeo.
 
 Las condiciones exactas están en [Cuándo bloquea una regla](capas-y-reglas.md#cuándo-bloquea-una-regla), y cuánto frenan tus reglas, en [Medir si funciona](capas-y-reglas.md#medir-si-funciona).
@@ -149,11 +152,11 @@ Otras claves de ese archivo que puedes cambiar:
 
 ### `/odd-ws:doctor`
 
-Te dice qué falta en tu máquina y en la instancia. Una FALTA hay que arreglarla; un AVISO lo decides tú. Si la fila trae `arreglo:`, el agente lo aplica con tu sí, de a uno. Si solo trae `cómo:`, te toca a ti.
+Te dice qué falta en tu máquina y en la instancia, y cuántas cosas están en orden. Si las quieres ver todas, pídele la salida completa (`--todo`). Una FALTA hay que arreglarla; un AVISO lo decides tú. Si la fila trae `arreglo:`, el agente lo aplica con tu sí, de a uno. Si solo trae `cómo:`, te toca a ti.
 
 Estos avisos piden una decisión:
 
-- **`linea-base`:** una regla que bloqueaba ahora solo avisa, porque cambió el módulo de su capa. Corre el comando del `cómo:` y vuelve a bloquear.
+- **`linea-base`:** hay reglas que deberían frenar y hoy solo avisan. Dice cuáles, por qué y qué hacer con cada una. Si cambió su código, acepta el arreglo, que la prueba otra vez, y commitea `.claude/registro/`.
 - **`capas-cobertura`:** hay archivos versionados que ninguna regla mira. Suma su extensión a una capa si es código, o a `sin_capa` si no lo es. Las reglas de seguridad (`.rules`, `.rego`) nunca van en `sin_capa`: dales una capa propia.
 - **`hooks-fallas`:** un hook falló y dejó pasar lo que le tocaba revisar. Ve a [Si un hook falla](hooks.md#si-un-hook-falla).
 - **`instancia-hooks`:** el pre-commit de la instancia no corre. Si ya usas husky, lefthook o pre-commit, el `cómo:` trae la línea que lo llama desde ahí.

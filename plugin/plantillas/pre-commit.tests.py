@@ -180,13 +180,16 @@ class Instancia:
             SOBRANTES.append(str(self.base))
 
 
+PROBADA = "odd-ws: 1 capa probada"
+
+
 def test_con_plugin_root_valido_corre_las_suites_y_deja_commitear():
     assert os.sep == "/" or "\\" in str(PLUGIN), str(PLUGIN)
     with Instancia() as w:
         w.local({"plugin_root": str(PLUGIN), "repos": {}})
         codigo, salida = w.commit()
         assert codigo == 0, salida
-        assert "== sql: .claude/reglas/verificar_sql.tests.py" in salida and "suite sql corrio" in salida, salida
+        assert salida.splitlines()[-1] == PROBADA + ", todo en orden" and "suite sql corrio" not in salida, salida
         assert w.commits() == 1
 
 
@@ -239,7 +242,7 @@ def test_la_plantilla_corre_con_el_primero_que_arranca_de_python3_python_y_py():
             w.local({"plugin_root": str(PLUGIN)})
             path, registro = path_con(w.base, sanos)
             codigo, salida = w.commit({"PATH": path})
-            assert codigo == 0 and "suite sql corrio" in salida and w.commits() == 1, (sanos, salida)
+            assert codigo == 0 and PROBADA in salida and w.commits() == 1, (sanos, salida)
             usados = llamados(registro)
             assert usados[-1:] == [elegido] and set(usados) == esperados(sanos, elegido), (sanos, usados)
 
@@ -340,7 +343,7 @@ def test_la_copia_de_emergencia_gana_aunque_plugin_root_este_viejo():
                         ignore=shutil.ignore_patterns("__pycache__", "*.tests.py"))
         w.local({"plugin_root": str(w.raiz / "version-borrada")})
         codigo, salida = w.commit()
-        assert codigo == 0 and "suite sql corrio" in salida, salida
+        assert codigo == 0 and PROBADA in salida, salida
         assert w.commits() == 1
 
 
@@ -364,7 +367,7 @@ def test_la_variante_de_ejemplo_de_un_env_se_commitea():
         w.local({"plugin_root": str(PLUGIN)})
         w.poner(".env.example", "TOKEN=<tu-token>\n")
         codigo, salida = w.commit()
-        assert codigo == 0 and w.commits() == 1 and "suite sql corrio" in salida, salida
+        assert codigo == 0 and w.commits() == 1 and PROBADA in salida, salida
 
 
 def test_una_clave_privada_pegada_frena_el_commit():
@@ -382,7 +385,7 @@ def test_una_ruta_personal_avisa_y_el_commit_sigue_con_las_reglas():
         w.poner("notas/maquina.md", "El repo vive en /home/ana/trabajo\n")
         codigo, salida = w.commit()
         assert codigo == 0 and w.commits() == 1, salida
-        assert "notas/maquina.md:1: /home/ana/" in salida and "no frena el commit" in salida and "suite sql corrio" in salida, salida
+        assert "notas/maquina.md:1: /home/ana/" in salida and "no frena el commit" in salida and PROBADA in salida, salida
 
 
 def test_el_commit_con_menos_a_revisa_el_indice_del_commit_y_no_el_del_repo():

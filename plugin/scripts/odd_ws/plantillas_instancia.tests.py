@@ -234,8 +234,9 @@ def test_el_aviso_de_inicio_nombra_las_copias_y_manda_al_doctor_sin_decir_que_se
     with Instancia(spec["config"]) as raiz:
         instancia_de_la(raiz, spec, "0.9.0", "0.9.0")
         aviso = m().aviso_de_inicio(raiz, PLUGIN)
-        assert "CLAUDE.md, tickets/_plantilla/CLAUDE.md, .githooks/pre-commit" in aviso and "a mano" not in aviso, aviso
-        assert aviso.endswith("Cuéntaselo al usuario: /odd-ws:doctor, en el ítem plantillas, dice qué hacer con cada una."), aviso
+        assert aviso.startswith(f"Cuéntaselo al usuario, porque falta un paso: en su carpeta de reglas ({raiz}), CLAUDE.md, tickets/_plantilla/CLAUDE.md, "
+                                ".githooks/pre-commit"), aviso
+        assert aviso.endswith(" siguen en su versión vieja, que no se actualiza sola. Corre /odd-ws:doctor: en «plantillas» lo arregla o dice qué hacer."), aviso
 
 
 def test_una_copia_que_es_un_enlace_cuenta_como_editada_y_no_se_reemplaza():
@@ -293,7 +294,7 @@ def test_el_aviso_de_inicio_de_un_plugin_atrasado_pide_actualizarlo_y_no_habla_d
     with Instancia({**spec["config"], "plantillas": "99.0.0"}) as raiz:
         actual = m().version_del_plugin(PLUGIN)[0]
         aviso = m().aviso_de_inicio(raiz, PLUGIN)
-        assert aviso == ("odd-ws: esta instancia ya usa las plantillas de la 99.0.0, y el odd-ws de esta máquina es la %s. Díselo al usuario: hay que "
+        assert aviso == ("Esta instancia ya usa las plantillas de la 99.0.0, y el odd-ws de esta máquina es la %s. Díselo al usuario: hay que "
                          "actualizarlo, con Doc/actualizar.md." % actual), aviso
 
 
