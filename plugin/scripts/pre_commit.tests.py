@@ -1135,6 +1135,14 @@ def test_sin_raiz_sale_con_el_uso():
     assert r.returncode == 2 and b"--raiz" in r.stderr, r
 
 
+def test_un_submodulo_stageado_no_se_lee_como_archivo_y_no_frena_el_commit():
+    with Repo() as r:
+        r.stagear("notas.md", "ruta /home/ana/x\n")
+        r.git("update-index", "--add", "--cacheinfo", "160000,%s,libs/otro" % ("1" * 40))
+        codigo, salida, errores = r.correr()
+        assert codigo == 0 and r.corrio() and "  notas.md:1: /home/ana/\n" in errores, (codigo, salida, errores)
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

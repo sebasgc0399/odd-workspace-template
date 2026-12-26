@@ -1000,11 +1000,6 @@ def contar_extensiones(rutas):
     return cuenta
 
 
-def extensiones_sin_capa(rutas, config):
-    return contar_extensiones(ruta for ruta in rutas
-                              if os.path.splitext(ruta)[1].lower() not in EXTENSIONES_DE_DOCS and not clasificar(ruta, config))
-
-
 def _ordenadas(cuenta):
     return sorted(cuenta.items(), key=lambda par: (-par[1], par[0]))
 
@@ -1060,7 +1055,7 @@ def cobertura_de_los_repos(config, versionados, controles=False, sin_capa=()):
     return cobertura_del_reparto(config, repartir(config, versionados), controles, sin_capa)
 
 
-def cobertura_del_reparto(config, reparto, controles=False, sin_capa=()):
+def cobertura_del_reparto(config, reparto, controles, sin_capa):
     cuenta = reparto.sin_capa
     if not cuenta:
         return None

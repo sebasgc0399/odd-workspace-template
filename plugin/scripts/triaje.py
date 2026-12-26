@@ -389,7 +389,7 @@ def _rama_y_hash(clon):
     return (rama, r.stdout.decode("utf-8", errors="replace").strip()) if r.returncode == 0 else (None, None)
 
 
-def grep_archivos(clon, rama, patron, fijo=False, ci=False):
+def grep_archivos(clon, rama, patron, fijo, ci=False):
     args = ["grep", "-l", "-I"] + (["-i"] if ci else []) + (["-w", "-F"] if fijo else ["-E"])
     r = _git(clon, *args, "-e", patron, rama, "--")
     if r.returncode == 1:
@@ -515,7 +515,7 @@ def _ruta_del_chequeo(repo, c):
     return c["ruta"] if repo is not None else Path(c["abs"]).as_posix()
 
 
-def _chequear_la_capa(c, contra, config, previo=None):
+def _chequear_la_capa(c, contra, config, previo):
     errores = []
     try:
         with _con_el_plazo_del_triaje():

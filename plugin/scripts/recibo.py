@@ -368,7 +368,7 @@ def _lo_sabido_en_lote(repo, base, rels):
     return sabidos
 
 
-def diffs_de_rutas(repo, base, rels, permitir_ausentes=False):
+def diffs_de_rutas(repo, base, rels, permitir_ausentes):
     sabidos = _lo_sabido_en_lote(repo, base, rels)
     return {rel: diff_de_ruta(repo, base, rel, permitir_ausentes, sabidos.get(rel)) for rel in rels}
 
@@ -1170,7 +1170,7 @@ def _lo_que_entra_modelado(entrada, modelo, stageados, sin_stagear, sin_rastrear
     return Calculo(entra, otra, _sin_los_movidos(fuera, movidos), [], movidos)
 
 
-def lo_que_entra(entrada, modelo=None, limite=None):
+def lo_que_entra(entrada, modelo, limite=None):
     with plazo(limite):
         revisados = set(entrada["archivos"])
         stageados, sin_stagear, sin_rastrear = _estado_del_arbol(entrada["ruta"])
@@ -1185,7 +1185,7 @@ def lo_que_entra(entrada, modelo=None, limite=None):
         return Calculo(sorted(stageados), otra, fuera, aviso, movidos)
 
 
-def _lineas_para_el_commit(archivo, resumen, otras, fueras, textos, movidas=()):
+def _lineas_para_el_commit(archivo, resumen, otras, fueras, textos, movidas):
     lineas = [textos["cabeza"] % archivo.replace("\\", "/"), resumen]
     lineas += [textos["otra"] % (ruta, ", ".join(lista)) for ruta, lista in otras]
     lineas += [textos["fuera"] % (ruta, ", ".join(lista)) for ruta, lista in fueras]
@@ -1230,7 +1230,7 @@ def veredicto(archivo, datos, del_recibo, modelo=None, limite=None, calculados=N
         return True, lineas + movidas, avisos
 
 
-def chequear_recibo(ruta, modo=None, recibo=None):
+def chequear_recibo(ruta, modo, recibo):
     archivo = ubicar_recibo(recibo or ruta, modo)
     datos = cargar_recibo(archivo)
     del_recibo = modo_del_recibo(archivo, datos)

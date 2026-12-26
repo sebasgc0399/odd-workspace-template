@@ -198,8 +198,8 @@ def _variable(nombre):
     return os.environ.get(nombre)
 
 
-def _resolver(ruta, cwd, logica=False):
-    return rutas.resolver(ruta, cwd, _variable, logica)
+def _resolver(ruta, cwd):
+    return rutas.resolver(ruta, cwd, _variable)
 
 
 def _es_dispositivo(r):
@@ -296,7 +296,7 @@ def _destino_de_cmdlet(cmd, rest):
     return destino
 
 
-def _recoger_escritura(cmd, objetivos, cwd, rest=()):
+def _recoger_escritura(cmd, objetivos, cwd, rest):
     if cmd in PRIMER_POSICIONAL:
         for objetivo in objetivos[:1]:
             _con_operacion("posicional", _protegida, objetivo, cwd)
@@ -487,7 +487,7 @@ def _objetivos(rest, opciones_script, quitar_script):
     return posicionales
 
 
-def _escribe(cmd, rest, cwd, cuerpos=()):
+def _escribe(cmd, rest, cwd, cuerpos):
     if cmd in ("sed", "gsed"):
         if not any(SED_EN_SITIO.match(t) or t.startswith("--in-place") for t in rest):
             return None

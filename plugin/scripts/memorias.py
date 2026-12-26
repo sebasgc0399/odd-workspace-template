@@ -305,7 +305,7 @@ def analizar(directorio, citas, avisos_de_la_matriz, tipos, host, registradas=No
             "avisos": indice + avisos_de_la_matriz}
 
 
-def no_disponible(host, nota, tipos, repo=None):
+def no_disponible(host, nota, tipos, repo):
     return {"host": host, "cobertura": {"estado": "no disponible", "motivo": nota, **({"repo": repo} if repo else {})}, "tipos": list(tipos),
             "memorias": None, "excluidas": None, "avisos": []}
 

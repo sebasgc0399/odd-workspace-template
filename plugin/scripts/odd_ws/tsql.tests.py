@@ -365,7 +365,7 @@ def test_analizar_el_timeout_del_helper_es_lo_que_queda_del_limite_con_su_tope_c
             m().analizar(ctx_de(raiz, nombre, "SELECT 1\n", limite=limite))
         tiempos = [llamada["timeout"] for llamada in espia.llamadas]
         assert tiempos[0] == m().TOPE_HELPER == 20
-        assert 0 < tiempos[1] <= 10
+        assert 0 < tiempos[1] <= 10 + 1e-6
         assert 15 < tiempos[2] <= 20
 
 

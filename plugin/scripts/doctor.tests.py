@@ -7218,6 +7218,11 @@ def test_la_skill_sabe_como_quitar_odd_ws_con_los_mismos_pasos_de_la_guia_y_un_s
     assert "su propio sí" in quitar and "aunque borres la carpeta" in quitar, quitar
 
 
+def test_sin_ningun_python_fuera_del_alias_ni_carpeta_de_python_en_localappdata_el_doctor_lo_dice_y_no_se_corta():
+    with tempfile.TemporaryDirectory() as local:
+        assert d().interprete_sin_alias("python3", {"PATH": "", "LOCALAPPDATA": local}) is None
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

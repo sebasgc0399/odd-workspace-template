@@ -98,7 +98,7 @@ def marcadores_stageados(raiz):
     return _con_los_dos_lados(avisos_del_chequeo(raiz), lambda ruta, numeros: marcadores_de(raiz, ruta, numeros))
 
 
-def marcadores_nuevos(raiz, rutas, entorno=None):
+def marcadores_nuevos(raiz, rutas, entorno):
     avisos = {}
     for ruta in rutas:
         chequeo = git(raiz, "-c", SIN_REGLAS_DE_ESPACIOS, "diff", "--no-index", "--check", "--no-color", "--", NULO, ruta,
@@ -116,7 +116,7 @@ def sin_trackear(raiz, entorno=None):
     return [os.fsdecode(ruta) for ruta in otros.stdout.split(b"\0") if ruta and not ruta.endswith(b"/")]
 
 
-def marcadores_contra(raiz, base, nuevos=None, entorno=None):
+def marcadores_contra(raiz, base, nuevos, entorno=None):
     hallazgos = _con_los_dos_lados(_chequeo_del_diff(raiz, base, *SIN_TOCAR_EL_INDICE, entorno=entorno),
                                    lambda ruta, numeros: _del_arbol(raiz, ruta, numeros))
     return hallazgos + marcadores_nuevos(raiz, sin_trackear(raiz, entorno) if nuevos is None else nuevos, entorno)

@@ -2415,6 +2415,20 @@ def test_una_ruta_que_el_sistema_no_resuelve_no_deja_pasar_lo_que_sigue():
     assert correr(evento_bash("cp a.txt '\\\\;'; cp a.txt " + SQL, agent_type="writer-sin-capa"))[0] == 2
 
 
+def test_dd_a_un_archivo_protegido_bloquea():
+    comprobar(tabla(["dd if=/dev/zero of=" + SQL, "cat x | dd of=" + gb(DB) + "/a.sql"], True),
+              tabla(["dd if=" + SQL + " of=salida.txt", "dd if=a.bin of=" + SCRATCH_FW + "/a.bin"], False))
+
+
+def test_un_perl_en_sitio_o_un_cp_con_t_por_lote_sobre_zona_protegida_bloquea():
+    comprobar(tabla([
+        "find " + gb(DB) + " -name '*.sql' | xargs perl -pi -e 's/a/b/'", "find " + fw(DB) + " -name '*.sql' -exec perl -i -pe 's/a/b/' {} +",
+        "ls " + gb(DB) + " | xargs cp -t {}",
+    ], True), tabla([
+        "find " + fw(DB) + " -name '*.sql' -exec perl -ne 'print' {} +", "find " + fw(DB) + " -name '*.sql' | xargs cp -t " + SCRATCH_FW,
+    ], False))
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

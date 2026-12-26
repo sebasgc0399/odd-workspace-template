@@ -792,6 +792,14 @@ def test_lo_que_rescatar_guarda_de_un_revisor_de_codex_llega_auditado_al_informe
         assert (codigo, a["estado"], a["total"], a["no_auditadas"]) == (1, "contaminado", 1, {}), (codigo, a)
 
 
+def test_cli_un_comando_de_codex_que_lee_con_un_comodin_que_alcanza_la_ruta_prohibida_es_exposicion():
+    with Temporal() as base:
+        f = lecturas_json(base, "codex.lecturas.json", [comando("cat */x.md", "bash"), comando("Get-Content docs/*.md")], agente="hilo")
+        codigo, salida, error = cli(f, "--prohibida", SECRETO, "--cwd", CWD, "--json")
+        assert (codigo, error) == (1, ""), (codigo, salida, error)
+        assert hallazgos_de_comandos(json.loads(salida)["archivos"][0]) == [(0, "cat", "exposicion", "contenido", "*/x.md")], salida
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

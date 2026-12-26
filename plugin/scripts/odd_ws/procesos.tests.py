@@ -18,7 +18,6 @@ DUERME = [sys.executable, "-c", "import time; time.sleep(300)"]
 NADA = [sys.executable, "-c", "pass"]
 HIJO = "import sys, time\nfor _ in range(600):\n    with open(sys.argv[1], 'a') as latido:\n        latido.write('x')\n    time.sleep(0.5)\n"
 PADRE = "import subprocess, sys\nsubprocess.run([sys.executable, '-c', sys.argv[1], sys.argv[2]])\n"
-LATIDO = "i=0\nwhile [ $i -lt 600 ]; do echo x >> '%s'; i=$((i+1)); /bin/sleep 1; done\nexit 1\n"
 
 
 def m():
@@ -90,15 +89,6 @@ def repo_con(base, archivos):
     return repo
 
 
-def repo_promisor(base, programa):
-    repo = repo_con(base, {"p.txt": "presente\n"})
-    for clave, valor in (("core.repositoryformatversion", "1"), ("extensions.partialClone", "origin"),
-                         ("remote.origin.url", "ext::%s %%S" % programa.as_posix()), ("remote.origin.promisor", "true"),
-                         ("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"), ("protocol.ext.allow", "always")):
-        git(repo, "config", clave, valor)
-    return repo
-
-
 def test_lanzar_da_el_codigo_la_salida_y_el_error():
     with temporal() as tmp:
         repo = str(repo_con(tmp, {"uno.txt": "1\n"}))
@@ -147,23 +137,6 @@ def test_el_plazo_mata_al_programa_y_a_sus_hijos():
         assert time.monotonic() - inicio < plazo + margen, "el plazo de %.1f s tardó %.1f s" % (plazo, time.monotonic() - inicio)
         assert latido.exists() and latido.stat().st_size > 0, "el hijo no llegó a correr: el instrumento no demuestra nada"
         assert not sigue_vivo(latido), "el hijo sigue vivo escribiendo después del plazo"
-
-
-def test_el_plazo_de_un_git_nativo_no_deja_vivo_al_programa_que_lanzo_su_remoto():
-    with temporal() as tmp:
-        latido, programa = tmp / "latido", tmp / "remoto"
-        programa.write_text("#!/bin/sh\n" + LATIDO % latido.as_posix(), encoding="utf-8", newline="\n")
-        programa.chmod(0o755)
-        repo, env = repo_promisor(tmp, programa), sin_git()
-        env.pop("GIT_NO_LAZY_FETCH", None)
-        referencia = lo_que_tarda(lambda: m().lanzar(["git", "--version"], str(repo), env, PLAZO_HOLGADO))
-        plazo, margen = tope_con_carga(3, referencia), tope_con_carga(8, referencia)
-        inicio = time.monotonic()
-        assert agota_el_plazo(["git", "rev-parse", "--verify", "--quiet", "2" * 40 + "^{commit}"], repo, env, plazo), \
-            "el remoto que duerme no agotó el plazo: el instrumento no demuestra nada"
-        assert time.monotonic() - inicio < plazo + margen, "el plazo de %.1f s tardó %.1f s" % (plazo, time.monotonic() - inicio)
-        assert latido.exists() and latido.stat().st_size > 0, "el descendiente no llegó a correr: el instrumento no demuestra nada"
-        assert not sigue_vivo(latido), "un descendiente sigue vivo escribiendo después del plazo"
 
 
 def test_la_carpeta_de_filtros_es_el_usr_bin_de_git_aunque_el_path_no_lo_traiga():

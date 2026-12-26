@@ -1314,7 +1314,7 @@ def test_verificar_archivo_recibe_el_limite_explicito_y_no_lo_deja_colgado():
         with subprocess_falso(espia):
             r = M.verificar_archivo(ruta, config, limite)
         assert r[1][0]["mensaje"] == "L=%r" % limite, r
-        assert timeouts and all(0 < t <= segundos for t in timeouts), timeouts
+        assert timeouts and all(0 < t <= segundos + 1e-6 for t in timeouts), timeouts
         assert M._LIMITE is None
         assert M.verificar_archivo(ruta, config)[1][0]["mensaje"] == "L=None"
         try:
@@ -6490,6 +6490,33 @@ def test_un_primer_toque_de_capa_que_revienta_no_gasta_la_marca_de_antes_del_cod
         assert w.correr(a_escribir(w.sql)) == (0, "", b""), "como antes: la excepción de una sola ruta calla el hook"
         assert w.marcas() == [], w.marcas()
         assert bloqueo_de_claude(w.correr(a_escribir(w.web / "build.gradle"))) == antes_del_codigo("Write"), "el bloque sigue por mostrar"
+
+
+def test_linea_base_un_archivo_del_taller_sin_el_prefijo_se_busca_por_su_nombre_entero():
+    with Mundo(db={"src/legado/Proc_A.sql": PROC}) as w:
+        config = json.loads((w.raiz / "workspace.config.json").read_text(encoding="utf-8"))
+        config["layers"]["sql"]["workshop"] = ["tickets/**/T-[0-9]*/SQL/*.sql"]
+        escribir(w.raiz, "workspace.config.json", json.dumps(config))
+        c = reportado(w, w.taller("Proc_A.sql", PROC))
+        assert (c["es_nuevo"], c["relativa_repo"], c["agregadas"]) == (False, "src/legado/Proc_A.sql", []), c
+
+
+def test_paquetes_uno_sin_su_no_negociables_no_calla_el_bloque_de_la_capa_ni_a_los_otros():
+    with git_aislado(), Toque() as w:
+        poner_paquete(w, "alfa", "ALF", capa="sql", no_negociables=REGLA_DE_PAQUETE % ("ALF", "alfa"))
+        poner_paquete(w, "beta", "BET", capa="sql", no_negociables=REGLA_DE_PAQUETE % ("BET", "beta"))
+        (w.raiz / ".claude" / "reglas" / "paquetes" / "alfa" / "no-negociables.md").unlink()
+        texto = contexto(w.correr(leer(w.sql))[1])
+        assert texto is not None and texto.split("\n", 1)[1] == "\n\n".join([REGLA % "SQL", texto_de_paquete("beta", "BET")]), texto
+
+
+def test_un_registro_de_calibracion_que_no_se_puede_abrir_deja_las_reglas_en_aviso_y_no_las_calla():
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        ruta = escribir(w.web, "Core/A.cs", "x // MALO BLOQ\n")
+        (w.raiz / ".claude" / "registro" / "calibracion.json").mkdir(parents=True)
+        lineas = contexto_de(w.correr(evento(ruta)))
+        assert "\n".join(lineas).count("(T-02") == 1 and lineas[2:] == solo_avisan("no se puede leer .claude/registro/calibracion.json", "T-02", paso="corre /odd-ws:doctor"), lineas
 
 
 def main():

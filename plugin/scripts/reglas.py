@@ -205,7 +205,7 @@ def _de_la_regla(id_):
     return lambda h: es_hallazgo(h) and h["id"] == id_
 
 
-def _atrapa(verificar, id_, sembrado, capa, carpeta, extension, errores, fallas=Exception, valido=es_hallazgo, piden=None):
+def _atrapa(verificar, id_, sembrado, capa, carpeta, extension, errores, fallas, valido, piden):
     relativa, texto = (SEMBRADO + extension, sembrado) if isinstance(sembrado, str) else (sembrado["ruta"], sembrado["texto"])
     ctx = _ctx(os.path.join(os.path.abspath(carpeta), *relativa.split("/")), relativa, texto.encode("utf-8"), capa)
     try:
@@ -267,7 +267,7 @@ def _disputas(raiz):
         return None
 
 
-def _veredicto(id_, calibrada, sembrado, abiertas, faltan, pide_bloqueo, de_la_linea_base=None):
+def _veredicto(id_, calibrada, sembrado, abiertas, faltan, pide_bloqueo, de_la_linea_base):
     if sembrado is None:
         return "solo avisa: sin sembrado"
     if not calibrada["atrapa_su_sembrado"]:
@@ -1163,7 +1163,7 @@ def suites_de(capas, lock):
     return suites
 
 
-def correr_todas(raiz, capas, lock=None):
+def correr_todas(raiz, capas, lock):
     suites = suites_de(capas, lock or {})
     con = [suite for suite in suites if (Path(raiz) / suite[1]).is_file()]
     sin = [suite[0] for suite in suites if suite not in con]

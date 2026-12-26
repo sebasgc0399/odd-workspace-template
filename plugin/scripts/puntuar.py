@@ -241,7 +241,7 @@ def _scrub_corridas(texto, nombres):
     return texto
 
 
-def generar_plantilla(datos, semilla=None, ruta_puntajes=None):
+def generar_plantilla(datos, semilla, ruta_puntajes=None):
     rng = random.Random(semilla) if semilla is not None else random.SystemRandom()
     nombres = list(datos["corridas"])
     citas = datos.get("citas", {})

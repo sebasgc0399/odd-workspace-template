@@ -29,7 +29,7 @@ DOCTOR = (
     "import doctor\n"
     "ctx = doctor.Contexto()\n"
     "filas = [doctor.chequear_plugin_root(ctx), *doctor.chequear_instancia(ctx), *doctor.chequear_perfil(ctx), *doctor.chequear_writers(ctx),\n"
-    "         *doctor.chequear_agentes(ctx)]\n"
+    "         *doctor.chequear_agentes(ctx, {})]\n"
     "print(json.dumps([[r.id, r.estado, r.detalle] for r in filas]))\n"
 ) % str(AQUI)
 LIMPIEZA = []

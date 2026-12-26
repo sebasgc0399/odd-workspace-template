@@ -410,7 +410,7 @@ def _en_disco(proyectos, nombre, windows):
     return proyectos / (nombre if nombre in iguales or not iguales else iguales[0])
 
 
-def directorio_de_memorias(entorno, home, raiz, windows, pasado=None):
+def directorio_de_memorias(entorno, home, raiz, windows, pasado):
     if pasado is not None:
         return base.DirectorioDeMemorias(Path(pasado), base.PASADA, "--memorias", None)
     ajuste = _auto_memoria(entorno, home, raiz)

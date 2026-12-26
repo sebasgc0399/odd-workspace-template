@@ -73,7 +73,7 @@ def _enumerar(partes):
     return partes[0] if len(partes) == 1 else ", ".join(partes[:-1]) + " y " + partes[-1]
 
 
-def host_desconocido(nombre, crudo, pre_por_defecto=False):
+def host_desconocido(nombre, crudo, pre_por_defecto):
     if not _es_pre(crudo, pre_por_defecto):
         return SILENCIO
     valor = "sin valor" if nombre is None else repr(nombre)

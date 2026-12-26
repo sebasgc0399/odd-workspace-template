@@ -944,7 +944,7 @@ def chequear_hooks_de_instancia(ctx, raiz):
                      ["git", "-C", str(raiz), "config", "core.hooksPath", HOOKS_PATH], ayuda if falta or ajeno else None)
 
 
-def chequear_eol(ctx, raiz, hay_gentle=False):
+def chequear_eol(ctx, raiz, hay_gentle):
     id = ID_EOL
     repo = raiz_del_repo_de(ctx, raiz)
     if repo is None:
@@ -1287,7 +1287,7 @@ def declara(cabecera, patron):
     return any(re.match(patron, linea) for linea in cabecera)
 
 
-def chequear_agentes(ctx, versiones=None):
+def chequear_agentes(ctx, versiones):
     raiz = raiz_de_instancia(ctx)
     declarados, _ = hosts_declarados(raiz)
     if raiz is None or not declarados:
@@ -1298,7 +1298,7 @@ def chequear_agentes(ctx, versiones=None):
         return []
     carpeta = raiz / convencion.AGENTES
     agentes = [(ruta, leer_texto(ruta)) for ruta in sorted(carpeta.glob("*.md"))] if carpeta.is_dir() else []
-    precarga = con_claude and (versiones or {}).get(CLAUDE_CODE, (None, None))[1] != CLI_DE_OTRO_HOST
+    precarga = con_claude and versiones.get(CLAUDE_CODE, (None, None))[1] != CLI_DE_OTRO_HOST
     if con_claude and not precarga and not lectores:
         skills = resultado("agentes-skills", NO_APLICA, SIN_CLAUDE)
     else:
@@ -1317,7 +1317,7 @@ def agentes_de_la_plantilla(raiz):
         return set()
 
 
-def problemas_de_skill(nombre, ruta, precarga=True):
+def problemas_de_skill(nombre, ruta, precarga):
     texto = leer_texto(ruta)
     if texto is None:
         return [(FALTA, f"{nombre} no se puede leer como UTF-8")]
@@ -1331,7 +1331,7 @@ def problemas_de_skill(nombre, ruta, precarga=True):
     return problemas
 
 
-def chequear_skills_precargadas(ctx, raiz, agentes, lectores=(), precarga=True):
+def chequear_skills_precargadas(ctx, raiz, agentes, lectores, precarga):
     id = "agentes-skills"
     if not agentes:
         return resultado(id, NO_APLICA, f"la instancia no tiene agentes en {convencion.AGENTES}")
@@ -1374,7 +1374,7 @@ def chequear_skills_precargadas(ctx, raiz, agentes, lectores=(), precarga=True):
     return resultado(id, OK, f"{revisadas} skills precargadas, todas en disco y sin nada que las saltee{sin_verificar}{de_la_instancia}")
 
 
-def chequear_hooks_de_agentes(agentes, lectores=(), con_claude=True):
+def chequear_hooks_de_agentes(agentes, lectores, con_claude):
     id = "agentes-hooks"
     if not con_claude:
         return resultado(id, NO_APLICA, f"en {nombres_de(lectores)}, los agentes salen de la plantilla sin el hooks: de su frontmatter")
@@ -1547,7 +1547,7 @@ def sh_de(ctx):
     return None
 
 
-def arranque_con(ctx, python, hosts=()):
+def arranque_con(ctx, python, hosts):
     ruta, saltado = interprete_de_los_hooks(ctx, python)
     if not ruta:
         motivo = f"{python} del PATH es el alias de WindowsApps y no queda otro" if saltado else f"{python} no está en el PATH"
@@ -1792,12 +1792,11 @@ def versiones_de_los_hosts(ctx):
     return estados
 
 
-def chequear_hosts(ctx, versiones=None):
+def chequear_hosts(ctx, versiones):
     raiz = raiz_de_instancia(ctx)
     declarados, error = hosts_declarados(raiz)
     if declarados is None:
         return [resultado("hosts", FALTA, f"no se pueden revisar los hosts: {error}", None, AYUDA_CONFIG)]
-    versiones = versiones_de_los_hosts(ctx) if versiones is None else versiones
     resultados = []
     for nombre in declarados:
         version, cli = versiones[nombre]

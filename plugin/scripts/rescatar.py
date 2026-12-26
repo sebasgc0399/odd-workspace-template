@@ -813,7 +813,7 @@ def ultimo_costo(ticket):
         _por_corrida(medida["medidas"]), "; las corridas corrieron en serie" if medida["en_serie"] else "")), avisos
 
 
-def _parsear_corridas(crudas, host=CLAUDE_CODE):
+def _parsear_corridas(crudas, host):
     forma = {PI: "<nombre>=<task_id>", CODEX: "<nombre>=<thread_id>"}.get(host, "<nombre>=<agentId>")
     corridas = {}
     for c in crudas:

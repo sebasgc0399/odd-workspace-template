@@ -461,7 +461,7 @@ def _listar(carpeta):
         raise ErrorDeEntorno("no se puede leer %s (%s)" % (carpeta, error.strerror or error))
 
 
-def leer_lote(raiz, desde=None, sesion=None):
+def leer_lote(raiz, desde, sesion):
     base = os.path.join(raiz, convencion.ESTADO_WRITERS)
     sesiones = [sesion] if sesion is not None else sorted(n for n in _listar(base) if id_valido(n))
     leidos, sin_datos = [], []
@@ -526,7 +526,7 @@ def _de_otra(sesion, propia):
     return propia is not None and sesion != propia
 
 
-def _quien(leido, repetidos, propia=None):
+def _quien(leido, repetidos, propia):
     otra = _de_otra(leido.sesion, propia)
     agente = "%s/%s" % (leido.sesion, leido.agente) if otra or leido.agente in repetidos else leido.agente
     return "%s %s, %s%s" % (leido.tipo, agente, leido.momento, DE_OTRA if otra else "")
@@ -566,7 +566,7 @@ def informe(leidos, sin_datos, solapes, sin_comparar, desde, propia=None):
     return "\n".join(lineas)
 
 
-def sale_con_1(solapes, sin_datos, propia=None):
+def sale_con_1(solapes, sin_datos, propia):
     return (any(not _es_de_otras(quienes, propia) for _, quienes in solapes)
             or any(not _de_otra(dato[0], propia) for dato in sin_datos))
 

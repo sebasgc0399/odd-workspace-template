@@ -159,7 +159,7 @@ def nombre_de(copia, plantilla):
     return nombre if nombre == nombre.strip() and MARCA_NOMBRE not in nombre else None
 
 
-def renderizar(plantilla, texto, nombre=None):
+def renderizar(plantilla, texto, nombre):
     if plantilla == INDICE:
         return texto.replace(MARCA_TICKETS, convencion.TICKETS).replace(MARCA_NOMBRE, nombre)
     if plantilla == INDICE_DE_CONTROLES:
@@ -167,7 +167,7 @@ def renderizar(plantilla, texto, nombre=None):
     return texto
 
 
-def contenido_nuevo(plugin, plantilla, nombre=None):
+def contenido_nuevo(plugin, plantilla, nombre):
     ruta = Path(plugin) / CARPETA / plantilla
     if plantilla == PRE_COMMIT:
         return ruta.read_bytes()

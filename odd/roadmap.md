@@ -15,7 +15,9 @@ Actualizado: 2026-12-26, con la `0.67.0` lista. La próxima idea es la I242.
 
 ## La cola
 
-Vacía. Lo próximo sale de «Ideas» y de lo que diga el uso real.
+| # | Qué | Detalle | Estado |
+|---|---|---|---|
+| R76 | Lo que las pruebas no ven, y si los avisos le llegan a la persona | Para la `0.68.0`: [lo-que-las-pruebas-no-ven](tasks/lo-que-las-pruebas-no-ven.md) | en curso |
 
 ## Esperando
 

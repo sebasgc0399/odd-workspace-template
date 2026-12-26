@@ -1188,7 +1188,7 @@ def test_r4_las_lineas_reales_respetan_el_plazo():
             assert llamadas == [], "sin tiempo no lanza git: %r" % llamadas
             datos = W.lineas_reales([archivo], None, time.monotonic() + restante)
             assert [(d["agregadas"], d["quitadas"]) for d in datos] == [(2, 1)], datos
-            assert llamadas and all(0 < t <= restante for t in llamadas), (llamadas, restante)
+            assert llamadas and all(0 < t <= restante + 1e-6 for t in llamadas), (llamadas, restante)
             del llamadas[:]
             W.lineas_reales([archivo])
             assert llamadas and all(t == W._verificar_capa().TIMEOUT_GIT for t in llamadas), llamadas

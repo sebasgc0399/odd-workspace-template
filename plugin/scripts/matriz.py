@@ -114,7 +114,7 @@ def _re_id(prefijos):
     return re.compile(r"(%s)-[0-9]{2,}" % alternativas), "^(%s)-[0-9]{2,}$" % alternativas
 
 
-def _errores_fila(reg, vistos, n, prefijos, re_id, forma, destinos=DESTINOS):
+def _errores_fila(reg, vistos, n, prefijos, re_id, forma, destinos):
     errores = []
     d = dict(zip(ENCABEZADO, reg))
     capa, origenes, numeros = None, [], []
@@ -226,7 +226,7 @@ def archivos_destino(destino, capa, archivos, paquete=None):
     return [r for r in cand if r in archivos], canon
 
 
-def todos_los_destinos(capa, archivos, paquete=None):
+def todos_los_destinos(capa, archivos, paquete):
     res = []
     for d in ("chequeo", "pasiva", "skill", "reviewer-PR", "criterios", "evidencia", "guard"):
         for r in archivos_destino(d, capa, archivos, paquete)[0]:
@@ -441,7 +441,7 @@ def _decodificada(crudo, prefijos, destinos):
         return [], [(1, "no es UTF-8 valido")]
 
 
-def _los_destinos(raiz, filas, capa, archivos, paquete=None):
+def _los_destinos(raiz, filas, capa, archivos, paquete):
     fallas, pendientes = verificar_destinos(filas, capa, archivos, paquete, None if paquete else _declaradas(raiz, filas, capa, archivos))
     return fallas + verificar_reemplazos(filas, capa) + verificar_porques(filas, capa), pendientes
 

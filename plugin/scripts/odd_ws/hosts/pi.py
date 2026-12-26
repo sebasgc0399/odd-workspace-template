@@ -512,7 +512,7 @@ def _en_subcarpeta(ctx, raiz, nucleo, item):
                          ayuda=(item.ayuda + " " if item.ayuda else "") + AYUDA_SUBCARPETA)
 
 
-def _item_gentle_shell(gentle, nucleo, controles=False):
+def _item_gentle_shell(gentle, nucleo, controles):
     id = ID_GENTLE_SHELL
     ayuda = AYUDA_GENTLE_SHELL_EN_CONTROLES if controles else AYUDA_GENTLE_SHELL
     if gentle.codigo is None:

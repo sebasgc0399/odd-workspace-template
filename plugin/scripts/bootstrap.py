@@ -1322,7 +1322,7 @@ def _temporal_libre(destino):
     raise OSError(f"no se encontró un nombre libre para el temporal de {destino.name}")
 
 
-def _publicar(raiz, accion, raiz_real=None, sobrantes=None):
+def _publicar(raiz, accion, raiz_real, sobrantes):
     referencia = raiz_real or os.path.realpath(raiz)
     destino = raiz / accion.ruta
     _confirmar(raiz, accion.ruta, referencia)

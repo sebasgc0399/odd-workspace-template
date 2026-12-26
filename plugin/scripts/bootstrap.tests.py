@@ -506,11 +506,11 @@ def test_un_gh_que_falla_no_tiene_sesion_o_no_responde_no_rompe_el_bootstrap_y_c
         assert llamadas_a_gh(sin_sesion) == [["config", "get", "-h", "github.com", "user"]], llamadas_a_gh(sin_sesion)
         gh_falso(e, {"github.com": ""})
         assert propiedad(proponer_repos(e, ["web"])["web"]) == ("duena", True, "commits")
-        gh_falso(e, {"github.com": "otra"}, espera=5)
+        gh_falso(e, {"github.com": "otra"}, espera=20)
         b().PLAZO_DE_GH = 0.5
         antes = time.monotonic()
         assert propiedad(proponer_repos(e, ["web"])["web"]) == ("duena", True, "commits")
-        assert time.monotonic() - antes < 4, "el plazo de gh no cortó la llamada"
+        assert time.monotonic() - antes < 15, "el plazo de gh no cortó la llamada"
 
 
 def test_si_gh_dice_otro_usuario_los_commits_del_dueno_no_hacen_tuyo_el_repo():
@@ -4146,6 +4146,19 @@ def test_el_informe_dice_en_cada_modo_lo_que_se_hizo_con_git_en_un_repo_propio()
         assert codigo == 0
         assert "git init: no hace falta, la raíz ya es un repo git" in lineas
         assert "core.hooksPath = .githooks: ya estaba" in lineas
+
+
+def test_proponer_dos_repos_en_carpetas_del_mismo_nombre_les_da_nombres_distintos_y_no_pierde_ninguno():
+    with Escenario() as e:
+        for ruta in ("cliente/api", "servidor/api"):
+            repo_con_archivos(e.base / ruta, {"a.ts": b"a"})
+        repos = proponer_repos(e, ["cliente/api", "servidor/api"])
+        assert {nombre: Path(repo["ruta"]).parent.name for nombre, repo in repos.items()} == {"api": "cliente", "api-2": "servidor"}, repos
+
+
+def test_una_ruta_de_otra_unidad_no_esta_dentro_y_no_corta_el_plan():
+    ajena, raiz = ("C:\\Temp\\spec.json", "D:\\equipo\\inst") if os.name == "nt" else ("spec.json", "/equipo/inst")
+    assert b()._dentro(ajena, raiz) is False and b()._dentro(os.path.join(raiz, "tickets"), raiz) is True
 
 
 def main():

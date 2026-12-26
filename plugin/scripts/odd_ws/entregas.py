@@ -444,7 +444,7 @@ def entregas_de(config, tickets, limite):
         yield ticket, revisor.entregas(fragmentos(_texto_del_ticket(config["raiz"], ticket)))
 
 
-def _con_algo_que_chequear(config, inicio=False):
+def _con_algo_que_chequear(config, inicio):
     if not config["repos"]:
         return []
     tickets = []

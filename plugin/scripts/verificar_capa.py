@@ -312,7 +312,7 @@ def partir_el_diff(crudo):
     return partes
 
 
-def diffs_por_archivo(raiz, revision, timeout=TIMEOUT_GIT):
+def diffs_por_archivo(raiz, revision, timeout):
     try:
         r = subprocess.run(["git", "-C", str(raiz), "diff", *OPCIONES_DEL_DIFF, *DIFF_POR_REPO, revision], capture_output=True,
                            timeout=timeout, env=entorno_git())
@@ -569,7 +569,7 @@ def _validos(encontrados, valido):
     return hallazgos if len(hallazgos) == len(encontrados) else None
 
 
-def _hallazgos_de_la_capa(archivo_modulo, capa, ctx, errores=None):
+def _hallazgos_de_la_capa(archivo_modulo, capa, ctx, errores):
     modulo = cargar_por_ruta(archivo_modulo, "verificar_capa_modulo_%s" % capa)
     funciones = calibracion.funciones_por_regla(modulo)
     if funciones is None:
@@ -588,7 +588,7 @@ def _hallazgos_de_la_capa(archivo_modulo, capa, ctx, errores=None):
     return modulo, hallazgos
 
 
-def _hallazgos_del_paquete(paquete, ctx, raiz, errores=None):
+def _hallazgos_del_paquete(paquete, ctx, raiz, errores):
     archivo_modulo = os.path.join(raiz, paquetes.carpeta(paquete.nombre), paquetes.MODULO)
     modulo = None
     try:
@@ -603,7 +603,7 @@ def _hallazgos_del_paquete(paquete, ctx, raiz, errores=None):
     return calibracion.fuente_del_paquete(paquete, modulo), hallazgos
 
 
-def _verificar_archivo(ruta, config, contra, errores=None, previo=None, antes=None, desde=None):
+def _verificar_archivo(ruta, config, contra, errores, previo, antes, desde):
     info = config_loader.clasificar(ruta, config)
     if info is None:
         return None

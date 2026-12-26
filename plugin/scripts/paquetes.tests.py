@@ -788,6 +788,11 @@ def test_revisar_sin_carpeta_o_sin_paquete_sale_con_2_y_no_necesita_instancia():
         assert ayuda.returncode == 0 and "revisar" in ayuda.stdout.decode("utf-8"), ayuda
 
 
+def test_una_fuente_por_ssh_se_guarda_como_se_escribio_y_no_como_una_ruta_de_esta_maquina():
+    for fuente in ("git@git.example.com:equipo/reglas.git", "servidor:reglas.git"):
+        assert M.fuente_para_el_lock(fuente) == (fuente, False), M.fuente_para_el_lock(fuente)
+
+
 def main():
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")

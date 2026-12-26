@@ -114,7 +114,7 @@ def _arriba(carpeta, limite):
 def _absoluta(arriba, relativa):
     try:
         return os.path.normpath(os.path.join(arriba, os.fsdecode(relativa)))
-    except (UnicodeDecodeError, ValueError):
+    except ValueError:
         return None
 
 

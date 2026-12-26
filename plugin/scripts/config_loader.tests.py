@@ -443,17 +443,6 @@ def test_sin_match_la_capa_reclama_toda_su_extension():
         assert m().clasificar(i.repo / "a" / "b" / "Uno.sql", cargada) == ("sql", "db")
 
 
-def test_extensiones_sin_capa_cuenta_lo_que_no_clasifica_y_saltea_los_docs():
-    with Instancia() as i:
-        cargada = m().cargar(i.raiz)
-        rutas = [i.repo / r for r in ("a.sql", "sub/b.SQL", "x.mjs", "sub/y.MJS", "Makefile", "README.md", "notas.TXT", "guia.rst",
-                                      "package.json")]
-        rutas.append(i.ticket / "suelto.sql")
-        assert m().extensiones_sin_capa(rutas, cargada) == {".mjs": 2, "(sin extensión)": 1, ".json": 1}
-        assert m().extensiones_sin_capa([i.repo / "a.sql", i.repo / "README.md"], cargada) == {}
-        assert m().EXTENSIONES_DE_DOCS == (".md", ".txt", ".rst")
-
-
 def test_lista_de_extensiones_va_de_la_mas_frecuente_y_corta_en_el_tope():
     assert m().lista_de_extensiones({".json": 1, ".mjs": 2, "(sin extensión)": 1}) == ".mjs (2), (sin extensión) (1), .json (1)"
     diez = {".e%d" % n: 1 for n in range(10)}
@@ -942,7 +931,6 @@ def test_una_ruta_de_adentro_que_relpath_no_alcanza_no_se_clasifica_y_no_lanza()
         with relpath_que_no_alcanza():
             assert m().clasificar(del_repo, cargada) is None
             assert m().clasificar(del_taller, cargada) is None
-            assert m().extensiones_sin_capa([del_repo, del_taller], cargada) == {".sql": 2}
         assert m().clasificar(del_repo, cargada) == ("sql", "db"), "sin la falla, clasifica como antes"
 
 
@@ -2259,6 +2247,17 @@ def test_registrar_desde_un_junction_guarda_la_raiz_real_y_la_encuentran_las_dos
         for desde in (por_enlace, i.repo):
             assert por_el_registro(m().buscar_instancia(entorno, str(desde)), i.raiz), desde
         assert por_el_registro(m().buscar_instancia(home_con_registro(i.base / "abs", {por_enlace: i.raiz}), str(por_enlace)), i.raiz)
+
+
+def test_un_installed_plugins_de_claude_code_a_medias_no_apaga_las_instancias_del_registro():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        entorno = instalada(i)
+        m().registrar_instancia(entorno, str(i.repo), str(i.raiz))
+        for crudo in (b"", b'{"version": 2, "plug', b"\xff\xfe\x00"):
+            registro_de(entorno).with_name("aceptadas.json").unlink(missing_ok=True)
+            (i.base / "home" / ".claude" / "plugins" / "installed_plugins.json").write_bytes(crudo)
+            assert m().buscar_instancia(entorno, str(i.ticket)).raiz == i.raiz, crudo
 
 
 def main():

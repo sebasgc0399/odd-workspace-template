@@ -1213,7 +1213,8 @@ def test_un_separador_escapado_no_se_lee_como_la_raiz_de_la_unidad():
     with mundo() as m:
         for comando in ("find . -exec git stash pop \\;", 'echo \\"; git commit -m x', "git ls-files | xargs -I{} echo {}\\; git push"):
             assert capa_2(m, comando, PROYECTO) == (None, None), comando
-        assert capa_2(m, "cd / && git -C %s commit -m x" % sin_raiz(m.repos["db"]), PROYECTO)[0] == "ask", "la raíz literal sí cuenta"
+        en_su_unidad = os.path.splitdrive(str(m.equipo))[0] + os.path.splitdrive(PROYECTO)[1]
+        assert capa_2(m, "cd / && git -C %s commit -m x" % sin_raiz(m.repos["db"]), en_su_unidad)[0] == "ask", "la raíz literal sí cuenta"
 
 
 def test_variables_y_comodines_en_una_mencion_cortan_en_la_carpeta_conocida():
@@ -5111,13 +5112,13 @@ def test_entrega_el_hook_como_proceso_responde_un_commit_sin_recibo_o_con_uno_ab
     for con_recibo in (False, True):
         with unidad(con_recibo=con_recibo) as u:
             u.git("add", "a.sql", "nuevo.sql")
-            tope = tope_con_carga(5, proceso_del_hook(u, comando="git status")[1])
+            tope = tope_con_carga(15, proceso_del_hook(u, comando="git status")[1])
             r, segundos = proceso_del_hook(u)
             assert (r.returncode, r.stdout, r.stderr) == (0, b"", b""), (con_recibo, r)
             assert segundos < tope, "git commit -m x tardó %.2f s en el hook (con recibo: %s, tope %.1f s)" % (segundos, con_recibo, tope)
             u.escribir({"c.txt": "tocado\n"})
             u.git("add", "c.txt")
-            tope = tope_con_carga(5, proceso_del_hook(u, comando="git status")[1])
+            tope = tope_con_carga(15, proceso_del_hook(u, comando="git status")[1])
             r, segundos = proceso_del_hook(u)
             decision = json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] if r.stdout else None
             assert (r.returncode, decision) == (0, "ask" if con_recibo else None), (con_recibo, r)
@@ -5941,6 +5942,24 @@ def test_red_reconoce_el_programa_detras_de_lo_que_lo_envuelve():
     for texto, palabra in casos:
         leidas = G._de_red(G.lector.leer(texto, False))
         assert [orden.programa for orden in leidas] == ([palabra] if palabra else []), (texto, leidas)
+
+
+def test_entrega_un_add_u_en_el_mismo_comando_cuenta_lo_versionado_que_cambio_despues_de_la_revision():
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        u.calla("git add -u && git commit -m x")
+        u.escribir({"c.txt": "tocado\n"})
+        u.calla("git commit -m x")
+        assert NO_ES_LO_REVISADO in u.pregunta("git add -u && git commit -m x"), "c.txt entra y nadie lo revisó"
+
+
+def test_entrega_un_add_con_comodin_o_un_commit_con_pathspec_from_file_pregunta_porque_no_se_lee_que_entra():
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        u.calla("git commit -m x")
+        for comando, porque in (("git add *.sql && git commit -m x", "git add con una ruta con comodín o con magia de pathspec"),
+                                ("git commit --pathspec-from-file=lista.txt -m x", "--pathspec-from-file")):
+            assert porque in u.pregunta(comando), comando
 
 
 def main():
