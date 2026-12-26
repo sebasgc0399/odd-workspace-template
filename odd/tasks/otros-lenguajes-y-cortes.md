@@ -34,8 +34,8 @@ La vara: no se suma soporte por lenguaje. Se corrige lo que hoy dice «revisé»
 
 | | Specs | Ruta | Estado |
 |---|---|---|---|
-| T1 | S1 a S9 | delegada a un escritor | hecha: S5 en `a453e35`, S7 a S9 en `72c5143`, lo demás en `2d3790b` |
-| T2 | S10 a S15 | el mismo escritor | hecha: S11 en `72c5143`, lo demás en `2d3790b` |
+| T1 | S1 a S9 | delegada a un escritor | hecha: S5 en `ab3d4ca`, S7 a S9 en `446f146`, lo demás en `ebfe8db` |
+| T2 | S10 a S15 | el mismo escritor | hecha: S11 en `446f146`, lo demás en `ebfe8db` |
 
 ## Log
 
