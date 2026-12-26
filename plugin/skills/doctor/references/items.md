@@ -11,7 +11,7 @@ También revisa sus hooks y la lista negra.
 - `plugin-root`: la ruta del plugin que usa su pre-commit, anotada en `workspace.local.json`.
 - `plugin-prueba`: solo si el doctor corre desde una copia de prueba y la instalada está habilitada.
 - `config`: que la config carga entera, rutas locales incluidas.
-- `instancia-hooks`: que su `core.hooksPath` apunte a `.githooks`.
+- `instancia-hooks`: que su pre-commit corra de verdad, desde `.githooks` o desde los hooks que el usuario ya tenía.
 - `instancia-eol`: que su `.gitattributes` deje en LF toda la instancia y el hook (con gentle-ai instalado, también que su `.gitignore` ignore `.atl/`). Si una regla del usuario pisa `* text=auto eol=lf`, los saltos de línea de la instancia los decide esa regla; el hook tiene que quedar en LF igual. La línea se reconoce por sus atributos: vale escrita con ellos en otro orden o separados por tabs o por más de un espacio.
 - `instancia-remoto`: que la instancia tenga remoto cuando ya tiene tickets.
 - `capas-cobertura`: las extensiones versionadas de sus repos que ninguna capa cubre, y la capa o la regla que se quedó sin archivos porque se renombró su carpeta.

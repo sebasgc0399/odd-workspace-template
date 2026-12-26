@@ -78,6 +78,42 @@ def test_una_version_vieja_del_mismo_plugin_pasa_a_la_vigente_y_conserva_las_otr
         assert m().seguir_al_vigente(c.raiz, vigente) is None, "una segunda sesión ya no cambia nada"
 
 
+def test_si_la_escritura_se_corta_queda_el_local_de_antes_entero_y_la_sesion_siguiente_lo_termina():
+    from odd_ws import archivos
+    with Cache() as c:
+        vieja, vigente = c.version("0.13.1"), c.version("0.13.2")
+        c.anotar({"repos": REPOS, "plugin_root": str(vieja)})
+        antes, abrir = c.bytes(), open
+
+        class Lleno:
+            def __init__(self, archivo):
+                self.archivo = archivo
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                self.archivo.close()
+
+            def write(self, contenido):
+                self.archivo.write(contenido[:10])
+                raise OSError(28, "No space left on device")
+
+        def en_el_lugar(ruta, contenido):
+            with Lleno(abrir(ruta, "wb")) as archivo:
+                archivo.write(contenido)
+
+        archivos.open, original = (lambda ruta, modo: Lleno(abrir(ruta, modo))), Path.write_bytes
+        Path.write_bytes = en_el_lugar
+        try:
+            assert m().seguir_al_vigente(c.raiz, vigente) is None
+        finally:
+            Path.write_bytes = original
+            del archivos.open
+        assert c.bytes() == antes and [p.name for p in c.raiz.iterdir()] == [LOCAL], "ni cortado ni con restos: %r" % c.bytes()
+        assert m().seguir_al_vigente(c.raiz, vigente) and c.leido() == {"repos": REPOS, "plugin_root": str(vigente)}
+
+
 def test_una_sesion_con_el_plugin_mas_viejo_no_baja_la_version_anotada():
     for vieja, nueva in (("0.56.0", "0.57.0"), ("0.9.1", "0.10.0"), ("0.13.2-rc.1", "0.13.2")):
         with Cache() as c:

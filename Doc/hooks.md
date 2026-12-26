@@ -38,18 +38,18 @@ En Codex, y en Pi sin pantalla, no se puede preguntar: llega como un bloqueo que
 | `verificar-capa: src/ventas.sql tiene 1 problema(s)` | Una regla tuya encontró algo en lo recién escrito. | Nada: lo corrige él. Si la regla se equivoca, pídele que [la corrija](capas-y-reglas.md#cambiar-o-retirar-una-regla) o que abra [una disputa](capas-y-reglas.md#las-disputas). |
 | `verificar-capa (aviso):` | Una regla que no bloquea encontró algo; el cambio quedó. | Nada. Por qué solo avisa: [cuándo bloquea una regla](capas-y-reglas.md#cuándo-bloquea-una-regla). |
 | `verificar-capa (aviso): SQL-01 bloqueaba y ahora solo avisa` | El agente editó a mano el código de tus reglas. | Que corra el comando del aviso al terminar. |
-| `verificar-capa: no se pudo revisar` | Git tardó demasiado, o el chequeo falló, y esa edición quedó sin revisar. | Nada: se revisa otra vez al terminar el turno. |
+| `verificar-capa: no se pudo revisar` | Git tardó demasiado o no pudo mostrar la versión que guarda, o el chequeo falló, y esa edición quedó sin revisar. | Nada: se revisa otra vez al terminar el turno. Si nombra `git cat-file`, corre ese comando y te dice por qué; con Git LFS, casi siempre falta un `git lfs pull`. |
 | `verificar-capa: hay reglas que no corrieron`, `verificar-capa: las reglas de la capa sql no corren` | El código de tus reglas falló: un error de sintaxis, las marcas de un merge o un paquete de Python que falta en esta máquina. El mensaje trae el error, y sale una vez por sesión. | Arréglalo en la instancia, en `.claude/reglas/verificar_<capa>.py`, o instala el paquete. Hasta entonces, esas reglas no revisan nada. |
 | `revisar-turno: todavía no cierres el turno. En este turno cambió el archivo de chequeos` | El agente tocó el código de tus reglas y lo dejó sin correr. | Nada: lo corrige él. Si el cambio es tuyo, te avisa. |
-| `revisar-turno: hay cambios de este turno que quedaron sin revisar` | Cambiaron tantos archivos que no alcanzó el tiempo. Dice cuántos y nombra los primeros. | Mira tú los que faltaron. |
+| `revisar-turno: hay cambios de este turno que quedaron sin revisar` | Cambiaron tantos archivos que no alcanzó el tiempo. Dice cuántos y nombra los primeros. | Mira tú los que faltaron. Si nombra una carpeta que no es código tuyo, como `node_modules`, agrégala al `.gitignore`. |
 | `revisar-turno: todavía no cierres el turno` | Un archivo con reglas cambió en el turno y tiene un problema. | Nada: el agente lo corrige. Si el cambio es tuyo, te avisa y no lo toca. |
 | `odd-ws: el chequeo … no pudo correr` | Falta un archivo del plugin o está roto, y la herramienta queda frenada. | [Actualiza o reinstala el plugin](actualizar.md). |
 | `odd-python: no hay un python3`, `python3: not found`, `no pudo correr (no hay un python`, `no se pudo lanzar python3` o, en Codex, `hook exited with code 1` o `127` | No hay un Python para los hooks. Cambia según el CLI y el sistema. | [Si Python no arranca](#si-python-no-arranca). |
 | `Gentle AI safety policy` | Lo frenó gentle-shell, no odd-ws. Frena más: también `.env.example` y `git restore --staged .env`, y pregunta por cada `git push`. | Si lo quieres, córrelo tú. |
-| `odd-ws: la configuración de esta instancia está rota` | Ninguna regla corre hasta que la arregles. | Corre `/odd-ws:doctor`: ítem `config`. |
+| `odd-ws: la configuración de … está rota` | Ninguna regla corre hasta que la arregles. Sale al abrir la sesión y, si se rompe después, en la primera edición. | Corre `/odd-ws:doctor`: ítem `config`. |
 | `odd-ws: … trae reglas de odd-ws que esta máquina no ha aceptado` | Abriste una instancia que no creaste aquí, por ejemplo un clon. Sus reglas son código, y no corren. | Si confías en ella, corre `/odd-ws:doctor` y acéptala. Si es de un desconocido, no hagas nada. |
 | `odd-ws: la lista de las instancias que aceptaste … está rota` | `~/.odd-ws/aceptadas.json` quedó mal escrito, y mientras tanto no corre ninguna regla. | Corrígelo, o bórralo y vuelve a aceptar las tuyas con el doctor. |
-| `odd-ws: desde el último aviso hubo`, `revisar-turno: este turno no tiene la foto de su inicio` | Un hook falló o se cortó, y algo quedó sin revisar. | [Si un hook falla](#si-un-hook-falla). |
+| `odd-ws: desde el último aviso hubo`, `revisar-turno: este turno no tiene la foto de su inicio` | Un hook falló o se cortó, y algo quedó sin revisar. Si trae un «Por qué», había demasiados archivos sueltos, y nombra la carpeta. | Esa carpeta, si no es código tuyo, va al `.gitignore`. Lo demás, en [Si un hook falla](#si-un-hook-falla). |
 | `odd-ws: el registro ~/.odd-ws/instancias.json` | La instancia de este repo no lo reconoce o tiene la config rota. Nada se revisa, tampoco los comandos. | [Desde un repo de código](#desde-un-repo-de-código). |
 
 En el perfil `completo` hay algunos más: [los mensajes de `completo`](#solo-en-el-perfil-completo).
@@ -89,6 +89,7 @@ Los hooks frenan los errores y los atajos del agente, no a un agente que los esq
 - **Lo que hace un script por dentro.** `python limpiar.py` o `npx rimraf dist` borran sin que nadie pregunte. Lo que escriba en una capa lo revisa el fin del turno.
 - **Lo que el agente escribe en una consola que ya tiene abierta,** como un `cmd` o un `python` interactivo en Codex: ese CLI no le avisa a ningún hook. Lo que escriba en una capa lo revisa el fin del turno.
 - **Un comando escondido:** un alias que ya estaba en tu configuración de git, un comando en una variable que llega de afuera (de un `. env.sh`) o una palabra partida con un escape (`gi\t`).
+- **Lo que se escribe por la terminal dentro de un submódulo.** Para git es una sola carpeta, así que el fin del turno no ve sus archivos. Con la herramienta de edición, sí se revisa.
 - **Una sesión fuera de la instancia** y de [tus repos registrados](#desde-un-repo-de-código): ahí dejan pasar todo.
 
 **Una pregunta sale también con `bypassPermissions` y en el modo `auto`.** Si nadie puede contestar, como en `claude -p`, la llamada se niega. Si otro contesta por ti (un host del SDK, un hook `PermissionRequest` o un mod), puede pasar sin que la veas.
@@ -121,7 +122,7 @@ Antes de un `git add` o un `git commit` en uno de tus repos, el hook mira qué e
 - **Por su nombre:** `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519` y `credentials*.json`. Los de ejemplo, como `.env.example`, pasan.
 - **Por su contenido:** una clave privada pegada, también la de una cuenta de servicio de Google.
 
-**No reconoce un token suelto ni una contraseña.** Tampoco ve lo que pasa de los primeros 5 MiB de un archivo sin stagear, un `git add` detrás de un alias o dentro de un script, ni un repo que no está en `workspace.config.json`. En un repo enorme, si `git status` no termina a tiempo, deja pasar. En la instancia frena su pre-commit.
+**No reconoce un token suelto ni una contraseña.** Tampoco ve lo que pasa de los primeros 5 MiB de un archivo sin stagear, un `git add` detrás de un alias o dentro de un script, ni un repo que no está en `workspace.config.json`. En un repo enorme, si `git status` no termina a tiempo, deja pasar. En una instancia con su propio repo, frena su pre-commit.
 
 ## Tus guards de lo que entra a un repo
 
@@ -136,7 +137,46 @@ Si algo más no debe entrar a tus repos, vuélvelo un guard: cuéntale al agente
 
 `nombre` es una expresión regular que se busca en la ruta; `contenido`, una que se busca en el texto. Va una de las dos, o ambas. Sin `repos`, vale en todos.
 
-Un guard tuyo solo pregunta, y tiene los mismos límites que los secretos.
+Un guard tuyo solo pregunta, y tiene los mismos límites que los secretos. Uno con `contenido` no mira `.claude/reglas/` de la instancia, porque ahí se anota el mismo error que busca.
+
+## Si ya usas husky, lefthook o pre-commit
+
+Te toca solo si la instancia está en la raíz de tu repo de código. En una carpeta aparte, tus hooks quedan como estaban.
+
+El pre-commit de odd-ws frena un secreto, una prueba de tus reglas en rojo y una regla que se pierde. Git corre un solo pre-commit, y ya es el tuyo, así que llama al de odd-ws con esta línea:
+
+```sh
+if [ -d "$HOME/.odd-ws" ]; then sh .githooks/pre-commit; fi
+```
+
+En la máquina de un compañero sin odd-ws, o en el CI, no hace nada.
+
+- **husky:** va tal cual en `.husky/pre-commit`.
+- **lefthook,** en `lefthook.yml`:
+
+  ```yaml
+  pre-commit:
+    commands:
+      odd-ws:
+        run: if [ -d "$HOME/.odd-ws" ]; then sh .githooks/pre-commit; fi
+  ```
+
+- **pre-commit,** en `.pre-commit-config.yaml`:
+
+  ```yaml
+  - repo: local
+    hooks:
+      - id: odd-ws
+        name: odd-ws
+        entry: sh -c 'if [ -d "$HOME/.odd-ws" ]; then sh .githooks/pre-commit; fi'
+        language: system
+        pass_filenames: false
+        always_run: true
+  ```
+
+El doctor te dice en `instancia-hooks` si ya corre, y te da la línea exacta si tu `.githooks/pre-commit` es de otro.
+
+**Si un formateador corre en el commit, déjale afuera `.claude/`:** con prettier, una línea `.claude/` en `.prettierignore`; con pre-commit, `exclude: ^\.claude/`. Si cambia el código de una regla, las de esa capa solo avisan hasta calibrarlas otra vez. `/odd-ws:graduar` te lo dice.
 
 ## El `gh` de la sesión principal en un repo de solo lectura
 

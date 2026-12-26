@@ -14,7 +14,7 @@ Si solo quiere apagar una parte, no hace falta quitarlo: un hook se apaga con `d
 
 ## Los pasos, si es la única instancia
 
-1. **Suelta el pre-commit de la instancia:** `git -C <instancia> config --unset core.hooksPath .githooks`. Sin el plugin, ese hook frena todos sus commits.
+1. **Suelta el pre-commit de la instancia:** `git -C <instancia> config --unset core.hooksPath .githooks`. Sin el plugin, ese hook frena todos sus commits. Si lo llama husky, lefthook o pre-commit, quita también esa línea.
 2. **Quita el plugin** en cada CLI que use:
    - **Claude Code:** `claude plugin uninstall odd-ws@odd-workspace-template --scope project` en la instancia, y con `--scope local` en cada repo y worktree donde esté. Al final, `claude plugin marketplace remove odd-workspace-template`. En ese orden: si quitas antes el marketplace, `odd-ws` queda en el `enabledPlugins` de cada repo y se borra a mano.
    - **Codex:** `codex plugin remove odd-ws@odd-workspace-template` y `codex plugin marketplace remove odd-workspace-template`.

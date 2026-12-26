@@ -71,6 +71,8 @@ MARCA_DE_GIT = ".git"
 PREFIJO_DEL_GITDIR = "gitdir: "
 NO_ES_INSTANCIA = f"esa carpeta no es una instancia (no tiene {NOMBRE})"
 NO_RECLAMA = f"esa instancia no reclama este repo en su {NOMBRE_LOCAL}"
+ARREGLO_DEL_REGISTRO = ("corrígelo, o bórralo y corre /odd-ws:doctor en la carpeta de tu instancia, que da el comando para registrar otra vez "
+                        "tus repos")
 CONFIG_ROTA = "su configuración está rota: %s"
 FORMA_DE_UNA_ENTRADA = ("Cada entrada va de la raíz principal de un repo, no de un worktree enlazado, a la raíz de su instancia, las dos "
                         "con ruta absoluta")
@@ -186,12 +188,12 @@ def _leer_registro(ruta):
     try:
         datos = json.loads(crudo.decode("utf-8-sig"))
     except ValueError:
-        raise RegistroRoto(f"el registro {ruta} es ilegible: no es JSON en UTF-8; corrígelo o bórralo")
+        raise RegistroRoto(f"el registro {ruta} es ilegible: no es JSON en UTF-8; {ARREGLO_DEL_REGISTRO}")
     completo = isinstance(datos, dict) and set(datos) == {"version", "repos"}
     version, repos = (datos["version"], datos["repos"]) if completo else (None, None)
     if type(version) is not int or version != VERSION_DEL_REGISTRO or not isinstance(repos, dict):
         raise RegistroRoto(f'el registro {ruta} es ilegible: no tiene la forma {{"version": {VERSION_DEL_REGISTRO}, "repos": '
-                           '{"<raíz principal del repo>": "<raíz de la instancia>"}}; corrígelo o bórralo')
+                           '{"<raíz principal del repo>": "<raíz de la instancia>"}}; ' + ARREGLO_DEL_REGISTRO)
     return repos
 
 

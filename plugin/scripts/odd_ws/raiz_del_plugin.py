@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 import config_loader
+from odd_ws import archivos
 
 COPIA_DE_EMERGENCIA = ".claude/plugin"
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?")
@@ -23,7 +24,7 @@ def misma_carpeta(a, b):
 
 
 def anotar(local, datos, plugin):
-    local.write_bytes((json.dumps({**datos, "plugin_root": str(plugin)}, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    archivos.reemplazar(local, (json.dumps({**datos, "plugin_root": str(plugin)}, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     return f"plugin_root = {plugin} en {local}"
 
 

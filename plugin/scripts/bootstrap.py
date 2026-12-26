@@ -69,6 +69,8 @@ SEPARADORES = re.compile(r"[\\/]+")
 GIT_INIT, GIT_HOOKS, GIT_COMMIT = "init", "hooks_path", "commit"
 MENSAJE_DEL_COMMIT = "chore: crea la instancia con odd-ws"
 HOOK_DE_LA_INSTANCIA = ".githooks/pre-commit"
+POR_EL_DOCTOR = "/odd-ws:doctor da la línea que llama al pre-commit de odd-ws desde tus hooks"
+YA_LO_LLAMAN = "no se tocó: tus hooks ya llaman al pre-commit de odd-ws"
 CON_EL_HOOK = " (el pre-commit, marcado como ejecutable)"
 SETTINGS = ".claude/settings.json"
 WORKSPACES = "*.code-workspace"
@@ -571,13 +573,17 @@ def _decision_de_hooks(raiz):
 
 
 def _decidir_hooks(raiz, valor, estado, init_pendiente):
+    from doctor import AJENO, desde_donde_corre, pre_commit_ajeno
+
+    ajeno = f"; {AJENO}, y {POR_EL_DOCTOR}" if pre_commit_ajeno(raiz) else ""
+
     def omitir(motivo, modo="omitir"):
         return PasoDeGit(GIT_HOOKS, valor, modo, f"core.hooksPath: no se tocó; {motivo}")
 
     if not estado.disponible:
         return omitir("git no está instalado", "no_disponible")
     if init_pendiente:
-        return PasoDeGit(GIT_HOOKS, valor, "hacer", f"core.hooksPath = {valor}: se configuraría (--local)")
+        return PasoDeGit(GIT_HOOKS, valor, "hacer", f"core.hooksPath = {valor}: se configuraría (--local){ajeno}")
     if estado.ilegible:
         return omitir("hay un repo git arriba de la raíz que git no pudo leer")
     if estado.toplevel is None:
@@ -587,14 +593,18 @@ def _decidir_hooks(raiz, valor, estado, init_pendiente):
     lectura, actual = _valor_de_hooks(raiz)
     if lectura == "error":
         return omitir(f"no se pudo leer su valor ({actual})")
-    if lectura == "valor":
-        if actual == valor:
-            return PasoDeGit(GIT_HOOKS, valor, "omitir", f"core.hooksPath = {valor}: ya estaba")
-        return PasoDeGit(GIT_HOOKS, valor, "omitir", f"core.hooksPath = {actual or '(vacío)'}: no se tocó; el pre-commit no va a correr")
+    if lectura == "valor" and actual == valor:
+        return PasoDeGit(GIT_HOOKS, valor, "omitir", f"core.hooksPath = {valor}: ya estaba{ajeno}")
     decision = _decision_de_hooks(raiz)
+    corre = decision.carpeta is not None and desde_donde_corre(raiz, Path(decision.carpeta) / "pre-commit") is not None
+    if lectura == "valor":
+        motivo = YA_LO_LLAMAN if corre else f"no se tocó; es de otros hooks, y {POR_EL_DOCTOR}"
+        return PasoDeGit(GIT_HOOKS, valor, "omitir", f"core.hooksPath = {actual or '(vacío)'}: {motivo}")
+    if corre:
+        return PasoDeGit(GIT_HOOKS, valor, "omitir", f"core.hooksPath: {YA_LO_LLAMAN}")
     if not decision.puede:
-        return omitir(decision.motivo)
-    return PasoDeGit(GIT_HOOKS, valor, "hacer", f"core.hooksPath = {valor}: se configuraría (--local)")
+        return omitir(f"{decision.motivo}; {POR_EL_DOCTOR}")
+    return PasoDeGit(GIT_HOOKS, valor, "hacer", f"core.hooksPath = {valor}: se configuraría (--local){ajeno}")
 
 
 def _decidir(accion, raiz, estado, init_pendiente):
@@ -1179,7 +1189,8 @@ def _lo_que_cambia(spec, plan, raiz):
     faltan = [linea[len(FALTA_IGNORAR):] for linea in informe(plan, None, raiz, True) if linea.startswith(FALTA_IGNORAR)]
     if faltan:
         cambios.append(textos.SIN_IGNORAR.format(textos.entre_comillas(faltan)))
-    pendientes = {paso.tipo: paso.motivo.split("; ", 1)[1] for paso in plan.pasos_git if paso.modo != "hacer" and "; " in paso.motivo}
+    pendientes = {paso.tipo: paso.motivo.split("; ", 1)[1] for paso in plan.pasos_git
+                  if (paso.modo != "hacer" or paso.tipo == GIT_HOOKS) and "; " in paso.motivo}
     tipos = (GIT_INIT,) if GIT_INIT in pendientes else (GIT_HOOKS, GIT_COMMIT)
     cambios += [textos.SIN_GIT[tipo].format(pendientes[tipo]) for tipo in tipos if tipo in pendientes]
     ignoradas = _la_linea_que_ignora_las_reglas(raiz)

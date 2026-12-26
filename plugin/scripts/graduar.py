@@ -93,6 +93,10 @@ OTRO_ENSAYO = ("la regla, o el código viejo que se aceptaría, no es lo que mos
 POR_LA_ENTRADA = "-"
 CANDADO = convencion.ESTADO + "/graduar.candado"
 OTRA_GUARDANDO = "otra sesión está guardando una regla en esta instancia, o no se puede escribir en .claude/estado: espera unos segundos y repite el mismo comando"
+FORMATEADO = ("Un formateador de tus hooks cambió %s al commitear. Saca .claude/ de su configuración: con prettier, una línea `.claude/` en "
+              ".prettierignore; con pre-commit, `exclude: ^\\.claude/`.")
+YA_NO_ES_LA_PROBADA = ("Su módulo ya no es el que se probó: hasta calibrarlo otra vez, las reglas de la capa %s solo avisan, no bloquean. Con .claude/ "
+                       "afuera del formateador, corre `%s` y commitea la instancia.")
 NO_ESCRIBIO = "No se escribió nada."
 SE_DESHIZO = "Se deshizo todo: los archivos y el índice quedaron como estaban."
 
@@ -918,6 +922,18 @@ def _commitear(raiz, rutas, mensaje):
     return _git(raiz, "rev-parse", "--short", "HEAD").stdout.decode("ascii", "replace").strip()
 
 
+def _formateados(raiz, cambios):
+    distintos = []
+    for cambio in cambios:
+        try:
+            quedo = reglas._como_esta(raiz, cambio.ruta)
+        except OSError:
+            continue
+        if None not in (quedo, cambio.nuevo) and quedo.replace(b"\r\n", b"\n") != cambio.nuevo.replace(b"\r\n", b"\n"):
+            distintos.append(cambio.ruta)
+    return distintos
+
+
 def _deshacer(raiz, puestos, stageadas):
     quedan = []
     for cambio in puestos:
@@ -959,7 +975,9 @@ def _aplicar(raiz, cambios, mensaje):
             puestos.append(cambio)
         return _commitear(raiz, rutas, mensaje) if mensaje else None
     except BaseException as exc:
-        raise NoSirve("no se pudo aplicar: %s" % (str(exc) or "se interrumpió"), "\n".join(_deshacer(raiz, puestos, rutas if mensaje else [])) or SE_DESHIZO) from None
+        formateados = _formateados(raiz, puestos)
+        por_el_formateador = "\n%s Después repite el mismo comando." % (FORMATEADO % ", ".join(formateados)) if formateados else ""
+        raise NoSirve("no se pudo aplicar: %s%s" % (str(exc) or "se interrumpió", por_el_formateador), "\n".join(_deshacer(raiz, puestos, rutas if mensaje else [])) or SE_DESHIZO) from None
 
 
 def construir_parser():
@@ -1150,7 +1168,11 @@ def graduar(raiz, args, regla):
         return ["%s quedó escrita, sin commitear:" % ensayo.id, *ensayo.lista, *ensayo.dice]
     if args.aplicar is not None:
         commit = aplicar(raiz, ensayo.cambios, mensaje)
-        return ["%s quedó %s, en el commit %s, «%s»:" % (ensayo.id, quedo, commit, mensaje[0]), *ensayo.lista, *ensayo.dice]
+        formateados, dice = _formateados(raiz, ensayo.cambios), ensayo.dice
+        if convencion.chequeo(args.capa) in formateados:
+            dice = [YA_NO_ES_LA_PROBADA % (args.capa, _para_calibrar(args.capa, _elegir_corpus(raiz, args.capa, args.repo)))]
+        return ["%s quedó %s, en el commit %s, «%s»:" % (ensayo.id, quedo, commit, mensaje[0]), *ensayo.lista,
+                *([FORMATEADO % ", ".join(formateados)] if formateados else []), *dice]
     avisos = ["Aviso: antes hay que commitear o descartar lo que está sin commitear en %s." % ", ".join(sucios)] if sucios else []
     con_el_si, vieja = "Si elige aceptarlos" if ensayo.acepta >= linea_base.CONTEO_ALTO else "Con el sí", _ya_estaba(raiz, args)
     ya_estaba = ["Esa línea ya estaba en el último commit, en %s." % vieja] if vieja else []

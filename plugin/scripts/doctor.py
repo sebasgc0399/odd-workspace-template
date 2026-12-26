@@ -131,10 +131,13 @@ AYUDA_RUTAS = (f"Pon en {config_loader.NOMBRE_LOCAL} la ruta de cada repo de {co
 AYUDA_CAPA_RESERVADA = (f"Renombra esa capa en {config_loader.NOMBRE} y mueve sus archivos al nombre nuevo, con los pasos de "
                         f"{plantillas_instancia.DONDE_LEER}, en el repo del plugin («Después de actualizar: regenerar los writers»). "
                         "Después, otra vez el doctor.")
-AYUDA_HOOKS_AJENO = ("core.hooksPath apunta a otro lado y el doctor no lo pisa: cámbialo a mano a .githooks o integra .githooks/pre-commit "
-                     "a esos hooks.")
-AYUDA_HOOKS_NO_TOCAR = ("Integra .githooks/pre-commit a esos hooks (llámalo desde ellos) o configura core.hooksPath = .githooks a mano, sabiendo que lo que "
-                        "corre hoy dejaría de correr o que el cambio alcanza a todos los checkouts del repo. El doctor no lo hace por ti.")
+AYUDA_HOOKS_GLOBAL = ('Ese valor viene de tu configuración global de git. Este comando lo cambia solo en la instancia, donde los hooks globales dejan de '
+                      'correr: git -C "{raiz}" config core.hooksPath .githooks')
+LINEA_QUE_LO_LLAMA = 'if [ -d "$HOME/.odd-ws" ]; then sh {suyo}; fi'
+AYUDA_LLAMARLO = ("Llámalo desde tus hooks con esta línea, que no frena a un compañero ni a un CI sin odd-ws: `{linea}`. Con husky va en "
+                  ".husky/pre-commit; con lefthook, en el `run:` de un comando de `pre-commit`; con pre-commit, en un hook local con "
+                  "`entry: sh -c '{linea}'`, `language: system`, `pass_filenames: false` y `always_run: true`.")
+AYUDA_COPIARLO = "El tuyo no se toca: copia el de odd-ws a su lado con `cp \"{plantilla}\" {suyo}`. "
 AYUDA_PRE_COMMIT = "Falta .githooks/pre-commit: genéralo con /odd-ws:bootstrap, que completa la instancia sin pisar lo que ya existe."
 AYUDA_SETTINGS = "Arréglalo a mano: tiene que ser un objeto JSON en UTF-8. Después, otra vez el doctor."
 AYUDA_PAQUETES = ("Lo copiado de un paquete no se edita a mano: el cambio va en el repo del paquete y se reimporta con /odd-ws:paquetes, "
@@ -148,6 +151,13 @@ PLUGIN = "odd-ws"
 CLAVE_PLUGIN = f"{PLUGIN}@{MARKETPLACE}"
 HOOKS_PATH = ".githooks"
 PRE_COMMIT = f"{HOOKS_PATH}/pre-commit"
+AL_LADO_DEL_AJENO = f"{HOOKS_PATH}/odd-ws"
+AJENO = f"{PRE_COMMIT} no es el de odd-ws ni lo llama"
+EL_DE_ODD_WS_RE = re.compile(r"scripts[\\/](?:pre_commit|reglas)\.py")
+COMENTARIO_RE = re.compile(r"(?m)(?:^|\s)#.*")
+CONFIGS_DE_LEFTHOOK = tuple(f"{nombre}.{extension}" for nombre in ("lefthook", ".lefthook", ".config/lefthook", "lefthook-local", ".lefthook-local",
+                                                                   ".config/lefthook-local") for extension in ("yml", "yaml", "toml", "json", "jsonc"))
+CONFIG_DE_PRE_COMMIT = ".pre-commit-config.yaml"
 AYUDA_TICKETS = ('Corrige "tickets" en workspace.config.json: un objeto como {"prefix": "T"}, con un prefijo que empiece por letra '
                  "y siga con letras, números o guion bajo (es tu archivo: el doctor no lo toca).")
 AYUDA_CLAVE = "Corrige esa clave en workspace.config.json (es tu archivo: el doctor no lo toca)."
@@ -863,6 +873,42 @@ def raiz_del_repo_de(ctx, raiz):
     return Path(primera_linea(salida)) if codigo == 0 and primera_linea(salida) else None
 
 
+def _sin_comentarios(ruta):
+    return COMENTARIO_RE.sub("", leer_texto(ruta) or "")
+
+
+def pre_commit_de_odd_ws(raiz):
+    try:
+        nombres = sorted(os.listdir(raiz / HOOKS_PATH), key=lambda nombre: (nombre != "pre-commit", nombre))
+    except OSError:
+        return None
+    return next((f"{HOOKS_PATH}/{nombre}" for nombre in nombres if EL_DE_ODD_WS_RE.search(_sin_comentarios(raiz / HOOKS_PATH / nombre))), None)
+
+
+def desde_donde_corre(raiz, activo):
+    texto, suyo = _sin_comentarios(activo), pre_commit_de_odd_ws(raiz)
+    if not activo.is_file() or EL_DE_ODD_WS_RE.search(texto):
+        return activo if activo.is_file() else None
+    archivos = [activo] + ([activo.parent.parent / "pre-commit"] if activo.parent.name == "_" else [])
+    archivos += [raiz / nombre for nombre in CONFIGS_DE_LEFTHOOK] if "lefthook" in texto else []
+    archivos += [raiz / CONFIG_DE_PRE_COMMIT] if CONFIG_DE_PRE_COMMIT in texto else []
+    llamada = re.compile(re.escape(suyo) + r"(?![\w.-])") if suyo is not None else None
+    return next((archivo for archivo in archivos if llamada is not None and llamada.search(_sin_comentarios(archivo))), None)
+
+
+def pre_commit_ajeno(raiz):
+    return (raiz / PRE_COMMIT).is_file() and pre_commit_de_odd_ws(raiz) is None
+
+
+def _como_llamarlo(ctx, raiz, activo):
+    suyo = pre_commit_de_odd_ws(raiz)
+    copiar = "" if suyo is not None else AYUDA_COPIARLO.format(plantilla=(Path(ctx.plugin) / "plantillas" / "pre-commit").as_posix(), suyo=AL_LADO_DEL_AJENO)
+    suyo = suyo or AL_LADO_DEL_AJENO
+    otra = "" if activo.parent.name == "_" else f" Con otra herramienta, en {activo.as_posix()}." if activo.is_file() else (
+        f' Con otra herramienta, cópialo: `cp {suyo} "{activo.as_posix()}"`.')
+    return copiar + AYUDA_LLAMARLO.format(linea=LINEA_QUE_LO_LLAMA.format(suyo=suyo)) + otra
+
+
 def chequear_hooks_de_instancia(ctx, raiz):
     id = "instancia-hooks"
     repo = raiz_del_repo_de(ctx, raiz)
@@ -872,25 +918,30 @@ def chequear_hooks_de_instancia(ctx, raiz):
         return resultado(id, NO_APLICA, f"la instancia está dentro del repo {repo} y no es la raíz de uno: el doctor no toca sus hooks")
     codigo, salida = ctx.ejecutar(["git", "-C", str(raiz), "config", "--get", "core.hooksPath"])
     valor = primera_linea(salida) if codigo == 0 else ""
-    hay_pre_commit = (raiz / PRE_COMMIT).is_file()
-    if valor and valor != HOOKS_PATH:
-        return resultado(id, FALTA, f"core.hooksPath = {valor}: en esta instancia no corre su pre-commit", None, AYUDA_HOOKS_AJENO)
-    if valor and hay_pre_commit:
-        return resultado(id, OK, f"core.hooksPath = {HOOKS_PATH} y existe {PRE_COMMIT}")
-    if valor:
-        return resultado(id, FALTA, f"core.hooksPath = {HOOKS_PATH}, pero falta {PRE_COMMIT}", None, AYUDA_PRE_COMMIT)
-    arreglo = ["git", "-C", str(raiz), "config", "core.hooksPath", HOOKS_PATH]
-    detalle = "core.hooksPath = (sin configurar): en esta instancia no corre ningún pre-commit"
     codigo, salida = ctx.ejecutar(["git", "-C", str(raiz), *COMANDO_RUTAS_DE_HOOKS])
     decision = decidir_hooks(raiz, salida if codigo == 0 else "")
+    activo = Path(decision.carpeta or raiz / ".git" / "hooks") / "pre-commit"
+    corre = desde_donde_corre(raiz, activo)
+    if corre is not None and config_loader.canonica(corre) == config_loader.canonica(raiz / PRE_COMMIT) and not pre_commit_ajeno(raiz):
+        return resultado(id, OK, f"core.hooksPath = {HOOKS_PATH} y corre desde {PRE_COMMIT}")
+    if corre is not None:
+        return resultado(id, OK, f"el pre-commit de odd-ws corre desde {rutas.relativa(corre, raiz)}")
+    falta = None if (raiz / PRE_COMMIT).is_file() else f"falta {PRE_COMMIT}"
+    ayuda = AYUDA_PRE_COMMIT if falta else _como_llamarlo(ctx, raiz, activo)
+    if valor == HOOKS_PATH:
+        return resultado(id, FALTA, f"core.hooksPath = {HOOKS_PATH}, pero {falta or AJENO}", None, ayuda)
+    if valor:
+        if ctx.ejecutar(["git", "-C", str(raiz), "config", "--local", "--includes", "--get", "core.hooksPath"])[0] != 0:
+            ayuda = AYUDA_HOOKS_GLOBAL.format(raiz=raiz) + (f". {ayuda}" if falta or pre_commit_ajeno(raiz) else "")
+        return resultado(id, FALTA, f"core.hooksPath = {valor}: en esta instancia no corre el pre-commit de odd-ws" + (f"; además {falta}" if falta else ""),
+                         None, ayuda)
+    detalle = "core.hooksPath = (sin configurar): en esta instancia no corre ningún pre-commit"
     if not decision.puede:
-        detalle = f"{detalle}, y el doctor no lo configura porque {decision.motivo}"
-        if hay_pre_commit:
-            return resultado(id, FALTA, detalle, None, AYUDA_HOOKS_NO_TOCAR)
-        return resultado(id, FALTA, f"{detalle}; además falta {PRE_COMMIT}", None, f"{AYUDA_HOOKS_NO_TOCAR} {AYUDA_PRE_COMMIT}")
-    if hay_pre_commit:
-        return resultado(id, FALTA, detalle, arreglo)
-    return resultado(id, FALTA, f"{detalle}, y además falta {PRE_COMMIT}", arreglo, AYUDA_PRE_COMMIT)
+        detalle = f"{detalle} de odd-ws, y el doctor no lo configura porque {decision.motivo}"
+        return resultado(id, FALTA, f"{detalle}; además {falta}" if falta else detalle, None, ayuda)
+    ajeno = None if falta or not pre_commit_ajeno(raiz) else AJENO
+    return resultado(id, FALTA, f"{detalle}, y además {falta or ajeno}" if falta or ajeno else detalle,
+                     ["git", "-C", str(raiz), "config", "core.hooksPath", HOOKS_PATH], ayuda if falta or ajeno else None)
 
 
 def chequear_eol(ctx, raiz, hay_gentle=False):

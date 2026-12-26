@@ -131,7 +131,7 @@ Las cuatro últimas son del perfil `completo`. «Solo tú» quiere decir que el 
 Crea la instancia, o completa la que ya existe sin pisar ningún archivo. Te dice qué va a vigilar, en qué repos y qué hace desde hoy, y te hace una sola pregunta. Puedes corregirlo con tus palabras («también el CSS», «ese repo no»):
 
 - **Los repos.** Propone los de tu `.code-workspace`, o los que están al lado de la carpeta: los que se llaman parecido y, si ninguno se parece, todos. Pregunta solo si no encuentra ninguno o si hay más de cuatro.
-- **La carpeta.** Usa una aparte, al lado de tus repos. En la raíz de un repo de código te pregunta antes: ahí, sus archivos entran al historial de ese repo, también un `.claude/settings.json` que le enciende odd-ws a quien lo baje. En una subcarpeta de un repo se queda sin su propio git, sin su pre-commit y sin el primer commit.
+- **La carpeta.** Usa una aparte, al lado de tus repos. En la raíz de un repo de código te pregunta antes: ahí, sus archivos entran al historial de ese repo, también un `.claude/settings.json` que le enciende odd-ws a quien lo baje, y si ya usa husky, lefthook o pre-commit, [falta llamar al pre-commit de odd-ws desde ahí](hooks.md#si-ya-usas-husky-lefthook-o-pre-commit). En una subcarpeta de un repo se queda sin su propio git, sin su pre-commit y sin el primer commit.
 - **Las capas,** una por cada lenguaje con al menos el 10 % del código de un repo. Te nombra lo que deja sin vigilar y lo anota en `sin_capa`.
 - **El perfil** es `controles`. Si quieres tickets, o agentes que escriban y revisen, pídelo: es `completo`. Se puede pasar después, pero no volver.
 
@@ -156,6 +156,7 @@ Estos avisos piden una decisión:
 - **`linea-base`:** una regla que bloqueaba ahora solo avisa, porque cambió el módulo de su capa. Corre el comando del `cómo:` y vuelve a bloquear.
 - **`capas-cobertura`:** hay archivos versionados que ninguna regla mira. Suma su extensión a una capa si es código, o a `sin_capa` si no lo es. Las reglas de seguridad (`.rules`, `.rego`) nunca van en `sin_capa`: dales una capa propia.
 - **`hooks-fallas`:** un hook falló y dejó pasar lo que le tocaba revisar. Ve a [Si un hook falla](hooks.md#si-un-hook-falla).
+- **`instancia-hooks`:** el pre-commit de la instancia no corre. Si ya usas husky, lefthook o pre-commit, el `cómo:` trae la línea que lo llama desde ahí.
 - **`hooks-de-repos`:** un repo tiene hooks propios, como un formateador. Corren solo si abres la sesión en ese repo, no en la instancia.
 - **`plantillas`:** el plugin cambió un archivo que la instancia copió. Ve a [Actualizar](actualizar.md#después-de-actualizar-las-plantillas-de-la-instancia).
 
@@ -278,7 +279,7 @@ Tus reglas y tus tickets son archivos de tu instancia: se quedan. Si le pregunta
 
 Si es la única, sigue este orden:
 
-1. **Suelta el pre-commit de la instancia:** `git -C <instancia> config --unset core.hooksPath .githooks`. Sin el plugin, ese hook frena todos sus commits.
+1. **Suelta el pre-commit de la instancia:** `git -C <instancia> config --unset core.hooksPath .githooks`. Sin el plugin, ese hook frena todos sus commits. Si lo llama husky, lefthook o pre-commit, quita también esa línea.
 2. **Quita el plugin** y reinicia las sesiones abiertas:
 
    | CLI | Comandos |

@@ -63,7 +63,7 @@ El ejemplo agrega un chequeo y una regla pasiva a una capa `sql` que todavía no
    ```
 
    - `sembrado` es el error que la regla tiene que atrapar. Sin él, nunca bloquea.
-   - `ctx` trae `agregadas` (las líneas nuevas, con su número), `texto` (el archivo entero), `relativa` (su ruta en el repo), `ruta` (su ruta en el disco, para mirar otro archivo del repo, como la prueba de una función) y `es_nuevo`.
+   - `ctx` trae `agregadas` (las líneas nuevas, con su número), `texto` (el archivo entero), `relativa` (su ruta en el repo), `ruta` (su ruta en el disco, para mirar otro archivo del repo, como la prueba de una función) y `es_nuevo`. Un archivo en UTF-16 con su marca, como los que guarda SQL Server, llega como texto normal.
    - `modo` es `bloqueo` o `aviso`.
    - `fragmento` es el código que se cita, y `mensaje` le dice al agente cómo corregirlo.
 
@@ -221,7 +221,7 @@ Lo aceptado se cuenta por archivo y por fragmento, y eso tiene consecuencias:
 - **Lo que corriges y commiteas deja de estar aceptado.** Si vuelve, bloquea, aunque no hayas calibrado: un lugar vale mientras siga en el último commit. Si git no contesta, vale lo que dice la lista.
 - **Mientras no commitees la corrección,** otra copia igual en ese archivo ocupa el lugar de la que corregiste: no bloquea, y un ensayo la aceptaría. Es raro, y el ensayo te muestra su línea.
 - **Un archivo renombrado con `git mv` conserva lo aceptado,** también al calibrar otra vez. Uno movido sin git cuenta entero como nuevo.
-- **Un formateador que cambia el texto de esas líneas,** como el que pasa las comillas de simples a dobles, las vuelve nuevas. Al graduar otra regla de la capa, el ensayo te da el comando que las acepta otra vez.
+- **Un formateador que cambia el texto de esas líneas,** como el que pasa las comillas de simples a dobles, las vuelve nuevas. Al graduar otra regla de la capa, el ensayo te da el comando que las acepta otra vez. Si vas a adoptar un formateador, formatea todo antes de aceptar código viejo.
 - **Se calibra siempre con la misma carpeta.** Si con otra se perdería código aceptado que sigue ahí, no guarda nada y te dice con cuál es. Para cambiarla a propósito, borra la capa de `capas` en `.claude/registro/linea-base.json` y calibra: después tienes que aceptar ese código otra vez.
 - **En una capa con dos repos, la línea base es de uno solo,** el que calibraste. En el otro, una línea vieja que el agente mueve o vuelve a escribir cuenta como nueva y bloquea.
 

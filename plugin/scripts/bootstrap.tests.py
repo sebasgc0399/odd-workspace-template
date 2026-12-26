@@ -3280,7 +3280,66 @@ def test_hookspath_con_otro_valor_no_se_toca_y_se_informa():
         codigo, salida, _ = correr_con_git(e, raiz)
         assert codigo == 0
         assert (raiz / ".git" / "config").read_bytes() == antes
-        assert "core.hooksPath = otros-hooks: no se tocó; el pre-commit no va a correr" in salida.splitlines()
+        assert "core.hooksPath = otros-hooks: no se tocó; es de otros hooks, y " + POR_EL_DOCTOR in salida.splitlines()
+
+
+POR_EL_DOCTOR = "/odd-ws:doctor da la línea que llama al pre-commit de odd-ws desde tus hooks"
+
+
+def test_si_ya_habia_un_pre_commit_que_no_es_el_de_odd_ws_la_propuesta_lo_dice_y_si_ya_lo_llama_tambien():
+    for hooks in (".githooks", None):
+        with Escenario() as e:
+            if hay_repo_arriba(e.base):
+                print("      (el temporal está dentro de un repo: prueba omitida)")
+                return
+            raiz = e.crear_raiz()
+            git_aislado("init", "-q", cwd=raiz)
+            if hooks:
+                git_aislado("config", "--local", "core.hooksPath", hooks, cwd=raiz)
+            (raiz / ".githooks").mkdir()
+            (raiz / ".githooks" / "pre-commit").write_bytes(b"#!/bin/sh\necho el mio\n")
+            _, salida, _ = correr_con_git(e, raiz, "--confirmar-repo", "--ensayo")
+            [linea] = [linea for linea in salida.splitlines() if linea.startswith("core.hooksPath")]
+            assert linea.endswith("; .githooks/pre-commit no es el de odd-ws ni lo llama, y " + POR_EL_DOCTOR), linea
+            correr_con_git(e, raiz, "--confirmar-repo")
+            assert (raiz / ".githooks" / "pre-commit").read_bytes() == b"#!/bin/sh\necho el mio\n", "no se pisa"
+    with Escenario() as e:
+        raiz = e.crear_raiz()
+        git_aislado("init", "-q", cwd=raiz)
+        git_aislado("config", "--local", "core.hooksPath", "otros-hooks", cwd=raiz)
+        for carpeta, texto in ((".githooks", (AQUI.parent / "plantillas" / "pre-commit").read_bytes()), ("otros-hooks", b"sh .githooks/pre-commit\n")):
+            (raiz / carpeta).mkdir()
+            (raiz / carpeta / "pre-commit").write_bytes(texto)
+        _, salida, _ = correr_con_git(e, raiz, "--confirmar-repo", "--ensayo")
+        assert "core.hooksPath = otros-hooks: no se tocó: tus hooks ya llaman al pre-commit de odd-ws" in salida.splitlines(), salida
+        git_aislado("config", "--local", "--unset", "core.hooksPath", cwd=raiz)
+        (raiz / ".git" / "hooks" / "pre-commit").write_bytes(b"sh .githooks/pre-commit\n")
+        _, salida, _ = correr_con_git(e, raiz, "--confirmar-repo", "--ensayo")
+        assert "core.hooksPath: no se tocó: tus hooks ya llaman al pre-commit de odd-ws" in salida.splitlines(), salida
+
+
+def test_la_propuesta_en_palabras_dice_que_el_pre_commit_que_habia_no_llama_al_de_odd_ws_y_calla_si_ya_lo_llama():
+    for hooks, texto, dice in ((".githooks", b"echo el mio\n", True), (None, b"echo el mio\n", True), (".githooks", PRE_COMMIT_DE_ODD_WS, False),
+                               ("otros", b"echo el mio\n", True), ("otros", b"sh .githooks/pre-commit\n", False)):
+        with Escenario() as e:
+            repo = e.base / "tienda-web"
+            repo.mkdir()
+            git_aislado("init", "-q", cwd=repo)
+            (repo / "a.js").write_bytes(b"x\n")
+            git_aislado("add", "a.js", cwd=repo)
+            commit_aislado(repo, "x")
+            if hooks:
+                git_aislado("config", "--local", "core.hooksPath", hooks, cwd=repo)
+            for carpeta, contenido in {".githooks": PRE_COMMIT_DE_ODD_WS, hooks or ".githooks": texto}.items():
+                (repo / carpeta).mkdir()
+                (repo / carpeta / "pre-commit").write_bytes(contenido)
+            codigo, salida, errores = en_palabras(e, "--confirmar-repo", raiz=repo)
+            assert codigo == 0, (codigo, salida, errores)
+            linea = [linea for linea in salida.splitlines() if "no van a correr las pruebas de tus reglas" in linea]
+            assert bool(linea) is dice and all(POR_EL_DOCTOR in una for una in linea), (hooks, texto, salida)
+
+
+PRE_COMMIT_DE_ODD_WS = (AQUI.parent / "plantillas" / "pre-commit").read_bytes()
 
 
 def test_hookspath_que_ya_es_githooks_no_se_vuelve_a_escribir():
@@ -3437,7 +3496,7 @@ def test_el_estado_de_git_se_vuelve_a_mirar_al_aplicar_y_no_se_confia_en_el_plan
             git_aislado("init", "-q", cwd=raiz)
             git_aislado("config", "--local", "core.hooksPath", "otros-hooks", cwd=raiz)
             resultados = b().aplicar(plan, raiz)
-        assert resultados.git == ["git init: no hace falta, la raíz ya es un repo git", "core.hooksPath = otros-hooks: no se tocó; el pre-commit no va a correr"]
+        assert resultados.git == ["git init: no hace falta, la raíz ya es un repo git", "core.hooksPath = otros-hooks: no se tocó; es de otros hooks, y " + POR_EL_DOCTOR]
         assert git_aislado("config", "--local", "--get", "core.hooksPath", cwd=raiz)[1] == "otros-hooks"
 
 
@@ -3475,7 +3534,7 @@ def test_unos_hooks_propios_no_se_apagan_y_se_informa():
             codigo, salida, errores = correr_con_git(e, raiz, "--confirmar-repo", *ensayo)
             assert codigo == 0 and errores == "", (codigo, errores)
             carpeta = os.path.normpath(str(raiz / ".git" / "hooks"))
-            esperada = f"core.hooksPath: no se tocó; hay hooks propios en {carpeta} (commit-msg, pre-commit), que dejarían de correr"
+            esperada = f"core.hooksPath: no se tocó; hay hooks propios en {carpeta} (commit-msg, pre-commit), que dejarían de correr; {POR_EL_DOCTOR}"
             assert esperada in salida.splitlines(), salida
             assert "configurado" not in salida and "se configuraría" not in salida
             assert (raiz / ".git" / "config").read_bytes() == antes
@@ -3517,7 +3576,7 @@ def test_un_worktree_enlazado_no_se_toca_y_el_repo_principal_queda_igual():
             antes = (principal / ".git" / "config").read_bytes()
             codigo, salida, errores = correr_con_git(e, wt, "--confirmar-repo", *ensayo)
             assert codigo == 0 and errores == "", (codigo, errores)
-            assert "core.hooksPath: no se tocó; la raíz es un worktree enlazado y --local cambiaría la config de todos sus checkouts" in salida.splitlines(), salida
+            assert "core.hooksPath: no se tocó; la raíz es un worktree enlazado y --local cambiaría la config de todos sus checkouts; " + POR_EL_DOCTOR in salida.splitlines(), salida
             assert (principal / ".git" / "config").read_bytes() == antes
             assert git_aislado("config", "--get", "core.hooksPath", cwd=principal)[0] == 1
             assert git_aislado("config", "--get", "core.hooksPath", cwd=wt)[0] == 1
@@ -3538,7 +3597,7 @@ def test_un_hookspath_que_viene_de_un_include_cuenta_como_valor_propio():
             antes = (raiz / ".git" / "config").read_bytes()
             codigo, salida, _ = correr_con_git(e, raiz, *ensayo)
             assert codigo == 0
-            assert "core.hooksPath = hooks-del-usuario: no se tocó; el pre-commit no va a correr" in salida.splitlines(), salida
+            assert "core.hooksPath = hooks-del-usuario: no se tocó; es de otros hooks, y " + POR_EL_DOCTOR in salida.splitlines(), salida
             assert (raiz / ".git" / "config").read_bytes() == antes
             assert git_aislado("config", "--get", "core.hooksPath", cwd=raiz)[1] == "hooks-del-usuario"
 
@@ -3556,7 +3615,7 @@ def test_un_hookspath_vacio_en_la_config_local_cuenta_como_valor_propio():
             antes = (raiz / ".git" / "config").read_bytes()
             codigo, salida, _ = correr_con_git(e, raiz, *ensayo)
             assert codigo == 0
-            assert "core.hooksPath = (vacío): no se tocó; el pre-commit no va a correr" in salida.splitlines(), salida
+            assert "core.hooksPath = (vacío): no se tocó; es de otros hooks, y " + POR_EL_DOCTOR in salida.splitlines(), salida
             assert (raiz / ".git" / "config").read_bytes() == antes
 
 
@@ -4217,7 +4276,7 @@ def test_un_registro_ilegible_no_rompe_el_bootstrap_lo_dice_y_no_se_pisa():
         registro = registro_del_home(e)
         registro.parent.mkdir(parents=True)
         registro.write_bytes(b"{roto")
-        motivo = f"el registro {registro} es ilegible: no es JSON en UTF-8; corrígelo o bórralo"
+        motivo = f"el registro {registro} es ilegible: no es JSON en UTF-8; corrígelo, o bórralo y corre /odd-ws:doctor en la carpeta de tu instancia, que da el comando para registrar otra vez tus repos"
         codigo, salida, errores = correr(["--spec", str(e.archivo_spec()), "--raiz", str(e.raiz), "--ensayo"])
         assert codigo == 0 and lineas_del_registro(salida) == [f"no se registraría repo-a: {motivo}"], (codigo, salida, errores)
         codigo, salida, errores = correr(["--spec", str(e.archivo_spec()), "--raiz", str(e.raiz)])

@@ -2409,13 +2409,19 @@ def hooks_path(raiz):
     return r.stdout.decode("utf-8").strip()
 
 
+EL_DE_ODD_WS = (AQUI.parent / "plantillas" / "pre-commit").read_text(encoding="utf-8")
+
+
+COMO_EL_DE_ODD_WS = '#!/bin/sh\nexit 0\nexec python "$plugin/scripts/pre_commit.py"\n'
+
+
 def instancia_git(e, hooks=None, precommit=True):
     raiz = e.instancia()
     git_en(raiz, "init", "-q")
     if hooks:
         git_en(raiz, "config", "core.hooksPath", hooks)
     if precommit:
-        poner(raiz, ".githooks/pre-commit", "#!/bin/sh\n")
+        poner(raiz, ".githooks/pre-commit", COMO_EL_DE_ODD_WS)
     return raiz
 
 
@@ -3418,7 +3424,7 @@ def test_instancia_hooks_con_hooks_propios_es_falta_sin_arreglo_y_no_toca_nada()
             carpeta = os.path.normpath(str(raiz / ".git" / "hooks"))
             assert r.estado == "FALTA" and r.comando is None and r.arreglo is None, r
             assert f"hay hooks propios en {carpeta} (commit-msg, pre-commit), que dejarían de correr" in r.detalle, r.detalle
-            assert "sin configurar" in r.detalle and r.ayuda and "integra .githooks/pre-commit" in r.ayuda.lower(), r
+            assert "sin configurar" in r.detalle and (LINEA_DE_ODD_WS % "pre-commit" if precommit else "genéralo con /odd-ws:bootstrap") in r.ayuda, r
             assert ("falta .githooks/pre-commit" in r.detalle) == (not precommit), r.detalle
             codigo, salida = correr(["--arreglar", "instancia-hooks"], ctx)
             assert codigo == 2 and "no tiene arreglo automático" in salida, salida
@@ -3501,6 +3507,145 @@ def test_instancia_hooks_con_otro_valor_es_falta_sin_arreglo_y_no_lo_pisa():
         codigo, salida = correr(["--arreglar", "instancia-hooks"], ctx)
         assert codigo == 2 and "no tiene arreglo automático" in salida, salida
         assert hooks_path(raiz) == "otros-hooks"
+
+
+LINEA_DE_ODD_WS = 'if [ -d "$HOME/.odd-ws" ]; then sh .githooks/%s; fi'
+AJENO = "#!/bin/sh\necho el mio\n"
+
+
+def hooks_de(e, raiz):
+    return por_id(Falso(e.base, cwd=raiz, git_real=True))["instancia-hooks"]
+
+
+def test_instancia_hooks_un_pre_commit_que_no_es_el_de_odd_ws_ni_lo_llama_es_falta_y_la_ayuda_seguida_al_pie_da_ok():
+    for hooks in (".githooks", None):
+        with Escenario() as e:
+            raiz = instancia_git(e, hooks=hooks, precommit=False)
+            for texto in (AJENO, AJENO + "# aquí iba scripts/pre_commit.py\n"):
+                poner(raiz, ".githooks/pre-commit", texto)
+                r = hooks_de(e, raiz)
+                assert r.estado == "FALTA" and ".githooks/pre-commit no es el de odd-ws ni lo llama" in r.detalle, r
+                assert (r.comando is None) == (hooks is not None), "sin valor, primero se configura: %r" % (r,)
+            assert re.search(r'`cp "[^"`]+/plantillas/pre-commit" \.githooks/odd-ws`', r.ayuda) and LINEA_DE_ODD_WS % "odd-ws" in r.ayuda, r.ayuda
+            git_en(raiz, "config", "core.hooksPath", ".githooks")
+            poner(raiz, ".githooks/pre-commit", AJENO + LINEA_DE_ODD_WS % "odd-ws" + "\n")
+            assert hooks_de(e, raiz).estado == "FALTA", "llama a un archivo que no está"
+            poner(raiz, ".githooks/odd-ws", EL_DE_ODD_WS)
+            r = hooks_de(e, raiz)
+            assert r.estado == "OK" and "corre desde .githooks/pre-commit" in r.detalle, r
+
+
+def test_instancia_hooks_si_otra_herramienta_se_quedo_con_githooks_la_linea_llama_al_de_odd_ws_y_no_a_ella_misma():
+    with Escenario() as e:
+        raiz = instancia_git(e, hooks=".githooks", precommit=False)
+        poner(raiz, ".githooks/pre-commit", "#!/bin/sh\ncall_lefthook run \"pre-commit\" \"$@\"\n")
+        poner(raiz, ".githooks/pre-commit.old", EL_DE_ODD_WS)
+        poner(raiz, "lefthook.yml", "pre-commit:\n  commands:\n    x:\n      run: sh .githooks/pre-commit\n")
+        r = hooks_de(e, raiz)
+        assert r.estado == "FALTA" and LINEA_DE_ODD_WS % "pre-commit.old" in r.ayuda and LINEA_DE_ODD_WS % "pre-commit" not in r.ayuda, r
+        poner(raiz, "lefthook.yml", "pre-commit:\n  commands:\n    x:\n      run: %s\n" % (LINEA_DE_ODD_WS % "pre-commit.old"))
+        r = hooks_de(e, raiz)
+        assert r.estado == "OK" and "corre desde lefthook.yml" in r.detalle, r
+
+
+def test_instancia_hooks_da_ok_si_los_hooks_de_la_persona_ya_lo_llaman_y_su_herramienta_esta_activa():
+    linea = LINEA_DE_ODD_WS % "pre-commit"
+    en_pre_commit = "repos:\n  - repo: local\n    hooks:\n      - id: odd-ws\n        entry: sh -c '%s'\n" % linea
+    en_lefthook = '{"pre-commit": {"commands": {"odd-ws": {"run": "sh .githooks/pre-commit"}}}}'
+    generado = "#!/usr/bin/env bash\nARGS=(hook-impl --config=.pre-commit-config.yaml)\nexec pre-commit\n"
+    casos = ((".husky/_", ".husky/_/pre-commit", '#!/usr/bin/env sh\n. "${0%/*}/h"\n', ".husky/pre-commit", "npx lint-staged\n%s\n" % linea),
+             (".husky", ".husky/pre-commit", "npx lint-staged\n%s\n" % linea, None, None),
+             (None, ".git/hooks/pre-commit", "#!/bin/sh\ncall_lefthook run pre-commit\n", "lefthook.yml", "pre-commit:\n  jobs:\n    - run: %s\n" % linea),
+             (None, ".git/hooks/pre-commit", "#!/bin/sh\ncall_lefthook run pre-commit\n", ".config/lefthook.json", en_lefthook),
+             (None, ".git/hooks/pre-commit", "#!/bin/sh\ncall_lefthook run pre-commit\n", ".lefthook-local.toml", "run = 'sh .githooks/pre-commit'\n"),
+             (None, ".git/hooks/pre-commit", generado, ".pre-commit-config.yaml", en_pre_commit),
+             (None, ".git/hooks/pre-commit", EL_DE_ODD_WS, None, None),
+             (None, ".git/hooks/pre-commit", AJENO + linea + "\n", None, None))
+    for hooks, activo, texto, archivo, contenido in casos:
+        with Escenario() as e:
+            raiz = instancia_git(e, hooks=hooks)
+            llama, dice = (archivo, contenido) if archivo else (activo, texto)
+            poner(raiz, llama, dice)
+            if archivo:
+                r = hooks_de(e, raiz)
+                assert r.estado == "FALTA", "sin el hook activo de la herramienta no corre nada: %r" % ((archivo, r),)
+                poner(raiz, activo, texto)
+            r = hooks_de(e, raiz)
+            assert r.estado == "OK" and f"corre desde {llama}" in r.detalle, (llama, r)
+            if not dice.startswith("{") and dice != EL_DE_ODD_WS:
+                poner(raiz, llama, "\n".join("# " + l if ".githooks/" in l else l for l in dice.split("\n")))
+                assert hooks_de(e, raiz).estado == "FALTA", "una línea comentada no cuenta: %s" % llama
+
+
+def test_instancia_hooks_llamar_a_otro_archivo_que_empieza_igual_no_cuenta():
+    with Escenario() as e:
+        raiz = instancia_git(e, hooks=".husky")
+        poner(raiz, ".husky/pre-commit", "sh .githooks/pre-commit-lint\nsh .githooks/pre-commit.viejo\n")
+        assert hooks_de(e, raiz).estado == "FALTA"
+        poner(raiz, ".husky/pre-commit", 'sh ".githooks/pre-commit"\n')
+        assert hooks_de(e, raiz).estado == "OK"
+        poner(raiz, ".githooks/odd-ws", EL_DE_ODD_WS)
+        assert hooks_de(e, raiz).estado == "OK", "con una copia de más al lado, vale el de siempre"
+
+
+def test_instancia_hooks_la_config_de_una_herramienta_que_no_es_la_del_hook_activo_no_cuenta():
+    for archivo in ("lefthook.yml", ".pre-commit-config.yaml"):
+        with Escenario() as e:
+            raiz = instancia_git(e)
+            poner(raiz, ".git/hooks/pre-commit", AJENO)
+            poner(raiz, archivo, "run: sh .githooks/pre-commit\n")
+            assert hooks_de(e, raiz).estado == "FALTA", archivo
+
+
+def test_instancia_hooks_la_ayuda_da_la_linea_para_cada_herramienta_y_no_ofrece_apagar_los_hooks_de_la_persona():
+    linea = LINEA_DE_ODD_WS % "pre-commit"
+    for hooks, activo in ((".husky/_", ".husky/_/pre-commit"), (None, ".git/hooks/pre-commit"), (None, ".git/hooks/pre-push")):
+        with Escenario() as e:
+            raiz = instancia_git(e, hooks=hooks)
+            poner(raiz, activo, "#!/bin/sh\nexit 0\n")
+            r = hooks_de(e, raiz)
+            assert r.estado == "FALTA" and r.comando is None and r.ayuda.count(linea) == 2 and f"entry: sh -c '{linea}'" in r.ayuda, r
+            for parte in ("husky", ".husky/pre-commit", "lefthook", "`run:`", "pass_filenames: false", "always_run: true", "language: system"):
+                assert parte in r.ayuda, (parte, r.ayuda)
+            assert "core.hooksPath" not in r.ayuda and "cámbialo" not in r.ayuda, r.ayuda
+            assert ("Con otra herramienta" in r.ayuda) is (hooks is None), "lo de .husky/_ lo escribe husky: %s" % r.ayuda
+            copia = 'cp .githooks/pre-commit "%s"' % (raiz / ".git" / "hooks" / "pre-commit").as_posix()
+            assert (copia in r.ayuda) is (activo == ".git/hooks/pre-push"), "sin un pre-commit activo no hay dónde poner la línea: %s" % r.ayuda
+
+
+def test_instancia_hooks_con_un_hookspath_global_da_el_comando_que_lo_cambia_solo_en_la_instancia():
+    with Escenario() as e:
+        raiz = instancia_git(e)
+        de_todos = e.base / "de-todos"
+        de_todos.mkdir()
+        (de_todos / "pre-commit").write_text(AJENO, encoding="utf-8")
+        (e.base / "global").write_text('[core]\n\thooksPath = "%s"\n' % de_todos.as_posix(), encoding="utf-8")
+        sin_global = globals()["entorno_sin_git"]
+        globals()["entorno_sin_git"] = lambda: dict(sin_global(), GIT_CONFIG_GLOBAL=str(e.base / "global"))
+        try:
+            r = hooks_de(e, raiz)
+            assert r.estado == "FALTA" and r.comando is None and f'git -C "{raiz}" config core.hooksPath .githooks' in r.ayuda, r
+            assert "solo en la instancia" in r.ayuda and LINEA_DE_ODD_WS % "pre-commit" not in r.ayuda, r.ayuda
+            git_en(raiz, "config", "core.hooksPath", ".githooks")
+            assert hooks_de(e, raiz).estado == "OK"
+        finally:
+            globals()["entorno_sin_git"] = sin_global
+
+
+def test_instancia_hooks_la_linea_de_la_ayuda_frena_donde_hay_odd_ws_y_deja_pasar_donde_no():
+    with Escenario() as e:
+        raiz = instancia_git(e, precommit=False)
+        poner(raiz, ".githooks/pre-commit", "#!/bin/sh\n# scripts/pre_commit.py\necho frenado >&2\nexit 1\n")
+        poner(raiz, ".git/hooks/pre-commit", "#!/bin/sh\n%s\n" % (LINEA_DE_ODD_WS % "pre-commit"))
+        (raiz / ".git" / "hooks" / "pre-commit").chmod(0o755)
+        sin, con = e.base / "sin", e.base / "con"
+        sin.mkdir()
+        (con / ".odd-ws").mkdir(parents=True)
+        for casa, sale in ((con, 1), (sin, 0)):
+            entorno = dict(os.environ, HOME=str(casa), USERPROFILE=str(casa))
+            r = subprocess.run(["git", "-C", str(raiz), "-c", "user.name=p", "-c", "user.email=p@p", "commit", "-q", "--allow-empty", "-m", "x"],
+                               capture_output=True, env=entorno)
+            assert r.returncode == sale and (b"frenado" in r.stderr) is (sale == 1), (casa, r)
 
 
 def instancia_con_repo_versionado(e, archivos):
@@ -3925,7 +4070,7 @@ def test_instancias_registro_nombra_las_entradas_sin_confirmar_o_invalidas_y_el_
         assert r.ayuda == f"Corrige o borra a mano esas entradas de {registro}: el doctor no escribe fuera de la instancia.", r.ayuda
         poner_registro(ctx, crudo=b"{roto")
         r = por_id(ctx)["registro-repos"]
-        assert r.estado == "AVISO" and r.detalle == (f"el registro {registro} es ilegible: no es JSON en UTF-8; corrígelo o bórralo. Mientras "
+        assert r.estado == "AVISO" and r.detalle == (f"el registro {registro} es ilegible: no es JSON en UTF-8; corrígelo, o bórralo y corre /odd-ws:doctor en la carpeta de tu instancia, que da el comando para registrar otra vez tus repos. Mientras "
                                                      "tanto, los hooks no encuentran ninguna instancia por el registro"), r.detalle
         assert r.ayuda.startswith("Corrígelo o bórralo a mano") and r.ayuda.endswith(comando_de_registro(ctx, raiz)), r.ayuda
         assert registro.read_bytes() == b"{roto", "el doctor no toca el registro"

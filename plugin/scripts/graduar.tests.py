@@ -1860,6 +1860,44 @@ def test_si_el_pre_commit_frena_deja_los_archivos_y_el_indice_como_estaban():
         nada_cambio(m, lambda: m.graduar(regla(), "--aplicar"), "FALLA la que importa", COMO_ESTABAN)
 
 
+SIN_LO_DE_CLAUDE = ("Saca .claude/ de su configuración: con prettier, una línea `.claude/` en .prettierignore; con pre-commit, "
+                    "`exclude: ^\\.claude/`.")
+
+
+def test_si_un_formateador_cambia_el_modulo_en_el_commit_no_dice_que_bloquea_y_su_comando_lo_arregla():
+    with mundo() as m:
+        poner_hook(m, "#!/bin/sh\nprintf '# formateado\\n' >> %s\ngit add %s\n" % (MODULO, MODULO))
+        codigo, out, err = m.graduar(REGLA, "--aplicar")
+        assert (codigo, err) == (0, ""), (codigo, out, err)
+        assert out.startswith("SQL-01 quedó puesta, en el commit ") and "bloquea " not in out, out
+        assert "Un formateador de tus hooks cambió %s al commitear. %s" % (MODULO, SIN_LO_DE_CLAUDE) in out, out
+        assert "las reglas de la capa sql solo avisan, no bloquean" in out and m.pueden() == [], out
+        codigo, sale, error = m.hook("db/ventas.sql", "SELECT * FROM ventas\n")
+        assert codigo == 0 and "calibración vieja" in json.loads(sale)["hookSpecificOutput"]["additionalContext"], "control: de verdad solo avisa: %s" % ((codigo, sale, error),)
+        [comando] = re.findall(r"corre `([^`]+)` y commitea", out)
+        r = subprocess.run(comando, shell=True, cwd=str(m.raiz), capture_output=True, env=m.entorno())
+        assert r.returncode == 0 and m.pueden() == ["SQL-01"], r
+
+
+def test_si_un_formateador_cambia_los_archivos_y_frena_el_commit_dice_cual_y_como_sacarlo_y_se_deshace_todo():
+    with mundo() as m:
+        poner_hook(m, "#!/bin/sh\nprintf '# formateado\\n' >> %s\necho 'files were modified by this hook'\nexit 1\n" % MODULO)
+        err = nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar"), "files were modified by this hook", COMO_ESTABAN)
+        assert "Un formateador de tus hooks cambió %s al commitear. %s Después repite el mismo comando." % (MODULO, SIN_LO_DE_CLAUDE) in err, err
+
+
+def test_si_el_formateador_no_toca_el_modulo_la_regla_bloquea_y_cambiar_solo_los_fines_de_linea_no_cuenta():
+    with mundo() as m:
+        poner_hook(m, "#!/bin/sh\nprintf 'otra\\n' >> %s\ngit add %s\n" % (EVIDENCIA, EVIDENCIA))
+        out = m.aplicar()
+        assert "Un formateador de tus hooks cambió %s al commitear." % EVIDENCIA in out and "solo avisan" not in out and m.pueden() == ["SQL-01"], out
+        m.git("config", "--unset", "core.hooksPath")
+    with mundo() as m:
+        poner_hook(m, "#!/bin/sh\nsed -i 's/$/\\r/' %s\ngit add %s\n" % (MODULO, MODULO))
+        out = m.aplicar()
+        assert b"\r\n" in (m.raiz / MODULO).read_bytes() and "formateador" not in out and m.pueden() == ["SQL-01"], out
+
+
 def test_con_el_index_lock_de_otra_sesion_no_queda_nada_y_no_borra_el_lock():
     with mundo() as m:
         con_un_archivo_de_otra_sesion(m)
