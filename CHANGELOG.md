@@ -9,13 +9,13 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 ### Lo que cambia para ti
 
 - **En Vue y Svelte, lo que corriges en un `.ts` vale también en un `.vue`.** Esto es para instancias nuevas. En una que ya tienes, la vista previa de cada regla te dice ahora en qué archivos corre.
-- **Al crear una regla, ves de verdad dónde salta.** Mostraba los primeros cinco lugares, y no dejaba ver que la mayoría era de `vendor/` o generado. Ahora los reparte por toda la lista.
-- **Te dice lo que no va a vigilar,** también el YAML y los `Dockerfile`. A un proyecto de Kubernetes le decía que no tenía código.
+- **Al crear una regla, ves de verdad dónde salta.** Mostraba los primeros cinco lugares, y podían esconder que gran parte era de `vendor/`, generado o de pruebas. Ahora los reparte por toda la lista.
+- **Al empezar, te dice lo que no va a vigilar,** también el YAML y los `Dockerfile`. A un proyecto de Kubernetes le decía que no tenía código.
 - **Si corriges un archivo que ninguna capa cubre,** te dice cómo cubrirlo, en vez de pedirte un dato que no existe.
 - **Tu agente puede borrar `vendor`, `Pods`, `.terraform` y otras carpetas que se regeneran,** solo si git las ignora y `vendor` no trae un repo adentro.
 - **Si el linter de tu lenguaje ya trae esa regla,** el agente tiene que proponerte encenderla ahí, porque el linter lee la sintaxis y una regla solo lee texto.
-- **Un corte a la mitad ya no te deja atascado:** ni el disco lleno en la primera corrida, ni cerrar la terminal en el primer commit, ni un `index.lock` viejo, que ahora se nombra con su fecha.
-- **En un worktree,** el commit de tus reglas ya no pide un arreglo antes en cada uno. Si ese commit apaga una regla, ahí no lo puede ver, y te lo dice.
+- **Tres cortes a la mitad ya no te dejan atascado:** ni un disco lleno en la primera corrida con Python 3.10 o 3.11, ni cerrar la terminal en el primer commit, ni un `index.lock` viejo, que ahora se nombra con su fecha.
+- **En un worktree,** el commit de tus reglas ya no pide un arreglo antes en cada uno. Si ese commit apaga una regla, ahí no lo puede ver, y te lo dice. Hace falta aceptar la plantilla nueva del pre-commit, que te ofrece el doctor.
 
 ### Con el perfil `completo`
 
