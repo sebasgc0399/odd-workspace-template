@@ -18,7 +18,7 @@ Actualizado: 2026-12-25, con la `0.64.0` lista. La próxima idea es la I242.
 | # | Qué | Detalle | Estado |
 |---|---|---|---|
 | R73 | Un repo que ya trae sus herramientas: husky, lefthook, un formateador, archivos en UTF-16 o la configuración rota, sin que una regla se apague callada | Para la `0.65.0`: [repos-con-sus-herramientas](tasks/repos-con-sus-herramientas.md) | en curso |
-| R74 | Lo que queda a medias cuando algo se corta: un `.pyc` incompleto, el recibo, el primer commit del bootstrap y un `index.lock` huérfano | Para la `0.66.0`, a partir de la misma auditoría (L4 de [repos-con-sus-herramientas](tasks/repos-con-sus-herramientas.md)) | pendiente |
+| R74 | Lo que queda a medias cuando algo se corta: un `.pyc` incompleto, el recibo, el primer commit del bootstrap y un `index.lock` huérfano | Para la `0.66.0`, a partir de la misma auditoría (L5 de [repos-con-sus-herramientas](tasks/repos-con-sus-herramientas.md)) | pendiente |
 
 ## Esperando
 
