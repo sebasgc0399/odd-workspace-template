@@ -398,6 +398,12 @@ def _bajo_scratch(pieza, scratch, temporales, casa, barra_separa, suelta):
             or any(config_loader._dentro(destino, base) and NOMBRE_DE_MKTEMP.match(destino, len(base)) is not None for base in temporales()))
 
 
+def _con_paquetes_que_son_repos(carpeta):
+    from pathlib import Path
+
+    return any(next(Path(carpeta).glob(donde), None) for donde in ("*/.git", "*/*/.git"))
+
+
 def _por_que_no_la_ignora_git(carpeta, nombre):
     import subprocess
 
@@ -406,7 +412,7 @@ def _por_que_no_la_ignora_git(carpeta, nombre):
     padre, existe = os.path.dirname(carpeta), os.path.lexists(carpeta)
     if existe and nombre not in os.listdir(padre):
         return NO_SE_SUPO
-    if existe and os.path.lexists(os.path.join(carpeta, ".git")):
+    if existe and (os.path.lexists(os.path.join(carpeta, ".git")) or nombre == "vendor" and _con_paquetes_que_son_repos(carpeta)):
         return CON_SU_REPO
     r = subprocess.run(["git", "-C", padre, "check-ignore", "-q", "--", nombre if existe else nombre + "/"], capture_output=True,
                        stdin=subprocess.DEVNULL, timeout=PLAZO_DE_CHECK_IGNORE, env=entorno_git())

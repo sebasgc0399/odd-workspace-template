@@ -1616,7 +1616,7 @@ def test_lo_que_regeneran_otros_ecosistemas_se_borra_solo_si_git_lo_ignora_y_sin
             (repo / ".gitignore").write_text("".join("/%s/\n" % nombre for nombre in ignora), encoding="utf-8")
             subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True, env=entorno_git())
             for nombre in DE_OTROS_ECOSISTEMAS + ("out",):
-                (repo / nombre / "libs" / ".git").mkdir(parents=True)
+                (repo / nombre / "libs" / ("src" if nombre == "vendor" else ".git")).mkdir(parents=True)
                 if repo == ajeno:
                     (repo / nombre / ".git").mkdir()
 
@@ -1633,6 +1633,12 @@ def test_lo_que_regeneran_otros_ecosistemas_se_borra_solo_si_git_lo_ignora_y_sin
             resultado, motivo = decide("rm -rf " + nombre, ajeno)
             assert resultado == "block" and "hay un repo de git dentro de `%s`" % nombre in G._mensaje(motivo, ""), (nombre, motivo)
         assert decide("rm -rf out", app)[0] == "block", "out es ambiguo"
+        for adentro in ("suyo", "acme/lib"):
+            (app / "vendor" / adentro / ".git").mkdir(parents=True)
+            resultado, motivo = decide("rm -rf vendor", app)
+            assert resultado == "block" and "hay un repo de git dentro de `vendor`" in G._mensaje(motivo, ""), ("un paquete bajado como repo, donde se trabaja", adentro)
+            _borrar(app / "vendor" / adentro.partition("/")[0])
+        assert decide("rm -rf vendor", app) == (None, None), "control: sin esos repos, pasa"
         (app / "Build").mkdir()
         assert decide("rm -rf Build", app)[0] == "block", "Build, con mayúscula, no es de las que se regeneran"
         for comando in ("rm -rf pods", "rm -rf PODS", "rm -rf deriveddata", "rm -rf Vendor"):

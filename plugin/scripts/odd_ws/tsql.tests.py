@@ -863,6 +863,14 @@ DE_OTROS_MOTORES = {
     "mysql": "DELIMITER //\nCREATE PROCEDURE `fn_total`(IN p INT)\nBEGIN\n  SELECT 1;\nEND//\n",
     "mysql con esquema": "CREATE OR REPLACE VIEW `ventas` . `fn_total` AS SELECT 1;\n",
     "mysql exportado": "CREATE DEFINER=`root`@`localhost` PROCEDURE `fn_total`()\nBEGIN\nEND\n",
+    "mysql, SHOW CREATE VIEW": "CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`%` SQL SECURITY DEFINER VIEW `ventas`.`fn_total` AS select 1 AS `a`;\n",
+    "mysql, ALTER VIEW": "ALTER ALGORITHM = MERGE DEFINER = `app`@`localhost` SQL SECURITY INVOKER VIEW fn_total AS SELECT 1;\n",
+    "postgres temporal": "CREATE OR REPLACE TEMP VIEW fn_total AS SELECT 1;\n",
+    "postgres recursiva": "CREATE TEMPORARY RECURSIVE VIEW fn_total (a) AS SELECT 1;\n",
+    "postgres, si no existe": "CREATE MATERIALIZED VIEW IF NOT EXISTS public.fn_total AS SELECT 1;\n",
+    "postgres, trigger": "CREATE CONSTRAINT TRIGGER fn_total AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION otra();\n",
+    "oracle": "CREATE OR REPLACE EDITIONABLE PROCEDURE fn_total AS BEGIN NULL; END;\n/\n",
+    "sqlite": "CREATE TEMP TRIGGER IF NOT EXISTS fn_total AFTER INSERT ON t BEGIN SELECT 1; END;\n",
 }
 
 
@@ -878,12 +886,12 @@ def coincide(ere, texto):
 def test_objetos_de_postgres_y_mysql_se_encuentran_con_su_definicion():
     for motor, texto in DE_OTROS_MOTORES.items():
         hallados = {o["nombre"]: o for o in m().objetos(texto.replace("SELECT 1", "SELECT 2"), texto)}
-        assert "fn_total" in hallados and hallados["fn_total"]["nuevo"] is False, (motor, hallados)
+        assert "fn_total" in hallados and hallados["fn_total"]["nuevo"] is False and "IF" not in hallados, (motor, hallados)
         assert coincide(hallados["fn_total"]["ere_def"], texto), (motor, "su definición no se encuentra con git grep")
         assert not coincide(hallados["fn_total"]["ere_def"], texto.replace("fn_total", "fn_total_b")), motor
         assert [o["nombre"] for o in m().objetos(texto, None) if o["nuevo"]] == sorted(hallados), motor
     for llamada in ("SELECT fn_total(1);\n", "CALL `fn_total`(1);\n", "CREATE TABLE t AS SELECT fn_total(1);\n", "DROP VIEW fn_total;\n",
-                    "CREATE TRIGGER otro BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION fn_total();\n"):
+                    "CREATE TRIGGER otro BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION fn_total();\n", "CREATE TRIGGER otro BEFORE INSERT ON t EXECUTE FUNCTION fn_total();\n"):
         assert "fn_total" not in [o["nombre"] for o in m().objetos(llamada, None)] and not coincide(m()._ERE_DEF_DE_OTROS % "fn_total", llamada), llamada
 
 

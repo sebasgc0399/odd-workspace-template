@@ -39,10 +39,11 @@ _RESERVADAS_JSON = frozenset(("begin", "set", "declare", "select", "with", "retu
 _ERE_DEF = ("(CREATE|ALTER)[[:space:]]+(OR[[:space:]]+ALTER[[:space:]]+)?(PROC|PROCEDURE|FUNCTION|VIEW|TRIGGER)"
             "[[:space:]]+(\\[?[A-Za-z0-9_]+\\]?[[:space:]]*\\.[[:space:]]*)?\\[?%s\\]?([^A-Za-z0-9_]|$)")
 _OBJETO_DE_OTROS = re.compile(
-    r"\b(?:CREATE|ALTER)\s+(?:(?:OR|ALTER|REPLACE|MATERIALIZED|\w+\s*=\s*\S+)\s+)*(?:PROC(?:EDURE)?|FUNCTION|VIEW|TRIGGER)\s+"
+    r"\b(?:CREATE|ALTER)\s+(?:[\w=`\"@%.]+\s+){0,12}?(?:PROC(?:EDURE)?|FUNCTION|VIEW|TRIGGER)\s+(?:IF\s+NOT\s+EXISTS\s+)?"
     r"(?:[\[`\"]?\w+[\]`\"]?\s*\.\s*)?[\[`\"]?(\w+)[\]`\"]?", re.I)
-_ERE_DEF_DE_OTROS = ("(CREATE|ALTER)[[:space:]]+((OR|ALTER|REPLACE|MATERIALIZED|[A-Za-z]+[[:space:]]*=[[:space:]]*[^[:space:]]+)[[:space:]]+)*"
-                     "(PROC|PROCEDURE|FUNCTION|VIEW|TRIGGER)[[:space:]]+([[`\"]?[A-Za-z0-9_]+[]`\"]?[[:space:]]*\\.[[:space:]]*)?"
+_ERE_DEF_DE_OTROS = ("(CREATE|ALTER)[[:space:]]+((OR|ALTER|REPLACE|MATERIALIZED|TEMP|TEMPORARY|RECURSIVE|CONSTRAINT|EDITIONABLE|NONEDITIONABLE|SQL|SECURITY|"
+                     "DEFINER|INVOKER|[A-Za-z]+[[:space:]]*=[[:space:]]*[^[:space:]]+)[[:space:]]+)*(PROC|PROCEDURE|FUNCTION|VIEW|TRIGGER)[[:space:]]+"
+                     "(IF[[:space:]]+NOT[[:space:]]+EXISTS[[:space:]]+)?([[`\"]?[A-Za-z0-9_]+[]`\"]?[[:space:]]*\\.[[:space:]]*)?"
                      "[[`\"]?%s[]`\"]?([^A-Za-z0-9_]|$)")
 
 _CACHE = {}

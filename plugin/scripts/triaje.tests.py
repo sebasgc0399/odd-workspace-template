@@ -768,6 +768,8 @@ MISMO_CAMBIO = {
     "postgres": ("CREATE OR REPLACE FUNCTION sp_lista(a int) RETURNS int AS $$ SELECT 1 $$;\n", "CREATE OR REPLACE FUNCTION sp_lista(a int, b int) RETURNS int AS $$ SELECT 1 $$;\n",
                  "SELECT sp_lista(1);\n"),
     "postgres, vista": ('CREATE OR REPLACE VIEW "public"."sp_lista" AS SELECT a, b FROM t;\n', 'CREATE OR REPLACE VIEW "public"."sp_lista" AS SELECT a FROM t;\n', "SELECT b FROM sp_lista;\n"),
+    "mysql, vista": ("CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW `sp_lista` AS select a, b from t;\n",
+                     "CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW `sp_lista` AS select a from t;\n", "SELECT b FROM sp_lista;\n"),
     "mysql": ("CREATE PROCEDURE `sp_lista`(IN a INT)\nBEGIN\nEND//\n", "CREATE PROCEDURE `sp_lista`(IN a INT, IN b INT)\nBEGIN\nEND//\n", "CALL sp_lista(1);\n"),
 }
 

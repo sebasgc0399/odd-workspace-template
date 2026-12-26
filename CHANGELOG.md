@@ -12,10 +12,10 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 - **Al crear una regla, ves de verdad dónde salta.** Mostraba los primeros cinco lugares, y no dejaba ver que la mayoría era de `vendor/` o generado. Ahora los reparte por toda la lista.
 - **Te dice lo que no va a vigilar,** también el YAML y los `Dockerfile`. A un proyecto de Kubernetes le decía que no tenía código.
 - **Si corriges un archivo que ninguna capa cubre,** te dice cómo cubrirlo, en vez de pedirte un dato que no existe.
-- **Tu agente puede borrar `vendor`, `Pods`, `.terraform` y otras carpetas que se regeneran,** solo si git las ignora.
+- **Tu agente puede borrar `vendor`, `Pods`, `.terraform` y otras carpetas que se regeneran,** solo si git las ignora y `vendor` no trae un repo adentro.
 - **Si el linter de tu lenguaje ya trae esa regla,** el agente te propone encenderla ahí.
 - **Un corte a la mitad ya no te deja atascado:** ni el disco lleno en la primera corrida, ni cerrar la terminal en el primer commit, ni un `index.lock` viejo, que ahora se nombra con su fecha.
-- **En un worktree,** el commit de tus reglas funciona sin arreglar nada antes.
+- **En un worktree,** el commit de tus reglas ya no pide un arreglo antes en cada uno. Si ese commit apaga una regla, ahí no lo puede ver, y te lo dice.
 
 ### Con el perfil `completo`
 
@@ -25,7 +25,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 ### Detalle técnico
 
 - **La plantilla del pre-commit cambió:** el doctor te la ofrece en `plantillas`.
-- **La firma de un procedimiento** se compara solo en T-SQL, y ahora la revisión lo dice.
+- **La firma de un procedimiento** se compara solo en T-SQL, y ahora la revisión lo dice. Un volcado entero de `mysqldump` no cuenta, porque escribe las vistas dentro de comentarios.
 - **Si `linea-base.json` no se puede leer,** el aviso nombra ese archivo, y no te manda a corregir código que ya habías aceptado.
 - **Límite:** en Rust, las pruebas viven en el mismo archivo que el código, así que ahí un chequeo como «no uses `unwrap()`» marca de más. Sirve mejor clippy.
 

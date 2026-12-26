@@ -31,8 +31,8 @@ DE_LAS_REGLAS = ("--", capas.REGLAS, capas.REGISTRO, ".claude/skills", capas.AGE
 COMO_RECUPERARLA = ("Casi siempre es un choque de git resuelto con un solo lado. %s trae su fila: devuélvela con su código y su evidencia, y con el id "
                     "siguiente si otra ya tiene el suyo. Una regla que ya no va no se borra, se retira: `graduar.py --retira`, o `descarte` en su fila. Para "
                     "quitar una capa entera, retira antes sus reglas, en otro commit. Si deshacías tu último commit, usa `git reset --soft HEAD~1`; si solo cambiaste sus palabras, commitea aparte `evidencia.md`.")
-APAGA = "pre-commit: el commit entra, pero con él %s deja de frenar y solo avisa, para todo el equipo: %s."
-APAGA_VARIAS = "pre-commit: el commit entra, pero con él estas reglas dejan de frenar y solo avisan, para todo el equipo:"
+APAGA = "pre-commit: odd-ws no frena el commit, pero con él %s deja de frenar y solo avisa, para todo el equipo: %s."
+APAGA_VARIAS = "pre-commit: odd-ws no frena el commit, pero con él estas reglas dejan de frenar y solo avisan, para todo el equipo:"
 ERROR_INTERNO = ("pre-commit: commit frenado. Lo que falló es odd-ws (%s), no lo que ibas a commitear.\nCorre /odd-ws:doctor y repite el commit. Si "
                  "vuelve a fallar, actualiza odd-ws; si sigue, repórtalo con ese error.")
 MARCAS_DE_CLAVE = tuple(("PRIVATE KEY".encode(codificacion), codificacion) for codificacion in ("utf-8", "utf-16-le", "utf-16-be"))
