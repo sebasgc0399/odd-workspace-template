@@ -2,6 +2,27 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.65.0
+
+**Un repo que ya trae sus herramientas.** Montamos odd-ws en proyectos con husky, lefthook, pre-commit, formateadores, Git LFS y archivos en UTF-16. En varios, algo dejaba de proteger sin decirlo.
+
+### Lo que cambia para ti
+
+- **Tus reglas ven los archivos en UTF-16.** SQL Server guarda así muchos scripts, y odd-ws los daba por limpios sin mirarlos. Pasaba también con Git LFS. Si tienes archivos así, **una regla vieja puede encontrar errores que antes no veía**: al crear otra regla te muestra cuáles son, y te da el comando para aceptarlos.
+- **Funciona junto con husky, lefthook y pre-commit.** El doctor te da la línea exacta que los une, y no frena a un compañero sin odd-ws. Los pasos, en [Doc/hooks.md](Doc/hooks.md#si-ya-usas-husky-lefthook-o-pre-commit).
+- **Con odd-ws dentro de tu repo, te pregunta antes de meter un secreto.** Ahí se saltaba ese chequeo. También tus propios guards.
+- **Si tu configuración se rompe a mitad de la sesión, te enteras.** Una coma de más apagaba todas las reglas hasta la próxima sesión, sin una palabra.
+- **Si te falta `node_modules` en el `.gitignore`, ya no espera de más.** Con 9.000 archivos sueltos, cada turno tardaba casi un minuto. Ahora para a los pocos segundos y te dice qué carpeta es.
+- **Si un formateador cambia una regla al guardarla, te lo dice,** con lo que hay que sacar de su configuración. Antes afirmaba que bloqueaba, y solo avisaba.
+
+### Detalle técnico
+
+- **La lista de errores tiene tope:** muestra 20, con al menos uno de cada regla y el total de cada una.
+- **La comparación de un archivo grande** la hace git: un script de 10.000 `INSERT` con `GO` pasa de 37 a 0,2 segundos.
+- **Con Git LFS** nada sale a la red: si el contenido no está en tu disco, dice que no se pudo revisar.
+- **`workspace.local.json`** ya no puede quedar vacío si se llena el disco al actualizar.
+- **Límite:** lo que se escribe por la terminal dentro de un submódulo no lo ve el fin del turno.
+
 ## 0.64.0
 
 **Un equipo donde no todos tienen la misma versión.** Sale de una simulación con dos personas sobre las mismas reglas, cada una con un odd-ws distinto. Lo que una gradúa le sirve a la otra, pero se podían perder reglas y deshacer el trabajo del otro sin que nadie lo dijera.

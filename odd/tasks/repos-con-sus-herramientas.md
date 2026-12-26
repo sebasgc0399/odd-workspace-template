@@ -31,8 +31,8 @@ La vara: si algo no se revisa, se dice. Y se prefiere quitar a agregar: nada de 
 
 | | Specs | Ruta | Estado |
 |---|---|---|---|
-| T1 | S1, S2, S5, S6 | delegada a un escritor: los arreglos ya están ensayados, y el contexto de la sesión principal va lleno | en curso |
-| T2 | S3, S4, S7, S8, S9 | el mismo escritor, después de T1 | en curso |
+| T1 | S1, S2, S5, S6 | delegada a un escritor | hecha: S1, S5, S6 y S7 en `11d688a`, S2 en `2f1ce27` |
+| T2 | S3, S4, S7, S8, S9 | el mismo escritor | hecha: S3, S4, S8 y S9 en `763fa49` |
 
 ## Log
 
@@ -41,3 +41,5 @@ La vara: si algo no se revisa, se dice. Y se prefiere quitar a agregar: nada de 
 - **L3, lo que no se hace.** Integrarse solo a cada gestor de hooks: con la línea exacta alcanza. Un aviso de hooks al iniciar la sesión: con S2, el agente queda cubierto aunque el pre-commit esté apagado. Emparejar las líneas que cambió un formateador: abre una puerta en la línea base. `fsync` y candados nuevos: no se reprodujo un daño que los pida.
 - **L4** (el Auditor, al leer la spec): los seis cambios de S1, S2, S3, S5 y S6. Dos los reprodujo: `difflib` con un script de SQL Server, y el guard propio que preguntaba al graduar otra regla.
 - **L5, para la versión siguiente (R74):** lo que queda a medias cuando algo se corta: un `.pyc` incompleto con Python 3.10 y 3.11, el recibo, el primer commit del bootstrap y un `index.lock` huérfano.
+- **L6** (al implementar): el contenido guardado en Git LFS se lee con `-c lfs.url=sin-red`, porque `GIT_LFS_SKIP_SMUDGE` devuelve el puntero aunque el objeto esté en el disco. Si `.githooks/pre-commit` es de otro, la línea llama a una copia, `.githooks/odd-ws`: con `lefthook install --force`, llamar al nombre de siempre sería llamarse a sí mismo.
+- **Sin cubrir:** con Git LFS, el código de un compañero que llega en el turno puede contar como nuevo, porque `git blame` no lee esos archivos. En UTF-16, el conteo de consumidores del triaje no lo ve. Si black corre en el primer commit del bootstrap, ese commit falla.

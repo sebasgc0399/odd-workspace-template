@@ -71,6 +71,7 @@ Lo que ya se hizo o se descartó, fila por fila, como quedó en el [roadmap](roa
 | R70 | Que ninguna regla se apague sin decirlo: lo que encontró una simulación de seis meses de uso | [que-no-se-apague-callado](tasks/que-no-se-apague-callado.md), S1 a S7 | hecha (`0.62.0`) |
 | R71 | Lo que estorba después de meses de uso: reglas que se contradicen, un mensaje viejo en la matriz, un test que pedía la revisión completa y retirar una pasiva | [que-no-se-apague-callado](tasks/que-no-se-apague-callado.md), S8 a S11 | hecha (`0.63.0`) |
 | R72 | Un equipo donde no todos tienen la misma versión: que nadie pierda una regla ni deshaga el trabajo de otro | [equipo-con-versiones-distintas](tasks/equipo-con-versiones-distintas.md) | hecha (`0.64.0`) |
+| R73 | Un repo que ya trae sus herramientas: husky, lefthook, un formateador, archivos en UTF-16 o la configuración rota, sin que una regla se apague callada | [repos-con-sus-herramientas](tasks/repos-con-sus-herramientas.md) | hecha (`0.65.0`) |
 
 ## Las ideas cerradas
 
