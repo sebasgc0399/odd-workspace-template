@@ -9,13 +9,13 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 ### Lo que cambia para ti
 
 - **Cada freno te dice qué pasó y quién hace qué.** Si lo resuelve el agente, lo dice, y no te quedas pensando que te toca a ti. Si te toca a ti, trae el comando listo, con tu rama o tu carpeta.
-- **Si una regla deja de frenar, el motivo está en palabras comunes:** «cambió su código y falta probarla otra vez». Es el mismo texto al editar, en el commit y en el doctor, y el paso siempre es uno: `/odd-ws:doctor`.
+- **Si una regla deja de frenar, el motivo está en palabras comunes:** «cambió su código y falta probarla otra vez». Es el mismo texto al editar, en el commit y en el doctor, y el paso casi siempre es uno: `/odd-ws:doctor`.
 - **El doctor muestra solo lo que te pide algo** y cuenta el resto en una línea. Con `--todo` lo ves entero.
 - **El doctor vuelve a probar tus reglas con tu sí.** Antes te daba un comando largo para copiar.
 - **El commit de tus reglas dice una línea si todo pasa.** Antes imprimía cada prueba verde, y los avisos quedaban debajo.
-- **El agente ya no apaga una regla para todo tu equipo sin preguntarte.** Si le decías «no la corrijas ahora, sigue», la apagaba y seguía. Ahora espera tu sí.
+- **Antes de apagar una regla para todo tu equipo, el agente tiene que preguntarte.** Si le decías «no la corrijas ahora, sigue», la apagaba y seguía: lo hizo en 3 de 3 sesiones de prueba. Con el texto nuevo, en ninguna de 3. Es una instrucción, no un freno.
 - **Crear una regla habla menos:** la vista previa ya no lista archivos internos, y al guardarla no se repite.
-- **Al actualizar, te dice si te falta algo.** Antes decía que habían cambiado las reglas, y no era cierto: las reglas son tuyas.
+- **Al actualizar, te dice qué copias tuyas quedaron viejas.** Antes decía que habían cambiado las reglas, y no era cierto: las reglas son tuyas.
 
 ### Detalle técnico
 
