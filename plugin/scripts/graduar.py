@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import types
 import warnings
 from collections import namedtuple
@@ -92,6 +93,10 @@ OTRO_ENSAYO = ("la regla, o el código viejo que se aceptaría, no es lo que mos
                "al usuario y, con su sí, usa el --aplicar que da")
 POR_LA_ENTRADA = "-"
 CANDADO = convencion.ESTADO + "/graduar.candado"
+LOCK_VIVO = 600
+LOCK_DE_OTRA = "otra sesión está usando git en la instancia (index.lock): espera a que termine, sin borrar el lock, y repite"
+LOCK_VIEJO = ("git no deja commitear por el archivo %s, del %s: casi siempre queda de un commit que se cortó. Si nadie más está commiteando ahí, que el usuario "
+              "lo borre, y repite")
 OTRA_GUARDANDO = "otra sesión está guardando una regla en esta instancia, o no se puede escribir en .claude/estado: espera unos segundos y repite el mismo comando"
 FORMATEADO = ("Un formateador de tus hooks cambió %s al commitear. Saca .claude/ de su configuración: con prettier, una línea `.claude/` en "
               ".prettierignore; con pre-commit, `exclude: ^\\.claude/`.")
@@ -99,6 +104,12 @@ YA_NO_ES_LA_PROBADA = ("Su código ya no es el que se probó: hasta probarlo otr
                        "afuera del formateador, corre `%s` y commitea la instancia.")
 SI_NO_SE_CORRIGE = ("Solo si el usuario no quiere corregirla ahora, crea `%s` con lo que frenó y por qué está bien: la apaga para todo el equipo, también para los "
                     "errores de verdad.")
+SIN_CAPA = "ninguna capa cubre %s, así que ahí no corre ningún chequeo: "
+CON_OTRA_RUTA = "corrige la ruta o, si es esa, el match o los repos de la capa de los %%s en %s" % config_loader.NOMBRE
+CON_SU_CAPA = "dale una capa a los %%s en %s y vuelve a correr /odd-ws:bootstrap, o " % config_loader.NOMBRE
+SIN_SU_EXTENSION = "no tiene extensión, y una capa va por extensiones; "
+CON_UN_GUARD = "usa --destino guard con --nombre y --busca, que pregunta antes del commit"
+CON_SU_ID = ", y --capa (%s), que le da su ID"
 NO_ESCRIBIO = "No se escribió nada."
 SE_DESHIZO = "Se deshizo todo: los archivos y el índice quedaron como estaban."
 
@@ -405,10 +416,21 @@ def _leer_sembrado(copia, capa, uno):
         return None, uno
     leido, config = _leer_incidente(copia, uno["ubicacion"]) if "ubicacion" in uno else uno, config_loader.cargar(copia)
     carpetas = [copia, *(repo["path"] for repo in config["repos"].values())]
-    if capa not in [(config_loader.clasificar(os.path.join(carpeta, leido["ruta"]), config) or (None,))[0] for carpeta in carpetas]:
+    suyas = {(config_loader.clasificar(os.path.join(carpeta, leido["ruta"]), config) or (None,))[0] for carpeta in carpetas}
+    if suyas == {None}:
+        raise NoSirve(_sin_capa(leido["ruta"], config))
+    if capa not in suyas:
         raise NoSirve("%s no es un archivo de la capa %s (%s), así que la regla no correría ahí: usa la --capa que lo cubre, o corrige la ruta"
                       % (leido["ruta"], capa, ", ".join(config["layers"][capa]["extensions"])))
     return uno.get("ubicacion", leido["ruta"]), leido["texto"]
+
+
+def _sin_capa(ruta, config, sin_decirla=False):
+    extension = os.path.splitext(ruta)[1].lower()
+    if any(extension == suya.lower() for capa in config["layers"].values() for suya in capa["extensions"]):
+        return SIN_CAPA % ruta + CON_OTRA_RUTA % extension
+    su_id = CON_SU_ID % ", ".join(sorted(config["layers"])) if sin_decirla and len(config["layers"]) > 1 else ""
+    return SIN_CAPA % ruta + (CON_SU_CAPA % extension if extension else SIN_SU_EXTENSION) + CON_UN_GUARD + su_id
 
 
 def _sembrados_de_la_clase(clase, id_):
@@ -476,9 +498,9 @@ def _corregidos(errores):
     return {(_ruta_del_error(donde), _una_linea(renglon)) for donde, texto in errores if donde for renglon in texto.splitlines() if renglon.strip()}
 
 
-def _pocas(lineas, tope=TOPE_DE_ERRORES):
-    sobran = len(lineas) - tope
-    return lineas[:tope] + (["y %d más" % sobran] if sobran > 0 else [])
+def _pocas(lineas):
+    sobran = len(lineas) - TOPE_DE_ERRORES
+    return lineas[:TOPE_DE_ERRORES] + (["y %d más" % sobran] if sobran > 0 else [])
 
 
 def _separar(pedidos, corregidos, lugares, encontrados, conteo, commiteado):
@@ -542,8 +564,10 @@ def _probar(copia, args, id_, corpus, errores, bloqueaban):
     if not guardada["atrapa_su_sembrado"]:
         raise NoSirve("%s %s: la regla no da ningún hallazgo sobre el error. Corrígela y repite" % (id_, veredicto.removeprefix("solo avisa: ")))
     veces = {0: "no salta", 1: "salta 1 vez"}.get(guardada["aciertos"], "salta %d veces" % guardada["aciertos"])
-    atrapa = "%s el error. Se probó en %s: en %s %s." % ("Sigue atrapando" if args.corrige else "Atrapa", donde,
-                                                         reglas._cuantos(guardada["archivos_del_corpus"], "archivo"), veces)
+    suya = config_loader.cargar(copia)["layers"][capa]
+    atrapa = "%s el error. Corre en los %s%s. Se probó en %s: en %s %s." % (
+        "Sigue atrapando" if args.corrige else "Atrapa", _lista(suya["extensions"]), " de %s" % _lista(suya["match"]) if suya.get("match") else "", donde,
+        reglas._cuantos(guardada["archivos_del_corpus"], "archivo"), veces)
     hace, ademas = _lo_que_hace(veredicto, lugares, args.aplicar is None and not args.legado), _al_recalibrar(copia, capa, salida, error, bloqueaban, corpus)
     queda = (hace if hace[0].startswith("Solo avisa") else [re.sub(":$", ".", hace[0])]) + ademas
     aceptadas = linea_base.cargar(copia).get(capa, {}).get(id_)
@@ -577,7 +601,10 @@ def _lo_que_hace(veredicto, lugares, es_ensayo):
 
 
 def _mostrar(lugares):
-    return ["  " + lugar for lugar in _pocas(lugares, TOPE_DE_LUGARES)]
+    sobran = len(lugares) - TOPE_DE_LUGARES
+    if sobran > 0:
+        lugares = [lugares[n * (len(lugares) - 1) // (TOPE_DE_LUGARES - 1)] for n in range(TOPE_DE_LUGARES)] + ["y %d más, repartidos entre estos" % sobran]
+    return ["  " + lugar for lugar in lugares]
 
 
 def _comprobar_la_matriz(copia, capa, id_, falta_su_texto):
@@ -907,9 +934,15 @@ def _sin_commitear(raiz, rutas):
     return [linea[3:] for linea in r.stdout.decode("utf-8", "replace").split("\0") if linea]
 
 
-def _hay_un_lock(raiz):
-    ruta = _git(raiz, "rev-parse", "--git-path", "index.lock").stdout.decode("utf-8", "replace").strip()
-    return bool(ruta) and (raiz / ruta).exists()
+def _por_el_lock(raiz):
+    lock = raiz / (_git(raiz, "rev-parse", "--git-path", "index.lock").stdout.decode("utf-8", "replace").strip() or "index.lock")
+    try:
+        cuando = lock.stat().st_mtime
+    except OSError:
+        return None
+    if time.time() - cuando < LOCK_VIVO:
+        return LOCK_DE_OTRA
+    return LOCK_VIEJO % (lock, time.strftime("%Y-%m-%d a las %H:%M", time.localtime(cuando)))
 
 
 def _commitear(raiz, rutas, mensaje):
@@ -917,9 +950,8 @@ def _commitear(raiz, rutas, mensaje):
         r = _git(raiz, *args)
         if r.returncode:
             dijo = [linea for linea in (r.stdout + b"\n" + r.stderr).decode("utf-8", "replace").splitlines() if linea.strip()]
-            if any("index.lock" in linea for linea in dijo) and _hay_un_lock(raiz):
-                raise NoSirve("otra sesión está usando git en la instancia (index.lock): espera a que termine, sin borrar el lock, y repite")
-            raise NoSirve("git %s falló:\n  %s" % (args[0], "\n  ".join(linea for linea in dijo if not linea.startswith("ok "))))
+            por_el_lock = _por_el_lock(raiz) if any("index.lock" in linea for linea in dijo) else None
+            raise NoSirve(por_el_lock or "git %s falló:\n  %s" % (args[0], "\n  ".join(linea for linea in dijo if not linea.startswith("ok "))))
     return _git(raiz, "rev-parse", "--short", "HEAD").stdout.decode("ascii", "replace").strip()
 
 
@@ -1100,6 +1132,8 @@ def _capa(raiz, args, regla):
         rutas = rutas or [_ruta_del_error(ruta) for ruta in _rutas_del_sembrado(regla) if con_clase]
         capas = {suya[0] for ruta in rutas for repo in config["repos"].values() for suya in [config_loader.clasificar(os.path.join(repo["path"], ruta), config)]
                  if suya} or (set() if args.destino == "chequeo" else set(config["layers"]))
+        if rutas and not capas:
+            raise reglas.ErrorEntorno(_sin_capa(rutas[0], config, sin_decirla=True))
         que = "di con --capa de qué capa es la regla"
     if len(capas) != 1:
         raise reglas.ErrorEntorno("%s (%s)" % (que, ", ".join(sorted(capas or config["layers"]))))
@@ -1148,7 +1182,7 @@ def graduar(raiz, args, regla):
         canon = matriz.archivos_destino(args.destino, args.capa, {})[1]
         sucios = _sin_commitear(raiz, [ruta for ruta in (canon, *(POSIBLES if args.destino == "chequeo" else POSIBLES[:2])) if ruta])
         if args.aplicar is not None and sucios:
-            raise NoSirve("ya hay cambios sin commitear en %s: commitéalos o descártalos, y repite" % ", ".join(sucios))
+            raise NoSirve(_por_el_lock(raiz) or "ya hay cambios sin commitear en %s: commitéalos o descártalos, y repite" % ", ".join(sucios))
     with tempfile.TemporaryDirectory(prefix="odd-ws-graduar-", ignore_cleanup_errors=True) as base, \
             contextlib.redirect_stdout(io.StringIO()):
         try:

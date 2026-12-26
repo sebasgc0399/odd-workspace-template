@@ -78,7 +78,7 @@ Los hooks frenan los errores y los atajos del agente, no a un agente que los esq
 **Frenan siempre,** también dentro de `bash -c '…'` o `powershell -Command "…"`:
 
 - todo push forzado, `git reset --hard` y `git clean -f`;
-- un borrado recursivo, salvo el de una carpeta que se regenera y que git ignora (`node_modules`, `dist`, `bin`, `.venv`…), el de una ruta dentro de la carpeta temporal que nombra el mensaje, o el de una carpeta que creó `mktemp -d`;
+- un borrado recursivo, salvo el de una carpeta que se regenera y que git ignora (`node_modules`, `dist`, `.venv`, `vendor`, `Pods`…), el de una ruta dentro de la carpeta temporal que nombra el mensaje, o el de una carpeta que creó `mktemp -d`;
 - la escritura por la shell de un archivo de una capa con reglas.
 
 **No frenan:**

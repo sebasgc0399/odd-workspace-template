@@ -40,7 +40,7 @@ El error, tal cual:
 
 La regla (CRITICAL): Las consultas nombran sus columnas
 Busca `SELECT\s+\*` en cada línea nueva.
-Atrapa el error. Se probó en «api»: en 120 archivos salta 2 veces.
+Atrapa el error. Corre en los .sql. Se probó en «api»: en 120 archivos salta 2 veces.
 Desde ahora bloquea lo nuevo; lo que ya estaba (2 lugares) no se frena:
   db/clientes.sql:14: SELECT * FROM clientes
   db/envios.sql:3: SELECT * FROM envios
@@ -49,7 +49,7 @@ Si prefieres corregir lo que ya estaba, hazlo y repite el ensayo.
 
 Con tu sí queda en un commit de tu instancia, y tu código no cambia. Antes de decir que sí, mira que el error sea el que corregiste, porque la regla se prueba contra ese texto. Después mira qué va a hacer la regla:
 
-- **Bloquea lo nuevo.** El mismo error en código que ya estaba commiteado no se frena: tu sí lo acepta como viejo, y el ensayo te lo lista. Si son 10 lugares o más, te hace elegir: acotar la regla, si marca código que está bien, o aceptarlos ([La línea base](capas-y-reglas.md#la-línea-base)).
+- **Bloquea lo nuevo.** El mismo error en código que ya estaba commiteado no se frena: tu sí lo acepta como viejo, y el ensayo te lo lista. Si son más de 5 lugares, muestra 5 repartidos por toda la lista: mira si alguno es de código que no es tuyo, como `vendor/`, y pide dejar esa carpeta fuera. Si son 10 lugares o más, te hace elegir: acotar la regla, si marca código que está bien, o aceptarlos ([La línea base](capas-y-reglas.md#la-línea-base)).
 - **Solo avisa,** si queda algo por corregir. El ensayo dice qué, y lo repites después.
 - **Pregunta antes de un `git add`.** Es para un archivo que no debía entrar a un repo, como un JSON de credenciales. Se llama [guard](hooks.md#tus-guards-de-lo-que-entra-a-un-repo).
 
@@ -135,7 +135,7 @@ Crea la instancia, o completa la que ya existe sin pisar ningún archivo. Te dic
 
 - **Los repos.** Propone los de tu `.code-workspace`, o los que están al lado de la carpeta: los que se llaman parecido y, si ninguno se parece, todos. Pregunta solo si no encuentra ninguno o si hay más de cuatro.
 - **La carpeta.** Usa una aparte, al lado de tus repos. En la raíz de un repo de código te pregunta antes: ahí, sus archivos entran al historial de ese repo, también un `.claude/settings.json` que le enciende odd-ws a quien lo baje, y si ya usa husky, lefthook o pre-commit, [falta llamar al pre-commit de odd-ws desde ahí](hooks.md#si-ya-usas-husky-lefthook-o-pre-commit). En una subcarpeta de un repo se queda sin su propio git, sin su pre-commit y sin el primer commit.
-- **Las capas,** una por cada lenguaje con al menos el 10 % del código de un repo. Te nombra lo que deja sin vigilar y lo anota en `sin_capa`.
+- **Las capas,** una por cada lenguaje con al menos el 10 % del código de un repo. Los `.vue` y `.svelte` van con TypeScript o JavaScript. Te nombra lo que deja sin vigilar, también el YAML y los Dockerfile, y anota en `sin_capa` lo que el doctor te avisaría después.
 - **El perfil** es `controles`. Si quieres tickets, o agentes que escriban y revisen, pídelo: es `completo`. Se puede pasar después, pero no volver.
 
 Tu sí cubre el primer commit de la instancia, sin push, y encender odd-ws en cada repo, con `claude plugin install … --scope local`, salvo en uno que lo tenga apagado en su configuración. Si se corta, el mismo comando termina lo que falta. Al final corre el doctor y te muestra solo lo que falta. Si un repo ya tiene reglas escritas (un `CLAUDE.md`, un `CONTRIBUTING`), ahí están bien: el agente las lee y casi siempre las cumple. Te ofrece un chequeo solo para las que un código puede comprobar y que no tienen vuelta atrás, como borrar datos o publicar una clave, o que el agente ya incumplió. Vuelve a correrlo si sumas una capa a `workspace.config.json`: crea lo que falta.

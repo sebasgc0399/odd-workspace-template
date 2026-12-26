@@ -4073,6 +4073,36 @@ def test_en_un_worktree_de_la_instancia_dentro_de_ella_plugin_root_se_anota_en_e
         assert (raiz / "workspace.local.json").read_text(encoding="utf-8") == "{}" and por_id(ctx)["plugin-root"].estado == "OK"
 
 
+def test_en_un_worktree_sin_su_local_plugin_root_mira_el_mismo_archivo_que_su_pre_commit():
+    with Escenario() as e:
+        raiz = e.instancia("{}")
+        git_en(raiz, "init", "-q")
+        poner(raiz, ".githooks/pre-commit", (AQUI.parent / "plantillas" / "pre-commit").read_text(encoding="utf-8"))
+        git_en(raiz, "add", "-f", "workspace.config.json", ".githooks/pre-commit")
+        git_en(raiz, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base")
+        arbol = raiz / ".claude" / "worktrees" / "x"
+        git_en(raiz, "worktree", "add", "-q", "--detach", str(arbol))
+        ctx = Falso(e.base, cwd=arbol)
+        poner(raiz, "workspace.local.json", json.dumps({"plugin_root": str(ctx.plugin)}))
+        assert por_id(ctx)["plugin-root"].estado == "OK", por_id(ctx)["plugin-root"]
+        poner(raiz, "workspace.local.json", json.dumps({"plugin_root": str(e.base / "vieja")}))
+        assert por_id(ctx)["plugin-root"].estado == "FALTA" and correr(["--arreglar", "plugin-root"], ctx)[0] == 0
+        assert json.loads((raiz / "workspace.local.json").read_text(encoding="utf-8")) == {"plugin_root": str(ctx.plugin)}, "anota donde mira el pre-commit"
+        assert not (arbol / "workspace.local.json").exists()
+        poner(arbol, "workspace.local.json", "{}")
+        assert por_id(ctx)["plugin-root"].estado == "FALTA", "con el suyo, manda el suyo"
+        (arbol / "workspace.local.json").unlink()
+        poner(arbol, ".githooks/pre-commit", "#!/bin/sh\nplugin=$raiz/workspace.local.json pre_commit.py\n")
+        r = por_id(ctx)["plugin-root"]
+        assert r.estado == "FALTA" and str(arbol) in r.detalle, "una copia de antes solo lee el suyo: %s" % (r,)
+        fuera = e.base / "fuera"
+        git_en(raiz, "worktree", "add", "-q", "--detach", str(fuera))
+        poner(raiz, "workspace.local.json", json.dumps({"plugin_root": str(ctx.plugin)}))
+        ctx = Falso(e.base, cwd=fuera)
+        e.aceptar(fuera)
+        assert por_id(ctx)["plugin-root"].estado == "OK", ("aceptado aparte, en otra carpeta", por_id(ctx)["plugin-root"])
+
+
 def test_instancias_registro_nombra_los_repos_con_el_plugin_mas_viejo_que_el_del_doctor():
     with Escenario() as e:
         raiz, rutas = instancia_con_repos_de_git(e, "db")

@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import date
 from pathlib import Path
 
@@ -274,7 +275,7 @@ def test_el_ensayo_muestra_el_error_la_regla_lo_que_miro_y_el_commit_y_no_escrib
         assert lineas[0] == "Ensayo de SQL-01: no se escribió nada.", out
         i = lineas.index("El error, tal cual:")
         assert lineas[i + 1:i + 3] == ["  db/pedidos.sql", "    " + ERROR], out
-        for pedazo in ("Las consultas nombran sus columnas", "CRITICAL", "Atrapa el error", "«api»", "en 2 archivos no salta",
+        for pedazo in ("Las consultas nombran sus columnas", "CRITICAL", "Atrapa el error. Corre en los .sql. Se probó en «api»: en 2 archivos no salta.",
                        BLOQUEA, "«chore(reglas): gradúa SQL-01»", "--aplicar"):
             assert pedazo in out, (pedazo, out)
         assert "Con tu sí, queda en un commit de tu carpeta de reglas, «chore(reglas): gradúa SQL-01»: tu código no cambia." in lineas, out
@@ -522,7 +523,7 @@ def test_una_regla_de_antes_con_fuera_de_se_lee_igual_y_se_corrige_sin_cambiarle
 
 def test_un_patron_que_no_sirve_se_dice_en_palabras_y_no_escribe():
     casos = ((dict(busca="SELECT ("), ("no es una expresión regular", "SELECT (")), (dict(busca="x*"), ("cualquier línea",)), (dict(busca=".+"), ("cualquier línea",)),
-             (dict(busca="DROP"), ("no está en el error", ERROR)), (dict(ruta=None), ("--ruta",)), (dict(ruta="src/a.ts"), ("--capa",)),
+             (dict(busca="DROP"), ("no está en el error", ERROR)), (dict(ruta=None), ("--ruta",)), (dict(ruta="src/a.ts"), ("ninguna capa cubre src/a.ts",)),
              (dict(ruta="C:/x/a.sql"), ("relativa",)))
     con = ((("--salvo", "FROM"), ("--salvo", "deja pasar")), (("--en", "vistas/"), ("--en", "db/pedidos.sql")), (("--fuera-de", "db/"), ("--fuera-de", "db/pedidos.sql")),
            (("--en", "db/**/x.sql"), ("un nombre con *", "db/**/x.sql")), (("--salvo", "["), ("no es una expresión regular",)))
@@ -563,6 +564,49 @@ def test_la_forma_simple_toma_el_error_de_un_commit_y_deduce_la_capa():
         assert "Ensayo de SQL-01" in m.simple()[1]
         codigo, out, err = m.simple(ruta="Makefile")
         assert codigo == 2 and "--capa" in err and "docs" in err and "sql" in err, (codigo, out, err)
+
+
+def test_corregir_un_archivo_que_ninguna_capa_cubre_dice_que_ahi_no_corre_nada_y_como_seguir():
+    guard, suma = "usa --destino guard con --nombre y --busca, que pregunta antes del commit", "dale una capa a los %s en workspace.config.json y vuelve a correr /odd-ws:bootstrap"
+    sql = {"extensions": [".sql"], "repos": ["api"], "rule_prefix": "SQL", "match": ["db/**"]}
+    docs = {"extensions": [".md"], "repos": ["api"], "rule_prefix": "DOC"}
+    casos = (("ci/deploy.yml", (suma % ".yml", guard), ()), ("Dockerfile", ("no tiene extensión", guard), ("dale una capa",)),
+             ("viejo/a.sql", ("corrige la ruta", "el match o los repos", ".sql"), ("--destino", "dale una capa")))
+    for capas in ({"sql": sql}, {"docs": docs, "sql": sql}):
+        with mundo(capas=capas) as m:
+            antes, id_ = m.estado(), ", y --capa (docs, sql), que le da su ID" if len(capas) > 1 else ""
+            for ruta, dice, calla in casos:
+                for con_capa, codigo in (((), 2), (("--capa", "sql"), 1)):
+                    err = nada_cambio(m, lambda: m.simple(*con_capa, ruta=ruta), "ninguna capa cubre %s, así que ahí no corre ningún chequeo: " % ruta, *dice,
+                                      codigo=codigo, antes=antes)
+                    assert not any(pedazo in err for pedazo in calla) and "de qué capa es" not in err and "la --capa que lo cubre" not in err, err
+                    assert ("y --capa" in err) == bool(id_ and guard in err and not con_capa) and (id_ in err or "y --capa" not in err), err
+    with mundo(capas={"docs": docs, "sql": sql}) as m:
+        nada_cambio(m, lambda: m.simple("--capa", "sql", ruta="guia.md"), "guia.md no es un archivo de la capa sql (.sql)", "usa la --capa que lo cubre")
+        codigo, _, err = m.simple(ruta="guia.md")
+        assert codigo == 1 and "verificar_docs.py" in err, "control: con una capa que lo cubre, la encuentra sola: %s" % err
+
+
+def test_el_guard_que_se_ofrece_para_un_dockerfile_atrapa_el_error():
+    with mundo() as m:
+        codigo, out, err = m.correr("--destino", "guard", "--nombre", r"(^|\x2f)Dockerfile$", "--busca", r"(?m)^FROM\s+\S+:latest", "--ruta", "Dockerfile",
+                                    "--error", "FROM python:latest", "--mensaje", "fija la versión de la imagen", "--motivo", "pidió fijar la versión")
+        assert (codigo, err) == (0, "") and "Atrapa el error." in out and "Antes de un `git add` o un `git commit`" in out, (codigo, out, err)
+
+
+def test_el_ensayo_dice_en_que_extensiones_y_carpetas_corre_la_regla():
+    ts = {"extensions": [".ts", ".js", ".vue"], "repos": ["api"], "rule_prefix": "TS"}
+    casos = ((ts, "Atrapa el error. Corre en los .ts, .js y .vue. Se probó en «api»: "),
+             ({**ts, "match": ["src/**", "web/**"]}, "Atrapa el error. Corre en los .ts, .js y .vue de src/** y web/**. Se probó en «api»: "))
+    for capa, dice in casos:
+        with mundo(capas={"sql": capa}) as m:
+            m.poner({"src/A.vue": "<script>\nfetch(a)\n</script>\n", "src/b.ts": "const b = 1\n"}, m.api)
+            m.commitear(en=m.api)
+            codigo, out, err = m.simple(busca=r"\bfetch\(", mensaje="usa http", ruta="src/b.ts", error="  fetch(b)")
+            assert (codigo, err) == (0, "") and dice + "en 2 archivos salta 1 vez." in out and "src/A.vue:2: fetch(a)" in out, (codigo, out, err)
+            m.con_simple(busca=r"\bfetch\(", mensaje="usa http", ruta="src/b.ts", error="  fetch(b)")
+            out = m.corregir("TS-01", "--salvo", "mock")[0]
+            assert dice.replace("Atrapa", "Sigue atrapando")[:-2] in out, out
 
 
 def test_una_regla_simple_de_severidad_suggestion_solo_avisa_y_las_demas_bloquean():
@@ -1194,7 +1238,7 @@ def test_un_error_en_un_archivo_que_no_es_de_la_capa_no_entra_porque_la_regla_no
         antes = m.estado()
         for ruta in ("src/app.ts", "viejo/a.sql"):
             sembrado = {"ruta": ruta, "texto": "DROP TABLE t"}
-            nada_cambio(m, lambda: m.graduar(regla(sembrado=sembrado)), ruta, "no es un archivo de la capa sql", "--capa", antes=antes)
+            nada_cambio(m, lambda: m.graduar(regla(sembrado=sembrado)), "ninguna capa cubre %s, así que ahí no corre ningún chequeo" % ruta, antes=antes)
         assert m.graduar(regla(sembrado={"ruta": "db/a.sql", "texto": "DROP TABLE t"}))[0] == 0
 
 
@@ -1243,6 +1287,21 @@ def test_lo_que_ya_estaba_se_propone_con_su_archivo_y_su_linea_y_el_mismo_si_dej
         assert aceptado(m) == [("db/a.sql", "SELECT * FROM a", 2), ("db/b.sql", "SELECT * FROM b", 1)], m.leer(LINEA_BASE)
 
 
+def citados(out):
+    return [int(n) for n in re.findall(r"(?m)^  db/a\.sql:(\d+): ", out)]
+
+
+def test_los_lugares_que_muestra_se_reparten_por_toda_la_lista_y_dejan_ver_lo_que_no_es_tuyo():
+    with mundo() as m:
+        m.poner({"cli/%02d.sql" % n: "SELECT * FROM a\n" for n in range(8)}, m.api)
+        m.poner({"vendor/%02d.sql" % n: "SELECT * FROM v\n" for n in range(12)}, m.api)
+        m.commitear(en=m.api)
+        out = m.graduar()[1]
+        vistos = re.findall(r"(?m)^  (\S+\.sql):1: ", out)
+        assert vistos == sorted(vistos) and vistos == ["cli/00.sql", "cli/04.sql", "vendor/01.sql", "vendor/06.sql", "vendor/11.sql"], out
+        assert "Salta en 20 lugares que ya estaban" in out and "  y 15 más, repartidos entre estos" in out.splitlines(), out
+
+
 def lugares(m, textos):
     m.poner({"db/a.sql": "".join(texto + "\n" for texto in textos)}, m.api)
     m.commitear(en=m.api)
@@ -1254,7 +1313,12 @@ def test_con_pocos_lugares_dice_cuantos_son_y_con_10_o_mas_pide_elegir_entre_aco
             lugares(m, textos)
             codigo, out, err = m.graduar()
             assert (codigo, err) == (0, "") and BLOQUEA_LO_NUEVO % "9 lugares" in out.splitlines(), (codigo, out, err)
-            assert "  y 4 más" in out.splitlines() and "Elige" not in out and "Con el sí, el mismo comando con --aplicar " in out, out
+            assert citados(out) == [1, 3, 5, 7, 9] and "  y 4 más, repartidos entre estos" in out.splitlines(), out
+            assert "Elige" not in out and "Con el sí, el mismo comando con --aplicar " in out, out
+    with mundo() as m:
+        lugares(m, ["SELECT * FROM a"] * 5)
+        out = m.graduar()[1]
+        assert citados(out) == [1, 2, 3, 4, 5] and "repartidos" not in out, out
     for textos in (["SELECT * FROM a"] * 12, ["SELECT * FROM t%d" % n for n in range(12)]):
         with mundo() as m:
             lugares(m, textos)
@@ -1264,7 +1328,7 @@ def test_con_pocos_lugares_dice_cuantos_son_y_con_10_o_mas_pide_elegir_entre_aco
             assert (codigo, err) == (0, "") and "muchos" in lineas[i] and "Elige" in lineas[i], (codigo, out, err)
             assert "demasiado amplia" in lineas[i + 1] and "repite el ensayo" in lineas[i + 1], out
             assert lineas[i + 2].endswith("bloquea lo nuevo; lo que ya estaba (12 lugares) no se frena:"), out
-            assert lineas[i + 3] == "  db/a.sql:1: " + textos[0] and lineas[i + 8] == "  y 7 más", out
+            assert lineas[i + 3] == "  db/a.sql:1: " + textos[0] and citados(out) == [1, 3, 6, 9, 12] and lineas[i + 8] == "  y 7 más, repartidos entre estos", out
             assert re.fullmatch(r"Si elige aceptarlos, el mismo comando con --aplicar [0-9a-f]{6}\.", lineas[-1]) and not DE_ADENTRO.search(out), out
             _, puesta = m.con_el_si()
             assert (BLOQUEA_LO_NUEVO % "12 lugares")[:-1] + "." in puesta.splitlines() and "Elige" not in puesta, puesta
@@ -1962,6 +2026,37 @@ def test_con_el_index_lock_de_otra_sesion_no_queda_nada_y_no_borra_el_lock():
         assert m.estado() == antes
         m.aplicar()
         assert m.git("status", "--porcelain") == "A  otra.md"
+
+
+def test_un_index_lock_viejo_se_nombra_con_su_fecha_y_uno_reciente_o_del_futuro_es_de_otra_sesion():
+    with mundo() as m:
+        lock = m.raiz / ".git" / "index.lock"
+        antes, ahora = m.estado(), time.time()
+        for hace, viejo in ((86400, True), (11 * 60, True), (9 * 60, False), (0, False), (-7200, False)):
+            lock.write_bytes(b"")
+            os.utime(lock, (ahora - hace,) * 2)
+            codigo, out, err = m.graduar(REGLA, "--aplicar")
+            assert (codigo, out) == (1, "") and "index.lock" in err and COMO_ESTABAN in err and lock.exists(), (hace, codigo, out, err)
+            assert ("otra sesión está usando git" in err and "sin borrar el lock" in err) != viejo, (hace, err)
+            if viejo:
+                fecha = time.strftime("%Y-%m-%d a las %H:%M", time.localtime(ahora - hace))
+                for pedazo in ("%s, del %s" % (lock, fecha), "un commit que se cortó", "el usuario lo borre", "si nadie más está commiteando ahí"):
+                    assert pedazo.lower() in err.lower(), (pedazo, err)
+            assert not re.search(r"-\d+ (minuto|hora)", err), err
+            lock.unlink()
+            assert m.estado() == antes, hace
+
+
+def test_si_el_commit_de_una_regla_se_corto_repetir_nombra_primero_el_lock_que_dejo():
+    with mundo() as m:
+        assert m.graduar(REGLA, "--aplicar", "--sin-commit")[0] == 0
+        lock = m.raiz / ".git" / "index.lock"
+        lock.write_bytes(b"")
+        os.utime(lock, (time.time() - 3600,) * 2)
+        err = nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar"), str(lock), "un commit que se cortó")
+        assert "descártalos" not in err, "con el lock puesto, git no deja ni commitear ni descartar: %s" % err
+        lock.unlink()
+        nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar"), "ya hay cambios sin commitear", "commitéalos o descártalos")
 
 
 def test_si_git_no_puede_escribir_en_su_carpeta_dice_lo_que_dijo_git_y_no_culpa_a_otra_sesion():

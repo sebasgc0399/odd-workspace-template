@@ -17,6 +17,6 @@ git add -- ':/<ticket>' [':!/<ticket>/<id>.code-workspace'] [':/<archivo>.code-w
 ```
 
 - **Por ruta, en un solo comando.** `git commit -- <rutas>` lleva solo esas rutas: lo que otra sesión tenga stageado se queda en el índice y no entra con tu mensaje, así que no saques nada del índice.
-- **Si git no puede crear `index.lock`**, otra sesión está usando el índice, casi siempre con un commit, y su pre-commit corre las pruebas de las reglas, que pueden tardar: espera a que ese commit termine, que es cuando git borra el lock (no más de un par de minutos), y reintenta el mismo comando una vez. Si vuelve a fallar, muestra el error y detente, sin borrar el lock aunque git lo sugiera.
+- **Si git no puede crear `index.lock`**, mira de cuándo es. Con más de diez minutos, casi siempre es de un commit que se cortó: dile al usuario su ruta y su fecha, para que lo borre si nadie más está commiteando ahí; tú no lo borres. Si es más nuevo, otra sesión está usando el índice, casi siempre con un commit, y su pre-commit corre las pruebas de las reglas, que pueden tardar: espera a que ese commit termine, que es cuando git borra el lock (no más de un par de minutos), y reintenta el mismo comando una vez. Si vuelve a fallar, muestra el error y detente, sin borrar el lock.
 - **«Nada para commitear» es un aviso** (`nothing to commit` o `no changes added to commit`): dilo en una línea, con lo que respondió git, y no digas que commiteaste.
 - Si el pre-commit de la instancia falla, muestra su salida: no lo saltees con `--no-verify`.

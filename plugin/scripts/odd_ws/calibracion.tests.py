@@ -550,7 +550,7 @@ def test_una_linea_base_de_otra_calibracion_o_que_confirma_de_mas_no_vale_y_un_p
     assert resultado["modo"] == "aviso" and dice(resultado) == sin_aceptar("3 lugares", "ALF-01"), "los paquetes no tienen línea base"
 
 
-def test_el_registro_lee_la_linea_base_de_la_raiz_y_una_ilegible_es_lo_mismo_que_no_tenerla():
+def test_el_registro_lee_la_linea_base_de_la_raiz_y_con_una_ilegible_el_motivo_es_ese_archivo():
     from odd_ws import linea_base
     calibrada = entrada(aciertos=1, en_bloqueo=1)
     with temporal() as raiz:
@@ -563,6 +563,13 @@ def test_el_registro_lee_la_linea_base_de_la_raiz_y_una_ilegible_es_lo_mismo_que
         (raiz / linea_base.RUTA).write_text("{roto", encoding="utf-8")
         actual = m().registro(raiz)
         assert actual.linea_base == {} and actual.roto is None and efectivo(hallazgo(), actual)["modo"] == "aviso", actual
+        assert dice(efectivo(hallazgo(), actual)) == ("SQL-01 debería frenar y hoy solo avisa: el código viejo que se aceptó está en "
+                                                     ".claude/registro/linea-base.json, que no se puede leer.\nPara que frene, corre /odd-ws:doctor."), actual
+        (raiz / linea_base.RUTA).write_text(json.dumps({"version": 1, "rutas_relativas_a": "git-toplevel", "capas": {}, "nueva": 1}), encoding="utf-8")
+        assert "linea-base.json, que puede ser de un odd-ws más nuevo que el tuyo.\nPara que frene" in dice(efectivo(hallazgo(), m().registro(raiz)))
+        limpia = entrada(aciertos=0, en_bloqueo=0)
+        m().escribir(raiz, {"sql": {"SQL-01": limpia}})
+        assert efectivo(hallazgo(), m().registro(raiz))["modo"] == "bloqueo", "a la que no tiene código viejo no le importa ese archivo"
 
 
 def test_un_aviso_pedido_queda_igual_sin_mirar_el_registro():

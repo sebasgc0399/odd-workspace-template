@@ -38,6 +38,8 @@ if [ -z "$python" ]; then
 fi
 python=$(command -v "$python")
 PATH=$camino
+anotado="$raiz/workspace.local.json"
+[ -f "$anotado" ] || anotado="$(git rev-parse --git-common-dir)/../workspace.local.json"
 if [ -f "$raiz/.claude/plugin/scripts/reglas.py" ]; then
     plugin="$raiz/.claude/plugin"
 else
@@ -47,7 +49,7 @@ try:
         valor = json.load(f).get("plugin_root")
     print(valor if isinstance(valor, str) else "")
 except Exception:
-    pass' "$raiz/workspace.local.json")
+    pass' "$anotado")
 fi
 if [ -z "$plugin" ] || [ ! -f "$plugin/scripts/pre_commit.py" ]; then
     echo "pre-commit: no se encuentra el plugin odd-ws (plugin_root en workspace.local.json: ${plugin:-sin anotar})" >&2

@@ -8,7 +8,7 @@ Los comandos de terminal se corren en tu instancia, la carpeta donde corriste `/
 
 ## Qué es una capa y cómo agrego una
 
-Una capa es un grupo de archivos que comparte reglas: unas extensiones, en uno o varios repos. Por ejemplo, los `.sql` del repo `tienda`. Un archivo que no es de ninguna capa no pasa por ningún chequeo tuyo.
+Una capa es un grupo de archivos que comparte reglas: unas extensiones, en uno o varios repos. Por ejemplo, los `.sql` del repo `tienda`. Un archivo que no es de ninguna capa no pasa por ningún chequeo tuyo. Uno sin extensión, como un `Dockerfile`, no puede ser de una: para ese sirve [un guard](hooks.md#tus-guards-de-lo-que-entra-a-un-repo), que pregunta antes del commit.
 
 Para agregar una:
 
@@ -168,6 +168,7 @@ Para que frene, corrige lo de arriba y después corre /odd-ws:doctor y acepta qu
 | `en la prueba no atrapó su error de ejemplo` | No atrapa su `sembrado`: arregla la regla con `/odd-ws:graduar`. |
 | `salta en 3 lugares con código que nadie corrigió ni aceptó` | Salta en código que ya está. Corrige ese código, [acéptalo](#la-línea-base) o arregla la regla. |
 | `el código viejo que se aceptó es de otra prueba` | La [línea base](#la-línea-base) quedó de una calibración anterior: calibra otra vez. |
+| `el código viejo que se aceptó está en .claude/registro/linea-base.json, que no se puede leer` | Ese archivo está roto. Recupéralo de git: no hace falta tocar tu código ni la regla. |
 | `alguien anotó que se equivoca` | Hay una disputa abierta. Ver [Las disputas](#las-disputas). |
 
 Cualquier otro motivo señala un archivo o un campo mal escrito, y el aviso dice cuál.
