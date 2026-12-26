@@ -4727,6 +4727,15 @@ def test_el_primer_toque_dice_que_reglas_de_la_capa_no_estan_en_su_lugar_y_con_l
             assert w.correr(a_escribir(w.sql)) == (0, "", b""), (caso, "el reintento pasa")
 
 
+def test_un_print_suelto_en_el_modulo_de_la_capa_no_ensucia_la_salida_del_primer_toque():
+    with git_aislado(), Toque() as w:
+        con_prefijos(w, sql="SQL")
+        con_matriz(w, MATRIZ_CON_CHEQUEOS)
+        w.modulo("sql", "print('un print suelto')\n" + REGLAS_DE_SQL % 'Regla("SQL-02"),')
+        codigo, out, err = hook_en(dict(_entorno_sin_git(), CLAUDE_PROJECT_DIR=str(w.raiz)), leer(w.sql), w.raiz)
+        assert codigo == 0 and "print suelto" not in out and "SQL-03: no aparece en REGLAS" in contexto(out), (codigo, out, err)
+
+
 def test_sin_chequeos_de_la_capa_el_primer_toque_trae_el_mismo_cuerpo_que_antes():
     otra_capa = ENCABEZADO_DE_LA_MATRIZ + ("SQL-01,memoria:molde,CE,pasiva,,,Abrir el molde,lo pidió el líder\n"
                                            "WEB-01,memoria:web,CE,chequeo,WARNING,,Sin var en C#,lo pidió el líder\n")

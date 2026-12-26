@@ -32,12 +32,12 @@ RE_RANGO = re.compile(r"([^@:\\\s]+)(?:@([0-9a-f]{7,40}))?:([0-9]+)-([0-9]+)")
 RE_REEMPLAZO = re.compile(r"\s*reemplazada\s+por\b\s*([^\s,;.:()]*)", re.IGNORECASE)
 RE_PORQUE = re.compile(r"\s*\(([a-e])\)(?![^\s,;.:])", re.IGNORECASE)
 RE_FORMA_ID = re.compile(r"[A-Z][A-Z0-9]*-[0-9]{2,}")
-RE_EVIDENCIA = re.compile(r"(%s):(.*)" % RE_FORMA_ID.pattern)
+RE_EVIDENCIA = re.compile(r"\W*(%s)\b\W*(.*)" % RE_FORMA_ID.pattern)
 VERIFICAR_DE_LA_PLANTILLA = "def verificar(ctx): return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]"
 Declaradas = namedtuple("Declaradas", ("ids", "motivo", "solo_ellas"))
 Suelta = namedtuple("Suelta", ("clave", "quien", "motivo", "fila"))
 Cuadre = namedtuple("Cuadre", ("legible", "filas", "sueltas"))
-Escrita = namedtuple("Escrita", ("destino", "resumen", "valores"))
+Escrita = namedtuple("Escrita", ("destino", "resumen", "valores", "propios"))
 Escritas = namedtuple("Escritas", ("reglas", "valores"))
 NADA_ESCRITO = Escritas({}, frozenset())
 COMO_CUADRARLA = ("Una regla que no está en su lugar no corre, aunque la matriz la liste. Arregla el módulo que no carga, o devuelve la regla a su lugar: "
@@ -499,24 +499,26 @@ def lo_escrito(raiz):
 
     veces = Counter(fila[0] for fila in filas)
     suyos = [valores(resumen=fila[6], motivo=fila[7], evidencia=" ".join(sorted(notas.get(fila[0], ())))) for fila in filas]
-    return Escritas({fila[0]: Escrita(fila[3], fila[6], de_la_fila) for fila, de_la_fila in zip(filas, suyos) if veces[fila[0]] == 1},
-                    set().union(*suyos))
+    repetidos = {valor for valor, n in Counter(valor for de_la_fila in suyos for valor in de_la_fila).items() if n > 1}
+    return Escritas({fila[0]: Escrita(fila[3], fila[6], de_la_fila, de_la_fila - repetidos or de_la_fila)
+                     for fila, de_la_fila in zip(filas, suyos) if veces[fila[0]] == 1}, set().union(*suyos))
 
 
 def donde_quedo(id_, regla, hoy):
     suya = hoy.reglas.get(id_) if hoy is not None else None
     if regla is None or suya is not None and (suya.destino == "descarte" or suya.valores & regla.valores):
         return id_
-    return next((otra for otra, suya in hoy.reglas.items() if suya.valores & regla.valores), None)
+    return next((otra for otra, suya in hoy.reglas.items() if suya.valores & regla.propios), None)
 
 
 def las_que_se_pierden(hoy, lados, comun):
     lados, comun, perdidas = [lado or NADA_ESCRITO for lado in lados], comun or NADA_ESCRITO, {}
     for n, lado in enumerate(lados):
         for id_, regla in lado.reglas.items():
-            retirada = regla.destino == "descarte" or id_ in hoy.reglas and hoy.reglas[id_].destino == "descarte"
-            ya_no_estaba = regla.valores & comun.valores and not all(regla.valores & uno.valores for uno in lados)
-            if not (retirada or ya_no_estaba or regla.valores & hoy.valores):
+            suya, de_su_id = hoy.reglas.get(id_), regla.valores if len(lados) == 1 or id_ in comun.reglas else regla.propios
+            sigue = regla.destino == "descarte" or suya is not None and (suya.destino == "descarte" or suya.valores & de_su_id) or regla.propios & hoy.valores
+            ya_no_estaba = regla.propios & comun.valores and not all(regla.propios & uno.valores for uno in lados)
+            if not (sigue or ya_no_estaba):
                 perdidas.setdefault((id_, regla.resumen), n)
     return [(id_, resumen, n) for (id_, resumen), n in perdidas.items()]
 

@@ -3,7 +3,9 @@ import sys
 sys.dont_write_bytecode = True
 
 import collections
+import contextlib
 import copy
+import io
 import os
 import re
 import subprocess
@@ -1090,7 +1092,8 @@ def _fuera_de_su_lugar(capa, raiz, fuente):
     if not fuente.filas or not os.path.isfile(os.path.join(raiz, fuente.verificador)):
         return []
     try:
-        sueltas = [una for una in matriz.cuadre(raiz, capa=capa).sueltas if una.quien.startswith(fuente.prefijo + "-")]
+        with contextlib.redirect_stdout(io.StringIO()):
+            sueltas = [una for una in matriz.cuadre(raiz, capa=capa).sueltas if una.quien.startswith(fuente.prefijo + "-")]
     except Exception:
         return []
     return [FUERA_DE_SU_LUGAR % " ".join("; ".join(matriz.en_lineas(sueltas)).split())] if sueltas else []

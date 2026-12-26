@@ -677,7 +677,7 @@ def pierde(r, *dichas):
     lineas = errores.splitlines()
     encontrada = PIERDE.fullmatch(lineas[0]) if lineas else None
     assert codigo == 1 and encontrada and encontrada.group(1) == ", ".join(dichas) and "Traceback" not in errores, (dichas, codigo, errores)
-    for dice in ("git show HEAD:./" + MATRIZ, "git reset --soft HEAD~1", "`descarte`", "id siguiente"):
+    for dice in ("git show HEAD:./" + MATRIZ, "git reset --soft HEAD~1", "`descarte`", "id siguiente", "una capa entera"):
         assert dice in errores, (dice, errores)
     return errores
 
@@ -739,6 +739,75 @@ def test_que_quede_su_linea_de_evidencia_sin_su_fila_no_salva_a_una_regla():
             r.git("add", "-A")
             codigo, _, errores = r.correr()
             assert codigo == 1 and PIERDE.fullmatch(errores.splitlines()[0]).group(1) == "SQL-03 («sin %s»)" % se_pierde, (queda, codigo, errores)
+
+
+def no_frena(r, motivo):
+    r.git("add", "-A")
+    codigo, _, errores = r.correr()
+    assert codigo == 0 and "Traceback" not in errores and NO_SE_PUDO not in errores, (motivo, codigo, errores)
+    return errores
+
+
+def test_quitar_una_regla_que_estaba_dos_veces_con_dos_id_no_frena():
+    with Repo() as r:
+        con_todo(r, 1, 3, base=False)
+        escribir_matriz(r, *chequeos(1), ("SQL-03", "chequeo", "cosa 1"))
+        guardar(r)
+        r.poner(MODULO, reglas_sql(1))
+        escribir_matriz(r, *chequeos(1))
+        no_frena(r, "queda la otra, con el mismo resumen, motivo y evidencia")
+
+
+def test_mejorar_la_redaccion_no_frena_se_escriba_como_se_escriba_la_evidencia():
+    for forma in ("%s: %s rompió algo.", "- **%s** — %s rompió algo.", "* `%s`: %s rompió algo.", "**%s:** %s rompió algo.", "### %s, %s rompió algo.", "| %s | %s rompió algo. |"):
+        with Repo() as r:
+            con_todo(r, 1, 3, base=False)
+            r.poner(EVIDENCIA, "# Evidencia\n\n" + "\n".join(forma % (id_, que) for id_, _, que in chequeos(1, 3)) + "\n")
+            guardar(r)
+            r.poner(MATRIZ, (r.raiz / MATRIZ).read_text(encoding="utf-8").replace("sin cosa 1,pasó con cosa 1", "no uses la uno,rompió el pago"))
+            no_frena(r, forma)
+            r.git("reset", "-q", "--hard")
+            r.poner(MODULO, reglas_sql(1))
+            r.poner(MATRIZ, "".join(linea for linea in (r.raiz / MATRIZ).read_text(encoding="utf-8").splitlines(True) if not linea.startswith("SQL-03,")))
+            pierde(r, "SQL-03 («sin cosa 3»)")
+
+
+def con_un_motivo_repetido(r, *reglas):
+    escribir_matriz(r, *reglas)
+    r.poner(MATRIZ, re.sub("pasó con [^,]*\n", "(a) no es determinista\n", (r.raiz / MATRIZ).read_text(encoding="utf-8")))
+
+
+def test_un_motivo_repetido_no_salva_a_la_que_se_pierde_ni_frena_a_la_que_sigue():
+    def quitar(r):
+        r.poner(MODULO, reglas_sql(1))
+        con_un_motivo_repetido(r, *chequeos(1))
+
+    with Repo() as r:
+        con_todo(r, 1, 3, base=False)
+        con_un_motivo_repetido(r, *chequeos(1, 3))
+        guardar(r)
+        quitar(r)
+        pierde(r, "SQL-03 («sin cosa 3»)")
+        r.git("reset", "-q", "--hard")
+        con_un_motivo_repetido(r, *chequeos(1), ("SQL-03", "chequeo", "otra redacción"))
+        no_frena(r, "mismo ID y mismo motivo, con otro resumen y otra evidencia")
+        r.git("reset", "-q", "--hard")
+        en_dos_ramas(r, lambda: quitar(r), lambda: r.poner("b.md", "b\n"))
+        assert "SQL-03: ya no corre" in no_frena(r, "la quitó la otra rama, aunque su motivo siga en otras"), "y se dice, aunque su motivo siga en otra"
+    with Repo() as r:
+        con_todo(r, 1, 4, base=False)
+        con_un_motivo_repetido(r, *chequeos(1, 4))
+        guardar(r)
+
+        def con_la_suya(que):
+            r.poner(MODULO, reglas_sql(1, 3, 4))
+            con_un_motivo_repetido(r, *chequeos(1, 4), ("SQL-03", "chequeo", que))
+
+        en_dos_ramas(r, lambda: con_la_suya("eval"), lambda: con_la_suya("exec"))
+        con_la_suya("exec")
+        r.git("add", "-A")
+        codigo, _, errores = r.correr()
+        assert codigo == 1 and PIERDE.fullmatch(errores.splitlines()[0]).group(1) == "SQL-03 («sin eval»)", (codigo, errores)
 
 
 def test_en_un_merge_no_frena_la_que_uno_de_los_dos_lados_ya_habia_quitado():

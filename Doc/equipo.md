@@ -58,7 +58,7 @@ Gradúa quien cierra el ticket, con `/odd-ws:cerrar`, o quien corre `/odd-ws:cer
 
 **Gradúa desde un `main` al día.** El ID de la regla nueva es el siguiente libre de la matriz de tu rama. Si dos devs gradúan a la vez, el segundo pull request choca en `matriz.csv` y en `evidencia.md`, porque las dos reglas van al final. Si es la misma capa, además sacan el mismo ID.
 
-**Si choca y las filas son de capas distintas, deja las dos.** Quita las marcas de git de `matriz.csv` y de `evidencia.md`, con las dos filas y las dos líneas, y commitea el merge.
+**Si choca y las filas son de capas distintas, deja las dos.** Quita las marcas de git de `matriz.csv` y de `evidencia.md`, con las dos filas y las dos líneas, y commitea el merge. Si son las primeras reglas de cada capa, choca también `calibracion.json`: quédate con un lado y calibra la otra capa con el comando que te da el pre-commit.
 
 **Si son de la misma capa, no unas las dos filas.** Quedarían dos reglas con el mismo ID, y el pre-commit de la instancia frena el commit. Tampoco te quedes solo con la tuya: se pierde la de tu compañero, y también lo frena. Rehaz la graduación sobre el `main` nuevo:
 

@@ -21,7 +21,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 ### Detalle técnico
 
 - **El pre-commit de la instancia** compara el commit con `HEAD` y, en un merge, también con `MERGE_HEAD`. Un commit que no toca las reglas tarda lo mismo que antes; uno que las toca, entre 0,2 y 0,6 segundos más.
-- **Una regla está perdida** si ninguna fila conserva su resumen, su motivo ni su evidencia. Cambiarla de ID, cambiar el prefijo de la capa, corregirla o redactarla mejor no frena.
+- **Una regla está perdida** si ninguna fila conserva su resumen, su motivo ni su evidencia. Un motivo que se repite en varias reglas no cuenta. Cambiarla de ID, cambiar el prefijo de la capa, corregirla o redactarla mejor no frena.
 - **Quitar una capa entera** pide dos commits: primero sus reglas a `descarte`, después la config.
 - **`paquetes.py actualizar`** avisa si la versión nueva de un paquete trae una frase de inyección de prompt. Antes solo lo hacía `importar`.
 - **`calibracion.json` y `linea-base.json` no cambian de forma,** así que una versión anterior los sigue leyendo.

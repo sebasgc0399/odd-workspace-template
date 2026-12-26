@@ -2611,7 +2611,7 @@ def test_recalibrar_con_otro_repo_de_la_capa_no_borra_lo_aceptado_y_dice_como_ca
         assert correr(en_web)[0] == 0, "sin código aceptado, calibrar con otro repo sigue igual"
         legado = ("--legado", "SQL-01=" + grupo("SELECT MAL"), "--legado", "SQL-02=" + grupo("x ojo"))
         assert calibrar_legado(raiz, repo, *legado)[0] == 0
-        no_guarda_nada(raiz, en_web, "SQL-01 en src/sp/a.sql", "SQL-01 en src/sp/b.sql", "SQL-02 en src/sp/a.sql", str(repo / "src" / "sp"))
+        no_guarda_nada(raiz, en_web, "SQL-01 en src/sp/a.sql", "SQL-01 en src/sp/b.sql", "SQL-02 en src/sp/a.sql", os.path.realpath(repo / "src" / "sp"))
         assert calibrar_legado(raiz, repo)[0] == 0, "con el de siempre, sigue"
         base = linea_base(raiz)
         for archivo in ("a.sql", "b.sql"):
@@ -2643,7 +2643,7 @@ def test_una_carpeta_mas_angosta_o_fuera_de_los_repos_tampoco_borra_lo_aceptado(
         legado = ("--legado", "SQL-01=" + grupo("SELECT MAL"))
         assert calibrar_legado(raiz, repo, *legado)[0] == 0
         sub = ["--calibrar", "sql", str(repo / "src" / "sp" / "sub"), "--raiz", str(raiz), "--guardar"]
-        no_guarda_nada(raiz, sub, "SQL-01 en src/sp/a.sql", str(repo / "src" / "sp"))
+        no_guarda_nada(raiz, sub, "SQL-01 en src/sp/a.sql", os.path.realpath(repo / "src" / "sp"))
         (Path(raiz) / "suelta").mkdir()
         no_guarda_nada(raiz, ["--calibrar", "sql", str(Path(raiz) / "suelta"), "--raiz", str(raiz), "--guardar"], "SQL-01 en src/sp/a.sql")
         assert correr(["--calibrar", "sql", str(repo), "--raiz", str(raiz), "--guardar"])[0] == 0, "una más ancha no pierde nada"
@@ -2666,6 +2666,10 @@ def test_un_clon_sin_el_commit_del_incidente_no_borra_la_calibracion_de_la_regla
         web.rename(web.with_name("web-al-dia"))
         git_de_prueba(web.parent, "init", "-q", str(web))
         commitear(web, {"c.sql": "SELECT 1\n"}, "un clon atrasado")
+        commitear(repo, {"src/sp/sub/c.sql": "SELECT 1\n"}, "una subcarpeta")
+        codigo, out, err = correr(["--calibrar", "sql", str(repo / "src" / "sp" / "sub"), "--raiz", str(raiz), "--guardar"])
+        assert codigo == 1 and "SQL-01 conserva su calibración" in out and "no se guarda nada" not in err, ("lo aceptado es de la que no se probó", codigo, out, err)
+        assert linea_base(raiz)["capas"]["sql"]["SQL-01"] == base
         renombrar(repo, "src/sp/a.sql", "src/sp/pedidos.sql", "renombra")
         codigo, out, err = calibrar_legado(raiz, repo)
         assert codigo == 1 and "git no pudo leer c.sql" in err, (codigo, out, err)

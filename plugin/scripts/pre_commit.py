@@ -29,8 +29,8 @@ TRAMO = 1024 * 1024
 SOLAPE = 256 * 1024
 DE_LAS_REGLAS = ("--", capas.REGLAS, capas.REGISTRO, ".claude/skills", capas.AGENTES, "workspace.config.json")
 COMO_RECUPERARLA = ("Casi siempre es un choque de git resuelto con un solo lado. %s trae su fila: devuélvela con su código y su evidencia, y con el id "
-                    "siguiente si otra ya tiene el suyo. Una regla que ya no va no se borra, se retira: `graduar.py --retira`, o `descarte` en su fila. Si "
-                    "deshacías tu último commit, usa `git reset --soft HEAD~1`; si solo cambiaste sus palabras, commitea aparte `evidencia.md`.")
+                    "siguiente si otra ya tiene el suyo. Una regla que ya no va no se borra, se retira: `graduar.py --retira`, o `descarte` en su fila. Para "
+                    "quitar una capa entera, retira antes sus reglas, en otro commit. Si deshacías tu último commit, usa `git reset --soft HEAD~1`; si solo cambiaste sus palabras, commitea aparte `evidencia.md`.")
 MARCAS_DE_CLAVE = tuple(("PRIVATE KEY".encode(codificacion), codificacion) for codificacion in ("utf-8", "utf-16-le", "utf-16-be"))
 
 Stageado = namedtuple("Stageado", "ruta modo blob")
