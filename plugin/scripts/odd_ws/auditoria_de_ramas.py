@@ -9,7 +9,7 @@ import time
 from collections import namedtuple
 
 from odd_ws import capas, entregas
-from odd_ws.comun import entorno_git
+from odd_ws.comun import SIN_PROMPTS, entorno_git
 
 PLAZO_POR_REPO = 60
 TOPE_DEL_MOTIVO = 200
@@ -21,7 +21,6 @@ PRINCIPALES = ("main", "master")
 FORMATO = "--format=%(refname)%00%(objectname)%00%(symref)"
 FETCH = ("-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "fetch.writeCommitGraph=false", "fetch", "--quiet", "--no-tags",
          "--no-prune", "--no-recurse-submodules", "--no-write-fetch-head", "--refmap=", "origin", "+%s*:%s*" % (RAMAS, ORIGEN))
-SIN_PROMPTS = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS": ""}
 SSH_EN_LOTE = "ssh -o BatchMode=yes"
 SSH_PROPIO = ("GIT_SSH_COMMAND", "GIT_SSH")
 DIFF = ("--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/")

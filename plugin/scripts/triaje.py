@@ -3,7 +3,6 @@ import sys
 sys.dont_write_bytecode = True
 
 import argparse
-import codecs
 import contextlib
 import json
 import os
@@ -18,7 +17,7 @@ from odd_ws import capas as convencion
 from odd_ws import marcadores
 from odd_ws import secretos
 from odd_ws import tsql
-from odd_ws.comun import cargar_por_ruta, correr_cli, lineas, motivo_sin_instancia, raiz_de_instancia
+from odd_ws.comun import cargar_por_ruta, correr_cli, decodificar, lineas, motivo_sin_instancia, raiz_de_instancia
 
 TOPE_BYTES = 2000000
 UMBRAL_CONSUMIDORES = 2
@@ -28,6 +27,7 @@ EXT_GENERADA = (".pyc", ".pyo")
 SENALES = recibo.SENALES
 LENGUAJES = {".sql": tsql}
 ARCHIVO_DE_PRUEBA_RE = re.compile(r"test_.+\.py|.+_test\.py|.+\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)")
+DEMASIADO_GRANDE = "archivo demasiado grande para leer"
 COTA = "solo en los repos declarados en workspace.config.json"
 ARBOL_VACIO = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 CORREGIR_ANTES = "corregir antes de lanzar"
@@ -83,14 +83,6 @@ def _con_el_plazo_del_triaje():
         yield
     finally:
         verificar_capa.TIMEOUT_GIT = del_hook
-
-
-def decodificar(crudo):
-    if crudo.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        return crudo.decode("utf-16", errors="replace")
-    if crudo.startswith(codecs.BOM_UTF8):
-        crudo = crudo[len(codecs.BOM_UTF8):]
-    return crudo.decode("utf-8", errors="replace")
 
 
 def lineas_de(texto):
@@ -237,7 +229,7 @@ def _capa(abs_, config):
 def _nuevo_cambio(ruta, abs_, estado, capa, origen):
     return {"ruta": ruta, "abs": abs_, "estado": estado, "capa": capa, "origen": origen, "taller": False,
             "agregadas": [], "quitadas": [], "actual": None, "base_texto": None, "contraparte": None,
-            "nuevo": estado in ("A", "?"), "ilegible": False}
+            "nuevo": estado in ("A", "?"), "ilegible": None}
 
 
 def _va_en_el_lote(rel):
@@ -297,12 +289,17 @@ def _leer_las_bases(top, base, cambios):
             c["base_texto"] = decodificar(crudo)
 
 
-def _lineas_del_cambio(c, texto_diff):
+def _lineas_del_cambio(top, base, c, texto_diff):
     if c["estado"] == "M" and c["base_texto"] is not None and c["actual"] is not None:
-        if "Binary files" in texto_diff or "GIT binary patch" in texto_diff:
-            c["agregadas"], c["quitadas"] = _de_hunks(verificar_capa._hunks_contra(c["base_texto"], c["actual"]))
-        else:
-            c["agregadas"], c["quitadas"] = _de_hunks(verificar_capa._hunks_del_diff(texto_diff))
+        hunks = verificar_capa.hunks_del_archivo(texto_diff, c["actual"])
+        if hunks is None:
+            try:
+                c["base_texto"] = decodificar(verificar_capa.guardado_en_git(top, base, c["ruta"], recibo.TIMEOUT_GIT))
+                with _con_el_plazo_del_triaje():
+                    hunks = verificar_capa._hunks_contra(c["base_texto"], c["actual"])
+            except (verificar_capa.SinComparar, subprocess.TimeoutExpired) as exc:
+                hunks, c["ilegible"] = [], verificar_capa.motivo_de(exc)
+        c["agregadas"], c["quitadas"] = _de_hunks(hunks)
     elif c["estado"] in ("A", "?"):
         c["agregadas"] = lineas_de(c["actual"])
     elif c["estado"] == "D":
@@ -338,15 +335,15 @@ def recolectar_repo(ruta, base_arg, config, ticket=None):
         cambios.append(c)
         if os.path.isfile(abs_):
             c["actual"] = leer_archivo(abs_)
-            c["ilegible"] = c["actual"] is None
+            c["ilegible"] = DEMASIADO_GRANDE if c["actual"] is None else None
             if c["origen"] == "taller":
                 _contra_la_linea_base(c, config, abs_)
                 continue
         por_medir.append((c, texto_diff))
     _leer_las_bases(top, base, [c for c, _ in por_medir if c["estado"] != "?"])
     for c, texto_diff in por_medir:
-        _lineas_del_cambio(c, texto_diff)
-    return {"ruta": top, "base": base, "base_origen": origen, "base_recibo": sellada_en, "cambios": cambios,
+        _lineas_del_cambio(top, base, c, texto_diff)
+    return {"ruta": top, "base": base, "base_origen": origen, "base_recibo": sellada_en, "cambios": cambios, "diffs": diffs,
             "generados": sorted(generados)}
 
 
@@ -356,7 +353,7 @@ def recolectar_taller(ruta, config):
     abs_ = os.path.abspath(ruta)
     c = _nuevo_cambio(os.path.basename(abs_), abs_, "T", *_capa(abs_, config))
     c["actual"] = leer_archivo(abs_)
-    c["ilegible"] = c["actual"] is None
+    c["ilegible"] = DEMASIADO_GRANDE if c["actual"] is None else None
     _contra_la_linea_base(c, config, ruta)
     return c
 
@@ -460,7 +457,7 @@ def evaluar_consumidores(cambios, clones, cota):
         lenguaje = _lenguaje(c)
         if c["ilegible"]:
             nivel = "invalida"
-            detalle.append("%s: archivo demasiado grande para leer, el conteo no vale" % c["ruta"])
+            detalle.append("%s: %s, el conteo no vale" % (c["ruta"], c["ilegible"]))
         elif lenguaje is None and _es_prueba_sin_consumidores(c, clones):
             detalle.append("%s: es una prueba, y ningún otro archivo la nombra, %s" % (c["ruta"], cota))
         elif lenguaje is None:
@@ -520,6 +517,8 @@ def _chequear_la_capa(c, contra, config, previo=None):
     try:
         with _con_el_plazo_del_triaje():
             resultado = verificar_capa.verificar_archivo(c["abs"], config, contra=contra, errores=errores, previo=previo)
+    except verificar_capa.SinComparar as exc:
+        return None, [str(exc)]
     except (Exception, SystemExit) as exc:
         return None, ["el chequeo falló (%s: %s)" % (type(exc).__name__, exc)]
     return resultado, errores
@@ -529,13 +528,10 @@ def _se_chequea(c):
     return bool(c["capa"]) and not recibo.es_doc(c["ruta"]) and os.path.isfile(c["abs"])
 
 
-def _previos(r, config):
+def _previos(r):
     candidatos = [c for c in r["cambios"] if _se_chequea(c) and c["origen"] != "taller" and c["estado"] in ("M", "A", "?")
                   and _va_en_el_lote(c["ruta"])]
-    diffs = None
-    if any(c["estado"] == "M" for c in candidatos):
-        diffs = verificar_capa.diffs_por_archivo(r["ruta"], r["base"], recibo.TIMEOUT_GIT)
-    previos = {}
+    diffs, previos = r["diffs"], {}
     for c in candidatos:
         if c["estado"] != "M":
             previos[c["ruta"]] = {"raiz": r["ruta"], "rel_git": c["ruta"], "es_nuevo": True, "texto_diff": None}
@@ -554,7 +550,7 @@ def chequear(recolectados, del_taller, config):
     chequeos = {"archivos": 0, "hallazgos": [], "marcadores": [], "sin_chequear": []}
     unidades = []
     for r in recolectados:
-        previos = _previos(r, config)
+        previos = _previos(r)
         unidades += [(r["ruta"], r["base"], c, previos) for c in r["cambios"]]
     unidades += [(None, None, c, {}) for c in del_taller]
     for repo, base, c, previos in unidades:
@@ -712,7 +708,7 @@ def _evaluar_senales(senales, activos, instancia, clones):
         if c["ilegible"]:
             for id_ in ("efecto", "dinero", "migracion", "contrato"):
                 senales[id_]["nivel"] = "invalida"
-                senales[id_]["detalle"].append("%s: archivo demasiado grande para leer, la señal no vale" % c["ruta"])
+                senales[id_]["detalle"].append("%s: %s, la señal no vale" % (c["ruta"], c["ilegible"]))
     if instancia["problemas"]:
         for id_ in ("efecto", "dinero"):
             senales[id_]["nivel"] = "invalida"

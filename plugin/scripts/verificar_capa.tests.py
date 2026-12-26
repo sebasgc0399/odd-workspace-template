@@ -407,14 +407,40 @@ def test_un_hallazgo_invalido_calla_el_archivo_entero():
                 assert codigo == 2 and b"valido" in err, "control: solo el valido bloquea"
 
 
-def test_sin_instancia_o_con_config_rota_calla():
+ROTA_A_MITAD = ("odd-ws: la configuración de %s está rota (%s) y, hasta arreglarla, no corre ninguna regla sobre lo que edites. Si la acabas de "
+                "cambiar, corrígela; si no, díselo al usuario en una línea: la arregla /odd-ws:doctor.")
+
+
+def test_una_config_que_se_rompe_a_mitad_de_la_sesion_se_dice_una_vez_en_la_primera_edicion():
+    for nombre, texto, motivo in (("workspace.config.json", "{rota", "workspace.config.json no se puede leer como JSON: Expecting property name "
+                                   "enclosed in double quotes: line 1 column 2 (char 1)"),
+                                  ("workspace.local.json", "", "workspace.local.json no se puede leer como JSON: Expecting value: line 1 column 1 (char 0)")):
+        for por_registro in (False, True):
+            with git_aislado(), Mundo() as w:
+                w.modulo("web", STUB_MALO)
+                w.calibrar("web")
+                entorno = entorno_desde_el_repo(registro_en_el_home(w, {w.web: w.raiz}))
+                correr = (lambda e: hook_en(entorno, dict(e, cwd=str(w.web)), w.web)) if por_registro else w.correr
+                ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")
+                assert correr(evento(ruta))[0] == 2, "control: con la config sana bloquea"
+                sana = (w.raiz / nombre).read_text(encoding="utf-8")
+                escribir(w.raiz, nombre, texto)
+                for e in (evento(ruta, "Read"), a_escribir(ruta), evento(ruta, "Bash", tool_input={"command": "ls"})):
+                    assert correr(e) == (0, "", b""), (nombre, por_registro, e)
+                codigo, out, err = correr(evento(ruta))
+                assert (codigo, err) == (0, b"") and contexto(out) == ROTA_A_MITAD % (w.raiz, motivo), (nombre, por_registro, out, err)
+                assert correr(evento(ruta, "Write")) == (0, "", b""), "una vez por sesión"
+                assert contexto(correr(evento(ruta, session_id="s2"))[1]) == ROTA_A_MITAD % (w.raiz, motivo), "otra sesión no lo sabe"
+                escribir(w.raiz, nombre, sana)
+                assert correr(evento(ruta))[0] == 2, "arreglada, vuelve a bloquear"
+
+
+def test_sin_instancia_calla():
     with Mundo() as w:
         w.modulo("web", STUB_MALO)
         w.calibrar("web")
         ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")
         assert w.correr(evento(ruta))[0] == 2, "control"
-        escribir(w.raiz, "workspace.config.json", "{rota")
-        assert w.correr(evento(ruta)) == (0, "", b""), "config rota: los hooks no bloquean"
         os.remove(w.raiz / "workspace.config.json")
         assert w.correr(evento(ruta)) == (0, "", b""), "sin instancia"
 
@@ -1282,7 +1308,7 @@ def test_verificar_archivo_recibe_el_limite_explicito_y_no_lo_deja_colgado():
 
 
 ARBOL_VACIO = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-CONFIG_GIT_RARA = ("[diff]\n\tnoprefix = true\n\tmnemonicPrefix = true\n\tsubmodule = log\n[core]\n\tquotepath = true\n"
+CONFIG_GIT_RARA = ("[diff]\n\tinterHunkContext = 9\n\tnoprefix = true\n\tmnemonicPrefix = true\n\tsubmodule = log\n[core]\n\tquotepath = true\n"
                    "[diff \"mayus\"]\n\ttextconv = tr a-z A-Z <\n")
 
 
@@ -1326,7 +1352,7 @@ def test_armar_ctx_con_lo_que_ya_sabe_el_triaje_no_lanza_git_y_arma_el_mismo_con
             if rel == "Core/M.cs":
                 assert esperado["agregadas"] == [(2, "DOS"), (4, "cuatro")], esperado
             if rel == "Core/Mayus.cs":
-                assert esperado["agregadas"] == [(2, "DOS")], "control positivo: el textconv del hook: %s" % esperado
+                assert esperado["agregadas"] == [(2, "dos")], "las líneas del archivo, no las de su textconv: %s" % esperado
         w.modulo("web", STUB_MALO)
         ruta = escribir(w.web, "Core/M.cs", "uno\nx = MALO BLOQ;\n")
         previo = {"raiz": raiz, "rel_git": "Core/M.cs", "es_nuevo": False, "texto_diff": M.diffs_por_archivo(raiz, base, GIT_HOLGADO)["Core/M.cs"]}
@@ -1543,10 +1569,10 @@ def test_los_diffs_por_archivo_son_los_de_cada_archivo_con_cualquier_config_de_g
         modificados = ["Core/Bin.cs", "Core/Mayus.cs", "Core/Uno.cs", raro]
         assert sorted(diffs) == sorted(modificados), diffs
         for rel in modificados:
-            uno = git(w.web, "diff", "-U0", "--no-color", "--no-ext-diff", base, "--", rel)
+            uno = git(w.web, "diff", *M.OPCIONES_DEL_DIFF, base, "--", rel)
             assert M._hunks_del_diff(diffs[rel]) == M._hunks_del_diff(uno), (rel, diffs[rel], uno)
         assert M._hunks_del_diff(diffs[raro])[0]["agregadas"] == [(2, "b")], diffs[raro]
-        assert "Binary files" in diffs["Core/Bin.cs"] and M._hunks_del_diff(diffs["Core/Mayus.cs"])[0]["agregadas"] == [(2, "DOS")]
+        assert "Binary files" in diffs["Core/Bin.cs"] and M._hunks_del_diff(diffs["Core/Mayus.cs"])[0]["agregadas"] == [(2, "dos")]
         assert M.diffs_por_archivo(str(w.web), "no-existe", GIT_HOLGADO) is None
 
 
@@ -2830,7 +2856,7 @@ def test_inicio_con_la_config_rota_en_compact_clear_u_otro_origen_sigue_callando
         for source in ("compact", "clear", None, "otro", ""):
             assert w.correr(inicio(source)) == (0, "", b""), source
         for e in (evento(w.raiz / "a.cs", "Read"), evento(w.raiz / "a.cs", nombre="PreToolUse"), evento(w.raiz / "a.cs", nombre="SubagentStop"),
-                  evento(w.raiz / "a.cs", nombre="PreToolUse", source="startup"), evento(w.raiz / "a.cs", nombre="PostToolUse", source="resume")):
+                  evento(w.raiz / "a.cs", nombre="PreToolUse", source="startup")):
             assert w.correr(e) == (0, "", b""), e
 
 
@@ -2991,7 +3017,8 @@ def test_inicio_con_el_registro_ilegible_avisa_una_vez_desde_un_repo_y_calla_don
         home = registro_crudo_en_el_home(w, b"{roto")
         entorno = entorno_desde_el_repo(home)
         registro = home / ".odd-ws" / "instancias.json"
-        aviso = aviso_del_registro_esperado("el registro %s es ilegible: no es JSON en UTF-8; corrígelo o bórralo. Mientras tanto, los hooks "
+        aviso = aviso_del_registro_esperado("el registro %s es ilegible: no es JSON en UTF-8; corrígelo, o bórralo y corre /odd-ws:doctor en la "
+                                            "carpeta de tu instancia, que da el comando para registrar otra vez tus repos. Mientras tanto, los hooks "
                                             "no encuentran ninguna instancia por el registro" % registro)
         for source in ("startup", "resume", "fork"):
             codigo, out, err = hook_en(entorno, inicio_en(source, w.web), w.web)
@@ -2999,7 +3026,7 @@ def test_inicio_con_el_registro_ilegible_avisa_una_vez_desde_un_repo_y_calla_don
         for source in ("compact", "clear"):
             assert hook_en(entorno, inicio_en(source, w.web), w.web) == (0, "", b""), source
         codigo, out, err = hook_en(entorno, inicio_en("startup", w.web), w.web, "--host", "codex")
-        assert (codigo, err, aviso_de(out)) == (0, b"", aviso), ("codex", codigo, out, err)
+        assert (codigo, err, aviso_de(out)) == (0, b"", aviso.replace("/odd-ws:", "$odd-ws:")), ("codex", codigo, out, err)
         vacia = w.base / "vacia"
         vacia.mkdir()
         assert hook_en(entorno, inicio_en("startup", vacia), vacia) == (0, "", b""), "sin git, el registro no se consulta"
@@ -4328,6 +4355,215 @@ def test_linea_base_el_cupo_vale_lo_de_head_en_una_subcarpeta_con_corchetes_y_co
             entradas = w.raiz / ".claude" / "registro" / "linea-base.json"
             entradas.write_text(entradas.read_text(encoding="utf-8").replace("Core/Legado.cs", "CORE/Legado.cs"), encoding="utf-8")
             assert w.correr(evento(w.web / "CORE" / "Legado.cs")) == (0, "", b""), "git la conoce como Core/: es la misma carpeta"
+
+
+FILTRO = '''import sys
+crudo = sys.stdin.buffer.read()
+if sys.argv[1] == "falla":
+    sys.exit("no hay llave para abrirlo")
+sys.stdout.buffer.write(b"guardado " + crudo.hex().encode("ascii") + b"\\n" if sys.argv[1] == "clean" else
+                        b"version x\\noid sha256:%b\\nsize 9\\n" % (b"0" * 64) if sys.argv[1] == "puntero" else
+                        bytes.fromhex(crudo.decode("ascii").split()[1]))
+'''
+
+
+def con_filtro(repo, carpeta, smudge="smudge"):
+    guion = escribir(carpeta, "filtro.py", FILTRO)
+    for clave, sentido in (("clean", "clean"), ("smudge", smudge)):
+        git(repo, "config", "filter.guarda." + clave, '"%s" "%s" %s' % (Path(sys.executable).as_posix(), guion.as_posix(), sentido))
+    git(repo, "config", "filter.guarda.required", "true")
+
+
+VIEJO_Y_MALO = "uno\r\nviejo MALO BLOQ\r\ntres\r\n"
+FORMAS_DE_GUARDAR = {
+    "Core/Normal.cs": ("utf-8", "utf-8"), "Core/U16le.cs": ("utf-16-le", "utf-16-le"), "Core/U16be.cs": ("utf-16-be", "utf-16-be"),
+    "Core/PasaAU16.cs": ("utf-8", "utf-16-le"), "Core/SinDiff.cs": ("utf-8", "utf-8"), "Core/Filtro.cs": ("utf-8", "utf-8"),
+    "Core/Mudo.cs": ("utf-8", "utf-8")}
+ATRIBUTOS_DE_LAS_FORMAS = "Core/SinDiff.cs -diff\nCore/Filtro.cs filter=guarda\nCore/Mudo.cs diff=mudo\n"
+
+
+def codificado(texto, codificacion):
+    return (texto if codificacion == "utf-8" else "\ufeff" + texto).encode(codificacion)
+
+
+def con_formas_de_guardar(w, smudge="smudge"):
+    w.modulo("web", STUB_MALO)
+    w.calibrar("web")
+    con_filtro(w.web, w.base)
+    git(w.web, "config", "diff.mudo.textconv", "echo siempre igual #")
+    escribir(w.web, ".gitattributes", ATRIBUTOS_DE_LAS_FORMAS)
+    for rel, (antes, _) in FORMAS_DE_GUARDAR.items():
+        escribir(w.web, rel, codificado(VIEJO_Y_MALO, antes))
+    commitear(w.web)
+    con_filtro(w.web, w.base, smudge)
+
+
+def test_las_reglas_ven_lo_que_se_edita_aunque_el_diff_de_git_no_traiga_sus_lineas():
+    with git_aislado(), Mundo() as w:
+        con_formas_de_guardar(w)
+        for rel, (_, ahora) in FORMAS_DE_GUARDAR.items():
+            ruta = escribir(w.web, rel, codificado(VIEJO_Y_MALO + "cuatro\r\n", ahora))
+            assert w.correr(evento(ruta)) == (0, "", b""), "%s: lo viejo no cuenta y lo nuevo está bien" % rel
+            escribir(w.web, rel, codificado("cero\r\n" + VIEJO_Y_MALO.replace("tres", "tres MALO BLOQ"), ahora))
+            codigo, _, err = w.correr(evento(ruta))
+            assert codigo == 2 and problemas_de(err)[1:] == ["[T-02 CRITICAL] linea 4 en «MALO»: está mal → así, molde: x/y.cs"], (rel, codigo, err)
+        for codificacion in ("utf-16-le", "utf-16-be"):
+            nuevo = escribir(w.web, "Core/Nuevo.cs", codificado("uno\r\nMALO BLOQ\r\n", codificacion))
+            codigo, _, err = w.correr(evento(nuevo, "Write"))
+            assert codigo == 2 and "linea 2 en «MALO»" in "\n".join(problemas_de(err)), (codificacion, codigo, err)
+
+
+def test_si_git_no_muestra_lo_que_guarda_de_un_archivo_se_dice_y_no_se_da_por_limpio():
+    for smudge in ("falla", "puntero"):
+        with git_aislado(), Mundo() as w:
+            con_formas_de_guardar(w, smudge)
+            ruta = escribir(w.web, "Core/Filtro.cs", VIEJO_Y_MALO + "cuatro\r\n")
+            lanzados, entornos, original = [], [], M.subprocess.run
+
+            def espia(*a, **k):
+                lanzados.append(a)
+                entornos.extend([k["env"]] if "--filters" in a[0] else [])
+                return original(*a, **k)
+
+            with subprocess_falso(espia):
+                codigo, out, err = w.correr(evento(ruta))
+            texto = contexto(out)
+            assert (codigo, texto) == (0, "verificar-capa: no se pudo revisar Core/Filtro.cs: git no pudo mostrar la versión que guarda; mira por qué "
+                                          "con `git cat-file --filters HEAD:<ruta>`"), (smudge, codigo, out, err)
+            pedidos = [args for args, *_ in lanzados if "--filters" in args]
+            assert pedidos and all("lfs.url=sin-red" in args for args in pedidos), "con Git LFS, el hook no baja nada: %s" % pedidos
+            assert all(entorno["GIT_TERMINAL_PROMPT"] == "0" and entorno["GCM_INTERACTIVE"] == "never" for entorno in entornos), entornos
+            errores = []
+            try:
+                M.verificar_archivo(ruta, w.config(), errores=errores)
+                assert False, "quien llama tiene que enterarse"
+            except M.SinComparar:
+                pass
+            escribir(w.web, "Core/Normal.cs", VIEJO_Y_MALO + "cuatro\r\n")
+            assert w.correr(evento(w.web / "Core" / "Normal.cs")) == (0, "", b""), "control: los demás se revisan"
+
+
+def test_la_linea_base_cuenta_lo_que_hay_en_head_de_un_archivo_que_git_guarda_filtrado():
+    with git_aislado(), Mundo() as w:
+        con_filtro(w.web, w.base)
+        escribir(w.web, ".gitattributes", "*.cs filter=guarda\n")
+        ruta = con_legado(w)
+        con_filtro(w.web, w.base, "falla")
+        git(w.web, "mv", "Core/Legado.cs", "Core/Movido.cs")
+        assert w.correr(evento(w.web / "Core" / "Movido.cs")) == (0, "", b""), "si git no contesta por HEAD, vale el cupo guardado"
+        git(w.web, "mv", "Core/Movido.cs", "Core/Legado.cs")
+        con_filtro(w.web, w.base)
+        escribir(w.web, "Core/Legado.cs", "x  // MALO\ny\nx // MALO\nz // OJO\n")
+        assert w.correr(evento(ruta)) == (0, "", b""), "un confirmado que solo cambió sus espacios no se informa"
+        escribir(w.web, "Core/Legado.cs", CORREGIDO_CS)
+        commitear_fechado(w.web, "corrige uno")
+        escribir(w.web, "Core/Legado.cs", "x // bien\ny\nx // MALO\nx // MALO\nz // OJO\n")
+        bloquea(w, ruta, VUELVE)
+
+
+def test_sin_plazo_o_sin_diferencias_no_se_le_pide_a_git_lo_que_guarda():
+    with git_aislado(), Mundo() as w:
+        ruta = escribir(w.web, "Core/A.cs", "uno\n")
+        commitear(w.web)
+        previo = {"raiz": git(w.web, "rev-parse", "--show-toplevel"), "rel_git": "Core/A.cs", "es_nuevo": False, "texto_diff": ""}
+        with SinSubprocess():
+            assert M.armar_ctx(ruta, "web", "repo", w.config(), previo=previo)["hunks"] == []
+            try:
+                M.guardado_en_git(w.web, "HEAD", "Core/A.cs", 0)
+                assert False, "sin plazo no se lanza"
+            except subprocess.TimeoutExpired:
+                pass
+        assert M.guardado_en_git(w.web, "HEAD", "Core/A.cs", GIT_HOLGADO) == b"uno\n"
+
+
+def test_un_script_de_sql_server_con_go_cada_dos_lineas_cabe_en_el_plazo():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        script = ["INSERT INTO t VALUES (%d)\r\nGO\r\n" % n for n in range(10000)]
+        ruta = escribir(w.web, "Core/Datos.cs", codificado("".join(script), "utf-16-le"))
+        commitear(w.web)
+        script[1], script[-2] = "INSERT MALO BLOQ\r\nGO\r\n", "INSERT MALO BLOQ\r\nGO\r\n"
+        escribir(w.web, "Core/Datos.cs", codificado("".join(script), "utf-16-le"))
+        antes = time.monotonic()
+        codigo, _, err = w.correr(evento(ruta), plazo=25)
+        assert time.monotonic() - antes < 25, "difflib tarda 41 segundos aquí"
+        assert codigo == 2 and [l.split(" en ")[0] for l in problemas_de(err)[1:]] == ["[T-02 CRITICAL] linea 3", "[T-02 CRITICAL] linea 19997"], err
+
+
+def test_un_binario_con_la_extension_de_la_capa_sigue_callado_y_un_filtro_que_no_termina_se_dice():
+    with git_aislado(), Mundo() as w:
+        con_formas_de_guardar(w, "falla")
+        for rel in ("Core/Normal.cs", "Core/Filtro.cs", "Core/SinDiff.cs"):
+            ruta = escribir(w.web, rel, b"\x00\x01 MALO BLOQ\n\x00")
+            assert w.correr(evento(ruta)) == (0, "", b""), rel
+        lento = escribir(w.base, "lento.py", "import os, sys, time\nwhile not os.path.exists(sys.argv[1] + '/soltar'):\n    time.sleep(0.1)\n"
+                                             "open(sys.argv[1] + '/solto', 'w').close()\n")
+        git(w.web, "config", "filter.guarda.smudge", '"%s" "%s" "%s"' % (Path(sys.executable).as_posix(), lento.as_posix(), w.base.as_posix()))
+        ruta, M.TIMEOUT_GIT = escribir(w.web, "Core/Filtro.cs", VIEJO_Y_MALO + "cuatro\r\n"), 3
+        try:
+            codigo, out, err = w.correr(evento(ruta))
+        finally:
+            escribir(w.base, "soltar", "")
+            hasta = time.monotonic() + 20
+            while not (w.base / "solto").exists() and time.monotonic() < hasta:
+                time.sleep(0.1)
+            time.sleep(0.5)
+        assert codigo == 0 and contexto(out) == "verificar-capa: no se pudo revisar Core/Filtro.cs: git no terminó a tiempo", (codigo, out, err)
+
+
+def test_con_cientos_de_aciertos_se_ven_veinte_con_uno_de_cada_regla_y_el_total_de_cada_una():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_LEGADO)
+        w.calibrar("web")
+        ruta = escribir(w.web, "Core/A.cs", "".join("x // MALO %d\n" % n for n in range(300)) + "z // OJO\n")
+        codigo, _, err = w.correr(evento(ruta))
+        lineas = problemas_de(err)
+        assert codigo == 2 and lineas[0] == "verificar-capa: Core/A.cs tiene 301 problema(s): corregir y reintentar.", lineas[0]
+        assert [l.split(" en «")[0] for l in lineas[1:-1]] == ["[T-30] linea %d" % n for n in range(1, 20)] + ["[T-31] linea 301"], lineas
+        assert lineas[-1] == "y 281 más; en total, T-30: 300 y T-31: 1", lineas
+        escribir(w.web, "Core/A.cs", "".join("x // MALO %d\n" % n for n in range(20)))
+        assert len(problemas_de(w.correr(evento(ruta))[2])) == 21, "veinte entran sin recorte"
+    muchas = [{"id": "T-%02d" % (n % 25), "n": n} for n in range(50)]
+    vistas = M.con_tope(muchas, lambda h: "%(id)s-%(n)d" % h)
+    assert vistas[:-1] == ["T-%02d-%d" % (n, n) for n in range(25)] and vistas[-1].startswith("y 25 más; en total, T-00: 2, T-01: 2, "), vistas
+
+
+def test_un_archivo_de_muchas_lineas_se_compara_con_git_y_no_se_come_el_plazo():
+    import difflib
+
+    def nunca(*_, **__):
+        raise AssertionError("difflib es cuadrático con las líneas repetidas")
+
+    base = ["linea %d" % (n % 40) for n in range(M.LINEAS_PARA_DIFFLIB + 1)]
+    ahora = ["@@ -1 +1 @@", "ñandú\tcon tab"] + base[:500] + ["en el medio"] + base[501:-1]
+    original, difflib.SequenceMatcher = difflib.SequenceMatcher, nunca
+    try:
+        hunks = M._hunks_contra("\r\n".join(base) + "\r\n", "\n".join(ahora))
+        assert hunks == [{"agregadas": [(1, "@@ -1 +1 @@"), (2, "ñandú\tcon tab")], "quitadas": []},
+                         {"agregadas": [(503, "en el medio")], "quitadas": [base[500]]},
+                         {"agregadas": [], "quitadas": [base[-1]]}], hunks
+        assert M._hunks_contra("\n".join(base), "\r\n".join(base)) == []
+        M._LIMITE = time.monotonic() - 1
+        try:
+            M._hunks_contra("\n".join(base), "\n".join(ahora))
+            assert False, "sin tiempo no compara"
+        except subprocess.TimeoutExpired:
+            pass
+    finally:
+        M._LIMITE, difflib.SequenceMatcher = None, original
+    with subprocess_falso(lambda args, **_: subprocess.CompletedProcess(args, 128, b"", b"fatal: sin lugar\n")):
+        try:
+            M._hunks_contra("\n".join(base), "\n".join(ahora))
+            assert False, "si git falla, no hay líneas que dar por limpias"
+        except M.SinComparar as falla:
+            assert "fatal: sin lugar" in str(falla), falla
+    with git_aislado():
+        _con_config_rara()
+        ahora = ["uno"] + base[:3] + ["dos"] + base[3:]
+        assert [h["agregadas"] for h in M._hunks_contra("\n".join(base), "\n".join(ahora))] == [[(1, "uno")], [(5, "dos")]], "con diff.interHunkContext"
+    with SinSubprocess():
+        assert M._hunks_contra("uno\ndos\n", "uno\nDOS\n") == [{"agregadas": [(2, "DOS")], "quitadas": ["dos"]}]
 
 
 REGLA_DE_PAQUETE = "- **%s-01** Regla del paquete %s."

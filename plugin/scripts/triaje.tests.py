@@ -1189,6 +1189,49 @@ def test_un_utf16_trackeado_que_git_ve_binario_se_compara_linea_a_linea():
         assert "firma Proc_U16: +@Total int" in detalle(r, "contrato"), detalle(r, "contrato")
 
 
+FILTRO = '''import sys
+crudo = sys.stdin.buffer.read()
+if sys.argv[1] == "falla":
+    sys.exit("no hay llave para abrirlo")
+sys.stdout.buffer.write(b"guardado " + crudo.hex().encode("ascii") + b"\\n" if sys.argv[1] == "clean" else bytes.fromhex(crudo.decode("ascii").split()[1]))
+'''
+
+
+def con_filtro(repo, carpeta, smudge="smudge"):
+    escribir(carpeta, {"filtro.py": FILTRO})
+    for clave, sentido in (("clean", "clean"), ("smudge", smudge)):
+        git(repo, "config", "filter.guarda." + clave,
+            '"%s" "%s" %s' % (Path(sys.executable).as_posix(), (carpeta / "filtro.py").as_posix(), sentido))
+    git(repo, "config", "filter.guarda.required", "true")
+
+
+def test_un_archivo_que_git_guarda_filtrado_se_compara_linea_a_linea():
+    ruta = "src/ventas/Proc_F.sql"
+    antes = "CREATE PROCEDURE esq.Proc_F @A INT AS\n" + EFECTO + "\nSELECT 1\n"
+    ahora = "CREATE PROCEDURE esq.Proc_F @A INT, @Total INT AS\nSELECT 1 -- MALO\n"
+    for smudge in ("smudge", "falla"):
+        with git_aislado(), Mundo() as w:
+            con_chequeo(w, "sql")
+            con_filtro(w.db, w.base)
+            commitear(w.db, {".gitattributes": ruta + " filter=guarda\n"})
+            commitear(w.db, {ruta: antes})
+            publicar(w.db)
+            con_filtro(w.db, w.base, smudge)
+            escribir(w.db, {ruta: ahora})
+            r = w.analizar()
+            if smudge == "smudge":
+                assert nivel(r, "dinero") == "positiva" and "«Total»" in detalle(r, "dinero"), r["senales"]["dinero"]
+                assert "firma Proc_F: +@Total int" in detalle(r, "contrato"), detalle(r, "contrato")
+                assert "[solo en la base: quitado o movido]" in detalle(r, "efecto"), detalle(r, "efecto")
+                assert [h["linea"] for h in r["chequeos"]["hallazgos"]] == [2], r["chequeos"]
+                continue
+            for senal, cola in (("dinero", "la señal no vale"), ("contrato", "la señal no vale"), ("consumidores", "el conteo no vale")):
+                assert nivel(r, senal) == "invalida", (senal, r["senales"][senal])
+                assert "Proc_F.sql: git no pudo mostrar la versión que guarda" in detalle(r, senal) and cola in detalle(r, senal), detalle(r, senal)
+                assert "demasiado grande" not in detalle(r, senal), detalle(r, senal)
+            assert "  %s/%s [sql]: no se pudo chequear: git no pudo mostrar" % (Path(r["repos"][0]["ruta"]).as_posix(), ruta) in M.formatear(r), r["chequeos"]
+
+
 def test_un_archivo_demasiado_grande_invalida_las_senales_del_texto():
     with Mundo() as w:
         escribir(w.db, {SQL_ALFA: ALFA.replace("SELECT 1", "SELECT 3")})
@@ -2004,7 +2047,7 @@ def test_s7_el_triaje_corre_los_git_de_verificar_capa_con_su_plazo_y_el_hook_con
         assert datos["taller"][0]["contraparte"] and datos["chequeos"]["archivos"] == 2, datos["chequeos"]
         de_verificar_capa = [(a, t) for a, t in llamadas if a[1:2] == ["-C"]]
         hechos = {x for a, _ in de_verificar_capa for x in a if x in ("ls-tree", "show", "rev-parse", "diff")}
-        assert hechos == {"ls-tree", "show", "rev-parse", "diff"}, "control positivo: %s" % de_verificar_capa
+        assert hechos == {"ls-tree", "show", "rev-parse"}, "control positivo, y el diff es el que ya sacó el triaje: %s" % de_verificar_capa
         plazos = {t for _, t in llamadas if t is not None}
         assert plazos == {M.recibo.TIMEOUT_GIT}, "cada git del triaje lleva su plazo: %s" % [
             (t, a[1:6]) for a, t in llamadas if t not in (None, M.recibo.TIMEOUT_GIT)]
@@ -2065,9 +2108,10 @@ def test_el_triaje_por_lotes_sale_igual_que_archivo_por_archivo():
         hallazgos = {(Path(h["repo"]).name if h["repo"] else None, h["ruta"]) for h in datos["chequeos"]["hallazgos"]}
         for esperado in ((w.db.name, SQL_ALFA), (w.db.name, "src/ventas/Proc_BetaNuevo.sql"), (w.db.name, "src/ventas/Proc_Crlf.sql"),
                          (w.db.name, VARIADO_ANO), (w.db.name, "src/ventas/Proc_Nuevo.sql"), (w.db.name, "src/ventas/Proc_Suelto.sql"),
-                         (w.web.name, CS_SVC), (w.web.name, "Data/Mayus.cs"), (w.web.name, "Data/Nuevo.cs"),
+                         (w.web.name, CS_SVC), (w.web.name, "Data/Nuevo.cs"),
                          (None, taller[0].as_posix()), ("inst", "tickets/T-1-x/SQL/esq.Proc_Alfa.sql")):
             assert esperado in hallazgos, (esperado, hallazgos)
+        assert (w.web.name, "Data/Mayus.cs") not in hallazgos, "se revisa el archivo, no lo que da su textconv: %s" % hallazgos
         assert {m["ruta"] for m in datos["chequeos"]["marcadores"]} == {"src/ventas/Proc_Conflicto.sql"}, datos["chequeos"]["marcadores"]
         consumidores = detalle(datos, "consumidores")
         assert "Proc_U16:" in consumidores and "Proc_U16: objeto nuevo" not in consumidores, "la base UTF-16 se lee: %s" % consumidores

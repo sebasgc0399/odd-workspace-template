@@ -12,7 +12,7 @@ from odd_ws.capas import BITACORA
 from odd_ws.eventos import POSIX, POWERSHELL, Bloquear, Contexto, Permitir, Preguntar, replace
 
 COMANDO_RUTAS_DE_HOOKS = ("rev-parse", "--git-path", "hooks", "--git-dir", "--git-common-dir")
-DecisionDeHooks = namedtuple("DecisionDeHooks", "puede motivo")
+DecisionDeHooks = namedtuple("DecisionDeHooks", "puede motivo carpeta", defaults=(None,))
 
 ID_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 FOTO_RE = re.compile(r"([0-9a-f]{40})\.(foto|nuevo)")
@@ -21,6 +21,7 @@ SILENCIO = (0, "", b"")
 PLAZO_POR_DEFECTO = 8
 SIN_ACEPTAR = "%s trae una instancia de odd-ws que esta máquina no ha aceptado. Si confías en ella, acéptala con /odd-ws:doctor"
 MARGEN_DEL_PLAZO = 0.5
+SIN_PROMPTS = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS": ""}
 HOST_POR_DEFECTO = "claude-code"
 PRECEDENCIA = (Bloquear, Preguntar, Contexto)
 CABECERA_DEL_BYTECODE = 16
@@ -63,17 +64,17 @@ def decidir_hooks(raiz, salida):
         return DecisionDeHooks(False, "git no dijo dónde están los hooks del repo")
     carpeta, git_dir, git_comun = (_ruta_de_git(linea, raiz) for linea in lineas)
     if not _misma_carpeta(git_dir, git_comun):
-        return DecisionDeHooks(False, "la raíz es un worktree enlazado y --local cambiaría la config de todos sus checkouts")
+        return DecisionDeHooks(False, "la raíz es un worktree enlazado y --local cambiaría la config de todos sus checkouts", carpeta)
     try:
         with os.scandir(carpeta) as entradas:
             propios = sorted(entrada.name for entrada in entradas if not entrada.name.endswith(".sample"))
     except FileNotFoundError:
         propios = []
     except OSError as error:
-        return DecisionDeHooks(False, f"no se puede leer la carpeta de hooks {carpeta} ({error.strerror or error})")
+        return DecisionDeHooks(False, f"no se puede leer la carpeta de hooks {carpeta} ({error.strerror or error})", carpeta)
     if propios:
-        return DecisionDeHooks(False, f"hay hooks propios en {carpeta} ({', '.join(propios)}), que dejarían de correr")
-    return DecisionDeHooks(True, "")
+        return DecisionDeHooks(False, f"hay hooks propios en {carpeta} ({', '.join(propios)}), que dejarían de correr", carpeta)
+    return DecisionDeHooks(True, "", carpeta)
 
 
 def plazo_de(argv):
@@ -276,7 +277,7 @@ def comandos_de_la_bitacora(carpeta):
 
 
 def decodificar(crudo):
-    texto = crudo.decode("utf-8", errors="replace")
+    texto = crudo.decode("utf-16" if crudo[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", errors="replace")
     return texto[1:] if texto.startswith("﻿") else texto
 
 

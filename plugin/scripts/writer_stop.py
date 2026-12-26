@@ -246,11 +246,15 @@ def _texto_reales(numstat):
     return "; ".join(partes) + " (total +%d -%d)" % (sum(n["agregadas"] for n in numstat), sum(n["quitadas"] for n in numstat))
 
 
+def _su_texto(hallazgo):
+    return hallazgo["texto"]
+
+
 def _razon(bloqueos, sin_correr, errores, numstat):
     partes = ["writer-stop: todavía no puedes cerrar. Esto es todo lo que falta, junto; es tu único aviso."]
     if bloqueos:
         partes.append("Chequeos de capa en bloqueo (corrígelos con Edit o Write; es tu única corrección):")
-        partes += ["- " + b["texto"] for b in bloqueos]
+        partes += ["- " + texto for texto in _verificar_capa().con_tope(bloqueos, _su_texto)]
         partes.append(_verificar_capa().RENOMBRE_DEL_WRITER)
     if sin_correr:
         partes.append("Reglas de capa que no corrieron (no las arregles: dilo en `limites:`):")

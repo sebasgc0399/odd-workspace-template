@@ -27,6 +27,7 @@ EMITE = {FIN_TURNO: (Seguir,)}
 TURNOS = convencion.ESTADO + "/turnos"
 POCAS_CARPETAS = 3
 HILOS = 8
+MUCHOS = 200
 MANIFIESTO = "manifiesto.json"
 RENOMBRE = b"2"
 SIN_TRACKEAR = b"?"
@@ -43,6 +44,9 @@ YA_ANOTADA = "anotada"
 SIN_FOTO = ("revisar-turno: este turno no tiene la foto de su inicio (el hook del inicio no la terminó), así que sus cambios en "
             "archivos de capa quedaron sin revisar; el detalle sale en /odd-ws:doctor, en el ítem hooks-fallas. Díselo al usuario en "
             "una línea y termina el turno.")
+POR_QUE = " Por qué: %s."
+LA_MAS_LLENA = "la carpeta con más archivos es %s (%d): si no es código tuyo, como node_modules, agrégala al .gitignore"
+SIN_PLAZO = "%s: hay %d archivos con cambios o sin agregar a git, y " + LA_MAS_LLENA
 CORTADA = "la foto del inicio del turno no terminó: el hook se cortó antes de completarla"
 SIN_REVISAR = ("revisar-turno: hay cambios de este turno que quedaron sin revisar con las reglas de su capa. Díselo al usuario en una línea "
                "antes de terminar el turno:")
@@ -52,6 +56,11 @@ REGLAS_ROTAS = ("revisar-turno: todavía no cierres el turno. En este turno camb
 Cambio = collections.namedtuple("Cambio", "ruta arriba viejo sin_trackear")
 
 _CIERRE = []
+
+
+class SinPlazo(subprocess.TimeoutExpired):
+    def __str__(self):
+        return self.cmd
 
 
 def _cierre():
@@ -84,10 +93,10 @@ def _borrar(carpeta):
         shutil.rmtree(carpeta, ignore_errors=True)
 
 
-def _marcar_anotada(marca):
+def _marcar_anotada(marca, motivo):
     try:
-        with open(os.path.join(marca, YA_ANOTADA), "wb"):
-            pass
+        with open(os.path.join(marca, YA_ANOTADA), "w", encoding="utf-8") as f:
+            f.write(motivo)
     except OSError:
         pass
 
@@ -215,14 +224,34 @@ def _miradas(raices, cabezas, limite):
         return list(pool.map(lambda carpeta: _mirar(carpeta, cabezas, limite), raices))
 
 
+def _la_mas_llena(cambios):
+    cuantos = collections.Counter()
+    for cambio in cambios:
+        carpeta, arriba = os.path.dirname(cambio.ruta), len(os.path.normpath(cambio.arriba))
+        while len(carpeta) > arriba:
+            cuantos[carpeta] += 1
+            carpeta = os.path.dirname(carpeta)
+    llenas = [carpeta for carpeta, n in cuantos.items() if n * 2 > len(cambios)] or [max(cuantos, key=cuantos.get, default=cambios[0].arriba)]
+    carpeta = max(llenas, key=len)
+    return carpeta, cuantos.get(carpeta, len(cambios))
+
+
+def _a_tiempo(limite, cambios):
+    if time.monotonic() > limite:
+        raise SinPlazo(SIN_PLAZO % (_verificar_capa().SIN_TIEMPO, len(cambios), *_la_mas_llena(cambios)), 0)
+
+
 def _candidatos(config, raices, cabezas, limite):
     vistos, candidatos, actuales = set(), [], {}
-    for mirada in _miradas(raices, cabezas, limite):
+    miradas = _miradas(raices, cabezas, limite)
+    todos = [cambio for mirada in miradas if mirada is not None for cambio in mirada[2]]
+    for mirada in miradas:
         if mirada is None:
             continue
         id_carpeta, nuevo, cambios = mirada
         actuales[id_carpeta] = nuevo
         for cambio in cambios:
+            _a_tiempo(limite, todos)
             clave = config_loader.canonica(cambio.ruta)
             if clave in vistos or not os.path.isfile(cambio.ruta):
                 continue
@@ -265,7 +294,7 @@ def _huellas(config):
     return {capa: None if crudo is None else _verificar_capa().calibracion.huella(crudo) for capa, crudo in contenidos.items()}
 
 
-def _sacar_foto(raiz, sesion, turno, archivos, cabezas, raices, ticket, chequeos):
+def _sacar_foto(raiz, sesion, turno, candidatos, cabezas, raices, ticket, chequeos, limite):
     carpeta = carpeta_del_turno(raiz, sesion)
     padre = os.path.dirname(carpeta)
     os.makedirs(padre, exist_ok=True)
@@ -273,9 +302,13 @@ def _sacar_foto(raiz, sesion, turno, archivos, cabezas, raices, ticket, chequeos
     os.mkdir(temporal)
     try:
         tope = _verificar_capa().TOPE_BYTES
-        entradas = [entrada for entrada in (_entrada(ruta, temporal, tope) for ruta in archivos) if entrada is not None]
+        entradas = []
+        for cambio in candidatos:
+            _a_tiempo(limite, candidatos)
+            entradas.append(_entrada(cambio.ruta, temporal, tope))
         datos = {"sesion": sesion, "turno": turno if isinstance(turno, str) else None,
-                 "momento": time.strftime("%Y-%m-%dT%H:%M:%S"), "empezo": int(time.time()), "cabezas": cabezas, "archivos": entradas,
+                 "momento": time.strftime("%Y-%m-%dT%H:%M:%S"), "empezo": int(time.time()), "cabezas": cabezas,
+                 "archivos": [entrada for entrada in entradas if entrada is not None],
                  "raices": [config_loader.canonica(carpeta) for carpeta in raices], "ticket": ticket, "chequeos": chequeos}
         with open(os.path.join(temporal, MANIFIESTO), "w", encoding="utf-8") as f:
             json.dump(datos, f, ensure_ascii=False, indent=2)
@@ -325,10 +358,9 @@ def _foto_del_inicio(config, evento, limite):
     os.makedirs(marca)
     try:
         candidatos, cabezas = _candidatos(config, raices, {}, limite)
-        _sacar_foto(config["raiz"], evento.sesion, evento.turno, [cambio.ruta for cambio in candidatos], cabezas, raices, ticket,
-                    _huellas(config))
-    except (Exception, SystemExit):
-        _marcar_anotada(marca)
+        _sacar_foto(config["raiz"], evento.sesion, evento.turno, candidatos, cabezas, raices, ticket, _huellas(config), limite)
+    except (Exception, SystemExit) as falla:
+        _marcar_anotada(marca, POR_QUE % falla if isinstance(falla, SinPlazo) else "")
         raise
     _borrar(marca)
 
@@ -364,7 +396,10 @@ def _previos(limite):
 def _chequear(cambiados, config, limite, desde=None):
     verificar, describir, previo = _verificar_capa(), _cierre()._describir, _previos(limite)
     bloqueos, avisos, por_archivo = [], [], []
-    for cambio, anterior in cambiados:
+    for n, (cambio, anterior) in enumerate(cambiados):
+        if limite is not None and time.monotonic() > limite:
+            por_archivo += [(pendiente.ruta, [verificar.SIN_TIEMPO]) for pendiente, _ in cambiados[n:]]
+            break
         errores = []
         por_archivo.append((cambio.ruta, errores))
         try:
@@ -385,7 +420,7 @@ def _sin_correr(por_archivo, config, antes):
     sin_tiempo, del_turno, de_antes = [], [(archivo, [motivo]) for archivo, motivo in rotos if motivo is not None], []
     for ruta, errores in por_archivo:
         for error in errores:
-            if error.startswith(verificar.SIN_TIEMPO):
+            if error.startswith((verificar.SIN_TIEMPO, verificar.SIN_COMPARAR)):
                 grupo = sin_tiempo
             else:
                 grupo = del_turno if config_loader.clasificar(ruta, config)[0] in cambiadas else de_antes
@@ -425,6 +460,7 @@ def _cambiados(config, carpeta, limite, segundo_plano):
     ocupados = _en_manos_de_un_writer(config["raiz"], os.path.basename(carpeta)) if segundo_plano else set()
     cambiados = []
     for cambio in candidatos:
+        _a_tiempo(limite, candidatos)
         ruta = cambio.ruta
         if ocupados and {clave_foto(ruta), clave_foto(os.path.realpath(ruta))} & ocupados:
             continue
@@ -443,17 +479,22 @@ def _razon(bloqueos, avisos, host, raiz):
     partes = ["revisar-turno: todavía no cierres el turno. Estos archivos de capa cambiaron en este turno, sin importar cómo se "
               "escribieron, y tienen chequeos de capa en bloqueo; corrígelos con %s (es tu única vuelta):"
               % textos.get(EDICION, EDICION_POR_DEFECTO)]
-    partes += ["- " + h["texto"] for h in bloqueos] + [_verificar_capa().calibracion.si_se_equivoca(bloqueos, raiz), SIN_REPETIR]
+    con_tope, su_texto = _verificar_capa().con_tope, _cierre()._su_texto
+    partes += ["- " + texto for texto in con_tope(bloqueos, su_texto)] + [_verificar_capa().calibracion.si_se_equivoca(bloqueos, raiz), SIN_REPETIR]
     if avisos:
         partes.append("Avisos (no bloquean; corrígelos si son tuyos):")
-        partes += ["- " + h["texto"] for h in avisos]
+        partes += ["- " + texto for texto in con_tope(avisos, su_texto)]
     partes.append("El chequeo no distingue quién escribió cada cambio: %s." % NO_ES_TUYO)
     return "\n".join(partes)
 
 
 def _revisar(evento, config, carpeta, limite, host):
     verificar, raiz = _verificar_capa(), config["raiz"]
-    cambiados, manifiesto = _cambiados(config, carpeta, limite, evento.segundo_plano is True)
+    try:
+        cambiados, manifiesto = _cambiados(config, carpeta, limite, evento.segundo_plano is True)
+    except subprocess.TimeoutExpired as falla:
+        fallas.anotar("revisar_turno", _payload(evento, FinTurno.__name__), falla, raiz)
+        return Seguir("%s\n- %s" % (SIN_REVISAR, falla if isinstance(falla, SinPlazo) else verificar.SIN_TIEMPO))
     bloqueos, avisos, por_archivo = _chequear(cambiados, config, limite, manifiesto.get("empezo"))
     sin_tiempo, del_turno, de_antes = _sin_correr(por_archivo, config, manifiesto.get("chequeos") or {})
     for motivo, rutas in {**sin_tiempo, **verificar.sin_decir(de_antes, raiz, evento.sesion, "revisar-turno")}.items():
@@ -462,6 +503,8 @@ def _revisar(evento, config, carpeta, limite, host):
     partes = [_razon(bloqueos, avisos, host, raiz)] if bloqueos else []
     partes += ["\n".join([encabezado] + verificar.lista_sin_correr(cuales)) for encabezado, cuales in
                ((REGLAS_ROTAS, del_turno), (SIN_REVISAR, sin_tiempo)) if cuales]
+    if len(cambiados) > MUCHOS and any(verificar.SIN_TIEMPO in motivo for motivo in sin_tiempo):
+        partes[-1] += "\n- " + LA_MAS_LLENA % _la_mas_llena([cambio for cambio, _ in cambiados])
     return Seguir("\n\n".join(partes)) if partes else Permitir()
 
 
@@ -476,11 +519,11 @@ def _sin_foto(evento, raiz):
     marca = _en_curso(raiz, evento.sesion)
     if not os.path.isdir(marca):
         return Permitir()
-    anotada = os.path.exists(os.path.join(marca, YA_ANOTADA))
+    anotada = _leer(os.path.join(marca, YA_ANOTADA))
     _borrar(marca)
-    if not anotada:
+    if anotada is None:
         fallas.anotar("revisar_turno", _payload(evento, InicioTurno.__name__), RuntimeError(CORTADA), raiz)
-    return Permitir() if evento.continuado else Seguir(SIN_FOTO)
+    return Permitir() if evento.continuado else Seguir(SIN_FOTO + (anotada or b"").decode("utf-8", "replace"))
 
 
 def _fin(evento, raiz, limite, host):

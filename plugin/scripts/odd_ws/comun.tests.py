@@ -170,6 +170,13 @@ def test_decodificar_quita_el_bom_y_no_lanza_con_bytes_invalidos():
     assert m().decodificar(b"") == ""
 
 
+def test_decodificar_lee_utf16_con_su_marca_y_lo_demas_como_utf8():
+    for codificacion in ("utf-16-le", "utf-16-be", "utf-8"):
+        assert m().decodificar("\ufeffañ\r\nb".encode(codificacion)) == "añ\r\nb", codificacion
+    assert m().decodificar(b"\xff\xfea\x00b") == "a\ufffd", "un byte de menos no lanza"
+    assert m().decodificar("a\n".encode("utf-16-le")) == "a\0\n\0", "sin la marca, como siempre"
+
+
 def test_decodificar_solo_quita_el_bom_del_comienzo():
     assert m().decodificar("a﻿b".encode("utf-8")) == "a﻿b"
 

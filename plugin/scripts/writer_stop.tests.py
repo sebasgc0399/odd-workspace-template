@@ -537,6 +537,19 @@ def test_con_bloqueos_la_razon_dice_que_un_renombre_no_se_reintenta_y_sin_bloque
         assert "Chequeos de capa en bloqueo" not in razon and "renombr" not in razon, razon
 
 
+def test_con_cientos_de_bloqueos_la_razon_muestra_veinte_y_el_total_y_el_sidecar_los_guarda_todos():
+    with temporal() as base:
+        repo, archivo, inst = escenario(base)
+        with open(archivo, "a", encoding="utf-8") as f:
+            f.write("x = MALO BLOQ;\n" * 60)
+        t = transcript(base, [("Edit", {"file_path": str(archivo)})])
+        lineas = bloqueo(correr(evento(t, resultado("ok")), inst)[1]).split("\n")
+        i = lineas.index("Chequeos de capa en bloqueo (corrígelos con Edit o Write; es tu única corrección):")
+        assert all(linea.startswith("- [T-02") for linea in lineas[i + 1:i + 21]), lineas
+        guardados = len(estado_escrito(inst)["bloqueos"])
+        assert guardados >= 60 and lineas[i + 21] == "- y %d más; en total, T-02: %d" % (guardados - 20, guardados), (guardados, lineas[i + 21])
+
+
 STUB_POR_REGLA = '''import types
 
 

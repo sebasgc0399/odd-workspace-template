@@ -28,8 +28,8 @@ from odd_ws import raiz_del_plugin
 from odd_ws import rutas
 from odd_ws import sesiones
 from odd_ws.capacidades import INICIO, POST, PRE
-from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, _aislada, buscar_instancia, cargar_por_ruta, clave_foto, combinar,
-                          correr_hook, decodificar, entorno_git, host_de, id_valido, lineas, plazo_de, por_ruta)
+from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, SIN_PROMPTS, _aislada, buscar_instancia, cargar_por_ruta, clave_foto,
+                          combinar, correr_con_plazo, correr_hook, decodificar, entorno_git, host_de, id_valido, lineas, plazo_de, por_ruta)
 from odd_ws.eventos import Bloquear, Contexto, Herramienta, InicioSesion, Permitir, Preguntar, replace
 
 EMITE = {PRE: (Bloquear, Preguntar), POST: (Bloquear, Contexto), INICIO: (Contexto,)}
@@ -53,9 +53,12 @@ AVISO_SIN_CONFIRMAR = ("odd-ws: el registro " + config_loader.REGISTRO_A_LA_VIST
                        "registro.")
 AVISO_CON_LA_CONFIG_ROTA = ("odd-ws: este repo es de la instancia %s, pero %s. Hasta arreglarla, aquí no corre ninguna regla; el guard de "
                             "comandos, sí. Corre /odd-ws:doctor en la instancia.")
+CONFIG_ROTA_A_MITAD = ("odd-ws: la configuración de %s está rota (%s) y, hasta arreglarla, no corre ninguna regla sobre lo que edites. Si la acabas de "
+                       "cambiar, corrígela; si no, díselo al usuario en una línea: la arregla /odd-ws:doctor.")
 AVISO_DEL_REGISTRO = "odd-ws: %s."
 TOPE_DEL_MOTIVO = 200
 LARGO_DE_LA_CITA = 120
+TOPE_DE_HALLAZGOS = 20
 TOPE_DEL_INICIO = 9000
 SEPARADOR = "\n\n"
 SECCIONES_DEL_RESUMEN = ("Objetivo", "Specs", "Tareas", "Seguimientos")
@@ -89,9 +92,12 @@ TOPE_DE_ENLACES = 5
 TOPE_DEL_ENLACE = 120
 CERCAS = ("```", "~~~")
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-OPCIONES_DEL_DIFF = ("-U0", "--no-color", "--no-ext-diff")
+OPCIONES_DEL_DIFF = ("-U0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff", "--no-textconv")
 DIFF_POR_REPO = ("--no-renames", "--diff-filter=M", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/")
 ENCABEZADO_DEL_DIFF = b"diff --git "
+LINEAS_PARA_DIFFLIB = 1000
+LFS_SIN_RED = ("-c", "lfs.url=sin-red")
+PUNTERO_DE_LFS = b"\noid sha256:"
 OID_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 ESCAPES_DE_GIT = {ord(c): v for c, v in zip('abtnvfr"\\', b'\a\b\t\n\v\f\r"\\')}
 NOMBRE_DE_LA_FASE = {"pre": "PreToolUse", "post": "PostToolUse"}
@@ -128,6 +134,7 @@ ERRORES_DE_GIT = ("fatal:", "error:")
 FALTA_UN_REPO = "odd-ws: %s. Ahí no corre ninguna regla; en los demás repos, sí. Lo arregla /odd-ws:doctor."
 SIN_REVISAR = "verificar-capa: no se pudo revisar %s: %s"
 SIN_DIFF = "no se pudo armar su diff"
+SIN_COMPARAR = "git no pudo mostrar la versión que guarda; mira por qué con `git cat-file --filters HEAD:<ruta>`"
 NO_CORREN = "las reglas de la capa %s no corren: %s falló (%s: %s)"
 SIN_TIEMPO = "no alcanzó el tiempo"
 REGLAS_SIN_CORRER = ("verificar-capa: hay reglas que no corrieron sobre este cambio. Un error las apaga hasta que se arregle, y esto no se repite en "
@@ -143,6 +150,10 @@ CUALQUIER_COMMIT = float("inf")
 
 _LIMITE = None
 _HOST = HOST_POR_DEFECTO
+
+
+class SinComparar(Exception):
+    pass
 
 
 def _restante(tope):
@@ -183,16 +194,47 @@ def _hunks_del_diff(salida):
     return hunks
 
 
-def _hunks_contra(base, actual):
-    import difflib
+def _hunks_por_git(a, b):
+    import tempfile
 
+    with tempfile.TemporaryDirectory(prefix="odd-ws-diff-", ignore_cleanup_errors=True) as carpeta:
+        for nombre, renglones in (("base", a), ("actual", b)):
+            with open(os.path.join(carpeta, nombre), "w", encoding="utf-8", newline="\n") as f:
+                f.writelines(t + "\n" for t in renglones)
+        r = _git(carpeta, "diff", "--no-index", "--text", *OPCIONES_DEL_DIFF, "--", "base", "actual")
+    if r.returncode not in (0, 1):
+        raise SinComparar("git diff --no-index falló: %s" % (_linea_de_error(r.stderr) or r.returncode))
+    return _hunks_del_diff(r.stdout.decode("utf-8", errors="replace"))
+
+
+def _hunks_contra(base, actual):
     a = [t for _, t in lineas(base)]
     b = [t for _, t in lineas(actual)]
+    if max(len(a), len(b)) > LINEAS_PARA_DIFFLIB:
+        return _hunks_por_git(a, b)
+    import difflib
+
     hunks = []
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
         if tag != "equal":
             hunks.append({"agregadas": [(j + 1, b[j]) for j in range(j1, j2)], "quitadas": a[i1:i2]})
     return hunks
+
+
+def guardado_en_git(repo, revision, ruta, plazo):
+    orden = ["git", "-C", str(repo), *LFS_SIN_RED, "cat-file", "--filters", "%s:%s" % (revision, ruta)]
+    if plazo <= 0:
+        raise subprocess.TimeoutExpired(orden, 0)
+    r = correr_con_plazo(orden, plazo, capture_output=True, stdin=subprocess.DEVNULL, env=dict(entorno_git(), **SIN_PROMPTS))
+    if r.returncode != 0 or PUNTERO_DE_LFS in r.stdout[:200]:
+        raise SinComparar(SIN_COMPARAR)
+    return r.stdout
+
+
+def hunks_del_archivo(diff, texto):
+    hunks, en_el_disco = _hunks_del_diff(diff), dict(lineas(texto))
+    completos = hunks and all(en_el_disco.get(n) == t for hunk in hunks for n, t in hunk["agregadas"])
+    return hunks if completos or not diff else None
 
 
 def _rama_por_defecto(repo):
@@ -340,7 +382,12 @@ def armar_ctx(ruta, capa, origen, config, contra=None, previo=None):
             diff = d.stdout.decode("utf-8", errors="replace")
         else:
             diff = previo["texto_diff"]
-        hunks = _hunks_del_diff(diff)
+        hunks = hunks_del_archivo(diff, texto)
+        if hunks is None:
+            import pre_commit
+
+            guardado = None if pre_commit.es_binario(crudo) else guardado_en_git(raiz, revision, rel_git, _restante(TIMEOUT_GIT))
+            hunks = [] if guardado is None else _hunks_contra(decodificar(guardado), texto)
         agregadas = [par for h in hunks for par in h["agregadas"]]
     if taller:
         relativa, relativa_repo = os.path.basename(ruta), (contraparte[2] if contraparte else None)
@@ -394,6 +441,18 @@ def _formatear(h):
     return "%s %s%s: %s%s" % (etiqueta, donde, cita_del_fragmento(h), h["mensaje"], calibracion.sufijo(h))
 
 
+def con_tope(hallazgos, texto):
+    if len(hallazgos) <= TOPE_DE_HALLAZGOS:
+        return [texto(h) for h in hallazgos]
+    ids, elegidos = [str(h["id"]) for h in hallazgos], {}
+    for n, id_ in enumerate(ids):
+        elegidos.setdefault(id_, n)
+    faltan = max(0, TOPE_DE_HALLAZGOS - len(elegidos))
+    elegidos = sorted([*elegidos.values(), *sorted(set(range(len(hallazgos))) - set(elegidos.values()))[:faltan]])
+    return [texto(hallazgos[n]) for n in elegidos] + ["y %d más; en total, %s" % (len(hallazgos) - len(elegidos), _enumerar(
+        ["%s: %d" % par for par in collections.Counter(ids).most_common()]))]
+
+
 def _salida(relativa, hallazgos, raiz, sin_la_linea_base=(), al_writer=False):
     bloqueos = [h for h in hallazgos if h.get("modo") == "bloqueo"]
     avisos = [h for h in hallazgos if h.get("modo") != "bloqueo"]
@@ -402,7 +461,7 @@ def _salida(relativa, hallazgos, raiz, sin_la_linea_base=(), al_writer=False):
     else:
         encabezado = ("verificar-capa (aviso): %s tiene %d aviso(s); el cambio ya quedó escrito: "
                       "corregirlo si es propio (no hace falta reintentar)." % (relativa, len(hallazgos)))
-    partes = [encabezado] + [_formatear(h) for h in bloqueos + avisos] + list(sin_la_linea_base)
+    partes = [encabezado] + con_tope(bloqueos + avisos, _formatear) + list(sin_la_linea_base)
     if bloqueos:
         partes += [calibracion.si_se_equivoca(bloqueos, raiz)] + ([RENOMBRE_DEL_WRITER] if al_writer else [])
     texto = "\n".join(partes)
@@ -469,6 +528,8 @@ def modulo_roto(capa, config):
 
 
 def motivo_de(falla):
+    if isinstance(falla, SinComparar):
+        return str(falla)
     return SIN_TIEMPO if isinstance(falla, subprocess.TimeoutExpired) else "%s: %s" % (type(falla).__name__, falla)
 
 
@@ -693,23 +754,23 @@ def _en_head(ctx, modulo, en_el_corpus):
     def contar(id_, regla):
         guardada = en_el_corpus(regla)
         if guardada not in versiones:
-            crudo = _copia_de_head(ctx, guardada)
-            versiones[guardada] = None if crudo is None else _recontar(dict(ctx, bytes=crudo, texto=decodificar(crudo)), modulo)
+            crudos = _copias_de_head(ctx, guardada)
+            versiones[guardada] = None if crudos is None else _recontar(
+                dict(ctx, bytes=b"\n".join(crudos), texto="\n".join(decodificar(crudo) for crudo in crudos)), modulo)
         return None if versiones[guardada] is None else versiones[guardada](id_)
 
     return contar
 
 
-def _copia_de_head(ctx, guardada):
-    rutas = dict.fromkeys((ctx["relativa"], guardada))
+def _copias_de_head(ctx, guardada):
+    rutas, carpeta = dict.fromkeys((ctx["relativa"], guardada)), os.path.dirname(ctx["ruta"])
     try:
-        r = _git(os.path.dirname(ctx["ruta"]), "grep", "-a", "-h", "--no-color", "--no-line-number", "--no-column", "-e", "", "HEAD", "--",
-                 *(":(top,icase,literal)" + ruta for ruta in rutas))
-    except (OSError, ValueError, subprocess.SubprocessError):
+        r = _git(carpeta, "grep", "-a", "-l", "-z", "--full-name", "--no-color", "-e", "", "HEAD", "--", *(":(top,icase,literal)" + ruta for ruta in rutas))
+        if r.returncode != 0 and not (r.returncode == 1 and len(rutas) == 1):
+            return None
+        return [guardado_en_git(carpeta, *nombre.split(":", 1), _restante(TIMEOUT_GIT)) for nombre in r.stdout.decode("utf-8", errors="surrogateescape").split("\0") if nombre]
+    except (OSError, ValueError, subprocess.SubprocessError, SinComparar):
         return None
-    if r.returncode == 0 or (r.returncode == 1 and len(rutas) == 1):
-        return r.stdout
-    return None
 
 
 def _recontar(ctx, modulo):
@@ -1513,7 +1574,10 @@ def _post_tool_use_o_read(evento, config):
     return _post_tool_use(evento, config)
 
 
-def _aviso_de_config_rota(evento, razon):
+def _aviso_de_config_rota(evento, raiz, razon):
+    if isinstance(evento, Herramienta) and evento.fase == "post" and evento.tipo == "edicion":
+        primera = primera_vez_en_la_sesion(str(raiz), "config-rota", *(_clave(evento) or (None, DUENO_DE_LOS_AVISOS)))
+        return Contexto(CONFIG_ROTA_A_MITAD % (raiz, _motivo_corto(razon))) if primera else Permitir()
     if not isinstance(evento, InicioSesion) or evento.origen not in ORIGENES_DEL_AVISO:
         return Permitir()
     return Contexto("odd-ws: la configuración de esta instancia está rota y los hooks no verifican nada hasta arreglarla "
@@ -1545,6 +1609,8 @@ def _aviso_sin_aceptar(evento, busqueda):
 
 
 def _aviso_sin_instancia(evento, busqueda):
+    if busqueda is not None and isinstance(evento, Herramienta) and config_loader.con_la_config_rota(busqueda) is not None:
+        return _aviso_de_config_rota(evento, busqueda.candidata, busqueda.motivo.removeprefix(config_loader.CONFIG_ROTA % ""))
     if busqueda is None or not isinstance(evento, InicioSesion) or evento.origen not in ORIGENES_DEL_AVISO:
         return Permitir()
     textos = [texto for texto in (_aviso_sin_aceptar(evento, busqueda),) if texto]
@@ -1590,7 +1656,7 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
         if config_loader.hook_apagado(estado.raiz, "verificar_capa"):
             return Permitir()
         if estado.tipo == "rota":
-            return _aviso_de_config_rota(evento, estado.razon)
+            return _aviso_de_config_rota(evento, estado.raiz, estado.razon)
         if estado.tipo != "ok":
             return Permitir()
         if manejador is _session_start:

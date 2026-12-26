@@ -29,7 +29,7 @@ from odd_ws import paquetes
 from odd_ws import porque
 from odd_ws import rutas
 from odd_ws.comun import cargar_por_ruta, correr_cli, decodificar, entorno_git, lineas, motivo_sin_instancia, raiz_de_instancia
-from verificar_capa import LARGO_DE_LA_CITA, _recontar, es_hallazgo
+from verificar_capa import LARGO_DE_LA_CITA, SinComparar, _recontar, es_hallazgo, guardado_en_git
 
 IGNORADAS = (".git", "node_modules")
 TOPE_DETALLE = 20
@@ -566,10 +566,9 @@ def _del_commit(carpeta, commit, ruta):
     if commit is None:
         return None
     try:
-        r = _git_del_corpus(carpeta, "cat-file", "blob", "%s:%s" % (commit, ruta))
-    except (OSError, subprocess.SubprocessError):
+        return guardado_en_git(carpeta, commit, ruta, TOPE_DE_GIT)
+    except (OSError, subprocess.SubprocessError, SinComparar):
         return None
-    return r.stdout if r.returncode == 0 else None
 
 
 def _commiteados(id_, aciertos, contado, modulo, capa, carpeta, commit, anclaje):

@@ -296,9 +296,7 @@ def fecha_de_verificado(doc):
 
 
 def numero_de_lineas(ruta):
-    crudo = Path(ruta).read_bytes()
-    texto = crudo.decode("utf-16", errors="replace") if crudo.startswith((b"\xff\xfe", b"\xfe\xff")) else decodificar(crudo)
-    return len(lineas(texto))
+    return len(lineas(leer(ruta)))
 
 
 def _lotes(rutas):

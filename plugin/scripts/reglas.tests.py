@@ -2862,6 +2862,33 @@ def test_se_acepta_por_archivo_y_fragmento_lo_que_esta_en_head_y_sigue_en_el_dis
         assert codigo == 0 and "SQL-01 puede bloquear lo nuevo (4 aciertos en bloqueo confirmados en la línea base)" in out.splitlines(), out
 
 
+def test_el_codigo_viejo_en_utf16_o_que_git_guarda_filtrado_se_cuenta_y_se_acepta():
+    filtro = ('import sys\nc = sys.stdin.buffer.read()\nsys.stdout.buffer.write(c.hex().encode("ascii") + b"\\n" if sys.argv[1] == "clean" '
+              'else bytes.fromhex(c.decode("ascii")))\n')
+    with repo_con_legado({"src/sp/a.sql": "SELECT 1\n"}) as (raiz, repo, _):
+        escribir(raiz, {"filtro.py": filtro})
+        for sentido in ("clean", "smudge"):
+            git_de_prueba(repo, "config", "filter.guarda." + sentido,
+                          '"%s" "%s" %s' % (Path(sys.executable).as_posix(), (Path(raiz) / "filtro.py").as_posix(), sentido))
+        escribir(repo, {".gitattributes": "src/sp/filtro.sql filter=guarda\n", "src/sp/filtro.sql": "SELECT MAL\nSELECT 2\n"})
+        for nombre, codificacion in (("le", "utf-16-le"), ("be", "utf-16-be")):
+            (repo / "src" / "sp" / (nombre + ".sql")).write_bytes(("\ufeffSELECT MAL\r\nSELECT 2\r\n").encode(codificacion))
+        git_de_prueba(repo, "add", "-A")
+        git_de_prueba(repo, "commit", "-q", "-m", "tres formas")
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert (codigo, err) == (0, "") and "SQL-01: 3 aciertos en 3 de 4 archivos" in out.splitlines(), (codigo, out, err)
+        for nombre, codificacion in (("filtro", "utf-8"), ("le", "utf-16-le"), ("be", "utf-16-be")):
+            (repo / "src" / "sp" / (nombre + ".sql")).write_bytes(
+                (("" if codificacion == "utf-8" else "\ufeff") + "SELECT 0\r\nSELECT MAL\r\nSELECT 2\r\n").encode(codificacion))
+        codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
+        assert (codigo, err) == (0, "") and "sin commitear" not in out, "sus copias ya estaban en HEAD: %r" % ((codigo, out, err),)
+        assert entradas(raiz, "SQL-01") == [("src/sp/%s.sql" % nombre, "SELECT MAL", 1) for nombre in ("be", "filtro", "le")], linea_base(raiz)
+        git_de_prueba(repo, "config", "filter.guarda.smudge", "false")
+        git_de_prueba(repo, "config", "filter.guarda.required", "true")
+        codigo, out, err = calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))
+        assert codigo == 0 and sin_commitear(1, "src/sp/filtro.sql") in out.splitlines(), "si git no lo muestra, no se da por viejo: %r" % ((codigo, out, err),)
+
+
 def test_lo_que_estaba_en_head_se_cuenta_con_los_mismos_fines_de_linea_ruta_y_mayusculas_que_en_el_disco():
     solo_en_la_carpeta = LEGADO.replace('def _con(ctx, id_, marca):\n', 'def _con(ctx, id_, marca):\n    if ctx["relativa"] != "a.sql":\n        return []\n')
     with repo_con_legado({"src/sp/a.sql": "SELECT MAL\nx ojo\n"}) as (raiz, repo, _):

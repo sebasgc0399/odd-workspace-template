@@ -1038,11 +1038,11 @@ def contextos_armados():
         armados.append((ruta, capa, origen, config, contra, previo, original(ruta, capa, origen, config, contra, previo)))
         return armados[-1][-1]
 
-    verificar.armar_ctx = anotar
+    verificar.armar_ctx, tope, verificar.TOPE_DE_HALLAZGOS = anotar, verificar.TOPE_DE_HALLAZGOS, 1000
     try:
         yield armados
     finally:
-        verificar.armar_ctx = original
+        verificar.armar_ctx, verificar.TOPE_DE_HALLAZGOS = original, tope
 
 
 def situaciones_del_turno(repo):
@@ -1631,6 +1631,153 @@ def test_un_OSError_al_sacar_la_foto_queda_anotado_una_vez_y_el_turno_siguiente_
         assert motivo(fin(inst)) == SIN_FOTO and len(fallas_anotadas(inst)) == 1
         assert inicio(inst, turno="t2") == Permitir() and foto(inst).exists()
         assert fin(inst) == Permitir() and len(fallas_anotadas(inst)) == 1 and not foto(inst).exists()
+
+
+def con_filtro(repo, carpeta, smudge="smudge"):
+    guion = escribir(carpeta, "filtro.py", 'import sys\nc = sys.stdin.buffer.read()\nif sys.argv[1] == "falla":\n    sys.exit("sin llave")\n'
+                     'sys.stdout.buffer.write(c.hex().encode("ascii") + b"\\n" if sys.argv[1] == "clean" else bytes.fromhex(c.decode("ascii")))\n')
+    for clave, sentido in (("clean", "clean"), ("smudge", smudge)):
+        git(repo, "config", "filter.guarda." + clave, '"%s" "%s" %s' % (Path(sys.executable).as_posix(), guion.as_posix(), sentido))
+    git(repo, "config", "filter.guarda.required", "true")
+
+
+GIT_NO_LO_MUESTRA = "git no pudo mostrar la versión que guarda; mira por qué con `git cat-file --filters HEAD:<ruta>`"
+
+
+def test_al_terminar_el_turno_se_revisa_lo_que_git_no_muestra_como_texto_con_foto_y_sin_ella():
+    viejo = "uno\nviejo MALO BLOQ\n"
+    archivos = {".gitattributes": "db/sindiff.sql -diff\ndb/filtro.sql filter=guarda\n",
+                "db/u16.sql": viejo.encode("utf-16"), "db/sindiff.sql": viejo, "db/filtro.sql": viejo}
+    for sucio in (False, True):
+        for smudge in ("smudge", "falla"):
+            with temporal() as base:
+                repo, inst = escenario(base, dict(BASE, **{"db/u16.sql": "x\n"}))
+                con_filtro(repo, base)
+                for rel, texto in archivos.items():
+                    escribir(repo, rel, texto)
+                git(repo, "add", "-A")
+                git(repo, "commit", "-qm", "formas")
+                con_filtro(repo, base, smudge)
+                previo = viejo + ("de antes MALO BLOQ\n" if sucio else "")
+                for rel in archivos if sucio else ():
+                    if rel.startswith("db/"):
+                        escribir(repo, rel, previo.encode("utf-16") if "u16" in rel else previo)
+                assert inicio(inst) == Permitir()
+                nuevo = previo + "nuevo MALO BLOQ\n"
+                escribir(repo, "db/u16.sql", nuevo.encode("utf-16"))
+                escribir(repo, "db/sindiff.sql", nuevo)
+                escribir(repo, "db/filtro.sql", nuevo)
+                texto = motivo(fin(inst))
+                malas = [linea for linea in texto.split("\n") if linea.startswith("- [T-01")]
+                con_reglas = ["u16.sql", "sindiff.sql"] + (["filtro.sql"] if smudge == "smudge" else [])
+                assert len(malas) == len(con_reglas) and all("línea %d en" % (4 if sucio else 3) in linea for linea in malas), (sucio, smudge, texto)
+                assert all(any(nombra(linea, repo / "db" / nombre) for linea in malas) for nombre in con_reglas), (sucio, smudge, texto)
+                if smudge == "falla":
+                    assert texto.split("\n")[-2] == SIN_REVISAR, texto
+                    assert nombra(texto.split("\n")[-1], repo / "db" / "filtro.sql") and texto.endswith(": " + GIT_NO_LO_MUESTRA), texto
+                else:
+                    assert "sin revisar" not in texto, texto
+
+
+
+
+@contextlib.contextmanager
+def sin_tiempo_en(nombre):
+    original, reloj, tarde = getattr(R, nombre), R.time.monotonic, []
+
+    def vencido(*args):
+        resultado = original(*args)
+        tarde.append(1)
+        return resultado
+
+    setattr(R, nombre, vencido)
+    R.time.monotonic = lambda: reloj() + (1000 if tarde else 0)
+    try:
+        yield
+    finally:
+        setattr(R, nombre, original)
+        R.time.monotonic = reloj
+
+
+def muchos_sueltos(repo, n=30):
+    for i in range(n):
+        escribir(repo, "web/node_modules/dep%d/%d.sql" % (i % 7, i), "uno\n")
+    for rel in ("web/otro.sql", "db/suelto.sql"):
+        escribir(repo, rel, "uno\n")
+
+
+def test_un_inicio_con_demasiados_archivos_sueltos_para_en_el_plazo_y_el_fin_dice_cual_es_la_carpeta():
+    for nombre in ("_miradas", "_entrada"):
+        with temporal() as base:
+            repo, inst = escenario(base)
+            muchos_sueltos(repo)
+            escribir(repo, "db/viejo.sql", "x MALO BLOQ\n")
+            with sin_tiempo_en(nombre):
+                assert inicio(inst) == Permitir()
+            assert not foto(inst).exists() and [n for n in os.listdir(turnos(inst)) if n.endswith(".tmp")] == [], "sin restos"
+            texto = motivo(fin(inst))
+            assert texto.startswith(SIN_FOTO + " Por qué: no alcanzó el tiempo: hay 33 archivos"), (nombre, texto)
+            assert nombra(texto, repo / "web" / "node_modules") and "(30)" in texto and ".gitignore" in texto, (nombre, texto)
+            assert "[T-01" not in texto, "con media foto, lo viejo parecería nuevo: %s" % texto
+            [anotada] = fallas_anotadas(inst)
+            assert (anotada["evento"], anotada["mensaje"][:20]) == ("InicioTurno", "no alcanzó el tiempo"), anotada
+            assert fin(inst) == Permitir(), "lo dice una vez"
+
+
+def test_un_fin_con_demasiados_archivos_sueltos_para_en_el_plazo_y_lo_dice():
+    for nombre in ("_miradas", "_en_manos_de_un_writer"):
+        with temporal() as base:
+            repo, inst = escenario(base)
+            assert inicio(inst) == Permitir()
+            muchos_sueltos(repo)
+            mirados, clasificar = [], R.config_loader.clasificar
+            R.config_loader.clasificar = lambda *a: mirados.append(1) or clasificar(*a)
+            try:
+                with sin_tiempo_en(nombre):
+                    texto = motivo(fin(inst, segundo_plano=True))
+            finally:
+                R.config_loader.clasificar = clasificar
+            assert bool(mirados) is (nombre != "_miradas"), "con el plazo vencido no se mira archivo por archivo"
+            encabezado, linea = texto.split("\n")
+            assert encabezado == SIN_REVISAR and linea.startswith("- no alcanzó el tiempo: hay 32 archivos"), (nombre, texto)
+            assert nombra(linea, repo / "web" / "node_modules") and "(30)" in linea, (nombre, texto)
+            assert len(fallas_anotadas(inst)) == 1 and fin(inst, continuado=True) == Permitir() and not foto(inst).exists(), nombre
+
+
+def test_si_el_plazo_vence_revisando_no_se_mira_nada_mas_y_con_cientos_de_archivos_se_nombra_la_carpeta():
+    for cuantos in (30, R.MUCHOS + 1):
+        with temporal() as base:
+            repo, inst = escenario(base)
+            assert inicio(inst) == Permitir()
+            muchos_sueltos(repo, cuantos)
+            clasificar, tarde = R.config_loader.clasificar, []
+            with sin_tiempo_en("_previos"):
+                original = R._previos
+
+                def contando(limite):
+                    R.config_loader.clasificar = lambda *a: tarde.append(1) or clasificar(*a)
+                    return original(limite)
+
+                R._previos = contando
+                try:
+                    texto = motivo(fin(inst))
+                finally:
+                    R._previos, R.config_loader.clasificar = original, clasificar
+            assert tarde == [], "después del plazo no se mira archivo por archivo"
+            assert "- %d archivos (" % (cuantos + 2) in texto and " más): no alcanzó el tiempo" in texto, texto
+            assert ("node_modules (%d)" % cuantos in texto.split("\n")[-1]) is (cuantos > R.MUCHOS), texto
+
+
+def test_un_turno_con_cientos_de_aciertos_muestra_los_primeros_y_cuantos_faltan():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        assert inicio(inst) == Permitir()
+        agregar(repo / "db" / "a.sql", "".join("x%d MALO BLOQ\ny%d MALO\n" % (n, n) for n in range(25)))
+        agregar(repo / "db" / "b.sql", "x MALO BLOQ\n")
+        texto = motivo(fin(inst))
+        lineas = texto.split("\n")
+        assert sum(linea.startswith("- [T-01") for linea in lineas) == 40, texto
+        assert [linea for linea in lineas if linea.startswith("- y ")] == ["- y 6 más; en total, T-01: 26", "- y 5 más; en total, T-01: 25"], texto
 
 
 TODOS = ["ajeno", "principal", "propio", "taller"]

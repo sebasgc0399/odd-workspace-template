@@ -10,8 +10,7 @@ import re
 
 import recibo
 from odd_ws import capas, entregas
-from odd_ws.comun import correr_cli
-from triaje import decodificar
+from odd_ws.comun import correr_cli, decodificar
 
 SIN_TOMLLIB = "requiere Python 3.11 o más para leer TOML"
 REQUISITO_RE = re.compile(r"\s*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)")
