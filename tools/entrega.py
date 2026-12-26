@@ -34,6 +34,7 @@ SIN_PAGINA = (
 SECCION_DEL_README = "Instalación"
 SECCION_DE_LA_PAGINA = "Instalar"
 COMANDO = re.compile(r"odd-ws--v(<[^<>\n]*>|[^\s<>\"'`()\[\]{}|*,;]*)")
+CODEX_SIN_ETIQUETA = re.compile(r"codex plugin marketplace add (?![^\s<`]+ --ref )")
 VERSION_ACTUAL = re.compile(r"Versión actual:\s*(\S*)")
 NUMERO_DE_VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]*[0-9A-Za-z])?")
 ENLACE_MD = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
@@ -255,6 +256,8 @@ def comandos_desfasados(texto, donde, version, preparar=str):
                 dicho = dicho.rstrip(".:")
             if dicho != version:
                 problemas.append(f"{donde}:{numero} tiene {PREFIJO_ETIQUETA}{dicho}: cámbialo por {PREFIJO_ETIQUETA}{version}")
+        if CODEX_SIN_ETIQUETA.search(renglon):
+            problemas.append(f"{donde}:{numero} instala en Codex sin --ref {PREFIJO_ETIQUETA}{version}: agrégalo, o Codex lo actualiza solo y apaga sus hooks")
     return problemas
 
 

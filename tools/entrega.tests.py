@@ -510,6 +510,21 @@ def test_la_pagina_con_otra_version_bloquea_en_main_y_en_la_etiqueta_y_las_noved
         asegurar(e.correr([a_main(sha), a_etiqueta("0.2.0", objeto)]), 0, "entrega limpia\n")
 
 
+def test_un_comando_de_codex_sin_su_etiqueta_bloquea_en_los_docs_y_en_la_pagina():
+    sin, con = ("codex plugin marketplace add acme/odd-workspace-template" + cola for cola in ("", " --ref odd-ws--v0.2.0"))
+    with Escenario() as e:
+        e.entrega_inicial("0.2.0")
+        for comando, codigo in ((sin, 1), (con, 0)):
+            actualizar = actualizar_de("0.2.0") + "\n" + comando + "\n"
+            sha = e.commit({**docs_al_dia("0.2.0"), "Doc/actualizar.md": actualizar})
+            pagina = pagina_de("0.2.0").replace("</body>", '<pre><code><span class="l">%s</span><span class="l">otro --ref x</span></code></pre></body>' % comando)
+            assert comando in pagina
+            e.pagina(pagina)
+            falta = " instala en Codex sin --ref odd-ws--v0.2.0: agrégalo, o Codex lo actualiza solo y apaga sus hooks"
+            dichos = ("ENTREGA BLOQUEADA", f"Doc/actualizar.md:{linea(actualizar, comando)}" + falta, f"gh-pages:index.html:{linea(pagina, comando)}" + falta)
+            asegurar(e.correr([a_main(sha)]), codigo, *(("", *dichos) if codigo else ("entrega limpia\n",)))
+
+
 def test_un_comando_sin_el_numero_de_la_version_bloquea_en_el_readme_los_docs_y_la_pagina():
     with Escenario() as e:
         e.entrega_inicial("0.2.0")
