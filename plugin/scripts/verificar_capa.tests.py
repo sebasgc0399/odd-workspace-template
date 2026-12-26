@@ -615,8 +615,8 @@ def no_frena(ruta, avisos):
 
 
 def si_se_equivoca(id_):
-    return ('Agente: corrígelo y reintenta. Si la regla se equivoca, no la esquives: díselo al usuario y, con su sí, corrígela (`%s "%s" --corrige %s` muestra '
-            "cómo)." % (interprete(), AQUI / "graduar.py", id_))
+    return ('Agente: corrígelo y reintenta. Si la regla se equivoca, no la esquives: díselo al usuario y, con su sí, corrígela. Si te dice que ahora no, pregúntale '
+            'si la apagas para todo el equipo mientras tanto (`%s "%s" --corrige %s` muestra cómo corregirla y cómo apagarla).' % (interprete(), AQUI / "graduar.py", id_))
 
 
 def test_un_bloqueo_dice_que_hacer_si_la_regla_se_equivoca_y_un_aviso_no():
