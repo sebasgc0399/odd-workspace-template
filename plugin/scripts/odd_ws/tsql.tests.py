@@ -855,6 +855,48 @@ def test_objetos_juntan_lo_actual_y_la_base_y_marcan_lo_nuevo():
     assert [(o["nombre"], o["nuevo"]) for o in m().objetos(ALFA, minusculas)] == [("Proc_Alfa", False), ("proc_alfa", False)]
 
 
+DE_OTROS_MOTORES = {
+    "postgres": "CREATE OR REPLACE FUNCTION public.fn_total(p int) RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql;\n",
+    "postgres con comillas": 'create or replace view "public"."fn_total" as select 1;\n',
+    "postgres materializada": "CREATE MATERIALIZED VIEW fn_total AS SELECT 1;\n",
+    "postgres, solo el nombre entre comillas": 'CREATE FUNCTION public."fn_total"() RETURNS int AS $$ SELECT 1 $$;\n',
+    "mysql": "DELIMITER //\nCREATE PROCEDURE `fn_total`(IN p INT)\nBEGIN\n  SELECT 1;\nEND//\n",
+    "mysql con esquema": "CREATE OR REPLACE VIEW `ventas` . `fn_total` AS SELECT 1;\n",
+    "mysql exportado": "CREATE DEFINER=`root`@`localhost` PROCEDURE `fn_total`()\nBEGIN\nEND\n",
+}
+
+
+def coincide(ere, texto):
+    with temporal() as raiz:
+        (raiz / "a.sql").write_bytes(texto.encode("utf-8"))
+        r = subprocess.run(["git", "grep", "--no-index", "-q", "-i", "-E", "-e", ere, "--", "."], cwd=str(raiz), capture_output=True,
+                           env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
+        assert r.returncode in (0, 1), r.stderr
+        return r.returncode == 0
+
+
+def test_objetos_de_postgres_y_mysql_se_encuentran_con_su_definicion():
+    for motor, texto in DE_OTROS_MOTORES.items():
+        hallados = {o["nombre"]: o for o in m().objetos(texto.replace("SELECT 1", "SELECT 2"), texto)}
+        assert "fn_total" in hallados and hallados["fn_total"]["nuevo"] is False, (motor, hallados)
+        assert coincide(hallados["fn_total"]["ere_def"], texto), (motor, "su definición no se encuentra con git grep")
+        assert not coincide(hallados["fn_total"]["ere_def"], texto.replace("fn_total", "fn_total_b")), motor
+        assert [o["nombre"] for o in m().objetos(texto, None) if o["nuevo"]] == sorted(hallados), motor
+    for llamada in ("SELECT fn_total(1);\n", "CALL `fn_total`(1);\n", "CREATE TABLE t AS SELECT fn_total(1);\n", "DROP VIEW fn_total;\n",
+                    "CREATE TRIGGER otro BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION fn_total();\n"):
+        assert "fn_total" not in [o["nombre"] for o in m().objetos(llamada, None)] and not coincide(m()._ERE_DEF_DE_OTROS % "fn_total", llamada), llamada
+
+
+def test_lo_que_ya_se_contaba_como_tsql_se_cuenta_con_la_misma_definicion_y_un_dml_en_un_objeto_de_postgres_sigue_siendo_migracion():
+    objeto, = m().objetos(ALFA.replace("SELECT 1", "SELECT 2"), ALFA)
+    assert objeto["ere_def"] == m()._ERE_DEF % "Proc_Alfa", "una redefinición con OR REPLACE sigue contando como consumidora"
+    en_postgres = "CREATE OR REPLACE FUNCTION f() RETURNS void AS $$\nUPDATE pedidos SET total = 0;\n$$ LANGUAGE sql;\n"
+    assert m().es_migracion("UPDATE pedidos SET total = 0;", en_postgres) is True
+    assert m().es_migracion("UPDATE pedidos SET total = 0;", en_postgres.replace("OR REPLACE ", "")) is False
+    de_esquema = [o["nombre"] for o in m().objetos('CREATE FUNCTION public."f"() RETURNS int AS $$ SELECT 1 $$;\n', None)]
+    assert de_esquema == ["f", "public"], "lo que hoy se cuenta no deja de contarse"
+
+
 def test_objetos_la_ere_de_definicion_la_entiende_git_grep_y_no_confunde_llamadas_ni_prefijos():
     with temporal() as raiz:
         archivos = {

@@ -38,6 +38,12 @@ _RESERVADAS_JSON = frozenset(("begin", "set", "declare", "select", "with", "retu
                               "update", "delete"))
 _ERE_DEF = ("(CREATE|ALTER)[[:space:]]+(OR[[:space:]]+ALTER[[:space:]]+)?(PROC|PROCEDURE|FUNCTION|VIEW|TRIGGER)"
             "[[:space:]]+(\\[?[A-Za-z0-9_]+\\]?[[:space:]]*\\.[[:space:]]*)?\\[?%s\\]?([^A-Za-z0-9_]|$)")
+_OBJETO_DE_OTROS = re.compile(
+    r"\b(?:CREATE|ALTER)\s+(?:(?:OR|ALTER|REPLACE|MATERIALIZED|\w+\s*=\s*\S+)\s+)*(?:PROC(?:EDURE)?|FUNCTION|VIEW|TRIGGER)\s+"
+    r"(?:[\[`\"]?\w+[\]`\"]?\s*\.\s*)?[\[`\"]?(\w+)[\]`\"]?", re.I)
+_ERE_DEF_DE_OTROS = ("(CREATE|ALTER)[[:space:]]+((OR|ALTER|REPLACE|MATERIALIZED|[A-Za-z]+[[:space:]]*=[[:space:]]*[^[:space:]]+)[[:space:]]+)*"
+                     "(PROC|PROCEDURE|FUNCTION|VIEW|TRIGGER)[[:space:]]+([[`\"]?[A-Za-z0-9_]+[]`\"]?[[:space:]]*\\.[[:space:]]*)?"
+                     "[[`\"]?%s[]`\"]?([^A-Za-z0-9_]|$)")
 
 _CACHE = {}
 _CALLADOS = set()
@@ -431,9 +437,9 @@ def cambios_de_contrato(base, actual):
 
 
 def objetos(actual, base):
-    previos = [e.group(1) for e in _OBJETO.finditer(depurar(base or ""))]
-    texto = actual if actual is not None else (base or "")
-    nombres = {e.group(1) for e in _OBJETO.finditer(depurar(texto))} | set(previos)
+    texto, previo = (depurar(uno or "") for uno in (base if actual is None else actual, base))
+    en_tsql = {e.group(1).lower() for e in _OBJETO.finditer(texto if base is None else previo)}
+    nombres, previos = ({e.group(1) for patron in (_OBJETO, _OBJETO_DE_OTROS) for e in patron.finditer(uno)} for uno in (texto, previo))
     minusculas = {n.lower() for n in previos}
-    return [{"nombre": n, "ere_def": _ERE_DEF % n, "ref": n, "fijo": True, "ci": True, "nuevo": n.lower() not in minusculas}
-            for n in sorted(nombres)]
+    return [{"nombre": n, "ere_def": (_ERE_DEF if n.lower() in en_tsql else _ERE_DEF_DE_OTROS) % n, "ref": n, "fijo": True, "ci": True,
+             "nuevo": n.lower() not in minusculas} for n in sorted(nombres | previos)]

@@ -249,6 +249,19 @@ def test_modo_cero_solo_docs():
         assert all(nivel(r, i) == "negativa" for i in M.SENALES)
 
 
+def test_las_dependencias_y_el_cmake_en_un_txt_no_son_documentos_y_piden_revision_como_un_toml():
+    con_toml = None
+    for ruta in ("pyproject.toml", "requirements.txt", "api/requirements-dev.txt", "dev-requirements.txt", "requirements/base.txt", "constraints.txt", "libs/CMakeLists.txt"):
+        with Mundo() as w:
+            escribir(w.db, {ruta: "evil==1.0\n"})
+            r = w.analizar()
+            assert not M.recibo.es_doc(ruta) and r["modo"] == "completo" and r["bajada"] == "rapido", (ruta, r["motivos"])
+            con_toml = con_toml or r["motivos"]
+            assert r["motivos"] == con_toml, (ruta, r["motivos"])
+    for ruta in ("README.md", "notas.txt", "docs/requirements.md", "docs/requisitos.txt", "LICENSE.txt", "cmakelists/notas.txt", "guia.rst", "misrequirements.txt", "docs/micmakelists.txt"):
+        assert M.recibo.es_doc(ruta), ruta
+
+
 def test_sin_cambios():
     with Mundo() as w:
         r = w.analizar()
@@ -749,13 +762,59 @@ def test_dinero_sin_dinero_ni_agregado_ni_quitado_es_negativa():
         assert nivel(w.analizar(), "dinero") == "negativa"
 
 
+MISMO_CAMBIO = {
+    "tsql": ("CREATE OR ALTER PROCEDURE esq.sp_lista @id INT AS\nSELECT 1\n", "CREATE OR ALTER PROCEDURE esq.sp_lista @id INT, @b BIT AS\nSELECT 1\n", "EXEC esq.sp_lista 1\n"),
+    "tsql, vista": ("CREATE OR ALTER VIEW esq.[sp_lista] AS SELECT a, b FROM t\n", "CREATE OR ALTER VIEW esq.[sp_lista] AS SELECT a FROM t\n", "SELECT b FROM esq.sp_lista\n"),
+    "postgres": ("CREATE OR REPLACE FUNCTION sp_lista(a int) RETURNS int AS $$ SELECT 1 $$;\n", "CREATE OR REPLACE FUNCTION sp_lista(a int, b int) RETURNS int AS $$ SELECT 1 $$;\n",
+                 "SELECT sp_lista(1);\n"),
+    "postgres, vista": ('CREATE OR REPLACE VIEW "public"."sp_lista" AS SELECT a, b FROM t;\n', 'CREATE OR REPLACE VIEW "public"."sp_lista" AS SELECT a FROM t;\n', "SELECT b FROM sp_lista;\n"),
+    "mysql": ("CREATE PROCEDURE `sp_lista`(IN a INT)\nBEGIN\nEND//\n", "CREATE PROCEDURE `sp_lista`(IN a INT, IN b INT)\nBEGIN\nEND//\n", "CALL sp_lista(1);\n"),
+}
+
+
+def test_el_mismo_cambio_en_tsql_postgres_y_mysql_cuenta_sus_consumidores_y_pide_la_revision_completa():
+    for motor, (antes, despues, uso) in MISMO_CAMBIO.items():
+        for usos, modo in ((3, "completo"), (1, "completo" if motor == "tsql" else "rapido")):
+            with Mundo() as w:
+                commitear(w.db, {"src/obj.sql": antes, **{"src/uso%d.sql" % n: uso for n in range(usos)}})
+                publicar(w.db)
+                escribir(w.db, {"src/obj.sql": despues})
+                r = w.analizar()
+                nombres = ", ".join("uso%d.sql" % n for n in range(usos))
+                assert "sp_lista: ≥ %d, %s (%s)" % (usos, M.COTA, nombres) in r["senales"]["consumidores"]["detalle"], (motor, detalle(r, "consumidores"))
+                assert r["modo"] == modo and nivel(r, "contrato") == ("positiva" if motor == "tsql" else "negativa"), (motor, usos, r["senales"])
+                assert any("la firma de un SP solo se compara en T-SQL" in n for n in r["no_detectable"]), r["no_detectable"]
+                assert motor == "tsql" or detalle(r, "contrato") == "sin hallazgos (la firma de un SP solo se compara en T-SQL)", detalle(r, "contrato")
+
+
+def test_un_objeto_que_ya_se_contaba_no_pierde_consumidores_si_otra_migracion_lo_redefine():
+    with Mundo() as w:
+        commitear(w.db, {"src/1.sql": "CREATE FUNCTION fn_x(a int) RETURNS int AS $$ SELECT 1 $$;\n",
+                         **{"src/%d.sql" % n: "CREATE OR REPLACE FUNCTION fn_x(a int) RETURNS int AS $$ SELECT %d $$;\n" % n for n in (2, 3)}})
+        publicar(w.db)
+        escribir(w.db, {"src/1.sql": "CREATE FUNCTION fn_x(a int) RETURNS int AS $$ SELECT 9 $$;\n"})
+        r = w.analizar()
+        assert r["modo"] == "completo" and "fn_x: ≥ 2" in detalle(r, "consumidores"), detalle(r, "consumidores")
+
+
 # ---------------------------------------------------------------- migration o seed
 
 def test_migracion_por_ruta_en_cualquier_lenguaje():
     for ruta in ("db/Seeds/SeedX.sql", "SQL/0.SeedTipo.sql", "Data/Migrations/2026_Add.cs", "src/Migration/uno.sql",
-                 "scripts/migracion/dos.sql"):
+                 "scripts/migracion/dos.sql", "db/migrate/20260101_borra.rb", "motor/db/migrate/1_a.rb", "db/animals_migrate/1_a.rb",
+                 "alembic/versions/ab12_total.py", "api\\alembic\\versions\\ab12.py"):
         assert M.es_migracion_por_ruta(ruta), ruta
-    assert not M.es_migracion_por_ruta("src/ventas/Proc_X.sql")
+    for ruta in ("src/ventas/Proc_X.sql", "db/schema.rb", "src/migrate/ayuda.rb", "app/versions/uno.py", "alembic/env.py", "db/migrate.rb",
+                 "xdb/migrate/a.rb"):
+        assert not M.es_migracion_por_ruta(ruta), ruta
+
+
+def test_una_migracion_de_rails_o_de_alembic_no_ofrece_bajar_la_revision():
+    for ruta, texto in (("db/migrate/1_borra.rb", "drop_table :users\n"), ("alembic/versions/ab12.py", 'op.drop_table("users")\n')):
+        with Mundo() as w:
+            escribir(w.web, {ruta: texto})
+            r = w.analizar(repos=[w.web])
+            assert nivel(r, "migracion") == "positiva" and r["modo"] == "completo" and r["bajada"] is None, (ruta, r["senales"])
 
 
 def test_migracion_end_to_end_por_ruta_y_por_ddl():

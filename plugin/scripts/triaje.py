@@ -27,6 +27,7 @@ EXT_GENERADA = (".pyc", ".pyo")
 SENALES = recibo.SENALES
 LENGUAJES = {".sql": tsql}
 ARCHIVO_DE_PRUEBA_RE = re.compile(r"test_.+\.py|.+_test\.py|.+\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)")
+MIGRACIONES_RE = re.compile(r"(?:^|/)(?:db/(?:[^/]+_)?migrate|alembic/versions)/")
 DEMASIADO_GRANDE = "archivo demasiado grande para leer"
 COTA = "solo en los repos declarados en workspace.config.json"
 ARBOL_VACIO = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -41,6 +42,7 @@ CAMPOS_MARCADOR = ("id", "patron", "ejemplo", "fuente", "ancla", "descripcion")
 SIN_HALLAZGOS = {
     "efecto": "sin marcadores de efecto en el archivo entero (base y actual)",
     "dinero": "sin hallazgos en las líneas agregadas ni quitadas",
+    "contrato": "sin hallazgos (la firma de un SP solo se compara en T-SQL)",
 }
 NO_DETECTABLE = (
     "«antes de mostrarle el cambio a un líder»: el modo completo lo pide quien revisa, no el diff.",
@@ -48,7 +50,8 @@ NO_DETECTABLE = (
     "consumidores por reflexión, textos armados o configuración en datos: solo se cuenta el nombre literal.",
     "forma del result set de un SP, códigos de error y estados numéricos que consume otra capa.",
     "enums y constantes compartidas entre capas; la semántica de un valor que cambia sin cambiar su tipo.",
-    "contrato y tipos de dinero de los lenguajes sin biblioteca de señales (hoy solo hay T-SQL); sus consumidores dejan la señal inválida.",
+    "contrato y tipos de dinero de los lenguajes sin biblioteca de señales (hoy solo la hay para `.sql`); sus consumidores dejan la señal inválida.",
+    "un parámetro que cambia en PostgreSQL o MySQL: la firma de un SP solo se compara en T-SQL.",
     "efecto hacia un sistema que no esté en los marcadores de la instancia ({marcadores} en {senales}).",
     "dinero con un nombre fuera de la lista de la instancia ({nombres} nombres; el tipo se detecta donde hay biblioteca).",
 )
@@ -209,8 +212,8 @@ def buscar_dinero(texto_lineas, regexes):
 
 
 def es_migracion_por_ruta(ruta):
-    partes = ruta.replace("\\", "/").lower().split("/")
-    return any("seed" in p or "migration" in p or "migracion" in p for p in partes)
+    ruta = ruta.replace("\\", "/").lower()
+    return any(nombre in ruta for nombre in ("seed", "migration", "migracion")) or MIGRACIONES_RE.search(ruta) is not None
 
 
 # ---------------------------------------------------------------- cambios
