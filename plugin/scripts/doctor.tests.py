@@ -4966,6 +4966,23 @@ def test_codex_plugin_sale_del_cache_y_de_plugins_y_respeta_codex_home():
         assert not (ctx.home / ".codex").exists()
 
 
+def test_codex_plugin_avisa_si_codex_lo_actualiza_solo_desde_main_y_dice_como_fijarlo():
+    if falta_tomllib():
+        return
+    with Escenario() as e:
+        raiz, ctx = instancia_codex_sana(e)
+        poner_cache_de_codex(ctx, "0.9.0", "0.10.0")
+        tabla = '[marketplaces.odd-workspace-template]\nsource_type = "%s"\nsource = "%s"\n%s'
+        for tipo, fuente, ref, avisa in (("git", REPO_DE_ODD_WS, "", True), ("git", REPO_DE_ODD_WS, 'ref = "main"\n', True),
+                                         ("git", REPO_DE_ODD_WS, 'ref = "odd-ws--v0.10.0"\n', False), ("local", "un-clon-mio", "", False)):
+            poner_config_de_codex(ctx, plugin="true", proyecto=(raiz, "trusted"), extra="\n" + tabla % (tipo, fuente, ref))
+            r = por_id(ctx)["codex-plugin"]
+            assert (r.estado == "AVISO") == avisa and r.arreglo is None, (tipo, ref, r)
+            if avisa:
+                assert "se actualiza solo" in r.detalle and "marketplace remove odd-workspace-template" in r.ayuda, r
+                assert "marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v%s`" % VERSION_EN_CODEX in r.ayuda, "la más nueva del caché: %s" % (r,)
+
+
 def test_codex_hooks_avisa_si_con_la_version_instalada_todavia_no_corrio_ninguno():
     if falta_tomllib():
         return

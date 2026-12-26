@@ -136,11 +136,11 @@ Si `marketplace add` falla con «its source doesn't match its extraKnownMarketpl
 1. **Instala el plugin en Codex:**
 
    ```text
-   codex plugin marketplace add sebasgc0399/odd-workspace-template
+   codex plugin marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v0.63.0
    codex plugin add odd-ws@odd-workspace-template
    ```
 
-2. **Abre `codex` en una carpeta nueva y confía los hooks.** Acepta confiar en la carpeta y en los hooks de `odd-ws` cuando Codex lo pida, o desde `/hooks`. Sin esa confianza no corren, y Codex la vuelve a pedir cada vez que actualizas.
+2. **Abre `codex` en una carpeta nueva y confía los hooks.** Acepta confiar en la carpeta y en los hooks de `odd-ws` cuando Codex lo pida, o desde `/hooks`. Sin esa confianza no corren, y Codex la vuelve a pedir cada vez que actualizas. Sin el `--ref` del paso 1, Codex actualiza `odd-ws` solo al abrirse, y sus hooks dejan de correr sin que lo hayas decidido.
 3. **Crea la instancia.** Corre `$odd-ws:bootstrap` y dile que usas Codex.
 
 Las skills se invocan con `$` y su nombre completo, por ejemplo `$odd-ws:graduar`. Para sumar Codex a una instancia que ya existe, ve a [Usarlo desde Codex](Doc/uso.md#usarlo-desde-codex).

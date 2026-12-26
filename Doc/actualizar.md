@@ -17,12 +17,17 @@ Si prefieres que se actualice solo, préndelo en `/plugin` → Marketplaces. Ten
 
 ## En Codex
 
+Con su etiqueta (`--ref`), Codex se queda en la versión que instalaste. Para pasar a la actual:
+
 ```text
-codex plugin marketplace upgrade odd-workspace-template
+codex plugin marketplace remove odd-workspace-template
+codex plugin marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v0.63.0
 codex plugin add odd-ws@odd-workspace-template
 ```
 
 Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. **Hazlo cada vez que actualices:** desde Codex 0.177 ningún hook corre hasta que lo apruebas otra vez. Si se te pasa, el doctor lo dice en `codex-hooks`.
+
+**Si lo instalaste antes de la `0.64.0`, corre esos tres comandos una vez.** Sin `--ref`, Codex actualiza `odd-ws` solo cada vez que lo abres. No te avisa, y tus hooks dejan de correr hasta que los apruebas otra vez.
 
 ## En gentle-shell (Pi)
 
@@ -57,6 +62,7 @@ Corre `/odd-ws:doctor` (en Codex, `$odd-ws:doctor`; en Pi, `/skill:doctor`) y di
 | `0.58.0` | Poner `"porque_al_editar": "todo"` en `workspace.config.json`: ya no viene prendido | Quieres seguir viendo por qué estaban así las líneas que cambia el agente |
 | `0.59.0` | Si al abrir tu instancia el agente dice que esta máquina no la ha aceptado, acéptala con el doctor: mientras tanto, sus reglas no corren. Se reconocen solas las que instalaste en Claude Code con `--scope project` y las que tienen un repo en el registro | |
 | `0.64.0` | Actualizar todos el mismo día: lo que commitea alguien con una versión anterior no pasa por los chequeos nuevos ([por qué](equipo.md#todos-en-la-misma-versión)) | Trabajas en equipo |
+| `0.64.0` | Reinstalarlo una vez con su etiqueta ([los comandos](#en-codex)): sin ella se actualiza solo y apaga sus hooks | Usas Codex |
 
 ### Si tus repos usan AGENTS.md
 

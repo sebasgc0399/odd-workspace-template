@@ -96,6 +96,9 @@ SIN_TOMLLIB = "requiere Python 3.11 o más para leer la config de Codex"
 AYUDA_SIN_TOMLLIB = "Corre el doctor con Python 3.11 o más: lo necesita para leer la config de Codex (tomllib)."
 AYUDA_PLUGIN = ("En Codex, agrega el marketplace %s, instala odd-ws y déjalo habilitado. El doctor no escribe en la carpeta de "
                 "Codex.")
+AYUDA_FIJAR = ("Fíjalo en una versión, con tres comandos: `codex plugin marketplace remove %s`, `codex plugin marketplace add "
+               "sebasgc0399/odd-workspace-template --ref odd-ws--v%s` y `codex plugin add %s`. Después, aprueba los hooks en /hooks. El doctor no "
+               "escribe en la carpeta de Codex.")
 AYUDA_HOOKS = ("Abre Codex en la instancia, entra a /hooks y confía los hooks de odd-ws (y activa los apagados): Codex no corre un hook sin "
                "confianza, y la pide de nuevo con cada actualización del plugin. El doctor no escribe en la carpeta de Codex.")
 AYUDA_PROYECTO = ("Abre Codex en la raíz de la instancia y acepta confiar en la carpeta, o agrega a %s la tabla %s, con la ruta tal "
@@ -464,6 +467,12 @@ def _plugin(ctx, nucleo, usuario, datos, error):
                                                   f"{usuario}: Codex no lo carga", None, ayuda)
     if entrada.get("enabled") is False:
         return nucleo.resultado(id, nucleo.FALTA, f"{nucleo.CLAVE_PLUGIN} tiene enabled = false en {usuario}", None, ayuda)
+    fuentes = datos.get("marketplaces")
+    fuente = fuentes.get(nucleo.MARKETPLACE) if isinstance(fuentes, dict) else None
+    if isinstance(fuente, dict) and fuente.get("source_type") == "git" and fuente.get("ref") in (None, "", "main"):
+        return nucleo.resultado(id, nucleo.AVISO, f"{nucleo.PLUGIN} se actualiza solo cada vez que abres Codex, y con cada versión sus hooks dejan de correr "
+                                                  "hasta que los apruebas otra vez", None,
+                                AYUDA_FIJAR % (nucleo.MARKETPLACE, _la_instalada(ctx, nucleo), nucleo.CLAVE_PLUGIN))
     return nucleo.resultado(id, nucleo.OK, f"{nucleo.CLAVE_PLUGIN} habilitado en {usuario}, con {en_cache} en el caché")
 
 
