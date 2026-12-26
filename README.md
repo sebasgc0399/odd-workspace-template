@@ -7,7 +7,7 @@
 
 **Funciona con** Claude Code · Codex CLI · gentle-shell (Pi)
 
-**Versión actual:** `0.65.0` ([qué cambió en cada versión](CHANGELOG.md)).
+**Versión actual:** `0.66.0` ([qué cambió en cada versión](CHANGELOG.md)).
 
 [Inicio rápido](#inicio-rápido) · [Instalación](#instalación) · [Guía de uso](Doc/uso.md) · [Página del proyecto](https://sebasgc0399.github.io/odd-workspace-template/) · [La instalación en video](https://youtu.be/-92eWjnwjtw)
 
@@ -139,7 +139,7 @@ Si `marketplace add` falla con «its source doesn't match its extraKnownMarketpl
 1. **Instala el plugin en Codex:**
 
    ```text
-   codex plugin marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v0.65.0
+   codex plugin marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v0.66.0
    codex plugin add odd-ws@odd-workspace-template
    ```
 
@@ -156,7 +156,7 @@ gentle-shell es Pi con subagentes.
 
    ```text
    npm i -g gentle-pi
-   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.65.0
+   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.66.0
    ```
 
 2. **Crea la instancia.** En una carpeta nueva, abre gentle-shell, corre `/skill:bootstrap` y dile que usas Pi.

@@ -2,6 +2,28 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.66.0
+
+**Mensajes que se entienden a la primera.** Le dimos los 20 mensajes que más importan a lectores nuevos: un modelo chico, sin saber nada de odd-ws, no personas. En los diez peores, 12 de 30 habrían hecho lo correcto; con los textos nuevos, 28 de 30. Cambia lo que dice odd-ws, no lo que frena.
+
+### Lo que cambia para ti
+
+- **Cada freno te dice qué pasó y quién hace qué.** Si lo resuelve el agente, lo dice, y no te quedas pensando que te toca a ti. Si te toca a ti, trae el comando listo, con tu rama o tu carpeta.
+- **Si una regla deja de frenar, el motivo está en palabras comunes:** «cambió su código y falta probarla otra vez». Es el mismo texto al editar, en el commit y en el doctor, y el paso siempre es uno: `/odd-ws:doctor`.
+- **El doctor muestra solo lo que te pide algo** y cuenta el resto en una línea. Con `--todo` lo ves entero.
+- **El doctor vuelve a probar tus reglas con tu sí.** Antes te daba un comando largo para copiar.
+- **El commit de tus reglas dice una línea si todo pasa.** Antes imprimía cada prueba verde, y los avisos quedaban debajo.
+- **El agente ya no apaga una regla para todo tu equipo sin preguntarte.** Si le decías «no la corrijas ahora, sigue», la apagaba y seguía. Ahora espera tu sí.
+- **Crear una regla habla menos:** la vista previa ya no lista archivos internos, y al guardarla no se repite.
+- **Al actualizar, te dice si te falta algo.** Antes decía que habían cambiado las reglas, y no era cierto: las reglas son tuyas.
+
+### Detalle técnico
+
+- **Qué frena no cambió.** El guard dio las mismas decisiones que la `0.65.0` en 11.788 comprobaciones.
+- **Si un script tuyo lee lo que imprime odd-ws,** revísalo: cambiaron los comienzos de casi todos los mensajes, y `doctor.py` sin argumentos ya no lista los ítems en orden. Los códigos de salida y los registros (`disparos.jsonl`, `bloqueos.jsonl`) son los mismos.
+- **`doctor.py --arreglar linea-base`** es nuevo: prueba otra vez las reglas apagadas y deja el registro listo para commitear.
+- **Probado con 60 sesiones reales** de Claude Code, contra la `0.65.0`. En Codex y en Pi se comprobó que los mensajes llegan enteros, no cómo responde un modelo real.
+
 ## 0.65.0
 
 **Un repo que ya trae sus herramientas.** Montamos odd-ws en proyectos con husky, lefthook, pre-commit, formateadores, Git LFS y archivos en UTF-16. En varios, algo dejaba de proteger sin decirlo.

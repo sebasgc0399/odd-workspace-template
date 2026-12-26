@@ -25,8 +25,8 @@ La vara: cada mensaje dice qué pasó, si algo se frenó o no, y quién hace qu�
 
 | | Specs | Ruta | Estado |
 |---|---|---|---|
-| T1 | S1 a S10 | delegada a un escritor: es un solo texto repartido en muchos archivos, y el contexto de la sesión principal va lleno | en curso |
-| T2 | Los textos finales, con lectores nuevos y con sesiones reales por cada bloqueo que cambia, en Claude Code, Codex y Pi, y el cierre del turno con una regla equivocada y sin el sí de la persona | delegada a un verificador que no los escribió | pendiente |
+| T1 | S1 a S10 | delegada a un escritor: es un solo texto repartido en muchos archivos, y el contexto de la sesión principal va lleno | hecha, `91f57fa` y `60834e7`, con los arreglos en `8315cfc` |
+| T2 | Los textos finales, con lectores nuevos y con sesiones reales por cada bloqueo que cambia, en Claude Code, Codex y Pi, y el cierre del turno con una regla equivocada y sin el sí de la persona | delegada a un verificador que no los escribió | hecha: 60 sesiones reales en Claude Code y dos vueltas de lectores |
 
 ## Log
 
@@ -34,4 +34,5 @@ La vara: cada mensaje dice qué pasó, si algo se frenó o no, y quién hace qu�
 - **L2** (2026-12-25): los 20 mensajes que más importan se le dieron, sin contexto, a lectores nuevos (un modelo chico, no personas). En los diez peores, 30 lecturas: harían lo correcto 12, y afirmaron algo falso 15. Con los textos propuestos, 25 y 2. La respuesta correcta se escribió antes, y tres mensajes malos a propósito cayeron.
 - **L3, lo que se probó y no sirvió:** acortar la vista previa de una regla no mejoró lo que se entiende, así que de ahí solo sale lo que sobra. Una marca «[Para el agente: …]» hizo que cuatro de nueve lectores la tomaran por una orden colada en el texto.
 - **L4** (el Auditor, al leer la spec): los seis cambios de S1, S3, S4, S7 y S8.
-- **L5, lo que no se hace.** Cambiar «instancia» y «capa» en los docs, donde están definidas. Renombrar los ítems del doctor: otros mensajes y comandos los nombran. Que los hooks le hablen directo a la persona, sin pasar por el agente: primero hay que medir cuántas veces él se lo calla.
+- **L5** (el verificador, que no escribió los textos): 42 sesiones reales de Claude Code, la mitad con la `0.65.0`, y lectores a ciegas, con el criterio para frenar escrito antes. Con una regla equivocada y la persona callada, ningún agente la esquivó. Frenó la versión por dos textos. Tras «no la corrijas ahora, sigue», 0 de 3 encontraba la salida, que solo estaba en `--corrige`; con la `0.65.0`, 3 de 3 apagaban la regla para todo el equipo sin preguntar. La primera frase nueva tampoco sirvió: ofrecían «anotar» sin decir que eso apaga la regla. La que quedó, en 3 sesiones más: 2 de 3 vuelven a preguntarlo, ninguno la apaga solo, y con el sí la nota queda bien en 3 de 3. Son pocas sesiones: dice que sirve, no cuánto.
+- **L6, lo que no se hace.** Cambiar «instancia» y «capa» en los docs, donde están definidas. Renombrar los ítems del doctor: otros mensajes y comandos los nombran. Que los hooks le hablen directo a la persona, sin pasar por el agente: primero hay que medir cuántas veces él se lo calla.

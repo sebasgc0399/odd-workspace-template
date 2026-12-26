@@ -230,7 +230,7 @@ gentle-shell es Pi con subagentes, y usa la misma instancia. En una nueva, dile 
 1. Instala el paquete. Necesita `npm` en el PATH.
 
    ```text
-   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.65.0
+   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.66.0
    ```
 
    Si abres gentle-shell con `--link`, instala con `gentle-shell --link install …`.

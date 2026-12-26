@@ -21,7 +21,7 @@ Con su etiqueta (`--ref`), Codex se queda en la versión que instalaste. Para pa
 
 ```text
 codex plugin marketplace remove odd-workspace-template
-codex plugin marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v0.65.0
+codex plugin marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v0.66.0
 codex plugin add odd-ws@odd-workspace-template
 ```
 
@@ -34,7 +34,7 @@ Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. **Hazlo cada ve
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.65.0
+gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.66.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
