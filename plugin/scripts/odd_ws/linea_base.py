@@ -208,6 +208,9 @@ def exceso_del_turno(hallazgos, de_la_regla, ruta_en_el_corpus, ahora, antes, de
 
 
 def _claves(datos, claves, donde):
+    sobran = sorted(set(datos) - set(claves)) if isinstance(datos, dict) else ()
+    if sobran:
+        raise Ilegible(calibracion.CLAVE_NUEVA % ("%s.%s" % (donde, sobran[0]), ", ".join(claves)))
     if not isinstance(datos, dict) or set(datos) != set(claves):
         raise Ilegible("%s debe ser un objeto con %s" % (donde, ", ".join(claves)))
 

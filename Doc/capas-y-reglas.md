@@ -222,7 +222,8 @@ Lo aceptado se cuenta por archivo y por fragmento, y eso tiene consecuencias:
 - **Mientras no commitees la corrección,** otra copia igual en ese archivo ocupa el lugar de la que corregiste: no bloquea, y un ensayo la aceptaría. Es raro, y el ensayo te muestra su línea.
 - **Un archivo renombrado con `git mv` conserva lo aceptado,** también al calibrar otra vez. Uno movido sin git cuenta entero como nuevo.
 - **Un formateador que cambia el texto de esas líneas,** como el que pasa las comillas de simples a dobles, las vuelve nuevas. Al graduar otra regla de la capa, el ensayo te da el comando que las acepta otra vez.
-- **Calibrar otra carpeta borra lo que queda fuera de ella,** y habría que aceptarlo de nuevo.
+- **Se calibra siempre con la misma carpeta.** Si con otra se perdería código aceptado que sigue ahí, no guarda nada y te dice con cuál es. Para cambiarla a propósito, borra la capa de `capas` en `.claude/registro/linea-base.json` y calibra: después tienes que aceptar ese código otra vez.
+- **En una capa con dos repos, la línea base es de uno solo,** el que calibraste. En el otro, una línea vieja que el agente mueve o vuelve a escribir cuenta como nueva y bloquea.
 
 Graduar otra regla recalibra toda la capa. Si por eso una regla de antes deja de bloquear, el ensayo la nombra.
 

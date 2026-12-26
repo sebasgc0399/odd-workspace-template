@@ -206,6 +206,19 @@ def test_un_grupo_con_conteo_alto_se_marca_como_candidato_a_acotar_la_regla():
     assert (grupos["X"].aciertos, grupos["X"].alto) == (alto - 1, False), grupos
 
 
+def test_una_clave_que_no_se_conoce_puede_ser_de_un_odd_ws_mas_nuevo_y_una_que_falta_no():
+    vacio = {"version": 1, "rutas_relativas_a": "git-toplevel", "capas": {}}
+    for datos, dice, es_nueva in ((dict(vacio, otra=1), "el registro.otra no es una clave conocida (version, rutas_relativas_a, capas)", True),
+                                  (dict(vacio, capas={"sql": {"SQL-01": {"nueva": 1}}}), "capas.sql.SQL-01.nueva no es una clave conocida", True),
+                                  ({"version": 1, "capas": {}}, "el registro debe ser un objeto con version, rutas_relativas_a, capas", False)):
+        try:
+            m().validar(datos)
+        except m().Ilegible as error:
+            assert str(error).startswith(dice) and ("puede ser de un odd-ws más nuevo que el tuyo: actualízalo antes de tocar el archivo" in str(error)) == es_nueva, error
+        else:
+            raise AssertionError("acepta %r" % datos)
+
+
 def test_se_lee_tolerante_ausente_roto_o_de_otra_version_es_sin_linea_base():
     buena = {"version": 1, "rutas_relativas_a": "git-toplevel", "capas": {"sql": {"SQL-01": regla(("src/a.sql", "X", 1))}}}
 

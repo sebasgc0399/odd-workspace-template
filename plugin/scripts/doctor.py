@@ -1202,7 +1202,7 @@ def deuda_de_la_linea_base(raiz):
     try:
         capas = linea_base.leer(raiz)
     except linea_base.Ilegible as error:
-        return resultado(id, AVISO, f"{linea_base.RUTA}: {error}", None, AYUDA_LINEA_BASE_ILEGIBLE)
+        return resultado(id, AVISO, f"{linea_base.RUTA}: {error}", None, AYUDA_ACTUALIZAR if calibracion.MAS_NUEVO in str(error) else AYUDA_LINEA_BASE_ILEGIBLE)
     try:
         calibradas = calibracion.cargar(raiz).capas
     except calibracion.RegistroRoto as error:

@@ -1092,6 +1092,9 @@ def test_una_linea_base_ilegible_es_aviso_con_el_motivo():
         poner(raiz, LINEA_BASE, json.dumps({"version": 2, "rutas_relativas_a": "git-toplevel", "capas": {}}))
         r = linea_base_de(raiz)
         assert r.estado == "AVISO" and r.detalle == f"{LINEA_BASE}: version 2 no es la que entiende este plugin (1)", r
+        poner(raiz, LINEA_BASE, json.dumps({"version": 1, "rutas_relativas_a": "git-toplevel", "capas": {}, "nueva": 1}))
+        r = linea_base_de(raiz)
+        assert r.estado == "AVISO" and "más nuevo que el tuyo" in r.detalle and r.ayuda == d().AYUDA_ACTUALIZAR, ("no manda a borrarlo", r)
 
 
 def test_con_la_calibracion_rota_no_se_sabe_que_linea_base_vale_y_es_aviso():

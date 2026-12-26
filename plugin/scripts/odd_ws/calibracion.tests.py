@@ -793,8 +793,11 @@ def test_el_registro_roto_o_con_otra_forma_no_deja_bloquear_y_lo_dice():
             assert registro.capas == {} and registro.paquetes == {} and registro.roto, (que, registro)
             resultado = efectivo(hallazgo(), registro)
             assert resultado["modo"] == "aviso", (que, resultado)
-            assert m().sufijo(resultado) == (" (aviso: registro de calibración roto; para que bloquee, arreglar o borrar "
-                                             ".claude/registro/calibracion.json, %s)" % CORREGIR % comando()), (que, m().sufijo(resultado))
+            arreglar, mas_nuevo = "arreglar o borrar .claude/registro/calibracion.json, %s" % CORREGIR % comando(), "de un odd-ws más nuevo que el tuyo"
+            if que.startswith("clave de"):
+                arreglar = "actualizar odd-ws: .claude/registro/calibracion.json puede ser " + mas_nuevo + ", así que no lo borres"
+            assert (mas_nuevo in registro.roto) == que.startswith("clave de"), (que, registro.roto)
+            assert m().sufijo(resultado) == " (aviso: registro de calibración roto; para que bloquee, %s)" % arreglar, (que, m().sufijo(resultado))
 
 
 def test_un_registro_con_bom_se_lee():

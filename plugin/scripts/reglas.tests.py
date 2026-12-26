@@ -2573,8 +2573,9 @@ def test_lo_que_sale_porque_el_corpus_cambio_se_cuenta_en_una_linea():
     with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n", "src/sp/sub/b.sql": "SELECT MAL\n"}) as (raiz, repo, _):
         assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
         sub = ["--calibrar", "sql", str(repo / "src" / "sp" / "sub"), "--raiz", str(raiz), "--guardar"]
+        os.remove(repo / "src" / "sp" / "a.sql")
         codigo, out, err = correr(sub)
-        assert codigo == 0 and "1 entradas salen porque el corpus cambió" in out.splitlines(), (codigo, out, err)
+        assert codigo == 0 and "1 entradas salen porque el corpus cambió" in out.splitlines(), ("su archivo ya no existe", codigo, out, err)
         assert entradas(raiz, "SQL-01") == [("src/sp/sub/b.sql", "SELECT MAL", 1)], linea_base(raiz)
         codigo, out, err = correr(sub)
         assert codigo == 0 and "salen porque" not in out, "con el mismo corpus, nada sale por eso"
@@ -2582,6 +2583,145 @@ def test_lo_que_sale_porque_el_corpus_cambio_se_cuenta_en_una_linea():
         codigo, out, err = correr(sub)
         assert codigo == 0 and "1 entradas salen porque el corpus cambió" in out.splitlines() and linea_base(raiz)["capas"] == {}, \
             (codigo, out, linea_base(raiz))
+
+
+def con_otro_repo_en_la_capa(raiz, repo, archivos, nombre="db"):
+    web = Path(raiz) / "equipo" / "web"
+    git_de_prueba(web.parent, "init", "-q", str(web))
+    commitear(web, archivos, "el otro repo")
+    escribir(raiz, {"workspace.config.json": json.dumps({"schema_version": 1, "repos": {nombre: {}, "web": {}},
+                                                         "layers": {"sql": {"extensions": [".sql"], "repos": [nombre, "web"]}}}),
+                    "workspace.local.json": json.dumps({"repos": {nombre: {"path": str(repo)}, "web": {"path": str(web)}}})})
+    return ["--calibrar", "sql", str(web), "--raiz", str(raiz), "--guardar"]
+
+
+def no_guarda_nada(raiz, argumentos, *dice):
+    archivos = (REGISTRO, LINEA_BASE, ESCAPES)
+    antes = guardados(raiz, *archivos)
+    codigo, out, err = correr(argumentos)
+    assert codigo == 1 and guardados(raiz, *archivos) == antes and "guardada" not in out, (codigo, out, err)
+    ultima = err.splitlines()[-1]
+    assert ultima.startswith("reglas: no se guarda nada: ") and "«sql»" in ultima and LINEA_BASE in ultima, err
+    assert all(texto in ultima for texto in dice), (dice, ultima)
+
+
+def test_recalibrar_con_otro_repo_de_la_capa_no_borra_lo_aceptado_y_dice_como_cambiar_a_proposito():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\nx OJO\n", "src/sp/b.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        en_web = con_otro_repo_en_la_capa(raiz, repo, {"c.sql": "SELECT 1\n"})
+        assert correr(en_web)[0] == 0, "sin código aceptado, calibrar con otro repo sigue igual"
+        legado = ("--legado", "SQL-01=" + grupo("SELECT MAL"), "--legado", "SQL-02=" + grupo("x ojo"))
+        assert calibrar_legado(raiz, repo, *legado)[0] == 0
+        no_guarda_nada(raiz, en_web, "SQL-01 en src/sp/a.sql", "SQL-01 en src/sp/b.sql", "SQL-02 en src/sp/a.sql", str(repo / "src" / "sp"))
+        assert calibrar_legado(raiz, repo)[0] == 0, "con el de siempre, sigue"
+        base = linea_base(raiz)
+        for archivo in ("a.sql", "b.sql"):
+            (repo / "src" / "sp" / archivo).rename(Path(raiz) / archivo)
+        assert correr(en_web)[0] == 0 and linea_base(raiz)["capas"] == {}, "sus archivos ya no existen"
+        for archivo in ("a.sql", "b.sql"):
+            (Path(raiz) / archivo).rename(repo / "src" / "sp" / archivo)
+        escribir(raiz, {LINEA_BASE: json.dumps(base)})
+        del base["capas"]["sql"]
+        repo.rename(repo.with_name("db-en-otra-maquina"))
+        no_guarda_nada(raiz, en_web, "SQL-01 en src/sp/a.sql")
+        repo.with_name("db-en-otra-maquina").rename(repo)
+        escribir(raiz, {LINEA_BASE: json.dumps(base)})
+        codigo, out, err = correr(en_web)
+        assert codigo == 0 and registro(raiz)["capas"]["sql"]["SQL-01"]["corpus"]["repo"] == "web", ("borrada la capa, cambia", codigo, out, err)
+
+
+def test_si_el_repo_de_lo_aceptado_ya_no_esta_en_la_config_calibra_como_antes():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        con_otro_repo_en_la_capa(raiz, repo, {"c.sql": "SELECT 1\n"})
+        assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        con_otro_repo_en_la_capa(raiz, repo, {"d.sql": "SELECT 1\n"}, nombre="base")
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 0 and "1 entradas salen porque el corpus cambió" in out.splitlines(), (codigo, out, err)
+
+
+def test_una_carpeta_mas_angosta_o_fuera_de_los_repos_tampoco_borra_lo_aceptado():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n", "src/sp/sub/b.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        legado = ("--legado", "SQL-01=" + grupo("SELECT MAL"))
+        assert calibrar_legado(raiz, repo, *legado)[0] == 0
+        sub = ["--calibrar", "sql", str(repo / "src" / "sp" / "sub"), "--raiz", str(raiz), "--guardar"]
+        no_guarda_nada(raiz, sub, "SQL-01 en src/sp/a.sql", str(repo / "src" / "sp"))
+        (Path(raiz) / "suelta").mkdir()
+        no_guarda_nada(raiz, ["--calibrar", "sql", str(Path(raiz) / "suelta"), "--raiz", str(raiz), "--guardar"], "SQL-01 en src/sp/a.sql")
+        assert correr(["--calibrar", "sql", str(repo), "--raiz", str(raiz), "--guardar"])[0] == 0, "una más ancha no pierde nada"
+        assert [ruta for ruta, _, _ in entradas(raiz, "SQL-01")] == ["src/sp/a.sql", "src/sp/sub/b.sql"], linea_base(raiz)
+        commitear(repo, {"src/sp/a.sql": "SELECT 1\n"}, "lo corrige")
+        assert calibrar_legado(raiz, repo)[0] == 0
+        codigo, out, err = correr(sub)
+        assert codigo == 0 and [ruta for ruta, _, _ in entradas(raiz, "SQL-01")] == ["src/sp/sub/b.sql"], ("todo lo aceptado está adentro", codigo, out, err)
+
+
+def test_un_clon_sin_el_commit_del_incidente_no_borra_la_calibracion_de_la_regla_ni_su_codigo_aceptado():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\nSELECT 1\nSELECT 2\nSELECT 3\n", "src/sp/b.sql": "x OJO\n"}) as (raiz, repo, _):
+        con_otro_repo_en_la_capa(raiz, repo, {"c.sql": "SELECT MAL\n"})
+        web = Path(raiz) / "equipo" / "web"
+        ubicacion = "web:c.sql@%s:1-1" % git_de_prueba(web, "rev-parse", "HEAD")
+        modulo = LEGADO.replace('sembrado="SELECT MAL"', "sembrado=%r" % {"ubicacion": ubicacion})
+        escribir(raiz, {MODULO_RUTA: modulo})
+        assert calibrar_legado(raiz, repo, "--legado", "SQL-01=" + grupo("SELECT MAL"))[0] == 0
+        de_antes, base = registro(raiz)["capas"]["sql"], linea_base(raiz)["capas"]["sql"]["SQL-01"]
+        web.rename(web.with_name("web-al-dia"))
+        git_de_prueba(web.parent, "init", "-q", str(web))
+        commitear(web, {"c.sql": "SELECT 1\n"}, "un clon atrasado")
+        renombrar(repo, "src/sp/a.sql", "src/sp/pedidos.sql", "renombra")
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 1 and "git no pudo leer c.sql" in err, (codigo, out, err)
+        assert [linea for linea in out.splitlines() if linea.startswith("SQL-01 ")] == [
+            "SQL-01 conserva su calibración del %s: no se volvió a probar, porque este clon no tiene el commit de su error. Tráelo con git fetch y vuelve a calibrar"
+            % de_antes["SQL-01"]["fecha"]], out
+        ahora = registro(raiz)["capas"]["sql"]
+        assert ahora["SQL-01"] == de_antes["SQL-01"] and ahora["SQL-02"]["corpus"]["commit"] != de_antes["SQL-02"]["corpus"]["commit"], ahora
+        assert linea_base(raiz)["capas"]["sql"]["SQL-01"] == base, "su código aceptado, con la ruta del commit de su calibración"
+        assert M.calibracion.confirmados(M.calibracion.de_la_linea_base(M.calibracion.registro(raiz), "sql", "SQL-01")) == 1, "y sigue valiendo"
+        escribir(raiz, {MODULO_RUTA: modulo + "# cambió\n"})
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 1 and "SQL-01 solo avisa: falló al calibrar y no se guardó" in out.splitlines(), ("si el módulo cambió, como antes", codigo, out, err)
+        assert sorted(registro(raiz)["capas"]["sql"]) == ["SQL-02"], registro(raiz)
+
+
+def test_lo_que_entra_mientras_un_clon_atrasado_calibra_se_cuenta_como_escape_cuando_calibra_uno_al_dia():
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        con_otro_repo_en_la_capa(raiz, repo, {"c.sql": "SELECT MAL\n"})
+        web = Path(raiz) / "equipo" / "web"
+        ubicacion = "web:c.sql@%s:1-1" % git_de_prueba(web, "rev-parse", "HEAD")
+        escribir(raiz, {MODULO_RUTA: LEGADO.replace('sembrado="SELECT MAL"', "sembrado=%r" % {"ubicacion": ubicacion})})
+        with fecha_fija((2026, 12, 14)):
+            assert calibrar_legado(raiz, repo)[0] == 0
+        commitear(repo, {"src/sp/a.sql": "SELECT 1\n", "src/sp/b.sql": "SELECT MAL\n"}, "corrige uno y entra otro")
+        web.rename(web.with_name("web-al-dia"))
+        git_de_prueba(web.parent, "init", "-q", str(web))
+        commitear(web, {"c.sql": "SELECT 1\n"}, "un clon atrasado")
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 1 and "SQL-01 conserva su calibración del 2026-12-14" in out and "escapes de " not in out, (codigo, out, err)
+        web.rename(web.with_name("web-atrasado"))
+        web.with_name("web-al-dia").rename(web)
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 0 and escapes_de("SQL-01", 1, "2026-12-14") in out.splitlines(), (codigo, out, err)
+
+
+def test_una_regla_que_revienta_no_conserva_su_calibracion_aunque_el_modulo_no_cambie():
+    with repo_con_legado({"src/sp/a.sql": "SELECT 1\n"}) as (raiz, repo, _):
+        assert calibrar_legado(raiz, repo)[0] == 0 and sorted(registro(raiz)["capas"]["sql"]) == ["SQL-01", "SQL-02"]
+        escribir(repo, {"src/sp/b.sql": "BOOMSQL-01\n"})
+        codigo, out, err = calibrar_legado(raiz, repo)
+        assert codigo == 1 and "SQL-01 solo avisa: falló al calibrar y no se guardó" in out.splitlines(), (codigo, out, err)
+        assert sorted(registro(raiz)["capas"]["sql"]) == ["SQL-02"], registro(raiz)
+
+
+def test_un_registro_con_una_clave_nueva_no_manda_a_borrarlo_sino_a_actualizar():
+    mas_nuevo = "puede ser de un odd-ws más nuevo que el tuyo: actualízalo antes de tocar el archivo"
+    with repo_con_legado({"src/sp/a.sql": "SELECT MAL\n"}) as (raiz, repo, _):
+        legado = ("--legado", "SQL-01=" + grupo("SELECT MAL"))
+        assert calibrar_legado(raiz, repo, *legado)[0] == 0
+        for relativa, args in ((REGISTRO, ()), (LINEA_BASE, legado)):
+            sano = (Path(raiz) / relativa).read_text(encoding="utf-8")
+            escribir(raiz, {relativa: json.dumps(dict(json.loads(sano), nueva=1))})
+            codigo, out, err = calibrar_legado(raiz, repo, *args)
+            assert codigo == 2 and out == "" and "nueva no es una clave conocida" in err and mas_nuevo in err and "borra" not in err, (relativa, codigo, out, err)
+            escribir(raiz, {relativa: sano})
 
 
 def test_si_git_no_puede_leer_el_corpus_guardar_no_toca_la_linea_base_ni_la_calibracion():
@@ -3413,6 +3553,7 @@ def test_el_corpus_vacio_se_niega_sin_tocar_lo_guardado_tambien_con_solo_enlaces
             codigo, out, err = correr(["--calibrar", "sql", str(repo / "src" / carpeta), "--raiz", str(raiz), "--guardar"])
             assert (codigo, out, err) == (2, linea + "\n", CORPUS_VACIO % fuera + "\n"), (carpeta, codigo, out, err)
             assert ((Path(raiz) / REGISTRO).read_bytes(), (Path(raiz) / LINEA_BASE).read_bytes()) == guardados, carpeta
+        (Path(raiz) / LINEA_BASE).unlink()
         codigo, out, err = correr(["--calibrar", "sql", str(repo / "src" / "docs"), "--raiz", str(raiz), "--guardar"])
         assert codigo == 0 and err == "" and out.splitlines()[0] == "SQL-01: sin aciertos en 0 archivos", (codigo, out, err)
         assert "SQL-01 puede bloquear" in out.splitlines(), "un ignorado de otra extensión no vacía el corpus: %r" % out

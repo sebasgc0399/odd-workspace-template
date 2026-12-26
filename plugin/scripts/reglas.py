@@ -35,6 +35,7 @@ TODAS = object()
 TOPE_DE_UNA_SUITE_DE_PAQUETE = 300
 TOPE_DE_GIT = 10
 SENALAR_DESDE = 2
+RUTAS_NOMBRADAS = 5
 SEMBRADO = "sembrado"
 FALLAS_DE_UN_PAQUETE = (Exception, SystemExit)
 Guardado = namedtuple("Guardado", ("raiz", "extension", "extensiones", "paquetes", "legado"))
@@ -57,6 +58,10 @@ BLOQUE_DEL_DIFF = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 CON_EL_TEXTO = 'su sembrado es el texto del error, tal como se escribió, {"ruta": …, "texto": …}'
 NUNCA_LLEGO = "el incidente nunca llegó a un commit, así que no hay líneas reales que atar: " + CON_EL_TEXTO
 FALLO_AL_CALIBRAR = "solo avisa: falló al calibrar y no se guardó"
+CONSERVA_LA_DE_ANTES = ("conserva su calibración del %s: no se volvió a probar, porque este clon no tiene el commit de su error. Tráelo con git fetch y vuelve "
+                        "a calibrar")
+SE_PERDERIA = ("reglas: no se guarda nada: con esta carpeta se perdería código viejo que el equipo aceptó y que sigue ahí (%s). La capa se calibra con %s: "
+               "corre lo mismo con esa carpeta. Si quieres cambiarla a propósito, borra «%s» de `capas` en %s y repite")
 SI_UN_ACIERTO_PIDE = "puede bloquear si un acierto pide bloqueo; su sembrado no pide bloqueo"
 ESCAPES = "escapes de %s: %d aciertos en bloqueo nuevos desde la calibración del %s, fuera de su línea base"
 SIN_ESCAPES_NO_SE_GUARDA = "reglas: no se guarda nada, para no perder los escapes de esta recalibración: arréglalo y vuelve a correr"
@@ -72,6 +77,10 @@ CORPUS_VACIO = ("reglas: el corpus quedó vacío: sus %d archivos de la capa que
 
 
 class ErrorEntorno(Exception):
+    pass
+
+
+class SinEseCommit(str):
     pass
 
 
@@ -221,7 +230,7 @@ def _incidente(raiz, ubicacion, vistas):
     leidas = porque.lineas_de_la_desviacion(repos[partes["repo"]]["path"], partes, porque.hasta(TOPE_DE_GIT),
                                             vistas.setdefault(partes["repo"], {}))
     if leidas is None:
-        return None, "git no pudo leer %s en %s en el repo %s" % (partes["ruta"], partes["hash"], partes["repo"])
+        return None, SinEseCommit("git no pudo leer %s en %s en el repo %s" % (partes["ruta"], partes["hash"], partes["repo"]))
     if len(leidas) < partes["fin"] - partes["ini"] + 1:
         return None, "%s no llega a la línea %d en %s" % (partes["ruta"], partes["fin"], partes["hash"])
     return {"ruta": partes["ruta"], "texto": "".join(linea + "\n" for linea in leidas)}, None
@@ -240,7 +249,7 @@ def _sin_atrapar(raiz, verificar, id_, sembrado, capa, carpeta, extension, error
         if isinstance(uno, dict) and "ubicacion" in uno:
             resuelto, motivo = _incidente(raiz, uno["ubicacion"], vistas)
             if motivo:
-                errores.append("sembrado de %s: ubicacion '%s': %s" % (id_, uno["ubicacion"], motivo))
+                errores.append(type(motivo)("sembrado de %s: ubicacion '%s': %s" % (id_, uno["ubicacion"], motivo)))
         if resuelto is None or not _atrapa(verificar, id_, resuelto, capa, carpeta, extension, errores, fallas, valido, piden):
             faltan.append(_nombre_del_sembrado(n, uno))
     return faltan
@@ -449,7 +458,7 @@ def _prefijo(real, raiz_git):
 
 def _anclaje(carpeta, extensiones, con_sucios):
     real = os.path.realpath(carpeta)
-    if not any(os.path.lexists(p / ".git") for p in (Path(real), *Path(real).parents)):
+    if _raiz_de_git(real) is None:
         return None
     try:
         r = _git_del_corpus(real, "rev-parse", "--show-toplevel", "--show-prefix")
@@ -635,6 +644,14 @@ def _mostrar_escapes(hallados):
         print(ESCAPES % (id_, n, desde))
 
 
+def _con_su_arreglo(motivo, arreglo):
+    return motivo if calibracion.MAS_NUEVO in motivo else "%s (%s)" % (motivo, arreglo)
+
+
+def _sin_leer_la_linea_base(motivo):
+    return "%s no se puede leer: %s" % (linea_base.RUTA, _con_su_arreglo(motivo, "arregla o borra el archivo antes de confirmar el legado"))
+
+
 def _legado_invalido(legado, capa, ids, caidas, corpus, anclaje, leida, conteos, de_paquetes):
     if not legado:
         return None
@@ -645,7 +662,7 @@ def _legado_invalido(legado, capa, ids, caidas, corpus, anclaje, leida, conteos,
         return ("el corpus no está en un repo de git o su ruta no se puede guardar: la línea base guarda las rutas desde la raíz de git "
                 "(git rev-parse --show-toplevel), como el hook")
     if leida.motivo is not None:
-        return "%s no se puede leer: %s (arregla o borra el archivo antes de confirmar el legado)" % (linea_base.RUTA, leida.motivo)
+        return _sin_leer_la_linea_base(leida.motivo)
     for id_ in sorted(legado):
         if id_ in de_paquetes:
             return "%s es de un paquete: los paquetes no tienen línea base" % id_
@@ -657,6 +674,36 @@ def _legado_invalido(legado, capa, ids, caidas, corpus, anclaje, leida, conteos,
         if faltan:
             return "%s no tiene el grupo %s en este corpus: los grupos los da --guardar, debajo de la línea de su regla" % (id_, faltan[0])
     return None
+
+
+def _raiz_de_git(carpeta):
+    real = Path(os.path.realpath(carpeta))
+    return next((str(p) for p in (real, *real.parents) if os.path.lexists(p / ".git")), None)
+
+
+def _lo_que_se_perderia(raiz, capa, carpeta, ids, corpus, anclaje, leida):
+    try:
+        config, ausentes = config_loader.lo_que_hay(raiz)
+    except config_loader.ConfigRota:
+        config, ausentes = {"repos": {}}, None
+    perdidas, con_que = [], None
+    for id_, regla in leida.capas.get(capa, {}).items():
+        repo, ruta = regla["corpus"]["repo"], regla["corpus"]["ruta"]
+        if id_ not in ids or ausentes is not None and repo not in config["repos"] and repo not in ausentes:
+            continue
+        el_mismo = repo == corpus["repo"]
+        donde = carpeta if el_mismo else config["repos"].get(repo, {}).get("path", "")
+        raiz_git = _raiz_de_git(donde) if os.path.isdir(donde) else ""
+        fuera = [entrada["ruta"] for entrada in regla["entradas"]
+                 if not (el_mismo and anclaje is not None and linea_base._dentro(entrada["ruta"], anclaje.prefijo))
+                 and raiz_git is not None and (raiz_git == "" or os.path.lexists(os.path.join(raiz_git, *entrada["ruta"].split("/"))))]
+        if fuera and con_que is None:
+            con_que = "«%s»" % (os.path.normpath(os.path.join(raiz_git, *ruta.split("/"))) if raiz_git else repo)
+        perdidas += ["%s en %s" % (id_, una) for una in dict.fromkeys(fuera)]
+    if not perdidas:
+        return None
+    vistas = ", ".join(perdidas[:RUTAS_NOMBRADAS]) + (" y %d más" % (len(perdidas) - RUTAS_NOMBRADAS) if len(perdidas) > RUTAS_NOMBRADAS else "")
+    return SE_PERDERIA % (vistas, con_que, capa, linea_base.RUTA)
 
 
 def _linea_base_nueva(legado, commiteados, capa, ids, caidas, corpus, anclaje, conteos, leida, calibradas):
@@ -832,19 +879,28 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
         print("reglas: %s" % exc, file=sys.stderr)
         return 2
     registrados, anteriores = _leer_escapes(guardado.raiz), previas.capas.get(capa, {})
-    leida, vueltas = _tras_los_renombres(carpeta, archivos, capa, corpus, anclaje, leida, _vueltas_anteriores(registrados, corpus, anclaje), anteriores)
+    sin_tocar = {id_: regla for id_, regla in leida.capas.get(capa, {}).items() if id_ in caidas}
+    de_antes = _vueltas_anteriores(registrados, corpus, anclaje)
+    leida, vueltas = _tras_los_renombres(carpeta, archivos, capa, corpus, anclaje, leida, de_antes, anteriores)
+    se_perderia = _lo_que_se_perderia(guardado.raiz, capa, carpeta, set(del_modulo) - set(caidas), corpus, anclaje, leida)
+    if se_perderia:
+        print(se_perderia, file=sys.stderr)
+        return 1
+    leida = leida._replace(capas=dict(leida.capas, **{capa: {**leida.capas.get(capa, {}), **sin_tocar}}))
     hallados = _escapes(capa, del_modulo, caidas, corpus, conteos, anteriores, leida, vueltas)
     capas, de_paquetes = dict(previas.capas), dict(previas.paquetes)
     capas.pop(capa, None)
     de_paquetes[capa] = {}
-    veredictos = []
+    veredictos, conservadas = [], {}
     for nombre, huella, ids_, sembrados, faltan, por_regla_, requeridos, piden in calibradas:
         fallidas = caidas if nombre is None else {}
         reglas = {id_: dict(comun, huella=huella, atrapa_su_sembrado=id_ in faltan and not faltan[id_], aciertos=len(por_regla_[id_]),
                             aciertos_en_bloqueo=sum(1 for acierto in por_regla_[id_] if acierto[3] == "bloqueo"),
                             **({"requiere": list(requeridos[id_])} if id_ in requeridos else {})) for id_ in ids_ if id_ not in fallidas}
         if nombre is None:
-            capas[capa] = reglas
+            conservadas = {id_: anteriores[id_] for id_, fallas in caidas.items()
+                           if anteriores.get(id_, {}).get("huella") == huella and all(isinstance(falla, SinEseCommit) for falla in fallas)}
+            capas[capa] = {**reglas, **conservadas}
         else:
             de_paquetes[capa][nombre] = reglas
         veredictos += [(id_, reglas.get(id_), sembrados.get(id_), faltan.get(id_), nombre, any(piden.get(id_, ()))) for id_ in ids_]
@@ -854,6 +910,7 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
         crudos.append((calibracion.RUTA, calibracion.serializar(capas, de_paquetes)))
         anotados = [escapes.linea(comun["fecha"], capa, id_, n, desde, corpus) for id_, n, desde in hallados]
         nuevas = _vueltas_nuevas(capa, del_modulo, capas.get(capa, {}), base.capa, conteos) if _comparables(corpus, anclaje) else []
+        nuevas += [de_antes[(capa, id_)][-1] for id_ in conservadas if (capa, id_) in de_antes]
         nuevo = None if registrados.crudo is None else escapes.con_la_vuelta(registrados.crudo, capa, anotados, nuevas)
     except (linea_base.Ilegible, calibracion.RegistroRoto, ValueError) as exc:
         return _no_se_guarda(["no se puede preparar el registro: %s" % exc])
@@ -898,7 +955,7 @@ def guardar(ruta_modulo, capa, carpeta, ids, por_regla, archivos, errores, guard
     abiertas = _disputas(guardado.raiz)
     for id_, calibrada, sembrado, faltan, nombre, pide_bloqueo in veredictos:
         de_la_linea_base = base.capa.get(id_) if nombre is None else None
-        print("%s %s" % (id_, FALLO_AL_CALIBRAR if calibrada is None else
+        print("%s %s" % (id_, CONSERVA_LA_DE_ANTES % conservadas[id_]["fecha"] if id_ in conservadas else FALLO_AL_CALIBRAR if calibrada is None else
                          _veredicto(id_, calibrada, sembrado, abiertas, faltan, pide_bloqueo, de_la_linea_base)))
         if nombre is None and calibrada is not None:
             _mostrar_grupos(conteos[id_], base.capa.get(id_), commiteados.get(id_))
@@ -1307,13 +1364,15 @@ def construir_parser():
                    "los archivos de la capa bajo CARPETA quedan fuera porque un .gitignore los ignora o son un enlace (sale con 2: "
                    "ninguna regla se calibraria contra codigo). "
                    "Si cada regla de REGLAS trae su funcion en verificar, la que revienta o da un hallazgo invalido no frena a las "
-                   "demas: se guardan las otras y sale con 1. Debajo de la linea de cada regla del modulo, sus grupos: uno por "
+                   "demas: se guardan las otras y sale con 1. Una que solo falla porque este clon no tiene el commit de su error conserva "
+                   "la calibracion que tenia, si el modulo no cambio. Debajo de la linea de cada regla del modulo, sus grupos: uno por "
                    "fragmento distinto de sus aciertos en bloqueo, con los espacios y los fines de linea normalizados (y las "
                    "mayusculas, si la regla trae ignora_mayusculas=True), con su id, sus aciertos, sus archivos, cuantos ya "
                    "confirmo --legado y, con %d o mas, la marca de conteo alto; aparte, los aciertos sin fragmento y los de una "
                    "ruta o un fragmento que no se pueden guardar. "
                    "Si %s existe, lo recalcula aunque no se pase --legado: solo "
-                   "baja, y sigue al corpus de esta calibracion y a un archivo renombrado en git; si git no puede leer el estado del corpus y la capa tiene linea "
+                   "baja, y sigue al corpus de esta calibracion y a un archivo renombrado en git. Si con esta carpeta se perderia codigo "
+                   "aceptado que sigue ahi (otro repo de la capa, o una carpeta mas angosta), no guarda nada y sale con 1; si git no puede leer el estado del corpus y la capa tiene linea "
                    "base o se pasa --legado, no escribe nada y sale con 1. "
                    "Al recalibrar la misma carpeta, dice por regla del modulo ya calibrada sus escapes, con la fecha de la "
                    "calibracion anterior: los aciertos en bloqueo de hoy que no estaban en su linea base ni en esa calibracion, "
@@ -1328,7 +1387,7 @@ def construir_parser():
                    "--guardar a cada grupo, y guarda en %s cada ruta desde la raiz de git (git rev-parse --show-toplevel) con su "
                    "fragmento normalizado y cuantas veces aparece, atada a la calibracion de la regla. Se repite para cada regla. "
                    "Solo baja: al recalibrar, cada conteo baja a lo que queda en el corpus y una entrada que deja de aparecer se "
-                   "borra, y no vuelve sin confirmarse otra vez; lo que el corpus nuevo no cubre sale y se cuenta. Un grupo con %d "
+                   "borra, y no vuelve sin confirmarse otra vez; lo que ya no existe sale y se cuenta. Un grupo con %d "
                    "aciertos o mas sugiere una regla demasiado amplia: antes de confirmarlo, se propone acotarla. De cada archivo confirma "
                    "solo lo que ya esta en el commit de HEAD y sigue en el disco: lo que esta solo en el disco o en el indice cuenta "
                    "como nuevo, y una linea sin commitear dice cuanto y donde. Necesita un corpus "
@@ -1351,7 +1410,7 @@ def _previas(raiz):
     try:
         return calibracion.cargar(raiz)
     except calibracion.RegistroRoto as exc:
-        raise ErrorEntorno("%s roto: %s (arregla o borra el archivo y calibra de nuevo)" % (calibracion.RUTA, exc))
+        raise ErrorEntorno("%s roto: %s" % (calibracion.RUTA, _con_su_arreglo(str(exc), "arregla o borra el archivo y calibra de nuevo")))
 
 
 def _legado(parser, valores):
@@ -1369,7 +1428,7 @@ def _legado(parser, valores):
 def _comprobar_linea_base(raiz, legado):
     motivo = _leer_linea_base(raiz).motivo if legado else None
     if motivo is not None:
-        raise ErrorEntorno("%s no se puede leer: %s (arregla o borra el archivo antes de confirmar el legado)" % (linea_base.RUTA, motivo))
+        raise ErrorEntorno(_sin_leer_la_linea_base(motivo))
 
 
 def _activos(raiz, capa):

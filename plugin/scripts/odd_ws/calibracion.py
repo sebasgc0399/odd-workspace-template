@@ -41,6 +41,8 @@ MODO_INVALIDO = "modo inválido"
 ID_INVALIDO = "id inválido"
 DISPUTADA = "disputada"
 DISPUTAS_ILEGIBLES = "disputas ilegibles"
+MAS_NUEVO = "puede ser de un odd-ws más nuevo que el tuyo"
+CLAVE_NUEVA = "%s no es una clave conocida (%s); " + MAS_NUEVO + ": actualízalo antes de tocar el archivo"
 
 Fuente = namedtuple("Fuente", ("capa", "huella", "sembrados", "paquete"), defaults=(None,))
 Registro = namedtuple("Registro", ("capas", "roto", "paquetes", "disputas", "disputas_ilegibles", "linea_base"),
@@ -171,7 +173,7 @@ def _claves(datos, claves, donde, opcionales=()):
     prefijo = donde + "." if donde else ""
     sobran = sorted(set(datos) - set(claves) - set(opcionales))
     if sobran:
-        raise RegistroRoto(f"{prefijo}{sobran[0]} no es una clave conocida ({', '.join(claves + opcionales)})")
+        raise RegistroRoto(CLAVE_NUEVA % (prefijo + sobran[0], ", ".join(claves + opcionales)))
     faltan = [clave for clave in claves if clave not in datos]
     if faltan:
         raise RegistroRoto(f"falta {prefijo}{faltan[0]}")
@@ -403,6 +405,8 @@ def _motivo(id_, fuente, actual, repos, capas):
     if str(id_).upper() in actual.disputas:
         return _aviso(DISPUTADA, "se cierra borrando %s/%s.md en el commit que arregla el chequeo, y después correr %s"
                       % (DISPUTAS, id_, comando))
+    if actual.roto is not None and MAS_NUEVO in actual.roto:
+        return _aviso(ROTO, "para que bloquee, actualizar odd-ws: %s %s, así que no lo borres" % (RUTA, MAS_NUEVO))
     if actual.roto is not None:
         return _aviso(ROTO, "para que bloquee, arreglar o borrar %s, %s" % (RUTA, corregir))
     if not fuente.sembrados.get(id_):

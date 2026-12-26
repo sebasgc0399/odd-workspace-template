@@ -47,6 +47,10 @@ El chequeo de marcadores (`plugin/scripts/odd_ws/marcadores.py`) frena el commit
 
 Un commit que solo toca `odd/` no corre ninguna. Es seguro porque ninguna suite lee el `odd/` del repo; `tools/suites.tests.py` falla si alguna empieza a leerlo. El hook solo ve lo stageado, así que un `git commit --amend` que stagea solo cosas de `odd/` también las salta, aunque el commit que corrige traiga código que entró sin pasar por el hook (con un cherry-pick o un rebase). Para ese caso, el control es el CI, que sigue corriendo todas las suites de a una. También lo es para el reloj: una suite que falla solo en el paralelo local y pasa en el CI apunta al reloj, no a un defecto.
 
+## Los registros que comparte un equipo
+
+**No se suman claves a `calibracion.json` ni a `linea-base.json`.** Los dos viajan en la instancia, y en un equipo no todos actualizan el mismo día. Un plugin que encuentra ahí una clave que no conoce rechaza el archivo entero: con `calibracion.json`, deja de bloquear todas las reglas; con `linea-base.json`, las que tienen código viejo aceptado. Un dato nuevo va en un archivo aparte, que el plugin anterior no lee, como se hizo con `escapes.jsonl`.
+
 ## Dependencias
 
 odd-ws corre con la biblioteca estándar de Python, los módulos `node:` de Node y `git`. No se agrega ningún paquete de PyPI ni de npm: el `package.json` de la raíz no declara dependencias y no hay `requirements.txt`. Un programa externo entra solo como ayudante opcional, como ScriptDom para T-SQL, y si falta, la regla que lo necesita lo dice en vez de pasar callada (ver «Lo que la regla necesita para correr» en [Doc/capas-y-reglas.md](Doc/capas-y-reglas.md)).
