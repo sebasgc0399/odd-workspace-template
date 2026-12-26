@@ -59,17 +59,20 @@ RM_RF, REMOVE_ITEM_FORZADO, BORRADO_RECURSIVO = "rm-rf", "remove-item-recurse-fo
 FRENO = "odd-ws frenó el comando y no se %s nada: "
 CORRERLO = "Si eso quieres, mira antes `git status` y córrelo tú en tu terminal.\nAgente: no lo hagas por otro camino."
 MENSAJES = {
-    PUSH_FORZADO: FRENO % "subió" + "un push forzado reemplaza lo que hay en el remoto.\nSi de verdad quieres forzarlo, hazlo tú: mira `git log {0}/{1}`, copia "
-                  "el último commit que esperas ver ahí y corre\n  git push --force-with-lease={1}:<ese commit> {0} {1}\nAgente: no lo fuerces por otro "
+    PUSH_FORZADO: FRENO % "subió" + "un push forzado reemplaza lo que hay en el remoto.\nSi de verdad quieres forzarlo, hazlo tú: mira `git {2}log {0}/{1}`, copia "
+                  "el último commit que esperas ver ahí y corre\n  git {2}push --force-with-lease={1}:<ese commit> {0} {1}\nAgente: no lo fuerces por otro "
                   "camino, tampoco con `--force-with-lease`.",
     RESET_HARD: FRENO % "borró" + "`git reset --hard` descarta sin vuelta atrás lo que no está en un commit.\n" + CORRERLO,
     CLEAN_FORZADO: FRENO % "borró" + "`git clean -f` borra sin vuelta atrás los archivos que no están en git.\n" + CORRERLO,
     PARCHE_POR_LA_SHELL: FRENO % "escribió" + "`codex --codex-run-as-apply-patch` escribe archivos desde la terminal, y ahí no se revisan tus reglas. Tú no tienes "
                          "que hacer nada.\nAgente: usa la herramienta de edición.",
 }
+PUSH_DE_VARIAS = (FRENO % "subió" + "un push forzado reemplaza o borra lo que hay en el remoto.\nSi eso quieres, mira antes qué hay ahí y córrelo tú en tu "
+                  "terminal.\nAgente: no lo fuerces por otro camino, tampoco con `--force-with-lease`.")
+NO_ES_DE_UNA_RAMA = re.compile(r"--(?:de|mi|al|ta|br|pru)|-(?!-)[a-zA-Z]*d|:")
 DE_UN_BORRADO = FRENO % "borró" + "{0}.\nSi eso quieres borrar, corre tú el comando en tu terminal.{1}\nAgente: no lo borres por otro camino.{2}"
 NO_SE_LEE_QUE_BORRA = "no se puede leer con certeza qué borra"
-NO_SE_REGENERA = "en %s puede haber trabajo tuyo (el agente solo borra carpetas que se regeneran, como node_modules o dist)"
+NO_SE_REGENERA = "el agente solo borra carpetas que se regeneran, como node_modules o dist, y no %s"
 SIN_IGNORAR = "git no ignora %s, así que ahí puede haber trabajo tuyo"
 CON_SU_REPO = "hay un repo de git dentro de %s"
 NO_SE_SUPO = "no se pudo saber si git ignora %s"
@@ -78,7 +81,7 @@ AL_GITIGNORE = " Una que git no ignora y se vuelve a generar sola va en el .giti
 DONDE_SI_BORRA = " Lo temporal va en una carpeta de `mktemp -d` o en %s: ahí sí puedes borrar, con la ruta completa."
 POR_LA_TERMINAL = (FRENO % "escribió" + "iba a escribir %s desde la terminal, y ahí no se revisan las reglas de «%s». Tú no tienes que hacer nada.\n"
                    "Agente: escríbelo con Edit o Write. Para mover o renombrar un archivo que ya está en git, usa `git mv`.")
-UN_REMOTO, UNA_RAMA = re.compile(r"[\w.-]+"), re.compile(r"(?!HEAD$|refs/)[\w./-]+")
+UN_REMOTO, UNA_RAMA, UNA_CARPETA = re.compile(r"[\w.-]+"), re.compile(r"(?!HEAD$|refs/)[\w./-]+"), re.compile(r"[\w./\\: -]+")
 CLAVE_SIN_REGLA = "otro"
 CLAVE_DE_CAPA = "escritura-de-capa"
 CLAVE_DE_SOLO_LECTURA = "repo-de-solo-lectura"
@@ -323,14 +326,22 @@ def _globales(av):
     return propias, malas, sub, i
 
 
+def _en_su_carpeta(propias):
+    if not propias:
+        return ""
+    [(global_, carpeta), *otras] = propias
+    return '-C "%s" ' % carpeta if global_ == "-C" and not otras and not carpeta.opaca and UNA_CARPETA.fullmatch(carpeta) else None
+
+
 def _git_destructivo(orden):
-    palabras = orden.leidos[max(_globales(orden.leidos)[-1] - 1, 0):]
+    propias, _, _, desde = _globales(orden.leidos)
+    palabras = orden.leidos[max(desde - 1, 0):]
     se_sabe = bool(palabras) and palabras[0].lower() in GIT_LECTURA + GIT_AUTORIZA
     for k, p in enumerate(palabras[:1] if se_sabe else palabras):
         sub, args = p.lower() if k == 0 or not p.citada else "", palabras[k + 1:]
         fuerza, a_donde = _leer_push(args) if sub == "push" else (False, ())
         if fuerza:
-            return _con_datos(PUSH_FORZADO, *a_donde)
+            return _con_datos(PUSH_FORZADO, None if any(map(NO_ES_DE_UNA_RAMA.match, args)) else _en_su_carpeta(propias), *a_donde)
         if sub == "reset" and any(p.lower().startswith("--h") and "--hard".startswith(p.lower()) for p in args):
             return RESET_HARD
         if sub == "clean" and any(CLEAN_F.fullmatch(p) for p in args):
@@ -951,9 +962,10 @@ def _mensaje(motivo, comando):
         texto = DE_UN_BORRADO.format(porque, AL_GITIGNORE if SIN_IGNORAR.partition("%s")[0] in porque else "",
                                      DONDE_SI_BORRA % carpeta.replace("\\", "/") if carpeta else "")
     elif motivo == PUSH_FORZADO:
-        remoto, *ramas = getattr(motivo, "datos", None) or ("",)
-        texto = MENSAJES[motivo].format(remoto if UN_REMOTO.fullmatch(remoto) else "<remoto>",
-                                        ramas[0] if len(ramas) == 1 and UNA_RAMA.fullmatch(ramas[0]) else "<rama>")
+        donde, remoto, *ramas = [*(getattr(motivo, "datos", None) or ("",)), ""]
+        ramas = ramas[:-1]
+        texto = PUSH_DE_VARIAS if donde is None else MENSAJES[motivo].format(
+            remoto if UN_REMOTO.fullmatch(remoto) else "<remoto>", ramas[0] if len(ramas) == 1 and UNA_RAMA.fullmatch(ramas[0]) else "<rama>", donde)
     else:
         texto = MENSAJES[motivo]
     return texto + _cita(comando)

@@ -716,10 +716,10 @@ def test_cada_regla_da_su_propio_motivo():
              ("git reset --hard", "reset-hard", "borró nada: `git reset --hard` descarta"),
              ("git clean -fd", "clean-f", "borró nada: `git clean -f` borra"),
              ("codex --codex-run-as-apply-patch x", "parche-de-codex", "escribió nada: `codex --codex-run-as-apply-patch` escribe"),
-             ("rm -rf C:/fuera/x", "rm-rf", "borró nada: en `C:/fuera/x` puede haber trabajo tuyo (el agente solo borra carpetas que se regeneran"),
-             ("Remove-Item -Recurse -Force C:/fuera/x", "remove-item-recurse-force", "borró nada: en `C:/fuera/x` puede haber trabajo tuyo ("),
+             ("rm -rf C:/fuera/x", "rm-rf", "borró nada: el agente solo borra carpetas que se regeneran, como node_modules o dist, y no `C:/fuera/x`"),
+             ("Remove-Item -Recurse -Force C:/fuera/x", "remove-item-recurse-force", "borró nada: el agente solo borra carpetas que se regeneran, como node_modules o dist, y no `C:/fuera/x`"),
              ("git rm -rf src", "rm-rf", "borró nada: `git rm -rf` borra los archivos también del disco."),
-             ("rm -r C:/fuera/x", "borrado-recursivo", "borró nada: en `C:/fuera/x` puede haber trabajo tuyo (")]
+             ("rm -r C:/fuera/x", "borrado-recursivo", "borró nada: el agente solo borra carpetas que se regeneran, como node_modules o dist, y no `C:/fuera/x`")]
     for comando, clave, inicio in casos:
         resultado, motivo = G.analizar(_r(comando), None, ENTORNO)
         assert (resultado, motivo) == ("block", clave), (comando, motivo)
@@ -730,11 +730,15 @@ FRENO = "odd-ws frenó el comando y no se "
 PUSH_FORZADO = "push-forzado"
 
 
-def del_push(remoto="origin", rama="main"):
+DE_VARIAS = ("odd-ws frenó el comando y no se subió nada: un push forzado reemplaza o borra lo que hay en el remoto.\n"
+             "Si eso quieres, mira antes qué hay ahí y córrelo tú en tu terminal.\nAgente: no lo fuerces por otro camino, tampoco con `--force-with-lease`.")
+
+
+def del_push(remoto="origin", rama="main", donde=""):
     return ("odd-ws frenó el comando y no se subió nada: un push forzado reemplaza lo que hay en el remoto.\n"
-            "Si de verdad quieres forzarlo, hazlo tú: mira `git log %(remoto)s/%(rama)s`, copia el último commit que esperas ver ahí y corre\n"
-            "  git push --force-with-lease=%(rama)s:<ese commit> %(remoto)s %(rama)s\n"
-            "Agente: no lo fuerces por otro camino, tampoco con `--force-with-lease`." % {"remoto": remoto, "rama": rama})
+            "Si de verdad quieres forzarlo, hazlo tú: mira `git %(donde)slog %(remoto)s/%(rama)s`, copia el último commit que esperas ver ahí y corre\n"
+            "  git %(donde)spush --force-with-lease=%(rama)s:<ese commit> %(remoto)s %(rama)s\n"
+            "Agente: no lo fuerces por otro camino, tampoco con `--force-with-lease`." % {"remoto": remoto, "rama": rama, "donde": donde})
 
 
 PUSHES_FORZADOS = (
@@ -768,16 +772,20 @@ def test_todo_push_forzado_bloquea_siempre_con_la_forma_segura_para_el_usuario()
 
 def test_el_push_forzado_dice_el_comando_seguro_con_su_remoto_y_su_rama_y_no_completa_lo_que_el_comando_no_trae():
     casos = (("git push --force origin main", ("origin", "main")), ("git push -f origin feat/x", ("origin", "feat/x")),
-             ("cd .. && git -C repo push -uf copia dos", ("copia", "dos")), ("bash -c 'git push -f origin main'", ("origin", "main")),
+             ("cd .. && git -C repo push -uf copia dos", ("copia", "dos", '-C "repo" ')), ("git -C 'mi repo' push -f", ("<remoto>", "<rama>", '-C "mi repo" ')), ("bash -c 'git push -f origin main'", ("origin", "main")),
              ("git $(true) push -f origin main", ("origin", "main")),
              ("git push --force", ("<remoto>", "<rama>")), ("git push -f origin", ("origin", "<rama>")), ("git push -f origin HEAD", ("origin", "<rama>")),
              ("git push -f origin HEAD:main", ("origin", "<rama>")), ("git push origin +main", ("origin", "<rama>")), ("git push -f origin refs/heads/main", ("origin", "<rama>")),
-             ("git push -f origin a b", ("origin", "<rama>")), ("git push -f origin $RAMA", ("origin", "<rama>")), ("git push --mirror origin", ("origin", "<rama>")),
+             ("git push -f origin a b", ("origin", "<rama>")), ("git push -f origin $RAMA", ("origin", "<rama>")), 
              ("git push -f https://example.com/x.git main", ("<remoto>", "main")), ("git push -f ../copia.git main", ("<remoto>", "main")))
     for comando, donde in casos:
         resultado, motivo = G.analizar(comando, None, ENTORNO)
         assert (resultado, motivo) == ("block", PUSH_FORZADO) and G._mensaje(motivo, comando) == del_push(*donde) + cita(comando), (comando, G._mensaje(motivo, comando))
     assert G._mensaje(PUSH_FORZADO, "x") == del_push("<remoto>", "<rama>") + cita("x"), "el plazo vencido trae solo la clave"
+    for comando in ("git push --delete -f origin vieja", "git push -fd origin vieja", "git push --mirror origin", "git push --all -f origin", "git push --tags -f origin",
+                    "git push -f origin :vieja", "git -C $REPO push -f origin main", "git --git-dir x/.git push -f origin main", "git -C a -C b push -f origin main"):
+        resultado, motivo = G.analizar(comando, None, ENTORNO)
+        assert (resultado, motivo) == ("block", PUSH_FORZADO) and G._mensaje(motivo, comando) == DE_VARIAS + cita(comando), ("sin un comando que haría otra cosa", comando)
 
 
 def test_un_valor_o_una_palabra_que_el_shell_calcula_no_esconden_lo_que_sigue():
@@ -1482,7 +1490,7 @@ def test_el_mensaje_de_un_borrado_nombra_el_scratch_del_entorno():
         inst = instancia(base)
         codigo, _, error = correr(evento(_r("rm -rf C:/fuera/x")), entorno=entorno_de(inst))
         assert codigo == 2
-        assert error.decode("utf-8") == del_borrado("en `%s` puede haber trabajo tuyo (el agente solo borra carpetas que se regeneran, como node_modules o dist)" % _r("C:/fuera/x"),
+        assert error.decode("utf-8") == del_borrado("el agente solo borra carpetas que se regeneran, como node_modules o dist, y no `%s`" % _r("C:/fuera/x"),
                                                      _r("rm -rf C:/fuera/x"), donde=RAIZ_SCRATCH) + "\n", error
 
 
@@ -1494,7 +1502,7 @@ def del_borrado(porque, comando, consejo="", donde=None):
 def test_el_mensaje_de_un_borrado_dice_la_condicion_que_fallo_en_cada_carpeta():
     no_se_lee = "no se puede leer con certeza qué borra"
     al_gitignore = " Una que git no ignora y se vuelve a generar sola va en el .gitignore: así el agente puede borrarla."
-    sin_ignorar, propia = "git no ignora %s, así que ahí puede haber trabajo tuyo", "en %s puede haber trabajo tuyo (el agente solo borra carpetas que se regeneran, como node_modules o dist)"
+    sin_ignorar, propia = "git no ignora %s, así que ahí puede haber trabajo tuyo", "el agente solo borra carpetas que se regeneran, como node_modules o dist, y no %s"
     no_se_supo, con_repo = "no se pudo saber si git ignora %s", "hay un repo de git dentro de %s"
     with carpeta() as base:
         repo, suelta = base / "repo", base / "suelta"
@@ -3604,7 +3612,7 @@ def test_code_mode_un_comando_de_powershell_que_llega_como_bash_se_lee_como_bash
             G.decidir = original
         assert dialectos == ["posix"] * 3, dialectos
         assert motivo and "en el repo «db»" in motivo, motivo
-        assert borrado[0] == 2 and "y no se borró nada: en `%s` puede haber trabajo tuyo (" % fw(m.base / "afuera") in borrado[2].decode("utf-8"), borrado
+        assert borrado[0] == 2 and "y no se borró nada: el agente solo borra carpetas que se regeneran, como node_modules o dist, y no `%s`" % fw(m.base / "afuera") in borrado[2].decode("utf-8"), borrado
         assert _pregunta(escape), "como Bash, la barra seguida de un espacio une «C:\\ blame»: %r" % (escape,)
 
 

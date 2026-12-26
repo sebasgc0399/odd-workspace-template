@@ -706,8 +706,8 @@ def _que_corrige(raiz, copia, args, corpus, id_, canon):
     paquete = next((paquete for paquete in paquetes.de_la_capa(reglas._lock(copia, config_loader.capas(copia)), args.capa)
                     if paquetes.id_del_paquete(paquete.prefijo, id_)), None)
     if paquete is not None:
-        raise NoSirve("%s es del paquete %s: se corrige en su repo (%s), con una etiqueta nueva, y se trae con /odd-ws:paquetes. Mientras tanto, su "
-                      "disputa en %s hace que solo avise" % (id_, paquete.nombre, paquete.fuente, calibracion.ruta_de_la_disputa(raiz, id_)))
+        raise NoSirve("%s es del paquete %s: se corrige en su repo (%s), con una etiqueta nueva, y se trae con /odd-ws:paquetes. %s"
+                      % (id_, paquete.nombre, paquete.fuente, SI_NO_SE_CORRIGE % calibracion.ruta_de_la_disputa(raiz, id_)))
     destinos = _destinos(copia)
     destino = destinos.get(id_)
     if destino is None:

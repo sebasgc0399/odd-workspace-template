@@ -829,7 +829,7 @@ def test_corrige_sin_mas_opciones_dice_como_apagarla_con_la_ruta_de_su_nota_en_c
         dice_como(m, "SQL-01", "no se sabe con certeza", *apagarla)
     with mundo() as m:
         con_un_paquete(m)
-        dice_como(m, "ALF-01", "paquete alfa", "hace que solo avise")
+        dice_como(m, "ALF-01", "paquete alfa", "Solo si el usuario no quiere corregirla ahora, crea")
 
 
 def test_corregir_no_adivina_y_dice_que_hacer():

@@ -1514,7 +1514,7 @@ def _session_start(evento, config, registro=()):
     propio = _ticket_de_la_sesion(evento, config["raiz"], de_la_instancia)
     aviso = raiz_del_plugin.seguir_al_vigente(config["raiz"])
     if aviso:
-        aviso += " " + (_plantillas_cambiadas(evento, config) or "No falta nada más.")
+        aviso = " ".join(filter(None, (aviso, _plantillas_cambiadas(evento, config))))
     anotadas = (fallas.aviso_sin_marcar if evento.id_agente else fallas.aviso_de_inicio)(config["raiz"], evento.sesion)
     pendientes = _entregas_pendientes(evento, config)
     avisos = [texto for texto in (*registro, aviso, anotadas, pendientes) if texto]

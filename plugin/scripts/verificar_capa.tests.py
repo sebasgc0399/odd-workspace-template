@@ -2168,7 +2168,7 @@ def test_al_iniciar_la_sesion_plugin_root_sigue_a_la_version_vigente_y_lo_dice()
         codigo, out, err = w.correr(inicio_en("startup", w.raiz))
         assert codigo == 0 and err == b"", (codigo, err)
         texto = aviso_de(out)
-        assert texto == "odd-ws pasó de la versión 0.13.1 a la 0.13.2. No falta nada más.", texto
+        assert texto == "odd-ws pasó de la versión 0.13.1 a la 0.13.2.", texto
         assert json.loads(local.read_text(encoding="utf-8")) == {**datos, "plugin_root": str(vigente)}
         assert w.correr(inicio_en("startup", w.raiz)) == (0, "", b""), "la segunda sesión ya no cambia nada"
 
