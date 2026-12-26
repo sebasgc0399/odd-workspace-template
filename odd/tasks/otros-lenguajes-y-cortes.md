@@ -34,8 +34,8 @@ La vara: no se suma soporte por lenguaje. Se corrige lo que hoy dice «revisé»
 
 | | Specs | Ruta | Estado |
 |---|---|---|---|
-| T1 | S1 a S9 | delegada a un escritor: los arreglos ya están ensayados | en curso |
-| T2 | S10 a S15 | el mismo escritor, después de T1 | en curso |
+| T1 | S1 a S9 | delegada a un escritor | hecha: S5 en `a453e35`, S7 a S9 en `72c5143`, lo demás en `2d3790b` |
+| T2 | S10 a S15 | el mismo escritor | hecha: S11 en `72c5143`, lo demás en `2d3790b` |
 
 ## Log
 
@@ -43,3 +43,5 @@ La vara: no se suma soporte por lenguaje. Se corrige lo que hoy dice «revisé»
 - **L2** (2026-12-26): 58 correcciones típicas, escritas antes de bajar nada, en 20 lenguajes y 39 repos públicos. El motor atrapa igual en todos, y no da más avisos falsos que en Python y TypeScript. Lo que falla son textos y listas que solo conocen el mundo del autor.
 - **L3** (2026-12-25): matar el proceso en 47 puntos de escritura. Repetir el comando terminó el trabajo en casi todos, sin perder reglas ni código aceptado. S10 a S14 son los que no.
 - **L4, lo que no se hace.** Señales por lenguaje, un lector de comentarios, detectar `vendor/` o `DO NOT EDIT` (con ver la muestra alcanza), capas para archivos sin extensión (el guard ya sirve). `fsync`, candados nuevos ni un modo de reanudar: no se reprodujo un daño que los pida. En Rust, las pruebas viven en el mismo archivo y `--fuera-de` no las saca: ahí sirve más clippy (S6).
+- **L5** (al implementar): S12 no saca nada del índice. Sigue solo si todo lo preparado es idéntico a lo que el bootstrap iba a escribir, en el disco y en el índice. S7 conserva las expresiones viejas para lo que ya se contaba en T-SQL: con las nuevas, una migración que redefine el objeto dejaba de contar como consumidora, y el cambio bajaba a rápido.
+- **Sin cubrir:** el `.pyc` cortado que deja Python por su cuenta al correr a mano un script. `CREATE VIEW IF NOT EXISTS`. En macOS, el borrado de `Pods` y `DerivedData` solo se leyó en el código.

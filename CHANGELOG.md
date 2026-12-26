@@ -2,6 +2,33 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.67.0
+
+**Otros lenguajes, y lo que queda a medias.** Probamos 58 correcciones típicas en 20 lenguajes, sobre 39 proyectos públicos. Las reglas atrapan igual en todos. Lo que fallaba eran textos y listas que solo conocían unos pocos lenguajes, y a veces decían algo falso.
+
+### Lo que cambia para ti
+
+- **En Vue y Svelte, lo que corriges en un `.ts` vale también en un `.vue`.** Esto es para instancias nuevas. En una que ya tienes, la vista previa de cada regla te dice ahora en qué archivos corre.
+- **Al crear una regla, ves de verdad dónde salta.** Mostraba los primeros cinco lugares, y no dejaba ver que la mayoría era de `vendor/` o generado. Ahora los reparte por toda la lista.
+- **Te dice lo que no va a vigilar,** también el YAML y los `Dockerfile`. A un proyecto de Kubernetes le decía que no tenía código.
+- **Si corriges un archivo que ninguna capa cubre,** te dice cómo cubrirlo, en vez de pedirte un dato que no existe.
+- **Tu agente puede borrar `vendor`, `Pods`, `.terraform` y otras carpetas que se regeneran,** solo si git las ignora.
+- **Si el linter de tu lenguaje ya trae esa regla,** el agente te propone encenderla ahí.
+- **Un corte a la mitad ya no te deja atascado:** ni el disco lleno en la primera corrida, ni cerrar la terminal en el primer commit, ni un `index.lock` viejo, que ahora se nombra con su fecha.
+- **En un worktree,** el commit de tus reglas funciona sin arreglar nada antes.
+
+### Con el perfil `completo`
+
+- **PostgreSQL y MySQL.** Una vista o un procedimiento que cambia y usan otros archivos pide la revisión completa. Antes decía que no tenía consumidores.
+- **Las migraciones de Rails y de Alembic** cuentan como migraciones, y `requirements.txt` y `CMakeLists.txt` ya no cuentan como documentos.
+
+### Detalle técnico
+
+- **La plantilla del pre-commit cambió:** el doctor te la ofrece en `plantillas`.
+- **La firma de un procedimiento** se compara solo en T-SQL, y ahora la revisión lo dice.
+- **Si `linea-base.json` no se puede leer,** el aviso nombra ese archivo, y no te manda a corregir código que ya habías aceptado.
+- **Límite:** en Rust, las pruebas viven en el mismo archivo que el código, así que ahí un chequeo como «no uses `unwrap()`» marca de más. Sirve mejor clippy.
+
 ## 0.66.0
 
 **Mensajes que se entienden a la primera.** Le dimos los 20 mensajes que más importan a lectores nuevos: un modelo chico, sin saber nada de odd-ws, no personas. En los diez peores, 12 de 30 habrían hecho lo correcto; con los textos nuevos, 28 de 30. Cambia lo que dice odd-ws, no lo que frena.

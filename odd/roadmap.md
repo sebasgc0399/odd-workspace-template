@@ -2,7 +2,7 @@
 
 Lo que viene, en orden, y las ideas abiertas. El detalle de cada ítem vive en su documento de `odd/tasks/`. Lo hecho y lo descartado, con su porqué, está en [historial](historial.md).
 
-Actualizado: 2026-12-26, con la `0.66.0` lista. La próxima idea es la I242.
+Actualizado: 2026-12-26, con la `0.67.0` lista. La próxima idea es la I242.
 
 ## Cómo se mueve
 
@@ -15,9 +15,7 @@ Actualizado: 2026-12-26, con la `0.66.0` lista. La próxima idea es la I242.
 
 ## La cola
 
-| # | Qué | Detalle | Estado |
-|---|---|---|---|
-| R74 | Otros lenguajes y lo que queda a medias: que odd-ws no diga algo falso a quien usa Go, Vue o PostgreSQL, y que un corte no deje a nadie atascado | Para la `0.67.0`: [otros-lenguajes-y-cortes](tasks/otros-lenguajes-y-cortes.md) | en curso |
+Vacía. Lo próximo sale de «Ideas» y de lo que diga el uso real.
 
 ## Esperando
 
