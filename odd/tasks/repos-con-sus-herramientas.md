@@ -1,0 +1,40 @@
+# Un repo que ya trae sus herramientas (R73)
+
+**Objetivo:** que odd-ws proteja igual en un repo con husky, lefthook, pre-commit, un formateador, archivos en UTF-16 o la configuración rota, y que lo diga cuando no puede. **Rama:** `feat/v065`, sobre la `0.64.0`. **Pruebas:** `python tools/suites.py <suite>`, y todas al final.
+
+La vara: si algo no se revisa, se dice. Y se prefiere quitar a agregar: nada de un instalador que se integre solo a cada herramienta.
+
+## Specs
+
+- **S1. Las reglas ven todo archivo de su capa que se pueda leer.** Hoy dan por limpia la edición de un archivo en UTF-16 (así guarda SQL Server muchos scripts), en Git LFS o con `-diff`; en UTF-16, también la de uno nuevo, y al calibrar dice «sin aciertos».
+  - Un archivo con la marca de UTF-16 se lee como tal en todos los que leen código: la edición, el fin del turno, la calibración, la línea base y el triaje.
+  - Si el diff de git no trae las líneas del archivo, se compara contra lo que git guarda de él, ya filtrado (`git cat-file --filters`). Si eso tampoco se puede leer, dice «no se pudo chequear», nunca «limpio».
+  - Una regla puede encontrar código viejo en UTF-16 que antes no veía: las notas de la versión lo dicen.
+- **S2. Con la instancia dentro del repo, el guard de secretos y los guards propios también corren.** Hoy se saltan ese repo, porque «tiene su pre-commit». Es falso con husky, lefthook o pre-commit, y siempre falso para un guard propio: `/odd-ws:graduar --destino guard` promete preguntar y no pregunta nunca. Se quita la condición.
+- **S3. El doctor sabe si el pre-commit de la instancia corre de verdad.**
+  - No dice OK si `.githooks/pre-commit` existe pero no es el de odd-ws ni lo llama. La propuesta del bootstrap lo dice también, si ya había uno.
+  - Dice OK si los hooks de la persona ya lo llaman: `.husky/pre-commit`, `lefthook.yml` (y sus otros nombres), `.pre-commit-config.yaml` o el hook activo.
+  - La ayuda da la línea exacta, que no frena a un compañero sin odd-ws: `if [ -f workspace.local.json ]; then sh .githooks/pre-commit; fi`. Dice dónde va en cada herramienta. Seguir la de hoy bloquea cada commit de los compañeros y del CI.
+  - Ya no propone apuntar `core.hooksPath` a `.githooks` si eso apaga los hooks de la persona. Queda para un valor global, con el comando que lo cambia solo en la instancia.
+- **S4. `graduar` no dice «bloquea» si el commit cambió lo que escribió.** Un formateador en el pre-commit reescribe el módulo: con lint-staged la regla nace avisando, y `graduar` dice que quedó puesta; con pre-commit y black el commit falla siempre y no se sabe por qué. En los dos casos dice qué archivo cambió y que `.claude/` va fuera del formateador, con el ejemplo.
+- **S5. El fin del turno respeta su plazo.** Con 9.000 archivos sueltos sin ignorar, un `node_modules` por ejemplo, cada turno suma 39 segundos. Al llegar al plazo para, y dice cuál es la carpeta con más archivos.
+- **S6. Los hallazgos se listan con tope.** Un archivo o un turno con cientos de aciertos muestra los primeros 20 y «y N más». Hoy un build de 600 archivos devuelve 81 KB de texto. Lo que bloquea no cambia.
+- **S7. Una configuración que se rompe a mitad de la sesión se dice, una vez, en la primera edición.** Hoy ninguna regla corre y nadie lo dice hasta la próxima sesión. Con la config rota se sigue sin bloquear (P3).
+- **S8. Lo que escribe odd-ws no deja a la persona sin protección.**
+  - `workspace.local.json` se reemplaza entero: si la escritura falla, queda el de antes. Hoy puede quedar vacío, y no está en git.
+  - El mensaje de `instancias.json` roto dice cómo volver a registrar los repos después de borrarlo. Hoy, quien sigue el consejo apaga sus reglas y el guard de `git push --force`, sin aviso.
+- **S9. Docs:** en `Doc/uso.md` o `Doc/hooks.md`, una sección corta para quien ya usa husky, lefthook o pre-commit. En `capas-y-reglas.md`, una línea: si vas a adoptar un formateador, formatea antes de aceptar código viejo. Y el límite de los submódulos: lo escrito por la terminal ahí adentro no lo ve el fin del turno.
+
+## Tasks
+
+| | Specs | Ruta | Estado |
+|---|---|---|---|
+| T1 | S1, S2, S5, S6 | delegada a un escritor: los arreglos ya están ensayados, y el contexto de la sesión principal va lleno | en curso |
+| T2 | S3, S4, S7, S8, S9 | el mismo escritor, después de T1 | en curso |
+
+## Log
+
+- **L1** (el autor, 2026-12-25, verbatim): «Como ando en vacaciones y estoy retomo no puedo responderte algunas cosas, pero igualmente podemos mirar que otros frentes podemos hacerle una auditoria al proyecto».
+- **L2** (2026-12-25): tres auditorías en frentes sin mirar. Una montó odd-ws en repos con husky, lefthook, pre-commit, LFS y un monorepo de 10.000 archivos; otra mató el proceso en 47 puntos de escritura; la tercera leyó la cadena de publicación, y lo suyo salió en la `0.64.0`. Cada spec de aquí se reprodujo con su control.
+- **L3, lo que no se hace.** Integrarse solo a cada gestor de hooks: con la línea exacta alcanza. Un aviso de hooks al iniciar la sesión: con S2, el agente queda cubierto aunque el pre-commit esté apagado. Emparejar las líneas que cambió un formateador: abre una puerta en la línea base. `fsync` y candados nuevos: no se reprodujo un daño que los pida.
+- **L4, para la versión siguiente (R74):** lo que queda a medias cuando algo se corta: un `.pyc` incompleto con Python 3.10 y 3.11, el recibo, el primer commit del bootstrap y un `index.lock` huérfano.
