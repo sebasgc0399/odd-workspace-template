@@ -4,7 +4,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 ## 0.67.0
 
-**Otros lenguajes, y lo que queda a medias.** Probamos 58 correcciones típicas en 20 lenguajes, sobre 39 proyectos públicos. Las reglas atrapan igual en todos. Lo que fallaba eran textos y listas que solo conocían unos pocos lenguajes, y a veces decían algo falso.
+**Otros lenguajes, y lo que queda a medias.** Probamos 58 correcciones típicas en 20 lenguajes, sobre 39 proyectos públicos. Una regla atrapa igual en todos. Lo que fallaba eran textos y listas que solo conocían unos pocos lenguajes, y a veces decían algo falso.
 
 ### Lo que cambia para ti
 
@@ -13,13 +13,13 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 - **Te dice lo que no va a vigilar,** también el YAML y los `Dockerfile`. A un proyecto de Kubernetes le decía que no tenía código.
 - **Si corriges un archivo que ninguna capa cubre,** te dice cómo cubrirlo, en vez de pedirte un dato que no existe.
 - **Tu agente puede borrar `vendor`, `Pods`, `.terraform` y otras carpetas que se regeneran,** solo si git las ignora y `vendor` no trae un repo adentro.
-- **Si el linter de tu lenguaje ya trae esa regla,** el agente te propone encenderla ahí.
+- **Si el linter de tu lenguaje ya trae esa regla,** el agente tiene que proponerte encenderla ahí, porque el linter lee la sintaxis y una regla solo lee texto.
 - **Un corte a la mitad ya no te deja atascado:** ni el disco lleno en la primera corrida, ni cerrar la terminal en el primer commit, ni un `index.lock` viejo, que ahora se nombra con su fecha.
 - **En un worktree,** el commit de tus reglas ya no pide un arreglo antes en cada uno. Si ese commit apaga una regla, ahí no lo puede ver, y te lo dice.
 
 ### Con el perfil `completo`
 
-- **PostgreSQL y MySQL.** Una vista o un procedimiento que cambia y usan otros archivos pide la revisión completa. Antes decía que no tenía consumidores.
+- **PostgreSQL y MySQL.** Una vista o un procedimiento que cambia, y que usan dos archivos o más, pide la revisión completa. Antes decía que no tenía consumidores.
 - **Las migraciones de Rails y de Alembic** cuentan como migraciones, y `requirements.txt` y `CMakeLists.txt` ya no cuentan como documentos.
 
 ### Detalle técnico
