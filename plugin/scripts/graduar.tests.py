@@ -1886,6 +1886,16 @@ def test_si_un_formateador_cambia_los_archivos_y_frena_el_commit_dice_cual_y_com
         assert "Un formateador de tus hooks cambió %s al commitear. %s Después repite el mismo comando." % (MODULO, SIN_LO_DE_CLAUDE) in err, err
 
 
+CON_CRLF = "#!/bin/sh\nawk '{printf \"%%s\\r\\n\", $0}' %(ruta)s > nuevo.tmp\ncat nuevo.tmp > %(ruta)s\nrm nuevo.tmp\n"
+
+
+def test_si_el_formateador_solo_cambia_los_fines_de_linea_y_frena_el_commit_dice_cual():
+    with mundo() as m:
+        poner_hook(m, CON_CRLF % {"ruta": MODULO} + "echo 'mixed-line-ending: fixed'\nexit 1\n")
+        err = nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar"), "mixed-line-ending: fixed", COMO_ESTABAN)
+        assert "Un formateador de tus hooks cambió %s al commitear." % MODULO in err, err
+
+
 def test_si_el_formateador_no_toca_el_modulo_la_regla_bloquea_y_cambiar_solo_los_fines_de_linea_no_cuenta():
     with mundo() as m:
         poner_hook(m, "#!/bin/sh\nprintf 'otra\\n' >> %s\ngit add %s\n" % (EVIDENCIA, EVIDENCIA))
@@ -1893,7 +1903,7 @@ def test_si_el_formateador_no_toca_el_modulo_la_regla_bloquea_y_cambiar_solo_los
         assert "Un formateador de tus hooks cambió %s al commitear." % EVIDENCIA in out and "solo avisan" not in out and m.pueden() == ["SQL-01"], out
         m.git("config", "--unset", "core.hooksPath")
     with mundo() as m:
-        poner_hook(m, "#!/bin/sh\nsed -i 's/$/\\r/' %s\ngit add %s\n" % (MODULO, MODULO))
+        poner_hook(m, CON_CRLF % {"ruta": MODULO} + "git add %s\n" % MODULO)
         out = m.aplicar()
         assert b"\r\n" in (m.raiz / MODULO).read_bytes() and "formateador" not in out and m.pueden() == ["SQL-01"], out
 

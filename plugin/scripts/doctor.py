@@ -133,7 +133,7 @@ AYUDA_CAPA_RESERVADA = (f"Renombra esa capa en {config_loader.NOMBRE} y mueve su
                         "Después, otra vez el doctor.")
 AYUDA_HOOKS_GLOBAL = ('Ese valor viene de tu configuración global de git. Este comando lo cambia solo en la instancia, donde los hooks globales dejan de '
                       'correr: git -C "{raiz}" config core.hooksPath .githooks')
-LINEA_QUE_LO_LLAMA = 'if [ -d "$HOME/.odd-ws" ]; then sh {suyo}; fi'
+LINEA_QUE_LO_LLAMA = 'if [ -d "${{USERPROFILE:-$HOME}}/.odd-ws" ]; then sh {suyo} || exit 1; fi'
 AYUDA_LLAMARLO = ("Llámalo desde tus hooks con esta línea, que no frena a un compañero ni a un CI sin odd-ws: `{linea}`. Con husky va en "
                   ".husky/pre-commit; con lefthook, en el `run:` de un comando de `pre-commit`; con pre-commit, en un hook local con "
                   "`entry: sh -c '{linea}'`, `language: system`, `pass_filenames: false` y `always_run: true`.")
@@ -877,17 +877,21 @@ def _sin_comentarios(ruta):
     return COMENTARIO_RE.sub("", leer_texto(ruta) or "")
 
 
+def _es_el_de_odd_ws(texto):
+    return PLUGIN in texto and EL_DE_ODD_WS_RE.search(texto) is not None
+
+
 def pre_commit_de_odd_ws(raiz):
     try:
         nombres = sorted(os.listdir(raiz / HOOKS_PATH), key=lambda nombre: (nombre != "pre-commit", nombre))
     except OSError:
         return None
-    return next((f"{HOOKS_PATH}/{nombre}" for nombre in nombres if EL_DE_ODD_WS_RE.search(_sin_comentarios(raiz / HOOKS_PATH / nombre))), None)
+    return next((f"{HOOKS_PATH}/{nombre}" for nombre in nombres if _es_el_de_odd_ws(_sin_comentarios(raiz / HOOKS_PATH / nombre))), None)
 
 
 def desde_donde_corre(raiz, activo):
     texto, suyo = _sin_comentarios(activo), pre_commit_de_odd_ws(raiz)
-    if not activo.is_file() or EL_DE_ODD_WS_RE.search(texto):
+    if not activo.is_file() or _es_el_de_odd_ws(texto):
         return activo if activo.is_file() else None
     archivos = [activo] + ([activo.parent.parent / "pre-commit"] if activo.parent.name == "_" else [])
     archivos += [raiz / nombre for nombre in CONFIGS_DE_LEFTHOOK] if "lefthook" in texto else []

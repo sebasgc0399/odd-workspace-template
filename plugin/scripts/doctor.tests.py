@@ -2412,7 +2412,7 @@ def hooks_path(raiz):
 EL_DE_ODD_WS = (AQUI.parent / "plantillas" / "pre-commit").read_text(encoding="utf-8")
 
 
-COMO_EL_DE_ODD_WS = '#!/bin/sh\nexit 0\nexec python "$plugin/scripts/pre_commit.py"\n'
+COMO_EL_DE_ODD_WS = '#!/bin/sh\nexit 0\necho odd-ws\nexec python "$plugin/scripts/pre_commit.py"\n'
 
 
 def instancia_git(e, hooks=None, precommit=True):
@@ -3509,7 +3509,7 @@ def test_instancia_hooks_con_otro_valor_es_falta_sin_arreglo_y_no_lo_pisa():
         assert hooks_path(raiz) == "otros-hooks"
 
 
-LINEA_DE_ODD_WS = 'if [ -d "$HOME/.odd-ws" ]; then sh .githooks/%s; fi'
+LINEA_DE_ODD_WS = 'if [ -d "${USERPROFILE:-$HOME}/.odd-ws" ]; then sh .githooks/%s || exit 1; fi'
 AJENO = "#!/bin/sh\necho el mio\n"
 
 
@@ -3521,7 +3521,7 @@ def test_instancia_hooks_un_pre_commit_que_no_es_el_de_odd_ws_ni_lo_llama_es_fal
     for hooks in (".githooks", None):
         with Escenario() as e:
             raiz = instancia_git(e, hooks=hooks, precommit=False)
-            for texto in (AJENO, AJENO + "# aquí iba scripts/pre_commit.py\n"):
+            for texto in (AJENO, AJENO + "# aquí iba scripts/pre_commit.py\n", AJENO + "python scripts/pre_commit.py\n"):
                 poner(raiz, ".githooks/pre-commit", texto)
                 r = hooks_de(e, raiz)
                 assert r.estado == "FALTA" and ".githooks/pre-commit no es el de odd-ws ni lo llama" in r.detalle, r
@@ -3533,6 +3533,25 @@ def test_instancia_hooks_un_pre_commit_que_no_es_el_de_odd_ws_ni_lo_llama_es_fal
             poner(raiz, ".githooks/odd-ws", EL_DE_ODD_WS)
             r = hooks_de(e, raiz)
             assert r.estado == "OK" and "corre desde .githooks/pre-commit" in r.detalle, r
+
+
+def test_la_linea_que_llama_al_de_odd_ws_frena_de_verdad_este_donde_este_y_deja_pasar_a_quien_no_lo_tiene():
+    with Escenario() as e:
+        raiz = instancia_git(e, hooks=".githooks", precommit=False)
+        poner(raiz, ".githooks/pre-commit", AJENO)
+        [linea] = set(re.findall("`(if [^`]+; fi)`", hooks_de(e, raiz).ayuda))
+        poner(raiz, ".githooks/pre-commit", "#!/bin/sh\n%s\necho despues\n" % linea)
+        poner(raiz, ".githooks/odd-ws", "#!/bin/sh\nexit 1\n")
+        os.chmod(raiz / ".githooks/pre-commit", 0o755)
+        con, sin = e.base / "con", e.base / "sin"
+        (con / ".odd-ws").mkdir(parents=True)
+        sin.mkdir()
+        limpio = {k: v for k, v in os.environ.items() if k not in ("HOME", "USERPROFILE") and not k.startswith("GIT_")}
+        for caso, casa, frena in (("HOME en una unidad de red", {"USERPROFILE": con, "HOME": sin}, True), ("sin USERPROFILE", {"HOME": con}, True),
+                                  ("un compañero sin odd-ws", {"USERPROFILE": sin, "HOME": sin}, False)):
+            r = subprocess.run(["git", "-C", str(raiz), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-q", "-m", caso],
+                               capture_output=True, env=dict(limpio, **{k: str(v) for k, v in casa.items()}))
+            assert (r.returncode != 0) == frena, (caso, r)
 
 
 def test_instancia_hooks_si_otra_herramienta_se_quedo_con_githooks_la_linea_llama_al_de_odd_ws_y_no_a_ella_misma():

@@ -922,14 +922,14 @@ def _commitear(raiz, rutas, mensaje):
     return _git(raiz, "rev-parse", "--short", "HEAD").stdout.decode("ascii", "replace").strip()
 
 
-def _formateados(raiz, cambios):
-    distintos = []
+def _formateados(raiz, cambios, exacto=False):
+    distintos, igualar = [], (lambda crudo: crudo) if exacto else lambda crudo: crudo.replace(b"\r\n", b"\n")
     for cambio in cambios:
         try:
             quedo = reglas._como_esta(raiz, cambio.ruta)
         except OSError:
             continue
-        if None not in (quedo, cambio.nuevo) and quedo.replace(b"\r\n", b"\n") != cambio.nuevo.replace(b"\r\n", b"\n"):
+        if None not in (quedo, cambio.nuevo) and igualar(quedo) != igualar(cambio.nuevo):
             distintos.append(cambio.ruta)
     return distintos
 
@@ -975,7 +975,7 @@ def _aplicar(raiz, cambios, mensaje):
             puestos.append(cambio)
         return _commitear(raiz, rutas, mensaje) if mensaje else None
     except BaseException as exc:
-        formateados = _formateados(raiz, puestos)
+        formateados = _formateados(raiz, puestos, exacto=True)
         por_el_formateador = "\n%s Después repite el mismo comando." % (FORMATEADO % ", ".join(formateados)) if formateados else ""
         raise NoSirve("no se pudo aplicar: %s%s" % (str(exc) or "se interrumpió", por_el_formateador), "\n".join(_deshacer(raiz, puestos, rutas if mensaje else [])) or SE_DESHIZO) from None
 

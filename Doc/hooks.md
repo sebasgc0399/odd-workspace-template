@@ -146,7 +146,7 @@ Te toca solo si la instancia está en la raíz de tu repo de código. En una car
 El pre-commit de odd-ws frena un secreto, una prueba de tus reglas en rojo y una regla que se pierde. Git corre un solo pre-commit, y ya es el tuyo, así que llama al de odd-ws con esta línea:
 
 ```sh
-if [ -d "$HOME/.odd-ws" ]; then sh .githooks/pre-commit; fi
+if [ -d "${USERPROFILE:-$HOME}/.odd-ws" ]; then sh .githooks/pre-commit || exit 1; fi
 ```
 
 En la máquina de un compañero sin odd-ws, o en el CI, no hace nada.
@@ -158,7 +158,7 @@ En la máquina de un compañero sin odd-ws, o en el CI, no hace nada.
   pre-commit:
     commands:
       odd-ws:
-        run: if [ -d "$HOME/.odd-ws" ]; then sh .githooks/pre-commit; fi
+        run: if [ -d "${USERPROFILE:-$HOME}/.odd-ws" ]; then sh .githooks/pre-commit || exit 1; fi
   ```
 
 - **pre-commit,** en `.pre-commit-config.yaml`:
@@ -168,7 +168,7 @@ En la máquina de un compañero sin odd-ws, o en el CI, no hace nada.
     hooks:
       - id: odd-ws
         name: odd-ws
-        entry: sh -c 'if [ -d "$HOME/.odd-ws" ]; then sh .githooks/pre-commit; fi'
+        entry: sh -c 'if [ -d "${USERPROFILE:-$HOME}/.odd-ws" ]; then sh .githooks/pre-commit || exit 1; fi'
         language: system
         pass_filenames: false
         always_run: true
