@@ -18,6 +18,7 @@ from collections import namedtuple
 import config_loader
 import verificar_capa
 from odd_ws import rutas, secretos
+from odd_ws.archivos import con_paciencia, reemplazar
 from odd_ws.comun import correr_cli, entorno_git
 
 VERSION = 1
@@ -27,6 +28,7 @@ FECHA_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 CARPETA_RE = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})-(0|rapido|completo)(?:-([2-9]|[1-9][0-9]+))?")
 RONDA_RE = re.compile(r"[1-9][0-9]*")
 TAREA_RE = re.compile(r"T[1-9][0-9]*[a-z]?")
+TXT_QUE_SE_USA_RE = re.compile(r"(?:^|/)(?:cmakelists|(?:[^/]*[-_.])?(?:requirements|constraints)(?:[-_.][^/]*|/[^/]+)?)\.txt$", re.I)
 ESTADOS = ("limpio", "con-hallazgos", "pendiente")
 AJENAS_A_SELLAR = ("ticket", "repo", "archivo", "modo", "recibo", "reviewer", "verificacion", "estado", "fecha", "ronda",
                    "previo", "derivado", "bajada", "va_a_lider", "tarea")
@@ -531,7 +533,7 @@ def armar_rechequeo(args, carpeta):
 
 
 def es_doc(ruta):
-    return os.path.splitext(ruta)[1].lower() in config_loader.EXTENSIONES_DE_DOCS
+    return os.path.splitext(ruta)[1].lower() in config_loader.EXTENSIONES_DE_DOCS and not TXT_QUE_SE_USA_RE.search(ruta.replace("\\", "/"))
 
 
 def modo_de_las_senales(senales, hay_cambios, hay_activos):
@@ -808,9 +810,8 @@ def _con_el_texto_libre_tapado(datos):
 
 def _guardar(destino, datos):
     tapados, cuantos = _con_el_texto_libre_tapado(datos)
-    with open(destino, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(tapados, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    crudo = (json.dumps(tapados, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    con_paciencia(lambda: reemplazar(destino, crudo))
     return cuantos
 
 

@@ -398,6 +398,63 @@ def test_write_el_recibo_es_utf8_sin_bom_con_lf():
         assert "ñandú → ok".encode("utf-8") in crudo
 
 
+@contextlib.contextmanager
+def con_el_disco_lleno_en(nombre):
+    import builtins
+    import errno
+
+    abrir = builtins.open
+
+    def a_medias(ruta, modo="r", *args, **opciones):
+        archivo = abrir(ruta, modo, *args, **opciones)
+        if "w" in modo and nombre in str(ruta):
+            escribir_ = archivo.write
+
+            class Corta:
+                def write(self, contenido):
+                    escribir_(contenido[:len(contenido) // 2])
+                    raise OSError(errno.ENOSPC, "No space left on device")
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *_):
+                    archivo.close()
+
+            return Corta()
+        return archivo
+
+    builtins.open = a_medias
+    try:
+        yield
+    finally:
+        builtins.open = abrir
+
+
+def test_si_la_escritura_se_corta_queda_el_recibo_de_antes_y_sigue_viendo_lo_que_no_se_reviso():
+    with temporal() as t:
+        repo, base = repo_con_principal(t, ARCHIVOS)
+        escribir(repo, {"a.sql": "linea 1\nREVISADO\nlinea 3\n"})
+        ticket = Path(t) / "T-41-corte"
+        ticket.mkdir()
+        assert correr(reescritura(ticket, "%s#%s" % (repo, base), [repo / "a.sql"], ["--estado", "limpio"]))[0] == 0
+        archivo, = ticket.rglob("recibo.json")
+        antes = archivo.read_bytes()
+        with con_el_disco_lleno_en("recibo.json"):
+            try:
+                cortada = correr(reescritura(ticket, "%s#%s" % (repo, base), [repo / "a.sql"], ["--estado", "con-hallazgos"]))[0]
+            except OSError:
+                cortada = 2
+        assert cortada != 0 and archivo.read_bytes() == antes, "queda el de antes, entero"
+        assert sorted(p.name for p in archivo.parent.iterdir()) == ["recibo.json"], "no deja un temporal"
+        escribir(repo, {"a.sql": "linea 1\nOTRO\nlinea 3\n"})
+        codigo, salida, _ = correr(["--check", str(ticket)])
+        assert codigo == 1 and "a.sql" in salida, "el recibo que quedó sigue sirviendo: %s" % salida
+        escribir(repo, {"a.sql": "linea 1\nREVISADO\nlinea 3\n"})
+        assert correr(reescritura(ticket, "%s#%s" % (repo, base), [repo / "a.sql"], ["--estado", "con-hallazgos"]))[0] == 0
+        assert archivo.read_bytes() != antes, "control: sin el corte, se reemplaza"
+
+
 def test_write_dos_repos_una_entrada_por_repo_en_el_mismo_archivo():
     with temporal() as t:
         r1, _ = repo_con_principal(t, ARCHIVOS, "uno")
