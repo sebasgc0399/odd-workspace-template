@@ -325,7 +325,7 @@
           <a class="boton principal" href="#instalar">Instalar paso a paso</a>
           <a class="boton" href="https://github.com/sebasgc0399/odd-workspace-template">Ver en GitHub</a>
         </div>
-        <p class="version">Versión actual: <b>0.63.0</b> · <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">qué cambió en cada versión</a></p>
+        <p class="version">Versión actual: <b>0.64.0</b> · <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">qué cambió en cada versión</a></p>
       </div>
       <figure class="demo">
         <img src="https://raw.githubusercontent.com/sebasgc0399/odd-workspace-template/main/Doc/img/odd-ws-portada.gif" width="960" height="640" alt="Ejemplo del ciclo de odd-ws: el agente escribe una vista sin el filtro WHERE activo = 1, el usuario lo corrige en el ticket, /odd-ws:cerrar lo vuelve la regla SQL-01 y en el próximo ticket el chequeo la marca solo como SQL-01 CRITICAL.">
@@ -460,7 +460,7 @@ Comando: «git push --force origin main»</code></pre>
         </div>
         <div class="tarjeta perfil">
           <h3>Codex o gentle-shell (Pi)</h3>
-          <p>Crea la instancia con su bootstrap: <code>$bootstrap</code> en Codex, <code>/skill:bootstrap</code> en Pi. La instancia puede declarar <code>["codex"]</code> o <code>["pi"]</code> solos, o junto a Claude Code.</p>
+          <p>Crea la instancia con su bootstrap: <code>$odd-ws:bootstrap</code> en Codex, <code>/skill:bootstrap</code> en Pi. La instancia puede declarar <code>["codex"]</code> o <code>["pi"]</code> solos, o junto a Claude Code.</p>
         </div>
       </div>
     </div>
@@ -514,11 +514,11 @@ Comando: «git push --force origin main»</code></pre>
             <li><b>Instala el plugin en Codex:</b>
               <div class="bloque">
                 <div class="barra"><span class="barra-etiqueta">Codex CLI</span><button type="button" class="copiar" hidden></button></div>
-                <pre><code><span class="l">codex plugin marketplace add sebasgc0399/odd-workspace-template</span><span class="l">codex plugin add odd-ws@odd-workspace-template</span></code></pre>
+                <pre><code><span class="l">codex plugin marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v0.64.0</span><span class="l">codex plugin add odd-ws@odd-workspace-template</span></code></pre>
               </div>
             </li>
-            <li><b>Crea o completa la instancia.</b> En una carpeta nueva, abre <code>codex</code>, corre <code>$bootstrap</code> y dile que usas Codex: así lo declara en los hosts de la config. En una instancia que ya existe, declara Codex en <code>workspace.config.json</code> con <code class="ajusta">"hosts": ["claude-code", "codex"]</code>, o solo <code>["codex"]</code>, y corre el doctor con <code>--arreglar codex-config</code> y <code>--arreglar codex-agentes</code>.</li>
-            <li><b>Abre <code>codex</code> en la raíz de la instancia,</b> acepta confiar en la carpeta y confía los hooks de odd-ws cuando Codex lo pida, o desde <code>/hooks</code>. Las skills se invocan con <code>$</code>, por ejemplo <code>$doctor</code>.</li>
+            <li><b>Crea o completa la instancia.</b> En una carpeta nueva, abre <code>codex</code>, corre <code>$odd-ws:bootstrap</code> y dile que usas Codex: así lo declara en los hosts de la config. En una instancia que ya existe, declara Codex en <code>workspace.config.json</code> con <code class="ajusta">"hosts": ["claude-code", "codex"]</code>, o solo <code>["codex"]</code>, y corre el doctor con <code>--arreglar codex-config</code> y <code>--arreglar codex-agentes</code>.</li>
+            <li><b>Abre <code>codex</code> en la raíz de la instancia,</b> acepta confiar en la carpeta y confía los hooks de odd-ws cuando Codex lo pida, o desde <code>/hooks</code>. Las skills se invocan con <code>$</code>, por ejemplo <code>$odd-ws:doctor</code>.</li>
           </ol>
           <p>Para sumar Codex a una instancia que ya existe, o configurar los writers en Windows, ve a <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/uso.md#usarlo-desde-codex">Usarlo desde Codex</a>.</p>
         </div>
@@ -529,7 +529,7 @@ Comando: «git push --force origin main»</code></pre>
             <li><b>Instala gentle-shell y el paquete de odd-ws.</b> El paquete no está en npm: se instala desde git, con la etiqueta de la versión actual, y necesita <code>npm</code> en el <code>PATH</code>.
               <div class="bloque">
                 <div class="barra"><span class="barra-etiqueta">gentle-shell</span><button type="button" class="copiar" hidden></button></div>
-                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.63.0</span></code></pre>
+                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.64.0</span></code></pre>
               </div>
             </li>
             <li><b>Crea o completa la instancia.</b> En una carpeta nueva, abre gentle-shell, corre <code>/skill:bootstrap</code> y dile que usas Pi: así lo declara en los hosts de la config. En una instancia que ya existe, declara Pi en <code>workspace.config.json</code> con <code class="ajusta">"hosts": ["claude-code", "pi"]</code>, o solo <code>["pi"]</code>; los agentes de <code>.pi/agents</code> los genera el doctor en el paso 4.</li>
@@ -561,7 +561,7 @@ Comando: «git push --force origin main»</code></pre>
           <tr><td><code>/odd-ws:eval-reviewers</code></td><td>Medir un revisor contra la revisión real de un líder (perfil <code>completo</code>)</td></tr>
         </tbody>
       </table>
-      <p>En Codex se invocan con <code>$</code> (<code>$doctor</code>), y en Pi con <code>/skill:&lt;nombre&gt;</code> (<code>/skill:doctor</code>). Cuándo usar cada una y quién la dispara está en la <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/uso.md#skills">guía de uso</a>.</p>
+      <p>En Codex se invocan con <code>$</code> (<code>$odd-ws:doctor</code>), y en Pi con <code>/skill:&lt;nombre&gt;</code> (<code>/skill:doctor</code>). Cuándo usar cada una y quién la dispara está en la <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/uso.md#skills">guía de uso</a>.</p>
     </section>
 
     <section id="junto" aria-labelledby="titulo-junto">
@@ -621,11 +621,11 @@ Comando: «git push --force origin main»</code></pre>
     <section id="novedades" aria-labelledby="titulo-novedades">
       <h2 id="titulo-novedades">Novedades</h2>
       <ul class="novedades">
+        <li><b>0.64.0</b><span>Si un commit apaga una regla te lo dice, y si la pierde lo detiene: casi siempre es un choque de git mal resuelto. Volver a calibrar ya no borra lo que el equipo había aceptado. Y si trabajas en equipo, actualicen todos el mismo día. En Codex, reinstálalo una vez con su etiqueta: se actualizaba solo y apagaba sus hooks.</span></li>
         <li><b>0.63.0</b><span>Al crear una regla, te enteras si otra ya dice lo mismo o lo contrario. Retirar una regla que solo se recuerda es un comando, y ya no cinco pasos a mano. Y un arreglo de tres líneas en una prueba de Python, JavaScript o TypeScript ya no lanza la revisión completa.</span></li>
         <li><b>0.62.0</b><span>Ninguna regla se apaga sin decirlo. Si te falta la carpeta de un repo, los demás siguen protegidos; con la config rota, el guard de comandos sigue; y si una regla no pudo correr, el agente te lo dice. Un turno con cientos de archivos se revisa entero, en unos 2 segundos.</span></li>
         <li><b>0.61.0</b><span>Probado por primera vez con los programas de verdad en Mac y Linux. En Mac, si tu carpeta tiene tildes, tus reglas podían no correr, y nadie avisaba: ya corren. Y salen unas 900 líneas de código que nadie usó.</span></li>
         <li><b>0.60.0</b><span>Codex y gentle-shell, probados de verdad: el doctor te dice si en Codex los hooks esperan tu aprobación, y en qué repos no corre odd-ws. Y si resuelves un merge, el agente ya no cambia el código de otra persona para cumplir tus reglas. Si usas Windows con Codex, o con Python 3.10 o 3.11, actualiza pronto: cierra una falla de seguridad.</span></li>
-        <li><b>0.59.0</b><span>Actualiza pronto. Abrir un repo de otra persona, preparado para eso, podía correr su código en tu máquina. Ahora una instancia no cuenta hasta que la aceptas, y casi todas las que ya tienes se reconocen solas.</span></li>
       </ul>
       <p><a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">Todas las versiones, en el CHANGELOG</a>.</p>
     </section>
@@ -674,7 +674,7 @@ Comando: «git push --force origin main»</code></pre>
 
 <footer class="pie">
   <div class="contenedor">
-    <p>odd-ws 0.63.0 · <a href="https://github.com/sebasgc0399/odd-workspace-template">github.com/sebasgc0399/odd-workspace-template</a> · Licencia MIT</p>
+    <p>odd-ws 0.64.0 · <a href="https://github.com/sebasgc0399/odd-workspace-template">github.com/sebasgc0399/odd-workspace-template</a> · Licencia MIT</p>
     <p>Íconos de <a href="https://lucide.dev">Lucide</a>, con licencia ISC (<a href="assets/icons.txt">cuáles y su licencia</a>). Fuentes Shantell Sans y Red Hat Mono, con licencia OFL (<a href="assets/fonts/OFL-shantell-sans.txt">Shantell Sans</a>, <a href="assets/fonts/OFL-red-hat-mono.txt">Red Hat Mono</a>).</p>
   </div>
 </footer>
