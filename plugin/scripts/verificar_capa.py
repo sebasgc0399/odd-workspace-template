@@ -103,6 +103,8 @@ CHEQUEOS_CARGADOS = "chequeos de capa-%s cargados"
 TAMBIEN_CHEQUEOS = "Chequeos cargados"
 CHEQUEOS_QUE_CORREN = "Chequeos %s, que corren después de cada edición%s:"
 CHEQUEOS_SIN_VERIFICADOR = "Chequeos %s, declarados en %s pero todavía sin verificador (falta %s):"
+FUERA_DE_SU_LUGAR = ("Ojo: estas no están en su lugar, y una regla fuera de su lugar no corre aunque salga arriba: %s. Díselo al usuario en una línea: "
+                     "/odd-ws:doctor dice cómo arreglarlo, en linea-base.")
 NO_SE_CARGAN = ("chequeo", "descarte")
 CARGA_AL_LEER = "Se cargan una vez por sesión y agente; aplicarlos en todo lo que se escriba en esta capa%s."
 CARGA_AL_EDITAR = ("No es un error: es la carga de antes de escribir en la capa, una vez por sesión y agente, y por eso este %s "
@@ -1084,6 +1086,16 @@ def _lista_de_chequeos(fuente, raiz):
     return "\n".join(lineas_)
 
 
+def _fuera_de_su_lugar(capa, raiz, fuente):
+    if not fuente.filas or not os.path.isfile(os.path.join(raiz, fuente.verificador)):
+        return []
+    try:
+        sueltas = [una for una in matriz.cuadre(raiz, capa=capa).sueltas if una.quien.startswith(fuente.prefijo + "-")]
+    except Exception:
+        return []
+    return [FUERA_DE_SU_LUGAR % " ".join("; ".join(matriz.en_lineas(sueltas)).split())] if sueltas else []
+
+
 def _ids_del_bloque(bloque, fuentes):
     cargadas = {fuente.prefijo: None if fuente.filas is None else {fila["id"] for fila in fuente.filas if fila["destino"] not in NO_SE_CARGAN}
                 for fuente in fuentes if fuente.prefijo}
@@ -1133,7 +1145,7 @@ def _tocar(evento, config):
         return None
     ids = _ids_del_bloque(bloque, fuentes) if bloque is not None else []
     listas = [_lista_de_chequeos(fuente, raiz) for fuente in fuentes if _chequeos_de(fuente)]
-    cuerpo = "\n\n".join(([bloque] if bloque else []) + listas)
+    cuerpo = "\n\n".join(([bloque] if bloque else []) + listas + _fuera_de_su_lugar(capa, raiz, fuentes[0]))
     return capa, _lo_cargado(capa, bloque, ids, chequeos, precargada), cuerpo, bloque is not None
 
 

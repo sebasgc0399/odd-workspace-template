@@ -1125,6 +1125,18 @@ def test_lo_que_no_cuadra_mira_todas_las_capas_y_junta_las_que_fallan_por_lo_mis
         "WEB-01: no aparece en REGLAS de .claude/reglas/verificar_web.py", "MOV-01: reemplazada por MOV-09, que no esta en la matriz"], lo_que_no_cuadra(filas, archivos)
 
 
+def test_el_cuadre_de_una_capa_no_mira_las_otras():
+    filas = [fila("SQL-01", destino="chequeo"), fila("WEB-01", destino="chequeo"), ["SQL-9", "x"]]
+    with temporal() as raiz:
+        instancia(raiz)
+        escribir_matriz(raiz, filas, nombre=MATRIZ_DEFECTO)
+        escribir(raiz, {".claude/reglas/verificar_web.py": "open(__file__ + '.corrio', 'w').close()\n"})
+        assert M.en_lineas(M.cuadre(raiz, capa="sql").sueltas) == ["fila 4: 2 columnas en vez de 8", "SQL-01: %s no existe" % H_SQL], M.cuadre(raiz, capa="sql")
+        corrio = Path(raiz) / ".claude/reglas/verificar_web.py.corrio"
+        assert not corrio.exists(), "el módulo de la otra capa no se carga"
+        assert len(M.cuadre(raiz).sueltas) == 2 and corrio.exists(), "control: sin capa, todas"
+
+
 def test_lo_que_no_cuadra_calla_con_lo_viejo_legitimo():
     assert lo_que_no_cuadra(None) == [], "una instancia sin matriz"
     assert lo_que_no_cuadra([]) == [], "una plantilla recién creada"

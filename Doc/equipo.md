@@ -56,18 +56,26 @@ Cada dev hace esto una vez por clon, y también tú en la máquina nueva si te m
 
 Gradúa quien cierra el ticket, con `/odd-ws:cerrar`, o quien corre `/odd-ws:cerrar memorias` o `/odd-ws:graduar`. La skill escribe la fila de la matriz, la regla en su destino y su evidencia, y deja un commit en la rama en la que estás. No empuja: el push y el pull request son tuyos.
 
-**Gradúa desde un `main` al día.** El ID de la regla nueva es el siguiente libre de la matriz de tu rama. Si dos devs gradúan a la vez, los dos sacan el mismo ID, y el segundo pull request choca en `matriz.csv`, en `.claude/skills/capa-<capa>/SKILL.md` y en `evidencia.md`.
+**Gradúa desde un `main` al día.** El ID de la regla nueva es el siguiente libre de la matriz de tu rama. Si dos devs gradúan a la vez, el segundo pull request choca en `matriz.csv` y en `evidencia.md`, porque las dos reglas van al final. Si es la misma capa, además sacan el mismo ID.
 
-**Si choca, no unas las dos filas.** Quedarían dos reglas con el mismo ID, y el pre-commit de la instancia frena el commit. Rehaz la graduación sobre el `main` nuevo:
+**Si choca y las filas son de capas distintas, deja las dos.** Quita las marcas de git de `matriz.csv` y de `evidencia.md`, con las dos filas y las dos líneas, y commitea el merge.
+
+**Si son de la misma capa, no unas las dos filas.** Quedarían dos reglas con el mismo ID, y el pre-commit de la instancia frena el commit. Tampoco te quedes solo con la tuya: se pierde la de tu compañero, y también lo frena. Rehaz la graduación sobre el `main` nuevo:
 
 1. Trae `main` (`git fetch origin`).
 2. Deja tu rama sin el commit de la graduación. Si la rama solo tenía ese commit: `git reset --hard origin/main`.
 3. Vuelve a correr `/odd-ws:cerrar`. Calcula el siguiente ID libre con la matriz de `main`.
 4. Empuja tú la rama otra vez, porque el guard no deja que el agente fuerce un push: mira dónde quedó la remota (`git log origin/<tu rama>`) y corre `git push --force-with-lease=<tu rama>:<sha que esperas> origin <tu rama>`, con el sha que viste.
 
+## Todos en la misma versión
+
+**[Actualicen](actualizar.md) todos el mismo día.** Las reglas corren igual con versiones distintas, pero cada versión nueva comprueba más, y solo en la máquina que la tiene. Lo que commitea alguien con una anterior no pasa por esos chequeos, y si rompe o pierde una regla, a los demás les llega con el `git pull`. Con una anterior a la `0.62.0`, además, recalibrar después de renombrar una carpeta borra el código viejo que el equipo aceptó.
+
+Quien se queda atrás casi nunca se entera solo. Desde la `0.64.0`, el doctor le dice que actualice si la instancia ya tiene un writer o las plantillas de una versión más nueva. A quien tenga una anterior, díselo tú.
+
 ## Revisar la matriz en un pull request
 
-El pre-commit de la instancia corre las pruebas de las reglas y comprueba lo que el commit le hace a la matriz: frena si repite un ID, agrega una regla que no está en su lugar o deja sin correr una que corría. Lo que se perdió por otro camino, como un merge hecho en el servidor, lo dice `/odd-ws:doctor`. Quien revisa el pull request mira lo que un código no puede:
+El pre-commit de la instancia corre las pruebas de las reglas y comprueba lo que el commit le hace a la matriz: frena si repite un ID, agrega una regla que no está en su lugar, deja sin correr una que corría o pierde una sin retirarla, y avisa de las que dejan de bloquear. Lo que se rompió por otro camino, como un merge hecho en el servidor, lo dice `/odd-ws:doctor`. Quien revisa el pull request mira lo que un código no puede:
 
 - [ ] La severidad de la fila es la misma que la de la regla.
 - [ ] La regla dice lo que el equipo quiere exigir, y su destino es el que corresponde (un chequeo, los no-negociables, el revisor…).

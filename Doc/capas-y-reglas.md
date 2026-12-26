@@ -99,7 +99,7 @@ El ejemplo agrega un chequeo y una regla pasiva a una capa `sql` que todavía no
 
    El primero prueba que la regla atrapa su `sembrado`. El segundo, que cada ID está una sola vez en su lugar (`fallas=0`). El tercero dice si ya puede bloquear: `SQL-01 puede bloquear`.
 
-6. **Commitea** la instancia. Su pre-commit vuelve a correr las pruebas, y frena si el commit deja una regla de la matriz fuera de su lugar.
+6. **Commitea** la instancia. Su pre-commit vuelve a correr las pruebas, y frena si el commit deja una regla de la matriz fuera de su lugar o la pierde.
 
 Si una regla falla al correr, con una excepción de Python, las demás siguen. Si el módulo entero no carga (un error de sintaxis, las marcas de un merge, un paquete de Python que falta), no corre ninguna regla de la capa. En los dos casos el agente te dice cuál y con qué error, una vez por sesión, y si él lo rompió en ese turno, no lo cierra sin intentar arreglarlo.
 
@@ -135,7 +135,7 @@ Las razones son cinco: `(a)` ningún código lo puede comprobar, `(b)` haría fa
   python3 "<plugin_root>/scripts/graduar.py" --retira SQL-01 --motivo 'reemplazada por SQL-04'
   ```
 
-  Quita su código y su evidencia, y deja su fila como `descarte`, con el motivo y el commit donde seguía viva. Sirve también para una regla pasiva de una sola línea: la quita de la skill. Un chequeo que escribiste a mano y un guard se retiran a mano: borra su clase o su entrada de `guards.json`, y su línea de `evidencia.md`, pon `descarte` en su fila y `reemplazada por <ID>, viva en <commit>` en el motivo y, si tocaste el módulo, calibra. `matriz.py --destinos` te dice si quedó algo suelto.
+  Quita su código y su evidencia, y deja su fila como `descarte`, con el motivo y el commit donde seguía viva. Sirve también para una regla pasiva de una sola línea: la quita de la skill. Un chequeo que escribiste a mano y un guard se retiran a mano: borra su clase o su entrada de `guards.json`, y su línea de `evidencia.md`, pon `descarte` en su fila y `reemplazada por <ID>, viva en <commit>` en el motivo y, si tocaste el módulo, calibra. `matriz.py --destinos` te dice si quedó algo suelto. No borres la fila: el pre-commit de la instancia frena un commit que pierde una regla.
 
 ## Cuándo bloquea una regla
 
@@ -162,7 +162,7 @@ Una regla solo avisa hasta que la calibras, es decir, hasta que la pruebas contr
 |---|---|
 | Ningún motivo | La regla pide `aviso`. Si tiene que bloquear, cambia su `modo` y calibra. |
 | `sin calibrar` | Nunca se calibró, o su `sembrado` falta o está mal escrito. |
-| `calibración vieja` | Cambió su módulo. Editar el módulo a mano deja viejas todas sus reglas, así que calibra otra vez. Si lo edita el agente, un aviso le dice en el momento cuáles dejaron de bloquear, con el comando; el pre-commit de la instancia lo repite. |
+| `calibración vieja` | Cambió su módulo. Editar el módulo a mano deja viejas todas sus reglas, así que calibra otra vez. Si lo edita el agente, un aviso le dice en el momento cuáles dejaron de bloquear, con el comando; el pre-commit de la instancia lo repite en el commit que las apaga. |
 | `no pasó la calibración` | No atrapa su `sembrado`, o salta en código que ya está. Arregla la regla, corrige ese código o [acéptalo](#la-línea-base). |
 | `disputada` | Alguien dijo que bloquea algo correcto. Ver [Las disputas](#las-disputas). |
 

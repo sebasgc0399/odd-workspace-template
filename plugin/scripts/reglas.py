@@ -5,6 +5,7 @@ sys.dont_write_bytecode = True
 import argparse
 import contextlib
 import datetime
+import functools
 import io
 import os
 import re
@@ -17,6 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import config_loader
+import matriz
 from odd_ws import calibracion
 from odd_ws import capas as convencion
 from odd_ws import desviaciones
@@ -74,6 +76,9 @@ SIN_LOS_RENOMBRES = ("reglas: aviso, git no pudo decir qué archivos se renombra
 CORPUS_VACIO = ("reglas: el corpus quedó vacío: sus %d archivos de la capa quedan fuera (los ignora un .gitignore o son un enlace), "
                 "así que ninguna regla se calibró contra código y no se guarda la calibración; calibra la carpeta donde está el código "
                 "de la capa, o una carpeta vacía si el proyecto todavía no tiene código")
+
+
+YA_NO_CORRE = ("ya no corre", "su módulo no la trae o no carga: si el equipo no la retiró, devuélvele su fila, su código y su evidencia")
 
 
 class ErrorEntorno(Exception):
@@ -380,10 +385,15 @@ def _anotar_caidas(id_, errores):
         print("reglas: %s: %s" % (id_, error), file=sys.stderr)
 
 
-def dejaron_de_bloquear(raiz, config, registro, huella_de=calibracion.huella_del_archivo):
+def _lo_que_piden(raiz, capa, extension, modulo, ids, sembrados):
+    with contextlib.redirect_stderr(io.StringIO()):
+        return _sembrados_de_la_capa(SimpleNamespace(raiz=str(raiz), extension=extension), modulo, ids, sembrados, capa, str(raiz), [], {})[1]
+
+
+def dejaron_de_bloquear(raiz, config, registro):
     for capa, calibradas in sorted(registro.capas.items()):
         ruta = os.path.join(str(raiz), convencion.chequeo(capa))
-        huella = huella_de(ruta) if capa in config["layers"] and os.path.isfile(ruta) else None
+        huella = calibracion.huella_del_archivo(ruta) if capa in config["layers"] and os.path.isfile(ruta) else None
         viejas = [id_ for id_ in sorted(calibradas) if calibradas[id_]["huella"] != huella] if huella else []
         if not viejas:
             continue
@@ -391,9 +401,8 @@ def dejaron_de_bloquear(raiz, config, registro, huella_de=calibracion.huella_del
             modulo = cargar_por_ruta(ruta, "modulo_por_revisar")
         except calibracion.FALLAS_DEL_MODULO:
             continue
-        fuente, guardado = calibracion.fuente_del_modulo(capa, modulo, ruta), SimpleNamespace(raiz=str(raiz), extension=config["layers"][capa]["extensions"][0])
-        with contextlib.redirect_stderr(io.StringIO()):
-            _, piden = _sembrados_de_la_capa(guardado, modulo, viejas, fuente.sembrados, capa, str(raiz), [], {})
+        fuente = calibracion.fuente_del_modulo(capa, modulo, ruta)
+        piden = _lo_que_piden(raiz, capa, config["layers"][capa]["extensions"][0], modulo, viejas, fuente.sembrados)
         ids, accion = [], None
         for id_ in viejas:
             antes, ahora = (calibracion.modo_efectivo({"id": id_, "modo": "bloqueo"}, fuente._replace(huella=una), registro, config["repos"], config["layers"])
@@ -403,6 +412,58 @@ def dejaron_de_bloquear(raiz, config, registro, huella_de=calibracion.huella_del
                 accion = ahora[calibracion.CLAVE]["accion"].split("`")[1]
         if ids:
             yield capa, ids, accion
+
+
+def _las_que_bloquean(copia):
+    actual, capas = calibracion.registro(copia), config_loader.capas(copia)
+    fuentes = [calibracion.Fuente(capa, calibracion.huella_del_archivo(ruta), actual.capas.get(capa) or {})
+               for capa in capas for ruta in [os.path.join(copia, convencion.chequeo(capa))] if os.path.isfile(ruta)]
+    try:
+        fuentes += [calibracion.Fuente(paquete.capa, paquete.huella, (actual.paquetes.get(paquete.capa) or {}).get(nombre) or {}, nombre)
+                    for nombre, paquete in (paquetes.leer_lock(copia) or {}).items()]
+    except paquetes.LockRoto:
+        pass
+    return actual, fuentes, {id_: fuente for fuente in fuentes for id_ in fuente.sembrados
+                             if calibracion.modo_efectivo({"id": id_, "modo": "bloqueo"}, fuente, actual, {})["modo"] == "bloqueo"}
+
+
+def dejan_de_bloquear(raiz, ahora, antes):
+    @functools.lru_cache(maxsize=None)
+    def cargar(copia, capa):
+        try:
+            return cargar_por_ruta(os.path.join(copia, convencion.chequeo(capa)), "modulo_del_commit")
+        except calibracion.FALLAS_DEL_MODULO:
+            return None
+
+    def solo_avisaba(copia, id_, fuente):
+        modulo = cargar(copia, fuente.capa) if fuente.paquete is None else None
+        piden = _lo_que_piden(raiz, fuente.capa, config_loader.capas(copia)[fuente.capa]["extensions"][0], modulo, [id_],
+                              calibracion.sembrados(modulo)).get(id_) if modulo is not None else None
+        return bool(piden) and not any(piden)
+
+    escritas, (actual, fuentes, bloquean) = matriz.lo_escrito(ahora), _las_que_bloquean(ahora)
+    config, apagadas, ya_apagadas = None, {}, set()
+    for copia in antes:
+        try:
+            previo, _, bloqueaban = _las_que_bloquean(copia)
+        except config_loader.ConfigRota:
+            continue
+        de_antes = matriz.lo_escrito(copia)
+        for id_, fuente in sorted(bloqueaban.items()):
+            regla = de_antes.reglas.get(id_) if de_antes is not None and escritas is not None else None
+            hoy = matriz.donde_quedo(id_, regla, escritas)
+            destino = escritas.reglas[hoy].destino if regla is not None and hoy is not None else "chequeo"
+            if hoy in bloquean or hoy in apagadas or id_ in ya_apagadas or destino != "chequeo":
+                continue
+            suya = next((una for una in fuentes if hoy in (una.sembrados if una.paquete else calibracion.sembrados(cargar(ahora, una.capa)))), None)
+            if suya is None and regla is None or solo_avisaba(copia, id_, fuente):
+                continue
+            config = config or config_loader.lo_que_hay(raiz)[0]
+            aviso = suya and calibracion.modo_efectivo({"id": hoy, "modo": "bloqueo"}, suya._replace(sembrados={hoy: True}), actual, config["repos"],
+                                                       config["layers"])[calibracion.CLAVE]
+            apagadas[hoy or id_] = (aviso["motivo"], aviso["accion"]) if aviso else YA_NO_CORRE
+        ya_apagadas = {id_ for calibradas in previo.capas.values() for id_ in calibradas} - set(bloqueaban)
+    return apagadas
 
 
 def _sembrados_de_la_capa(guardado, modulo, ids, sembrados, capa, carpeta, errores, caidas):

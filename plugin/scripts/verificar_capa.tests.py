@@ -4640,7 +4640,7 @@ def test_un_writer_no_recibe_la_linea_que_lo_manda_a_delegar_en_si_mismo():
 def test_una_capa_sin_no_negociables_pero_con_chequeos_frena_su_primera_edicion_con_los_chequeos():
     with git_aislado(), Toque(capas=()) as w:
         con_prefijos(w, sql="SQL", web="WEB")
-        con_matriz(w)
+        con_matriz(w, "".join(linea for linea in MATRIZ_CON_CHEQUEOS.splitlines(True) if ",pasiva," not in linea))
         cargado = "chequeos de capa-sql cargados: SQL-02, SQL-03."
         salida = w.correr(a_escribir(w.sql))
         assert bloqueo_de_claude(salida) == de_la_edicion("sql", cargado, "Write") + "\n" + LISTA_DE_CHEQUEOS_SQL, salida
@@ -4675,6 +4675,56 @@ def test_un_writer_con_la_skill_precargada_ve_los_chequeos_una_vez_sin_el_bloque
         salida, texto = primera_edicion("codex", w, w.sql, "s1", agente="a4", tipo="writer-sql")
         cargado = "no negociables de capa-sql cargados: SQL-01, ALF-01. Chequeos cargados: SQL-02, SQL-03, ALF-02, ALF-03."
         assert texto == de_la_edicion("sql", cargado, "apply_patch") + "\n" + REGLA % "SQL" + "\n\n" + cuerpo, ("en Codex no hay skill precargada", salida)
+
+
+REGLAS_DE_SQL = """class Regla:
+    def __init__(self, id_):
+        self.id = id_
+
+    def verificar(self, ctx):
+        return []
+
+
+REGLAS = (%s)
+
+
+def verificar(ctx):
+    return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]
+"""
+
+
+def test_el_primer_toque_dice_que_reglas_de_la_capa_no_estan_en_su_lugar_y_con_la_matriz_sana_no_cambia():
+    sano, sin_cierre = REGLAS_DE_SQL % 'Regla("SQL-02"), Regla("SQL-03")', skill("sql").replace("<!-- /no-negociables -->", "")
+    sin_una = REGLAS_DE_SQL % 'Regla("SQL-02"),'
+    con_bloque, sin_bloque = "no negociables de capa-sql cargados: SQL-01. Chequeos cargados: SQL-02, SQL-03.", "chequeos de capa-sql cargados: SQL-02, SQL-03."
+    aviso = ("Ojo: estas no están en su lugar, y una regla fuera de su lugar no corre aunque salga arriba: %s. Díselo al usuario en una línea: "
+             "/odd-ws:doctor dice cómo arreglarlo, en linea-base.")
+    no_carga = ".claude/reglas/verificar_sql.py no carga: "
+    casos = (("sana", {}, con_bloque, None),
+             ("un merge perdió su REGLAS +=", {"modulo": sin_una}, con_bloque, "SQL-03: no aparece en REGLAS de .claude/reglas/verificar_sql.py"),
+             ("el módulo no carga", {"modulo": "<<<<<<< HEAD\n" + sano}, con_bloque, "SQL-02, SQL-03: " + no_carga),
+             ("una fila sin su regla", {"matriz": "SQL-06,memoria:x,CE,pasiva,,,Otra,(a) x\n"}, con_bloque,
+              "SQL-06: no aparece en .claude/skills/capa-sql/SKILL.md (dentro del bloque no-negociables)"),
+             ("el bloque sin cerrar", {"skill": sin_cierre}, sin_bloque, "SQL-01: en .claude/skills/capa-sql/SKILL.md el bloque <!-- no-negociables --> "
+              "no se cierra con <!-- /no-negociables -->"),
+             ("el daño es de otra capa", {"matriz": "WEB-02,memoria:x,CE,guard,,,Otra,x\n"}, con_bloque, None))
+    for caso, roto, cargado, dice in casos:
+        with git_aislado(), Toque() as w:
+            con_prefijos(w, sql="SQL", web="WEB")
+            con_matriz(w, MATRIZ_CON_CHEQUEOS + roto.get("matriz", ""))
+            w.modulo("sql", "open(__file__ + '.veces', 'a').write('x')\n" + roto.get("modulo", sano))
+            if "skill" in roto:
+                escribir(w.raiz, ".claude/skills/capa-sql/SKILL.md", roto["skill"])
+            texto = bloqueo_de_claude(w.correr(a_escribir(w.sql)))
+            partes = ([REGLA % "SQL"] if cargado is con_bloque else []) + [LISTA_DE_CHEQUEOS_SQL]
+            esperado = de_la_edicion("sql", cargado, "Write") + "\n" + "\n\n".join(partes)
+            assert texto.startswith(esperado) and texto.count("Ojo: ") == (dice is not None), (caso, texto)
+            cola = texto[len(esperado):]
+            assert cola == "" if dice is None else cola.count("\n") == 2 and cola.startswith("\n\n" + aviso.partition("%s")[0] + dice) and cola.endswith(
+                aviso.partition("%s")[2]), (caso, cola)
+            veces = w.raiz / ".claude" / "reglas" / "verificar_sql.py.veces"
+            assert veces.exists() == (caso != "el módulo no carga") and (not veces.exists() or veces.read_text() == "x"), (caso, "carga el módulo una sola vez")
+            assert w.correr(a_escribir(w.sql)) == (0, "", b""), (caso, "el reintento pasa")
 
 
 def test_sin_chequeos_de_la_capa_el_primer_toque_trae_el_mismo_cuerpo_que_antes():

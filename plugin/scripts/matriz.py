@@ -9,7 +9,7 @@ import io
 import json
 import os
 import re
-from collections import namedtuple
+from collections import Counter, namedtuple
 from pathlib import Path
 
 import config_loader
@@ -32,10 +32,14 @@ RE_RANGO = re.compile(r"([^@:\\\s]+)(?:@([0-9a-f]{7,40}))?:([0-9]+)-([0-9]+)")
 RE_REEMPLAZO = re.compile(r"\s*reemplazada\s+por\b\s*([^\s,;.:()]*)", re.IGNORECASE)
 RE_PORQUE = re.compile(r"\s*\(([a-e])\)(?![^\s,;.:])", re.IGNORECASE)
 RE_FORMA_ID = re.compile(r"[A-Z][A-Z0-9]*-[0-9]{2,}")
+RE_EVIDENCIA = re.compile(r"(%s):(.*)" % RE_FORMA_ID.pattern)
 VERIFICAR_DE_LA_PLANTILLA = "def verificar(ctx): return [hallazgo for regla in REGLAS for hallazgo in regla.verificar(ctx)]"
 Declaradas = namedtuple("Declaradas", ("ids", "motivo", "solo_ellas"))
 Suelta = namedtuple("Suelta", ("clave", "quien", "motivo", "fila"))
 Cuadre = namedtuple("Cuadre", ("legible", "filas", "sueltas"))
+Escrita = namedtuple("Escrita", ("destino", "resumen", "valores"))
+Escritas = namedtuple("Escritas", ("reglas", "valores"))
+NADA_ESCRITO = Escritas({}, frozenset())
 COMO_CUADRARLA = ("Una regla que no está en su lugar no corre, aunque la matriz la liste. Arregla el módulo que no carga, o devuelve la regla a su lugar: "
                   "git dice qué commit la quitó. Si la capa cambió de nombre, mueve sus archivos al nuevo. Si una regla ya no va, pon `descarte` en su "
                   "fila y borra su línea de %s." % convencion.EVIDENCIA)
@@ -448,7 +452,7 @@ def _sin_saber(filas, capa, declaradas, lo_que_no_carga):
     return {f["id"] for f in filas if f["capa"] == capa and f["destino"] == "chequeo" and f["id"] not in declaradas.ids}
 
 
-def cuadre(raiz, lo_que_no_carga=True):
+def cuadre(raiz, lo_que_no_carga=True, capa=None):
     ruta = Path(raiz) / convencion.MATRIZ
     if not ruta.is_file():
         return Cuadre(True, frozenset(), [])
@@ -459,8 +463,9 @@ def cuadre(raiz, lo_que_no_carga=True):
         return Cuadre(False, frozenset(), [Suelta("", "fila %d" % n, motivo, ()) for n, motivo in errores])
     crudas = {n: tuple(reg) for n, reg in _registros(crudo.decode("utf-8"))}
     sueltas = [Suelta(crudas[n], "fila %d" % n, motivo, crudas[n]) for n, motivo in errores]
-    archivos, por_id = cargar_archivos(raiz, sorted(prefijos.values())), {f["id"]: crudas[f["n"]] for f in filas}
-    for capa in prefijos.values():
+    las_capas = list(prefijos.values()) if capa is None else [capa]
+    archivos, por_id = cargar_archivos(raiz, sorted(las_capas)), {f["id"]: crudas[f["n"]] for f in filas}
+    for capa in las_capas:
         declaradas = _declaradas(raiz, filas, capa, archivos)
         sin_saber = _sin_saber(filas, capa, declaradas, lo_que_no_carga)
         fallas = verificar_destinos([f for f in filas if f["id"] not in sin_saber], capa, archivos, None, declaradas)[0]
@@ -475,6 +480,45 @@ def lo_que_descuadra(ahora, antes):
         return []
     viejas, estaban = {una.clave for uno in antes for una in uno.sueltas}, {fila for uno in antes for fila in uno.filas}
     return [una for una in ahora.sueltas if una.clave not in viejas and (una.fila not in estaban or una.fila[3:4] != ("descarte",))]
+
+
+def lo_escrito(raiz):
+    ruta, notas = Path(raiz) / convencion.MATRIZ, {}
+    if not ruta.is_file():
+        return None
+    try:
+        filas = [fila for _, fila in _registros(leer_texto(ruta)) if len(fila) == len(ENCABEZADO) and RE_FORMA_ID.fullmatch(fila[0])]
+    except csv.Error:
+        return None
+    evidencia = Path(raiz) / convencion.EVIDENCIA
+    for nota in filter(None, map(RE_EVIDENCIA.match, lineas_de(leer_texto(evidencia)) if evidencia.is_file() else ())):
+        notas.setdefault(nota.group(1), []).append(nota.group(2))
+
+    def valores(**campos):
+        return {(que, " ".join(texto.split())) for que, texto in campos.items() if texto.strip()}
+
+    veces = Counter(fila[0] for fila in filas)
+    suyos = [valores(resumen=fila[6], motivo=fila[7], evidencia=" ".join(sorted(notas.get(fila[0], ())))) for fila in filas]
+    return Escritas({fila[0]: Escrita(fila[3], fila[6], de_la_fila) for fila, de_la_fila in zip(filas, suyos) if veces[fila[0]] == 1},
+                    set().union(*suyos))
+
+
+def donde_quedo(id_, regla, hoy):
+    suya = hoy.reglas.get(id_) if hoy is not None else None
+    if regla is None or suya is not None and (suya.destino == "descarte" or suya.valores & regla.valores):
+        return id_
+    return next((otra for otra, suya in hoy.reglas.items() if suya.valores & regla.valores), None)
+
+
+def las_que_se_pierden(hoy, lados, comun):
+    lados, comun, perdidas = [lado or NADA_ESCRITO for lado in lados], comun or NADA_ESCRITO, {}
+    for n, lado in enumerate(lados):
+        for id_, regla in lado.reglas.items():
+            retirada = regla.destino == "descarte" or id_ in hoy.reglas and hoy.reglas[id_].destino == "descarte"
+            ya_no_estaba = regla.valores & comun.valores and not all(regla.valores & uno.valores for uno in lados)
+            if not (retirada or ya_no_estaba or regla.valores & hoy.valores):
+                perdidas.setdefault((id_, regla.resumen), n)
+    return [(id_, resumen, n) for (id_, resumen), n in perdidas.items()]
 
 
 def en_lineas(sueltas):

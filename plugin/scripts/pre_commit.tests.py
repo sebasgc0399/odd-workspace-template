@@ -5,6 +5,7 @@ sys.dont_write_bytecode = True
 import codecs
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -458,7 +459,6 @@ def test_las_pruebas_de_las_reglas_corren_despues_con_el_mismo_resultado_que_reg
 MODULO = ".claude/reglas/verificar_sql.py"
 CALIBRACION = ".claude/registro/calibracion.json"
 LINEA_BASE = ".claude/registro/linea-base.json"
-APAGADAS = "ahora solo avisan"
 REGLAS_SQL = """def regla(id_, modo):
     def verificar(ctx):
         return [{"id": id_, "modo": modo, "linea": n, "mensaje": "sin " + id_} for n, t in ctx["agregadas"] if id_ in t]
@@ -493,63 +493,328 @@ def con_reglas_calibradas(r, modulo):
                                                           "ignora_mayusculas": False, "entradas": [{"ruta": "a.sql", "fragmento": "x", "conteo": 1}]}}})
 
 
-def test_las_reglas_que_dejan_de_bloquear_porque_cambio_su_modulo_se_nombran_con_su_comando_sin_frenar():
-    antes, despues = reglas_sql(1, 2, 3, 4, 5, 6), reglas_sql(1, 2, 3, 5, 6, nota="la cuarta se retiró").replace("\n", "\r\n")
-    with Repo() as r:
-        con_reglas_calibradas(r, antes)
-        r.poner(".claude/registro/disputas/SQL-05.md", "Abre: Ana\n")
-        r.git("add", "-A")
-        codigo, salida, errores = r.correr()
-        assert codigo == 0 and APAGADAS not in errores, ("con la calibración al día no dice nada", salida, errores)
-        r.git("commit", "-q", "--no-verify", "-m", "base")
-        r.poner(MODULO, despues)
-        r.stagear("otro.md")
-        assert APAGADAS not in r.correr()[2], "el módulo cambió en el disco, pero no va en este commit"
-        r.git("add", MODULO)
-        codigo, salida, errores = r.correr()
-        assert codigo == 0 and "suite sql corrio" in salida, (codigo, salida, errores)
-        aviso = [linea for linea in errores.splitlines() if APAGADAS in linea]
-        assert len(aviso) == 1 and "SQL-01 y SQL-03" in aviso[0] and "no frena el commit" in aviso[0], errores
-        assert not any(id_ in errores for id_ in ("SQL-02", "SQL-04", "SQL-05", "SQL-06")), "la que ya avisaba, la retirada, la disputada y la que pide aviso no: %s" % errores
-        comandos = [linea.strip() for linea in errores.splitlines() if "--calibrar sql" in linea]
-        assert len(comandos) == 1 and str(REGLAS) in comandos[0] and str(r.base / "codigo") in comandos[0] and comandos[0].endswith("--guardar"), errores
-        r.git("commit", "-q", "--no-verify", "-m", "cambia el módulo sin calibrar")
-        r.stagear("otro.md", "y\n")
-        assert "SQL-01 y SQL-03" in r.correr()[2], "sigue diciéndolo hasta que se calibre"
-
-
-def test_si_la_calibracion_nueva_va_en_el_mismo_commit_no_dice_nada_y_si_quedo_solo_en_el_disco_si():
-    with Repo() as r:
-        con_reglas_calibradas(r, reglas_sql(1, 3))
-        r.git("add", "-A")
-        r.git("commit", "-q", "--no-verify", "-m", "base")
-        con_reglas_calibradas(r, reglas_sql(1, 3, nota="con otro mensaje"))
-        r.git("add", MODULO)
-        assert "SQL-01 y SQL-03" in r.correr()[2], "calibrada en el disco, pero el commit no la lleva"
-        r.git("add", CALIBRACION, LINEA_BASE)
-        codigo, _, errores = r.correr()
-        assert codigo == 0 and APAGADAS not in errores, errores
-
-
-def test_un_registro_o_una_config_que_no_se_leen_no_frenan_el_commit():
-    for relativa, texto in ((CALIBRACION, "{roto"), (LINEA_BASE, "[]"), ("workspace.local.json", "{roto")):
-        with Repo() as r:
-            con_reglas_calibradas(r, reglas_sql(1))
-            r.poner(MODULO, reglas_sql(1, nota="cambiada"))
-            r.git("add", "-A")
-            assert "SQL-01" in r.correr()[2], "control: con todo sano, la nombra"
-            r.poner(relativa, texto)
-            r.git("add", "-A")
-            codigo, salida, errores = r.correr()
-            assert codigo == 0 and "suite sql corrio" in salida and "Traceback" not in errores, (relativa, codigo, salida, errores)
-            assert "no se pudo ver si alguna regla dejó de bloquear" in errores and "no frena el commit" in errores, (relativa, errores)
-
-
 MATRIZ = ".claude/reglas/matriz.csv"
 SKILL = ".claude/skills/capa-sql/SKILL.md"
 CONFIG = "workspace.config.json"
 DESCUADRA = "pre-commit: commit frenado. Este commit descuadra la matriz de reglas:"
 SIN_LA_PRIMERA = "SQL-01: no aparece en REGLAS de " + MODULO
+EVIDENCIA = ".claude/reglas/evidencia.md"
+DISPUTAS = ".claude/registro/disputas/"
+APAGADAS = re.compile(r"pre-commit: aviso, con este commit dejan? de bloquear y solo avisan?, para todo el equipo: (.*) \(no frena el commit\)")
+PIERDE = re.compile(r"pre-commit: commit frenado\. Este commit pierde (?:una regla|reglas) del equipo: (.*)")
+NO_SE_PUDO = "pre-commit: aviso, no se pudo ver qué les hace este commit a las reglas ("
+
+
+def escribir_matriz(r, *reglas, lineas=None):
+    r.poner(MATRIZ, "id,origen,tipo,destino,severidad,numeros,resumen,motivo\n" + "".join(
+        "%s,sesion:2026-12-25,CE,%s,,,sin %s,pasó con %s\n" % (id_, destino, que, que) for id_, destino, que in reglas))
+    r.poner(EVIDENCIA, "# Evidencia\n" + "".join("\n%s: %s rompió algo.\n" % (id_, que) for id_, destino, que in reglas if destino != "descarte"))
+
+
+def chequeos(*numeros):
+    return [("SQL-0%d" % n, "chequeo", "cosa %d" % n) for n in numeros]
+
+
+def con_todo(r, *numeros, base=True):
+    con_reglas_calibradas(r, reglas_sql(*numeros))
+    config = json.loads((r.raiz / CONFIG).read_text(encoding="utf-8"))
+    config["layers"]["sql"]["rule_prefix"] = "SQL"
+    r.poner(CONFIG, json.dumps(config))
+    r.poner(".gitignore", "workspace.local.json\n")
+    r.poner(DISPUTAS + "SQL-05.md", "Abre: Ana\n")
+    escribir_matriz(r, *chequeos(*numeros))
+    if base:
+        guardar(r)
+
+
+def recalibrar(r, cambiar):
+    datos = json.loads((r.raiz / CALIBRACION).read_text(encoding="utf-8"))
+    cambiar(datos["capas"]["sql"])
+    r.poner(CALIBRACION, json.dumps(datos))
+
+
+def las_apagadas(r):
+    r.git("add", "-A")
+    codigo, salida, errores = r.correr()
+    lineas = errores.splitlines()
+    dichas = [encontrada.group(1) for encontrada in map(APAGADAS.fullmatch, lineas) if encontrada]
+    assert codigo == 0 and "suite sql corrio" in salida and "Traceback" not in errores and len(dichas) <= 1, (codigo, salida, errores)
+    assert dichas or not lineas, errores
+    return dichas[0].split(", ") if dichas else [], errores
+
+
+def test_cada_forma_de_apagar_una_regla_la_nombra_con_su_motivo_y_no_frena():
+    def con_otro_repo(reglas):
+        for regla in reglas.values():
+            regla["corpus"]["repo"] = "web"
+
+    cambiado = reglas_sql(1, 2, 3, 4, 5, 6, nota="cambió un mensaje").replace("\n", "\r\n")
+    casos = ((lambda r: r.poner(MODULO, cambiado), ["SQL-01", "SQL-03", "SQL-04"], "calibración vieja"),
+             (lambda r: r.poner(DISPUTAS + "SQL-01.md", "x\n"), ["SQL-01"], "disputada"),
+             (lambda r: recalibrar(r, lambda reglas: reglas["SQL-04"].update(aciertos=1, aciertos_en_bloqueo=1)), ["SQL-04"], "no pasó la calibración"),
+             (lambda r: recalibrar(r, con_otro_repo), ["SQL-03"], "no pasó la calibración"),
+             (lambda r: recalibrar(r, lambda reglas: reglas.pop("SQL-04")), ["SQL-04"], "sin calibrar"),
+             (lambda r: (r.raiz / LINEA_BASE).unlink(), ["SQL-03"], "no pasó la calibración"),
+             (lambda r: r.poner(CALIBRACION, "{roto"), ["SQL-01", "SQL-03", "SQL-04"], "registro de calibración roto"))
+    with Repo() as r:
+        con_todo(r, 1, 2, 3, 4, 5, 6)
+        for apagar, ids, motivo in casos:
+            apagar(r)
+            dichas, errores = las_apagadas(r)
+            assert dichas == ids and motivo in errores and not any(id_ in errores for id_ in ("SQL-02", "SQL-06")), (ids, motivo, errores)
+            r.git("reset", "-q", "--hard")
+        r.poner(MODULO, cambiado)
+        _, errores = las_apagadas(r)
+        comandos = [linea for linea in errores.splitlines() if "--calibrar sql" in linea]
+        assert len(comandos) == 1 and str(REGLAS) in comandos[0] and str(r.base / "codigo") in comandos[0] and comandos[0].startswith("  calibración vieja; "), errores
+        r.poner(DISPUTAS + "SQL-01.md", "x\n")
+        _, errores = las_apagadas(r)
+        assert "\n  SQL-01: disputada; " in errores and "\n  SQL-03, SQL-04: calibración vieja; " in errores, errores
+        (r.raiz / DISPUTAS / "SQL-01.md").unlink()
+        guardar(r, "cambia el módulo sin calibrar")
+        r.poner("otro.md", "x\n")
+        assert las_apagadas(r)[0] == [], "ya no bloqueaban en HEAD: el doctor lo sigue diciendo"
+
+
+def test_no_dice_que_se_apaga_lo_que_se_retira_lo_que_se_calibra_ni_lo_que_no_va_en_el_commit():
+    with Repo() as r:
+        con_todo(r, 1, 3, 4, base=False)
+        assert las_apagadas(r)[0] == [], "en el primer commit no bloqueaba nada"
+        guardar(r)
+        r.poner("otro.md", "x\n")
+        assert las_apagadas(r)[0] == [], "no toca reglas"
+        nuevo = reglas_sql(1, 3, nota="se retiró la cuarta")
+        r.poner(MODULO, nuevo)
+        r.git("reset", "-q")
+        r.git("add", "otro.md")
+        assert r.correr()[2] == "", "el módulo cambió en el disco, pero no va en este commit"
+        escribir_matriz(r, *chequeos(1, 3), ("SQL-04", "descarte", "cosa 4"))
+        assert las_apagadas(r)[0] == ["SQL-01", "SQL-03"], "la retirada no, pero apaga a las otras"
+        con_reglas_calibradas(r, nuevo)
+        r.git("reset", "-q", "--", CALIBRACION, LINEA_BASE)
+        r.git("add", MODULO, MATRIZ, EVIDENCIA)
+        assert "SQL-01, SQL-03 (" in r.correr()[2], "calibrada en el disco, pero el commit no la lleva"
+        r.poner(CONFIG, r.git("show", "HEAD:" + CONFIG).stdout)
+        assert las_apagadas(r)[0] == [], "con la calibración nueva en el mismo commit"
+
+
+def test_una_regla_que_cambia_de_id_se_sigue_y_solo_se_nombra_si_quedo_apagada():
+    with Repo() as r:
+        con_todo(r, 1)
+        r.poner(MODULO, reglas_sql(3))
+        escribir_matriz(r, ("SQL-03", "chequeo", "cosa 1"))
+        recalibrar(r, lambda reglas: reglas.update({"SQL-03": dict(reglas["SQL-01"])}))
+        assert las_apagadas(r)[0] == ["SQL-03"], "pasó de SQL-01 a SQL-03 y nadie la calibró"
+        con_reglas_calibradas(r, reglas_sql(3))
+        config = json.loads((r.raiz / CONFIG).read_text(encoding="utf-8"))
+        config["layers"]["sql"]["rule_prefix"] = "SQL"
+        r.poner(CONFIG, json.dumps(config))
+        assert las_apagadas(r)[0] == [], "calibrada con su id nuevo"
+
+
+def test_lo_que_se_apaga_en_un_merge_se_dice_aunque_venga_del_otro_lado():
+    with Repo() as r:
+        con_todo(r, 1, 4)
+        en_dos_ramas(r, lambda: (con_todo(r, 1, 4, 6, base=False), r.poner(DISPUTAS + "SQL-01.md", "x\n"), r.poner("a.md", "a\n")),
+                     lambda: r.poner("b.md", "b\n"))
+        assert las_apagadas(r)[0] == ["SQL-01"], "la disputa llegó de la otra rama"
+        guardar(r, "merge")
+        en_dos_ramas(r, lambda: r.poner("c.md", "c\n"), lambda: r.poner(DISPUTAS + "SQL-04.md", "x\n"))
+        assert las_apagadas(r)[0] == [], "SQL-01 estaba apagada en los dos lados, y SQL-04 la apagó mi rama en un commit de antes"
+
+
+def test_una_regla_de_un_paquete_que_deja_de_bloquear_tambien_se_nombra():
+    from odd_ws import calibracion, paquetes
+
+    def lock(r, letra):
+        uno = paquetes.Paquete("acme", "sql", "ACME", "https://example.com/acme.git", "v1", "a" * 40, "sha256:" + letra * 64)
+        r.poner(paquetes.LOCK, json.dumps(paquetes.datos_del_lock({"acme": uno})))
+
+    with Repo() as r:
+        con_todo(r, 1, base=False)
+        lock(r, "b")
+        guardadas = calibracion.cargar(str(r.raiz))
+        calibracion.escribir(str(r.raiz), guardadas.capas, {"sql": {"acme": {"ACME-01": dict(guardadas.capas["sql"]["SQL-01"], huella="sha256:" + "b" * 64)}}})
+        guardar(r)
+        for cambiar, dichas in ((lambda: r.poner(DISPUTAS + "ACME-01.md", "x\n"), ["ACME-01"]), (lambda: lock(r, "c"), ["ACME-01"]),
+                                (lambda: (r.raiz / paquetes.LOCK).unlink(), [])):
+            cambiar()
+            assert las_apagadas(r)[0] == dichas, r.correr()
+            r.git("reset", "-q", "--hard")
+        r.poner(paquetes.LOCK, "{roto")
+        guardar(r, "un lock roto que entró sin pasar por aquí")
+        lock(r, "b")
+        assert las_apagadas(r)[0] == [], "arreglarlo no dice nada"
+
+
+def test_lo_que_no_se_puede_leer_no_frena_el_commit_y_lo_dice():
+    with Repo() as r:
+        con_todo(r, 1)
+        r.poner(MODULO, reglas_sql(1, nota="cambiada"))
+        r.poner("workspace.local.json", "{roto")
+        r.git("add", "-A")
+        codigo, salida, errores = r.correr()
+        assert codigo == 0 and "suite sql corrio" in salida and errores.startswith(NO_SE_PUDO) and len(errores.splitlines()) == 1, (codigo, salida, errores)
+        assert errores.endswith("); no frena el commit\n"), errores
+
+
+def en_dos_ramas(r, la_otra, la_mia):
+    principal = r.git("rev-parse", "--abbrev-ref", "HEAD").stdout.decode().strip()
+    otra = "otra-%s" % r.git("rev-parse", "--short", "HEAD").stdout.decode().strip()
+    r.git("checkout", "-q", "-b", otra)
+    la_otra()
+    guardar(r, "la otra")
+    r.git("checkout", "-q", principal)
+    la_mia()
+    guardar(r, "la mía")
+    subprocess.run(["git", "merge", "-q", "--no-commit", "--no-ff", otra], cwd=r.raiz, capture_output=True, env=r.env)
+    return otra
+
+
+def pierde(r, *dichas):
+    r.git("add", "-A")
+    codigo, _, errores = r.correr()
+    lineas = errores.splitlines()
+    encontrada = PIERDE.fullmatch(lineas[0]) if lineas else None
+    assert codigo == 1 and encontrada and encontrada.group(1) == ", ".join(dichas) and "Traceback" not in errores, (dichas, codigo, errores)
+    for dice in ("git show HEAD:./" + MATRIZ, "git reset --soft HEAD~1", "`descarte`", "id siguiente"):
+        assert dice in errores, (dice, errores)
+    return errores
+
+
+def test_un_commit_que_pierde_una_regla_frena_la_nombra_y_dice_como_recuperarla():
+    with Repo() as r:
+        con_todo(r, 1, 3)
+        r.poner(MODULO, reglas_sql(1))
+        escribir_matriz(r, *chequeos(1))
+        pierde(r, "SQL-03 («sin cosa 3»)")
+        r.git("reset", "-q", "--hard")
+        escribir_matriz(r, *chequeos(1), ("SQL-03", "chequeo", "otra cosa"))
+        pierde(r, "SQL-03 («sin cosa 3»)")
+        r.poner(MODULO, reglas_sql(6))
+        escribir_matriz(r, ("SQL-06", "chequeo", "algo nuevo"))
+        pierde(r, "SQL-01 («sin cosa 1»)", "SQL-03 («sin cosa 3»)")
+
+
+def test_en_un_merge_tambien_frena_la_que_se_pierde_de_la_otra_rama():
+    with Repo() as r:
+        con_todo(r, 1)
+
+        def otra_regla(numeros, *reglas):
+            r.poner(MODULO, reglas_sql(*numeros))
+            escribir_matriz(r, *chequeos(1), *reglas)
+
+        en_dos_ramas(r, lambda: otra_regla((1, 3), ("SQL-03", "chequeo", "eval")), lambda: otra_regla((1, 3), ("SQL-03", "chequeo", "exec")))
+        otra_regla((1, 3), ("SQL-03", "chequeo", "exec"))
+        r.git("add", "-A")
+        assert r.stageados() == [], "control: lo que va es igual a HEAD"
+        codigo, _, errores = r.correr()
+        assert codigo == 1 and PIERDE.fullmatch(errores.splitlines()[0]).group(1) == "SQL-03 («sin eval»)" and "git show MERGE_HEAD:./" + MATRIZ in errores, (codigo, errores)
+        otra_regla((1, 3), ("SQL-03", "chequeo", "eval"))
+        pierde(r, "SQL-03 («sin exec»)")
+        otra_regla((1, 3, 4), ("SQL-03", "chequeo", "eval"), ("SQL-04", "chequeo", "exec"))
+        r.git("add", "-A")
+        assert r.correr()[0] == 0, "la mía pasó a SQL-04 y queda la del compañero: %s" % r.correr()[2]
+
+
+def test_que_quede_su_linea_de_evidencia_sin_su_fila_no_salva_a_una_regla():
+    with Repo() as r:
+        con_todo(r, 1, 3)
+        completa = (r.raiz / EVIDENCIA).read_text(encoding="utf-8")
+        r.poner(MODULO, reglas_sql(1))
+        escribir_matriz(r, *chequeos(1))
+        r.poner(EVIDENCIA, completa)
+        pierde(r, "SQL-03 («sin cosa 3»)")
+    with Repo() as r:
+        con_todo(r, 1)
+
+        def otra_regla(que):
+            r.poner(MODULO, reglas_sql(1, 3))
+            escribir_matriz(r, *chequeos(1), ("SQL-03", "chequeo", que))
+
+        en_dos_ramas(r, lambda: otra_regla("eval"), lambda: otra_regla("exec"))
+        for queda, se_pierde in (("exec", "eval"), ("eval", "exec")):
+            otra_regla(queda)
+            r.poner(EVIDENCIA, "# Evidencia\n\nSQL-01: cosa 1 rompió algo.\n\nSQL-03: exec rompió algo.\nSQL-03: eval rompió algo.\n")
+            r.git("add", "-A")
+            codigo, _, errores = r.correr()
+            assert codigo == 1 and PIERDE.fullmatch(errores.splitlines()[0]).group(1) == "SQL-03 («sin %s»)" % se_pierde, (queda, codigo, errores)
+
+
+def test_en_un_merge_no_frena_la_que_uno_de_los_dos_lados_ya_habia_quitado():
+    for la_quita_la_otra in (True, False):
+        with Repo() as r:
+            con_todo(r, 1, 3)
+
+            def quitar():
+                r.poner(MODULO, reglas_sql(1))
+                escribir_matriz(r, *chequeos(1))
+
+            lados = [quitar, lambda: r.poner("b.md", "b\n")]
+            en_dos_ramas(r, *(lados if la_quita_la_otra else reversed(lados)))
+            assert MATRIZ not in r.stageados() or la_quita_la_otra
+            codigo, _, errores = r.correr()
+            assert codigo == 0 and PIERDE.search(errores) is None, (la_quita_la_otra, codigo, errores)
+            assert ("SQL-03" in errores) == la_quita_la_otra, "si aquí bloqueaba, dice que se va: %s" % errores
+
+
+def test_lo_que_no_pierde_una_regla_no_frena():
+    def matriz_de(r):
+        return (r.raiz / MATRIZ).read_text(encoding="utf-8")
+
+    def con_comillas(r):
+        r.poner(MATRIZ, "".join(",".join('"%s"' % campo for campo in linea.split(",")) + "\r\n" for linea in matriz_de(r).splitlines()))
+
+    def otro_prefijo(r):
+        r.poner(CONFIG, (r.raiz / CONFIG).read_text(encoding="utf-8").replace('"SQL"', '"BD"'))
+        for relativa in (MODULO, MATRIZ, EVIDENCIA):
+            r.poner(relativa, (r.raiz / relativa).read_text(encoding="utf-8").replace("SQL-", "BD-"))
+
+    def quitar_la_retirada(r):
+        r.poner(MATRIZ, "".join(linea for linea in matriz_de(r).splitlines(True) if not linea.startswith("SQL-02,")))
+
+    def sin_reglas(r):
+        (r.raiz / MATRIZ).unlink()
+
+    casos = (("con las comillas de Excel", con_comillas),
+             ("otro rule_prefix", otro_prefijo),
+             ("la matriz entera ya no está", sin_reglas),
+             ("la corregida cambia su resumen", lambda r: r.poner(MATRIZ, matriz_de(r).replace("sin cosa 1", "usa otra cosa"))),
+             ("cambian su resumen y su evidencia, y queda su motivo", lambda r: (r.poner(MATRIZ, matriz_de(r).replace("sin cosa 1", "usa otra cosa")),
+                                                                                 r.poner(EVIDENCIA, "SQL-01: otra nota.\nSQL-03: cosa 3 rompió algo.\n"))),
+             ("mejor redactada: cambian su resumen y su motivo", lambda r: r.poner(MATRIZ, matriz_de(r).replace("sin cosa 1,pasó con cosa 1", "no uses la uno,rompió el pago"))),
+             ("retirada", lambda r: (r.poner(MODULO, reglas_sql(1)), escribir_matriz(r, *chequeos(1), ("SQL-02", "descarte", "cosa 2"), ("SQL-03", "descarte", "otras palabras")))),
+             ("una que ya estaba retirada", quitar_la_retirada))
+    with Repo() as r:
+        con_todo(r, 1, 3, base=False)
+        escribir_matriz(r, *chequeos(1), ("SQL-02", "descarte", "cosa 2"), *chequeos(3))
+        guardar(r)
+        for caso, cambiar in casos:
+            cambiar(r)
+            r.git("add", "-A")
+            codigo, _, errores = r.correr()
+            assert codigo == 0 and "Traceback" not in errores and NO_SE_PUDO not in errores, (caso, codigo, errores)
+            assert caso != "retirada" or "SQL-03" not in errores, "retirada con otras palabras, tampoco dice que dejó de bloquear: %s" % errores
+            r.git("reset", "-q", "--hard")
+
+
+def test_arreglar_una_matriz_que_ya_traia_dos_veces_un_id_no_frena():
+    for sucia, primero_la_mia in (("%s%s", True), ("%s%s", False), ("<<<<<<< HEAD\n%s=======\n%s>>>>>>> otra\n", True)):
+        with Repo() as r:
+            con_todo(r, 1, 3, base=False)
+            sana, de_ella = (r.raiz / MATRIZ).read_text(encoding="utf-8"), "SQL-03,sesion:2026-12-25,CE,chequeo,,,otra regla,de otro\n"
+            comienzo, mia = sana[:sana.index("SQL-03,")], sana[sana.index("SQL-03,"):]
+            r.poner(MATRIZ, comienzo + sucia % ((mia, de_ella) if primero_la_mia else (de_ella, mia)))
+            evidencia = (r.raiz / EVIDENCIA).read_text(encoding="utf-8")
+            r.poner(EVIDENCIA, evidencia.replace("cosa 3 rompió algo", "lo de otro"))
+            guardar(r, "un choque que entró sin pasar por aquí")
+            r.poner("otro.md", "x\n")
+            pasa(r, "un commit que no toca las reglas")
+            r.poner(MATRIZ, sana)
+            r.poner(EVIDENCIA, evidencia)
+            r.git("add", "-A")
+            codigo, _, errores = r.correr()
+            assert codigo == 0 and not errores, (sucia, codigo, errores)
 
 
 def con_matriz(r, base=True):
@@ -720,7 +985,7 @@ def test_lo_que_falla_al_mirar_la_matriz_avisa_y_no_frena():
         r.poner(CONFIG, sana)
         codigo, _, errores = r.correr()
         assert codigo == 0 and len(errores.splitlines()) == 1 and "Traceback" not in errores, (codigo, errores)
-        assert errores.startswith("pre-commit: aviso, no se pudo ver si este commit deja una regla sin correr (workspace.config.json no se puede leer") and \
+        assert errores.startswith(NO_SE_PUDO + "workspace.config.json no se puede leer") and \
             errores.endswith("); no frena el commit\n"), errores
 
 

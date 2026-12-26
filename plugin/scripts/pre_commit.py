@@ -27,6 +27,10 @@ TOPE_DE_TEXTO = 5 * 1024 * 1024
 MUESTRA_BINARIA = 8000
 TRAMO = 1024 * 1024
 SOLAPE = 256 * 1024
+DE_LAS_REGLAS = ("--", capas.REGLAS, capas.REGISTRO, ".claude/skills", capas.AGENTES, "workspace.config.json")
+COMO_RECUPERARLA = ("Casi siempre es un choque de git resuelto con un solo lado. %s trae su fila: devuélvela con su código y su evidencia, y con el id "
+                    "siguiente si otra ya tiene el suyo. Una regla que ya no va no se borra, se retira: `graduar.py --retira`, o `descarte` en su fila. Si "
+                    "deshacías tu último commit, usa `git reset --soft HEAD~1`; si solo cambiaste sus palabras, commitea aparte `evidencia.md`.")
 MARCAS_DE_CLAVE = tuple(("PRIVATE KEY".encode(codificacion), codificacion) for codificacion in ("utf-8", "utf-16-le", "utf-16-be"))
 
 Stageado = namedtuple("Stageado", "ruta modo blob")
@@ -289,57 +293,61 @@ def _copiar(raiz, listado, destino):
     return destino
 
 
-def lo_que_descuadra(raiz):
-    rutas = ("--", capas.REGLAS, ".claude/skills", capas.AGENTES, "workspace.config.json")
-    if not git(raiz, "diff", "--cached", "--name-only", "-z", "--no-renames", *rutas):
-        return None
+def _sha(raiz, *args):
+    r = subprocess.run(["git", *args], cwd=raiz, capture_output=True)
+    return r.stdout.decode("ascii", "replace").strip() if r.returncode == 0 else None
+
+
+def lo_que_cambia(raiz):
+    lados = [lado for lado in ("HEAD", "MERGE_HEAD") if _sha(raiz, "rev-parse", "--verify", "--quiet", lado)]
+    if not lados or len(lados) == 1 and not git(raiz, "diff", "--cached", "--name-only", "-z", "--no-renames", *DE_LAS_REGLAS):
+        return None, None
     import config_loader
     import matriz
 
     with tempfile.TemporaryDirectory(prefix="odd-ws-pre-commit-", ignore_cleanup_errors=True) as base:
-        ahora = matriz.cuadre(_copiar(raiz, git(raiz, "ls-files", "-s", "-z", *rutas), os.path.join(base, "commit")), lo_que_no_carga=False)
-        if not ahora.sueltas:
-            return None
-        antes = []
-        for padre in ("HEAD", "MERGE_HEAD"):
-            if subprocess.run(["git", "rev-parse", "--verify", "--quiet", padre], cwd=raiz, capture_output=True).returncode == 0:
-                try:
-                    antes.append(matriz.cuadre(_copiar(raiz, git(raiz, "ls-tree", "-r", "-z", padre, *rutas), os.path.join(base, padre))))
-                except config_loader.ConfigRota:
-                    return None
-        sueltas = matriz.lo_que_descuadra(ahora, antes)
-    return "\n".join(["pre-commit: commit frenado. Este commit descuadra la matriz de reglas:", *("  " + linea for linea in matriz.en_lineas(sueltas)),
-                      matriz.COMO_CUADRARLA]) if sueltas else None
+        def copiar(commit, rutas=DE_LAS_REGLAS):
+            return _copiar(raiz, git(raiz, "ls-tree", "-r", "-z", commit, *rutas), os.path.join(base, commit))
+
+        ahora, antes = _copiar(raiz, git(raiz, "ls-files", "-s", "-z", *DE_LAS_REGLAS), os.path.join(base, "commit")), [copiar(lado) for lado in lados]
+        cuadre, escritas = matriz.cuadre(ahora, lo_que_no_carga=False), [matriz.lo_escrito(copia) for copia in (ahora, *antes)]
+        try:
+            sueltas = matriz.lo_que_descuadra(cuadre, [matriz.cuadre(copia) for copia in antes]) if cuadre.sueltas else []
+        except config_loader.ConfigRota:
+            sueltas = []
+        perdidas = []
+        if cuadre.legible and escritas[0] is not None:
+            comun = _sha(raiz, "merge-base", *lados) if len(lados) > 1 else None
+            de_los_dos = matriz.lo_escrito(copiar(comun, ("--", capas.MATRIZ, capas.EVIDENCIA))) if comun else None
+            perdidas = matriz.las_que_se_pierden(escritas[0], escritas[1:], de_los_dos)
+        if sueltas or perdidas:
+            return explicar_descuadre(sueltas, [(id_, resumen, lados[n]) for id_, resumen, n in perdidas]), None
+        import reglas
+
+        return None, explicar_apagadas(reglas.dejan_de_bloquear(raiz, ahora, antes))
 
 
-def dejaron_de_bloquear(raiz):
-    import json
+def explicar_descuadre(sueltas, perdidas):
+    import matriz
 
-    import config_loader
-    import reglas
-    from odd_ws import calibracion, linea_base
-
-    en_el_indice = git(raiz, "ls-files", "-z", "--", capas.REGLAS, capas.REGISTRO).decode("utf-8", "replace").split("\0")
-    if calibracion.RUTA not in en_el_indice:
-        return []
-
-    def leer(ruta):
-        return git(raiz, "cat-file", "blob", ":./" + ruta)
-
-    def huella(ruta):
-        relativa = os.path.relpath(ruta, raiz).replace(os.sep, "/")
-        return calibracion.huella(leer(relativa)) if relativa in en_el_indice else None
-
-    calibradas = calibracion.validar(json.loads(texto(leer(calibracion.RUTA)))).capas
-    aceptadas = linea_base.validar(json.loads(texto(leer(linea_base.RUTA)))) if linea_base.RUTA in en_el_indice else {}
-    registro = calibracion.Registro(calibradas, None, {}, calibracion.disputas(raiz), False, aceptadas)
-    return [(ids, comando) for _, ids, comando in reglas.dejaron_de_bloquear(raiz, config_loader.cargar(raiz), registro, huella)]
+    lineas = ["pre-commit: commit frenado. Este commit descuadra la matriz de reglas:", *("  " + linea for linea in matriz.en_lineas(sueltas)),
+              matriz.COMO_CUADRARLA] if sueltas else []
+    if perdidas:
+        lineas += ["pre-commit: commit frenado. Este commit pierde %s del equipo: %s"
+                   % ("una regla" if len(perdidas) == 1 else "reglas", ", ".join("%s («%s»)" % (id_, resumen) for id_, resumen, _ in perdidas)),
+                   COMO_RECUPERARLA % " y ".join("`git show %s:./%s`" % (lado, capas.MATRIZ) for lado in dict.fromkeys(lado for _, _, lado in perdidas))]
+    return "\n".join(lineas)
 
 
-def explicar_apagadas(ids, comando):
-    quienes = "%s y %s bloqueaban" % (", ".join(ids[:-1]), ids[-1]) if len(ids) > 1 else "%s bloqueaba" % ids[0]
-    return ("pre-commit: aviso, %s y ahora solo avisa%s, porque cambió su módulo (no frena el commit). Para que vuelva%s a bloquear, "
-            "corre esto y commitea lo que cambie en .claude/:\n  %s" % (quienes, *(("n", "n") if len(ids) > 1 else ("", "")), comando))
+def explicar_apagadas(apagadas):
+    if not apagadas:
+        return None
+    por_motivo, n = {}, "n" if len(apagadas) > 1 else ""
+    for id_, por in apagadas.items():
+        por_motivo.setdefault(por, []).append(id_)
+    lineas = ["  %s%s; %s" % (", ".join(ids) + ": " if len(por_motivo) > 1 else "", *por) for por, ids in por_motivo.items()]
+    return "\n".join(["pre-commit: aviso, con este commit deja%s de bloquear y solo avisa%s, para todo el equipo: %s (no frena el commit)"
+                      % (n, n, ", ".join(apagadas)), *lineas])
 
 
 def correr_reglas(raiz):
@@ -353,8 +361,8 @@ def main(argv=None):
                                      description="El pre-commit de la instancia: frena los archivos de secretos, las claves "
                                      "privadas y el material de medición de una revisión stageados, avisa de las rutas "
                                      "personales, corre reglas.py --test, frena si lo que trae el commit deja una regla de la matriz "
-                                     "fuera de su destino (matriz.py --destinos; lo que ya estaba mal lo dice el doctor) y avisa de las reglas que dejan de "
-                                     "bloquear porque cambió su módulo y nadie las calibró. En un archivo de más de 5 MiB o binario solo busca la "
+                                     "fuera de su destino (matriz.py --destinos; lo que ya estaba mal lo dice el doctor) o pierde una sin retirarla, y avisa de "
+                                     "las que dejan de bloquear. En un archivo de más de 5 MiB o binario solo busca la "
                                      "clave privada, también en UTF-16. Del material de medición frena lo que la poda de "
                                      "/odd-ws:cerrar borra (podar_revision.py), nunca una baja.")
     parser.add_argument("--raiz", required=True, help="raíz de la instancia (la del repo que commitea)")
@@ -377,18 +385,12 @@ def main(argv=None):
     codigo = correr_reglas(args.raiz)
     if codigo == 0:
         try:
-            descuadra = lo_que_descuadra(args.raiz)
+            frena, avisa = lo_que_cambia(args.raiz)
         except Exception as error:
-            print("pre-commit: aviso, no se pudo ver si este commit deja una regla sin correr (%s); no frena el commit" % error, file=sys.stderr)
-        else:
-            if descuadra:
-                print(descuadra, file=sys.stderr)
-                return 1
-        try:
-            for ids, comando in dejaron_de_bloquear(args.raiz):
-                print(explicar_apagadas(ids, comando), file=sys.stderr)
-        except Exception as error:
-            print("pre-commit: aviso, no se pudo ver si alguna regla dejó de bloquear (%s); no frena el commit" % error, file=sys.stderr)
+            frena, avisa = None, "pre-commit: aviso, no se pudo ver qué les hace este commit a las reglas (%s); no frena el commit" % error
+        if frena or avisa:
+            print(frena or avisa, file=sys.stderr)
+        codigo = 1 if frena else 0
     return codigo
 
 
