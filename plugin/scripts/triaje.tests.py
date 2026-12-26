@@ -467,6 +467,53 @@ def test_consumidores_borrar_vaciar_o_recortar_una_prueba_si_pide_la_revision_co
             assert nivel(r, "consumidores") == esperado, (texto, detalle(r, "consumidores"))
 
 
+def test_consumidores_borrar_una_prueba_vacia_tambien_pide_la_revision_completa():
+    with Mundo() as w:
+        commitear(w.web, {"tests/test_pagos.py": ""})
+        publicar(w.web)
+        (w.web / "tests/test_pagos.py").unlink()
+        r = w.analizar(repos=[w.web])
+        assert nivel(r, "consumidores") == "invalida" and "es una prueba" not in detalle(r, "consumidores"), detalle(r, "consumidores")
+
+
+def test_consumidores_una_prueba_con_una_base_que_no_se_puede_leer_pide_la_revision_completa():
+    original = M._leer_las_bases
+    with Mundo() as w:
+        commitear(w.web, {"tests/test_pagos.py": "def test_1():\n    assert cobrar(1) == 1\n"})
+        publicar(w.web)
+        escribir(w.web, {"tests/test_pagos.py": "def test_1():\n    assert cobrar(1) == 2\n"})
+        assert nivel(w.analizar(repos=[w.web]), "consumidores") == "negativa", "control: con su base, se sabe que no se recortó"
+        M._leer_las_bases = lambda top, base, cambios: None
+        try:
+            r = w.analizar(repos=[w.web])
+        finally:
+            M._leer_las_bases = original
+        assert nivel(r, "consumidores") == "invalida" and "es una prueba" not in detalle(r, "consumidores"), detalle(r, "consumidores")
+
+
+def test_consumidores_una_prueba_que_se_nombra_a_si_misma_no_cuenta_como_consumidora():
+    with Mundo() as w:
+        commitear(w.web, {"tests/test_pagos.py": "# corre con: python test_pagos.py\n"})
+        publicar(w.web)
+        escribir(w.web, {"tests/test_pagos.py": "# corre con: python test_pagos.py\nassert True\n"})
+        r = w.analizar(repos=[w.web])
+        assert nivel(r, "consumidores") == "negativa" and "test_pagos.py: es una prueba" in detalle(r, "consumidores"), detalle(r, "consumidores")
+
+
+def test_consumidores_a_una_prueba_la_puede_nombrar_un_archivo_de_cualquiera_de_los_repos():
+    for de_la_prueba, el_otro in (("web", "db"), ("db", "web")):
+        with Mundo() as w:
+            repo, otro = getattr(w, de_la_prueba), getattr(w, el_otro)
+            commitear(repo, {"tests/test_pagos.py": "uno = 1\n"})
+            publicar(repo)
+            escribir(repo, {"tests/test_pagos.py": "uno = 2\n"})
+            assert nivel(w.analizar(repos=[repo]), "consumidores") == "negativa", "control: nadie la nombra"
+            commitear(otro, {"ci/corre.txt": "python test_pagos.py\n"})
+            publicar(otro)
+            r = w.analizar(repos=[repo])
+            assert nivel(r, "consumidores") == "invalida" and "es una prueba" not in detalle(r, "consumidores"), (el_otro, detalle(r, "consumidores"))
+
+
 def test_consumidores_sin_objetos_que_contar_es_negativa():
     with Mundo() as w:
         escribir(w.db, {"src/datos/uno.sql": "SELECT 1\n"})

@@ -758,6 +758,20 @@ def test_writer_atrasado_es_aviso_y_arreglar_lo_regenera_conservando_lo_de_la_in
         assert "Identidad propia.\n" in nuevo and 'description: "Description propia"' in nuevo and "instancia:limites" in nuevo, nuevo
 
 
+def test_un_writer_de_una_plantilla_mas_nueva_no_se_regenera_hacia_atras():
+    with Escenario() as e:
+        raiz, ctx = e.instancia(), None
+        for capa in ("sql", "sin-capa"):
+            actual = pw().version_de(capa)
+            plantilla = pw().leer_plantilla(pw().ruta_de(capa)).replace("odd-ws-plantilla: %d" % actual, "odd-ws-plantilla: %d" % (actual + 1))
+            ruta = poner_writer(raiz, capa, pw().generar(capa, plantilla=plantilla))
+            antes, ctx = ruta.read_bytes(), Falso(e.base, cwd=raiz)
+            r = por_id(ctx)["writer-" + capa]
+            assert r.estado == "AVISO" and r.arreglo is None and r.ayuda == "Actualiza tu odd-ws, con Doc/actualizar.md.", r
+            assert r.detalle == ".claude/agents/writer-%s.md está en la plantilla v%d, más nueva que la v%d de tu odd-ws: no lo regeneres" % (capa, actual + 1, actual), r
+            assert correr(["--arreglar", "writer-" + capa], ctx)[0] == 2 and ruta.read_bytes() == antes, capa
+
+
 def test_writer_editado_fuera_de_los_bloques_es_falta_sin_arreglo_y_no_se_pisa():
     with Escenario() as e:
         raiz = e.instancia()
@@ -2928,6 +2942,36 @@ def test_plantillas_compara_el_claude_md_raiz_con_el_nombre_de_la_instancia_vuel
         poner(raiz, "CLAUDE.md", "﻿" + renderizada("CLAUDE.md", "0.2.0").replace("\n", "\r\n"))
         r = por_id(con_plugin(Falso(e.base, cwd=raiz), plugin_falso(e.base)))["plantillas"]
         assert "CLAUDE.md (sin tocar: se reemplaza)" in r.detalle, ("el BOM y los CRLF no cuentan como edición", r.detalle)
+
+
+def test_plantillas_no_va_hacia_atras_si_lo_anotado_es_de_una_version_mas_nueva():
+    with Escenario() as e:
+        raiz = instancia_copiada(e, "0.3.0", anotada="0.3.0")
+        ctx = con_plugin(Falso(e.base, cwd=raiz), plugin_falso(e.base, actual="0.2.1"))
+        antes = {ruta: ruta.read_bytes() for ruta in raiz.rglob("*") if ruta.is_file()}
+        r = por_id(ctx)["plantillas"]
+        assert r.estado == "AVISO" and r.arreglo is None and r.detalle == (
+            "la instancia ya usa las plantillas de la 0.3.0 y tu odd-ws es la 0.2.1: no cambies las copias"), r
+        assert r.ayuda == "Actualiza tu odd-ws, con Doc/actualizar.md.", r
+        for args in ([], ["--dejar-editadas"]):
+            assert correr(["--arreglar", "plantillas", *args], ctx)[0] == 2, args
+        assert {ruta: ruta.read_bytes() for ruta in raiz.rglob("*") if ruta.is_file()} == antes, "no escribe nada"
+        config = json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8"))
+        poner(raiz, "workspace.config.json", json.dumps({**config, "plantillas": "0.4.0-dev"}))
+        r = por_id(ctx)["plantillas"]
+        assert r.arreglo is None and "tu odd-ws" not in r.detalle + r.ayuda, "una de desarrollo no manda a actualizar: %s" % (r,)
+
+
+def test_plantillas_no_pide_anotar_si_las_copias_ya_son_las_de_esta_version_y_con_una_editada_si():
+    with Escenario() as e:
+        raiz = instancia_copiada(e, "0.3.0", anotada="0.1.0")
+        ctx = con_plugin(Falso(e.base, cwd=raiz), plugin_falso(e.base))
+        r = por_id(ctx)["plantillas"]
+        assert r.estado == "OK" and r.arreglo is None and r.detalle == "las plantillas copiadas son las de la 0.3.0, la del plugin", r
+        poner(raiz, "CLAUDE.md", renderizada("CLAUDE.md", "0.3.0").replace("\n\n", "\n\nNota propia.\n\n", 1))
+        r = por_id(ctx)["plantillas"]
+        assert r.estado == "AVISO" and r.arreglo is not None and r.detalle.endswith("las copias ya están al día: falta anotar la versión"), (
+            "lo anotado es la base de la próxima fusión", r)
 
 
 def test_plantillas_sin_la_clave_infiere_la_version_de_las_copias_sin_tocar_y_avisa_igual():

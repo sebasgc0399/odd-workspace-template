@@ -113,6 +113,7 @@ AYUDA_WRITER_EDITADO = ("Pasa tu cambio a la description (en una sola línea) o 
 AYUDA_WRITER_AJENO = ("Sácalo de .claude/agents, corre --arreglar con su id y pasa tu texto a la description y a los bloques "
                       "<!-- instancia:... --> del nuevo: así la plantilla lo mantiene.")
 AYUDA_WRITER_NOMBRE = f"Renombra la capa en {config_loader.NOMBRE} con minúsculas, dígitos y guiones, empezando por letra o dígito."
+AYUDA_ACTUALIZAR = f"Actualiza tu odd-ws, con {plantillas_instancia.DONDE_LEER}."
 AYUDA_WRITER_ILEGIBLE = "Guárdalo en UTF-8 y vuelve a correr el doctor."
 AYUDA_AGENTES_SKILLS = ("Crea la skill en .claude/skills/<skill>/SKILL.md o sácala del skills: del agente. Una skill precargada no puede llevar "
                         "paths: ni disable-model-invocation: true (Claude Code la saltea en silencio), y criterios y capa-<capa> llevan una "
@@ -767,10 +768,15 @@ def chequear_plantillas(ctx, dejar_editadas=False):
     if revision.error:
         return [resultado(id, AVISO, revision.error, None, revision.ayuda)]
     actual = revision.actual
+    if plantillas_instancia.mas_nueva(revision.anotada, actual):
+        return [resultado(id, AVISO, f"la instancia ya usa las plantillas de la {revision.anotada} y tu odd-ws es la {actual}: no cambies las copias",
+                          None, AYUDA_ACTUALIZAR)]
     if plantillas_instancia.al_dia(revision):
         if revision.anotada == actual:
             return [resultado(id, OK, f"las plantillas copiadas están anotadas en la {actual}, la del plugin")]
         return [resultado(id, OK, f"anotadas en la {revision.anotada}: ninguna plantilla copiada cambió hasta la {actual}, la del plugin")]
+    if revision.anotada is not None and all(r.estado == plantillas_instancia.AL_DIA for r in revision.revisadas):
+        return [resultado(id, OK, f"las plantillas copiadas son las de la {actual}, la del plugin")]
 
     def arreglo():
         return plantillas_instancia.reemplazar(raiz, ctx.plugin, dejar_editadas)
@@ -1056,6 +1062,9 @@ def chequear_writer(raiz, capa):
     if revision.codigo == "editado":
         return resultado(id, FALTA, f"{ruta} se editó fuera de los bloques de la instancia: regenerarlo pisaría ese cambio", None,
                          AYUDA_WRITER_EDITADO)
+    if revision.codigo == "atrasado" and revision.version > actual:
+        return resultado(id, AVISO, f"{ruta} está en la plantilla v{revision.version}, más nueva que la v{actual} de tu odd-ws: no lo regeneres", None,
+                         AYUDA_ACTUALIZAR)
     if revision.codigo == "atrasado":
         detalle = (f"{ruta} está en la plantilla v{revision.version} y el plugin trae la v{actual}" if revision.version != actual
                    else f"{ruta}: regenerarlo lo cambiaría (plantilla v{actual})")

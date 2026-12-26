@@ -281,6 +281,22 @@ def test_las_versiones_se_ordenan_por_numero_y_la_previa_va_antes():
     assert sorted(versiones, key=m().orden) == ["0.2.0", "0.9.1", "0.10.0", "0.13.3", "0.14.0-rc.1", "0.14.0"]
 
 
+def test_una_version_con_sufijo_nunca_cuenta_como_mas_nueva_ni_como_atrasada():
+    for una, otra, esperado in (("0.64.0", "0.63.0", True), ("0.100.0", "0.64.0", True), ("0.63.0", "0.64.0", False), ("0.64.0", "0.64.0", False),
+                                ("0.65.0-dev", "0.64.0", False), ("0.64.0", "0.64.0-dev", False), ("0.65.0", "0.64.0+local", False),
+                                (None, "0.64.0", False), ("rara", "0.64.0", False), ("0.64.0", None, False)):
+        assert m().mas_nueva(una, otra) is esperado, (una, otra)
+
+
+def test_el_aviso_de_inicio_de_un_plugin_atrasado_pide_actualizarlo_y_no_habla_de_cambios():
+    spec = spec_de("completo")
+    with Instancia({**spec["config"], "plantillas": "99.0.0"}) as raiz:
+        actual = m().version_del_plugin(PLUGIN)[0]
+        aviso = m().aviso_de_inicio(raiz, PLUGIN)
+        assert aviso == ("odd-ws: esta instancia ya usa las plantillas de la 99.0.0, y el odd-ws de esta máquina es la %s. Díselo al usuario: hay que "
+                         "actualizarlo, con Doc/actualizar.md." % actual), aviso
+
+
 def test_anotar_la_version_cambia_solo_esa_linea_de_la_config():
     base = {"schema_version": 1, "layers": {"sql": {"extensions": [".sql"]}}}
     casos = [

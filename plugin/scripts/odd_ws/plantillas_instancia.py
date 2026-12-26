@@ -57,6 +57,11 @@ def orden(version):
     return (int(partes.group(1)), int(partes.group(2)), int(partes.group(3)), 0 if sufijo else 1, sufijo)
 
 
+def mas_nueva(una, otra):
+    una, otra = orden(una), orden(otra)
+    return una[3] == otra[3] == 1 and una > otra
+
+
 def huella(contenido):
     return _huella_sin_bom(contenido[len(BOM):] if contenido.startswith(BOM) else contenido)
 
@@ -407,6 +412,9 @@ def reemplazar(raiz, plugin, dejar_editadas=False):
 
 def aviso_de_inicio(raiz, plugin):
     revision = revisar(raiz, plugin)
+    if mas_nueva(revision.anotada, revision.actual):
+        return (f"odd-ws: esta instancia ya usa las plantillas de la {revision.anotada}, y el odd-ws de esta máquina es la {revision.actual}. Díselo al "
+                f"usuario: hay que actualizarlo, con {DONDE_LEER}.")
     if not revision.pendientes:
         return None
     nombres = ", ".join(r.ruta for r in revision.pendientes)
