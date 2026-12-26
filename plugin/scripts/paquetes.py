@@ -24,8 +24,8 @@ MODOS_QUE_NO_SON_ARCHIVOS = ("120000", "160000")
 PROTOCOLOS = ("file", "https", "ssh", "git")
 CONFIG_DE_GIT = ("-c", "protocol.allow=never", *[pieza for protocolo in PROTOCOLOS for pieza in ("-c", "protocol.%s.allow=always" % protocolo)],
                  "-c", "protocol.ext.allow=never", "-c", "advice.detachedHead=false")
-REVISAR = ("Antes de commitear, revisa en el diff lo copiado, sobre todo %s y %s: es código que corre en los hooks de esta "
-           "instancia y en reglas.py --test." % (paquetes.MODULO, paquetes.SUITE))
+REVISAR = ("Lee ahora lo copiado, sobre todo %s y %s: es código que corre en los hooks de esta instancia desde la próxima edición de la capa, "
+           "antes del commit, y en reglas.py --test." % (paquetes.MODULO, paquetes.SUITE))
 CON_CREDENCIALES = ("la fuente trae usuario o contraseña en la URL y quedaría en el lock, que se commitea: configura las credenciales "
                     "en git (un credential helper o ssh) y pasa la URL sin ellas")
 AVISO_LOCAL = "aviso: la fuente es una ruta local (%s): el lock solo sirve en esta máquina; para un equipo, importa desde una URL"
@@ -334,6 +334,7 @@ def actualizar(raiz, args):
                                 huella=paquetes.huella(carpeta_del_clon))
         _validar_entrada(otros, nuevo, capas)
         lineas = cambios(os.path.join(raiz, paquetes.carpeta(actual.nombre)), carpeta_del_clon)
+        avisos = avisos_de_inyeccion(carpeta_del_clon, "%s/%s" % (paquetes.carpeta(actual.nombre), paquetes.NO_NEGOCIABLES))
         resumen = "%s, etiqueta %s -> %s (commit %s -> %s)" % (actual.nombre, actual.etiqueta, nuevo.etiqueta, actual.commit[:12],
                                                                commit[:12])
         if args.ensayo:
@@ -343,12 +344,14 @@ def actualizar(raiz, args):
                 print(linea)
             print("entrada del lock:")
             print(_entrada_del_lock(nuevo))
+            _avisar_de_inyeccion(avisos)
             return 0
         instalar(raiz, nuevo, carpeta_del_clon, otros)
     print("actualizado: %s" % resumen)
     for linea in lineas:
         print(linea)
     print(REVISAR)
+    _avisar_de_inyeccion(avisos)
     return 0
 
 

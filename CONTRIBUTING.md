@@ -82,8 +82,10 @@ Una suite borra sus carpetas temporales con `rmtree(..., onexc=)` (con `onerror`
 5. Empuja `main` y la etiqueta juntas:
 
    ```text
-   git push origin <sha>:refs/heads/main refs/tags/odd-ws--v<versión>
+   git push --atomic origin <sha>:refs/heads/main refs/tags/odd-ws--v<versión>
    ```
+
+   Con `--atomic` suben las dos o ninguna. Sin él, si `main` se rechaza, la etiqueta sube igual, publica su versión y ya no se puede borrar.
 
    El pre-push frena un push a `main` que cambie `plugin/` si el commit no lleva la etiqueta de la versión de su `plugin.json`. También frena cualquier etiqueta `odd-ws--v*` empujada cuyo commit no tenga sus notas en `CHANGELOG.md`, cualquier push a `main` o a una etiqueta cuyo README o página no cumplan los pasos 2 y 3 con la versión de su `plugin.json`, y uno cuya tabla de huellas no sea la que sale de `tools/huellas.py` (el paso 1). La página la lee de tu rama local `gh-pages` o, si no la tienes, de `origin/gh-pages`; sin ninguna de las dos, avisa y deja pasar.
 6. Empuja la página después:

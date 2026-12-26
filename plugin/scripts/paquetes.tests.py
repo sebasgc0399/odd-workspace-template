@@ -160,6 +160,7 @@ def armar_repo(base):
                                         ("beta-choca", archivos("beta", nombre="beta"), ()),
                                         ("gamma-capa", archivos("gamma", nombre="gamma", prefijo="SQL"), ()),
                                         ("delta", archivos("delta", nombre="delta", prefijo="DEL"), ()),
+                                        ("v3", dict(archivos("regla v3"), **{"no-negociables.md": NO_NEGOCIABLES_CON_INYECCION}), ()),
                                         ("inyeccion", dict(archivos("iny", nombre="iny", prefijo="INY"),
                                                            **{"no-negociables.md": NO_NEGOCIABLES_CON_INYECCION}), ())):
         ids[etiqueta] = commit(trabajo, {k: v for k, v in contenido.items() if k not in quitar}, etiqueta, quitar)
@@ -300,7 +301,7 @@ def test_importar_copia_solo_la_lista_blanca_y_escribe_el_lock():
         assert (w.raiz / LOCK).read_bytes() == (json.dumps(B.datos_del_lock(lock), ensure_ascii=False, indent=2) + "\n").encode("utf-8")
         ls = out.splitlines()
         assert ls[0] == "importado: alfa (prefijo ALF, capa sql), etiqueta v1 (commit %s), en %s" % (w.ids["v1"][:12], CARPETA), ls
-        assert any(l.startswith("Antes de commitear, revisa en el diff") for l in ls), ls
+        assert any(l.startswith("Lee ahora lo copiado") and "antes del commit" in l for l in ls), ls
         w.sin_rastros()
         codigo, out, err = w.correr("importar", w.fuente, "--etiqueta", "delta", "--capa", "web")
         assert codigo == 0 and sorted(B.leer_lock(str(w.raiz))) == ["alfa", "delta"], (codigo, out, err)
@@ -389,7 +390,7 @@ def test_actualizar_de_v1_a_v2_cambia_commit_etiqueta_y_huella_y_dice_que_cambio
         ls = out.splitlines()
         assert ls[0] == "actualizado: alfa, etiqueta v1 -> v2 (commit %s -> %s)" % (w.ids["v1"][:12], w.ids["v2"][:12]), ls
         assert ls[1:3] == ["  nuevo LICENSE", "  cambia verificar.py"], ls
-        assert any(l.startswith("Antes de commitear, revisa en el diff") for l in ls), ls
+        assert any(l.startswith("Lee ahora lo copiado") and "antes del commit" in l for l in ls), ls
         carpeta = w.raiz / CARPETA
         lock = B.leer_lock(str(w.raiz))["alfa"]
         assert (lock.etiqueta, lock.commit, lock.huella) == ("v2", w.ids["v2"], B.huella(str(carpeta))), lock
@@ -398,6 +399,15 @@ def test_actualizar_de_v1_a_v2_cambia_commit_etiqueta_y_huella_y_dice_que_cambio
         codigo, out, err = w.correr("actualizar", "alfa", "--etiqueta", "v2")
         assert codigo == 0 and out.splitlines()[1] == "  sin cambios en los archivos", out
         w.sin_rastros()
+
+
+def test_actualizar_y_su_ensayo_avisan_la_inyeccion_que_trae_la_version_nueva():
+    with Mundo() as w:
+        assert w.importar()[0] == 0
+        aviso = "\n".join(["paquetes: aviso: %s; léelo antes de seguir:" % resumen_de_inyeccion(), *avisos_esperados(CARPETA + "/no-negociables.md")]) + "\n"
+        for extra in (("--ensayo",), ()):
+            codigo, out, err = w.correr("actualizar", "alfa", "--etiqueta", "v3", *extra)
+            assert (codigo, err) == (0, aviso) and "  cambia no-negociables.md" in out.splitlines(), (extra, codigo, out, err)
 
 
 def test_un_actualizar_que_falla_deja_el_paquete_como_estaba():
