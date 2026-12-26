@@ -34,7 +34,7 @@ Muestra la salida tal cual, como texto normal y no en un bloque de código, sin 
 
 **Si cambia algo,** edita `<spec>` y repite el comando sin `--repo`: lee ese archivo y lo comprueba. Muestra solo lo que cambió, con la misma pregunta.
 
-- `config.layers`: lo que se vigila, como `"sql": {"extensions": [".sql"], "repos": ["<repo>"], "rule_prefix": "SQL"}`. Es una entrada por lenguaje, y `rule_prefix` son mayúsculas y números, sin repetir. Lo que no se vigila a propósito va en `config.sin_capa`.
+- `config.layers`: lo que se vigila, como `"sql": {"extensions": [".sql"], "repos": ["<repo>"], "rule_prefix": "SQL"}`. Es una entrada por lenguaje, y `rule_prefix` son mayúsculas y números, sin repetir. Lo que no se vigila a propósito va en `config.sin_capa`. Un `Dockerfile` no tiene extensión y no va en ninguna de las dos: dile que, cuando corrija uno, `/odd-ws:graduar` le hace un guard, que pregunta antes del commit.
 - `config.repos` y `local.repos.<repo>.path`: los repos y su ruta absoluta.
 - `config.hosts`: solo si usa Codex o Pi, como `["claude-code", "codex"]` (`pi`, para Pi).
 

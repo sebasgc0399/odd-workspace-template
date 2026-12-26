@@ -4197,7 +4197,9 @@ def test_linea_base_con_una_ruta_guardada_con_un_caracter_de_control_no_se_lee_y
         registro.write_text(json.dumps(datos), encoding="utf-8")
         otro = escribir(w.web, "Core/Otro.cs", "x // MALO\n")
         lineas = contexto_de(w.correr(evento(otro)))
-        assert lineas[1:] == ["- línea 1, «x // MALO»: regla T-30 (T-30)", *solo_avisan(SIN_ACEPTAR, "T-30")], lineas
+        assert lineas[1:] == ["- línea 1, «x // MALO»: regla T-30 (T-30)",
+                              "T-30 debería frenar y hoy solo avisa: el código viejo que se aceptó está en .claude/registro/linea-base.json, que no se puede leer.",
+                              "Para que frene, corre /odd-ws:doctor."], lineas
         assert not (w.raiz / FALLAS).exists(), "el hook no revienta"
 
 

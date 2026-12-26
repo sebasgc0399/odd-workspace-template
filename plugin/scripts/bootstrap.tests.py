@@ -4498,13 +4498,16 @@ def generadores_estandar():
         b().GENERADORES[:] = previos
 
 
+DE_LA_CAPA_TS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte"]
+
+
 def test_con_un_repo_al_lado_la_propuesta_sale_en_palabras_con_una_sola_pregunta_y_solo_escribe_la_spec():
     with Escenario() as e:
         repo = repo_ts(e, **{"logo.png": b"p", "docs/x.md": b"d"})
         antes = arbol(e.base)
         codigo, salida, errores = en_palabras(e)
         assert codigo == 0 and errores == "", (codigo, errores)
-        ts = {"extensions": [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"], "repos": ["tienda-web"], "rule_prefix": "TS"}
+        ts = {"extensions": DE_LA_CAPA_TS, "repos": ["tienda-web"], "rule_prefix": "TS"}
         assert spec_escrita(e) == {
             "spec_version": 1, "raiz": str((e.base / "tienda-ws").resolve()), "proyecto": {"nombre": "tienda-ws"},
             "config": {"schema_version": 1, "profile": "controles", "repos": {"tienda-web": {}}, "layers": {"ts": ts}, "sin_capa": [".png"]},
@@ -4604,7 +4607,70 @@ def test_sin_un_lenguaje_conocido_pregunta_cual_es_el_codigo_y_la_spec_editada_d
         assert (codigo, errores) == (0, "") and "- `tienda-1c`: `.bsl` (2 archivos)" in salida and "`.mdo` (1)" in salida, (salida, errores)
     with Escenario() as e:
         repo_con_archivos(e.base / "tienda-1c", {"README.md": b"x"})
-        assert "`tienda-1c` todavía no tiene código" in en_palabras(e)[1]
+        salida = en_palabras(e)[1]
+        assert salida.startswith("En `tienda-1c` no encontré código que una regla pueda vigilar.\n"), salida
+
+
+def test_vue_y_svelte_van_en_la_capa_de_typescript_o_javascript_y_la_propuesta_los_nombra():
+    with Escenario() as e:
+        repo_con_archivos(e.base / "tienda-ui", {"a.ts": b"x", "b.ts": b"x", **{f"C{n}.vue": b"x" for n in range(9)}, "x.css": b"x"})
+        repo_con_archivos(e.base / "tienda-web", {"a.ts": b"x"})
+        assert en_palabras(e)[0] == 0
+        layers = spec_escrita(e)["config"]["layers"]
+        assert {capa: datos["extensions"] for capa, datos in layers.items()} == {"ts": DE_LA_CAPA_TS}, layers
+        salida = en_palabras(e)[1]
+        assert "- `tienda-ui`: TypeScript con Vue (11 archivos)" in salida and "- `tienda-web`: TypeScript (1 archivo)" in salida, salida
+        assert "No voy a mirar `.css` (1)" in salida, salida
+    with Escenario() as e:
+        repo_con_archivos(e.base / "tienda-ui", {"a.js": b"x", "B.svelte": b"x", "C.svelte": b"x"})
+        salida = en_palabras(e)[1]
+        assert {capa: datos["extensions"] for capa, datos in spec_escrita(e)["config"]["layers"].items()} == {"js": DE_LA_CAPA_TS}, spec_escrita(e)
+        assert "- `tienda-ui`: JavaScript con Svelte (3 archivos)" in salida, salida
+
+
+def test_una_spec_y_una_instancia_que_ya_separan_vue_siguen_igual():
+    with Escenario() as e:
+        repo_con_archivos(e.base / "tienda-ui", {"a.ts": b"x", "B.vue": b"x", "C.vue": b"x"})
+        assert en_palabras(e)[0] == 0
+        spec = spec_escrita(e)
+        spec["config"]["layers"]["ts"]["extensions"] = DE_LA_CAPA_TS[:-2]
+        spec["config"]["layers"]["vue"] = {"extensions": [".vue"], "repos": ["tienda-ui"], "rule_prefix": "VUE"}
+        crudo = json.dumps(spec).encode("utf-8")
+        (e.base / "propuesta.json").write_bytes(crudo)
+        codigo, salida, errores = en_palabras(e)
+        assert (codigo, errores) == (0, "") and "- `tienda-ui`: TypeScript (1 archivo) y `.vue` (2)" in salida, (salida, errores)
+        assert (e.base / "propuesta.json").read_bytes() == crudo, "la spec no se toca"
+        with con_el_doctor():
+            assert en_palabras(e, "--aplicar")[0] == 0
+        config = e.base / "tienda-ws" / "workspace.config.json"
+        antes = config.read_bytes()
+        assert json.loads(antes)["layers"]["vue"]["extensions"] == [".vue"], antes
+        (e.base / "propuesta.json").write_bytes(crudo)
+        with generadores_estandar(), identidad(IDENTIDAD_ENV):
+            codigo, _, errores = correr(["--spec", str(e.base / "propuesta.json"), "--raiz", str(e.base / "tienda-ws")])
+        assert (codigo, errores) == (0, "") and config.read_bytes() == antes, (codigo, errores)
+        assert (e.base / "tienda-ws" / ".claude" / "reglas" / "verificar_vue.py").is_file()
+
+
+def test_la_propuesta_nombra_el_yaml_y_los_dockerfile_que_no_va_a_mirar_y_la_spec_no_los_lleva():
+    with Escenario() as e:
+        repo_ts(e, **{"ci.yml": b"x", "k8s/a.yaml": b"x", "Dockerfile": b"x", "api/Dockerfile": b"x", "Makefile": b"x", ".gitignore": b"x",
+                      "logo.png": b"x"})
+        codigo, salida, errores = en_palabras(e)
+        assert (codigo, errores) == (0, "") and "No voy a mirar `Dockerfile` (2), `.png` (1), `.yaml` (1) y `.yml` (1)." in salida, salida
+        assert spec_escrita(e)["config"]["sin_capa"] == [".png"], "lo que el doctor ya no avisa no se escribe: %s" % spec_escrita(e)
+        assert "package.json" not in salida and "Makefile" not in salida and "(sin extensión)" not in salida, salida
+
+
+def test_a_un_repo_de_kubernetes_o_solo_de_dockerfile_no_le_dice_que_no_tiene_codigo():
+    casos = (({f"m{n}.yaml": b"x" for n in range(5)}, "`.yaml` (5)"), ({"a/Dockerfile": b"x", "b/Dockerfile": b"x", "README.md": b"x"}, "`Dockerfile` (2)"))
+    for archivos, nombra in casos:
+        with Escenario() as e:
+            repo_con_archivos(e.base / "tienda-k8s", archivos)
+            codigo, salida, errores = en_palabras(e)
+            assert (codigo, errores) == (0, "") and salida.startswith("En `tienda-k8s` no encontré código que una regla pueda vigilar"), salida
+            assert nombra in salida.splitlines()[0] and "todavía no tiene código" not in salida, salida
+            assert salida.rstrip().endswith("¿Qué extensiones son tu código?") and not jerga(e, salida), salida
 
 
 def test_la_spec_que_ya_existe_se_respeta_y_otro_repo_no_la_pisa():
@@ -4846,6 +4912,119 @@ def test_repetir_el_mismo_comando_despues_de_un_corte_termina_lo_que_falta_y_da_
             assert git_aislado("status", "--porcelain", cwd=raiz)[1] == "", (donde, git_aislado("status", "--porcelain", cwd=raiz))
             assert git_aislado("rev-list", "--count", "HEAD", cwd=raiz)[1] == "1", donde
             assert not (e.base / "propuesta.json").exists(), "terminó: el archivo del montaje ya no hace falta"
+
+
+@contextlib.contextmanager
+def cortado_en_el_commit():
+    previa = b()._git
+
+    def cortar(argumentos, *args, **opciones):
+        if "commit" in argumentos:
+            raise KeyboardInterrupt
+        return previa(argumentos, *args, **opciones)
+
+    b()._git = cortar
+    try:
+        yield
+    except KeyboardInterrupt:
+        pass
+    else:
+        raise AssertionError("no llegó al commit")
+    finally:
+        b()._git = previa
+
+
+def completar(e):
+    with generadores_estandar(), identidad(IDENTIDAD_ENV):
+        return correr(["--spec", str(e.base / "propuesta.json"), "--raiz", str(e.base / "tienda-ws"), "--commitear"])
+
+
+def en_el_indice(raiz):
+    return git_aislado("ls-files", "-s", cwd=raiz)[1]
+
+
+def test_repetir_el_comando_termina_un_primer_commit_que_se_corto_con_sus_archivos_ya_en_el_indice():
+    for montar in (lambda e: en_palabras(e, "--aplicar"), completar):
+        with Escenario() as e:
+            encender(repo_ts(e))
+            raiz = e.base / "tienda-ws"
+            raiz.mkdir()
+            (raiz / "tienda.code-workspace").write_text(json.dumps({"folders": [{"path": "../tienda-web"}]}), encoding="utf-8")
+            assert en_palabras(e)[0] == 0
+            with cortado_en_el_commit():
+                montar(e)
+            puesto = en_el_indice(raiz)
+            assert sin_head(raiz) and "workspace.config.json" in puesto and "tienda.code-workspace" in puesto, "el corte lo deja todo en el índice"
+            with con_el_doctor():
+                codigo, salida, errores = montar(e)
+            assert (codigo, errores) == (0, "") and "no son del bootstrap" not in salida, (salida, errores)
+            assert git_aislado("rev-list", "--count", "HEAD", cwd=raiz)[1] == "1" and git_aislado("status", "--porcelain", cwd=raiz)[1] == "", salida
+            assert en_el_indice(raiz) == puesto and re.search(r"(?m)^100755 .*\t\.githooks/pre-commit$", puesto), puesto
+
+
+def test_completar_una_instancia_que_se_corto_antes_de_git_init_tambien_hace_su_primer_commit():
+    with Escenario() as e:
+        encender(repo_ts(e))
+        raiz = e.base / "tienda-ws"
+        assert en_palabras(e)[0] == 0
+        with cortado_en("_aplicar_git"):
+            completar(e)
+        assert (raiz / "workspace.config.json").is_file() and not (raiz / ".git").exists()
+        codigo, salida, errores = completar(e)
+        assert (codigo, errores) == (0, "") and git_aislado("rev-list", "--count", "HEAD", cwd=raiz)[1] == "1", (salida, errores)
+        assert git_aislado("status", "--porcelain", cwd=raiz)[1] == "", git_aislado("status", "--porcelain", cwd=raiz)
+
+
+def test_si_el_corte_dejo_un_index_lock_el_cierre_nombra_ese_archivo_y_sin_el_termina():
+    with Escenario() as e:
+        encender(repo_ts(e))
+        raiz = e.base / "tienda-ws"
+        assert en_palabras(e)[0] == 0
+        with cortado_en("commitear"):
+            en_palabras(e, "--aplicar")
+        lock = raiz / ".git" / "index.lock"
+        lock.write_bytes(b"")
+        with con_el_doctor():
+            salida = en_palabras(e, "--aplicar")[1]
+            assert sin_head(raiz) and re.search(r"commit: falló \(fatal: .*index\.lock", salida), salida
+            lock.unlink()
+            assert en_palabras(e, "--aplicar")[1].startswith("**Listo.**") and not sin_head(raiz)
+
+
+def test_un_primer_commit_cortado_no_toca_lo_que_la_persona_puso_en_el_indice():
+    def otro_archivo(raiz):
+        (raiz / "mio.md").write_text("x\n", encoding="utf-8")
+        git_aislado("add", "mio.md", cwd=raiz)
+
+    def otra_version_solo_en_el_indice(raiz):
+        ruta = raiz / "CLAUDE.md"
+        crudo = ruta.read_bytes()
+        ruta.write_bytes(crudo + b"mio\n")
+        git_aislado("add", "CLAUDE.md", cwd=raiz)
+        ruta.write_bytes(crudo)
+
+    def otra_version(raiz):
+        (raiz / "CLAUDE.md").write_bytes((raiz / "CLAUDE.md").read_bytes() + b"mio\n")
+        git_aislado("add", "CLAUDE.md", cwd=raiz)
+
+    def un_commit_suyo(raiz):
+        git_aislado("rm", "-q", "--cached", "CLAUDE.md", cwd=raiz)
+        assert commit_aislado(raiz, "mio")[0] == 0
+        git_aislado("add", "CLAUDE.md", cwd=raiz)
+
+    for hace in (otro_archivo, otra_version_solo_en_el_indice, otra_version, un_commit_suyo):
+        with Escenario() as e:
+            encender(repo_ts(e))
+            raiz = e.base / "tienda-ws"
+            assert en_palabras(e)[0] == 0
+            with cortado_en_el_commit():
+                en_palabras(e, "--aplicar")
+            hace(raiz)
+            antes, head = en_el_indice(raiz), git_aislado("rev-parse", "HEAD", cwd=raiz)[:2]
+            with con_el_doctor():
+                codigo, salida, errores = en_palabras(e, "--aplicar")
+            assert (codigo, errores) == (0, "") and "hay cambios stageados que no son del bootstrap" in salida, (hace.__name__, salida, errores)
+            assert en_el_indice(raiz) == antes and git_aislado("rev-parse", "HEAD", cwd=raiz)[:2] == head, hace.__name__
 
 
 def test_si_el_corte_fue_antes_de_aceptarla_el_cierre_dice_que_falta():

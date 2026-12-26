@@ -41,6 +41,7 @@ ID_INVALIDO = "id inválido"
 DISPUTADA = "disputada"
 DISPUTAS_ILEGIBLES = "disputas ilegibles"
 MAS_NUEVO = "puede ser de un odd-ws más nuevo que el tuyo"
+DONDE_SE_ACEPTO = "el código viejo que se aceptó está en %s, que %s"
 PROBARLA = "corre /odd-ws:doctor y acepta que la{s} pruebe"
 PROBARLA_OTRA_VEZ = PROBARLA + " otra vez"
 VER_DONDE_SALTA = "corre /odd-ws:doctor: ahí decides si ese código se corrige o se acepta"
@@ -51,8 +52,8 @@ SOLO_AVISA = "%s debería frenar y hoy solo avisa: %s."
 CLAVE_NUEVA = "%s no es una clave conocida (%s); " + MAS_NUEVO + ": actualízalo antes de tocar el archivo"
 
 Fuente = namedtuple("Fuente", ("capa", "huella", "sembrados", "paquete"), defaults=(None,))
-Registro = namedtuple("Registro", ("capas", "roto", "paquetes", "disputas", "disputas_ilegibles", "linea_base"),
-                      defaults=({}, frozenset(), False, {}))
+Registro = namedtuple("Registro", ("capas", "roto", "paquetes", "disputas", "disputas_ilegibles", "linea_base", "linea_base_rota"),
+                      defaults=({}, frozenset(), False, {}, None))
 Calibradas = namedtuple("Calibradas", ("capas", "paquetes"))
 
 
@@ -281,7 +282,11 @@ def registro(raiz):
         guardadas = cargar(raiz)
     except RegistroRoto as error:
         return Registro({}, str(error), {}, abiertas, ilegibles)
-    return Registro(guardadas.capas, None, guardadas.paquetes, abiertas, ilegibles, linea_base.cargar(raiz))
+    try:
+        aceptado, rota = linea_base.leer(raiz), None
+    except linea_base.Ilegible as error:
+        aceptado, rota = {}, DONDE_SE_ACEPTO % (linea_base.RUTA, MAS_NUEVO if MAS_NUEVO in str(error) else "no se puede leer")
+    return Registro(guardadas.capas, None, guardadas.paquetes, abiertas, ilegibles, aceptado, rota)
 
 
 def linea_vigente(regla, calibrada):
@@ -421,6 +426,8 @@ def _motivo(id_, fuente, actual, repos, capas):
         return _aviso(NO_PASO, "en la prueba no atrapó su error de ejemplo", corregirla)
     vigente = de_la_linea_base(actual, fuente.capa, id_) if fuente.paquete is None else None
     faltan = calibrada["aciertos_en_bloqueo"] - confirmados(vigente)
+    if faltan > 0 and fuente.paquete is None and actual.linea_base_rota is not None:
+        return _aviso(ROTO, actual.linea_base_rota, EN_EL_DOCTOR)
     if faltan > 0 and vigente is None and fuente.paquete is None and id_ in (actual.linea_base.get(fuente.capa) or {}):
         return _aviso(NO_PASO, "el código viejo que se aceptó es de otra prueba y falta probarla otra vez", PROBARLA_OTRA_VEZ, probar)
     if faltan > 0:

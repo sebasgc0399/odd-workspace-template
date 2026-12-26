@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # /odd-ws:graduar
 
-Vuelve regla el error que te corrigieron, con **un solo sí**. `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`. Los comandos van con `python3`; solo Codex y Pi en Windows usan `python`.
+Vuelve regla una corrección, con **un solo sí**. `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`. Los comandos van con `python3`; solo Codex y Pi en Windows usan `python`.
 
 ## 1. El ensayo
 
@@ -23,10 +23,11 @@ En una línea. Entre comillas simples, `'` va como `\x27`, `"` como `\x22` y `$$
 
 Otros casos:
 
+- **El linter ya la trae:** propón encenderla ahí: él lee la sintaxis; esta, solo texto.
 - **El error llegó a un commit:** `python3 "<S>/reglas.py" --incidente <repo> --commit <commit de la corrección>` da su ubicación (sin `--commit` si no está commiteada). Va en `--incidente <ubicación>`, sin `--ruta` ni `--error`.
 - **Viene de una regla ya escrita** (un `CLAUDE.md`): solo las que un código comprueba y no tienen vuelta atrás o ya incumpliste, con un `--error` de ejemplo. Muéstralas juntas y pide **un solo sí**.
-- **Ningún código lo comprueba:** muestra una línea para el `CLAUDE.md` de ese repo (o su `AGENTS.md`) y, con el sí, agrégala, sin commit. Si ya estaba y la incumpliste, refuérzala: «va en el mismo cambio, aunque no te lo pidan». Si ya lo decía, `--destino pasiva --resumen '<la regla>' --motivo '(a) <por qué>'`.
-- **Un archivo que no debía entrar a un repo:** `--destino guard --nombre '(^|\x2f)google-services\.json$'`, con `--ruta`, `--mensaje` y `--motivo`.
+- **Ningún código lo comprueba:** muestra una línea para el `CLAUDE.md` de ese repo (o `AGENTS.md`) y, con el sí, agrégala, sin commit. Si ya estaba y la incumpliste, refuérzala: «va en el mismo cambio, aunque no te lo pidan». Si ya lo decía, `--destino pasiva --resumen '<la regla>' --motivo '(a) <por qué>'`.
+- **Un archivo que no debía entrar:** `--destino guard --nombre '(^|\x2f)google-services\.json$'`, con `--ruta`, `--mensaje` y `--motivo`.
 - **Una regla se equivoca:** `--corrige SQL-01` la muestra. Súmale lo que cambia y `--motivo`. No la edites a mano: dejaría de bloquear. Si sobra, `--retira SQL-01` y `--motivo`.
 
 ## 2. El sí
@@ -53,4 +54,4 @@ class SinCatchVacio:
 REGLA
 ```
 
-`id = ID` queda así, y las constantes, dentro de la clase. `--en` y `--fuera-de` no van con `--regla`. `sembrado` es el error, o `{"ubicacion": "<ubicación>"}`. `ctx` trae `agregadas` (las líneas nuevas: pares `(número, línea)`), `relativa` (la ruta en el repo) y `ruta` (la del disco). En PowerShell: `$OutputEncoding = [Text.Encoding]::UTF8; @'…'@ | python3 …`.
+`id = ID` queda así, y las constantes, dentro de la clase. `sembrado` es el error, o `{"ubicacion": "<ubicación>"}`. `ctx` trae `agregadas` (las líneas nuevas: pares `(número, línea)`), `relativa` (en el repo) y `ruta` (en el disco). En PowerShell: `$OutputEncoding = [Text.Encoding]::UTF8; @'…'@ | python3 …`.

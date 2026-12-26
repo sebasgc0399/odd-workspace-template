@@ -228,6 +228,68 @@ def test_plugin_root_viejo_bloquea_y_nombra_la_ruta():
         assert "version-borrada" in salida and "/odd-ws:doctor --arreglar plugin-root" in salida, salida
 
 
+def commit_en(w, carpeta, nombre="b.txt"):
+    (carpeta / nombre).write_text("cambio\n", encoding="utf-8")
+    for args in (("add", "-A"), ("commit", "-q", "-m", "prueba")):
+        r = subprocess.run(["git", *args], cwd=carpeta, capture_output=True, env=entorno(w.base))
+    return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace")
+
+
+def con_un_worktree(w, donde):
+    w.local({"plugin_root": str(PLUGIN), "repos": {}})
+    w.poner(".gitignore", "workspace.local.json\n.claude/worktrees/\n")
+    codigo, salida = w.commit()
+    assert codigo == 0, salida
+    r = w.git("worktree", "add", "-q", str(donde), "-b", donde.name.replace(" ", "-"))
+    assert r.returncode == 0 and not (donde / "workspace.local.json").exists(), r.stderr
+    return donde
+
+
+def test_en_un_worktree_sin_su_local_encuentra_el_plugin_por_el_del_arbol_principal_y_prueba_lo_del_worktree():
+    for partes in (("otro arbol",), ("instancia", ".claude", "worktrees", "x")):
+        with Instancia() as w:
+            arbol = con_un_worktree(w, w.base.joinpath(*partes))
+            codigo, salida = commit_en(w, arbol)
+            assert codigo == 0 and salida.splitlines()[-1] == PROBADA, (partes, salida)
+            (arbol / "sub").mkdir()
+            codigo, salida = commit_en(w, arbol / "sub")
+            assert codigo == 0 and PROBADA in salida, ("desde una subcarpeta", salida)
+            (arbol / ".claude" / "reglas" / "verificar_sql.tests.py").write_text(SUITE % 1, encoding="utf-8")
+            codigo, salida = commit_en(w, arbol, "c.txt")
+            assert codigo != 0 and "suites en rojo: sql" in salida, ("prueba las reglas del worktree, no las del principal", salida)
+
+
+def test_en_un_worktree_manda_su_propio_local_y_sin_ninguno_bloquea_con_el_arreglo():
+    with Instancia() as w:
+        arbol = con_un_worktree(w, w.base / "arbol")
+        (arbol / "workspace.local.json").write_text(json.dumps({"plugin_root": str(w.base / "version-borrada")}), encoding="utf-8")
+        codigo, salida = commit_en(w, arbol)
+        assert codigo != 0 and "version-borrada" in salida, ("el suyo manda", salida)
+        (arbol / "workspace.local.json").unlink()
+        (w.raiz / "workspace.local.json").unlink()
+        codigo, salida = commit_en(w, arbol)
+        assert codigo != 0 and "sin anotar" in salida and "/odd-ws:doctor --arreglar plugin-root" in salida, salida
+
+
+def test_en_un_worktree_con_el_arbol_principal_movido_o_borrado_no_se_cuelga_y_reparado_vuelve_a_commitear():
+    with Instancia() as w:
+        arbol = con_un_worktree(w, w.base / "arbol")
+        movida = w.base / "movida"
+        os.rename(w.raiz, movida)
+        codigo, salida = commit_en(w, arbol)
+        assert codigo != 0 and PROBADA not in salida and "Traceback" not in salida, salida
+        r = subprocess.run([localizar_sh(), str(arbol / "ganchos" / "pre-commit")], cwd=arbol, capture_output=True, env=entorno(w.base))
+        assert r.returncode == 1 and b"Traceback" not in r.stderr, r
+        assert subprocess.run(["git", "worktree", "repair", str(arbol)], cwd=movida, capture_output=True, env=entorno(w.base)).returncode == 0
+        codigo, salida = commit_en(w, arbol)
+        assert codigo == 0 and PROBADA in salida, salida
+        for ruta in movida.iterdir():
+            if ruta.name != ".git":
+                _borrar_arbol(ruta) if ruta.is_dir() else ruta.unlink()
+        codigo, salida = commit_en(w, arbol, "c.txt")
+        assert codigo != 0 and "sin anotar" in salida, ("queda el .git, sin sus archivos", salida)
+
+
 def test_sin_python_en_el_path_bloquea_y_lo_dice_en_vez_de_culpar_a_plugin_root():
     with Instancia() as w:
         w.local({"plugin_root": str(PLUGIN)})

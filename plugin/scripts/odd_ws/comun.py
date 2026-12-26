@@ -366,6 +366,17 @@ def _escribible(carpeta):
     return True
 
 
+def _quitar_si_quedo_cortado(destino):
+    import marshal
+
+    try:
+        with open(destino, "rb") as archivo:
+            archivo.seek(CABECERA_DEL_BYTECODE)
+            marshal.loads(archivo.read())
+    except (EOFError, ValueError, TypeError):
+        os.remove(destino)
+
+
 def guardar_bytecode():
     if sys.flags.dont_write_bytecode:
         return
@@ -383,6 +394,7 @@ def guardar_bytecode():
     for fuente, destino in pendientes:
         try:
             py_compile.compile(fuente, cfile=destino, doraise=True, invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+            _quitar_si_quedo_cortado(destino)
         except Exception:
             pass
 

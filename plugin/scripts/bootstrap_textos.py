@@ -125,7 +125,7 @@ def que_repos(raiz, vecinos, avisos):
 
 
 def que_codigo(repos):
-    lineas = [f"En `{repo}` no reconozco ningún lenguaje: tiene {_con_su_cuenta(cuenta)}." if cuenta else f"`{repo}` todavía no tiene código."
+    lineas = [f"En `{repo}` no encontré código que una regla pueda vigilar" + (f", porque no reconozco ningún lenguaje: tiene {_con_su_cuenta(cuenta)}." if cuenta else ".")
               for repo, cuenta in repos]
     return "\n\n".join([*lineas, "¿Qué extensiones son tu código?"])
 

@@ -64,8 +64,8 @@ SONDA_SCRIPTDOM = ("import sys; sys.stdout.reconfigure(encoding='utf-8'); sys.pa
                    "from odd_ws import tsql; m = tsql.estado_del_helper(); print('ok' if m is None else m)")
 AYUDA_SCRIPTDOM = ("ScriptDom corre en Windows, con Windows PowerShell y la DLL que instalan SQL Server Management Studio 22 o "
                    "Visual Studio con sus herramientas de SQL. Fuera de Windows, las reglas que lo piden no revisan nada.")
-AYUDA_LINEA_BASE_ILEGIBLE = ("Mientras no se pueda leer, el código viejo que aceptaste cuenta como nuevo, y sus reglas solo avisan. Arréglalo a mano (es JSON en "
-                             "UTF-8), o bórralo y pídele al agente que te muestre otra vez ese código, para corregirlo o aceptarlo.")
+AYUDA_LINEA_BASE_ILEGIBLE = ("Mientras no se pueda leer, el código viejo que aceptaste cuenta como nuevo, y sus reglas solo avisan. Recupéralo de git, arréglalo a mano (es JSON "
+                             "en UTF-8) o bórralo y pídele al agente que te muestre otra vez ese código, para corregirlo o aceptarlo.")
 AYUDA_CALIBRACION_ILEGIBLE = "Arréglalo a mano (es JSON en UTF-8), o bórralo, corre otra vez el doctor y acepta que pruebe las reglas."
 AYUDA_DISPUTAS_ILEGIBLES = "Tiene que ser una carpeta, con un archivo <ID>.md por cada regla que alguien anotó que se equivoca."
 QUE_HACER_CON_ELLA = {calibracion.PROBARLA: "Pídele al agente que la pruebe.", calibracion.PROBARLA_OTRA_VEZ: "Pídele al agente que la pruebe otra vez.",
@@ -143,6 +143,7 @@ SETTINGS = ".claude/settings.json"
 PLUGIN = "odd-ws"
 CLAVE_PLUGIN = f"{PLUGIN}@{MARKETPLACE}"
 HOOKS_PATH = ".githooks"
+MIRA_EL_PRINCIPAL = "--git-common-dir"
 PRE_COMMIT = f"{HOOKS_PATH}/pre-commit"
 AL_LADO_DEL_AJENO = f"{HOOKS_PATH}/odd-ws"
 AJENO = f"{PRE_COMMIT} no es el de odd-ws ni lo llama"
@@ -461,6 +462,8 @@ def chequear_plugin_root(ctx):
     if (raiz / COPIA_DE_EMERGENCIA / "scripts" / "reglas.py").is_file():
         return resultado("plugin-root", OK, f"la instancia usa la copia de emergencia en {COPIA_DE_EMERGENCIA}")
     local = raiz / config_loader.NOMBRE_LOCAL
+    if not local.is_file() and (raiz / config_loader.MARCA_DE_GIT).is_file() and MIRA_EL_PRINCIPAL in (leer_texto(raiz / HOOKS_PATH / "pre-commit") or ""):
+        local = (config_loader.raiz_principal(raiz) or raiz) / config_loader.NOMBRE_LOCAL
     try:
         datos = json.loads(local.read_text(encoding="utf-8-sig")) if local.is_file() else {}
     except (OSError, ValueError):
@@ -1238,7 +1241,7 @@ def chequear_linea_base_de(ctx, raiz):
         import reglas
 
         for capa, id_, aviso in reglas.solo_avisan(raiz, config, actual):
-            if aviso["paso"] not in QUE_HACER_CON_ELLA or (r.estado == AVISO and aviso["paso"] == calibracion.VER_DONDE_SALTA):
+            if aviso["paso"] not in QUE_HACER_CON_ELLA:
                 continue
             avisos.append(f"{id_}: {aviso['porque']}. {QUE_HACER_CON_ELLA[aviso['paso']]}")
             if aviso["probar"][1] is not None:

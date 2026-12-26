@@ -29,6 +29,7 @@ BLOQUE_JSON_RE = re.compile(r"```json\n(.*?)\n\s*```", re.S)
 SIN_NADA_QUE_COMMITEAR = ("nothing to commit", "no changes added to commit")
 PIDEN_LOS_CUATRO = ("`index.lock`", "espera a que ese commit termine", "cuando git borra el lock",
                    "su pre-commit corre las pruebas de las reglas", "reintenta el mismo comando una vez", "sin borrar el lock",
+                   "mira de cuándo es", "Con más de diez minutos, casi siempre es de un commit que se cortó", "para que lo borre si nadie más está commiteando",
                    "«Nada para commitear» es un aviso", "`nothing to commit`", "`no changes added to commit`",
                    "no digas que commiteaste", "se queda en el índice")
 TICKET = "tickets/T-1-algo"

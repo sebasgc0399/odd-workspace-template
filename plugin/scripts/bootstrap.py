@@ -30,20 +30,23 @@ SIN_EXTENSION = "(sin extensión)"
 TOPE_DE_EXTENSIONES = 20
 Lenguaje = namedtuple("Lenguaje", "nombre capa extensiones")
 DE_TYPESCRIPT, DE_JAVASCRIPT = (".ts", ".tsx", ".mts", ".cts"), (".js", ".jsx", ".mjs", ".cjs")
-TYPESCRIPT, JAVASCRIPT = (Lenguaje(nombre, capa, DE_TYPESCRIPT + DE_JAVASCRIPT) for nombre, capa in (("TypeScript", "ts"), ("JavaScript", "js")))
+DE_COMPONENTES = {".vue": "Vue", ".svelte": "Svelte"}
+TYPESCRIPT, JAVASCRIPT = (Lenguaje(nombre, capa, (*DE_TYPESCRIPT, *DE_JAVASCRIPT, *DE_COMPONENTES))
+                          for nombre, capa in (("TypeScript", "ts"), ("JavaScript", "js")))
 LENGUAJES = (TYPESCRIPT, Lenguaje("Kotlin", "kt", (".kt", ".kts")), Lenguaje("Groovy", "groovy", (".groovy", ".gradle")),
              Lenguaje("Python", "py", (".py", ".pyi")), Lenguaje("SQL", "sql", (".sql",)), Lenguaje("C#", "cs", (".cs",)),
              Lenguaje("Java", "java", (".java",)), Lenguaje("Go", "go", (".go",)), Lenguaje("Rust", "rs", (".rs",)),
              Lenguaje("PHP", "php", (".php",)), Lenguaje("Ruby", "rb", (".rb",)), Lenguaje("Swift", "swift", (".swift",)),
              Lenguaje("Dart", "dart", (".dart",)), Lenguaje("Scala", "scala", (".scala",)), Lenguaje("Lua", "lua", (".lua",)),
              Lenguaje("C y C++", "cpp", (".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh")), Lenguaje("Visual Basic", "vb", (".vb",)),
-             Lenguaje("Vue", "vue", (".vue",)), Lenguaje("Svelte", "svelte", (".svelte",)), Lenguaje("CSS", "css", (".css", ".scss", ".sass", ".less")),
-             Lenguaje("HTML", "html", (".html", ".htm")), Lenguaje("Shell", "sh", (".sh", ".bash")),
+             Lenguaje("CSS", "css", (".css", ".scss", ".sass", ".less")), Lenguaje("HTML", "html", (".html", ".htm")), Lenguaje("Shell", "sh", (".sh", ".bash")),
              Lenguaje("PowerShell", "ps", (".ps1", ".psm1", ".psd1")), Lenguaje("Terraform", "tf", (".tf",)))
 Repo = namedtuple("Repo", "nombre ruta versionados")
 PARTE_REAL = 0.1
 TOPE_DE_VECINOS = 4
-NO_SON_CODIGO = frozenset(config_loader.EXTENSIONES_DE_DOCS + config_loader.ESPERADOS_SIN_CAPA)
+DOCKERFILE = "Dockerfile"
+SOLO_SE_NOMBRAN = frozenset((".yml", ".yaml", DOCKERFILE))
+NO_SON_CODIGO = frozenset(config_loader.EXTENSIONES_DE_DOCS + config_loader.ESPERADOS_SIN_CAPA) - SOLO_SE_NOMBRAN
 CREAR, YA_EXISTE = "crear", "ya_existe"
 CREADO, YA_EXISTIA = "creado", "ya_existia"
 LO_DERIVA_EL_DOCTOR = "lo_deriva_el_doctor"
@@ -672,12 +675,30 @@ def _decidir_commit(spec, plan, raiz):
     respuesta = _git(["-C", str(raiz), "diff", "--cached", "--quiet"])
     if respuesta is None:
         return "omitir", _sin_commit("git no está instalado")
-    if respuesta[0] == 1:
+    if respuesta[0] == 1 and not _quedo_a_medias(plan, raiz):
         return "omitir", _sin_commit("hay cambios stageados que no son del bootstrap, y no se mezclan: commitea tú los archivos nuevos, "
                                      f"con el hook ejecutable (git add --chmod=+x {HOOK_DE_LA_INSTANCIA})")
-    if respuesta[0] != 0:
+    if respuesta[0] not in (0, 1):
         return "omitir", _sin_commit(f"no se pudo leer el índice ({respuesta[2] or respuesta[1]})")
     return "hacer", None
+
+
+def _sin_ningun_commit(raiz):
+    respuesta = _git(["-C", str(raiz), "rev-parse", "--verify", "--quiet", "HEAD"])
+    return respuesta is not None and respuesta[0] == 1
+
+
+def _iguales_al_plan(plan, raiz):
+    return [a.ruta for a in plan if a.modo == YA_EXISTE and (raiz / a.ruta).is_file() and (raiz / a.ruta).read_bytes() == a.contenido]
+
+
+def _quedo_a_medias(plan, raiz):
+    stageados, cambiados = (_git(["-C", str(raiz), "diff", "--no-ext-diff", "--name-only", "-z", *cual]) for cual in (["--cached"], []))
+    if not _sin_ningun_commit(raiz) or any(respuesta is None or respuesta[0] != 0 for respuesta in (stageados, cambiados)):
+        return False
+    previos, _ = _previos_del_commit(plan, raiz, {a.ruta for a in plan if a.modo == YA_EXISTE}, False)
+    suyos = {*_iguales_al_plan(plan, raiz), *previos} - set(cambiados[1].split("\0"))
+    return set(filter(None, stageados[1].split("\0"))) <= suyos
 
 
 def _ignorados(raiz, rutas):
@@ -786,7 +807,8 @@ def commitear(spec, plan, resultados, raiz):
             return [_sin_commit("git no está instalado"), *quedan], False
         codigo, salida, error = respuesta
         if codigo != 0:
-            detalle = (error or salida or f"código {codigo}").splitlines()[-1]
+            dijo = (error or salida or f"código {codigo}").splitlines()
+            detalle = next((linea for linea in dijo if linea.startswith("fatal: ")), dijo[-1])
             pendiente = f", con el hook ejecutable (git add --chmod=+x {HOOK_DE_LA_INSTANCIA})" if con_hook else ""
             return [f"commit: falló ({detalle}); los archivos nuevos quedaron en el índice: commitéalos tú{pendiente}", *quedan], False
     respuesta = _git(["-C", str(raiz), "rev-parse", "--short", "HEAD"])
@@ -813,7 +835,7 @@ def _versionados(repo):
 def _extensiones(versionados):
     cuenta = {}
     for nombre in versionados:
-        extension = Path(nombre).suffix.lower() or SIN_EXTENSION
+        extension = Path(nombre).suffix.lower() or (DOCKERFILE if Path(nombre).name == DOCKERFILE else SIN_EXTENSION)
         cuenta[extension] = cuenta.get(extension, 0) + 1
     return cuenta
 
@@ -1075,7 +1097,7 @@ def _sin_vigilar(cuentas, capas):
 def _spec_propuesta(raiz, repos):
     cuentas = {repo.nombre: _extensiones(repo.versionados) for repo in repos}
     capas = _capas_propuestas(cuentas)
-    sin_capa = sorted(set(_sin_vigilar(cuentas, capas)) - set(config_loader.SENSIBLES_A_LA_SEGURIDAD)) if capas else []
+    sin_capa = sorted(set(_sin_vigilar(cuentas, capas)) - SOLO_SE_NOMBRAN - set(config_loader.SENSIBLES_A_LA_SEGURIDAD)) if capas else []
     return {"spec_version": VERSION_DE_SPEC, "raiz": str(raiz.resolve()), "proyecto": {"nombre": raiz.resolve().name},
             "config": {"schema_version": 1, config_loader.CLAVE_DE_PERFIL: config_loader.CONTROLES, "repos": {nombre: {} for nombre in cuentas},
                        "layers": capas, **({config_loader.CLAVE_SIN_CAPA: sin_capa} if sin_capa else {})},
@@ -1101,8 +1123,8 @@ def _es_la_de_la_spec(raiz, spec):
 
 
 def _retomar(plan, resultados, raiz):
-    iguales = [a.ruta for a in plan if a.modo == YA_EXISTE and (raiz / a.ruta).is_file() and (raiz / a.ruta).read_bytes() == a.contenido]
-    sueltos = set(_sin_trackear_ni_ignorar(raiz, iguales))
+    iguales = _iguales_al_plan(plan, raiz)
+    sueltos = set(iguales if _sin_ningun_commit(raiz) else _sin_trackear_ni_ignorar(raiz, iguales))
     resultados[:] = [r._replace(estado=CREADO) if r.ruta in sueltos else r for r in resultados]
 
 
@@ -1114,8 +1136,8 @@ def _preparar(opciones, raiz):
             raise ErrorDePlan(YA_ES_INSTANCIA.format(raiz))
         return None, []
     if not opciones.confirmar_repo and es_repo_de_codigo(raiz):
-        capas = _capas_propuestas({"": _extensiones(_versionados(raiz))})
-        return textos.ubicacion(raiz, [_nombre_de(capa, datos["extensions"]) for capa, datos in capas.items()]), []
+        cuenta = _extensiones(_versionados(raiz))
+        return textos.ubicacion(raiz, [_nombre_de(capa, datos["extensions"], cuenta) for capa, datos in _capas_propuestas({"": cuenta}).items()]), []
     archivo, pedidos, avisos = Path(opciones.spec), opciones.repos or ([raiz] if opciones.confirmar_repo else []), []
     if _dentro(os.path.realpath(archivo), os.path.realpath(raiz)):
         raise ErrorDePlan(f"la spec {archivo} va fuera de la raíz, para que no termine en un commit")
@@ -1142,9 +1164,11 @@ def _preparar(opciones, raiz):
     return None, avisos
 
 
-def _nombre_de(capa, extensiones):
+def _nombre_de(capa, extensiones, cuenta):
     conocido = next((l for l in (*LENGUAJES, JAVASCRIPT) if l.capa == capa and set(extensiones) <= set(l.extensiones)), None)
-    return conocido.nombre if conocido else ", ".join(f"`{extension}`" for extension in extensiones)
+    if conocido is None:
+        return ", ".join(f"`{extension}`" for extension in extensiones)
+    return " con ".join([conocido.nombre, *(nombre for extension, nombre in DE_COMPONENTES.items() if extension in extensiones and extension in cuenta)])
 
 
 def _a_la_vista(raiz, ruta):
@@ -1167,7 +1191,7 @@ def _propuesta_en_palabras(spec, plan, raiz, avisos):
 
     declarados, capas = repos_de_la_spec(spec), spec["config"]["layers"]
     cuentas = {repo: _extensiones(_versionados(ruta)) for repo, ruta in declarados}
-    repos = [(_a_la_vista(raiz, ruta), [(_nombre_de(capa, datos["extensions"]), _cuantos(cuentas[repo], datos["extensions"]))
+    repos = [(_a_la_vista(raiz, ruta), [(_nombre_de(capa, datos["extensions"], cuentas[repo]), _cuantos(cuentas[repo], datos["extensions"]))
                                         for capa, datos in capas.items() if repo in (datos.get("repos") or [])]) for repo, ruta in declarados]
     cambios, sin_hacer = _lo_que_cambia(spec, plan, raiz)
     hosts = config_loader.hosts_de(spec["config"])
@@ -1609,9 +1633,9 @@ def principal(argv):
             print(_propuesta_en_palabras(spec, plan, raiz, avisos) if opciones.proponer
                   else "\n".join(informe(plan, None, raiz, True, aviso_de_permisos=not commitearia)))
             return 0
-        retomada = opciones.proponer and (raiz / config_loader.NOMBRE).is_file()
+        ya_estaba = (raiz / config_loader.NOMBRE).is_file()
         resultados = aplicar(plan, raiz)
-        if retomada:
+        if ya_estaba and (opciones.proponer or opciones.commitear and _sin_ningun_commit(raiz)):
             _retomar(plan, resultados, raiz)
         if any(r.ruta == config_loader.NOMBRE and r.estado == CREADO for r in resultados):
             try:

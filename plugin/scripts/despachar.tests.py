@@ -1,5 +1,6 @@
 import contextlib
 import json
+import marshal
 import os
 import shlex
 import shutil
@@ -649,6 +650,44 @@ def test_un_hook_guarda_el_bytecode_del_plugin_junto_a_sus_modulos_y_nada_fuera_
         assert editar() == primera
         cambiado = {ruta for ruta, momento in bytecode_de(scripts).items() if guardado.get(ruta) != momento}
         assert cambiado == {"odd_ws/__pycache__/eventos.%s.pyc" % etiqueta}, cambiado
+
+
+A_MEDIAS = """import os, py_compile
+_compilar = py_compile.compile
+def compilar(fuente, cfile=None, **opciones):
+    _compilar(fuente, cfile=cfile, **opciones)
+    tamano = os.path.getsize(cfile)
+    if tamano > 8192:
+        os.truncate(cfile, tamano // 2)
+    elif fuente.endswith("alcance.py"):
+        os.truncate(cfile, 16)
+py_compile.compile = compilar
+"""
+
+
+def test_un_bytecode_que_se_guardo_a_medias_se_borra_y_el_hook_siguiente_corre():
+    with temporal() as base:
+        scripts = copia_de_scripts(base, {})
+        instancia = Instancia(base, scripts=scripts)
+        instancia.env.pop("PYTHONDONTWRITEBYTECODE", None)
+        args = ["--plazo", str(PLAZO_HOLGADO), *EDICION]
+
+        def editar():
+            return instancia.correr("despachar.py", args, payload("claude-code", "Edit", sesion_nueva(), str(instancia.raiz),
+                                                                  ruta=str(instancia.web / "a.sql")))
+
+        (base / "sitio").mkdir()
+        (base / "sitio" / "sitecustomize.py").write_text(A_MEDIAS, encoding="utf-8")
+        instancia.env["PYTHONPATH"] = str(base / "sitio")
+        con_el_disco_lleno = editar()
+        assert con_el_disco_lleno[:2] == (2, b"") and con_el_disco_lleno[2].startswith(PRIMER_TOQUE), con_el_disco_lleno
+        guardado = set(bytecode_de(scripts))
+        assert guardado and not [ruta for ruta in guardado if "verificar_capa" in ruta or "alcance" in ruta], sorted(guardado)
+        for ruta in guardado:
+            marshal.loads((scripts / ruta).read_bytes()[16:])
+        del instancia.env["PYTHONPATH"]
+        assert editar() == con_el_disco_lleno, "con el disco libre, corre como siempre"
+        assert [ruta for ruta in set(bytecode_de(scripts)) - guardado if "verificar_capa" in ruta], "y guarda lo que faltaba"
 
 
 def test_si_no_puede_guardar_el_bytecode_el_hook_decide_igual_y_no_deja_rastro():
