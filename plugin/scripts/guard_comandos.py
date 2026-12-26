@@ -52,7 +52,8 @@ BORRAN = ("rm", "remove-item", "ri", "del", "erase", "rd", "rmdir")
 SOLO_DE_POWERSHELL = ("remove-item", "ri", "del", "erase", "rd")
 REGENERABLES = frozenset(("node_modules", "bower_components", "dist", "build", "target", "bin", "obj", "venv", ".venv", "__pycache__",
                           ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".gradle", ".next", ".nuxt", ".turbo", ".parcel-cache",
-                          "coverage", "htmlcov", ".nyc_output"))
+                          "coverage", "htmlcov", ".nyc_output", "vendor", "Pods", ".terraform", ".dart_tool", "DerivedData", ".build", "_build",
+                          ".svelte-kit", "cmake-build-debug", "cmake-build-release", ".cxx"))
 PLAZO_DE_CHECK_IGNORE = 5
 PUSH_FORZADO, RESET_HARD, CLEAN_FORZADO, PARCHE_POR_LA_SHELL = "push-forzado", "reset-hard", "clean-f", "parche-de-codex"
 RM_RF, REMOVE_ITEM_FORZADO, BORRADO_RECURSIVO = "rm-rf", "remove-item-recurse-force", "borrado-recursivo"
@@ -397,13 +398,12 @@ def _bajo_scratch(pieza, scratch, temporales, casa, barra_separa, suelta):
             or any(config_loader._dentro(destino, base) and NOMBRE_DE_MKTEMP.match(destino, len(base)) is not None for base in temporales()))
 
 
-def _por_que_no_la_ignora_git(carpeta):
+def _por_que_no_la_ignora_git(carpeta, nombre):
     import subprocess
 
     from odd_ws.comun import entorno_git
 
-    padre, nombre = os.path.split(carpeta)
-    existe = os.path.lexists(carpeta)
+    padre, existe = os.path.dirname(carpeta), os.path.lexists(carpeta)
     if existe and nombre not in os.listdir(padre):
         return NO_SE_SUPO
     if existe and os.path.lexists(os.path.join(carpeta, ".git")):
@@ -417,13 +417,14 @@ def _por_que_no_se_regenera(pieza, carpetas, barra_separa):
     ruta, carpetas = posixpath.normpath(pieza.replace("\\", "/")), dict.fromkeys(carpetas)
     if PROHIBIDOS.search(ruta) or "*" in ruta or (not barra_separa and "\\" in pieza):
         return NO_SE_LEE_QUE_BORRA
-    if posixpath.basename(ruta) not in REGENERABLES:
+    nombre = posixpath.basename(ruta)
+    if nombre not in REGENERABLES:
         return NO_SE_REGENERA
     destinos = [rutas.resolver(ruta, carpeta, lambda _: None, logica=True) if carpeta and os.path.isdir(carpeta) else None for carpeta in carpetas]
     if not destinos or None in destinos:
         return NO_SE_SUPO
     existen = [destino for destino in destinos if os.path.lexists(destino)]
-    motivos = list(map(_por_que_no_la_ignora_git, existen or destinos))
+    motivos = [_por_que_no_la_ignora_git(destino, nombre) for destino in existen or destinos]
     pasa = not any(motivos) if existen else None in motivos
     return None if pasa else next(filter(None, motivos))
 
