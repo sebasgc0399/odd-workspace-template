@@ -1179,7 +1179,7 @@ def graduar(raiz, args, regla):
     if vieja:
         con_el_si = "Falta la línea nueva que se corrigió: repite el ensayo con ella en --error. Solo si es esta misma, " + con_el_si.lower()
     return ["%s: no se escribió nada." % (de_quien % ensayo.id), "", *ensayo.error, *ya_estaba, "", *ensayo.dice, "",
-            "Queda en un commit de tu carpeta de reglas, «%s»: tu código no cambia." % mensaje[0], *avisos, "%s, el mismo comando con --aplicar%s%s."
+            "Con tu sí, queda en un commit de tu carpeta de reglas, «%s»: tu código no cambia." % mensaje[0], *avisos, "%s, el mismo comando con --aplicar%s%s."
             % (con_el_si, ensayo.clave and " " + ensayo.clave, " --sin-commit" if args.destino in SIN_SU_TEXTO else "")]
 
 

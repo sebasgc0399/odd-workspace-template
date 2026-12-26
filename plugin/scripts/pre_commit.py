@@ -399,8 +399,6 @@ def main(argv=None):
             frena, avisa = None, "pre-commit: aviso, no se pudo ver qué les hace este commit a las reglas (%s); no frena el commit" % error
         if frena or avisa:
             print(frena or avisa, file=sys.stderr)
-        if rutas or grandes or errores or frena or avisa:
-            dicho = dicho.replace(", todo en orden", "")
         codigo = 1 if frena else 0
     print(dicho, end="")
     return codigo

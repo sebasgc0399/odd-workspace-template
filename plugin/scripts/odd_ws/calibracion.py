@@ -465,8 +465,8 @@ def ruta_de_la_disputa(raiz, id_):
 
 def si_se_equivoca(hallazgos):
     ids = {h["id"] for h in hallazgos}
-    return ('Si la regla se equivoca, no la esquives: díselo al usuario y, con su sí, corrígela (`%s "%s" --corrige %s` muestra cómo).'
-            % (interprete(), GRADUAR_PY, ids.pop() if len(ids) == 1 else "<ID>"))
+    return ("Si la regla se equivoca, no la esquives: díselo al usuario y, con su sí, corrígela. Si te dice que ahora no, pregúntale si la apagas para todo el "
+            'equipo mientras tanto (`%s "%s" --corrige %s` muestra cómo corregirla y cómo apagarla).' % (interprete(), GRADUAR_PY, ids.pop() if len(ids) == 1 else "<ID>"))
 
 
 def para_que_frenen(avisos, antes=""):

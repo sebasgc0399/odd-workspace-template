@@ -266,8 +266,9 @@ def test_varias_reglas_dicen_su_motivo_una_vez_y_el_paso_una_sola_vez_por_clase_
         "Para que SQL-01, SQL-02 frenen, corrige lo de arriba y después corre /odd-ws:doctor y acepta que las pruebe otra vez.",
         "Para que SQL-03 frene, corre /odd-ws:doctor."], m().por_que_solo_avisan([*vieja, disputada])
     assert m().por_que_solo_avisan([hallazgo(modo="aviso"), hallazgo()]) == [], "la que pide aviso y la que frena no dicen nada"
-    assert [m().si_se_equivoca([{"id": id_} for id_ in ids]).endswith(" --corrige %s` muestra cómo)." % cual)
-            for ids, cual in ((("SQL-01", "SQL-01"), "SQL-01"), (("SQL-01", "SQL-02"), "<ID>"))] == [True, True], "con varias reglas no elige una"
+    assert [(" pregúntale si la apagas para todo el equipo mientras tanto (`" in dicho, dicho.endswith(" --corrige %s` muestra cómo corregirla y cómo apagarla)." % cual))
+            for ids, cual in ((("SQL-01", "SQL-01"), "SQL-01"), (("SQL-01", "SQL-02"), "<ID>"))
+            for dicho in [m().si_se_equivoca([{"id": id_} for id_ in ids])]] == [(True, True)] * 2, "con varias reglas no elige una"
 
 
 def test_un_modulo_que_cambio_da_calibracion_vieja_con_la_carpeta_del_corpus():

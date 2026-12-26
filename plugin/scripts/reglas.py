@@ -1178,8 +1178,8 @@ def correr_todas(raiz, capas, lock=None):
         codigo = correr_suite(Path(raiz) / relativa) if paquete is None else correr_suite_de_paquete(raiz, paquete, relativa)
         if codigo != 0:
             rojas.append(nombre)
-    probadas = len({nombre.partition("/")[0] for nombre, _, _ in con})
-    print("suites en rojo: %s" % ", ".join(rojas) if rojas else "odd-ws: %d capa%s, todo en orden" % (probadas, " probada" if probadas == 1 else "s probadas"))
+    probadas = dict.fromkeys(nombre.partition("/")[0] for nombre, _, _ in con)
+    print("suites en rojo: %s" % ", ".join(rojas) if rojas else "odd-ws: las reglas pasaron sus pruebas (%s)" % ", ".join(probadas))
     return 1 if rojas else 0
 
 

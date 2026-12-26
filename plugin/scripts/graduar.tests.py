@@ -277,7 +277,7 @@ def test_el_ensayo_muestra_el_error_la_regla_lo_que_miro_y_el_commit_y_no_escrib
         for pedazo in ("Las consultas nombran sus columnas", "CRITICAL", "Atrapa el error", "«api»", "en 2 archivos no salta",
                        BLOQUEA, "«chore(reglas): gradúa SQL-01»", "--aplicar"):
             assert pedazo in out, (pedazo, out)
-        assert "Queda en un commit de tu carpeta de reglas, «chore(reglas): gradúa SQL-01»: tu código no cambia." in lineas, out
+        assert "Con tu sí, queda en un commit de tu carpeta de reglas, «chore(reglas): gradúa SQL-01»: tu código no cambia." in lineas, out
         assert ".claude/" not in out and ",CE,chequeo," not in out, "los archivos de adentro no se listan: %s" % out
         assert len(lineas) <= 15 and not DE_ADENTRO.search(out), out
 

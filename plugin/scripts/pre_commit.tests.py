@@ -17,7 +17,7 @@ PRE_COMMIT = AQUI / "pre_commit.py"
 REGLAS = AQUI / "reglas.py"
 SUITE = ("import pathlib, sys\npathlib.Path(__file__).resolve().parents[3].joinpath('corrio').write_text('x')\nprint('ok    una prueba de sql')\n"
          "print('sql: falta PowerShell', file=sys.stderr) if %d == 3 else None\nsys.exit(%d %% 3)\n")
-PROBADA = "odd-ws: 1 capa probada, todo en orden\n"
+PROBADA = "odd-ws: las reglas pasaron sus pruebas (sql)\n"
 CUERPO = "MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gunVTLw7onLRnrq0/IzW7yWR7Qk"
 SECRETOS = (".env", "config/.env", ".env.local", ".ENV", "deploy/server.pem", "tls.key", "id_rsa", ".ssh/id_ed25519",
             "credentials.json", "gcp/credentials-prod.json", "Credentials.JSON")
@@ -260,7 +260,7 @@ def test_una_ruta_personal_avisa_con_archivo_y_linea_sin_frenar():
         r.stagear("notas.md", texto)
         codigo, salida, errores = r.correr()
         assert codigo == 0 and "commit frenado" not in errores and r.corrio(), (salida, errores)
-        assert salida == "odd-ws: 1 capa probada\n", ("con un aviso no dice que todo está en orden", salida)
+        assert salida == PROBADA, salida
         assert "aviso" in errores and "no frena el commit" in errores and "<usuario>" in errores, errores
         for linea in ("  notas.md:1: /home/ana/", "  notas.md:2: /Users/beto/", "  notas.md:3: C:\\Users\\u\\",
                       "  notas.md:4: C:\\\\Users\\\\ana\\\\"):
@@ -318,7 +318,7 @@ def test_un_archivo_de_mas_de_5_mib_o_binario_solo_se_revisa_por_la_clave_privad
         assert "grande.txt:" not in errores and "imagen.bin:" not in errores, errores
     with Repo() as r:
         r.stagear("imagen.bin", bytes(range(256)))
-        assert r.correr() == (0, "odd-ws: 1 capa probada\n", "pre-commit: 1 grande o binario: solo se buscó la clave privada\n"), r.correr()
+        assert r.correr() == (0, PROBADA, "pre-commit: 1 grande o binario: solo se buscó la clave privada\n"), r.correr()
     texto = relleno(6 * MIB) + clave_privada()
     con_clave = {"grande.txt": texto.encode("utf-8"),
                  "grande-utf16.txt": codecs.BOM_UTF16_LE + texto.encode("utf-16-le"),
@@ -461,7 +461,7 @@ def test_un_commit_sin_material_de_una_ronda_no_carga_la_poda_y_sale_como_antes(
 
 def test_las_pruebas_de_las_reglas_en_verde_son_una_linea_y_en_rojo_se_ven_enteras_con_el_codigo_de_reglas_test():
     entera = "== sql: .claude/reglas/verificar_sql.tests.py\nok    una prueba de sql\nsuites en rojo: sql\n"
-    for suite, esperado, dicho in ((0, 0, (PROBADA, "")), (1, 1, (entera, "")), (3, 0, ("odd-ws: 1 capa probada\n", "sql: falta PowerShell\n"))):
+    for suite, esperado, dicho in ((0, 0, (PROBADA, "")), (1, 1, (entera, "")), (3, 0, (PROBADA, "sql: falta PowerShell\n"))):
         with Repo(suite=suite) as r:
             r.stagear("a.txt", "cambio\n")
             assert r.correr() == (esperado, *dicho) and r.corrio(), (suite, r.correr())
@@ -471,7 +471,7 @@ def test_las_pruebas_de_las_reglas_en_verde_son_una_linea_y_en_rojo_se_ven_enter
         config["layers"].update(js={"extensions": [".js"]}, web={"extensions": [".cs"]})
         r.stagear("workspace.config.json", json.dumps(config))
         r.stagear(".claude/reglas/verificar_js.tests.py", "print('ok    otra')\n")
-        assert r.correr() == (0, "sin suite: web\nodd-ws: 2 capas probadas, todo en orden\n", ""), ("la capa sin suite se sigue viendo", r.correr())
+        assert r.correr() == (0, "sin suite: web\nodd-ws: las reglas pasaron sus pruebas (sql, js)\n", ""), ("la capa sin suite se sigue viendo", r.correr())
     with Repo(config=False) as r:
         r.stagear("a.txt", "cambio\n")
         assert r.correr() == r.correr(REGLAS, "--test") and r.correr()[0] == 2, r.correr()
@@ -571,7 +571,7 @@ def las_apagadas(r):
     lineas = errores.splitlines()
     assert codigo == 0 and r.corrio() and "Traceback" not in errores, (codigo, salida, errores)
     linea = [linea for linea in salida.splitlines() if not linea.startswith("sin suite: ")]
-    assert linea == [PROBADA.rstrip("\n") if not lineas else "odd-ws: 1 capa probada"], ("con algo que avisar no dice que todo está en orden", salida, errores)
+    assert linea == [PROBADA.rstrip("\n")], (salida, errores)
     if not lineas:
         return [], errores
     una = APAGA_UNA.fullmatch(lineas[0])

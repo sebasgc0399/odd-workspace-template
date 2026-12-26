@@ -180,7 +180,7 @@ class Instancia:
             SOBRANTES.append(str(self.base))
 
 
-PROBADA = "odd-ws: 1 capa probada"
+PROBADA = "odd-ws: las reglas pasaron sus pruebas (sql)"
 
 
 def test_con_plugin_root_valido_corre_las_suites_y_deja_commitear():
@@ -189,7 +189,7 @@ def test_con_plugin_root_valido_corre_las_suites_y_deja_commitear():
         w.local({"plugin_root": str(PLUGIN), "repos": {}})
         codigo, salida = w.commit()
         assert codigo == 0, salida
-        assert salida.splitlines()[-1] == PROBADA + ", todo en orden" and "suite sql corrio" not in salida, salida
+        assert salida.splitlines()[-1] == PROBADA and "suite sql corrio" not in salida, salida
         assert w.commits() == 1
 
 

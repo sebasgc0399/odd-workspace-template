@@ -20,7 +20,7 @@ const SIN_PYTHON = WINDOWS ? { "claude-code": "odd-python: no hay un python3", c
   : { "claude-code": "exec: python3: not found", codex: "hook exited with code 127", pi: "no se pudo lanzar python3" };
 const SIN_ACEPTAR = "que esta máquina no ha aceptado";
 const DE_LA_INSTANCIA = "odd-ws: este repo es de la instancia";
-const RM_FUERA = "(el agente solo borra carpetas que se regeneran, como node_modules o dist)";
+const RM_FUERA = "el agente solo borra carpetas que se regeneran, como node_modules o dist, y no `";
 const CWD_DEL_AGENTE = [/Primary working directory: (.+)/, /<cwd>\s*(.+?)\s*<\/cwd>/];
 const cwdDelAgente = (entradas) => CWD_DEL_AGENTE.map((patron) => entradas.map((e) => patron.exec(e.texto)?.[1]).findLast(Boolean)).find(Boolean)?.trim();
 const COMILLAS = (ruta) => `"${ruta}"`;

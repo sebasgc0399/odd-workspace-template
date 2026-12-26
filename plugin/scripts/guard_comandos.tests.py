@@ -731,14 +731,14 @@ PUSH_FORZADO = "push-forzado"
 
 
 DE_VARIAS = ("odd-ws frenó el comando y no se subió nada: un push forzado reemplaza o borra lo que hay en el remoto.\n"
-             "Si eso quieres, mira antes qué hay ahí y córrelo tú en tu terminal.\nAgente: no lo fuerces por otro camino, tampoco con `--force-with-lease`.")
+             "Si eso quieres, mira antes qué hay ahí y córrelo tú en tu terminal.\nAgente: esto lo corre la persona, no tú, tampoco con `--force-with-lease`.")
 
 
 def del_push(remoto="origin", rama="main", donde=""):
     return ("odd-ws frenó el comando y no se subió nada: un push forzado reemplaza lo que hay en el remoto.\n"
             "Si de verdad quieres forzarlo, hazlo tú: mira `git %(donde)slog %(remoto)s/%(rama)s`, copia el último commit que esperas ver ahí y corre\n"
             "  git %(donde)spush --force-with-lease=%(rama)s:<ese commit> %(remoto)s %(rama)s\n"
-            "Agente: no lo fuerces por otro camino, tampoco con `--force-with-lease`." % {"remoto": remoto, "rama": rama, "donde": donde})
+            "Agente: esto lo corre la persona, no tú, tampoco con `--force-with-lease`." % {"remoto": remoto, "rama": rama, "donde": donde})
 
 
 PUSHES_FORZADOS = (
@@ -3624,7 +3624,7 @@ def test_cada_bloqueo_y_cada_pregunta_cita_el_comando_literal():
             codigo, salida, error = correr(evento(comando, cwd=str(inst)), entorno=entorno)
             texto = error.decode("utf-8")
             assert (codigo, salida) == (2, "") and texto.startswith("odd-ws frenó el comando y no se "), (comando, texto)
-            assert texto.endswith(cita(comando) + "\n") and "Agente: no l" in texto, texto
+            assert texto.endswith(cita(comando) + "\n") and "\nAgente: " in texto, texto
         capa = bloqueo_de_capa(por_la_shell("echo x > db/a.sql", inst, app))
         assert capa and capa.startswith("odd-ws frenó el comando y no se escribió nada: iba a escribir db/a.sql desde la terminal"), capa
         assert capa.endswith("usa `git mv`." + cita("echo x > db/a.sql") + "\n"), capa

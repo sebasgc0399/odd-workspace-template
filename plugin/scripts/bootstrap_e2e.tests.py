@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from odd_ws import casa_de_pruebas  # noqa: E402
 
 AQUI = Path(__file__).resolve().parent
-TODO_EN_VERDE = b"odd-ws: 1 capa probada, todo en orden"
+TODO_EN_VERDE = b"odd-ws: las reglas pasaron sus pruebas (capa-a)"
 PLUGIN = AQUI.parent
 SCRIPT = AQUI / "bootstrap.py"
 CAPA = "capa-a"

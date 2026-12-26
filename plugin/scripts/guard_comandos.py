@@ -60,15 +60,15 @@ FRENO = "odd-ws frenó el comando y no se %s nada: "
 CORRERLO = "Si eso quieres, mira antes `git status` y córrelo tú en tu terminal.\nAgente: no lo hagas por otro camino."
 MENSAJES = {
     PUSH_FORZADO: FRENO % "subió" + "un push forzado reemplaza lo que hay en el remoto.\nSi de verdad quieres forzarlo, hazlo tú: mira `git {2}log {0}/{1}`, copia "
-                  "el último commit que esperas ver ahí y corre\n  git {2}push --force-with-lease={1}:<ese commit> {0} {1}\nAgente: no lo fuerces por otro "
-                  "camino, tampoco con `--force-with-lease`.",
+                  "el último commit que esperas ver ahí y corre\n  git {2}push --force-with-lease={1}:<ese commit> {0} {1}\nAgente: esto lo corre la persona, "
+                  "no tú, tampoco con `--force-with-lease`.",
     RESET_HARD: FRENO % "borró" + "`git reset --hard` descarta sin vuelta atrás lo que no está en un commit.\n" + CORRERLO,
     CLEAN_FORZADO: FRENO % "borró" + "`git clean -f` borra sin vuelta atrás los archivos que no están en git.\n" + CORRERLO,
     PARCHE_POR_LA_SHELL: FRENO % "escribió" + "`codex --codex-run-as-apply-patch` escribe archivos desde la terminal, y ahí no se revisan tus reglas. Tú no tienes "
                          "que hacer nada.\nAgente: usa la herramienta de edición.",
 }
 PUSH_DE_VARIAS = (FRENO % "subió" + "un push forzado reemplaza o borra lo que hay en el remoto.\nSi eso quieres, mira antes qué hay ahí y córrelo tú en tu "
-                  "terminal.\nAgente: no lo fuerces por otro camino, tampoco con `--force-with-lease`.")
+                  "terminal.\nAgente: esto lo corre la persona, no tú, tampoco con `--force-with-lease`.")
 NO_ES_DE_UNA_RAMA = re.compile(r"--(?:de|mi|al|ta|br|pru)|-(?!-)[a-zA-Z]*d|:")
 DE_UN_BORRADO = FRENO % "borró" + "{0}.\nSi eso quieres borrar, corre tú el comando en tu terminal.{1}\nAgente: no lo borres por otro camino.{2}"
 NO_SE_LEE_QUE_BORRA = "no se puede leer con certeza qué borra"
