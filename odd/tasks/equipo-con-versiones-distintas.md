@@ -22,7 +22,7 @@ La vara: una versión vieja ya publicada no se puede corregir. Lo que llega de e
 
 | | Specs | Ruta | Estado |
 |---|---|---|---|
-| T1 | S1 a S8 | delegada a un escritor: los arreglos ya están ensayados, y el contexto de la sesión principal va lleno | en curso |
+| T1 | S1 a S8 | delegada a un escritor: los arreglos ya están ensayados, y el contexto de la sesión principal va lleno | hecha: S4 a S6 en `5519fbe`, S3 y S8 en `d38da46`, S1 y S2 en `282e54f` |
 
 ## Log
 
@@ -31,3 +31,6 @@ La vara: una versión vieja ya publicada no se puede corregir. Lo que llega de e
 - **L3, lo que no tiene arreglo aquí.** Con menos de la `0.47.0` los guards del equipo no corren; con menos de la `0.52.0` no se puede graduar sobre filas nuevas; y con la `0.61.0` o menos, la primera recalibración después de renombrar una carpeta borra lo aceptado. Los tres se arreglan solo si esa persona actualiza.
 - **L4, lo que no se toca.** Una línea base por repo resolvería las capas con dos repos, pero cambia el formato, y eso apaga los bloqueos de quien no actualizó (S6).
 - **L5** (el Auditor, al leer la spec): buscar una fila perdida por su id frenaba cinco casos legítimos, entre ellos resolver bien un choque. Se busca por su contenido. S4 mira si se pierde algo de archivos que existen, y no solo si cambió el repo. En S3, una copia editada sigue pidiendo anotar: con una base vieja, la próxima fusión choca en una línea que nadie editó.
+- **L6** (al revisar lo del escritor): su versión daba por viva a una regla si quedaba su línea en `evidencia.md`, aunque su fila ya no estuviera. Es justo lo que deja quien resuelve el choque con un lado en `matriz.csv` y los dos en `evidencia.md`. La evidencia cuenta ahora solo con su fila, y si un ID tiene varias líneas, cuentan juntas.
+- **L7** (de una auditoría de la publicación, el mismo día): Codex, sin `--ref`, actualiza `odd-ws` solo al abrirse, y sus hooks dejan de correr hasta que se aprueban otra vez. Se suma a esta versión porque es la próxima que les va a llegar así. En la misma auditoría: `paquetes.py actualizar` no avisaba de una inyección de prompt, y `git push` sin `--atomic` podía dejar publicada la etiqueta de algo que no entró a `main`.
+- **Sin cubrir:** si la regla que queda tiene el mismo motivo que la perdida, palabra por palabra, no se da por perdida. El primer toque no nombra un ID repetido. Con una clave nueva en `linea-base.json`, el aviso de cada edición dice «no pasó la calibración», y el porqué lo da el doctor.

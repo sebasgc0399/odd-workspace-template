@@ -2,6 +2,30 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.64.0
+
+**Un equipo donde no todos tienen la misma versión.** Sale de una simulación con dos personas sobre las mismas reglas, cada una con un odd-ws distinto. Lo que una gradúa le sirve a la otra, pero se podían perder reglas y deshacer el trabajo del otro sin que nadie lo dijera.
+
+### Lo que cambia para ti
+
+- **Si un commit apaga una regla, te lo dice.** Había seis formas de que una regla dejara de frenar, y se avisaba de una. No detiene el commit, porque puede ser a propósito.
+- **Si un commit pierde una regla, lo detiene.** Casi siempre es un choque de git resuelto quedándose con un solo lado. Te dice cuál se perdió y cómo recuperarla. Una regla que ya no va se retira con `graduar.py --retira`, no se borra.
+- **Volver a calibrar no borra lo que el equipo ya había aceptado.** Si usas otra carpeta y se perdería algo que sigue en el código, no guarda nada y te dice con cuál se calibra. Y si a tu clon le falta un commit, la regla conserva su calibración.
+- **El doctor ya no deshace lo de una versión más nueva.** Dos personas con versiones distintas se cambiaban los mismos archivos una y otra vez. Ahora le pide actualizar a quien se quedó atrás.
+- **El agente ya no lee que una regla corre cuando no corre.** Al abrir el primer archivo de una capa, se le dice cuáles no están funcionando.
+
+**Si usas Codex, reinstala `odd-ws` una vez,** con [estos tres comandos](Doc/actualizar.md#en-codex). Codex lo venía actualizando solo cada vez que lo abrías, sin avisarte, y después de cada versión los hooks no corrían hasta que los aprobabas otra vez. Instalado con su etiqueta, se queda en la versión que elegiste. Si se te pasa, el doctor te lo recuerda.
+
+**Si trabajas en equipo, actualicen todos el mismo día:** lo que commitea alguien con una versión anterior no pasa por estos chequeos. El porqué, en [Doc/equipo.md](Doc/equipo.md#todos-en-la-misma-versión).
+
+### Detalle técnico
+
+- **El pre-commit de la instancia** compara el commit con `HEAD` y, en un merge, también con `MERGE_HEAD`. Un commit que no toca las reglas tarda lo mismo que antes; uno que las toca, entre 0,2 y 0,6 segundos más.
+- **Una regla está perdida** si ninguna fila conserva su resumen, su motivo ni su evidencia. Cambiarla de ID, cambiar el prefijo de la capa, corregirla o redactarla mejor no frena.
+- **Quitar una capa entera** pide dos commits: primero sus reglas a `descarte`, después la config.
+- **`paquetes.py actualizar`** avisa si la versión nueva de un paquete trae una frase de inyección de prompt. Antes solo lo hacía `importar`.
+- **`calibracion.json` y `linea-base.json` no cambian de forma,** así que una versión anterior los sigue leyendo.
+
 ## 0.63.0
 
 **Lo que estorba después de meses de uso.** Es la segunda mitad de la simulación de la `0.62.0`: nada de esto apagaba reglas, pero hacía perder tiempo.
