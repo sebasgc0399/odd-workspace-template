@@ -17,7 +17,7 @@ Actualizado: 2026-12-26, con la `0.66.0` lista. La próxima idea es la I242.
 
 | # | Qué | Detalle | Estado |
 |---|---|---|---|
-| R74 | Lo que queda a medias cuando algo se corta: un `.pyc` incompleto, el recibo, el primer commit del bootstrap y un `index.lock` huérfano | Para la `0.67.0`, a partir de la misma auditoría (L5 de [repos-con-sus-herramientas](tasks/repos-con-sus-herramientas.md)) | pendiente |
+| R74 | Otros lenguajes y lo que queda a medias: que odd-ws no diga algo falso a quien usa Go, Vue o PostgreSQL, y que un corte no deje a nadie atascado | Para la `0.67.0`: [otros-lenguajes-y-cortes](tasks/otros-lenguajes-y-cortes.md) | en curso |
 
 ## Esperando
 
