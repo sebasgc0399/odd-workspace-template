@@ -24,7 +24,13 @@ ESPERA = 2 * PLAZO_HOLGADO + 60
 HILOS = 4
 SKILL_SQL = "---\nname: capa-sql\n---\n# capa-sql\n\n<!-- no-negociables -->\n- NN-SQL: no usar SELECT *\n<!-- /no-negociables -->\n"
 SIN_PANTALLA = "Esta sesión de Pi no tiene pantalla para pedir confirmación"
-NO_ARRANCO = "Como un guard de odd-ws no pudo correr, esta herramienta queda bloqueada."
+def no_pudo(chequeo, motivo):
+    return ("odd-ws frenó la herramienta: su chequeo %s no pudo correr (%s). No es por lo que ibas a hacer, y hasta arreglarlo frena todo igual.\n"
+            "Actualiza o reinstala odd-ws desde tu terminal (Doc/actualizar.md, en su repo, trae los comandos) y abre una sesión nueva.\n"
+            "Agente: díselo al usuario; no lo intentes por otro camino." % (chequeo, motivo))
+
+
+PUSH_FORZADO = "odd-ws frenó el comando y no se subió nada: un push forzado "
 EDICION, SHELL = ("verificar_capa", "writer_guard"), ("writer_guard", "guard_comandos")
 HOY = {
     "claude-code": {"Edit": EDICION, "Write": EDICION, "Bash": SHELL, "PowerShell": SHELL},
@@ -311,7 +317,7 @@ def test_se_combinan_dos_decisiones_como_las_muestra_cada_host():
 
         (vc, wg, codex), (wg2, gc, codex2) = _dos_decisiones(instancia, "codex")
         assert razon_de_codex(codex) == razon_de_codex(vc) + "\n\n" + razon_de_codex(wg), codex
-        assert "guard-comandos" in razon_de_codex(gc) and codex2 == wg2, "en Codex gana bloquear: %r" % (codex2,)
+        assert "guard-comandos pregunta" in razon_de_codex(gc) and codex2 == wg2, "en Codex gana bloquear: %r" % (codex2,)
 
         for ui, ultima in ((False, SIN_PANTALLA), (True, None)):
             (vc, wg, pi), (wg2, gc, pi2) = _dos_decisiones(instancia, "pi", ui=ui)
@@ -363,7 +369,7 @@ def test_una_pregunta_sola_y_un_bloqueo_de_guard_comandos_se_anotan_como_hoy_por
         assert json.loads(preguntas[0][1].decode("utf-8"))["hookSpecificOutput"]["permissionDecision"] == "ask", preguntas[0]
         assert [decision_de_pi(salida)["accion"] for salida in preguntas[2:]] == ["bloquear", "preguntar"], preguntas
         forzados, del_forzado = _lo_que_anota_la_pila(instancia, "writer-sql", "git push --force origin main")
-        assert bloqueo_de_claude(forzados[0]).count("guard-comandos bloqueó el comando: git push forzado") == 1, forzados[0]
+        assert bloqueo_de_claude(forzados[0]).count(PUSH_FORZADO) == 1, forzados[0]
         lineas = [(x["clave"], x["host"], x["accion"], x["sesion"]) for x in bloqueos_anotados(instancia)]
         assert lineas == ([("repo-de-solo-lectura", host, accion, sesion)
                            for (host, sesion), accion in zip(de_la_pregunta, ("pregunta", "bloqueo", "bloqueo", "pregunta"))]
@@ -409,7 +415,7 @@ def test_un_chequeo_que_no_importa_bloquea_en_la_fase_pre_y_los_demas_corren():
     with temporal() as base:
         scripts = copia_de_scripts(base, {"writer_guard.py": lambda _: "raise ImportError('writer_guard roto a propósito')\n"})
         instancia = Instancia(base, scripts=scripts)
-        mensaje = "odd-ws: el chequeo writer_guard no pudo correr (ImportError: writer_guard roto a propósito). " + NO_ARRANCO
+        mensaje = no_pudo("writer_guard", "ImportError: writer_guard roto a propósito")
         for host, herramienta in (("claude-code", "Bash"), ("codex", "Bash"), ("pi", "bash")):
             _, ((_, args),) = corren(host, herramienta)
             entrada = payload(host, herramienta, sesion_nueva(), str(instancia.raiz), agente="writer-sql", comando="echo ok")
@@ -424,14 +430,14 @@ def test_un_chequeo_que_no_importa_bloquea_en_la_fase_pre_y_los_demas_corren():
             salida = instancia.correr("despachar.py", con_plazo(args), forzado)
             texto = (bloqueo_de_claude(salida) if host == "claude-code" else razon_de_codex(salida) if host == "codex"
                      else decision_de_pi(salida)["texto"])
-            assert texto.startswith(mensaje + "\n\nguard-comandos bloqueó el comando: git push forzado"), (
+            assert texto.startswith(mensaje + "\n\n" + PUSH_FORZADO), (
                 "sin cortocircuito: guard_comandos corre después del que no importó: %r" % texto)
             despues = payload(host, herramienta, sesion_nueva(), str(instancia.raiz), agente="writer-sql", comando="echo ok",
                               evento="tool_result" if host == "pi" else "PostToolUse")
             assert instancia.correr("despachar.py", con_plazo(args), despues) == SILENCIO, "fuera de la fase pre, no bloquea"
         desconocido = instancia.correr("despachar.py", ["--plazo", "60", "otro_chequeo"],
                                        payload("claude-code", "Bash", sesion_nueva(), str(instancia.raiz), comando="echo ok"))
-        assert bloqueo_de_claude(desconocido).startswith("odd-ws: el chequeo otro_chequeo no pudo correr (ImportError: otro_chequeo no es "
+        assert bloqueo_de_claude(desconocido).startswith("odd-ws frenó la herramienta: su chequeo otro_chequeo no pudo correr (ImportError: otro_chequeo no es "
                                                          "un chequeo del despachador"), desconocido
         assert instancia.marcas_abiertas() == [] and instancia.fallas() == [], (instancia.marcas_abiertas(), instancia.fallas())
 
@@ -489,7 +495,7 @@ def test_el_prefiltro_writer_sigue_igual():
         assert junto == hoy and b"no pudo correr" not in junto[1] + junto[2], (
             "sin writer- en la entrada, el despachador ni importa writer_guard: %r, hoy %r" % (junto, hoy))
         con_writer = payload("claude-code", "Bash", sesion_nueva(), str(instancia.raiz), agente="writer-sql", comando="echo ok")
-        assert b"el chequeo writer_guard no pudo correr" in instancia.correr("despachar.py", con_plazo(args), con_writer)[2]
+        assert b"su chequeo writer_guard no pudo correr" in instancia.correr("despachar.py", con_plazo(args), con_writer)[2]
     for crudo, anotan in ((b"{no es json", ["guard_comandos"]), (b"{writer-x no es json", ["writer_guard", "guard_comandos"])):
         with temporal() as base:
             instancia = Instancia(base)
@@ -608,7 +614,7 @@ def test_cada_hook_busca_la_instancia_una_sola_vez_por_proceso_desde_un_repo_reg
         assert instancia.fallas() == [], instancia.fallas()
 
 
-PRIMER_TOQUE = "primer toque (capa-sql): no negociables de capa-sql cargados.".encode("utf-8")
+PRIMER_TOQUE = "odd-ws: estas son las reglas de «sql» del proyecto. ".encode("utf-8")
 
 
 def bytecode_de(scripts):

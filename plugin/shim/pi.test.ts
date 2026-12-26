@@ -50,8 +50,8 @@ syncBuiltinESMExports();
 
 const PYTHON = pythonDe(leerLista(LISTA_REAL));
 const SIN_PANTALLA = "Esta sesión de Pi no tiene pantalla para pedir confirmación, así que este comando queda bloqueado";
-const FALLA_EN_PRE = "Como un guard de odd-ws no pudo correr, esta herramienta queda bloqueada.";
-const FALLA_EN_POST = "Como un guard de odd-ws no pudo correr, este resultado no se revisó.";
+const FALLA_EN_PRE = "La herramienta quedó frenada por eso, no por lo que ibas a hacer, y hasta arreglarlo frena todo igual. Actualiza o reinstala odd-ws desde tu terminal (si nombra Python, instala Python) y abre una sesión nueva.";
+const FALLA_EN_POST = "Este resultado quedó sin revisar con tus reglas. Actualiza o reinstala odd-ws desde tu terminal (si nombra Python, instala Python) y abre una sesión nueva.";
 const SIN_CONFIRMAR = "No se confirmó (el usuario dijo que no, cerró el diálogo o venció el plazo de 60 s), así que este comando queda bloqueado.";
 const MARCA_DE_ODD_WS = "[odd-ws] Lo que sigue no es parte del resultado de la herramienta: lo agrega odd-ws.";
 
@@ -331,7 +331,7 @@ test("de punta a punta: git push --force se bloquea por bash y por powershell, y
   for (const herramienta of ["bash", "powershell"]) {
     const bloqueo = await pi.emitir(llamada(herramienta, { command: "git push --force origin main" }), ctxFalso(inst));
     assert.equal(bloqueo.block, true, herramienta);
-    assert.match(bloqueo.reason, /^guard-comandos bloqueó el comando: /, herramienta);
+    assert.match(bloqueo.reason, /^odd-ws frenó el comando y no se subió nada: /, herramienta);
     assert.equal(await pi.emitir(llamada(herramienta, { command: "git status" }), ctxFalso(inst)), undefined, herramienta);
   }
 });
@@ -343,7 +343,7 @@ test("de punta a punta: bash_background y monitor de gentle-shell pasan por guar
   for (const [herramienta, extra] of extras) {
     const bloqueo = await pi.emitir(llamada(herramienta, { ...extra, command: "git push origin +main" }), ctxFalso(inst));
     assert.equal(bloqueo?.block, true, herramienta);
-    assert.match(bloqueo.reason, /^guard-comandos bloqueó el comando: git push forzado \(no lo corras tú/, herramienta);
+    assert.match(bloqueo.reason, /^odd-ws frenó el comando y no se subió nada: un push forzado reemplaza /, herramienta);
     assert.ok(bloqueo.reason.endsWith("\nComando: «git push origin +main»"), bloqueo.reason);
     assert.equal(await pi.emitir(llamada(herramienta, { ...extra, command: "git status" }), ctxFalso(inst)), undefined, herramienta);
   }
@@ -356,7 +356,7 @@ test("de punta a punta: el primer toque bloquea el edit y el reintento pasa; si 
   const ctx = ctxFalso(inst, { sesion: "toque" });
   const bloqueo = await pi.emitir(edicion, ctx);
   assert.equal(bloqueo.block, true);
-  assert.match(bloqueo.reason, /^primer toque \(capa-sql\): no negociables de capa-sql cargados\. No es un error: .* y por eso este edit todavía no se aplicó\./);
+  assert.match(bloqueo.reason, /^odd-ws: estas son las reglas de «sql» del proyecto\. .* no es un error .*\nAgente: este edit todavía no se aplicó\./);
   assert.match(bloqueo.reason, /NN-SQL/);
   assert.equal(await pi.emitir(edicion, ctx), undefined, "el reintento pasa");
   const lector = ctxFalso(inst, { sesion: "lectura" });
@@ -365,7 +365,7 @@ test("de punta a punta: el primer toque bloquea el edit y el reintento pasa; si 
   assert.equal(leido.content.length, 2);
   assert.deepEqual(leido.content[0], { type: "text", text: "salida de la herramienta" });
   assert.equal(leido.content[1].type, "text");
-  assert.match(deOddWs(leido.content[1].text), /^primer toque \(capa-sql\): no negociables de capa-sql cargados\. Se cargan una vez por sesión y agente/);
+  assert.match(deOddWs(leido.content[1].text), /^odd-ws: estas son las reglas de «sql» del proyecto\. Llegan una vez por sesión y agente/);
   assert.equal(await pi.emitir(edicion, lector), undefined, "el read ya fue el primer toque");
 });
 
@@ -375,7 +375,7 @@ test("lo que odd-ws suma al resultado abre con su marca, porque Pi junta los blo
   assert.equal(leido.isError, undefined);
   assert.equal(leido.content.length, 2);
   assert.deepEqual(leido.content[0], { type: "text", text: "salida de la herramienta" });
-  assert.ok(leido.content[1].text.startsWith(`\n${MARCA_DE_ODD_WS}\nprimer toque (capa-sql): no negociables de capa-sql cargados. Se cargan una vez por sesión y agente`), leido.content[1].text);
+  assert.ok(leido.content[1].text.startsWith(`\n${MARCA_DE_ODD_WS}\nodd-ws: estas son las reglas de «sql» del proyecto. Llegan una vez por sesión y agente`), leido.content[1].text);
   const devuelto = await conPi().emitir(resultado("edit", { path: join(db, "malo.sql"), edits: [] }), ctxFalso(inst));
   assert.equal(devuelto.isError, true);
   assert.ok(devuelto.content[1].text.startsWith(`\n${MARCA_DE_ODD_WS}\n`), devuelto.content[1].text);
@@ -726,7 +726,7 @@ function compuerta(nombre: string, accion: string, opciones: { python?: string; 
   return { plugin, registro };
 }
 
-const REVISA = "revisar-turno: todavía no cierres el turno.";
+const REVISA = "odd-ws: el agente quiso cerrar el turno con una regla sin cumplir.";
 
 function delTurno(nombre: string, accion: string, opciones: { codigo?: string; timeout?: number; alEmpezar?: string } = {}) {
   const registros = { writer: join(BASE, nombre, "writer.jsonl"), inicio: join(BASE, nombre, "inicio.jsonl"), cierre: join(BASE, nombre, "cierre.jsonl") };
@@ -1370,7 +1370,7 @@ test("de punta a punta, padre e hijo con los hooks reales: el writer marcado ano
   };
   const escribirX = async (pi: ReturnType<typeof piFalso>, ctx: unknown, texto: string) => {
     const escritura = llamada("write", { path: sql, content: texto });
-    assert.match((await pi.emitir(escritura, ctx)).reason, /^primer toque \(capa-sql\)/);
+    assert.match((await pi.emitir(escritura, ctx)).reason, /^odd-ws: estas son las reglas de «sql» del proyecto\. /);
     assert.equal(await pi.emitir(escritura, ctx), undefined, "el reintento pasa");
     writeFileSync(sql, texto);
     await pi.emitir(resultado("write", { path: sql, content: texto }), ctx);
@@ -1412,9 +1412,9 @@ test("de punta a punta, el padre con los hooks reales: saca la foto al empezar, 
   const frenado = await pi.emitir(asentarse([delAsistente("Listo.")]), ctx);
   assert.equal(frenado?.continue, true, JSON.stringify(frenado));
   assert.deepEqual([frenado.entries.length, frenado.entries[0].customType, frenado.entries[0].display], [1, "odd-ws", true]);
-  assert.match(frenado.entries[0].content, /^revisar-turno: todavía no cierres el turno\./);
+  assert.match(frenado.entries[0].content, /^odd-ws: el agente quiso cerrar el turno con una regla sin cumplir\./);
   assert.match(frenado.entries[0].content, /T-01/);
-  assert.match(frenado.entries[0].content, /si este cambio no es tuyo, avísale al usuario y no lo toques/);
+  assert.match(frenado.entries[0].content, /\nAgente: corrígelo con [^.]+, es tu única vuelta\. Si ese cambio no es tuyo, no lo toques y avísale al usuario\./);
   assert.doesNotMatch(frenado.entries[0].content, /malo\.sql/, "lo que ya estaba sucio al empezar no es del turno");
   assert.equal(await pi.emitir(asentarse([delAsistente("Visto.")]), ctx), undefined, "una sola vuelta por turno");
   assert.equal(existsSync(foto), false, "al dejar cerrar, la revisión borra la foto");
@@ -1647,7 +1647,7 @@ test("de punta a punta, el hijo writer con el .md que genera Python: los guards 
     const push = await hijo.emitir(llamada(herramienta, { command: "git push --force origin main" }), ctx);
     assert.equal(push?.block, true, herramienta);
     assert.match(push.reason, /^writer-guard bloqueó el comando\. `git push`: los writers no commitean/, herramienta);
-    assert.match(push.reason, /\n\nguard-comandos bloqueó el comando: /, herramienta);
+    assert.match(push.reason, /\n\nodd-ws frenó el comando y no se subió nada: /, herramienta);
   }
   const commit = await hijo.emitir(llamada("bash", { command: `git -C ${aPosix(db)} commit -am x` }), ctx);
   assert.match(commit.reason, /^writer-guard bloqueó el comando\. `git [^`]*commit[^`]*`: los writers no commitean/);
@@ -2554,9 +2554,9 @@ test("en el hijo, con el inicio callado y el catalogo filtrado, los guards sigue
   assert.deepEqual(evento.systemPromptOptions.skills, []);
   const push = await hijo.emitir(llamada("bash", { command: "git push --force origin main" }), ctx);
   assert.equal(push?.block, true);
-  assert.match(push.reason, /^guard-comandos bloqueó el comando: /);
+  assert.match(push.reason, /^odd-ws frenó el comando y no se subió nada: /);
   const edicion = llamada("edit", { path: join(db, "x.sql"), edits: [] });
-  assert.match((await hijo.emitir(edicion, ctx))?.reason ?? "", /^primer toque \(capa-sql\): no negociables de capa-sql cargados\. No es un error: .* y por eso este edit todavía no se aplicó\./);
+  assert.match((await hijo.emitir(edicion, ctx))?.reason ?? "", /^odd-ws: estas son las reglas de «sql» del proyecto\. .* no es un error .*\nAgente: este edit todavía no se aplicó\./);
   assert.equal(await hijo.emitir(edicion, ctx), undefined, "el reintento pasa");
   const devuelto = await hijo.emitir(resultado("edit", { path: join(db, "malo.sql"), edits: [] }), ctx);
   assert.equal(devuelto.isError, true);

@@ -634,8 +634,10 @@ def test_codex_aplicando_un_parche_por_la_shell_se_bloquea_y_nombrarlo_en_texto_
     for comando in bloquean:
         for herramienta in (None, "PowerShell"):
             resultado, motivo = G.analizar(comando, None, ENTORNO, None, herramienta)
-            assert resultado == "block" and "--codex-run-as-apply-patch" in motivo and "herramienta de edición" in motivo, (
-                comando, herramienta, resultado, motivo)
+            mensaje = G._mensaje(motivo, comando)
+            assert (resultado, motivo) == ("block", "parche-de-codex") and mensaje == (
+                "odd-ws frenó el comando y no se escribió nada: `codex --codex-run-as-apply-patch` escribe archivos desde la terminal, y ahí no se revisan tus reglas. "
+                "Tú no tienes que hacer nada.\nAgente: usa la herramienta de edición." + cita(comando)), (comando, herramienta, resultado, mensaje)
     pasan = (
         'git commit -m "guard: bloquea --codex-run-as-apply-patch"',
         "rg -n '--codex-run-as-apply-patch' plugin",
@@ -708,22 +710,33 @@ def test_bordes_de_la_capa_1():
 
 
 def test_cada_regla_da_su_propio_motivo():
-    casos = [("git push -f origin main", "git push forzado (no lo corras"),
-             ("git push -uf origin main", "git push forzado (no lo corras"),
-             ("git push origin +main", "git push forzado (no lo corras"),
-             ("git reset --hard", "git reset --hard descarta"),
-             ("git clean -fd", "git clean -f borra"),
-             ("rm -rf C:/fuera/x", "rm -rf fuera del scratch"),
-             ("Remove-Item -Recurse -Force C:/fuera/x", "Remove-Item -Recurse -Force fuera del scratch"),
-             ("rm -r C:/fuera/x", "borrado recursivo")]
-    for comando, inicio in casos:
+    casos = [("git push -f origin main", "push-forzado", "subió nada: un push forzado reemplaza"),
+             ("git push -uf origin main", "push-forzado", "subió nada: un push forzado reemplaza"),
+             ("git push origin +main", "push-forzado", "subió nada: un push forzado reemplaza"),
+             ("git reset --hard", "reset-hard", "borró nada: `git reset --hard` descarta"),
+             ("git clean -fd", "clean-f", "borró nada: `git clean -f` borra"),
+             ("codex --codex-run-as-apply-patch x", "parche-de-codex", "escribió nada: `codex --codex-run-as-apply-patch` escribe"),
+             ("rm -rf C:/fuera/x", "rm-rf", "borró nada: en `C:/fuera/x` puede haber trabajo tuyo (el agente solo borra carpetas que se regeneran"),
+             ("Remove-Item -Recurse -Force C:/fuera/x", "remove-item-recurse-force", "borró nada: en `C:/fuera/x` puede haber trabajo tuyo ("),
+             ("git rm -rf src", "rm-rf", "borró nada: `git rm -rf` borra los archivos también del disco."),
+             ("rm -r C:/fuera/x", "borrado-recursivo", "borró nada: en `C:/fuera/x` puede haber trabajo tuyo (")]
+    for comando, clave, inicio in casos:
         resultado, motivo = G.analizar(_r(comando), None, ENTORNO)
-        assert resultado == "block" and motivo.startswith(inicio), (comando, motivo)
+        assert (resultado, motivo) == ("block", clave), (comando, motivo)
+        assert G._mensaje(motivo, comando).startswith(FRENO + _r(inicio)), (comando, G._mensaje(motivo, comando))
 
 
-PUSH_FORZADO = ("git push forzado (no lo corras tú: un lease sin `ref:sha` lo satisface cualquier `fetch`; para forzar con "
-                "seguridad, el usuario mira `git log <remoto>/<rama>` y corre "
-                "`git push --force-with-lease=<rama>:<sha que esperas> <remoto> <rama>`)")
+FRENO = "odd-ws frenó el comando y no se "
+PUSH_FORZADO = "push-forzado"
+
+
+def del_push(remoto="origin", rama="main"):
+    return ("odd-ws frenó el comando y no se subió nada: un push forzado reemplaza lo que hay en el remoto.\n"
+            "Si de verdad quieres forzarlo, hazlo tú: mira `git log %(remoto)s/%(rama)s`, copia el último commit que esperas ver ahí y corre\n"
+            "  git push --force-with-lease=%(rama)s:<ese commit> %(remoto)s %(rama)s\n"
+            "Agente: no lo fuerces por otro camino, tampoco con `--force-with-lease`." % {"remoto": remoto, "rama": rama})
+
+
 PUSHES_FORZADOS = (
     "git push --force origin main", "git push -f origin main", "git push -uf origin F_rama", "git push origin main --force",
     "git push --force-with-lease origin main", "git push --force-with-lease=main origin main",
@@ -750,8 +763,21 @@ def test_todo_push_forzado_bloquea_siempre_con_la_forma_segura_para_el_usuario()
         inst = instancia(base)
         codigo, salida, error = correr(evento("git push --force-with-lease=main:abc123 origin main"), entorno=entorno_de(inst))
         assert (codigo, salida) == (2, ""), (codigo, salida)
-        assert error.decode("utf-8").startswith("guard-comandos bloqueó el comando: %s. Si la operación es deliberada, que la corra "
-                                                "el usuario a mano." % PUSH_FORZADO), error
+        assert error.decode("utf-8") == del_push() + cita("git push --force-with-lease=main:abc123 origin main") + "\n", error
+
+
+def test_el_push_forzado_dice_el_comando_seguro_con_su_remoto_y_su_rama_y_no_completa_lo_que_el_comando_no_trae():
+    casos = (("git push --force origin main", ("origin", "main")), ("git push -f origin feat/x", ("origin", "feat/x")),
+             ("cd .. && git -C repo push -uf copia dos", ("copia", "dos")), ("bash -c 'git push -f origin main'", ("origin", "main")),
+             ("git $(true) push -f origin main", ("origin", "main")),
+             ("git push --force", ("<remoto>", "<rama>")), ("git push -f origin", ("origin", "<rama>")), ("git push -f origin HEAD", ("origin", "<rama>")),
+             ("git push -f origin HEAD:main", ("origin", "<rama>")), ("git push origin +main", ("origin", "<rama>")), ("git push -f origin refs/heads/main", ("origin", "<rama>")),
+             ("git push -f origin a b", ("origin", "<rama>")), ("git push -f origin $RAMA", ("origin", "<rama>")), ("git push --mirror origin", ("origin", "<rama>")),
+             ("git push -f https://example.com/x.git main", ("<remoto>", "main")), ("git push -f ../copia.git main", ("<remoto>", "main")))
+    for comando, donde in casos:
+        resultado, motivo = G.analizar(comando, None, ENTORNO)
+        assert (resultado, motivo) == ("block", PUSH_FORZADO) and G._mensaje(motivo, comando) == del_push(*donde) + cita(comando), (comando, G._mensaje(motivo, comando))
+    assert G._mensaje(PUSH_FORZADO, "x") == del_push("<remoto>", "<rama>") + cita("x"), "el plazo vencido trae solo la clave"
 
 
 def test_un_valor_o_una_palabra_que_el_shell_calcula_no_esconden_lo_que_sigue():
@@ -792,7 +818,7 @@ def test_un_alias_de_git_que_fuerza_el_push_bloquea():
         for herramienta in (None, "PowerShell"):
             assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", PUSH_FORZADO), (comando, herramienta)
     motivo = G.analizar("git -c alias.r='reset --hard' r", None, ENTORNO, None, None)
-    assert motivo == ("block", "git reset --hard descarta sin vuelta atrás el trabajo sin commitear"), motivo
+    assert motivo == ("block", "reset-hard"), motivo
     pasan = ("git -c alias.st=status st", "git -c alias.p=%s p origin main" % empuja, "git config alias.st status",
              "git config --get alias.pf", "git config --unset alias.pf", "git config alias.pf %s && git pf origin main" % empuja,
              'git commit -m "git config alias.pf \'%s -f\'"' % empuja)
@@ -888,7 +914,7 @@ def test_un_push_forzado_junto_a_un_commit_con_F_sigue_bloqueado():
     with carpeta() as base:
         inst = instancia(base)
         codigo, salida, error = correr(evento(bloquean[0]), entorno=entorno_de(inst))
-        assert (codigo, salida) == (2, "") and PUSH_FORZADO.encode("utf-8") in error, (codigo, salida, error)
+        assert (codigo, salida) == (2, "") and b"un push forzado reemplaza" in error, (codigo, salida, error)
 
 
 def test_el_mensaje_que_vuelve_a_leer_un_programa_bloquea_y_el_que_solo_se_muestra_no():
@@ -970,7 +996,7 @@ def test_un_push_forzado_con_opciones_globales_que_llevan_valor_sigue_bloqueando
         for comando in PUSHES_FORZADOS_CON_GLOBALES[:3]:
             assert correr(evento(comando, cwd=str(inst)), entorno=entorno)[0] == 2, comando[:60]
             assert (negado_en_codex(correr(evento(comando, cwd=str(inst)), entorno=entorno, host="codex")) or "").startswith(
-                "guard-comandos bloqueó"), comando[:60]
+                "odd-ws frenó el comando y no se "), comando[:60]
             assert correr(evento_pi(comando, inst), entorno=entorno, host="pi") != correr(evento_pi("ls", inst), entorno=entorno,
                                                                                                host="pi"), comando[:60]
 
@@ -993,7 +1019,7 @@ def test_config_env_y_attr_source_toman_su_valor_como_git_y_el_push_forzado_bloq
         for comando in ("git --config-env a=B push origin +main", "git --attr-source x push origin +main"):
             assert correr(evento(comando, cwd=str(inst)), entorno=entorno)[0] == 2, comando
             assert (negado_en_codex(correr(evento(comando, cwd=str(inst)), entorno=entorno, host="codex")) or "").startswith(
-                "guard-comandos bloqueó"), comando
+                "odd-ws frenó el comando y no se "), comando
             assert correr(evento_pi(comando, inst), entorno=entorno, host="pi") != correr(evento_pi("ls", inst), entorno=entorno,
                                                                                                host="pi"), comando
 
@@ -1447,8 +1473,8 @@ def test_bloquea_con_exit_2_y_el_mensaje_en_bytes_utf8():
             codigo, salida, error = correr(evento("git push --force origin main", herramienta=herramienta), entorno=entorno_de(inst))
             assert (codigo, salida) == (2, ""), (herramienta, codigo, salida)
             texto = error.decode("utf-8")
-            assert texto.startswith("guard-comandos bloqueó el comando: git push forzado"), texto
-            assert "a mano" in texto and texto.endswith("\n"), texto
+            assert texto.startswith(del_push()), texto
+            assert texto.endswith("\n"), texto
 
 
 def test_el_mensaje_de_un_borrado_nombra_el_scratch_del_entorno():
@@ -1456,8 +1482,68 @@ def test_el_mensaje_de_un_borrado_nombra_el_scratch_del_entorno():
         inst = instancia(base)
         codigo, _, error = correr(evento(_r("rm -rf C:/fuera/x")), entorno=entorno_de(inst))
         assert codigo == 2
-        assert "rm -rf fuera del scratch" in error.decode("utf-8"), error
-        assert "dentro de %s)" % RAIZ_SCRATCH in error.decode("utf-8"), error
+        assert error.decode("utf-8") == del_borrado("en `%s` puede haber trabajo tuyo (el agente solo borra carpetas que se regeneran, como node_modules o dist)" % _r("C:/fuera/x"),
+                                                     _r("rm -rf C:/fuera/x"), donde=RAIZ_SCRATCH) + "\n", error
+
+
+def del_borrado(porque, comando, consejo="", donde=None):
+    return ("odd-ws frenó el comando y no se borró nada: %s.\nSi eso quieres borrar, corre tú el comando en tu terminal.%s\nAgente: no lo borres por otro camino.%s%s"
+            % (porque, consejo, " Lo temporal va en una carpeta de `mktemp -d` o en %s: ahí sí puedes borrar, con la ruta completa." % donde if donde else "", cita(comando)))
+
+
+def test_el_mensaje_de_un_borrado_dice_la_condicion_que_fallo_en_cada_carpeta():
+    no_se_lee = "no se puede leer con certeza qué borra"
+    al_gitignore = " Una que git no ignora y se vuelve a generar sola va en el .gitignore: así el agente puede borrarla."
+    sin_ignorar, propia = "git no ignora %s, así que ahí puede haber trabajo tuyo", "en %s puede haber trabajo tuyo (el agente solo borra carpetas que se regeneran, como node_modules o dist)"
+    no_se_supo, con_repo = "no se pudo saber si git ignora %s", "hay un repo de git dentro de %s"
+    with carpeta() as base:
+        repo, suelta = base / "repo", base / "suelta"
+        for ruta in ("repo/build", "repo/dist/.git", "repo/src", "repo/node_modules", "suelta/build"):
+            (base / ruta).mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+        (repo / ".gitignore").write_text("node_modules/\ndist/\n", encoding="utf-8")
+        casos = (("rm -rf build", repo, sin_ignorar % "`build`", al_gitignore), ("rm -rf node_modules build", repo, sin_ignorar % "`build`", al_gitignore),
+                 ("rm -rf src", repo, propia % "`src`", ""), ("rm -rf dist", repo, con_repo % "`dist`", ""),
+                 ("rm -rf src node_modules build docs dist src", repo, "; ".join((propia % "`src`, `docs`", sin_ignorar % "`build`", con_repo % "`dist`")), al_gitignore),
+                 ("rm -rf build", suelta, no_se_supo % "`build`", ""), ("rm -rf build", None, no_se_supo % "`build`", ""),
+                 ("rm -rf $X", repo, no_se_lee, ""), ("rm -rf */build", repo, no_se_lee, ""), ("ls | xargs rm -rf build", repo, no_se_lee, ""), ("rd /s /q build", repo, no_se_lee, ""),
+                 ("git rm -rf build", repo, "`git rm -rf` borra los archivos también del disco", ""))
+        for comando, donde, porque, consejo in casos:
+            resultado, motivo = G.analizar(comando, None if donde is None else str(donde), ENTORNO)
+            assert resultado == "block" and G._mensaje(motivo, comando) == del_borrado(porque, comando, consejo, RAIZ_SCRATCH), (comando, G._mensaje(motivo, comando))
+        assert G.analizar("rm -rf node_modules", str(repo), ENTORNO) == (None, None), "control: la que git ignora pasa"
+    assert G._mensaje("rm-rf", "x") == del_borrado(no_se_lee, "x"), "el plazo vencido trae solo la clave"
+
+
+def test_la_primera_razon_de_un_borrado_ya_frena_aunque_no_alcance_el_tiempo_para_las_demas():
+    comando, original = "ri -r src, build", G._por_que_no_se_regenera
+    assert G._sin_leer(comando) is None, "si se perdiera la razón, este borrado pasaría"
+
+    miradas = []
+
+    def con(comando, falla=None):
+        def razon(pieza, *_):
+            miradas.append(pieza)
+            if pieza == "build" and falla:
+                raise falla
+            G._LIMITE = 0 if falla is None else None
+            return "la de %s"
+
+        G._por_que_no_se_regenera = razon
+        try:
+            return G.analizar(comando, None, ENTORNO)
+        finally:
+            G._por_que_no_se_regenera, G._LIMITE = original, None
+
+    for falla in (G._SinTiempo(), subprocess.TimeoutExpired("git", 5), None):
+        resultado, motivo = con(comando, falla)
+        assert resultado == "block" and G._mensaje(motivo, comando) == del_borrado("la de `src`", comando, donde=RAIZ_SCRATCH), (falla, G._mensaje(motivo, comando))
+    assert miradas == ["src", "build"] * 2 + ["src"], ("con el plazo vencido no mira otra", miradas)
+    try:
+        con("ri -r build, src", G._SinTiempo())
+    except G._SinTiempo:
+        return
+    raise AssertionError("sin ninguna razón, el plazo vencido lo resuelve quien llama")
 
 
 def repo_con_regenerables(base):
@@ -1551,9 +1637,9 @@ def test_cada_bloqueo_queda_anotado_con_su_clave_estable_el_host_y_la_sesion_sin
             payload = evento_pi(comando, cwd) if host == "pi" else evento(comando, cwd=str(cwd), herramienta=herramienta, session_id="s1")
             codigo, texto, error = correr(payload, entorno=entorno, host=host)
             if host == "claude-code":
-                assert (codigo, texto) == (2, "") and error.decode("utf-8").startswith("guard-comandos bloqueó el comando: "), (comando, error)
+                assert (codigo, texto) == (2, "") and error.decode("utf-8").startswith("odd-ws frenó el comando y no se "), (comando, error)
             elif host == "codex":
-                assert negado_en_codex((codigo, texto, error)).startswith("guard-comandos bloqueó el comando: "), (comando, texto)
+                assert negado_en_codex((codigo, texto, error)).startswith("odd-ws frenó el comando y no se "), (comando, texto)
             else:
                 assert (codigo, error) == (0, b"") and json.loads(texto)["accion"] == "bloquear", (comando, texto)
         lineas = bloqueos_anotados(inst)
@@ -1581,7 +1667,7 @@ def test_ningun_secreto_de_un_comando_bloqueado_llega_al_registro():
         entorno = entorno_de(inst)
         for comando, _ in casos:
             codigo, texto, error = correr(evento(comando, cwd=str(inst), session_id="s1"), entorno=entorno)
-            assert (codigo, texto) == (2, "") and error.decode("utf-8").startswith("guard-comandos bloqueó el comando: "), (comando, error)
+            assert (codigo, texto) == (2, "") and error.decode("utf-8").startswith("odd-ws frenó el comando y no se "), (comando, error)
         assert [linea["clave"] for linea in bloqueos_anotados(inst)] == [c for _, c in casos], bloqueos_anotados(inst)
         crudo = (medicion(inst) / "bloqueos.jsonl").read_bytes()
         for secreto in (clave, gitlab, portador, aws):
@@ -1645,10 +1731,10 @@ def test_cada_bloqueo_de_los_casos_del_origen_sale_con_la_clave_de_su_regla():
         for nombre, comando, cwd, _ in CASOS:
             resultado, motivo = G.analizar(_r(comando, tabla), _cwd(cwd, tabla), ENTORNO, prot)
             if resultado == "block":
-                claves[nombre] = G._clave_del_motivo(motivo)
+                claves[nombre] = str(motivo)
     assert len(claves) >= 90 and G.CLAVE_SIN_REGLA not in claves.values(), sorted(n for n, c in claves.items() if c == G.CLAVE_SIN_REGLA)
     assert {"push-forzado", "reset-hard", "clean-f", "rm-rf", "borrado-recursivo"} <= set(claves.values()) <= {
-        clave for _, clave in G.CLAVES_DE_BLOQUEO}, set(claves.values())
+        *G.MENSAJES, "rm-rf", "remove-item-recurse-force", "borrado-recursivo"}, set(claves.values())
 
 
 def test_lo_que_pasa_no_anota_nada_y_una_pregunta_queda_anotada_como_pregunta_sin_el_comando():
@@ -2267,7 +2353,7 @@ def test_el_hook_real_como_proceso():
 
         r = correr_hook(json.dumps(evento("git push --force origin main")).encode("utf-8"))
         assert r.returncode == 2 and r.stdout == b"", r
-        assert r.stderr.decode("utf-8").startswith("guard-comandos bloqueó el comando"), r.stderr
+        assert r.stderr.decode("utf-8").startswith("odd-ws frenó el comando y no se "), r.stderr
         r = correr_hook(json.dumps(evento("git status")).encode("utf-8"))
         assert (r.returncode, r.stdout, r.stderr) == (0, b"", b""), r
         r = correr_hook(b"\x00 basura")
@@ -2360,7 +2446,7 @@ def test_codex_un_parche_de_dos_archivos_no_es_un_comando_de_shell():
         parche = {"hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_input": {"command": texto}}
         assert correr(parche, entorno=entorno_de(inst), host="codex") == (0, "", b"")
         bloqueo = correr(evento("git push --force origin main"), entorno=entorno_de(inst), host="codex")
-        assert (negado_en_codex(bloqueo) or "").startswith("guard-comandos bloqueó"), "control: %r" % (bloqueo,)
+        assert (negado_en_codex(bloqueo) or "").startswith("odd-ws frenó el comando y no se "), "control: %r" % (bloqueo,)
 
 
 def negado_en_codex(salida):
@@ -2422,12 +2508,12 @@ def test_el_backtick_de_powershell_bloquea_igual_en_claude_code_y_en_codex():
         e = entorno_de(instancia(base))
         claude = correr(evento(plano, herramienta="PowerShell"), entorno=e)
         texto = claude[2].decode("utf-8")
-        assert claude[0] == 2 and texto.startswith("guard-comandos bloqueó el comando: git push forzado") and cita(plano) in texto, claude
+        assert claude[0] == 2 and texto.startswith(del_push()) and cita(plano) in texto, claude
         citado = texto.replace(cita(plano), cita(escapado)).encode("utf-8")
         assert correr(evento(escapado, herramienta="PowerShell"), entorno=e) == (2, "", citado), "el mismo bloqueo, con su comando"
         with plataforma("nt"):
             codex = negado_en_codex(correr(evento(plano), entorno=e, host="codex")) or ""
-            assert codex.startswith("guard-comandos bloqueó el comando: git push forzado") and cita(plano) in codex, codex
+            assert codex.startswith(del_push()) and cita(plano) in codex, codex
             escapado_en_codex = negado_en_codex(correr(evento(escapado), entorno=e, host="codex"))
             assert escapado_en_codex == codex.replace(cita(plano), cita(escapado)), escapado_en_codex
         assert correr(evento(escapado, herramienta="Bash"), entorno=e) == (0, "", b""), "en Bash el backtick no es un escape"
@@ -2782,7 +2868,7 @@ def test_un_host_desconocido_bloquea_en_pre_aunque_no_haya_instancia():
         r = hook(evento("git status"), "--host")
         assert r.returncode == 2 and b"sin valor" in r.stderr, r
         r = hook(evento("git push --force origin main"), "--host", "codex")
-        assert (negado_en_codex((r.returncode, r.stdout.decode("ascii"), r.stderr)) or "").startswith("guard-comandos bloqueó"), r
+        assert (negado_en_codex((r.returncode, r.stdout.decode("ascii"), r.stderr)) or "").startswith("odd-ws frenó el comando y no se "), r
         r = hook(evento("git status"), "--host", "codex")
         assert (r.returncode, r.stdout, r.stderr) == (0, b"", b""), r
         r = hook(evento("git status"), "--host=gemini")
@@ -2825,14 +2911,14 @@ def test_desde_el_repo_reset_hard_bloquea_gracias_al_registro_en_los_tres_hosts(
             assert hook(host) == (0, "", b""), (host, "sin registro sale con 0, como hoy")
         registro = {"version": 1, "repos": {str(repo): str(inst)}}
         (home / ".odd-ws" / "instancias.json").write_text(json.dumps(registro), encoding="utf-8")
-        reset = "git reset --hard descarta sin vuelta atrás el trabajo sin commitear"
+        reset = "odd-ws frenó el comando y no se borró nada: `git reset --hard` descarta sin vuelta atrás lo que no está en un commit."
         for host in hosts:
             desde_la_instancia = hook(host, dict(proceso, CLAUDE_PROJECT_DIR=str(inst)))
             assert hook(host) == desde_la_instancia, (host, hook(host), desde_la_instancia)
         codigo, salida, error = hook("claude-code")
         assert codigo == 2 and salida == "" and reset in error.decode("utf-8"), (codigo, salida, error)
         negado = negado_en_codex(hook("codex")) or ""
-        assert negado.startswith("guard-comandos bloqueó") and reset in negado, negado
+        assert negado.startswith(reset), negado
         bloqueo = accion_pi(hook("pi")) or {}
         assert bloqueo.get("accion") == "bloquear" and reset in bloqueo.get("texto", ""), bloqueo
         otra = base / "otra"
@@ -3011,19 +3097,16 @@ def test_capa_el_mensaje_nombra_el_archivo_y_manda_a_la_herramienta_de_edicion()
     with carpeta() as base:
         inst, repo = instancia_con_capa(base)
         mensaje = bloqueo_de_capa(por_la_shell("echo x > db/a.sql", inst, repo))
-        assert mensaje and "a.sql" in mensaje and "capa sql" in mensaje, mensaje
-        for pieza in ("Escríbelo con Edit o Write.", "git mv"):
-            assert pieza in mensaje, (pieza, mensaje)
-        assert "que la corra el usuario a mano" not in mensaje, mensaje
-        assert "se salta el hook de la capa: su primer toque, que carga sus no negociables, y sus reglas." in mensaje, mensaje
-        assert "chequeo" not in mensaje, "la capa sql de la prueba no tiene chequeos: %s" % mensaje
+        assert mensaje == ("odd-ws frenó el comando y no se escribió nada: iba a escribir db/a.sql desde la terminal, y ahí no se revisan las reglas de «sql». Tú no "
+                           "tienes que hacer nada.\nAgente: escríbelo con Edit o Write. Para mover o renombrar un archivo que ya está en git, usa `git mv`."
+                           + cita("echo x > db/a.sql") + "\n"), mensaje
 
 
 def test_capa_codex_y_pi_tambien_bloquean():
     with carpeta() as base:
         inst, repo = instancia_con_capa(base)
         codex = correr(evento("echo x > db/a.sql", cwd=str(repo)), entorno=entorno_de(inst), host="codex")
-        assert "a.sql" in (negado_en_codex(codex) or "") and "Escríbelo con apply_patch." in negado_en_codex(codex), codex
+        assert "a.sql" in (negado_en_codex(codex) or "") and "Agente: escríbelo con apply_patch." in negado_en_codex(codex), codex
         pi = {"type": "tool_call", "toolName": "bash", "input": {"command": "echo x > db/a.sql"},
               "ctx": {"cwd": str(repo), "sessionId": "s1", "hasUI": False, "mode": "rpc"},
               "oddWs": {"agent": None, "agentId": None, "lastAssistantMessage": "", "continued": False}}
@@ -3203,7 +3286,7 @@ def test_capa_una_variable_temporal_que_apunta_a_un_repo_bloquea_desde_cualquier
                  ('Set-Content -Path "$env:TEMP\\a.sql" -Value x', "PowerShell")]
         assert frenados_en(inst, base, casos, entorno) == [c for c, _ in casos]
         mensaje = bloqueo_de_capa(correr(evento(casos[0][0], cwd=str(base)), entorno=entorno))
-        assert mensaje and "en $TMPDIR/a.sql, un archivo de la capa sql" in mensaje, mensaje
+        assert mensaje and "iba a escribir $TMPDIR/a.sql desde la terminal, y ahí no se revisan las reglas de «sql»" in mensaje, mensaje
         if NT:
             sin_tmpdir = entorno_de(inst, TEMP=str(repo / "db"), TMP=str(repo / "db"))
             assert frenados_en(inst, base, casos[:1], sin_tmpdir) == [casos[0][0]], "el %TEMP% que toma en su lugar también"
@@ -3245,7 +3328,7 @@ def test_capa_mktemp_con_TMPDIR_dentro_de_un_repo_o_sin_leerlo_bloquea():
         frenados = frenados_en(inst, base, DE_MKTEMP[:1], entorno_de(inst, **temporales(str(repo / "db"))))
         assert frenados == [DE_MKTEMP[0][0]], "mktemp crea la carpeta dentro de TMPDIR"
         mensaje = bloqueo_de_capa(correr(evento(DE_MKTEMP[0][0], cwd=str(base)), entorno=entorno_de(inst, **temporales(str(repo / "db")))))
-        assert mensaje and "en $d/bad.sql, un archivo de la capa sql" in mensaje, mensaje
+        assert mensaje and "iba a escribir $d/bad.sql desde la terminal, y ahí no se revisan las reglas de «sql»" in mensaje, mensaje
         sin_tmpdir = entorno_de(inst)
         assert bool(frenados_en(inst, repo, DE_MKTEMP[:1], sin_tmpdir)) is not NT, "sin TMPDIR solo Claude Code en Windows lo lee"
         if NT:
@@ -3450,7 +3533,7 @@ def test_en_una_instancia_sin_aceptar_frena_lo_que_no_tiene_vuelta_atras_y_no_le
                 apagar(inst, config)
             for e, _ in frenados[:2]:
                 codigo, _, errores = correr(e, entorno=entorno)
-                assert codigo == 2 and b"guard-comandos" in errores, (config, e["tool_input"], codigo, errores)
+                assert codigo == 2 and errores.startswith(FRENO.encode("utf-8")), (config, e["tool_input"], codigo, errores)
             for e, _ in frenados[2:]:
                 assert correr(e, entorno=entorno) == (0, "", b""), ("lo que dice su config no cuenta", config, e["tool_input"])
             assert negado_en_codex(correr(frenados[0][0], entorno=entorno, host="codex")), config
@@ -3499,9 +3582,7 @@ def test_code_mode_un_push_que_llega_compuesto_desde_un_script_sigue_preguntando
         for comando, cwd in (("cd 'db' && git push --force origin main", m.equipo),
                              ("cd 'app' && git push --force-with-lease origin main", m.base)):
             codigo, salida, error = correr(evento(comando, cwd=str(cwd)), entorno=entorno)
-            assert (codigo, salida) == (2, "") and error.decode("utf-8") == "%s%s\n" % (
-                "guard-comandos bloqueó el comando: %s. Si la operación es deliberada, que la corra el usuario a mano." % PUSH_FORZADO,
-                cita(comando)), (comando, codigo, error)
+            assert (codigo, salida) == (2, "") and error.decode("utf-8") == del_push() + cita(comando) + "\n", (comando, codigo, error)
         assert correr(evento("cd 'db' && git status", cwd=str(m.equipo)), entorno=entorno) == (0, "", b""), "la lectura sigue pasando"
 
 
@@ -3523,7 +3604,7 @@ def test_code_mode_un_comando_de_powershell_que_llega_como_bash_se_lee_como_bash
             G.decidir = original
         assert dialectos == ["posix"] * 3, dialectos
         assert motivo and "en el repo «db»" in motivo, motivo
-        assert borrado[0] == 2 and "Remove-Item -Recurse -Force fuera del scratch" in borrado[2].decode("utf-8"), borrado
+        assert borrado[0] == 2 and "y no se borró nada: en `%s` puede haber trabajo tuyo (" % fw(m.base / "afuera") in borrado[2].decode("utf-8"), borrado
         assert _pregunta(escape), "como Bash, la barra seguida de un espacio une «C:\\ blame»: %r" % (escape,)
 
 
@@ -3534,10 +3615,10 @@ def test_cada_bloqueo_y_cada_pregunta_cita_el_comando_literal():
         for comando in ("git push --force origin main", "bash <<'EOF'\ngit reset --hard HEAD~1\nEOF"):
             codigo, salida, error = correr(evento(comando, cwd=str(inst)), entorno=entorno)
             texto = error.decode("utf-8")
-            assert (codigo, salida) == (2, "") and texto.startswith("guard-comandos bloqueó el comando: "), (comando, texto)
-            assert texto.endswith("que la corra el usuario a mano." + cita(comando) + "\n"), texto
+            assert (codigo, salida) == (2, "") and texto.startswith("odd-ws frenó el comando y no se "), (comando, texto)
+            assert texto.endswith(cita(comando) + "\n") and "Agente: no l" in texto, texto
         capa = bloqueo_de_capa(por_la_shell("echo x > db/a.sql", inst, app))
-        assert capa and capa.startswith("guard-comandos bloqueó el comando: escribe por la shell en "), capa
+        assert capa and capa.startswith("odd-ws frenó el comando y no se escribió nada: iba a escribir db/a.sql desde la terminal"), capa
         assert capa.endswith("usa `git mv`." + cita("echo x > db/a.sql") + "\n"), capa
         commit = "git -C %s commit -m x" % fw(db)
         razon = _razon(correr(evento(commit, cwd=str(inst)), entorno=entorno))
@@ -4773,7 +4854,7 @@ def test_red_en_controles_un_subagente_general_no_pregunta_y_en_completo_sigue_p
         inst = instancia(base, dict(CONFIG_MINIMA, profile="controles"))
         comando = "git push -" + "f origin main && curl -s https://example.invalid/x"
         codigo, salida, error = correr(revisor(comando, inst, agente="general-purpose"), entorno=entorno_de(inst))
-        assert (codigo, salida) == (2, "") and PUSH_FORZADO.encode("utf-8") in error, "lo que bloqueaba sigue bloqueando"
+        assert (codigo, salida) == (2, "") and b"un push forzado reemplaza" in error, "lo que bloqueaba sigue bloqueando"
 
 
 def test_red_el_git_de_un_subagente_sigue_siendo_de_la_capa_2():

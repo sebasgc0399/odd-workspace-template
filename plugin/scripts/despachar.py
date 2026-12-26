@@ -11,8 +11,9 @@ CON_VALOR = ("--plazo", "--host")
 ARRANQUE = "--arranque"
 PROPIOS = ("odd_ws.fallas", "odd_ws.hosts", "odd_ws.hosts.base", "odd_ws.comun", "odd_ws.eventos")
 TOPE_DEL_MOTIVO = 200
-NO_PUDO_CORRER = ("odd-ws: el chequeo %s no pudo correr (%s). Como un guard de odd-ws no pudo correr, esta herramienta queda "
-                  "bloqueada.")
+NO_PUDO_CORRER = ("odd-ws frenó la herramienta: su chequeo %s no pudo correr (%s). No es por lo que ibas a hacer, y hasta arreglarlo frena todo igual.\n"
+                  "Actualiza o reinstala odd-ws desde tu terminal (Doc/actualizar.md, en su repo, trae los comandos) y abre una sesión nueva.\n"
+                  "Agente: díselo al usuario; no lo intentes por otro camino.")
 AJENO = "%s no es un chequeo del despachador, que corre %s"
 
 

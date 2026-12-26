@@ -54,19 +54,31 @@ REGENERABLES = frozenset(("node_modules", "bower_components", "dist", "build", "
                           ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".gradle", ".next", ".nuxt", ".turbo", ".parcel-cache",
                           "coverage", "htmlcov", ".nyc_output"))
 PLAZO_DE_CHECK_IGNORE = 5
-PUSH_FORZADO = ("git push forzado (no lo corras tú: un lease sin `ref:sha` lo satisface cualquier `fetch`; para forzar con "
-                "seguridad, el usuario mira `git log <remoto>/<rama>` y corre "
-                "`git push --force-with-lease=<rama>:<sha que esperas> <remoto> <rama>`)")
-RESET_HARD = "git reset --hard descarta sin vuelta atrás el trabajo sin commitear"
-CLEAN_FORZADO = "git clean -f borra sin vuelta atrás los archivos sin trackear"
-PARCHE_POR_LA_SHELL = ("codex --codex-run-as-apply-patch, que escribe archivos por la shell y se saltea los chequeos de capa "
-                       "(usa la herramienta de edición)")
-RM_RF = "rm -rf fuera del scratch"
-REMOVE_ITEM_FORZADO = "Remove-Item -Recurse -Force fuera del scratch"
-BORRADO_RECURSIVO = "borrado recursivo (rm -r, Remove-Item -Recurse, rd /s) fuera del scratch"
-CLAVES_DE_BLOQUEO = ((PUSH_FORZADO, "push-forzado"), (RESET_HARD, "reset-hard"), (CLEAN_FORZADO, "clean-f"),
-                     (PARCHE_POR_LA_SHELL, "parche-de-codex"), (RM_RF, "rm-rf"), (REMOVE_ITEM_FORZADO, "remove-item-recurse-force"),
-                     (BORRADO_RECURSIVO, "borrado-recursivo"))
+PUSH_FORZADO, RESET_HARD, CLEAN_FORZADO, PARCHE_POR_LA_SHELL = "push-forzado", "reset-hard", "clean-f", "parche-de-codex"
+RM_RF, REMOVE_ITEM_FORZADO, BORRADO_RECURSIVO = "rm-rf", "remove-item-recurse-force", "borrado-recursivo"
+FRENO = "odd-ws frenó el comando y no se %s nada: "
+CORRERLO = "Si eso quieres, mira antes `git status` y córrelo tú en tu terminal.\nAgente: no lo hagas por otro camino."
+MENSAJES = {
+    PUSH_FORZADO: FRENO % "subió" + "un push forzado reemplaza lo que hay en el remoto.\nSi de verdad quieres forzarlo, hazlo tú: mira `git log {0}/{1}`, copia "
+                  "el último commit que esperas ver ahí y corre\n  git push --force-with-lease={1}:<ese commit> {0} {1}\nAgente: no lo fuerces por otro "
+                  "camino, tampoco con `--force-with-lease`.",
+    RESET_HARD: FRENO % "borró" + "`git reset --hard` descarta sin vuelta atrás lo que no está en un commit.\n" + CORRERLO,
+    CLEAN_FORZADO: FRENO % "borró" + "`git clean -f` borra sin vuelta atrás los archivos que no están en git.\n" + CORRERLO,
+    PARCHE_POR_LA_SHELL: FRENO % "escribió" + "`codex --codex-run-as-apply-patch` escribe archivos desde la terminal, y ahí no se revisan tus reglas. Tú no tienes "
+                         "que hacer nada.\nAgente: usa la herramienta de edición.",
+}
+DE_UN_BORRADO = FRENO % "borró" + "{0}.\nSi eso quieres borrar, corre tú el comando en tu terminal.{1}\nAgente: no lo borres por otro camino.{2}"
+NO_SE_LEE_QUE_BORRA = "no se puede leer con certeza qué borra"
+NO_SE_REGENERA = "en %s puede haber trabajo tuyo (el agente solo borra carpetas que se regeneran, como node_modules o dist)"
+SIN_IGNORAR = "git no ignora %s, así que ahí puede haber trabajo tuyo"
+CON_SU_REPO = "hay un repo de git dentro de %s"
+NO_SE_SUPO = "no se pudo saber si git ignora %s"
+CON_GIT_RM = "`git rm -rf` borra los archivos también del disco"
+AL_GITIGNORE = " Una que git no ignora y se vuelve a generar sola va en el .gitignore: así el agente puede borrarla."
+DONDE_SI_BORRA = " Lo temporal va en una carpeta de `mktemp -d` o en %s: ahí sí puedes borrar, con la ruta completa."
+POR_LA_TERMINAL = (FRENO % "escribió" + "iba a escribir %s desde la terminal, y ahí no se revisan las reglas de «%s». Tú no tienes que hacer nada.\n"
+                   "Agente: escríbelo con Edit o Write. Para mover o renombrar un archivo que ya está en git, usa `git mv`.")
+UN_REMOTO, UNA_RAMA = re.compile(r"[\w.-]+"), re.compile(r"(?!HEAD$|refs/)[\w./-]+")
 CLAVE_SIN_REGLA = "otro"
 CLAVE_DE_CAPA = "escritura-de-capa"
 CLAVE_DE_SOLO_LECTURA = "repo-de-solo-lectura"
@@ -245,6 +257,16 @@ class _SinTiempo(Exception):
     pass
 
 
+class Motivo(str):
+    datos = ()
+
+
+def _con_datos(motivo, *datos):
+    motivo = Motivo(motivo)
+    motivo.datos = datos
+    return motivo
+
+
 def _vigente():
     if _LIMITE is not None and time.monotonic() > _LIMITE:
         raise _SinTiempo()
@@ -255,23 +277,22 @@ def _es_larga(p, nombres):
     return p.startswith("--") and nombre != "" and any(n.startswith(nombre) for n in nombres)
 
 
-def _push_forzado(args):
-    posicionales, k = [], 0
+def _leer_push(args):
+    fuerza, posicionales, k = False, [], 0
     while k < len(args):
         p = args[k]
         k += 1
         if _es_larga(p, FUERZAN):
-            return True
-        if PUSH_CON_VALOR.match(p):
+            fuerza = True
+        elif PUSH_CON_VALOR.match(p):
             k += 1
         elif CORTA.match(p):
             letras, con_valor, resto = p[1:].partition("o")
-            if "f" in letras.lower():
-                return True
+            fuerza = fuerza or "f" in letras.lower()
             k += bool(con_valor) and not resto
         elif not p.startswith("-"):
             posicionales.append(p)
-    return any(p.startswith("+") or p.opaca and SUMA_UN_MAS.match(p) for p in posicionales[1:])
+    return fuerza or any(p.startswith("+") or p.opaca and SUMA_UN_MAS.match(p) for p in posicionales[1:]), posicionales
 
 
 def _globales(av):
@@ -307,14 +328,15 @@ def _git_destructivo(orden):
     se_sabe = bool(palabras) and palabras[0].lower() in GIT_LECTURA + GIT_AUTORIZA
     for k, p in enumerate(palabras[:1] if se_sabe else palabras):
         sub, args = p.lower() if k == 0 or not p.citada else "", palabras[k + 1:]
-        if sub == "push" and _push_forzado(args):
-            return PUSH_FORZADO
+        fuerza, a_donde = _leer_push(args) if sub == "push" else (False, ())
+        if fuerza:
+            return _con_datos(PUSH_FORZADO, *a_donde)
         if sub == "reset" and any(p.lower().startswith("--h") and "--hard".startswith(p.lower()) for p in args):
             return RESET_HARD
         if sub == "clean" and any(CLEAN_F.fullmatch(p) for p in args):
             return CLEAN_FORZADO
         if sub == "rm" and any(BANDERA_R.search(p) for p in args) and any(BANDERA_F.search(p) for p in args):
-            return RM_RF
+            return _con_datos(RM_RF, CON_GIT_RM)
     return None
 
 
@@ -364,32 +386,35 @@ def _bajo_scratch(pieza, scratch, temporales, casa, barra_separa, suelta):
             or any(config_loader._dentro(destino, base) and NOMBRE_DE_MKTEMP.match(destino, len(base)) is not None for base in temporales()))
 
 
-def _la_ignora_git(carpeta):
+def _por_que_no_la_ignora_git(carpeta):
     import subprocess
 
     from odd_ws.comun import entorno_git
 
     padre, nombre = os.path.split(carpeta)
     existe = os.path.lexists(carpeta)
-    if existe and (nombre not in os.listdir(padre) or os.path.lexists(os.path.join(carpeta, ".git"))):
-        return False
+    if existe and nombre not in os.listdir(padre):
+        return NO_SE_SUPO
+    if existe and os.path.lexists(os.path.join(carpeta, ".git")):
+        return CON_SU_REPO
     r = subprocess.run(["git", "-C", padre, "check-ignore", "-q", "--", nombre if existe else nombre + "/"], capture_output=True,
                        stdin=subprocess.DEVNULL, timeout=PLAZO_DE_CHECK_IGNORE, env=entorno_git())
-    return r.returncode == 0
+    return {0: None, 1: SIN_IGNORAR}.get(r.returncode, NO_SE_SUPO)
 
 
-def _regenerable(pieza, carpetas, barra_separa):
-    ruta = posixpath.normpath(pieza.replace("\\", "/"))
-    if posixpath.basename(ruta) not in REGENERABLES or PROHIBIDOS.search(ruta) or "*" in ruta or (not barra_separa and "\\" in pieza):
-        return False
-    carpetas = dict.fromkeys(carpetas)
-    if not all(carpeta and os.path.isdir(carpeta) for carpeta in carpetas):
-        return False
-    destinos = [rutas.resolver(ruta, carpeta, lambda _: None, logica=True) for carpeta in carpetas]
-    if None in destinos:
-        return False
+def _por_que_no_se_regenera(pieza, carpetas, barra_separa):
+    ruta, carpetas = posixpath.normpath(pieza.replace("\\", "/")), dict.fromkeys(carpetas)
+    if PROHIBIDOS.search(ruta) or "*" in ruta or (not barra_separa and "\\" in pieza):
+        return NO_SE_LEE_QUE_BORRA
+    if posixpath.basename(ruta) not in REGENERABLES:
+        return NO_SE_REGENERA
+    destinos = [rutas.resolver(ruta, carpeta, lambda _: None, logica=True) if carpeta and os.path.isdir(carpeta) else None for carpeta in carpetas]
+    if not destinos or None in destinos:
+        return NO_SE_SUPO
     existen = [destino for destino in destinos if os.path.lexists(destino)]
-    return all(map(_la_ignora_git, existen)) if existen else any(map(_la_ignora_git, destinos))
+    motivos = list(map(_por_que_no_la_ignora_git, existen or destinos))
+    pasa = not any(motivos) if existen else None in motivos
+    return None if pasa else next(filter(None, motivos))
 
 
 def _recursiva(token, estilo_cmd):
@@ -418,7 +443,7 @@ def _sin_citas(texto):
     return SIMPLES.sub(" ", DOBLES.sub(" ", texto))
 
 
-def _borra(orden, comando, ordenes, permite, powershell):
+def _borra(orden, comando, ordenes, impide, powershell):
     if orden.nombre not in BORRAN:
         return None
     estilo = ESTILO_CMD.match(orden.nombre) is not None
@@ -427,15 +452,29 @@ def _borra(orden, comando, ordenes, permite, powershell):
         return None
     barra_separa = powershell or orden.nombre in SOLO_DE_POWERSHELL
     destinos = [(pieza, suelta) for p, suelta in _destinos(orden) for pieza in _con_su_valor(p, orden, comando).split(",") if pieza]
-    if (destinos and not (orden.tubo or orden.lote or orden.dudosa or orden.previas or orden.bloques)
-            and all(permite(pieza, barra_separa, suelta, orden) for pieza, suelta in destinos)):
-        return None
+    porque = NO_SE_LEE_QUE_BORRA
+    if destinos and not (orden.tubo or orden.lote or orden.dudosa or orden.previas or orden.bloques or estilo and any(map(SWITCH_S.match, orden.args))):
+        razones = {}
+        for pieza, suelta in destinos:
+            try:
+                razon = impide(pieza, barra_separa, suelta, orden)
+                if razon:
+                    razones.setdefault(razon, {})["`%s`" % pieza] = True
+                if razones:
+                    _vigente()
+            except Exception:
+                if not razones:
+                    raise
+                break
+        if not razones:
+            return None
+        porque = "; ".join(razon.replace("%s", ", ".join(piezas)) for razon, piezas in razones.items())
     for texto in map(_sin_citas, (comando, orden.texto) + ((comando.replace("`", ""),) if powershell else ())):
         if RM.search(texto) and BANDERA_R.search(texto) and BANDERA_F.search(texto):
-            return RM_RF
+            return _con_datos(RM_RF, porque)
         if REMOVE_ITEM.search(texto) and RECURSE.search(texto) and FORCE_PS.search(texto):
-            return REMOVE_ITEM_FORZADO
-    return BORRADO_RECURSIVO if orden.lote is None or orden.dudosa or orden.lote.nombre == "find" or orden.tras_un_envoltorio() else None
+            return _con_datos(REMOVE_ITEM_FORZADO, porque)
+    return _con_datos(BORRADO_RECURSIVO, porque) if orden.lote is None or orden.dudosa or orden.lote.nombre == "find" or orden.tras_un_envoltorio() else None
 
 
 def _tras_el_cd(pieza, previa, orden):
@@ -471,28 +510,26 @@ def _capa_1(ordenes, comando, cwd, entorno, powershell):
     carpeta = carpeta_scratch(entorno)
     scratch = config_loader.canonica(carpeta) if carpeta else None
     casa = entorno.get("HOME") or entorno.get("USERPROFILE")
-    pista = " (solo pasa si todos los destinos son carpetas regenerables que git ignora, como node_modules o dist, una carpeta de `mktemp -d` " \
-            "o rutas absolutas literales dentro de %s)" % (carpeta.replace("\\", "/") if carpeta else "<temporal>/claude")
-
     def temporales():
         return [config_loader.canonica(base) for base in (rutas.PLATAFORMA != "win32" and "/tmp", temporal(entorno)) if base]
 
-    def permite(pieza, barra_separa, suelta, orden):
-        return (scratch is not None and any(_bajo_scratch(ruta, scratch, temporales, casa, barra_separa, suelta)
-                                            for ruta in (pieza, _tras_el_cd(pieza, previas.get(orden), orden)))
-                or bool(cwd) and _regenerable(pieza, orden.visitadas, barra_separa))
+    def impide(pieza, barra_separa, suelta, orden):
+        if scratch is not None and any(_bajo_scratch(ruta, scratch, temporales, casa, barra_separa, suelta)
+                                       for ruta in (pieza, _tras_el_cd(pieza, previas.get(orden), orden))):
+            return None
+        return _por_que_no_se_regenera(pieza, orden.visitadas if cwd else (), barra_separa)
 
     previas = dict(zip(ordenes[1:], ordenes))
     for orden in (anidada for orden in ordenes for anidada in orden.anidadas(("git",) + BORRAN)):
         _vigente()
         motivo = _git_destructivo(orden) if orden.nombre == "git" else None
         if motivo:
-            return motivo + (pista if motivo == RM_RF else "")
+            return _con_datos(motivo, *motivo.datos, carpeta) if motivo == RM_RF else motivo
         if any(not p.citada and p.lower() == "--codex-run-as-apply-patch" for p in orden.palabras):
             return PARCHE_POR_LA_SHELL
-        motivo = _borra(orden, comando, ordenes, permite, powershell)
+        motivo = _borra(orden, comando, ordenes, impide, powershell)
         if motivo:
-            return motivo + pista
+            return _con_datos(motivo, *motivo.datos, carpeta)
     return None
 
 
@@ -861,10 +898,6 @@ def _cita(comando):
     return "\nComando: «%s»" % _recortado(comando)
 
 
-def _clave_del_motivo(motivo):
-    return next((clave for inicio, clave in CLAVES_DE_BLOQUEO if motivo.startswith(inicio)), CLAVE_SIN_REGLA)
-
-
 def _lo_que_hizo_el_host(host, crudo):
     elegido = hosts.adaptador(host)
     if Preguntar not in getattr(elegido, "DEGRADACIONES", {}).get(PRE, {}):
@@ -913,8 +946,17 @@ def _anotada(decision, claves, evento, raiz, host, crudo):
 
 
 def _mensaje(motivo, comando):
-    return ("guard-comandos bloqueó el comando: %s. Si la operación es deliberada, que la corra el usuario a mano." % motivo
-            + _cita(comando))
+    if motivo not in MENSAJES:
+        porque, carpeta = getattr(motivo, "datos", None) or (NO_SE_LEE_QUE_BORRA, None)
+        texto = DE_UN_BORRADO.format(porque, AL_GITIGNORE if SIN_IGNORAR.partition("%s")[0] in porque else "",
+                                     DONDE_SI_BORRA % carpeta.replace("\\", "/") if carpeta else "")
+    elif motivo == PUSH_FORZADO:
+        remoto, *ramas = getattr(motivo, "datos", None) or ("",)
+        texto = MENSAJES[motivo].format(remoto if UN_REMOTO.fullmatch(remoto) else "<remoto>",
+                                        ramas[0] if len(ramas) == 1 and UNA_RAMA.fullmatch(ramas[0]) else "<rama>")
+    else:
+        texto = MENSAJES[motivo]
+    return texto + _cita(comando)
 
 
 def _preguntar(motivo, comando):
@@ -922,11 +964,7 @@ def _preguntar(motivo, comando):
 
 
 def _mensaje_de_capa(ruta, capa, comando):
-    return ("guard-comandos bloqueó el comando: escribe por la shell en %s, un archivo de la capa %s, y así se salta el hook de "
-            "la capa: su primer toque, que carga sus no negociables, y sus reglas. Escríbelo con Edit o Write. Para "
-            "mover o renombrar un archivo que ya está en git, usa "
-            "`git mv`."
-            % (ruta, capa) + _cita(comando))
+    return POR_LA_TERMINAL % (ruta, capa) + _cita(comando)
 
 
 def _subagente_sin_writer(evento, raiz):
@@ -1181,7 +1219,7 @@ def _escritura_de_capa(evento, comando, cwd, protegidos, entorno, host):
                 import verificar_capa
 
                 if verificar_capa.tiene_reglas(clase[0], protegidos.config["raiz"], protegidos.config["layers"]):
-                    return ruta, clase[0]
+                    return ruta if temporal else verificar_capa._nombre_sin_git(ruta, protegidos.config), clase[0]
     except writer_guard._SinTiempo:
         raise _SinTiempo()
     finally:
@@ -1849,7 +1887,7 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
             orden.dudosa = False
             ordenes += [orden] if orden.nombre in ("git",) + RED else []
         if resultado == "block":
-            return _bloquear(_mensaje(motivo, comando), _clave_del_motivo(motivo), evento, raiz, host, crudo)
+            return _bloquear(_mensaje(motivo, comando), motivo, evento, raiz, host, crudo)
         capa = _escritura_de_capa(evento, comando, cwd, protegidos, entorno, host)
         if capa:
             return _bloquear(_mensaje_de_capa(*capa, comando), CLAVE_DE_CAPA, evento, raiz, host, crudo)
@@ -1891,7 +1929,7 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
     except _SinTiempo:
         motivo = _sin_leer(comando)
         if motivo:
-            return _bloquear(_mensaje(motivo, comando), _clave_del_motivo(motivo), evento, raiz, host, crudo)
+            return _bloquear(_mensaje(motivo, comando), motivo, evento, raiz, host, crudo)
         if protegidos is not None and protegidos.activa:
             pregunta = _preguntar(_pregunta(protegidos, "(el análisis no terminó dentro del plazo)", "no se puede leer qué git corre",
                                             ROTA if protegidos.rota is not None else None), comando)
@@ -1904,7 +1942,7 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
     except (Exception, SystemExit) as error:
         motivo = _sin_leer(comando) if raiz is not None and isinstance(comando, str) else None
         if motivo:
-            return _bloquear(_mensaje(motivo, comando), _clave_del_motivo(motivo), evento, raiz, host, crudo)
+            return _bloquear(_mensaje(motivo, comando), motivo, evento, raiz, host, crudo)
         if protegidos is not None and protegidos.activa:
             pregunta = _preguntar(_pregunta(protegidos, "(el guard falló al leerlo)", "error interno: %s" % error,
                                             ROTA if protegidos.rota is not None else None), comando)
