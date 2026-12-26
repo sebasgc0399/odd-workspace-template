@@ -17,7 +17,8 @@ Actualizado: 2026-12-26, con la `0.65.0` lista. La próxima idea es la I242.
 
 | # | Qué | Detalle | Estado |
 |---|---|---|---|
-| R74 | Lo que queda a medias cuando algo se corta: un `.pyc` incompleto, el recibo, el primer commit del bootstrap y un `index.lock` huérfano | Para la `0.66.0`, a partir de la misma auditoría (L5 de [repos-con-sus-herramientas](tasks/repos-con-sus-herramientas.md)) | pendiente |
+| R75 | Mensajes que se entienden a la primera: la persona sabe qué pasó y qué hacer sin leer los docs, y odd-ws habla menos | Para la `0.66.0`: [mensajes-que-se-entienden](tasks/mensajes-que-se-entienden.md) | en curso |
+| R74 | Lo que queda a medias cuando algo se corta: un `.pyc` incompleto, el recibo, el primer commit del bootstrap y un `index.lock` huérfano | Para la `0.67.0`, a partir de la misma auditoría (L5 de [repos-con-sus-herramientas](tasks/repos-con-sus-herramientas.md)) | pendiente |
 
 ## Esperando
 
