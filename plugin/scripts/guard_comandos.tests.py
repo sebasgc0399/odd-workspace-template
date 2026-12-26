@@ -1604,6 +1604,46 @@ def test_borrar_lo_que_git_no_ignora_o_no_es_regenerable_sigue_bloqueando():
         assert G.analizar("rm -rf node_modules", str(base / "suelta"), ENTORNO, None, "Bash")[0] == "block", "fuera de un repo de git"
 
 
+DE_OTROS_ECOSISTEMAS = ("vendor", "Pods", ".terraform", ".dart_tool", "DerivedData", ".build", "_build", ".svelte-kit", "cmake-build-debug",
+                        "cmake-build-release", ".cxx")
+
+
+def test_lo_que_regeneran_otros_ecosistemas_se_borra_solo_si_git_lo_ignora_y_sin_un_repo_adentro():
+    with carpeta() as base:
+        app, ios, ajeno = base / "app", base / "ios", base / "ajeno"
+        for repo, ignora in ((app, DE_OTROS_ECOSISTEMAS + ("out", "Build")), (ios, ()), (ajeno, DE_OTROS_ECOSISTEMAS)):
+            repo.mkdir()
+            (repo / ".gitignore").write_text("".join("/%s/\n" % nombre for nombre in ignora), encoding="utf-8")
+            subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True, env=entorno_git())
+            for nombre in DE_OTROS_ECOSISTEMAS + ("out",):
+                (repo / nombre / "libs" / ".git").mkdir(parents=True)
+                if repo == ajeno:
+                    (repo / nombre / ".git").mkdir()
+
+        def decide(comando, repo, herramienta="Bash"):
+            return G.analizar(comando, str(repo), ENTORNO, None, herramienta)
+
+        for nombre in DE_OTROS_ECOSISTEMAS:
+            for comando in ("rm -rf %s", "rm -rf ./%s/"):
+                assert decide(comando % nombre, app) == (None, None), (comando % nombre, decide(comando % nombre, app))
+            assert decide("Remove-Item -Recurse -Force " + nombre, app, "PowerShell") == (None, None), nombre
+            assert decide("rm -rf %s/libs" % nombre, app)[0] == "block", "solo la carpeta misma"
+            resultado, motivo = decide("rm -rf " + nombre, ios)
+            assert resultado == "block" and "git no ignora `%s`" % nombre in G._mensaje(motivo, ""), (nombre, motivo)
+            resultado, motivo = decide("rm -rf " + nombre, ajeno)
+            assert resultado == "block" and "hay un repo de git dentro de `%s`" % nombre in G._mensaje(motivo, ""), (nombre, motivo)
+        assert decide("rm -rf out", app)[0] == "block", "out es ambiguo"
+        (app / "Build").mkdir()
+        assert decide("rm -rf Build", app)[0] == "block", "Build, con mayúscula, no es de las que se regeneran"
+        for comando in ("rm -rf pods", "rm -rf PODS", "rm -rf deriveddata", "rm -rf Vendor"):
+            assert decide(comando, app)[0] == "block", "el nombre va como en el disco: " + comando
+        _borrar(app / "Pods")
+        assert decide("rm -rf Pods", app) == (None, None), "si no está, alcanza con que git la ignore"
+        (app / "pods").mkdir()
+        (app / "pods" / "mio.txt").write_text("x\n", encoding="utf-8")
+        assert not PLIEGA or decide("rm -rf Pods", app)[0] == "block", "en el disco es otra: pods"
+
+
 def test_lo_que_no_bloquea_pasa_en_silencio():
     with carpeta() as base:
         inst = instancia(base)
