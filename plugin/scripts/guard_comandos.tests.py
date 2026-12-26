@@ -5229,18 +5229,29 @@ def test_secretos_un_submodulo_stageado_no_se_lee_como_un_archivo():
         assert fallas_del_guard(u) == []
 
 
-def test_secretos_un_repo_de_la_config_dentro_de_la_instancia_no_se_mira():
-    with unidad(con_recibo=False) as u:
-        config = json.loads((u.inst / "workspace.config.json").read_text(encoding="utf-8"))
-        config["repos"]["raiz"] = {}
-        (u.inst / "workspace.config.json").write_text(json.dumps(config), encoding="utf-8")
-        (u.inst / "workspace.local.json").write_text(json.dumps({"repos": {"app": {"path": str(u.app)}, "raiz": {"path": str(u.inst)}}}),
-                                                     encoding="utf-8")
-        u.git("init", "-q", cwd=u.inst)
-        (u.inst / ".env").write_text("TOKEN=abc\n", encoding="utf-8")
-        u.calla("git add -A", cwd=u.inst)
-        u.escribir({".env": "TOKEN=abc\n"})
-        assert u.pregunta("git add -A") == secreto_esperado("git add -A", "app", POR_NOMBRE % ".env")
+def con_la_instancia_dentro(u, repo):
+    config = json.loads((u.inst / "workspace.config.json").read_text(encoding="utf-8"))
+    config["repos"]["raiz"] = {}
+    (u.inst / "workspace.config.json").write_text(json.dumps(config), encoding="utf-8")
+    (u.inst / "workspace.local.json").write_text(json.dumps({"repos": {"app": {"path": str(u.app)}, "raiz": {"path": str(repo)}}}), encoding="utf-8")
+    u.git("init", "-q", cwd=repo)
+
+
+def test_secretos_con_la_instancia_dentro_del_repo_o_en_una_subcarpeta_tambien_se_miran():
+    for en_la_raiz in (True, False):
+        with unidad(con_recibo=False) as u:
+            repo = u.inst if en_la_raiz else u.inst.parent
+            con_la_instancia_dentro(u, repo)
+            (repo / ".env").write_text("TOKEN=abc\n", encoding="utf-8")
+            comando = "git add .env"
+            assert u.pregunta(comando, cwd=repo) == secreto_esperado(comando, "raiz", POR_NOMBRE % ".env"), en_la_raiz
+            u.git("add", ".env", cwd=repo)
+            comando = "git commit -m x"
+            assert u.pregunta(comando, cwd=repo) == secreto_esperado(comando, "raiz", POR_NOMBRE % ".env"), en_la_raiz
+            (repo / "limpio.txt").write_text("x\n", encoding="utf-8")
+            u.calla("git add limpio.txt", cwd=repo)
+            u.escribir({".env": "TOKEN=abc\n"})
+            assert u.pregunta("git add -A") == secreto_esperado("git add -A", "app", POR_NOMBRE % ".env"), "el otro repo, como siempre"
 
 
 SERVICIOS = "el google-services.json no entra al repo"
@@ -5310,6 +5321,33 @@ def test_guards_propios_por_contenido_por_repo_y_con_nombre_y_contenido_a_la_vez
                                                   linea_de_guard("app", "DOC-04", DE_LA_CONFIG, "config/admin.txt")), comando
         u.git("restore", "--staged", "config/admin.txt")
         u.calla("git add config/admin.txt")
+
+
+def test_guards_propios_con_la_instancia_dentro_preguntan_y_por_contenido_no_miran_las_reglas_de_la_instancia():
+    for en_la_raiz in (True, False):
+        with unidad(con_recibo=False) as u:
+            repo = u.inst if en_la_raiz else u.inst.parent
+            con_la_instancia_dentro(u, repo)
+            guards_propios(u, {"id": "DOC-01", "nombre": "(^|/)google-services\\.json$", "mensaje": SERVICIOS},
+                           {"id": "DOC-02", "contenido": "adminsdk", "mensaje": ADMIN})
+            reglas = u.inst / ".claude" / "reglas"
+            suya = reglas.relative_to(repo).as_posix()
+            (reglas / "evidencia.md").write_text("DOC-02: entró un adminsdk.\n", encoding="utf-8")
+            u.calla("git add %s" % suya, cwd=repo)
+            u.git("add", suya, cwd=repo)
+            u.calla("git commit -m regla", cwd=repo)
+            (u.inst / ".claude" / "nota.md").write_text("adminsdk\n", encoding="utf-8")
+            comando = "git add %s/nota.md" % suya.rpartition("/")[0]
+            assert u.pregunta(comando, cwd=repo) == pregunta_de(comando, linea_de_guard("raiz", "DOC-02", ADMIN, suya.rpartition("/")[0] + "/nota.md"))
+            u.escribir({"nota.md": "adminsdk\n", "otra/.claude/reglas/x.md": "adminsdk\n", "google-services.json": "{}\n"}, en=repo)
+            comando = "git add nota.md otra google-services.json"
+            assert u.pregunta(comando, cwd=repo) == pregunta_de(comando, linea_de_guard("raiz", "DOC-01", SERVICIOS, "google-services.json"),
+                                                                linea_de_guard("raiz", "DOC-02", ADMIN, "nota.md", "otra/.claude/reglas/x.md"))
+            (reglas / "google-services.json").write_text("{}\n", encoding="utf-8")
+            (reglas / "id_rsa").write_text("x\n", encoding="utf-8")
+            comando = "git add " + suya
+            assert u.pregunta(comando, cwd=repo) == pregunta_de(comando, linea_de_secreto("raiz", POR_NOMBRE % (suya + "/id_rsa")),
+                                                                linea_de_guard("raiz", "DOC-01", SERVICIOS, suya + "/google-services.json"))
 
 
 def test_guards_propios_se_suman_a_los_secretos_del_plugin_y_ninguna_clave_los_relaja():

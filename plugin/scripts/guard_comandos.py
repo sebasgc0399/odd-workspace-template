@@ -1557,11 +1557,11 @@ def _git_que_lee(carpeta, *args):
     return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else None
 
 
-def _repos_de_codigo(config, raiz):
-    instancia, repos = config_loader.canonica(str(raiz)), []
+def _repos_de_codigo(config):
+    repos = []
     for clave, repo in ((config or {}).get("repos") or {}).items():
         for ruta in [repo.get("path"), *repo.get("worktrees", [])]:
-            if isinstance(ruta, str) and ruta and not _bajo(instancia, config_loader.canonica(ruta)):
+            if isinstance(ruta, str) and ruta:
                 repos.append((config_loader.canonica(ruta), clave))
     return repos
 
@@ -1612,6 +1612,7 @@ class _Propios:
     def __init__(self, raiz):
         self.raiz, self.guards, self.roto = raiz, None, None
         self.hallados, self.con_contenido, self.sin_leer = {}, set(), []
+        self.reglas = config_loader.canonica(os.path.join(str(raiz), convencion.REGLAS))
 
     def _leidos(self):
         if self.guards is None:
@@ -1623,7 +1624,10 @@ class _Propios:
                 self.guards, self.roto = [], "%s: %s" % (type(error).__name__, error)
         return self.guards
 
-    def de_lo_que_entra(self, clave, ruta):
+    def _cita_el_error(self, top, ruta):
+        return _bajo(config_loader.canonica(os.path.join(top, ruta)), self.reglas)
+
+    def de_lo_que_entra(self, clave, top, ruta):
         de_contenido = []
         for guard in self._leidos():
             if (guard.repos is None or clave in guard.repos) and (guard.nombre is None or guard.nombre.search(ruta)):
@@ -1633,8 +1637,9 @@ class _Propios:
                     de_contenido.append(guard)
         if self.roto is not None and clave not in self.sin_leer:
             self.sin_leer.append(clave)
-        if de_contenido:
-            self.con_contenido.add(clave)
+        if not de_contenido or self._cita_el_error(top, ruta):
+            return ()
+        self.con_contenido.add(clave)
         return tuple(de_contenido)
 
     def cae(self, clave, guard, ruta):
@@ -1739,7 +1744,7 @@ def _cuantos_sin_revisar(rutas, que_entran=False):
 def _secretos_que_entran(comando, ordenes, variable, raiz, config, crudo=None):
     if not (GIT.search(comando) and ENTRA_AL_REPO.search(comando)):
         return None, []
-    repos = _repos_de_codigo(config, raiz)
+    repos = _repos_de_codigo(config)
     if not repos:
         return None, []
     pasos = sum(_lecturas_de_git(ordenes), [])
@@ -1766,7 +1771,7 @@ def _secretos_que_entran(comando, ordenes, variable, raiz, config, crudo=None):
             secreto = pre_commit.es_secreto(ruta)
             if secreto:
                 hallados.setdefault(clave, {}).setdefault(os.path.normcase(ruta), POR_SU_NOMBRE % ruta)
-            de_contenido = propios.de_lo_que_entra(clave, ruta)
+            de_contenido = propios.de_lo_que_entra(clave, top, ruta)
             if blob != "" and (not secreto or de_contenido):
                 por_leer.append((clave, top, ruta, blob, not secreto, de_contenido))
     pendientes = sorted(dict.fromkeys(por_leer), key=lambda e: ARCHIVO_PROBABLE.search(e[2].rsplit("/", 1)[-1]) is None)
