@@ -8,15 +8,15 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 ### Lo que cambia para ti
 
-- **odd-ws le pide al agente que te lo diga en el mensaje final,** y no solo al empezar, donde se pierde entre el trabajo. Con ese pedido llegó 29 de 29 veces. Vale para la configuración rota, una instancia sin aceptar, el registro de tus repos y un hook que falló.
-- **Si en tu máquina falta la carpeta de un repo,** también pide contártelo: una vez, y otra si cambia el motivo o pasa una semana. Antes el agente se lo callaba.
-- **Si la configuración se rompe en medio de un turno,** odd-ws lo dice al cerrarlo, una vez por sesión, aunque el cambio haya entrado por la terminal. Antes te enterabas en la sesión siguiente. Si el agente la arregla en ese momento, sus cambios del turno se revisan igual.
+- **odd-ws le pide al agente que te lo diga en el mensaje final,** y no solo al empezar, donde se pierde entre el trabajo. Con ese pedido llegó 29 de 29 veces. Lo probamos con la configuración rota, una instancia sin aceptar, la carpeta de un repo que falta y un hook que falló. El registro de tus repos lleva la misma frase, sin medir.
+- **Si en tu máquina falta la carpeta de un repo,** también pide contártelo: una vez, y otra si cambia el motivo o, si sigues editando código, más o menos a la semana. Antes el agente se lo callaba.
+- **Si la configuración se rompe en medio de un turno,** odd-ws lo dice al cerrarlo, una vez por sesión, aunque el cambio haya entrado por la terminal. Antes, si entraba por ahí, te enterabas en la sesión siguiente. Si el agente la arregla en ese momento, sus cambios del turno se revisan igual.
 
 ### Detalle técnico
 
 - **14 pruebas nuevas.** Pusimos 540 errores al azar en el código de odd-ws, uno por vez. De cada 100 que cambian algo, las pruebas atrapaban 93, 6 eran detalles y 1 te habría llegado. Esos huecos quedaron cubiertos; el código estaba bien.
 - **Salió código que nadie usaba.** No cambia nada que puedas ver.
-- **Límites:** el 7 de 25 dice que pasa, no cada cuánto: dejábamos de probar un aviso apenas faltaba. En Codex y en Pi no lo medimos con un modelo. Pi manda ese texto en cada turno, así que ahí se le pide además que no repita lo que ya te dijo. Una instancia que decides no aceptar se sigue avisando en cada sesión.
+- **Límites:** el 7 de 25 dice que pasa, no cada cuánto: dejábamos de probar un aviso apenas faltaba. En Codex y en Pi no lo medimos con un modelo. Pi manda ese texto en cada turno, así que ahí se le pide además que no repita lo que ya te dijo. Una instancia que decides no aceptar se sigue avisando en cada sesión. Y el aviso de un hook que falló sale solo al retomar esa misma sesión; si abres otra, lo dice el doctor.
 
 ## 0.67.0
 
