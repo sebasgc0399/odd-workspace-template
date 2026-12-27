@@ -76,6 +76,7 @@ Lo que ya se hizo o se descartó, fila por fila, como quedó en el [roadmap](roa
 | R75 | Mensajes que se entienden a la primera: la persona sabe qué pasó y qué hacer sin leer los docs, y odd-ws habla menos | [mensajes-que-se-entienden](tasks/mensajes-que-se-entienden.md) | hecha (`0.66.0`) |
 | R76 | Lo que las pruebas no ven, y que los avisos le lleguen a la persona | [lo-que-las-pruebas-no-ven](tasks/lo-que-las-pruebas-no-ven.md) | hecha (`0.68.0`) |
 | R77 | Lo que encuentra alguien nuevo: que los docs contesten su duda, que sepa si odd-ws le sirve y que pueda quitarlo sin leer de más | [lo-que-encuentra-alguien-nuevo](tasks/lo-que-encuentra-alguien-nuevo.md) | hecha (`0.69.0`) |
+| R78 | Donde nada corre y nadie avisa: un repo sin odd-ws instalado en esta máquina, y uno que se movió | [donde-nadie-avisa](tasks/donde-nadie-avisa.md) | hecha (`0.70.0`) |
 
 ## Las ideas cerradas
 

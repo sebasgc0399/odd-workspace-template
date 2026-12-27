@@ -2,6 +2,27 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.70.0
+
+**Donde nada corría y nadie avisaba.** Dos casos en los que odd-ws no revisaba nada y todo parecía en orden. Y al cerrar un ticket, el agente recibe el pedido de decirte qué estás aprobando.
+
+### Lo que cambia para ti
+
+- **Un repo encendido por un compañero:** si en tu máquina odd-ws no está instalado ahí, `/odd-ws:doctor` te lo dice, con el comando. Antes decía que estaba en orden, y en ese repo no corría nada.
+- **Un repo que moviste a otra carpeta** se quedaba sin reglas en silencio. Si conserva su nombre, el aviso al abrir la sesión le pide al agente que te lo cuente, con el comando que lo arregla. En Claude Code no siempre sale, porque odd-ws se instala por carpeta: después de mover un repo, regístralo.
+
+### Con el perfil `completo`
+
+- **Al cerrar un ticket, le pedimos al agente que te diga si cada chequeo bloquea o solo avisa.** En 10 de 19 reglas de prueba, con la `0.68.0` y la `0.69.0`, no lo decía. Con el texto nuevo lo dijo en 16 de 16.
+- **Lo que te recomienda va ya ensayado.** Le pedimos que, con tu sí, no guarde una versión que no viste.
+- **Una pregunta menos:** pedía confirmar una convención para reglas que ya estaban probadas.
+
+### Detalle técnico
+
+- **`graduar.py` acepta `--incidente` y `--origen` juntos.** La receta de `cerrar` pedía los dos.
+- **Cuatro pruebas que faltaban.**
+- **Límites:** los cierres se midieron en Claude Code, con un modelo, un mismo caso y una persona simulada que siempre dice que sí. No se detecta un repo movido que además cambió de nombre, ni uno que estaba en un disco externo o de red, o en `/mnt` con WSL.
+
 ## 0.69.0
 
 **Que te expliquen bien lo que apruebas, y que la guía te conteste.** Repetimos más de 100 veces los primeros días de alguien nuevo, enteros o por partes, con sesiones reales de Claude Code y una persona simulada. Las reglas funcionan: el error corregido no volvió ni una vez. Lo que las rodea casi no había mejorado en quince versiones, y encontramos fallas que ninguna prueba veía.

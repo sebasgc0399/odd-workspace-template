@@ -2,7 +2,7 @@
 
 Lo que viene, en orden, y las ideas abiertas. El detalle de cada ítem vive en su documento de `odd/tasks/`. Lo hecho y lo descartado, con su porqué, está en [historial](historial.md).
 
-Actualizado: 2026-12-26, con la `0.69.0` lista. La próxima idea es la I242.
+Actualizado: 2026-12-27, con la `0.70.0` lista. La próxima idea es la I242.
 
 ## Cómo se mueve
 
@@ -15,9 +15,7 @@ Actualizado: 2026-12-26, con la `0.69.0` lista. La próxima idea es la I242.
 
 ## La cola
 
-| # | Qué | Detalle | Estado |
-|---|---|---|---|
-| R78 | Donde nada corre y nadie avisa: un repo sin odd-ws instalado en esta máquina, y uno que se movió | Para la `0.70.0`: [donde-nadie-avisa](tasks/donde-nadie-avisa.md) | en curso |
+Vacía. Lo próximo sale de «Ideas» y de lo que diga el uso real.
 
 ## Esperando
 
