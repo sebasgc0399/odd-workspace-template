@@ -32,10 +32,10 @@ def con_paciencia(accion):
 
 def escribir(ruta, contenido):
     try:
-        enlazado = os.stat(ruta).st_nlink > 1
+        en_su_lugar = os.stat(ruta).st_nlink > 1 or not os.access(ruta, os.W_OK)
     except OSError:
-        enlazado = False
-    if not enlazado:
+        en_su_lugar = False
+    if not en_su_lugar:
         try:
             return con_paciencia(lambda: reemplazar(ruta, contenido))
         except PermissionError:

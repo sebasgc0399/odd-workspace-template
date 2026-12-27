@@ -218,6 +218,24 @@ def test_escribir_aguanta_a_otro_proceso_que_lo_lee_y_conserva_un_enlace_duro():
         assert ruta.read_bytes() == b"los dos\n"
 
 
+def test_escribir_no_pisa_un_archivo_de_solo_lectura():
+    if getattr(os, "geteuid", lambda: 1)() == 0:
+        return
+    with Temporal() as base:
+        ruta = base / "a.txt"
+        ruta.write_bytes(b"original\n")
+        os.chmod(ruta, stat.S_IREAD)
+        try:
+            m().escribir(ruta, b"nuevo\n")
+        except PermissionError:
+            pass
+        else:
+            raise AssertionError("en Linux y macOS, un reemplazo pasa por encima del permiso")
+        finally:
+            os.chmod(ruta, stat.S_IREAD | stat.S_IWRITE)
+        assert ruta.read_bytes() == b"original\n" and nombres(base) == ["a.txt"], nombres(base)
+
+
 def test_es_un_modulo_hoja_que_no_importa_nada_de_odd_ws():
     arbol = ast.parse((AQUI / "archivos.py").read_text(encoding="utf-8"))
     importados = set()
