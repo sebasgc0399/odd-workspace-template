@@ -1918,6 +1918,18 @@ def test_la_lista_se_siembra_en_la_primera_busqueda_aunque_la_carpeta_no_tenga_i
         assert m().buscar_instancia(entorno, str(suelta)).sin_aceptar == suelta, "llegó después de la siembra"
 
 
+def test_la_siembra_no_mira_una_instancia_en_una_unidad_de_red():
+    previo = m()._tipo_de_unidad
+    for tipo, esperadas in ((previo, 1), (lambda ruta: m().UNIDAD_DE_RED, 0)):
+        with Instancia() as i:
+            m()._tipo_de_unidad = tipo
+            try:
+                m().buscar_instancia(entorno := instalada(i), str(i.raiz))
+            finally:
+                m()._tipo_de_unidad = previo
+            assert len(aceptadas_en(entorno)) == esperadas, "puede tardar más que el plazo del hook"
+
+
 def test_una_instancia_dentro_de_otra_aceptada_no_la_tapa_y_se_nombra_salvo_un_worktree_de_ella():
     with Instancia() as i:
         entorno = instalada(i)
@@ -2207,6 +2219,8 @@ def test_un_repo_sin_entrada_con_el_mismo_nombre_que_uno_que_ya_no_existe_puede_
         entorno = home_con_registro(i.base, {antes: i.raiz})
         assert m().repo_que_se_movio(entorno, str(i.repo)) == (str(antes), str(i.raiz))
         assert m().repo_que_se_movio(entorno, str(i.base)) is None, "fuera de un repo no hay nada que comparar"
+        en_mayusculas = home_con_registro(i.base / "mayusculas", {antes.with_name(i.repo.name.upper()): i.raiz})
+        assert (m().repo_que_se_movio(en_mayusculas, str(i.repo)) is not None) == (os.name == "nt"), "Windows no distingue mayúsculas"
         antes.mkdir(parents=True)
         assert m().repo_que_se_movio(entorno, str(i.repo)) is not None, "la mudanza dejó la carpeta vieja, vacía"
         (antes / ".git").mkdir()

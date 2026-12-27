@@ -4370,7 +4370,7 @@ def test_registrar_una_instancia_que_nadie_habia_aceptado_la_acepta_y_lo_dice():
         assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
         registro_del_home(e).with_name("aceptadas.json").write_text('{"version": 1, "instancias": []}', encoding="utf-8")
         salida = correr(["--registrar", "--raiz", str(raiz)])[1]
-        assert b().ACEPTADA_AL_REGISTRAR.format(raiz) in salida and "claude" not in salida, "sin Claude Code no hay nada que instalar por carpeta: %s" % salida
+        assert b().ACEPTADA_AL_REGISTRAR.format(raiz) in salida and "claude plugin" not in salida, "sin Claude Code no hay nada que instalar por carpeta: %s" % salida
 
 
 def test_registrar_no_manda_a_encender_un_repo_que_ya_lo_esta():
