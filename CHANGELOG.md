@@ -2,6 +2,30 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.73.0
+
+**Un `print` en tu regla ya no apaga el chequeo.** Si dejabas uno mientras la depurabas, el cierre del turno callaba en los tres CLI: no te decía qué reglas se habían incumplido, y nada avisaba. Si alguna de tus reglas imprime o lanza un programa, actualiza.
+
+### Lo que cambia para ti
+
+- **Lo que imprime una regla se descarta cuando corre en un hook.** Para verlo mientras la depuras, corre `python3 "<plugin_root>/scripts/reglas.py" --test <capa>`.
+- **Si se corta una escritura, tu archivo queda como estaba.** Con el disco lleno, el doctor podía dejar `workspace.config.json` a la mitad, y eso apaga todas las reglas.
+- **En gentle-shell,** odd-ws ya no tumba la sesión si la ruta de su carpeta pasa de 260 letras en Windows. Y si esa carpeta ya no existe, te lo dice, en vez de pedirte que instales Python.
+- **Un mensaje de commit ya no confunde a la revisión de secretos.** Con `repo=/x; cd "$repo" && git add -A && git commit -m 'arreglo for repo nuevo'` no veía la carpeta.
+
+### Con el perfil `completo`
+
+- **`recibo.py --check`, la compuerta del commit y el triaje ven dos cosas más:** un submódulo que cambió, aunque tu configuración de git lo esconda, y un archivo cuyo borrado se revisó y que volvió a aparecer.
+- **Un recibo que no se puede leer,** por un conflicto de git o porque quedó cortado, ya no deja callada la compuerta: pregunta, y te dice cómo recuperarlo.
+- **Se puede revisar un repo dentro de una carpeta con `#`,** como `D:/Repos/C#/app`.
+- **`rescatar.py`** te dice si reemplazó un reporte distinto, y un archivo roto de un agente ya no se lleva los reportes de los demás.
+
+### Detalle técnico
+
+- **Los hooks** corren las reglas con la salida estándar tapada, también para los programas que ellas lanzan.
+- **`git diff`** va con `--ignore-submodules` explícito en `recibo.py` y `triaje.py`.
+- **Los transcripts** se parten solo por su fin de línea: un U+2028 dentro de un texto partía el registro, y la compuerta del writer no veía ese archivo.
+
 ## 0.72.0
 
 **Lo normal que no se veía.** Le dimos a odd-ws más de dos millones de entradas raras. Lo que lo dejaba callado no era lo raro, sino algo normal escrito de otra forma: una ruta en una variable, o una carpeta puesta sin llaves en la configuración.
