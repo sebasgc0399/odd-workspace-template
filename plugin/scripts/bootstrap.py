@@ -951,13 +951,17 @@ def _carpetas_del_workspace(archivo):
     return [c["path"] for c in _carpetas(archivo) if isinstance(c.get("path"), str) and c["path"]]
 
 
+def _de_otra_maquina(raiz, ruta):
+    servidor = os.path.splitdrive(ruta)[0]
+    return len(servidor) > 2 and servidor.lower() != os.path.splitdrive(raiz)[0].lower()
+
+
 def _de_los_workspaces(raiz):
     pedidas, avisos = [], []
     for archivo in _workspaces(raiz):
         try:
             for ruta in _carpetas_del_workspace(archivo):
-                servidor = os.path.splitdrive(raiz / ruta)[0]
-                if len(servidor) > 2 and servidor.lower() != os.path.splitdrive(raiz)[0].lower():
+                if _de_otra_maquina(raiz, raiz / ruta):
                     avisos.append(f"{archivo.name}: {ruta} está en otra máquina, y no la miro: si es tuya, pásala con --repo")
                 else:
                     pedidas.append((f"{archivo.name}: {ruta}", raiz / ruta))

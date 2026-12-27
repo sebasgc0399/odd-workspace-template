@@ -419,12 +419,16 @@ def armar_ctx(ruta, capa, origen, config, contra=None, previo=None):
 
 
 def filtrar_preexistentes(hallazgos, hunks, primero=()):
-    por_linea = {}
+    por_linea, intactas = {}, set()
     for h in hunks:
-        for n, _ in h["agregadas"]:
+        quitadas = set(h["quitadas"])
+        for n, texto in h["agregadas"]:
             por_linea[n] = h
+            if texto in quitadas:
+                intactas.add(n)
     cupos, descartados = {}, set()
-    orden = sorted(range(len(hallazgos)), key=lambda i: (hallazgos[i].get("linea") is None, hallazgos[i].get("linea") not in primero, hallazgos[i].get("linea") or 0))
+    lineas_ = [hallazgo.get("linea") for hallazgo in hallazgos]
+    orden = sorted(range(len(hallazgos)), key=lambda i: (lineas_[i] is None, lineas_[i] not in primero, lineas_[i] not in intactas, lineas_[i] or 0))
     for i in orden:
         hallazgo = hallazgos[i]
         fragmento, linea = hallazgo.get("fragmento"), hallazgo.get("linea")
@@ -970,12 +974,20 @@ def _pausa_de_una(evento, config):
     return Preguntar(motivo) if motivo else Permitir()
 
 
+def _lineas_de_la_skill(ruta):
+    with open(ruta, "rb") as f:
+        crudo = f.read()
+    try:
+        return crudo.decode("utf-8-sig").splitlines()
+    except UnicodeDecodeError:
+        return crudo.decode("utf-16" if crudo[:2] in (b"\xff\xfe", b"\xfe\xff") else "cp1252").splitlines()
+
+
 def _bloque_de_la_capa(capa, raiz):
     ruta = os.path.join(raiz, convencion.skill(capa))
     if not os.path.isfile(ruta):
         return None
-    with open(ruta, encoding="utf-8-sig") as f:
-        dentro, _, estado = convencion.partir_bloque(f.read().splitlines())
+    dentro, _, estado = convencion.partir_bloque(_lineas_de_la_skill(ruta))
     texto = "\n".join(dentro).strip()
     if estado != "ok" or not texto or convencion.sin_espacios(texto) == convencion.relleno_de_la_plantilla(capa):
         return None
@@ -1245,8 +1257,7 @@ def _bloque_antes_del_codigo(raiz):
     ruta = os.path.join(raiz, convencion.CRITERIOS_SKILL)
     if not os.path.isfile(ruta):
         return None
-    with open(ruta, encoding="utf-8-sig") as f:
-        dentro, _, estado = convencion.partir_bloque(f.read().splitlines(), convencion.MARCA_ANTES_ABRE, convencion.MARCA_ANTES_CIERRA)
+    dentro, _, estado = convencion.partir_bloque(_lineas_de_la_skill(ruta), convencion.MARCA_ANTES_ABRE, convencion.MARCA_ANTES_CIERRA)
     texto = "\n".join(dentro).strip()
     return texto if estado == "ok" and texto else None
 

@@ -1257,6 +1257,25 @@ def test_una_junction_o_un_enlace_hacia_un_repo_es_zona():
         os.rmdir(enlace) if NT else os.unlink(enlace)
 
 
+def test_la_ruta_que_llega_por_una_variable_del_mismo_comando_se_ve():
+    db, sql = fw(DB), SQL
+    comprobar(tabla(["R=%s; echo x > \"$R/f.sql\"" % db, "R=%s; cd \"$R\" && echo x > f.sql" % db, "R=%s && cp a.txt $R/f.sql" % db, "F=%s; sed -i s/a/b/ \"$F\"" % sql,
+                     "R=%s; D=$R/sub; tee $D/f.sql < a" % db, "R=%s; git -C \"$R\" commit -m x" % db], True),
+              tabla(["$r = '%s'; Set-Content $r/f.sql 'x'" % db, "$r='%s'; Copy-Item a.txt \"$r/f.sql\"" % db, "$f = '%s'; Remove-Item $f" % sql], True, herramienta="PowerShell"),
+              tabla(["D=%s; echo x > \"$D\"" % SCRATCH_FW, "R=%s; cat \"$R/f.sql\"" % db, "D=$(mktemp -d); echo x > \"$D/f.sql\"", "R=%s; git -C \"$R\" status" % db], False),
+              tabla(["$t = New-TemporaryFile; Set-Content $t 'x'", "$r = '%s'; Get-Content $r/f.sql" % db], False, herramienta="PowerShell"))
+
+
+def test_el_valor_de_una_opcion_de_un_cmdlet_o_un_mayor_dentro_de_comillas_no_son_una_ruta():
+    comprobar(tabla(["Remove-Item %s -ErrorAction SilentlyContinue" % SCRATCH_FW, "Set-Content %s 'hola'" % SCRATCH_FW, "New-Item -ItemType File %s" % SCRATCH_FW,
+                     "Remove-Item %s -Filter *.txt" % SCRATCH_FW], False, REPO_CWD, herramienta="PowerShell"),
+              tabla(["Remove-Item %s -ErrorAction SilentlyContinue" % SQL, "Set-Content %s 'hola'" % SQL, "Set-Content -Value 'hola' -Path %s" % SQL,
+                     "New-Item -ItemType File %s" % SQL, "Remove-Item %s, %s" % (SCRATCH_FW, SQL), "Set-Content %s, %s 'x'" % (SCRATCH_FW, SQL),
+                     "Set-Content -Path %s, %s -Value 'x'" % (SCRATCH_FW, SQL)], True, herramienta="PowerShell"),
+              tabla(["((i++)); echo 'a -> b'", "i=0; ((i+=1)); echo \"x > y\""], False, REPO_CWD),
+              tabla(["((i++)); echo a > b"], True, REPO_CWD))
+
+
 def test_las_variables_se_expanden_con_el_entorno():
     comprobar(tabla([
         "echo x > $REPOS/db/x.sql", "echo x > ${REPOS}/db/notas.txt", "Set-Content $env:REPOS\\db\\x.sql x", "echo x > %REPOS%\\db\\x.sql",

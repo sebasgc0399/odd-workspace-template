@@ -7,6 +7,7 @@ import os
 import re
 
 CLAVE_PRIVADA = "PRIVATE_KEY"
+SIN_REVISAR = "<odd-ws no pudo revisar si este texto trae claves, y no lo guarda>"
 CUENTA_DE_SERVICIO = "service_account"
 INICIO_DE_CLAVE_RE = re.compile(r"-----BEGIN[A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----")
 FIN_DE_CLAVE_RE = re.compile(r"(?=(-----END[A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----))")
@@ -22,14 +23,15 @@ RUTA_PERSONAL_RE = re.compile(r"(?<![\w.-])/(?:home|[Uu]sers)/([^\W_][\w.-]*)/"
 CARPETAS_COMUNES = frozenset({"shared", "public", "default"})
 MARCAS_DE_DIFF = "+- "
 SEPARADORES_DE_DIFF = ("@@", "\\ ")
+ANTES = r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))"
 PATRONES = tuple((nombre, re.compile(patron)) for nombre, patron in (
-    ("ANTHROPIC_API_KEY", r"(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]{32,}"),
-    ("OPENAI_API_KEY", r"(?<![A-Za-z0-9])sk-(?:(?:proj|svcacct|admin)-[A-Za-z0-9_-]{32,}|[A-Za-z0-9]{40,})"),
-    ("GITHUB_TOKEN", r"(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{36,})"),
-    ("SLACK_TOKEN", r"(?<![A-Za-z0-9])xox[baprs]-[0-9]+-[A-Za-z0-9-]{10,}"),
-    ("GOOGLE_API_KEY", r"(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])"),
-    ("AWS_ACCESS_KEY_ID", r"(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])"),
-    ("STRIPE_KEY", r"(?<![A-Za-z0-9])[sr]k_live_[A-Za-z0-9]{20,}"),
+    ("ANTHROPIC_API_KEY", ANTES + r"sk-ant-[A-Za-z0-9_-]{32,}"),
+    ("OPENAI_API_KEY", ANTES + r"sk-(?:(?:proj|svcacct|admin)-[A-Za-z0-9_-]{32,}|[A-Za-z0-9]{40,})"),
+    ("GITHUB_TOKEN", ANTES + r"(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{36,})"),
+    ("SLACK_TOKEN", ANTES + r"xox[baprs]-[0-9]+-[A-Za-z0-9-]{10,}"),
+    ("GOOGLE_API_KEY", r"(?:(?<![A-Za-z0-9_-])|(?<=\\[nrt]))AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])"),
+    ("AWS_ACCESS_KEY_ID", ANTES + r"AKIA[0-9A-Z]{16}(?![A-Za-z0-9])"),
+    ("STRIPE_KEY", ANTES + r"[sr]k_live_[A-Za-z0-9]{20,}"),
 ))
 
 
@@ -63,8 +65,8 @@ def _linea_tapada(contenido, fin, conservado):
 def _cuerpo_tapado(texto, inicio, ini, fin):
     lineas = texto[ini:fin].split("\n")
     if len(lineas) == 1:
-        limpio = ESCAPES_RE.sub("", lineas[0]).strip()
-        return marcador(CLAVE_PRIVADA) if CUERPO_DE_CLAVE_RE.fullmatch(limpio) else None
+        trozos = [trozo for trozo in ESCAPES_RE.split(lineas[0]) if trozo.strip()]
+        return marcador(CLAVE_PRIVADA) if trozos and all(map(_es_de_clave, trozos)) else None
     if lineas[0].strip():
         return None
     prefijo = texto[texto.rfind("\n", 0, inicio) + 1:inicio]
@@ -155,27 +157,20 @@ def intentar_tapar(texto):
 
 
 def tapar(texto):
-    tapado, cuantos, _ = intentar_tapar(texto)
-    return tapado, cuantos
+    tapado, cuantos, error = intentar_tapar(texto)
+    return (tapado, cuantos) if error is None else (SIN_REVISAR, 1)
 
 
 def tapar_valores(dato):
     try:
-        return _tapar_valores(dato)
-    except Exception:
+        if isinstance(dato, str):
+            return tapar(dato)
+        if isinstance(dato, dict):
+            pares = {clave: tapar_valores(valor) for clave, valor in dato.items()}
+            return {clave: valor for clave, (valor, _) in pares.items()}, sum(n for _, n in pares.values())
+        if isinstance(dato, (list, tuple)):
+            pares = [tapar_valores(valor) for valor in dato]
+            return type(dato)(valor for valor, _ in pares), sum(n for _, n in pares)
         return dato, 0
-
-
-def _tapar_valores(dato):
-    if isinstance(dato, str):
-        return tapar(dato)
-    if isinstance(dato, dict):
-        copia, cuantos = {}, 0
-        for clave, valor in dato.items():
-            copia[clave], n = _tapar_valores(valor)
-            cuantos += n
-        return copia, cuantos
-    if isinstance(dato, (list, tuple)):
-        pares = [_tapar_valores(valor) for valor in dato]
-        return type(dato)(valor for valor, _ in pares), sum(n for _, n in pares)
-    return dato, 0
+    except Exception:
+        return SIN_REVISAR, 1

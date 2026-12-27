@@ -97,6 +97,7 @@ _ESCRITURAS = None
 _OPERACION = "contenido"
 _ZONAS = None
 _LIMITE = None
+_ORDEN = None
 _VERIFICAR = []
 
 
@@ -192,10 +193,14 @@ _absoluta = rutas.absoluta
 _antes_del_comodin = rutas.antes_del_comodin
 
 
-def _variable(nombre):
+def _de_afuera(nombre):
     if _ZONAS is not None:
         return _ZONAS.variable(nombre)
     return os.environ.get(nombre)
+
+
+def _variable(nombre):
+    return lector.con_sus_valores(_ORDEN.valores if _ORDEN else {}, _de_afuera)(nombre)
 
 
 def _resolver(ruta, cwd):
@@ -209,6 +214,8 @@ def _es_dispositivo(r):
 
 
 def _ruta_recogida(ruta, cwd):
+    if _ORDEN and _ORDEN.valores and "$" in ruta:
+        ruta = rutas.expandir(ruta, None, lector.con_sus_valores(_ORDEN.valores, lambda _: None))[0] or ruta
     r = _normalizar(ruta)
     if _es_dispositivo(r):
         return None
@@ -294,6 +301,14 @@ def _destino_de_cmdlet(cmd, rest):
     if nombre and cmd in ("new-item", "ni"):
         return destino.rstrip("\\/") + "/" + nombre if destino else nombre
     return destino
+
+
+def _rutas_de_un_cmdlet(cmd, rest):
+    if cmd in PRIMER_POSICIONAL and not any("," in t and not getattr(t, "citada", False) for t in rest):
+        destino = _destino_de_cmdlet(cmd, rest)
+        return [destino] if destino else []
+    sin_valor = [t for t, previa in zip(rest, [""] + rest) if not lector.PS_CON_VALOR.match(previa)]
+    return _posicionales(sin_valor)
 
 
 def _recoger_escritura(cmd, objetivos, cwd, rest):
@@ -511,10 +526,10 @@ def _escribe(cmd, rest, cwd, cuerpos):
             return destino
         return None
     if cmd in ESCRIBEN_TODO:
-        objetivos = _posicionales(rest)
         if _COLECTOR is not None:
-            _recoger_escritura(cmd, objetivos, cwd, rest)
+            _recoger_escritura(cmd, _posicionales(rest), cwd, rest)
             return None
+        objetivos = _rutas_de_un_cmdlet(cmd, list(rest)) if _ORDEN and _ORDEN.powershell else _posicionales(rest)
         return next((t for t in objetivos if _protegida(t, cwd)), None)
     if cmd in COPIAN:
         destino, posicionales, i = None, [], 0
@@ -686,10 +701,20 @@ def _de_lo_que_sobra(comando, ordenes, sobran):
 
 
 def _recorrer(comando, cwd, herramienta):
+    global _ORDEN
+    try:
+        return _recorrer_las_ordenes(comando, cwd, herramienta)
+    finally:
+        _ORDEN = None
+
+
+def _recorrer_las_ordenes(comando, cwd, herramienta):
+    global _ORDEN
     powershell = herramienta in ("PowerShell", POWERSHELL)
     ordenes, textos = list(lector.leer(comando, powershell, cwd, _variable, _vigente)), set()
     for orden in ordenes:
         _vigente()
+        _ORDEN = orden
         texto = _graves_fuera_de_simples(orden.texto) if orden.powershell else orden.texto
         for carpeta in orden.carpetas if not orden.indirecta else ():
             motivo = None if (texto, carpeta) in textos else _clr(texto, carpeta)
@@ -697,9 +722,11 @@ def _recorrer(comando, cwd, herramienta):
             motivo = motivo or _motivo(orden, ordenes, carpeta)
             if motivo and _COLECTOR is None:
                 return motivo
+    _ORDEN = None
     sobran = lector.releer(comando, powershell, ordenes, cwd, _variable, _vigente)
     for orden in _de_lo_que_sobra(comando, ordenes, sobran):
         _vigente()
+        _ORDEN = orden
         for carpeta in orden.carpetas:
             motivo = _motivo(orden, sobran, carpeta)
             if motivo and _COLECTOR is None:

@@ -306,8 +306,12 @@ def test_proponer_no_mira_una_carpeta_de_otra_maquina_que_trae_un_workspace_y_lo
             datos = proponer(raiz)[1]
         finally:
             Path.resolve = original
-    assert [repo["nombre"] for repo in datos["repos"]] == ["tuyo"] and sum("está en otra máquina, y no la miro" in aviso for aviso in datos["avisos"]) == 4, datos
-    assert not [ruta for ruta in tocadas if "ajeno" in ruta], "en Windows, mirarla le manda tus credenciales: %s" % tocadas
+    assert [repo["nombre"] for repo in datos["repos"]] == ["tuyo"] and len(datos["avisos"]) == 4, datos
+    assert sum("está en otra máquina, y no la miro" in aviso for aviso in datos["avisos"]) >= 3, "Python 3.10 lee un servidor sin carpeta como una ruta local"
+    assert not [ruta for ruta in tocadas if ruta.startswith(("\\\\", "//"))], "en Windows, mirarla le manda tus credenciales: %s" % tocadas
+    red = Path("//Servidor/c/ws")
+    assert not b()._de_otra_maquina(red, red / "../app") and not b()._de_otra_maquina(red, Path("//servidor/C/otra")), "la del mismo lugar que la instancia sí se mira"
+    assert b()._de_otra_maquina(red, Path("//otro/c/app")) and not b()._de_otra_maquina(red, Path("D:/app"))
 
 
 def test_proponer_no_repite_un_repo_y_respeta_el_orden_del_workspace():
@@ -1709,6 +1713,10 @@ def test_una_instancia_ajena_sin_aceptar_no_se_completa_ni_se_le_encienden_los_h
             codigo, salida, errores = correr_con_git(e, raiz, *extra)
             assert codigo == 2 and b().YA_ESTABA_SIN_ACEPTAR.format(raiz) in errores and not salida, (extra, salida, errores)
             assert foto(raiz) == antes and not (e.home / ".odd-ws" / "instancias.json").exists(), extra
+        lista = e.home / ".odd-ws" / "aceptadas.json"
+        lista.unlink()
+        correr_con_git(e, raiz, "--ensayo")
+        assert not lista.exists(), "un ensayo no escribe la lista"
         b().config_loader.aceptar(casa(e), raiz)
         codigo, salida, errores = correr_con_git(e, raiz)
         assert codigo == 0 and "core.hooksPath = .githooks: configurado" in salida, ("control: aceptada, se completa", salida, errores)
@@ -4895,6 +4903,10 @@ def test_la_propuesta_dice_que_el_codigo_que_la_carpeta_ya_traia_va_a_correr():
         (raiz / modulo).write_bytes(b"REGLAS = ()\n")
         salida = en_palabras(e)[1]
         assert bootstrap_textos.YA_TRAE_CODIGO.format(f"`{modulo}` y `.githooks/pre-commit`") in salida, salida
+        git_aislado("init", "-q", cwd=raiz)
+        git_aislado("config", "core.hooksPath", ".husky", cwd=raiz)
+        salida = en_palabras(e)[1]
+        assert bootstrap_textos.YA_TRAE_CODIGO.format(f"`{modulo}`") in salida, "un pre-commit que no se enciende no corre: %s" % salida
     with Escenario() as e:
         repo_ts(e)
         (e.base / "tienda-ws").mkdir()

@@ -466,7 +466,7 @@ def buscar_instancia(entorno, cwd, anotar=True):
 def _leer_objeto(ruta):
     try:
         datos = json.loads(ruta.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RecursionError) as error:
         raise ConfigRota(f"{ruta.name} no se puede leer como JSON: {error}")
     if not isinstance(datos, dict):
         raise ConfigRota(f"{ruta.name} debe ser un objeto JSON")
@@ -486,21 +486,30 @@ def _molde(valor, donde):
     return valor
 
 
+def _objeto(valor, donde, forma="un objeto JSON"):
+    if valor is not None and not isinstance(valor, dict):
+        raise ConfigRota(f"{donde} debe ser {forma}, no {valor!r}")
+    return valor or {}
+
+
 def _banderas(config):
     repos = config.get("repos") or {}
     if not isinstance(repos, dict):
         raise ConfigRota("repos debe ser un objeto con un repo por clave")
     for clave, valores in repos.items():
-        if isinstance(valores, dict) and "agent_readonly" in valores and not isinstance(valores["agent_readonly"], bool):
+        valores = _objeto(valores, f"repos.{clave}")
+        if "agent_readonly" in valores and not isinstance(valores["agent_readonly"], bool):
             raise ConfigRota(f"repos.{clave}.agent_readonly debe ser true o false, no {valores['agent_readonly']!r}")
 
 
 def _repos(config, local):
     _banderas(config)
-    rutas = local.get("repos") or {}
+    rutas = _objeto(local.get("repos"), f"repos de {NOMBRE_LOCAL}", 'un objeto {"<repo>": {"path": "<su carpeta>"}}')
     repos, ausentes = {}, {}
     for clave, valores in (config.get("repos") or {}).items():
-        ruta = (rutas.get(clave) or {}).get("path")
+        ruta = _objeto(rutas.get(clave), f"repos.{clave} de {NOMBRE_LOCAL}", 'un objeto {"path": "<su carpeta>"}').get("path")
+        if ruta and not isinstance(ruta, str):
+            raise ConfigRota(f"repos.{clave}.path de {NOMBRE_LOCAL} debe ser un texto, no {ruta!r}")
         if not ruta:
             ausentes[clave] = Ausente(f"falta la ruta del repo {clave!r} en {NOMBRE_LOCAL}", valores or {})
         elif not os.path.isdir(ruta):
@@ -553,7 +562,7 @@ def _linea_base(capa, nombre, repos):
     donde = f"layers.{nombre}.workshop_baseline"
     if not isinstance(base, dict) or set(base) - {"repo", "under", "strip_prefix"}:
         raise ConfigRota(f"{donde} debe ser un objeto con repo y, opcionales, under y strip_prefix")
-    if base.get("repo") not in repos:
+    if not isinstance(base.get("repo"), str) or base["repo"] not in repos:
         raise ConfigRota(f"{donde}.repo {base.get('repo')!r} no está declarado en repos")
     if "under" in base:
         under = base["under"]
@@ -627,7 +636,10 @@ def _capas(config, repos, molde):
         extensiones = capa.get("extensions")
         if not isinstance(extensiones, list) or not extensiones or not all(isinstance(e, str) and len(e) > 1 and e.startswith(".") for e in extensiones):
             raise ConfigRota(f"layers.{nombre}.extensions debe ser una lista de extensiones con punto")
-        for clave in capa.get("repos") or []:
+        propios = capa.get("repos") or []
+        if not isinstance(propios, list) or not all(isinstance(clave, str) for clave in propios):
+            raise ConfigRota(f"layers.{nombre}.repos debe ser una lista de claves de repo")
+        for clave in propios:
             if clave not in repos:
                 raise ConfigRota(f"layers.{nombre} usa el repo {clave!r}, que no está declarado en repos")
         _molde(capa.get("mold_source", molde), f"layers.{nombre}.mold_source")
@@ -681,7 +693,7 @@ def _conocimiento(config):
 def capas(raiz):
     config = _leer_objeto(Path(raiz) / NOMBRE)
     _version(config)
-    molde = _molde((config.get("defaults") or {}).get("mold_source", "repo"), "defaults.mold_source")
+    molde = _molde(_objeto(config.get("defaults"), "defaults").get("mold_source", "repo"), "defaults.mold_source")
     _banderas(config)
     return _capas(config, config.get("repos") or {}, molde)
 
@@ -940,7 +952,7 @@ def _leer(raiz):
     version = _version(config)
     ruta_local = raiz / NOMBRE_LOCAL
     local = _leer_objeto(ruta_local) if ruta_local.is_file() else {}
-    molde = _molde((config.get("defaults") or {}).get("mold_source", "repo"), "defaults.mold_source")
+    molde = _molde(_objeto(config.get("defaults"), "defaults").get("mold_source", "repo"), "defaults.mold_source")
     repos, ausentes = _repos(config, local)
     capas = _capas(config, {**repos, **ausentes}, molde)
     if ausentes:

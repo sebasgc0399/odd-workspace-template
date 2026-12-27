@@ -1,5 +1,7 @@
 import hashlib
+import contextlib
 import importlib
+import io
 import json
 import os
 import re
@@ -258,6 +260,27 @@ def test_una_devolucion_que_no_es_solo_el_veredicto_sigue_siendo_el_reporte():
 
 GITHUB = "gh" + "p_" + ("aB3dE5fG7h" * 4)[:36]
 AWS = "AK" + "IA" + "Z7Q4X2W9R5T8Y3U6"
+
+
+def test_si_no_se_puede_revisar_el_reporte_no_se_guarda_ni_se_pisa_el_de_antes_y_se_dice():
+    from odd_ws import secretos
+
+    with Temporal() as base:
+        sub, dest = base / "subagents", base / "corridas"
+        agente(sub, "abc", [usuario("Revisa"), asistente({"type": "text", "text": "## Hallazgos\nninguno"}, uso("SubagentHandback", {"message": VEREDICTO}))])
+        assert m().rescatar(sub, dest, {"c1": "abc"})[0]["estado"] == "ok", "control"
+        antes = {ruta.name: ruta.read_bytes() for ruta in dest.iterdir()}
+        previos, secretos.PATRONES = secretos.PATRONES, (("ROTO", object()),)
+        try:
+            res = m().rescatar(sub, dest, {"c1": "abc"})
+            salida = io.StringIO()
+            with contextlib.redirect_stdout(salida):
+                codigo = m().main(["--sesion", str(sub), "--destino", str(dest), "--corrida", "c1=abc"])
+        finally:
+            secretos.PATRONES = previos
+        assert res[0]["estado"] == "sin_revisar" and "AttributeError" in res[0]["motivo"], res
+        assert codigo == 1 and "FAIL c1: no se pudo revisar si el reporte trae claves" in salida.getvalue() and "agente abc" in salida.getvalue(), salida.getvalue()
+        assert {ruta.name: ruta.read_bytes() for ruta in dest.iterdir()} == antes, "el de antes queda como estaba"
 
 
 def test_rescatar_tapa_los_secretos_de_lo_que_guarda_y_los_json_siguen_validos():

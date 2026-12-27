@@ -285,6 +285,30 @@ def test_agent_readonly_que_no_es_booleano_es_rota():
                 raise AssertionError(f"capas() debia dar rota con {malo!r}")
 
 
+def test_un_tipo_cruzado_en_la_config_o_en_el_local_es_rota_y_dice_la_forma():
+    de_config = ((("defaults",), "repo", "defaults"), (("repos", "db"), "D:/ruta", "repos.db"), (("layers",), ["sql"], "layers"),
+                 (("layers", "sql"), "x", "layers.sql"), (("layers", "sql", "repos"), {"db": 1}, "layers.sql.repos"),
+                 (("layers", "sql", "repos"), "db", "layers.sql.repos"), (("layers", "sql", "repos"), [["db"]], "layers.sql.repos"),
+                 (("layers", "sql", "workshop_baseline"), {"repo": ["db"]}, "layers.sql.workshop_baseline"))
+    de_local = ((("repos",), ["db"], '{"<repo>": {"path": "<su carpeta>"}}'), (("repos", "db"), "D:/ruta", '{"path": "<su carpeta>"}'),
+                (("repos", "db"), ["D:/ruta"], '{"path": "<su carpeta>"}'), (("repos", "db", "path"), ["D:/ruta"], "repos.db.path"))
+    for archivo, casos in (("workspace.config.json", de_config), ("workspace.local.json", de_local)):
+        for camino, valor, pista in casos:
+            with Instancia() as i:
+                datos = json.loads((i.raiz / archivo).read_text(encoding="utf-8"))
+                adentro = datos
+                for clave in camino[:-1]:
+                    adentro = adentro[clave]
+                adentro[camino[-1]] = valor
+                (i.raiz / archivo).write_text(json.dumps(datos), encoding="utf-8")
+                e = m().estado(i.raiz)
+                assert e.tipo == "rota" and pista in e.razon, (archivo, camino, valor, e)
+                assert archivo != "workspace.local.json" or archivo in e.razon, e
+    with Instancia() as i:
+        (i.raiz / "workspace.config.json").write_text("[" * 100000, encoding="utf-8")
+        assert m().estado(i.raiz).tipo == "rota"
+
+
 def test_repos_que_no_es_un_objeto_es_rota_tambien_en_capas():
     config = config_valida()
     config["repos"] = ["db"]
@@ -1947,6 +1971,16 @@ def test_una_instancia_hallada_por_el_registro_tampoco_cuenta_hasta_que_se_acept
         config.write_bytes(sana)
         m().aceptar(entorno, i.raiz)
         assert por_el_registro(m().buscar_instancia(entorno, str(i.repo)), i.raiz)
+
+
+def test_mirar_sin_anotar_no_escribe_la_lista_de_aceptadas():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        entorno = home_con_registro(i.base, {i.repo: i.raiz})
+        lista = registro_de(entorno).with_name("aceptadas.json")
+        assert por_el_registro(m().buscar_instancia(entorno, str(i.repo), anotar=False), i.raiz) and not lista.exists()
+        assert m().aceptada(entorno, i.raiz, anotar=False) and not lista.exists()
+        assert por_el_registro(m().buscar_instancia(entorno, str(i.repo)), i.raiz) and lista.is_file(), "control: la búsqueda de un hook sí la escribe"
 
 
 def test_una_instancia_del_registro_sigue_aceptada_si_la_lista_la_escribe_de_otra_forma():

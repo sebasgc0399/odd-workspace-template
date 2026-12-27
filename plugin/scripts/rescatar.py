@@ -180,8 +180,8 @@ def resolver_dir_subagents(sesion):
 
 def _prompt_guardado(ruta):
     if not ruta.is_file():
-        return None, 0
-    return secretos.tapar(_leer_texto(ruta))
+        return None, 0, None
+    return secretos.intentar_tapar(_leer_texto(ruta))
 
 
 def _guardar(destino, nombre, agente, meta, datos, costos, con_prompt=True):
@@ -191,9 +191,12 @@ def _guardar(destino, nombre, agente, meta, datos, costos, con_prompt=True):
     if not datos["reporte"]:
         return {"corrida": nombre, "agente": agente, "estado": "solo_veredicto" if datos.get("origen") == "solo_veredicto" else "sin_reporte",
                 "lecturas": len(datos["lecturas"]), "salteadas": datos["salteadas"]}
-    reporte, tapados = secretos.tapar(datos["reporte"])
+    reporte, tapados, error = secretos.intentar_tapar(datos["reporte"])
+    if error is not None:
+        return {"corrida": nombre, "agente": agente, "estado": "sin_revisar", "motivo": "%s: %s" % (type(error).__name__, error),
+                "lecturas": len(datos["lecturas"]), "salteadas": datos["salteadas"]}
     ruta_del_prompt = destino / ("%s.prompt.txt" % nombre)
-    prompt, en_el_prompt = secretos.tapar(datos["prompt"] or "") if con_prompt else _prompt_guardado(ruta_del_prompt)
+    prompt, en_el_prompt, sin_revisar = (*secretos.tapar(datos["prompt"] or ""), None) if con_prompt else _prompt_guardado(ruta_del_prompt)
     lecturas, en_las_lecturas = secretos.tapar_valores({"agente": agente, "meta": meta, "lecturas": datos["lecturas"],
                                                         "no_auditadas": datos["no_auditadas"], "costo": datos["costo"]})
     tapados += en_el_prompt + en_las_lecturas
@@ -214,6 +217,8 @@ def _guardar(destino, nombre, agente, meta, datos, costos, con_prompt=True):
                  "no_auditadas": datos["no_auditadas"], "salteadas": datos["salteadas"]}
     if tapados:
         resultado["tapados"] = tapados
+    if sin_revisar is not None:
+        resultado["sin_revisar"] = ruta_del_prompt.name
     return resultado
 
 
@@ -891,6 +896,9 @@ def _avisar_fallo(r, sub, host):
     elif r["estado"] == "sin_reporte":
         print("FAIL %s: sin SubagentHandback (corrida cortada), %d lecturas, no se escribio nada" % (
             r["corrida"], r.get("lecturas", 0)))
+    elif r["estado"] == "sin_revisar":
+        print("FAIL %s: no se pudo revisar si el reporte trae claves (%s), no se escribio nada: el reporte sigue en el transcript del agente %s" % (
+            r["corrida"], r["motivo"], r["agente"]))
     elif r["estado"] == "no_es_revisor":
         print("FAIL %s: el hilo %s es de %s, no de un revisor, no se escribio nada: lanza cada revisor con su agent_type y "
               "fork_turns \"none\"" % (r["corrida"], r["agente"], r["rol"] or "un agente sin agent_role"))
@@ -944,6 +952,8 @@ def main(argv=None):
                     "sin interpretar" if args.host == CODEX else "Bash/PowerShell", r["comandos"], r["corrida"])
             if r.get("tapados"):
                 extra += "  (%d secreto(s) tapado(s) antes de guardar)" % r["tapados"]
+            if r.get("sin_revisar"):
+                extra += "  (no se pudo revisar si %s trae claves: abre ese archivo antes del commit)" % r["sin_revisar"]
             if args.host == CODEX:
                 extra += SIN_PROMPT_CODEX
             print("ok   %s: %d car., %d lecturas, %s/%s%s" % (

@@ -165,7 +165,40 @@ def test_una_clave_privada_en_una_sola_linea_se_tapa_entre_sus_encabezados():
     assert m().tapar(pgp) == ("-----BEGIN PGP PRIVATE KEY BLOCK-----\n\n<PRIVATE_KEY>\n-----END PGP PRIVATE KEY BLOCK-----\n", 1)
 
 
-def test_tapar_nunca_lanza_y_ante_un_error_devuelve_el_texto_igual():
+def test_los_topes_de_una_clave_cuentan_hasta_64000_y_pasado_el_trabajo_total_como_si_hubiera_una():
+    for largo, cuantas in ((60000, 1), (66000, 0)):
+        lineas = "\n".join([BASE64[:64]] * (largo // 65))
+        texto = "-----BEGIN PRIVATE KEY-----\n%s\n-----END PRIVATE KEY-----\n" % lineas
+        assert m().claves_privadas(texto) == cuantas, largo
+    modulo, prosa = m(), "-----BEGIN PRIVATE KEY-----\nponga su clave acá\n-----END PRIVATE KEY-----\n"
+    antes = modulo.LO_QUE_SE_MIRA
+    assert modulo.claves_privadas(prosa) == 0, "control"
+    try:
+        modulo.LO_QUE_SE_MIRA = 5
+        assert modulo.claves_privadas(prosa) == 1, "pregunta de más, nunca de menos"
+    finally:
+        modulo.LO_QUE_SE_MIRA = antes
+
+
+def test_un_secreto_detras_de_un_salto_escapado_tambien_se_tapa():
+    for nombre, tokens in falsos().items():
+        for escape in ("\\n", "\\r\\n", "\\t"):
+            texto = '{"stdout": "listo%s%s"}' % (escape, tokens[0])
+            assert m().tapar(texto) == ('{"stdout": "listo%s<%s>"}' % (escape, nombre), 1), (nombre, escape)
+    aws = falsos()["AWS_ACCESS_KEY_ID"][0]
+    assert m().tapar("Xn" + aws) == ("Xn" + aws, 0), "sin la barra, son letras pegadas"
+
+
+def test_una_clave_en_una_sola_linea_con_encabezados_cuenta_y_la_prosa_entre_los_dos_no():
+    cuerpo_ = BASE64[:64]
+    for encabezados in ("Proc-Type: 4,ENCRYPTED\\nDEK-Info: AES-128-CBC,00\\n\\n", "Comment: mia\\r\\n\\r\\n", ""):
+        texto = '{"k": "-----BEGIN RSA PRIVATE KEY-----\\n%s%s\\n-----END RSA PRIVATE KEY-----"}' % (encabezados, cuerpo_)
+        assert m().claves_privadas(texto) == 1 and cuerpo_ not in m().tapar(texto)[0], encabezados
+    prosa = '"-----BEGIN PRIVATE KEY-----\\nponga acá su clave\\n-----END PRIVATE KEY-----"'
+    assert m().tapar(prosa) == (prosa, 0)
+
+
+def test_tapar_nunca_lanza_y_ante_un_error_no_devuelve_el_texto():
     for raro in (None, b"AKIA" + MAYUSCULAS.encode(), 12, ["x"]):
         assert m().tapar(raro) == (raro, 0), raro
     modulo = m()
@@ -173,13 +206,21 @@ def test_tapar_nunca_lanza_y_ante_un_error_devuelve_el_texto_igual():
     texto = "antes %s despues" % falsos()["AWS_ACCESS_KEY_ID"][0]
     try:
         modulo.PATRONES = (("ROTO", object()),)
-        assert modulo.tapar(texto) == (texto, 0)
+        assert modulo.tapar(texto) == (modulo.SIN_REVISAR, 1), "devolverlo igual lo guardaba sin tapar, callado"
         tapado, cuantos, error = modulo.intentar_tapar(texto)
         assert (tapado, cuantos) == (texto, 0) and isinstance(error, Exception), (tapado, cuantos, error)
-        assert modulo.tapar_valores({"a": texto}) == ({"a": texto}, 0)
+        assert modulo.tapar_valores({"a": texto, "b": 3}) == ({"a": modulo.SIN_REVISAR, "b": 3}, 1)
     finally:
         modulo.PATRONES = originales
     assert modulo.intentar_tapar(texto) == ("antes <AWS_ACCESS_KEY_ID> despues", 1, None)
+
+
+def test_un_dato_que_no_se_puede_recorrer_entero_pierde_solo_lo_que_no_se_reviso():
+    hondo = "fin"
+    for _ in range(sys.getrecursionlimit() * 2):
+        hondo = [hondo]
+    tapado, cuantos = m().tapar_valores({"hondo": hondo, "token": falsos()["GITHUB_TOKEN"][0], "bien": "x"})
+    assert cuantos == 2 and tapado["token"] == "<GITHUB_TOKEN>" and tapado["bien"] == "x", cuantos
 
 
 def test_tapar_valores_recorre_dicts_y_listas_sin_tocar_las_claves_ni_lo_que_no_es_texto():

@@ -1,4 +1,5 @@
 import contextlib
+import functools
 import importlib.util
 import io
 import json
@@ -1924,6 +1925,18 @@ def test_inicio_con_la_config_rota_avisa_en_startup_y_resume_con_un_aviso_corto(
         assert "/odd-ws:doctor" in aviso_de(w.correr(sin_sesion)[1]), "el aviso no depende del session_id"
 
 
+def test_un_repo_escrito_como_texto_en_el_local_se_avisa_al_iniciar_y_al_editar_en_vez_de_apagar_todo_callado():
+    with Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")
+        assert w.correr(evento(ruta))[0] == 2, "control: con la config bien, frena"
+        escribir(w.raiz, "workspace.local.json", json.dumps({"repos": {"web": str(w.web), "db": {"path": str(w.db)}}}))
+        texto = aviso_de(w.correr(inicio("startup"))[1])
+        assert "/odd-ws:doctor" in texto and "repos.web de workspace.local.json" in texto, texto
+        assert "repos.web de workspace.local.json" in w.correr(evento(ruta))[1], "la edición también lo dice"
+
+
 def test_inicio_con_la_ruta_local_de_un_repo_que_falta_o_no_existe_avisa():
     with Mundo() as w:
         escribir(w.raiz, "workspace.local.json", json.dumps({"repos": {"web": {"path": str(w.web)}}}))
@@ -3602,9 +3615,32 @@ def test_codex_un_archivo_que_revienta_no_silencia_el_bloqueo_de_los_otros():
             assert frena("Core/A.cs", 1) in (bloqueado_en_codex(salida) or ""), (lineas, salida)
 
 
+ROMPE = b"esta skill revienta al leerse\n"
+
+
+def con_una_skill_que_revienta(prueba):
+    original = M._lineas_de_la_skill
+
+    def lineas_de(ruta):
+        leidas = original(ruta)
+        if leidas[:1] == [ROMPE.decode().strip()]:
+            raise UnicodeDecodeError("utf-8", b"x", 0, 1, "rota")
+        return leidas
+
+    @functools.wraps(prueba)
+    def corre():
+        M._lineas_de_la_skill = lineas_de
+        try:
+            prueba()
+        finally:
+            M._lineas_de_la_skill = original
+    return corre
+
+
+@con_una_skill_que_revienta
 def test_codex_una_capa_que_revienta_en_el_primer_toque_no_silencia_la_otra():
     with git_aislado(), Toque() as w:
-        (w.raiz / ".claude" / "skills" / "capa-web" / "SKILL.md").write_bytes(b"\xff\xfe\xff no es utf-8\n")
+        (w.raiz / ".claude" / "skills" / "capa-web" / "SKILL.md").write_bytes(ROMPE)
         sql = ("*** Update File: %s" % w.sql, "@@", "-a", "+b")
         cs = ("*** Add File: %s" % w.cs, "+int a;")
         for sesion, lineas in (("s1", sql + cs), ("s2", cs + sql)):
@@ -4760,6 +4796,17 @@ def test_paquetes_un_agente_con_la_skill_precargada_recibe_solo_los_de_los_paque
         assert w.marcas() == ["s1/a1.sql"], w.marcas()
 
 
+def test_una_skill_guardada_en_otra_codificacion_llega_igual_al_agente():
+    with git_aislado(), Toque() as w:
+        skill = w.raiz / ".claude" / "skills" / "capa-sql" / "SKILL.md"
+        regla = (REGLA % "SQL").replace("→", "->")
+        texto = skill.read_text(encoding="utf-8").replace("→", "->").replace(regla, regla + "\n- La sesión y el año van con eñe.")
+        for n, codificacion in enumerate(("utf-8", "utf-8-sig", "utf-16", "cp1252")):
+            skill.write_bytes(texto.encode(codificacion))
+            llego = contexto(w.correr(leer(w.sql, sesion="c%d" % n))[1])
+            assert llego is not None and "La sesión y el año van con eñe." in llego and regla in llego, (codificacion, llego)
+
+
 def test_sin_lock_el_primer_toque_no_cambia():
     with git_aislado(), Toque() as w:
         texto = contexto(w.correr(leer(w.sql))[1])
@@ -4767,9 +4814,10 @@ def test_sin_lock_el_primer_toque_no_cambia():
         assert M.no_negociables("sql", str(w.raiz)) == REGLA % "SQL"
 
 
+@con_una_skill_que_revienta
 def test_paquetes_una_skill_de_la_capa_ilegible_no_calla_los_de_los_paquetes():
     with git_aislado(), Toque() as w:
-        (w.raiz / ".claude" / "skills" / "capa-sql" / "SKILL.md").write_bytes(b"\xff\xfe\xff no es utf-8\n")
+        (w.raiz / ".claude" / "skills" / "capa-sql" / "SKILL.md").write_bytes(ROMPE)
         assert w.correr(leer(w.sql)) == (0, "", b"") and w.marcas() == [], "sin paquetes, como siempre"
         try:
             M.no_negociables("sql", str(w.raiz))
@@ -4889,6 +4937,18 @@ def test_el_primer_toque_lista_los_chequeos_vivos_de_la_capa_en_los_tres_hosts()
         assert (codigo, err, contexto(out)) == (0, b"", esperado), (codigo, out, err)
         web = contexto(w.correr(leer(w.cs))[1])
         assert web == de_la_lectura("web") + "\n" + REGLA % "WEB" + "\n\n" + LISTA_DE_CHEQUEOS_WEB, web
+
+
+def test_con_los_finales_de_linea_cambiados_se_marca_la_linea_nueva_y_no_su_vecina():
+    with git_aislado(), Mundo(db={"src/A.sql": "uno\nvieja MALO BLOQ\ndos\n"}) as w:
+        w.modulo("sql", STUB_MALO)
+        w.calibrar("sql")
+        ruta = w.db / "src" / "A.sql"
+        ruta.write_bytes(b"uno\r\nvieja MALO BLOQ\r\ndos\r\n")
+        assert w.correr(evento(ruta)) == (0, "", b""), "control: solo cambian los finales de línea"
+        ruta.write_bytes(b"uno\r\nnueva MALO BLOQ\r\nvieja MALO BLOQ\r\ndos\r\n")
+        codigo, _, error = w.correr(evento(ruta))
+        assert codigo == 2 and "línea 2" in error.decode("utf-8") and "línea 3" not in error.decode("utf-8"), error.decode("utf-8")
 
 
 def test_una_matriz_con_crlf_y_un_resumen_de_varias_lineas_lista_cada_chequeo_en_una_linea():
@@ -6575,10 +6635,11 @@ def test_antes_del_codigo_con_la_pausa_no_dice_que_el_reintento_pasa():
         assert antes_de_editar_ventas("claude-code", w, "linea 04\nredondeo 05") == ("preguntar", pausa), "el reintento se frena en la pausa"
 
 
+@con_una_skill_que_revienta
 def test_un_criterios_ilegible_anota_la_falla_y_no_calla_el_primer_toque_de_la_capa():
     with Toque() as w:
         (w.raiz / ".claude" / "skills" / "criterios").mkdir(parents=True)
-        (w.raiz / ".claude" / "skills" / "criterios" / "SKILL.md").write_bytes(b"\xff\xfe\xff no es utf-8\n" + (BLOQUE_ANTES % DECISION).encode())
+        (w.raiz / ".claude" / "skills" / "criterios" / "SKILL.md").write_bytes(ROMPE + (BLOQUE_ANTES % DECISION).encode())
         assert bloqueo_de_claude(w.correr(a_escribir(w.sql))) == de_la_capa_sql("Write")
         assert w.correr(a_escribir(w.web / "build.gradle")) == (0, "", b"")
         anotadas = [(falla["hook"], falla["evento"], falla["tipo"]) for falla in fallas_anotadas(w.raiz)]
@@ -6586,10 +6647,11 @@ def test_un_criterios_ilegible_anota_la_falla_y_no_calla_el_primer_toque_de_la_c
         assert w.marcas() == ["s1/principal.sql"], w.marcas()
 
 
+@con_una_skill_que_revienta
 def test_un_primer_toque_de_capa_que_revienta_no_gasta_la_marca_de_antes_del_codigo():
     with Toque() as w:
         criterios(w, BLOQUE_ANTES % DECISION)
-        (w.raiz / ".claude" / "skills" / "capa-sql" / "SKILL.md").write_bytes(b"\xff\xfe\xff no es utf-8\n")
+        (w.raiz / ".claude" / "skills" / "capa-sql" / "SKILL.md").write_bytes(ROMPE)
         assert w.correr(a_escribir(w.sql)) == (0, "", b""), "como antes: la excepción de una sola ruta calla el hook"
         assert w.marcas() == [], w.marcas()
         assert bloqueo_de_claude(w.correr(a_escribir(w.web / "build.gradle"))) == antes_del_codigo("Write"), "el bloque sigue por mostrar"

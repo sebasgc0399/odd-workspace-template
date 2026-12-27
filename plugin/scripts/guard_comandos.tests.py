@@ -809,6 +809,34 @@ def test_lo_que_no_es_un_push_forzado_sigue_igual():
             assert G.analizar(comando, None, ENTORNO, None, herramienta) == (None, None), (comando, herramienta)
 
 
+def test_lo_que_no_tiene_vuelta_atras_frena_tambien_si_llega_por_una_variable_un_script_o_un_submodulo():
+    fuerza, empuja = "--for" + "ce", "pu" + "sh"
+    en_ps = (("$a = @('%s','%s'); git @a" % (empuja, fuerza), PUSH_FORZADO), ("$f = '%s'; git %s origin main $f" % (fuerza, empuja), PUSH_FORZADO),
+             ("$f='%s'; git %s $f" % (fuerza, empuja), PUSH_FORZADO), ("$a = '%s', '-f'; git @a" % empuja, PUSH_FORZADO),
+             ("Set-Content x.ps1 'git reset --hard'; ./x.ps1", "reset-hard"), ("'git reset --hard' | Out-File x.ps1; & ./x.ps1", "reset-hard"),
+             ("$p = @{Path='src'; Recurse=$true; Force=$true}; Remove-Item @p", "borrado-recursivo"))
+    for comando, motivo in en_ps:
+        assert G.analizar(comando, None, ENTORNO, None, "PowerShell") == ("block", motivo), comando
+    for comando in ("git submodule foreach 'git reset --hard'", "git submodule foreach --recursive 'git reset --hard'", "git submodule foreach git reset --hard",
+                    'git submodule --quiet foreach "git reset --hard && true"', "git rebase --exec 'git reset --hard' main", "git rebase -x 'git reset --hard' HEAD~2",
+                    "git rebase --exec='git reset --hard' main"):
+        for herramienta in (None, "PowerShell"):
+            assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", "reset-hard"), (comando, herramienta)
+    for comando in ("$a = @('%s','origin','main'); git @a" % empuja, "$f = '--tags'; git %s origin $f" % empuja, "Set-Content notas.md 'no corras git reset --hard'",
+                    "$p = @{Path='x.txt'}; Remove-Item @p", "Set-Content x.ps1 'git status'; ./x.ps1"):
+        assert G.analizar(comando, None, ENTORNO, None, "PowerShell") == (None, None), comando
+    for comando in ("git submodule foreach 'git fetch && git status'", "git rebase --exec 'npm test' main", "git submodule update --init --recursive",
+                    "D=$(mktemp -d); trap 'rm -rf \"$D\"' EXIT; echo hola"):
+        assert G.analizar(comando, None, ENTORNO) == (None, None), comando
+
+
+def test_un_formato_de_powershell_o_la_f_de_otra_opcion_no_son_un_push_forzado():
+    empuja = "git pu" + "sh origin"
+    for comando in ("foreach ($r in $x) { %s $r }; '{0} ramas' -f 2" % empuja, "'{0} de {1}' -f 1, 2; %s main" % empuja):
+        assert G.analizar(comando, None, ENTORNO, None, "PowerShell") == (None, None), comando
+    assert G.analizar("foreach ($r in $x) { %s $r -f }; '{0} ramas' -f 2" % empuja, None, ENTORNO, None, "PowerShell")[0] == "block", "control"
+
+
 def test_un_alias_de_git_que_fuerza_el_push_bloquea():
     empuja = "pu" + "sh"
     bloquean = ("git -c alias.p='%s -f' p origin main" % empuja,
@@ -1382,15 +1410,14 @@ def test_una_config_que_revienta_al_leerse_cuenta_como_rota():
     with carpeta() as base:
         inst = instancia(base, {"schema_version": 1, "repos": {"db": "texto"}, "layers": {"doc": {"extensions": [".x"]}}})
         (inst / "workspace.local.json").write_text(json.dumps({"repos": {"db": {"path": str(base)}}}), encoding="utf-8")
-        try:
-            config_loader.cargar(inst)
-        except config_loader.ConfigRota:
-            raise AssertionError("control: esta config tiene que reventar con algo que no es ConfigRota")
-        except Exception:
-            pass
-        prot = G.Protegidos.de_instancia(inst)
-        assert prot.activa and prot.rota, prot.rota
-        assert "configuración de la instancia rota" in _razon(correr(evento("git commit -m x"), entorno=entorno_de(inst)))
+        for leer in (G.config_loader._leer, lambda raiz: 1 / 0):
+            de_antes, G.config_loader._leer = G.config_loader._leer, leer
+            try:
+                prot = G.Protegidos.de_instancia(inst)
+                assert prot.activa and prot.rota, prot.rota
+                assert "configuración de la instancia rota" in _razon(correr(evento("git commit -m x"), entorno=entorno_de(inst)))
+            finally:
+                G.config_loader._leer = de_antes
 
 
 def test_el_hook_lee_el_escape_segun_la_herramienta_del_evento():
@@ -3206,8 +3233,16 @@ def no_lo_ve(casos, control):
         assert not frenados, frenados
 
 
-def test_capa_no_ve_una_ruta_en_una_variable_un_io_file_con_ruta_compuesta_ni_un_script():
-    no_lo_ve([("F=db/a.sql; echo x > $F", "Bash"), ("$f = 'db/a.sql'; Set-Content $f x", "PowerShell"),
+def test_capa_ve_una_ruta_que_llega_por_una_variable_del_mismo_comando():
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        for comando, herramienta in (("F=db/a.sql; echo x > $F", "Bash"), ("D=db; cat > \"$D/a.sql\" <<'E'\nx\nE", "Bash"), ("$f = 'db/a.sql'; Set-Content $f x", "PowerShell")):
+            assert bloqueo_de_capa(por_la_shell(comando, inst, repo, herramienta)) is not None, comando
+        assert por_la_shell("F=db/a.sql; cat $F", inst, repo, "Bash") == (0, "", b"")
+
+
+def test_capa_no_ve_una_ruta_calculada_un_io_file_con_ruta_compuesta_ni_un_script():
+    no_lo_ve([("F=$(echo db/a.sql); echo x > $F", "Bash"), ("for F in db/a.sql; do echo x > $F; done", "Bash"),
               ("[IO.File]::WriteAllText((Join-Path $PWD 'db/a.sql'), 'x')", "PowerShell"), ("python gen.py", "Bash")],
              ("echo x > db/a.sql", "Bash"))
 
@@ -5206,6 +5241,39 @@ def test_secretos_un_git_add_que_mete_un_secreto_en_un_repo_de_codigo_pregunta_p
         assert u.pregunta("git add -f .env") == secreto_esperado("git add -f .env", "app", POR_NOMBRE % ".env")
 
 
+def test_secretos_la_carpeta_o_el_archivo_que_llegan_por_una_variable_del_mismo_comando_se_miran():
+    with unidad(con_recibo=False) as u:
+        u.escribir({".env": "TOKEN=abc\n", "config/a.txt": "nada\n"})
+        app, padre, nombre = fw(u.app), fw(u.app.parent), u.app.name
+        for comando in ('R=%s; cd "$R" && git add -A', "R=%s && git -C $R add .env", "export R=%s; cd ${R}; git add .", "R=%s\ncd \"$R\"\ngit add -A",
+                        'R=%s; D=$R; cd "$D" && git add -A'):
+            comando = comando % app
+            assert u.pregunta(comando, cwd=u.inst) == secreto_esperado(comando, "app", POR_NOMBRE % ".env"), comando
+        comando = 'P=%s; cd "$P/%s" && git add -A' % (padre, nombre)
+        assert u.pregunta(comando, cwd=u.inst) == secreto_esperado(comando, "app", POR_NOMBRE % ".env"), comando
+        for comando in ("$r = '%s'; Set-Location $r; git add -A", '$r="%s"; cd $r; git add -A', "$r = '%s'; git -C $r add -A"):
+            comando = comando % app
+            en_ps = correr(evento(comando, cwd=str(u.inst), herramienta="PowerShell"), entorno=u.entorno)
+            assert _pregunta(en_ps) == secreto_esperado(comando, "app", POR_NOMBRE % ".env"), (comando, en_ps)
+        assert u.pregunta("F=.env; git add $F") == secreto_esperado("F=.env; git add $F", "app", POR_NOMBRE % ".env")
+        for comando in ("R=%s; cd \"$R\" && git status" % app, "R=/no/existe; cd $R && git add -A", "for R in %s; do cd $R; git add -A; done" % app,
+                        "R=$(pwd); cd $R && git add -A"):
+            u.calla(comando, cwd=u.inst)
+        for comando in ("$x = Get-Item '%s'; cd $x; git add -A" % app, "$x = Join-Path '%s' '%s'; cd $x; git add -A" % (padre, nombre)):
+            assert correr(evento(comando, cwd=str(u.inst), herramienta="PowerShell"), entorno=u.entorno) == (0, "", b""), comando
+
+
+def test_secretos_un_git_add_que_recibe_sus_rutas_de_xargs_o_de_find_mira_todo_el_repo():
+    with unidad(con_recibo=False) as u:
+        u.escribir({".env": "TOKEN=abc\n"})
+        for comando in ("git ls-files -o | xargs git add", "find . -name '*.env' -exec git add {} +", "git ls-files -o | xargs -r git add --",
+                        "find . -name '*.env' -exec git add {} \\;"):
+            assert u.pregunta(comando) == secreto_esperado(comando, "app", POR_NOMBRE % ".env"), comando
+        (u.app / ".env").unlink()
+        u.calla("git ls-files -o | xargs git add")
+        u.calla("git ls-files | xargs git status")
+
+
 def test_secretos_un_commit_de_lo_stageado_o_con_a_que_trae_un_secreto_pregunta_y_lo_demas_sigue_igual():
     with unidad(con_recibo=False) as u:
         u.escribir({"clave.txt": "nada\n"})
@@ -5314,6 +5382,51 @@ def test_secretos_si_leer_un_archivo_falla_pregunta_por_ese_y_revisa_los_demas()
         assert CON_CLAVE % "zzz/admin.json" in motivo and SIN_REVISAR % ("1 archivo que entra", "app") in motivo, motivo
         assert {f for _, f in fallas_del_guard(u)} == {"TimeoutError: 1 archivo sin revisar en el repo «app»; el guard preguntó. IndexError: string index out of range"}, (
             fallas_del_guard(u))
+
+
+def test_secretos_si_no_se_puede_ver_que_entra_pregunta_y_si_no_alcanza_el_tiempo_pasa_y_queda_anotado():
+    original = G._el_arbol
+
+    def falla(error):
+        def el_arbol(_):
+            raise error
+        return el_arbol
+
+    for comando in ("git add -A", "git commit -m x"):
+        with unidad(con_recibo=False) as u:
+            u.escribir({".env": "TOKEN=abc\n"})
+            G._el_arbol = falla(IndexError("algo raro"))
+            try:
+                motivo = u.pregunta(comando)
+            finally:
+                G._el_arbol = original
+            assert "no se pudo ver qué entra al repo «app»: leerlo falló" in motivo, motivo
+            assert {f for _, f in fallas_del_guard(u)} == {"IndexError: algo raro"}, fallas_del_guard(u)
+        with unidad(con_recibo=False) as u:
+            u.escribir({".env": "TOKEN=abc\n"})
+            G._el_arbol = falla(G._SinTiempo())
+            try:
+                u.calla(comando)
+            finally:
+                G._el_arbol = original
+            assert {f for _, f in fallas_del_guard(u)} == {"TimeoutError: no alcanzó el tiempo para ver qué entra al repo «app», y el comando pasó sin revisarse por secretos"}, (
+                fallas_del_guard(u))
+
+
+def test_secretos_si_fallan_varios_queda_anotada_la_primera_falla():
+    original, errores = G._clave_pegada, [IndexError("la primera"), ValueError("la segunda")]
+
+    def falla(_):
+        raise errores.pop(0)
+
+    with unidad(con_recibo=False) as u:
+        u.escribir({"uno.txt": "x\n", "zdos.txt": "x\n"})
+        G._clave_pegada = falla
+        try:
+            assert _pregunta(correr(evento("git add uno.txt zdos.txt", cwd=str(u.app)), entorno=u.entorno))
+        finally:
+            G._clave_pegada = original
+        assert not errores and [f.rsplit("preguntó. ", 1)[-1] for _, f in fallas_del_guard(u)] == ["IndexError: la primera"], fallas_del_guard(u)
 
 
 def test_secretos_en_un_commit_un_archivo_que_no_se_puede_leer_no_deja_sin_revisar_los_demas():

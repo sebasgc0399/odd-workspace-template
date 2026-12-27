@@ -35,15 +35,13 @@ BANDERA_F = re.compile(r"(?i)(^|\s)-[a-z]*f[a-z]*(\s|$)")
 REMOVE_ITEM = re.compile(r"(?i)(^|\s|;|\|)\s*(Remove-Item|ri|del)\s")
 RECURSE = re.compile(r"(?i)-Recurse")
 FORCE_PS = re.compile(r"(?i)-Force")
+RECURSE_EN_UNA_TABLA = re.compile(r"(?i)\brecurse\b\s*(?:=|['\"]\]\s*=)")
 PROHIBIDOS = re.compile(r"[$`%(){}<>\[\]?;|&!]")
 TILDE = re.compile(r"^~/(.*)$")
 UNIDAD = re.compile(r"^([A-Za-z]):/(.*)$")
 GIT_BASH = re.compile(r"^/([A-Za-z])(/(.*))?$")
 PUNTOS = re.compile(r"^[. ]+$")
 RUTA_PEGADA = re.compile(r"(?i)^-(path|literalpath|pspath|lp):(.*)$")
-PS_CON_VALOR = re.compile(r"(?i)^-(filter|include|exclude|credential|stream|erroraction|ea|warningaction|wa|informationaction|infa|"
-                          r"errorvariable|ev|warningvariable|wv|outvariable|ov|outbuffer|ob|pipelinevariable|pv|progressaction|"
-                          r"proga)$")
 CIERRES = re.compile(r"[)}]+$")
 SWITCH_S = re.compile(r"(?i)^(/[a-z](:[^/\s]*)?)*/s(/[a-z](:[^/\s]*)?)*$")
 RECURSIVA = re.compile(r"(?i)^(-[dfirv]*r[dfirv]*|--r(e(c(u(r(s(i(v(e)?)?)?)?)?)?)?)?|-r(e(c(u(r(s(e)?)?)?)?)?)?(:\$true)?)$")
@@ -154,6 +152,7 @@ PREFIJO_LARGO = re.compile(r"^//(?:[?.]/)?(?=[a-z]:/)", re.IGNORECASE)
 NO_ES_RUTA = re.compile(r"[\x00\r\n]")
 DOS_PUNTOS = re.compile(r"(^|/)\.\.(/|$)")
 ESCAPE_ILEGIBLE = "unas comillas sin cerrar o un escape que el guard no sabe leer"
+RUTAS_DE_OTRO = "unas rutas que llegan por xargs o find"
 MAX_RUTA = 4096
 MAX_PROFUNDIDAD_MENCION = 3
 MAX_CITA = 300
@@ -206,6 +205,8 @@ SIN_REVISAR_EN_EL_REPO = ("no se pudo revisar %s al repo «%s» por una clave pr
                           "hay ninguna.")
 SIN_REVISAR_ANOTADO = "%s sin revisar en el repo «%s»; el guard preguntó. %s"
 SE_VENCIO = "El plazo se venció."
+SIN_LISTAR = "no se pudo ver qué entra al repo «%s»: leerlo falló. Confirmar solo si sabes que no lleva una clave ni un archivo de secretos."
+SIN_LISTAR_A_TIEMPO = "no alcanzó el tiempo para ver qué entra al repo «%s», y el comando pasó sin revisarse por secretos"
 SIN_REVISAR_CON_GUARDS = ("no se pudo revisar %s al repo «%s» por una clave privada pegada ni contra tus guards de contenido: no alcanzó el "
                           "tiempo, o leerlo falló. Confirmar solo si sabes que no hay ninguna clave ni nada que ellos frenarían.")
 GUARD_PROPIO = ("lo que entra al repo «%s» cae en tu guard %s (%s): %s. Confirmar solo si es deliberado y autorizado; si no, déjalo "
@@ -243,7 +244,7 @@ ESPECIALES_DE_ZSH = ("argv", "status", "pipestatus", "match", "mbegin", "mend", 
                      "jobtexts", "jobstates", "nameddirs", "userdirs", "usergroups", "funcstack", "functrace", "funcfiletrace",
                      "funcsourcetrace", "widgets", "keymaps", "errnos", "sysparams", "termcap", "terminfo", "mapfile", "epochtime",
                      "langinfo", "zle_highlight")
-PasoDeGit = namedtuple("PasoDeGit", "carpeta propias malas sub args ilegible incierto variables")
+PasoDeGit = namedtuple("PasoDeGit", "carpeta propias malas sub args ilegible incierto variables valores", defaults=({},))
 FUERZA_SIN_LEER = re.compile(r"(^|\s)(-[A-Za-z]*f[A-Za-z]*(?=\W|$)|--(f|mi)|\+\w)")
 SUMA_UN_MAS = re.compile(r"""\$?\(\s*['"]\+""")
 FUERZAN = ("force", "force-with-lease", "force-if-includes", "mirror")
@@ -453,7 +454,7 @@ def _destinos(orden):
             solo_rutas = True
         elif RUTA_PEGADA.match(p):
             yield RUTA_PEGADA.match(p).group(2), p.real is not None
-        elif PS_CON_VALOR.match(p):
+        elif lector.PS_CON_VALOR.match(p):
             k += 1
 
 
@@ -466,7 +467,8 @@ def _borra(orden, comando, ordenes, impide, powershell):
         return None
     estilo = ESTILO_CMD.match(orden.nombre) is not None
     todas = [p for o in ordenes for p in o.args] if orden.tubo else orden.leidos
-    if not any(_recursiva(p, estilo) for p in todas):
+    con_splat = powershell and RECURSE_EN_UNA_TABLA.search(comando) and any(lector.SPLAT.fullmatch(p) and not p.citada for p in todas)
+    if not con_splat and not any(_recursiva(p, estilo) for p in todas):
         return None
     barra_separa = powershell or orden.nombre in SOLO_DE_POWERSHELL
     destinos = [(pieza, suelta) for p, suelta in _destinos(orden) for pieza in _con_su_valor(p, orden, comando).split(",") if pieza]
@@ -1079,6 +1081,7 @@ def _repo_del_gh(ordenes, cwd, variable, prot):
 
 def _gh_de_la_sesion_principal(ordenes, cwd, variable, prot):
     llamadas = [o for o in _de_red(ordenes) if o.nombre == "gh"]
+    mirada = []
     citado = llamadas and any(map(NOMBRA_GH_REPO_CITADO.search, {o.texto for o in ordenes}))
     por_nombre = "GH_REPO" if citado or any(map(_nombra_gh_repo, ordenes)) or variable("GH_REPO") else None
     for orden in llamadas:
@@ -1090,9 +1093,9 @@ def _gh_de_la_sesion_principal(ordenes, cwd, variable, prot):
                                   if GH_REPO_POR_NOMBRE.search(t)), por_nombre)
         if opcion:
             return GH_PREGUNTA % ("%s con %s" % (que, opcion), prot.donde(ROTA if prot.rota is not None else None), GH_POR_NOMBRE)
-        clave = _repo_del_gh(ordenes, cwd, variable, prot)
-        if clave is not None:
-            return GH_PREGUNTA % (que, prot.donde(clave), GH_FUERA_DE_LA_LISTA)
+        mirada = mirada or [_repo_del_gh(ordenes, cwd, variable, prot)]
+        if mirada[0] is not None:
+            return GH_PREGUNTA % (que, prot.donde(mirada[0]), GH_FUERA_DE_LA_LISTA)
     return None
 
 
@@ -1349,9 +1352,10 @@ def _pasos_de_git(ordenes, de_bash=False):
             args = [p if p.real is None or not de_bash else lector.palabra(p.real, p.citada, p.opaca) for p in orden.args]
             propias, malas, sub, i = _globales(args)
             incierto = SUSTITUCION_SIN_COMILLAS if any(p.opaca for p in args) else None
-            ilegible = ESCAPE_ILEGIBLE if orden.dudosa else None
+            de_otro = orden.lote is not None and orden.lote.nombre == "find" or any(lector.nombre_de(p) == "xargs" for p in orden.previas)
+            ilegible = ESCAPE_ILEGIBLE if orden.dudosa else RUTAS_DE_OTRO if de_otro and sub.lower() in ("add", "stage", "commit") else None
             salida.append(PasoDeGit(orden.carpetas[-de_bash], propias, malas, sub.lower(), args[i:], ilegible, incierto,
-                                    _variables_del_repo(orden.previas)))
+                                    _variables_del_repo(orden.previas), orden.valores))
     return salida
 
 
@@ -1363,6 +1367,7 @@ def _lecturas_de_git(ordenes):
 
 
 def _carpeta_de_git(paso, variable):
+    variable = lector.con_sus_valores(paso.valores, variable)
     carpeta, otras = paso.carpeta, []
     for opcion, texto in paso.propias:
         if opcion != "-C":
@@ -1813,7 +1818,7 @@ def _secretos_que_entran(comando, ordenes, variable, raiz, config, crudo=None):
     pasos = sum(_lecturas_de_git(ordenes), [])
     import pre_commit
 
-    hallados, vistos, arboles, stageados, por_leer, sin_revisar = {}, set(), {}, {}, [], {}
+    hallados, vistos, arboles, stageados, por_leer, sin_revisar, sin_listar = {}, set(), {}, {}, [], {}, {}
     propios = _Propios(raiz)
     for paso in pasos + [paso._replace(propias=paso.variables + paso.propias) for paso in pasos if paso.variables]:
         firma = _firma([paso])
@@ -1825,12 +1830,20 @@ def _secretos_que_entran(comando, ordenes, variable, raiz, config, crudo=None):
         clave = next((c for ruta, c in repos if _bajo(config_loader.canonica(arbol), ruta)), None) if arbol else None
         if clave is None:
             continue
-        if arbol not in arboles:
-            arboles[arbol] = _el_arbol(arbol)
-        top, entradas = arboles[arbol]
-        if top and paso.sub == "commit" and top not in stageados:
-            stageados[top] = _lo_stageado(top)
-        for ruta, blob in _lo_que_entra(paso, carpeta, top, entradas, variable, stageados.get(top, {})) if top else []:
+        try:
+            if arbol not in arboles:
+                arboles[arbol] = _el_arbol(arbol)
+            top, entradas = arboles[arbol]
+            if top and paso.sub == "commit" and top not in stageados:
+                stageados[top] = _lo_stageado(top)
+            entran = _lo_que_entra(paso, carpeta, top, entradas, variable, stageados.get(top, {})) if top else []
+        except _SinTiempo:
+            raise _SinTiempo(clave)
+        except Exception as error:
+            fallas.anotar("guard_comandos", crudo, error, raiz)
+            sin_listar[clave] = SIN_LISTAR % clave
+            continue
+        for ruta, blob in entran:
             secreto = pre_commit.es_secreto(ruta)
             if secreto:
                 hallados.setdefault(clave, {}).setdefault(os.path.normcase(ruta), POR_SU_NOMBRE % ruta)
@@ -1839,7 +1852,7 @@ def _secretos_que_entran(comando, ordenes, variable, raiz, config, crudo=None):
                 por_leer.append((clave, top, ruta, blob, not secreto, de_contenido))
     pendientes = sorted(dict.fromkeys(por_leer), key=lambda e: ARCHIVO_PROBABLE.search(e[2].rsplit("/", 1)[-1]) is None)
     por = _leer_lo_que_entra(pendientes, hallados, sin_revisar, propios)
-    lineas =[SECRETO_EN_EL_REPO % (clave, ", ".join(rutas_[r] for r in sorted(rutas_))) for clave, rutas_ in hallados.items()]
+    lineas = [SECRETO_EN_EL_REPO % (clave, ", ".join(rutas_[r] for r in sorted(rutas_))) for clave, rutas_ in hallados.items()]
     lineas += propios.lineas()
     if propios.sin_leer:
         fallas.anotar("guard_comandos", crudo, ValueError(GUARDS_ROTOS_ANOTADO % propios.roto), raiz)
@@ -1847,8 +1860,9 @@ def _secretos_que_entran(comando, ordenes, variable, raiz, config, crudo=None):
         sin_revisar_ = SIN_REVISAR_CON_GUARDS if clave in propios.con_contenido else SIN_REVISAR_EN_EL_REPO
         lineas.append(sin_revisar_ % (_cuantos_sin_revisar(rutas_, True), clave))
         fallas.anotar("guard_comandos", crudo, TimeoutError(SIN_REVISAR_ANOTADO % (_cuantos_sin_revisar(rutas_), clave, por)), raiz)
+    lineas += sin_listar.values()
     claves = ([CLAVE_DE_SECRETO] if hallados else []) + propios.claves()
-    return "\n".join(lineas), claves + ([CLAVE_DE_SECRETOS_SIN_REVISAR] if sin_revisar else [])
+    return "\n".join(lineas), claves + ([CLAVE_DE_SECRETOS_SIN_REVISAR] if sin_revisar or sin_listar else [])
 
 
 def _con_medio_plazo(funcion, *argumentos):
@@ -1882,7 +1896,7 @@ def _sin_leer(comando):
 
 def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO, crudo=None, anotaciones=None):
     global _LIMITE, _DIFERIDAS
-    protegidos, comando, raiz = None, None, None
+    protegidos, comando, raiz, sin_mirar = None, None, None, ()
     crudo = evento if crudo is None else crudo
     try:
         _DIFERIDAS = anotaciones
@@ -1923,8 +1937,8 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
             nota, vencido = None, False
         try:
             secreto, del_secreto = _con_medio_plazo(_secretos_que_entran, comando, ordenes, variable, raiz, protegidos.config, crudo)
-        except _SinTiempo:
-            secreto, del_secreto = None, []
+        except _SinTiempo as corte:
+            secreto, del_secreto, sin_mirar = None, [], corte.args
         except Exception as error:
             fallas.anotar("guard_comandos", crudo, error, raiz)
             secreto, del_secreto = None, []
@@ -1950,6 +1964,8 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
             motivo, clave = _red_de_un_subagente(evento, ordenes), CLAVE_DE_RED
         claves = ([clave] if motivo else []) + del_secreto
         motivo = _con(motivo, secreto)
+        if sin_mirar and not motivo:
+            fallas.anotar("guard_comandos", crudo, TimeoutError(SIN_LISTAR_A_TIEMPO % sin_mirar[0]), raiz)
         return _anotada(_preguntar(motivo, comando), claves, evento, raiz, host, crudo) if motivo else Permitir()
     except _SinTiempo:
         motivo = _sin_leer(comando)

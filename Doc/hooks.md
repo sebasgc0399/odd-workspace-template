@@ -126,7 +126,7 @@ Antes de un `git add` o un `git commit` en uno de tus repos, el hook mira qué e
 - **Por su nombre:** `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519` y `credentials*.json`. Los de ejemplo, como `.env.example`, pasan.
 - **Por su contenido:** una clave privada pegada, también la de una cuenta de servicio de Google.
 
-**No reconoce un token suelto ni una contraseña.** Tampoco ve lo que pasa de los primeros 5 MiB de un archivo sin stagear, un `git add` detrás de un alias o dentro de un script, ni un repo que no está en `workspace.config.json`. En un repo enorme, si `git status` no termina a tiempo, deja pasar. En una instancia con su propio repo, frena su pre-commit.
+**No reconoce un token suelto ni una contraseña.** Tampoco ve lo que pasa de los primeros 5 MiB de un archivo sin stagear, un `git add` detrás de un alias o dentro de un script, una carpeta calculada (`cd $(…)`), ni un repo que no está en `workspace.config.json`. En un repo enorme, si `git status` no termina a tiempo, deja pasar y queda en `hooks-fallas`. En una instancia con su propio repo, frena su pre-commit.
 
 ## Tus guards de lo que entra a un repo
 

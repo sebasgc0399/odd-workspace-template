@@ -2731,6 +2731,16 @@ def test_config_rota_por_otra_causa_tambien_es_falta_con_el_mensaje_de_config_ro
         assert r.estado == "FALTA" and "schema_version" in r.detalle, r
 
 
+def test_un_repo_escrito_como_texto_es_config_rota_y_el_doctor_dice_como_va():
+    with Escenario() as e:
+        raiz = e.instancia()
+        (raiz / "workspace.config.json").write_text(json.dumps({"schema_version": 1, "repos": {"db": {}}, "layers": {"sql": {"extensions": [".sql"], "repos": ["db"]}}}),
+                                                    encoding="utf-8")
+        (raiz / "workspace.local.json").write_text('{"repos": {"db": "D:/ruta"}}', encoding="utf-8")
+        filas = por_id(Falso(e.base, cwd=raiz))
+        assert filas["config"].estado == "FALTA" and '{"path": "<su carpeta>"}' in filas["config"].detalle, filas["config"]
+
+
 def con_disabled_hooks(raiz, valor):
     ruta = raiz / "workspace.config.json"
     config = json.loads(ruta.read_text(encoding="utf-8"))
