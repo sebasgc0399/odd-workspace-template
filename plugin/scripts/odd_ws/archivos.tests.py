@@ -198,6 +198,26 @@ def test_un_enlace_simbolico_se_sigue_y_se_reemplaza_su_destino():
         assert nombres(base) == ["enlace.txt", "real"] and nombres(destino.parent) == ["a.txt"]
 
 
+def test_escribir_aguanta_a_otro_proceso_que_lo_lee_y_conserva_un_enlace_duro():
+    with Temporal() as base:
+        ruta, otro = base / "CLAUDE.md", base / "AGENTS.md"
+        ruta.write_bytes(b"viejo\n")
+        with open(ruta, "rb") as leyendo:
+            m().escribir(ruta, b"nuevo\n")
+            leyendo.read()
+        assert ruta.read_bytes() == b"nuevo\n" and nombres(base) == ["CLAUDE.md"], nombres(base)
+        os.link(ruta, otro)
+        m().escribir(ruta, b"los dos\n")
+        assert otro.read_bytes() == b"los dos\n" and nombres(base) == ["AGENTS.md", "CLAUDE.md"]
+        otro.unlink()
+        with escritura_que_falla():
+            try:
+                m().escribir(ruta, b"a medias, no\n")
+            except OSError as error:
+                assert error.errno == errno.ENOSPC, error
+        assert ruta.read_bytes() == b"los dos\n"
+
+
 def test_es_un_modulo_hoja_que_no_importa_nada_de_odd_ws():
     arbol = ast.parse((AQUI / "archivos.py").read_text(encoding="utf-8"))
     importados = set()

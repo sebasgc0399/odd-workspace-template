@@ -1001,6 +1001,24 @@ def test_el_ensayo_dice_si_el_error_es_una_linea_vieja_que_ya_no_esta_en_su_arch
         callado("una ruta que sale del repo no se mira", ruta="db/no/existe.sql")
 
 
+def test_una_regla_que_ajusta_su_salida_se_puede_ensayar():
+    import graduar
+
+    def principal(argv):
+        for flujo in (sys.stdout, sys.stderr):
+            flujo.reconfigure(encoding="utf-8", errors="replace")
+            flujo.buffer.write(b"")
+            print("reglas: ñ → %s" % argv[0], file=flujo)
+
+    def suelta(argv):
+        for nombre in ("stdout", "stderr"):
+            setattr(sys, nombre, io.TextIOWrapper(getattr(sys, nombre).detach(), encoding="utf-8"))
+        principal(argv)
+
+    for ajuste in (principal, suelta):
+        assert graduar._correr(ajuste, "a") == (["reglas: ñ → a"], ["ñ → a"]), ajuste.__name__
+
+
 def test_una_regla_con_codigo_toma_la_capa_de_la_ruta_de_su_sembrado():
     capas = {"sql": {"extensions": [".sql"], "repos": ["api"], "rule_prefix": "SQL"}, "docs": {"extensions": [".md"], "repos": ["api"], "rule_prefix": "DOC"}}
     pedido = ("--resumen", "x", "--motivo", "y", "--regla", "-")

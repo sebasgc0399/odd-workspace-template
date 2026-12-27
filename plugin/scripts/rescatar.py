@@ -181,7 +181,7 @@ def resolver_dir_subagents(sesion):
 
 
 def _escribir(ruta, texto):
-    archivos.reemplazar(ruta, SURROGADO.sub("\ufffd", texto).encode("utf-8"))
+    archivos.escribir(ruta, SURROGADO.sub("\ufffd", texto).encode("utf-8"))
 
 
 def _prompt_guardado(ruta):
@@ -225,7 +225,7 @@ def _guardar(destino, nombre, agente, meta, datos, costos, con_prompt=True):
         resultado["tapados"] = tapados
     if sin_revisar is not None:
         resultado["sin_revisar"] = ruta_del_prompt.name
-    if previo is not None and previo != ruta_del_reporte.read_bytes():
+    if previo is not None and previo.replace(b"\r\n", b"\n") != ruta_del_reporte.read_bytes():
         resultado["reemplazado"] = ruta_del_reporte.name
     return resultado
 

@@ -4014,19 +4014,41 @@ def test_entrega_un_recibo_que_no_se_puede_leer_pregunta_donde_cuenta_y_en_lo_de
         u.git("add", "a.sql", "nuevo.sql")
         rompe(u, u.recibo)
         u.calla("git commit -m x")
-        assert [f for _, f in fallas_del_guard(u)] == ["ValueError: el recibo %s no se puede leer: esa revisión no cuenta para ningún commit" % fw(u.recibo)], (
-            "un ticket que no es el activo no frena ningún commit, y se anota una sola vez: %s" % fallas_del_guard(u))
+        assert [f for _, f in fallas_del_guard(u)] == ["ValueError: el recibo tickets/T-1-uno/revision/2026-11-20-rapido/recibo.json no se puede leer: esa revisión no cuenta "
+                                                       "para ningún commit"], "un ticket que no es el activo no frena ningún commit, y se anota una sola vez: %s" % fallas_del_guard(u)
         activar(u, "T-1-uno")
         assert "no se puede leer" in u.pregunta("git commit -m x"), "con ese ticket activo, sí"
         u.calla("git commit -m x", cwd=u.inst)
         u.git("init", "-q", str(u.base / "suelto"))
         u.calla("git commit --allow-empty -m x", cwd=u.base / "suelto")
+    with unidad(con_recibo=False) as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        largo = u.inst / "tickets" / ("T-2-" + "largo-" * 14)
+        recibo_ = largo / "revision" / "2026-11-20-rapido" / "recibo.json"
+        if len(str(recibo_)) > 255:
+            print("      (la carpeta temporal es muy larga para un ticket de nombre largo: parte omitida)")
+            return
+        recibo_.parent.mkdir(parents=True)
+        for ruta in (largo / "CLAUDE.md", recibo_):
+            ruta.write_text("<<<<<<< HEAD\n", encoding="utf-8")
+        for mensaje in ("x", "otro"):
+            u.calla("git commit -m " + mensaje)
+        assert len(fallas_del_guard(u)) == 1, "la nota se guarda cortada, y así se compara: %s" % fallas_del_guard(u)
     with unidad() as u:
         u.git("add", "a.sql", "nuevo.sql")
         rompe(u, u.recibo)
         u.escribir_recibo(u.app, u.inicial, ["a.sql", "nuevo.sql"], fecha="2026-11-21")
         activar(u, "T-1-uno")
         u.calla("git commit -m x")
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        sellado = json.loads(u.recibo.read_text(encoding="utf-8"))
+        sellado["repos"][0]["sellado"] = "a" * 40
+        u.recibo.write_text(json.dumps(sellado), encoding="utf-8")
+        rompe(u, u.escribir_recibo(u.app, u.inicial, ["a.sql", "nuevo.sql"], fecha="2026-11-21"))
+        u.calla("git commit -m x")
+        activar(u, "T-1-uno")
+        assert "no se puede leer" in u.pregunta("git commit -m x"), "un ticket ya sellado y olvidado no frena; el activo, sí"
 
 
 def test_entrega_pregunta_si_vuelve_un_archivo_cuyo_borrado_se_reviso_o_cambia_un_submodulo_escondido():
@@ -4045,6 +4067,21 @@ def test_entrega_pregunta_si_vuelve_un_archivo_cuyo_borrado_se_reviso_o_cambia_u
         u.calla("git commit -m x")
         u.git("update-index", "--add", "--cacheinfo", "160000,%s,lib" % ("f" * 40))
         assert "lib" in u.pregunta("git commit -m x")
+    with unidad(con_recibo=False) as u:
+        lib = u.app / "lib"
+        u.git("init", "-q", str(lib))
+        identidad = ("-c", "user.name=t", "-c", "user.email=t@t")
+        u.git(*identidad, "commit", "-q", "--allow-empty", "-m", "uno", cwd=lib)
+        u.git("add", "lib")
+        u.git(*identidad, "commit", "-q", "-m", "con lib")
+        u.git("add", "a.sql", "nuevo.sql")
+        u.escribir_recibo(u.app, u.git("rev-parse", "HEAD"), ["a.sql", "nuevo.sql"])
+        for comando in ("git commit -m x", "git commit -am x", "git add -A && git commit -m x"):
+            u.calla(comando)
+        u.git(*identidad, "commit", "-q", "--allow-empty", "-m", "dos", cwd=lib)
+        u.calla("git commit -m x")
+        for comando in ("git commit -am x", "git add -A && git commit -m x", "git add lib && git commit -m x"):
+            assert "lib" in u.pregunta(comando), comando
 
 
 def test_entrega_pregunta_si_junto_con_lo_revisado_entra_algo_sin_revisar():

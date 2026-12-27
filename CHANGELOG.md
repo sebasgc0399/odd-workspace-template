@@ -4,7 +4,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 ## 0.73.0
 
-**Un `print` en tu regla ya no apaga el chequeo.** Si dejabas uno mientras la depurabas, el cierre del turno callaba en los tres CLI: no te decía qué reglas se habían incumplido, y nada avisaba. Si alguna de tus reglas imprime o lanza un programa, actualiza.
+**Un `print` en tu regla ya no apaga el chequeo.** Si dejabas uno mientras la depurabas, el hook del cierre del turno contestaba algo que ningún CLI puede leer: no te decía qué reglas se habían incumplido, y nada avisaba. Lo medimos en la respuesta del hook para los tres CLI, no con los tres corriendo. Si alguna de tus reglas imprime o lanza un programa, actualiza.
 
 ### Lo que cambia para ti
 
@@ -15,8 +15,8 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 ### Con el perfil `completo`
 
-- **`recibo.py --check`, la compuerta del commit y el triaje ven dos cosas más:** un submódulo que cambió, aunque tu configuración de git lo esconda, y un archivo cuyo borrado se revisó y que volvió a aparecer.
-- **Un recibo que no se puede leer,** por un conflicto de git o porque quedó cortado, ya no deja callada la compuerta: pregunta, y te dice cómo recuperarlo.
+- **`recibo.py --check`, la compuerta del commit y el triaje ven dos cosas más:** un submódulo que cambió de commit, aunque no lo hayas agregado o tu configuración de git lo esconda, y un archivo cuyo borrado se revisó y que volvió a aparecer.
+- **Un recibo que no se puede leer,** por un conflicto de git o porque quedó cortado, ya no deja callada la compuerta: si es del ticket en el que trabajas, o de ese repo, pregunta y te dice cómo recuperarlo. Si no, queda anotado en `hooks-fallas`.
 - **Se puede revisar un repo dentro de una carpeta con `#`,** como `D:/Repos/C#/app`.
 - **`rescatar.py`** te dice si reemplazó un reporte distinto, y un archivo roto de un agente ya no se lleva los reportes de los demás.
 

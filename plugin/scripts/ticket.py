@@ -13,7 +13,7 @@ import bootstrap
 import config_loader
 import verificar_capa
 from odd_ws import abridor, capas, enlaces, entregas, sesiones
-from odd_ws.archivos import reemplazar
+from odd_ws.archivos import escribir, reemplazar
 from odd_ws.comun import decodificar, entorno_git, id_valido, motivo_sin_instancia, raiz_de_instancia
 
 USO = ("uso: ticket.py <id> <slug> [--raiz <carpeta>] [--ensayo] [--backlog]\n"
@@ -152,7 +152,7 @@ def ticket_activo(raiz):
 def marcar_activo(raiz, relativa):
     ruta = Path(raiz) / capas.TICKET_ACTIVO
     ruta.parent.mkdir(parents=True, exist_ok=True)
-    reemplazar(ruta, (relativa + "\n").encode("utf-8"))
+    escribir(ruta, (relativa + "\n").encode("utf-8"))
 
 
 def sesion_del_host():

@@ -1798,6 +1798,14 @@ def test_un_senales_que_imprime_o_que_sale_no_ensucia_el_json_ni_corta_el_triaje
             assert problema is None or problema in salida, salida[:600]
 
 
+def test_una_regla_que_imprime_no_ensucia_el_json_del_triaje():
+    with git_aislado(), Mundo() as w:
+        escribir(w.raiz, {".claude/reglas/verificar_sql.py": "print('hola')\nREGLAS = ()\ndef verificar(ctx):\n    print('corre')\n    return []\n"})
+        escribir(w.db, {"src/dbo.Proc_A.sql": "select 1;\n"})
+        codigo, salida, error = correr(["--repo", str(w.db), "--raiz", str(w.raiz), "--json"])
+        assert codigo == 0 and json.loads(salida)["repos"], (codigo, salida[:300], error)
+
+
 def test_un_submodulo_que_cambia_se_nombra_aunque_la_config_lo_esconda():
     with git_aislado(), Mundo() as w:
         git(w.web, "update-index", "--add", "--cacheinfo", "160000,%s,lib" % ("e" * 40))

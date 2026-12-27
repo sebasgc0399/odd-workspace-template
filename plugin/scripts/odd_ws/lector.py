@@ -707,7 +707,7 @@ class _Recorrido:
         if solas:
             self.sueltas.update(solas)
             self.foto = None
-        for asigna in filter(None, map(ASIGNACION.fullmatch, orden.palabras)):
+        for asigna in filter(None, map(ASIGNACION.fullmatch, orden.previas if orden.nombre in ESCRIBEN_TEXTO else orden.palabras)):
             self.asignar(orden, asigna.group(1), asigna.group(2), asigna.string[asigna.start(2) - 2:asigna.start(2)] == "+=")
         nombre, texto = orden.powershell and _lo_que_guarda(orden) or (None, None)
         if texto is not None:

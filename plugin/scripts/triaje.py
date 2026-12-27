@@ -837,8 +837,9 @@ def main(argv=None):
         print("triaje: falta --repo o --taller", file=sys.stderr)
         return 2
     try:
-        r = analizar([recibo._partir_repo(t) for t in args.repo], taller=args.taller, raiz=args.raiz, clones=args.clon,
-                     ticket=args.ticket)
+        with sin_lo_que_imprimen():
+            r = analizar([recibo._partir_repo(t) for t in args.repo], taller=args.taller, raiz=args.raiz, clones=args.clon,
+                         ticket=args.ticket)
     except (ErrorUso, ErrorEntorno, recibo.ErrorUso, recibo.ErrorEntorno) as exc:
         print("triaje: %s" % exc, file=sys.stderr)
         return 2

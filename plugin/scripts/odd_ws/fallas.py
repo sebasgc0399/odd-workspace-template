@@ -177,6 +177,12 @@ def anotar(hook, crudo, error, inicio=None, entorno=None):
         pass
 
 
+def anotar_una_vez(hook, crudo, error, raiz):
+    mensaje = _mensaje(error)
+    if not any(entrada.get("mensaje") == mensaje for entrada in leer(raiz) or ()):
+        anotar(hook, crudo, error, raiz)
+
+
 def abrir_corrida(hook, crudo, entorno=None):
     try:
         payload = _payload(crudo)

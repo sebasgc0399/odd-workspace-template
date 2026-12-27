@@ -3020,7 +3020,12 @@ def inicio_pi(cwd, razon="startup"):
     return {"type": "session_start", "reason": razon, "ctx": {"cwd": str(cwd), "sessionId": "p1"}}
 
 
-IMPRIME = "import os, subprocess, sys\nprint('al cargarse')\nos.system('echo desde la shell')\nsys.__stdout__.write('sin vaciar')\n"
+IMPRIME = "import os, subprocess, sys\nprint('al cargarse')\nos.system('echo desde la shell')\nsys.__stdout__.write('sin vaciar')\n" \
+          "import atexit, threading, time\natexit.register(lambda: print('al salir'))\nthreading.Thread(target=lambda: (time.sleep(0.4), os.write(1, b'tarde'))).start()\n"
+REEMPLAZA = "import io, sys\nsys.stdout = io.TextIOWrapper(sys.stdout.detach(), encoding='utf-8')\n"
+AJUSTA = ("import codecs, io, sys\nsys.stdout.reconfigure(encoding='utf-8', errors='replace')\nsys.stdout.buffer.write(b'x')\nsys.stdout.fileno()\n"
+          "sys.stdout.encoding.lower()\ncodecs.getwriter('utf-8')(sys.stdout.buffer).write('x')\nprint(chr(0x2192))\n"
+          "import subprocess\nsubprocess.run('echo x', shell=True, stdout=sys.stdout)\n")
 
 
 def imprime(modulo):
@@ -3031,9 +3036,12 @@ def imprime(modulo):
 def test_lo_que_imprime_una_regla_no_ensucia_lo_que_el_hook_le_contesta_al_cli():
     with git_aislado(), Mundo() as w:
         salidas = {}
-        for quien, modulo in (("callada", STUB_MALO), ("imprime", imprime(STUB_MALO))):
+        for quien, modulo in (("callada", STUB_MALO), ("imprime", imprime(STUB_MALO)), ("ajusta su salida", AJUSTA + STUB_MALO), ("reemplaza su salida", REEMPLAZA + STUB_MALO)):
             w.modulo("web", modulo)
-            w.calibrar("web")
+            (w.base / "corpus-vacio").mkdir(exist_ok=True)
+            r = subprocess.run([sys.executable, "-B", str(AQUI / "reglas.py"), "--calibrar", "web", str(w.base / "corpus-vacio"), "--guardar", "--raiz", str(w.raiz)],
+                               capture_output=True, env=_entorno_sin_git())
+            assert r.returncode == 0, (quien, r)
             entorno = entorno_desde_el_repo(registro_en_el_home(w, {w.web: w.raiz}))
             for texto in ("int a; // MALO BLOQ\n", "int a; // MALO\n"):
                 ruta = escribir(w.web, "Core/A.cs", texto)

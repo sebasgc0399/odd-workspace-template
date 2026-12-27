@@ -732,6 +732,18 @@ def test_check_un_archivo_cuyo_borrado_se_reviso_y_que_vuelve_no_vale():
         assert codigo == 1 and "a.sql" in salida + error, (codigo, salida, error)
 
 
+def test_check_un_archivo_nuevo_con_la_tilde_aparte_vale():
+    with temporal() as t:
+        repo, _ = repo_con_principal(t, ARCHIVOS)
+        nombre = "cafe\u0301.sql"
+        escribir(repo, {nombre: "nuevo\n"})
+        ticket = Path(t) / "T-13-q"
+        ticket.mkdir()
+        codigo, _, error = correr(args_write(ticket, [repo], [repo / nombre], ["--fecha", "2026-10-21"]))
+        assert codigo == 0, error
+        assert correr(["--check", str(ticket)])[0] == 0, correr(["--check", str(ticket)])
+
+
 def test_un_repo_dentro_de_una_carpeta_con_almohadilla_se_puede_revisar_con_base_y_sin_ella():
     with temporal() as t:
         repo, base = repo_con_principal(Path(t) / "C#", ARCHIVOS, nombre="app")
@@ -1667,6 +1679,7 @@ def repo_mixto(t):
     escribir(repo, {"era_submodulo": "ahora un archivo\n"})
     _git(repo, "--literal-pathspecs", "add", "--", "era_submodulo")
     _git(repo, "update-index", "--add", "--cacheinfo", "160000,%s,submodulo_nuevo" % base)
+    _git(repo, "update-index", "--skip-worktree", "submodulo_nuevo")
     return repo, base
 
 

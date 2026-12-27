@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, readlinkSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export interface Hook { script: string; args: string[]; timeout: number }
@@ -133,6 +133,14 @@ function esArchivo(ruta: string): boolean {
   }
 }
 
+function esCarpeta(ruta: string): boolean {
+  try {
+    return statSync(ruta).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 function objetivoDe(local: string, archivo: string): string {
   if (local === "") {
     return "";
@@ -232,7 +240,7 @@ function correrHook(python: string, plugin: string, hook: Hook, entrada: string,
     hijo.stderr?.on("data", (parte: Buffer) => errores.push(parte));
     hijo.on("error", (error) => {
       hijo.kill("SIGKILL");
-      terminar(falla(hook.script, existsSync(cwd) ? `no se pudo lanzar ${python} (${mensaje(error)})`
+      terminar(falla(hook.script, esCarpeta(cwd) ? `no se pudo lanzar ${python} (${mensaje(error)})`
         : `la carpeta de la sesión ya no existe: ${cwd}`));
     });
     hijo.on("close", (codigo, senal) => terminar(interpretar(hook.script, codigo, senal,

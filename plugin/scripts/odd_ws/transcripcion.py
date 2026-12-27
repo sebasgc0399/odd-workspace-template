@@ -32,7 +32,7 @@ def leer(transcript):
             continue
         try:
             registro = json.loads(linea)
-        except ValueError:
+        except (ValueError, RecursionError):
             salteadas += 1
             continue
         if isinstance(registro, dict):

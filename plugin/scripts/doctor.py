@@ -1030,8 +1030,8 @@ def sumar_lineas(ruta, al_principio, al_final):
     bom = BOM if previo.startswith(BOM) else b""
     cuerpo = previo[len(bom):]
     separador = b"\n" if al_final and cuerpo and not cuerpo.endswith(b"\n") else b""
-    archivos.reemplazar(ruta, bom + "".join(linea + "\n" for linea in al_principio).encode("utf-8") + cuerpo + separador
-                        + "".join(linea + "\n" for linea in al_final).encode("utf-8"))
+    archivos.escribir(ruta, bom + "".join(linea + "\n" for linea in al_principio).encode("utf-8") + cuerpo + separador
+                      + "".join(linea + "\n" for linea in al_final).encode("utf-8"))
 
 
 def hay_tickets(raiz):

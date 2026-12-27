@@ -29,7 +29,7 @@ from odd_ws import capas as convencion
 from odd_ws import desviaciones, escapes, fallas, linea_base, paquetes
 from odd_ws.alcance import cae_en
 from odd_ws.archivos import con_paciencia, reemplazar
-from odd_ws.comun import cargar_por_ruta, entorno_git, motivo_sin_instancia, raiz_de_instancia
+from odd_ws.comun import cargar_por_ruta, entorno_git, motivo_sin_instancia, raiz_de_instancia, sin_lo_que_imprimen
 
 SIN_SU_TEXTO = ("skill", "criterios")
 DEL_REVISOR = "reviewer-PR"
@@ -175,10 +175,18 @@ def _copiar(raiz, copia, capa):
 
 
 def _correr(principal, *argv, **opciones):
-    salida, error = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(salida), contextlib.redirect_stderr(error):
-        principal(list(argv), **opciones)
-    return salida.getvalue().splitlines(), [linea.removeprefix("reglas: ") for linea in error.getvalue().splitlines()]
+    with tempfile.TemporaryDirectory(prefix="odd-ws-graduar-", ignore_cleanup_errors=True) as carpeta:
+        rutas = [Path(carpeta) / nombre for nombre in ("salida", "error")]
+        flujos = [open(ruta, "w", encoding="utf-8", errors="replace") for ruta in rutas]
+        try:
+            with contextlib.redirect_stdout(flujos[0]), contextlib.redirect_stderr(flujos[1]):
+                principal(list(argv), **opciones)
+        finally:
+            for flujo in flujos:
+                with contextlib.suppress(Exception):
+                    flujo.close()
+        salida, error = (ruta.read_text(encoding="utf-8", errors="replace").splitlines() for ruta in rutas)
+    return salida, [linea.removeprefix("reglas: ") for linea in error]
 
 
 def _siguiente(prefijo, texto_de_la_matriz, modulo):
@@ -1186,8 +1194,7 @@ def graduar(raiz, args, regla):
         sucios = _sin_commitear(raiz, [ruta for ruta in (canon, *(POSIBLES if args.destino == "chequeo" else POSIBLES[:2])) if ruta])
         if args.aplicar is not None and sucios:
             raise NoSirve(_por_el_lock(raiz) or "ya hay cambios sin commitear en %s: commitéalos o descártalos, y repite" % ", ".join(sucios))
-    with tempfile.TemporaryDirectory(prefix="odd-ws-graduar-", ignore_cleanup_errors=True) as base, \
-            contextlib.redirect_stdout(io.StringIO()):
+    with tempfile.TemporaryDirectory(prefix="odd-ws-graduar-", ignore_cleanup_errors=True) as base, sin_lo_que_imprimen():
         try:
             ensayo = (ensayar_el_cambio if args.corrige or args.retira else ensayar)(raiz, args, regla, Path(base))
         except NoSirve as exc:

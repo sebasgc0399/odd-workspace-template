@@ -30,6 +30,20 @@ def con_paciencia(accion):
             time.sleep(PAUSA)
 
 
+def escribir(ruta, contenido):
+    try:
+        enlazado = os.stat(ruta).st_nlink > 1
+    except OSError:
+        enlazado = False
+    if not enlazado:
+        try:
+            return con_paciencia(lambda: reemplazar(ruta, contenido))
+        except PermissionError:
+            pass
+    with open(ruta, "wb") as archivo:
+        archivo.write(contenido)
+
+
 def reemplazar(ruta, contenido):
     destino = os.path.realpath(os.fspath(ruta))
     temporal = "%s.%d.tmp" % (destino, os.getpid())

@@ -377,7 +377,7 @@ def anotar_version(raiz, version):
     crudo = ruta.read_bytes()
     bom = crudo.startswith(BOM)
     texto = _clave_con_la_version(crudo[len(BOM):].decode("utf-8") if bom else crudo.decode("utf-8"), version)
-    archivos.reemplazar(ruta, (BOM if bom else b"") + texto.encode("utf-8"))
+    archivos.escribir(ruta, (BOM if bom else b"") + texto.encode("utf-8"))
 
 
 def reemplazar(raiz, plugin, dejar_editadas=False):
@@ -393,7 +393,7 @@ def reemplazar(raiz, plugin, dejar_editadas=False):
             anotar_version(raiz, revision.inferida)
         for revisada in revision.pendientes:
             if revisada.estado == SIN_TOCAR:
-                archivos.reemplazar(raiz / revisada.ruta, contenido_nuevo(plugin, revisada.plantilla, revisada.nombre))
+                archivos.escribir(raiz / revisada.ruta, contenido_nuevo(plugin, revisada.plantilla, revisada.nombre))
                 reemplazadas.append(revisada.ruta)
         if not por_fusionar:
             anotar_version(raiz, revision.actual)

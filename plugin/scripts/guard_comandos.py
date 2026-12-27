@@ -1496,8 +1496,9 @@ def _lo_que_sube_del_arbol(recibo, pasos, indice, clave_top, variable):
 
 
 def _el_roto_que_cuenta(rotos, clave_top, activo, de_codigo):
-    return next((r for r in rotos if (r.ticket == activo and any(_bajo(clave_top, ruta) for ruta in de_codigo) if clave_top not in r.legibles
-                                      else r.orden > r.legibles[clave_top])), None)
+    en_la_config = any(_bajo(clave_top, ruta) for ruta in de_codigo)
+    return next((r for r in rotos if (clave_top not in r.legibles or r.orden > r.legibles[clave_top])
+                 and (clave_top in r.sin_sellar or r.ticket == activo and (en_la_config or clave_top in r.legibles))), None)
 
 
 def _revisar_un_commit(recibo, comando, ordenes, pasos, indice, abiertos, contexto):
@@ -1585,11 +1586,6 @@ def _sin_plazo_con_recibo(comando, raiz, crudo):
     return _preguntar(SIN_PLAZO_CON_RECIBO % de, comando)
 
 
-def _anotar_una_vez(raiz, crudo, texto):
-    if not any(entrada.get("mensaje") == texto for entrada in fallas.leer(raiz)):
-        fallas.anotar("guard_comandos", crudo, ValueError(texto), raiz)
-
-
 def _revisar_los_commits(comando, ordenes, cwd, variable, raiz, dialecto, sesion, config, crudo):
     lecturas = _lecturas_de_git(ordenes)
     rotos = []
@@ -1612,7 +1608,7 @@ def _revisar_los_commits(comando, ordenes, cwd, variable, raiz, dialecto, sesion
     except recibo.SinTiempo:
         raise _SinTiempo()
     for roto in rotos:
-        _anotar_una_vez(raiz, crudo, RECIBO_ROTO_ANOTADO % roto.archivo.replace("\\", "/"))
+        fallas.anotar_una_vez("guard_comandos", crudo, ValueError(RECIBO_ROTO_ANOTADO % os.path.relpath(roto.archivo, raiz).replace("\\", "/")), raiz)
     return None
 
 

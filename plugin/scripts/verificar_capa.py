@@ -3,9 +3,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import collections
-import contextlib
 import copy
-import io
 import os
 import re
 import subprocess
@@ -29,7 +27,8 @@ from odd_ws import rutas
 from odd_ws import sesiones
 from odd_ws.capacidades import INICIO, POST, PRE
 from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, SIN_PROMPTS, _aislada, buscar_instancia, cargar_por_ruta, clave_foto,
-                          combinar, correr_con_plazo, correr_hook, decodificar, entorno_git, host_de, id_valido, lineas, plazo_de, por_ruta)
+                          combinar, correr_con_plazo, correr_hook, decodificar, entorno_git, host_de, id_valido, lineas, plazo_de, por_ruta,
+                          sin_lo_que_imprimen)
 from odd_ws.eventos import Bloquear, Contexto, Herramienta, InicioSesion, Permitir, Preguntar, replace
 
 EMITE = {PRE: (Bloquear, Preguntar), POST: (Bloquear, Contexto), INICIO: (Contexto,)}
@@ -1179,7 +1178,7 @@ def _fuera_de_su_lugar(capa, raiz, fuente):
     if not fuente.filas or not os.path.isfile(os.path.join(raiz, fuente.verificador)):
         return []
     try:
-        with contextlib.redirect_stdout(io.StringIO()):
+        with sin_lo_que_imprimen():
             sueltas = [una for una in matriz.cuadre(raiz, capa=capa).sueltas if una.quien.startswith(fuente.prefijo + "-")]
     except Exception:
         return []

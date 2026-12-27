@@ -62,7 +62,7 @@ Movidos = namedtuple("Movidos", "de a rutas")
 BASE_MOVIDA = "  repo %s: %s ya está así en origin/HEAD (la base se movió de %s a %s); no se rechequea"
 BASE_MOVIDA_VARIOS = "  repo %s: %s ya están así en origin/HEAD (la base se movió de %s a %s); no se rechequean"
 Abierto = namedtuple("Abierto", "ticket orden archivo datos entrada clave")
-Roto = namedtuple("Roto", "ticket orden archivo legibles")
+Roto = namedtuple("Roto", "ticket orden archivo legibles sin_sellar")
 TEXTOS_DEL_INDICE = {
     "cabeza": "recibo NO vale para el commit (%s): el indice no es lo revisado",
     "otra": "  repo %s: otra version en el indice: %s",
@@ -999,7 +999,7 @@ def _resumen(datos, modo):
 
 
 def _estado_del_arbol(raiz):
-    r = git(raiz, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=all")
+    r = git(raiz, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty")
     if r.returncode != 0:
         raise ErrorEntorno("git status fallo en %s: %s" % (raiz, r.stderr.decode("utf-8", errors="replace").strip()))
     stageados, sin_stagear, sin_rastrear = set(), set(), set()
@@ -1151,6 +1151,8 @@ def _lo_que_entra_modelado(entrada, modelo, stageados, sin_stagear, sin_rastrear
         if del_working_tree(p):
             al_commit = del_arbol[p] != en_padre[p] if p in sin_stagear else p in indice_padre
             cambia = del_arbol[p] != en_base[p] if p in sin_stagear else p in indice_base
+            if p in sin_stagear and os.path.isdir(os.path.join(raiz, p)):
+                al_commit = cambia = True
             otra_version = p in sin_rastrear and en_base.get(p) is not None
         elif solo:
             al_commit, cambia = p in head_padre, p in head_base
@@ -1186,7 +1188,8 @@ def lo_que_entra(entrada, modelo, limite=None):
             return _lo_que_entra_modelado(entrada, modelo, stageados, sin_stagear, sin_rastrear)
         raiz, base = entrada["ruta"], entrada["base"]
         vueltos = sorted(revisados & sin_rastrear)
-        en_base = _blobs_de(raiz, base, vueltos)
+        en_base = _blobs_de(raiz, base, [a for a in vueltos if _cabe_en_el_lote(a)])
+        en_base.update({a: "suelto" if git(raiz, "cat-file", "-e", "%s:%s" % (base, a)).returncode == 0 else None for a in vueltos if a not in en_base})
         otra = sorted({a for a in revisados if a in stageados and a in sin_stagear} | {a for a in vueltos if en_base[a] is not None})
         fuera = fuera_de_lo_revisado(raiz, base, None, entrada["archivos"])
         movidos = _movidos(raiz, base, fuera, lambda nueva: _iguales_desde(raiz, fuera, "--cached", nueva))
@@ -1279,7 +1282,8 @@ def recibos_abiertos(tickets, rotos=None):
                 if clave not in por_repo or orden > por_repo[clave][0]:
                     por_repo[clave] = (orden, archivo, datos, entrada)
         if rotos is not None and ilegibles:
-            rotos.append(Roto(nombre, *max(ilegibles), {clave: visto[0] for clave, visto in por_repo.items()}))
+            rotos.append(Roto(nombre, *max(ilegibles), {clave: visto[0] for clave, visto in por_repo.items()},
+                              {clave for clave, visto in por_repo.items() if "sellado" not in visto[3]}))
         for orden, archivo, datos, entrada in por_repo.values():
             if "sellado" not in entrada:
                 abiertos.append(Abierto(nombre, orden, archivo, datos, entrada, _clave_ruta(entrada["ruta"])))
