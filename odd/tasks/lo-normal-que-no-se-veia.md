@@ -23,7 +23,7 @@
 | T2 | S3, S4 | en línea | hecha: rojo antes, verde después |
 | T3 | S2, S5, S6, S8 | en línea, con la propuesta de W15 revisada línea por línea | hecha: rojo antes, verde después |
 | T4 | S7 | en línea | hecha: rojo antes, verde después |
-| T5 | S9, y el arnés de W15 otra vez sobre el resultado | en línea y W15 | S9 hecha: de 82.619 comandos, ninguno empieza a frenarse y dos dejan de hacerlo; las carpetas sin resolver bajan de 545 a 225 de 2.783 |
+| T5 | S9, y el arnés de W15 otra vez sobre el resultado | en línea y W15 | hecha: de 82.619 comandos, ninguno empieza a frenarse y dos dejan de hacerlo; las carpetas sin resolver bajan de 545 a 225 de 2.783 |
 | T6 | S10 | en línea | hecha |
 
 ## Log

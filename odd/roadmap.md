@@ -2,7 +2,7 @@
 
 Lo que viene, en orden, y las ideas abiertas. El detalle de cada ítem vive en su documento de `odd/tasks/`. Lo hecho y lo descartado, con su porqué, está en [historial](historial.md).
 
-Actualizado: 2026-12-27, con la `0.71.0` lista. La próxima idea es la I242.
+Actualizado: 2026-12-27, con la `0.72.0` lista. La próxima idea es la I242.
 
 ## Cómo se mueve
 

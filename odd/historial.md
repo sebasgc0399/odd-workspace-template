@@ -78,6 +78,7 @@ Lo que ya se hizo o se descartó, fila por fila, como quedó en el [roadmap](roa
 | R77 | Lo que encuentra alguien nuevo: que los docs contesten su duda, que sepa si odd-ws le sirve y que pueda quitarlo sin leer de más | [lo-que-encuentra-alguien-nuevo](tasks/lo-que-encuentra-alguien-nuevo.md) | hecha (`0.69.0`) |
 | R78 | Donde nada corre y nadie avisa: un repo sin odd-ws instalado en esta máquina, y uno que se movió | [donde-nadie-avisa](tasks/donde-nadie-avisa.md) | hecha (`0.70.0`) |
 | R79 | Una clave privada con sangría que el guard nunca vio, y tres puertas a código ajeno | [un-chequeo-que-se-cae](tasks/un-chequeo-que-se-cae.md) | hecha (`0.71.0`) |
+| R80 | Lo normal que no se veía: una ruta en una variable, una configuración con la forma cruzada y otras 18 fallas de una búsqueda con entradas generadas | [lo-normal-que-no-se-veia](tasks/lo-normal-que-no-se-veia.md) | hecha (`0.72.0`) |
 
 ## Las ideas cerradas
 

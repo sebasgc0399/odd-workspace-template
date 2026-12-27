@@ -2,6 +2,31 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.72.0
+
+**Lo normal que no se veía.** Le dimos a odd-ws casi dos millones de entradas raras. Lo que lo dejaba callado no era lo raro, sino algo normal escrito de otra forma: una ruta en una variable, o una carpeta puesta sin llaves en la configuración.
+
+### Lo que cambia para ti
+
+- **Un error de forma en la configuración ya no apaga tus reglas en silencio.** Si en `workspace.local.json` ponías `"app": "D:/ruta"` en vez de `"app": {"path": "D:/ruta"}`, no corría ninguna, y `/odd-ws:doctor` se caía. Ahora te dicen los dos qué está mal y cómo se escribe.
+- **La revisión de secretos ve la carpeta que llega por una variable:** `R=/mi/repo; cd "$R" && git add -A`. En nuestras sesiones, uno de cada cinco `git add` y `git commit` del agente corría en una carpeta que odd-ws no leía. Ahora lee más de la mitad de esos; el resto usa una ruta calculada, como `$(pwd)`. Lo mismo vale para lo que un writer no puede escribir.
+- **Ve también** un `git add` que recibe sus archivos de `xargs` o de `find`, una clave privada en una sola línea con sus encabezados, y un token detrás de un `\n` en un `.jsonl`.
+- **Frena más formas de perder trabajo:** las opciones de git o de `Remove-Item` guardadas en una variable de PowerShell, un script que el agente escribe con `Set-Content` y corre ahí mismo, y un `reset --hard` dentro de `git submodule foreach` o de `git rebase --exec`.
+- **Frena menos de más.** Un `'{0} ramas' -f 2` de PowerShell ya no parece un push forzado. De 82.619 comandos reales de nuestras sesiones, ninguno de los que pasaban empezó a frenarse en la sesión principal. Casi todos son de Bash, así que si usas PowerShell y algo te frena sin razón, [cuéntanos](https://github.com/sebasgc0399/odd-workspace-template/issues).
+
+### Con el perfil `completo`
+
+- **Las reglas de una capa llegan aunque su archivo esté en otra codificación,** como el que guarda `Set-Content` en Windows. Antes no llegaban.
+- **Al cambiar los finales de línea de un archivo,** se marca la línea nueva y no la de al lado.
+- **Si no se puede revisar si un reporte trae claves,** no se guarda, y te lo dice. Antes se guardaba sin tapar, callado.
+
+### Detalle técnico
+
+- **La configuración:** todo tipo cruzado da `ConfigRota`, con el campo y la forma.
+- **Las variables:** el lector guarda lo que el comando asigna y lo usa para las rutas. Lo calculado (`$(…)`, un `for`, `Join-Path`) sigue sin leerse; está en [Doc/diseno.md](Doc/diseno.md).
+- **Si el guard falla al ver qué entra a un repo,** pregunta. Si es que no le alcanza el tiempo, pasa y queda en `hooks-fallas`.
+- **`tools/suites.py`** dice por qué una suite salió en rojo.
+
 ## 0.71.0
 
 **Actualiza: cierra cuatro fallas de seguridad.** La que le toca a cualquiera: odd-ws no veía algunas claves privadas. Las otras tres piden una carpeta o un repo de otra persona, preparado para eso. Las encontramos auditando odd-ws nosotros mismos; no sabemos de nadie a quien le haya pasado.
