@@ -75,6 +75,7 @@ Lo que ya se hizo o se descartó, fila por fila, como quedó en el [roadmap](roa
 | R74 | Otros lenguajes y lo que queda a medias: que odd-ws no diga algo falso a quien usa Go, Vue o PostgreSQL, y que un corte no deje a nadie atascado | [otros-lenguajes-y-cortes](tasks/otros-lenguajes-y-cortes.md) | hecha (`0.67.0`) |
 | R75 | Mensajes que se entienden a la primera: la persona sabe qué pasó y qué hacer sin leer los docs, y odd-ws habla menos | [mensajes-que-se-entienden](tasks/mensajes-que-se-entienden.md) | hecha (`0.66.0`) |
 | R76 | Lo que las pruebas no ven, y que los avisos le lleguen a la persona | [lo-que-las-pruebas-no-ven](tasks/lo-que-las-pruebas-no-ven.md) | hecha (`0.68.0`) |
+| R77 | Lo que encuentra alguien nuevo: que los docs contesten su duda, que sepa si odd-ws le sirve y que pueda quitarlo sin leer de más | [lo-que-encuentra-alguien-nuevo](tasks/lo-que-encuentra-alguien-nuevo.md) | hecha (`0.69.0`) |
 
 ## Las ideas cerradas
 

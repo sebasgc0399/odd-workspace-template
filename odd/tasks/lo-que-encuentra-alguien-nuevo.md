@@ -16,8 +16,8 @@
 
 | | Specs | Ruta | Estado |
 |---|---|---|---|
-| T1 | S1 | en línea: el texto ya está medido (W12) | hecha |
-| T2 | S2 a S7 | en línea: son textos y dos condiciones | hecha: falta medirla (T3) |
+| T1 | S1 | en línea: el texto ya está medido (W12) | hecha en `3371d5e` |
+| T2 | S2 a S7 | en línea: son textos y dos condiciones | hecha en `dfb7f2f` y `e534ab6` |
 | T3 | la misma prueba de los primeros días, con esta versión, y las 50 dudas | delegada | hecha: frenó la primera versión, y la que sale pasó |
 
 ## Log

@@ -2,6 +2,27 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.69.0
+
+**Que te expliquen bien lo que apruebas, y que la guía te conteste.** Repetimos más de 100 veces los primeros días de alguien nuevo, con sesiones reales. Las reglas funcionan: el error corregido no volvió ni una vez. Lo que las rodea casi no había mejorado en quince versiones, y encontramos fallas que ninguna prueba veía.
+
+### Lo que cambia para ti
+
+- **Elegir no es dar el sí.** Si contestas «la que recomiendas» y eso cambia la regla, odd-ws le pide al agente que te la cuente otra vez antes de guardarla. En 6 de 30 casos se guardaba una distinta de la que habías visto.
+- **La propuesta de una regla, corta:** el error, qué frena y dónde, y cuánto código viejo aceptas, sin la expresión. Si tus reglas viven dentro del repo, dice que el commit entra ahí.
+- **Pregunta si odd-ws te sirve.** El agente contesta con lo medido: las reglas guardadas, cuántas ediciones se miraron y qué frenó el guard.
+- **Quitar odd-ws pide un solo sí** y te da el comando para borrar lo que queda. El de antes nombraba mal un archivo y olvidaba otro. Si tienes otra carpeta de reglas, no la toca.
+- **Si moviste la carpeta de tus reglas,** el aviso dice cómo arreglarlo, y el comando te da el paso que falta para que también corra ahí.
+- **Un repo encendido por un compañero** puede no tener odd-ws instalado en tu máquina. Al montarlo o registrarlo, ahora se instala o te lo dice. Antes se daba por hecho y no corría nada.
+- **La guía dice lo que callaba:** si gasta tokens, si reemplaza a tu linter, si pierdes las reglas al actualizar y si tus compañeros tienen que instalarlo.
+
+### Detalle técnico
+
+- **Cuánto mejoró la guía:** de 50 dudas contestaba bien 31, y ahora 40. En diez dudas que no habíamos mirado casi no cambió: de 2 a 3. Tapa los huecos que vimos, no los demás.
+- **Tu agente no veía las líneas largas:** el buscador de Claude Code esconde las de más de 500 bytes. Las de la guía ya están partidas, y una prueba lo cuida.
+- **Después de actualizar,** el doctor te manda a leer solo si vienes de antes de la `0.57.0`.
+- **Límites:** lo medimos con Claude Code y un modelo. En Codex, en Pi y en `/odd-ws:cerrar` no.
+
 ## 0.68.0
 
 **Que te enteres cuando algo no te protege.** Si una regla no puede correr, odd-ws se lo dice al agente al abrir la sesión, y él tiene que contártelo. Lo medimos en 85 sesiones reales de Claude Code. Con el texto de antes, el aviso faltó en el mensaje final 7 de 25 veces.
