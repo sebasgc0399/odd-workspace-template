@@ -351,7 +351,7 @@ def test_el_siguiente_id_sigue_a_la_matriz_y_a_los_que_ya_usa_el_modulo():
 CON_TILDES = REGLA.replace("nombra las columnas", "señor ñandú: nombra las columnas, no uses «*» ni $(git push --force)")
 
 
-CUENTALO = ("Agente: esto todavía no lo vio nadie. Cuéntaselo, junto con los otros ensayos si son varios, y termina el turno, aunque ya te haya dicho "
+CUENTALO = ("Agente: esto todavía no lo vio nadie. Cuéntaselo, di si bloquea o solo avisa, junto con los otros ensayos si son varios, y termina el turno, aunque ya te haya dicho "
             "que sí a otro o que la corrijas. ")
 
 

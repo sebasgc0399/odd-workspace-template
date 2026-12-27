@@ -93,7 +93,7 @@ SIN_LA_CLAVE = ("a --aplicar le falta la clave que da el ensayo: corre el mismo 
                 "--aplicar que da")
 OTRO_ENSAYO = ("la regla, o el código viejo que se aceptaría, no es lo que mostró un ensayo: corre el mismo comando sin --aplicar, muéstraselo "
                "al usuario y, con su sí, usa el --aplicar que da")
-CUENTALO = ("Agente: esto todavía no lo vio nadie. Cuéntaselo, junto con los otros ensayos si son varios, y termina el turno, aunque ya te haya dicho "
+CUENTALO = ("Agente: esto todavía no lo vio nadie. Cuéntaselo, di si bloquea o solo avisa, junto con los otros ensayos si son varios, y termina el turno, aunque ya te haya dicho "
             "que sí a otro o que la corrijas. ")
 POR_LA_ENTRADA = "-"
 CANDADO = convencion.ESTADO + "/graduar.candado"
