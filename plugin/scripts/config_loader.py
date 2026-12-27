@@ -118,7 +118,11 @@ def inicio_de_sesion(entorno, cwd):
 
 
 def canonica(ruta):
-    return rutas.plegar(os.path.normcase(os.path.realpath(ruta)))
+    return rutas.plegar(os.path.normcase(rutas.como_unc(ruta) if rutas.en_la_red(ruta) else os.path.realpath(ruta)))
+
+
+def carpetas_de(config):
+    return [config["raiz"], *(arbol for repo in config["repos"].values() for arbol in (repo["path"], *repo.get("worktrees", [])))]
 
 
 def encontrar_raiz(inicio):
@@ -263,7 +267,7 @@ def _escribir_registro(ruta, repos):
     import tempfile
 
     texto = json.dumps({"version": VERSION_DEL_REGISTRO, "repos": repos}, ensure_ascii=False, indent=2) + "\n"
-    temporal = None
+    temporal, ruta = None, Path(os.path.realpath(ruta))
     try:
         ruta.parent.mkdir(parents=True, exist_ok=True)
         descriptor, temporal = tempfile.mkstemp(prefix=ruta.name + ".", suffix=".tmp", dir=ruta.parent)
@@ -314,7 +318,7 @@ def _leer_aceptadas(ruta):
         return None
     except (OSError, ValueError, KeyError, TypeError):
         raise ListaRota(f"la lista de las instancias que aceptaste, {ruta}, está rota o no se puede leer. Corrígela. Si la borras, se "
-                        "arma sola con todas las de {REGISTRO_A_LA_VISTA}: quita antes de ahí la que no sea tuya")
+                        f"arma sola con todas las de {REGISTRO_A_LA_VISTA}: quita antes de ahí la que no sea tuya")
 
 
 def lista_rota(entorno):

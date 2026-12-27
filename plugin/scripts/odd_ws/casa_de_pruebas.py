@@ -4,7 +4,9 @@ import contextlib
 import errno
 import os
 import shutil
+import subprocess
 import tempfile
+from pathlib import Path
 
 _CASA = None
 
@@ -56,6 +58,36 @@ def con_el_disco_lleno_en(nombre):
         yield
     finally:
         builtins.open = abrir
+
+
+FORMAS_DE_RED = ("\\\\%s\\c\\x.%s", "//%s/c/x.%s", "\\\\?\\UNC\\%s\\c\\x.%s", "//./unc/%s/c/x.%s", "\\??\\UNC\\%s\\c\\x.%s", "\\\\?\\\\UNC\\%s\\c\\x.%s",
+                 "\\\\.\\GLOBALROOT\\Device\\Mup\\%s\\c\\x.%s", "\\\\?\\GLOBALROOT\\Device\\Mup\\%s\\c\\x.%s")
+
+
+@contextlib.contextmanager
+def sin_tocar(marca):
+    tocados = []
+    objetivos = [(os, "stat"), (os, "lstat"), (os, "scandir"), (os, "listdir"), (os.path, "exists"), (os.path, "lexists"),
+                 (os.path, "isdir"), (os.path, "isfile"), (os.path, "realpath"), (os.path, "islink"), (os, "open"), (os, "access"), (os, "readlink"),
+                 (builtins, "open"), (subprocess, "run"), (subprocess, "Popen"), (Path, "exists"), (Path, "is_dir"),
+                 (Path, "is_file"), (Path, "resolve"), (Path, "stat")]
+    originales = [(dueno, nombre, getattr(dueno, nombre)) for dueno, nombre in objetivos]
+
+    def envolver(nombre, original):
+        def envuelta(*args, **kwargs):
+            if any(marca in str(arg) and str(arg)[1:2] != ":" for arg in args):
+                tocados.append((nombre, str(args[0])))
+                raise OSError("tocó " + marca)
+            return original(*args, **kwargs)
+        return envuelta
+
+    for dueno, nombre, original in originales:
+        setattr(dueno, nombre, envolver(nombre, original))
+    try:
+        yield tocados
+    finally:
+        for dueno, nombre, original in originales:
+            setattr(dueno, nombre, original)
 
 
 casa()

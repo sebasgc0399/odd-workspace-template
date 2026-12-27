@@ -38,7 +38,7 @@ La fuente es [`Doc/diseno.md`](Doc/diseno.md#guard-de-comandos-guard_comandospy-
 
 ## Lo que sale de tu máquina
 
-odd-ws no importa módulos de red de Python (`socket`, `http`, `requests`, `urllib.request`). Lo único que puede salir a la red son los programas que lanza, y a cada uno lo lanza un comando que corres tú. Los hooks no lanzan nada que salga a la red: el aviso de lo que quedó sin subir mira las refs locales, sin `fetch`. Hay una salvedad, que es de git y no de odd-ws: en un clon parcial (`git clone --filter=blob:none`), cuando un hook lee la historia de un archivo (el `git blame` del porqué, el diff de los chequeos de capa), git baja de `origin` los blobs que le faltan, como en cualquier comando que los lea (ver la última fila).
+odd-ws no importa módulos de red de Python (`socket`, `http`, `requests`, `urllib.request`). Lo único que puede salir a la red son los programas que lanza, y a cada uno lo lanza un comando que corres tú. Los hooks no lanzan nada que salga a la red: el aviso de lo que quedó sin subir mira las refs locales, sin `fetch`, y una ruta de red (`\\servidor\c\x.ts`), en una edición o en un comando, se compara por su texto, sin buscar el servidor, salvo que ya trabajes en él. Hay una salvedad, que es de git y no de odd-ws: en un clon parcial (`git clone --filter=blob:none`), cuando un hook lee la historia de un archivo (el `git blame` del porqué, el diff de los chequeos de capa), git baja de `origin` los blobs que le faltan, como en cualquier comando que los lea (ver la última fila).
 
 | Qué corre | Cuándo | Adónde va | Dónde está |
 |---|---|---|---|

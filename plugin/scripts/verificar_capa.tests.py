@@ -446,7 +446,7 @@ def test_lo_que_dice_que_algo_no_protege_le_pide_al_agente_que_lo_cuente_en_su_m
     assert NO_SON_AVISOS < set(textos), "un nombre de más en la lista esconde un aviso nuevo: %s" % sorted(NO_SON_AVISOS - set(textos))
     avisos = {nombre: valor for nombre, valor in textos.items() if nombre not in NO_SON_AVISOS}
     avisos["fallas"] = M.fallas.CIERRE
-    assert len(avisos) == 11, sorted(avisos)
+    assert len(avisos) == 12, sorted(avisos)
     for nombre, texto in avisos.items():
         assert "al usuario en el mensaje final de este turno" in texto and M.hosts.adaptador("pi").AL_FINAL_DEL_TURNO in texto, "nadie se entera de %s: %s" % (nombre, texto)
 
@@ -1950,6 +1950,17 @@ def test_inicio_con_la_ruta_local_de_un_repo_que_falta_o_no_existe_avisa():
         assert "falta la ruta" in aviso_de(w.correr(inicio("resume"))[1])
 
 
+def test_el_inicio_dice_una_vez_que_el_guard_de_comandos_esta_apagado():
+    with Mundo() as w:
+        config = json.loads((w.raiz / "workspace.config.json").read_text(encoding="utf-8"))
+        assert w.correr(inicio("startup")) == (0, "", b""), "con el guard prendido no se dice nada"
+        for apagados, dicho in ((["revisar_turno"], ""), (["guard_comandos"], M.GUARD_APAGADO), (["guard_comandos"], ""), ([], ""), (["guard_comandos"], M.GUARD_APAGADO)):
+            escribir(w.raiz, "workspace.config.json", json.dumps({**config, "disabled_hooks": apagados}))
+            for source, sesion in (("compact", "s1"), ("startup", "s2"), ("resume", "s3")):
+                salida = w.correr(inicio(source, sesion))[1]
+                assert (aviso_de(salida) if salida else "") == (dicho if source == "startup" else ""), (apagados, source, salida)
+
+
 def test_si_falta_la_carpeta_de_un_repo_las_reglas_de_los_demas_corren_y_el_inicio_lo_dice():
     with Mundo() as w:
         w.modulo("web", STUB_MALO)
@@ -2643,29 +2654,16 @@ def test_un_inicio_cuyos_avisos_pasan_el_tope_se_corta_en_una_linea_y_lo_dice():
         assert medida(texto) > TOPE_CON_MARGEN - 100, medida(texto)
 
 
-@contextlib.contextmanager
-def sin_tocar(marca):
-    tocados = []
-    objetivos = [(os, "stat"), (os, "lstat"), (os, "scandir"), (os, "listdir"), (os.path, "exists"), (os.path, "lexists"),
-                 (os.path, "isdir"), (os.path, "isfile"), (os.path, "realpath"), (Path, "exists"), (Path, "is_dir"),
-                 (Path, "is_file"), (Path, "resolve"), (Path, "stat")]
-    originales = [(dueno, nombre, getattr(dueno, nombre)) for dueno, nombre in objetivos]
-
-    def envolver(nombre, original):
-        def envuelta(*args, **kwargs):
-            if any(marca in str(arg) for arg in args):
-                tocados.append((nombre, str(args[0])))
-                raise OSError("tocó " + marca)
-            return original(*args, **kwargs)
-        return envuelta
-
-    for dueno, nombre, original in originales:
-        setattr(dueno, nombre, envolver(nombre, original))
-    try:
-        yield tocados
-    finally:
-        for dueno, nombre, original in originales:
-            setattr(dueno, nombre, original)
+def test_una_ruta_de_red_no_sale_a_buscar_el_servidor():
+    if os.name != "nt":
+        return
+    with git_aislado(), Toque() as w:
+        for forma in casa_de_pruebas.FORMAS_DE_RED:
+            ruta = forma % (MARCA_UNC, "sql")
+            for e in (leer(ruta), a_escribir(ruta), a_escribir(ruta, "Edit"), evento(ruta), evento(ruta, "Write")):
+                with casa_de_pruebas.sin_tocar(MARCA_UNC) as tocados:
+                    salida = w.correr(e)
+                assert (salida, tocados) == ((0, "", b""), []), (ruta, e["hook_event_name"], e["tool_name"], salida, tocados)
 
 
 def test_una_ruta_unc_se_marca_sin_tocar_el_disco_ni_la_red():
@@ -2674,7 +2672,7 @@ def test_una_ruta_unc_se_marca_sin_tocar_el_disco_ni_la_red():
         unc = "\\\\%s\\recurso\\x.md" % MARCA_UNC
         unc_con_barras = "//%s/recurso/y.md" % MARCA_UNC
         ticket = "# T-7\n\n## Notas\n\n[unc](%s) [unc2](%s)\n" % (unc, unc_con_barras)
-        with sin_tocar(MARCA_UNC) as tocados:
+        with casa_de_pruebas.sin_tocar(MARCA_UNC) as tocados:
             texto = resumen_del_ticket(w, ticket)
             del_hook = list(tocados)
             list(enlaces.enlaces(ticket, w.raiz / "tickets" / "T-7-algo"))

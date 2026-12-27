@@ -2434,6 +2434,11 @@ EL_DE_ODD_WS = (AQUI.parent / "plantillas" / "pre-commit").read_text(encoding="u
 COMO_EL_DE_ODD_WS = '#!/bin/sh\nexit 0\necho odd-ws\nexec python "$plugin/scripts/pre_commit.py"\n'
 
 
+def modo_en_el_indice(raiz, ruta):
+    r = subprocess.run(["git", "ls-files", "-s", "--", ruta], cwd=raiz, env=entorno_sin_git(), capture_output=True, check=True)
+    return r.stdout.decode("ascii").split(" ")[0]
+
+
 def instancia_git(e, hooks=None, precommit=True):
     raiz = e.instancia()
     git_en(raiz, "init", "-q")
@@ -3550,6 +3555,30 @@ def test_instancia_hooks_con_hookspath_y_pre_commit_es_ok():
         raiz = instancia_git(e, hooks=".githooks")
         r = por_id(Falso(e.base, cwd=raiz, git_real=True))["instancia-hooks"]
         assert r.estado == "OK" and ".githooks" in r.detalle, r
+
+
+def test_instancia_hooks_dice_que_git_no_corre_un_pre_commit_sin_permiso_de_ejecucion():
+    with Escenario() as e:
+        raiz = instancia_git(e, hooks=".githooks")
+        git_en(raiz, "add", ".githooks/pre-commit")
+        ctx = Falso(e.base, cwd=raiz, git_real=True)
+        r = por_id(ctx)["instancia-hooks"]
+        assert r.estado == "AVISO" and "en Linux y macOS git no lo corre" in r.detalle and r.comando, r
+        codigo, salida = correr(["--arreglar", "instancia-hooks"], ctx)
+        assert codigo == 0 and "instancia-hooks: OK" in salida and "commit" in r.ayuda, (salida, r)
+        assert modo_en_el_indice(raiz, ".githooks/pre-commit") == "100755"
+        git_en(raiz, "update-index", "--chmod=-x", ".githooks/pre-commit")
+        git_en(raiz, "config", "core.hooksPath", ".husky")
+        poner(raiz, ".husky/pre-commit", "sh .githooks/pre-commit\n")
+        assert por_id(ctx)["instancia-hooks"].estado == "OK", "con husky, git corre el de husky, y ese lo llama con sh"
+        git_en(raiz, "config", "core.hooksPath", ".githooks")
+        if os.name != "nt":
+            ctx.windows = False
+            (raiz / ".githooks/pre-commit").chmod(0o644)
+            r = por_id(ctx)["instancia-hooks"]
+            assert r.estado == "FALTA" and "no tiene permiso de ejecución" in r.detalle and r.comando, r
+            assert "instancia-hooks: OK" in correr(["--arreglar", "instancia-hooks"], ctx)[1]
+            assert os.access(raiz / ".githooks/pre-commit", os.X_OK)
 
 
 def test_instancia_hooks_sin_valor_es_falta_y_arreglar_lo_configura():

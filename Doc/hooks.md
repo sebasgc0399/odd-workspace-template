@@ -212,7 +212,7 @@ Agrega su nombre a `disabled_hooks` en el `workspace.config.json` de la instanci
 
 Antes mira si alcanza con menos: si molesta una regla, [corrígela](capas-y-reglas.md#cambiar-o-retirar-una-regla) o abre [una disputa](capas-y-reglas.md#las-disputas); si molesta el porqué, cambia `porque_al_editar`. Para quitar todo: [Desinstalar](uso.md#desinstalar).
 
-Un nombre mal escrito no apaga ninguno, y el doctor lo marca en `config`. Mientras haya uno apagado, te lo recuerda en `hooks-apagados`.
+Un nombre mal escrito no apaga ninguno, y el doctor lo marca en `config`. Mientras haya uno apagado, te lo recuerda en `hooks-apagados`. Si es `guard_comandos`, el agente también te lo dice una vez al abrir una sesión: la config viene con el repo, y pudo apagarlo otro.
 
 ## Desde un repo de código
 

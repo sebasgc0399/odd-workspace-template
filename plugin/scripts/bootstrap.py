@@ -119,6 +119,7 @@ AccionDerivada = namedtuple("AccionDerivada", "ruta contenido fuente arreglo", d
 PasoDeGit = namedtuple("PasoDeGit", "tipo valor modo motivo")
 Resultado = namedtuple("Resultado", "ruta estado")
 Generador = namedtuple("Generador", "nombre funcion claves validar")
+DE_LA_CASA = re.compile(r"~(?:[/\\]|\Z)")
 Opciones = namedtuple("Opciones", "spec raiz ensayo commitear proponer confirmar_repo registrar repos", defaults=(False, None))
 
 GENERADORES = []
@@ -1505,6 +1506,7 @@ def _argumentos(argv):
             banderas.add(argumento)
             i += 1
         elif argumento in ("--spec", "--raiz", "--repo") and argumento not in valores and valor and not valor.startswith("--"):
+            valor = os.path.expanduser(valor[0]) + valor[1:] if DE_LA_CASA.match(valor) else valor
             if argumento == "--repo":
                 repos.append(valor)
             else:

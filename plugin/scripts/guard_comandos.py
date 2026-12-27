@@ -74,6 +74,7 @@ NO_SE_LEE_QUE_BORRA = "no se puede leer con certeza qué borra"
 NO_SE_REGENERA = "el agente solo borra carpetas que se regeneran, como node_modules o dist, y no %s"
 SIN_IGNORAR = "git no ignora %s, así que ahí puede haber trabajo tuyo"
 CON_SU_REPO = "hay un repo de git dentro de %s"
+LLEVA_A_OTRA_CARPETA = "%s es un enlace a otra carpeta y, con la barra al final, se borraría lo que hay en esa"
 NO_SE_SUPO = "no se pudo saber si git ignora %s"
 CON_GIT_RM = "`git rm -rf` borra los archivos también del disco"
 AL_GITIGNORE = " Una que git no ignora y se vuelve a generar sola va en el .gitignore: así el agente puede borrarla."
@@ -424,6 +425,11 @@ def _por_que_no_la_ignora_git(carpeta, nombre):
     return {0: None, 1: SIN_IGNORAR}.get(r.returncode, NO_SE_SUPO)
 
 
+def _es_un_enlace(ruta):
+    padre, nombre = os.path.split(ruta)
+    return config_loader.canonica(ruta) != os.path.join(config_loader.canonica(padre), rutas.plegar(os.path.normcase(nombre)))
+
+
 def _por_que_no_se_regenera(pieza, carpetas, barra_separa):
     ruta, carpetas = posixpath.normpath(pieza.replace("\\", "/")), dict.fromkeys(carpetas)
     if PROHIBIDOS.search(ruta) or "*" in ruta or (not barra_separa and "\\" in pieza):
@@ -431,9 +437,12 @@ def _por_que_no_se_regenera(pieza, carpetas, barra_separa):
     nombre = posixpath.basename(ruta)
     if nombre not in REGENERABLES:
         return NO_SE_REGENERA
-    destinos = [rutas.resolver(ruta, carpeta, lambda _: None, logica=True) if carpeta and os.path.isdir(carpeta) else None for carpeta in carpetas]
-    if not destinos or None in destinos:
+    destinos = [rutas.resolver(ruta, carpeta, lambda _: None, logica=True) if carpeta and not rutas.en_una_red_ajena(carpeta) and os.path.isdir(carpeta) else None
+                for carpeta in carpetas]
+    if not destinos or None in destinos or any(map(rutas.en_una_red_ajena, destinos)):
         return NO_SE_SUPO
+    if pieza.endswith(("/", "\\")) and any(_es_un_enlace(destino) for destino in destinos):
+        return LLEVA_A_OTRA_CARPETA
     existen = [destino for destino in destinos if os.path.lexists(destino)]
     motivos = [_por_que_no_la_ignora_git(destino, nombre) for destino in existen or destinos]
     pasa = not any(motivos) if existen else None in motivos
@@ -567,8 +576,7 @@ class Protegidos:
             if repo.get("agent_readonly") is True:
                 for ruta in [repo["path"], *repo.get("worktrees", [])]:
                     self.arboles.append((config_loader.canonica(ruta), clave))
-        self.conocidas = [config_loader.canonica(ruta) for ruta in (config["raiz"], *(arbol for repo in config["repos"].values()
-                                                                                     for arbol in (repo["path"], *repo.get("worktrees", []))))] if falta else []
+        self.conocidas = [config_loader.canonica(ruta) for ruta in config_loader.carpetas_de(config)] if falta else []
         self.activa = rota is not None or falta is not None or bool(self.arboles)
         self._carpetas, self._menciones, self._reales = {}, {}, {}
 
@@ -1388,6 +1396,8 @@ def _carpeta_de_git(paso, variable):
         if ruta is None:
             return None, ()
         resueltas.append((opcion, ruta))
+    if any(map(rutas.en_una_red_ajena, (carpeta, *(ruta for _, ruta in resueltas)))):
+        return None, ()
     return carpeta, tuple(resueltas)
 
 
@@ -1401,7 +1411,7 @@ def _clave_de_archivo(ruta):
 
 def _relativa(texto, carpeta, clave_top, variable):
     ruta = rutas.resolver(texto, carpeta, variable)
-    if ruta is None:
+    if ruta is None or rutas.en_una_red_ajena(ruta):
         return None
     try:
         rel = rutas.como_git(os.path.relpath(_clave_de_archivo(ruta), clave_top))
@@ -1937,6 +1947,7 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
             resultado, motivo = analizar(comando, cwd, entorno, None, evento.dialecto)
             return Bloquear(_mensaje(motivo, comando)) if resultado == "block" else Permitir()
         protegidos = Protegidos.de_instancia(raiz)
+        rutas.son_propias(cwd, raiz, *(config_loader.carpetas_de(protegidos.config) if protegidos.config else ()))
         if config_loader.hook_apagado(raiz, "guard_comandos"):
             return Permitir()
         variable = _variable_de(_entorno(entorno))

@@ -1619,6 +1619,22 @@ def test_borrar_una_carpeta_regenerable_que_git_ignora_pasa():
             assert G.analizar(comando, str(cwd), ENTORNO, None, herramienta) == (None, None), (comando, herramienta)
 
 
+def test_borrar_con_una_barra_al_final_un_enlace_a_otra_carpeta_bloquea():
+    with carpeta() as base:
+        repo, fuera = repo_con_regenerables(base), base / "trabajo"
+        fuera.mkdir()
+        enlace = repo / "api" / "dist"
+        if NT:
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(enlace), str(fuera)], capture_output=True, check=True)
+        else:
+            enlace.symlink_to(fuera, target_is_directory=True)
+        try:
+            for comando, esperado in (("rm -rf api/dist", None), ("rm -rf api/dist/", "block"), ("rm -rf api/dist//", "block"), ("rm -rf dist/", None)):
+                assert G.analizar(comando, str(repo), ENTORNO, None, "Bash")[0] == esperado, comando
+        finally:
+            (os.rmdir if NT else os.unlink)(enlace)
+
+
 def test_borrar_lo_que_git_no_ignora_o_no_es_regenerable_sigue_bloqueando():
     with carpeta() as base:
         repo, otra = repo_con_regenerables(base), base / "inst"
@@ -3616,6 +3632,74 @@ def evento_pi(comando, cwd):
 def comandos_que_frena(inst, app, db):
     return [(evento("git push --force origin main", cwd=str(inst)), "block"), (evento("git reset --hard HEAD~1", cwd=str(inst)), "block"),
             (evento("echo x > db/a.sql", cwd=str(app)), "block"), (evento("git -C %s commit -m x" % fw(db), cwd=str(inst)), "ask")]
+
+
+COMANDOS_EN_LA_RED = (("rm -rf {r}/app/dist", "Bash"), ("rm -rf {r}/app/dist/", "Bash"), ("cd {r}/app && rm -rf dist", "Bash"), ("rm {r}/x.sql", "Bash"),
+                      ("cp a.sql {r}/x.sql", "Bash"), ("cp {r}/x.sql db/", "Bash"), ("mv db/a.sql {r}/copias", "Bash"), ("echo x > {r}/x.sql", "Bash"),
+                      ("sed -i s/a/b/ {r}/x.sql", "Bash"), ("tee {r}/x.sql", "Bash"), ("git add {r}/x", "Bash"), ("git -C {r}/app add -A", "Bash"),
+                      ("git -C {r}/app commit -am x", "Bash"), ("git -C {r}/app push", "Bash"), ("git --git-dir={r}/app/.git commit -m x", "Bash"),
+                      ("git --git-dir {r}/app/.git --work-tree . add -A", "Bash"), ("cd {r}/app && git add -A && git commit -m x", "Bash"),
+                      ("R={r}/app; cd \"$R\" && git add .", "Bash"), ("git commit -F {r}/m.txt", "Bash"), ("bash -c 'cp a.sql {r}/x.sql'", "Bash"),
+                      ("cd {r}/app && gh pr create", "Bash"), ("ln -s {r}/app enlace", "Bash"), ("python {r}/x.py", "Bash"), ("cat {r}/x.sql", "Bash"),
+                      ("Remove-Item -Recurse -Force {r}/dist", "PowerShell"), ("Copy-Item a.sql {r}/x.sql", "PowerShell"), ("Set-Content {r}/x.sql 'x'", "PowerShell"),
+                      ("Set-Location {r}/app; git add -A", "PowerShell"), ("Get-ChildItem {r}/app | Remove-Item -Recurse", "PowerShell"))
+
+
+def test_un_comando_con_una_ruta_de_red_no_sale_a_buscar_el_servidor_y_lo_que_se_frena_se_sigue_frenando():
+    if not NT:
+        return
+    marca = "servidor-que-no-se-toca"
+    with carpeta() as base:
+        inst, app, db = instancia_con_todo(base)
+        subprocess.run(["git", "init", "-q", str(app)], check=True, capture_output=True, env=entorno_git())
+        for r in ("//%s/c" % marca, "\\\\%s\\c" % marca, "//?/UNC/%s/c" % marca):
+            for plantilla, herramienta in COMANDOS_EN_LA_RED:
+                for quien in ({}, {"agent_type": "writer-sql", "agent_id": "a1"}, {"agent_type": "writer-sin-capa", "agent_id": "a2"}):
+                    comando = plantilla.format(r="'%s'" % r if "\\" in r and "'" not in plantilla and '"' not in plantilla else r)
+                    e = evento(comando, cwd=str(app), herramienta=herramienta, session_id="s1", **quien)
+                    with casa_de_pruebas.sin_tocar(marca) as tocados:
+                        for modulo in (G, __import__("writer_guard")):
+                            modulo.correr(modulo.hosts.adaptador("claude-code").leer(e) if modulo is not G else e, **({"raiz": str(inst)} if modulo is not G else {"entorno": entorno_de(inst)}))
+                    assert tocados == [], (comando, quien, tocados)
+        with casa_de_pruebas.sin_tocar(marca) as tocados:
+            assert decision("rm -rf //%s/c/src" % marca, cwd=str(app)) == "block" and decision("git -C //%s/c push --force" % marca, cwd=str(app)) == "block"
+        try:
+            with casa_de_pruebas.sin_tocar(marca) as tocados:
+                open("//%s/c/x" % marca)
+        except OSError:
+            pass
+        assert tocados == [("open", "//%s/c/x" % marca)], "control positivo: el instrumento lo ve"
+
+
+def test_con_un_recibo_abierto_un_commit_en_una_red_ajena_tampoco_la_toca():
+    if not NT:
+        return
+    marca = "servidor-que-no-se-toca"
+    with unidad() as u:
+        u.escribir({"a.sql": "otro\n"})
+        u.git("add", "-A")
+        assert u.pregunta_en_claude("git commit -m x"), "control: aquí el recibo pregunta"
+        for comando in ("cd //{0}/c/app && git commit -m x", "git -C //{0}/c/app commit -m x", "git --git-dir=//{0}/c/app/.git commit -m x",
+                        "git --work-tree //{0}/c/app commit -am x", "git commit -m x -- //{0}/c/app/a.sql"):
+            with casa_de_pruebas.sin_tocar(marca) as tocados:
+                correr(evento(comando.format(marca), cwd=str(u.app)), entorno=u.entorno)
+            assert tocados == [], (comando, tocados)
+
+
+def test_un_repo_de_la_config_en_una_carpeta_compartida_se_cuida_igual():
+    if not NT:
+        return
+    with unidad(con_recibo=False) as u:
+        red = "//127.0.0.1/%s$%s" % (fw(u.app)[0], fw(u.app)[2:])
+        if not os.path.isdir(red):
+            return
+        with open(u.base / "gitconfig", "a", encoding="utf-8") as archivo:
+            archivo.write("[safe]\n\tdirectory = *\n")
+        (u.inst / "workspace.local.json").write_text(json.dumps({"repos": {"app": {"path": red}}}), encoding="utf-8")
+        u.escribir({".env": "X=1\n"})
+        for comando, cwd in (("git add .env", red), ("git add -A", red), ("git -C %s add %s/.env" % (red, red), u.inst), ("cd %s && git add ." % red, u.inst)):
+            motivo = _pregunta(correr(evento(comando, cwd=str(cwd)), entorno=u.entorno))
+            assert motivo and ".env" in motivo, (comando, motivo)
 
 
 def test_apagado_en_disabled_hooks_deja_pasar_todo_en_los_tres_hosts():

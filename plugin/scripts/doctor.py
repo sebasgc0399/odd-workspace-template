@@ -132,6 +132,7 @@ AYUDA_LLAMARLO = ("Llámalo desde tus hooks con esta línea, que no frena a un c
                   ".husky/pre-commit; con lefthook, en el `run:` de un comando de `pre-commit`; con pre-commit, en un hook local con "
                   "`entry: sh -c '{linea}'`, `language: system`, `pass_filenames: false` y `always_run: true`.")
 AYUDA_COPIARLO = "El tuyo no se toca: copia el de odd-ws a su lado con `cp \"{plantilla}\" {suyo}`. "
+AYUDA_EJECUTABLE = "Después del arreglo, haz el commit de ese cambio: así también corre en los clones de los demás."
 AYUDA_PRE_COMMIT = "Falta .githooks/pre-commit: genéralo con /odd-ws:bootstrap, que completa la instancia sin pisar lo que ya existe."
 AYUDA_SETTINGS = "Arréglalo a mano: tiene que ser un objeto JSON en UTF-8. Después, otra vez el doctor."
 AYUDA_PAQUETES = ("Lo copiado de un paquete no se edita a mano: el cambio va en el repo del paquete y se reimporta con /odd-ws:paquetes, "
@@ -916,6 +917,21 @@ def _como_llamarlo(ctx, raiz, activo):
     return copiar + AYUDA_LLAMARLO.format(linea=LINEA_QUE_LO_LLAMA.format(suyo=suyo)) + otra
 
 
+def _sin_permiso_de_ejecucion(ctx, raiz, activo):
+    if not ctx.windows:
+        if os.access(activo, os.X_OK):
+            return None
+        return resultado("instancia-hooks", FALTA, f"{activo.as_posix()} no tiene permiso de ejecución, así que git no lo corre y ningún commit se revisa",
+                         ["chmod", "+x", str(activo)], AYUDA_EJECUTABLE)
+    if config_loader.canonica(activo) != config_loader.canonica(raiz / PRE_COMMIT):
+        return None
+    codigo, salida = ctx.ejecutar(["git", "-C", str(raiz), "ls-files", "-s", "--", PRE_COMMIT])
+    if codigo != 0 or not salida.startswith("100644 "):
+        return None
+    return resultado("instancia-hooks", AVISO, f"{PRE_COMMIT} corre aquí, pero está commiteado sin permiso de ejecución: en Linux y macOS git no lo corre",
+                     ["git", "-C", str(raiz), "update-index", "--chmod=+x", PRE_COMMIT], AYUDA_EJECUTABLE)
+
+
 def chequear_hooks_de_instancia(ctx, raiz):
     id = "instancia-hooks"
     repo = raiz_del_repo_de(ctx, raiz)
@@ -929,6 +945,9 @@ def chequear_hooks_de_instancia(ctx, raiz):
     decision = decidir_hooks(raiz, salida if codigo == 0 else "")
     activo = Path(decision.carpeta or raiz / ".git" / "hooks") / "pre-commit"
     corre = desde_donde_corre(raiz, activo)
+    sin_permiso = None if corre is None else _sin_permiso_de_ejecucion(ctx, raiz, activo)
+    if sin_permiso is not None:
+        return sin_permiso
     if corre is not None and config_loader.canonica(corre) == config_loader.canonica(raiz / PRE_COMMIT) and not pre_commit_ajeno(raiz):
         return resultado(id, OK, f"core.hooksPath = {HOOKS_PATH} y corre desde {PRE_COMMIT}")
     if corre is not None:

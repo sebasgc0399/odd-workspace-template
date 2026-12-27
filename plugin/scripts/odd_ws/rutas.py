@@ -12,6 +12,9 @@ UNIDAD_SOLA = re.compile(r"[A-Za-z]:")
 GIT_BASH_DRIVE = re.compile(r"^/([a-z])/")
 COMODIN = re.compile(r"[*?\[{]|[@+!]$")
 TOPE_DE_RUTA = 1024
+EN_LA_RED = re.compile(r"(?i)[\\/]{2}(?![?.][\\/]+[a-z]:)|[\\/]\?\?[\\/]+(?![a-z]:)")
+PREFIJO_DE_RED = re.compile(r"(?i)(?:[\\/]{2}[?.]|[\\/]\?\?)[\\/]+(?:unc|globalroot[\\/]+device[\\/]+mup)[\\/]+|[\\/]{2,}")
+SERVIDORES_PROPIOS = set()
 VARIABLE_RE = re.compile(r"\$\{(\w+)\}|\$env:(\w+)|\$(\w+)|%(\w+)%", re.IGNORECASE)
 
 
@@ -32,7 +35,7 @@ def programa(nombre):
 
 def normalizar(ruta):
     r = ruta.strip().replace("\\", "/")
-    m = GIT_BASH_DRIVE.match(r.lower())
+    m = GIT_BASH_DRIVE.match(r.lower()) if PLATAFORMA == "win32" else None
     if m and len(r) > 2:
         r = m.group(1) + ":" + r[2:]
     return r
@@ -49,6 +52,27 @@ def caso(r):
 
 def plegar(r):
     return unicodedata.normalize("NFC", r).lower() if PLATAFORMA == "darwin" else r
+
+
+def en_la_red(ruta):
+    return PLATAFORMA == "win32" and EN_LA_RED.match(os.fspath(ruta)) is not None
+
+
+def como_unc(ruta):
+    return os.path.normpath(PREFIJO_DE_RED.sub(lambda _: "\\\\", os.fspath(ruta), count=1))
+
+
+def _servidor(ruta):
+    return como_unc(ruta)[2:].split("\\", 1)[0].lower()
+
+
+def son_propias(*carpetas):
+    SERVIDORES_PROPIOS.clear()
+    SERVIDORES_PROPIOS.update(_servidor(carpeta) for carpeta in carpetas if carpeta and en_la_red(carpeta))
+
+
+def en_una_red_ajena(ruta):
+    return en_la_red(ruta) and _servidor(ruta) not in SERVIDORES_PROPIOS
 
 
 def en_el_disco(ruta):

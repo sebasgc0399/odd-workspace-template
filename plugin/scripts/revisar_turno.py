@@ -314,7 +314,7 @@ def _sacar_foto(raiz, sesion, turno, candidatos, cabezas, raices, ticket, cheque
                  "archivos": [entrada for entrada in entradas if entrada is not None],
                  "raices": [config_loader.canonica(carpeta) for carpeta in raices], "ticket": ticket, "chequeos": chequeos}
         with open(os.path.join(temporal, MANIFIESTO), "w", encoding="utf-8") as f:
-            json.dump(datos, f, ensure_ascii=False, indent=2)
+            json.dump(datos, f, indent=2)
         os.rename(temporal, carpeta)
     except BaseException:
         _borrar(temporal)

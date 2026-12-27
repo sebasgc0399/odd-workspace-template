@@ -55,11 +55,33 @@ def test_las_formas_relativas_a_la_unidad_no_se_resuelven():
 
 
 def test_git_bash_y_la_barra_sola_toman_la_unidad():
-    assert m().ubicar("/c/repos/db", None) == m().caso("c:/repos/db")
+    plataforma = m().PLATAFORMA
+    try:
+        for sistema, esperada in (("win32", "u:/ana/app"), ("linux", "/u/ana/app"), ("darwin", "/u/ana/app")):
+            m().PLATAFORMA = sistema
+            assert m().normalizar("/u/ana/app") == esperada, "fuera de Windows, /u es una carpeta"
+    finally:
+        m().PLATAFORMA = plataforma
     if NT:
+        assert m().ubicar("/c/repos/db", None) == "c:/repos/db"
         assert m().ubicar("/repos/db", "D:/x") == "d:/repos/db"
         assert m().ubicar("\\repos\\db", None) is None
         assert m().ubicar("//servidor/recurso", None) == "//servidor/recurso"
+
+
+def test_una_red_es_propia_si_ya_se_trabaja_en_ese_servidor():
+    if not NT:
+        assert not m().en_la_red("//srv/c/x") and not m().en_una_red_ajena("//srv/c/x"), "fuera de Windows, // es una carpeta"
+        return
+    for ruta in ("//Srv/c/x", "\\\\?\\UNC\\srv\\c", "\\??\\UNC\\srv\\c", "\\\\.\\GLOBALROOT\\Device\\Mup\\srv\\c"):
+        m().son_propias("C:/x", None)
+        assert m().en_una_red_ajena(ruta), ruta
+        m().son_propias("C:/x", "\\\\SRV\\otra", None)
+        assert m().en_la_red(ruta) and not m().en_una_red_ajena(ruta), ruta
+        assert m().en_una_red_ajena("//srv2/c")
+    m().son_propias()
+    for ruta in ("C:/x", "\\\\?\\C:\\x", "//./c:/x", "\\??\\C:\\x", "/x", "x//y"):
+        assert not m().en_la_red(ruta), ruta
 
 
 def test_expande_variables_del_entorno_y_pwd_del_cwd():

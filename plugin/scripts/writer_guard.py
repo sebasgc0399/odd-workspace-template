@@ -90,6 +90,7 @@ PY_PROCESO = re.compile(r"subprocess|os\.system|os\.popen|\bPopen\b|check_call|c
 PY_GIT = re.compile(r"\bgit(?:\.exe)?\b")
 PYTHON_RE = re.compile(r"python[0-9.]*|py|pythonw")
 OPCIONES_DESTINO = {"-destination", "-t", "--target-directory", "-dest"}
+SUFIJO_DE_SED = re.compile(r"\.\w+")
 SED_EN_SITIO = re.compile(r"^-[A-Za-z]*i")
 DOS_PUNTOS = re.compile(r"(?:^|[\\/])\.\.(?:[\\/]|$)")
 MAX_CITA = 300
@@ -258,7 +259,7 @@ def _es_carpeta(destino, cwd):
     if destino.endswith(("/", "\\")):
         return True
     r = _ruta_recogida(destino, cwd)
-    return r is not None and os.path.isdir(r)
+    return r is not None and not rutas.en_una_red_ajena(r) and os.path.isdir(r)
 
 
 def _recoger_destino(fuentes, destino, cwd, renombra=False):
@@ -513,7 +514,7 @@ def _objetivos(rest, opciones_script, quitar_script):
             script = True
             i += 1 if "=" in t else 2
             continue
-        if not t.startswith("-"):
+        if t and not t.startswith("-") and not (rest[i - 1:i] == ["-i"] and SUFIJO_DE_SED.fullmatch(t)):
             posicionales.append(t)
         i += 1
     if quitar_script and not script and posicionales:
@@ -859,6 +860,8 @@ def tomar_foto(evento, raiz):
         if not ruta:
             return
         ruta = _resuelta(ruta, evento.cwd)
+        if rutas.en_una_red_ajena(ruta):
+            return
         carpeta = carpeta_fotos(raiz, sesion, agente)
         clave = clave_foto(ruta)
         foto, nuevo = os.path.join(carpeta, clave + ".foto"), os.path.join(carpeta, clave + ".nuevo")
@@ -927,6 +930,7 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, bitacora=False):
         estado = config_loader.estado(raiz)
         if estado.tipo != "ok" or config_loader.hook_apagado(estado.raiz, "writer_guard"):
             return Permitir()
+        rutas.son_propias(evento.cwd, *config_loader.carpetas_de(estado.config))
         sin_capa = evento.agente == "writer-%s" % convencion.CAPA_SIN_CAPA
         if evento.tipo == "edicion":
             ajena = _edicion_de_una_capa(evento, estado.config) if sin_capa else None

@@ -3,6 +3,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import collections
+import contextlib
 import copy
 import os
 import re
@@ -148,6 +149,8 @@ FALTA_UN_REPO = ("odd-ws: %s. Ahí no corre ninguna regla; en los demás repos, 
 YA_SE_DIJO_QUE_FALTA = "odd-ws: %s. Ahí no corre ninguna regla; en los demás repos, sí. Lo arregla /odd-ws:doctor."
 AVISO_QUE_FALTA = "falta-%s"
 DE_TODAS_LAS_SESIONES = "todas-las-sesiones"
+GUARD_APAGADO = ("odd-ws: `guard_comandos` está apagado en workspace.config.json, así que nada frena un push forzado, un reset --hard ni un borrado "
+                 "recursivo. Díselo al usuario en el mensaje final de este turno, por si no fue decisión suya.")
 SIN_REVISAR = "verificar-capa: no se pudo revisar %s: %s"
 SIN_DIFF = "no se pudo armar su diff"
 SIN_COMPARAR = "git no pudo mostrar la versión que guarda; mira por qué con `git cat-file --filters HEAD:<ruta>`"
@@ -1591,6 +1594,16 @@ def _aviso_de_que_falta(estado):
     return (FALTA_UN_REPO if nuevo else YA_SE_DIJO_QUE_FALTA) % _motivo_corto(estado.razon)
 
 
+def _aviso_del_guard(evento, raiz):
+    if evento.origen not in ORIGENES_DEL_AVISO:
+        return None
+    if config_loader.hook_apagado(raiz, "guard_comandos"):
+        return GUARD_APAGADO if primera_vez_en_la_sesion(raiz, "guard-apagado", DE_TODAS_LAS_SESIONES) else None
+    with contextlib.suppress(OSError):
+        os.remove(os.path.join(_marcas_dir(raiz), DE_TODAS_LAS_SESIONES, "%s.guard-apagado" % DUENO_DE_LOS_AVISOS))
+    return None
+
+
 def _aviso_del_registro(evento, busqueda):
     if busqueda is None or not isinstance(evento, InicioSesion) or evento.origen not in ORIGENES_DEL_AVISO:
         return None
@@ -1669,7 +1682,7 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
             return Permitir()
         if manejador is _session_start:
             falta = _aviso_de_que_falta(estado) if estado.razon else None
-            return _session_start(evento, estado.config, (*_lineas_de_la_busqueda(evento, busqueda, estado.raiz), falta))
+            return _session_start(evento, estado.config, (*_lineas_de_la_busqueda(evento, busqueda, estado.raiz), falta, _aviso_del_guard(evento, estado.raiz)))
         return manejador(evento, estado.config)
     finally:
         _LIMITE = None

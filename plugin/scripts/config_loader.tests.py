@@ -12,6 +12,8 @@ from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
+
+from odd_ws import casa_de_pruebas  # noqa: E402
 EN_WINDOWS = os.name == "nt"
 
 
@@ -1033,6 +1035,19 @@ def plataforma(nombre):
         yield
     finally:
         rutas.PLATAFORMA = previa
+
+
+def test_una_ruta_de_red_se_compara_por_su_texto_sin_salir_a_buscarla():
+    if os.name != "nt":
+        return
+    config = {"raiz": "//srv/c/instancia", "repos": {"web": {"path": "//SRV/C/web"}}, "layers": {"web": {"repos": ["web"], "extensions": [".ts"]}}}
+    with casa_de_pruebas.sin_tocar("srv") as tocados:
+        for forma in casa_de_pruebas.FORMAS_DE_RED:
+            assert m().canonica(forma % ("Srv", "TS")) == "\\\\srv\\c\\x.ts", forma
+            assert m().clasificar((forma % ("srv", "ts")).replace("x.ts", "web/a/../b.ts"), config) == ("web", "web"), forma
+    assert not tocados, tocados
+    with Instancia() as i:
+        assert m().canonica("\\\\?\\" + str(i.repo).replace("/", "\\") + "\\..") == m().canonica("\\\\?\\" + str(i.repo.parent)), "un prefijo largo no es una red"
 
 
 def test_en_macos_la_forma_canonica_pliega_mayusculas_y_nfd_como_apfs():
@@ -2133,6 +2148,21 @@ def test_registrar_escribe_la_raiz_principal_del_repo_y_conserva_las_demas_entra
         datos = json.loads(registro_de(entorno).read_text(encoding="utf-8"))
         assert datos == {"version": 1, "repos": {**ajena, clave: str(otra)}}, "la misma raíz principal se reescribe, no se duplica"
         assert sorted(p.name for p in registro_de(entorno).parent.glob("instancias*")) == ["instancias.json", "instancias.json.candado"], "sin temporales"
+
+
+def test_registrar_escribe_a_traves_de_un_registro_enlazado():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        entorno = home_con_registro(i.base, {})
+        registro, real = registro_de(entorno), i.base / "dotfiles" / "instancias.json"
+        real.parent.mkdir()
+        os.replace(registro, real)
+        try:
+            registro.symlink_to(real)
+        except OSError:
+            return
+        clave = m().registrar_instancia(entorno, i.repo, i.raiz)
+        assert registro.is_symlink() and clave in json.loads(real.read_text(encoding="utf-8"))["repos"], "el enlace es de la persona"
 
 
 def test_registrar_desde_la_ruta_sin_resolver_la_encuentran_el_repo_y_sus_worktrees():

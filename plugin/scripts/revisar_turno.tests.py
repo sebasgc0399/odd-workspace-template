@@ -1463,6 +1463,26 @@ def test_lo_que_imprime_una_regla_no_calla_el_cierre_del_turno():
         assert len(dichos[0]) == len(dichos[1]), (host, dichos)
 
 
+def test_un_nombre_que_no_es_utf8_no_deja_el_turno_sin_revisar():
+    if sys.platform == "darwin":
+        return
+    with temporal() as base:
+        repo, inst = escenario(base)
+        raro, absoluta = "informe_a\udcf1o.sql", R._absoluta
+        with open(os.path.join(str(repo), "db", raro), "wb") as archivo:
+            archivo.write(b"x\n")
+        if os.name == "nt":
+            R._absoluta = lambda arriba, relativa: os.path.join(arriba, "db", raro) if b"informe_a" in relativa else absoluta(arriba, relativa)
+        try:
+            assert inicio(inst) == Permitir() and foto(inst).is_dir()
+            for nombre in ("a.sql", raro):
+                agregar(os.path.join(str(repo), "db", nombre), "x MALO BLOQ\n")
+            dicho = motivo(fin(inst))
+            assert nombra(dicho, repo / "db" / "a.sql") and "informe_a" in dicho, dicho.encode("utf-8", "backslashreplace")
+        finally:
+            R._absoluta = absoluta
+
+
 def test_main_lee_stdin_y_falla_abierto():
     with temporal() as base:
         env = _entorno()

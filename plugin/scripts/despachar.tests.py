@@ -464,6 +464,24 @@ def test_una_excepcion_interna_deja_pasar_y_la_anota_con_el_nombre_del_chequeo()
             assert instancia.marcas_abiertas() == []
 
 
+def test_lo_que_imprime_un_chequeo_no_ensucia_lo_que_contesta_el_despachador():
+    ruidoso = ("\n\n_decide = decidir\n\n\ndef decidir(*args, **kwargs):\n    import atexit\n    print('al correr')\n    os.system('echo un programa')\n"
+               "    atexit.register(print, 'al salir')\n    return _decide(*args, **kwargs)\n")
+    al_final = "\n\nif __name__ == \"__main__\":"
+    with temporal() as base:
+        scripts = copia_de_scripts(base, {"guard_comandos.py": lambda texto: texto.replace(al_final, ruidoso + al_final)})
+        instancia = Instancia(base, scripts=scripts)
+        for host, herramienta in (("claude-code", "Bash"), ("codex", "Bash"), ("pi", "bash")):
+            _, ((_, args),) = corren(host, herramienta)
+            for comando in ("git push --force origin main", "echo ok"):
+                salidas = []
+                for carpeta in (AQUI, scripts):
+                    instancia.scripts = carpeta
+                    entrada = payload(host, herramienta, "s1", str(instancia.raiz), comando=comando)
+                    salidas.append(instancia.correr("despachar.py", con_plazo(args), entrada))
+                assert salidas[0] == salidas[1] and (salidas[0] == SILENCIO) == (comando == "echo ok"), (host, comando, salidas)
+
+
 def test_disabled_hooks_apaga_solo_su_chequeo():
     for apagado, decide in ((["guard_comandos"], "writer_guard"), (["writer_guard"], "guard_comandos"), ([], None)):
         with temporal() as base:

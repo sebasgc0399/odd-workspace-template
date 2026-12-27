@@ -1426,6 +1426,34 @@ def fotos_de(raiz, sesion="s1", agente="a1"):
     return sorted(p.name for p in carpeta.iterdir()) if carpeta.is_dir() else []
 
 
+def test_el_sed_de_macos_con_su_sufijo_vacio_escribe_en_los_archivos_y_no_en_su_script():
+    for comando, esperados in (("sed -i '' 's/viejo.sql/nuevo.sql/' README.md", ["README.md"]), ("sed -i '' 's/a/b/' README.md x.sql", ["README.md", "x.sql"]),
+                               ("sed -i 's/viejo.sql/nuevo.sql/' README.md", ["README.md"]),
+                               ("sed -i .bak 's/viejo.sql/nuevo.sql/' README.md", ["README.md"]), ("sed -i .bak -e 's/a/b/' x.sql", ["x.sql"])):
+        assert [Path(d).name for d in G.destinos(comando)] == esperados, (comando, G.destinos(comando))
+
+
+def test_un_writer_que_edita_una_ruta_de_red_no_sale_a_buscar_el_servidor():
+    if os.name != "nt":
+        return
+    with instancia_temporal() as raiz:
+        for forma in casa_de_pruebas.FORMAS_DE_RED:
+            with casa_de_pruebas.sin_tocar("servidor-que-no-se-toca") as tocados:
+                salida = correr(evento_escritura(forma % ("servidor-que-no-se-toca", "sql")), raiz)
+            assert (salida, tocados) == ((0, "", b""), []), (forma, salida, tocados)
+
+
+def test_una_instancia_en_una_carpeta_compartida_guarda_la_foto_del_writer():
+    if os.name != "nt":
+        return
+    with instancia_temporal() as raiz:
+        red = "//127.0.0.1/%s$%s" % (fw(raiz)[0], fw(raiz)[2:])
+        if not os.path.isdir(red):
+            return
+        (raiz / "A.sql").write_text("x", encoding="utf-8")
+        assert correr(evento_escritura(red + "/A.sql"), red) == (0, "", b"") and len(fotos_de(raiz)) == 1, fotos_de(raiz)
+
+
 def test_s9_el_primer_toque_guarda_la_foto_y_nunca_bloquea():
     with instancia_temporal() as raiz:
         archivo = raiz / "taller" / "A.sql"

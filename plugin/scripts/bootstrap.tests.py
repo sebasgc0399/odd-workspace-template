@@ -3260,6 +3260,14 @@ def test_core_hookspath_se_configura_en_local_cuando_no_tiene_valor():
         assert e.git_global.read_bytes() == b""
 
 
+def test_una_ruta_que_empieza_con_la_casa_va_a_la_casa_aunque_llegue_entre_comillas():
+    casa = os.path.expanduser("~")
+    o = b()._argumentos(["--proponer", "--spec", "~/s.json", "--raiz", "~/reglas", "--repo", "~\\app", "--repo", "~"])
+    assert (o.spec, o.raiz) == (casa + "/s.json", casa + "/reglas") and list(o.repos) == [casa + "\\app", casa], o
+    o = b()._argumentos(["--proponer", "--spec", "s.json", "--raiz", "~otro/reglas", "--repo", "app~"])
+    assert o.raiz == "~otro/reglas" and list(o.repos) == ["app~"], "solo la casa propia"
+
+
 def test_nunca_se_toca_la_config_global_ni_la_del_sistema():
     with Escenario() as e:
         if hay_repo_arriba(e.base):
