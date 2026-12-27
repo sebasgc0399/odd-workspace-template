@@ -980,7 +980,10 @@ def _lineas_de_la_skill(ruta):
     try:
         return crudo.decode("utf-8-sig").splitlines()
     except UnicodeDecodeError:
-        return crudo.decode("utf-16" if crudo[:2] in (b"\xff\xfe", b"\xfe\xff") else "cp1252").splitlines()
+        texto = crudo.decode("utf-16" if crudo[:2] in (b"\xff\xfe", b"\xfe\xff") else "cp1252", "replace")
+        if "\ufffd" in texto and convencion.MARCA_ABRE not in texto and convencion.MARCA_ANTES_ABRE not in texto:
+            raise
+        return texto.splitlines()
 
 
 def _bloque_de_la_capa(capa, raiz):

@@ -42,14 +42,14 @@ RAMA_BORRA = re.compile(r"^-[A-Za-z]*[dD]")
 GRAVE_ESCAPADO = re.compile(r"`([` \t\r\n])")
 COMILLAS_PS = re.compile(r"`.|'[^']*'?|\"(?:`.|[^\"`])*\"?", re.DOTALL)
 ESCRIBEN_TODO = {
-    "tee", "set-content", "add-content", "out-file", "clear-content", "new-item", "remove-item", "rename-item", "set-item",
+    "tee", "tee-object", "set-content", "add-content", "out-file", "clear-content", "clc", "new-item", "remove-item", "rename-item", "set-item",
     "ni", "sc", "ac", "rm", "del", "erase", "rmdir", "rd", "ri", "ren", "rni", "rename", "mv", "move", "move-item", "mi",
     "touch", "truncate", "unlink", "shred",
 }
-PRIMER_POSICIONAL = {"set-content", "add-content", "out-file", "clear-content", "new-item", "set-item", "sc", "ac", "ni"}
+PRIMER_POSICIONAL = {"set-content", "add-content", "out-file", "clear-content", "clc", "tee-object", "new-item", "set-item", "sc", "ac", "ni"}
 COPIAN = {"cp", "copy", "copy-item", "cpi", "xcopy", "robocopy", "install"}
 COPIAN_CON_BARRAS = {"xcopy", "robocopy"}
-SIN_CONTENIDO = {"rm", "del", "erase", "rmdir", "rd", "ri", "remove-item", "unlink", "shred", "truncate", "clear-content", "touch"}
+SIN_CONTENIDO = {"rm", "del", "erase", "rmdir", "rd", "ri", "remove-item", "unlink", "shred", "truncate", "clear-content", "clc", "touch"}
 MUEVEN = {"mv", "move", "move-item", "mi", "ren", "rename", "rename-item", "rni"}
 RENOMBRAN = {"ren", "rename-item", "rni"}
 PARCHES = ("apply_patch", "applypatch")
@@ -81,6 +81,8 @@ PY_LLAMADA = re.compile(r"\b(os\.(?:rename|replace)|shutil\.(?:copy\w*|move)|ope
 PY_MODO_ESCRIBE = re.compile(r"""^\s*(?:mode\s*=\s*)?(['"])[rwabxt+]*[wax+][rwabxt+]*\1\s*$""")
 PY_LITERAL = re.compile(r"""^\s*[rRuU]?(['"])((?:\\.|(?!\1).)*)\1\s*$""", re.DOTALL)
 PY_RECEPTOR = re.compile(r"""\bPath\s*\(\s*[rRuU]?(['"])((?:\\.|(?!\1).)*)\1\s*\)\s*\.$""")
+PS_SIN_RUTA = {"value", "inputobject", "encoding", "width", "name", "itemtype", "type", "delimiter", "variable"}
+RUTA_EN_UNA_TABLA = re.compile(r"(?i)\b(?:literal|file)?path['\"]?\s*=\s*['\"]([^'\"]+)['\"]")
 PS_RUTA = {"path", "literalpath", "lp", "pspath", "filepath"}
 PS_INTERRUPTORES = {"force", "nonewline", "passthru", "append", "noclobber", "whatif", "confirm", "asbytestream", "verbose", "debug",
                     "usetransaction"}
@@ -303,12 +305,22 @@ def _destino_de_cmdlet(cmd, rest):
     return destino
 
 
-def _rutas_de_un_cmdlet(cmd, rest):
-    if cmd in PRIMER_POSICIONAL and not any("," in t and not getattr(t, "citada", False) for t in rest):
+def _se_entiende(t):
+    nombre = t[1:].partition(":")[0].lower()
+    return t[:1] != "-" or nombre in PS_INTERRUPTORES | PS_RUTA | PS_SIN_RUTA or lector.PS_CON_VALOR.match("-" + nombre) is not None
+
+
+def _rutas_de_un_cmdlet(cmd, rest, cwd):
+    tablas = [t for t in rest if lector.SPLAT.fullmatch(t) and not getattr(t, "citada", False)]
+    if tablas:
+        return [t for t in _posicionales(rest) if t not in tablas] + RUTA_EN_UNA_TABLA.findall(_ORDEN.texto)
+    if cmd not in PRIMER_POSICIONAL:
+        return _posicionales([t for t, previa in zip(rest, [""] + rest) if not lector.PS_CON_VALOR.match(previa)])
+    if all(map(_se_entiende, rest)) and not any("," in t and not getattr(t, "citada", False) for t in rest):
         destino = _destino_de_cmdlet(cmd, rest)
-        return [destino] if destino else []
-    sin_valor = [t for t, previa in zip(rest, [""] + rest) if not lector.PS_CON_VALOR.match(previa)]
-    return _posicionales(sin_valor)
+        if destino is None or rutas.expandir(destino, cwd, _variable)[0] is not None:
+            return [destino] if destino else []
+    return _posicionales(rest)
 
 
 def _recoger_escritura(cmd, objetivos, cwd, rest):
@@ -414,6 +426,8 @@ def _python_codigo_escribe(codigo, cwd):
                     if r is not None:
                         _anotar_escritura(r)
         for m in PY_COMILLADO.finditer(codigo):
+            if codigo.startswith(".join(", m.end()):
+                continue
             if (_COLECTOR is None or re.search(r"[\\/.]", m.group(2))) and _con_operacion(operacion, _protegida, m.group(2), cwd):
                 return m.group(2)
     return None
@@ -529,7 +543,7 @@ def _escribe(cmd, rest, cwd, cuerpos):
         if _COLECTOR is not None:
             _recoger_escritura(cmd, _posicionales(rest), cwd, rest)
             return None
-        objetivos = _rutas_de_un_cmdlet(cmd, list(rest)) if _ORDEN and _ORDEN.powershell else _posicionales(rest)
+        objetivos = _rutas_de_un_cmdlet(cmd, list(rest), cwd) if _ORDEN and _ORDEN.powershell else _posicionales(rest)
         return next((t for t in objetivos if _protegida(t, cwd)), None)
     if cmd in COPIAN:
         destino, posicionales, i = None, [], 0

@@ -17,19 +17,19 @@ CUERPO_DE_CLAVE_RE = re.compile(r"[A-Za-z0-9+/=]+")
 CLAVE_EN_BASE64_RE = re.compile(r"[A-Za-z0-9+/]{24,}={0,2}")
 ESPACIOS_RE = re.compile(r"\s+")
 ENCABEZADO_DE_CLAVE_RE = re.compile(r"(?:Proc-Type|DEK-Info|Version|Comment|Hash):")
-ESCAPES_RE = re.compile(r"\\[nr]")
+ESCAPES_RE = re.compile(r"\\+[nr]")
 RUTA_PERSONAL_RE = re.compile(r"(?<![\w.-])/(?:home|[Uu]sers)/([^\W_][\w.-]*)/"
                               r"|(?<![A-Za-z0-9])[A-Za-z]:[\\/]+(?i:users)[\\/]+([^\W_][\w.-]*)[\\/]+")
 CARPETAS_COMUNES = frozenset({"shared", "public", "default"})
 MARCAS_DE_DIFF = "+- "
 SEPARADORES_DE_DIFF = ("@@", "\\ ")
-ANTES = r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))"
+ANTES = r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt])|(?<=[0-9\[]m))"
 PATRONES = tuple((nombre, re.compile(patron)) for nombre, patron in (
     ("ANTHROPIC_API_KEY", ANTES + r"sk-ant-[A-Za-z0-9_-]{32,}"),
     ("OPENAI_API_KEY", ANTES + r"sk-(?:(?:proj|svcacct|admin)-[A-Za-z0-9_-]{32,}|[A-Za-z0-9]{40,})"),
     ("GITHUB_TOKEN", ANTES + r"(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{36,})"),
     ("SLACK_TOKEN", ANTES + r"xox[baprs]-[0-9]+-[A-Za-z0-9-]{10,}"),
-    ("GOOGLE_API_KEY", r"(?:(?<![A-Za-z0-9_-])|(?<=\\[nrt]))AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])"),
+    ("GOOGLE_API_KEY", r"(?:(?<![A-Za-z0-9_-])|(?<=\\[nrt])|(?<=[0-9\[]m))AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])"),
     ("AWS_ACCESS_KEY_ID", ANTES + r"AKIA[0-9A-Z]{16}(?![A-Za-z0-9])"),
     ("STRIPE_KEY", ANTES + r"[sr]k_live_[A-Za-z0-9]{20,}"),
 ))

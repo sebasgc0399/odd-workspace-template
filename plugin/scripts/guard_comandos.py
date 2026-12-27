@@ -35,7 +35,7 @@ BANDERA_F = re.compile(r"(?i)(^|\s)-[a-z]*f[a-z]*(\s|$)")
 REMOVE_ITEM = re.compile(r"(?i)(^|\s|;|\|)\s*(Remove-Item|ri|del)\s")
 RECURSE = re.compile(r"(?i)-Recurse")
 FORCE_PS = re.compile(r"(?i)-Force")
-RECURSE_EN_UNA_TABLA = re.compile(r"(?i)\brecurse\b\s*(?:=|['\"]\]\s*=)")
+RECURSE_EN_UNA_TABLA = re.compile(r"(?i)\brecurse\b['\"]?\]?\s*=")
 PROHIBIDOS = re.compile(r"[$`%(){}<>\[\]?;|&!]")
 TILDE = re.compile(r"^~/(.*)$")
 UNIDAD = re.compile(r"^([A-Za-z]):/(.*)$")
@@ -1811,14 +1811,15 @@ def _cuantos_sin_revisar(rutas, que_entran=False):
 
 def _secretos_que_entran(comando, ordenes, variable, raiz, config, crudo=None):
     if not (GIT.search(comando) and ENTRA_AL_REPO.search(comando)):
-        return None, []
+        return None, [], None
     repos = _repos_de_codigo(config)
     if not repos:
-        return None, []
+        return None, [], None
     pasos = sum(_lecturas_de_git(ordenes), [])
     import pre_commit
 
     hallados, vistos, arboles, stageados, por_leer, sin_revisar, sin_listar = {}, set(), {}, {}, [], {}, {}
+    sin_mirar = None
     propios = _Propios(raiz)
     for paso in pasos + [paso._replace(propias=paso.variables + paso.propias) for paso in pasos if paso.variables]:
         firma = _firma([paso])
@@ -1838,7 +1839,8 @@ def _secretos_que_entran(comando, ordenes, variable, raiz, config, crudo=None):
                 stageados[top] = _lo_stageado(top)
             entran = _lo_que_entra(paso, carpeta, top, entradas, variable, stageados.get(top, {})) if top else []
         except _SinTiempo:
-            raise _SinTiempo(clave)
+            sin_mirar = clave
+            break
         except Exception as error:
             fallas.anotar("guard_comandos", crudo, error, raiz)
             sin_listar[clave] = SIN_LISTAR % clave
@@ -1862,7 +1864,7 @@ def _secretos_que_entran(comando, ordenes, variable, raiz, config, crudo=None):
         fallas.anotar("guard_comandos", crudo, TimeoutError(SIN_REVISAR_ANOTADO % (_cuantos_sin_revisar(rutas_), clave, por)), raiz)
     lineas += sin_listar.values()
     claves = ([CLAVE_DE_SECRETO] if hallados else []) + propios.claves()
-    return "\n".join(lineas), claves + ([CLAVE_DE_SECRETOS_SIN_REVISAR] if sin_revisar or sin_listar else [])
+    return "\n".join(lineas), claves + ([CLAVE_DE_SECRETOS_SIN_REVISAR] if sin_revisar or sin_listar else []), sin_mirar
 
 
 def _con_medio_plazo(funcion, *argumentos):
@@ -1896,7 +1898,7 @@ def _sin_leer(comando):
 
 def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO, crudo=None, anotaciones=None):
     global _LIMITE, _DIFERIDAS
-    protegidos, comando, raiz, sin_mirar = None, None, None, ()
+    protegidos, comando, raiz = None, None, None
     crudo = evento if crudo is None else crudo
     try:
         _DIFERIDAS = anotaciones
@@ -1936,12 +1938,12 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
             fallas.anotar("guard_comandos", crudo, error, raiz)
             nota, vencido = None, False
         try:
-            secreto, del_secreto = _con_medio_plazo(_secretos_que_entran, comando, ordenes, variable, raiz, protegidos.config, crudo)
-        except _SinTiempo as corte:
-            secreto, del_secreto, sin_mirar = None, [], corte.args
+            secreto, del_secreto, sin_mirar = _con_medio_plazo(_secretos_que_entran, comando, ordenes, variable, raiz, protegidos.config, crudo)
+        except _SinTiempo:
+            secreto, del_secreto, sin_mirar = None, [], None
         except Exception as error:
             fallas.anotar("guard_comandos", crudo, error, raiz)
-            secreto, del_secreto = None, []
+            secreto, del_secreto, sin_mirar = None, [], None
         if resultado == "ask":
             claves = [CLAVE_DE_SOLO_LECTURA]
             if nota:
@@ -1965,7 +1967,7 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
         claves = ([clave] if motivo else []) + del_secreto
         motivo = _con(motivo, secreto)
         if sin_mirar and not motivo:
-            fallas.anotar("guard_comandos", crudo, TimeoutError(SIN_LISTAR_A_TIEMPO % sin_mirar[0]), raiz)
+            fallas.anotar("guard_comandos", crudo, TimeoutError(SIN_LISTAR_A_TIEMPO % sin_mirar), raiz)
         return _anotada(_preguntar(motivo, comando), claves, evento, raiz, host, crudo) if motivo else Permitir()
     except _SinTiempo:
         motivo = _sin_leer(comando)

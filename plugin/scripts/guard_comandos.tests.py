@@ -814,15 +814,20 @@ def test_lo_que_no_tiene_vuelta_atras_frena_tambien_si_llega_por_una_variable_un
     en_ps = (("$a = @('%s','%s'); git @a" % (empuja, fuerza), PUSH_FORZADO), ("$f = '%s'; git %s origin main $f" % (fuerza, empuja), PUSH_FORZADO),
              ("$f='%s'; git %s $f" % (fuerza, empuja), PUSH_FORZADO), ("$a = '%s', '-f'; git @a" % empuja, PUSH_FORZADO),
              ("Set-Content x.ps1 'git reset --hard'; ./x.ps1", "reset-hard"), ("'git reset --hard' | Out-File x.ps1; & ./x.ps1", "reset-hard"),
-             ("$p = @{Path='src'; Recurse=$true; Force=$true}; Remove-Item @p", "borrado-recursivo"))
+             ("$p = @{Path='src'; Recurse=$true; Force=$true}; Remove-Item @p", "borrado-recursivo"),
+             ("$p = @{ 'Path' = 'src'; 'Recurse' = $true }; Remove-Item @p", "borrado-recursivo"),
+             ("$p = @{\n  Path = 'src'\n  Recurse = $true\n}\nRemove-Item @p", "borrado-recursivo"),
+             ("$a = @(\n  '%s',\n  '%s'\n)\ngit @a" % (empuja, fuerza), PUSH_FORZADO), ("$a = @(\n  '%s'\n  '%s'\n)\ngit @a" % (empuja, fuerza), PUSH_FORZADO),
+             ("$a = @(\n'reset'\n'--hard'\n)\ngit @a", "reset-hard"))
     for comando, motivo in en_ps:
         assert G.analizar(comando, None, ENTORNO, None, "PowerShell") == ("block", motivo), comando
     for comando in ("git submodule foreach 'git reset --hard'", "git submodule foreach --recursive 'git reset --hard'", "git submodule foreach git reset --hard",
                     'git submodule --quiet foreach "git reset --hard && true"', "git rebase --exec 'git reset --hard' main", "git rebase -x 'git reset --hard' HEAD~2",
-                    "git rebase --exec='git reset --hard' main"):
+                    "git rebase --exec='git reset --hard' main", "git rebase -x'git reset --hard' main", "git rebase --exe 'git reset --hard' main",
+                    "git rebase -ix 'git reset --hard' main"):
         for herramienta in (None, "PowerShell"):
             assert G.analizar(comando, None, ENTORNO, None, herramienta) == ("block", "reset-hard"), (comando, herramienta)
-    for comando in ("$a = @('%s','origin','main'); git @a" % empuja, "$f = '--tags'; git %s origin $f" % empuja, "Set-Content notas.md 'no corras git reset --hard'",
+    for comando in ("$a = @(\n  '%s',\n  'origin'\n)\ngit @a" % empuja, "$a = @('%s','origin','main'); git @a" % empuja, "$f = '--tags'; git %s origin $f" % empuja, "Set-Content notas.md 'no corras git reset --hard'",
                     "$p = @{Path='x.txt'}; Remove-Item @p", "Set-Content x.ps1 'git status'; ./x.ps1"):
         assert G.analizar(comando, None, ENTORNO, None, "PowerShell") == (None, None), comando
     for comando in ("git submodule foreach 'git fetch && git status'", "git rebase --exec 'npm test' main", "git submodule update --init --recursive",
@@ -3236,7 +3241,8 @@ def no_lo_ve(casos, control):
 def test_capa_ve_una_ruta_que_llega_por_una_variable_del_mismo_comando():
     with carpeta() as base:
         inst, repo = instancia_con_capa(base)
-        for comando, herramienta in (("F=db/a.sql; echo x > $F", "Bash"), ("D=db; cat > \"$D/a.sql\" <<'E'\nx\nE", "Bash"), ("$f = 'db/a.sql'; Set-Content $f x", "PowerShell")):
+        for comando, herramienta in (("F=db/a.sql; echo x > $F", "Bash"), ("D=db; cat > \"$D/a.sql\" <<'E'\nx\nE", "Bash"), ("$f = 'db/a.sql'; Set-Content $f x", "PowerShell"),
+                                     ("'x' | Tee-Object -FilePath db/a.sql", "PowerShell")):
             assert bloqueo_de_capa(por_la_shell(comando, inst, repo, herramienta)) is not None, comando
         assert por_la_shell("F=db/a.sql; cat $F", inst, repo, "Bash") == (0, "", b"")
 
@@ -3574,7 +3580,7 @@ def test_capa_no_ve_las_herramientas_que_el_writer_tampoco_ve():
     no_lo_ve([("rsync /otra/p.sql db/a.sql", "Bash"), ("ln -s /otra/p.sql db/a.sql", "Bash"),
               ("curl -o db/a.sql https://example.invalid/a.sql", "Bash"), ("wget -O db/a.sql https://example.invalid/a.sql", "Bash"),
               ("Invoke-WebRequest https://example.invalid/a.sql -OutFile db/a.sql", "PowerShell"),
-              ("'x' | Tee-Object -FilePath db/a.sql", "PowerShell"), ("tar -xf sql.tar -C db", "Bash"), ("unzip sql.zip -d db", "Bash"),
+              ("tar -xf sql.tar -C db", "Bash"), ("unzip sql.zip -d db", "Bash"),
               ("patch db/a.sql cambio.patch", "Bash"), ("awk -i inplace '{print}' db/a.sql", "Bash"),
               ("cp --target-directory=db /otra/p.sql", "Bash"), ("mv -t db /otra/p.sql", "Bash")],
              ("cp /otra/p.sql db/a.sql", "Bash"))
@@ -5251,7 +5257,7 @@ def test_secretos_la_carpeta_o_el_archivo_que_llegan_por_una_variable_del_mismo_
             assert u.pregunta(comando, cwd=u.inst) == secreto_esperado(comando, "app", POR_NOMBRE % ".env"), comando
         comando = 'P=%s; cd "$P/%s" && git add -A' % (padre, nombre)
         assert u.pregunta(comando, cwd=u.inst) == secreto_esperado(comando, "app", POR_NOMBRE % ".env"), comando
-        for comando in ("$r = '%s'; Set-Location $r; git add -A", '$r="%s"; cd $r; git add -A', "$r = '%s'; git -C $r add -A"):
+        for comando in ("$r = '%s'; Set-Location $r; git add -A", '$r="%s"; cd $r; git add -A', "$r = '%s'; git -C $r add -A", "$x = Join-Path '%s' '.'; cd $x; git add -A"):
             comando = comando % app
             en_ps = correr(evento(comando, cwd=str(u.inst), herramienta="PowerShell"), entorno=u.entorno)
             assert _pregunta(en_ps) == secreto_esperado(comando, "app", POR_NOMBRE % ".env"), (comando, en_ps)
@@ -5259,7 +5265,7 @@ def test_secretos_la_carpeta_o_el_archivo_que_llegan_por_una_variable_del_mismo_
         for comando in ("R=%s; cd \"$R\" && git status" % app, "R=/no/existe; cd $R && git add -A", "for R in %s; do cd $R; git add -A; done" % app,
                         "R=$(pwd); cd $R && git add -A"):
             u.calla(comando, cwd=u.inst)
-        for comando in ("$x = Get-Item '%s'; cd $x; git add -A" % app, "$x = Join-Path '%s' '%s'; cd $x; git add -A" % (padre, nombre)):
+        for comando in ("$x = Get-Item '%s'; cd $x; git add -A" % app, "$x = Join-Path '%s' (Get-Item x).Name; cd $x; git add -A" % padre):
             assert correr(evento(comando, cwd=str(u.inst), herramienta="PowerShell"), entorno=u.entorno) == (0, "", b""), comando
 
 
@@ -5411,6 +5417,25 @@ def test_secretos_si_no_se_puede_ver_que_entra_pregunta_y_si_no_alcanza_el_tiemp
                 G._el_arbol = original
             assert {f for _, f in fallas_del_guard(u)} == {"TimeoutError: no alcanzó el tiempo para ver qué entra al repo «app», y el comando pasó sin revisarse por secretos"}, (
                 fallas_del_guard(u))
+
+
+def test_secretos_lo_hallado_en_un_repo_no_se_pierde_si_el_segundo_no_alcanza_el_tiempo():
+    original, vistos = G._el_arbol, []
+
+    def el_arbol(arbol):
+        vistos.append(arbol)
+        if len(vistos) > 1:
+            raise G._SinTiempo()
+        return original(arbol)
+
+    with unidad(con_recibo=False) as u:
+        u.escribir({".env": "TOKEN=abc\n", "sub/a.txt": "x\n"})
+        G._el_arbol = el_arbol
+        try:
+            motivo = _pregunta(correr(evento("git add .env && git -C sub add a.txt", cwd=str(u.app)), entorno=u.entorno))
+        finally:
+            G._el_arbol = original
+        assert len(vistos) == 2 and motivo and POR_NOMBRE % ".env" in motivo, (vistos, motivo)
 
 
 def test_secretos_si_fallan_varios_queda_anotada_la_primera_falla():

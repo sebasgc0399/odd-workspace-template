@@ -1266,6 +1266,45 @@ def test_la_ruta_que_llega_por_una_variable_del_mismo_comando_se_ve():
               tabla(["$t = New-TemporaryFile; Set-Content $t 'x'", "$r = '%s'; Get-Content $r/f.sql" % db], False, herramienta="PowerShell"))
 
 
+def test_un_cmdlet_con_opciones_abreviadas_o_con_la_ruta_calculada_se_lee_como_antes():
+    rel = fw(DB) + "/f.sql"
+    comprobar(tabla(["$c | Out-File -App " + rel, "$c | Out-File -NoC " + rel, "$c | Out-File -FileP " + rel, "Set-Content -Fo %s 'x'" % rel, "Set-Content -NoN %s 'x'" % rel,
+                     "Set-Content %s 'x' -Raro 3" % rel, "Tee-Object %s -InputObject x" % rel, "x | Tee-Object -FilePath " + rel, "clc " + rel], True, herramienta="PowerShell"),
+              tabla(["$f = Join-Path $PWD 'src/a.ts'; Set-Content -Path $f -Value $c -Encoding utf8", "$f = Join-Path '%s' 'src/a.ts'; Set-Content $f 'x'" % fw(DB),
+                     "Get-ChildItem *.ts | ForEach-Object { (Get-Content $_) | Set-Content $_ -Encoding utf8 }",
+                     "foreach ($f in $fs) { Set-Content -Path $f -Value 'x' -Encoding utf8 }"], True, REPO_CWD, herramienta="PowerShell"),
+              tabla(["$f = Join-Path '%s' 'a.txt'; Set-Content $f 'x'" % fw(SCRATCH_BASE / "c--x/sesion/scratchpad"), "Get-Content " + rel + " | Tee-Object -Variable t"], False,
+                    herramienta="PowerShell"))
+
+
+def test_un_splat_de_powershell_se_lee_con_lo_que_guarda_su_variable():
+    comprobar(tabla(["$p = @{Path='%s'; Value='x'}; Set-Content @p" % SQL, "$p = @{\n  'Path' = '%s'\n}\nRemove-Item @p" % SQL, "$a = @('commit','-m','x'); git @a",
+                     "$a = @(\n  'commit'\n  '-m'\n  'x'\n)\ngit @a"], True, REPO_CWD, herramienta="PowerShell"),
+              tabla(["$p = @{Path='%s'; Value='x'}; Set-Content @p" % SCRATCH_FW, "$a = @('status','-s'); git @a", "$p = @{Path='%s'}; Get-Content @p" % SQL], False, REPO_CWD,
+                    herramienta="PowerShell"))
+
+
+def test_el_separador_de_un_join_de_python_no_es_una_ruta():
+    codigo = "python -c \"open('a','w').write('/'.join(['x','y']))\""
+    comprobar(tabla(["cd %s && %s" % (fw(SCRATCH_BASE / "c--x/sesion/scratchpad"), codigo)], False, REPO_CWD), tabla(["cd %s && %s" % (fw(DB), codigo)], True),
+              tabla(["python -c \"open('%s','w').write('/'.join(x))\"" % SQL], True))
+
+
+def test_una_variable_que_se_dobla_no_llena_la_memoria_ni_se_lee():
+    import tracemalloc
+
+    doblada = "a=xxxx\n" + "a=$a$a\n" * 26 + "echo x > " + SCRATCH_FW
+    muchas = "".join("v%d=x\n" % n for n in range(5000)) + "echo x > " + SCRATCH_FW
+    for comando in (doblada, muchas):
+        tracemalloc.start()
+        try:
+            comprobar(tabla([comando], False))
+            pico = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        assert pico < 60 * 1000 * 1000, pico
+
+
 def test_el_valor_de_una_opcion_de_un_cmdlet_o_un_mayor_dentro_de_comillas_no_son_una_ruta():
     comprobar(tabla(["Remove-Item %s -ErrorAction SilentlyContinue" % SCRATCH_FW, "Set-Content %s 'hola'" % SCRATCH_FW, "New-Item -ItemType File %s" % SCRATCH_FW,
                      "Remove-Item %s -Filter *.txt" % SCRATCH_FW], False, REPO_CWD, herramienta="PowerShell"),

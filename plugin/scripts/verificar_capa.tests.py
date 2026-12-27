@@ -4939,6 +4939,17 @@ def test_el_primer_toque_lista_los_chequeos_vivos_de_la_capa_en_los_tres_hosts()
         assert web == de_la_lectura("web") + "\n" + REGLA % "WEB" + "\n\n" + LISTA_DE_CHEQUEOS_WEB, web
 
 
+def test_una_skill_con_letras_que_no_se_entienden_llega_igual_con_esas_letras_danadas():
+    with git_aislado(), Toque() as w:
+        skill = w.raiz / ".claude" / "skills" / "capa-sql" / "SKILL.md"
+        regla = (REGLA % "SQL").replace("→", "->")
+        texto = skill.read_text(encoding="utf-8").replace("→", "->").replace(regla, regla + "\n- ÉXITO es no borrar.")
+        for n, crudo in enumerate((texto.encode("cp850", "replace"), texto.encode("utf-16") + b"x")):
+            skill.write_bytes(crudo)
+            llego = contexto(w.correr(leer(w.sql, sesion="d%d" % n))[1])
+            assert llego is not None and "XITO es no borrar." in llego, (n, llego)
+
+
 def test_con_los_finales_de_linea_cambiados_se_marca_la_linea_nueva_y_no_su_vecina():
     with git_aislado(), Mundo(db={"src/A.sql": "uno\nvieja MALO BLOQ\ndos\n"}) as w:
         w.modulo("sql", STUB_MALO)

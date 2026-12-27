@@ -185,6 +185,7 @@ def test_un_secreto_detras_de_un_salto_escapado_tambien_se_tapa():
         for escape in ("\\n", "\\r\\n", "\\t"):
             texto = '{"stdout": "listo%s%s"}' % (escape, tokens[0])
             assert m().tapar(texto) == ('{"stdout": "listo%s<%s>"}' % (escape, nombre), 1), (nombre, escape)
+        assert m().tapar("\x1b[32m%s\x1b[0m" % tokens[0]) == ("\x1b[32m<%s>\x1b[0m" % nombre, 1), "pegado a un color de la terminal: " + nombre
     aws = falsos()["AWS_ACCESS_KEY_ID"][0]
     assert m().tapar("Xn" + aws) == ("Xn" + aws, 0), "sin la barra, son letras pegadas"
 
@@ -194,6 +195,7 @@ def test_una_clave_en_una_sola_linea_con_encabezados_cuenta_y_la_prosa_entre_los
     for encabezados in ("Proc-Type: 4,ENCRYPTED\\nDEK-Info: AES-128-CBC,00\\n\\n", "Comment: mia\\r\\n\\r\\n", ""):
         texto = '{"k": "-----BEGIN RSA PRIVATE KEY-----\\n%s%s\\n-----END RSA PRIVATE KEY-----"}' % (encabezados, cuerpo_)
         assert m().claves_privadas(texto) == 1 and cuerpo_ not in m().tapar(texto)[0], encabezados
+        assert m().claves_privadas(json.dumps({"adentro": texto})) == 1, "un JSON dentro de otro"
     prosa = '"-----BEGIN PRIVATE KEY-----\\nponga acá su clave\\n-----END PRIVATE KEY-----"'
     assert m().tapar(prosa) == (prosa, 0)
 

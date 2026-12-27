@@ -31,12 +31,16 @@ PS_CON_VALOR = re.compile(r"(?i)^-(filter|include|exclude|credential|stream|erro
                           r"errorvariable|ev|warningvariable|wv|outvariable|ov|outbuffer|ob|pipelinevariable|pv|progressaction|"
                           r"proga)$")
 IGUAL_PS = re.compile(r"([-+*/%]|\?\?)?=")
+CORRE_EN_EL_REBASE = re.compile(r"--exe?c?(?:=(.*))?|-[ifkmnqrv]*x(.*)", re.S)
+EN_UNA_TABLA = re.compile(r"@[({][^(){}]*[)}]")
+MAX_VALOR, MAX_VALORES = 4096, 300
 DA_EN_PS = re.compile(r"\$\{?(\w+)\}?(?:=(.*))?", re.S)
 VARIABLE = re.compile(r"\$\{?(\w+)\}?")
 NOMBRES = re.compile(r"[\w.-]+")
 DA_VALOR = r"(?<![\w$-])(?<!\$\{)NOMBRE(?!\w)|\$\{?NOMBRE\s*:?[-+*/]?="
 ASIGNADO = re.compile(r"(\w+)[ \t]*\+?=[ \t]*([^;\n]+)")
 USA_VARIABLE = re.compile(r"\$\{?(\w+)")
+USA_VARIABLE_O_TABLA = re.compile(r"(?:\$\{?|(?<![\w@])@)(\w+)")
 ABRIDORES = re.compile(r"(?i)^(?:(?:foreach|where)(?:-object)?\{|[^\w\\/.-]+)(?=[^\W\d]|[\\/.])")
 CIERRAN = "})]\"'`;,"
 GIT_AL_FINAL = re.compile(r"(?i)(?:^|[^\w.-])git(?:\.exe)?$")
@@ -578,7 +582,11 @@ def _textos_que_guarda(orden):
         return
     nombre, valor = asigna.groups()
     resto = orden.palabras[:1] if valor else orden.palabras[1 if valor == "" else 2:]
-    if (valor is not None or orden.palabras[1:2] == ["="]) and resto and all(p.citada and not p.opaca for p in resto) and not (valor and orden.palabras[1:]):
+    if valor is None and orden.palabras[1:2] != ["="] or not resto or valor and orden.palabras[1:] or any(p.opaca for p in resto):
+        return
+    if resto[0].lower() == "join-path" and len(resto) == 3 and not any(p[:1] == "-" for p in resto):
+        yield nombre, "%s/%s" % tuple(resto[1:])
+    elif all(p.citada for p in resto):
         yield nombre, valor or " ".join(resto)
 
 
@@ -588,8 +596,10 @@ def _de_otro_git(orden):
     if sub == ["submodule"] and "foreach" in resto:
         yield " ".join(itertools.dropwhile(lambda p: p[:1] == "-", resto[resto.index("foreach") + 1:]))
     elif sub == ["rebase"]:
-        yield from (valor for opcion, valor in zip(resto, resto[1:]) if opcion in ("-x", "--exec"))
-        yield from (p.partition("=")[2] for p in resto if p.startswith("--exec="))
+        for opcion, siguiente in zip(resto, [*resto[1:], ""]):
+            corre = CORRE_EN_EL_REBASE.fullmatch(opcion)
+            if corre:
+                yield corre.group(1) or corre.group(2) or siguiente
 
 
 def _del_find(orden):
@@ -657,8 +667,13 @@ class _Recorrido:
             q.calcula = getattr(valor, "calcula", False) or OTRA_LECTURA.search(valor) is not None
         return palabras
 
-    def expandido(self, texto):
-        return rutas.expandir(texto, None, con_sus_valores(self.valores, lambda _: None))[0] or texto if "$" in texto else texto
+    def asignar(self, orden, nombre, texto, calcula=False):
+        if nombre not in self.valores and len(self.valores) >= MAX_VALORES:
+            return
+        entero = rutas.expandir(texto, self.en(orden.ambito)[0], con_sus_valores(self.valores, lambda _: None))[0] if "$" in texto else None
+        valor = Palabra(entero if entero and len(entero) <= max(len(texto), MAX_VALOR) else texto)
+        valor.calcula = calcula
+        self.valores = {**self.valores, nombre: valor}
 
     def anotar(self, orden):
         if orden.nombre in CAMBIAN_CARPETA and not any(nombre_de(p) in CON_VALOR for p in orden.previas):
@@ -668,11 +683,9 @@ class _Recorrido:
                 if FISICO.fullmatch(p) or (p in ("-o", "+o") and siguiente == "physical"):
                     self.fisico = p[0] == "-"
         for asigna in filter(None, map(ASIGNACION.fullmatch, orden.palabras)):
-            valor = Palabra(self.expandido(asigna.group(2)))
-            valor.calcula = asigna.string[asigna.start(2) - 2:asigna.start(2)] == "+="
-            self.valores = {**self.valores, asigna.group(1): valor}
+            self.asignar(orden, asigna.group(1), asigna.group(2), asigna.string[asigna.start(2) - 2:asigna.start(2)] == "+=")
         for nombre, valor in _textos_que_guarda(orden) if orden.powershell else ():
-            self.valores = {**self.valores, nombre: Palabra(self.expandido(valor))}
+            self.asignar(orden, nombre, valor)
         if orden.nombre in ("set-alias", "sal", "new-alias", "nal"):
             nombres = [p for p in orden.args if p[:1] != "-"]
             self.valores = {**self.valores, **dict(zip(nombres[:1], nombres[1:2]))}
@@ -834,6 +847,7 @@ def _llega_de_afuera(nombre, texto):
 
 
 def releer(texto, powershell, ordenes, cwd=None, variable=lambda nombre: None, vigente=lambda: None):
+    texto = EN_UNA_TABLA.sub(lambda m: " ".join(m.group().split()), texto) if powershell else texto
     ajenas = {causa: _llega_de_afuera(causa, texto) for causa in {orden.incierta for orden in ordenes if orden.incierta}}
     inciertas = [orden for orden in ordenes if orden.incierta and not (ajenas[orden.incierta] and SOLO_LEEN.fullmatch(orden.incierta))]
     if not inciertas:
@@ -845,7 +859,8 @@ def releer(texto, powershell, ordenes, cwd=None, variable=lambda nombre: None, v
     leidas = {tuple(ESTORBA.sub(" ", " ".join(orden.palabras)).split()) for orden in ordenes
               if not (orden.trae_texto() or orden.nombre in ESCRIBEN_TEXTO and (orden.ambito or orden.salidas or orden.tuberias & por_tubo))}
     valores = dict(ASIGNADO.findall(texto))
-    texto, *salidas = (ESTORBA.sub(" ", USA_VARIABLE.sub(lambda m: valores.get(m.group(1), m.group()), t).replace("`", "" if powershell else " "))
+    usa = USA_VARIABLE_O_TABLA if powershell else USA_VARIABLE
+    texto, *salidas = (ESTORBA.sub(" ", usa.sub(lambda m: valores.get(m.group(1), m.group()), t).replace("`", "" if powershell else " "))
                        for t in [texto] + [salida for orden in ordenes for salida in orden.salidas])
     sobran = [orden for orden in leer(texto, powershell, cwd, variable, vigente)
               if tuple(orden.palabras) not in leidas or not set(" ".join(salidas).split()).issuperset(orden.salidas)]
