@@ -4,6 +4,7 @@ sys.dont_write_bytecode = True
 
 import importlib
 import json
+import time
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -211,6 +212,28 @@ def cuenta(**valores):
     datos = {"type": "service_" + "account", "project_id": "demo", "private_key_id": "0a1b", "client_email": "x@demo.example"}
     datos.update(valores)
     return json.dumps(datos, indent=2)
+
+
+def test_una_clave_cifrada_con_una_linea_vacia_se_tapa_con_cualquier_sangria():
+    partes = ["-----BEGIN RSA PRIVATE " + "KEY-----", "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-256-CBC,0011", "", "QUJDREVG" * 8, "-----END RSA PRIVATE " + "KEY-----"]
+    for sangria in ("", "  ", "+", "-", " ", "\t", "# ", "+  "):
+        texto = "clave: |\n" + "".join((sangria + linea if linea else "") + "\n" for linea in partes)
+        tapado, cuantos, error = m().intentar_tapar(texto)
+        assert (cuantos, error) == (1, None) and "QUJDREVG" not in tapado and tapado.count("\n") == texto.count("\n"), (sangria, tapado, error)
+
+
+def test_un_archivo_armado_para_demorar_no_cuelga_el_chequeo_y_una_clave_escondida_en_el_se_ve():
+    inicio, fin = "-----BEGIN PRIVATE " + "KEY-----", "-----END PRIVATE " + "KEY-----"
+    clave = inicio + "\n" + "QUJD" * 16 + "\n" + fin + "\n"
+    megas = 5 * 1024 * 1024
+    for nombre, pedazo in (("sin final", inicio + "\n"), ("con finales", (inicio + "\n") * 2000 + "no es una clave\n" + fin + "\n"),
+                           ("en comentarios", ("Comment: " + inicio + "\n") * 1500 + "no es una clave\n" + fin + "\n"),
+                           ("una línea larguísima antes", "+" + "x" * (megas - 70000) + inicio + "\n" + "+A\n" * 21000 + "+" + fin + "\n")):
+        relleno = pedazo * (megas // len(pedazo))
+        antes = time.monotonic()
+        m().claves_privadas(relleno)
+        assert m().claves_privadas(relleno + "\n" + clave) >= 1, nombre
+        assert time.monotonic() - antes < 60, "tardaba minutos, y el hook se corta a los 30 s: %s" % nombre
 
 
 def test_cuenta_de_servicio_es_un_json_de_ese_tipo_con_su_clave_privada_y_no_un_texto_que_lo_nombra():

@@ -5245,9 +5245,9 @@ def test_secretos_una_plantilla_de_cuenta_de_servicio_no_es_una_clave_y_una_real
         assert u.pregunta(comando) == secreto_esperado(comando, "app", CON_CLAVE % "config/admin.json")
 
 
-SIN_REVISAR = ("el plazo no alcanzó para revisar %s al repo «%s» por una clave privada pegada. Confirmar solo si sabes que no hay "
-               "ninguna.")
-SIN_REVISAR_ANOTADO = "TimeoutError: el plazo se venció con %s sin revisar en el repo «%s»; el guard preguntó"
+SIN_REVISAR = ("no se pudo revisar %s al repo «%s» por una clave privada pegada: no alcanzó el tiempo, o leerlo falló. Confirmar solo si sabes que "
+               "no hay ninguna.")
+SIN_REVISAR_ANOTADO = "TimeoutError: %s sin revisar en el repo «%s»; el guard preguntó. El plazo se venció."
 
 
 def test_secretos_si_el_plazo_no_alcanza_para_leer_todo_pregunta_y_dice_cuantos_quedaron_sin_revisar():
@@ -5274,6 +5274,56 @@ def test_secretos_si_el_plazo_no_alcanza_para_leer_todo_pregunta_y_dice_cuantos_
         assert fallas_del_guard(u) == [(e, SIN_REVISAR_ANOTADO % ("7 archivos", "app")) for e in ("PreToolUse", "PreToolUse", "tool_call")]
         assert claves_anotadas(u.inst) == [(c, h, a) for h, a in EN_LOS_TRES for c in ("secreto-en-el-repo", "secretos-sin-revisar")], (
             claves_anotadas(u.inst))
+
+
+def test_secretos_si_leer_un_archivo_falla_pregunta_por_ese_y_revisa_los_demas():
+    original = G._clave_pegada
+
+    def falla(camino):
+        if camino.endswith("raro.txt"):
+            raise IndexError("string index out of range")
+        return original(camino)
+
+    with unidad(con_recibo=False) as u:
+        u.escribir({"raro.txt": "x\n", "zzz/admin.json": cuenta_de_servicio("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC")})
+        G._clave_pegada = falla
+        try:
+            motivo = u.pregunta("git add raro.txt zzz")
+        finally:
+            G._clave_pegada = original
+        assert CON_CLAVE % "zzz/admin.json" in motivo and SIN_REVISAR % ("1 archivo que entra", "app") in motivo, motivo
+        assert {f for _, f in fallas_del_guard(u)} == {"TimeoutError: 1 archivo sin revisar en el repo «app»; el guard preguntó. IndexError: string index out of range"}, (
+            fallas_del_guard(u))
+
+
+def test_secretos_en_un_commit_un_archivo_que_no_se_puede_leer_no_deja_sin_revisar_los_demas():
+    import pre_commit
+    original = pre_commit.revisar_blob
+
+    def falla(lector, blob, tamano):
+        if tamano == len(b"raro raro raro\n"):
+            lector.pedir(blob, tamano)
+            lector.leer(blob, 3)
+            raise IndexError("string index out of range")
+        return original(lector, blob, tamano)
+
+    with unidad(con_recibo=False) as u:
+        u.escribir({"a/admin.json": "raro raro raro\n", "b/admin.json": cuenta_de_servicio("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"), "c/admin.json": "{}\n"})
+        u.git("add", "-A")
+        pre_commit.revisar_blob = falla
+        try:
+            motivo = u.pregunta("git commit -m x")
+        finally:
+            pre_commit.revisar_blob = original
+        assert CON_CLAVE % "b/admin.json" in motivo and SIN_REVISAR % ("1 archivo que entra", "app") in motivo, motivo
+        assert {f.rsplit("preguntó. ", 1)[-1] for _, f in fallas_del_guard(u)} == {"IndexError: string index out of range"}, fallas_del_guard(u)
+
+
+def test_secretos_una_clave_cifrada_con_sangria_y_una_linea_vacia_pregunta():
+    clave = ["-----BEGIN RSA PRIVATE " + "KEY-----", "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-256-CBC,0011", "", "QUJDREVG" * 8, "-----END RSA PRIVATE " + "KEY-----"]
+    with unidad(con_recibo=False) as u:
+        u.escribir({"secreto.yml": "clave: |\n" + "".join(("  " + linea if linea else "") + "\n" for linea in clave)})
+        assert u.pregunta("git add secreto.yml") == secreto_esperado("git add secreto.yml", "app", CON_CLAVE % "secreto.yml")
 
 
 def test_secretos_tienen_a_lo_sumo_la_mitad_del_plazo_que_queda():
@@ -5396,8 +5446,8 @@ DE_LA_CONFIG = "lo de config/ con la clave de Firebase Admin no entra"
 GUARDS_ROTOS = ("tus guards de .claude/reglas/guards.json no se pueden leer (%s), así que lo que entra al repo «%s» no se revisó contra "
                 "ellos. Confirmar solo si sabes que no entra nada que ellos frenarían.")
 GUARDS_ROTOS_ANOTADO = "ValueError: tus guards de .claude/reglas/guards.json no se pueden leer (%s); el guard preguntó"
-SIN_REVISAR_CON_GUARDS = ("el plazo no alcanzó para revisar %s al repo «%s» por una clave privada pegada ni contra tus guards de "
-                          "contenido. Confirmar solo si sabes que no hay ninguna clave ni nada que ellos frenarían.")
+SIN_REVISAR_CON_GUARDS = ("no se pudo revisar %s al repo «%s» por una clave privada pegada ni contra tus guards de contenido: no alcanzó el tiempo, o "
+                          "leerlo falló. Confirmar solo si sabes que no hay ninguna clave ni nada que ellos frenarían.")
 
 
 def guards_propios(u, *guards, crudo=None):

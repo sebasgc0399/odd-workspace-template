@@ -8,8 +8,10 @@ import re
 
 CLAVE_PRIVADA = "PRIVATE_KEY"
 CUENTA_DE_SERVICIO = "service_account"
-BLOQUE_RE = re.compile(r"(-----BEGIN[A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)([\s\S]{1,64000}?)"
-                       r"(-----END[A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)")
+INICIO_DE_CLAVE_RE = re.compile(r"-----BEGIN[A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----")
+FIN_DE_CLAVE_RE = re.compile(r"(?=(-----END[A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----))")
+LARGO_DE_UNA_CLAVE = 64000
+LO_QUE_SE_MIRA = 20 * 1000 * 1000
 CUERPO_DE_CLAVE_RE = re.compile(r"[A-Za-z0-9+/=]+")
 CLAVE_EN_BASE64_RE = re.compile(r"[A-Za-z0-9+/]{24,}={0,2}")
 ESPACIOS_RE = re.compile(r"\s+")
@@ -40,7 +42,8 @@ def _sin_fin(linea):
 
 
 def _prefijo_de(contenido, prefijo):
-    if prefijo[:1] and prefijo[0] in MARCAS_DE_DIFF and contenido[:1] in MARCAS_DE_DIFF:
+    prefijo = prefijo[:len(contenido)]
+    if prefijo and prefijo[0] in MARCAS_DE_DIFF and contenido[0] in MARCAS_DE_DIFF:
         return contenido[0] + os.path.commonprefix([contenido[1:], prefijo[1:]])
     return os.path.commonprefix([contenido, prefijo])
 
@@ -57,15 +60,14 @@ def _linea_tapada(contenido, fin, conservado):
     return conservado + resto[:len(resto) - len(resto.lstrip())] + marcador(CLAVE_PRIVADA) + fin
 
 
-def _cuerpo_tapado(m):
-    lineas = m.group(2).split("\n")
+def _cuerpo_tapado(texto, inicio, ini, fin):
+    lineas = texto[ini:fin].split("\n")
     if len(lineas) == 1:
         limpio = ESCAPES_RE.sub("", lineas[0]).strip()
         return marcador(CLAVE_PRIVADA) if CUERPO_DE_CLAVE_RE.fullmatch(limpio) else None
     if lineas[0].strip():
         return None
-    texto = m.string
-    prefijo = texto[texto.rfind("\n", 0, m.start()) + 1:m.start()]
+    prefijo = texto[texto.rfind("\n", 0, inicio) + 1:inicio]
     salida = [lineas[0]]
     for linea in lineas[1:-1]:
         contenido, fin = _sin_fin(linea)
@@ -83,20 +85,27 @@ def _cuerpo_tapado(m):
 
 
 def _tapar_bloques(texto):
-    cuantos, partes, hecho, desde = 0, [], 0, 0
+    cuantos, partes, hecho, desde, mirado, cual = 0, [], 0, 0, 0, 0
+    finales = [m.span(1) for m in FIN_DE_CLAVE_RE.finditer(texto)]
     while True:
-        m = BLOQUE_RE.search(texto, desde)
-        if not m:
+        m = INICIO_DE_CLAVE_RE.search(texto, desde)
+        while m and cual < len(finales) and finales[cual][0] <= m.end():
+            cual += 1
+        if not m or cual == len(finales):
             break
-        cuerpo = _cuerpo_tapado(m)
+        fin, despues = finales[cual]
+        cuerpo = None
+        if fin - m.end() <= LARGO_DE_UNA_CLAVE:
+            mirado += fin - m.end()
+            cuerpo = _cuerpo_tapado(texto, m.start(), m.end(), fin) if mirado <= LO_QUE_SE_MIRA else marcador(CLAVE_PRIVADA)
         if cuerpo is None:
             desde = m.start() + 1
             continue
-        if cuerpo != m.group(2):
-            partes += [texto[hecho:m.start()], m.group(1), cuerpo, m.group(3)]
-            hecho = m.end()
+        if cuerpo != texto[m.end():fin]:
+            partes += [texto[hecho:m.end()], cuerpo, texto[fin:despues]]
+            hecho = despues
             cuantos += 1
-        desde = m.end()
+        desde = despues
     if not cuantos:
         return texto, 0
     return "".join(partes + [texto[hecho:]]), cuantos

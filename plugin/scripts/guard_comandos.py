@@ -202,11 +202,12 @@ SECRETO_EN_EL_REPO = ("lo que entra al repo «%s» trae lo que no debe salir de 
                       "autorizado; si no, déjalo fuera: súmalo al .gitignore o sácalo del stage con `git restore --staged <archivo>`.")
 POR_SU_NOMBRE = "%s (su nombre es de un archivo de secretos)"
 CON_SU_CLAVE = "%s (tiene una clave privada pegada)"
-SIN_REVISAR_EN_EL_REPO = ("el plazo no alcanzó para revisar %s al repo «%s» por una clave privada pegada. Confirmar solo si sabes que no "
+SIN_REVISAR_EN_EL_REPO = ("no se pudo revisar %s al repo «%s» por una clave privada pegada: no alcanzó el tiempo, o leerlo falló. Confirmar solo si sabes que no "
                           "hay ninguna.")
-SIN_REVISAR_ANOTADO = "el plazo se venció con %s sin revisar en el repo «%s»; el guard preguntó"
-SIN_REVISAR_CON_GUARDS = ("el plazo no alcanzó para revisar %s al repo «%s» por una clave privada pegada ni contra tus guards de "
-                          "contenido. Confirmar solo si sabes que no hay ninguna clave ni nada que ellos frenarían.")
+SIN_REVISAR_ANOTADO = "%s sin revisar en el repo «%s»; el guard preguntó. %s"
+SE_VENCIO = "El plazo se venció."
+SIN_REVISAR_CON_GUARDS = ("no se pudo revisar %s al repo «%s» por una clave privada pegada ni contra tus guards de contenido: no alcanzó el "
+                          "tiempo, o leerlo falló. Confirmar solo si sabes que no hay ninguna clave ni nada que ellos frenarían.")
 GUARD_PROPIO = ("lo que entra al repo «%s» cae en tu guard %s (%s): %s. Confirmar solo si es deliberado y autorizado; si no, déjalo "
                 "fuera: súmalo al .gitignore o sácalo del stage con `git restore --staged <archivo>`.")
 GUARDS_ROTOS = ("tus guards de " + convencion.GUARDS + " no se pueden leer (%s), así que lo que entra al repo «%s» no se revisó contra "
@@ -1759,6 +1760,7 @@ def _lo_que_entra(paso, carpeta, top, entradas, variable, stageado):
 
 
 def _leer_lo_que_entra(pendientes, hallados, sin_revisar, propios):
+    por = None
     import contextlib
 
     import pre_commit
@@ -1789,7 +1791,12 @@ def _leer_lo_que_entra(pendientes, hallados, sin_revisar, propios):
                 for clave_, _, ruta_, *_ in pendientes[n:]:
                     if os.path.normcase(ruta_) not in hallados.get(clave_, {}):
                         sin_revisar.setdefault(clave_, set()).add(os.path.normcase(ruta_))
-                return
+                return por or SE_VENCIO
+            except Exception as error:
+                sin_revisar.setdefault(clave, set()).add(os.path.normcase(ruta))
+                lectores.pop(top, None)
+                por = por or "%s: %s" % (type(error).__name__, error)
+    return por
 
 
 def _cuantos_sin_revisar(rutas, que_entran=False):
@@ -1831,7 +1838,7 @@ def _secretos_que_entran(comando, ordenes, variable, raiz, config, crudo=None):
             if blob != "" and (not secreto or de_contenido):
                 por_leer.append((clave, top, ruta, blob, not secreto, de_contenido))
     pendientes = sorted(dict.fromkeys(por_leer), key=lambda e: ARCHIVO_PROBABLE.search(e[2].rsplit("/", 1)[-1]) is None)
-    _leer_lo_que_entra(pendientes, hallados, sin_revisar, propios)
+    por = _leer_lo_que_entra(pendientes, hallados, sin_revisar, propios)
     lineas =[SECRETO_EN_EL_REPO % (clave, ", ".join(rutas_[r] for r in sorted(rutas_))) for clave, rutas_ in hallados.items()]
     lineas += propios.lineas()
     if propios.sin_leer:
@@ -1839,7 +1846,7 @@ def _secretos_que_entran(comando, ordenes, variable, raiz, config, crudo=None):
     for clave, rutas_ in sin_revisar.items():
         sin_revisar_ = SIN_REVISAR_CON_GUARDS if clave in propios.con_contenido else SIN_REVISAR_EN_EL_REPO
         lineas.append(sin_revisar_ % (_cuantos_sin_revisar(rutas_, True), clave))
-        fallas.anotar("guard_comandos", crudo, TimeoutError(SIN_REVISAR_ANOTADO % (_cuantos_sin_revisar(rutas_), clave)), raiz)
+        fallas.anotar("guard_comandos", crudo, TimeoutError(SIN_REVISAR_ANOTADO % (_cuantos_sin_revisar(rutas_), clave, por)), raiz)
     claves = ([CLAVE_DE_SECRETO] if hallados else []) + propios.claves()
     return "\n".join(lineas), claves + ([CLAVE_DE_SECRETOS_SIN_REVISAR] if sin_revisar else [])
 
