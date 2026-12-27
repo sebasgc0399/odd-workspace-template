@@ -2219,8 +2219,8 @@ def test_un_repo_sin_entrada_con_el_mismo_nombre_que_uno_que_ya_no_existe_puede_
         entorno = home_con_registro(i.base, {antes: i.raiz})
         assert m().repo_que_se_movio(entorno, str(i.repo)) == (str(antes), str(i.raiz))
         assert m().repo_que_se_movio(entorno, str(i.base)) is None, "fuera de un repo no hay nada que comparar"
-        en_mayusculas = home_con_registro(i.base / "mayusculas", {antes.with_name(i.repo.name.upper()): i.raiz})
-        assert (m().repo_que_se_movio(en_mayusculas, str(i.repo)) is not None) == (os.name == "nt"), "Windows no distingue mayúsculas"
+        en_minusculas = home_con_registro(i.base / "minusculas", {antes.with_name(i.repo.name.lower()): i.raiz})
+        assert (m().repo_que_se_movio(en_minusculas, str(i.repo)) is not None) == (os.name == "nt"), "Windows no distingue mayúsculas"
         antes.mkdir(parents=True)
         assert m().repo_que_se_movio(entorno, str(i.repo)) is not None, "la mudanza dejó la carpeta vieja, vacía"
         (antes / ".git").mkdir()
