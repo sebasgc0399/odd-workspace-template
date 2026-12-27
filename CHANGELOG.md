@@ -2,6 +2,28 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.71.0
+
+**Actualiza: odd-ws no veía algunas claves privadas.** Si una clave cifrada tenía sangría y una línea vacía adentro, como queda en un YAML, el chequeo de secretos se caía. El guard no te preguntaba antes del `git add` ni del `git commit` del agente en tus repos de código, y no avisaba. Pasa desde la `0.43.0`, la primera que miraba lo que entra a tus repos.
+
+### Lo que cambia para ti
+
+- **Esa clave ya se ve,** con cualquier sangría, y también dentro de un diff.
+- **Mira si ya se te pasó una.** Este comando, corrido en cada repo, busca también en lo que ya borraste:
+
+  ```bash
+  git log --all --oneline --name-only -G"BEGIN [A-Z0-9 ]*PRIVATE KEY"
+  ```
+
+  Si aparece una que ya subiste, cámbiala: borrar el archivo no la saca de la historia.
+- **Si odd-ws no puede leer un archivo que va a entrar,** el guard te pregunta por ese y revisa los demás. Antes, una falla los dejaba a todos sin revisar.
+- **Un archivo armado para demorar ya no cuelga el chequeo de claves.** Si tiene miles de encabezados de clave, te pregunta como si hubiera una.
+
+### Detalle técnico
+
+- **El error venía de la `0.3.1`.** El pre-commit de tu carpeta de reglas sí frenaba esa clave, con un error interno. `tapar.py` avisaba que no pudo taparla. Un reporte de una revisión del perfil `completo` la guardaba sin tapar.
+- **Cómo apareció:** una auditoría de seguridad de la `0.70.0`. Para lo demás aguantó: un repo que no aceptaste no corre sus reglas, no apaga tus guards y no se acepta solo.
+
 ## 0.70.0
 
 **Donde nada corría y nadie avisaba.** Dos casos en los que odd-ws no revisaba nada y todo parecía en orden. Y al cerrar un ticket, el agente recibe el pedido de decirte qué estás aprobando.

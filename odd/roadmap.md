@@ -2,7 +2,7 @@
 
 Lo que viene, en orden, y las ideas abiertas. El detalle de cada ítem vive en su documento de `odd/tasks/`. Lo hecho y lo descartado, con su porqué, está en [historial](historial.md).
 
-Actualizado: 2026-12-27, con la `0.70.0` lista. La próxima idea es la I242.
+Actualizado: 2026-12-27, con la `0.71.0` lista. La próxima idea es la I242.
 
 ## Cómo se mueve
 
@@ -15,9 +15,7 @@ Actualizado: 2026-12-27, con la `0.70.0` lista. La próxima idea es la I242.
 
 ## La cola
 
-| # | Qué | Detalle | Estado |
-|---|---|---|---|
-| R79 | Un chequeo que se cae deja pasar: una clave con sangría que nadie veía, y lo que encuentre la búsqueda con entradas generadas | Para la `0.71.0`: [un-chequeo-que-se-cae](tasks/un-chequeo-que-se-cae.md) | en curso |
+Vacía. Lo próximo sale de «Ideas» y de lo que diga el uso real.
 
 ## Esperando
 
