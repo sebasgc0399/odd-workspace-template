@@ -1284,6 +1284,21 @@ def test_un_splat_de_powershell_se_lee_con_lo_que_guarda_su_variable():
                     herramienta="PowerShell"))
 
 
+def test_una_variable_que_cambia_a_algo_que_no_se_lee_pierde_su_valor():
+    db, scr = fw(DB), SCRATCH_FW
+    comprobar(tabla(["$r = '%s'; $r = $PWD; Set-Content \"$r/src/a.ts\" 'x' -Encoding utf8" % scr, "$r = '%s'; foreach ($r in $x) { Set-Content $r 'x' -Encoding utf8 }" % scr,
+                     "Set-Content \"$($r)/src/a.ts\" 'x' -Encoding utf8", "$p = @{ Path = $f; Value = 'x' }; Set-Content @p", "$p = @{ LP = '%s'; Value = 'x' }; Set-Content @p" % SQL,
+                     "Get-ChildItem src | Remove-Item -ErrorAction Stop", "ls *.ts | % { Set-Content $_ 'x' -Encoding utf8 }"], True, REPO_CWD, herramienta="PowerShell"),
+              tabla(["R=%s; for R in a b; do echo x > $R/f.sql; done" % db, "R=%s; read R; echo x > $R/f.sql" % db, "R=%s; unset R; echo x > $R/f.sql" % db], False),
+              tabla(["R=%s; for i in a b; do echo x > $R/$i.sql; done" % db], True))
+    previa = os.environ.get("_")
+    os.environ["_"] = SCRATCH_FW
+    try:
+        comprobar(tabla(["ls *.ts | % { Set-Content $_ 'x' -Encoding utf8 }"], True, REPO_CWD, herramienta="PowerShell"))
+    finally:
+        os.environ.pop("_") if previa is None else os.environ.update(_=previa)
+
+
 def test_el_separador_de_un_join_de_python_no_es_una_ruta():
     codigo = "python -c \"open('a','w').write('/'.join(['x','y']))\""
     comprobar(tabla(["cd %s && %s" % (fw(SCRATCH_BASE / "c--x/sesion/scratchpad"), codigo)], False, REPO_CWD), tabla(["cd %s && %s" % (fw(DB), codigo)], True),

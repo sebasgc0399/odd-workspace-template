@@ -4,11 +4,11 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 ## 0.72.0
 
-**Lo normal que no se veía.** Le dimos a odd-ws casi dos millones de entradas raras. Lo que lo dejaba callado no era lo raro, sino algo normal escrito de otra forma: una ruta en una variable, o una carpeta puesta sin llaves en la configuración.
+**Lo normal que no se veía.** Le dimos a odd-ws más de dos millones de entradas raras. Lo que lo dejaba callado no era lo raro, sino algo normal escrito de otra forma: una ruta en una variable, o una carpeta puesta sin llaves en la configuración.
 
 ### Lo que cambia para ti
 
-- **Un error de forma en la configuración ya no apaga tus reglas en silencio.** Si en `workspace.local.json` ponías `"app": "D:/ruta"` en vez de `"app": {"path": "D:/ruta"}`, no corría ninguna, y `/odd-ws:doctor` se caía. Ahora te dicen los dos qué está mal y cómo se escribe.
+- **Un error de forma en la configuración ya no apaga tus reglas en silencio.** Si en `workspace.local.json` ponías `"app": "D:/ruta"` en vez de `"app": {"path": "D:/ruta"}`, no corría ninguna, y `/odd-ws:doctor` se caía. Ahora el doctor y el inicio de la sesión dicen qué está mal y cómo se escribe.
 - **La revisión de secretos ve la carpeta que llega por una variable:** `R=/mi/repo; cd "$R" && git add -A`. En nuestras sesiones, uno de cada cinco `git add` y `git commit` del agente corría en una carpeta que odd-ws no leía. Ahora lee más de la mitad de esos; el resto usa una ruta calculada, como `$(pwd)`. Lo mismo vale para lo que un writer no puede escribir.
 - **Ve también** un `git add` que recibe sus archivos de `xargs` o de `find`, una clave privada en una sola línea con sus encabezados, y un token detrás de un `\n` en un `.jsonl`.
 - **Frena más formas de perder trabajo:** las opciones de git o de `Remove-Item` guardadas en una variable de PowerShell, un script que el agente escribe con `Set-Content` y corre ahí mismo, y un `reset --hard` dentro de `git submodule foreach` o de `git rebase --exec`.
@@ -23,7 +23,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 ### Detalle técnico
 
 - **La configuración:** todo tipo cruzado da `ConfigRota`, con el campo y la forma.
-- **Las variables:** el lector guarda lo que el comando asigna y lo usa para las rutas. Lo calculado (`$(…)`, un `for`, `Join-Path`) sigue sin leerse; está en [Doc/diseno.md](Doc/diseno.md).
+- **Las variables:** el lector guarda lo que el comando asigna y lo usa para las rutas. Lo calculado (`$(…)`, un `for`, lo que devuelve otro cmdlet) sigue sin leerse; está en [Doc/diseno.md](Doc/diseno.md).
 - **Si el guard falla al ver qué entra a un repo,** pregunta. Si es que no le alcanza el tiempo, pasa y queda en `hooks-fallas`.
 - **`tools/suites.py`** dice por qué una suite salió en rojo.
 

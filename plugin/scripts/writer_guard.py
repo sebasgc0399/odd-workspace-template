@@ -82,7 +82,7 @@ PY_MODO_ESCRIBE = re.compile(r"""^\s*(?:mode\s*=\s*)?(['"])[rwabxt+]*[wax+][rwab
 PY_LITERAL = re.compile(r"""^\s*[rRuU]?(['"])((?:\\.|(?!\1).)*)\1\s*$""", re.DOTALL)
 PY_RECEPTOR = re.compile(r"""\bPath\s*\(\s*[rRuU]?(['"])((?:\\.|(?!\1).)*)\1\s*\)\s*\.$""")
 PS_SIN_RUTA = {"value", "inputobject", "encoding", "width", "name", "itemtype", "type", "delimiter", "variable"}
-RUTA_EN_UNA_TABLA = re.compile(r"(?i)\b(?:literal|file)?path['\"]?\s*=\s*['\"]([^'\"]+)['\"]")
+RUTA_EN_UNA_TABLA = re.compile(r"(?i)\b(?:(?:literal|file|ps)?path|lp)['\"]?\s*=\s*['\"]([^'\"]+)['\"]")
 PS_RUTA = {"path", "literalpath", "lp", "pspath", "filepath"}
 PS_INTERRUPTORES = {"force", "nonewline", "passthru", "append", "noclobber", "whatif", "confirm", "asbytestream", "verbose", "debug",
                     "usetransaction"}
@@ -310,15 +310,20 @@ def _se_entiende(t):
     return t[:1] != "-" or nombre in PS_INTERRUPTORES | PS_RUTA | PS_SIN_RUTA or lector.PS_CON_VALOR.match("-" + nombre) is not None
 
 
+def _se_resuelve(ruta, cwd):
+    return "$(" not in ruta and rutas.expandir(ruta, cwd, _variable)[0] is not None
+
+
 def _rutas_de_un_cmdlet(cmd, rest, cwd):
     tablas = [t for t in rest if lector.SPLAT.fullmatch(t) and not getattr(t, "citada", False)]
     if tablas:
-        return [t for t in _posicionales(rest) if t not in tablas] + RUTA_EN_UNA_TABLA.findall(_ORDEN.texto)
+        return [t for t in _posicionales(rest) if t not in tablas] + (RUTA_EN_UNA_TABLA.findall(_ORDEN.texto) or tablas)
     if cmd not in PRIMER_POSICIONAL:
-        return _posicionales([t for t, previa in zip(rest, [""] + rest) if not lector.PS_CON_VALOR.match(previa)])
+        sueltas = _posicionales([t for t, previa in zip(rest, [""] + rest) if not lector.PS_CON_VALOR.match(previa)])
+        return sueltas if sueltas and all(_se_resuelve(t, cwd) for t in sueltas) else _posicionales(rest)
     if all(map(_se_entiende, rest)) and not any("," in t and not getattr(t, "citada", False) for t in rest):
         destino = _destino_de_cmdlet(cmd, rest)
-        if destino is None or rutas.expandir(destino, cwd, _variable)[0] is not None:
+        if destino is None or _se_resuelve(destino, cwd):
             return [destino] if destino else []
     return _posicionales(rest)
 

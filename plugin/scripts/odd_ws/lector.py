@@ -34,7 +34,7 @@ IGUAL_PS = re.compile(r"([-+*/%]|\?\?)?=")
 CORRE_EN_EL_REBASE = re.compile(r"--exe?c?(?:=(.*))?|-[ifkmnqrv]*x(.*)", re.S)
 EN_UNA_TABLA = re.compile(r"@[({][^(){}]*[)}]")
 MAX_VALOR, MAX_VALORES = 4096, 300
-DA_EN_PS = re.compile(r"\$\{?(\w+)\}?(?:=(.*))?", re.S)
+SE_LLENA_SOLA = re.compile(r"(?i)\b(?:for|select)\s+(\w+)|\bforeach\s*\(\s*\$(\w+)|\b(?:read|unset|mapfile|readarray|getopts)\b([^;|&\n()]*)")
 VARIABLE = re.compile(r"\$\{?(\w+)\}?")
 NOMBRES = re.compile(r"[\w.-]+")
 DA_VALOR = r"(?<![\w$-])(?<!\$\{)NOMBRE(?!\w)|\$\{?NOMBRE\s*:?[-+*/]?="
@@ -440,6 +440,8 @@ class _Lectura:
 
 def con_sus_valores(valores, variable):
     def valor(nombre):
+        if nombre == "_":
+            return None
         suyo = valores.get(nombre)
         if suyo is None:
             return variable(nombre)
@@ -576,18 +578,22 @@ def _alias_de_git(orden, guardados):
         yield nombre, " ".join([valor[1:] if valor.startswith("!") else "git " + valor, *resto_]), indirecta
 
 
-def _textos_que_guarda(orden):
-    asigna = DA_EN_PS.fullmatch("".join(orden.palabras[:1]))
-    if asigna is None:
-        return
-    nombre, valor = asigna.groups()
-    resto = orden.palabras[:1] if valor else orden.palabras[1 if valor == "" else 2:]
-    if valor is None and orden.palabras[1:2] != ["="] or not resto or valor and orden.palabras[1:] or any(p.opaca for p in resto):
-        return
-    if resto[0].lower() == "join-path" and len(resto) == 3 and not any(p[:1] == "-" for p in resto):
-        yield nombre, "%s/%s" % tuple(resto[1:])
-    elif all(p.citada for p in resto):
-        yield nombre, valor or " ".join(resto)
+def _lo_que_guarda(orden):
+    primera = "".join(orden.palabras[:1])
+    junto = ASIGNACION_PS.fullmatch(primera)
+    variable, opera, valor = junto.groups() if junto else (primera, None, None)
+    aparte = None if junto else IGUAL_PS.fullmatch("".join(orden.palabras[1:2]))
+    nombre = VARIABLE.fullmatch(variable)
+    if nombre is None or not junto and aparte is None:
+        return None
+    resto = orden.palabras[:1] if valor else orden.palabras[1 if junto else 2:]
+    texto = None
+    if not (opera or aparte and aparte.group(1) or not resto or valor and orden.palabras[1:] or any(p.opaca for p in resto)):
+        if resto[0].lower() == "join-path" and len(resto) == 3 and not any(p[:1] == "-" for p in resto):
+            texto = "%s/%s" % tuple(resto[1:])
+        elif all(p.citada for p in resto):
+            texto = valor or " ".join(resto)
+    return nombre.group(1), texto
 
 
 def _de_otro_git(orden):
@@ -631,6 +637,7 @@ class _Recorrido:
     def __init__(self, cwd, variable, vigente):
         self.carpetas, self.visitadas, self.pila, self.previas, self.fisico = {(): (cwd,)}, [cwd], [], (None,), False
         self.variable, self.vigente, self.valores, self.alias = variable, vigente, {}, {}
+        self.sueltas, self.foto = set(), None
         self.generado, self.tope, self.incompleta = 0, 0, False
         self.funciones, self.textos, self.por_tubo, self.por_archivo = set(), {}, {}, {}
 
@@ -656,7 +663,7 @@ class _Recorrido:
         self.visitadas.append(nuevas[0])
 
     def resolver(self, destino, actual, fisico):
-        ruta = rutas.resolver(destino, actual, con_sus_valores(self.valores, self.variable), not fisico)
+        ruta = rutas.resolver(destino, actual, con_sus_valores(self.para_rutas(), self.variable), not fisico)
         return os.path.realpath(ruta) if ruta and fisico and rutas.PLATAFORMA != "win32" else ruta
 
     def valor(self, p, alias=False, entera=False):
@@ -667,13 +674,17 @@ class _Recorrido:
             q.calcula = getattr(valor, "calcula", False) or OTRA_LECTURA.search(valor) is not None
         return palabras
 
+    def para_rutas(self):
+        if self.foto is None:
+            pocas = len(self.valores) <= MAX_VALORES
+            self.foto = {nombre: valor for nombre, valor in self.valores.items() if nombre not in self.sueltas} if pocas else {}
+        return self.foto
+
     def asignar(self, orden, nombre, texto, calcula=False):
-        if nombre not in self.valores and len(self.valores) >= MAX_VALORES:
-            return
-        entero = rutas.expandir(texto, self.en(orden.ambito)[0], con_sus_valores(self.valores, lambda _: None))[0] if "$" in texto else None
+        entero = rutas.expandir(texto, self.en(orden.ambito)[0], con_sus_valores(self.para_rutas(), lambda _: None))[0] if "$" in texto else None
         valor = Palabra(entero if entero and len(entero) <= max(len(texto), MAX_VALOR) else texto)
         valor.calcula = calcula
-        self.valores = {**self.valores, nombre: valor}
+        self.valores[nombre], self.foto = valor, None
 
     def anotar(self, orden):
         if orden.nombre in CAMBIAN_CARPETA and not any(nombre_de(p) in CON_VALOR for p in orden.previas):
@@ -684,11 +695,16 @@ class _Recorrido:
                     self.fisico = p[0] == "-"
         for asigna in filter(None, map(ASIGNACION.fullmatch, orden.palabras)):
             self.asignar(orden, asigna.group(1), asigna.group(2), asigna.string[asigna.start(2) - 2:asigna.start(2)] == "+=")
-        for nombre, valor in _textos_que_guarda(orden) if orden.powershell else ():
-            self.asignar(orden, nombre, valor)
+        nombre, texto = orden.powershell and _lo_que_guarda(orden) or (None, None)
+        if texto is not None:
+            self.asignar(orden, nombre, texto)
+        elif nombre in self.valores:
+            del self.valores[nombre]
+            self.foto = None
         if orden.nombre in ("set-alias", "sal", "new-alias", "nal"):
             nombres = [p for p in orden.args if p[:1] != "-"]
-            self.valores = {**self.valores, **dict(zip(nombres[:1], nombres[1:2]))}
+            self.valores.update(zip(nombres[:1], nombres[1:2]))
+            self.foto = None
 
     def del_tubo(self, orden):
         return {texto for t in orden.tuberias for texto in self.por_tubo.get(t, ()) if texto in self.textos}
@@ -806,12 +822,14 @@ class _Recorrido:
             for orden in ordenes[ultima:]:
                 orden.dudosa = True
         pendientes = [desenvolver(orden) for orden in reversed(ordenes)]
+        self.sueltas |= {nombre for m in SE_LLENA_SOLA.finditer(texto) for nombre in re.findall(r"\w+", " ".join(filter(None, m.groups())))}
+        self.foto = None
         self.funciones |= {next(filter(None, m.groups())).lower() for m in FUNCION.finditer(texto)}
         while pendientes:
             self.vigente()
             orden = pendientes.pop()
             orden.powershell, orden.nivel, orden.texto, orden.indirecta = powershell, nivel, texto, indirecta
-            orden.carpetas, orden.visitadas, orden.valores = self.en(orden.ambito), self.visitadas, self.valores
+            orden.carpetas, orden.visitadas, orden.valores = self.en(orden.ambito), self.visitadas, self.para_rutas()
             de_env = CARPETA_DE_ENV.search("\0".join(orden.previas[:MAX_CARPETAS]))
             if de_env:
                 orden.carpetas = tuple(self.resolver(de_env.group(1), actual, False) for actual in orden.carpetas)
@@ -847,7 +865,7 @@ def _llega_de_afuera(nombre, texto):
 
 
 def releer(texto, powershell, ordenes, cwd=None, variable=lambda nombre: None, vigente=lambda: None):
-    texto = EN_UNA_TABLA.sub(lambda m: " ".join(m.group().split()), texto) if powershell else texto
+    texto = EN_UNA_TABLA.sub(lambda m: " ".join(re.split(r"[\s;]+", m.group())), texto) if powershell else texto
     ajenas = {causa: _llega_de_afuera(causa, texto) for causa in {orden.incierta for orden in ordenes if orden.incierta}}
     inciertas = [orden for orden in ordenes if orden.incierta and not (ajenas[orden.incierta] and SOLO_LEEN.fullmatch(orden.incierta))]
     if not inciertas:

@@ -818,7 +818,10 @@ def test_lo_que_no_tiene_vuelta_atras_frena_tambien_si_llega_por_una_variable_un
              ("$p = @{ 'Path' = 'src'; 'Recurse' = $true }; Remove-Item @p", "borrado-recursivo"),
              ("$p = @{\n  Path = 'src'\n  Recurse = $true\n}\nRemove-Item @p", "borrado-recursivo"),
              ("$a = @(\n  '%s',\n  '%s'\n)\ngit @a" % (empuja, fuerza), PUSH_FORZADO), ("$a = @(\n  '%s'\n  '%s'\n)\ngit @a" % (empuja, fuerza), PUSH_FORZADO),
-             ("$a = @(\n'reset'\n'--hard'\n)\ngit @a", "reset-hard"))
+             ("$a = @(\n'reset'\n'--hard'\n)\ngit @a", "reset-hard"), ("$a = @('reset'; '--hard'); git @a", "reset-hard"),
+             ("$p = @{ Path = 'src'; Rec = $true }; Remove-Item @p", "borrado-recursivo"))
+    muchas = "".join("v%d=x\n" % n for n in range(400))
+    assert G.analizar(muchas + "o=%s; git %s origin $o" % (fuerza, empuja), None, ENTORNO) == ("block", PUSH_FORZADO), "con muchas variables, igual"
     for comando, motivo in en_ps:
         assert G.analizar(comando, None, ENTORNO, None, "PowerShell") == ("block", motivo), comando
     for comando in ("git submodule foreach 'git reset --hard'", "git submodule foreach --recursive 'git reset --hard'", "git submodule foreach git reset --hard",
