@@ -182,7 +182,7 @@ def serializar(objeto):
 def leer_spec(ruta):
     try:
         return json.loads(Path(ruta).read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RecursionError) as error:
         raise SpecInvalida(f"no se puede leer la spec {ruta} como JSON: {error}")
 
 
@@ -253,7 +253,7 @@ def _canonico(valor):
 def _objeto_existente(ruta):
     try:
         datos = json.loads(Path(ruta).read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     return datos if isinstance(datos, dict) else None
 

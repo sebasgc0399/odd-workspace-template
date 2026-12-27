@@ -184,6 +184,10 @@ PISTA_DEL_RECIBO = ("Recibo: %s. Para que el guard compare el commit con el reci
                     "índice o los archivos, en un comando aparte, y sin -p ni comodines.")
 PISTA_DEL_RECIBO_ABIERTO = ("Si esa unidad ya se commiteó a mano sin recibo.py --sellar, su recibo sigue abierto: sale con una ronda nueva "
                             "de /odd-ws:revisar sobre lo que cambió desde ese commit, cuyo recibo pasa a ser el que cuenta.")
+RECIBO_ROTO = "el recibo más nuevo de %s no se puede leer, y no se sabe si lo que entra es lo que se revisó"
+SALIDA_DEL_RECIBO_ROTO = ("Recibo: %s. Recupéralo en la carpeta de tus reglas con `git checkout -- <ese archivo>`, o rehazlo con `recibo.py --write`, como dice "
+                          "/odd-ws:revisar.")
+RECIBO_ROTO_ANOTADO = "el recibo %s no se puede leer: esa revisión no cuenta para ningún commit"
 COMMIT_EN_EL_REPO = "git commit en el repo %s: %s. Confirmar solo si es deliberado y autorizado."
 ADEMAS = "Además, %s."
 SIN_PLAZO_PARA_EL_RECIBO = ("Además, no se pudo comprobar dentro del plazo si lo que entra al commit es lo que revisó un recibo "
@@ -1491,20 +1495,30 @@ def _lo_que_sube_del_arbol(recibo, pasos, indice, clave_top, variable):
     return (todas, rastreadas, rastreado), None
 
 
+def _el_roto_que_cuenta(rotos, clave_top, activo, de_codigo):
+    return next((r for r in rotos if (r.ticket == activo and any(_bajo(clave_top, ruta) for ruta in de_codigo) if clave_top not in r.legibles
+                                      else r.orden > r.legibles[clave_top])), None)
+
+
 def _revisar_un_commit(recibo, comando, ordenes, pasos, indice, abiertos, contexto):
-    cwd, variable, dialecto, instancia, activo = contexto
+    cwd, variable, dialecto, instancia, activo, rotos, de_codigo = contexto
     paso = pasos[indice]
     tipo, leido = (ILEGIBLE, paso.ilegible) if paso.ilegible else _leer_commit(paso.args)
     carpeta, otras = _carpeta_de_git(paso, variable)
     arbol = _arbol_de(carpeta, otras) if carpeta is not None else None
-    if tipo == NINGUNO or arbol is None or not any(_bajo(recibo._clave_ruta(arbol), a.clave) for a in abiertos):
+    if tipo == NINGUNO or arbol is None or not (rotos or any(_bajo(recibo._clave_ruta(arbol), a.clave) for a in abiertos)):
         return None
     top, ajeno = _raiz_del_repo(recibo, carpeta, otras, arbol)
     if top is None:
         return None
     clave_top = recibo._clave_ruta(top)
     candidatos = [a for a in abiertos if a.clave == clave_top]
-    if _bajo(instancia, clave_top) or not candidatos:
+    if _bajo(instancia, clave_top):
+        return None
+    roto = _el_roto_que_cuenta(rotos, clave_top, activo, de_codigo)
+    if roto:
+        return NotaDelRecibo(top, RECIBO_ROTO % roto.ticket, SALIDA_DEL_RECIBO_ROTO % roto.archivo.replace("\\", "/"))
+    if not candidatos:
         return None
     elegido = max(candidatos, key=lambda a: (a.orden, a.ticket == activo, a.ticket))
     malas = [m for m in paso.malas if m != "-c" and m.lower() != "--config-env"]
@@ -1549,7 +1563,7 @@ def _firma(pasos):
                   tuple((a.opaca, a) for a in paso.args), paso.ilegible, paso.incierto) for paso in pasos)
 
 
-def _recibos_abiertos(raiz):
+def _recibos_abiertos(raiz, rotos=None):
     from odd_ws import entregas
 
     tickets = [(nombre, os.path.join(str(raiz), convencion.TICKETS, nombre)) for nombre in entregas.activos(raiz)]
@@ -1557,7 +1571,7 @@ def _recibos_abiertos(raiz):
         return []
     import recibo
 
-    return recibo.recibos_abiertos(tickets)
+    return recibo.recibos_abiertos(tickets, rotos)
 
 
 def _sin_plazo_con_recibo(comando, raiz, crudo):
@@ -1571,14 +1585,21 @@ def _sin_plazo_con_recibo(comando, raiz, crudo):
     return _preguntar(SIN_PLAZO_CON_RECIBO % de, comando)
 
 
-def _revisar_los_commits(comando, ordenes, cwd, variable, raiz, dialecto, sesion):
+def _anotar_una_vez(raiz, crudo, texto):
+    if not any(entrada.get("mensaje") == texto for entrada in fallas.leer(raiz)):
+        fallas.anotar("guard_comandos", crudo, ValueError(texto), raiz)
+
+
+def _revisar_los_commits(comando, ordenes, cwd, variable, raiz, dialecto, sesion, config, crudo):
     lecturas = _lecturas_de_git(ordenes)
-    abiertos = _recibos_abiertos(raiz) if any(paso.sub == "commit" for paso in lecturas[0]) else []
-    if not abiertos:
+    rotos = []
+    abiertos = _recibos_abiertos(raiz, rotos) if any(paso.sub == "commit" for paso in lecturas[0]) else []
+    if not (abiertos or rotos):
         return None
     import recibo
 
-    contexto = (cwd, variable, dialecto, recibo._clave_ruta(str(raiz)), _ticket_activo(raiz, sesion))
+    de_codigo = [recibo._clave_ruta(ruta) for ruta, _ in _repos_de_codigo(config)] if rotos else ()
+    contexto = (cwd, variable, dialecto, recibo._clave_ruta(str(raiz)), _ticket_activo(raiz, sesion), rotos, de_codigo)
     try:
         with recibo.plazo(_LIMITE):
             for pasos, indice in [(pasos, i) for pasos in lecturas for i, paso in enumerate(pasos) if paso.sub == "commit"]:
@@ -1590,12 +1611,14 @@ def _revisar_los_commits(comando, ordenes, cwd, variable, raiz, dialecto, sesion
                     return nota
     except recibo.SinTiempo:
         raise _SinTiempo()
+    for roto in rotos:
+        _anotar_una_vez(raiz, crudo, RECIBO_ROTO_ANOTADO % roto.archivo.replace("\\", "/"))
     return None
 
 
-def _entrega(comando, ordenes, cwd, variable, raiz, dialecto, sesion):
+def _entrega(comando, ordenes, cwd, variable, raiz, dialecto, sesion, config=None, crudo=None):
     try:
-        return (_revisar_los_commits(comando, ordenes, cwd, variable, raiz, dialecto, sesion) if COMMIT.search(comando) and GIT.search(comando)
+        return (_revisar_los_commits(comando, ordenes, cwd, variable, raiz, dialecto, sesion, config, crudo) if COMMIT.search(comando) and GIT.search(comando)
                 else None), False
     except _SinTiempo:
         return None, True
@@ -1933,7 +1956,7 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
         if capa:
             return _bloquear(_mensaje_de_capa(*capa, comando), CLAVE_DE_CAPA, evento, raiz, host, crudo)
         try:
-            nota, vencido = _entrega(comando, ordenes, cwd or os.getcwd(), variable, raiz, evento.dialecto, evento.sesion)
+            nota, vencido = _entrega(comando, ordenes, cwd or os.getcwd(), variable, raiz, evento.dialecto, evento.sesion, protegidos.config, crudo)
         except Exception as error:
             fallas.anotar("guard_comandos", crudo, error, raiz)
             nota, vencido = None, False

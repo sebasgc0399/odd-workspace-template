@@ -262,6 +262,33 @@ GITHUB = "gh" + "p_" + ("aB3dE5fG7h" * 4)[:36]
 AWS = "AK" + "IA" + "Z7Q4X2W9R5T8Y3U6"
 
 
+def test_medio_emoji_no_vacia_el_archivo_y_un_reporte_distinto_se_dice():
+    with Temporal() as base:
+        sub, dest = base / "subagents", base / "corridas"
+        for texto, reemplaza in (("ninguno", False), ("cortado PARTIDO", True), ("cortado PARTIDO", False)):
+            agente(sub, "abc", [usuario("Revisa PARTIDO"), asistente({"type": "text", "text": texto}, uso("SubagentHandback", {"message": VEREDICTO}))])
+            jsonl = sub / "agent-abc.jsonl"
+            jsonl.write_bytes(jsonl.read_bytes().replace(b"PARTIDO", b"\\ud83d"))
+            codigo, out, err = cli("--sesion", sub, "--destino", dest, "--corrida", "c1=abc")
+            assert codigo == 0 and err == "" and ("(reemplazo un c1.md distinto)" in out) is reemplaza, (codigo, out, err)
+            assert (dest / "c1.md").read_text(encoding="utf-8") == texto.replace("PARTIDO", "\ufffd")
+            assert (dest / "c1.prompt.txt").read_text(encoding="utf-8") == "Revisa \ufffd"
+
+
+def test_un_meta_roto_no_se_lleva_a_las_otras_corridas_y_un_nombre_que_sale_de_la_carpeta_se_rechaza():
+    with Temporal() as base:
+        sub, dest = base / "subagents", base / "corridas"
+        for id_ in ("abc", "def"):
+            agente(sub, id_, [usuario("Revisa"), asistente({"type": "text", "text": "## Hallazgos\nninguno"}, uso("SubagentHandback", {"message": VEREDICTO}))])
+        for roto in (b'{"agentType": ', b"[1]", "{}".encode("utf-16")):
+            (sub / "agent-abc.meta.json").write_bytes(roto)
+            codigo, out, err = cli("--sesion", sub, "--destino", dest, "--corrida", "c1=abc", "--corrida", "c2=def")
+            assert codigo == 0 and "agent-abc.meta.json no se pudo leer" in out and "ok   c2:" in out, (roto, codigo, out, err)
+        for nombre in ("../../x", "sql: diseño", "a/b", "a\\b", ".."):
+            codigo, out, err = cli("--sesion", sub, "--destino", base / "otra", "--corrida", nombre + "=abc")
+            assert codigo == 2 and "no sirve como nombre de archivo" in out and not (base / "otra").exists(), (nombre, codigo, out, err)
+
+
 def test_si_no_se_puede_revisar_el_reporte_no_se_guarda_ni_se_pisa_el_de_antes_y_se_dice():
     from odd_ws import secretos
 
@@ -495,7 +522,7 @@ def test_cli_salida_2_ante_un_error_interno_con_el_mensaje_en_stderr():
     with Temporal() as base:
         sub = base / "subagents"
         agente(sub, "abc", tipica())
-        (sub / "agent-abc.meta.json").write_text("{no es json", encoding="utf-8")
+        (base / "d").write_text("no es una carpeta", encoding="utf-8")
         codigo, salida, error = cli("--sesion", sub, "--destino", base / "d", "--corrida", "c=abc")
         assert codigo == 2 and salida == "" and error.startswith("rescatar: error interno ("), (codigo, salida, error)
 

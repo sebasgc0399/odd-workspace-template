@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import json
 import math
 import os
@@ -438,6 +440,27 @@ def correr_cli(main, nombre):
         sys.exit(2)
 
 
+@contextlib.contextmanager
+def sin_lo_que_imprimen():
+    previo = None
+    try:
+        sys.stdout.flush()
+        previo, nada = os.dup(1), os.open(os.devnull, os.O_WRONLY)
+        os.dup2(nada, 1)
+        os.close(nada)
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            yield
+    finally:
+        if previo is not None:
+            with contextlib.suppress(Exception):
+                sys.__stdout__.flush()
+            os.dup2(previo, 1)
+            os.close(previo)
+
+
 def correr_hook(manejador, entrada=None, salida=None, error=None, hook=None):
     try:
         return con_una_busqueda(_correr_hook, manejador, entrada, salida, error, hook)
@@ -453,7 +476,8 @@ def _correr_hook(manejador, entrada, salida, error, hook):
     try:
         leido = entrada.read()
         corrida = fallas.abrir_corrida(hook, leido) if hook else None
-        codigo, texto, crudo = manejador(leido)
+        with sin_lo_que_imprimen():
+            codigo, texto, crudo = manejador(leido)
         if texto:
             salida.write(texto)
             salida.flush()

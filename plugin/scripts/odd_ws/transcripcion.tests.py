@@ -57,6 +57,15 @@ def test_leer_devuelve_los_objetos_en_orden_y_cuenta_la_linea_rota():
         assert salteadas == 2, salteadas
 
 
+def test_un_separador_de_linea_dentro_de_un_texto_no_parte_el_registro():
+    with Temporal() as base:
+        ruta = base / "t.jsonl"
+        registros = [{"texto": "uno%sdos" % separador} for separador in ("\u2028", "\u2029", "\x85", "\x1c", "\x0b")]
+        for fin in ("\n", "\r\n"):
+            ruta.write_bytes("".join(json.dumps(r, ensure_ascii=False) + fin for r in registros).encode("utf-8"))
+            assert m().leer(ruta) == (registros, 0), fin
+
+
 def test_leer_saltea_lo_que_es_json_pero_no_es_un_objeto():
     with Temporal() as base:
         ruta = escribir(base, ["[1, 2]", "5", '"texto"', "null", {"n": 1}])

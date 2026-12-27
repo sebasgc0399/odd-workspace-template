@@ -298,6 +298,22 @@ def test_el_aviso_de_inicio_de_un_plugin_atrasado_pide_actualizarlo_y_no_habla_d
                          "actualizarlo: https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md" % actual), aviso
 
 
+def test_si_la_escritura_se_corta_la_config_y_las_copias_quedan_como_estaban():
+    from odd_ws import casa_de_pruebas
+
+    with Instancia({}) as raiz:
+        config = raiz / "workspace.config.json"
+        antes = config.read_bytes()
+        with casa_de_pruebas.con_el_disco_lleno_en("workspace.config.json"):
+            try:
+                m().anotar_version(raiz, "0.14.0")
+            except OSError:
+                pass
+            else:
+                raise AssertionError("control: la escritura se tenía que cortar")
+        assert config.read_bytes() == antes and not list(raiz.glob("*.tmp")), "a medias, apagaba todas las reglas"
+
+
 def test_anotar_la_version_cambia_solo_esa_linea_de_la_config():
     base = {"schema_version": 1, "layers": {"sql": {"extensions": [".sql"]}}}
     casos = [

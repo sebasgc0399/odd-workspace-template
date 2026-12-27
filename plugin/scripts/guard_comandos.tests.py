@@ -819,7 +819,7 @@ def test_lo_que_no_tiene_vuelta_atras_frena_tambien_si_llega_por_una_variable_un
              ("$p = @{\n  Path = 'src'\n  Recurse = $true\n}\nRemove-Item @p", "borrado-recursivo"),
              ("$a = @(\n  '%s',\n  '%s'\n)\ngit @a" % (empuja, fuerza), PUSH_FORZADO), ("$a = @(\n  '%s'\n  '%s'\n)\ngit @a" % (empuja, fuerza), PUSH_FORZADO),
              ("$a = @(\n'reset'\n'--hard'\n)\ngit @a", "reset-hard"), ("$a = @('reset'; '--hard'); git @a", "reset-hard"),
-             ("$p = @{ Path = 'src'; Rec = $true }; Remove-Item @p", "borrado-recursivo"))
+             ("$p = @{ Path = 'src'; Rec = $true }; Remove-Item @p", "borrado-recursivo"), ("$a = @('%s', 'main'); git %s origin @a" % (fuerza, empuja), PUSH_FORZADO))
     muchas = "".join("v%d=x\n" % n for n in range(400))
     assert G.analizar(muchas + "o=%s; git %s origin $o" % (fuerza, empuja), None, ENTORNO) == ("block", PUSH_FORZADO), "con muchas variables, igual"
     for comando, motivo in en_ps:
@@ -3993,6 +3993,60 @@ def test_entrega_pregunta_si_el_indice_trae_otra_version_de_lo_revisado():
             "git commit -m x"), motivo
 
 
+def test_entrega_un_recibo_que_no_se_puede_leer_pregunta_donde_cuenta_y_en_lo_demas_pasa_y_queda_anotado():
+    def rompe(u, ruta):
+        (u.inst / ".claude" / "estado").mkdir(parents=True, exist_ok=True)
+        Path(ruta).write_text("<<<<<<< HEAD\n{}\n", encoding="utf-8")
+
+    def activar(u, ticket):
+        (u.inst / ".claude" / "estado").mkdir(parents=True, exist_ok=True)
+        (u.inst / ".claude" / "estado" / "ticket-activo").write_text("tickets/%s\n" % ticket, encoding="utf-8")
+
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        u.calla("git commit -m x")
+        nuevo = u.escribir_recibo(u.app, u.inicial, ["a.sql", "nuevo.sql"], fecha="2026-11-21")
+        rompe(u, nuevo)
+        motivo = u.pregunta("git commit -m x")
+        assert "el recibo más nuevo de T-1-uno no se puede leer" in motivo and fw(nuevo) in motivo and "recibo.py --write" in motivo, motivo
+        assert fallas_del_guard(u) == [], "la pregunta ya lo dice"
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        rompe(u, u.recibo)
+        u.calla("git commit -m x")
+        assert [f for _, f in fallas_del_guard(u)] == ["ValueError: el recibo %s no se puede leer: esa revisión no cuenta para ningún commit" % fw(u.recibo)], (
+            "un ticket que no es el activo no frena ningún commit, y se anota una sola vez: %s" % fallas_del_guard(u))
+        activar(u, "T-1-uno")
+        assert "no se puede leer" in u.pregunta("git commit -m x"), "con ese ticket activo, sí"
+        u.calla("git commit -m x", cwd=u.inst)
+        u.git("init", "-q", str(u.base / "suelto"))
+        u.calla("git commit --allow-empty -m x", cwd=u.base / "suelto")
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        rompe(u, u.recibo)
+        u.escribir_recibo(u.app, u.inicial, ["a.sql", "nuevo.sql"], fecha="2026-11-21")
+        activar(u, "T-1-uno")
+        u.calla("git commit -m x")
+
+
+def test_entrega_pregunta_si_vuelve_un_archivo_cuyo_borrado_se_reviso_o_cambia_un_submodulo_escondido():
+    with unidad(con_recibo=False) as u:
+        u.git("add", "-A")
+        u.git("rm", "-q", "--cached", "c.txt")
+        (u.app / "c.txt").unlink()
+        u.escribir_recibo(u.app, u.inicial, ["a.sql", "nuevo.sql", "c.txt"])
+        u.calla("git add -A && git commit -m x")
+        u.escribir({"c.txt": "otro contenido\n"})
+        assert "c.txt" in u.pregunta("git add -A && git commit -m x")
+    with unidad(con_recibo=False) as u:
+        u.git("config", "diff.ignoreSubmodules", "all")
+        u.git("add", "a.sql", "nuevo.sql")
+        u.escribir_recibo(u.app, u.inicial, ["a.sql", "nuevo.sql"])
+        u.calla("git commit -m x")
+        u.git("update-index", "--add", "--cacheinfo", "160000,%s,lib" % ("f" * 40))
+        assert "lib" in u.pregunta("git commit -m x")
+
+
 def test_entrega_pregunta_si_junto_con_lo_revisado_entra_algo_sin_revisar():
     with unidad() as u:
         u.escribir({"c.txt": "tocado\n"})
@@ -5264,6 +5318,11 @@ def test_secretos_la_carpeta_o_el_archivo_que_llegan_por_una_variable_del_mismo_
             comando = comando % app
             en_ps = correr(evento(comando, cwd=str(u.inst), herramienta="PowerShell"), entorno=u.entorno)
             assert _pregunta(en_ps) == secreto_esperado(comando, "app", POR_NOMBRE % ".env"), (comando, en_ps)
+        for mensaje in ("arreglo for repo nuevo", "read repo path", "unset repo, for repo in tests"):
+            comando = "repo=%s; cd \"$repo\" && git add -A && git commit -m '%s'" % (app, mensaje)
+            assert u.pregunta(comando, cwd=u.inst) == secreto_esperado(comando, "app", POR_NOMBRE % ".env"), "un texto no llena una variable: " + mensaje
+        comando = "read R < f; R=%s; cd $R; git add -A" % app
+        assert u.pregunta(comando, cwd=u.inst) == secreto_esperado(comando, "app", POR_NOMBRE % ".env"), "asignada después, se vuelve a leer"
         assert u.pregunta("F=.env; git add $F") == secreto_esperado("F=.env; git add $F", "app", POR_NOMBRE % ".env")
         for comando in ("R=%s; cd \"$R\" && git status" % app, "R=/no/existe; cd $R && git add -A", "for R in %s; do cd $R; git add -A; done" % app,
                         "R=$(pwd); cd $R && git add -A"):
@@ -5418,8 +5477,14 @@ def test_secretos_si_no_se_puede_ver_que_entra_pregunta_y_si_no_alcanza_el_tiemp
                 u.calla(comando)
             finally:
                 G._el_arbol = original
-            assert {f for _, f in fallas_del_guard(u)} == {"TimeoutError: no alcanzó el tiempo para ver qué entra al repo «app», y el comando pasó sin revisarse por secretos"}, (
-                fallas_del_guard(u))
+            anotadas = fallas_del_guard(u)
+            assert {f for _, f in anotadas} == {"TimeoutError: no alcanzó el tiempo para ver qué entra al repo «app», y el comando pasó sin revisarse por secretos"}, anotadas
+            G._el_arbol = falla(G._SinTiempo())
+            try:
+                assert _pregunta(correr(evento(comando + "; curl https://example.invalid", cwd=str(u.app), agent_type="Explore", agent_id="a1"), entorno=u.entorno))
+            finally:
+                G._el_arbol = original
+            assert fallas_del_guard(u) == anotadas, "si el guard pregunta por otra cosa, el comando no pasó callado"
 
 
 def test_secretos_lo_hallado_en_un_repo_no_se_pierde_si_el_segundo_no_alcanza_el_tiempo():

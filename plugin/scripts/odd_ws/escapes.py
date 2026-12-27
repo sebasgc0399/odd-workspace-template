@@ -141,7 +141,7 @@ def _valida(linea):
 
 
 def _lineas(raiz):
-    for texto in decodificar(leer(raiz)).splitlines():
+    for texto in decodificar(leer(raiz)).split("\n"):
         try:
             linea = json.loads(texto)
         except ValueError:

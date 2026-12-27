@@ -34,7 +34,8 @@ IGUAL_PS = re.compile(r"([-+*/%]|\?\?)?=")
 CORRE_EN_EL_REBASE = re.compile(r"--exe?c?(?:=(.*))?|-[ifkmnqrv]*x(.*)", re.S)
 EN_UNA_TABLA = re.compile(r"@[({][^(){}]*[)}]")
 MAX_VALOR, MAX_VALORES = 4096, 300
-SE_LLENA_SOLA = re.compile(r"(?i)\b(?:for|select)\s+(\w+)|\bforeach\s*\(\s*\$(\w+)|\b(?:read|unset|mapfile|readarray|getopts)\b([^;|&\n()]*)")
+NOMBRE = re.compile(r"[A-Za-z_]\w*")
+DE_UN_BUCLE, LLENAN = ("for", "select"), ("read", "unset", "mapfile", "readarray", "getopts")
 VARIABLE = re.compile(r"\$\{?(\w+)\}?")
 NOMBRES = re.compile(r"[\w.-]+")
 DA_VALOR = r"(?<![\w$-])(?<!\$\{)NOMBRE(?!\w)|\$\{?NOMBRE\s*:?[-+*/]?="
@@ -578,6 +579,14 @@ def _alias_de_git(orden, guardados):
         yield nombre, " ".join([valor[1:] if valor.startswith("!") else "git " + valor, *resto_]), indirecta
 
 
+def _se_llenan_solas(orden):
+    if orden.nombre in DE_UN_BUCLE:
+        return orden.args[:1]
+    if orden.nombre in LLENAN:
+        return [p for p in orden.args if NOMBRE.fullmatch(p)]
+    return [orden.palabras[0].strip("${}")] if orden.powershell and orden.palabras[1:2] == ["in"] and VARIABLE.fullmatch(orden.palabras[0]) else []
+
+
 def _lo_que_guarda(orden):
     primera = "".join(orden.palabras[:1])
     junto = ASIGNACION_PS.fullmatch(primera)
@@ -685,6 +694,7 @@ class _Recorrido:
         valor = Palabra(entero if entero and len(entero) <= max(len(texto), MAX_VALOR) else texto)
         valor.calcula = calcula
         self.valores[nombre], self.foto = valor, None
+        self.sueltas.discard(nombre)
 
     def anotar(self, orden):
         if orden.nombre in CAMBIAN_CARPETA and not any(nombre_de(p) in CON_VALOR for p in orden.previas):
@@ -693,6 +703,10 @@ class _Recorrido:
             for p, siguiente in zip(orden.args, orden.args[1:] + [""]):
                 if FISICO.fullmatch(p) or (p in ("-o", "+o") and siguiente == "physical"):
                     self.fisico = p[0] == "-"
+        solas = _se_llenan_solas(orden)
+        if solas:
+            self.sueltas.update(solas)
+            self.foto = None
         for asigna in filter(None, map(ASIGNACION.fullmatch, orden.palabras)):
             self.asignar(orden, asigna.group(1), asigna.group(2), asigna.string[asigna.start(2) - 2:asigna.start(2)] == "+=")
         nombre, texto = orden.powershell and _lo_que_guarda(orden) or (None, None)
@@ -822,8 +836,6 @@ class _Recorrido:
             for orden in ordenes[ultima:]:
                 orden.dudosa = True
         pendientes = [desenvolver(orden) for orden in reversed(ordenes)]
-        self.sueltas |= {nombre for m in SE_LLENA_SOLA.finditer(texto) for nombre in re.findall(r"\w+", " ".join(filter(None, m.groups())))}
-        self.foto = None
         self.funciones |= {next(filter(None, m.groups())).lower() for m in FUNCION.finditer(texto)}
         while pendientes:
             self.vigente()

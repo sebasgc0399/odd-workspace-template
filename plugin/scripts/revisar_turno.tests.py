@@ -1441,6 +1441,28 @@ def test_disabled_hooks_invalido_no_apaga_revisar_turno():
             assert nombra(motivo(fin(inst)), repo / "db" / "a.sql"), valor
 
 
+def test_lo_que_imprime_una_regla_no_calla_el_cierre_del_turno():
+    ruidoso = STUB.replace("def verificar(ctx):\n", "import os\nprint('al cargarse')\nos.system('echo desde la shell')\ndef verificar(ctx):\n    print('al correr')\n")
+    for host in ("claude-code", "codex", "pi"):
+        dichos = []
+        for modulo in (STUB, ruidoso):
+            with temporal() as base:
+                repo, inst = escenario(base, modulo=modulo)
+                calibrar(inst, "sql")
+                casa_de_pruebas.aceptar(inst)
+                empezar, terminar, _ = _turno_por_host(host, inst)
+                salidas = []
+                for e in (empezar, terminar):
+                    r = subprocess.run([sys.executable, str(_RUTA), "--plazo", str(PLAZO_HOLGADO), "--host", host], input=json.dumps(e).encode("utf-8"), capture_output=True,
+                                       env={**_entorno(), "HOME": os.environ["HOME"], "USERPROFILE": os.environ["USERPROFILE"], "CLAUDE_PROJECT_DIR": str(inst)}, cwd=str(inst),
+                                       timeout=ESPERA_DEL_PROCESO)
+                    salidas.append((r.returncode, r.stdout.decode("utf-8"), r.stderr.decode("utf-8")))
+                    agregar(repo / "db" / "a.sql", "x MALO BLOQ\n")
+                dichos.append(json.dumps(salidas[1]).replace(json.dumps(str(base))[1:-1].replace("\\", "\\\\"), "<base>"))
+                assert "a.sql" in salidas[1][1] + salidas[1][2] and (not salidas[1][1] or json.loads(salidas[1][1])), (host, salidas)
+        assert len(dichos[0]) == len(dichos[1]), (host, dichos)
+
+
 def test_main_lee_stdin_y_falla_abierto():
     with temporal() as base:
         env = _entorno()

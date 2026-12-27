@@ -546,6 +546,20 @@ def test_activar_cambia_el_ticket_activo_a_uno_que_ya_existe_tambien_archivado()
         assert activo(e) == "tickets/archivo/14-viejo\n"
 
 
+def test_si_no_se_puede_escribir_el_ticket_activo_queda_el_de_antes():
+    with Escenario() as e:
+        for id, slug in (("12", "uno"), ("13", "dos")):
+            assert e.correr(id, slug, "--raiz", str(e.raiz))[0] == 0
+        with casa_de_pruebas.con_el_disco_lleno_en("ticket-activo"):
+            try:
+                t().marcar_activo(e.raiz, "tickets/12-uno")
+            except OSError:
+                pass
+            else:
+                raise AssertionError("control: la escritura se tenía que cortar")
+        assert activo(e) == "tickets/13-dos\n"
+
+
 def test_activar_sin_carpeta_o_con_varias_se_rechaza_con_uno_y_no_cambia_nada():
     with Escenario() as e:
         assert e.correr("12", "uno", "--raiz", str(e.raiz))[0] == 0

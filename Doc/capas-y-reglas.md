@@ -101,6 +101,8 @@ El ejemplo agrega un chequeo y una regla pasiva a una capa `sql` que todavía no
 
 6. **Commitea** la instancia. Su pre-commit vuelve a correr las pruebas, y frena si el commit deja una regla de la matriz fuera de su lugar o la pierde.
 
+**Lo que tu regla imprime no se ve cuando corre en un hook:** se descarta, porque ahí iría mezclado con lo que el hook le contesta al CLI. Para verlo mientras la depuras, corre `python3 "<plugin_root>/scripts/reglas.py" --test sql`.
+
 Si una regla falla al correr, con una excepción de Python, las demás siguen. Si el módulo entero no carga (un error de sintaxis, las marcas de un merge, un paquete de Python que falta), no corre ninguna regla de la capa. En los dos casos el agente te dice cuál y con qué error, una vez por sesión, y si él lo rompió en ese turno, no lo cierra sin intentar arreglarlo.
 
 ### Las columnas de la matriz

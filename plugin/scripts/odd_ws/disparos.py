@@ -119,7 +119,7 @@ def _todas(raiz):
                 crudo = entrada.read()
         except FileNotFoundError:
             continue
-        for texto in decodificar(crudo).splitlines():
+        for texto in decodificar(crudo).split("\n"):
             try:
                 yield json.loads(texto)
             except ValueError:

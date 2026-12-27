@@ -17,7 +17,7 @@ from odd_ws import capas as convencion
 from odd_ws import marcadores
 from odd_ws import secretos
 from odd_ws import tsql
-from odd_ws.comun import cargar_por_ruta, correr_cli, decodificar, lineas, motivo_sin_instancia, raiz_de_instancia
+from odd_ws.comun import cargar_por_ruta, correr_cli, decodificar, lineas, motivo_sin_instancia, raiz_de_instancia, sin_lo_que_imprimen
 
 TOPE_BYTES = 2000000
 UMBRAL_CONSUMIDORES = 2
@@ -164,8 +164,9 @@ def cargar_senales(raiz):
     if not ruta.is_file():
         return datos
     try:
-        modulo = cargar_por_ruta(ruta, "senales_de_la_instancia")
-    except Exception as exc:
+        with sin_lo_que_imprimen():
+            modulo = cargar_por_ruta(ruta, "senales_de_la_instancia")
+    except (Exception, SystemExit) as exc:
         datos["problemas"].append("el módulo no carga (%s: %s)" % (type(exc).__name__, exc))
         return datos
     problemas = datos["problemas"]
@@ -240,7 +241,7 @@ def _va_en_el_lote(rel):
 
 
 def _diffs_del_repo(top, base):
-    r = _git(top, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", *verificar_capa.DIFF_POR_REPO, base)
+    r = _git(top, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--ignore-submodules=untracked", *verificar_capa.DIFF_POR_REPO, base)
     partes = verificar_capa.partir_el_diff(r.stdout) if r.returncode == 0 else None
     return None if partes is None else {rel: crudo.decode("utf-8", errors="replace") for rel, crudo in partes.items()}
 
@@ -248,7 +249,7 @@ def _diffs_del_repo(top, base):
 def _diff_del_archivo(top, base, rel, diffs):
     if diffs is not None and _va_en_el_lote(rel):
         return diffs.get(rel, ""), True
-    d = _git(top, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", "--no-textconv", base, "--", rel)
+    d = _git(top, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", "--no-textconv", "--ignore-submodules=untracked", base, "--", rel)
     return d.stdout.decode("utf-8", errors="replace"), d.returncode == 0
 
 
@@ -312,7 +313,7 @@ def _lineas_del_cambio(top, base, c, texto_diff):
 def recolectar_repo(ruta, base_arg, config, ticket=None):
     top = recibo.raiz_del_repo(ruta)
     base, origen, sellada_en = recibo.elegir_base(top, base_arg, ticket)
-    salida = _git_ok(top, "diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", base).stdout.split(b"\0")
+    salida = _git_ok(top, "diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--ignore-submodules=untracked", base).stdout.split(b"\0")
     estados = {}
     for i in range(0, len(salida) - 1, 2):
         if salida[i]:

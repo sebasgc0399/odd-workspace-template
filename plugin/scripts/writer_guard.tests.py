@@ -1290,13 +1290,11 @@ def test_una_variable_que_cambia_a_algo_que_no_se_lee_pierde_su_valor():
                      "Set-Content \"$($r)/src/a.ts\" 'x' -Encoding utf8", "$p = @{ Path = $f; Value = 'x' }; Set-Content @p", "$p = @{ LP = '%s'; Value = 'x' }; Set-Content @p" % SQL,
                      "Get-ChildItem src | Remove-Item -ErrorAction Stop", "ls *.ts | % { Set-Content $_ 'x' -Encoding utf8 }"], True, REPO_CWD, herramienta="PowerShell"),
               tabla(["R=%s; for R in a b; do echo x > $R/f.sql; done" % db, "R=%s; read R; echo x > $R/f.sql" % db, "R=%s; unset R; echo x > $R/f.sql" % db], False),
-              tabla(["R=%s; for i in a b; do echo x > $R/$i.sql; done" % db], True))
-    previa = os.environ.get("_")
-    os.environ["_"] = SCRATCH_FW
-    try:
-        comprobar(tabla(["ls *.ts | % { Set-Content $_ 'x' -Encoding utf8 }"], True, REPO_CWD, herramienta="PowerShell"))
-    finally:
-        os.environ.pop("_") if previa is None else os.environ.update(_=previa)
+              tabla(["R=%s; while read -r R S; do echo x > $R/f.sql; done < f" % db, "R=%s; select R in a b; do echo x > $R/f.sql; done" % db,
+                     "R=%s; for R; do echo x > $R/f.sql; done" % db], False),
+              tabla(["R=%s; for i in a b; do echo x > $R/$i.sql; done" % db, "R=%s; echo x > $R/f.sql # for R in a, read R" % db], True))
+    con_la_de_git_bash = G.Zonas(config_loader.cargar(INST), {**ENTORNO, "_": SCRATCH_FW})
+    comprobar(tabla(["ls *.ts | % { Set-Content $_ 'x' -Encoding utf8 }", "Remove-Item $noexiste -ErrorAction Stop"], True, REPO_CWD, con_la_de_git_bash, herramienta="PowerShell"))
 
 
 def test_el_separador_de_un_join_de_python_no_es_una_ruta():

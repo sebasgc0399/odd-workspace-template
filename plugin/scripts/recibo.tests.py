@@ -16,6 +16,9 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 _RUTA = AQUI / "recibo.py"
 sys.path.insert(0, str(AQUI))
+
+from odd_ws import casa_de_pruebas  # noqa: E402
+
 SOBRANTES = []
 
 
@@ -398,39 +401,6 @@ def test_write_el_recibo_es_utf8_sin_bom_con_lf():
         assert "ñandú → ok".encode("utf-8") in crudo
 
 
-@contextlib.contextmanager
-def con_el_disco_lleno_en(nombre):
-    import builtins
-    import errno
-
-    abrir = builtins.open
-
-    def a_medias(ruta, modo="r", *args, **opciones):
-        archivo = abrir(ruta, modo, *args, **opciones)
-        if "w" in modo and nombre in str(ruta):
-            escribir_ = archivo.write
-
-            class Corta:
-                def write(self, contenido):
-                    escribir_(contenido[:len(contenido) // 2])
-                    raise OSError(errno.ENOSPC, "No space left on device")
-
-                def __enter__(self):
-                    return self
-
-                def __exit__(self, *_):
-                    archivo.close()
-
-            return Corta()
-        return archivo
-
-    builtins.open = a_medias
-    try:
-        yield
-    finally:
-        builtins.open = abrir
-
-
 def test_si_la_escritura_se_corta_queda_el_recibo_de_antes_y_sigue_viendo_lo_que_no_se_reviso():
     with temporal() as t:
         repo, base = repo_con_principal(t, ARCHIVOS)
@@ -440,7 +410,7 @@ def test_si_la_escritura_se_corta_queda_el_recibo_de_antes_y_sigue_viendo_lo_que
         assert correr(reescritura(ticket, "%s#%s" % (repo, base), [repo / "a.sql"], ["--estado", "limpio"]))[0] == 0
         archivo, = ticket.rglob("recibo.json")
         antes = archivo.read_bytes()
-        with con_el_disco_lleno_en("recibo.json"):
+        with casa_de_pruebas.con_el_disco_lleno_en("recibo.json"):
             try:
                 cortada = correr(reescritura(ticket, "%s#%s" % (repo, base), [repo / "a.sql"], ["--estado", "con-hallazgos"]))[0]
             except OSError:
@@ -721,6 +691,59 @@ def test_check_archivo_fuera_de_la_lista_no_invalida():
         assert codigo == 0, (salida, error)
 
 
+def con_un_submodulo(t):
+    repo, _ = repo_con_principal(t, ARCHIVOS)
+    _git(repo, "update-index", "--add", "--cacheinfo", "160000,%s,lib" % ("e" * 40))
+    _git(repo, "commit", "-q", "-m", "con lib")
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    escribir(repo, {"a.sql": "linea 1\nCAMBIO\nlinea 3\n"})
+    ticket = Path(t) / "T-11-q"
+    ticket.mkdir()
+    codigo, _, error = correr(args_write(ticket, [repo], [repo / "a.sql"], ["--fecha", "2026-10-21"]))
+    assert codigo == 0, error
+    return repo, ticket
+
+
+def test_check_ve_un_submodulo_que_cambio_aunque_la_config_lo_esconda():
+    for esconde in (("config", "diff.ignoreSubmodules", "all"), None):
+        with temporal() as t:
+            repo, ticket = con_un_submodulo(t)
+            if esconde:
+                _git(repo, *esconde)
+            else:
+                escribir(repo, {".gitmodules": "[submodule \"lib\"]\n\tpath = lib\n\turl = ../lib\n\tignore = all\n"})
+            assert correr(["--check", str(ticket)])[0] == 0, "control: el submódulo sigue igual"
+            _git(repo, "update-index", "--cacheinfo", "160000,%s,lib" % ("f" * 40))
+            codigo, salida, error = correr(["--check", str(ticket)])
+            assert codigo == 1 and "lib" in salida + error, (esconde, codigo, salida, error)
+
+
+def test_check_un_archivo_cuyo_borrado_se_reviso_y_que_vuelve_no_vale():
+    with temporal() as t:
+        repo, _ = repo_con_principal(t, ARCHIVOS)
+        _git(repo, "rm", "-q", "a.sql")
+        _git(repo, "commit", "-q", "-m", "borra")
+        ticket = Path(t) / "T-12-q"
+        ticket.mkdir()
+        codigo, _, error = correr(args_write(ticket, [repo], [repo / "a.sql"], ["--fecha", "2026-10-21"]))
+        assert codigo == 0 and correr(["--check", str(ticket)])[0] == 0, error
+        escribir(repo, {"a.sql": "otro contenido\n"})
+        codigo, salida, error = correr(["--check", str(ticket)])
+        assert codigo == 1 and "a.sql" in salida + error, (codigo, salida, error)
+
+
+def test_un_repo_dentro_de_una_carpeta_con_almohadilla_se_puede_revisar_con_base_y_sin_ella():
+    with temporal() as t:
+        repo, base = repo_con_principal(Path(t) / "C#", ARCHIVOS, nombre="app")
+        escribir(repo, {"a.sql": "linea 1\nCAMBIO\nlinea 3\n"})
+        for n, forma in enumerate((str(repo), "%s#%s" % (repo, base))):
+            ticket = Path(t) / ("T-2%d-q" % n)
+            ticket.mkdir()
+            codigo, _, error = correr(args_write(ticket, [forma], [repo / "a.sql"], ["--fecha", "2026-10-21"]))
+            assert codigo == 0 and correr(["--check", str(ticket)])[0] == 0, (forma, error)
+        assert M._partir_repo("D:/no-existe#abc") == ("D:/no-existe", "abc")
+
+
 def test_check_acepta_la_carpeta_del_ticket_y_la_de_la_revision():
     with temporal() as t:
         repo, ticket, recibo = preparar_recibo(t)
@@ -784,6 +807,19 @@ def test_check_recibo_corrupto_es_error_de_uso():
         archivo.write_text("{no es json", encoding="utf-8")
         codigo, _, error = correr(["--check", str(archivo)])
         assert codigo == 2 and error
+
+
+def test_un_recibo_con_un_campo_de_otro_tipo_o_muy_anidado_dice_cual_archivo_es():
+    with temporal() as t:
+        repo, ticket, recibo = preparar_recibo(t)
+        bueno = json.loads(recibo.read_text(encoding="utf-8"))
+        rotos = ["[" * 100000]
+        for campo, valor in (("archivos", "a.sql"), ("archivos", [1]), ("ruta", None), ("base", 3), ("sha256", []), ("sha256_por_archivo", "x")):
+            rotos.append(json.dumps({**bueno, "repos": [{**bueno["repos"][0], campo: valor}]}))
+        for roto in rotos:
+            recibo.write_text(roto, encoding="utf-8")
+            codigo, salida, error = correr(["--check", str(recibo)])
+            assert codigo == 2 and "recibo.json" in error and "error interno" not in error, (roto[:80], codigo, salida, error)
 
 
 def test_check_recibo_de_otra_version_es_error_de_uso():

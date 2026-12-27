@@ -152,7 +152,7 @@ def ticket_activo(raiz):
 def marcar_activo(raiz, relativa):
     ruta = Path(raiz) / capas.TICKET_ACTIVO
     ruta.parent.mkdir(parents=True, exist_ok=True)
-    ruta.write_bytes((relativa + "\n").encode("utf-8"))
+    reemplazar(ruta, (relativa + "\n").encode("utf-8"))
 
 
 def sesion_del_host():

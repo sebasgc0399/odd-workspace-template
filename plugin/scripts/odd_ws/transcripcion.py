@@ -22,8 +22,8 @@ def leer(transcript):
     if not isinstance(transcript, (str, os.PathLike)):
         return None
     try:
-        with open(transcript, encoding="utf-8", errors="replace") as f:
-            lineas = f.read().splitlines()
+        with open(transcript, encoding="utf-8", errors="replace", newline="\n") as f:
+            lineas = f.read().split("\n")
     except OSError:
         return None
     registros, salteadas = [], 0

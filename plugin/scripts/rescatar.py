@@ -12,7 +12,7 @@ import re
 import types
 from pathlib import Path
 
-from odd_ws import secretos
+from odd_ws import archivos, secretos
 from odd_ws.capas import TICKETS
 from odd_ws.comandos_de_codex import alcances_de_codex
 from odd_ws.comun import correr_cli
@@ -30,6 +30,8 @@ TAREA_RE = re.compile(r"[A-Za-z0-9-]+")
 HILO_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 SESIONES_CODEX = "sessions"
 ROLLOUT_CODEX = "*/*/*/rollout-*-%s.jsonl"
+SURROGADO = re.compile(r"[\ud800-\udfff]")
+NOMBRE_DE_CORRIDA = re.compile(r"\w[\w .-]*")
 REVISOR_RE = re.compile(r"revisor-[a-z0-9][a-z0-9-]*")
 LECTURA_CODEX = "CommandExecution"
 MENSAJE_CODEX = "AgentMessage"
@@ -178,6 +180,10 @@ def resolver_dir_subagents(sesion):
     return sesion
 
 
+def _escribir(ruta, texto):
+    archivos.reemplazar(ruta, SURROGADO.sub("\ufffd", texto).encode("utf-8"))
+
+
 def _prompt_guardado(ruta):
     if not ruta.is_file():
         return None, 0, None
@@ -201,16 +207,16 @@ def _guardar(destino, nombre, agente, meta, datos, costos, con_prompt=True):
                                                         "no_auditadas": datos["no_auditadas"], "costo": datos["costo"]})
     tapados += en_el_prompt + en_las_lecturas
     destino.mkdir(parents=True, exist_ok=True)
-    (destino / ("%s.md" % nombre)).write_text(reporte, encoding="utf-8", newline="\n")
+    ruta_del_reporte = destino / ("%s.md" % nombre)
+    previo = ruta_del_reporte.read_bytes() if ruta_del_reporte.is_file() else None
+    _escribir(ruta_del_reporte, reporte)
     if con_prompt or en_el_prompt:
-        ruta_del_prompt.write_text(prompt, encoding="utf-8", newline="\n")
-    (destino / ("%s.lecturas.json" % nombre)).write_text(
-        json.dumps(lecturas, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
+        _escribir(ruta_del_prompt, prompt)
+    _escribir(destino / ("%s.lecturas.json" % nombre), json.dumps(lecturas, ensure_ascii=False, indent=1))
     if datos["comandos"]:
         comandos, en_los_comandos = secretos.tapar_valores({"agente": agente, "meta": meta, "comandos": datos["comandos"]})
         tapados += en_los_comandos
-        (destino / ("%s.comandos.json" % nombre)).write_text(
-            json.dumps(comandos, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
+        _escribir(destino / ("%s.comandos.json" % nombre), json.dumps(comandos, ensure_ascii=False, indent=1))
     resultado = {"corrida": nombre, "agente": agente, "estado": "ok", "comandos": len(datos["comandos"]),
                  "caracteres": len(reporte), "lecturas": len(datos["lecturas"]),
                  "agentType": meta.get("agentType"), "model": meta.get("model"),
@@ -219,7 +225,17 @@ def _guardar(destino, nombre, agente, meta, datos, costos, con_prompt=True):
         resultado["tapados"] = tapados
     if sin_revisar is not None:
         resultado["sin_revisar"] = ruta_del_prompt.name
+    if previo is not None and previo != ruta_del_reporte.read_bytes():
+        resultado["reemplazado"] = ruta_del_reporte.name
     return resultado
+
+
+def _meta(ruta):
+    try:
+        meta = json.loads(ruta.read_bytes().decode("utf-8-sig")) if ruta.is_file() else {}
+    except (OSError, ValueError, RecursionError):
+        meta = None
+    return (meta, False) if isinstance(meta, dict) else ({}, True)
 
 
 def rescatar(sesion, destino, corridas, costos=None):
@@ -232,8 +248,10 @@ def rescatar(sesion, destino, corridas, costos=None):
             resultados.append({"corrida": nombre, "agente": agente, "estado": "no_encontrado"})
             continue
         meta_ruta = sub / ("agent-%s.meta.json" % agente)
-        meta = json.loads(meta_ruta.read_text(encoding="utf-8")) if meta_ruta.is_file() else {}
+        meta, rota = _meta(meta_ruta)
         resultados.append(_guardar(destino, nombre, agente, meta, extraer_corrida(jsonl), costos))
+        if rota:
+            resultados[-1]["sin_meta"] = meta_ruta.name
     return resultados
 
 
@@ -659,7 +677,7 @@ def escribir_costo(destino, costos, sub, agentes, host=CLAUDE_CODE):
     avisos += ["%s; orquestador %s" % (falta, queda) for falta in faltas]
     datos["en_serie"] = en_serie([c.get("costo") for c in datos["corridas"]])
     destino.mkdir(parents=True, exist_ok=True)
-    ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
+    _escribir(ruta, json.dumps(datos, ensure_ascii=False, indent=1))
     return ruta, datos, avisos
 
 
@@ -827,6 +845,8 @@ def _parsear_corridas(crudas, host):
         formato = {PI: TAREA_RE, CODEX: HILO_RE}.get(host)
         if not igual or not nombre or not agente or (formato is not None and not formato.fullmatch(agente)):
             raise ValueError("--corrida espera %s, recibio %r" % (forma, c))
+        if not NOMBRE_DE_CORRIDA.fullmatch(nombre):
+            raise ValueError("--corrida: %r no sirve como nombre de archivo: usa letras, numeros, puntos y guiones" % nombre)
         if host == CLAUDE_CODE and agente.startswith("agent-"):
             agente = agente[len("agent-"):]
         corridas[nombre] = agente
@@ -954,6 +974,10 @@ def main(argv=None):
                 extra += "  (%d secreto(s) tapado(s) antes de guardar)" % r["tapados"]
             if r.get("sin_revisar"):
                 extra += "  (no se pudo revisar si %s trae claves: abre ese archivo antes del commit)" % r["sin_revisar"]
+            if r.get("reemplazado"):
+                extra += "  (reemplazo un %s distinto)" % r["reemplazado"]
+            if r.get("sin_meta"):
+                extra += "  (%s no se pudo leer: sin el tipo ni el modelo del agente)" % r["sin_meta"]
             if args.host == CODEX:
                 extra += SIN_PROMPT_CODEX
             print("ok   %s: %d car., %d lecturas, %s/%s%s" % (

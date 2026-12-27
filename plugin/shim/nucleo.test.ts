@@ -369,6 +369,25 @@ test("cada falla del nucleo es una falla con su motivo: python inexistente, exit
     }
   }));
 
+test("si la carpeta de la sesion no existe, o su ruta no deja lanzar nada, es una falla con su motivo y no tumba el proceso",
+  conTemporal(async (base) => {
+    const plugin = pluginFalso(base, { "prueba.py": RESPONDE });
+    const correr = (cwd: string) => correrEvento({ lista: lista({ tool_call: [{ hooks: [hook("prueba.py", [""])] }] }), plugin, evento: "tool_call",
+      herramienta: "bash", entrada: { type: "tool_call", toolName: "bash" }, cwd });
+    const borrada = join(base, "borrada");
+    const [falta] = await correr(borrada);
+    assert.equal(falta.tipo, "falla");
+    assert.match(falta.texto, /la carpeta de la sesión ya no existe: /);
+    assert.ok(falta.texto.includes(borrada) && !/instala Python/.test(falta.texto), falta.texto);
+    let larga = base;
+    while (larga.length < 300) {
+      larga = join(larga, "x".repeat(60));
+    }
+    mkdirSync(process.platform === "win32" ? `\\\\?\\${larga}` : larga, { recursive: true });
+    const [corrida] = await correr(larga);
+    assert.equal(corrida.tipo, process.platform === "win32" ? "falla" : "permitir", corrida.texto);
+  }));
+
 test("el timeout propio corta el hook a su plazo y mata el proceso", conTemporal(async (base) => {
   const archivo = join(base, "pid.txt");
   const antes = Date.now();

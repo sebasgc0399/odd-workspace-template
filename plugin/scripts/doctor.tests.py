@@ -2731,6 +2731,22 @@ def test_config_rota_por_otra_causa_tambien_es_falta_con_el_mensaje_de_config_ro
         assert r.estado == "FALTA" and "schema_version" in r.detalle, r
 
 
+def test_sumar_lineas_a_un_archivo_no_lo_deja_a_medias_si_la_escritura_se_corta():
+    with Escenario() as e:
+        ruta = e.base / ".gitattributes"
+        ruta.write_bytes(b"* text=auto\r\nmio.bin binary")
+        with casa_de_pruebas.con_el_disco_lleno_en(".gitattributes"):
+            try:
+                d().sumar_lineas(ruta, [], ["*.sh eol=lf"])
+            except OSError:
+                pass
+            else:
+                raise AssertionError("control: la escritura se tenía que cortar")
+        assert ruta.read_bytes() == b"* text=auto\r\nmio.bin binary"
+        d().sumar_lineas(ruta, [], ["*.sh eol=lf"])
+        assert ruta.read_bytes() == b"* text=auto\r\nmio.bin binary\n*.sh eol=lf\n"
+
+
 def test_un_repo_escrito_como_texto_es_config_rota_y_el_doctor_dice_como_va():
     with Escenario() as e:
         raiz = e.instancia()

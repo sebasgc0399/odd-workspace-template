@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { lstatSync, readFileSync, readlinkSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export interface Hook { script: string; args: string[]; timeout: number }
@@ -226,11 +226,14 @@ function correrHook(python: string, plugin: string, hook: Hook, entrada: string,
     }
     const salida: Buffer[] = [];
     const errores: Buffer[] = [];
+    hijo.stdout?.on("error", () => undefined);
+    hijo.stderr?.on("error", () => undefined);
     hijo.stdout?.on("data", (parte: Buffer) => salida.push(parte));
     hijo.stderr?.on("data", (parte: Buffer) => errores.push(parte));
     hijo.on("error", (error) => {
       hijo.kill("SIGKILL");
-      terminar(falla(hook.script, `no se pudo lanzar ${python} (${mensaje(error)})`));
+      terminar(falla(hook.script, existsSync(cwd) ? `no se pudo lanzar ${python} (${mensaje(error)})`
+        : `la carpeta de la sesión ya no existe: ${cwd}`));
     });
     hijo.on("close", (codigo, senal) => terminar(interpretar(hook.script, codigo, senal,
       Buffer.concat(salida).toString("utf8"), Buffer.concat(errores).toString("utf8"))));

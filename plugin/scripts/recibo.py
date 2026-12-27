@@ -62,6 +62,7 @@ Movidos = namedtuple("Movidos", "de a rutas")
 BASE_MOVIDA = "  repo %s: %s ya está así en origin/HEAD (la base se movió de %s a %s); no se rechequea"
 BASE_MOVIDA_VARIOS = "  repo %s: %s ya están así en origin/HEAD (la base se movió de %s a %s); no se rechequean"
 Abierto = namedtuple("Abierto", "ticket orden archivo datos entrada clave")
+Roto = namedtuple("Roto", "ticket orden archivo legibles")
 TEXTOS_DEL_INDICE = {
     "cabeza": "recibo NO vale para el commit (%s): el indice no es lo revisado",
     "otra": "  repo %s: otra version en el indice: %s",
@@ -391,8 +392,11 @@ def calcular(repo, base, rutas, permitir_ausentes=False):
 
 
 def _partir_repo(texto):
-    ruta, _, base = texto.partition("#")
-    return ruta, (base or None)
+    cortes = [i for i, c in enumerate(texto) if c == "#"]
+    if os.path.isdir(texto) or not cortes:
+        return texto, None
+    corte = next((i for i in reversed(cortes) if os.path.isdir(texto[:i])), cortes[0])
+    return texto[:corte], (texto[corte + 1:] or None)
 
 
 def _clave_ruta(ruta):
@@ -958,7 +962,7 @@ def cargar_recibo(ruta):
     try:
         with open(ruta, encoding="utf-8-sig") as f:
             datos = json.load(f)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         raise ErrorUso("recibo ilegible (%s): %s" % (ruta, exc))
     if not isinstance(datos, dict) or datos.get("version") != VERSION:
         raise ErrorUso("recibo con version desconocida o forma invalida: %s" % ruta)
@@ -968,6 +972,10 @@ def cargar_recibo(ruta):
     for entrada in repos:
         if not (isinstance(entrada, dict) and all(k in entrada for k in ("ruta", "base", "archivos", "sha256"))):
             raise ErrorUso("entrada de repo incompleta en %s" % ruta)
+        por_archivo = entrada.get("sha256_por_archivo")
+        if not (all(isinstance(entrada[k], str) for k in ("ruta", "base", "sha256")) and isinstance(entrada["archivos"], list)
+                and all(isinstance(a, str) for a in entrada["archivos"]) and isinstance(por_archivo if por_archivo is not None else {}, dict)):
+            raise ErrorUso("recibo con un campo de otro tipo (ruta, base, archivos o una huella): %s" % ruta)
     return datos
 
 
@@ -1011,7 +1019,7 @@ def _estado_del_arbol(raiz):
 
 
 def _cambiados(raiz, *revisiones):
-    r = git(raiz, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", *revisiones)
+    r = git(raiz, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--ignore-submodules=dirty", *revisiones)
     if r.returncode != 0:
         raise ErrorEntorno("git diff fallo en %s: %s" % (raiz, r.stderr.decode("utf-8", errors="replace")))
     return {p for p in r.stdout.decode("utf-8", errors="replace").split("\0") if p}
@@ -1143,7 +1151,7 @@ def _lo_que_entra_modelado(entrada, modelo, stageados, sin_stagear, sin_rastrear
         if del_working_tree(p):
             al_commit = del_arbol[p] != en_padre[p] if p in sin_stagear else p in indice_padre
             cambia = del_arbol[p] != en_base[p] if p in sin_stagear else p in indice_base
-            otra_version = False
+            otra_version = p in sin_rastrear and en_base.get(p) is not None
         elif solo:
             al_commit, cambia = p in head_padre, p in head_base
             otra_version = al_commit and (del_arbol[p] != en_head[p] if p in sin_stagear else p in stageados)
@@ -1176,8 +1184,10 @@ def lo_que_entra(entrada, modelo, limite=None):
         stageados, sin_stagear, sin_rastrear = _estado_del_arbol(entrada["ruta"])
         if modelo is not None:
             return _lo_que_entra_modelado(entrada, modelo, stageados, sin_stagear, sin_rastrear)
-        otra = sorted(a for a in revisados if a in stageados and a in sin_stagear)
         raiz, base = entrada["ruta"], entrada["base"]
+        vueltos = sorted(revisados & sin_rastrear)
+        en_base = _blobs_de(raiz, base, vueltos)
+        otra = sorted({a for a in revisados if a in stageados and a in sin_stagear} | {a for a in vueltos if en_base[a] is not None})
         fuera = fuera_de_lo_revisado(raiz, base, None, entrada["archivos"])
         movidos = _movidos(raiz, base, fuera, lambda nueva: _iguales_desde(raiz, fuera, "--cached", nueva))
         fuera = _sin_los_movidos(fuera, movidos)
@@ -1245,7 +1255,7 @@ def chequear_recibo(ruta, modo, recibo):
     return 0 if vale else 1
 
 
-def recibos_abiertos(tickets):
+def recibos_abiertos(tickets, rotos=None):
     abiertos = []
     for nombre, carpeta in tickets:
         revision = os.path.join(carpeta, "revision")
@@ -1253,13 +1263,14 @@ def recibos_abiertos(tickets):
             hallados = _recibos_del_ticket(revision) if os.path.isdir(revision) else []
         except OSError:
             continue
-        por_repo = {}
+        por_repo, ilegibles = {}, []
         for fecha, modo, ronda, archivo in hallados:
+            orden = (fecha, MODOS.index(modo), ronda)
             try:
                 datos = cargar_recibo(archivo)
             except ErrorUso:
+                ilegibles.append((orden, archivo))
                 continue
-            orden = (fecha, MODOS.index(modo), ronda)
             for entrada in datos["repos"]:
                 if not (isinstance(entrada["ruta"], str) and isinstance(entrada["archivos"], list)
                         and all(isinstance(a, str) for a in entrada["archivos"])):
@@ -1267,6 +1278,8 @@ def recibos_abiertos(tickets):
                 clave = _clave_ruta(entrada["ruta"])
                 if clave not in por_repo or orden > por_repo[clave][0]:
                     por_repo[clave] = (orden, archivo, datos, entrada)
+        if rotos is not None and ilegibles:
+            rotos.append(Roto(nombre, *max(ilegibles), {clave: visto[0] for clave, visto in por_repo.items()}))
         for orden, archivo, datos, entrada in por_repo.values():
             if "sellado" not in entrada:
                 abiertos.append(Abierto(nombre, orden, archivo, datos, entrada, _clave_ruta(entrada["ruta"])))
@@ -1279,7 +1292,7 @@ def sin_commitear(raiz, head, archivos):
 
 
 def fuera_de_lo_revisado(raiz, base, head, archivos):
-    r = git(raiz, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", *([base, head] if head else ["--cached", base]))
+    r = git(raiz, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--ignore-submodules=dirty", *([base, head] if head else ["--cached", base]))
     if r.returncode != 0:
         raise ErrorEntorno("git diff fallo en %s: %s" % (raiz, r.stderr.decode("utf-8", errors="replace")))
     revisados = set(archivos)

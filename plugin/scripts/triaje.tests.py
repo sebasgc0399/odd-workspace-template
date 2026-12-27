@@ -1789,6 +1789,26 @@ def test_s4_un_archivo_del_taller_por_el_repo_de_la_instancia_da_las_mismas_sena
         assert "Proc_Alfa: ≥ 1, " in d and "Proc_Beta.sql" in d, "cuenta en los repos, sin tratarlo como objeto nuevo: %s" % d
 
 
+def test_un_senales_que_imprime_o_que_sale_no_ensucia_el_json_ni_corta_el_triaje():
+    for extra, problema in (("print('hola')\n", None), ("import sys\nsys.exit(3)\n", "SystemExit")):
+        with git_aislado(), Mundo(modulo=senales() + "\n" + extra) as w:
+            escribir(w.db, {"src/dbo.Proc_A.sql": "select 1;\n"})
+            codigo, salida, error = correr(["--repo", str(w.db), "--raiz", str(w.raiz), "--json"])
+            assert codigo in (0, 1) and json.loads(salida), (extra, codigo, salida[:300], error)
+            assert problema is None or problema in salida, salida[:600]
+
+
+def test_un_submodulo_que_cambia_se_nombra_aunque_la_config_lo_esconda():
+    with git_aislado(), Mundo() as w:
+        git(w.web, "update-index", "--add", "--cacheinfo", "160000,%s,lib" % ("e" * 40))
+        git(w.web, "commit", "-q", "-m", "con lib")
+        publicar(w.web)
+        git(w.web, "config", "diff.ignoreSubmodules", "all")
+        git(w.web, "update-index", "--cacheinfo", "160000,%s,lib" % ("f" * 40))
+        r = w.analizar([w.web])
+        assert "lib" in json.dumps(r, ensure_ascii=False, default=str), r
+
+
 def test_un_submodulo_borrado_no_tumba_el_triaje_y_la_bajada_vale_con_un_recibo_de_archivos():
     with Mundo() as w:
         ticket = w.raiz / TICKET

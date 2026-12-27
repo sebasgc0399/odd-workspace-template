@@ -3020,6 +3020,31 @@ def inicio_pi(cwd, razon="startup"):
     return {"type": "session_start", "reason": razon, "ctx": {"cwd": str(cwd), "sessionId": "p1"}}
 
 
+IMPRIME = "import os, subprocess, sys\nprint('al cargarse')\nos.system('echo desde la shell')\nsys.__stdout__.write('sin vaciar')\n"
+
+
+def imprime(modulo):
+    assert modulo.count("def verificar(ctx):\n") == 1
+    return IMPRIME + modulo.replace("def verificar(ctx):\n", "def verificar(ctx):\n    print('al correr')\n    subprocess.run('echo un programa', shell=True)\n")
+
+
+def test_lo_que_imprime_una_regla_no_ensucia_lo_que_el_hook_le_contesta_al_cli():
+    with git_aislado(), Mundo() as w:
+        salidas = {}
+        for quien, modulo in (("callada", STUB_MALO), ("imprime", imprime(STUB_MALO))):
+            w.modulo("web", modulo)
+            w.calibrar("web")
+            entorno = entorno_desde_el_repo(registro_en_el_home(w, {w.web: w.raiz}))
+            for texto in ("int a; // MALO BLOQ\n", "int a; // MALO\n"):
+                ruta = escribir(w.web, "Core/A.cs", texto)
+                for host in ("claude-code", "codex"):
+                    e = codex(parche_codex("*** Update File: %s" % ruta, "@@", "+" + texto.strip()), "PostToolUse", cwd=w.web) if host == "codex" else evento(ruta, cwd=str(w.web))
+                    salidas[quien, texto, host] = hook_en(entorno, e, w.web, "--host", host)
+        for (quien, texto, host), salida in salidas.items():
+            assert salida == salidas["callada", texto, host] and salida != (0, "", b""), (quien, texto, host, salida)
+            assert not salida[1] or json.loads(salida[1]), salida
+
+
 def test_desde_el_repo_una_regla_de_capa_aplica_gracias_al_registro():
     with git_aislado(), Mundo() as w:
         w.modulo("web", STUB_MALO)
@@ -4948,6 +4973,13 @@ def test_una_skill_con_letras_que_no_se_entienden_llega_igual_con_esas_letras_da
             skill.write_bytes(crudo)
             llego = contexto(w.correr(leer(w.sql, sesion="d%d" % n))[1])
             assert llego is not None and "XITO es no borrar." in llego, (n, llego)
+        skill.write_bytes(b"\x81\x8d\x90 binario")
+        try:
+            M.no_negociables("sql", str(w.raiz))
+        except UnicodeDecodeError:
+            pass
+        else:
+            raise AssertionError("un archivo binario no es una capa sin reglas")
 
 
 def test_con_los_finales_de_linea_cambiados_se_marca_la_linea_nueva_y_no_su_vecina():

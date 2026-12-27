@@ -227,7 +227,7 @@ def leer_registro(ruta):
         raise ErrorDeEntorno("no se puede leer el registro %s (%s): corrígelo o pasa --registro <archivo>" % (ruta, error.strerror or error))
     try:
         datos = json.loads(crudo.decode("utf-8-sig"))
-    except ValueError:
+    except (ValueError, RecursionError):
         raise ErrorDeEntorno("el registro %s es ilegible: no es JSON en UTF-8; corrígelo o bórralo" % ruta)
     completo = isinstance(datos, dict) and set(datos) == {"version", "memorias"}
     version, entradas = (datos["version"], datos["memorias"]) if completo else (None, None)

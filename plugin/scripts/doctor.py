@@ -19,6 +19,7 @@ import paquetes as importador_de_paquetes
 import plantilla_writer
 import verificar_capa
 from odd_ws import alcance
+from odd_ws import archivos
 from odd_ws import calibracion
 from odd_ws import capas as convencion
 from odd_ws import desviaciones
@@ -1029,8 +1030,8 @@ def sumar_lineas(ruta, al_principio, al_final):
     bom = BOM if previo.startswith(BOM) else b""
     cuerpo = previo[len(bom):]
     separador = b"\n" if al_final and cuerpo and not cuerpo.endswith(b"\n") else b""
-    ruta.write_bytes(bom + "".join(linea + "\n" for linea in al_principio).encode("utf-8") + cuerpo + separador
-                     + "".join(linea + "\n" for linea in al_final).encode("utf-8"))
+    archivos.reemplazar(ruta, bom + "".join(linea + "\n" for linea in al_principio).encode("utf-8") + cuerpo + separador
+                        + "".join(linea + "\n" for linea in al_final).encode("utf-8"))
 
 
 def hay_tickets(raiz):
