@@ -325,7 +325,7 @@
           <a class="boton principal" href="#instalar">Instalar paso a paso</a>
           <a class="boton" href="https://github.com/sebasgc0399/odd-workspace-template">Ver en GitHub</a>
         </div>
-        <p class="version">Versión actual: <b>0.72.0</b> · <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">qué cambió en cada versión</a></p>
+        <p class="version">Versión actual: <b>0.73.0</b> · <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">qué cambió en cada versión</a></p>
       </div>
       <figure class="demo">
         <img src="https://raw.githubusercontent.com/sebasgc0399/odd-workspace-template/main/Doc/img/odd-ws-portada.gif" width="960" height="640" alt="Ejemplo del ciclo de odd-ws: el agente escribe una vista sin el filtro WHERE activo = 1, el usuario lo corrige en el ticket, /odd-ws:cerrar lo vuelve la regla SQL-01 y en el próximo ticket el chequeo la marca solo como SQL-01 CRITICAL.">
@@ -517,7 +517,7 @@ Comando: «git push --force origin main»</code></pre>
             <li><b>Instala el plugin en Codex:</b>
               <div class="bloque">
                 <div class="barra"><span class="barra-etiqueta">Codex CLI</span><button type="button" class="copiar" hidden></button></div>
-                <pre><code><span class="l">codex plugin marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v0.72.0</span><span class="l">codex plugin add odd-ws@odd-workspace-template</span></code></pre>
+                <pre><code><span class="l">codex plugin marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v0.73.0</span><span class="l">codex plugin add odd-ws@odd-workspace-template</span></code></pre>
               </div>
             </li>
             <li><b>Crea o completa la instancia.</b> En una carpeta nueva, abre <code>codex</code>, corre <code>$odd-ws:bootstrap</code> y dile que usas Codex: así lo declara en los hosts de la config. En una instancia que ya existe, declara Codex en <code>workspace.config.json</code> con <code class="ajusta">"hosts": ["claude-code", "codex"]</code>, o solo <code>["codex"]</code>, y corre el doctor con <code>--arreglar codex-config</code> y <code>--arreglar codex-agentes</code>.</li>
@@ -532,7 +532,7 @@ Comando: «git push --force origin main»</code></pre>
             <li><b>Instala gentle-shell y el paquete de odd-ws.</b> El paquete no está en npm: se instala desde git, con la etiqueta de la versión actual, y necesita <code>npm</code> en el <code>PATH</code>.
               <div class="bloque">
                 <div class="barra"><span class="barra-etiqueta">gentle-shell</span><button type="button" class="copiar" hidden></button></div>
-                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.72.0</span></code></pre>
+                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.73.0</span></code></pre>
               </div>
             </li>
             <li><b>Crea o completa la instancia.</b> En una carpeta nueva, abre gentle-shell, corre <code>/skill:bootstrap</code> y dile que usas Pi: así lo declara en los hosts de la config. En una instancia que ya existe, declara Pi en <code>workspace.config.json</code> con <code class="ajusta">"hosts": ["claude-code", "pi"]</code>, o solo <code>["pi"]</code>; los agentes de <code>.pi/agents</code> los genera el doctor en el paso 4.</li>
@@ -625,10 +625,10 @@ Comando: «git push --force origin main»</code></pre>
       <h2 id="titulo-novedades">Novedades</h2>
       <p><b>¿Tienes una anterior a la 0.71.0? Actualiza pronto:</b> la 0.59.0, la 0.60.0 y la 0.71.0 cierran fallas de seguridad.</p>
       <ul class="novedades">
+        <li><b>0.73.0</b><span>Un <code>print</code> en tu regla ya no apaga el chequeo del final del turno: pasaba en los tres CLI, sin avisar. Si se corta una escritura, tu archivo queda como estaba. Y con el perfil <code>completo</code>, la compuerta del commit ve un submódulo escondido, un archivo que vuelve y un recibo roto.</span></li>
         <li><b>0.72.0</b><span>Un error de forma en la configuración ya no apaga tus reglas en silencio. La revisión de secretos ve la carpeta que llega por una variable. Y frena más formas de perder trabajo, sobre todo en PowerShell, sin frenar en la sesión principal ninguno de los 82.619 comandos reales que medimos y que antes pasaban.</span></li>
         <li><b>0.71.0</b><span><b>Actualiza:</b> cierra cuatro fallas de seguridad. La que le toca a cualquiera: odd-ws no veía una clave privada cifrada con sangría y una línea vacía adentro, y no te preguntaba antes de agregarla a git. Las notas dicen cómo buscar si ya se te pasó una.</span></li>
         <li><b>0.70.0</b><span>Dos lugares donde odd-ws no revisaba nada y todo parecía en orden: un repo que encendió un compañero y no tienes instalado, y uno que moviste de carpeta. Y al cerrar un ticket, el agente recibe el pedido de decirte si lo que apruebas bloquea o solo avisa.</span></li>
-        <li><b>0.69.0</b><span>La guía contesta lo que la gente pregunta: si gasta tokens, si reemplaza a tu linter, si tus compañeros tienen que instalarlo. Si eliges cambiar una regla que te proponen, te la cuentan otra vez antes de guardarla. Pregúntale al agente si odd-ws te está sirviendo: tiene cómo contestarte con lo medido. Y quitarlo pide un solo sí.</span></li>
       </ul>
       <p><a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">Todas las versiones, en el CHANGELOG</a>.</p>
     </section>
@@ -677,7 +677,7 @@ Comando: «git push --force origin main»</code></pre>
 
 <footer class="pie">
   <div class="contenedor">
-    <p>odd-ws 0.72.0 · <a href="https://github.com/sebasgc0399/odd-workspace-template">github.com/sebasgc0399/odd-workspace-template</a> · Licencia MIT</p>
+    <p>odd-ws 0.73.0 · <a href="https://github.com/sebasgc0399/odd-workspace-template">github.com/sebasgc0399/odd-workspace-template</a> · Licencia MIT</p>
     <p>Íconos de <a href="https://lucide.dev">Lucide</a>, con licencia ISC (<a href="assets/icons.txt">cuáles y su licencia</a>). Fuentes Shantell Sans y Red Hat Mono, con licencia OFL (<a href="assets/fonts/OFL-shantell-sans.txt">Shantell Sans</a>, <a href="assets/fonts/OFL-red-hat-mono.txt">Red Hat Mono</a>).</p>
   </div>
 </footer>
