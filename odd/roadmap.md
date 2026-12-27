@@ -2,7 +2,7 @@
 
 Lo que viene, en orden, y las ideas abiertas. El detalle de cada ítem vive en su documento de `odd/tasks/`. Lo hecho y lo descartado, con su porqué, está en [historial](historial.md).
 
-Actualizado: 2026-12-26, con la `0.67.0` lista. La próxima idea es la I242.
+Actualizado: 2026-12-26, con la `0.68.0` lista. La próxima idea es la I242.
 
 ## Cómo se mueve
 
@@ -15,9 +15,7 @@ Actualizado: 2026-12-26, con la `0.67.0` lista. La próxima idea es la I242.
 
 ## La cola
 
-| # | Qué | Detalle | Estado |
-|---|---|---|---|
-| R76 | Lo que las pruebas no ven, y si los avisos le llegan a la persona | Para la `0.68.0`: [lo-que-las-pruebas-no-ven](tasks/lo-que-las-pruebas-no-ven.md) | en curso |
+Vacía. Lo próximo sale de «Ideas» y de lo que diga el uso real.
 
 ## Esperando
 

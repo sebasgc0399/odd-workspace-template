@@ -2,6 +2,22 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.68.0
+
+**Que te enteres cuando algo no te protege.** Si una regla no puede correr, odd-ws se lo dice al agente al abrir la sesión, y él tiene que contártelo. Lo medimos en 85 sesiones reales de Claude Code. Con el texto de antes, el aviso faltó en el mensaje final 7 de 25 veces.
+
+### Lo que cambia para ti
+
+- **odd-ws le pide al agente que te lo diga en el mensaje final,** y no solo al empezar, donde se pierde entre el trabajo. Con ese pedido llegó 29 de 29 veces. Vale para la configuración rota, una instancia sin aceptar, el registro de tus repos y un hook que falló.
+- **Si en tu máquina falta la carpeta de un repo,** también pide contártelo: una vez, y otra si cambia el motivo o pasa una semana. Antes el agente se lo callaba.
+- **Si la configuración se rompe en medio de un turno,** odd-ws lo dice al cerrarlo, una vez por sesión, aunque el cambio haya entrado por la terminal. Antes te enterabas en la sesión siguiente. Si el agente la arregla en ese momento, sus cambios del turno se revisan igual.
+
+### Detalle técnico
+
+- **14 pruebas nuevas.** Pusimos 540 errores al azar en el código de odd-ws, uno por vez. De cada 100 que cambian algo, las pruebas atrapaban 93, 6 eran detalles y 1 te habría llegado. Esos huecos quedaron cubiertos; el código estaba bien.
+- **Salió código que nadie usaba.** No cambia nada que puedas ver.
+- **Límites:** el 7 de 25 dice que pasa, no cada cuánto: dejábamos de probar un aviso apenas faltaba. En Codex y en Pi no lo medimos con un modelo. Pi manda ese texto en cada turno, así que ahí se le pide además que no repita lo que ya te dijo. Una instancia que decides no aceptar se sigue avisando en cada sesión.
+
 ## 0.67.0
 
 **Otros lenguajes, y lo que queda a medias.** Probamos 58 correcciones típicas en 20 lenguajes, sobre 39 proyectos públicos. Una regla atrapa igual en todos. Lo que fallaba eran textos y listas que solo conocían unos pocos lenguajes, y a veces decían algo falso.

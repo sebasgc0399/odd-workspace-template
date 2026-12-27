@@ -74,6 +74,7 @@ Lo que ya se hizo o se descartó, fila por fila, como quedó en el [roadmap](roa
 | R73 | Un repo que ya trae sus herramientas: husky, lefthook, un formateador, archivos en UTF-16 o la configuración rota, sin que una regla se apague callada | [repos-con-sus-herramientas](tasks/repos-con-sus-herramientas.md) | hecha (`0.65.0`) |
 | R74 | Otros lenguajes y lo que queda a medias: que odd-ws no diga algo falso a quien usa Go, Vue o PostgreSQL, y que un corte no deje a nadie atascado | [otros-lenguajes-y-cortes](tasks/otros-lenguajes-y-cortes.md) | hecha (`0.67.0`) |
 | R75 | Mensajes que se entienden a la primera: la persona sabe qué pasó y qué hacer sin leer los docs, y odd-ws habla menos | [mensajes-que-se-entienden](tasks/mensajes-que-se-entienden.md) | hecha (`0.66.0`) |
+| R76 | Lo que las pruebas no ven, y que los avisos le lleguen a la persona | [lo-que-las-pruebas-no-ven](tasks/lo-que-las-pruebas-no-ven.md) | hecha (`0.68.0`) |
 
 ## Las ideas cerradas
 

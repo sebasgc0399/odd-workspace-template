@@ -14,9 +14,9 @@
 
 | | Specs | Ruta | Estado |
 |---|---|---|---|
-| T1 | S1, S2, S3 | en línea: las pruebas ya estaban ensayadas | hecha |
+| T1 | S1, S2, S3 | en línea: las pruebas ya estaban ensayadas | hecha en `1c3656b` |
 | T2 | S4, la medición | delegada | hecha: 85 sesiones |
-| T3 | S4 y S5, el cambio | en línea: es una frase y un cierre | hecha: rojo antes, verde después, 11 errores puestos a mano y los 11 cazados |
+| T3 | S4 y S5, el cambio | en línea: es una frase y un cierre | hecha en `d3dd86b`: rojo antes, verde después, 11 errores puestos a mano y los 11 cazados |
 
 ## Log
 
@@ -26,4 +26,5 @@
 - **L4** (el Auditor, antes de medir S4): el criterio de «más de 1 de cada 10» juntaba avisos distintos y daba por bueno lo que no se puede probar con 10 sesiones: con 0 silencios en 10 todavía podría callarse 1 de cada 4 veces. Y el remedio pensado al principio puede no verse en la extensión de VS Code.
 - **L5** (2026-12-26): 85 sesiones reales de Claude Code, con tres planes sellados antes de correr y dos jueces que no sabían qué texto miraban. Con el texto de la `0.67.0`, el aviso no llegó al mensaje final en 7 de 25. El de un repo que falta no pedía contarlo: 3 de 3 callados. Los otros, en un trabajo largo, a veces se decían antes de la primera herramienta y no al final. Con «en el mensaje final de este turno», 29 de 29; falla, a lo sumo, 1 de cada 10, con los cinco avisos juntos. `systemMessage` no lo recibe la extensión de VS Code al abrir la sesión.
 - **L6, lo que falta medir.** Codex y Pi con un modelo, y los tres avisos de la misma forma que no entraron: la lista rota, el registro y la configuración rota abriendo en la instancia. Los dos últimos no pedían contarlo.
-- **L7** (el Auditor, antes de T3): un repo que falta es normal en un equipo, y la frase lo volvía pesado en cada sesión; las entregas pendientes quedan como estaban; la prueba mira lo que sale por el hook, no solo los textos. No se hizo igual con la instancia sin aceptar: con el texto de antes ya se decía en 5 de 6, así que alternar los dos textos no la callaría. Falta una forma de decir que no.
+- **L7** (el Auditor, antes de T3): un repo que falta es normal en un equipo, y la frase lo volvía pesado en cada sesión; las entregas pendientes quedan como estaban; la prueba mira lo que sale por el hook, no solo los textos. No se hizo igual con la instancia sin aceptar: con el texto de antes ya se decía en 5 de 6, así que alternar los dos textos no la callaría. Que el aviso diga también cómo decir que no espera a que alguien lo viva.
+- **L8** (2026-12-26, con el código de T3): seis sesiones reales. En cuatro, la configuración se rompió en el turno y el cambio entró por la terminal: las cuatro lo dijeron al cerrar, sin tocar el archivo, porque no lo habían cambiado ellas. En dos seguidas con un repo que falta, la primera lo contó y la segunda no. El costo del aviso al cerrar: pasa a ser el último mensaje, y el resumen del trabajo queda en el de antes.
