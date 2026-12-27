@@ -2,6 +2,30 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.74.0
+
+**En Linux y macOS, el guard ya no pierde de vista tus repos si viven en una carpeta de una sola letra.** Con los repos en `/u/ana/app` o en `/c/…`, los tomaba por una unidad de Windows. Un push en un repo de solo lectura no preguntaba, y una escritura por la terminal en un archivo de una capa no se frenaba. Nada avisaba. Con `/home`, `/Users` y `/mnt/c` no pasaba.
+
+Es una de las fallas que encontramos buscando lo que solo se rompe fuera de Windows. Si tu equipo usa Linux o macOS, conviene actualizar.
+
+### Si usas Linux o macOS
+
+- **El doctor te dice si git no va a correr el pre-commit** porque le falta el permiso de ejecución. Pasaba si alguien lo commiteaba a mano desde Windows: el doctor daba OK, y en tu clon ningún commit se revisaba. Corre `/odd-ws:doctor` una vez.
+- **Un archivo con un nombre que no es UTF-8** (un `informe_año.sql` de un zip de Windows, en Linux) ya no deja el turno entero sin revisar.
+- **`sed -i '' 's/viejo.sql/nuevo.sql/' README.md`,** el `sed` de macOS, ya no se frena sin motivo. Con `-i .bak`, tampoco.
+- **Si tu `~/.odd-ws/instancias.json` es un enlace** a tus dotfiles, registrar un repo ya no lo reemplaza por un archivo.
+
+### En todos los sistemas
+
+- **`--raiz "~/reglas"` va a tu casa.** Entre comillas, el bootstrap creaba una carpeta llamada `~` donde estabas. Si te quedó una, no la borres con `rm -rf ~`, que borra tu casa: usa `rm -rf "./~"`.
+- **`rm -rf dist/` se frena si `dist` es un enlace a otra carpeta,** porque con la barra al final se borraría lo que hay en esa. Sin la barra pasa: solo se va el enlace.
+- **En Windows, una ruta de red** (`\\servidor\c\x.ts`), en una edición o en un comando, ya no se busca antes de que des permiso. Buscarla podía mandarle tu credencial de Windows a un servidor ajeno.
+- **Si `disabled_hooks` apaga `guard_comandos`,** el agente te lo dice una vez al abrir una sesión, por si no fue decisión tuya.
+
+### Detalle técnico
+
+- **Cómo lo probamos:** las pruebas nuevas corren en Windows, Linux y macOS en el CI. La búsqueda se hizo leyendo el código, y después con un Linux y un macOS de verdad. Puede quedar algo: si ves una falla ahí, cuéntanos.
+
 ## 0.73.0
 
 **Un `print` en tu regla ya no apaga el chequeo.** Si dejabas uno mientras la depurabas, el hook del cierre del turno contestaba algo que ningún CLI puede leer: no te decía qué reglas se habían incumplido, y nada avisaba. Lo medimos en la respuesta del hook para los tres CLI, no con los tres corriendo. Si alguna de tus reglas imprime o lanza un programa, actualiza.

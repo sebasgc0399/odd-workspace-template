@@ -80,6 +80,7 @@ Lo que ya se hizo o se descartó, fila por fila, como quedó en el [roadmap](roa
 | R79 | Una clave privada con sangría que el guard nunca vio, y tres puertas a código ajeno | [un-chequeo-que-se-cae](tasks/un-chequeo-que-se-cae.md) | hecha (`0.71.0`) |
 | R80 | Lo normal que no se veía: una ruta en una variable, una configuración con la forma cruzada y otras 18 fallas de una búsqueda con entradas generadas | [lo-normal-que-no-se-veia](tasks/lo-normal-que-no-se-veia.md) | hecha (`0.72.0`) |
 | R81 | Un `print` no apaga nada: lo que está al lado de un chequeo ya no lo deja callado | [un-print-no-apaga-nada](tasks/un-print-no-apaga-nada.md) | hecha (`0.73.0`) |
+| R82 | Lo que Windows no muestra: fallas que solo se ven en Linux y macOS, y rutas de red | [lo-que-windows-no-muestra](tasks/lo-que-windows-no-muestra.md) | hecha (`0.74.0`) |
 
 ## Las ideas cerradas
 
