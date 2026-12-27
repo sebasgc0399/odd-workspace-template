@@ -11,7 +11,7 @@
 - **S5. Un archivo cuyo nombre no es UTF-8 no deja el turno sin revisar.** En Linux, un `informe_año.sql` de un zip de Windows cortaba la foto del turno, y no se revisaba ningún archivo.
 - **S6. `sed -i '' 's/viejo.sql/nuevo.sql/' README.md`, el `sed` de macOS, pasa,** también con `-i .bak`. El guard tomaba su script por un archivo de la capa.
 - **S7. `--raiz "~/reglas"` va a la casa.** Entre comillas, la shell no lo expande, y el bootstrap creaba una carpeta llamada `~`. Igual con `--repo` y `--spec`.
-- **S8. `rm -rf dist/` se frena si `dist` es un enlace a otra carpeta:** con la barra al final, se borra lo que hay en esa.
+- **S8. `rm -rf dist/` se frena si `dist` es un enlace a otra carpeta:** con la barra al final, se borra lo que hay en esa. Medido en Git Bash con una junction. Sin la barra solo se va el enlace, también con `Remove-Item -Recurse` en PowerShell 5.1.
 - **S9. Registrar un repo no reemplaza el enlace** si `~/.odd-ws/instancias.json` lo puso un gestor de dotfiles: escribe a través de él.
 
 ## Tasks

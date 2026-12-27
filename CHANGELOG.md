@@ -18,8 +18,8 @@ Es una de las fallas que encontramos buscando lo que solo se rompe fuera de Wind
 ### En todos los sistemas
 
 - **`--raiz "~/reglas"` va a tu casa.** Entre comillas, el bootstrap creaba una carpeta llamada `~` donde estabas. Si te quedó una, no la borres con `rm -rf ~`, que borra tu casa: usa `rm -rf "./~"`.
-- **`rm -rf dist/` se frena si `dist` es un enlace a otra carpeta,** porque con la barra al final se borraría lo que hay en esa. Sin la barra pasa: solo se va el enlace.
-- **En Windows, una ruta de red** (`\\servidor\c\x.ts`), en una edición o en un comando, ya no se busca antes de que des permiso. Buscarla podía mandarle tu credencial de Windows a un servidor ajeno.
+- **`rm -rf dist/` se frena si `dist` es un enlace a otra carpeta,** porque con la barra al final se borraría lo que hay en esa. Sin la barra pasa: solo se va el enlace (lo medimos en Git Bash y en PowerShell 5.1).
+- **En Windows, una ruta de red de un servidor donde no trabajas** (`\\servidor\c\x.ts`), en una edición o en un comando, ya no se busca antes de que des permiso. Buscarla podía mandarle tu credencial de Windows.
 - **Si `disabled_hooks` apaga `guard_comandos`,** el agente te lo dice una vez al abrir una sesión, por si no fue decisión tuya.
 
 ### Detalle técnico
