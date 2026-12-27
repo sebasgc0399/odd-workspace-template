@@ -2,6 +2,17 @@
 
 Cuando cambias de computador, tus repos de código se vuelven a clonar desde su remoto, pero la instancia suele ser un repo solo local. Esta guía dice qué viaja con ella, qué se queda en la máquina vieja y en qué orden llevar cada cosa. Si es la instancia de un equipo, lo de [Trabajar en equipo](equipo.md#al-clonar-la-instancia) vale igual: aquí está lo que suma una mudanza.
 
+## Si solo moviste la carpeta
+
+Le cambiaste el nombre o el lugar en el mismo computador, y al abrir una sesión sale «odd-ws: el registro ~/.odd-ws/instancias.json apunta este repo a…». No perdiste nada, porque tus reglas están en la carpeta. Devuélvela a su lugar o corre esto dentro de la carpeta nueva:
+
+```text
+python3 "<plugin_root>/scripts/bootstrap.py" --registrar
+claude plugin install odd-ws@odd-workspace-template --scope project
+```
+
+`<plugin_root>` es la ruta que dice su `workspace.local.json`. El primero acepta la carpeta en esta máquina y registra tus repos otra vez. El segundo es solo de Claude Code, y enciende odd-ws en las sesiones que abras ahí.
+
 ## Llévala como un clon, no como un zip
 
 La instancia es un repo git, así que llévala como un clon, por uno de estos dos caminos:

@@ -1,6 +1,6 @@
 # Hooks
 
-Un hook es un chequeo de odd-ws que corre solo mientras el agente trabaja: antes de un comando, al editar un archivo y al terminar el turno. Casi siempre el agente resuelve sin ti lo que un hook le frena.
+Un hook es un chequeo de odd-ws que corre solo mientras el agente trabaja: antes de un comando, al editar un archivo y al terminar el turno. Casi siempre el agente resuelve sin ti lo que un hook le frena. Lo que haces tú en tu editor o en tu terminal no lo mira, salvo un archivo que cambie mientras el agente trabaja.
 
 Tus reglas viven en la instancia, una carpeta aparte de tus repos, y se agrupan por capa: una tecnología de tu proyecto, como SQL. Los comandos van con la forma de Claude Code, como `/odd-ws:doctor`; en Codex es `$odd-ws:doctor` y en Pi, `/skill:doctor`.
 
@@ -14,7 +14,7 @@ El mensaje dice qué pasó, si algo se frenó y qué te toca a ti. Lo que sigue 
 |---|---|---|
 | `y no se subió nada: un push forzado` | Quiso reescribir una rama remota. Tampoco pasa `--force-with-lease`. | Si hace falta, corre el comando que trae el mensaje: es la forma segura, con tu rama si el comando la nombra. |
 | `y no se borró nada: git reset --hard`, `git clean -f` | Iba a borrar trabajo sin commitear. | Mira `git status` antes de correrlo tú. |
-| `y no se borró nada:` y una carpeta | Iba a borrar una carpeta, y dice qué lo frenó: git no la ignora, no es de las que se regeneran, tiene un repo adentro o no se pudo saber. | Si sobra, bórrala tú. Si se regenera sola y lo pide, agrégala al `.gitignore`. |
+| `y no se borró nada:` y una carpeta | Iba a borrar una carpeta, y dice qué lo frenó: git no la ignora, no es de las que se regeneran, tiene un repo adentro o no se pudo saber. | Si sobra, bórrala tú en tu terminal: ahí nada te frena. El agente sí puede borrar lo que se regenera, como `node_modules`; si el mensaje lo pide, agrégalo al `.gitignore`. |
 | `y no se escribió nada:` | Quiso escribir un archivo desde la terminal, y ahí tus reglas no corren. | Nada: el agente lo repite con su herramienta de edición. |
 
 **Si empieza con `guard-comandos pregunta antes de correr el comando:`**, decides tú. Di que sí solo si es lo que pediste.
@@ -48,12 +48,13 @@ En Codex, y en Pi sin pantalla, no se puede preguntar: llega como un bloqueo que
 | `odd-ws frenó la herramienta: su chequeo … no pudo correr` | Falta un archivo del plugin o está roto, y hasta arreglarlo frena todas las ediciones y los comandos. | [Actualiza o reinstala el plugin](actualizar.md). |
 | `odd-python: no hay un python3`, `python3: not found`, `no pudo correr (no hay un python`, `no se pudo lanzar python3` o, en Codex, `hook exited with code 1` o `127` | No hay un Python para los hooks. Cambia según el CLI y el sistema. | [Si Python no arranca](#si-python-no-arranca). |
 | `Gentle AI safety policy` | Lo frenó gentle-shell, no odd-ws. Frena más: también `.env.example` y `git restore --staged .env`, y pregunta por cada `git push`. | Si lo quieres, córrelo tú. |
-| `odd-ws: la configuración de … está rota` | Ninguna regla corre hasta que la arregles. Sale al abrir la sesión y, si se rompe después, en la primera edición o al cerrar el turno. | Corre `/odd-ws:doctor`: ítem `config`. |
+| `odd-ws: la configuración de … está rota`, `odd-ws: este repo es de la instancia …, pero su configuración está rota` | Ninguna regla corre hasta que la arregles. Los comandos sí se revisan. | El mensaje dice qué está mal, como una coma en `workspace.config.json` o la ruta de un repo en `workspace.local.json`. Corrige ese archivo y corre `/odd-ws:doctor`, que te dice en `config` si ya quedó. |
 | `odd-ws: … trae reglas de odd-ws que esta máquina no ha aceptado` | Abriste una instancia que no creaste aquí, por ejemplo un clon. Sus reglas son código, y no corren. | Si confías en ella, corre `/odd-ws:doctor` y acéptala. Si es de un desconocido, no hagas nada. |
 | `odd-ws: la lista de las instancias que aceptaste … está rota` | `~/.odd-ws/aceptadas.json` quedó mal escrito, y mientras tanto no corre ninguna regla. | Corrígelo, o bórralo y vuelve a aceptar las tuyas con el doctor. |
 | `odd-ws: … Ahí no corre ninguna regla; en los demás repos, sí` | Falta la carpeta de un repo de la instancia en esta máquina. El agente te lo cuenta una vez, y de nuevo si cambia el motivo o, más o menos, a la semana. | Si trabajas en ese repo, corre `/odd-ws:doctor`: ítem `config`. Si no, déjalo así. |
 | `odd-ws: desde el último aviso hubo`, `revisar-turno: este turno no tiene la foto de su inicio` | Un hook falló o se cortó, y algo quedó sin revisar. Si trae un «Por qué», había demasiados archivos sueltos, y nombra la carpeta. | Esa carpeta, si no es código tuyo, va al `.gitignore`. Lo demás, en [Si un hook falla](#si-un-hook-falla). |
-| `odd-ws: el registro ~/.odd-ws/instancias.json` | La instancia de este repo no lo reconoce o tiene la config rota. Nada se revisa, tampoco los comandos. | [Desde un repo de código](#desde-un-repo-de-código). |
+| `odd-ws: el registro ~/.odd-ws/instancias.json` | La carpeta de tu instancia se movió o se borró, o no reconoce este repo. Nada se revisa, tampoco los comandos. | Si la moviste o la renombraste, [dile a odd-ws dónde quedó](mudanza.md#si-solo-moviste-la-carpeta). Si no, [Desde un repo de código](#desde-un-repo-de-código). |
+| `pre-commit: no se encuentra el plugin odd-ws` | Sale al commitear en la instancia: falta anotar dónde está el plugin en esta máquina. | Corre `/odd-ws:doctor` ahí y acepta `plugin-root`. Si desinstalaste odd-ws, [suelta ese pre-commit](uso.md#desinstalar). |
 
 En el perfil `completo` hay algunos más: [los mensajes de `completo`](#solo-en-el-perfil-completo).
 
@@ -113,7 +114,7 @@ porqué de lo que reemplazaste en src/ventas.sql (git blame en HEAD, de lo más 
 Los valores de `porque_al_editar`:
 
 - `"indice"`, el valor por defecto desde la `0.58.0`: solo la pregunta de las desviaciones.
-- `"todo"`: la pregunta y el porqué. Suma entre 0,2 y 0,4 s a cada edición. En una semana de uso real, con la `0.36.0`, salió 3.030 veces con 2 usos visibles. Desde la `0.43.0` sale unas diez veces menos (en esa semana habrían sido 328 como mucho), pero no hay señal de que se use más, y por eso no viene prendido.
+- `"todo"`: la pregunta y el porqué. Suma entre 0,2 y 0,4 s a cada edición, y en una semana de uso real casi nunca sirvió: por eso no viene prendido.
 - `"apagado"`: nada.
 
 El porqué es texto que escribió quien hizo el commit. No lo prendas en un repo cuya historia no te da confianza: un mensaje malicioso puede empujar al agente.
@@ -225,7 +226,7 @@ Si el aviso nombra el registro, lee lo que dice de la instancia. Si su config es
 Con Claude Code 2.1.295 o más, y en Pi, el agente no puede editar ni correr comandos hasta que lo arregles tú, en tu terminal:
 
 1. Instala Python 3.10 o más ([Requisitos](uso.md#requisitos-de-la-máquina)). Tiene que llamarse `python3`; en Windows, los hooks de Codex y de Pi buscan `python`.
-2. En Windows, `python3` lo crean el Python install manager de python.org y la Microsoft Store, no el instalador clásico. El alias que solo abre la Store no cuenta.
+2. En Windows, `python3` lo crean el Python install manager de python.org y la Microsoft Store, no el instalador clásico, winget ni choco. El alias que solo abre la Store no cuenta.
 3. En macOS, el `python3` de las herramientas de Xcode suele ser 3.9 y no alcanza: instala otro.
 4. Abre una sesión nueva y corre `/odd-ws:doctor`: el ítem `python` dice cuál encontró.
 

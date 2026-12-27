@@ -139,6 +139,8 @@ Las razones son cinco: `(a)` ningún código lo puede comprobar, `(b)` haría fa
 
 ## Cuándo bloquea una regla
 
+**¿El error pasó y nadie dijo nada?** Corre primero `/odd-ws:doctor`: puede que odd-ws no esté encendido en ese repo, o que ninguna capa mire ese archivo ([Si no corre nada](uso.md#si-no-corre-nada)).
+
 Una regla solo avisa hasta que la calibras, es decir, hasta que la pruebas contra tu código. Bloquea cuando se cumple todo esto:
 
 1. su hallazgo pide `"modo": "bloqueo"`;
@@ -147,7 +149,7 @@ Una regla solo avisa hasta que la calibras, es decir, hasta que la pruebas contr
 4. su módulo no cambió desde la calibración;
 5. no tiene una [disputa](#las-disputas) abierta.
 
-`/odd-ws:graduar` calibra por ti. Si después la regla avisa en vez de bloquear, el aviso dice por qué, una vez y al final:
+`/odd-ws:graduar` calibra por ti y, si algo falta, su ensayo lo dice: corrige ese código, o acéptalo como viejo, y repite. Si más adelante la regla avisa en vez de bloquear, el aviso dice por qué, una vez y al final:
 
 ```text
 SQL-01 debería frenar y hoy solo avisa: cambió su código y falta probarla otra vez.
@@ -161,7 +163,7 @@ Para que frene, corrige lo de arriba y después corre /odd-ws:doctor y acepta qu
 
 | Lo que dice el aviso | Qué pasó y qué haces |
 |---|---|
-| Ningún motivo | La regla pide `aviso`. Si tiene que bloquear, cambia su `modo` y calibra. |
+| Ningún motivo | La regla se creó para avisar. Si tiene que bloquear, díselo al agente con `/odd-ws:graduar`: a mano no la cambies. |
 | `falta probarla contra el proyecto` | Nunca se calibró. |
 | `no trae un error de ejemplo con qué probarla` | Su `sembrado` falta o está mal escrito. |
 | `cambió su código y falta probarla otra vez` | Cambió su módulo. Editar el módulo a mano deja viejas todas sus reglas, así que calibra otra vez. Si lo edita el agente, un aviso le dice en el momento cuáles dejaron de bloquear; el pre-commit de la instancia lo repite en el commit que las apaga. |

@@ -15,7 +15,9 @@ Actualizado: 2026-12-26, con la `0.68.0` lista. La próxima idea es la I242.
 
 ## La cola
 
-Vacía. Lo próximo sale de «Ideas» y de lo que diga el uso real.
+| # | Qué | Detalle | Estado |
+|---|---|---|---|
+| R77 | Lo que encuentra alguien nuevo: que los docs contesten su duda, que sepa si odd-ws le sirve y que pueda quitarlo sin leer de más | Para la `0.69.0`: [lo-que-encuentra-alguien-nuevo](tasks/lo-que-encuentra-alguien-nuevo.md) | en curso |
 
 ## Esperando
 

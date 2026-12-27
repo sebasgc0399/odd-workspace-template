@@ -2,7 +2,7 @@
 
 Una instancia se comparte como cualquier repo: las convenciones viajan con ella, se revisan en un pull request y llegan a cada dev con `git pull`. No hace falta un servidor. Lo que es de cada máquina (las rutas, la instalación del plugin, el estado de las sesiones) queda fuera del repo.
 
-Esta guía es para un equipo que ya tiene su instancia. Para crearla, empieza por la [instalación](../README.md#instalación).
+**Si lo usas solo tú, tus compañeros no instalan nada.** Con la instancia en una carpeta aparte, en el repo no cambia ningún archivo versionado, y a ellos no les corre nada. Esta guía es para cuando quieren compartir las reglas y la instancia ya existe. Para crearla, empieza por la [instalación](../README.md#instalación).
 
 ## Qué viaja y qué no
 
@@ -58,7 +58,7 @@ Gradúa quien cierra el ticket, con `/odd-ws:cerrar`, o quien corre `/odd-ws:cer
 
 **Gradúa desde un `main` al día.** El ID de la regla nueva es el siguiente libre de la matriz de tu rama. Si dos devs gradúan a la vez, el segundo pull request choca en `matriz.csv` y en `evidencia.md`, porque las dos reglas van al final. Si es la misma capa, además sacan el mismo ID.
 
-**Si choca y las filas son de capas distintas, deja las dos.** Quita las marcas de git de `matriz.csv` y de `evidencia.md`, con las dos filas y las dos líneas, y commitea el merge. Si son las primeras reglas de cada capa, choca también `calibracion.json`: quédate con un lado y calibra la otra capa con el comando que te da el pre-commit.
+**Si choca y las filas son de capas distintas, deja las dos.** Quita las marcas de git de `matriz.csv` y de `evidencia.md`, con las dos filas y las dos líneas, y commitea el merge. Si son las primeras reglas de cada capa, choca también `calibracion.json`: quédate con un lado y corre `/odd-ws:doctor`, que prueba otra vez la otra capa con tu sí.
 
 **Si son de la misma capa, no unas las dos filas.** Quedarían dos reglas con el mismo ID, y el pre-commit de la instancia frena el commit. Tampoco te quedes solo con la tuya: se pierde la de tu compañero, y también lo frena. Rehaz la graduación sobre el `main` nuevo:
 
@@ -69,7 +69,7 @@ Gradúa quien cierra el ticket, con `/odd-ws:cerrar`, o quien corre `/odd-ws:cer
 
 ## Todos en la misma versión
 
-**[Actualicen](actualizar.md) todos el mismo día.** Las reglas corren igual con versiones distintas, pero cada versión nueva comprueba más, y solo en la máquina que la tiene. Lo que commitea alguien con una anterior no pasa por esos chequeos, y si rompe o pierde una regla, a los demás les llega con el `git pull`. Con una anterior a la `0.62.0`, además, recalibrar después de renombrar una carpeta borra el código viejo que el equipo aceptó.
+**[Actualicen](actualizar.md) todos el mismo día.** Las reglas corren igual con versiones distintas, pero cada versión nueva comprueba más, y solo en la máquina que la tiene. Lo que commitea alguien con una anterior no pasa por esos chequeos, y si rompe o pierde una regla, a los demás les llega con el `git pull`. Y si la anterior no entiende un archivo que escribió la nueva, en esa máquina las reglas solo avisan hasta actualizar. Con una anterior a la `0.62.0`, además, recalibrar después de renombrar una carpeta borra el código viejo que el equipo aceptó.
 
 Quien se queda atrás casi nunca se entera solo. Desde la `0.64.0`, el doctor le dice que actualice si la instancia ya tiene un writer o las plantillas de una versión más nueva. A quien tenga una anterior, díselo tú.
 
@@ -85,23 +85,11 @@ El pre-commit de la instancia corre las pruebas de las reglas, que dicen una sol
 
 ## Paquetes de reglas
 
-Un [paquete de reglas](capas-y-reglas.md#paquetes-de-reglas) viaja en el repo como las demás reglas: su carpeta en `.claude/reglas/paquetes/` y el lock, `.claude/reglas/paquetes.json`.
-
-- **Lo importa uno,** con `/odd-ws:paquetes`, y lo sube en un pull request. El pull request muestra el código copiado y el lock con la etiqueta y el commit.
-- **Quien revisa lee el código del paquete,** sobre todo `verificar.py` y su suite: corren en los hooks y en el pre-commit de cada dev. Esa lectura es la barrera.
-- **Los demás lo reciben con `git pull`.** No lo importan de nuevo ni necesitan acceso al repo del paquete. En cada clon, `/odd-ws:doctor` compara la huella de lo copiado con la del lock.
-- **La fuente, una URL.** Una ruta local se guarda absoluta y solo existe en la máquina de quien importó: en otro clon, `actualizar` no la encuentra. Para un repo privado, quien actualiza se autentica antes con git.
-- **Nadie edita lo copiado.** Un cambio va al repo del paquete, con una etiqueta nueva, y entra con `actualizar` en otro pull request.
+Un [paquete de reglas](capas-y-reglas.md#paquetes-de-reglas) viaja en el repo como las demás. Lo importa uno, con `/odd-ws:paquetes` y desde una URL, y lo sube en un pull request. Quien lo revisa lee su código, sobre todo `verificar.py` y su suite: corren en la máquina de cada dev, y esa lectura es la barrera. Los demás lo reciben con `git pull`, sin importarlo de nuevo ni tener acceso al repo del paquete.
 
 ## Con engram
 
-engram es la memoria del agente, y con su sincronización el equipo puede compartir esas memorias. odd-ws no sincroniza nada. El reparto es este:
-
-1. **engram comparte las memorias** del proyecto entre los devs.
-2. **`/odd-ws:cerrar memorias` gradúa** a la matriz las que suenan a regla, con tu sí.
-3. **Las reglas viajan por git,** con el pull request y la revisión de arriba.
-
-Dos cosas que importan en equipo:
+engram es la memoria del agente, y puede compartirla entre los devs. odd-ws no sincroniza nada: [`/odd-ws:cerrar memorias`](tickets.md#graduar-las-memorias-del-proyecto) vuelve reglas las memorias que lo merecen, y las reglas viajan por git. Dos cosas que importan en equipo:
 
 - **El proyecto es el mismo en todos los clones.** engram lo saca del remoto de git, no del nombre de la carpeta, así que dos clones con carpetas distintas consultan el mismo proyecto.
 - **El origen de la fila es el `sync_id` de la memoria** (`memoria:engram-obs-…`), que es el mismo en todas las máquinas. El número de la memoria (`#12`) no: es de cada máquina, y la misma memoria tiene otro en la de un compañero. Una fila escrita antes con el número solo se reconoce como graduada en la máquina que la escribió.

@@ -1,6 +1,6 @@
 # Actualizar el plugin
 
-La versión está fijada en `plugin.json` y se actualiza a mano, entre tickets. Qué trae cada versión está en el [CHANGELOG](../CHANGELOG.md).
+**Al actualizar no pierdes tus reglas:** son archivos de tu instancia, no del plugin. La versión está fijada en `plugin.json` y se actualiza a mano, entre tickets. Qué trae cada versión está en el [CHANGELOG](../CHANGELOG.md).
 
 ## En Claude Code
 

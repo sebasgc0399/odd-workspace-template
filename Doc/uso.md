@@ -47,7 +47,7 @@ Desde ahora bloquea lo nuevo; lo que ya estaba (2 lugares) no se frena:
 Si prefieres corregir lo que ya estaba, hazlo y repite el ensayo.
 ```
 
-Con tu sí queda en un commit de tu instancia, y tu código no cambia. Antes de decir que sí, mira que el error sea el que corregiste, porque la regla se prueba contra ese texto. Después mira qué va a hacer la regla:
+Con tu sí queda en un commit de tu instancia, sin push, y tu código no cambia. Si algo falla, todo queda como estaba. Se corre desde la instancia o desde el repo de código, y vale aunque el error no haya llegado a un commit. Antes de decir que sí, mira que el error sea el que corregiste, porque la regla se prueba contra ese texto. Después mira qué va a hacer la regla:
 
 - **Bloquea lo nuevo.** El mismo error en código que ya estaba commiteado no se frena: tu sí lo acepta como viejo, y el ensayo te lo lista. Si son más de 5 lugares, muestra 5 repartidos por toda la lista: mira si alguno es de código que no es tuyo, como `vendor/`, y pide dejar esa carpeta fuera. Si son 10 lugares o más, te hace elegir: acotar la regla, si marca código que está bien, o aceptarlos ([La línea base](capas-y-reglas.md#la-línea-base)).
 - **Solo avisa,** si queda algo por corregir. El ensayo dice qué, y lo repites después.
@@ -96,13 +96,18 @@ Elige lo más chico que te sirva:
 
 ### Si no corre nada
 
-Corre `/odd-ws:doctor` en la carpeta donde estás trabajando.
+Si no pasa nada, o si el agente repitió un error que ya tiene regla, corre `/odd-ws:doctor` en la carpeta donde estás trabajando.
 
+- **Acabas de instalarlo.** Instalar no crea nada: falta correr `/odd-ws:bootstrap` ([Inicio rápido](../README.md#inicio-rápido)).
 - **El comando no existe.** El plugin no está en esa carpeta: en Claude Code se instala también en cada repo, y un worktree cuenta como otra carpeta ([Reglas de la instalación](#reglas-de-la-instalación)). Si la sesión ya estaba abierta cuando lo instalaste, corre `/reload-plugins`.
-- **El doctor marca `config` en FALTA.** Con la config rota, tus reglas no corren. Si solo falta la carpeta de un repo, corren en los demás. Corrige lo que dice la fila.
-- **El doctor marca `capas-cobertura`.** El archivo puede no ser de ninguna capa: suma su extensión a una. O renombraste la carpeta que miraba una capa o una regla: la fila dice cuál, y cómo corregirla.
+- **El doctor marca `config` en FALTA.** Con la config rota, tus reglas no corren. La fila dice qué corregir en `workspace.config.json` o en `workspace.local.json`: lo arreglas tú y corres otra vez el doctor. Si solo falta la carpeta de un repo, corren en los demás.
+- **El doctor marca `capas-cobertura`.** El archivo puede no ser de ninguna capa: suma su extensión a una. O renombraste, en tu código, la carpeta que miraba una capa o una regla: la fila dice cuál, y cómo corregirla.
+- **Moviste o renombraste la carpeta de la instancia.** [Dile a odd-ws dónde quedó](mudanza.md#si-solo-moviste-la-carpeta).
 - **El doctor marca `registro-repos`.** Los hooks no saben de qué instancia es tu repo. Corre el comando que te da ([Desde un repo de código](hooks.md#desde-un-repo-de-código)).
+- **El doctor marca `linea-base`.** Esa regla hoy solo avisa: la fila dice por qué.
+- **Dice que «esta máquina no ha aceptado» las reglas.** Es una protección: son código de quien las escribió, y corren con tus permisos. Si confías en esa carpeta, acéptalas con el doctor. Si no, no hagas nada.
 - **Usas Codex.** Confía los hooks desde `/hooks`: sin eso no corren.
+- **Todo está en orden.** La regla busca otra forma del error. Corrígele ese caso al agente y corre `/odd-ws:graduar`.
 
 ### Lo que tus reglas no frenan
 
@@ -159,16 +164,10 @@ Estos avisos piden una decisión:
 - **`linea-base`:** hay reglas que deberían frenar y hoy solo avisan. Dice cuáles, por qué y qué hacer con cada una. Si cambió su código, acepta el arreglo, que la prueba otra vez, y commitea `.claude/registro/`.
 - **`capas-cobertura`:** hay archivos versionados que ninguna regla mira. Suma su extensión a una capa si es código, o a `sin_capa` si no lo es. Las reglas de seguridad (`.rules`, `.rego`) nunca van en `sin_capa`: dales una capa propia.
 - **`hooks-fallas`:** un hook falló y dejó pasar lo que le tocaba revisar. Ve a [Si un hook falla](hooks.md#si-un-hook-falla).
+- **`plugin-root`:** al commitear en la instancia sale «no se encuentra el plugin odd-ws». Acepta su arreglo, que anota dónde está en esta máquina.
 - **`instancia-hooks`:** el pre-commit de la instancia no corre. Si ya usas husky, lefthook o pre-commit, el `cómo:` trae la línea que lo llama desde ahí.
 - **`hooks-de-repos`:** un repo tiene hooks propios, como un formateador. Corren solo si abres la sesión en ese repo, no en la instancia.
 - **`plantillas`:** el plugin cambió un archivo que la instancia copió. Ve a [Actualizar](actualizar.md#después-de-actualizar-las-plantillas-de-la-instancia).
-
-### `/odd-ws:graduar`
-
-Convierte en regla el error que acabas de corregir ([Corrige y gradúa](#corrige-y-gradúa)). Se corre desde la instancia o desde el repo de código, y vale aunque el error no haya llegado a un commit.
-
-- **Un solo sí.** Cubre también el commit, que va en la instancia, solo con los archivos que te mostró y sin push. En tu repo de código no commitea nada.
-- **Todo o nada.** Si algo falla, los archivos quedan como estaban y te dice por qué.
 
 ### `/odd-ws:conocimiento`
 
@@ -188,13 +187,7 @@ Marca con `(ruta de la máquina)` los que solo sirven en tu computador, como `C:
 
 ### `/odd-ws:paquetes`
 
-Trae las reglas de una capa desde otro repo git, fijadas a una etiqueta. Te pide la URL, la etiqueta y la capa, y te muestra el plan.
-
-- **Lee el código copiado antes del commit.** Corre en tus hooks, con tus permisos ([El modelo de seguridad](capas-y-reglas.md#el-modelo-de-seguridad)).
-- **Sus reglas empiezan avisando.** Bloquean cuando las calibras con tu código, y la skill te lo ofrece.
-- **No edites lo copiado.** El arreglo va al repo del paquete, con otra etiqueta.
-
-Para publicar uno, ve a [Paquetes de reglas](capas-y-reglas.md#paquetes-de-reglas).
+Trae las reglas de una capa desde otro repo git, fijadas a una etiqueta. Te pide la URL, la etiqueta y la capa, y te muestra el plan. Lee el código copiado antes del commit, porque corre con tus permisos, y calíbralo: hasta entonces, sus reglas solo avisan. El detalle, y cómo publicar uno, está en [Paquetes de reglas](capas-y-reglas.md#paquetes-de-reglas).
 
 ## El perfil `controles`
 
@@ -247,7 +240,7 @@ Antes de lanzar un writer, lee [Writers en gentle-shell](tickets.md#writers-en-g
 
 Necesitas Python, Git y tu CLI, en las versiones del [README](../README.md#instalación). `/odd-ws:doctor` revisa cada uno.
 
-**En Windows, revisa `python3`.** Lo crean el Python install manager de python.org y la Microsoft Store. El instalador clásico, winget y choco no, y entonces `python3` abre la Store en vez de correr. Los hooks saltan ese alias y buscan otro Python, pero los comandos de esta guía no: si fallan, instala Python con el install manager. Lo que pasa sin ningún Python está en [Si Python no arranca](hooks.md#si-python-no-arranca).
+**En Windows, revisa `python3`:** si un comando de esta guía abre la Store en vez de correr, mira qué Python instalar en [Si Python no arranca](hooks.md#si-python-no-arranca).
 
 Lo demás es opcional:
 
@@ -293,7 +286,7 @@ Si es la única, sigue este orden:
 
    En Claude Code, `claude plugin list --json` dice en qué carpetas está (`projectPath`) y con qué `scope`. Si quitas antes el marketplace, `odd-ws` queda en el `enabledPlugins` de cada repo y lo borras a mano.
 3. **Borra tú lo que queda en tu carpeta de usuario** (al agente se lo frena el guard mientras su sesión siga abierta):
-   - `~/.odd-ws/instancias.json`, su `.candado` y `~/.odd-ws/memorias/`.
+   - `~/.odd-ws/instancias.json`, `~/.odd-ws/aceptadas.json`, sus `.candado` y `~/.odd-ws/memorias/`.
    - `~/.claude/plugins/cache/odd-workspace-template/`.
    - Con Codex, las tablas `[hooks.state."odd-ws@…"]` de `~/.codex/config.toml`.
 

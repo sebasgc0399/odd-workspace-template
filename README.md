@@ -5,7 +5,7 @@
 
 **Que tu agente no vuelva a cometer el mismo error.** `odd-ws` es un plugin: le corriges algo al agente, lo guardas con un comando y queda como regla de tu proyecto. Si un programa puede comprobarla, revisa cada edición y frena el error. Si no, el agente la lee antes de escribir.
 
-**Funciona con** Claude Code · Codex CLI · gentle-shell (Pi)
+**Funciona con** Claude Code · Codex CLI · gentle-shell (Pi). Con Cursor o Copilot, no.
 
 **Versión actual:** `0.68.0` ([qué cambió en cada versión](CHANGELOG.md)).
 
@@ -38,7 +38,7 @@ La tabla se midió con la memoria automática de Claude Code apagada; en otras s
 
 ## La corrección se vuelve regla
 
-Le corriges algo al agente y, en la sesión siguiente, lo repite, porque la corrección quedó en el chat. Con `/odd-ws:graduar`, esa corrección se vuelve una regla de tu repo. Si se puede comprobar con código, por una carpeta (`vistas/`), un nombre o un patrón, es un chequeo que desde ahí corre por su cuenta. Si no, es una regla que el agente lee antes de escribir.
+Le corriges algo al agente y, en la sesión siguiente, lo repite, porque la corrección quedó en el chat. Con `/odd-ws:graduar`, esa corrección se vuelve una regla de tu repo.
 
 ```mermaid
 flowchart LR
@@ -69,7 +69,7 @@ Un chequeo que nunca dijo que sí no prueba nada cuando dice que no. Por eso una
 - **Atrapa el defecto que tiene que atrapar.** Mejor si son las líneas del incidente real, leídas de git.
 - **No salta en tu código real.** Un bloqueo tiene que ser una falla, no ruido. Si salta en código viejo que no puedes tocar, aceptas esos casos viejos y bloquea solo lo nuevo.
 
-`/odd-ws:graduar` corre las dos pruebas por ti y te dice si la regla ya bloquea o por qué solo avisa. Si un día bloquea algo correcto, la corriges con el mismo comando y sigue bloqueando; si no puedes ahora, una disputa la vuelve aviso. Las condiciones exactas están en [Cuándo bloquea una regla](Doc/capas-y-reglas.md#cuándo-bloquea-una-regla), y el porqué, en [Por qué odd-ws funciona así](Doc/porque.md).
+`/odd-ws:graduar` corre las dos pruebas por ti y te dice si la regla ya bloquea. Si solo avisa, corrige el código que te lista, o acéptalo como viejo, y repite. Si deja de bloquear más adelante, corre `/odd-ws:doctor` y acepta que la pruebe otra vez. Si un día bloquea algo correcto, la corriges con `/odd-ws:graduar` y sigue bloqueando; si no puedes ahora, una disputa la vuelve aviso. Las condiciones exactas están en [Cuándo bloquea una regla](Doc/capas-y-reglas.md#cuándo-bloquea-una-regla), y el porqué, en [Por qué odd-ws funciona así](Doc/porque.md).
 
 ## Inicio rápido
 
@@ -85,7 +85,7 @@ Con Claude Code, en tres pasos. Con [Codex](#con-codex-cli) o [gentle-shell](#co
    **`--scope project` es obligatorio:** sin él, sus chequeos (los hooks) correrían en todos tus proyectos.
 
 2. **Abre `claude` en esa carpeta y corre `/odd-ws:bootstrap`.** Te dice qué va a vigilar y en qué repos, y te hace una sola pregunta. Con tu sí, crea la instancia y enciende odd-ws en cada repo (instala ahí el plugin con `--scope local`), para que también corra en las sesiones que abres en tu código.
-3. **Crea tu primera regla.** Trabaja como siempre en tu repo y, cuando le corrijas al agente algo que no quieres que repita, escribe `/odd-ws:graduar`: te muestra la regla y, con tu sí, la guarda. Las reglas que ya tienes escritas en un `CLAUDE.md` se quedan ahí, y está bien: al terminar el paso 2 te ofrece un chequeo solo para las que no tienen vuelta atrás o que el agente ya incumplió.
+3. **Crea tu primera regla.** Abre `claude` en tu repo de código, como siempre: para trabajar no hace falta volver a la carpeta de la instancia. Cuando le corrijas al agente algo que no quieres que repita, escribe `/odd-ws:graduar`: te muestra la regla y, con tu sí, la guarda. Las reglas que ya tienes escritas en un `CLAUDE.md` se quedan ahí, y está bien: al terminar el paso 2 te ofrece un chequeo solo para las que no tienen vuelta atrás o que el agente ya incumplió.
 
 ¿Solo lo estás probando? Pregúntale al agente cómo quitar odd-ws y te lleva paso a paso ([Desinstalar](Doc/uso.md#desinstalar)). Tus reglas se quedan contigo.
 
@@ -94,7 +94,10 @@ Con Claude Code, en tres pasos. Con [Codex](#con-codex-cli) o [gentle-shell](#co
 Al instalarlo te propone el perfil `controles`, el básico: reglas y guards, sin tickets.
 
 - **Tus correcciones se vuelven reglas** con `/odd-ws:graduar`, en un commit de la instancia. Ves un ensayo antes, y tu sí cubre también el commit.
-- **Los hooks revisan cada edición y cada comando.** Corren las reglas de la capa del archivo y frenan los comandos peligrosos, también cuando el agente escribe por la shell. Frenan errores y atajos, no a un agente que los esquiva a propósito (para eso está el sandbox de tu sistema). Fuera de una instancia, o de un repo de código que el bootstrap registró para ella, dejan pasar todo.
+- **Los hooks revisan cada edición y cada comando del agente.** Corren las reglas de la capa del archivo y frenan los comandos peligrosos. Si el agente escribe un archivo por la terminal, lo frenan antes o lo revisan al terminar el turno. Lo que editas o commiteas tú no lo miran. Fuera de una instancia, o de un repo de código que el bootstrap registró para ella, dejan pasar todo.
+- **No son un sandbox.** Frenan errores y atajos, no a un agente que los esquiva a propósito. Deja puestos los permisos de tu CLI.
+- **Los chequeos no gastan tokens.** Son programas que corren en tu máquina: no llaman a ningún modelo ni mandan tu código a ningún lado. Al agente solo le llega texto: tus reglas, al empezar, y el aviso de lo que incumplió. Esperas cerca de medio segundo por comando, y de uno a uno y medio por edición (medido en Windows). Los agentes que revisan sí gastan: son del perfil `completo` y esperan tu sí.
+- **No reemplazan a tu linter.** Si ESLint, Ruff u otro ya trae la regla, enciéndela ahí, porque él entiende la sintaxis. Un chequeo busca un texto en las líneas nuevas, así que sirve en cualquier lenguaje.
 - **El doctor** te dice qué falta en tu máquina y en la instancia, y cómo arreglarlo.
 - **Puedes apagar un hook puntual** con `disabled_hooks` en la config, sin desinstalar el plugin ([Hooks](Doc/hooks.md)).
 
@@ -113,7 +116,7 @@ Tu agente intenta `git push --force origin main`. El hook de comandos lo frena a
 > Agente: esto lo corre la persona, no tú, tampoco con `--force-with-lease`.<br>
 > Comando: «git push --force origin main»
 
-Este guard viene con el plugin y frena desde el primer día, sin calibrarse. En tu stack pasa algo parecido. Si una capa ya tiene reglas y el agente no las cargó, su primera edición ahí se bloquea y las recibe, y después de cada edición corren las reglas de la capa. El detalle está en [Hooks](Doc/hooks.md).
+Este guard frena desde el primer día, sin calibrarse. Qué más frena y qué no está en [Hooks](Doc/hooks.md#qué-frenan-y-qué-no).
 
 **Qué esperar.** No toda corrección se vuelve un chequeo: muchas solo se pueden escribir como una regla que el agente lee, y ahí `/odd-ws:graduar` te propone la línea para tu `CLAUDE.md`. En dos proyectos reales, el 26 % y el 9 % de las reglas vigentes son chequeos. El primer día frena el guard de comandos. Lo demás llega a medida que conviertes correcciones en reglas. [`reglas.py --medir`](Doc/capas-y-reglas.md#medir-si-funciona) te da la proporción de tu instancia.
 
@@ -222,11 +225,12 @@ El CI (`.github/workflows/pruebas.yml`) corre todas las suites en Ubuntu, Window
 | Usarlo cada día, sumar Codex o Pi, o desinstalarlo | [Doc/uso.md](Doc/uso.md) |
 | Trabajar con tickets, writers y revisores (perfil `completo`) | [Doc/tickets.md](Doc/tickets.md) |
 | Entender en corto por qué odd-ws funciona así, con sus principios y la calibración | [Doc/porque.md](Doc/porque.md) |
-| Entender por qué el agente frenó una edición o un comando | [Doc/hooks.md](Doc/hooks.md) |
+| Entender un mensaje de odd-ws: qué frenó y qué te toca hacer | [Doc/hooks.md](Doc/hooks.md) |
+| Saber por qué nada frenó un error que ya tiene regla | [Si no corre nada](Doc/uso.md#si-no-corre-nada) |
 | Escribir reglas para tu stack, o traerlas de otro repo como paquete | [Doc/capas-y-reglas.md](Doc/capas-y-reglas.md) |
 | Correr las reglas de un paquete en el CI de tu repo, sin el agente | [Doc/ci.md](Doc/ci.md) |
-| Compartir una instancia con tu equipo | [Doc/equipo.md](Doc/equipo.md) |
-| Mudar la instancia a otro computador | [Doc/mudanza.md](Doc/mudanza.md) |
+| Compartir una instancia con tu equipo, o usarla tú solo en un repo del equipo | [Doc/equipo.md](Doc/equipo.md) |
+| Mover la instancia a otra carpeta o a otro computador | [Doc/mudanza.md](Doc/mudanza.md) |
 | Actualizar el plugin | [Doc/actualizar.md](Doc/actualizar.md) |
 | Saber qué puede salir de tu máquina | [SECURITY.md](SECURITY.md) |
 | Saber qué cambió en cada versión | [CHANGELOG.md](CHANGELOG.md) |

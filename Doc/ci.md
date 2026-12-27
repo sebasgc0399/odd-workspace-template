@@ -1,6 +1,6 @@
 # Los chequeos en el CI de tu repo
 
-Esta guía es para quien quiere que las reglas de sus capas corran también en el CI de un repo de código, donde no está el agente. Hoy odd-ws no trae un modo para eso: la guía arma uno con lo que el plugin ya tiene, y dice dónde se queda corto. Lo que viene está al final.
+Esta guía es para quien quiere que las reglas de sus capas corran también en el CI de un repo de código, donde no está el agente. Hoy odd-ws no trae un modo para eso: la guía arma uno con lo que el plugin ya tiene, y dice dónde se queda corto.
 
 ## Lo que hay hoy
 
@@ -11,7 +11,7 @@ Esta guía es para quien quiere que las reglas de sus capas corran también en e
 ## Antes de empezar
 
 - **Las reglas de la capa, publicadas como un paquete,** con su etiqueta: ver [Publicar un paquete](capas-y-reglas.md#publicar-un-paquete). Si ya lo importaste en tu instancia, el commit de la etiqueta es el `commit` de su entrada en `.claude/reglas/paquetes.json`.
-- **En el CI:** git, Python 3.10 o más, red hacia GitHub y hacia el repo del paquete, y el historial hasta la base. En GitHub Actions, `fetch-depth: 0`: con el clon de un solo commit, la base no existe y el triaje sale con 2.
+- **En el CI:** ni Claude ni una clave de API, porque los chequeos corren sin el agente. Sí git, Python 3.10 o más, red hacia GitHub y hacia el repo del paquete, y el historial hasta la base. En GitHub Actions, `fetch-depth: 0`: con el clon de un solo commit, la base no existe y el triaje sale con 2.
 
 ## El script
 
@@ -123,7 +123,3 @@ Corre el paso antes de compilar: el triaje también chequea los archivos sin tra
 - **Lo que no es de ninguna capa no se chequea,** y tampoco los docs (`.md`, `.txt` y `.rst`).
 - **Cada corrida baja el plugin y el paquete** de la red: sin red, el paso falla.
 - **El resto del triaje no cuenta.** El modo que propone y sus señales son para `/odd-ws:revisar`: el script lee solo `chequeos`.
-
-## Lo que viene
-
-Dos ideas del roadmap: un modo `ci` que corra los chequeos sin una instancia, con un paquete fijado a su commit, y salga con 1 cuando hay algo que corregir (I222); y una GitHub Action que lo corra en cada pull request (I223). Hasta entonces, el script de arriba es la forma.
