@@ -4,7 +4,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 ## 0.69.0
 
-**Que te expliquen bien lo que apruebas, y que la guía te conteste.** Repetimos más de 100 veces los primeros días de alguien nuevo, con sesiones reales. Las reglas funcionan: el error corregido no volvió ni una vez. Lo que las rodea casi no había mejorado en quince versiones, y encontramos fallas que ninguna prueba veía.
+**Que te expliquen bien lo que apruebas, y que la guía te conteste.** Repetimos más de 100 veces los primeros días de alguien nuevo, enteros o por partes, con sesiones reales de Claude Code y una persona simulada. Las reglas funcionan: el error corregido no volvió ni una vez. Lo que las rodea casi no había mejorado en quince versiones, y encontramos fallas que ninguna prueba veía.
 
 ### Lo que cambia para ti
 
@@ -13,7 +13,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 - **Pregunta si odd-ws te sirve.** El agente contesta con lo medido: las reglas guardadas, cuántas ediciones se miraron y qué frenó el guard.
 - **Quitar odd-ws pide un solo sí** y te da el comando para borrar lo que queda. El de antes nombraba mal un archivo y olvidaba otro. Si tienes otra carpeta de reglas, no la toca.
 - **Si moviste la carpeta de tus reglas,** el aviso dice cómo arreglarlo, y el comando te da el paso que falta para que también corra ahí.
-- **Un repo encendido por un compañero** puede no tener odd-ws instalado en tu máquina. Al montarlo o registrarlo, ahora se instala o te lo dice. Antes se daba por hecho y no corría nada.
+- **Un repo encendido por un compañero** puede no tener odd-ws instalado en tu máquina. Al montar tus reglas, ahora se instala también ahí. Antes se daba por hecho, y en ese repo no corría nada.
 - **La guía dice lo que callaba:** si gasta tokens, si reemplaza a tu linter, si pierdes las reglas al actualizar y si tus compañeros tienen que instalarlo.
 
 ### Detalle técnico
