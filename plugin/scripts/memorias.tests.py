@@ -1015,6 +1015,13 @@ def test_sin_carpeta_de_memoria_registrar_y_una_carpeta_pasada_que_no_existe_sig
         assert codigo == 2 and salida == "" and str(falta) in error and "no existe" in error, (codigo, salida, error)
 
 
+def test_cerrar_dice_si_un_chequeo_bloquea_y_no_aplica_lo_que_no_ensayo():
+    matriz_md = (AQUI.parent / "skills" / "cerrar" / "references" / "matriz.md").read_text(encoding="utf-8")
+    for pedazo in ("de cada `chequeo` di si bloquea o solo avisa", "una versión que no ensayaste no se aplica con ese sí", "`WARNING` también bloquea: solo avisa `SUGGESTION`",
+                   "nunca una que siga en el código", "Un `chequeo` que ya atrapa su error no la lleva"):
+        assert pedazo in matriz_md, pedazo
+
+
 def test_el_nucleo_de_cerrar_manda_una_medicion_a_una_fila_de_la_matriz_y_abre_matriz_md():
     nucleo = SKILL_CERRAR.read_text(encoding="utf-8")
     fila = next((l for l in nucleo.split("\n") if l.startswith("| Una medición")), None)

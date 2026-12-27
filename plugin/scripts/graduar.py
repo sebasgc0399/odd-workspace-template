@@ -1059,11 +1059,10 @@ def construir_parser():
                    "avisa y las demás bloquean")
     p.add_argument("--tipo", choices=matriz.TIPOS, default="CE", help="por defecto, CE")
     p.add_argument("--numeros", default="", metavar="A;B", help="las cifras que la regla tiene que citar")
-    origen = p.add_mutually_exclusive_group()
-    origen.add_argument("--incidente", action="append", default=[], metavar="REPO:RUTA@HASH:INI-FIN",
-                        help="el error en git, como lo da reglas.py --incidente; se repite. Con un chequeo, va con --busca: una clase lo lleva en su "
-                        "sembrado")
-    origen.add_argument("--origen", help="el origen de la fila; por defecto, el incidente o, sin él, sesion:<hoy>")
+    p.add_argument("--incidente", action="append", default=[], metavar="REPO:RUTA@HASH:INI-FIN",
+                   help="el error en git, como lo da reglas.py --incidente; se repite. Con un chequeo, va con --busca: una clase lo lleva en su "
+                   "sembrado")
+    p.add_argument("--origen", help="el origen de la fila; por defecto, el incidente o, sin él, sesion:<hoy>")
     p.add_argument("--evidencia", help="lo que se anota en %s; por defecto, el motivo" % convencion.EVIDENCIA)
     p.add_argument("--repo", help="en qué repo se prueba un chequeo, si la capa tiene varios y nunca se calibró; después se prueba siempre en "
                    "el de la última calibración")

@@ -1194,6 +1194,8 @@ def test_el_incidente_de_una_pasiva_o_un_guard_es_su_origen_y_va_en_la_evidencia
         m.aplicar(json.dumps(GUARD), "--destino", "guard", "--incidente", ubicacion)
         assert [f["origen"] for f in m.filas()] == [ubicacion.partition(":")[2]] * 2 and m.matriz_en_verde(), m.filas()
         assert m.leer(EVIDENCIA).count("Incidente: `%s`." % ubicacion) == 2, m.leer(EVIDENCIA)
+        m.aplicar("ID: otra", "--destino", "pasiva", "--incidente", ubicacion, "--origen", "memoria:x", motivo="(a) x")
+        assert m.filas()[-1]["origen"] == "memoria:x" and m.leer(EVIDENCIA).count("Incidente: `%s`." % ubicacion) == 3, "los dos: manda --origen, y el error se cita"
 
 
 def test_cerrar_pasa_su_origen_y_su_evidencia_y_deja_el_commit_para_el_final():
@@ -1885,7 +1887,6 @@ def test_los_errores_de_uso_y_de_entorno_salen_con_2_y_no_escriben():
                     antes=antes)
         nada_cambio(m, lambda: m.graduar(REGLA, "--sin-commit"), "--aplicar", codigo=2, antes=antes)
         nada_cambio(m, lambda: m.graduar(REGLA, "--legado", "SQL-01=abc"), "--legado", codigo=2, antes=antes)
-        nada_cambio(m, lambda: m.graduar(REGLA, "--origen", "memoria:x", "--incidente", "api:a.sql@abc1234:1-1"), "not allowed", codigo=2, antes=antes)
         m.poner({CALIBRACION: "roto"})
         m.commitear()
         nada_cambio(m, lambda: m.graduar(), CALIBRACION, codigo=2)
