@@ -351,6 +351,10 @@ def test_el_siguiente_id_sigue_a_la_matriz_y_a_los_que_ya_usa_el_modulo():
 CON_TILDES = REGLA.replace("nombra las columnas", "señor ñandú: nombra las columnas, no uses «*» ni $(git push --force)")
 
 
+CUENTALO = ("Agente: esto todavía no lo vio nadie. Cuéntaselo, junto con los otros ensayos si son varios, y termina el turno, aunque ya te haya dicho "
+            "que sí a otro o que la corrijas. ")
+
+
 def clave_de(out):
     return re.search(r" --aplicar ([0-9a-f]{6})\.$", out.rstrip("\n")).group(1)
 
@@ -973,7 +977,7 @@ def test_lo_que_muestra_corrige_de_una_regla_con_codigo_se_puede_devolver_tal_cu
 
 def test_el_ensayo_dice_si_el_error_es_una_linea_vieja_que_ya_no_esta_en_su_archivo():
     dice = "Esa línea ya estaba en el último commit, en %s."
-    pregunta = "Falta la línea nueva que se corrigió: repite el ensayo con ella en --error. Solo si es esta misma, con el sí, el mismo comando con --aplicar "
+    pregunta = "Falta la línea nueva que se corrigió: repite el ensayo con ella en --error. Solo si es esta misma, con su sí a este ensayo, el mismo comando con --aplicar "
     vieja = dict(busca=r"\btotal\b", error="SELECT total FROM pedidos;", mensaje="no va")
     with mundo() as m:
         m.poner({"db/pedidos.sql": "SELECT id FROM a\n  SELECT total FROM pedidos;\n", "db/b.sql": "SELECT total FROM pedidos;\n"}, m.api)
@@ -1315,7 +1319,7 @@ def test_con_pocos_lugares_dice_cuantos_son_y_con_10_o_mas_pide_elegir_entre_aco
             codigo, out, err = m.graduar()
             assert (codigo, err) == (0, "") and BLOQUEA_LO_NUEVO % "9 lugares" in out.splitlines(), (codigo, out, err)
             assert citados(out) == [1, 3, 5, 7, 9] and "  y 4 más, repartidos entre estos" in out.splitlines(), out
-            assert "Elige" not in out and "Con el sí, el mismo comando con --aplicar " in out, out
+            assert "Elige" not in out and CUENTALO + "Con su sí a este ensayo, el mismo comando con --aplicar " in out, out
     with mundo() as m:
         lugares(m, ["SELECT * FROM a"] * 5)
         out = m.graduar()[1]
@@ -1330,7 +1334,7 @@ def test_con_pocos_lugares_dice_cuantos_son_y_con_10_o_mas_pide_elegir_entre_aco
             assert "demasiado amplia" in lineas[i + 1] and "repite el ensayo" in lineas[i + 1], out
             assert lineas[i + 2].endswith("bloquea lo nuevo; lo que ya estaba (12 lugares) no se frena:"), out
             assert lineas[i + 3] == "  db/a.sql:1: " + textos[0] and citados(out) == [1, 3, 6, 9, 12] and lineas[i + 8] == "  y 7 más, repartidos entre estos", out
-            assert re.fullmatch(r"Si elige aceptarlos, el mismo comando con --aplicar [0-9a-f]{6}\.", lineas[-1]) and not DE_ADENTRO.search(out), out
+            assert re.fullmatch(re.escape(CUENTALO) + r"Si elige aceptarlos, el mismo comando con --aplicar [0-9a-f]{6}\.", lineas[-1]) and not DE_ADENTRO.search(out), out
             _, puesta = m.con_el_si()
             assert (BLOQUEA_LO_NUEVO % "12 lugares")[:-1] + "." in puesta.splitlines() and "Elige" not in puesta, puesta
             assert sum(n for _, _, n in aceptado(m)) == 12 and m.pueden() == ["SQL-01"], m.leer(LINEA_BASE)
@@ -2281,14 +2285,30 @@ def test_los_ejemplos_de_las_references_de_cerrar_tambien_los_acepta():
         assert (codigo, err) == (0, "") and "Atrapa el error" in out, (codigo, out, err)
 
 
-def test_la_skill_se_explica_sola_en_menos_de_550_palabras():
+def test_con_la_instancia_dentro_del_repo_el_ensayo_dice_que_el_commit_entra_a_ese_repo():
+    with mundo() as m:
+        assert "queda en un commit de tu carpeta de reglas" in m.graduar()[1], "control: la instancia va aparte"
+        m.poner({"workspace.local.json": json.dumps({"repos": {"api": {"path": str(m.raiz)}}}), "db/a.sql": "SELECT id FROM a\n"})
+        m.commitear()
+        out = m.graduar()[1]
+        assert "Con tu sí, queda en un commit en la rama actual de tu repo, «chore(reglas): gradúa SQL-01»: tu código no cambia." in out.splitlines(), out
+
+
+def test_una_pasiva_se_ensaya_aunque_su_unico_repo_no_este_en_esta_maquina():
+    with mundo() as m:
+        m.poner({"workspace.local.json": json.dumps({"repos": {"api": {"path": str(m.raiz / "no-esta")}}})})
+        codigo, out, err = m.graduar("- ID: Nombra las columnas", "--destino", "pasiva", motivo="(a) no lo comprueba un código")
+        assert (codigo, err) == (0, "") and "queda en un commit de tu carpeta de reglas" in out, (codigo, out, err)
+
+
+def test_la_skill_se_explica_sola_en_menos_de_570_palabras():
     texto = SKILL.read_text(encoding="utf-8")
-    assert len(texto.split()) < 550, len(texto.split())
+    assert len(texto.split()) < 570, len(texto.split())
     assert "matriz.md" not in texto and "references/" not in texto, "no manda a leer la receta de cerrar"
     plano = " ".join(texto.split())
     for pedazo in ("Los comandos van con `python3`; solo", "un solo sí", "--corrige SQL-01", "No la edites a mano", "`\\x27`", "`\\x22`",
                    "te va a pedir permiso para correr el código de la regla; es este", "pares `(número, línea)`", "varias líneas", "la línea nueva que te corrigieron, tal cual, no una vieja", "sin nombres de variables", "--retira SQL-01", "--incidente <ubicación>", "--aplicar", "--destino pasiva",
-                   "--destino guard", "--incidente", "repo de código", "disable-model-invocation: true", "ask_before_commit",
+                   "--destino guard", "--incidente", "su código no cambia", "disable-model-invocation: true", "ask_before_commit", "**Elegir no es el sí:**", "termina ahí el turno",
                    "una línea para el `CLAUDE.md` de ese repo", "sin commit", "Si ya estaba y la incumpliste, refuérzala: «va en el mismo cambio, aunque no te lo pidan». Si ya lo decía, `--destino pasiva"):
         assert pedazo in plano, pedazo
 

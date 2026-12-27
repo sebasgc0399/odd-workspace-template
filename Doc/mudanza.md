@@ -4,14 +4,14 @@ Cuando cambias de computador, tus repos de código se vuelven a clonar desde su 
 
 ## Si solo moviste la carpeta
 
-Le cambiaste el nombre o el lugar en el mismo computador, y al abrir una sesión sale «odd-ws: el registro ~/.odd-ws/instancias.json apunta este repo a…» o, en la misma carpeta, que esta máquina «no ha aceptado» sus reglas. No perdiste nada, porque tus reglas están en la carpeta. Devuélvela a su lugar o corre esto dentro de la carpeta nueva. Si también se movieron tus repos, corrige antes sus rutas en `workspace.local.json`:
+Le cambiaste el nombre o el lugar en el mismo computador, y al abrir una sesión sale «odd-ws: el registro ~/.odd-ws/instancias.json apunta este repo a…» o, si la abres en esa carpeta, que esta máquina «no ha aceptado» sus reglas. No perdiste nada, porque tus reglas están en la carpeta. Devuélvela a su lugar o corre esto dentro de la carpeta nueva. Si también se movieron tus repos, corrige antes sus rutas en `workspace.local.json`:
 
 ```text
 python3 "<plugin_root>/scripts/bootstrap.py" --registrar
 claude plugin install odd-ws@odd-workspace-template --scope project
 ```
 
-`<plugin_root>` es la ruta que dice su `workspace.local.json`. El primero acepta la carpeta en esta máquina y registra tus repos otra vez. El segundo es solo de Claude Code, y enciende odd-ws en las sesiones que abras ahí.
+`<plugin_root>` es la ruta que dice su `workspace.local.json`. El primero acepta la carpeta en esta máquina y registra tus repos otra vez. El segundo es solo de Claude Code, y enciende odd-ws en las sesiones que abras ahí. En un repo que moviste no sale ningún aviso: hasta que lo registres, ahí no se revisa nada.
 
 ## Llévala como un clon, no como un zip
 

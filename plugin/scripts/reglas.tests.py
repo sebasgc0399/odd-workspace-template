@@ -1782,7 +1782,7 @@ SKILL_GRADUAR = AQUI.parent / "skills" / "graduar" / "SKILL.md"
 
 def test_los_comandos_de_reglas_py_que_dan_graduar_y_la_receta_de_la_matriz_los_acepta_su_parser():
     texto = SKILL_GRADUAR.read_text(encoding="utf-8") + (SKILL_GRADUAR.parents[1] / "cerrar" / "references" / "matriz.md").read_text(encoding="utf-8")
-    texto = texto.replace("<commit de la corrección>", "<commit>")
+    texto = texto.replace("<commit de la corrección, si lo hay>", "<commit>")
     comandos = [linea.split('reglas.py"', 1)[1].split("`")[0].split() for linea in texto.split("\n") if 'reglas.py"' in linea]
     assert all(any(opcion in comando for comando in comandos) for opcion in ("--incidente", "--legado")), comandos
     sustitutos = {"<repo>": "db", "<commit>": "abc1234", "<capa>": "sql", "<carpeta>": "src", "<ID>=<grupo>": "SQL-01=3f2a9c1b0d4e"}
@@ -3957,7 +3957,7 @@ def test_el_motivo_de_git_es_su_primera_linea_fatal_o_error_y_si_no_hay_ninguna_
 CAPAS_DE_MEDIR = {"sql": {"extensions": [".sql"], "rule_prefix": "SQL"}, "docs": {"extensions": [".md"], "rule_prefix": "DOC"}}
 BLOQUEOS_RUTA = ".claude/medicion/bloqueos.jsonl"
 EVIDENCIA_RUTA = ".claude/reglas/evidencia.md"
-SIN_NADA_QUE_MEDIR = ["== el hook", "sin disparos anotados en %s" % DISPAROS_RUTA, "== el guard",
+SIN_NADA_QUE_MEDIR = ["Reglas guardadas: ninguna todavía.", "El guard de comandos no frenó nada.", "== el hook", "sin disparos anotados en %s" % DISPAROS_RUTA, "== el guard",
                       "sin bloqueos ni preguntas anotados en %s" % BLOQUEOS_RUTA, "== los escapes", "sin escapes anotados en %s" % ESCAPES,
                       "== la matriz", "sin filas vivas en %s" % MATRIZ_RUTA]
 MATRIZ_DE_MEDIR = matriz_con_destinos(("SQL-05", "pasiva"), ("SQL-01", "chequeo"), ("DOC-01", "criterios"), ("SQL-02", "chequeo"),
@@ -4016,6 +4016,8 @@ def test_medir_junta_el_hook_el_guard_los_escapes_y_la_matriz_sin_escribir_nada(
         assert (codigo, err) == (0, ""), (codigo, out, err)
         assert out.splitlines() == [
             "En corto: desde el 2026-11-17 los chequeos miraron 4 ediciones y 2 incumplieron una regla (SQL-01, SQL-02). El agente lo supo en el momento.",
+            "Reglas guardadas: 8 (%s; y 3 más)." % "; ".join("%s, «regla %s»" % (id_, id_) for id_ in ("SQL-05", "SQL-01", "DOC-01", "SQL-02", "DOC-02")),
+            "El guard de comandos frenó 2: force-push 1, repo-de-solo-lectura 1.",
             "== el hook", *LINEAS_DE_CADA_REGLA, *LINEAS_DE_LAS_EDICIONES,
             "== el guard", "bloqueos y preguntas de guard_comandos desde 2026-11-30T09:00:00 (%s):" % BLOQUEOS_RUTA,
             "force-push claude-code bloqueos=1 preguntas=0", "repo-de-solo-lectura claude-code bloqueos=0 preguntas=1",

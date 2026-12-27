@@ -55,8 +55,8 @@ AVISO_SIN_CONFIRMAR = ("odd-ws: el registro " + config_loader.REGISTRO_A_LA_VIST
 BOOTSTRAP = (raiz_del_plugin.vigente() / "scripts" / "bootstrap.py").as_posix()
 AVISO_SE_MOVIO = ("odd-ws: el registro " + config_loader.REGISTRO_A_LA_VISTA + " apunta este repo a %s, pero %s, así que los hooks no "
                   "verifican nada en esta sesión. Díselo al usuario en el mensaje final de este turno: si movió o renombró esa carpeta, "
-                  "que te diga dónde quedó y, con su sí, corre `python3 \"" + BOOTSTRAP.replace("%", "%%") + "\" --registrar --raiz "
-                  "\"<esa carpeta>\"`, que acepta sus reglas en esta máquina; si ya no la usa, que borre su entrada del registro.")
+                  "que te diga dónde quedó y, con su sí, corre `%s \"%s\" --registrar --raiz \"<esa carpeta>\"`, que acepta "
+                  "sus reglas en esta máquina, y sigue los pasos que imprime; si ya no la usa, que borre su entrada del registro.")
 AVISO_CON_LA_CONFIG_ROTA = ("odd-ws: este repo es de la instancia %s, pero %s. Hasta arreglarla, aquí no corre ninguna regla; el guard de "
                             "comandos, sí. Díselo al usuario en el mensaje final de este turno: la arregla /odd-ws:doctor, corrido en la "
                             "instancia.")
@@ -1598,8 +1598,8 @@ def _aviso_sin_instancia(evento, busqueda):
     textos = [texto for texto in (_aviso_sin_aceptar(evento, busqueda),) if texto]
     if busqueda.candidata is not None:
         aviso = AVISO_SIN_CONFIRMAR if config_loader.con_la_config_rota(busqueda) is None else AVISO_CON_LA_CONFIG_ROTA
-        aviso = AVISO_SE_MOVIO if busqueda.motivo == config_loader.NO_ES_INSTANCIA else aviso
-        textos.append(aviso % (busqueda.candidata, _motivo_corto(busqueda.motivo)))
+        aviso, arreglo = (AVISO_SE_MOVIO, (calibracion.interprete(), BOOTSTRAP)) if busqueda.motivo == config_loader.NO_ES_INSTANCIA else (aviso, ())
+        textos.append(aviso % (busqueda.candidata, _motivo_corto(busqueda.motivo), *arreglo))
     textos += [texto for texto in (_aviso_del_registro(evento, busqueda),) if texto]
     return Contexto(SEPARADOR.join(textos)) if textos else Permitir()
 

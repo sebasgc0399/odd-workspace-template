@@ -2758,7 +2758,7 @@ def test_quien_acepta_volver_chequeos_sus_reglas_escritas_llega_al_caso_de_gradu
         assert pedazo in camino, (pedazo, camino)
     graduar = (AQUI.parent / "skills" / "graduar" / "SKILL.md").read_text(encoding="utf-8")
     caso = next(l for l in graduar.split("\n") if l.startswith("- **Viene de una regla ya escrita**"))
-    for pedazo in ("`CLAUDE.md`", "un código comprueba", "no tienen vuelta atrás o ya incumpliste", "`--error` de ejemplo", "Muéstralas juntas", "**un solo sí**"):
+    for pedazo in ("`CLAUDE.md`", "un código comprueba", "no tienen vuelta atrás o ya incumpliste", "`--error` de ejemplo", "Ensáyalas, muéstralas juntas y pide **un solo sí**"):
         assert pedazo in caso, (pedazo, caso)
 
 
@@ -4360,8 +4360,37 @@ def test_registrar_una_instancia_que_nadie_habia_aceptado_la_acepta_y_lo_dice():
         assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
         registro_del_home(e).with_name("aceptadas.json").write_text('{"version": 1, "instancias": []}', encoding="utf-8")
         codigo, salida, _ = correr(["--registrar", "--raiz", str(raiz)])
-        assert codigo == 0 and salida.splitlines()[:2] == [b().ACEPTADA_AL_REGISTRAR.format(raiz), registrado("repo-a", e.repo)], salida
+        en_la_carpeta = ("paso de claude-code: claude plugin install odd-ws@odd-workspace-template --scope project, corrido en %s: sin eso, las "
+                         "sesiones que abras en ella no tienen odd-ws" % raiz)
+        assert codigo == 0 and salida.splitlines() == [b().ACEPTADA_AL_REGISTRAR.format(raiz), en_la_carpeta, registrado("repo-a", e.repo),
+                                                       PASOS_POR_HOST["claude-code"].format(e.repo)], salida
         assert b().config_loader.aceptada(os.environ, raiz)
+
+
+def test_registrar_no_manda_a_encender_un_repo_que_ya_lo_esta():
+    for hosts in (["claude-code"], ["claude-code", "codex"]):
+        with Escenario() as e:
+            raiz = instancia_aplicada(e, hosts)
+            assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
+            encender(e.repo)
+            salida = correr(["--registrar", "--raiz", str(raiz)])[1]
+            assert "--scope local" not in salida and salida.count("paso de codex: ninguno") == len(hosts) - 1, salida
+
+
+def test_un_repo_encendido_en_sus_ajustes_y_sin_instalar_en_esta_maquina_se_enciende_porque_ahi_no_corre_nada():
+    for archivo in ("settings.json", "settings.local.json"):
+        with Escenario() as e:
+            raiz = instancia_aplicada(e, ["claude-code"])
+            assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
+            encender_sin_instalar(e.repo, archivo)
+            assert PASOS_POR_HOST["claude-code"].format(e.repo) in correr(["--registrar", "--raiz", str(raiz)])[1].splitlines(), archivo
+        with Escenario() as e:
+            encender_sin_instalar(repo_ts(e), archivo)
+            b().CLAUDE = str(claude_falso(e.base / "claude-falso"))
+            assert "ya está encendido" not in en_palabras(e)[1], archivo
+            with con_el_doctor():
+                en_palabras(e, "--aplicar")
+            assert len((e.base / "claude-falso" / "llamadas.txt").read_text(encoding="utf-8").splitlines()) == 1, archivo
 
 
 def test_registrar_un_repo_que_apuntaba_a_otra_instancia_dice_a_cual_apuntaba():
@@ -4495,9 +4524,18 @@ def con_el_doctor(*filas):
         doctor().diagnosticar = previo
 
 
-def encender(repo):
+def encender_sin_instalar(repo, archivo="settings.local.json"):
     (repo / ".claude").mkdir(exist_ok=True)
-    (repo / ".claude" / "settings.local.json").write_text(json.dumps({"enabledPlugins": {doctor().CLAVE_PLUGIN: True}}), encoding="utf-8")
+    (repo / ".claude" / archivo).write_text(json.dumps({"enabledPlugins": {doctor().CLAVE_PLUGIN: True}}), encoding="utf-8")
+
+
+def encender(repo):
+    encender_sin_instalar(repo)
+    lista = Path(os.environ["HOME"]) / ".claude" / "plugins" / "installed_plugins.json"
+    datos = json.loads(lista.read_text(encoding="utf-8")) if lista.is_file() else {"version": 2, "plugins": {}}
+    datos["plugins"].setdefault(doctor().CLAVE_PLUGIN, []).append({"scope": "local", "projectPath": str(repo), "version": "0.1.0"})
+    lista.parent.mkdir(parents=True, exist_ok=True)
+    lista.write_text(json.dumps(datos), encoding="utf-8")
 
 
 @contextlib.contextmanager

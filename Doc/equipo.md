@@ -58,7 +58,7 @@ Gradúa quien cierra el ticket, con `/odd-ws:cerrar`, o quien corre `/odd-ws:cer
 
 **Gradúa desde un `main` al día.** El ID de la regla nueva es el siguiente libre de la matriz de tu rama. Si dos devs gradúan a la vez, el segundo pull request choca en `matriz.csv` y en `evidencia.md`, porque las dos reglas van al final. Si es la misma capa, además sacan el mismo ID.
 
-**Si choca y las filas son de capas distintas, deja las dos.** Quita las marcas de git de `matriz.csv` y de `evidencia.md`, con las dos filas y las dos líneas, y commitea el merge. Si son las primeras reglas de cada capa, choca también `calibracion.json`: quédate con un lado y corre `/odd-ws:doctor`, que prueba otra vez la otra capa con tu sí.
+**Si choca y las filas son de capas distintas, deja las dos.** Quita las marcas de git de `matriz.csv` y de `evidencia.md`, con las dos filas y las dos líneas, y commitea el merge. Si son las primeras reglas de cada capa, chocan también `calibracion.json` y, si aceptaron código viejo, `linea-base.json`: quédate con el mismo lado en los dos y corre `/odd-ws:doctor`, que prueba otra vez la otra capa con tu sí y te dice si falta aceptar código viejo.
 
 **Si son de la misma capa, no unas las dos filas.** Quedarían dos reglas con el mismo ID, y el pre-commit de la instancia frena el commit. Tampoco te quedes solo con la tuya: se pierde la de tu compañero, y también lo frena. Rehaz la graduación sobre el `main` nuevo:
 
@@ -69,7 +69,9 @@ Gradúa quien cierra el ticket, con `/odd-ws:cerrar`, o quien corre `/odd-ws:cer
 
 ## Todos en la misma versión
 
-**[Actualicen](actualizar.md) todos el mismo día.** Las reglas corren igual con versiones distintas, pero cada versión nueva comprueba más, y solo en la máquina que la tiene. Lo que commitea alguien con una anterior no pasa por esos chequeos, y si rompe o pierde una regla, a los demás les llega con el `git pull`. Y si la anterior no entiende un archivo que escribió la nueva, en esa máquina las reglas solo avisan hasta actualizar. Con una anterior a la `0.62.0`, además, recalibrar después de renombrar una carpeta borra el código viejo que el equipo aceptó.
+**[Actualicen](actualizar.md) todos el mismo día.** Las reglas corren igual con versiones distintas, pero cada versión nueva comprueba más, y solo en la máquina que la tiene. Lo que commitea alguien con una anterior no pasa por esos chequeos, y si rompe o pierde una regla, a los demás les llega con el `git pull`. Y si la anterior no entiende un archivo que escribió la nueva, en esa máquina las reglas solo avisan hasta actualizar.
+
+Con una anterior a la `0.62.0`, además, recalibrar después de renombrar una carpeta borra el código viejo que el equipo aceptó.
 
 Quien se queda atrás casi nunca se entera solo. Desde la `0.64.0`, el doctor le dice que actualice si la instancia ya tiene un writer o las plantillas de una versión más nueva. A quien tenga una anterior, díselo tú.
 

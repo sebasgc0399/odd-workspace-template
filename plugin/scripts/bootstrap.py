@@ -1197,7 +1197,7 @@ def _propuesta_en_palabras(spec, plan, raiz, avisos):
     hosts = config_loader.hosts_de(spec["config"])
     dentro = any(_es_la_raiz(raiz, ruta) for _, ruta in declarados)
     apagados = [_a_la_vista(raiz, ruta) for _, ruta in declarados if "claude-code" in hosts and not dentro and _plugin_en(ruta) is False]
-    encendidos = [_a_la_vista(raiz, ruta) for _, ruta in declarados if "claude-code" in hosts and not dentro and _plugin_en(ruta)]
+    encendidos = [_a_la_vista(raiz, ruta) for _, ruta in declarados if "claude-code" in hosts and not dentro and _corre_en(ruta)]
     se_apagan, ya_estaban = _de_la_spec_sin_leer(spec, raiz, any(accion.ruta == convencion.INDICE and accion.modo == CREAR for accion in plan))
     return textos.propuesta(raiz, repos, dentro, sin_hacer, hosts, apagados, encendidos, [*avisos, *cambios],
                             config_loader._ordenadas(_sin_vigilar(cuentas, capas)), _escritas(spec, raiz, sin_leer=se_apagan + ya_estaban),
@@ -1253,13 +1253,22 @@ def _plugin_en(ruta):
     return None if valor is False and not _dentro(str(donde), str(ruta)) else valor
 
 
+def _corre_en(ruta):
+    import doctor
+    from odd_ws.hosts import claude_code
+
+    return claude_code.instalada_habilitada(doctor.Contexto(ruta), Path(ruta), doctor.NUCLEO) is not None
+
+
 def _encender(ruta, limite):
     from doctor import CLAVE_PLUGIN, donde, entorno_de_subprocesos, orden, primera_linea
     from odd_ws import procesos
 
-    decidido, queda = _plugin_en(ruta), limite - time.monotonic()
-    if decidido is not None:
-        return decidido
+    queda = limite - time.monotonic()
+    if _plugin_en(ruta) is False:
+        return False
+    if _corre_en(ruta):
+        return True
     if donde(CLAUDE) is None:
         return "no encontré el comando `claude`"
     if queda <= 0:
@@ -1519,6 +1528,8 @@ def repos_de_la_spec(spec):
 
 YA_ESTABA_SIN_ACEPTAR = "la instancia ya estaba y esta máquina no la ha aceptado: sus reglas no corren hasta que lo hagas con /odd-ws:doctor"
 ACEPTADA_AL_REGISTRAR = "aceptada: las reglas de {} corren desde ahora en esta máquina"
+PASO_EN_LA_CARPETA = ("paso de claude-code: claude plugin install odd-ws@odd-workspace-template --scope project, corrido en {}: sin eso, las sesiones "
+                      "que abras en ella no tienen odd-ws")
 SIN_ANOTAR = "la instancia no quedó anotada como aceptada ({error}): sus reglas no corren hasta que lo hagas con /odd-ws:doctor"
 
 
@@ -1563,7 +1574,7 @@ def registrar_repos(repos, raiz, hosts, ensayo=False):
         lineas += [linea] if linea else []
         registrados += [ruta] if registrado else []
     if registrados and not ensayo:
-        lineas += bootstrap_instalacion.pasos_desde_los_repos(hosts, registrados)
+        lineas += bootstrap_instalacion.pasos_desde_los_repos(hosts, registrados, [ruta for ruta in registrados if not _corre_en(ruta)])
     return lineas
 
 
@@ -1581,7 +1592,8 @@ def registrar(texto, cwd):
         config_loader.aceptar(os.environ, raiz)
     except OSError as error:
         raise ErrorDePlan(SIN_ANOTAR.format(error=error))
-    return ([ACEPTADA_AL_REGISTRAR.format(raiz)] if nueva else []) + registrar_repos([(clave, repo["path"]) for clave, repo in config["repos"].items()], raiz, hosts)
+    de_la_carpeta = [ACEPTADA_AL_REGISTRAR.format(raiz)] + ([PASO_EN_LA_CARPETA.format(raiz)] if "claude-code" in hosts else []) if nueva else []
+    return de_la_carpeta + registrar_repos([(clave, repo["path"]) for clave, repo in config["repos"].items()], raiz, hosts)
 
 
 def principal(argv):

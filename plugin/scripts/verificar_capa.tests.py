@@ -3059,8 +3059,8 @@ def test_inicio_con_una_entrada_sin_confirmar_avisa_una_vez_y_los_hooks_dejan_pa
                 escribir(w.raiz, "workspace.local.json", json.dumps(local))
             entorno = entorno_desde_el_repo(registro_en_el_home(w, {w.web: destino}))
             que_hacer = ("si el repo es de esa instancia, hay que corregirla; si no, borrar su entrada del registro." if destino == w.raiz else
-                         'si movió o renombró esa carpeta, que te diga dónde quedó y, con su sí, corre `python3 "%s" --registrar --raiz "<esa carpeta>"`, '
-                         "que acepta sus reglas en esta máquina; si ya no la usa, que borre su entrada del registro." % (Path(M.__file__).resolve().parent / "bootstrap.py").as_posix())
+                         'si movió o renombró esa carpeta, que te diga dónde quedó y, con su sí, corre `%s "%s" --registrar --raiz "<esa carpeta>"`, '
+                         "que acepta sus reglas en esta máquina, y sigue los pasos que imprime; si ya no la usa, que borre su entrada del registro." % (M.calibracion.interprete(), (Path(M.__file__).resolve().parent / "bootstrap.py").as_posix()))
             aviso = ("odd-ws: el registro ~/.odd-ws/instancias.json apunta este repo a %s, pero %s, así que los hooks no verifican "
                      "nada en esta sesión. Díselo al usuario en el mensaje final de este turno: %s" % (destino, motivo, que_hacer))
             for source in ("startup", "resume"):

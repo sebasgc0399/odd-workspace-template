@@ -35,6 +35,13 @@ def _valida(linea):
             and all(isinstance(linea.get(clave), str) and linea[clave] for clave in ("host", "momento")))
 
 
+def en_corto(raiz):
+    frenados = collections.Counter(linea["clave"] for linea in leer(raiz) if _valida(linea) and linea.get("accion", convencion.BLOQUEO) == convencion.BLOQUEO)
+    if not frenados:
+        return "El guard de comandos no frenó nada."
+    return "El guard de comandos frenó %d: %s." % (sum(frenados.values()), ", ".join("%s %d" % par for par in sorted(frenados.items())))
+
+
 def resumen(raiz):
     cuenta = collections.defaultdict(lambda: {convencion.BLOQUEO: 0, convencion.PREGUNTA: 0})
     desde = None

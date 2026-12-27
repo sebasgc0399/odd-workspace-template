@@ -7228,6 +7228,9 @@ def test_la_skill_sabe_como_quitar_odd_ws_con_los_mismos_pasos_de_la_guia_y_un_s
                    "`.claude/settings.local.json`"]:
         assert pedazo in quitar, pedazo
     assert "Un solo sí" in quitar and "su propio sí" not in quitar and "aunque borres la carpeta" in quitar, quitar
+    otra = next(linea for linea in quitar.splitlines() if linea.startswith("- **Si hay otra instancia.**"))
+    assert "No le des a elegir entre esta y todas" in otra and "marketplace remove" in otra and "paso 4" in otra, "apagaría también la otra: %s" % otra
+    assert "**Suelta el pre-commit de la instancia, siempre,**" in quitar, "si se lo salta, la carpeta de reglas no deja commitear"
     casa = [linea.strip() for linea in quitar.splitlines() if linea.strip().startswith(("rm -rf ~/", "Remove-Item "))]
     assert len(casa) == 2 and all(linea in guia for linea in casa), "el mismo comando en los dos lados, uno por terminal: %s" % casa
     import config_loader
@@ -7241,11 +7244,19 @@ def test_la_skill_sabe_como_quitar_odd_ws_con_los_mismos_pasos_de_la_guia_y_un_s
         assert "denylist" not in comando and "~/.odd-ws " not in comando + " ", "la lista negra no se borra: %s" % comando
 
 
+def test_los_docs_para_personas_no_tienen_lineas_que_el_buscador_de_claude_code_no_muestra():
+    raiz = AQUI.parent.parent
+    docs = [raiz / "README.md", *sorted((raiz / "Doc").glob("*.md"))]
+    largas = ["%s:%d" % (doc.name, n) for doc in docs if doc.name != "diseno.md" for n, linea in enumerate(doc.read_bytes().split(b"\n"), 1)
+              if len(linea) > 500 and not linea.startswith("El detalle de cada pieza está en".encode("utf-8"))]
+    assert len(docs) > 8 and not largas, "de más de 500 bytes sale «[Omitted long matching line]», y el agente no la lee: pártela. %s" % largas
+
+
 def test_la_skill_contesta_si_odd_ws_le_sirve_con_lo_que_midio_y_no_con_los_ceros():
     skill = (SKILL_DEL_DOCTOR / "SKILL.md").read_text(encoding="utf-8")
     assert "le sirve" in skill.split("\n---\n", 1)[0], "sin esto, en la sesión nadie sabe que la pregunta es suya"
     donde = skill.index("reglas.py\" --medir")
-    assert donde < skill.index("## Cómo presentarlo") and "«En corto»" in skill[donde:donde + 600], skill[:2500]
+    assert donde < skill.index("## Cómo presentarlo") and "antes de «== el hook»" in skill[donde:donde + 600], skill[:2500]
 
 
 def test_sin_ningun_python_fuera_del_alias_ni_carpeta_de_python_en_localappdata_el_doctor_lo_dice_y_no_se_corta():

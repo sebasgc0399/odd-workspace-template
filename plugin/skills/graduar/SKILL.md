@@ -24,15 +24,15 @@ En una línea. Entre comillas simples, `'` va como `\x27`, `"` como `\x22` y `$$
 Otros casos:
 
 - **El linter ya la trae:** propón encenderla ahí.
-- **El error llegó a un commit:** `python3 "<S>/reglas.py" --incidente <repo> --commit <commit de la corrección>` da lo que va en `--incidente <ubicación>`, sin `--ruta` ni `--error`.
-- **Viene de una regla ya escrita** (un `CLAUDE.md`): solo las que un código comprueba y no tienen vuelta atrás o ya incumpliste, con un `--error` de ejemplo. Muéstralas juntas y pide **un solo sí**.
+- **El error llegó a un commit:** `python3 "<S>/reglas.py" --incidente <repo> --commit <commit de la corrección, si lo hay>` da lo que va en `--incidente <ubicación>`, sin `--ruta` ni `--error`.
+- **Viene de una regla ya escrita** (un `CLAUDE.md`): solo las que un código comprueba y no tienen vuelta atrás o ya incumpliste, con un `--error` de ejemplo. Ensáyalas, muéstralas juntas y pide **un solo sí**.
 - **Ningún código lo comprueba:** muestra una línea para el `CLAUDE.md` de ese repo (o `AGENTS.md`) y, con el sí, agrégala, sin commit. Si ya estaba y la incumpliste, refuérzala: «va en el mismo cambio, aunque no te lo pidan». Si ya lo decía, `--destino pasiva --resumen '<la regla>' --motivo '(a) <por qué>'`.
 - **Un archivo que no debía entrar:** `--destino guard --nombre '(^|\x2f)google-services\.json$'`, `--ruta`, `--mensaje` y `--motivo`.
 - **Una regla se equivoca:** `--corrige SQL-01` la muestra. Súmale el cambio y `--motivo`. No la edites a mano: dejaría de bloquear. Si sobra, `--retira SQL-01` y `--motivo`.
 
 ## 2. El sí
 
-Haz lo que pida el ensayo, acota si salta en líneas buenas, y repite. Cuéntaselo corto, sin la expresión ni la clave, y pide el sí. Siempre: la línea del error, tal cual; qué busca, dónde y si frena o solo avisa; el código viejo que acepta, con su total; y que queda en un commit de su carpeta de reglas (también con `ask_before_commit`), no de su repo de código. Si pide elegir, elige él; si la regla cambia después, cuéntala otra vez. Con el sí, el mismo con `--aplicar`.
+Haz lo que pida el ensayo, acota si salta en líneas buenas, y repite. Cuéntaselo corto, sin la expresión ni la clave, y pide el sí. Siempre: la línea del error, tal cual; qué busca, dónde y si frena o solo avisa; el código viejo que acepta, con su total; y que queda en un commit de su carpeta de reglas (también con `ask_before_commit`): su código no cambia. Si pide elegir, elige él. **Elegir no es el sí:** si eso cambia la regla, también al corregir una, corre el ensayo nuevo, cuéntaselo y termina ahí el turno. Con el sí a ese ensayo, el mismo con `--aplicar`.
 
 ## Si necesita código
 

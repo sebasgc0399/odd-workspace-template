@@ -141,6 +141,8 @@ Si algo más no debe entrar a tus repos, vuélvelo un guard: cuéntale al agente
 
 `nombre` es una expresión regular que se busca en la ruta; `contenido`, una que se busca en el texto. Va una de las dos, o ambas. Sin `repos`, vale en todos.
 
+**Para que no toque un archivo,** como una migración o el lockfile, ningún hook lo frena antes de editarlo: eso lo hacen los permisos de tu CLI. Un guard pregunta antes de que el cambio entre al repo, y una regla que mire la ruta le pide deshacerlo después de la edición.
+
 Un guard tuyo solo pregunta, y tiene los mismos límites que los secretos. Uno con `contenido` no mira `.claude/reglas/` de la instancia, porque ahí se anota el mismo error que busca.
 
 ## Si ya usas husky, lefthook o pre-commit

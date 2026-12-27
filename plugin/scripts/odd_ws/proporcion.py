@@ -12,6 +12,7 @@ from odd_ws.comun import cargar_por_ruta, decodificar
 ErrorDeEntorno = friccion.ErrorDeEntorno
 CHEQUEO = "chequeo"
 DESCARTE = "descarte"
+A_LA_VISTA = 5
 SEMBRADA_RE = re.compile(r"\s*(?:[-*+]\s+)?(\S+): sembrada de ")
 SIN_MODULO = "la capa %s no tiene %s: sus %d fila(s) de chequeo solo avisan"
 NO_CARGA = "la capa %s no carga %s (%s: %s): sus %d fila(s) de chequeo solo avisan"
@@ -27,6 +28,14 @@ def _vivas(raiz, capas):
     prefijos = {datos["rule_prefix"]: nombre for nombre, datos in capas.items() if "rule_prefix" in datos}
     filas, avisos = friccion._filas(raiz, convencion.MATRIZ, prefijos)
     return [fila for fila in filas if fila["destino"] != DESCARTE], avisos
+
+
+def en_corto(raiz, capas):
+    vivas = _vivas(raiz, capas)[0]
+    if not vivas:
+        return "Reglas guardadas: ninguna todavía."
+    nombradas = "; ".join("%s, «%s»" % (fila["id"], fila["resumen"]) for fila in vivas[:A_LA_VISTA])
+    return "Reglas guardadas: %d (%s%s)." % (len(vivas), nombradas, "; y %d más" % (len(vivas) - A_LA_VISTA) if len(vivas) > A_LA_VISTA else "")
 
 
 def _sembradas(raiz):

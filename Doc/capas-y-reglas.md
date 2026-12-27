@@ -8,7 +8,7 @@ Los comandos de terminal se corren en tu instancia, la carpeta donde corriste `/
 
 ## Qué es una capa y cómo agrego una
 
-Una capa es un grupo de archivos que comparte reglas: unas extensiones, en uno o varios repos. Por ejemplo, los `.sql` del repo `tienda`. Un archivo que no es de ninguna capa no pasa por ningún chequeo tuyo. Uno sin extensión, como un `Dockerfile`, no puede ser de una: para ese sirve [un guard](hooks.md#tus-guards-de-lo-que-entra-a-un-repo), que pregunta antes del commit.
+Una capa es un grupo de archivos que comparte reglas: unas extensiones, en uno o varios repos. Por ejemplo, los `.sql` del repo `tienda`. También puede ser de documentación, con `.md`. Un archivo que no es de ninguna capa no pasa por ningún chequeo tuyo, y un mensaje de commit tampoco. Uno sin extensión, como un `Dockerfile`, no puede ser de una: para ese sirve [un guard](hooks.md#tus-guards-de-lo-que-entra-a-un-repo), que pregunta antes del commit.
 
 Para agregar una:
 
@@ -127,7 +127,10 @@ Las razones son cinco: `(a)` ningún código lo puede comprobar, `(b)` haría fa
   python3 "<plugin_root>/scripts/graduar.py" --corrige SQL-01 --salvo '^\s*--' --motivo 'saltó en un comentario'
   ```
 
-  El primero muestra cómo es hoy. El segundo la ensaya con lo que cambia, igual que una regla nueva: `--salvo` es lo que tiene una línea que está bien, `--fuera-de` y `--en` son carpetas, archivos o un nombre con `*`, como `'*_test.go'`, y `--busca` y `--mensaje` la cambian entera. Repítelo con el `--aplicar` que da al final: cambia su código, calibra la capa, cierra su disputa y commitea. El ID, la fila y la evidencia quedan. Si cambias el mensaje, cambia también lo que el agente lee al empezar, salvo que hayas escrito ese resumen a mano: ahí te lo dice. Si editas el módulo a mano, calibra otra vez.
+  El primero muestra cómo es hoy. El segundo la ensaya con lo que cambia, igual que una regla nueva: `--salvo` es lo que tiene una línea que está bien, `--fuera-de` y `--en` son carpetas, archivos o un nombre con `*`, como `'*_test.go'`, y `--busca` y `--mensaje` la cambian entera. Repítelo con el `--aplicar` que da al final: cambia su código, calibra la capa, cierra su disputa y commitea.
+
+  El ID, la fila y la evidencia quedan. Si cambias el mensaje, cambia también lo que el agente lee al empezar, salvo que hayas escrito ese resumen a mano: ahí te lo dice. Si editas el módulo a mano, calibra otra vez.
+- **Si dos reglas se contradicen,** no gana ninguna: corren las dos, y el agente queda frenado haga lo que haga. Retira una o corrígela.
 - **Si cambió la convención,** no reescribas su fila: agrega una regla nueva y retira la vieja. Al graduar la nueva, el ensayo te dice si una regla de la capa ya atrapa ese error, o si salta con lo que la nueva pide, y te da el comando para retirarla.
 - **Si una regla sobra o la reemplaza otra,** retírala. Se ensaya y se aplica igual:
 
@@ -135,11 +138,15 @@ Las razones son cinco: `(a)` ningún código lo puede comprobar, `(b)` haría fa
   python3 "<plugin_root>/scripts/graduar.py" --retira SQL-01 --motivo 'reemplazada por SQL-04'
   ```
 
-  Quita su código y su evidencia, y deja su fila como `descarte`, con el motivo y el commit donde seguía viva. Sirve también para una regla pasiva de una sola línea: la quita de la skill. Un chequeo que escribiste a mano y un guard se retiran a mano: borra su clase o su entrada de `guards.json`, y su línea de `evidencia.md`, pon `descarte` en su fila y `reemplazada por <ID>, viva en <commit>` en el motivo y, si tocaste el módulo, calibra. `matriz.py --destinos` te dice si quedó algo suelto. No borres la fila: el pre-commit de la instancia frena un commit que pierde una regla.
+  Quita su código y su evidencia, y deja su fila como `descarte`, con el motivo y el commit donde seguía viva. Sirve también para una regla pasiva de una sola línea: la quita de la skill.
+
+  Un chequeo que escribiste a mano y un guard se retiran a mano: borra su clase o su entrada de `guards.json`, y su línea de `evidencia.md`, pon `descarte` en su fila y `reemplazada por <ID>, viva en <commit>` en el motivo y, si tocaste el módulo, calibra. `matriz.py --destinos` te dice si quedó algo suelto. No borres la fila: el pre-commit de la instancia frena un commit que pierde una regla.
 
 ## Cuándo bloquea una regla
 
 **¿El error pasó y nadie dijo nada?** Corre primero `/odd-ws:doctor`: puede que odd-ws no esté encendido en ese repo, o que ninguna capa mire ese archivo ([Si no corre nada](uso.md#si-no-corre-nada)).
+
+**¿Quieres verla acertar antes de que frene?** Al graduarla, pide que solo avise: marca el error y no frena nada. Cuando te convenza, pide con `/odd-ws:graduar` que bloquee.
 
 Una regla solo avisa hasta que la calibras, es decir, hasta que la pruebas contra tu código. Bloquea cuando se cumple todo esto:
 
@@ -262,6 +269,8 @@ Por ejemplo:
 
 ```text
 En corto: desde el 2026-12-01 los chequeos miraron 48 ediciones y 7 incumplieron una regla (SQL-01). El agente lo supo en el momento.
+Reglas guardadas: 5 (SQL-01, «nombra las columnas»; SQL-02, «los montos con moneda»; y 3 más).
+El guard de comandos frenó 1: push-forzado 1.
 == el hook
 disparos de cada regla desde 2026-12-01T09:12:40 (.claude/medicion/disparos.jsonl):
 sql SQL-01 bloqueos=6 avisos=1 (calibración vieja 1) corregidos=6 disputas=0

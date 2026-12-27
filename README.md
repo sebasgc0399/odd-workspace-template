@@ -69,7 +69,9 @@ Un chequeo que nunca dijo que sí no prueba nada cuando dice que no. Por eso una
 - **Atrapa el defecto que tiene que atrapar.** Mejor si son las líneas del incidente real, leídas de git.
 - **No salta en tu código real.** Un bloqueo tiene que ser una falla, no ruido. Si salta en código viejo que no puedes tocar, aceptas esos casos viejos y bloquea solo lo nuevo.
 
-`/odd-ws:graduar` corre las dos pruebas por ti y te dice si la regla ya bloquea. Si solo avisa, corrige el código que te lista, o acéptalo como viejo, y repite. Si deja de bloquear más adelante, corre `/odd-ws:doctor` y acepta que la pruebe otra vez. Si un día bloquea algo correcto, la corriges con `/odd-ws:graduar` y sigue bloqueando; si no puedes ahora, una disputa la vuelve aviso. Las condiciones exactas están en [Cuándo bloquea una regla](Doc/capas-y-reglas.md#cuándo-bloquea-una-regla), y el porqué, en [Por qué odd-ws funciona así](Doc/porque.md).
+`/odd-ws:graduar` corre las dos pruebas por ti y te dice si la regla ya bloquea. Si solo avisa, corrige el código que te lista, o acéptalo como viejo, y repite. Si deja de bloquear más adelante, corre `/odd-ws:doctor` y acepta que la pruebe otra vez.
+
+Si un día bloquea algo correcto, la corriges con `/odd-ws:graduar` y sigue bloqueando; si no puedes ahora, una disputa la vuelve aviso. Las condiciones exactas están en [Cuándo bloquea una regla](Doc/capas-y-reglas.md#cuándo-bloquea-una-regla), y el porqué, en [Por qué odd-ws funciona así](Doc/porque.md).
 
 ## Inicio rápido
 
@@ -96,7 +98,8 @@ Al instalarlo te propone el perfil `controles`, el básico: reglas y guards, sin
 - **Tus correcciones se vuelven reglas** con `/odd-ws:graduar`, en un commit de la instancia. Ves un ensayo antes, y tu sí cubre también el commit.
 - **Los hooks revisan cada edición y cada comando del agente.** Corren las reglas de la capa del archivo y frenan los comandos peligrosos. Si el agente escribe un archivo por la terminal, lo frenan antes o lo revisan al terminar el turno. Lo que editas o commiteas tú no lo miran. Fuera de una instancia, o de un repo de código que el bootstrap registró para ella, dejan pasar todo.
 - **No son un sandbox.** Frenan errores y atajos, no a un agente que los esquiva a propósito. Deja puestos los permisos de tu CLI.
-- **Los chequeos no llaman a ningún modelo.** Son programas que corren en tu máquina, y tu código no sale de ahí. Los únicos tokens son los del texto que le llega al agente: las reglas de una capa, la primera vez que toca un archivo de ella, y el aviso de lo que incumplió. Esperas unos 0,3 segundos por comando y 0,9 por edición (medido en Windows). Los agentes que revisan sí gastan: son del perfil `completo` y esperan tu sí.
+- **Los chequeos no llaman a ningún modelo.** Son programas que corren en tu máquina, y tu código no sale de ahí. Lo que gasta tokens es el texto que le llega al agente: las reglas de una capa, la primera vez que toca un archivo de ella, los avisos y unas líneas en cada sesión. Los agentes que revisan sí gastan: son del perfil `completo` y esperan tu sí.
+- **Esperas unos 0,3 segundos por comando y 0,9 por edición,** en Windows y con la máquina libre; ocupada, hasta el doble. Tener muchas reglas casi no lo cambia.
 - **No reemplazan a tu linter.** Si ESLint, Ruff u otro ya trae la regla, enciéndela ahí, porque él entiende la sintaxis. Un chequeo busca un texto en las líneas nuevas, así que sirve en cualquier lenguaje.
 - **El doctor** te dice qué falta en tu máquina y en la instancia, y cómo arreglarlo.
 - **Puedes apagar un hook puntual** con `disabled_hooks` en la config, sin desinstalar el plugin ([Hooks](Doc/hooks.md)).

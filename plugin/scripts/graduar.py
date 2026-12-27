@@ -93,6 +93,8 @@ SIN_LA_CLAVE = ("a --aplicar le falta la clave que da el ensayo: corre el mismo 
                 "--aplicar que da")
 OTRO_ENSAYO = ("la regla, o el código viejo que se aceptaría, no es lo que mostró un ensayo: corre el mismo comando sin --aplicar, muéstraselo "
                "al usuario y, con su sí, usa el --aplicar que da")
+CUENTALO = ("Agente: esto todavía no lo vio nadie. Cuéntaselo, junto con los otros ensayos si son varios, y termina el turno, aunque ya te haya dicho "
+            "que sí a otro o que la corrijas. ")
 POR_LA_ENTRADA = "-"
 CANDADO = convencion.ESTADO + "/graduar.candado"
 LOCK_VIVO = 600
@@ -1210,12 +1212,16 @@ def graduar(raiz, args, regla):
             queda = [YA_NO_ES_LA_PROBADA % (args.capa, _para_calibrar(args.capa, _elegir_corpus(raiz, args.capa, args.repo)))]
         return ["%s quedó %s, en el commit %s." % (ensayo.id, quedo, commit), *([FORMATEADO % ", ".join(formateados)] if formateados else []), *queda]
     avisos = ["Aviso: antes hay que commitear o descartar lo que está sin commitear en %s." % ", ".join(sucios)] if sucios else []
-    con_el_si, vieja = "Si elige aceptarlos" if ensayo.acepta >= linea_base.CONTEO_ALTO else "Con el sí", _ya_estaba(raiz, args)
+    con_el_si, vieja = "Si elige aceptarlos" if ensayo.acepta >= linea_base.CONTEO_ALTO else "Con su sí a este ensayo", _ya_estaba(raiz, args)
     ya_estaba = ["Esa línea ya estaba en el último commit, en %s." % vieja] if vieja else []
     if vieja:
         con_el_si = "Falta la línea nueva que se corrigió: repite el ensayo con ella en --error. Solo si es esta misma, " + con_el_si.lower()
+    else:
+        con_el_si = CUENTALO + con_el_si
+    config = config_loader.estado(raiz).config
+    donde = "en la rama actual de tu repo" if config is not None and config_loader.repo_de(raiz, config) is not None else "de tu carpeta de reglas"
     return ["%s: no se escribió nada." % (de_quien % ensayo.id), "", *ensayo.error, *ya_estaba, "", *ensayo.dice, "",
-            "Con tu sí, queda en un commit de tu carpeta de reglas, «%s»: tu código no cambia." % mensaje[0], *avisos, "%s, el mismo comando con --aplicar%s%s."
+            "Con tu sí, queda en un commit %s, «%s»: tu código no cambia." % (donde, mensaje[0]), *avisos, "%s, el mismo comando con --aplicar%s%s."
             % (con_el_si, ensayo.clave and " " + ensayo.clave, " --sin-commit" if args.destino in SIN_SU_TEXTO else "")]
 
 

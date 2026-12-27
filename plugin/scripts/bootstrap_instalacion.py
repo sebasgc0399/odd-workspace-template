@@ -21,9 +21,9 @@ PASOS_DESDE_LOS_REPOS = {
 }
 
 
-def pasos_desde_los_repos(hosts, rutas):
-    unidas = " y en ".join(str(ruta) for ruta in rutas)
-    return [PASOS_DESDE_LOS_REPOS[host].format(rutas=unidas) for host in hosts if host in PASOS_DESDE_LOS_REPOS]
+def pasos_desde_los_repos(hosts, rutas, por_encender):
+    pasos = [(PASOS_DESDE_LOS_REPOS[host], por_encender if host == "claude-code" else rutas) for host in hosts if host in PASOS_DESDE_LOS_REPOS]
+    return [paso.format(rutas=" y en ".join(map(str, suyas))) for paso, suyas in pasos if suyas]
 
 
 def generar(spec):

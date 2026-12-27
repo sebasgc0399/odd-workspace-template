@@ -1359,7 +1359,7 @@ def medir(raiz):
         de_la_matriz, avisos = proporcion.resumen(raiz, config["layers"], config["repos"])
     except proporcion.ErrorDeEntorno as exc:
         raise ErrorEntorno(str(exc))
-    salida = [*disparos.en_corto(raiz), "== el hook", *disparos.resumen(raiz), "== el guard", *bloqueos.resumen(raiz),
+    salida = [*disparos.en_corto(raiz), proporcion.en_corto(raiz, config["layers"]), bloqueos.en_corto(raiz), "== el hook", *disparos.resumen(raiz), "== el guard", *bloqueos.resumen(raiz),
               "== los escapes", *escapes.resumen(raiz), "== la matriz", *de_la_matriz]
     for aviso in avisos:
         print("reglas: aviso, %s" % aviso, file=sys.stderr)

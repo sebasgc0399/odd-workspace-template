@@ -7,7 +7,7 @@ description: Revisa tu máquina y esta instancia, dice qué falta y cómo arregl
 
 **Si el usuario quiere quitar odd-ws** o pregunta cómo, no corras el diagnóstico: lee `references/quitar.md`.
 
-**Si pregunta si odd-ws le sirve,** corre `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/reglas.py" --medir` y contéstale corto: lo que dice «En corto», lo que frenó el guard y las correcciones que ya quedaron guardadas, también en su `CLAUDE.md`. Un 0 no prueba que no sirva: si el agente leyó la regla y no repitió el error, no hay nada que frenar.
+**Si pregunta si odd-ws le sirve,** corre `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/reglas.py" --medir` y contéstale corto, con las líneas de antes de «== el hook» y las correcciones de su `CLAUDE.md`; el resto es para ti. Un 0 no prueba que sirva ni que no: si el agente leyó la regla y no repitió el error, no hay nada que frenar. No le pongas plazo.
 
 Corre el diagnóstico desde el directorio del proyecto:
 

@@ -143,7 +143,9 @@ Crea la instancia, o completa la que ya existe sin pisar ningún archivo. Te dic
 - **Las capas,** una por cada lenguaje con al menos el 10 % del código de un repo. Los `.vue` y `.svelte` van con TypeScript o JavaScript. Te nombra lo que deja sin vigilar, también el YAML y los Dockerfile, y anota en `sin_capa` lo que el doctor te avisaría después.
 - **El perfil** es `controles`. Si quieres tickets, o agentes que escriban y revisen, pídelo: es `completo`. Se puede pasar después, pero no volver.
 
-Tu sí cubre el primer commit de la instancia, sin push, y encender odd-ws en cada repo, con `claude plugin install … --scope local`, salvo en uno que lo tenga apagado en su configuración. Si se corta, el mismo comando termina lo que falta. Al final corre el doctor y te muestra solo lo que falta. Si un repo ya tiene reglas escritas (un `CLAUDE.md`, un `CONTRIBUTING`), ahí están bien: el agente las lee y casi siempre las cumple. Te ofrece un chequeo solo para las que un código puede comprobar y que no tienen vuelta atrás, como borrar datos o publicar una clave, o que el agente ya incumplió. Vuelve a correrlo si sumas una capa a `workspace.config.json`: crea lo que falta.
+Tu sí cubre el primer commit de la instancia, sin push, y encender odd-ws en cada repo, con `claude plugin install … --scope local`, salvo en uno que lo tenga apagado en su configuración. Si se corta, el mismo comando termina lo que falta. Al final corre el doctor y te muestra solo lo que falta.
+
+Si un repo ya tiene reglas escritas (un `CLAUDE.md`, un `CONTRIBUTING`), ahí están bien: el agente las lee y casi siempre las cumple. Te ofrece un chequeo solo para las que un código puede comprobar y que no tienen vuelta atrás, como borrar datos o publicar una clave, o que el agente ya incumplió. Vuelve a correrlo si sumas una capa a `workspace.config.json`: crea lo que falta.
 
 Otras claves de ese archivo que puedes cambiar:
 
@@ -269,7 +271,7 @@ También puedes trabajar desde la instancia: abre la sesión ahí con `claude --
 
 ## Desinstalar
 
-Tus reglas y tus tickets son archivos de tu instancia: se quedan. Si le preguntas al agente cómo quitar odd-ws, `/odd-ws:doctor` sabe estos pasos y los hace con un solo sí.
+Tus reglas y tus tickets son archivos de tu instancia: se quedan. Si le preguntas al agente cómo quitar odd-ws, `/odd-ws:doctor` hace los pasos 1 y 2 con un solo sí, y te da el comando del 3.
 
 **Si tienes otra instancia,** haz solo el paso 1 y el `uninstall` de Claude Code en esta y en sus repos, y borra solo las entradas de esta en `~/.odd-ws/instancias.json` y en `~/.odd-ws/aceptadas.json`. Lo demás lo comparten.
 
