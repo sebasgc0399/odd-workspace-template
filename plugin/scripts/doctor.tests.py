@@ -110,7 +110,7 @@ class Falso:
         self.llamadas.append(tuple(args))
         if args and args[-1] == "--autoprueba":
             return self.respuestas.get("autoprueba", (0, "autoprueba ok: 3 términos\n"))
-        if self.git_real and args[0] == "git":
+        if self.git_real and args[0] in ("git", "chmod"):
             resultado = subprocess.run(args, cwd=cwd or self.cwd, capture_output=True, env=entorno_sin_git())
             return resultado.returncode, resultado.stdout.decode("utf-8", "replace") + resultado.stderr.decode("utf-8", "replace")
         for largo in range(len(args), 0, -1):
@@ -3577,7 +3577,8 @@ def test_instancia_hooks_dice_que_git_no_corre_un_pre_commit_sin_permiso_de_ejec
             (raiz / ".githooks/pre-commit").chmod(0o644)
             r = por_id(ctx)["instancia-hooks"]
             assert r.estado == "FALTA" and "no tiene permiso de ejecución" in r.detalle and r.comando, r
-            assert "instancia-hooks: OK" in correr(["--arreglar", "instancia-hooks"], ctx)[1]
+            codigo, salida = correr(["--arreglar", "instancia-hooks"], ctx)
+            assert codigo == 0 and "instancia-hooks: OK" in salida, salida
             assert os.access(raiz / ".githooks/pre-commit", os.X_OK)
 
 
