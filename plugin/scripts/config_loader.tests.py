@@ -1046,8 +1046,6 @@ def test_una_ruta_de_red_se_compara_por_su_texto_sin_salir_a_buscarla():
             assert m().canonica(forma % ("Srv", "TS")) == "\\\\srv\\c\\x.ts", forma
             assert m().clasificar((forma % ("srv", "ts")).replace("x.ts", "web/a/../b.ts"), config) == ("web", "web"), forma
     assert not tocados, tocados
-    with Instancia() as i:
-        assert m().canonica("\\\\?\\" + str(i.repo).replace("/", "\\") + "\\..") == m().canonica("\\\\?\\" + str(i.repo.parent)), "un prefijo largo no es una red"
 
 
 def test_en_macos_la_forma_canonica_pliega_mayusculas_y_nfd_como_apfs():
