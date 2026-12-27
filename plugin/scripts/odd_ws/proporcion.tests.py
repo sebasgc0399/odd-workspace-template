@@ -72,6 +72,15 @@ def test_el_porcentaje_de_chequeo_es_el_round_de_python_sobre_las_filas_vivas():
             assert lineas[1] == linea, (chequeo, pasiva, lineas)
 
 
+def test_en_corto_nombra_hasta_cinco_reglas_y_dice_cuantas_mas_solo_si_las_hay():
+    for n, dice in ((0, "Reglas guardadas: ninguna todavía."), (1, "Reglas guardadas: 1 (SQL-01, «regla SQL-01»)."), (5, "Reglas guardadas: 5 ("),
+                    (6, "Reglas guardadas: 6 (")):
+        with temporal() as raiz:
+            escribir(raiz, {MATRIZ: matriz(*[("SQL-%02d" % i, "pasiva") for i in range(1, n + 1)])})
+            corto = m().en_corto(raiz, CAPAS)
+            assert corto.startswith(dice) and corto.count("«") == min(n, 5) and corto.endswith("; y 1 más).") == (n == 6) and " 0 más" not in corto, corto
+
+
 def test_una_fila_viva_es_sembrada_solo_si_evidencia_tiene_su_linea_sembrada_de():
     filas = [("SQL-%02d" % n, "pasiva") for n in range(1, 7)] + [("SQL-08", "descarte")]
     evidencia = ("# Evidencia\n\n"

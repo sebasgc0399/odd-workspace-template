@@ -3972,8 +3972,12 @@ def test_hooks_de_repos_calla_con_un_settings_ilegible_o_sin_hooks_y_no_aplica_s
 
 
 
-def encender_en(ruta):
+def encender_en(ruta, home):
     poner(ruta, ".claude/settings.local.json", json.dumps({"enabledPlugins": {CLAVE_PLUGIN: True}}))
+    lista = home / ".claude" / "plugins" / "installed_plugins.json"
+    datos = json.loads(lista.read_text(encoding="utf-8")) if lista.is_file() else {"version": 2, "plugins": {}}
+    datos["plugins"].setdefault(CLAVE_PLUGIN, []).append({"scope": "local", "projectPath": str(ruta), "version": "dev"})
+    poner(home, ".claude/plugins/installed_plugins.json", json.dumps(datos))
 
 
 def instancia_con_repos_de_git(e, *claves, encendidos=True):
@@ -3982,7 +3986,7 @@ def instancia_con_repos_de_git(e, *claves, encendidos=True):
     for ruta in rutas.values():
         subprocess.run(["git", "init", "-q"], cwd=ruta, env=entorno_sin_git(), check=True)
         if encendidos:
-            encender_en(ruta)
+            encender_en(ruta, e.base / "home")
     return raiz, rutas
 
 
@@ -4029,22 +4033,25 @@ def test_instancias_registro_nombra_los_repos_registrados_donde_claude_code_no_t
         raiz, rutas = instancia_con_repos_de_git(e, "db", "app", encendidos=False)
         ctx = Falso(e.base, cwd=raiz)
         poner_registro(ctx, {rutas["db"]: raiz, rutas["app"]: raiz})
-        encender_en(rutas["db"])
+        encender_en(rutas["db"], ctx.home)
         r = por_id(ctx)["registro-repos"]
-        assert (r.estado, r.detalle) == ("AVISO", "en Claude Code, odd-ws no está encendido en app: una sesión abierta ahí no corre ningún hook"), r
+        assert (r.estado, r.detalle) == ("AVISO", "en Claude Code, odd-ws no está instalado en app: una sesión abierta ahí no corre ningún hook"), r
         assert "claude plugin install odd-ws@odd-workspace-template --scope local" in r.ayuda and r.arreglo is None, r
+        for archivo in ("settings.json", "settings.local.json"):
+            poner(rutas["app"], ".claude/" + archivo, json.dumps({"enabledPlugins": {CLAVE_PLUGIN: True}}))
+            assert por_id(ctx)["registro-repos"] == r, "encendido por otro, y sin instalar en esta máquina: ahí no corre nada (%s)" % archivo
         poner(rutas["app"], ".claude/settings.local.json", json.dumps({"enabledPlugins": {CLAVE_PLUGIN: False}}))
         assert por_id(ctx)["registro-repos"].estado == "OK", "apagado a propósito"
         arbol = e.base / "db-ticket"
         git_en(rutas["db"], "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base")
         git_en(rutas["db"], "worktree", "add", "-q", "--detach", str(arbol))
         r = por_id(ctx)["registro-repos"]
-        assert r.estado == "OK" and r.detalle.endswith("; en 1 worktree no está encendido: enciéndelo ahí si vas a abrir una sesión"), r
-        encender_en(arbol)
+        assert r.estado == "OK" and r.detalle.endswith("; en 1 worktree no está instalado: instálalo ahí si vas a abrir una sesión"), r
+        encender_en(arbol, ctx.home)
         assert "worktree" not in por_id(ctx)["registro-repos"].detalle
         (rutas["db"] / ".claude" / "settings.local.json").unlink()
         con_hosts(raiz, ["codex"])
-        assert "encendido" not in por_id(ctx)["registro-repos"].detalle, "sin Claude Code no aplica"
+        assert "instalado" not in por_id(ctx)["registro-repos"].detalle, "sin Claude Code no aplica"
 
 
 def test_en_una_instancia_ajena_dentro_de_la_mia_plugin_root_no_escribe_en_ella():
@@ -4137,6 +4144,7 @@ def test_instancias_registro_nombra_los_repos_con_el_plugin_mas_viejo_que_el_del
         git_en(rutas["db"], "worktree", "add", "-q", "--detach", str(arbol))
         poner(arbol, ".claude/settings.local.json", json.dumps({"enabledPlugins": {CLAVE_PLUGIN: True}}))
         poner_instalada(ctx, "local", arbol, "0.9.1")
+        encender_en(rutas["db"], ctx.home)
         r = por_id(ctx)["registro-repos"]
         nombrado = re.search(r"de la instancia: db, en (.+) \(0\.9\.1\)$", r.detalle)
         assert r.estado == "AVISO" and nombrado and os.path.samefile(nombrado.group(1), arbol), r.detalle

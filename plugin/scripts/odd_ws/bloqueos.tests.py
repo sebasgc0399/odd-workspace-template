@@ -86,6 +86,7 @@ def test_una_linea_sin_accion_cuenta_como_bloqueo_y_una_rota_o_con_otra_accion_n
                  {"momento": "2026-11-03T00:00:00", "clave": "sin-host"},
                  {"clave": "sin-momento", "host": "codex"},
                  linea("2026-12-05T08:00:00", "push-forzado", "codex"))
+        assert m().en_corto(str(raiz)) == "El guard de comandos frenó 1: push-forzado 1."
         assert m().resumen(str(raiz)) == [
             "bloqueos y preguntas de guard_comandos desde 2026-12-05T08:00:00 (.claude/medicion/bloqueos.jsonl):",
             "push-forzado codex bloqueos=1 preguntas=0",

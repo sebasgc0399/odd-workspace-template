@@ -233,8 +233,8 @@ AYUDA_REGISTRO = ("El registro lo escribe el bootstrap, no el doctor, que no esc
 REPOS_ATRASADOS = "estos repos corren un odd-ws más viejo que el {} de la instancia: {}"
 AYUDA_REPOS_ATRASADOS = (f"Corre `claude plugin update {CLAVE_PLUGIN}` dentro de cada repo atrasado: actualiza solo la carpeta en la que "
                          "estás.")
-REPOS_APAGADOS = "en Claude Code, odd-ws no está encendido en {}: una sesión abierta ahí no corre ningún hook"
-WORKTREES_APAGADOS = "; en {} no está encendido: enciéndelo ahí si vas a abrir una sesión"
+REPOS_APAGADOS = "en Claude Code, odd-ws no está instalado en {}: una sesión abierta ahí no corre ningún hook"
+WORKTREES_APAGADOS = "; en {} no está instalado: instálalo ahí si vas a abrir una sesión"
 AYUDA_REPOS_APAGADOS = (f"Corre `claude plugin install {CLAVE_PLUGIN} --scope local` dentro de cada uno, y en cada worktree donde abras una "
                         "sesión.")
 AYUDA_REGISTRO_INVALIDAS = "Corrige o borra a mano esas entradas de {ruta}: el doctor no escribe fuera de la instancia."
@@ -661,9 +661,12 @@ def repos_atrasados(ctx, raiz, repos):
 def apagados_en_claude_code(ctx, raiz, repos):
     if CLAUDE_CODE not in (hosts_declarados(raiz)[0] or ()):
         return [], 0
-    habilitada = registro_de_hosts.adaptador(CLAUDE_CODE).habilitada
-    sin = {clave: [arbol for arbol in (repo["path"], *repo.get("worktrees", [])) if habilitada(ctx, Path(arbol), NUCLEO)[0] is None]
-           for clave, repo in repos.items()}
+    claude = registro_de_hosts.adaptador(CLAUDE_CODE)
+
+    def no_corre(arbol):
+        return claude.habilitada(ctx, Path(arbol), NUCLEO)[0] is not False and claude.instalada_habilitada(ctx, Path(arbol), NUCLEO) is None
+
+    sin = {clave: [arbol for arbol in (repo["path"], *repo.get("worktrees", [])) if no_corre(arbol)] for clave, repo in repos.items()}
     return ([clave for clave, arboles in sin.items() if repos[clave]["path"] in arboles],
             sum(arbol != repos[clave]["path"] and os.path.isdir(arbol) for clave, arboles in sin.items() for arbol in arboles))
 

@@ -445,7 +445,7 @@ def test_lo_que_dice_que_algo_no_protege_le_pide_al_agente_que_lo_cuente_en_su_m
     assert NO_SON_AVISOS < set(textos), "un nombre de más en la lista esconde un aviso nuevo: %s" % sorted(NO_SON_AVISOS - set(textos))
     avisos = {nombre: valor for nombre, valor in textos.items() if nombre not in NO_SON_AVISOS}
     avisos["fallas"] = M.fallas.CIERRE
-    assert len(avisos) == 10, sorted(avisos)
+    assert len(avisos) == 11, sorted(avisos)
     for nombre, texto in avisos.items():
         assert "al usuario en el mensaje final de este turno" in texto and M.hosts.adaptador("pi").AL_FINAL_DEL_TURNO in texto, "nadie se entera de %s: %s" % (nombre, texto)
 
@@ -3071,6 +3071,25 @@ def test_inicio_con_una_entrada_sin_confirmar_avisa_una_vez_y_los_hooks_dejan_pa
             assert hook_en(entorno, evento(ruta, cwd=str(w.web)), w.web) == (0, "", b""), destino
             assert hook_en(entorno, dict(a_escribir(ruta), cwd=str(w.web)), w.web) == (0, "", b""), destino
 
+
+
+def test_inicio_en_un_repo_que_se_movio_lo_dice_porque_ahi_no_corre_nada_y_calla_al_compactar():
+    with git_aislado(), Mundo() as w:
+        antes, vieja = w.base / "antes" / w.web.name, w.base / "antes" / "reglas"
+        base = ("odd-ws: aquí no corre ninguna regla, porque este repo no está en el registro ~/.odd-ws/instancias.json. Tiene uno con el mismo nombre "
+                "en %s, donde ya no hay un repo. Díselo al usuario en el mensaje final de este turno: si lo movió, %s, corre `%s \"%s\" --registrar "
+                "--raiz \"%s\"` y sigue los pasos que imprime; si es otro repo, que borre esa entrada del registro.")
+        script = (Path(M.__file__).resolve().parent / "bootstrap.py").as_posix()
+        for reglas, como, donde in ((w.raiz, "sus reglas siguen en %s: con su sí, corrige ahí la ruta de este repo en `workspace.local.json`" % w.raiz, w.raiz),
+                                    (vieja, "que te diga dónde está su carpeta de reglas (estaba en %s) y, con su sí, corrige ahí las rutas de "
+                                            "`workspace.local.json`" % vieja, "<esa carpeta>")):
+            entorno = entorno_desde_el_repo(registro_en_el_home(w, {antes: reglas}))
+            for source in ("startup", "resume"):
+                codigo, out, err = hook_en(entorno, inicio_en(source, w.web), w.web)
+                assert (codigo, err, aviso_de(out)) == (0, b"", base % (antes, como, M.calibracion.interprete(), script, donde)), (source, codigo, out, err)
+        assert hook_en(entorno, inicio_en("compact", w.web), w.web) == (0, "", b"")
+        (antes / ".git").mkdir(parents=True)
+        assert hook_en(entorno, inicio_en("startup", w.web), w.web) == (0, "", b""), "el otro sigue en su lugar"
 
 
 def test_inicio_desde_un_repo_con_la_config_de_su_instancia_rota_dice_que_corre_y_que_no():

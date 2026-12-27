@@ -4365,6 +4365,12 @@ def test_registrar_una_instancia_que_nadie_habia_aceptado_la_acepta_y_lo_dice():
         assert codigo == 0 and salida.splitlines() == [b().ACEPTADA_AL_REGISTRAR.format(raiz), en_la_carpeta, registrado("repo-a", e.repo),
                                                        PASOS_POR_HOST["claude-code"].format(e.repo)], salida
         assert b().config_loader.aceptada(os.environ, raiz)
+    with Escenario() as e:
+        raiz = instancia_aplicada(e, ["codex"])
+        assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
+        registro_del_home(e).with_name("aceptadas.json").write_text('{"version": 1, "instancias": []}', encoding="utf-8")
+        salida = correr(["--registrar", "--raiz", str(raiz)])[1]
+        assert b().ACEPTADA_AL_REGISTRAR.format(raiz) in salida and "claude" not in salida, "sin Claude Code no hay nada que instalar por carpeta: %s" % salida
 
 
 def test_registrar_no_manda_a_encender_un_repo_que_ya_lo_esta():
@@ -4810,6 +4816,10 @@ def test_un_repo_que_ya_tiene_odd_ws_encendido_no_se_anuncia_como_por_encender()
         salida = en_palabras(e, "--repo", str(e.base / "tienda-web"), "--repo", str(e.base / "tienda-otra"))[1]
         assert "- **En `tienda-otra`** solo enciendo odd-ws" in salida, salida
         assert "- **En `tienda-web`** odd-ws ya está encendido: no escribo nada." in salida and not jerga(e, salida), salida
+    with Escenario() as e:
+        encender(repo_ts(e))
+        salida = en_palabras(e)[1]
+        assert "odd-ws ya está encendido" in salida and salida.count("no escribo nada") == 1, "con todos encendidos, lo dice una vez: %s" % salida
 
 
 def test_si_la_instalacion_dejo_su_settings_sin_commitear_en_el_repo_la_propuesta_lo_dice():

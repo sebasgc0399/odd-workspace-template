@@ -11,7 +11,9 @@ python3 "<plugin_root>/scripts/bootstrap.py" --registrar
 claude plugin install odd-ws@odd-workspace-template --scope project
 ```
 
-`<plugin_root>` es la ruta que dice su `workspace.local.json`. El primero acepta la carpeta en esta máquina y registra tus repos otra vez. El segundo es solo de Claude Code, y enciende odd-ws en las sesiones que abras ahí. En un repo que moviste no sale ningún aviso: hasta que lo registres, ahí no se revisa nada.
+`<plugin_root>` es la ruta que dice su `workspace.local.json`. El primero acepta la carpeta en esta máquina y registra tus repos otra vez. El segundo es solo de Claude Code, y enciende odd-ws en las sesiones que abras ahí.
+
+**Si también se movió el repo,** ahí no se revisa nada hasta que lo registres. Si conserva su nombre, al abrir una sesión en él sale «odd-ws: aquí no corre ninguna regla, porque este repo no está en el registro», con lo que hay que hacer. Si le cambiaste el nombre, no sale nada. Tampoco sale siempre en Claude Code, que instala odd-ws por carpeta: después de mover un repo, regístralo aunque nadie te avise.
 
 ## Llévala como un clon, no como un zip
 

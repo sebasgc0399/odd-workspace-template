@@ -81,7 +81,9 @@ ACEPTADAS_A_LA_VISTA = "~/" + "/".join(CARPETA_DE_ACEPTADAS)
 SIN_EL_REGISTRO = "Mientras tanto, los hooks no encuentran ninguna instancia por el registro"
 TOPE_DE_INVALIDAS_A_LA_VISTA = 3
 VERSION_DE_LA_LISTA = 1
+UNIDAD_AUSENTE = 1
 UNIDAD_DE_RED = 4
+DISCOS_MONTADOS = ("/Volumes/", "/media/", "/mnt/", "/run/media/")
 EN_CLAUDE_CODE = "odd-ws@odd-workspace-template"
 DESDE_QUE_SE_PIDE = "2026-12-26"
 
@@ -233,6 +235,17 @@ def aviso_del_registro(entorno, cwd):
     return entradas_invalidas(registro)
 
 
+def repo_que_se_movio(entorno, cwd):
+    principal, registro = raiz_principal(inicio_de_sesion(entorno, cwd)), leer_registro(entorno)
+    if principal is None or not registro.repos or entrada_del_registro(registro.repos, principal) is not None:
+        return None
+    for clave, instancia in registro.repos.items():
+        mismo_nombre = os.path.normcase(os.path.basename(clave)) == os.path.normcase(principal.name)
+        if mismo_nombre and not _puede_no_estar_conectada(clave) and not os.path.exists(os.path.join(clave, MARCA_DE_GIT)):
+            return clave, instancia
+    return None
+
+
 def _plegada(ruta):
     return rutas.plegar(os.path.normcase(os.path.abspath(ruta)))
 
@@ -312,13 +325,21 @@ def lista_rota(entorno):
     return None
 
 
-def _en_red(ruta):
+def _tipo_de_unidad(ruta):
     unidad = os.path.splitdrive(ruta)[0]
     if not WINDOWS or not unidad:
-        return False
+        return None
     import ctypes
 
-    return len(unidad) > 2 or ctypes.windll.kernel32.GetDriveTypeW(unidad + "\\") == UNIDAD_DE_RED
+    return UNIDAD_DE_RED if len(unidad) > 2 else ctypes.windll.kernel32.GetDriveTypeW(unidad + "\\")
+
+
+def _en_red(ruta):
+    return _tipo_de_unidad(ruta) == UNIDAD_DE_RED
+
+
+def _puede_no_estar_conectada(ruta):
+    return _tipo_de_unidad(ruta) in (UNIDAD_AUSENTE, UNIDAD_DE_RED) or not WINDOWS and ruta.startswith(DISCOS_MONTADOS)
 
 
 def _las_de_antes(entorno):

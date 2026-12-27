@@ -57,6 +57,13 @@ AVISO_SE_MOVIO = ("odd-ws: el registro " + config_loader.REGISTRO_A_LA_VISTA + "
                   "verifican nada en esta sesión. Díselo al usuario en el mensaje final de este turno: si movió o renombró esa carpeta, "
                   "que te diga dónde quedó y, con su sí, corre `%s \"%s\" --registrar --raiz \"<esa carpeta>\"`, que acepta "
                   "sus reglas en esta máquina, y sigue los pasos que imprime; si ya no la usa, que borre su entrada del registro.")
+AVISO_SE_MOVIO_EL_REPO = ("odd-ws: aquí no corre ninguna regla, porque este repo no está en el registro " + config_loader.REGISTRO_A_LA_VISTA + ". Tiene uno "
+                          "con el mismo nombre en %s, donde ya no hay un repo. Díselo al usuario en el mensaje final de este turno: si lo movió, %s, "
+                          "corre `%s \"%s\" --registrar --raiz \"%s\"` y sigue los pasos que imprime; si es otro repo, que borre esa entrada del "
+                          "registro.")
+SUS_REGLAS_SIGUEN = "sus reglas siguen en %s: con su sí, corrige ahí la ruta de este repo en `workspace.local.json`"
+SUS_REGLAS_TAMBIEN = ("que te diga dónde está su carpeta de reglas (estaba en %s) y, con su sí, corrige ahí las rutas de `workspace.local.json`",
+                      "<esa carpeta>")
 AVISO_CON_LA_CONFIG_ROTA = ("odd-ws: este repo es de la instancia %s, pero %s. Hasta arreglarla, aquí no corre ninguna regla; el guard de "
                             "comandos, sí. Díselo al usuario en el mensaje final de este turno: la arregla /odd-ws:doctor, corrido en la "
                             "instancia.")
@@ -1600,6 +1607,11 @@ def _aviso_sin_instancia(evento, busqueda):
         aviso = AVISO_SIN_CONFIRMAR if config_loader.con_la_config_rota(busqueda) is None else AVISO_CON_LA_CONFIG_ROTA
         aviso, arreglo = (AVISO_SE_MOVIO, (calibracion.interprete(), BOOTSTRAP)) if busqueda.motivo == config_loader.NO_ES_INSTANCIA else (aviso, ())
         textos.append(aviso % (busqueda.candidata, _motivo_corto(busqueda.motivo), *arreglo))
+    movido = config_loader.repo_que_se_movio(os.environ, evento.cwd or os.getcwd())
+    if movido:
+        clave, reglas = movido
+        como, donde = (SUS_REGLAS_SIGUEN, reglas) if os.path.isfile(os.path.join(reglas, config_loader.NOMBRE)) else SUS_REGLAS_TAMBIEN
+        textos.append(AVISO_SE_MOVIO_EL_REPO % (clave, como % reglas, calibracion.interprete(), BOOTSTRAP, donde))
     textos += [texto for texto in (_aviso_del_registro(evento, busqueda),) if texto]
     return Contexto(SEPARADOR.join(textos)) if textos else Permitir()
 

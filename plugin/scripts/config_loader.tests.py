@@ -2196,6 +2196,30 @@ def test_el_aviso_del_registro_nombra_hasta_tres_entradas_y_calla_donde_el_regis
         assert aviso.startswith(f"el registro {registro_de(roto)} es ilegible") and aviso.endswith(m().SIN_EL_REGISTRO), aviso
 
 
+def _letra_libre():
+    return next(letra for letra in "QRSTUVWXYZ" if not os.path.exists(letra + ":\\"))
+
+
+def test_un_repo_sin_entrada_con_el_mismo_nombre_que_uno_que_ya_no_existe_puede_ser_el_que_se_movio():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        antes = i.base / "antes" / i.repo.name
+        entorno = home_con_registro(i.base, {antes: i.raiz})
+        assert m().repo_que_se_movio(entorno, str(i.repo)) == (str(antes), str(i.raiz))
+        assert m().repo_que_se_movio(entorno, str(i.base)) is None, "fuera de un repo no hay nada que comparar"
+        antes.mkdir(parents=True)
+        assert m().repo_que_se_movio(entorno, str(i.repo)) is not None, "la mudanza dejó la carpeta vieja, vacía"
+        (antes / ".git").mkdir()
+        assert m().repo_que_se_movio(entorno, str(i.repo)) is None, "el otro sigue en su lugar: son dos"
+        (antes / ".git").rmdir()
+        for lejos in ((r"\\servidor\code", "%s:\\code" % _letra_libre()) if os.name == "nt" else ("/Volumes/Disco", "/mnt/disco", "/media/u/disco")):
+            lejana = home_con_registro(i.base / "lejos", {os.path.join(lejos, i.repo.name): i.raiz})
+            assert m().leer_registro(lejana).repos and m().repo_que_se_movio(lejana, str(i.repo)) is None, "un disco desconectado no es un repo que ya no existe: " + lejos
+        assert m().repo_que_se_movio(home_con_registro(i.base / "suyo", {antes: i.raiz, i.repo: i.raiz}), str(i.repo)) is None, "ya tiene su entrada"
+        assert m().repo_que_se_movio(home_con_registro(i.base / "ajeno", {i.base / "antes" / "otro": i.raiz}), str(i.repo)) is None, "otro nombre"
+        assert m().repo_que_se_movio(home_con_registro(i.base / "roto", crudo=b"{roto"), str(i.repo)) is None
+
+
 def test_un_git_falso_en_una_carpeta_ajena_queda_sin_confirmar():
     with Instancia() as i:
         repo_con_commit(i.repo)
