@@ -38,6 +38,7 @@ EN_TUS_REPOS = "- **En {}** solo enciendo odd-ws, en tu configuración local (`.
 YA_ENCENDIDO = "- **En {}** odd-ws ya está encendido: no escribo nada. Solo anoto en `~/.odd-ws` dónde están sus reglas."
 SIN_ENCENDER = "- **En {}** no escribo nada. Solo anoto en `~/.odd-ws` dónde están sus reglas."
 YA_ESTAN = "En esa carpeta ya están {}: no los cambio."
+YA_TRAE_CODIGO = "En {} hay código que esa carpeta ya traía. Con tu sí, corre en tu máquina: si no es tuyo, míralo antes."
 SIN_IGNORAR = "A su `.gitignore` le faltan {}: agrégalos, para que no entren a un commit."
 SIN_GIT = {"init": "Esa carpeta no va a tener su propio git ni un primer commit: {}.",
            "hooks_path": "Al hacer commit en esa carpeta no van a correr las pruebas de tus reglas: {}.",

@@ -4,25 +4,37 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 ## 0.71.0
 
-**Actualiza: odd-ws no veía algunas claves privadas.** Si una clave cifrada tenía sangría y una línea vacía adentro, como queda en un YAML, el chequeo de secretos se caía. El guard no te preguntaba antes del `git add` ni del `git commit` del agente en tus repos de código, y no avisaba. Pasa desde la `0.43.0`, la primera que miraba lo que entra a tus repos.
+**Actualiza: cierra cuatro fallas de seguridad.** La que le toca a cualquiera: odd-ws no veía algunas claves privadas. Las otras tres piden una carpeta o un repo de otra persona, preparado para eso. Las encontramos auditando odd-ws nosotros mismos; no sabemos de nadie a quien le haya pasado.
 
-### Lo que cambia para ti
+### ¿Te toca?
 
-- **Esa clave ya se ve,** con cualquier sangría, y también dentro de un diff.
-- **Mira si ya se te pasó una.** Este comando, corrido en cada repo, busca también en lo que ya borraste:
+- **Las claves privadas: sí, desde la `0.43.0`.** Si una clave cifrada tenía sangría y una línea vacía adentro, como queda en un YAML, el guard no te preguntaba antes del `git add` ni del `git commit` del agente, y no avisaba. Este comando, corrido en cada repo, la busca también en lo que ya borraste:
 
   ```bash
   git log --all --oneline --name-only -G"BEGIN [A-Z0-9 ]*PRIVATE KEY"
   ```
 
   Si aparece una que ya subiste, cámbiala: borrar el archivo no la saca de la historia.
+- **Una carpeta de reglas ajena: solo si clonaste una, no la aceptaste y corriste el bootstrap para completarla.** Le encendía los hooks de git que traía, y sus reglas corrían en tus repos, aunque el mensaje decía que no. Al actualizar, las reglas se apagan, pero los hooks no: mira qué hay en su `.githooks/` y, si no confías, corre ahí `git config --unset core.hooksPath .githooks`.
+- **Un repo ajeno con otro repo de git escondido adentro:** su configuración puede nombrar un programa, y corría cuando odd-ws le preguntaba algo a git en esa carpeta. Con cualquier versión anterior.
+- **Un `.code-workspace` ajeno, en Windows:** si nombraba una carpeta de otra máquina, el bootstrap la miraba para proponerte los repos, y con eso Windows le manda tus credenciales de red.
+
+### Lo que cambia para ti
+
+- **Esa clave ya se ve,** con cualquier sangría, y también dentro de un diff.
+- **Una carpeta de reglas que clonaste no corre nada sin tu sí,** tampoco cuando odd-ws la encuentra desde tu repo de código. El bootstrap no completa una que no aceptaste: te lo dice y no escribe nada.
+- **Si montas odd-ws en una carpeta que ya trae código suyo** donde van las reglas o los hooks de git, la propuesta te lo dice antes de tu sí, porque ese código va a correr.
+- **Si tus propias reglas se apagan al actualizar,** es que completaste esa carpeta sin haberla aceptado. Al abrir la sesión, el aviso le pide al agente que te lo cuente, y se acepta una sola vez con `/odd-ws:doctor`.
 - **Si odd-ws no puede leer un archivo que va a entrar,** el guard te pregunta por ese y revisa los demás. Antes, una falla los dejaba a todos sin revisar.
 - **Un archivo armado para demorar ya no cuelga el chequeo de claves.** Si tiene miles de encabezados de clave, te pregunta como si hubiera una.
 
 ### Detalle técnico
 
-- **El error venía de la `0.3.1`.** El pre-commit de tu carpeta de reglas sí frenaba esa clave, con un error interno. `tapar.py` avisaba que no pudo taparla. Un reporte de una revisión del perfil `completo` la guardaba sin tapar.
-- **Cómo apareció:** una auditoría de seguridad de la `0.70.0`. Para lo demás aguantó: un repo que no aceptaste no corre sus reglas, no apaga tus guards y no se acepta solo.
+- **La clave:** el error venía de la `0.3.1`. El pre-commit de tu carpeta de reglas sí la frenaba, con un error interno. `tapar.py` avisaba que no pudo taparla, y un reporte de una revisión del perfil `completo` la guardaba sin tapar.
+- **La carpeta ajena:** `buscar_instancia` pide `~/.odd-ws/aceptadas.json` también para la que halla por `~/.odd-ws/instancias.json`, y antes de leer su config. `bootstrap.py --spec` sale con 2 si no está aceptada.
+- **El repo escondido:** odd-ws corre su git con `safe.bareRepository=explicit`, que git tiene desde la 2.38. Con uno anterior, el hueco sigue: actualiza git.
+- **Si `aceptadas.json` está roto y lo borras,** se arma de nuevo con todo lo que haya en `instancias.json`. El mensaje ahora lo dice, para que quites antes la que no sea tuya.
+- **El límite,** en `SECURITY.md`: aceptar una carpeta vale para lo que traiga después. Si tus reglas viven dentro de tu repo de código, pasar a la rama de un desconocido corre las de esa rama y puede apagar tus guards.
 
 ## 0.70.0
 

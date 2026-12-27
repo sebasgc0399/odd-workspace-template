@@ -86,7 +86,31 @@ def test_entorno_git_quita_las_variables_que_apuntan_a_otro_repo():
 def test_entorno_git_fija_auto_refresh_index_por_proceso():
     env = m().entorno_git({"GIT_CONFIG_COUNT": "3", "GIT_CONFIG_KEY_0": "core.pager"})
     assert env["GIT_OPTIONAL_LOCKS"] == "0"
-    assert (env["GIT_CONFIG_COUNT"], env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"]) == ("1", "diff.autoRefreshIndex", "false")
+    assert (env["GIT_CONFIG_COUNT"], env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"]) == ("2", "diff.autoRefreshIndex", "false")
+    assert (env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"]) == ("safe.bareRepository", "explicit")
+
+
+def test_el_git_propio_no_corre_lo_que_manda_un_repo_pelado_metido_en_otro_y_un_worktree_de_uno_de_verdad_anda():
+    with Temporal() as base:
+        def git(carpeta, *args, entorno=None):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=carpeta, env=entorno or m().entorno_git(), capture_output=True, text=True)
+        git(base, "init", "-q", "repo")
+        sub = base / "repo" / "sub"
+        for carpeta in ("objects", "refs"):
+            (sub / carpeta).mkdir(parents=True)
+        (sub / "HEAD").write_bytes(b"ref: refs/heads/main\n")
+        (base / "espia.sh").write_bytes(('echo corrio >> "%s"\n' % (base / "marca").as_posix()).encode())
+        (sub / "config").write_bytes(('[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = "%s"\n\tfsmonitor = "sh \\"%s\\""\n' % (sub.as_posix(), (base / "espia.sh").as_posix())).encode())
+        sin_defensa = {k: v for k, v in m().entorno_git().items() if not k.startswith("GIT_CONFIG_")}
+        git(sub, "status", "--porcelain", entorno=sin_defensa)
+        assert (base / "marca").is_file(), "control: sin la defensa, git corre lo que manda esa carpeta"
+        (base / "marca").unlink()
+        r = git(sub, "status", "--porcelain")
+        assert r.returncode != 0 and not (base / "marca").exists(), r
+        git(base / "repo", "commit", "-q", "--allow-empty", "-m", "a")
+        git(base, "clone", "-q", "--bare", "repo", "pelado.git", entorno=sin_defensa)
+        git(base, "--git-dir=pelado.git", "worktree", "add", "-q", str(base / "arbol"))
+        assert git(base / "arbol", "status", "--porcelain").returncode == 0
 
 
 def test_entorno_git_no_toca_el_entorno_que_recibe():
@@ -448,6 +472,8 @@ def test_raiz_de_instancia_desde_un_repo_usa_el_registro_solo_si_la_instancia_lo
         assert m().raiz_de_instancia(entorno, str(repo)) is None, "sin registro, como hoy"
         registro = {"version": 1, "repos": {str(repo): str(instancia)}}
         (home / ".odd-ws" / "instancias.json").write_text(json.dumps(registro), encoding="utf-8")
+        assert m().raiz_de_instancia(entorno, str(repo)) is None, "sin aceptarla, tampoco"
+        casa_de_pruebas.aceptar(instancia, entorno)
         assert m().raiz_de_instancia(entorno, str(repo)) == instancia
         assert m().raiz_de_instancia(dict(entorno, CLAUDE_PROJECT_DIR=str(otra)), str(repo)) is None, "CLAUDE_PROJECT_DIR gana"
         (instancia / "workspace.local.json").write_text(json.dumps({"repos": {"app": {"path": str(otra)}}}), encoding="utf-8")

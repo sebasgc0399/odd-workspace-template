@@ -3058,6 +3058,7 @@ def test_inicio_con_una_entrada_sin_confirmar_avisa_una_vez_y_los_hooks_dejan_pa
             if destino == w.raiz:
                 escribir(w.raiz, "workspace.local.json", json.dumps(local))
             entorno = entorno_desde_el_repo(registro_en_el_home(w, {w.web: destino}))
+            casa_de_pruebas.aceptar(w.raiz, entorno)
             que_hacer = ("si el repo es de esa instancia, hay que corregirla; si no, borrar su entrada del registro." if destino == w.raiz else
                          'si movió o renombró esa carpeta, que te diga dónde quedó y, con su sí, corre `%s "%s" --registrar --raiz "<esa carpeta>"`, '
                          "que acepta sus reglas en esta máquina, y sigue los pasos que imprime; si ya no la usa, que borre su entrada del registro." % (M.calibracion.interprete(), (Path(M.__file__).resolve().parent / "bootstrap.py").as_posix()))
@@ -3216,6 +3217,20 @@ def test_una_instancia_sin_aceptar_se_avisa_al_empezar_y_ninguna_de_sus_reglas_c
         assert aviso_de(hook_en(entorno, inicio_en("startup", adentro), adentro)[1]) == esperado
         assert hook_en(entorno, evento(ruta, cwd=str(adentro)), adentro)[0] == 2, "valen las de afuera"
         assert hook_en(entorno, inicio_en("compact", adentro), adentro) == (0, "", b""), "una vez por sesión"
+
+
+def test_un_repo_registrado_con_una_instancia_sin_aceptar_no_corre_sus_reglas_y_lo_dice():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")
+        entorno = entorno_desde_el_repo(registro_en_el_home(w, {w.web: w.raiz}))
+        lista = w.base / "home" / ".odd-ws" / "aceptadas.json"
+        lista.write_text('{"version": 1, "instancias": []}', encoding="utf-8")
+        assert hook_en(entorno, evento(ruta, cwd=str(w.web)), w.web) == (0, "", b"")
+        assert aviso_de(hook_en(entorno, inicio_en("startup", w.web), w.web)[1]) == M.AVISO_SIN_ACEPTAR % w.raiz
+        casa_de_pruebas.aceptar(w.raiz, entorno)
+        assert hook_en(entorno, evento(ruta, cwd=str(w.web)), w.web)[0] == 2, "aceptada, corre"
 
 
 def test_una_instancia_sin_aceptar_en_un_repo_registrado_tambien_se_avisa():

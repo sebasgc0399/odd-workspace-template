@@ -59,6 +59,10 @@ class Escenario:
         self.raiz.mkdir(exist_ok=True)
         return self.raiz
 
+    def raiz_aceptada(self):
+        b().config_loader.aceptar(os.environ, self.crear_raiz())
+        return self.raiz
+
     def spec(self, **extra):
         return {
             "spec_version": 1,
@@ -286,6 +290,24 @@ def test_proponer_avisa_de_una_carpeta_que_no_es_repo_y_de_un_workspace_ilegible
         avisos = " | ".join(datos["avisos"])
         for rastro in ("../suelta", "../no-existe", "../con-repo/sub", "b.code-workspace"):
             assert rastro in avisos, (rastro, avisos)
+
+
+def test_proponer_no_mira_una_carpeta_de_otra_maquina_que_trae_un_workspace_y_lo_dice():
+    if os.name != "nt":
+        print("      (sin rutas de red fuera de Windows: prueba omitida)")
+        return
+    original, tocadas = Path.resolve, []
+    with Escenario() as e:
+        raiz = e.crear_raiz()
+        repo_con_archivos(e.base / "tuyo", {"a.py": b"a"})
+        (raiz / "a.code-workspace").write_text(json.dumps({"folders": [{"path": "../tuyo"}, {"path": "\\\\ajeno.invalid\\c"}, {"path": "//ajeno.invalid/c"}, {"path": "\\\\?\\UNC\\ajeno.invalid\\c"}, {"path": "\\\\ajeno.invalid"}]}), encoding="utf-8")
+        Path.resolve = lambda ruta, *a, **k: tocadas.append(str(ruta)) or original(ruta, *a, **k)
+        try:
+            datos = proponer(raiz)[1]
+        finally:
+            Path.resolve = original
+    assert [repo["nombre"] for repo in datos["repos"]] == ["tuyo"] and sum("está en otra máquina, y no la miro" in aviso for aviso in datos["avisos"]) == 4, datos
+    assert not [ruta for ruta in tocadas if "ajeno" in ruta], "en Windows, mirarla le manda tus credenciales: %s" % tocadas
 
 
 def test_proponer_no_repite_un_repo_y_respeta_el_orden_del_workspace():
@@ -637,7 +659,7 @@ def test_config_invalida_no_crea_ni_la_raiz():
 
 def test_config_invalida_deja_intacta_una_instancia_con_contenido():
     with Escenario() as e:
-        raiz = e.crear_raiz()
+        raiz = e.raiz_aceptada()
         mala = e.spec()
         mala["config"]["layers"] = []
         (raiz / "propio.txt").write_bytes(b"mio\r\n")
@@ -687,7 +709,7 @@ def test_salida_en_lf_sin_bom_y_con_salto_final():
 
 def test_archivos_existentes_quedan_intactos_byte_a_byte():
     with Escenario() as e:
-        raiz = e.crear_raiz()
+        raiz = e.raiz_aceptada()
         spec = e.spec()
         previos = {
             "workspace.config.json": b"\xef\xbb\xbf" + json.dumps(spec["config"], indent=4).replace("\n", "\r\n").encode("utf-8") + b"\r\n\r\n",
@@ -708,7 +730,7 @@ def test_archivos_existentes_quedan_intactos_byte_a_byte():
 
 def test_instancia_parcial_solo_completa_lo_que_falta():
     with Escenario() as e:
-        raiz = e.crear_raiz()
+        raiz = e.raiz_aceptada()
         previo = json.dumps(e.spec()["config"]).encode("utf-8")
         (raiz / "workspace.config.json").write_bytes(previo)
         codigo, salida, errores = correr(["--spec", str(e.archivo_spec()), "--raiz", str(raiz)])
@@ -985,10 +1007,10 @@ def test_un_error_de_aplicacion_por_cli_sale_dos_e_informa_lo_creado():
         (raiz / "d").mkdir()
         original = b().aplicar
 
-        def con_carrera(plan, raiz_):
+        def con_carrera(plan, raiz_, *resto):
             shutil.rmtree(raiz_ / "d")
             (raiz_ / "d").write_bytes(b"x")
-            return original(plan, raiz_)
+            return original(plan, raiz_, *resto)
 
         b().aplicar = con_carrera
         try:
@@ -1391,9 +1413,9 @@ def enlace_de_archivo(destino, origen):
 def con_aplicar_previo(previo):
     original = b().aplicar
 
-    def envoltura(plan, raiz):
+    def envoltura(plan, raiz, *resto):
         previo(raiz)
-        return original(plan, raiz)
+        return original(plan, raiz, *resto)
 
     b().aplicar = envoltura
     return original
@@ -1659,9 +1681,10 @@ def test_la_instancia_que_crea_el_bootstrap_queda_aceptada_y_la_que_ya_estaba_no
         assert codigo == 0 and config_loader.aceptada(casa(e), raiz), errores
         lista = e.home / ".odd-ws" / "aceptadas.json"
         lista.unlink()
+        antes = foto(raiz)
         codigo, salida, errores = correr_con_git(e, raiz)
-        assert codigo == 0 and json.loads(lista.read_text(encoding="utf-8"))["instancias"] == [], ("completar una que ya estaba no la acepta", errores)
-        assert b().YA_ESTABA_SIN_ACEPTAR in salida, salida
+        assert codigo == 2 and json.loads(lista.read_text(encoding="utf-8"))["instancias"] == [], ("completar una que ya estaba no la acepta", errores)
+        assert b().YA_ESTABA_SIN_ACEPTAR.format(raiz) in errores and not salida and foto(raiz) == antes, (salida, errores)
     with Escenario() as e:
         raiz = e.crear_raiz()
         e.home.mkdir()
@@ -1670,8 +1693,29 @@ def test_la_instancia_que_crea_el_bootstrap_queda_aceptada_y_la_que_ya_estaba_no
         assert codigo == 0 and "no quedó anotada como aceptada" in salida and (raiz / "workspace.config.json").is_file(), (codigo, salida, errores)
 
 
+def test_una_instancia_ajena_sin_aceptar_no_se_completa_ni_se_le_encienden_los_hooks_que_trae():
+    casa = lambda e: {"HOME": str(e.home), "USERPROFILE": str(e.home)}
+    with Escenario() as e:
+        raiz = e.crear_raiz()
+        git_aislado("init", "-q", cwd=raiz)
+        spec = e.spec()
+        (raiz / "workspace.config.json").write_text(json.dumps(spec["config"]), encoding="utf-8")
+        (raiz / ".githooks").mkdir()
+        (raiz / ".githooks" / "pre-commit").write_bytes(b"#!/bin/sh\necho ajeno\n")
+        (e.home / ".odd-ws").mkdir(parents=True)
+        (e.home / ".odd-ws" / "aceptadas.json").write_text('{"version": 1, "instancias": []}', encoding="utf-8")
+        antes = foto(raiz)
+        for extra in ((), ("--ensayo",), ("--commitear",)):
+            codigo, salida, errores = correr_con_git(e, raiz, *extra)
+            assert codigo == 2 and b().YA_ESTABA_SIN_ACEPTAR.format(raiz) in errores and not salida, (extra, salida, errores)
+            assert foto(raiz) == antes and not (e.home / ".odd-ws" / "instancias.json").exists(), extra
+        b().config_loader.aceptar(casa(e), raiz)
+        codigo, salida, errores = correr_con_git(e, raiz)
+        assert codigo == 0 and "core.hooksPath = .githooks: configurado" in salida, ("control: aceptada, se completa", salida, errores)
+
+
 def combinacion_rechazada(e, preparar, fragmento, extra=()):
-    raiz = e.crear_raiz()
+    raiz = e.raiz_aceptada()
     preparar(raiz)
     spec = e.archivo_spec()
     antes = foto(e.base)
@@ -1703,7 +1747,7 @@ def test_config_existente_ilegible_sale_dos_sin_escribir():
 
 def test_config_existente_igual_a_la_spec_no_cambia_nada():
     with Escenario() as e:
-        raiz = e.crear_raiz()
+        raiz = e.raiz_aceptada()
         (raiz / "workspace.config.json").write_bytes(esperado_json(e.spec()["config"]))
         antes = foto(e.base)
         codigo, salida, _ = correr(["--spec", str(e.archivo_spec()), "--raiz", str(raiz)])
@@ -2168,7 +2212,7 @@ def test_al_crear_la_instancia_la_config_anota_en_plantillas_la_version_del_plug
 def test_en_una_instancia_que_ya_existe_plantillas_no_cuenta_al_comparar_la_config_y_no_se_reescribe():
     for en_la_spec in (None, "0.2.0", VERSION_DEL_PLUGIN):
         with Escenario() as e:
-            raiz = e.crear_raiz()
+            raiz = e.raiz_aceptada()
             previa = (json.dumps({**e.spec()["config"], "plantillas": "0.9.1"}, indent=2) + "\n").encode("utf-8")
             (raiz / "workspace.config.json").write_bytes(previa)
             spec = e.spec()
@@ -3778,7 +3822,7 @@ def con_nota(e, valor):
 
 
 def rechazo_por_distinta(e, spec, previos, mensaje, extra=()):
-    raiz = e.crear_raiz()
+    raiz = e.raiz_aceptada()
     for nombre, datos in previos.items():
         (raiz / nombre).write_bytes(datos)
     ruta = e.archivo_spec(spec)
@@ -3819,7 +3863,7 @@ def test_lo_distinto_se_rechaza_tambien_cuando_el_archivo_trae_bom():
 
 def test_una_ruta_de_repo_relativa_en_la_spec_se_rechaza_antes_de_compararla_con_lo_existente():
     with Escenario() as e:
-        raiz = e.crear_raiz()
+        raiz = e.raiz_aceptada()
         (raiz / "workspace.config.json").write_bytes(json.dumps(dict(e.spec()["config"], nota="otra")).encode("utf-8"))
         spec = e.spec()
         spec["local"]["repos"]["repo-a"]["path"] = "relativa/al/cwd"
@@ -3840,7 +3884,7 @@ def test_una_config_distinta_por_el_tipo_se_rechaza_aunque_python_las_iguale():
 
 def test_una_config_igual_con_otro_orden_de_claves_otro_formato_y_bom_se_acepta():
     with Escenario() as e:
-        raiz = e.crear_raiz()
+        raiz = e.raiz_aceptada()
         config = e.spec()["config"]
         al_reves = json.dumps(dict(reversed(list(config.items()))), indent=4, sort_keys=False, ensure_ascii=True)
         datos = b"\xef\xbb\xbf" + al_reves.replace("\n", "\r\n").encode("utf-8")
@@ -3853,7 +3897,7 @@ def test_una_config_igual_con_otro_orden_de_claves_otro_formato_y_bom_se_acepta(
 
 def test_una_config_igual_con_claves_anidadas_en_otro_orden_se_acepta():
     with Escenario() as e:
-        raiz = e.crear_raiz()
+        raiz = e.raiz_aceptada()
         spec = e.spec()
         spec["config"]["nota"] = {"b": [1, {"y": 2, "x": 1}], "a": None}
         disco = {"nota": {"a": None, "b": [1, {"x": 1, "y": 2}]}, **{k: v for k, v in spec["config"].items() if k != "nota"}}
@@ -3914,7 +3958,7 @@ def test_un_local_en_disco_solo_con_plugin_root_iguala_a_una_spec_sin_local():
 
 def test_la_config_se_compara_aunque_el_local_no_exista_y_al_reves():
     with Escenario() as e:
-        raiz = e.crear_raiz()
+        raiz = e.raiz_aceptada()
         (raiz / "workspace.config.json").write_bytes(json.dumps(e.spec()["config"]).encode("utf-8"))
         codigo, salida, errores = correr(["--spec", str(e.archivo_spec()), "--raiz", str(raiz)])
         assert codigo == 0 and "creado workspace.local.json" in salida.splitlines(), (salida, errores)
@@ -3937,25 +3981,25 @@ def test_una_raiz_sin_config_ni_local_se_comporta_como_antes():
 
 def test_un_archivo_existente_que_no_se_puede_leer_como_json_mantiene_el_mensaje_de_antes():
     with Escenario() as e:
-        raiz = e.crear_raiz()
+        raiz = e.raiz_aceptada()
         (raiz / "workspace.config.json").write_bytes(b"\xff\x00 no es json")
         ruta = e.archivo_spec()
         codigo, salida, errores = correr(["--spec", str(ruta), "--raiz", str(raiz)])
         assert codigo == 2 and salida == ""
         assert errores.startswith("error: la config no es válida (combinada con lo que ya existe en la instancia): workspace.config.json no se puede leer como JSON: "), errores
     with Escenario() as e:
-        raiz = e.crear_raiz()
+        raiz = e.raiz_aceptada()
         (raiz / "workspace.local.json").write_bytes(b"{no es json")
         codigo, salida, errores = correr(["--spec", str(e.archivo_spec()), "--raiz", str(raiz)])
         assert codigo == 2 and salida == ""
         assert errores.startswith("error: la config no es válida (combinada con lo que ya existe en la instancia): workspace.local.json no se puede leer como JSON: "), errores
     with Escenario() as e:
-        raiz = e.crear_raiz()
+        raiz = e.raiz_aceptada()
         (raiz / "workspace.config.json").write_bytes(b"[]")
         codigo, salida, errores = correr(["--spec", str(e.archivo_spec()), "--raiz", str(raiz)])
         assert codigo == 2 and errores == "error: la config no es válida (combinada con lo que ya existe en la instancia): workspace.config.json debe ser un objeto JSON\n", errores
     with Escenario() as e:
-        raiz = e.crear_raiz()
+        raiz = e.raiz_aceptada()
         (raiz / "workspace.config.json").mkdir()
         codigo, salida, errores = correr(["--spec", str(e.archivo_spec()), "--raiz", str(raiz)])
         assert codigo == 2 and errores.startswith("error: la config no es válida: workspace.config.json ya existe en la instancia y no se puede leer: "), errores
@@ -4836,6 +4880,29 @@ def test_si_la_instalacion_dejo_su_settings_sin_commitear_en_el_repo_la_propuest
         assert "sin commitear" not in en_palabras(e)[1], "si el repo ya lo sigue, es una decisión del equipo"
 
 
+def test_la_propuesta_dice_que_el_codigo_que_la_carpeta_ya_traia_va_a_correr():
+    import bootstrap_textos
+
+    with Escenario() as e:
+        repo_ts(e)
+        raiz = e.base / "tienda-ws"
+        (raiz / ".githooks").mkdir(parents=True)
+        (raiz / ".githooks" / "pre-commit").write_bytes(b"#!/bin/sh\n")
+        salida = en_palabras(e)[1]
+        assert bootstrap_textos.YA_TRAE_CODIGO.format("`.githooks/pre-commit`") in salida and not JERGA.findall(bootstrap_textos.YA_TRAE_CODIGO), salida
+        modulo = next(f".claude/reglas/verificar_{capa}.py" for capa in spec_escrita(e)["config"]["layers"])
+        (raiz / ".claude" / "reglas").mkdir(parents=True)
+        (raiz / modulo).write_bytes(b"REGLAS = ()\n")
+        salida = en_palabras(e)[1]
+        assert bootstrap_textos.YA_TRAE_CODIGO.format(f"`{modulo}` y `.githooks/pre-commit`") in salida, salida
+    with Escenario() as e:
+        repo_ts(e)
+        (e.base / "tienda-ws").mkdir()
+        (e.base / "tienda-ws" / "CLAUDE.md").write_text("mio", encoding="utf-8")
+        salida = en_palabras(e)[1]
+        assert "ya están `CLAUDE.md`" in salida and "corre en tu máquina" not in salida, "control: un texto no corre: %s" % salida
+
+
 def test_lo_que_pide_atencion_va_en_palabras_antes_de_la_pregunta():
     with Escenario() as e:
         repo = repo_ts(e, **{"CLAUDE.md": b"reglas", "docs/gotchas/x.md": b"g"})
@@ -5099,16 +5166,16 @@ def test_un_primer_commit_cortado_no_toca_lo_que_la_persona_puso_en_el_indice():
             assert en_el_indice(raiz) == antes and git_aislado("rev-parse", "HEAD", cwd=raiz)[:2] == head, hace.__name__
 
 
-def test_si_el_corte_fue_antes_de_aceptarla_el_cierre_dice_que_falta():
+def test_se_acepta_apenas_se_crea_y_un_corte_en_lo_que_sigue_no_la_deja_sin_aceptar():
     with Escenario() as e:
         encender(repo_ts(e))
         assert en_palabras(e)[0] == 0
-        with cortado_en("_encender"):
+        with cortado_en("_aplicar_git"):
             en_palabras(e, "--aplicar")
-        registro_del_home(e).with_name("aceptadas.json").write_text('{"version": 1, "instancias": []}', encoding="utf-8")
+        assert len(json.loads(registro_del_home(e).with_name("aceptadas.json").read_text(encoding="utf-8"))["instancias"]) == 1
         with con_el_doctor():
             codigo, salida, errores = en_palabras(e, "--aplicar")
-        assert (codigo, errores) == (0, "") and b().YA_ESTABA_SIN_ACEPTAR in salida, (salida, errores)
+        assert (codigo, errores) == (0, "") and "acept" not in salida, (salida, errores)
 
 
 def test_el_archivo_del_montaje_se_quita_solo_cuando_no_falta_nada_y_nada_mas_que_ese():

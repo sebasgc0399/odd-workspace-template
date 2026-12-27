@@ -169,7 +169,7 @@ def test_una_capa_sin_rule_prefix_sale_dos_con_el_mensaje_de_las_reglas():
 
 
 def instancia_a_medias(e, spec_en_disco):
-    raiz = e.crear_raiz()
+    raiz = e.raiz_aceptada()
     (raiz / "workspace.config.json").write_bytes((json.dumps(spec_en_disco["config"], indent=2) + "\n").encode("utf-8"))
     (raiz / "workspace.local.json").write_bytes((json.dumps(spec_en_disco["local"], indent=2) + "\n").encode("utf-8"))
     return raiz

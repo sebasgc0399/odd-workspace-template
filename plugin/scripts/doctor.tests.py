@@ -305,6 +305,18 @@ def test_una_instancia_sin_aceptar_dentro_de_otra_es_aviso_y_se_puede_aceptar():
         assert "instancia-aceptada" not in por_id(ctx) and d().raiz_de_instancia(ctx) == adentro
 
 
+def test_desde_un_repo_registrado_el_doctor_pide_aceptar_su_instancia_y_al_aceptarla_vuelve_a_valer():
+    with Escenario() as e:
+        raiz, rutas = instancia_con_repos_de_git(e, "db")
+        ctx = Falso(e.base, cwd=rutas["db"])
+        poner_registro(ctx, {rutas["db"]: raiz})
+        (ctx.home / ".odd-ws" / "aceptadas.json").write_text('{"version": 1, "instancias": []}', encoding="utf-8")
+        r = por_id(ctx)["instancia-aceptada"]
+        assert r.estado == "FALTA" and str(raiz) in r.detalle and d().raiz_de_instancia(ctx) is None, r
+        assert correr(["--arreglar", "instancia-aceptada"], ctx)[0] == 0
+        assert "instancia-aceptada" not in por_id(ctx) and d().raiz_de_instancia(ctx) == raiz
+
+
 def test_con_la_lista_de_aceptadas_rota_el_doctor_lo_dice_y_no_la_pisa():
     with Escenario() as e:
         raiz = e.instancia("{}")

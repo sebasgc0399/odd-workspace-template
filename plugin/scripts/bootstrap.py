@@ -955,7 +955,12 @@ def _de_los_workspaces(raiz):
     pedidas, avisos = [], []
     for archivo in _workspaces(raiz):
         try:
-            pedidas += [(f"{archivo.name}: {ruta}", raiz / ruta) for ruta in _carpetas_del_workspace(archivo)]
+            for ruta in _carpetas_del_workspace(archivo):
+                servidor = os.path.splitdrive(raiz / ruta)[0]
+                if len(servidor) > 2 and servidor.lower() != os.path.splitdrive(raiz)[0].lower():
+                    avisos.append(f"{archivo.name}: {ruta} está en otra máquina, y no la miro: si es tuya, pásala con --repo")
+                else:
+                    pedidas.append((f"{archivo.name}: {ruta}", raiz / ruta))
         except (OSError, ValueError) as error:
             avisos.append(f"{archivo.name}: no se pudo leer como JSON ({error}); VS Code admite comentarios, este script no")
     return pedidas, avisos
@@ -1211,6 +1216,10 @@ def _lo_que_cambia(spec, plan, raiz):
     existentes = sorted(a.ruta for a in plan if a.modo == YA_EXISTE and not (a.ruta == SETTINGS and _settings_igual(a.contenido, raiz)))
     if existentes:
         cambios.append(textos.YA_ESTAN.format(textos.entre_comillas(existentes)))
+    enciende_hooks = any(paso.tipo == GIT_HOOKS and paso.modo == "hacer" for paso in plan.pasos_git)
+    corren = [ruta for ruta in existentes if ruta.endswith(".py") or ruta == HOOK_DE_LA_INSTANCIA and enciende_hooks]
+    if corren:
+        cambios.append(textos.YA_TRAE_CODIGO.format(textos.entre_comillas(corren)))
     faltan = [linea[len(FALTA_IGNORAR):] for linea in informe(plan, None, raiz, True) if linea.startswith(FALTA_IGNORAR)]
     if faltan:
         cambios.append(textos.SIN_IGNORAR.format(textos.entre_comillas(faltan)))
@@ -1361,7 +1370,14 @@ def _publicar(raiz, accion, raiz_real, sobrantes):
                 sobrantes.append((temporal.relative_to(raiz).as_posix(), accion.ruta))
 
 
-def aplicar(plan, raiz):
+def _aceptar_la_que_cree(raiz, resultados):
+    try:
+        config_loader.aceptar(os.environ, raiz)
+    except OSError as error:
+        resultados.sin_aceptar = SIN_ANOTAR.format(error=error)
+
+
+def aplicar(plan, raiz, al_crear_la_config=None):
     raiz = Path(raiz)
     resultados = Resultados()
     declarada = getattr(plan, "raiz_real", None)
@@ -1387,6 +1403,8 @@ def aplicar(plan, raiz):
         except OSError as error:
             raise ErrorDeAplicacion(f"no se pudo escribir {accion.ruta}: {error}", resultados)
         resultados.append(Resultado(accion.ruta, estado))
+        if al_crear_la_config is not None and accion.ruta == config_loader.NOMBRE and estado == CREADO:
+            al_crear_la_config(raiz, resultados)
     _aplicar_git(plan, raiz, referencia, resultados)
     return resultados
 
@@ -1526,7 +1544,8 @@ def repos_de_la_spec(spec):
     return [(clave, (rutas.get(clave) or {}).get("path")) for clave in spec["config"].get("repos") or {}]
 
 
-YA_ESTABA_SIN_ACEPTAR = "la instancia ya estaba y esta máquina no la ha aceptado: sus reglas no corren hasta que lo hagas con /odd-ws:doctor"
+YA_ESTABA_SIN_ACEPTAR = ("{} ya es una instancia y esta máquina no la ha aceptado: no se escribió nada. Mira qué trae y, si confías en ella, acéptala con "
+                         "/odd-ws:doctor desde esa carpeta y repite el comando")
 ACEPTADA_AL_REGISTRAR = "aceptada: las reglas de {} corren desde ahora en esta máquina"
 PASO_EN_LA_CARPETA = ("paso de claude-code: claude plugin install odd-ws@odd-workspace-template --scope project, corrido en {}: sin eso, las sesiones "
                       "que abras en ella no tienen odd-ws")
@@ -1625,6 +1644,8 @@ def principal(argv):
         return 1 if any(linea.startswith(PREFIJO_SIN_REGISTRAR) for linea in lineas) else 0
     try:
         raiz = resolver_raiz(opciones.raiz, Path(os.getcwd()))
+        if (raiz / config_loader.NOMBRE).is_file() and not config_loader.aceptada(os.environ, raiz, anotar=not opciones.ensayo):
+            return _error(YA_ESTABA_SIN_ACEPTAR.format(raiz))
         pregunta, avisos = _preparar(opciones, raiz) if opciones.proponer else (None, [])
         if pregunta:
             print(pregunta)
@@ -1647,18 +1668,11 @@ def principal(argv):
                   else "\n".join(informe(plan, None, raiz, True, aviso_de_permisos=not commitearia)))
             return 0
         ya_estaba = (raiz / config_loader.NOMBRE).is_file()
-        resultados = aplicar(plan, raiz)
+        resultados = aplicar(plan, raiz, _aceptar_la_que_cree)
         if ya_estaba and (opciones.proponer or opciones.commitear and _sin_ningun_commit(raiz)):
             _retomar(plan, resultados, raiz)
-        if any(r.ruta == config_loader.NOMBRE and r.estado == CREADO for r in resultados):
-            try:
-                config_loader.aceptar(os.environ, raiz)
-            except OSError as error:
-                resultados.sin_aceptar = SIN_ANOTAR.format(error=error)
-            if "codex" in config_loader.hosts_de(spec["config"]):
-                registro_de_hosts.adaptador("codex").anotar_que_es_nueva(raiz, SimpleNamespace(entorno=os.environ, home=config_loader.home_de(os.environ)))
-        elif not config_loader.aceptada(os.environ, raiz):
-            resultados.sin_aceptar = YA_ESTABA_SIN_ACEPTAR
+        if any(r.ruta == config_loader.NOMBRE and r.estado == CREADO for r in resultados) and "codex" in config_loader.hosts_de(spec["config"]):
+            registro_de_hosts.adaptador("codex").anotar_que_es_nueva(raiz, SimpleNamespace(entorno=os.environ, home=config_loader.home_de(os.environ)))
         resultados.registro.extend([resultados.sin_aceptar] if resultados.sin_aceptar else [])
         commiteado = False
         if opciones.commitear:

@@ -221,7 +221,7 @@ ID_REGISTRO = "registro-repos"
 ID_ACEPTADA = "instancia-aceptada"
 SIN_ACEPTAR = "{} trae reglas de odd-ws que esta máquina no ha aceptado: ninguna corre, y el resto de la instancia no se revisa"
 SIN_ACEPTAR_ADENTRO = "{} trae reglas de odd-ws que esta máquina no ha aceptado: ninguna corre, y valen las de {}"
-AYUDA_LISTA_ROTA = "Mientras tanto no corre ninguna regla. Si la borras, el doctor vuelve a pedirte las que falten."
+AYUDA_LISTA_ROTA = "Mientras tanto no corre ninguna regla. Si la borras, el doctor te vuelve a pedir las que no estén en el registro."
 NO_SE_PUDO = "{}: no se pudo ({}). Si el agente corre en un sandbox, como en Codex, córrelo tú en una terminal: {}"
 AYUDA_ACEPTADA = (f"Esas reglas son código de quien escribió la instancia, y corren en tus hooks con tus permisos. Acéptala solo si confías en "
                   f"ella: --arreglar la anota en {config_loader.ACEPTADAS_A_LA_VISTA}. Después, vuelve a correr el doctor.")

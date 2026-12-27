@@ -2966,6 +2966,7 @@ def test_desde_el_repo_reset_hard_bloquea_gracias_al_registro_en_los_tres_hosts(
             assert hook(host) == (0, "", b""), (host, "sin registro sale con 0, como hoy")
         registro = {"version": 1, "repos": {str(repo): str(inst)}}
         (home / ".odd-ws" / "instancias.json").write_text(json.dumps(registro), encoding="utf-8")
+        (home / ".odd-ws" / "aceptadas.json").write_text(json.dumps({"version": 1, "instancias": [os.path.realpath(inst)]}), encoding="utf-8")
         reset = "odd-ws frenó el comando y no se borró nada: `git reset --hard` descarta sin vuelta atrás lo que no está en un commit."
         for host in hosts:
             desde_la_instancia = hook(host, dict(proceso, CLAUDE_PROJECT_DIR=str(inst)))
@@ -3006,6 +3007,25 @@ def test_desde_un_repo_registrado_el_guard_frena_lo_mismo_con_la_config_rota():
             (inst / "workspace.local.json").write_text(local, encoding="utf-8")
         (inst / "workspace.config.json").unlink()
         assert correr(empuja, entorno=entorno) == (0, "", b""), "una instancia que ya no existe no frena"
+
+
+def test_una_instancia_registrada_y_sin_aceptar_no_apaga_el_guard_ni_con_la_config_rota():
+    with carpeta() as base:
+        inst, repo = instancia_con_capa(base)
+        limpio = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_") or k.upper() in AISLAMIENTO_GIT}
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True, env=limpio)
+        entorno = {**ENTORNO, "HOME": str(base), "USERPROFILE": str(base), "CLAUDE_PROJECT_DIR": str(repo)}
+        apagado = {**json.loads((inst / "workspace.config.json").read_text(encoding="utf-8")), "disabled_hooks": ["guard_comandos"]}
+        (base / ".odd-ws").mkdir(exist_ok=True)
+        (base / ".odd-ws" / "instancias.json").write_text(json.dumps({"version": 1, "repos": {str(repo): str(inst)}}), encoding="utf-8")
+        lista = base / ".odd-ws" / "aceptadas.json"
+        (inst / "workspace.config.json").write_text(json.dumps(apagado), encoding="utf-8")
+        for local in ((inst / "workspace.local.json").read_text(encoding="utf-8"), '{"repos": {}}'):
+            (inst / "workspace.local.json").write_text(local, encoding="utf-8")
+            lista.write_text('{"version": 1, "instancias": []}', encoding="utf-8")
+            assert correr(evento("git reset --hard", cwd=str(repo)), entorno=entorno)[0] == 2, local
+            lista.write_text(json.dumps({"version": 1, "instancias": [os.path.realpath(inst)]}), encoding="utf-8")
+            assert correr(evento("git reset --hard", cwd=str(repo)), entorno=entorno) == (0, "", b""), ("control: aceptada, lo apaga", local)
 
 
 def test_un_valor_del_registro_por_junction_o_en_otra_grafia_da_lo_mismo_que_claude_project_dir_igual_escrito():

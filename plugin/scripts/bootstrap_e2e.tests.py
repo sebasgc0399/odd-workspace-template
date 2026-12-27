@@ -293,6 +293,10 @@ def instancia_a_mano(caja, con_prefijo):
 def test_se_completa_una_instancia_que_solo_tiene_la_config_y_el_local_a_mano():
     caja = Caja()
     spec, config, local = instancia_a_mano(caja, True)
+    antes = caja.arbol()
+    codigo, salida, errores = caja.cli(spec)
+    assert codigo == 2 and "esta máquina no la ha aceptado: no se escribió nada" in errores and caja.arbol() == antes, (codigo, salida, errores)
+    casa_de_pruebas.aceptar(caja.raiz, caja.entorno)
     codigo, salida, errores = caja.cli(spec)
     assert codigo == 0 and errores == "", (codigo, errores)
     lineas = salida.splitlines()
@@ -304,14 +308,13 @@ def test_se_completa_una_instancia_que_solo_tiene_la_config_y_el_local_a_mano():
     assert (caja.raiz / "workspace.config.json").read_bytes() == config
     assert (caja.raiz / "workspace.local.json").read_bytes() == local
     assert lineas[-1] == f"resumen: {len(archivos_esperados()) - 2} creados, 2 ya existían"
-    assert "esta máquina no la ha aceptado" in salida and caja.doctor()["plugin-root"][0] == "NO APLICA", salida
-    casa_de_pruebas.aceptar(caja.raiz, caja.entorno)
     verificar_instancia_ok(caja.doctor())
 
 
 def test_una_instancia_anterior_a_t8_sin_rule_prefix_se_rechaza_sin_escribir_nada():
     caja = Caja()
     spec, config, local = instancia_a_mano(caja, False)
+    casa_de_pruebas.aceptar(caja.raiz, caja.entorno)
     antes = caja.arbol()
     codigo, salida, errores = caja.cli(spec)
     assert codigo == 2 and salida == "", (codigo, salida, errores)
@@ -326,6 +329,7 @@ def test_una_instancia_anterior_a_t8_sin_rule_prefix_se_rechaza_sin_escribir_nad
 def test_agregando_el_prefijo_a_mano_la_misma_cli_completa_la_instancia_anterior_a_t8():
     caja = Caja()
     spec, _, local = instancia_a_mano(caja, False)
+    casa_de_pruebas.aceptar(caja.raiz, caja.entorno)
     assert caja.cli(spec)[0] == 2
     con_prefijo = caja.spec(True)
     config_a_mano = (json.dumps(con_prefijo["config"], indent=2) + "\n").encode("utf-8")
@@ -336,7 +340,6 @@ def test_agregando_el_prefijo_a_mano_la_misma_cli_completa_la_instancia_anterior
     assert "ya existía workspace.config.json" in lineas and f"creado .claude/reglas/matriz.csv" in lineas
     assert (caja.raiz / "workspace.config.json").read_bytes() == config_a_mano
     assert (caja.raiz / "workspace.local.json").read_bytes() == local
-    casa_de_pruebas.aceptar(caja.raiz, caja.entorno)
     verificar_instancia_ok(caja.doctor())
 
 

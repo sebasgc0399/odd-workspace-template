@@ -962,6 +962,7 @@ def test_un_error_interno_deja_pasar():
 @contextlib.contextmanager
 def registrado(repo, inst):
     registro = escribir(os.environ["HOME"], ".odd-ws/instancias.json", json.dumps({"version": 1, "repos": {str(repo): str(inst)}}))
+    casa_de_pruebas.aceptar(inst)
     try:
         yield
     finally:

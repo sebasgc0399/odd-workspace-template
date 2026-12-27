@@ -37,13 +37,16 @@ VARIABLES_DE_REPO_GIT = (
 )
 
 
+CONFIG_DEL_GIT_PROPIO = (("diff.autoRefreshIndex", "false"), ("safe.bareRepository", "explicit"))
+
+
 def entorno_git(base=None):
     origen = os.environ if base is None else base
     env = {k: v for k, v in origen.items() if k not in VARIABLES_DE_REPO_GIT}
     env["GIT_OPTIONAL_LOCKS"] = "0"
-    env["GIT_CONFIG_COUNT"] = "1"
-    env["GIT_CONFIG_KEY_0"] = "diff.autoRefreshIndex"
-    env["GIT_CONFIG_VALUE_0"] = "false"
+    env["GIT_CONFIG_COUNT"] = str(len(CONFIG_DEL_GIT_PROPIO))
+    for n, (clave, valor) in enumerate(CONFIG_DEL_GIT_PROPIO):
+        env["GIT_CONFIG_KEY_%d" % n], env["GIT_CONFIG_VALUE_%d" % n] = clave, valor
     return env
 
 

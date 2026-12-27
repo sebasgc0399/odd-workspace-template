@@ -313,8 +313,8 @@ def _leer_aceptadas(ruta):
     except (FileNotFoundError, NotADirectoryError):
         return None
     except (OSError, ValueError, KeyError, TypeError):
-        raise ListaRota(f"la lista de las instancias que aceptaste, {ruta}, está rota o no se puede leer. Corrígela, o bórrala y vuelve a "
-                        "aceptar las tuyas")
+        raise ListaRota(f"la lista de las instancias que aceptaste, {ruta}, está rota o no se puede leer. Corrígela. Si la borras, se "
+                        "arma sola con todas las de {REGISTRO_A_LA_VISTA}: quita antes de ahí la que no sea tuya")
 
 
 def lista_rota(entorno):
@@ -392,8 +392,8 @@ def _aceptadas(entorno, anotar=True):
         return _las_de_antes(entorno)
 
 
-def aceptada(entorno, raiz):
-    return _es_una_de(raiz, _aceptadas(entorno))
+def aceptada(entorno, raiz, anotar=True):
+    return _es_una_de(raiz, _aceptadas(entorno, anotar))
 
 
 def _candidata(inicio, entorno):
@@ -453,6 +453,8 @@ def buscar_instancia(entorno, cwd, anotar=True):
         candidata = _candidata(inicio, entorno)
         if candidata is None:
             return ninguna
+        if (Path(candidata) / NOMBRE).is_file() and not aceptada(entorno, candidata, anotar):
+            return ninguna._replace(sin_aceptar=sin_aceptar or Path(os.path.abspath(candidata)))
         motivo = _confirmar(candidata, inicio)
     except Exception:
         return ninguna

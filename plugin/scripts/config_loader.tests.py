@@ -1804,7 +1804,9 @@ def test_una_entrada_que_no_es_una_instancia_queda_sin_confirmar_con_su_motivo()
             assert busqueda.raiz is None and busqueda.por_registro is False, (destino, busqueda)
             assert busqueda.candidata == str(destino) and busqueda.motivo == m().NO_ES_INSTANCIA, (destino, busqueda)
         (i.raiz / "workspace.config.json").write_text("{rota", encoding="utf-8")
-        busqueda = m().buscar_instancia(home_con_registro(i.base, {i.repo: i.raiz}), str(i.repo))
+        entorno = home_con_registro(i.base, {i.repo: i.raiz})
+        m().aceptar(entorno, i.raiz)
+        busqueda = m().buscar_instancia(entorno, str(i.repo))
         assert busqueda.raiz is None and mismo(busqueda.candidata, i.raiz), busqueda
         assert busqueda.motivo.startswith(m().CONFIG_ROTA % "") and "workspace.config.json" in busqueda.motivo, busqueda
 
@@ -1930,6 +1932,38 @@ def test_la_siembra_no_mira_una_instancia_en_una_unidad_de_red():
             assert len(aceptadas_en(entorno)) == esperadas, "puede tardar más que el plazo del hook"
 
 
+def test_una_instancia_hallada_por_el_registro_tampoco_cuenta_hasta_que_se_acepta():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        entorno = home_con_registro(i.base, {i.repo: i.raiz})
+        registro_de(entorno).with_name("aceptadas.json").write_text('{"version": 1, "instancias": []}', encoding="utf-8")
+        busqueda = m().buscar_instancia(entorno, str(i.repo))
+        assert busqueda.raiz is None and mismo(busqueda.sin_aceptar, i.raiz) and busqueda.candidata is None, busqueda
+        config = i.raiz / "workspace.config.json"
+        sana = config.read_bytes()
+        config.write_text("{rota", encoding="utf-8")
+        busqueda = m().buscar_instancia(entorno, str(i.repo))
+        assert busqueda.candidata is None and m().con_la_config_rota(busqueda) is None and mismo(busqueda.sin_aceptar, i.raiz), busqueda
+        config.write_bytes(sana)
+        m().aceptar(entorno, i.raiz)
+        assert por_el_registro(m().buscar_instancia(entorno, str(i.repo)), i.raiz)
+
+
+def test_una_instancia_del_registro_sigue_aceptada_si_la_lista_la_escribe_de_otra_forma():
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        enlace = i.junction("enlace", i.raiz) if EN_WINDOWS else i.base / "enlace"
+        if not EN_WINDOWS:
+            enlace.symlink_to(i.raiz)
+        formas = [i.raiz, enlace] + ([Path(str(i.raiz).upper())] if EN_WINDOWS else [])
+        for en_la_lista in formas:
+            for en_el_registro in formas:
+                entorno = home_con_registro(i.base, {i.repo: en_el_registro})
+                registro_de(entorno).with_name("aceptadas.json").write_text('{"version": 1, "instancias": []}', encoding="utf-8")
+                m().aceptar(entorno, en_la_lista)
+                assert m().buscar_instancia(entorno, str(i.repo)).por_registro is True, (en_la_lista, en_el_registro)
+
+
 def test_una_instancia_dentro_de_otra_aceptada_no_la_tapa_y_se_nombra_salvo_un_worktree_de_ella():
     with Instancia() as i:
         entorno = instalada(i)
@@ -2043,7 +2077,9 @@ def test_un_registro_roto_o_ilegible_no_encuentra_nada_y_nunca_lanza():
         registro_de(entorno).mkdir()
         assert nada(m().buscar_instancia(entorno, str(i.repo))), "el registro es una carpeta"
         sano = ('\ufeff{"version": 1, "repos": {%s: %s}}' % (clave, valor)).encode("utf-8")
-        assert por_el_registro(m().buscar_instancia(home_con_registro(i.base, crudo=sano), str(i.repo)), i.raiz), "control: con BOM sí lee"
+        entorno = home_con_registro(i.base, crudo=sano)
+        m().aceptar(entorno, i.raiz)
+        assert por_el_registro(m().buscar_instancia(entorno, str(i.repo)), i.raiz), "control: con BOM sí lee"
 
 
 def test_registrar_escribe_la_raiz_principal_del_repo_y_conserva_las_demas_entradas():
