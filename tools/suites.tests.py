@@ -216,9 +216,7 @@ class Repo:
 
 
 def linea_roja(ruta):
-    if ruta.endswith(".test.ts"):
-        return "suite en rojo: %s (córrela a mano con node --test para ver el detalle)" % ruta
-    return "suite en rojo: %s (córrela a mano para ver el detalle)" % ruta
+    return "suite en rojo: %s" % ruta
 
 
 def resumen(salida):
@@ -381,15 +379,14 @@ def test_varias_en_rojo_salen_todas_con_su_linea_y_exit_1_sin_cortar_las_demas()
             assert re.search(r"(?m)^suites: 2 en verde y 3 en rojo de 5, ", salida), salida
 
 
-def test_el_stderr_de_una_roja_sale_y_el_de_una_verde_no_ni_el_stdout_de_ninguna():
-    hablan = "print('SALIDA-%s')\nprint('ERROR-%s', file=sys.stderr)\n"
-    with Repo({"roja.tests.py": suite(hablan % ("ROJA", "ROJA") + "sys.exit(1)\n"),
-               "verde.tests.py": suite(hablan % ("VERDE", "VERDE"))}) as r:
+def test_una_roja_dice_que_fallo_y_una_verde_no_dice_nada():
+    hablan = "print('ok    test_bien_%s')\nprint('FALLA test_mal_%s: el motivo')\nprint('ERROR-%s', file=sys.stderr)\n"
+    with Repo({"a/roja.tests.py": suite("marcar()\n" + hablan % (("ROJA",) * 3) + "sys.exit(1)\n"),
+               "b/verde.tests.py": suite("marcar()\n" + hablan % (("VERDE",) * 3))}) as r:
         codigo, salida, errores = r.correr()
-        assert codigo == 1, (codigo, salida, errores)
-        assert "ERROR-ROJA" in errores, errores
-        assert "ERROR-VERDE" not in salida + errores and "SALIDA-" not in salida + errores, (salida, errores)
-        assert linea_roja("roja.tests.py") in salida.splitlines(), salida
+        assert codigo == 1 and linea_roja("a/roja.tests.py") in salida, (salida, errores)
+        assert "ERROR-ROJA" in errores and "FALLA test_mal_ROJA: el motivo" in errores and "test_bien_ROJA" not in errores, errores
+        assert "VERDE" not in errores and "test_mal" not in salida, (salida, errores)
 
 
 def _referencia():

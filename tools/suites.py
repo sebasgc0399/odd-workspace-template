@@ -15,6 +15,8 @@ CUPO = 8
 PLAZO = 1800
 RAPIDA = 30
 SELLOS = 20
+TOPE_DEL_DETALLE = 20000
+EN_VERDE = ("ok ", "✔", "ℹ")
 CARPETA_DEL_CUPO = Path(tempfile.gettempdir()) / "odd-ws-cupo-de-suites"
 DENTRO_DEL_CUPO = "ODD_WS_DENTRO_DEL_CUPO"
 AISLAMIENTO_GIT = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
@@ -263,10 +265,15 @@ def _orden(suites, raiz, duraciones):
     return sorted(suites, key=clave)
 
 
-def _lanzar(comando, raiz, entorno, errores):
+def _lanzar(comando, raiz, entorno, errores, salida=subprocess.DEVNULL):
     opciones = {} if NT else {"start_new_session": True}
-    return subprocess.Popen(comando, cwd=raiz, env=entorno, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errores,
+    return subprocess.Popen(comando, cwd=raiz, env=entorno, stdin=subprocess.DEVNULL, stdout=salida, stderr=errores,
                             **opciones)
+
+
+def _lo_que_fallo(salida):
+    lineas = [linea for linea in salida.splitlines() if linea.strip() and not linea.lstrip().startswith(EN_VERDE)]
+    return "\n".join(lineas)[:TOPE_DEL_DETALLE] + "\n" if lineas else ""
 
 
 def _matar_arbol(proceso):
@@ -347,10 +354,10 @@ class Corrida:
         entorno[DENTRO_DEL_CUPO] = "1"
         inicio = time.monotonic()
         vencida = False
-        with tempfile.TemporaryFile() as errores, tempfile.TemporaryDirectory(prefix="odd-ws-casa-", ignore_cleanup_errors=True) as casa:
+        with tempfile.TemporaryFile() as errores, tempfile.TemporaryFile() as salida, tempfile.TemporaryDirectory(prefix="odd-ws-casa-", ignore_cleanup_errors=True) as casa:
             entorno.update(HOME=casa, USERPROFILE=casa)
             try:
-                proceso = _lanzar(comando, self.raiz, entorno, errores)
+                proceso = _lanzar(comando, self.raiz, entorno, errores, salida)
             except OSError as error:
                 codigo, texto = None, "suites: no se pudo lanzar %s: %s\n" % (ruta, error)
             else:
@@ -370,7 +377,8 @@ class Corrida:
                     with self.candado:
                         self.vivos.discard(proceso)
                 errores.seek(0)
-                texto = errores.read().decode("utf-8", "replace")
+                salida.seek(0)
+                texto = errores.read().decode("utf-8", "replace") + (_lo_que_fallo(salida.read().decode("utf-8", "replace")) if codigo != 0 else "")
             sobran = [nombre for nombre in DE_UN_CLI if os.path.lexists(os.path.join(casa, nombre))]
         if codigo == 0 and sobran:
             codigo, texto = 1, texto + "suites: %s dejó %s en la carpeta del usuario: aísla su HOME y su USERPROFILE\n" % (ruta, ", ".join(sobran))
@@ -381,8 +389,7 @@ class Corrida:
             return Resultado(ruta, "verde", segundos)
         if vencida:
             texto += "suites: %s no terminó en %d s; se cortó junto con lo que lanzó\n" % (ruta, self.plazo)
-        detalle = "córrela a mano con node --test para ver el detalle" if typescript else "córrela a mano para ver el detalle"
-        self.avisar("suite en rojo: %s (%s)" % (ruta, detalle), error=texto)
+        self.avisar("suite en rojo: %s" % ruta, error=texto)
         return Resultado(ruta, "vencida" if vencida else "rojo", segundos)
 
     def matar_todo(self):
