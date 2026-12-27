@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # /odd-ws:graduar
 
-Vuelve regla una corrección, con **un solo sí**. `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`. Los comandos van con `python3`; solo Codex y Pi en Windows usan `python`.
+`<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`. Los comandos van con `python3`; solo Codex y Pi en Windows usan `python`.
 
 ## 1. El ensayo
 
@@ -19,20 +19,20 @@ En una línea. Entre comillas simples, `'` va como `\x27`, `"` como `\x22` y `$$
 - **`--busca`**: la forma del error, sin nombres de variables, como regex de Python.
 - **`--mensaje`**: cómo se corrige.
 - **`--ruta` y `--error`**: el archivo y la línea nueva que te corrigieron, tal cual, no una vieja (una clave, cambiada por una falsa).
-- **Además:** `--salvo` (lo que está bien: `'^\s*#'`), `--en` y `--fuera-de` (carpeta, archivo o `'*_test.go'`) y `--severidad SUGGESTION` (solo avisa).
+- **Además:** `--salvo` (lo que está bien: `'^\s*#'`), `--en` y `--fuera-de` (carpeta o `'*_test.go'`) y `--severidad SUGGESTION` (solo avisa).
 
 Otros casos:
 
-- **El linter ya la trae:** propón encenderla ahí: él lee la sintaxis; esta, solo texto.
-- **El error llegó a un commit:** `python3 "<S>/reglas.py" --incidente <repo> --commit <commit de la corrección>` da su ubicación (sin `--commit` si no está commiteada). Va en `--incidente <ubicación>`, sin `--ruta` ni `--error`.
+- **El linter ya la trae:** propón encenderla ahí.
+- **El error llegó a un commit:** `python3 "<S>/reglas.py" --incidente <repo> --commit <commit de la corrección>` da lo que va en `--incidente <ubicación>`, sin `--ruta` ni `--error`.
 - **Viene de una regla ya escrita** (un `CLAUDE.md`): solo las que un código comprueba y no tienen vuelta atrás o ya incumpliste, con un `--error` de ejemplo. Muéstralas juntas y pide **un solo sí**.
 - **Ningún código lo comprueba:** muestra una línea para el `CLAUDE.md` de ese repo (o `AGENTS.md`) y, con el sí, agrégala, sin commit. Si ya estaba y la incumpliste, refuérzala: «va en el mismo cambio, aunque no te lo pidan». Si ya lo decía, `--destino pasiva --resumen '<la regla>' --motivo '(a) <por qué>'`.
-- **Un archivo que no debía entrar:** `--destino guard --nombre '(^|\x2f)google-services\.json$'`, con `--ruta`, `--mensaje` y `--motivo`.
-- **Una regla se equivoca:** `--corrige SQL-01` la muestra. Súmale lo que cambia y `--motivo`. No la edites a mano: dejaría de bloquear. Si sobra, `--retira SQL-01` y `--motivo`.
+- **Un archivo que no debía entrar:** `--destino guard --nombre '(^|\x2f)google-services\.json$'`, `--ruta`, `--mensaje` y `--motivo`.
+- **Una regla se equivoca:** `--corrige SQL-01` la muestra. Súmale el cambio y `--motivo`. No la edites a mano: dejaría de bloquear. Si sobra, `--retira SQL-01` y `--motivo`.
 
 ## 2. El sí
 
-Si el ensayo dice qué corregir, hazlo y repite. Si no, muestra la salida tal cual, menos la última línea, y pide el sí: cubre el código viejo que lista y el commit, aunque esté `ask_before_commit`. Si pide elegir, elige el usuario. Con el sí, el mismo con `--aplicar` al final: commitea en la instancia, nunca en otro repo de código.
+Haz lo que pida el ensayo, acota si salta en líneas buenas, y repite. Cuéntaselo corto, sin la expresión ni la clave, y pide el sí. Siempre: la línea del error, tal cual; qué busca, dónde y si frena o solo avisa; el código viejo que acepta, con su total; y que queda en un commit de su carpeta de reglas (también con `ask_before_commit`), no de su repo de código. Si pide elegir, elige él; si la regla cambia después, cuéntala otra vez. Con el sí, el mismo con `--aplicar`.
 
 ## Si necesita código
 
@@ -54,4 +54,4 @@ class SinCatchVacio:
 REGLA
 ```
 
-`id = ID` queda así, y las constantes, dentro de la clase. `sembrado` es el error, o `{"ubicacion": "<ubicación>"}`. `ctx` trae `agregadas` (las líneas nuevas: pares `(número, línea)`), `relativa` (en el repo) y `ruta` (en el disco). En PowerShell: `$OutputEncoding = [Text.Encoding]::UTF8; @'…'@ | python3 …`.
+`id = ID` queda así, y las constantes, dentro de la clase. `sembrado` es el error, o `{"ubicacion": "<ubicación>"}`. `ctx` trae `agregadas` (las líneas nuevas: pares `(número, línea)`), `relativa` y `ruta`. En PowerShell: `$OutputEncoding = [Text.Encoding]::UTF8; @'…'@ | python3 …`.

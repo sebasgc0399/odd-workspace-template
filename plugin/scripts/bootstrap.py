@@ -1197,8 +1197,9 @@ def _propuesta_en_palabras(spec, plan, raiz, avisos):
     hosts = config_loader.hosts_de(spec["config"])
     dentro = any(_es_la_raiz(raiz, ruta) for _, ruta in declarados)
     apagados = [_a_la_vista(raiz, ruta) for _, ruta in declarados if "claude-code" in hosts and not dentro and _plugin_en(ruta) is False]
+    encendidos = [_a_la_vista(raiz, ruta) for _, ruta in declarados if "claude-code" in hosts and not dentro and _plugin_en(ruta)]
     se_apagan, ya_estaban = _de_la_spec_sin_leer(spec, raiz, any(accion.ruta == convencion.INDICE and accion.modo == CREAR for accion in plan))
-    return textos.propuesta(raiz, repos, dentro, sin_hacer, hosts, apagados, [*avisos, *cambios],
+    return textos.propuesta(raiz, repos, dentro, sin_hacer, hosts, apagados, encendidos, [*avisos, *cambios],
                             config_loader._ordenadas(_sin_vigilar(cuentas, capas)), _escritas(spec, raiz, sin_leer=se_apagan + ya_estaban),
                             _nombrados(raiz, se_apagan))
 

@@ -4,7 +4,7 @@ Cuando cambias de computador, tus repos de código se vuelven a clonar desde su 
 
 ## Si solo moviste la carpeta
 
-Le cambiaste el nombre o el lugar en el mismo computador, y al abrir una sesión sale «odd-ws: el registro ~/.odd-ws/instancias.json apunta este repo a…». No perdiste nada, porque tus reglas están en la carpeta. Devuélvela a su lugar o corre esto dentro de la carpeta nueva:
+Le cambiaste el nombre o el lugar en el mismo computador, y al abrir una sesión sale «odd-ws: el registro ~/.odd-ws/instancias.json apunta este repo a…» o, en la misma carpeta, que esta máquina «no ha aceptado» sus reglas. No perdiste nada, porque tus reglas están en la carpeta. Devuélvela a su lugar o corre esto dentro de la carpeta nueva. Si también se movieron tus repos, corrige antes sus rutas en `workspace.local.json`:
 
 ```text
 python3 "<plugin_root>/scripts/bootstrap.py" --registrar

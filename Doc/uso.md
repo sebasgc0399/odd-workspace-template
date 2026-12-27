@@ -38,7 +38,7 @@ El error, tal cual:
   db/pedidos.sql
     SELECT * FROM pedidos
 
-La regla (CRITICAL): Las consultas nombran sus columnas
+La regla: Las consultas nombran sus columnas
 Busca `SELECT\s+\*` en cada línea nueva.
 Atrapa el error. Corre en los .sql. Se probó en «api»: en 120 archivos salta 2 veces.
 Desde ahora bloquea lo nuevo; lo que ya estaba (2 lugares) no se frena:
@@ -269,9 +269,9 @@ También puedes trabajar desde la instancia: abre la sesión ahí con `claude --
 
 ## Desinstalar
 
-Tus reglas y tus tickets son archivos de tu instancia: se quedan. Si le preguntas al agente cómo quitar odd-ws, `/odd-ws:doctor` sabe estos pasos y te pide un sí por cada uno.
+Tus reglas y tus tickets son archivos de tu instancia: se quedan. Si le preguntas al agente cómo quitar odd-ws, `/odd-ws:doctor` sabe estos pasos y los hace con un solo sí.
 
-**Si tienes otra instancia,** haz solo el paso 1 y el `uninstall` de Claude Code en esta y en sus repos, y borra del registro solo las entradas de esta. Lo demás lo comparten.
+**Si tienes otra instancia,** haz solo el paso 1 y el `uninstall` de Claude Code en esta y en sus repos, y borra solo las entradas de esta en `~/.odd-ws/instancias.json` y en `~/.odd-ws/aceptadas.json`. Lo demás lo comparten.
 
 Si es la única, sigue este orden:
 
@@ -286,9 +286,18 @@ Si es la única, sigue este orden:
 
    En Claude Code, `claude plugin list --json` dice en qué carpetas está (`projectPath`) y con qué `scope`. Si quitas antes el marketplace, `odd-ws` queda en el `enabledPlugins` de cada repo y lo borras a mano.
 3. **Borra tú lo que queda en tu carpeta de usuario** (al agente se lo frena el guard mientras su sesión siga abierta):
-   - `~/.odd-ws/instancias.json`, `~/.odd-ws/aceptadas.json`, sus `.candado` y `~/.odd-ws/memorias/`.
-   - `~/.claude/plugins/cache/odd-workspace-template/`.
-   - Con Codex, las tablas `[hooks.state."odd-ws@…"]` de `~/.codex/config.toml`.
+
+   ```bash
+   rm -rf ~/.odd-ws/instancias.json ~/.odd-ws/instancias.json.candado ~/.odd-ws/aceptadas.json ~/.odd-ws/aceptadas.json.candado ~/.odd-ws/memorias ~/.claude/plugins/cache/odd-workspace-template
+   ```
+
+   En PowerShell:
+
+   ```powershell
+   Remove-Item -Recurse -Force -ErrorAction Ignore ~/.odd-ws/instancias.json, ~/.odd-ws/instancias.json.candado, ~/.odd-ws/aceptadas.json, ~/.odd-ws/aceptadas.json.candado, ~/.odd-ws/memorias, ~/.claude/plugins/cache/odd-workspace-template
+   ```
+
+   Con Codex, borra también las tablas `[hooks.state."odd-ws@…"]` de `~/.codex/config.toml`.
 
 **Si tu instancia está dentro de tu repo de código,** quedan ahí `.claude/`, `.githooks/`, `workspace.config.json`, `workspace.local.json`, unas líneas en `.gitattributes` y `.gitignore`, y su `CLAUDE.md`. Borra lo que no quieras, y mira antes si `.claude/` tiene algo tuyo.
 

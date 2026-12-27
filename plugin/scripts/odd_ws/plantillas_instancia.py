@@ -34,7 +34,7 @@ DEJAR_EDITADAS = "--dejar-editadas"
 QUE_HACER = {SIN_TOCAR: "sin tocar: se reemplaza",
              EDITADA: "editada: fusiónala con fusionar_plantillas.py --fusionar --escribir, o déjala como está con "
                       f"--arreglar {ID} {DEJAR_EDITADAS}"}
-DONDE_LEER = "Doc/actualizar.md"
+DONDE_LEER = "https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md"
 AYUDA_DEL_PLUGIN = "Reinstala el plugin: le falta o tiene roto un archivo que trae de fábrica. Después, otra vez el doctor."
 TU_COPIA = "tu copia"
 
@@ -414,7 +414,7 @@ def aviso_de_inicio(raiz, plugin):
     revision = revisar(raiz, plugin)
     if mas_nueva(revision.anotada, revision.actual):
         return (f"Esta instancia ya usa las plantillas de la {revision.anotada}, y el odd-ws de esta máquina es la {revision.actual}. Díselo al "
-                f"usuario: hay que actualizarlo, con {DONDE_LEER}.")
+                f"usuario: hay que actualizarlo: {DONDE_LEER}")
     if not revision.pendientes:
         return None
     nombres, n = ", ".join(r.ruta for r in revision.pendientes), "" if len(revision.pendientes) == 1 else "n"

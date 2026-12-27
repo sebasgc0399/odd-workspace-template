@@ -89,6 +89,8 @@ A_MANO = ("%s no se puede retirar con el comando: %s. A mano, en la instancia: q
           "`descarte` y el motivo, a `%s`. Compruébalo con matriz.py --destinos y commitea")
 PARA_ACEPTARLO = ("Corrige ese código o, si puede quedar como está, acéptalo con esto después de aplicar, y commitea %s/:"
                   % convencion.REGISTRO)
+SIN_LA_CLAVE = ("a --aplicar le falta la clave que da el ensayo: corre el mismo comando sin --aplicar, muéstraselo al usuario y, con su sí, usa el "
+                "--aplicar que da")
 OTRO_ENSAYO = ("la regla, o el código viejo que se aceptaría, no es lo que mostró un ensayo: corre el mismo comando sin --aplicar, muéstraselo "
                "al usuario y, con su sí, usa el --aplicar que da")
 POR_LA_ENTRADA = "-"
@@ -686,7 +688,7 @@ def ensayar(raiz, args, regla, base):
     de_git = [(ubicacion, _leer_incidente(copia, ubicacion)["texto"]) for ubicacion in args.incidente if args.destino != "guard"]
     error = _a_la_vista([*pieza.errores, *de_git])
     return Ensayo(id_, cambios, ["El error, tal cual:", *error] if error else ["Por qué: " + _una_linea(args.motivo)],
-                  ["La regla%s: %s" % (" (%s)" % severidad if severidad else "", _una_linea(args.resumen)), *dice],
+                  ["La regla: " + _una_linea(args.resumen), *dice],
                   queda, _clave(pieza.regla or regla, entradas, faltan), 0 if args.legado else sum(entrada["conteo"] for entrada in entradas))
 
 
@@ -917,7 +919,7 @@ def ensayar_el_cambio(raiz, args, regla, base):
         raise NoSirve("%s ya es así: no hay nada que cambiar" % id_)
     fila = next(fila for fila in csv.reader(io.StringIO(_texto_de(copia, convencion.MATRIZ), newline="")) if fila and fila[0] == id_)
     return Ensayo(id_, [cambio for cambio in cambios if cambio.nuevo != cambio.antes], error,
-                  ["La regla%s: %s" % (" (%s)" % fila[4] if fila[4] else "", fila[6]), *dice,
+                  ["La regla: " + fila[6], *dice,
                    *("Borra la nota que dice que se equivoca (%s)." % ruta for ruta in disputa)],
                   queda, _clave(regla, entradas, faltan), 0 if args.legado else sum(entrada["conteo"] for entrada in entradas))
 
@@ -1192,7 +1194,7 @@ def graduar(raiz, args, regla):
             raise NoSirve("%s. Mira antes lo que está sin commitear en %s: puede ser de una corrida que se cortó"
                           % (exc, ", ".join(por))) if por else exc
     if args.aplicar is not None and args.aplicar != ensayo.clave and (args.aplicar or ensayo.acepta or args.regla in (None, POR_LA_ENTRADA)):
-        raise NoSirve(OTRO_ENSAYO)
+        raise NoSirve(OTRO_ENSAYO if args.aplicar else SIN_LA_CLAVE)
     de_quien, quedo, mensaje = "Ensayo de %s", "guardada", ["chore(reglas): gradúa %s" % ensayo.id]
     if args.corrige:
         de_quien, quedo, mensaje = "Ensayo de la corrección de %s", "corregida", ["fix(reglas): corrige %s" % ensayo.id, _una_linea(args.motivo)]

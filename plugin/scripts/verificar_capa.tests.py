@@ -445,7 +445,7 @@ def test_lo_que_dice_que_algo_no_protege_le_pide_al_agente_que_lo_cuente_en_su_m
     assert NO_SON_AVISOS < set(textos), "un nombre de más en la lista esconde un aviso nuevo: %s" % sorted(NO_SON_AVISOS - set(textos))
     avisos = {nombre: valor for nombre, valor in textos.items() if nombre not in NO_SON_AVISOS}
     avisos["fallas"] = M.fallas.CIERRE
-    assert len(avisos) == 9, sorted(avisos)
+    assert len(avisos) == 10, sorted(avisos)
     for nombre, texto in avisos.items():
         assert "al usuario en el mensaje final de este turno" in texto and M.hosts.adaptador("pi").AL_FINAL_DEL_TURNO in texto, "nadie se entera de %s: %s" % (nombre, texto)
 
@@ -3058,10 +3058,11 @@ def test_inicio_con_una_entrada_sin_confirmar_avisa_una_vez_y_los_hooks_dejan_pa
             if destino == w.raiz:
                 escribir(w.raiz, "workspace.local.json", json.dumps(local))
             entorno = entorno_desde_el_repo(registro_en_el_home(w, {w.web: destino}))
+            que_hacer = ("si el repo es de esa instancia, hay que corregirla; si no, borrar su entrada del registro." if destino == w.raiz else
+                         'si movió o renombró esa carpeta, que te diga dónde quedó y, con su sí, corre `python3 "%s" --registrar --raiz "<esa carpeta>"`, '
+                         "que acepta sus reglas en esta máquina; si ya no la usa, que borre su entrada del registro." % (Path(M.__file__).resolve().parent / "bootstrap.py").as_posix())
             aviso = ("odd-ws: el registro ~/.odd-ws/instancias.json apunta este repo a %s, pero %s, así que los hooks no verifican "
-                     "nada en esta sesión. Díselo al usuario en el mensaje final de este turno: si el repo es de esa instancia, hay que "
-                     "corregirla; si no, borrar su entrada del registro."
-                     % (destino, motivo))
+                     "nada en esta sesión. Díselo al usuario en el mensaje final de este turno: %s" % (destino, motivo, que_hacer))
             for source in ("startup", "resume"):
                 codigo, out, err = hook_en(entorno, inicio_en(source, w.web), w.web)
                 assert (codigo, err, aviso_de(out)) == (0, b"", aviso), (destino, source, codigo, out, err)

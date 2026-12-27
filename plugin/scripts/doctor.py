@@ -106,7 +106,7 @@ AYUDA_WRITER_EDITADO = ("Pasa tu cambio a la description (en una sola línea) o 
 AYUDA_WRITER_AJENO = ("Sácalo de .claude/agents, corre --arreglar con su id y pasa tu texto a la description y a los bloques "
                       "<!-- instancia:... --> del nuevo: así la plantilla lo mantiene.")
 AYUDA_WRITER_NOMBRE = f"Renombra la capa en {config_loader.NOMBRE} con minúsculas, dígitos y guiones, empezando por letra o dígito."
-AYUDA_ACTUALIZAR = f"Actualiza tu odd-ws, con {plantillas_instancia.DONDE_LEER}."
+AYUDA_ACTUALIZAR = f"Actualiza tu odd-ws: {plantillas_instancia.DONDE_LEER}"
 AYUDA_WRITER_ILEGIBLE = "Guárdalo en UTF-8 y vuelve a correr el doctor."
 AYUDA_AGENTES_SKILLS = ("Crea la skill en .claude/skills/<skill>/SKILL.md o sácala del skills: del agente. Una skill precargada no puede llevar "
                         "paths: ni disable-model-invocation: true (Claude Code la saltea en silencio), y criterios y capa-<capa> llevan una "
@@ -122,7 +122,7 @@ AYUDA_AGENTES_HOOKS_SOLO_EN_CLAUDE = " Ese .claude/settings.json solo lo corre C
 AYUDA_RUTAS = (f"Pon en {config_loader.NOMBRE_LOCAL} la ruta de cada repo de {config_loader.NOMBRE} (repos.<repo>.path, una carpeta que "
                "exista en esta máquina) o corrige lo que diga el detalle. Después, otra vez el doctor.")
 AYUDA_CAPA_RESERVADA = (f"Renombra esa capa en {config_loader.NOMBRE} y mueve sus archivos al nombre nuevo, con los pasos de "
-                        f"{plantillas_instancia.DONDE_LEER}, en el repo del plugin («Después de actualizar: regenerar los writers»). "
+                        f"{plantillas_instancia.DONDE_LEER} («Después de actualizar: regenerar los writers»). "
                         "Después, otra vez el doctor.")
 AYUDA_HOOKS_GLOBAL = ('Ese valor viene de tu configuración global de git. Este comando lo cambia solo en la instancia, donde los hooks globales dejan de '
                       'correr: git -C "{raiz}" config core.hooksPath .githooks')
@@ -164,10 +164,11 @@ AYUDA_FALLAS_ILEGIBLE = "Bórralo a mano: el próximo hook que falle lo vuelve a
 ULTIMAS_FALLAS = 3
 AYUDA_SIN_TOCAR = (f"--arreglar {plantillas_instancia.ID} reemplaza las copias sin tocar con la plantilla del plugin y anota su versión en "
                    f'"{config_loader.CLAVE_PLANTILLAS}" de {config_loader.NOMBRE}.')
-AYUDA_EDITADAS = ("Fusiona cada editada ({}) con plugin/scripts/fusionar_plantillas.py --fusionar <copia> --escribir: mientras a una le falte lo "
-                  f"nuevo, la versión no se anota. Si ya la fusionaste a mano o la dejas como está, corre {' '.join(CON_DEJAR_EDITADAS)}.")
-AYUDA_QUE_CAMBIO = (f"fusionar_plantillas.py --diff <copia> muestra qué cambió en cada una. Lo que el doctor no hace por ti está en la tabla de "
-                    f"{plantillas_instancia.DONDE_LEER}, en el repo del plugin. Después, commitea las copias.")
+AYUDA_EDITADAS = ("Fusiona cada editada ({}) con plugin/scripts/fusionar_plantillas.py --fusionar <copia> --escribir (con --diff <copia>, muestra qué "
+                  f"cambió): mientras a una le falte lo nuevo, la versión no se anota. Si ya la fusionaste a mano o la dejas como está, corre {' '.join(CON_DEJAR_EDITADAS)}.")
+SIN_PASOS_DESDE = "0.57.0"
+AYUDA_PASOS_A_MANO = "Antes de la {} hubo pasos que el doctor no hace por ti: mira en {} los de {}."
+AYUDA_COMMITEAR_LAS_COPIAS = "Después, commitea las copias."
 AYUDA_PLANTILLAS_ANOTAR = (f'--arreglar {plantillas_instancia.ID} anota la versión del plugin en "{config_loader.CLAVE_PLANTILLAS}" de '
                            f"{config_loader.NOMBRE}: no toca ninguna copia.")
 AYUDA_DESVIACIONES = (f"Corrige esas filas en {desviaciones.ARCHIVO} (es tu archivo: el doctor no lo toca). El encabezado es "
@@ -792,10 +793,12 @@ def chequear_plantillas(ctx, dejar_editadas=False):
         return [resultado(id, AVISO, f"{detalle}; las copias ya están al día: falta anotar la versión", None, AYUDA_PLANTILLAS_ANOTAR, arreglo)]
     cambiaron = ", ".join(f"{r.ruta} ({plantillas_instancia.QUE_HACER[r.estado]})" for r in revision.pendientes)
     desde = f"después de la {revision.base}" if revision.base is not None else "todas las versiones"
-    detalle = f"{detalle}; cambiaron: {cambiaron}; lee en {plantillas_instancia.DONDE_LEER} lo de {desde} hasta la {actual}"
+    detalle = f"{detalle}; cambiaron: {cambiaron}"
     editadas = ", ".join(r.ruta for r in revision.pendientes if r.estado == plantillas_instancia.EDITADA)
     sin_tocar = any(r.estado == plantillas_instancia.SIN_TOCAR for r in revision.pendientes)
-    ayudas = (AYUDA_SIN_TOCAR if sin_tocar else None, AYUDA_EDITADAS.format(editadas) if editadas else None, AYUDA_QUE_CAMBIO)
+    con_pasos = revision.base is None or plantillas_instancia.mas_nueva(SIN_PASOS_DESDE, revision.base)
+    ayudas = (AYUDA_SIN_TOCAR if sin_tocar else None, AYUDA_EDITADAS.format(editadas) if editadas else None,
+              AYUDA_PASOS_A_MANO.format(SIN_PASOS_DESDE, plantillas_instancia.DONDE_LEER, desde) if con_pasos else None, AYUDA_COMMITEAR_LAS_COPIAS)
     return [resultado(id, AVISO, detalle, None, " ".join(filter(None, ayudas)), arreglo if sin_tocar or dejar_editadas else None)]
 
 

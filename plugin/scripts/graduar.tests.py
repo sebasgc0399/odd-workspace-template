@@ -275,12 +275,12 @@ def test_el_ensayo_muestra_el_error_la_regla_lo_que_miro_y_el_commit_y_no_escrib
         assert lineas[0] == "Ensayo de SQL-01: no se escribió nada.", out
         i = lineas.index("El error, tal cual:")
         assert lineas[i + 1:i + 3] == ["  db/pedidos.sql", "    " + ERROR], out
-        for pedazo in ("Las consultas nombran sus columnas", "CRITICAL", "Atrapa el error. Corre en los .sql. Se probó en «api»: en 2 archivos no salta.",
+        for pedazo in ("Las consultas nombran sus columnas", "Atrapa el error. Corre en los .sql. Se probó en «api»: en 2 archivos no salta.",
                        BLOQUEA, "«chore(reglas): gradúa SQL-01»", "--aplicar"):
             assert pedazo in out, (pedazo, out)
         assert "Con tu sí, queda en un commit de tu carpeta de reglas, «chore(reglas): gradúa SQL-01»: tu código no cambia." in lineas, out
         assert ".claude/" not in out and ",CE,chequeo," not in out, "los archivos de adentro no se listan: %s" % out
-        assert len(lineas) <= 15 and not DE_ADENTRO.search(out), out
+        assert len(lineas) <= 15 and not DE_ADENTRO.search(out) and "CRITICAL" not in out, out
 
 
 def test_guardar_dice_que_quedo_desde_cuando_frena_y_el_commit_y_no_repite_la_vista_previa():
@@ -385,7 +385,8 @@ def test_aplicar_solo_acepta_la_regla_que_se_ensayo():
     with mundo() as m:
         clave = clave_de(m.por_la_entrada(REGLA)[1])
         otra = REGLA.replace("nombra las columnas", "otra cosa")
-        for corrida in (lambda: m.por_la_entrada(otra, "--aplicar", clave), lambda: m.por_la_entrada(REGLA, "--aplicar"),
+        nada_cambio(m, lambda: m.por_la_entrada(REGLA, "--aplicar"), "a --aplicar le falta la clave", "sin --aplicar, muéstraselo al usuario", SIN_ESCRIBIR)
+        for corrida in (lambda: m.por_la_entrada(otra, "--aplicar", clave),
                         lambda: m.graduar(otra, "--aplicar", clave), lambda: m.graduar("ID: algo", "--destino", "pasiva", "--aplicar", clave, motivo="(a) x")):
             nada_cambio(m, corrida, "sin --aplicar", SIN_ESCRIBIR)
         assert clave_de(m.graduar()[1]) == clave, "por archivo o por la entrada, la misma regla da la misma clave"
@@ -427,7 +428,7 @@ def test_con_lo_que_se_busca_y_un_mensaje_el_comando_escribe_la_clase_y_la_regla
         antes = m.estado()
         codigo, out, err = m.simple()
         assert (codigo, err) == (0, "") and m.estado() == antes, (codigo, out, err)
-        assert "La regla (CRITICAL): nombra las columnas" in out and "Busca `SELECT\\s+\\*` en cada línea nueva." in out and BLOQUEA in out, out
+        assert "La regla: nombra las columnas" in out and "Busca `SELECT\\s+\\*` en cada línea nueva." in out and BLOQUEA in out, out
         assert "    " + ERROR in out.splitlines() and not DE_ADENTRO.search(out), out
         m.con_simple()
         assert m.del_commit() == DEL_CHEQUEO and m.pueden() == ["SQL-01"] and m.matriz_en_verde() and m.reglas("--test", "sql")[0] == 0
@@ -669,7 +670,7 @@ def test_un_texto_que_git_bash_cambio_no_se_guarda_y_dice_como_repetirlo():
 def test_un_texto_que_de_verdad_nombra_la_carpeta_de_git_pasa():
     def ensayo(m, mensaje, **entorno):
         codigo, out, err = en_git_bash(m, "--busca", r"SELECT\s+\*", "--mensaje", mensaje, "--ruta", "db/pedidos.sql", "--error", ERROR, "--motivo", "x", **entorno)
-        assert (codigo, err) == (0, "") and "La regla (CRITICAL): " + mensaje in out.splitlines(), (codigo, out, err)
+        assert (codigo, err) == (0, "") and "La regla: " + mensaje in out.splitlines(), (codigo, out, err)
     with mundo() as m:
         for mensaje in ("no escribas %s a mano" % DE_GIT, "C:/Program Files/GitHub CLI no va", "/api va por cliente.pedir()"):
             ensayo(m, mensaje)
@@ -1379,12 +1380,11 @@ def test_un_lugar_viejo_aceptado_que_se_corrige_y_se_commitea_bloquea_si_vuelve(
 def test_aplicar_no_acepta_codigo_viejo_que_el_ensayo_no_mostro():
     with mundo() as m:
         con_codigo_viejo(m)
-        err = nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar"), "sin --aplicar", SIN_ESCRIBIR)
-        assert "código viejo" in err, err
+        nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar"), "sin --aplicar", SIN_ESCRIBIR)
         clave = re.search(r"--aplicar ([0-9a-f]{6})\.$", m.graduar()[1].rstrip("\n")).group(1)
         m.poner({"db/c.sql": "SELECT * FROM c\n"}, m.api)
         m.commitear("otra sesión commitea uno más", en=m.api)
-        nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar", clave), "sin --aplicar", SIN_ESCRIBIR)
+        nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar", clave), "el código viejo que se aceptaría", "sin --aplicar", SIN_ESCRIBIR)
         nada_cambio(m, lambda: m.graduar(REGLA, "--aplicar", clave, "--sin-commit"), "sin --aplicar", SIN_ESCRIBIR)
         m.con_el_si()
         assert ("db/c.sql", "SELECT * FROM c", 1) in aceptado(m), m.leer(LINEA_BASE)

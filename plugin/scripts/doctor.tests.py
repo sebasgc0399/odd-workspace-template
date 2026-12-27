@@ -767,7 +767,7 @@ def test_un_writer_de_una_plantilla_mas_nueva_no_se_regenera_hacia_atras():
             ruta = poner_writer(raiz, capa, pw().generar(capa, plantilla=plantilla))
             antes, ctx = ruta.read_bytes(), Falso(e.base, cwd=raiz)
             r = por_id(ctx)["writer-" + capa]
-            assert r.estado == "AVISO" and r.arreglo is None and r.ayuda == "Actualiza tu odd-ws, con Doc/actualizar.md.", r
+            assert r.estado == "AVISO" and r.arreglo is None and r.ayuda == f"Actualiza tu odd-ws: {URL}", r
             assert r.detalle == ".claude/agents/writer-%s.md está en la plantilla v%d, más nueva que la v%d de tu odd-ws: no lo regeneres" % (capa, actual + 1, actual), r
             assert correr(["--arreglar", "writer-" + capa], ctx)[0] == 2 and ruta.read_bytes() == antes, capa
 
@@ -886,7 +886,7 @@ def test_writer_sin_capa_no_sale_en_controles_ni_con_la_config_rota_y_una_capa_s
 
 
 AYUDA_CAPA_RESERVADA = ("Renombra esa capa en workspace.config.json y mueve sus archivos al nombre nuevo, con los pasos de "
-                        "Doc/actualizar.md, en el repo del plugin («Después de actualizar: regenerar los writers»). Después, otra "
+                        "https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md («Después de actualizar: regenerar los writers»). Después, otra "
                         "vez el doctor.")
 
 
@@ -2915,8 +2915,8 @@ def test_plantillas_avisa_que_copias_cambiaron_y_separa_las_sin_tocar_de_las_edi
         r = por_id(ctx)["plantillas"]
         assert r.estado == "AVISO" and r.arreglo is not None and r.comando is None, r
         assert r.detalle == ("anotadas en la 0.1.0 y el plugin es la 0.3.0; cambiaron: CLAUDE.md (sin tocar: se reemplaza), "
-                             f".githooks/pre-commit ({EDITADA}); lee en Doc/actualizar.md lo de después de la 0.1.0 hasta la 0.3.0"), r.detalle
-        assert r.ayuda == f"{AYUDA_SIN_TOCAR} {AYUDA_EDITADAS.format('.githooks/pre-commit')} {AYUDA_QUE_CAMBIO}", r.ayuda
+                             f".githooks/pre-commit ({EDITADA})"), r.detalle
+        assert r.ayuda == f"{AYUDA_SIN_TOCAR} {AYUDA_EDITADAS.format('.githooks/pre-commit')} {PASOS % 'después de la 0.1.0'} {DESPUES}", r.ayuda
         lineas = correr([], ctx)[1].splitlines()
         i = next(i for i, linea in enumerate(lineas) if linea.startswith("plantillas "))
         assert lineas[i].split()[:2] == ["plantillas", "AVISO"], lineas[i]
@@ -2925,11 +2925,26 @@ def test_plantillas_avisa_que_copias_cambiaron_y_separa_las_sin_tocar_de_las_edi
 
 AYUDA_SIN_TOCAR = ('--arreglar plantillas reemplaza las copias sin tocar con la plantilla del plugin y anota su versión en "plantillas" de '
                    "workspace.config.json.")
-AYUDA_EDITADAS = ("Fusiona cada editada ({}) con plugin/scripts/fusionar_plantillas.py --fusionar <copia> --escribir: mientras a una le falte lo "
-                  "nuevo, la versión no se anota. Si ya la fusionaste a mano o la dejas como está, corre --arreglar plantillas "
+AYUDA_EDITADAS = ("Fusiona cada editada ({}) con plugin/scripts/fusionar_plantillas.py --fusionar <copia> --escribir (con --diff <copia>, muestra qué "
+                  "cambió): mientras a una le falte lo nuevo, la versión no se anota. Si ya la fusionaste a mano o la dejas como está, corre --arreglar plantillas "
                   "--dejar-editadas.")
-AYUDA_QUE_CAMBIO = ("fusionar_plantillas.py --diff <copia> muestra qué cambió en cada una. Lo que el doctor no hace por ti está en la tabla de Doc/actualizar.md, en el "
-                    "repo del plugin. Después, commitea las copias.")
+URL = "https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md"
+PASOS = f"Antes de la 0.57.0 hubo pasos que el doctor no hace por ti: mira en {URL} los de %s."
+DESPUES = "Después, commitea las copias."
+
+
+def test_plantillas_manda_a_los_pasos_a_mano_solo_si_viene_de_una_version_que_los_tuvo():
+    previa = d().SIN_PASOS_DESDE
+    try:
+        for desde, dice in (("0.1.0", False), ("0.1.1", True)):
+            d().SIN_PASOS_DESDE = desde
+            with Escenario() as e:
+                raiz = instancia_copiada(e, "0.1.0", anotada="0.1.0")
+                ayuda = por_id(con_plugin(Falso(e.base, cwd=raiz), plugin_falso(e.base)))["plantillas"].ayuda
+                assert (URL in ayuda) == dice and ayuda.endswith(DESPUES), (desde, ayuda)
+    finally:
+        d().SIN_PASOS_DESDE = previa
+    assert previa == "0.57.0", "AGENTS.md: la última fila de Doc/actualizar.md que nadie más dice"
 
 
 def test_plantillas_habla_de_las_editadas_o_de_las_sin_tocar_solo_si_las_hay():
@@ -2937,11 +2952,11 @@ def test_plantillas_habla_de_las_editadas_o_de_las_sin_tocar_solo_si_las_hay():
         raiz = instancia_copiada(e, "0.1.0", anotada="0.1.0")
         ctx = con_plugin(Falso(e.base, cwd=raiz), plugin_falso(e.base))
         r = por_id(ctx)["plantillas"]
-        assert r.ayuda == f"{AYUDA_SIN_TOCAR} {AYUDA_QUE_CAMBIO}" and r.arreglo is not None, r
+        assert r.ayuda == f"{AYUDA_SIN_TOCAR} {PASOS % 'después de la 0.1.0'} {DESPUES}" and r.arreglo is not None, r
         for relativa in ("CLAUDE.md", ".githooks/pre-commit"):
             poner(raiz, relativa, (raiz / relativa).read_text(encoding="utf-8") + "propio\n")
         r = por_id(ctx)["plantillas"]
-        assert r.estado == "AVISO" and r.ayuda == f"{AYUDA_EDITADAS.format('CLAUDE.md, .githooks/pre-commit')} {AYUDA_QUE_CAMBIO}", r
+        assert r.estado == "AVISO" and r.ayuda == f"{AYUDA_EDITADAS.format('CLAUDE.md, .githooks/pre-commit')} {PASOS % 'después de la 0.1.0'} {DESPUES}", r
         assert r.arreglo is None, "sin copias sin tocar, --arreglar plantillas no tiene nada que hacer y no se ofrece"
         antes = arbol_de_bytes(raiz)
         codigo, salida = correr(["--arreglar", "plantillas"], ctx)
@@ -2991,7 +3006,7 @@ def test_plantillas_no_va_hacia_atras_si_lo_anotado_es_de_una_version_mas_nueva(
         r = por_id(ctx)["plantillas"]
         assert r.estado == "AVISO" and r.arreglo is None and r.detalle == (
             "la instancia ya usa las plantillas de la 0.3.0 y tu odd-ws es la 0.2.1: no cambies las copias"), r
-        assert r.ayuda == "Actualiza tu odd-ws, con Doc/actualizar.md.", r
+        assert r.ayuda == f"Actualiza tu odd-ws: {URL}", r
         for args in ([], ["--dejar-editadas"]):
             assert correr(["--arreglar", "plantillas", *args], ctx)[0] == 2, args
         assert {ruta: ruta.read_bytes() for ruta in raiz.rglob("*") if ruta.is_file()} == antes, "no escribe nada"
@@ -3021,8 +3036,7 @@ def test_plantillas_sin_la_clave_infiere_la_version_de_las_copias_sin_tocar_y_av
         assert r.estado == "AVISO" and r.arreglo is not None, r
         assert r.detalle == ("sin versión anotada en workspace.config.json (por las copias sin tocar, de la 0.2.0 a la 0.2.1) y el plugin "
                              "es la 0.3.0; "
-                             "cambiaron: CLAUDE.md (sin tocar: se reemplaza), .githooks/pre-commit (sin tocar: se reemplaza); "
-                             "lee en Doc/actualizar.md lo de después de la 0.2.0 hasta la 0.3.0"), r.detalle
+                             "cambiaron: CLAUDE.md (sin tocar: se reemplaza), .githooks/pre-commit (sin tocar: se reemplaza)"), r.detalle
     with Escenario() as e:
         raiz = instancia_copiada(e, "0.3.0")
         r = por_id(con_plugin(Falso(e.base, cwd=raiz), plugin_falso(e.base)))["plantillas"]
@@ -3036,7 +3050,7 @@ def test_plantillas_sin_la_clave_infiere_la_version_de_las_copias_sin_tocar_y_av
         r = por_id(con_plugin(Falso(e.base, cwd=raiz), plugin_falso(e.base)))["plantillas"]
         assert r.detalle.startswith("sin versión anotada en workspace.config.json (ninguna copia coincide con una versión publicada) y "
                                     f"el plugin es la 0.3.0; cambiaron: CLAUDE.md ({EDITADA}), "), r.detalle
-        assert r.detalle.endswith("; lee en Doc/actualizar.md lo de todas las versiones hasta la 0.3.0"), r.detalle
+        assert f"mira en {URL} los de todas las versiones." in r.ayuda, r.ayuda
 
 
 def test_una_copia_fusionada_con_fusionar_plantillas_deja_de_estar_pendiente_y_el_arreglo_solo_anota_la_version():
@@ -3050,8 +3064,7 @@ def test_una_copia_fusionada_con_fusionar_plantillas_deja_de_estar_pendiente_y_e
         plugin = plugin_falso(e.base)
         ctx = con_plugin(Falso(e.base, cwd=raiz), plugin)
         r = por_id(ctx)["plantillas"]
-        assert r.estado == "AVISO" and r.detalle == (f"anotadas en la 0.2.0 y el plugin es la 0.3.0; cambiaron: CLAUDE.md ({EDITADA}); "
-                                                     "lee en Doc/actualizar.md lo de después de la 0.2.0 hasta la 0.3.0"), r.detalle
+        assert r.estado == "AVISO" and r.detalle == (f"anotadas en la 0.2.0 y el plugin es la 0.3.0; cambiaron: CLAUDE.md ({EDITADA})"), r.detalle
         fusion = subprocess.run([sys.executable, str(AQUI / "fusionar_plantillas.py"), "--fusionar", "CLAUDE.md", "--escribir",
                                  "--raiz", str(raiz), "--plugin", str(plugin)], capture_output=True, env=entorno_sin_git())
         assert (fusion.returncode, fusion.stdout.decode("utf-8").replace("\r\n", "\n")) == (
@@ -3086,8 +3099,7 @@ def test_arreglar_plantillas_antes_de_fusionar_no_da_por_puesta_al_dia_la_editad
             r = por_id(ctx)["plantillas"]
             assert (codigo, salida) == (0, 'escribiendo: .githooks/pre-commit con la plantilla de la 0.3.0; "plantillas" queda en la 0.1.0, porque '
                                            f"falta fusionar CLAUDE.md\nplantillas: AVISO — {r.detalle}\n"), salida
-            assert r.detalle == (f"anotadas en la 0.1.0 y el plugin es la 0.3.0; cambiaron: CLAUDE.md ({EDITADA}); lee en Doc/actualizar.md lo de "
-                                 "después de la 0.1.0 hasta la 0.3.0"), r.detalle
+            assert r.detalle == (f"anotadas en la 0.1.0 y el plugin es la 0.3.0; cambiaron: CLAUDE.md ({EDITADA})"), r.detalle
             assert fusionar(raiz, plugin, "CLAUDE.md", "--escribir")[0] == 0
             assert (raiz / "CLAUDE.md").read_text(encoding="utf-8") == editada.replace("Cambió en la 0.1.0.", "Cambió en la 0.3.0.")
             codigo, salida = correr(["--arreglar", "plantillas"], ctx)
@@ -7203,7 +7215,7 @@ def test_la_skill_pide_un_solo_si_para_los_arreglos_de_la_instancia_y_uno_aparte
     assert "si la copia es código" in fusion and "no escribe nada" in fusion, fusion
 
 
-def test_la_skill_sabe_como_quitar_odd_ws_con_los_mismos_pasos_de_la_guia_y_un_si_por_paso():
+def test_la_skill_sabe_como_quitar_odd_ws_con_los_mismos_pasos_de_la_guia_y_un_solo_si():
     skill, quitar = ((SKILL_DEL_DOCTOR / ruta).read_text(encoding="utf-8") for ruta in ("SKILL.md", "references/quitar.md"))
     cabecera = skill.split("\n---\n", 1)[0]
     assert "quitar odd-ws" in cabecera and "desinstalar" in cabecera, cabecera
@@ -7212,10 +7224,28 @@ def test_la_skill_sabe_como_quitar_odd_ws_con_los_mismos_pasos_de_la_guia_y_un_s
     guia = guia[guia.index("## Desinstalar"):guia.index("El detalle de cada pieza está en")]
     comandos = [c for c in re.findall(r"`([^`]+)`", guia) if c.startswith(("git ", "claude ", "codex ", "gentle-shell "))]
     assert len(comandos) >= 6, comandos
-    for pedazo in [*comandos, "--scope local", "worktree", "instancias.json", ".candado", "~/.odd-ws/memorias/", "denylist.txt", "enabledPlugins",
+    for pedazo in [*comandos, "--scope local", "worktree", "denylist.txt", "enabledPlugins",
                    "`.claude/settings.local.json`"]:
         assert pedazo in quitar, pedazo
-    assert "su propio sí" in quitar and "aunque borres la carpeta" in quitar, quitar
+    assert "Un solo sí" in quitar and "su propio sí" not in quitar and "aunque borres la carpeta" in quitar, quitar
+    casa = [linea.strip() for linea in quitar.splitlines() if linea.strip().startswith(("rm -rf ~/", "Remove-Item "))]
+    assert len(casa) == 2 and all(linea in guia for linea in casa), "el mismo comando en los dos lados, uno por terminal: %s" % casa
+    import config_loader
+    assert "`~/.odd-ws/aceptadas.json`" in quitar[:quitar.index("## Los pasos")], "una instancia dentro de un repo no sale en el registro"
+    for comando in casa:
+        for pieza in (config_loader.ACEPTADAS_A_LA_VISTA, config_loader.ACEPTADAS_A_LA_VISTA + ".candado", config_loader.REGISTRO_A_LA_VISTA,
+                      config_loader.REGISTRO_A_LA_VISTA + ".candado", "~/.odd-ws/memorias",
+                      "~/.claude/plugins/cache/odd-workspace-template"):
+            assert pieza in comando, (pieza, comando)
+        assert "*" not in comando, "si nada coincide, zsh no corre el comando: %s" % comando
+        assert "denylist" not in comando and "~/.odd-ws " not in comando + " ", "la lista negra no se borra: %s" % comando
+
+
+def test_la_skill_contesta_si_odd_ws_le_sirve_con_lo_que_midio_y_no_con_los_ceros():
+    skill = (SKILL_DEL_DOCTOR / "SKILL.md").read_text(encoding="utf-8")
+    assert "le sirve" in skill.split("\n---\n", 1)[0], "sin esto, en la sesión nadie sabe que la pregunta es suya"
+    donde = skill.index("reglas.py\" --medir")
+    assert donde < skill.index("## Cómo presentarlo") and "«En corto»" in skill[donde:donde + 600], skill[:2500]
 
 
 def test_sin_ningun_python_fuera_del_alias_ni_carpeta_de_python_en_localappdata_el_doctor_lo_dice_y_no_se_corta():

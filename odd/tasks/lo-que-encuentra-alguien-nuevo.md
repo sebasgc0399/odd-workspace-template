@@ -16,8 +16,8 @@
 
 | | Specs | Ruta | Estado |
 |---|---|---|---|
-| T1 | S1 | en línea: el texto ya está medido (W12) | en curso |
-| T2 | S2 a S7 | en línea: son textos y dos condiciones | pendiente |
+| T1 | S1 | en línea: el texto ya está medido (W12) | hecha |
+| T2 | S2 a S7 | en línea: son textos y dos condiciones | hecha: falta medirla (T3) |
 | T3 | la misma prueba de los primeros días, con esta versión, y las 50 dudas | delegada | pendiente |
 
 ## Log
@@ -26,3 +26,5 @@
 - **L2, W11** (2026-12-26): los tres primeros días, 28 veces con sesiones reales, la `0.54.0` contra la `0.68.0`, alternadas. Quince versiones después, alguien nuevo lee 8 % menos y espera 9 % menos: igual, con una mejora chica. El error corregido no volvió ni una vez, quien actualiza no pierde ninguna regla y odd-ws se quita sin dejar nada corriendo. Lo que duele es S2 a S5 y S7.
 - **L3, W12** (2026-12-26): 50 dudas con su respuesta sacada del código, cuatro lectores a ciegas cada una. Con los docs de la `0.68.0`, 31 de 50 bien; con el texto nuevo, 45. Es optimista, porque el texto se escribió sabiendo qué fallaba. Los lectores abren 1,2 archivos: un arreglo sirve en el README o en la tabla de mensajes, no en una sección nueva.
 - **L4, lo que no se hace.** Quitar `Doc/porque.md`, que nadie abrió en 688 lecturas, lo decide el autor. Encender odd-ws dos veces en el mismo repo (S4) para que borrar el `settings.json` no lo apague: quedarían dos instalaciones que actualizar.
+- **L5** (el Auditor, antes del código): el sí no puede quedar corto, así que la skill dice qué no puede faltar al contar la regla, y que se cuente otra vez si cambia después del sí. El comando para borrar va sin `*`, porque en zsh un patrón que no encuentra nada no deja correr el comando. Otra instancia se busca también en `aceptadas.json`. La tabla de pasos se nombra hasta la `0.57.0`, por la fila de `AGENTS.md`, que nadie más dice. En los docs, tres frases prometían de más o no tenían de dónde salir.
+- **L6, lo que queda afuera.** Si se mueve la carpeta que contiene el repo y las reglas, al abrir el repo no sale ningún aviso y nada corre. Ya era así.

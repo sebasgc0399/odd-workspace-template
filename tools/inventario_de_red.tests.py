@@ -23,6 +23,8 @@ EXCEPCIONES = {
                                         "agente los corra, y gh, curl y wget, para preguntar antes de que los corra un subagente "
                                         "que no es writer; no corre ninguno",
     "plugin/scripts/writer_guard.py": "lee push y pull como datos, para bloquear el git de escritura de un writer; no corre ninguno",
+    "plugin/scripts/despachar.py": "muestra un enlace https a los pasos para actualizar, para que lo abra la persona; no lo baja",
+    "plugin/scripts/odd_ws/plantillas_instancia.py": "muestra un enlace https a los pasos para actualizar, para que lo abra la persona; no lo baja",
 }
 
 

@@ -31,10 +31,11 @@ CON_SU_GIT, CON_SU_COMMIT = ", con su propio git", " y un primer commit"
 DENTRO = "Tus reglas van a vivir en `{}`, dentro de tu repo. Sus archivos {}."
 CON_EL_SETTINGS = " Entre ellos va `.claude/settings.json`: enciende odd-ws, y se lo enciende a quien lo baje."
 EN_SU_HISTORIAL, SIN_COMMITEAR = "entran al historial de tu repo, en un commit en la rama actual", "quedan sin commitear en tu repo"
-INSTALADO = "`{}` tiene sin commitear un `.claude/settings.json` que enciende odd-ws, de cuando lo instalaste. Si lo commiteas, se lo enciende a quien baje el repo."
+INSTALADO = "`{}` tiene sin commitear un `.claude/settings.json` que enciende odd-ws, de cuando lo instalaste. Si lo commiteas, se lo enciende a quien baje el repo. Si lo borras, odd-ws se apaga ahí: enciéndelo antes solo en tu máquina, con `claude plugin install odd-ws@odd-workspace-template --scope local`."
 DESDE_HOY = "- **Desde hoy** freno los comandos peligrosos del agente, como `git push --force` o borrar una carpeta entera."
 CON_TUS_CORRECCIONES = "- **Con tus correcciones** nacen las reglas: cuando le corrijas algo al agente y no quieras que lo repita, escribes {}."
 EN_TUS_REPOS = "- **En {}** solo enciendo odd-ws, en tu configuración local (`.claude/settings.local.json`). Y anoto en `~/.odd-ws` dónde están sus reglas."
+YA_ENCENDIDO = "- **En {}** odd-ws ya está encendido: no escribo nada. Solo anoto en `~/.odd-ws` dónde están sus reglas."
 SIN_ENCENDER = "- **En {}** no escribo nada. Solo anoto en `~/.odd-ws` dónde están sus reglas."
 YA_ESTAN = "En esa carpeta ya están {}: no los cambio."
 SIN_IGNORAR = "A su `.gitignore` le faltan {}: agrégalos, para que no entren a un commit."
@@ -134,7 +135,7 @@ def se_deja_de_leer(archivos):
     return SE_DEJA_DE_LEER.format(entre_comillas(archivos))
 
 
-def propuesta(raiz, repos, dentro, sin_hacer, hosts, apagados, cambios, fuera, escritas, sin_leer):
+def propuesta(raiz, repos, dentro, sin_hacer, hosts, apagados, encendidos, cambios, fuera, escritas, sin_leer):
     lineas = ["**Voy a vigilar:**", ""]
     for repo, vigila in repos:
         lenguajes = [f"{nombre} ({n if puesto else _archivos(n)})" for puesto, (nombre, n) in enumerate(vigila)]
@@ -147,8 +148,10 @@ def propuesta(raiz, repos, dentro, sin_hacer, hosts, apagados, cambios, fuera, e
     lineas += ["", lugar, "", DESDE_HOY,
                CON_TUS_CORRECCIONES.format(_graduar(hosts))]
     if not dentro:
-        enciende = [repo for repo, _ in repos if repo not in apagados] if "claude-code" in hosts else []
-        lineas.append(EN_TUS_REPOS.format(entre_comillas(enciende)) if enciende else SIN_ENCENDER.format(entre_comillas(repo for repo, _ in repos)))
+        enciende = [repo for repo, _ in repos if repo not in apagados + encendidos] if "claude-code" in hosts else []
+        lineas += [EN_TUS_REPOS.format(entre_comillas(enciende))] if enciende else []
+        lineas += [YA_ENCENDIDO.format(entre_comillas(encendidos))] if encendidos else []
+        lineas += [SIN_ENCENDER.format(entre_comillas(repo for repo, _ in repos))] if not enciende and not encendidos else []
     atencion = cambios + [APAGADO.format(repo, raiz) for repo in apagados] + ([FUERA.format(_con_su_cuenta(fuera))] if fuera else []) 
     atencion += [se_deja_de_leer(sin_leer)] if sin_leer else []
     if escritas:

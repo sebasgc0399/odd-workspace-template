@@ -4765,6 +4765,15 @@ def test_en_la_raiz_de_un_repo_de_codigo_pregunta_la_ubicacion_con_sus_dos_opcio
         assert codigo == 0 and "aparte de tu código" in salida, salida
 
 
+def test_un_repo_que_ya_tiene_odd_ws_encendido_no_se_anuncia_como_por_encender():
+    with Escenario() as e:
+        encender(repo_ts(e))
+        repo_ts(e, "tienda-otra")
+        salida = en_palabras(e, "--repo", str(e.base / "tienda-web"), "--repo", str(e.base / "tienda-otra"))[1]
+        assert "- **En `tienda-otra`** solo enciendo odd-ws" in salida, salida
+        assert "- **En `tienda-web`** odd-ws ya está encendido: no escribo nada." in salida and not jerga(e, salida), salida
+
+
 def test_si_la_instalacion_dejo_su_settings_sin_commitear_en_el_repo_la_propuesta_lo_dice():
     with Escenario() as e:
         repo = repo_ts(e)
@@ -4773,6 +4782,8 @@ def test_si_la_instalacion_dejo_su_settings_sin_commitear_en_el_repo_la_propuest
         (repo / ".claude" / "settings.json").write_text(json.dumps({"enabledPlugins": {doctor().CLAVE_PLUGIN: True}}), encoding="utf-8")
         salida = en_palabras(e)[1]
         assert "- `tienda-web` tiene sin commitear un `.claude/settings.json` que enciende odd-ws" in salida and not jerga(e, salida), salida
+        assert "**En `tienda-web`** odd-ws ya está encendido" in salida and "settings.local.json" not in salida, "no promete un archivo que no crea: %s" % salida
+        assert "Si lo borras, odd-ws se apaga ahí" in salida and "--scope local`" in salida, salida
         assert git_aislado("add", ".claude/settings.json", cwd=repo)[0] == 0
         assert "sin commitear" not in en_palabras(e)[1], "si el repo ya lo sigue, es una decisión del equipo"
 

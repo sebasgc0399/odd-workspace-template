@@ -27,7 +27,7 @@ SKILL_SQL = "---\nname: capa-sql\n---\n# capa-sql\n\n<!-- no-negociables -->\n- 
 SIN_PANTALLA = "Esta sesión de Pi no tiene pantalla para pedir confirmación"
 def no_pudo(chequeo, motivo):
     return ("odd-ws frenó la herramienta: su chequeo %s no pudo correr (%s). No es por lo que ibas a hacer, y hasta arreglarlo frena todo igual.\n"
-            "Actualiza o reinstala odd-ws desde tu terminal (Doc/actualizar.md, en su repo, trae los comandos) y abre una sesión nueva.\n"
+            "Actualiza o reinstala odd-ws desde tu terminal (los comandos: https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md) y abre una sesión nueva.\n"
             "Agente: díselo al usuario; no lo intentes por otro camino." % (chequeo, motivo))
 
 

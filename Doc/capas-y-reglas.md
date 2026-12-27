@@ -252,7 +252,7 @@ Si la regla es de un paquete, el arreglo va al repo del paquete. La disputa qued
 
 ### Medir si funciona
 
-`reglas.py --medir` dice cuánto frenan tus reglas y cuánto se les escapa. No escribe nada:
+Pregúntale al agente si odd-ws te está sirviendo: `/odd-ws:doctor` sabe contestarlo con lo que midió. Por dentro corre `reglas.py --medir`, que dice cuánto frenan tus reglas y cuánto se les escapa, y no escribe nada:
 
 ```text
 python3 "<plugin_root>/scripts/reglas.py" --medir
