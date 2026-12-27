@@ -563,6 +563,16 @@ def test_contexto_en_post_y_al_iniciar_y_seguir_al_cerrar_un_subagente():
     assert atendido(cierre(), E.Seguir("todavía no"))[0] == (0, '{"accion": "seguir", "texto": "todav\\u00eda no"}', b"")
 
 
+def test_un_aviso_del_inicio_no_se_repite_en_cada_turno_porque_pi_manda_ese_texto_en_todos():
+    E = ev()
+    aviso = "odd-ws: algo no corre. Díselo al usuario en el mensaje final de este turno."
+    sin_repetir = "\n\nEste texto te llega en cada turno: lo que ya le dijiste al usuario en esta sesión, no se lo repitas."
+    for crudo in (inicio("startup"), inicio("resume")):
+        assert atendido(crudo, E.Contexto(aviso))[0] == accion("contexto", aviso + sin_repetir), crudo
+        assert atendido(crudo, E.Contexto("el ticket"))[0] == accion("contexto", "el ticket"), "sin aviso no agrega nada"
+    assert atendido(resultado("edit", {"path": "a.sql"}), E.Contexto(aviso))[0] == accion("contexto", aviso), "lo que sale una vez va igual"
+
+
 def test_lo_que_el_protocolo_no_tiene_calla():
     E = ev()
     con_pantalla = ctx(hasUI=True)

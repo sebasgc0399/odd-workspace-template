@@ -48,9 +48,10 @@ En Codex, y en Pi sin pantalla, no se puede preguntar: llega como un bloqueo que
 | `odd-ws frenó la herramienta: su chequeo … no pudo correr` | Falta un archivo del plugin o está roto, y hasta arreglarlo frena todas las ediciones y los comandos. | [Actualiza o reinstala el plugin](actualizar.md). |
 | `odd-python: no hay un python3`, `python3: not found`, `no pudo correr (no hay un python`, `no se pudo lanzar python3` o, en Codex, `hook exited with code 1` o `127` | No hay un Python para los hooks. Cambia según el CLI y el sistema. | [Si Python no arranca](#si-python-no-arranca). |
 | `Gentle AI safety policy` | Lo frenó gentle-shell, no odd-ws. Frena más: también `.env.example` y `git restore --staged .env`, y pregunta por cada `git push`. | Si lo quieres, córrelo tú. |
-| `odd-ws: la configuración de … está rota` | Ninguna regla corre hasta que la arregles. Sale al abrir la sesión y, si se rompe después, en la primera edición. | Corre `/odd-ws:doctor`: ítem `config`. |
+| `odd-ws: la configuración de … está rota` | Ninguna regla corre hasta que la arregles. Sale al abrir la sesión y, si se rompe después, en la primera edición o al cerrar el turno. | Corre `/odd-ws:doctor`: ítem `config`. |
 | `odd-ws: … trae reglas de odd-ws que esta máquina no ha aceptado` | Abriste una instancia que no creaste aquí, por ejemplo un clon. Sus reglas son código, y no corren. | Si confías en ella, corre `/odd-ws:doctor` y acéptala. Si es de un desconocido, no hagas nada. |
 | `odd-ws: la lista de las instancias que aceptaste … está rota` | `~/.odd-ws/aceptadas.json` quedó mal escrito, y mientras tanto no corre ninguna regla. | Corrígelo, o bórralo y vuelve a aceptar las tuyas con el doctor. |
+| `odd-ws: … Ahí no corre ninguna regla; en los demás repos, sí` | Falta la carpeta de un repo de la instancia en esta máquina. El agente te lo cuenta una vez, y de nuevo si cambia o pasa una semana. | Si trabajas en ese repo, corre `/odd-ws:doctor`: ítem `config`. Si no, déjalo así. |
 | `odd-ws: desde el último aviso hubo`, `revisar-turno: este turno no tiene la foto de su inicio` | Un hook falló o se cortó, y algo quedó sin revisar. Si trae un «Por qué», había demasiados archivos sueltos, y nombra la carpeta. | Esa carpeta, si no es código tuyo, va al `.gitignore`. Lo demás, en [Si un hook falla](#si-un-hook-falla). |
 | `odd-ws: el registro ~/.odd-ws/instancias.json` | La instancia de este repo no lo reconoce o tiene la config rota. Nada se revisa, tampoco los comandos. | [Desde un repo de código](#desde-un-repo-de-código). |
 
@@ -60,7 +61,7 @@ En el perfil `completo` hay algunos más: [los mensajes de `completo`](#solo-en-
 
 | Cuándo | Qué hace | Hook |
 |---|---|---|
-| Al abrir, retomar o compactar una sesión | Avisa si la config está rota o si un hook falló. En `completo`, trae el ticket activo. | `verificar_capa` |
+| Al abrir, retomar o compactar una sesión | Avisa si la config está rota o si un hook falló, y le pide al agente que te lo diga al final de su respuesta. En `completo`, trae el ticket activo. | `verificar_capa` |
 | Al leer por primera vez un archivo de una capa | Le da los no-negociables de esa capa (las reglas que se leen antes de escribir) y la lista de sus chequeos. | `verificar_capa` |
 | Antes de editar | Si todavía no los tiene, frena una vez y se los da. Si la edición toca una desviación conocida, pregunta. | `verificar_capa` |
 | Después de editar | Corre las reglas de la capa. Con `"porque_al_editar": "todo"`, le muestra además por qué existían las líneas que reemplazó. | `verificar_capa` |

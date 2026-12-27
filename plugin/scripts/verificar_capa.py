@@ -45,17 +45,21 @@ ORIGENES_DEL_AVISO = ("startup", "resume", "fork")
 LINEA_DEL_REGISTRO = ("odd-ws: este repo es de la instancia %s, con el perfil %s; la encontró el registro "
                       + config_loader.REGISTRO_A_LA_VISTA + ".")
 AVISO_SIN_ACEPTAR = ("odd-ws: %s trae reglas de odd-ws que esta máquina no ha aceptado, así que no corre ninguna. Son código de quien las "
-                     "escribió. Díselo al usuario: si confía en esa carpeta, /odd-ws:doctor las enciende con su sí.")
+                     "escribió. Díselo al usuario en el mensaje final de este turno: si confía en esa carpeta, /odd-ws:doctor las enciende con "
+                     "su sí.")
 VALEN_LAS_DE = " Mientras tanto valen las de %s."
-AVISO_LISTA_ROTA = "odd-ws: %s. Mientras tanto no corre ninguna regla. Díselo al usuario."
+AVISO_LISTA_ROTA = "odd-ws: %s. Mientras tanto no corre ninguna regla. Díselo al usuario en el mensaje final de este turno."
 AVISO_SIN_CONFIRMAR = ("odd-ws: el registro " + config_loader.REGISTRO_A_LA_VISTA + " apunta este repo a %s, pero %s, así que los "
-                       "hooks no verifican nada en esta sesión. Si el repo es de esa instancia, corrígela; si no, borra la entrada del "
-                       "registro.")
+                       "hooks no verifican nada en esta sesión. Díselo al usuario en el mensaje final de este turno: si el repo es de esa "
+                       "instancia, hay que corregirla; si no, borrar su entrada del registro.")
 AVISO_CON_LA_CONFIG_ROTA = ("odd-ws: este repo es de la instancia %s, pero %s. Hasta arreglarla, aquí no corre ninguna regla; el guard de "
-                            "comandos, sí. Corre /odd-ws:doctor en la instancia.")
+                            "comandos, sí. Díselo al usuario en el mensaje final de este turno: la arregla /odd-ws:doctor, corrido en la "
+                            "instancia.")
 CONFIG_ROTA_A_MITAD = ("odd-ws: la configuración de %s está rota (%s) y, hasta arreglarla, no corre ninguna regla sobre lo que edites. Si la acabas de "
-                       "cambiar, corrígela; si no, díselo al usuario en una línea: la arregla /odd-ws:doctor.")
-AVISO_DEL_REGISTRO = "odd-ws: %s."
+                       "cambiar, corrígela; si no, díselo al usuario en el mensaje final de este turno: la arregla /odd-ws:doctor.")
+AVISO_CON_LA_CONFIG_ROTA_AQUI = ("odd-ws: la configuración de esta instancia está rota y los hooks no verifican nada hasta arreglarla (%s). Díselo al "
+                                 "usuario en el mensaje final de este turno: la arregla /odd-ws:doctor.")
+AVISO_DEL_REGISTRO = "odd-ws: %s. Díselo al usuario en el mensaje final de este turno."
 TOPE_DEL_MOTIVO = 200
 LARGO_DE_LA_CITA = 120
 TOPE_DE_HALLAZGOS = 20
@@ -128,7 +132,11 @@ RENOMBRE_DEL_WRITER = ("Si el arreglo es renombrar o mover un archivo, no reinte
                        "ni `mv`). Cierra con `estado: partial` y nombra el renombre (de → a), para que lo haga el orquestador.")
 APAGADAS = "odd-ws: cambió el código de las reglas de «%s». No se frenó nada."
 ERRORES_DE_GIT = ("fatal:", "error:")
-FALTA_UN_REPO = "odd-ws: %s. Ahí no corre ninguna regla; en los demás repos, sí. Lo arregla /odd-ws:doctor."
+FALTA_UN_REPO = ("odd-ws: %s. Ahí no corre ninguna regla; en los demás repos, sí. Díselo al usuario en el mensaje final de este turno: lo arregla "
+                 "/odd-ws:doctor.")
+YA_SE_DIJO_QUE_FALTA = "odd-ws: %s. Ahí no corre ninguna regla; en los demás repos, sí. Lo arregla /odd-ws:doctor."
+AVISO_QUE_FALTA = "falta-%s"
+DE_TODAS_LAS_SESIONES = "todas-las-sesiones"
 SIN_REVISAR = "verificar-capa: no se pudo revisar %s: %s"
 SIN_DIFF = "no se pudo armar su diff"
 SIN_COMPARAR = "git no pudo mostrar la versión que guarda; mira por qué con `git cat-file --filters HEAD:<ruta>`"
@@ -1542,13 +1550,20 @@ def _aviso_de_config_rota(evento, raiz, razon):
         return Contexto(CONFIG_ROTA_A_MITAD % (raiz, _motivo_corto(razon))) if primera else Permitir()
     if not isinstance(evento, InicioSesion) or evento.origen not in ORIGENES_DEL_AVISO:
         return Permitir()
-    return Contexto("odd-ws: la configuración de esta instancia está rota y los hooks no verifican nada hasta arreglarla "
-                    "(%s). Correr /odd-ws:doctor." % _motivo_corto(razon))
+    return Contexto(AVISO_CON_LA_CONFIG_ROTA_AQUI % _motivo_corto(razon))
 
 
 def _motivo_corto(razon):
     motivo = " ".join(str(razon).split())
     return motivo[:TOPE_DEL_MOTIVO] + "..." if len(motivo) > TOPE_DEL_MOTIVO else motivo
+
+
+def _aviso_de_que_falta(estado):
+    import hashlib
+
+    aviso = AVISO_QUE_FALTA % hashlib.sha1(estado.razon.encode("utf-8", "replace")).hexdigest()
+    nuevo = primera_vez_en_la_sesion(estado.raiz, aviso, DE_TODAS_LAS_SESIONES)
+    return (FALTA_UN_REPO if nuevo else YA_SE_DIJO_QUE_FALTA) % _motivo_corto(estado.razon)
 
 
 def _aviso_del_registro(evento, busqueda):
@@ -1622,7 +1637,7 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
         if estado.tipo != "ok":
             return Permitir()
         if manejador is _session_start:
-            falta = FALTA_UN_REPO % _motivo_corto(estado.razon) if estado.razon else None
+            falta = _aviso_de_que_falta(estado) if estado.razon else None
             return _session_start(evento, estado.config, (*_lineas_de_la_busqueda(evento, busqueda, estado.raiz), falta))
         return manejador(evento, estado.config)
     finally:

@@ -21,6 +21,8 @@ DEGRADACIONES = {PRE: {Preguntar: Bloquear}}
 BITACORA = True
 PRECARGA_SKILLS = False
 NOMBRES_AQUI = ("/skill:", "edit o write")
+AL_FINAL_DEL_TURNO = "en el mensaje final de este turno"
+SIN_REPETIR = "\n\nEste texto te llega en cada turno: lo que ya le dijiste al usuario en esta sesión, no se lo repitas."
 TEXTOS = {
     "{{host:arranque-writer}}": (
         "Las skills `criterios` y `capa-{{capa}}` no vienen precargadas en tu contexto: antes de escribir, abre\n"
@@ -338,7 +340,7 @@ def responder(evento, decision, pantalla=False):
         if isinstance(decision, Contexto) and evento.fase == "post":
             return _accion("contexto", decision.texto)
     elif isinstance(evento, InicioSesion) and isinstance(decision, Contexto):
-        return _accion("contexto", decision.texto)
+        return _accion("contexto", decision.texto + (SIN_REPETIR if AL_FINAL_DEL_TURNO in decision.texto else ""))
     elif isinstance(evento, (FinSubagente, FinTurno)) and isinstance(decision, Seguir):
         return _accion("seguir", decision.motivo)
     return SILENCIO

@@ -45,7 +45,7 @@ SIN_TERMINAR = ("no terminó: el CLI lo cortó al vencer su timeout o el proceso
                 "fallar, la herramienta quedó bloqueada")
 AVISO = ("odd-ws: desde el último aviso hubo %d %s de los hooks. Un hook que falla deja pasar lo que le tocaba revisar, así que "
          "eso quedó sin chequeo:")
-CIERRE = "Cuéntaselo al usuario: el detalle sale en /odd-ws:doctor, en el ítem hooks-fallas."
+CIERRE = "Cuéntaselo al usuario en el mensaje final de este turno: el detalle sale en /odd-ws:doctor, en el ítem hooks-fallas."
 
 
 def _ruta(raiz, relativa):

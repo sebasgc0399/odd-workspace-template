@@ -408,7 +408,7 @@ def test_un_hallazgo_invalido_calla_el_archivo_entero():
 
 
 ROTA_A_MITAD = ("odd-ws: la configuración de %s está rota (%s) y, hasta arreglarla, no corre ninguna regla sobre lo que edites. Si la acabas de "
-                "cambiar, corrígela; si no, díselo al usuario en una línea: la arregla /odd-ws:doctor.")
+                "cambiar, corrígela; si no, díselo al usuario en el mensaje final de este turno: la arregla /odd-ws:doctor.")
 
 
 def test_una_config_que_se_rompe_a_mitad_de_la_sesion_se_dice_una_vez_en_la_primera_edicion():
@@ -433,6 +433,72 @@ def test_una_config_que_se_rompe_a_mitad_de_la_sesion_se_dice_una_vez_en_la_prim
                 assert contexto(correr(evento(ruta, session_id="s2"))[1]) == ROTA_A_MITAD % (w.raiz, motivo), "otra sesión no lo sabe"
                 escribir(w.raiz, nombre, sana)
                 assert correr(evento(ruta))[0] == 2, "arreglada, vuelve a bloquear"
+
+
+NO_SON_AVISOS = {"LINEA_DEL_REGISTRO", "YA_SE_DIJO_QUE_FALTA", "AL_EDITAR", "AL_LEER", "TICKET_DE_LA_INSTANCIA", "TICKET_DE_LA_SESION",
+                 "SIN_TICKET_DE_LA_SESION", "SON_LAS_REGLAS", "ANTES_DEL_CODIGO", "HAY_QUE_CORREGIR", "SOLO_AVISOS", "APAGADAS"}
+AL_USUARIO = "al usuario en el mensaje final de este turno"
+
+
+def test_lo_que_dice_que_algo_no_protege_le_pide_al_agente_que_lo_cuente_en_su_mensaje_final():
+    textos = {nombre: valor for nombre, valor in vars(M).items() if isinstance(valor, str) and valor.startswith("odd-ws: ")}
+    assert NO_SON_AVISOS < set(textos), "un nombre de más en la lista esconde un aviso nuevo: %s" % sorted(NO_SON_AVISOS - set(textos))
+    avisos = {nombre: valor for nombre, valor in textos.items() if nombre not in NO_SON_AVISOS}
+    avisos["fallas"] = M.fallas.CIERRE
+    assert len(avisos) == 9, sorted(avisos)
+    for nombre, texto in avisos.items():
+        assert "al usuario en el mensaje final de este turno" in texto and M.hosts.adaptador("pi").AL_FINAL_DEL_TURNO in texto, "nadie se entera de %s: %s" % (nombre, texto)
+
+
+def test_lo_que_sale_por_el_hook_al_empezar_sin_proteccion_lleva_el_pedido_de_contarlo():
+    with git_aislado(), Mundo() as w:
+        config, local = (w.raiz / "workspace.config.json"), (w.raiz / "workspace.local.json")
+        sanas = config.read_bytes(), local.read_bytes()
+        registrado = entorno_desde_el_repo(registro_en_el_home(w, {w.web: w.raiz}))
+        en_la_instancia = dict(registrado, CLAUDE_PROJECT_DIR=str(w.raiz))
+        casa_de_pruebas.aceptar(w.raiz, en_la_instancia)
+        sin_aceptar = dict(entorno_desde_el_repo(w.base / "otra-casa"), CLAUDE_PROJECT_DIR=str(w.raiz))
+        ajeno = entorno_desde_el_repo(w.base / "home-ajeno")
+        escribir(w.base / "home-ajeno", ".odd-ws/instancias.json", json.dumps({"version": 1, "repos": {str(w.web): str(w.base)}}))
+        ilegible = entorno_desde_el_repo(w.base / "home-ilegible")
+        escribir(w.base / "home-ilegible", ".odd-ws/instancias.json", "{roto")
+
+        def sale(entorno, cwd, dice):
+            codigo, out, err = hook_en(entorno, inicio_en("startup", cwd), cwd)
+            assert (codigo, err) == (0, b"") and dice in aviso_de(out) and AL_USUARIO in aviso_de(out), (dice, codigo, out, err)
+
+        assert hook_en(en_la_instancia, inicio_en("startup", w.raiz), w.raiz) == (0, "", b""), "control: sana, no dice nada"
+        sale(sin_aceptar, w.raiz, "no ha aceptado")
+        sale(ajeno, w.web, "no es una instancia")
+        sale(ilegible, w.web, "ilegible")
+        config.write_bytes(b"{rota")
+        sale(registrado, w.web, "su configuración está rota")
+        sale(en_la_instancia, w.raiz, "la configuración de esta instancia está rota")
+        config.write_bytes(sanas[0])
+        local.write_text(json.dumps({"repos": {"web": {"path": str(w.web)}}}), encoding="utf-8")
+        sale(en_la_instancia, w.raiz, "falta la ruta del repo 'db'")
+        local.write_bytes(sanas[1])
+        M.fallas.anotar("verificar_capa", {"hook_event_name": "PostToolUse", "session_id": "s1"}, RuntimeError("x"), str(w.raiz))
+        sale(en_la_instancia, w.raiz, "de los hooks")
+
+
+def test_un_repo_que_falta_se_le_cuenta_a_la_persona_una_vez_y_de_nuevo_si_cambia_o_pasa_una_semana():
+    with Mundo() as w:
+        def al_empezar(sesion, **otros):
+            escribir(w.raiz, "workspace.local.json", json.dumps({"repos": {"web": {"path": str(w.web)}, **otros}}))
+            return aviso_de(w.correr(dict(inicio("startup"), session_id=sesion))[1])
+
+        primera, segunda = al_empezar("s1"), al_empezar("s2")
+        assert AL_USUARIO in primera and "falta la ruta del repo 'db'" in primera, primera
+        assert AL_USUARIO not in segunda and "falta la ruta del repo 'db'" in segunda and "/odd-ws:doctor" in segunda, segunda
+        borrada = {"db": {"path": str(w.base / "borrada")}}
+        assert AL_USUARIO in al_empezar("s3", **borrada), "ahora falta por otra cosa"
+        assert AL_USUARIO not in al_empezar("s4", **borrada)
+        marcas = Path(M._marcas_dir(str(w.raiz))) / M.DE_TODAS_LAS_SESIONES
+        hace_ocho_dias = time.time() - 8 * 86400
+        os.utime(marcas, (hace_ocho_dias, hace_ocho_dias))
+        M._marcar(str(w.raiz), "otra-sesion", "principal", "web")
+        assert AL_USUARIO in al_empezar("s5", **borrada), "a la semana, de nuevo"
 
 
 def test_sin_instancia_calla():
@@ -2993,7 +3059,8 @@ def test_inicio_con_una_entrada_sin_confirmar_avisa_una_vez_y_los_hooks_dejan_pa
                 escribir(w.raiz, "workspace.local.json", json.dumps(local))
             entorno = entorno_desde_el_repo(registro_en_el_home(w, {w.web: destino}))
             aviso = ("odd-ws: el registro ~/.odd-ws/instancias.json apunta este repo a %s, pero %s, así que los hooks no verifican "
-                     "nada en esta sesión. Si el repo es de esa instancia, corrígela; si no, borra la entrada del registro."
+                     "nada en esta sesión. Díselo al usuario en el mensaje final de este turno: si el repo es de esa instancia, hay que "
+                     "corregirla; si no, borrar su entrada del registro."
                      % (destino, motivo))
             for source in ("startup", "resume"):
                 codigo, out, err = hook_en(entorno, inicio_en(source, w.web), w.web)
@@ -3015,7 +3082,8 @@ def test_inicio_desde_un_repo_con_la_config_de_su_instancia_rota_dice_que_corre_
             codigo, out, err = hook_en(entorno, inicio_en("startup", w.web), w.web)
             aviso = aviso_de(out)
             assert (codigo, err) == (0, b"") and aviso.startswith("odd-ws: este repo es de la instancia %s, pero su configuración está rota: " % w.raiz), aviso
-            assert motivo in aviso and aviso.endswith("aquí no corre ninguna regla; el guard de comandos, sí. Corre /odd-ws:doctor en la instancia."), aviso
+            assert motivo in aviso and aviso.endswith("aquí no corre ninguna regla; el guard de comandos, sí. Díselo al usuario en el mensaje final de este "
+                                                      "turno: la arregla /odd-ws:doctor, corrido en la instancia."), aviso
             escribir(w.raiz, nombre, previo)
 
 
@@ -3027,7 +3095,7 @@ def registro_crudo_en_el_home(w, crudo):
 
 
 def aviso_del_registro_esperado(texto):
-    return "odd-ws: %s." % texto
+    return "odd-ws: %s. Díselo al usuario en el mensaje final de este turno." % texto
 
 
 def test_inicio_con_el_registro_ilegible_avisa_una_vez_desde_un_repo_y_calla_donde_no_se_consulta():

@@ -35,7 +35,7 @@ from odd_ws import casa_de_pruebas  # noqa: E402, F401
 from odd_ws import comun  # noqa: E402
 from odd_ws import sesiones  # noqa: E402
 from odd_ws.capacidades import FIN_TURNO  # noqa: E402
-from odd_ws.eventos import FinTurno, InicioTurno, Permitir, Seguir  # noqa: E402
+from odd_ws.eventos import FinTurno, Herramienta, InicioTurno, Permitir, Seguir  # noqa: E402
 
 
 def _cargar():
@@ -957,6 +957,90 @@ def test_un_error_interno_deja_pasar():
         assert not foto(inst).exists()
         for caso in ({}, [], "no es json", None, 5, b"\xff", {"hook_event_name": "Stop", "session_id": "s1"}):
             assert R.correr(caso, raiz=str(inst)) == SILENCIO, caso
+
+
+@contextlib.contextmanager
+def registrado(repo, inst):
+    registro = escribir(os.environ["HOME"], ".odd-ws/instancias.json", json.dumps({"version": 1, "repos": {str(repo): str(inst)}}))
+    try:
+        yield
+    finally:
+        registro.unlink()
+
+
+def test_una_config_que_se_rompe_en_el_turno_se_dice_una_vez_al_cerrar_tambien_desde_un_repo_aparte():
+    for host in ("claude-code", "codex", "pi"):
+        for por_registro in (False, True):
+            with temporal() as base:
+                repo, inst = escenario(base)
+                empezar, terminar, continuacion = _turno_por_host(host, repo if por_registro else inst)
+
+                def correr(evento):
+                    if not por_registro:
+                        return R.correr(evento, raiz=str(inst), plazo=60, host=host)
+                    with registrado(repo, inst):
+                        return R.correr(evento, plazo=60, host=host)
+
+                ruta = inst / "workspace.config.json"
+                sana = ruta.read_bytes()
+                assert correr(empezar) == SILENCIO and foto(inst).is_dir(), (host, por_registro)
+                ruta.write_bytes(b"{rota")
+                a = repo / "db" / "a.sql"
+                agregar(a, "x MALO BLOQ\n")
+                texto = _motivo_de_la_salida(host, correr(terminar))
+                assert texto.startswith("odd-ws: la configuración de %s está rota (workspace.config.json no se puede leer" % inst), (host, texto)
+                assert "díselo al usuario en el mensaje final de este turno" in texto, (host, texto)
+                assert correr(continuacion) == SILENCIO and not foto(inst).exists(), "la segunda vez cierra: %s" % host
+                ruta.write_bytes(sana)
+                assert correr(empezar) == SILENCIO and correr(terminar) == SILENCIO, "lo de antes no es de este turno: %s" % host
+                assert correr(empezar) == SILENCIO and foto(inst).is_dir(), (host, por_registro)
+                ruta.write_bytes(b"{rota")
+                assert correr(terminar) == SILENCIO and not foto(inst).exists(), "una vez por sesión: %s" % host
+
+
+def test_si_el_agente_arregla_la_config_en_la_vuelta_ese_cierre_revisa_el_turno():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        ruta = inst / "workspace.config.json"
+        sana = ruta.read_bytes()
+        assert inicio(inst) == Permitir()
+        ruta.write_bytes(b"{rota")
+        a = repo / "db" / "a.sql"
+        agregar(a, "x MALO BLOQ\n")
+        assert "está rota" in motivo(fin(inst))
+        ruta.write_bytes(sana)
+        assert nombra(motivo(fin(inst, continuado=True)), a)
+        assert fin(inst, continuado=True) == Permitir() and not foto(inst).exists(), "y después cierra"
+
+
+def test_una_config_rota_calla_al_cerrar_si_el_turno_empezo_asi_o_si_ya_se_dijo():
+    verificar_capa = importlib.import_module("verificar_capa")
+    with temporal() as base:
+        repo, inst = escenario(base)
+        ruta = inst / "workspace.config.json"
+        sana = ruta.read_bytes()
+        ruta.write_bytes(b"{rota")
+        assert inicio(inst) == Permitir() and fin(inst) == Permitir(), "lo dijo el inicio de la sesión"
+        ruta.write_bytes(sana)
+        assert inicio(inst, sesion="s2") == Permitir()
+        ruta.write_bytes(b"{rota")
+        edicion = Herramienta(fase="post", tipo="edicion", rutas=(str(repo / "db" / "a.sql"),), sesion="s2", cwd=str(inst))
+        assert "está rota" in verificar_capa.decidir(edicion, raiz=str(inst)).texto
+        assert fin(inst, sesion="s2") == Permitir(), "ya lo dijo la edición"
+        ruta.write_bytes(sana)
+        assert inicio(inst, sesion="s3") == Permitir() and foto(inst, "s3").is_dir()
+        ruta.write_text(json.dumps(dict(json.loads(sana), disabled_hooks=["revisar_turno"])), encoding="utf-8")
+        assert fin(inst, sesion="s3") == Permitir(), "apagado en el turno, no está rota"
+
+
+def test_si_no_puede_anotar_que_ya_dijo_que_la_config_esta_rota_igual_cierra_en_la_segunda():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        escribir(inst, convencion.PRIMER_TOQUE, "un archivo donde iba la carpeta de las marcas")
+        assert inicio(inst) == Permitir()
+        (inst / "workspace.config.json").write_bytes(b"{rota")
+        assert "está rota" in motivo(fin(inst))
+        assert fin(inst, continuado=True) == Permitir() and not foto(inst).exists()
 
 
 def test_sin_instancia_o_sin_foto_deja_pasar():

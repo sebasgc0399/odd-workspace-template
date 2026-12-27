@@ -19,8 +19,8 @@ from odd_ws import hosts
 from odd_ws import raiz_del_plugin
 from odd_ws import sesiones
 from odd_ws.capacidades import FIN_TURNO
-from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, cargar_por_ruta, clave_foto, correr_hook, host_de, id_valido,
-                          plazo_de, raiz_de_instancia)
+from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, buscar_instancia, cargar_por_ruta, clave_foto, correr_hook, host_de,
+                          id_valido, plazo_de, raiz_de_instancia)
 from odd_ws.eventos import FinTurno, InicioTurno, Permitir, Seguir
 
 EMITE = {FIN_TURNO: (Seguir,)}
@@ -43,6 +43,7 @@ EDICION = "{{host:edicion}}"
 EDICION_POR_DEFECTO = "la herramienta de edición"
 INICIO_EN_CURSO = ".inicio"
 YA_ANOTADA = "anotada"
+ROTA_A_MITAD = "config-rota"
 SIN_FOTO = ("revisar-turno: este turno no tiene la foto de su inicio (el hook del inicio no la terminó), así que sus cambios en "
             "archivos de capa quedaron sin revisar; el detalle sale en /odd-ws:doctor, en el ítem hooks-fallas. Díselo al usuario en "
             "una línea y termina el turno.")
@@ -526,17 +527,44 @@ def _sin_foto(evento, raiz):
     return Permitir() if evento.continuado else Seguir(SIN_FOTO + (anotada or b"").decode("utf-8", "replace"))
 
 
+def _con_la_config_rota(evento, raiz):
+    if not id_valido(evento.sesion):
+        return Permitir()
+    if raiz is None:
+        busqueda = buscar_instancia(os.environ, evento.cwd or os.getcwd())
+        raiz = busqueda.raiz or config_loader.con_la_config_rota(busqueda)
+    estado = config_loader.estado(raiz) if raiz is not None else None
+    if estado is None or estado.tipo != "rota":
+        return Permitir()
+    carpeta, verificar_capa = carpeta_del_turno(estado.raiz, evento.sesion), _verificar_capa()
+    if not os.path.isdir(carpeta):
+        return Permitir()
+    if evento.continuado or not verificar_capa.primera_vez_en_la_sesion(estado.raiz, ROTA_A_MITAD, evento.sesion, "principal"):
+        _borrar(carpeta)
+        return Permitir()
+    os.makedirs(os.path.join(carpeta, ROTA_A_MITAD), exist_ok=True)
+    return Seguir(verificar_capa.CONFIG_ROTA_A_MITAD % (estado.raiz, verificar_capa._motivo_corto(estado.razon)))
+
+
+def _recien_arreglada(carpeta):
+    try:
+        os.rmdir(os.path.join(carpeta, ROTA_A_MITAD))
+        return True
+    except OSError:
+        return False
+
+
 def _fin(evento, raiz, limite, host):
     config = _config(evento, raiz)
     if config is None:
-        return Permitir()
+        return _con_la_config_rota(evento, raiz)
     carpeta = carpeta_del_turno(config["raiz"], evento.sesion)
     if not os.path.isdir(carpeta):
         return _sin_foto(evento, config["raiz"])
     _borrar(_en_curso(config["raiz"], evento.sesion))
     decision = Permitir()
     try:
-        if not evento.continuado:
+        if _recien_arreglada(carpeta) or not evento.continuado:
             decision = _revisar(evento, config, carpeta, limite, host)
     finally:
         if not isinstance(decision, Seguir):
