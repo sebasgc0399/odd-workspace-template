@@ -51,6 +51,9 @@ def test_una_ruta_larga_de_windows_llega_sin_su_prefijo():
     e = herramienta(tipo="edicion", rutas=("\\\\?\\C:\\w\\a.txt", "/w/b.txt"), reemplazos=(("//?/C:/w/a.txt", "x"),))
     esperadas = ("C:\\w\\a.txt", "C:/w/a.txt") if os.name == "nt" else ("\\\\?\\C:\\w\\a.txt", "//?/C:/w/a.txt")
     assert (e.rutas, e.reemplazos) == ((esperadas[0], "/w/b.txt"), ((esperadas[1], "x"),)), e
+    for nombre in ("InicioSesion", "FinSubagente", "InicioTurno", "FinTurno"):
+        assert getattr(m(), nombre)(cwd="\\\\?\\C:\\w\\a.txt").cwd == esperadas[0], nombre
+    assert herramienta(cwd="//?/C:/w/a.txt").cwd == esperadas[1] and herramienta(cwd=None).cwd is None and herramienta(cwd=5).cwd == 5
 
 
 def test_herramienta_rechaza_lo_que_no_esta_en_el_vocabulario():

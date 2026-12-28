@@ -9,6 +9,8 @@ DIALECTOS = (POSIX, POWERSHELL)
 
 class _Valor:
     def _guardar(self, campos):
+        if isinstance(campos.get("cwd"), str):
+            campos["cwd"] = sin_prefijo_largo(campos["cwd"])
         vars(self).update((campo, valor) for campo, valor in campos.items() if campo != "self")
 
     def __setattr__(self, campo, valor):

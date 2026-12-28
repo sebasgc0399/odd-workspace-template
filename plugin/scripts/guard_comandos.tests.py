@@ -5551,6 +5551,7 @@ def test_secretos_un_repo_por_su_ruta_larga_de_windows_se_mira_igual():
             comando = "Set-Location '%s'; git add .env" % repo
             en_ps = correr(evento(comando, cwd=str(u.inst), herramienta="PowerShell"), entorno=u.entorno)
             assert _pregunta(en_ps) == secreto_esperado(comando, "app", POR_NOMBRE % ".env"), (comando, en_ps)
+            assert u.pregunta("git add .env", cwd=repo) == secreto_esperado("git add .env", "app", POR_NOMBRE % ".env"), repo
 
 
 def test_secretos_un_git_add_que_recibe_sus_rutas_de_xargs_o_de_find_mira_todo_el_repo():
