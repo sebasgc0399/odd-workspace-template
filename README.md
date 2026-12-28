@@ -99,7 +99,7 @@ Al instalarlo te propone el perfil `controles`, el básico: reglas y guards, sin
 - **Los hooks revisan cada edición y cada comando del agente.** Corren las reglas de la capa del archivo y frenan los comandos peligrosos. Si el agente escribe un archivo por la terminal, lo frenan antes o lo revisan al terminar el turno. Lo que editas o commiteas tú no lo miran. Fuera de una instancia, o de un repo de código que el bootstrap registró para ella, dejan pasar todo.
 - **No son un sandbox.** Frenan errores y atajos, no a un agente que los esquiva a propósito. Deja puestos los permisos de tu CLI.
 - **Los chequeos no llaman a ningún modelo.** Son programas que corren en tu máquina, y tu código no sale de ahí. Lo que gasta tokens es el texto que le llega al agente: las reglas de una capa, la primera vez que toca un archivo de ella, los avisos y unas líneas en cada sesión. Los agentes que revisan sí gastan: son del perfil `completo` y esperan tu sí.
-- **Esperas unos 0,3 segundos por comando y 0,9 por edición,** en Windows y con la máquina libre; ocupada, hasta el doble. Tener muchas reglas casi no lo cambia.
+- **Esperas unos 0,2 segundos por comando y 0,6 por edición,** medidos en Windows con la `0.74.0` y la máquina libre; ocupada, tarda más. Tener muchas reglas casi no lo cambia.
 - **No reemplazan a tu linter.** Si ESLint, Ruff u otro ya trae la regla, enciéndela ahí, porque él entiende la sintaxis. Un chequeo busca un texto en las líneas nuevas, así que sirve en cualquier lenguaje.
 - **El doctor** te dice qué falta en tu máquina y en la instancia, y cómo arreglarlo.
 - **Puedes apagar un hook puntual** con `disabled_hooks` en la config, sin desinstalar el plugin ([Hooks](Doc/hooks.md)).
@@ -121,7 +121,7 @@ Tu agente intenta `git push --force origin main`. El hook de comandos lo frena a
 
 Este guard frena desde el primer día, sin calibrarse. Qué más frena y qué no está en [Hooks](Doc/hooks.md#qué-frenan-y-qué-no).
 
-**Qué esperar.** No toda corrección se vuelve un chequeo: muchas solo se pueden escribir como una regla que el agente lee, y ahí `/odd-ws:graduar` te propone la línea para tu `CLAUDE.md`. En dos proyectos reales, el 26 % y el 9 % de las reglas vigentes son chequeos. El primer día frena el guard de comandos. Lo demás llega a medida que conviertes correcciones en reglas. [`reglas.py --medir`](Doc/capas-y-reglas.md#medir-si-funciona) te da la proporción de tu instancia.
+**Qué esperar.** No toda corrección se vuelve un chequeo: muchas solo se pueden escribir como una regla que el agente lee, y ahí `/odd-ws:graduar` te propone la línea para tu `CLAUDE.md`. El primer día frena el guard de comandos. Lo demás llega a medida que conviertes correcciones en reglas. [`reglas.py --medir`](Doc/capas-y-reglas.md#medir-si-funciona) te da la proporción de tu instancia.
 
 ## Instalación
 
