@@ -37,10 +37,29 @@ def test_cada_etapa_dice_si_lee_busca_o_lista_y_sobre_que_ruta():
     assert m().alcances_de_codex({"command": ["rg", "--files"]}) == ("rg --files", [("rg", "lista", None)])
 
 
+def test_interpreta_cada_comando_que_lee_busca_o_lista_en_los_dos_dialectos():
+    for shell, script, esperado in (
+            (POWERSHELL, "type C:\\inst\\x.md", ("type", "lee", "C:\\inst\\x.md")), (POWERSHELL, "more x.md", ("more", "lee", "x.md")),
+            (POWERSHELL, "Get-Content docs/*.md", ("Get-Content", "lee", "docs/*.md")),
+            (POWERSHELL, "Get-Content -Raw a.md; Get-Location", ("Get-Content", "lee", "a.md")),
+            (POWERSHELL, "Get-ChildItem -Recurse | Select-String -Pattern total", ("Select-String", "busca", None)),
+            (POWERSHELL, "Select-String -Path docs\\*.md -Pattern x", ("Select-String", "busca", "docs\\*.md")),
+            (POWERSHELL, 'git grep -n "total" -- docs', ("git grep", "busca", "docs")),
+            (POWERSHELL, "Get-ChildItem -Force docs", ("Get-ChildItem", "lista", "docs")),
+            (POWERSHELL, "dir C:\\inst", ("dir", "lista", "C:\\inst")),
+            (BASH, "sed -n '1,20p' x.md", ("sed", "lee", "x.md")), (BASH, "head -n 5 x.md", ("head", "lee", "x.md")),
+            (BASH, "tail -20 /c/inst/x.md", ("tail", "lee", "/c/inst/x.md")), (BASH, "less x.md", ("less", "lee", "x.md")),
+            (BASH, "grep -rn total", ("grep", "busca", None)), (BASH, "ls -R /c/inst", ("ls", "lista", "/c/inst"))):
+        assert alcances(script, shell) == (script, [esperado]), (script, alcances(script, shell))
+
+
 def test_lo_que_no_sabe_interpretar_devuelve_none():
     for script in ("$f = 'a.md'; Get-Content $f", "cd docs; Get-Content a.md", "python -c open('a.md')", "git log -p",
-                   "git diff", "Get-Content a.md > b.md", "git show HEAD"):
+                   "git diff", "Get-Content a.md > b.md", "git show HEAD", "Get-ChildItem | ForEach-Object { $_ }",
+                   "rg --pre cat total .", "git grep total HEAD", "find . -name x"):
         assert alcances(script) is None, script
+    for script in ("cd docs && cat a.md", "python3 -c 'print(1)'", "find . -delete"):
+        assert alcances(script, BASH) is None, script
     assert m().alcances_de_codex({"command": "cat a.md"}) is None
     assert m().alcances_de_codex(None) is None
 

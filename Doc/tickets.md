@@ -173,14 +173,6 @@ Sale con 0 si no hay nada que mirar y con 1 si hay algo tuyo por revisar:
 
 Lo de otras sesiones sale marcado y no cambia el resultado. Después de `/clear` tu sesión es otra: para ver los writers de antes como tuyos, agrega `--sesion <id de antes>`.
 
-## Medir a los revisores
-
-`/odd-ws:eval-reviewers` compara lo que dice un revisor con la revisión real de un líder, sin que el revisor la vea. Úsala para decidir si un cambio en sus instrucciones lo mejoró.
-
-Te dice cuántas corridas cuesta y espera tu sí. Preparar el caso es trabajo a mano: hay que sacar la revisión del líder del alcance de los agentes y copiar los repos en el commit de antes.
-
-Lo mejor es guardar el caso antes de mostrarle el código al líder: es el modo sombra, que congela las corridas en `revision/<fecha>-sombra/`. Después puntúas. Mientras un ticket tenga un caso sin puntuar, `/odd-ws:cerrar` se detiene.
-
 ---
 
-El detalle de cada pieza está en [`Doc/diseno.md`](diseno.md): [abrir](diseno.md#abrir-skillsabrir-t9), [los writers](diseno.md#writers-la-compuerta-de-cierre-writer_stoppy-l25l28-l35), [revisar](diseno.md#revisar-skillsrevisar-t9), [el commit y el recibo](diseno.md#el-commit-y-el-recibo-guard_comandospy-y-recibopy-i1), [cerrar](diseno.md#cerrar-skillscerrar-t9), [las memorias](diseno.md#memorias-memoriaspy-y-cerrar-memorias) y [medir revisores](diseno.md#medir-revisores-rescatarpy-auditar_lecturaspy-puntuarpy-l87).
+El detalle de cada pieza está en [`Doc/diseno.md`](diseno.md): [abrir](diseno.md#abrir-skillsabrir-t9), [los writers](diseno.md#writers-la-compuerta-de-cierre-writer_stoppy-l25l28-l35), [revisar](diseno.md#revisar-skillsrevisar-t9), [el commit y el recibo](diseno.md#el-commit-y-el-recibo-guard_comandospy-y-recibopy-i1), [cerrar](diseno.md#cerrar-skillscerrar-t9), [las memorias](diseno.md#memorias-memoriaspy-y-cerrar-memorias) y [el rescate y el costo de una revisión](diseno.md#el-rescate-y-el-costo-de-una-revisión-rescatarpy-l87).

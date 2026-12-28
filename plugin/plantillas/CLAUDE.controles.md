@@ -41,7 +41,6 @@ repo como `cwd`. Busca también ahí, y guarda con `mem_save`, ese `project` y s
 ## Pasar a `completo`
 
 El perfil `completo` suma tickets, writers, revisores y recibos. Sin él no aplican `/odd-ws:abrir`,
-`/odd-ws:revisar`, `/odd-ws:eval-reviewers` ni `/odd-ws:cerrar` sin `memorias`. Para pasar, el usuario quita
-`"profile": "controles"` de `workspace.config.json` y commitea ese cambio, borra este archivo (si lo editó, guarda
-antes sus cambios) y corre `/odd-ws:bootstrap`, que completa lo que falta sin pisar nada. Después no se puede
-volver a `controles`.
+`/odd-ws:revisar` ni `/odd-ws:cerrar` sin `memorias`. Para pasar, el usuario quita `"profile": "controles"` de
+`workspace.config.json` y commitea ese cambio, borra este archivo (si lo editó, guarda antes sus cambios) y corre
+`/odd-ws:bootstrap`, que completa lo que falta sin pisar nada. Después no se puede volver a `controles`.

@@ -1,8 +1,8 @@
 # Lo que el ticket quitó: si puede volver, y la regla que lo frena
 
-Detalle del paso 2 del `SKILL.md` de `/odd-ws:cerrar`. `<S>` es la carpeta `scripts` del plugin, como en el `SKILL.md`, y los pasos que se citan son los del `SKILL.md`.
+Detalle del paso 3 del `SKILL.md` de `/odd-ws:cerrar`. `<S>` es la carpeta `scripts` del plugin, como en el `SKILL.md`, y los pasos que se citan son los del `SKILL.md`.
 
-El porqué de las líneas que se editan sale de su blame, y el blame no ve el código borrado. Lo que un ticket quita (una dependencia, un archivo, un patrón) puede volver en el ticket siguiente sin que nadie lo decida. Al cerrar, cada cosa quitada se decide una vez: puede volver, o vuelve como regla.
+Lo que un ticket quita (una dependencia, un archivo, un patrón) puede volver en el ticket siguiente sin que nadie lo decida. Al cerrar, cada cosa quitada se decide una vez: puede volver, o vuelve como regla.
 
 ## El script
 

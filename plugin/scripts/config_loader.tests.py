@@ -1621,11 +1621,11 @@ def test_profile_invalido_es_rota_y_no_es_controles():
 
 
 def test_porque_al_editar_sin_la_clave_es_indice_y_cada_valor_valido_sale_tal_cual():
-    assert (m().CLAVE_DEL_PORQUE, m().MODOS_DEL_PORQUE) == ("porque_al_editar", ("todo", "indice", "apagado"))
+    assert (m().CLAVE_DEL_PORQUE, m().MODOS_DEL_PORQUE) == ("porque_al_editar", ("indice", "apagado"))
     assert m().porque_al_editar_de({}) == "indice"
     with Instancia() as i:
         assert m().porque_al_editar(i.raiz) == "indice" and m().modo_del_porque(i.raiz) == "indice"
-    for valor in ("todo", "indice", "apagado"):
+    for valor in ("indice", "apagado"):
         assert m().porque_al_editar_de({"porque_al_editar": valor}) == valor
         with Instancia(config=con_clave("porque_al_editar", valor)) as i:
             assert m().porque_al_editar(i.raiz) == valor and m().modo_del_porque(i.raiz) == valor, valor
@@ -1633,12 +1633,19 @@ def test_porque_al_editar_sin_la_clave_es_indice_y_cada_valor_valido_sale_tal_cu
             assert "porque_al_editar" not in cargada, cargada
 
 
+def test_porque_al_editar_todo_se_retiro_y_se_lee_como_indice_sin_error():
+    assert m().porque_al_editar_de({"porque_al_editar": "todo"}) == "indice"
+    with Instancia(config=con_clave("porque_al_editar", "todo")) as i:
+        assert m().porque_al_editar(i.raiz) == "indice" and m().modo_del_porque(i.raiz) == "indice"
+        assert m().estado(i.raiz).tipo == "ok"
+
+
 def test_porque_al_editar_invalido_es_rota_y_el_hook_lo_lee_como_si_no_estuviera():
     for malo in ("Todo", "off", "índice", " todo", "", None, 1, True, ["todo"], {"todo": True}):
         try:
             m().porque_al_editar_de({"porque_al_editar": malo})
         except m().ConfigRota as error:
-            assert str(error).startswith("porque_al_editar") and "todo | indice | apagado" in str(error), (malo, str(error))
+            assert str(error) == f"porque_al_editar {malo!r} no es válido (indice | apagado)", (malo, str(error))
         else:
             raise AssertionError(f"porque_al_editar_de() debe lanzar ConfigRota para {malo!r}")
         with Instancia(config=con_clave("porque_al_editar", malo)) as i:
@@ -1680,7 +1687,7 @@ GUARDA_DE_CONTROLES = "**Perfil `controles`.**"
 
 def test_las_skills_que_no_aplican_en_controles_lo_dicen_antes_de_su_primer_paso():
     clave = f'"{m().CLAVE_DE_PERFIL}": "{m().CONTROLES}"'
-    for nombre in ("revisar", "abrir", "cerrar", "eval-reviewers"):
+    for nombre in ("revisar", "abrir", "cerrar"):
         lineas = (SKILLS / nombre / "SKILL.md").read_text(encoding="utf-8").split("\n")
         guardas = [n for n, linea in enumerate(lineas) if linea.startswith(GUARDA_DE_CONTROLES)]
         assert len(guardas) == 1, (nombre, guardas)

@@ -66,7 +66,7 @@ En el perfil `completo` hay algunos más: [los mensajes de `completo`](#solo-en-
 | Al abrir, retomar o compactar una sesión | Avisa si la config está rota o si un hook falló, y le pide al agente que te lo diga al final de su respuesta. En `completo`, trae el ticket activo. | `verificar_capa` |
 | Al leer por primera vez un archivo de una capa | Le da los no-negociables de esa capa (las reglas que se leen antes de escribir) y la lista de sus chequeos. | `verificar_capa` |
 | Antes de editar | Si todavía no los tiene, frena una vez y se los da. Si la edición toca una desviación conocida, pregunta. | `verificar_capa` |
-| Después de editar | Corre las reglas de la capa. Con `"porque_al_editar": "todo"`, le muestra además por qué existían las líneas que reemplazó. | `verificar_capa` |
+| Después de editar | Corre las reglas de la capa. | `verificar_capa` |
 | Antes de un comando | Frena un push forzado, `git reset --hard`, `git clean -f`, un borrado recursivo y la escritura por la shell en una capa con reglas. Pregunta por lo que solo tú puedes autorizar. | `guard_comandos` |
 | Al empezar y al terminar el turno | Compara los archivos de las capas y corre las reglas sobre lo que cambió, también por la shell, un script o git. | `revisar_turno` |
 
@@ -105,20 +105,12 @@ Cada bloqueo y cada pregunta de `guard_comandos` queda en `.claude/medicion/bloq
 
 Antes de que el agente cambie líneas de una desviación conocida, el hook pregunta. Una desviación es código que parece un error y es a propósito, anotado con `/odd-ws:cerrar` en `.claude/reglas/desviaciones.csv`.
 
-Si además quieres que el agente reciba por qué estaban así las líneas que reemplaza, préndelo con `"porque_al_editar": "todo"` en `workspace.config.json`. Sale de `git blame`, y solo si el commit que las escribió lo explica debajo del asunto. Le llega justo después de editar, para que reconsidere si choca con su cambio:
+Los valores de `porque_al_editar`, en `workspace.config.json`:
 
-```text
-porqué de lo que reemplazaste en src/ventas.sql (git blame en HEAD, de lo más nuevo a lo más viejo; si un porqué choca con tu cambio, reconsidéralo):
-2026-02-15 3f2a9c1: Se redondea a dos decimales porque el banco rechaza tres.
-```
+- `"indice"`, el valor por defecto: pregunta.
+- `"apagado"`: no pregunta.
 
-Los valores de `porque_al_editar`:
-
-- `"indice"`, el valor por defecto desde la `0.58.0`: solo la pregunta de las desviaciones.
-- `"todo"`: la pregunta y el porqué. Suma entre 0,2 y 0,4 s a cada edición, y en una semana de uso real casi nunca sirvió: por eso no viene prendido.
-- `"apagado"`: nada.
-
-El porqué es texto que escribió quien hizo el commit. No lo prendas en un repo cuya historia no te da confianza: un mensaje malicioso puede empujar al agente.
+El valor `"todo"` se retiró en la `0.75.0` y corre como `"indice"`.
 
 ## Los secretos que entran a un repo de código
 
@@ -207,11 +199,11 @@ Agrega su nombre a `disabled_hooks` en el `workspace.config.json` de la instanci
 | Nombre | Qué pierdes |
 |---|---|
 | `guard_comandos` | Lo más caro: nada frena un push forzado ni un borrado, ni pregunta por los secretos. Apágalo solo si otra herramienta cumple ese papel, como el sandbox de tu CLI. |
-| `verificar_capa` | Las reglas antes de la primera edición, las reglas al editar, el porqué y los avisos al abrir la sesión. Las reglas siguen corriendo al terminar el turno. |
+| `verificar_capa` | Las reglas antes de la primera edición, las reglas al editar, la pregunta de las desviaciones conocidas y los avisos al abrir la sesión. Las reglas siguen corriendo al terminar el turno. |
 | `revisar_turno` | La revisión de lo que no pasó por la herramienta de edición. |
 | `writer_guard`, `writer_stop` | Los controles de los writers. En `controles` no hacen nada. |
 
-Antes mira si alcanza con menos: si molesta una regla, [corrígela](capas-y-reglas.md#cambiar-o-retirar-una-regla) o abre [una disputa](capas-y-reglas.md#las-disputas); si molesta el porqué, cambia `porque_al_editar`. Para quitar todo: [Desinstalar](uso.md#desinstalar).
+Antes mira si alcanza con menos: si molesta una regla, [corrígela](capas-y-reglas.md#cambiar-o-retirar-una-regla) o abre [una disputa](capas-y-reglas.md#las-disputas); si molesta la pregunta de las desviaciones, pon `"porque_al_editar": "apagado"`. Para quitar todo: [Desinstalar](uso.md#desinstalar).
 
 Un nombre mal escrito no apaga ninguno, y el doctor lo marca en `config`. Mientras haya uno apagado, te lo recuerda en `hooks-apagados`. Si es `guard_comandos`, el agente también te lo dice una vez al abrir una sesión: la config viene con el repo, y pudo apagarlo otro.
 

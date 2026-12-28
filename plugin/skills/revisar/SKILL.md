@@ -18,8 +18,6 @@ En los comandos, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts` y `<ticket>` es la car
 3. **No hay bucle automático de corrección.** El usuario decide qué corrige, y una revisión se cierra con una corrección y un rechequeo (sección 9). Cualquier otra revisión después de corregir es un pedido nuevo y vuelve a pedir el sí.
 4. **Solo git de lectura en los repos del equipo:** ni cambiar de rama, ni tocar el índice (un archivo sin trackear entra al diff con `--no-index`, nunca con `git add -N`), ni plantar archivos. Todo lo que escribe esta skill va en la carpeta del ticket.
 5. **Todas las corridas de una revisión usan el mismo modelo:** no pases `model` a ninguna o pásale el mismo alias a todas, y no fijes IDs de modelo.
-6. **Esta skill no congela nada:** si el usuario quiere dejar la revisión como caso del modo sombra (por ejemplo, un `completo` que va a un líder), es de `/odd-ws:eval-reviewers`, que lo congela, lo puntúa y lo ratifica.
-
 ## 1. Las entradas
 
 - **El ticket** es `tickets/<id>-<slug>/`. Con solo el id, búscalo con Glob (lista archivos, no carpetas), recursivo porque un ticket archivado puede estar en una subcarpeta: `tickets/**/<id>-*/CLAUDE.md`. Si sale más de una carpeta, lístalas y pregunta cuál; nunca elijas tú, porque con ids que llevan guion el glob de un id puede traer otro ticket.

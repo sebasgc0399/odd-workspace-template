@@ -1455,17 +1455,17 @@ def test_despues_de_editar_no_le_pregunta_a_git_dos_veces_lo_mismo():
     with git_aislado(), Porque() as w:
         w.modulo("sql", STUB_MALO)
         en_head = git(w.db, "rev-parse", "HEAD")
-        escribir(w.db, "src/ventas.sql", w.ventas.read_text(encoding="utf-8").replace("sin cuerpo 16", "NUEVO"))
+        escribir(w.db, "src/ventas.sql", w.ventas.read_text(encoding="utf-8").replace("linea 16", "NUEVO"))
         lanzados, espia = _contar_git()
         with espia:
-            assert w.correr(editar(w.ventas, "sin cuerpo 16")) == (0, "", b"")
-        assert subcomandos(lanzados) == ["cat-file", "blame", "cat-file", "rev-parse", "diff"], lanzados
+            assert w.correr(editar(w.ventas, "linea 16")) == (0, "", b"")
+        assert subcomandos(lanzados) == ["rev-parse", "diff"], lanzados
         nuevo = escribir(w.db, "src/nuevo.sql", "uno\n")
         for _ in ("sin trackear", "en el índice"):
             lanzados, espia = _contar_git()
             with espia:
                 assert w.correr(evento(nuevo, "Write")) == (0, "", b"")
-            assert subcomandos(lanzados) == ["cat-file", "rev-parse", "rev-parse"], lanzados
+            assert subcomandos(lanzados) == ["rev-parse"], lanzados
             git(w.db, "add", "--", "src/nuevo.sql")
         config = w.config()
         lanzados, espia = _contar_git()
@@ -5341,24 +5341,19 @@ def test_inicio_en_codex_y_pi_la_falla_la_ve_la_sesion_donde_paso():
 PORQUE_DE_LA_DIAN = "La DIAN rechaza tres decimales, así que se redondea"
 
 
-def commitear_con_fecha(repo, mensaje, fecha):
-    git(repo, "add", "-A")
-    entorno = dict(_entorno_sin_git(), GIT_AUTHOR_DATE=fecha, GIT_COMMITTER_DATE=fecha)
-    r = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false",
-                        "commit", "-q", "-F", "-"], cwd=str(repo), input=mensaje.encode("utf-8"), capture_output=True, env=entorno)
-    if r.returncode != 0:
-        raise RuntimeError("git commit fallo: %s" % r.stderr)
+def hash_del_commit(repo):
+    commitear(repo)
     return git(repo, "rev-parse", "HEAD")
 
 
-def con_el_porque(mundo, modo="todo"):
+def con_el_porque(mundo, modo):
     ruta = mundo.raiz / "workspace.config.json"
     config = json.loads(ruta.read_text(encoding="utf-8"))
     escribir(mundo.raiz, "workspace.config.json", json.dumps(dict(config, porque_al_editar=modo)))
 
 
 class Porque(Mundo):
-    def __init__(self, modo="todo"):
+    def __init__(self, modo="indice"):
         super().__init__(db={"src/base.sql": "x\n"})
         self.modo = modo
 
@@ -5369,36 +5364,19 @@ class Porque(Mundo):
         self.ventas = self.db / "src" / "ventas.sql"
         self.hashes = {}
         lineas = ["linea %02d" % n for n in range(1, 21)]
-        self.hashes["A"] = self.version(lineas, "base de ventas\n\nLa base que copia el SP de la central.\n", "2026-01-10T10:00:00+00:00")
+        self.hashes["A"] = self.version(lineas)
         lineas[4:6] = ["redondeo 05", "redondeo 06"]
-        self.hashes["B"] = self.version(lineas, "redondeo\n\nSe redondea a dos decimales porque la DIAN rechaza tres.\n\n"
-                                                "Co-Authored-By: Otra <otra@x>\n", "2026-02-15T10:00:00+00:00")
-        lineas[9] = "trailers 10"
-        self.hashes["C"] = self.version(lineas, "solo trailers\n\nCo-Authored-By: Y <y@y>\nSigned-off-by: Z <z@z>\n",
-                                        "2026-03-20T10:00:00+00:00")
-        lineas[11] = "tope 12"
-        self.hashes["D"] = self.version(lineas, "tope\n\nEl tope de 400 lo fija la norma de ventas.\nSegunda linea del cuerpo.\n",
-                                        "2026-04-01T23:30:00-05:00")
-        lineas[15] = "sin cuerpo 16"
-        self.hashes["E"] = self.version(lineas, "solo el asunto\n", "2026-05-01T10:00:00+00:00")
-        self.lineas = lineas
-        self.publicar()
+        self.hashes["B"] = self.version(lineas)
         return self
 
-    def publicar(self):
-        git(self.db, "update-ref", "refs/remotes/origin/main", "HEAD")
-
-    def version(self, lineas, mensaje, fecha):
+    def version(self, lineas):
         escribir(self.db, "src/ventas.sql", "\n".join(lineas) + "\n")
-        return commitear_con_fecha(self.db, mensaje, fecha)
+        return hash_del_commit(self.db)
 
     def desviacion(self, ini, fin, ruta="src/ventas.sql", hash_=None):
         hash_ = hash_ or self.hashes["B"][:7]
         fila = 'D-01,db:%s@%s:%d-%d,Redondeo a dos decimales,"%s",2026-02-15\n' % (ruta, hash_, ini, fin, PORQUE_DE_LA_DIAN)
         escribir(self.raiz, ".claude/reglas/desviaciones.csv", "id,ubicacion,resumen,porque,fecha\n" + fila)
-
-    def linea(self, letra, cuerpo, fecha):
-        return "%s %s: %s" % (fecha, self.hashes[letra][:7], cuerpo)
 
 
 def editar(ruta, viejo, nombre="PostToolUse", **extra):
@@ -5422,7 +5400,7 @@ def que_falle(modulo, nombre):
     original = getattr(modulo, nombre)
 
     def falla(*_args, **_kwargs):
-        raise RuntimeError("el porqué se rompió")
+        raise RuntimeError("el subchequeo se rompió")
 
     setattr(modulo, nombre, falla)
     try:
@@ -5520,56 +5498,6 @@ def test_porque_sin_desviaciones_del_archivo_el_pre_no_corre_git():
         assert not guardia.llamadas, guardia.llamadas
 
 
-def test_porque_despues_de_editar_trae_fecha_hash_y_primera_linea_del_cuerpo_sin_trailers_y_hasta_dos():
-    with Porque() as w:
-        viejo = "\n".join(w.lineas[3:13])
-        escribir(w.db, "src/ventas.sql", w.ventas.read_text(encoding="utf-8").replace(viejo, "NUEVO"))
-        texto = contexto(w.correr(editar(w.ventas, viejo))[1])
-        assert texto is not None, texto
-        lineas = texto.split("\n")
-        assert "src/ventas.sql" in lineas[0], lineas
-        assert lineas[1:] == [w.linea("D", "El tope de 400 lo fija la norma de ventas. Segunda linea del cuerpo.", "2026-04-01"),
-                              w.linea("B", "Se redondea a dos decimales porque la DIAN rechaza tres.", "2026-02-15")], lineas
-        for afuera in ("Co-Authored-By", "Signed-off-by", "solo trailers", "redondeo\n"):
-            assert afuera not in texto, (afuera, texto)
-        texto = contexto(w.correr(editar(w.ventas, "linea 02"))[1])
-        assert texto.split("\n")[1:] == [w.linea("A", "La base que copia el SP de la central.", "2026-01-10")], texto
-        texto = contexto(w.correr(evento(w.ventas, "Write", session_id="s2"))[1])
-        assert texto.split("\n")[1:] == [w.linea("D", "El tope de 400 lo fija la norma de ventas. Segunda linea del cuerpo.", "2026-04-01"),
-                                         w.linea("B", "Se redondea a dos decimales porque la DIAN rechaza tres.", "2026-02-15")], texto
-
-
-def test_porque_un_commit_sin_cuerpo_o_con_solo_trailers_calla():
-    with Porque() as w:
-        for viejo in ("trailers 10", "sin cuerpo 16", "esto no está en HEAD"):
-            assert w.correr(editar(w.ventas, viejo)) == (0, "", b""), viejo
-
-
-def test_porque_un_timeout_o_un_error_de_git_dice_que_no_se_pudo_chequear():
-    real = subprocess.run
-
-    def lento(args, *a, **k):
-        if "blame" in args:
-            raise subprocess.TimeoutExpired(args, 1.5)
-        return real(args, *a, **k)
-
-    def roto(args, *a, **k):
-        if "blame" in args:
-            return subprocess.CompletedProcess(args, 128, b"", b"fatal: roto")
-        return real(args, *a, **k)
-
-    def sin_git(*_a, **_k):
-        raise FileNotFoundError("git")
-
-    with Porque() as w:
-        for falso in (lento, roto, sin_git):
-            with subprocess_falso(falso):
-                texto = contexto(w.correr(editar(w.ventas, "redondeo 05"))[1])
-            assert texto is not None and "no se pudo chequear el porqué de estas líneas" in texto, (falso.__name__, texto)
-        texto = contexto(w.correr(editar(w.ventas, "redondeo 05"), plazo=0.000001)[1])
-        assert texto is not None and "no se pudo chequear el porqué de estas líneas" in texto, "sin plazo: %s" % texto
-
-
 SIESTA_DEL_HIJO = 8
 LANZADOR_DE_GIT = """import subprocess
 import sys
@@ -5580,13 +5508,13 @@ time.sleep(%d)
 
 
 @contextlib.contextmanager
-def blame_con_un_hijo_que_retiene_la_salida(base):
+def cat_file_con_un_hijo_que_retiene_la_salida(base):
     lanzador = Path(base) / "lanzador.py"
     lanzador.write_text(LANZADOR_DE_GIT % (SIESTA_DEL_HIJO, tempfile.gettempdir(), SIESTA_DEL_HIJO), encoding="utf-8")
     real = subprocess.run
 
     def como_el_git_de_cmd(args, *a, **k):
-        if "blame" in args:
+        if "cat-file" in args:
             return real([sys.executable, str(lanzador)], *a, **k)
         return real(args, *a, **k)
 
@@ -5594,27 +5522,21 @@ def blame_con_un_hijo_que_retiene_la_salida(base):
         yield
 
 
-def test_fuera_de_las_capas_un_porque_sin_tiempo_no_frena_la_edicion():
+def test_fuera_de_las_capas_una_pausa_sin_tiempo_pregunta_y_no_estira_el_plazo():
     with Porque() as w:
         reglas_de_firestore = escribir(w.db, "firestore.rules", "rules_version = '2';\nallow read: if false;\n")
-        commitear_con_fecha(w.db, "reglas\n\nNadie lee sin sesión.\n", "2026-06-01T10:00:00+00:00")
-        w.publicar()
+        w.desviacion(2, 2, ruta="firestore.rules", hash_=hash_del_commit(w.db)[:7])
         assert M.config_loader.clasificar(str(reglas_de_firestore), w.config()) is None, "control: el archivo está fuera de las capas"
         M.porque.PLAZO = 0.5
-        with blame_con_un_hijo_que_retiene_la_salida(w.base):
+        with cat_file_con_un_hijo_que_retiene_la_salida(w.base):
             inicio = time.monotonic()
-            codigo, out, err = w.correr(editar(reglas_de_firestore, "allow read: if false;"), plazo=25)
+            salida = w.correr(editar(reglas_de_firestore, "allow read: if false;", nombre="PreToolUse"), plazo=25)
             duracion = time.monotonic() - inicio
-        assert (codigo, err) == (0, b""), (codigo, out, err)
-        assert contexto(out) == porque_sin_tiempo("firestore.rules"), out
-        assert duracion < SIESTA_DEL_HIJO / 2, "el porqué tenía 0,5 s y el hook tardó %.1f s: el CLI lo habría cortado" % duracion
+        assert (preguntado(salida) or "").startswith(M.porque.SIN_COMPROBAR % ("firestore.rules", ".claude/reglas/desviaciones.csv")), salida
+        assert duracion < SIESTA_DEL_HIJO / 2, "la pausa tenía 0,5 s y el hook tardó %.1f s: el CLI lo habría cortado" % duracion
 
 
-def porque_sin_tiempo(relativa):
-    return "porqué de lo que reemplazaste en %s: no se pudo chequear el porqué de estas líneas (git no terminó a tiempo)." % relativa
-
-
-def test_si_git_no_termina_a_tiempo_despues_de_editar_lo_dice_lo_anota_y_deja_el_porque():
+def test_si_git_no_termina_a_tiempo_despues_de_editar_lo_dice_y_lo_anota():
     with Porque() as w:
         w.modulo("sql", STUB_MALO)
         w.calibrar("sql")
@@ -5624,9 +5546,7 @@ def test_si_git_no_termina_a_tiempo_despues_de_editar_lo_dice_lo_anota_y_deja_el
         M.TIMEOUT_GIT = 0
         codigo, out, err = w.correr(editar(w.ventas, "redondeo 05", session_id="s2"))
         assert (codigo, err) == (0, b""), "el cambio ya quedó escrito: no se bloquea (%r, %r, %r)" % (codigo, out, err)
-        porque = "\n".join([M.porque.ENCABEZADO % "src/ventas.sql",
-                            w.linea("B", "Se redondea a dos decimales porque la DIAN rechaza tres.", "2026-02-15")])
-        assert contexto(out) == "verificar-capa: no se pudo revisar src/ventas.sql: git no terminó a tiempo\n\n" + porque, out
+        assert contexto(out) == "verificar-capa: no se pudo revisar src/ventas.sql: git no terminó a tiempo", out
         assert anotada_de(w.raiz)[:3] == ("verificar_capa", "PostToolUse", "TimeoutExpired"), fallas_anotadas(w.raiz)
 
 
@@ -5649,34 +5569,21 @@ def test_si_git_no_termina_a_tiempo_cada_archivo_del_parche_y_el_del_taller_lo_d
         assert [anotada["tipo"] for anotada in fallas_anotadas(w.raiz)] == ["TimeoutExpired"] * 3, fallas_anotadas(w.raiz)
 
 
-def test_porque_un_archivo_que_no_esta_en_head_calla_con_edit_y_con_write():
-    with Porque() as w:
-        suelto = escribir(w.db, "src/suelto.sql", "uno\ndos\n")
-        assert w.correr(editar(suelto, "uno")) == (0, "", b""), "un archivo sin trackear no tiene porqué que mostrar"
-        assert w.correr(evento(suelto, "Write")) == (0, "", b""), "un Write que crea el archivo calla"
-        assert w.correr(evento(w.db / "src" / "no-existe.sql", "Write")) == (0, "", b"")
-        assert w.correr(editar(w.db / "src" / "no-existe.sql", "uno")) == (0, "", b"")
-        texto = contexto(w.correr(editar(w.ventas, "redondeo 05"))[1])
-        assert texto is not None and texto.startswith("porqué de lo que reemplazaste en src/ventas.sql"), "control: en HEAD sí habla"
-    with Mundo() as w:
-        sin_commits = escribir(w.db, "src/a.sql", "uno\n")
-        assert w.correr(editar(sin_commits, "uno")) == (0, "", b""), "un repo sin commits tampoco tiene porqué que mostrar"
-
-
-def test_porque_al_editar_prende_la_pausa_y_el_contexto_por_separado():
-    for modo, pausa, con_contexto in ((None, True, False), ("todo", True, True), ("indice", True, False), ("apagado", False, False),
-                                      ("off", True, False)):
+def test_porque_al_editar_prende_o_apaga_solo_la_pausa_y_despues_de_editar_no_llega_nada():
+    for modo in (None, "todo", "indice", "off"):
         with Porque(modo) as w:
             w.desviacion(5, 6)
-            pre = w.correr(editar(w.ventas, "redondeo 05", nombre="PreToolUse"))
-            assert (preguntado(pre) is not None) == pausa and (pausa or pre == (0, "", b"")), (modo, pre)
-            post = w.correr(editar(w.ventas, "redondeo 05"))
-            assert (contexto(post[1]) is not None) == con_contexto and (con_contexto or post == (0, "", b"")), (modo, post)
-            if modo == "apagado":
-                with SinSubprocess() as guardia:
-                    w.correr(editar(w.ventas, "redondeo 05", nombre="PreToolUse"))
-                    w.correr(editar(w.ventas, "redondeo 05"))
-                assert not guardia.llamadas, guardia.llamadas
+            assert preguntado(w.correr(editar(w.ventas, "redondeo 05", nombre="PreToolUse"))) == pausa_de_ventas(w), modo
+            with SinSubprocess() as guardia:
+                assert w.correr(editar(w.ventas, "redondeo 05")) == (0, "", b""), modo
+                assert w.correr(evento(w.ventas, "Write")) == (0, "", b""), modo
+            assert not guardia.llamadas, (modo, guardia.llamadas)
+    with Porque("apagado") as w:
+        w.desviacion(5, 6)
+        with SinSubprocess() as guardia:
+            assert w.correr(editar(w.ventas, "redondeo 05", nombre="PreToolUse")) == (0, "", b"")
+            assert w.correr(editar(w.ventas, "redondeo 05")) == (0, "", b"")
+        assert not guardia.llamadas, guardia.llamadas
 
 
 def test_porque_una_falla_del_subchequeo_no_borra_el_primer_toque_ni_los_hallazgos():
@@ -5687,19 +5594,29 @@ def test_porque_una_falla_del_subchequeo_no_borra_el_primer_toque_ni_los_hallazg
         with que_falle(M.porque, "pausa"):
             assert w.correr(editar(w.sql, "a", nombre="PreToolUse", session_id="s2")) == esperado
     with Mundo() as w:
-        con_el_porque(w)
         w.modulo("web", STUB_MALO)
         w.calibrar("web")
-        git(w.web, "commit", "-q", "--allow-empty", "-m", "inicio")
-        escribir(w.web, "Core/A.cs", "int a;\n")
-        commitear_con_fecha(w.web, "a\n\nEl porqué de a.\n", "2026-01-10T10:00:00+00:00")
         ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")
         esperado = w.correr(evento(ruta))
-        assert esperado[0] == 2 and "El porqué de a.".encode("utf-8") not in esperado[2], esperado
-        with que_falle(M.porque, "contexto"):
-            assert w.correr(editar(ruta, "int a;")) == esperado
-        codigo, _, err = w.correr(editar(ruta, "int a;"))
-        assert codigo == 2 and err.startswith(esperado[2].rstrip(b"\n")) and "El porqué de a.".encode("utf-8") in err, err
+        assert esperado[0] == 2, esperado
+        with que_falle(M, "_reglas_apagadas"):
+            assert w.correr(evento(ruta)) == esperado
+
+
+def test_despues_de_editar_los_hallazgos_van_antes_de_las_reglas_que_dejaron_de_frenar():
+    with Mundo() as w:
+        config, local = w.raiz / "workspace.config.json", w.raiz / "workspace.local.json"
+        datos, rutas = json.loads(config.read_text(encoding="utf-8")), json.loads(local.read_text(encoding="utf-8"))
+        datos["repos"]["inst"], rutas["repos"]["inst"] = {}, {"path": str(w.raiz)}
+        datos["layers"]["web"] = {"extensions": [".cs", ".py"], "repos": ["web", "inst"]}
+        config.write_text(json.dumps(datos), encoding="utf-8")
+        local.write_text(json.dumps(rutas), encoding="utf-8")
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        w.modulo("web", STUB_MALO + "OTRA = 1\n")
+        texto = contexto(w.correr(evento(w.raiz / ".claude" / "reglas" / "verificar_web.py"))[1]) or ""
+        assert texto.startswith(no_frena(".claude/reglas/verificar_web.py", 3) + "\n"), texto
+        assert "\n\nodd-ws: cambió el código de las reglas de «web». No se frenó nada.\n" in texto, texto
 
 
 def anotada_de(raiz):
@@ -5714,16 +5631,15 @@ def test_porque_una_falla_del_subchequeo_queda_anotada_y_el_veredicto_no_cambia(
         assert esperado[0] == 2 and fallas_anotadas(w.raiz) == [], esperado
         with que_falle(M.porque, "pausa"):
             assert w.correr(editar(w.sql, "a", nombre="PreToolUse", session_id="s2")) == esperado
-        assert anotada_de(w.raiz) == ("verificar_capa", "PreToolUse", "RuntimeError", "el porqué se rompió")
+        assert anotada_de(w.raiz) == ("verificar_capa", "PreToolUse", "RuntimeError", "el subchequeo se rompió")
     with git_aislado(), Mundo() as w:
-        con_el_porque(w)
         w.modulo("web", STUB_MALO)
         w.calibrar("web")
         ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")
         esperado = w.correr(evento(ruta))
-        with que_falle(M.porque, "contexto"):
-            assert w.correr(editar(ruta, "int a;")) == esperado
-        assert anotada_de(w.raiz) == ("verificar_capa", "PostToolUse", "RuntimeError", "el porqué se rompió")
+        with que_falle(M, "_reglas_apagadas"):
+            assert w.correr(evento(ruta)) == esperado
+        assert anotada_de(w.raiz) == ("verificar_capa", "PostToolUse", "RuntimeError", "el subchequeo se rompió")
 
 
 def test_codex_un_archivo_del_parche_que_revienta_se_dice_queda_anotado_y_los_otros_deciden_igual():
@@ -5784,7 +5700,7 @@ def test_las_fallas_que_anota_el_propio_verificar_capa_llevan_la_sesion_de_su_ev
             w.correr(editar(w.sql, "a", nombre="PreToolUse", session_id="s2"))
             w.correr(editar(w.sql, "a", nombre="PreToolUse", session_id="con espacio"))
         assert [(a["evento"], a.get("sesion")) for a in fallas_anotadas(w.raiz)] == [("PreToolUse", "s2"), ("PreToolUse", None)]
-        assert "el porqué se rompió" in aviso_de(w.correr(inicio("compact", "s2"))[1])
+        assert "el subchequeo se rompió" in aviso_de(w.correr(inicio("compact", "s2"))[1])
     with git_aislado(), Toque() as w, plugin_actualizado(w.raiz) as (local, datos, vieja, vigente):
         con_plantillas_del_salto(w.raiz, vigente, "viejas")
         original = M.plantillas_instancia.aviso_de_inicio
@@ -5801,7 +5717,7 @@ def test_las_fallas_que_anota_el_propio_verificar_capa_llevan_la_sesion_de_su_ev
         assert "RuntimeError: las plantillas se rompieron" in texto, texto
 
 
-def test_porque_en_codex_la_pausa_bloquea_con_el_texto_de_una_edicion_y_el_contexto_llega_en_post():
+def test_porque_en_codex_la_pausa_bloquea_con_el_texto_de_una_edicion():
     from odd_ws.hosts import codex as adaptador
     with git_aislado(), Porque() as w:
         w.desviacion(5, 6)
@@ -5811,9 +5727,6 @@ def test_porque_en_codex_la_pausa_bloquea_con_el_texto_de_una_edicion_y_el_conte
         assert motivo.endswith(adaptador.SIN_CONFIRMACION_DE_EDICION) and "comando" not in motivo, motivo
         lejos = parche_codex("*** Update File: %s" % w.ventas, "@@", "-linea 08", "+ocho")
         assert M.correr(codex(lejos), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex") == (0, "", b"")
-        salida = M.correr(codex(texto, nombre="PostToolUse"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
-        texto_post = (_json_de_codex(salida) or {}).get("hookSpecificOutput", {}).get("additionalContext")
-        assert texto_post is not None and w.linea("B", "Se redondea a dos decimales porque la DIAN rechaza tres.", "2026-02-15") in texto_post, salida
 
 
 def pi_evento(tipo, herramienta, entrada, cwd, pantalla=False):
@@ -5834,9 +5747,6 @@ def test_porque_en_pi_la_pausa_pregunta_con_pantalla_y_sin_ella_bloquea_con_el_t
             assert pantalla or datos["texto"].endswith(adaptador.SIN_PANTALLA_DE_EDICION), datos
         sin_texto = {"path": str(w.ventas), "edits": [{"newText": "cinco"}]}
         assert M.correr(pi_evento("tool_call", "edit", sin_texto, w.raiz), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="pi") == (0, "", b"")
-        codigo, salida, _ = M.correr(pi_evento("tool_result", "edit", entrada, w.raiz), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="pi")
-        datos = json.loads(salida)
-        assert datos["accion"] == "contexto" and "2026-02-15" in datos["texto"], datos
 
 
 HERRAMIENTAS_DE_EDICION = {"claude-code": "Edit", "codex": "apply_patch", "pi": "edit"}
@@ -5848,21 +5758,28 @@ def encabezado_del_primer_toque(herramienta, cierre=REINTENTO_QUE_PASA):
     return ENCABEZADO_DE_LA_EDICION % ("sql", herramienta, cierre)
 
 
-def antes_de_editar_ventas(host, w, viejo, pantalla=False):
+def editar_ventas(host, w, viejo, fase, pantalla=False):
     if host == "claude-code":
-        codigo, out, err = w.correr(editar(w.ventas, viejo, nombre="PreToolUse"))
-        if (codigo, out) == (2, ""):
-            return "bloquear", err.decode("utf-8")[:-1]
-        motivo = preguntado((codigo, out, err))
-        return ("preguntar", motivo) if motivo is not None else (None, (codigo, out, err))
+        return w.correr(editar(w.ventas, viejo, nombre=fase))
     if host == "codex":
         lineas = viejo.split("\n")
         texto = parche_codex("*** Update File: %s" % w.ventas, "@@", *(" " + linea for linea in lineas[:-1]), "-" + lineas[-1], "+cinco")
-        salida = M.correr(codex(texto), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
-        motivo = negado_en_codex(salida)
-        return ("bloquear", motivo) if motivo is not None else (None, salida)
+        return M.correr(codex(texto, nombre=fase), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
     entrada = {"path": str(w.ventas), "edits": [{"oldText": viejo, "newText": "cinco"}]}
-    codigo, salida, error = M.correr(pi_evento("tool_call", "edit", entrada, w.raiz, pantalla), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="pi")
+    tipo = {"PreToolUse": "tool_call", "PostToolUse": "tool_result"}[fase]
+    return M.correr(pi_evento(tipo, "edit", entrada, w.raiz, pantalla), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="pi")
+
+
+def antes_de_editar_ventas(host, w, viejo, pantalla=False):
+    codigo, salida, error = editar_ventas(host, w, viejo, "PreToolUse", pantalla)
+    if host == "claude-code":
+        if (codigo, salida) == (2, ""):
+            return "bloquear", error.decode("utf-8")[:-1]
+        motivo = preguntado((codigo, salida, error))
+        return ("preguntar", motivo) if motivo is not None else (None, (codigo, salida, error))
+    if host == "codex":
+        motivo = negado_en_codex((codigo, salida, error))
+        return ("bloquear", motivo) if motivo is not None else (None, (codigo, salida, error))
     if (codigo, error) != (0, b"") or not salida:
         return None, (codigo, salida, error)
     datos = json.loads(salida)
@@ -5909,6 +5826,20 @@ def test_el_primer_toque_solo_y_la_pausa_sola_dicen_lo_mismo_que_antes_en_los_tr
             assert antes_de_editar_ventas(host, w, "linea 04\nredondeo 05") == pausas[host](pausa_de_ventas(w)), host
 
 
+def test_con_todo_la_pausa_sigue_y_despues_de_editar_no_llega_nada_ni_corre_git_blame_en_los_tres_hosts():
+    for host in HERRAMIENTAS_DE_EDICION:
+        with git_aislado(), Porque("todo") as w:
+            w.modulo("sql", STUB_MALO)
+            w.desviacion(5, 6)
+            _, texto = antes_de_editar_ventas(host, w, "linea 04\nredondeo 05")
+            assert isinstance(texto, str) and texto.startswith(pausa_de_ventas(w)), (host, texto)
+            escribir(w.db, "src/ventas.sql", w.ventas.read_text(encoding="utf-8").replace("redondeo 05", "cinco"))
+            lanzados, espia = _contar_git()
+            with espia:
+                assert editar_ventas(host, w, "linea 04\nredondeo 05", "PostToolUse") == (0, "", b""), host
+            assert subcomandos(lanzados) == ["rev-parse", "diff"], (host, lanzados)
+
+
 def test_codex_el_primer_toque_de_un_archivo_con_la_pausa_de_otro_tampoco_dice_que_el_reintento_pasa():
     from odd_ws.hosts import codex as de_codex
     with git_aislado(), Porque() as w:
@@ -5945,43 +5876,18 @@ def test_codex_con_la_pausa_arriba_del_primer_toque_el_encabezado_no_la_ubica_ab
         assert reintento == pausa_de_ventas(w) + "\n" + de_codex.SIN_CONFIRMACION_DE_EDICION, reintento
 
 
-def test_codex_un_move_con_edicion_trae_el_porque_del_origen_en_el_post():
+def test_codex_un_move_con_edicion_se_frena_en_la_desviacion_del_origen_y_calla_en_el_post():
+    from odd_ws.hosts import codex as de_codex
     with git_aislado(), Porque() as w:
+        w.modulo("sql", STUB_MALO)
+        w.desviacion(5, 6)
         destino = w.db / "src" / "ventas_movida.sql"
         texto = parche_codex("*** Update File: %s" % w.ventas, "*** Move to: %s" % destino, "@@", " linea 04", "-redondeo 05", "+cinco")
+        motivo = negado_en_codex(M.correr(codex(texto), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex"))
+        assert motivo == pausa_de_ventas(w) + "\n" + de_codex.SIN_CONFIRMACION_DE_EDICION, motivo
         escribir(w.db, "src/ventas_movida.sql", w.ventas.read_text(encoding="utf-8").replace("redondeo 05", "cinco"))
         w.ventas.unlink()
-        salida = M.correr(codex(texto, nombre="PostToolUse"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
-        texto_post = (_json_de_codex(salida) or {}).get("hookSpecificOutput", {}).get("additionalContext")
-        from odd_ws import porque
-        esperado = "\n".join([porque.ENCABEZADO % "src/ventas.sql",
-                              w.linea("B", "Se redondea a dos decimales porque la DIAN rechaza tres.", "2026-02-15"),
-                              w.linea("A", "La base que copia el SP de la central.", "2026-01-10")])
-        assert texto_post == esperado, salida
-
-
-def test_codex_un_move_sin_trackear_o_sin_edicion_y_una_edicion_comun_dicen_lo_mismo_que_antes():
-    with git_aislado(), Porque() as w:
-        suelto = escribir(w.db, "src/suelto.sql", "uno\ndos\n")
-        movido = w.db / "src" / "suelto_movido.sql"
-        texto = parche_codex("*** Update File: %s" % suelto, "*** Move to: %s" % movido, "@@", "-uno", "+UNO", " dos")
-        escribir(w.db, "src/suelto_movido.sql", "UNO\ndos\n")
-        suelto.unlink()
-        assert M.correr(codex(texto, nombre="PostToolUse"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex") == (0, "", b""), "sin historia que mostrar"
-        destino = w.db / "src" / "ventas_movida.sql"
-        solo_move = parche_codex("*** Update File: %s" % w.ventas, "*** Move to: %s" % destino)
-        escribir(w.db, "src/ventas_movida.sql", w.ventas.read_text(encoding="utf-8"))
-        w.ventas.unlink()
-        assert M.correr(codex(solo_move, nombre="PostToolUse"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex") == (0, "", b"")
-    with git_aislado(), Porque() as w:
-        texto = parche_codex("*** Update File: %s" % w.ventas, "@@", " linea 04", "-redondeo 05", "+cinco")
-        escribir(w.db, "src/ventas.sql", w.ventas.read_text(encoding="utf-8").replace("redondeo 05", "cinco"))
-        salida = M.correr(codex(texto, nombre="PostToolUse"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex")
-        from odd_ws import porque
-        esperado = "\n".join([porque.ENCABEZADO % "src/ventas.sql",
-                              w.linea("B", "Se redondea a dos decimales porque la DIAN rechaza tres.", "2026-02-15"),
-                              w.linea("A", "La base que copia el SP de la central.", "2026-01-10")])
-        assert (_json_de_codex(salida) or {}).get("hookSpecificOutput", {}).get("additionalContext") == esperado, salida
+        assert M.correr(codex(texto, nombre="PostToolUse"), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex") == (0, "", b"")
 
 
 SP_CON_DOS_CATCH = """CREATE PROCEDURE ventas.registrar_venta
@@ -6012,8 +5918,7 @@ def parche_del_catch(ruta, catch):
 def test_porque_la_pausa_mira_solo_la_copia_de_la_desviacion_y_no_las_iguales():
     with git_aislado(), Porque() as w:
         sp = escribir(w.db, "src/sp.sql", SP_CON_DOS_CATCH)
-        hash_ = commitear_con_fecha(w.db, "sp\n\nEl encolado a SAP no aborta la venta.\n", "2026-06-01T10:00:00+00:00")
-        w.desviacion(6, 8, ruta="src/sp.sql", hash_=hash_[:7])
+        w.desviacion(6, 8, ruta="src/sp.sql", hash_=hash_del_commit(w.db)[:7])
         for arriba, hoy in ((0, "6-8"), (2, "8-10")):
             escribir(w.db, "src/sp.sql", "-- arriba\n" * arriba + SP_CON_DOS_CATCH)
             assert w.correr(editar(sp, SEGUNDO_CATCH, nombre="PreToolUse")) == (0, "", b""), (arriba, "Claude Code: la otra copia no pausa")
@@ -6031,77 +5936,10 @@ def test_porque_la_pausa_de_una_desviacion_de_una_linea_no_alcanza_a_sus_copias(
     lineas[29:31] = ["    SELECT 2", "END"]
     with Porque() as w:
         sp = escribir(w.db, "src/dos.sql", "\n".join(lineas) + "\n")
-        hash_ = commitear_con_fecha(w.db, "dos\n\nEl primer END cierra el SP viejo.\n", "2026-06-01T10:00:00+00:00")
-        w.desviacion(21, 21, ruta="src/dos.sql", hash_=hash_[:7])
+        w.desviacion(21, 21, ruta="src/dos.sql", hash_=hash_del_commit(w.db)[:7])
         assert w.correr(editar(sp, "    SELECT 2\nEND", nombre="PreToolUse")) == (0, "", b""), "el END de la línea 31 no es la desviación"
         motivo = preguntado(w.correr(editar(sp, "    SELECT 1\nEND", nombre="PreToolUse")))
         assert motivo is not None and "hoy en las líneas 21-21 (" in motivo, motivo
-
-
-def test_porque_el_blame_ignora_los_espacios_y_no_busca_copias_entre_archivos():
-    real, llamadas = subprocess.run, []
-
-    def anotado(args, *a, **k):
-        if "blame" in args:
-            llamadas.append(list(args))
-        return real(args, *a, **k)
-
-    with Porque() as w:
-        with subprocess_falso(anotado):
-            texto = contexto(w.correr(editar(w.ventas, "redondeo 05"))[1])
-        assert texto is not None and len(llamadas) == 1, (texto, llamadas)
-        blame = llamadas[0][llamadas[0].index("blame"):]
-        assert "-w" in blame and not any(a.startswith("-C") or a.startswith("-M") for a in blame), blame
-
-
-def test_porque_el_porque_es_el_primer_parrafo_o_su_primera_vineta_en_una_linea_y_sin_los_trailers_conocidos():
-    palabras = ["pa%03d" % n for n in range(50)]
-    largo = "\n".join(" ".join(palabras[n:n + 10]) for n in range(0, 50, 10))
-    commits = (
-        ("uno", "envuelto\n\n- Después de editar, el hook muestra la fecha y una línea del cuerpo de\n  cada commit que escribió esas líneas.\n"
-                "- La segunda viñeta no entra.\n\nCo-Authored-By: Y <y@y>\n",
-         "Después de editar, el hook muestra la fecha y una línea del cuerpo de cada commit que escribió esas líneas."),
-        ("dos", "motivo\n\nMotivo: la DIAN rechaza X\n", "Motivo: la DIAN rechaza X"),
-        ("tres", "largo\n\n" + largo + "\n\nEl segundo párrafo no entra.\n\nreviewed-by: Z <z@z>\nSigned-off-by: Q <q@q>\n",
-         " ".join(palabras[:33]) + "…"),
-        ("cuatro", "mezcla\n\nNota: va así por la DIAN\nco-authored-by: Y <y@y>\n", "Nota: va así por la DIAN"),
-    )
-    with Porque() as w:
-        archivo, hashes = w.db / "src" / "motivo.sql", []
-        for n, (_, mensaje, _) in enumerate(commits, 1):
-            escribir(w.db, "src/motivo.sql", "".join(linea + "\n" for linea, _, _ in commits[:n]))
-            hashes.append(commitear_con_fecha(w.db, mensaje, "2026-06-0%dT10:00:00+00:00" % n))
-        w.publicar()
-        for n, ((viejo, _, porque), hash_) in enumerate(zip(commits, hashes), 1):
-            texto = contexto(w.correr(editar(archivo, viejo))[1])
-            assert texto is not None and texto.split("\n")[1:] == ["2026-06-0%d %s: %s" % (n, hash_[:7], porque)], (viejo, texto)
-            assert "no entra" not in texto and "-by" not in texto.lower(), texto
-
-
-def citas_del_porque(salida):
-    texto = contexto(salida[1]) if salida[1] else None
-    return texto.split("\n")[1:] if texto is not None else salida
-
-
-def test_porque_cita_cada_commit_una_sola_vez_por_sesion():
-    with Porque() as w:
-        redondeo = w.linea("B", "Se redondea a dos decimales porque la DIAN rechaza tres.", "2026-02-15")
-        base = w.linea("A", "La base que copia el SP de la central.", "2026-01-10")
-        assert citas_del_porque(w.correr(editar(w.ventas, "redondeo 05"))) == [redondeo]
-        assert w.correr(editar(w.ventas, "redondeo 05")) == (0, "", b""), "B ya se citó en la sesión s1"
-        assert citas_del_porque(w.correr(editar(w.ventas, "linea 04\nredondeo 05"))) == [base], "sigue con el que falta"
-        assert citas_del_porque(w.correr(editar(w.ventas, "redondeo 05", session_id="s2"))) == [redondeo], "otra sesión lo cita"
-        carpeta = w.raiz / ".claude" / "estado" / "primer-toque" / "s1"
-        assert sorted(p.name for p in carpeta.iterdir()) == sorted("aviso.porque-" + w.hashes[letra] for letra in "AB"), list(carpeta.iterdir())
-        previa = os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
-        try:
-            sin_sesion = {k: v for k, v in editar(w.ventas, "redondeo 05").items() if k != "session_id"}
-            for e in (editar(w.ventas, "redondeo 05", session_id="../s1"), sin_sesion):
-                for _ in range(2):
-                    assert citas_del_porque(w.correr(e)) == [redondeo], ("sin una sesión válida, como antes", e)
-        finally:
-            if previa is not None:
-                os.environ["CLAUDE_CODE_SESSION_ID"] = previa
 
 
 DISPAROS = ".claude/medicion/disparos.jsonl"

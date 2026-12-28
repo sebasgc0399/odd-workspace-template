@@ -2,13 +2,11 @@ import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-LECTURA_DE_CODEX = "CommandExecution"
 _POWERSHELL = ("powershell", "pwsh")
 _OPCIONES_DE_POWERSHELL = ("-noprofile", "-nologo", "-noninteractive")
 _SHELLS_POSIX = ("bash", "sh", "zsh", "dash")
 _A_NULO = re.compile(r">>?[ \t]*(?:&[12]|/dev/null|\$null|nul)(?=[\s;|&]|$)", re.I)
 _SIN_INTERPRETAR = set("$`(){}<#‘’‚‛“”„")
-COMODINES = "*?[{"
 _PROVEEDOR = re.compile(r"^(?:microsoft\.powershell\.core[\\/])?filesystem::", re.I)
 _RUTA_LARGA = re.compile(r"^[\\/]{2}\?[\\/](unc[\\/])?", re.I)
 _OBJETO_DE_GIT = re.compile(r"(?:[^:]+|:[0-3])?:(?![/!])(.+)")

@@ -182,7 +182,6 @@ def test_el_indice_trae_la_metodologia_generica():
         "candidatos a graduar",
         "/odd-ws:doctor",
         "/odd-ws:conocimiento",
-        "/odd-ws:eval-reviewers",
         "/odd-ws:bootstrap",
         "/odd-ws:paquetes",
         "/odd-ws:abrir",
@@ -253,6 +252,28 @@ def test_los_rituales_de_la_raiz_son_las_skills_que_solo_invoca_el_usuario_y_cad
     assert "graduar" in solo_el_usuario and rituales == solo_el_usuario, (rituales, solo_el_usuario)
     listadas = set(re.findall(r"^- `/odd-ws:([a-z-]+)`", seccion, re.M))
     assert listadas == {carpeta.name for carpeta in skills.iterdir() if (carpeta / "SKILL.md").is_file()}, listadas
+
+
+def test_las_skills_y_las_plantillas_solo_nombran_skills_que_existen():
+    skills = AQUI.parent / "skills"
+    existen = {ruta.parent.name for ruta in skills.glob("*/SKILL.md")}
+    nombradas = {(nombre, ruta.relative_to(AQUI.parent).as_posix()) for ruta in [*skills.glob("**/*.md"), *PLANTILLAS.glob("*.md")]
+                 for nombre in re.findall(r"(?<![\w.:-])[/$]odd-ws:([a-z][a-z-]*)", ruta.read_text(encoding="utf-8"))}
+    assert {"abrir", "graduar"} <= {nombre for nombre, _ in nombradas}, "control positivo: no encontró ninguna skill nombrada"
+    assert not [n for n in sorted(nombradas) if n[0] not in existen], [n for n in sorted(nombradas) if n[0] not in existen]
+
+
+def test_cerrar_tiene_diez_pasos_y_el_3_decide_lo_que_el_ticket_quito_en_vez_de_esperar_un_caso_sombra():
+    cerrar = AQUI.parent / "skills" / "cerrar"
+    nucleo = (cerrar / "SKILL.md").read_text(encoding="utf-8")
+    pasos = re.findall(r"^## (\d+)\. (.+)$", nucleo, re.M)
+    assert [int(n) for n, _ in pasos] == list(range(1, 11)) and pasos[2] == ("3", "Lo que el ticket quitó"), pasos
+    triaje, quitado = (nucleo.split("\n## %d. " % n)[1].split("\n## ")[0] for n in (2, 3))
+    assert "«Candidatos a graduar»" in triaje and "quitado.py" not in triaje, triaje
+    assert 'python3 "<S>/quitado.py" --ticket <ticket> --repo <ruta>' in quitado and "`references/quitado.md`" in quitado, quitado
+    assert (cerrar / "references" / "quitado.md").read_text(encoding="utf-8").split("\n")[2].startswith("Detalle del paso 3 ")
+    assert "\n| 3. Lo que el ticket quitó | Se salta" in (cerrar / "references" / "memorias.md").read_text(encoding="utf-8")
+    assert "sombra" not in nucleo, "un caso del modo sombra ya no frena el cierre"
 
 
 def pasan_del_tope(tamanos, tope):
@@ -462,7 +483,7 @@ def test_el_indice_reducido_dice_que_controla_como_nacen_las_reglas_y_que_no_apl
     texto = dict(t().generar(spec_de_controles()))["CLAUDE.md"]
     for pedazo in ("guard_comandos", "verificar_capa", "revisar_turno", "pre-commit", "/odd-ws:doctor", "capa-<capa>",
                    "/odd-ws:cerrar memorias", "/odd-ws:graduar", ".claude/reglas/matriz.csv", "evidencia.md", "/odd-ws:abrir", "/odd-ws:revisar",
-                   "/odd-ws:eval-reviewers", "no aplican", '"profile": "controles"', "/odd-ws:bootstrap"):
+                   "no aplican", '"profile": "controles"', "/odd-ws:bootstrap"):
         assert pedazo in texto, pedazo
     nace = texto[texto.index("## Cómo nace una regla"):texto.index("## Los repos de código")]
     assert nace.index("/odd-ws:graduar") < nace.index("/odd-ws:cerrar memorias") < nace.index("/odd-ws:paquetes"), nace

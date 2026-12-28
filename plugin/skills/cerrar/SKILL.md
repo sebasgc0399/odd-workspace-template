@@ -45,17 +45,15 @@ Por cada decisión, gotcha, hallazgo y candidato del ticket, decide a dónde va:
 
 **Cada aprendizaje se clasifica además como de dominio o de motor.** De dominio es lo del proyecto; **de motor**, lo que habla del propio plugin `odd-ws` (un script, una skill o la plantilla), que no se gradúa a ningún destino de la instancia: se anota en la última entrada de la bitácora como `→ motor: <hallazgo>`, sin buzón, y queda para quien mantiene el plugin. Antes de decir que no hay nada de motor, repasa la bitácora y esta sesión en busca de fricción con el plugin: un script que falló, un paso que hubo que rodear o una instrucción que confundió.
 
-**Lo que el ticket quitó** puede volver sin que nadie lo decida: corre `python3 "<S>/quitado.py" --ticket <ticket> --repo <ruta>` con cada repo del ticket (o su worktree). Sin nada quitado, sigue sin decirlo. Con algo, un diff vacío o un error, lee `references/quitado.md`: por cada ítem preguntas si puede volver, y lo que no, va a la propuesta como una fila `chequeo`.
-
 Los ítems de la **sección «Candidatos a graduar»** ya vienen marcados como generales y con su destino: promuévelos ahí o descártalos con razón. Al graduar, la sección **queda vacía**, para que la apertura de un ticket hermano no vuelva a ver lo ya promovido.
 
-## 3. El modo sombra va primero
+## 3. Lo que el ticket quitó
 
-Si el ticket tiene un caso congelado del modo sombra (`<ticket>/revision/<fecha>-sombra/`) sin puntuar ni ratificar, frena aquí, antes de proponer nada, y manda al usuario a puntuarlo con `/odd-ws:eval-reviewers`: **primero se puntúa y después se gradúa**, porque graduar antes la regla que ese caso mide vuelve inútil la medición. Los criterios de ese ticket se gradúan cuando termine.
+Puede volver sin que nadie lo decida: corre `python3 "<S>/quitado.py" --ticket <ticket> --repo <ruta>` con cada repo del ticket (o su worktree). Sin nada quitado, sigue sin decirlo. Con algo, un diff vacío o un error, lee `references/quitado.md`: por cada ítem preguntas si puede volver, y lo que no, va a la propuesta como una fila `chequeo`.
 
 ## 4. La propuesta y el sí
 
-Muestra, **antes de escribir nada**, todo lo que este cierre va a escribir, ya con el modo sombra resuelto:
+Muestra, **antes de escribir nada**, todo lo que este cierre va a escribir:
 
 1. **Los aprendizajes:** una tabla con una fila por aprendizaje: qué es, dominio o motor, destino y el texto entero (también el de un doc) o la fila exacta que vas a escribir. De una fila de la matriz va la salida del ensayo de `graduar.py`, sin `--aplicar`; si el ticket anota que una regla bloqueó algo correcto, va el ensayo de su corrección (`--corrige <ID>`) o su disputa. Una medición también es una fila, con `destino` `evidencia`. Antes de armarlas o de dejar una pasiva, lee `references/matriz.md`.
 2. **Los dos relojes** (paso 6): el valor y la fecha exactos de `Conocimiento`, y `Estado`, sin cambio o con su valor nuevo y por qué.

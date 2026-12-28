@@ -130,9 +130,8 @@ Si no pasa nada, o si el agente repitió un error que ya tiene regla, corre `/od
 | [`/odd-ws:abrir`](tickets.md#abrir-un-ticket) | Al empezar un ticket | Solo tú |
 | [`/odd-ws:revisar`](tickets.md#revisar-antes-del-commit) | Antes de commitear un cambio de un ticket | Tú o el agente |
 | [`/odd-ws:cerrar`](tickets.md#cerrar-un-ticket) | Al terminar un ticket | Solo tú |
-| [`/odd-ws:eval-reviewers`](tickets.md#medir-a-los-revisores) | Para medir a un revisor contra la revisión de un líder | Tú o el agente |
 
-Las cuatro últimas son del perfil `completo`. «Solo tú» quiere decir que el agente no la dispara por su cuenta, aunque Codex no respeta esa marca. Todas las de esta guía te muestran lo que van a escribir y esperan tu sí.
+Las tres últimas son del perfil `completo`. «Solo tú» quiere decir que el agente no la dispara por su cuenta, aunque Codex no respeta esa marca. Todas las de esta guía te muestran lo que van a escribir y esperan tu sí.
 
 ### `/odd-ws:bootstrap`
 
@@ -155,7 +154,7 @@ Otras claves de ese archivo que puedes cambiar:
 | `ask_before_commit` | Con `true`, las skills te piden otro sí antes de cada commit en la instancia. En `graduar`, el sí al ensayo ya cubre el commit. |
 | `disabled_hooks` | Los hooks que no corren. |
 | `sin_capa` | Las extensiones que van sin capa a propósito, como `[".png", ".xml"]`. El doctor deja de avisarte de ellas. |
-| `porque_al_editar` | Cuánto del porqué de las líneas que reemplaza recibe el agente, sacado de git: `"indice"` (por defecto, solo pregunta antes de tocar una desviación conocida), `"todo"` o `"apagado"`. |
+| `porque_al_editar` | Con `"apagado"`, el agente ya no te pregunta antes de tocar una desviación conocida. Por defecto es `"indice"`, que sí pregunta. |
 
 ### `/odd-ws:doctor`
 
@@ -193,7 +192,7 @@ Trae las reglas de una capa desde otro repo git, fijadas a una etiqueta. Te pide
 
 ## El perfil `controles`
 
-Trae los hooks, las reglas por capa y el doctor. Cómo trabajas y quién revisa lo decides tú. `/odd-ws:abrir`, `/odd-ws:revisar`, `/odd-ws:eval-reviewers` y el cierre de un ticket no aplican: lo dicen y se detienen.
+Trae los hooks, las reglas por capa y el doctor. Cómo trabajas y quién revisa lo decides tú. `/odd-ws:abrir`, `/odd-ws:revisar` y el cierre de un ticket no aplican: lo dicen y se detienen.
 
 Lo fija `"profile": "controles"` en `workspace.config.json`. Sin esa clave, el perfil es `completo`.
 
@@ -209,6 +208,8 @@ Pasa si quieres [una carpeta por tarea, y agentes que escriben y revisan](ticket
 
 ## Usarlo desde Codex
 
+Es [experimental](../README.md#dónde-funciona).
+
 Codex usa la misma instancia y las mismas reglas. En una nueva, dile al bootstrap que usas Codex. En una que ya existe:
 
 1. Instala el plugin en Codex, como dice el [README](../README.md#con-codex-cli).
@@ -220,7 +221,7 @@ Dos cosas cambian. Lo que en Claude Code te pregunta, en Codex se bloquea, y lo 
 
 ## Usarlo desde gentle-shell
 
-gentle-shell es Pi con subagentes, y usa la misma instancia. En una nueva, dile al bootstrap que usas Pi. En una que ya existe:
+gentle-shell es Pi con subagentes, y usa la misma instancia. Es [experimental](../README.md#dónde-funciona). En una nueva, dile al bootstrap que usas Pi. En una que ya existe:
 
 1. Instala el paquete. Necesita `npm` en el PATH.
 

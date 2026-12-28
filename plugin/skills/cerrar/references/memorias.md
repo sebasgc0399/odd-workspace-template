@@ -13,7 +13,7 @@ Detalle de `/odd-ws:cerrar memorias`. `<S>` es la carpeta `scripts` del plugin, 
 | Reglas duras 1 a 3 | Rigen igual: nada se escribe antes del sí, solo se gradúa a lo que ya existe y los repos del equipo son de solo lectura. |
 | 1. Leer el ticket | Se salta: no hay ticket. |
 | 2. Triaje | Se reusa la clasificación de dominio o de motor, y se suma la de M3: un comportamiento va a una fila de la matriz, un hecho queda para la búsqueda y una decisión se queda en la memoria. El destino de lo que se gradúa es siempre una fila de la matriz: es el único lugar que guarda el origen `memoria:<slug>`, y `memorias.py` marca `graduada` solo a la memoria que una fila cita. Lo que es de dominio o de metodología no tiene fila: va con las «sin fila» de la propuesta. Lo de motor no tiene bitácora donde anotarse: va al resumen final. |
-| 3. El modo sombra | Se salta: es de un ticket. |
+| 3. Lo que el ticket quitó | Se salta: no hay ticket. |
 | 4. La propuesta y el sí | Se reusa, con la forma de M3: sin relojes ni bitácora. |
 | 5. Promover | Se reusa: `graduar.py` escribe la fila, la regla en su destino y la evidencia, y comprueba la matriz. |
 | 6 y 7. Los relojes y el worktree | Se saltan: no hay ticket. |

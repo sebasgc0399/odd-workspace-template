@@ -7096,7 +7096,7 @@ def test_config_con_porque_al_editar_invalido_es_falta_y_valido_es_ok():
             ruta.write_text(json.dumps(config), encoding="utf-8")
             r = por_id(Falso(e.base, cwd=raiz))["config"]
             assert r.estado == estado, (valor, r)
-            assert estado == "OK" or (r.detalle.startswith("porque_al_editar") and "todo | indice | apagado" in r.detalle
+            assert estado == "OK" or (r.detalle.startswith("porque_al_editar") and "(indice | apagado)" in r.detalle
                                       and "workspace.config.json" in r.ayuda and r.comando is None and r.arreglo is None), (valor, r)
 
 

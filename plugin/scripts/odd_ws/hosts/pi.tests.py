@@ -964,7 +964,7 @@ def test_las_skills_que_cambian_python3_por_python_en_windows_nombran_a_pi_como_
         for linea in re.findall(r"[^.\n]*`python`[^.\n]*\.", texto):
             con_la_linea.append(skill.parent.name)
             assert linea.strip() == "Los comandos van con `python3`; solo Codex y Pi en Windows usan `python`.", (skill.parent.name, linea)
-    assert len(con_la_linea) == 10, con_la_linea
+    assert len(con_la_linea) == 9, con_la_linea
 
 
 def test_la_version_corre_pi_y_sin_pi_en_el_path_pregunta_a_gentle_shell():

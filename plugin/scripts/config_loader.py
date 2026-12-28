@@ -26,8 +26,9 @@ PERFILES = ("completo", "controles")
 COMPLETO, CONTROLES = PERFILES
 CLAVE_DE_PERFIL = "profile"
 CLAVE_DEL_PORQUE = "porque_al_editar"
-MODOS_DEL_PORQUE = ("todo", "indice", "apagado")
-PORQUE_TODO, PORQUE_INDICE, PORQUE_APAGADO = MODOS_DEL_PORQUE
+MODOS_DEL_PORQUE = ("indice", "apagado")
+PORQUE_INDICE, PORQUE_APAGADO = MODOS_DEL_PORQUE
+PORQUE_RETIRADO = "todo"
 PORQUE_POR_DEFECTO = PORQUE_INDICE
 CLAVE_DE_TICKETS = "tickets"
 CLAVE_DE_ARCHIVOS_LOCALES = "local_files"
@@ -822,6 +823,8 @@ def porque_al_editar_de(config):
     if CLAVE_DEL_PORQUE not in config:
         return PORQUE_POR_DEFECTO
     valor = config[CLAVE_DEL_PORQUE]
+    if valor == PORQUE_RETIRADO:
+        return PORQUE_INDICE
     if not isinstance(valor, str) or valor not in MODOS_DEL_PORQUE:
         raise ConfigRota(f"{CLAVE_DEL_PORQUE} {valor!r} no es válido ({' | '.join(MODOS_DEL_PORQUE)})")
     return valor

@@ -39,7 +39,6 @@ TOPE_BYTES = 2000000
 DIAS_PODA = 7
 SESIONES_DEL_HOST = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "PI_SESSION_ID")
 DUENO_DE_LOS_AVISOS = "aviso"
-AVISO_DEL_PORQUE = "porque-%s"
 REMOTO_HEAD = "refs/remotes/origin/HEAD"
 ORIGENES_DEL_AVISO = ("startup", "resume", "fork")
 LINEA_DEL_REGISTRO = ("odd-ws: este repo es de la instancia %s, con el perfil %s; la encontró el registro "
@@ -909,14 +908,13 @@ def _post_tool_use(evento, config):
 
 def _despues_de_editar_una(evento, config):
     al_fallar = _al_fallar(evento, config)
-    contexto_del_porque = _aislada(lambda una: _porque_de_una(una, config), evento, al_fallar)
     try:
         revision = _verificar_ruta(evento, config)
     except (Exception, SystemExit) as falla:
         al_fallar(falla)
         motivo = "git no terminó a tiempo" if isinstance(falla, subprocess.TimeoutExpired) else _motivo_corto(motivo_de(falla))
         revision = Contexto(SIN_REVISAR % (_nombre_sin_git(evento.rutas[0], config), motivo))
-    return combinar([revision, _aislada(lambda una: _reglas_apagadas(una, config), evento, al_fallar), contexto_del_porque])
+    return combinar([revision, _aislada(lambda una: _reglas_apagadas(una, config), evento, al_fallar)])
 
 
 def _reglas_apagadas(evento, config):
@@ -941,38 +939,15 @@ def _nombre_sin_git(ruta, config):
     return (porque.relativa(ruta, dueno.arbol) if dueno is not None else None) or os.path.basename(ruta)
 
 
-def _lo_reemplazado(evento, config, modos):
-    if not evento.rutas:
-        return None
-    ruta = evento.rutas[0]
-    fragmentos = [texto for donde, texto in evento.reemplazos if donde == ruta]
-    if not fragmentos or config_loader.modo_del_porque(config["raiz"]) not in modos:
-        return None
-    dueno = config_loader.repo_de(ruta, config)
-    return None if dueno is None else (dueno, ruta, fragmentos)
-
-
-def _hasta():
-    return porque.hasta(_restante(porque.PLAZO))
-
-
-def _porque_de_una(evento, config):
-    editado = _lo_reemplazado(evento, config, (config_loader.PORQUE_TODO,))
-    if editado is None:
-        return Permitir()
-    dueno, ruta, fragmentos = editado
-    raiz = config["raiz"]
-    texto = porque.contexto(dueno.arbol, ruta, fragmentos, _hasta(),
-                            lambda hash_: primera_vez_en_la_sesion(raiz, AVISO_DEL_PORQUE % hash_, evento.sesion))
-    return Contexto(texto) if texto else Permitir()
-
-
 def _pausa_de_una(evento, config):
-    editado = _lo_reemplazado(evento, config, (config_loader.PORQUE_TODO, config_loader.PORQUE_INDICE))
-    if editado is None:
+    ruta, raiz = evento.rutas[0], config["raiz"]
+    fragmentos = [texto for donde, texto in evento.reemplazos if donde == ruta]
+    if not fragmentos or config_loader.modo_del_porque(raiz) == config_loader.PORQUE_APAGADO:
         return Permitir()
-    dueno, ruta, fragmentos = editado
-    motivo = porque.pausa(config["raiz"], dueno.repo, dueno.arbol, ruta, fragmentos, _hasta())
+    dueno = config_loader.repo_de(ruta, config)
+    if dueno is None:
+        return Permitir()
+    motivo = porque.pausa(raiz, dueno.repo, dueno.arbol, ruta, fragmentos, porque.hasta(_restante(porque.PLAZO)))
     return Preguntar(motivo) if motivo else Permitir()
 
 

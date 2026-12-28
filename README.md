@@ -5,7 +5,7 @@
 
 **Que tu agente no vuelva a cometer el mismo error.** `odd-ws` es un plugin: le corriges algo al agente, lo guardas con un comando y queda como regla de tu proyecto. Si un programa puede comprobarla, revisa cada edición y frena el error. Si no, el agente la lee antes de escribir.
 
-**Funciona con** Claude Code · Codex CLI · gentle-shell (Pi). Con Cursor o Copilot, no.
+**Funciona con** Claude Code. Con Codex CLI y gentle-shell (Pi) es [experimental](#dónde-funciona). Con Cursor o Copilot, no.
 
 **Versión actual:** `0.74.1` ([qué cambió en cada versión](CHANGELOG.md)).
 
@@ -107,7 +107,8 @@ Al instalarlo te propone el perfil `controles`, el básico: reglas y guards, sin
 Si lo pides, el perfil `completo` suma:
 
 - **Una carpeta por ticket,** con su objetivo, sus criterios de aceptación y su alcance. Lo aprendido en él sube a reglas y docs al cerrarlo.
-- **Agentes que escriben los cambios grandes,** con tus reglas revisadas antes de que terminen, y otros que revisan antes del commit y dejan anotado qué revisaron y cuánto costó.
+- **Agentes que revisan antes del commit** y dejan anotado qué revisaron y cuánto costó.
+- **Agentes que escriben los cambios grandes,** con tus reglas revisadas antes de que terminen. Son [experimentales](#dónde-funciona).
 
 ### Así se ve un bloqueo
 
@@ -142,6 +143,8 @@ Si `marketplace add` falla con «its source doesn't match its extraKnownMarketpl
 
 ### Con Codex CLI
 
+Es [experimental](#dónde-funciona).
+
 1. **Instala el plugin en Codex:**
 
    ```text
@@ -156,7 +159,7 @@ Las skills se invocan con `$` y su nombre completo, por ejemplo `$odd-ws:graduar
 
 ### Con gentle-shell (Pi)
 
-gentle-shell es Pi con subagentes.
+gentle-shell es Pi con subagentes. Es [experimental](#dónde-funciona).
 
 1. **Instala gentle-shell y el paquete de `odd-ws`,** desde git y con la etiqueta de la versión actual:
 
@@ -185,9 +188,8 @@ Una instancia puede usarse con los tres CLI a la vez: las reglas son las mismas.
 | `/odd-ws:paquetes` | Traer, listar, cambiar de etiqueta o sacar las reglas de otro repo |
 | `/odd-ws:enlaces` | Revisar, abrir y copiar los enlaces de un ticket o de cualquier `.md` |
 | `/odd-ws:conocimiento` | Revisar la salud de los docs del proyecto (con la clave `knowledge` en la config) |
-| `/odd-ws:eval-reviewers` | Medir un revisor contra la revisión real de un líder (perfil `completo`) |
 
-`abrir`, `revisar`, `eval-reviewers` y el cierre de un ticket son del perfil `completo`. Cuándo usar cada una y quién la dispara está en la [guía de uso](Doc/uso.md#skills).
+`abrir`, `revisar` y el cierre de un ticket son del perfil `completo`. Cuándo usar cada una y quién la dispara está en la [guía de uso](Doc/uso.md#skills).
 
 ## Junto a gentle-ai y engram
 
@@ -212,6 +214,8 @@ Si no usas [gentle-ai](https://github.com/Gentleman-Programming/gentle-ai) ni [e
 | gentle-shell (Pi) | Probado a mano con gentle-shell 4.8.0 y Pi 1.5.2, y el CI | El CI, con el programa real | El CI, con el programa real |
 
 El CI (`.github/workflows/pruebas.yml`) corre todas las suites en Ubuntu, Windows y macOS. Además, cada lunes instala los tres programas en Ubuntu y macOS y corre doce casos en cada uno con un modelo falso, desde instalar odd-ws hasta frenar un push forzado (`cli-de-verdad.yml`). En Linux y macOS nadie lo usa a diario todavía.
+
+**Codex CLI, gentle-shell (Pi) y los agentes que escriben son experimentales.** El autor no los usa a diario, así que reciben arreglos y no funciones nuevas. Sus pruebas corren en cada cambio, como las demás.
 
 <details>
 <summary><strong>Limitaciones conocidas</strong></summary>

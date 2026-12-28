@@ -136,4 +136,3 @@ chat: el agente no puede lanzarlos, así que no ofrece hacerlo y termina con la 
 - `/odd-ws:conocimiento`: la salud de los docs.
 - `/odd-ws:paquetes`: las reglas de una capa, traídas de otro repo git.
 - `/odd-ws:bootstrap`: completa esta instancia sin pisar nada.
-- `/odd-ws:eval-reviewers`: mide un revisor contra la revisión real de un líder.
