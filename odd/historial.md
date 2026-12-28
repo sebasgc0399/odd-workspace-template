@@ -81,6 +81,7 @@ Lo que ya se hizo o se descartó, fila por fila, como quedó en el [roadmap](roa
 | R80 | Lo normal que no se veía: una ruta en una variable, una configuración con la forma cruzada y otras 18 fallas de una búsqueda con entradas generadas | [lo-normal-que-no-se-veia](tasks/lo-normal-que-no-se-veia.md) | hecha (`0.72.0`) |
 | R81 | Un `print` no apaga nada: lo que está al lado de un chequeo ya no lo deja callado | [un-print-no-apaga-nada](tasks/un-print-no-apaga-nada.md) | hecha (`0.73.0`) |
 | R82 | Lo que Windows no muestra: fallas que solo se ven en Linux y macOS, y rutas de red | [lo-que-windows-no-muestra](tasks/lo-que-windows-no-muestra.md) | hecha (`0.74.0`) |
+| R84 | Dos huecos del guard: un borrado con la ruta pegada a su parámetro, y un git que no puede leer el repo | [dos-fallas-del-guard](tasks/dos-fallas-del-guard.md) | hecha (`0.74.1`) |
 
 ## Las ideas cerradas
 

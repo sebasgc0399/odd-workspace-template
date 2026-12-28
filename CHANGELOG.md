@@ -2,6 +2,15 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.74.1
+
+**Cierra dos huecos del guard de comandos. Conviene actualizar.** No sabemos de nadie a quien le haya pasado: las dos formas son raras, y ninguna salió en los 23.293 comandos reales que revisamos.
+
+- **Un borrado de PowerShell pasaba sin aviso** si la ruta iba pegada a su parámetro y las opciones, abreviadas: `Remove-Item -Path:$dir -Rec -Fo`. Con un espacio en vez de los dos puntos, sí se frenaba. Venía de la `0.58.0`.
+- **Un archivo de secretos podía entrar a tu repo sin que odd-ws te preguntara** si git no lograba leer el repo antes del commit. Pasaba cuando el mismo comando creaba la carpeta donde iba a correr git: `mkdir -p docs && cd docs && git add -A ..`. Ahora se revisa igual.
+
+Si git no puede leer el repo por otra razón, como un índice dañado, odd-ws ahora te pregunta antes del commit en vez de callar.
+
 ## 0.74.0
 
 **En Linux y macOS, el guard ya no pierde de vista tus repos si viven en una carpeta de una sola letra.** Con los repos en `/u/ana/app` o en `/c/…`, los tomaba por una unidad de Windows. Un push en un repo de solo lectura no preguntaba, y una escritura por la terminal en un archivo de una capa no se frenaba. Nada avisaba. Con `/home`, `/Users` y `/mnt/c` no pasaba.
