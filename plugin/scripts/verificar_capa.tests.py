@@ -2666,6 +2666,19 @@ def test_una_ruta_de_red_no_sale_a_buscar_el_servidor():
                 assert (salida, tocados) == ((0, "", b""), []), (ruta, e["hook_event_name"], e["tool_name"], salida, tocados)
 
 
+def test_una_edicion_por_la_ruta_larga_de_windows_se_chequea_igual():
+    if os.name != "nt":
+        return
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        w.calibrar("web")
+        ruta = escribir(w.web, "Core/A.cs", "int a; // MALO BLOQ\n")
+        normal = w.correr(evento(ruta))
+        assert normal[0] == 2 and b"Core/A.cs" in normal[2], normal
+        for forma in casa_de_pruebas.FORMAS_LARGAS:
+            assert w.correr(evento(forma % ruta)) == normal, forma
+
+
 def test_una_ruta_unc_se_marca_sin_tocar_el_disco_ni_la_red():
     from odd_ws import enlaces
     with Toque() as w:

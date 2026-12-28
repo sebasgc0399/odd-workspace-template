@@ -62,6 +62,7 @@ def con_el_disco_lleno_en(nombre):
 
 FORMAS_DE_RED = ("\\\\%s\\c\\x.%s", "//%s/c/x.%s", "\\\\?\\UNC\\%s\\c\\x.%s", "//./unc/%s/c/x.%s", "\\??\\UNC\\%s\\c\\x.%s", "\\\\?\\\\UNC\\%s\\c\\x.%s",
                  "\\\\.\\GLOBALROOT\\Device\\Mup\\%s\\c\\x.%s", "\\\\?\\GLOBALROOT\\Device\\Mup\\%s\\c\\x.%s")
+FORMAS_LARGAS = ("\\\\?\\%s", "//?/%s", "\\\\.\\%s", "\\??\\%s")
 
 
 @contextlib.contextmanager

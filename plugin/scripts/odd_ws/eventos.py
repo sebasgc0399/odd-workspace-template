@@ -1,3 +1,5 @@
+from odd_ws.rutas import sin_prefijo_largo
+
 POSIX = "posix"
 POWERSHELL = "powershell"
 FASES = ("pre", "post")
@@ -32,7 +34,6 @@ def replace(evento, **cambios):
 class Herramienta(_Valor):
     def __init__(self, fase, tipo, herramienta=None, rutas=(), comando=None, dialecto=None, agente=None, id_agente=None, sesion=None,
                  cwd=None, reemplazos=()):
-        self._guardar(locals())
         if fase not in FASES:
             raise ValueError("fase desconocida: %r" % (fase,))
         if tipo not in TIPOS:
@@ -43,6 +44,9 @@ class Herramienta(_Valor):
             raise ValueError("rutas tiene que ser una tupla, no %r" % (rutas,))
         if not isinstance(reemplazos, tuple) or not all(_reemplazo_valido(par) for par in reemplazos):
             raise ValueError("reemplazos tiene que ser una tupla de pares (ruta, texto o None), no %r" % (reemplazos,))
+        rutas = tuple(map(sin_prefijo_largo, rutas))
+        reemplazos = tuple((sin_prefijo_largo(ruta), texto) for ruta, texto in reemplazos)
+        self._guardar(locals())
 
 
 def _reemplazo_valido(par):

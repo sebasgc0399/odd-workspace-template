@@ -340,6 +340,9 @@ def test_archivos_tocados_lee_edit_write_y_multiedit_en_orden_y_sin_repetir():
         assert m().archivos_tocados(str(t)) == ["/x/a.txt", "/x/b.txt", "/x/m.txt"]
         for ilegible in (base / "no-existe.jsonl", None, 5, ["x"]):
             assert m().archivos_tocados(ilegible) == [], ilegible
+        if os.name == "nt":
+            t = transcript(base, [("Edit", {"file_path": "C:\\x\\a.txt"}), ("Write", {"file_path": "\\\\?\\C:\\x\\a.txt"})])
+            assert m().archivos_tocados(t) == ["C:\\x\\a.txt"], m().archivos_tocados(t)
 
 
 def test_comandos_de_shell_con_su_dialecto_y_none_si_no_hay_transcripcion():

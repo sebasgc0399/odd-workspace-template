@@ -14,6 +14,7 @@ COMODIN = re.compile(r"[*?\[{]|[@+!]$")
 TOPE_DE_RUTA = 1024
 EN_LA_RED = re.compile(r"(?i)[\\/]{2}(?![?.][\\/]+[a-z]:)|[\\/]\?\?[\\/]+(?![a-z]:)")
 PREFIJO_DE_RED = re.compile(r"(?i)(?:[\\/]{2}[?.]|[\\/]\?\?)[\\/]+(?:unc|globalroot[\\/]+device[\\/]+mup)[\\/]+|[\\/]{2,}")
+PREFIJO_LARGO = re.compile(r"(?i)^(?:[\\/]{2}(?:[?.][\\/]+)?|[\\/]\?\?[\\/]+)(?=[a-z]:)")
 SERVIDORES_PROPIOS = set()
 VARIABLE_RE = re.compile(r"\$\{(\w+)\}|\$env:(\w+)|\$(\w+)|%(\w+)%", re.IGNORECASE)
 
@@ -34,7 +35,7 @@ def programa(nombre):
 
 
 def normalizar(ruta):
-    r = ruta.strip().replace("\\", "/")
+    r = sin_prefijo_largo(ruta.strip().replace("\\", "/"))
     m = GIT_BASH_DRIVE.match(r.lower()) if PLATAFORMA == "win32" else None
     if m and len(r) > 2:
         r = m.group(1) + ":" + r[2:]
@@ -52,6 +53,10 @@ def caso(r):
 
 def plegar(r):
     return unicodedata.normalize("NFC", r).lower() if PLATAFORMA == "darwin" else r
+
+
+def sin_prefijo_largo(ruta):
+    return PREFIJO_LARGO.sub("", ruta) if PLATAFORMA == "win32" else ruta
 
 
 def en_la_red(ruta):

@@ -1637,6 +1637,24 @@ def test_borrar_una_carpeta_regenerable_que_git_ignora_pasa():
             assert G.analizar(comando, str(cwd), ENTORNO, None, herramienta) == (None, None), (comando, herramienta)
 
 
+def test_borrar_por_la_ruta_larga_de_windows_se_decide_como_por_la_normal():
+    if not NT:
+        return
+    with carpeta() as base:
+        repo, otra = repo_con_regenerables(base), base / "inst"
+        otra.mkdir()
+        vistas = set()
+        for forma in casa_de_pruebas.FORMAS_LARGAS:
+            for cual in ("/node_modules", "/web/dist", "/src", "/dist/../src", "/d?st", ""):
+                ruta = fw(repo) + cual
+                ruta = ruta.replace("/", "\\") if "\\" in forma else ruta
+                for comando, herramienta in (("rm -rf '%s'", "Bash"), ("Remove-Item -Recurse -Force '%s'", "PowerShell")):
+                    normal, larga = (G.analizar(comando % r, str(otra), ENTORNO, None, herramienta)[0] for r in (ruta, forma % ruta))
+                    assert larga == normal, (comando % (forma % ruta), normal, larga)
+                    vistas.add((herramienta, cual, normal))
+        assert {("Bash", "/node_modules", None), ("PowerShell", "/web/dist", None), ("Bash", "/src", "block"), ("PowerShell", "/src", "block")} <= vistas, vistas
+
+
 def test_borrar_con_una_barra_al_final_un_enlace_a_otra_carpeta_bloquea():
     with carpeta() as base:
         repo, fuera = repo_con_regenerables(base), base / "trabajo"
@@ -1670,6 +1688,9 @@ def test_borrar_lo_que_git_no_ignora_o_no_es_regenerable_sigue_bloqueando():
         assert G.analizar("rm -rf src\\build", str(repo), ENTORNO, None, "Bash")[0] == "block"
         assert G.analizar("rm -rf node_modules", None, ENTORNO, None, "Bash")[0] == "block", "sin saber la carpeta, como antes"
         assert G.analizar("rm -rf %s/web" % fw(repo), str(otra), ENTORNO, None, "Bash")[0] == "block"
+        for comando, esperado in (("D=%s; cd $D; rm -rf dist", None), ("D=%s; for D in /otro; do cd $D; rm -rf dist; done", "block"),
+                                  ("D=%s; read D < lista; cd $D; rm -rf dist", "block")):
+            assert G.analizar(comando % fw(repo), str(otra), ENTORNO, None, "Bash")[0] == esperado, comando
         (base / "suelta" / "node_modules").mkdir(parents=True)
         assert G.analizar("rm -rf node_modules", str(base / "suelta"), ENTORNO, None, "Bash")[0] == "block", "fuera de un repo de git"
 
@@ -5448,7 +5469,7 @@ def test_secretos_la_carpeta_o_el_archivo_que_llegan_por_una_variable_del_mismo_
         u.escribir({".env": "TOKEN=abc\n", "config/a.txt": "nada\n"})
         app, padre, nombre = fw(u.app), fw(u.app.parent), u.app.name
         for comando in ('R=%s; cd "$R" && git add -A', "R=%s && git -C $R add .env", "export R=%s; cd ${R}; git add .", "R=%s\ncd \"$R\"\ngit add -A",
-                        'R=%s; D=$R; cd "$D" && git add -A'):
+                        'R=%s; D=$R; cd "$D" && git add -A', "R=%s; echo R=/tmp; cd $R && git add -A"):
             comando = comando % app
             assert u.pregunta(comando, cwd=u.inst) == secreto_esperado(comando, "app", POR_NOMBRE % ".env"), comando
         comando = 'P=%s; cd "$P/%s" && git add -A' % (padre, nombre)
@@ -5516,6 +5537,20 @@ def test_secretos_si_git_no_puede_leer_lo_stageado_el_commit_pregunta_y_queda_an
         assert [f for _, f in fallas_del_guard(u)] == ["OSError: git diff no pudo leer %s" % u.app], fallas_del_guard(u)
         assert "no se pudo ver qué entra al repo «app»: leerlo falló" in u.pregunta("git commit -m x")
         u.calla("git add a.sql")
+
+
+def test_secretos_un_repo_por_su_ruta_larga_de_windows_se_mira_igual():
+    if not NT:
+        return
+    with unidad(con_recibo=False) as u:
+        u.escribir({".env": "TOKEN=abc\n"})
+        for forma in casa_de_pruebas.FORMAS_LARGAS:
+            repo = forma % (str(u.app) if "\\" in forma else fw(u.app))
+            for comando in ("git -C '%s' add .env", "cd '%s' && git add .env", "R='%s'; cd \"$R\" && git add -A"):
+                assert u.pregunta(comando % repo, cwd=u.inst) == secreto_esperado(comando % repo, "app", POR_NOMBRE % ".env"), comando % repo
+            comando = "Set-Location '%s'; git add .env" % repo
+            en_ps = correr(evento(comando, cwd=str(u.inst), herramienta="PowerShell"), entorno=u.entorno)
+            assert _pregunta(en_ps) == secreto_esperado(comando, "app", POR_NOMBRE % ".env"), (comando, en_ps)
 
 
 def test_secretos_un_git_add_que_recibe_sus_rutas_de_xargs_o_de_find_mira_todo_el_repo():

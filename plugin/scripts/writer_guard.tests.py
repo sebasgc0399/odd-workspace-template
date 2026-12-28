@@ -1433,6 +1433,15 @@ def test_el_sed_de_macos_con_su_sufijo_vacio_escribe_en_los_archivos_y_no_en_su_
         assert [Path(d).name for d in G.destinos(comando)] == esperados, (comando, G.destinos(comando))
 
 
+def test_escribir_por_la_ruta_larga_de_windows_se_frena_igual():
+    if os.name != "nt":
+        return
+    formas = [forma % (bw(SQL) if "\\" in forma else fw(SQL)) for forma in casa_de_pruebas.FORMAS_LARGAS]
+    comprobar(tabla([c % f for f in formas for c in ("echo x > '%s'", "rm '%s'", "sed -i s/a/b/ '%s'")], True, REPO_CWD),
+              tabla([c % f for f in formas for c in ("Set-Content '%s' x", "Remove-Item -LiteralPath '%s'")], True, REPO_CWD, herramienta="PowerShell"),
+              tabla(["cat '%s'" % f for f in formas], False, REPO_CWD))
+
+
 def test_un_writer_que_edita_una_ruta_de_red_no_sale_a_buscar_el_servidor():
     if os.name != "nt":
         return

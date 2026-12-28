@@ -1815,6 +1815,9 @@ def test_un_submodulo_que_cambia_se_nombra_aunque_la_config_lo_esconda():
         git(w.web, "update-index", "--cacheinfo", "160000,%s,lib" % ("f" * 40))
         r = w.analizar([w.web])
         assert "lib" in json.dumps(r, ensure_ascii=False, default=str), r
+        (w.web / "lib").mkdir()
+        r = w.analizar([w.web])
+        assert "lib" in json.dumps(r, ensure_ascii=False, default=str), ("con su carpeta", r)
 
 
 def test_un_submodulo_borrado_no_tumba_el_triaje_y_la_bajada_vale_con_un_recibo_de_archivos():

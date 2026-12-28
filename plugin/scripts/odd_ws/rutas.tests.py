@@ -84,6 +84,15 @@ def test_una_red_es_propia_si_ya_se_trabaja_en_ese_servidor():
         assert not m().en_la_red(ruta), ruta
 
 
+def test_el_prefijo_de_ruta_larga_se_quita_solo_delante_de_una_unidad():
+    if not NT:
+        assert m().sin_prefijo_largo("//?/c:/x") == "//?/c:/x", "fuera de Windows, //? es una carpeta"
+        return
+    for ruta, esperada in (("\\\\?\\C:\\x\\y.ts", "C:\\x\\y.ts"), ("//?/c:/x", "c:/x"), ("\\\\.\\D:\\", "D:\\"), ("\\??\\C:\\x", "C:\\x"), ("//c:/x", "c:/x"),
+                           ("C:/x", "C:/x"), ("\\\\?\\UNC\\srv\\c", "\\\\?\\UNC\\srv\\c"), ("//srv/c:/x", "//srv/c:/x"), ("a//?/c:/x", "a//?/c:/x")):
+        assert m().sin_prefijo_largo(ruta) == esperada, ruta
+
+
 def test_expande_variables_del_entorno_y_pwd_del_cwd():
     variable = entorno(BASE="C:/repos", PWD="C:/del/entorno")
     assert m().expandir("$BASE/db", "C:/cwd", variable) == ("C:/repos/db", None)

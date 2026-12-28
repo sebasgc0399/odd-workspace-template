@@ -9,6 +9,7 @@ from odd_ws.comun import SILENCIO
 from odd_ws.eventos import (POSIX, POWERSHELL, Bloquear, Contexto, FinSubagente, FinTurno, Herramienta, InicioSesion, InicioTurno,
                             Permitir, Preguntar, Seguir)
 from odd_ws.hosts import base, leer_hooks, manejadores, tokens_de
+from odd_ws.rutas import sin_prefijo_largo
 
 cargar = base.cargar
 ARCHIVO_DE_HOOKS = "hooks/hooks.json"
@@ -187,7 +188,8 @@ def archivos_tocados(transcript):
     archivos = []
     for _, entrada in usos(transcript, HERRAMIENTAS_DE_ESCRITURA) or []:
         ruta = entrada.get("file_path")
-        if isinstance(ruta, str) and ruta and ruta not in archivos:
+        ruta = sin_prefijo_largo(ruta) if isinstance(ruta, str) else None
+        if ruta and ruta not in archivos:
             archivos.append(ruta)
     return archivos
 

@@ -149,7 +149,6 @@ MENCION_CIERRA = re.compile(r"[)}`;]+$")
 OPCION_PEGADA = re.compile(r"^-[A-Za-z][\w-]*:(.+)$", re.DOTALL)
 SOLO_BARRAS = re.compile(r"^[\\/]+$")
 DELIMITA = re.compile(r"[=,]")
-PREFIJO_LARGO = re.compile(r"^//(?:[?.]/)?(?=[a-z]:/)", re.IGNORECASE)
 NO_ES_RUTA = re.compile(r"[\x00\r\n]")
 DOS_PUNTOS = re.compile(r"(^|/)\.\.(/|$)")
 ESCAPE_ILEGIBLE = "unas comillas sin cerrar o un escape que el guard no sabe leer"
@@ -431,6 +430,7 @@ def _es_un_enlace(ruta):
 
 
 def _por_que_no_se_regenera(pieza, carpetas, barra_separa):
+    pieza = rutas.sin_prefijo_largo(pieza)
     ruta, carpetas = posixpath.normpath(pieza.replace("\\", "/")), dict.fromkeys(carpetas)
     if PROHIBIDOS.search(ruta) or "*" in ruta or (not barra_separa and "\\" in pieza):
         return NO_SE_LEE_QUE_BORRA
@@ -591,7 +591,6 @@ class Protegidos:
             return cls(None, "%s: %s" % (type(error).__name__, error))
 
     def _canonica(self, ruta):
-        ruta = PREFIJO_LARGO.sub("", ruta)
         if rutas.PLATAFORMA == "win32" and ruta.startswith("//"):
             return os.path.normcase(ruta)
         if DOS_PUNTOS.search(ruta):

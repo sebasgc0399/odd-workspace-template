@@ -1,4 +1,5 @@
 import importlib
+import os
 import sys
 from pathlib import Path
 
@@ -44,6 +45,12 @@ def test_reemplazos_son_pares_de_ruta_y_texto_o_none_para_el_archivo_entero():
         except ValueError:
             continue
         raise AssertionError("acepto %r" % (malo,))
+
+
+def test_una_ruta_larga_de_windows_llega_sin_su_prefijo():
+    e = herramienta(tipo="edicion", rutas=("\\\\?\\C:\\w\\a.txt", "/w/b.txt"), reemplazos=(("//?/C:/w/a.txt", "x"),))
+    esperadas = ("C:\\w\\a.txt", "C:/w/a.txt") if os.name == "nt" else ("\\\\?\\C:\\w\\a.txt", "//?/C:/w/a.txt")
+    assert (e.rutas, e.reemplazos) == ((esperadas[0], "/w/b.txt"), ((esperadas[1], "x"),)), e
 
 
 def test_herramienta_rechaza_lo_que_no_esta_en_el_vocabulario():

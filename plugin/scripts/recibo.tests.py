@@ -2763,6 +2763,18 @@ def test_p12_lo_que_borro_o_renombro_arriba_no_cuenta_y_lo_que_borra_o_mueve_la_
             "\\", "/"), salida
 
 
+def test_p12_un_submodulo_en_otro_commit_no_pasa_por_movido_aunque_la_config_lo_esconda():
+    with git_aislado(), temporal() as t:
+        repo, ticket, recibo = preparar_recibo(t, ["--estado", "limpio"])
+        base = json.loads(recibo.read_text(encoding="utf-8"))["repos"][0]["base"]
+        nueva = adelantar_la_rama(t, repo, {"c.txt": "lo cambio otro ticket\n"})
+        _git(repo, "config", "diff.ignoreSubmodules", "all")
+        _git(repo, "update-index", "--add", "--cacheinfo", "160000,%s,lib" % ("f" * 40))
+        codigo, salida, error = correr(["--check", str(recibo)])
+        esperado = "  repo %s: fuera de lo revisado en el indice: lib\n%s" % (Path(repo).as_posix(), base_movida(repo, base, nueva, ["c.txt"]))
+        assert (codigo, error) == (1, "") and esperado in salida.replace("\\", "/"), (codigo, salida, error)
+
+
 def test_p12_una_sola_ruta_movida_va_en_singular():
     with git_aislado(), temporal() as t:
         repo, ticket, recibo = preparar_recibo(t, ["--estado", "limpio"])
