@@ -21,13 +21,14 @@
 
 | | Specs | Ruta | Estado |
 |---|---|---|---|
-| T1 | S2 | un writer, en paralelo con T2 | |
-| T2 | S1 | un writer, en paralelo con T1 | |
-| T3 | S4, README, `Doc/uso.md`, `Doc/actualizar.md`, página | en línea | |
-| T4 | S5 | un verificador | |
+| T1 | S2 | un writer, en paralelo con T2 | hecha (`75ed6f5`) |
+| T2 | S1 | un writer, en paralelo con T1 | hecha (`75ed6f5`) |
+| T3 | S4, README, `Doc/uso.md`, `Doc/actualizar.md`, página | en línea | hecha (`75ed6f5` y el commit de la versión) |
+| T4 | S5 | tres verificadores, uno por instancia, y uno que ataca el conjunto | hecha (L4) |
 
 ## Log
 
 - **L1** (el autor, 2026-12-28, verbatim): «Decisión 4: va antes de la 2. `enlaces` se congela, no se quita, hasta que responda quien lo pidió.» «Límite de preparación: las decisiones 4 y 1 salen en máximo dos versiones. Lo que no quepa, espera.» La decisión que aprobó dice: «Salen `eval-reviewers` y el modo `"todo"` del porqué al editar. La pregunta antes de tocar una desviación conocida se queda.» «Codex, Pi y los agentes que escriben reciben solo arreglos, y el README los marca como experimentales.» «Lista cuando: las tres instancias reales se actualizan sin perder nada.»
 - **L2, por qué dos writers** (2026-12-28): T1 y T2 no comparten archivos y cada uno pasa de 500 líneas entre código y pruebas.
 - **L3, lo que se queda** (2026-12-28): `rescatar.py` sigue guardando qué leyó cada revisor (`.lecturas.json`, `.prompt.txt`, `.comandos.json`) aunque ya nada lo puntúe. Sirve para mirar a mano por qué un revisor dijo algo, no entra a los commits y la poda lo saca al cerrar. Quitarlo es otra decisión.
+- **L4, las tres instancias reales** (2026-12-28): cada una en una copia, actualizada desde la versión que tenía. Mismos archivos, ninguna FALTA nueva en el doctor y la misma respuesta de los hooks de la `0.74.0`, salvo un borrado por PowerShell que desde la `0.74.1` se frena. Los originales quedaron intactos. Lo que salió: un `CLAUDE.md` editado que no se fusiona sigue nombrando `/odd-ws:eval-reviewers`, y nada lo dice; quedó como una fila de `Doc/actualizar.md`. Se repitió en las tres con el árbol final, que ya lee las rutas largas de Windows, contra la `0.74.1`: 545 comparaciones y ninguna diferencia sin explicar. Ahí salió un resto del mismo hueco, la carpeta de trabajo escrita larga, y se cerró en `eventos.py` con su prueba.

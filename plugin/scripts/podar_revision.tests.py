@@ -158,7 +158,7 @@ LISTA_DEL_CASO_COMPLETO = (
     "2026-11-18-completo-1: queda entera, no tiene la forma de una ronda (2 archivos)\n"
     "2026-11-20-completo: se van 7, quedan 6\n"
     "2026-11-21-rapido: se van 8 (8 sin commitear), quedan 6\n"
-    "2026-11-21-sombra: queda entera, es un caso del modo sombra (4 archivos)\n"
+    "2026-11-21-sombra: queda entera, no tiene la forma de una ronda (4 archivos)\n"
     "notas: queda entera, no tiene la forma de una ronda (1 archivo)\n"
     "sueltos en revision/: quedan 1\n"
     "total: se van 15 de 35 archivos, quedan 20\n"
@@ -240,7 +240,7 @@ def test_una_carpeta_sombra_y_una_que_no_es_ronda_quedan_enteras_aunque_traigan_
         codigo, salida, error = correr(raiz, ticket, "--aplicar")
         assert (codigo, error) == (0, ""), (codigo, salida, error)
         assert salida == ("2026-11-21-completo-1: queda entera, no tiene la forma de una ronda (13 archivos)\n"
-                          "2026-11-21-sombra: queda entera, es un caso del modo sombra (13 archivos)\n"
+                          "2026-11-21-sombra: queda entera, no tiene la forma de una ronda (13 archivos)\n"
                           "notas: queda entera, no tiene la forma de una ronda (13 archivos)\n"
                           "total: se van 0 de 39 archivos, quedan 39\n"
                           "no hay material de medición que podar: no se borró nada\n"), salida

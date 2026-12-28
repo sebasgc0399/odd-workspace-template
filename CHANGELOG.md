@@ -2,6 +2,15 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.75.0
+
+**odd-ws se hace más pequeño.** Salen dos piezas que en las instancias reales casi nadie usó. Si actualizas, no pierdes nada de lo que ya guardaste, y todo lo demás funciona igual.
+
+- **Sale `/odd-ws:eval-reviewers`.** Medía a un revisor contra la revisión real de un líder; en las instancias reales nadie la usó, y su montaje era a mano. `/odd-ws:cerrar` ya no se detiene por un caso sin puntuar. Si un ticket tiene una carpeta `<fecha>-sombra/`, se queda entera, como hasta ahora.
+- **Sale el valor `"todo"` de `porque_al_editar`,** que después de cada edición mostraba por qué existían las líneas reemplazadas. No venía prendido. Si lo habías puesto, corre como `"indice"`, sin error: puedes quitar la clave. **La pregunta antes de tocar una desviación conocida sigue igual.**
+- **Codex CLI, gentle-shell (Pi) y los agentes que escriben quedan como experimentales.** Siguen funcionando y reciben arreglos, pero no funciones nuevas. Lo que probamos a fondo es Claude Code.
+- **En Windows, una ruta larga (`\\?\C:\equipo\app`) ya se lee como la misma ruta de siempre.** Escrita así, un secreto podía entrar al repo sin la pregunta, un comando podía escribir en un archivo de una capa sin que nada lo frenara, y una edición no recibía las reglas de su capa. No sabemos de nadie a quien le haya pasado. También frenaba de más: borrar por ahí un `node_modules` ignorado se bloqueaba.
+
 ## 0.74.1
 
 **Cierra dos huecos del guard de comandos. Conviene actualizar.** No sabemos de nadie a quien le haya pasado: las dos formas son raras, y ninguna salió en los 23.293 comandos reales que revisamos.

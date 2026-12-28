@@ -21,7 +21,7 @@ Con su etiqueta (`--ref`), Codex se queda en la versión que instalaste. Para pa
 
 ```text
 codex plugin marketplace remove odd-workspace-template
-codex plugin marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v0.74.1
+codex plugin marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v0.75.0
 codex plugin add odd-ws@odd-workspace-template
 ```
 
@@ -34,7 +34,7 @@ Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. **Hazlo cada ve
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.74.1
+gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.75.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
@@ -63,6 +63,7 @@ Corre `/odd-ws:doctor` (en Codex, `$odd-ws:doctor`; en Pi, `/skill:doctor`) y di
 | `0.64.0` | Actualizar todos el mismo día: lo que commitea alguien con una versión anterior no pasa por los chequeos nuevos ([por qué](equipo.md#todos-en-la-misma-versión)) | Trabajas en equipo |
 | `0.64.0` | Reinstalarlo una vez con su etiqueta ([los comandos](#en-codex)): sin ella se actualiza solo y apaga sus hooks | Usas Codex |
 | `0.75.0` | Quitar `"porque_al_editar": "todo"` de `workspace.config.json`: ese modo ya no existe y corre como `"indice"` | La habías puesto |
+| `0.75.0` | Quitar de su `CLAUDE.md` la mención de `/odd-ws:eval-reviewers`: la skill ya no existe | Editaste ese archivo y no lo fusionaste |
 
 ### Si tus repos usan AGENTS.md
 

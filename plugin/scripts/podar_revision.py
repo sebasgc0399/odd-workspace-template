@@ -17,7 +17,6 @@ ENTRADA = "entrada"
 CORRIDAS = "corridas"
 DIFF = ".diff"
 DE_CADA_REVISOR = (".prompt.txt", ".lecturas.json", ".comandos.json")
-SOMBRA = "-sombra"
 TANDA = 100
 TOPE_DE_LA_TANDA = 8000
 PUNTO_DE_REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
@@ -236,8 +235,6 @@ def lineas_del_plan(carpetas, sueltos):
         k = sum(1 for v in carpeta["van"] if v.sin_historial)
         if CARPETA_RE.fullmatch(nombre):
             lineas.append("%s: se van %d%s, quedan %d" % (nombre, n, " (%d sin commitear)" % k if k else "", m))
-        elif nombre.endswith(SOMBRA):
-            lineas.append("%s: queda entera, es un caso del modo sombra (%s)" % (nombre, _plural(m)))
         else:
             lineas.append("%s: queda entera, no tiene la forma de una ronda (%s)" % (nombre, _plural(m)))
         van, quedan, sin_historial = van + n, quedan + m, sin_historial + k
