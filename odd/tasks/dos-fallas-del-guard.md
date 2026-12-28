@@ -4,7 +4,7 @@
 
 ## Specs
 
-- **S1. Un borrado de PowerShell se frena igual con la ruta pegada a su parámetro que suelta.** `Remove-Item -Path:$dir -Rec -Fo` pasaba sin aviso, y `Remove-Item -Path $dir -Rec -Fo` se frenaba. Es de la `0.58.0`: desde ahí, el guard fallaba por dentro al leer esa ruta, y al fallar solo frena lo que reconoce a simple vista, que no incluye las opciones abreviadas.
+- **S1. Un borrado de PowerShell se frena igual con la ruta pegada a su parámetro que suelta.** `Remove-Item -Path:$dir -Rec -Fo` pasaba sin aviso, y `Remove-Item -Path $dir -Rec -Fo` se frenaba. Es de la `0.58.0`: desde ahí, el guard fallaba por dentro al leer esa ruta, y al fallar solo frena lo que reconoce a simple vista, que no incluye las opciones abreviadas ni `rd` o `rm` con esas opciones de PowerShell. Pasaba solo si la ruta empezaba por una variable.
 - **S2. Un secreto no entra sin la pregunta porque git no pudo leer el repo.** El guard le pregunta a git qué entraría y, si git fallaba, lo leía como «no entra nada»:
   - **la carpeta todavía no existe,** porque la crea el mismo comando: `mkdir -p docs && cd docs && git add -A ..`. Ahora se mira desde la raíz del repo que la contiene;
   - **git falla por otra cosa,** como un índice dañado, un repo de otro dueño o un `diff.orderFile` que apunta a un archivo que ya no está: ahora pregunta, con el aviso que ya existía, y queda en `hooks-fallas`. Vale para las dos lecturas, la del repo y la de lo que ya está en el índice.

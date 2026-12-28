@@ -6,7 +6,7 @@ Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versi�
 
 **Cierra dos huecos del guard de comandos. Conviene actualizar.** No sabemos de nadie a quien le haya pasado: las dos formas son raras, y ninguna salió en los 23.293 comandos reales que revisamos.
 
-- **Un borrado de PowerShell pasaba sin aviso** si la ruta iba pegada a su parámetro y las opciones, abreviadas: `Remove-Item -Path:$dir -Rec -Fo`. Con un espacio en vez de los dos puntos, sí se frenaba. Venía de la `0.58.0`.
+- **Algunos borrados de PowerShell pasaban sin aviso** si la ruta era una variable pegada a su parámetro, como en `Remove-Item -Path:$dir -Rec -Fo` o `rd -Path:$dir -Recurse -Force`. Con un espacio en vez de los dos puntos, sí se frenaban. Venía de la `0.58.0`.
 - **Un archivo de secretos podía entrar a tu repo sin que odd-ws te preguntara** si git no lograba leer el repo antes del commit. Pasaba cuando el mismo comando creaba la carpeta donde iba a correr git: `mkdir -p docs && cd docs && git add -A ..`. Ahora se revisa igual.
 
 Si git no puede leer el repo por otra razón, como un índice dañado, odd-ws ahora te pregunta antes del commit en vez de callar.
