@@ -466,7 +466,7 @@ def _destinos(orden):
         elif p == "--":
             solo_rutas = True
         elif RUTA_PEGADA.match(p):
-            yield RUTA_PEGADA.match(p).group(2), p.real is not None
+            yield lector.palabra(RUTA_PEGADA.match(p).group(2)), p.real is not None
         elif lector.PS_CON_VALOR.match(p):
             k += 1
 
@@ -1661,9 +1661,11 @@ def _el_arbol(arbol):
     top = os.path.abspath(arbol)
     while not os.path.lexists(os.path.join(top, ".git")) and os.path.dirname(top) != top:
         top = os.path.dirname(top)
-    estado = _git_que_lee(arbol, *ESTADO_DEL_ARBOL) if os.path.lexists(os.path.join(top, ".git")) else None
-    if estado is None:
+    if not os.path.lexists(os.path.join(top, ".git")):
         return None, []
+    estado = _git_que_lee(arbol if os.path.isdir(arbol) else top, *ESTADO_DEL_ARBOL)
+    if estado is None:
+        raise OSError("git status no pudo leer %s" % top)
     return top, [(e[:2], e[3:]) for e in estado.split("\0") if len(e) > 3]
 
 
@@ -1873,6 +1875,7 @@ def _secretos_que_entran(comando, ordenes, variable, raiz, config, crudo=None):
         except Exception as error:
             fallas.anotar("guard_comandos", crudo, error, raiz)
             sin_listar[clave] = SIN_LISTAR % clave
+            arboles[arbol] = None, []
             continue
         for ruta, blob in entran:
             secreto = pre_commit.es_secreto(ruta)

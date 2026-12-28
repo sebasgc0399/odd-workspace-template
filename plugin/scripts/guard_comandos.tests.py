@@ -1,6 +1,7 @@
 import contextlib
 import importlib.util
 import io
+import itertools
 import json
 import os
 import re
@@ -707,6 +708,23 @@ def test_bordes_de_la_capa_1():
         if resultado != esperado:
             fallos.append("  %r: esperado %s, salio %s (%s)" % (comando, esperado, resultado, motivo))
     assert not fallos, "\n" + "\n".join(fallos)
+
+
+def test_un_borrado_con_la_ruta_pegada_a_su_parametro_se_frena_igual_que_con_la_ruta_suelta():
+    rutas = ("$dir", '"$dir"', "$env:X", "${dir}", "$HOME", "C:\\fuera\\x,$dir")
+    with unidad(con_recibo=False) as u:
+        for orden, parametro, ruta, opciones in itertools.product(("Remove-Item", "ri", "rd"), ("-Path", "-LiteralPath", "-lp"), rutas,
+                                                                  ("-Recurse -Force", "-Rec -Fo", "-r")):
+            for union in (" ", ":"):
+                comando = "%s %s%s%s %s" % (orden, parametro, union, ruta, opciones)
+                codigo, _, error = correr(evento(comando, cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno)
+                assert codigo == 2 and FRENO in error.decode("utf-8"), (comando, codigo, error)
+        for comando in ("rm -path:$dir -r", 'pwsh -c "Remove-Item -Path:$dir -r"', _r('S=«SCR»; rm -r -path:"$S/x"')):
+            assert correr(evento(comando, cwd=str(u.app)), entorno=u.entorno)[0] == 2, comando
+        for comando in ("Remove-Item -Path:$dir", "Remove-Item -Path:$dir -Force", "Get-ChildItem -Path:$dir -Recurse"):
+            assert correr(evento(comando, cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno) == (0, "", b""), comando
+        assert fallas_del_guard(u) == []
+    deciden(None, "Remove-Item -Path:«SCRW»\\a -r -fo", herramienta="PowerShell")
 
 
 def test_cada_regla_da_su_propio_motivo():
@@ -5450,6 +5468,41 @@ def test_secretos_la_carpeta_o_el_archivo_que_llegan_por_una_variable_del_mismo_
             u.calla(comando, cwd=u.inst)
         for comando in ("$x = Get-Item '%s'; cd $x; git add -A" % app, "$x = Join-Path '%s' (Get-Item x).Name; cd $x; git add -A" % padre):
             assert correr(evento(comando, cwd=str(u.inst), herramienta="PowerShell"), entorno=u.entorno) == (0, "", b""), comando
+
+
+def test_secretos_un_git_que_corre_en_una_carpeta_que_el_mismo_comando_crea_mira_el_repo_que_la_contiene():
+    with unidad(con_recibo=False) as u:
+        u.escribir({"clave.txt": "nada\n"})
+        u.git("add", "clave.txt")
+        u.git("commit", "-q", "-m", "clave")
+        u.escribir({".env": "TOKEN=abc\n"})
+        en_el_repo = 'D=%s/a/b; mkdir -p "$D" && cd "$D" && git add -A ../..' % fw(u.app)
+        for comando, cwd in (("mkdir -p docs && cd docs && git add -A ..", u.app), ("mkdir docs && cd docs && git add -A", u.app),
+                             ("mkdir docs; git -C docs add ../.env", u.app), (en_el_repo, u.inst)):
+            assert u.pregunta(comando, cwd=cwd) == secreto_esperado(comando, "app", POR_NOMBRE % ".env"), comando
+        en_ps = "New-Item -ItemType Directory docs; Set-Location docs; git add -A .."
+        salida = correr(evento(en_ps, cwd=str(u.app), herramienta="PowerShell"), entorno=u.entorno)
+        assert _pregunta(salida) == secreto_esperado(en_ps, "app", POR_NOMBRE % ".env"), salida
+        for comando in ("mkdir docs && cd docs && git add .", "mkdir docs && cd docs && git add -A ../a.sql", "mkdir docs && cd docs && git commit -m x"):
+            u.calla(comando)
+        u.escribir({"clave.txt": "nada\n" + CLAVE_EN_JSON})
+        comando = "mkdir docs && cd docs && git commit -am x"
+        assert u.pregunta(comando) == secreto_esperado(comando, "app", CON_CLAVE % "clave.txt")
+        assert not (u.app / "docs").exists() and fallas_del_guard(u) == []
+
+
+def test_secretos_si_git_no_puede_leer_el_repo_pregunta_y_queda_anotado():
+    with unidad(con_recibo=False) as u:
+        u.escribir({".env": "TOKEN=abc\n"})
+        (u.app / ".git" / "index").write_bytes(b"esto no es un indice")
+        motivo = u.pregunta_en_claude("git add a.sql && git add nuevo.sql && git commit -m x")
+        assert motivo and motivo.count("no se pudo ver qué entra al repo «app»: leerlo falló") == 1, motivo
+        assert [f for _, f in fallas_del_guard(u)] == ["OSError: git status no pudo leer %s" % u.app], fallas_del_guard(u)
+        for comando in ("git add -A", "git commit -m x"):
+            assert "no se pudo ver qué entra al repo «app»: leerlo falló" in u.pregunta(comando), comando
+        u.calla("git status")
+        (u.app / ".git").rename(u.base / "otro.git")
+        u.calla("git add -A")
 
 
 def test_secretos_un_git_add_que_recibe_sus_rutas_de_xargs_o_de_find_mira_todo_el_repo():

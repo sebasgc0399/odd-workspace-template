@@ -26,6 +26,7 @@ El mensaje dice qué pasó, si algo se frenó y qué te toca a ti. Lo que sigue 
 | `lo que entra al repo «app» trae lo que no debe salir de tu máquina` | Entra un archivo de secretos o una clave privada. | Di que no y déjalo fuera ([los secretos](#los-secretos-que-entran-a-un-repo-de-código)). |
 | `lo que entra al repo «app» cae en tu guard AND-07` | Entra un archivo que tú pediste vigilar. | Decide con el texto que escribiste ([tus guards](#tus-guards-de-lo-que-entra-a-un-repo)). |
 | `no se pudo revisar … por una clave privada pegada` | Entran más archivos de los que se leen a tiempo, o uno no se pudo leer. | Mira tú si hay una clave, o pide un `git add` con menos archivos. |
+| `no se pudo ver qué entra al repo «app»` | Git no pudo leer ese repo, así que nada se revisó. | Corre `git status` ahí: dice qué falla. |
 | `tus guards de .claude/reglas/guards.json no se pueden leer` | El archivo está roto y nada se revisó contra él. | Corrige lo que dice el paréntesis. |
 
 En Codex, y en Pi sin pantalla, no se puede preguntar: llega como un bloqueo que termina en «pídele al usuario que lo corra él».
