@@ -1764,7 +1764,10 @@ class _Propios:
 def _lo_stageado(top):
     import pre_commit
 
-    partes = (_git_que_lee(top, *pre_commit.SIN_TOCAR_EL_INDICE, *pre_commit.LO_STAGEADO) or "").split("\0")
+    salida = _git_que_lee(top, *pre_commit.SIN_TOCAR_EL_INDICE, *pre_commit.LO_STAGEADO)
+    if salida is None:
+        raise OSError("git diff no pudo leer %s" % top)
+    partes = salida.split("\0")
     campos = [(meta.split(), ruta) for meta, ruta in zip(partes[0::2], partes[1::2])]
     return {ruta: c[3] for c, ruta in campos if len(c) > 4 and c[1] != pre_commit.SUBMODULO}
 

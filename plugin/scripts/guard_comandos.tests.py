@@ -5505,6 +5505,19 @@ def test_secretos_si_git_no_puede_leer_el_repo_pregunta_y_queda_anotado():
         u.calla("git add -A")
 
 
+def test_secretos_si_git_no_puede_leer_lo_stageado_el_commit_pregunta_y_queda_anotado():
+    with unidad(con_recibo=False) as u:
+        u.escribir({"clave.txt": CLAVE_EN_JSON})
+        u.git("checkout", "-q", "--orphan", "nueva")
+        u.git("add", "-A")
+        u.git("config", "diff.orderFile", str(u.base / "no-existe.txt"))
+        motivo = u.pregunta_en_claude("git add a.sql && git commit -m x")
+        assert motivo and motivo.count("no se pudo ver qué entra al repo «app»: leerlo falló") == 1, motivo
+        assert [f for _, f in fallas_del_guard(u)] == ["OSError: git diff no pudo leer %s" % u.app], fallas_del_guard(u)
+        assert "no se pudo ver qué entra al repo «app»: leerlo falló" in u.pregunta("git commit -m x")
+        u.calla("git add a.sql")
+
+
 def test_secretos_un_git_add_que_recibe_sus_rutas_de_xargs_o_de_find_mira_todo_el_repo():
     with unidad(con_recibo=False) as u:
         u.escribir({".env": "TOKEN=abc\n"})
