@@ -708,7 +708,8 @@ def corridas_de_cada_hook(cwd, ruta):
 
 
 def test_cada_hook_busca_la_instancia_una_sola_vez_por_proceso_desde_un_repo_registrado():
-    with temporal() as base:
+    with temporal() as creada:
+        base = Path(os.path.realpath(creada))
         instancia = instancia_registrada(base)
         contador = base / "contador.py"
         contador.write_text(CONTADOR, encoding="utf-8")

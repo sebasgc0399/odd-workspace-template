@@ -262,12 +262,16 @@ def python3_de_prueba(base):
     return base / "real"
 
 
+def sin_el_paso_que_bash_3_traza_dos_veces(lineas):
+    return [linea for previa, linea in zip(["", *lineas], lineas) if " command " not in previa or linea != previa.replace(" command ", " ", 1)]
+
+
 def test_un_hook_de_claude_code_corre_en_la_shell_que_ya_esta_y_sin_otro_proceso_que_el_de_python():
     with Temporal() as base:
         codigo, salida, errores = correr_hook_de_claude(base, [python3_de_prueba(base)], salida="2", shell=[localizar_sh(), "-x"],
                                                         PS4="+$BASH_SUBSHELL ")
         assert codigo == 2 and leido(salida)["argv"] == ["--plazo", "8"], (codigo, salida, errores)
-        traza = [re.fullmatch(r"\++([0-9]*) '?([^\s']+).*", linea) for linea in errores.splitlines()]
+        traza = [re.fullmatch(r"\++([0-9]*) '?([^\s']+).*", linea) for linea in sin_el_paso_que_bash_3_traza_dos_veces(errores.splitlines())]
         assert all(traza) and traza[0].group(2) == "." and [paso.group(2) for paso in traza].count("command") == 1, errores
         ajenos = [paso.group(0) for paso in traza if paso.group(1) not in ("", "0") or not (paso.group(2) in SIN_PROCESO or "=" in paso.group(2))]
         assert ajenos == [], "otra shell o una subshell: cada una es un proceso más por hook: %r" % ajenos
