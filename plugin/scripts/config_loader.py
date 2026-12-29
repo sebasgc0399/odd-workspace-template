@@ -115,7 +115,7 @@ class ListaRota(OSError):
 
 
 def inicio_de_sesion(entorno, cwd):
-    return entorno.get("CLAUDE_PROJECT_DIR") or cwd
+    return rutas.sin_prefijo_largo(entorno.get("CLAUDE_PROJECT_DIR") or cwd)
 
 
 def canonica(ruta):

@@ -1880,6 +1880,23 @@ def test_claude_project_dir_sigue_ganando_al_cwd_como_hoy():
         assert por_el_registro(m().buscar_instancia(dict(entorno, CLAUDE_PROJECT_DIR=""), str(i.repo)), i.raiz), "vacía es como sin ella"
 
 
+def test_una_sesion_abierta_por_la_ruta_larga_de_windows_halla_la_misma_instancia():
+    if os.name != "nt":
+        return
+    with Instancia() as i:
+        repo_con_commit(i.repo)
+        suelta = i.base / "suelta"
+        suelta.mkdir()
+        entorno = home_con_registro(i.base, {i.repo: i.raiz})
+        for desde in (i.repo, i.ticket, i.raiz):
+            normal = m().buscar_instancia(entorno, str(desde))
+            assert mismo(normal.raiz, i.raiz), normal
+            for forma in casa_de_pruebas.FORMAS_LARGAS:
+                larga = forma % desde
+                assert m().buscar_instancia(dict(entorno, CLAUDE_PROJECT_DIR=larga), str(suelta)) == normal, larga
+                assert m().buscar_instancia(entorno, larga) == normal, larga
+
+
 def instalada(i, **cambios):
     entorno = home_con_registro(i.base)
     entrada = {"scope": "project", "projectPath": str(i.raiz), "version": "0.58.0", "installedAt": "2026-12-24T10:00:00.000Z", **cambios}
