@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>odd-ws: que tu agente no repita el mismo error</title>
-<meta name="description" content="odd-ws es un plugin para Claude Code, Codex CLI y gentle-shell (Pi) que convierte lo que le corriges al agente en reglas de tu repo, con chequeos que corren solos cuando el repo las hace comprobables: hooks por capa, reglas que bloquean solo después de calibrarse, writers con compuerta y revisión con recibo atado al diff.">
+<meta name="description" content="odd-ws es un plugin para Claude Code, y de forma experimental para Codex CLI y gentle-shell (Pi), que convierte lo que le corriges al agente en reglas de tu repo, con chequeos que corren solos cuando el repo las hace comprobables: hooks por capa, reglas que bloquean solo después de calibrarse, writers con compuerta y revisión con recibo atado al diff.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fbf8f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#17150f" media="(prefers-color-scheme: dark)">
@@ -15,7 +15,7 @@
 <meta property="og:locale" content="es_ES">
 <meta property="og:site_name" content="odd-ws">
 <meta property="og:title" content="odd-ws: que tu agente no repita el mismo error">
-<meta property="og:description" content="Plugin para Claude Code, Codex CLI y gentle-shell: lo que le corriges al agente se vuelve una regla de tu repo, y un chequeo que corre solo cuando el repo la hace comprobable.">
+<meta property="og:description" content="Plugin para Claude Code: lo que le corriges al agente se vuelve una regla de tu repo, y un chequeo que corre solo cuando el repo la hace comprobable.">
 <meta property="og:url" content="https://sebasgc0399.github.io/odd-workspace-template/">
 <meta property="og:image" content="https://raw.githubusercontent.com/sebasgc0399/odd-workspace-template/main/Doc/img/odd-ws-tarjeta.png">
 <meta property="og:image:width" content="1200">
@@ -23,7 +23,7 @@
 <meta property="og:image:alt" content="odd-ws: que tu agente no vuelva a cometer el mismo error. A la derecha, una línea de SQL marcada en rojo y el chequeo que la frena.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="odd-ws: que tu agente no repita el mismo error">
-<meta name="twitter:description" content="Plugin para Claude Code, Codex CLI y gentle-shell: lo que le corriges al agente se vuelve una regla de tu repo, y un chequeo que corre solo cuando el repo la hace comprobable.">
+<meta name="twitter:description" content="Plugin para Claude Code: lo que le corriges al agente se vuelve una regla de tu repo, y un chequeo que corre solo cuando el repo la hace comprobable.">
 <meta name="twitter:image" content="https://raw.githubusercontent.com/sebasgc0399/odd-workspace-template/main/Doc/img/odd-ws-tarjeta.png">
 <style>
   @font-face {
@@ -315,7 +315,7 @@
       <div>
         <h1 id="titulo">Que tu agente no vuelva a cometer <span class="trazo">el mismo error</span></h1>
         <p class="lema">Un plugin que convierte lo que le corriges al agente en un proyecto en reglas de tu repo, en vez de notas que tiene que recordar: un chequeo que corre solo cuando algo del repo la hace comprobable (una carpeta, un nombre, un patrón); si no, una regla que el agente lee antes de escribir.</p>
-        <p class="clis">Funciona con <span class="nw">Claude Code</span> · <span class="nw">Codex CLI</span> · <span class="nw">gentle-shell (Pi)</span></p>
+        <p class="clis">Funciona con <span class="nw">Claude Code</span>. Con <span class="nw">Codex CLI</span> y <span class="nw">gentle-shell (Pi)</span>, es <a href="#donde-funciona">experimental</a>.</p>
         <div class="bloque">
           <div class="barra"><span class="barra-etiqueta">Claude Code</span><button type="button" class="copiar" hidden></button></div>
           <pre><code><span class="l">claude plugin marketplace add sebasgc0399/odd-workspace-template</span><span class="l">claude plugin install odd-ws@odd-workspace-template --scope project</span></code></pre>
@@ -325,7 +325,7 @@
           <a class="boton principal" href="#instalar">Instalar paso a paso</a>
           <a class="boton" href="https://github.com/sebasgc0399/odd-workspace-template">Ver en GitHub</a>
         </div>
-        <p class="version">Versión actual: <b>0.74.1</b> · <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">qué cambió en cada versión</a></p>
+        <p class="version">Versión actual: <b>0.75.0</b> · <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">qué cambió en cada versión</a></p>
       </div>
       <figure class="demo">
         <img src="https://raw.githubusercontent.com/sebasgc0399/odd-workspace-template/main/Doc/img/odd-ws-portada.gif" width="960" height="640" alt="Ejemplo del ciclo de odd-ws: el agente escribe una vista sin el filtro WHERE activo = 1, el usuario lo corrige en el ticket, /odd-ws:cerrar lo vuelve la regla SQL-01 y en el próximo ticket el chequeo la marca solo como SQL-01 CRITICAL.">
@@ -422,7 +422,7 @@ Comando: «git push --force origin main»</code></pre>
         <div class="tarjeta ventaja">
           <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m9 15 2 2 4-4"/></svg></span>
           <h3>Con <code>completo</code>, agentes con compuerta</h3>
-          <p>Escriben los cambios grandes, y los revisores dejan un recibo atado al diff. La revisión mide cuánto cuesta y explica por qué eligió su modo.</p>
+          <p>Los revisores dejan un recibo atado al diff, y la revisión mide cuánto cuesta y explica por qué eligió su modo. Otros escriben los cambios grandes: esos son <a href="#donde-funciona">experimentales</a>.</p>
         </div>
         <div class="tarjeta ventaja">
           <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg></span>
@@ -517,7 +517,7 @@ Comando: «git push --force origin main»</code></pre>
             <li><b>Instala el plugin en Codex:</b>
               <div class="bloque">
                 <div class="barra"><span class="barra-etiqueta">Codex CLI</span><button type="button" class="copiar" hidden></button></div>
-                <pre><code><span class="l">codex plugin marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v0.74.1</span><span class="l">codex plugin add odd-ws@odd-workspace-template</span></code></pre>
+                <pre><code><span class="l">codex plugin marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v0.75.0</span><span class="l">codex plugin add odd-ws@odd-workspace-template</span></code></pre>
               </div>
             </li>
             <li><b>Crea o completa la instancia.</b> En una carpeta nueva, abre <code>codex</code>, corre <code>$odd-ws:bootstrap</code> y dile que usas Codex: así lo declara en los hosts de la config. En una instancia que ya existe, declara Codex en <code>workspace.config.json</code> con <code class="ajusta">"hosts": ["claude-code", "codex"]</code>, o solo <code>["codex"]</code>, y corre el doctor con <code>--arreglar codex-config</code> y <code>--arreglar codex-agentes</code>.</li>
@@ -532,7 +532,7 @@ Comando: «git push --force origin main»</code></pre>
             <li><b>Instala gentle-shell y el paquete de odd-ws.</b> El paquete no está en npm: se instala desde git, con la etiqueta de la versión actual, y necesita <code>npm</code> en el <code>PATH</code>.
               <div class="bloque">
                 <div class="barra"><span class="barra-etiqueta">gentle-shell</span><button type="button" class="copiar" hidden></button></div>
-                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.74.1</span></code></pre>
+                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.75.0</span></code></pre>
               </div>
             </li>
             <li><b>Crea o completa la instancia.</b> En una carpeta nueva, abre gentle-shell, corre <code>/skill:bootstrap</code> y dile que usas Pi: así lo declara en los hosts de la config. En una instancia que ya existe, declara Pi en <code>workspace.config.json</code> con <code class="ajusta">"hosts": ["claude-code", "pi"]</code>, o solo <code>["pi"]</code>; los agentes de <code>.pi/agents</code> los genera el doctor en el paso 4.</li>
@@ -561,7 +561,6 @@ Comando: «git push --force origin main»</code></pre>
           <tr><td><code>/odd-ws:paquetes</code></td><td>Traer, listar, cambiar de etiqueta o sacar las reglas de otro repo</td></tr>
           <tr><td><code>/odd-ws:enlaces</code></td><td>Revisar, abrir y copiar los enlaces de un ticket o de cualquier <code>.md</code></td></tr>
           <tr><td><code>/odd-ws:conocimiento</code></td><td>Revisar la salud de los docs del proyecto (con la clave <code>knowledge</code> en la config)</td></tr>
-          <tr><td><code>/odd-ws:eval-reviewers</code></td><td>Medir un revisor contra la revisión real de un líder (perfil <code>completo</code>)</td></tr>
         </tbody>
       </table>
       <p>En Codex se invocan con <code>$</code> (<code>$odd-ws:doctor</code>), y en Pi con <code>/skill:&lt;nombre&gt;</code> (<code>/skill:doctor</code>). Cuándo usar cada una y quién la dispara está en la <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/uso.md#skills">guía de uso</a>.</p>
@@ -625,10 +624,10 @@ Comando: «git push --force origin main»</code></pre>
       <h2 id="titulo-novedades">Novedades</h2>
       <p><b>¿Tienes una anterior a la 0.71.0? Actualiza pronto:</b> la 0.59.0, la 0.60.0 y la 0.71.0 cierran fallas de seguridad.</p>
       <ul class="novedades">
+        <li><b>0.75.0</b><span>odd-ws se hace más pequeño: salen <code>/odd-ws:eval-reviewers</code> y el modo <code>"todo"</code> de <code>porque_al_editar</code>, que casi nadie usó. Codex CLI, gentle-shell (Pi) y los agentes que escriben quedan como experimentales. En Windows, una ruta larga (<code>\\?\C:\…</code>) ya no pasa sin chequeo. Al actualizar no pierdes nada de lo que guardaste.</span></li>
         <li><b>0.74.1</b><span><b>Actualiza:</b> cierra dos huecos raros del guard. Algunos borrados de PowerShell con una variable pegada a su parámetro, como <code>-Path:$dir</code>, pasaban sin aviso, y un secreto podía entrar a tu repo sin la pregunta si git no lograba leerlo antes del commit.</span></li>
         <li><b>0.74.0</b><span>En Linux y macOS, el guard ya no pierde de vista tus repos si viven en una carpeta de una sola letra, y el doctor te dice si git no va a correr el pre-commit. En Windows, una ruta de red de un servidor donde no trabajas ya no se busca antes de que des permiso.</span></li>
         <li><b>0.73.0</b><span>Un <code>print</code> en tu regla ya no apaga el chequeo del final del turno: pasaba en los tres CLI, sin avisar. Si se corta una escritura, tu archivo queda como estaba. Y con el perfil <code>completo</code>, la compuerta del commit ve un submódulo escondido, un archivo que vuelve y un recibo roto.</span></li>
-        <li><b>0.72.0</b><span>Un error de forma en la configuración ya no apaga tus reglas en silencio. La revisión de secretos ve la carpeta que llega por una variable. Y frena más formas de perder trabajo, sobre todo en PowerShell, sin frenar en la sesión principal ninguno de los 82.619 comandos reales que medimos y que antes pasaban.</span></li>
       </ul>
       <p><a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">Todas las versiones, en el CHANGELOG</a>.</p>
     </section>
@@ -644,6 +643,7 @@ Comando: «git push --force origin main»</code></pre>
         </tbody>
       </table>
       <p>El CI corre todas las suites en Ubuntu, Windows y macOS. Además, cada lunes instala los tres programas en Ubuntu y macOS y prueba ahí odd-ws con un modelo falso. En Linux y macOS nadie lo usa a diario todavía.</p>
+      <p><b>Codex CLI, gentle-shell (Pi) y los agentes que escriben son experimentales.</b> El autor no los usa a diario, así que reciben arreglos y no funciones nuevas. Sus pruebas corren en cada cambio, como las demás.</p>
       <details class="limites">
         <summary>Limitaciones conocidas</summary>
         <ul>
@@ -677,7 +677,7 @@ Comando: «git push --force origin main»</code></pre>
 
 <footer class="pie">
   <div class="contenedor">
-    <p>odd-ws 0.74.1 · <a href="https://github.com/sebasgc0399/odd-workspace-template">github.com/sebasgc0399/odd-workspace-template</a> · Licencia MIT</p>
+    <p>odd-ws 0.75.0 · <a href="https://github.com/sebasgc0399/odd-workspace-template">github.com/sebasgc0399/odd-workspace-template</a> · Licencia MIT</p>
     <p>Íconos de <a href="https://lucide.dev">Lucide</a>, con licencia ISC (<a href="assets/icons.txt">cuáles y su licencia</a>). Fuentes Shantell Sans y Red Hat Mono, con licencia OFL (<a href="assets/fonts/OFL-shantell-sans.txt">Shantell Sans</a>, <a href="assets/fonts/OFL-red-hat-mono.txt">Red Hat Mono</a>).</p>
   </div>
 </footer>
