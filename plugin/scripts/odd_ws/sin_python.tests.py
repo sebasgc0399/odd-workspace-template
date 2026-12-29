@@ -13,6 +13,9 @@ from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI.parent))
+
+from odd_ws import casa_de_pruebas
+
 SOBRANTES = []
 CLAVE = "-----BEGIN PRIVATE" + " KEY-----\n" + "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n" * 4 + "-----END PRIVATE" + " KEY-----\n"
 CAIDA = 1_700_000_000
@@ -132,6 +135,20 @@ def test_una_marca_de_otro_proyecto_no_cuenta_y_una_de_un_repo_o_sin_carpeta_si(
             w.marca(CAIDA, carpeta=carpeta)
             assert dentro in (w.aviso() or ""), carpeta
         assert m().desde(w.config, w.entorno) == CAIDA
+
+
+def test_la_marca_de_una_sesion_abierta_por_la_ruta_larga_de_windows_tambien_cuenta():
+    if os.name != "nt":
+        return
+    for forma in casa_de_pruebas.FORMAS_LARGAS:
+        with Mundo() as w:
+            dentro = w.commit("en la caída", {"config.txt": CLAVE}, CAIDA + 60)
+            w.marca(CAIDA, carpeta=forma % (str(w.app) + "-otro"))
+            assert m().desde(w.config, w.entorno) is None and w.aviso() is None, forma
+            for carpeta in (w.inst, w.app / "web"):
+                w.marca(CAIDA, carpeta=forma % carpeta)
+                assert dentro in (w.aviso() or ""), (forma, carpeta)
+            assert w.por_subir() == (["config.txt"], None), forma
 
 
 def test_una_marca_danada_se_salta():
@@ -298,6 +315,15 @@ def test_la_configuracion_de_git_de_la_persona_no_esconde_ningun_archivo():
         assert "«raíz»" in texto and "config.txt" in texto and "No pude leer" not in texto, texto
 
 
+def test_un_commit_que_solo_esta_en_una_etiqueta_tambien_se_busca():
+    with Mundo() as w:
+        w.marca(CAIDA)
+        w.commit("clave", {"config.txt": CLAVE}, CAIDA + 60)
+        w.git("tag", "v1")
+        w.git("reset", "-q", "--hard", "HEAD~1")
+        assert w.por_subir() == (["config.txt"], None)
+
+
 def test_lo_que_entra_al_resolver_un_merge_tambien_se_busca():
     with Mundo() as w:
         w.marca(CAIDA)
@@ -337,6 +363,7 @@ def test_lo_que_el_destino_ya_tiene_no_se_busca_y_lo_que_tiene_otro_remoto_si():
         w.git("config", "branch.otra.remote", "publico")
         w.git("config", "branch.main.remote", "origin")
         assert w.por_subir() == ([], None), "cuenta el de la rama en la que está, no el de otra"
+        assert w.por_subir("publico") == (["config.txt"], None), "el que se escribe en el push gana al de la rama"
         w.git("config", "remote.pushDefault", "publico")
         assert w.por_subir() == (["config.txt"], None), "ahora un push a secas va al otro"
         w.git("switch", "-q", "--detach")

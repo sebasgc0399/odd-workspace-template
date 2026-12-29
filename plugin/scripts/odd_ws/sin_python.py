@@ -5,7 +5,7 @@ import time
 import zlib
 
 import config_loader
-from odd_ws import archivos, capas
+from odd_ws import archivos, capas, rutas
 from odd_ws.comun import entorno_git
 
 MARCA = "sin-python"
@@ -35,7 +35,7 @@ def _horas(lineas, config):
     for linea in lineas:
         hora, _, carpeta = linea.partition("\t")
         if carpeta not in suya:
-            suya[carpeta] = not (carpeta and propias) or os.path.join(config_loader.canonica(carpeta), "").startswith(tuple(propias))
+            suya[carpeta] = not (carpeta and propias) or os.path.join(config_loader.canonica(rutas.sin_prefijo_largo(carpeta)), "").startswith(tuple(propias))
         if hora.isdigit() and suya[carpeta]:
             horas.append(int(hora))
     return horas
