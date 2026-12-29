@@ -246,8 +246,9 @@ ARRANQUE = "hooks-arranque"
 DESPACHADOR = "despachar.py"
 HOOK_DE_MUESTRA = DESPACHADOR
 CHEQUEOS_DE_MUESTRA = ("verificar_capa", "writer_guard")
-LANZADOR = "odd-python"
-COMO_SU_HOOK = '. "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python" && odd_python '
+GUARD, GUARD_DEL_WRITER = "guard_comandos", "writer_guard"
+PUSH_DE_PRUEBA = "git push --force origin main"
+SU_FRENO = "push forzado"
 CORRIDAS_DEL_ARRANQUE = 3
 MARGEN_DEL_ARRANQUE = 5
 ALIAS_DE_WINDOWS = re.compile(r"[\\/]microsoft[\\/]windowsapps(?:[\\/]|$)", re.IGNORECASE)
@@ -261,6 +262,11 @@ AYUDA_ARRANQUE = (f"{MARGEN_DEL_ARRANQUE} s es el margen más corto entre el pla
                   "nombra el alias de WindowsApps, el ítem python dice cómo saltarlo.")
 AYUDA_ARRANQUE_ROTO = ("Un hook que no arranca no revisa nada: según su CLI, deja pasar o bloquea la herramienta. El detalle trae la "
                        "última línea que imprimió Python.")
+AYUDA_SIN_FRENO = ("Hasta arreglarlo, revisa tú todo comando que borre algo o no se pueda deshacer: el guard no lo frena. Si el ítem python no está "
+                   f"en OK, empieza por ese; si lo está, actualiza o reinstala odd-ws y abre otra sesión: {plantillas_instancia.DONDE_LEER}")
+AYUDA_SIN_SH = "En Windows, Claude Code corre los hooks con Git Bash: instala Git for Windows y vuelve a correr el doctor."
+SIN_GUARD_DEL_WRITER = "%s no carga (%s): frena a todo writer, y en los demás comandos solo se ve lo que no tiene vuelta"
+FUERA_DE_UNA_INSTANCIA = "esta prueba necesita una instancia aceptada: corre el doctor desde una para ver que el guard frena"
 AYUDA_HOOKS_HOST = ("Cada hook lleva el --host de su archivo (los de hooks.json pueden no llevarlo: es claude-code). Corrige el "
                     "comando: con un --host desconocido o vacío el hook calla o bloquea todo, y en Codex uno sin --host codex falla abierto.")
 CLAUDE_CODE = registro_de_hosts.FUENTE
@@ -277,6 +283,7 @@ ENCABEZADO_MAQUINA = "Tu máquina:"
 ENCABEZADO_INSTANCIA = "Esta instancia:"
 
 Resultado = namedtuple("Resultado", "id estado detalle comando ayuda arreglo")
+Sonda = namedtuple("Sonda", "hook hace codigo dice estado ayuda")
 
 
 def resultado(id, estado, detalle, comando=None, ayuda="", arreglo=None):
@@ -367,10 +374,10 @@ class Contexto:
             tiempos.append((time.perf_counter() - inicio) * 1000)
         return statistics.median(tiempos)
 
-    def cronometrar(self, args, limite, entorno=None):
+    def cronometrar(self, args, limite, entorno=None, entrada=b""):
         inicio = time.perf_counter()
         try:
-            completado = subprocess.run(args, cwd=self.cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=limite,
+            completado = subprocess.run(args, cwd=self.cwd, input=entrada, capture_output=True, timeout=limite,
                                         env={**entorno_de_subprocesos(), **(entorno or {})})
         except subprocess.TimeoutExpired:
             return None, 124, ""
@@ -1573,36 +1580,75 @@ def sh_de(ctx):
     return None
 
 
+def comando_de_bash(ctx, archivo):
+    datos = registro_de_hosts.leer_hooks(Path(ctx.plugin) / archivo)
+    for evento, grupo, _, manejador in registro_de_hosts.manejadores(datos):
+        if evento == registro_de_hosts.PRE and "Bash" in datos["hooks"][evento][grupo].get("matcher", "").split("|"):
+            return manejador.get("command")
+    return None
+
+
+def freno_con(ctx, python, alias):
+    raiz, sh, archivo = raiz_de_instancia(ctx), sh_de(ctx), registro_de_hosts.adaptador(CLAUDE_CODE).ARCHIVO_DE_HOOKS
+    if raiz is None:
+        return NO_APLICA, FUERA_DE_UNA_INSTANCIA, ""
+    if config_loader.hook_apagado(raiz, GUARD):
+        return NO_APLICA, f"{GUARD} está apagado en {config_loader.NOMBRE}: lo dice el ítem hooks-apagados", ""
+    sonda = Sonda(f"el hook de Bash de {archivo}", "frena un push forzado de prueba", 2, SU_FRENO, FALTA, AYUDA_SIN_FRENO)
+    if sh is None:
+        return AVISO, f"no se probó {sonda.hook}: no hay un sh para correrlo", AYUDA_SIN_SH
+    comando = comando_de_bash(ctx, archivo)
+    if comando is None:
+        return FALTA, f"{archivo} no trae un hook para Bash", AYUDA_SIN_FRENO
+    try:
+        temporal = tempfile.TemporaryDirectory(prefix="odd-ws-doctor-", ignore_cleanup_errors=True)
+    except OSError as problema:
+        return AVISO, f"no se probó {sonda.hook}: no se pudo crear la carpeta temporal: {problema}", ""
+    with temporal as sin_aceptar:
+        Path(sin_aceptar, config_loader.NOMBRE).write_text("{}", encoding="utf-8")
+        entrada = json.dumps({"hook_event_name": registro_de_hosts.PRE, "tool_name": "Bash", "tool_input": {"command": PUSH_DE_PRUEBA}, "cwd": sin_aceptar})
+        entorno = {"CLAUDE_PLUGIN_ROOT": str(ctx.plugin), "CLAUDE_PROJECT_DIR": sin_aceptar}
+        medido = medir_una_sonda(ctx, sonda, python, alias, [sh, "-c", comando], entorno, entrada.encode("utf-8"))
+    return con_writer_guard(*medido) if medido[0] == OK else medido
+
+
+def con_writer_guard(estado, detalle, ayuda):
+    try:
+        despachar.importar(GUARD_DEL_WRITER)
+    except (Exception, SystemExit) as error:
+        return FALTA, f"{detalle}; {SIN_GUARD_DEL_WRITER % (GUARD_DEL_WRITER, despachar._motivo(error))}", AYUDA_ACTUALIZAR
+    return estado, detalle, ayuda
+
+
 def arranque_con(ctx, python, hosts):
     ruta, saltado = interprete_de_los_hooks(ctx, python)
     if not ruta:
         motivo = f"{python} del PATH es el alias de WindowsApps y no queda otro" if saltado else f"{python} no está en el PATH"
         return NO_APLICA, f"{motivo}: lo dice el ítem python", ""
     alias = f"; salta el alias de WindowsApps ({saltado})" if saltado else ""
-    scripts = Path(ctx.plugin) / "scripts"
-    sonda = [despachar.ARRANQUE, *CHEQUEOS_DE_MUESTRA]
-    sh = sh_de(ctx) if CLAUDE_CODE in hosts else None
-    if sh:
-        args, cadena = [sh, "-c", COMO_SU_HOOK + " ".join([HOOK_DE_MUESTRA, *sonda])], f" por sh y {LANZADOR}"
-        entorno = {"CLAUDE_PLUGIN_ROOT": str(ctx.plugin)}
-    else:
-        args, entorno, cadena = [ruta, str(scripts / HOOK_DE_MUESTRA), *sonda], None, ""
-    muestra = f"{HOOK_DE_MUESTRA} ({' y '.join(CHEQUEOS_DE_MUESTRA)})"
+    if CLAUDE_CODE in hosts:
+        return freno_con(ctx, python, alias)
+    sonda = Sonda(f"{HOOK_DE_MUESTRA} ({' y '.join(CHEQUEOS_DE_MUESTRA)})", "arranca", 0, "", AVISO, AYUDA_ARRANQUE_ROTO)
+    args = [ruta, str(Path(ctx.plugin) / "scripts" / HOOK_DE_MUESTRA), despachar.ARRANQUE, *CHEQUEOS_DE_MUESTRA]
+    return medir_una_sonda(ctx, sonda, python, alias, args)
+
+
+def medir_una_sonda(ctx, sonda, python, alias, args, entorno=None, entrada=b""):
     tiempos, quedan = [], MARGEN_DEL_ARRANQUE
     while len(tiempos) < CORRIDAS_DEL_ARRANQUE and quedan > 0:
-        milisegundos, codigo, salida = ctx.cronometrar(args, quedan, entorno)
+        milisegundos, codigo, salida = ctx.cronometrar(args, quedan, entorno, entrada)
         if milisegundos is None and codigo == 124:
             if tiempos:
                 break
-            return AVISO, f"{muestra} no arrancó con {python}{cadena} en {MARGEN_DEL_ARRANQUE} s{alias}", AYUDA_ARRANQUE
-        if codigo != 0:
-            lineas = [linea.strip() for linea in (salida or "").splitlines() if linea.strip()]
+            return AVISO, f"{sonda.hook} no arrancó con {python} en {MARGEN_DEL_ARRANQUE} s{alias}", AYUDA_ARRANQUE
+        if codigo != sonda.codigo or sonda.dice not in salida:
+            lineas = [linea.strip() for linea in salida.splitlines() if linea.strip() and not linea.startswith("{")]
             motivo = lineas[-1][:120] if lineas else ("no se pudo ejecutar" if codigo is None else f"sale con {codigo}")
-            return AVISO, f"{muestra} no arranca con {python}{cadena}: {motivo}", AYUDA_ARRANQUE_ROTO
+            return sonda.estado, f"{sonda.hook} no {sonda.hace} con {python}: {motivo}", sonda.ayuda
         tiempos.append(milisegundos)
         quedan -= milisegundos / 1000
     procesos = "1 proceso nuevo" if len(tiempos) == 1 else f"mediana de {len(tiempos)} procesos nuevos"
-    return OK, (f"{muestra} arranca con {python}{cadena} en {statistics.median(tiempos):.0f} ms ({procesos}; el más lento, "
+    return OK, (f"{sonda.hook} {sonda.hace} con {python} en {statistics.median(tiempos):.0f} ms ({procesos}; el más lento, "
                 f"{max(tiempos):.0f} ms){alias}"), ""
 
 
@@ -1611,7 +1657,7 @@ def chequear_arranque(ctx, python):
         return resultado(ARRANQUE, NO_APLICA, "los hooks no arrancan: lo dice el ítem python")
     medidos = [(nombre, *arranque_con(ctx, nombre, hosts)) for nombre, hosts in pythons_de_los_hosts(ctx)[0].items()]
     estados = {estado for _, estado, _, _ in medidos}
-    estado = AVISO if AVISO in estados else OK if OK in estados else NO_APLICA
+    estado = next(estado for estado in (FALTA, AVISO, OK, NO_APLICA) if estado in estados)
     ayuda = " ".join(dict.fromkeys(ayuda for _, _, _, ayuda in medidos if ayuda))
     return resultado(ARRANQUE, estado, "; ".join(detalle for _, _, detalle, _ in medidos), None, ayuda)
 

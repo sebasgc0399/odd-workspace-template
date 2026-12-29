@@ -253,7 +253,13 @@ Lo que pasó sin protección no se olvida:
 
 Si la clave no se ha subido, sácala del historial. Si ya se subió, cámbiala.
 
-**No ve** un token suelto ni una contraseña, como [al commitear](#los-secretos-que-entran-a-un-repo-de-código). Tampoco un push que corras en tu terminal, detrás de un alias o dentro de un script, `git subtree push` ni `gh pr create`. Ni una clave que viaje en un submódulo, en un stash o en un commit con fecha de antes de la caída. Si le cambias la dirección a un remoto, lo que ya se había subido al de antes no se vuelve a buscar. Y si el mismo comando cambia de rama y hace un `git push` a secas, mira el remoto de la rama en la que estabas.
+**No ve:**
+
+- Un token suelto ni una contraseña, como [al commitear](#los-secretos-que-entran-a-un-repo-de-código).
+- Un push que corras en tu terminal, detrás de un alias o dentro de un script, `git subtree push` ni `gh pr create`.
+- Una clave que viaje en un submódulo, en un stash o en un commit con fecha de antes de la caída.
+- Lo que ya habías subido a un remoto, si después le cambias la dirección.
+- El remoto de la otra rama, si el mismo comando cambia de rama y hace un `git push` a secas: mira el de la rama en la que estabas.
 
 Cada caída queda anotada en `~/.odd-ws/sin-python`: solo la hora y la carpeta de tu proyecto (en un worktree, también la de su repo). No se borra sola; si la borras, odd-ws deja de buscar en esos commits.
 

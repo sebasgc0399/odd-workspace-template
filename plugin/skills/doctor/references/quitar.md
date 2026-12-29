@@ -23,13 +23,13 @@ Si solo quiere apagar una parte, no hace falta quitarlo: un hook se apaga con `d
 4. **Dale este comando, tal cual,** y que lo corra él: borra lo que queda en su carpeta de usuario.
 
    ```bash
-   rm -rf ~/.odd-ws/instancias.json ~/.odd-ws/instancias.json.candado ~/.odd-ws/aceptadas.json ~/.odd-ws/aceptadas.json.candado ~/.odd-ws/memorias ~/.claude/plugins/cache/odd-workspace-template
+   rm -rf ~/.odd-ws/instancias.json ~/.odd-ws/instancias.json.candado ~/.odd-ws/aceptadas.json ~/.odd-ws/aceptadas.json.candado ~/.odd-ws/sin-python ~/.odd-ws/memorias ~/.claude/plugins/cache/odd-workspace-template
    ```
 
    En PowerShell:
 
    ```powershell
-   Remove-Item -Recurse -Force -ErrorAction Ignore ~/.odd-ws/instancias.json, ~/.odd-ws/instancias.json.candado, ~/.odd-ws/aceptadas.json, ~/.odd-ws/aceptadas.json.candado, ~/.odd-ws/memorias, ~/.claude/plugins/cache/odd-workspace-template
+   Remove-Item -Recurse -Force -ErrorAction Ignore ~/.odd-ws/instancias.json, ~/.odd-ws/instancias.json.candado, ~/.odd-ws/aceptadas.json, ~/.odd-ws/aceptadas.json.candado, ~/.odd-ws/sin-python, ~/.odd-ws/memorias, ~/.claude/plugins/cache/odd-workspace-template
    ```
 
    Con Codex, también las tablas `[hooks.state."odd-ws@…"]` de `~/.codex/config.toml`.

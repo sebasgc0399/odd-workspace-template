@@ -52,6 +52,7 @@ RESPUESTAS_OK = {
     ("engram", "version"): (0, "engram 3.5.1\n"),
     ("jq", "--version"): (0, "jq-1.8.2\n"),
 }
+FRENADO = "odd-ws frenó el comando y no se subió nada: un push forzado borra lo que otros subieron.\n"
 GENTLE_DE_LECTURA = {("gentle-ai", "version"), ("gentle-ai", "review", "mode", "status"), ("gentle-ai", "telemetry", "status")}
 
 
@@ -81,13 +82,14 @@ class Falso:
                  interpretes=None):
         self.arranques = list(arranques or [])
         self.entornos_cronometrados = []
+        self.entradas_cronometradas = []
         self.interpretes = interpretes or {}
         self.medidas = []
         self.cronometradas = []
         propias = respuestas or {}
         tapadas = [clave for clave in RESPUESTAS_OK if any(isinstance(p, tuple) and clave[:len(p)] == p for p in propias)]
         self.respuestas = {**{c: v for c, v in RESPUESTAS_OK.items() if c not in tapadas}, **propias}
-        self.rutas = {"python3": PYTHON_PATH, "python": PYTHON_PATH, **(which or {})}
+        self.rutas = {"python3": PYTHON_PATH, "python": PYTHON_PATH, "sh": "/usr/bin/sh", **(which or {})}
         self.tiempos = {PYTHON_PATH: 50.0, PYTHON_REAL: 49.0, **(tiempos or {})}
         self.git_real = git_real
         self.home = base / "home"
@@ -100,6 +102,8 @@ class Falso:
         self.plugin = base / "plugin-instalado"
         (self.plugin / "scripts").mkdir(parents=True, exist_ok=True)
         (self.plugin / "scripts" / "reglas.py").write_text("", encoding="utf-8")
+        (self.plugin / "hooks").mkdir(exist_ok=True)
+        shutil.copy2(AQUI.parent / "hooks" / "hooks.json", self.plugin / "hooks")
         plugins = self.home / ".claude" / "plugins"
         plugins.mkdir(parents=True, exist_ok=True)
         if marketplace is not None:
@@ -143,10 +147,11 @@ class Falso:
         self.medidas.append(ruta)
         return self.tiempos.get(ruta, 50.0)
 
-    def cronometrar(self, args, limite, entorno=None):
+    def cronometrar(self, args, limite, entorno=None, entrada=b""):
         self.cronometradas.append((tuple(args), limite))
         self.entornos_cronometrados.append(entorno)
-        return self.arranques.pop(0) if self.arranques else (120.0, 0, "")
+        self.entradas_cronometradas.append(entrada)
+        return self.arranques.pop(0) if self.arranques else (120.0, 2, FRENADO) if entrada else (120.0, 0, "")
 
 
 class Escenario:
@@ -1502,9 +1507,6 @@ def test_en_windows_python3_que_es_el_alias_con_otro_python_real_es_aviso_con_la
         assert r.estado == "AVISO" and ALIAS_DE_LA_STORE in r.detalle and PYTHON_DEL_MANAGER in r.detalle, r
         assert r.detalle.startswith("Python 3.14.3 (%s): python3 del PATH es el alias de WindowsApps" % PYTHON_DEL_MANAGER), r
         assert r.ayuda == d().AYUDA_PYTHON.format("python3") and "Python\\bin" in r.ayuda and "Alias de ejecución" in r.ayuda, r
-        arranque = resultados["hooks-arranque"]
-        assert arranque.estado == "OK" and arranque.detalle.endswith(f"; salta el alias de WindowsApps ({ALIAS_DE_LA_STORE})"), arranque
-        assert [args[0] for args, _ in ctx.cronometradas] == [PYTHON_DEL_MANAGER] * 3, ctx.cronometradas
         assert lanzados_con(ctx, ALIAS_DE_LA_STORE) == [], "el doctor no arranca el alias: %r" % lanzados_con(ctx, ALIAS_DE_LA_STORE)
 
 
@@ -1605,14 +1607,13 @@ def test_el_alias_de_un_python_de_la_store_no_se_salta_y_el_del_install_manager_
 
 def test_en_windows_python3_que_es_el_alias_de_un_python_de_la_store_es_ok_y_los_hooks_lo_usan():
     with Escenario() as e, destinos({ALIAS_DE_LA_STORE: PYTHON_DE_LA_STORE}):
-        ctx = Falso(e.base, which={"python3": ALIAS_DE_LA_STORE}, interpretes={"python3": ALIAS_DE_LA_STORE},
+        ctx = Falso(e.base, cwd=e.instancia(), which={"python3": ALIAS_DE_LA_STORE}, interpretes={"python3": ALIAS_DE_LA_STORE},
                     respuestas={(ALIAS_DE_LA_STORE, "-I"): (0, "Python 3.12.10\n")})
         resultados = por_id(ctx)
         r = resultados["python"]
         assert r.estado == "OK" and "alias" not in r.detalle and r.detalle.startswith("Python 3.12.10"), r
         arranque = resultados["hooks-arranque"]
         assert arranque.estado == "OK" and "alias" not in arranque.detalle, arranque
-        assert [args[0] for args, _ in ctx.cronometradas] == [ALIAS_DE_LA_STORE] * 3, ctx.cronometradas
 
 
 def test_interprete_sin_alias_toma_el_alias_de_un_python_de_la_store_en_su_orden_del_path():
@@ -1740,96 +1741,197 @@ def test_solo_con_claude_code_o_con_hosts_invalido_el_item_python_es_el_de_fuera
 
 SONDA_DEL_DESPACHADOR = ("--arranque", "verificar_capa", "writer_guard")
 MUESTRA = "despachar.py (verificar_capa y writer_guard)"
+HOOK_DE_BASH = "el hook de Bash de hooks/hooks.json"
 
 
 def arranque(ctx):
     return por_id(ctx)["hooks-arranque"]
 
 
-def test_el_arranque_en_frio_de_un_hook_se_mide_en_procesos_nuevos_con_el_python_de_los_hooks():
+def en_codex(e, **opciones):
+    return con_hooks_del_plugin(Falso(e.base, cwd=con_hosts(e.instancia(), ["codex"]), **opciones))
+
+
+def test_en_codex_el_arranque_en_frio_de_un_hook_se_mide_en_procesos_nuevos_con_el_python_de_los_hooks():
     with Escenario() as e:
-        ctx = Falso(e.base, arranques=[(700.0, 0, ""), (650.0, 0, ""), (900.4, 0, "")])
+        ctx = en_codex(e, arranques=[(700.0, 0, ""), (650.0, 0, ""), (900.4, 0, "")])
         r = arranque(ctx)
         assert (r.estado, r.detalle, r.ayuda, r.arreglo, r.comando) == (
-            "OK", f"{MUESTRA} arranca con python3 en 700 ms (mediana de 3 procesos nuevos; el más lento, 900 ms)", "", None, None), r
+            "OK", f"{MUESTRA} arranca con python en 700 ms (mediana de 3 procesos nuevos; el más lento, 900 ms)", "", None, None), r
         hook = ctx.plugin / "scripts" / "despachar.py"
         assert [args for args, _ in ctx.cronometradas] == [(PYTHON_PATH, str(hook), *SONDA_DEL_DESPACHADOR)] * 3
-        assert ctx.entornos_cronometrados == [None] * 3, ctx.entornos_cronometrados
+        assert ctx.entornos_cronometrados == [None] * 3 and ctx.entradas_cronometradas == [b""] * 3, ctx.entornos_cronometrados
         assert [round(limite, 3) for _, limite in ctx.cronometradas] == [5, 4.3, 3.65], ctx.cronometradas
         assert not [llamada for llamada in ctx.llamadas if "--arranque" in llamada], "la sonda va cronometrada, no por ejecutar"
 
 
-def test_con_claude_code_el_arranque_se_mide_por_sh_y_el_lanzador_como_lo_corre_su_hook():
+def poner_el_comando_de_bash(ctx, comando):
+    ruta = ctx.plugin / "hooks" / "hooks.json"
+    datos = json.loads(ruta.read_text(encoding="utf-8"))
+    grupo, = [grupo for grupo in datos["hooks"]["PreToolUse"] if "Bash" in grupo["matcher"]]
+    if comando is None:
+        datos["hooks"]["PreToolUse"].remove(grupo)
+    else:
+        grupo["hooks"][0]["command"] = comando
+    ruta.write_text(json.dumps(datos), encoding="utf-8")
+
+
+def test_con_claude_code_el_doctor_manda_un_push_forzado_por_el_comando_exacto_de_hooks_json():
     with Escenario() as e:
-        ctx = Falso(e.base, which={"sh": "/usr/bin/sh"}, arranques=[(700.0, 0, ""), (650.0, 0, ""), (900.4, 0, "")])
+        raiz = e.instancia()
+        ctx = Falso(e.base, cwd=raiz, arranques=[(700.0, 2, FRENADO), (650.0, 2, FRENADO), (900.4, 2, FRENADO)])
         r = arranque(ctx)
-        assert (r.estado, r.detalle) == (
-            "OK", f"{MUESTRA} arranca con python3 por sh y odd-python en 700 ms (mediana de 3 procesos nuevos; el más lento, 900 ms)"), r
-        sonda = ". \"${CLAUDE_PLUGIN_ROOT}/scripts/odd-python\" && odd_python despachar.py "
-        assert [args for args, _ in ctx.cronometradas] == [("/usr/bin/sh", "-c", sonda + " ".join(SONDA_DEL_DESPACHADOR))] * 3, ctx.cronometradas
-        assert ctx.entornos_cronometrados == [{"CLAUDE_PLUGIN_ROOT": str(ctx.plugin)}] * 3, ctx.entornos_cronometrados
-        comando = [h["command"] for g in json.loads((AQUI.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
-                   for h in g["hooks"] if "despachar.py" in h["command"]]
-        assert sonda + "--plazo 8 verificar_capa writer_guard" in comando, comando
+        assert (r.estado, r.detalle, r.ayuda, r.arreglo, r.comando) == (
+            "OK", f"{HOOK_DE_BASH} frena un push forzado de prueba con python3 en 700 ms (mediana de 3 procesos nuevos; el más lento, 900 ms)",
+            "", None, None), r
+        comando, = [h["command"] for g in json.loads((AQUI.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+                    for h in g["hooks"] if "guard_comandos" in h["command"]]
+        assert [args for args, _ in ctx.cronometradas] == [("/usr/bin/sh", "-c", comando)] * 3, ctx.cronometradas
+        evento, = {crudo: json.loads(crudo) for crudo in ctx.entradas_cronometradas}.values()
+        assert (evento["hook_event_name"], evento["tool_name"], evento["tool_input"]) == (
+            "PreToolUse", "Bash", {"command": "git push --force origin main"}), evento
+        assert ctx.entornos_cronometrados == [{"CLAUDE_PLUGIN_ROOT": str(ctx.plugin), "CLAUDE_PROJECT_DIR": evento["cwd"]}] * 3
+        assert raiz not in (Path(evento["cwd"]), *Path(evento["cwd"]).parents) and not Path(evento["cwd"]).exists(), evento
+        poner_el_comando_de_bash(ctx, "otro comando")
+        ctx.cronometradas.clear()
+        assert arranque(ctx).estado == "OK" and {args for args, _ in ctx.cronometradas} == {("/usr/bin/sh", "-c", "otro comando")}, ctx.cronometradas
     with Escenario() as e:
-        git = e.base / "Git" / "cmd" / "git.exe"
-        poner(e.base, "Git/cmd/git.exe", "")
+        git = poner(e.base, "Git/cmd/git.exe", "")
         poner(e.base, "Git/bin/sh.exe", "")
-        ctx = Falso(e.base, which={"git": str(git)}, arranques=[(100.0, 0, "")] * 3)
-        assert "por sh y odd-python" in arranque(ctx).detalle
+        ctx = Falso(e.base, cwd=e.instancia(), which={"sh": None, "git": str(git)})
+        assert arranque(ctx).estado == "OK"
         assert {args[0] for args, _ in ctx.cronometradas} == {str((e.base / "Git" / "bin" / "sh.exe").resolve())}, ctx.cronometradas
-        ctx = Falso(e.base / "b", which={"git": str(git)}, arranques=[(100.0, 0, "")] * 3)
-        ctx.windows = False
-        assert "por sh" not in arranque(ctx).detalle and {args[0] for args, _ in ctx.cronometradas} == {PYTHON_PATH}
+
+
+def test_si_el_hook_de_bash_no_frena_el_push_de_prueba_es_falta_con_su_arreglo():
+    pregunta = json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask"}}) + "\n"
+    no_carga = "odd-ws: el chequeo guard_comandos no carga (ImportError: x)"
+    for respuesta, motivo in (((300.0, 0, ""), "sale con 0"), ((300.0, 0, pregunta), "sale con 0"), ((300.0, 0, pregunta + no_carga + "\n"), no_carga),
+                              ((300.0, 1, no_carga + "\n"), no_carga), ((300.0, 2, "otro motivo\n"), "otro motivo"), ((300.0, 0, FRENADO), FRENADO.strip()),
+                              ((None, None, ""), "no se pudo ejecutar")):
+        with Escenario() as e:
+            ctx = Falso(e.base, cwd=e.instancia(), arranques=[respuesta])
+            r = arranque(ctx)
+            assert (r.estado, r.detalle, r.ayuda, r.arreglo, r.comando) == (
+                "FALTA", f"{HOOK_DE_BASH} no frena un push forzado de prueba con python3: {motivo}", d().AYUDA_SIN_FRENO, None, None), r
+            assert len(ctx.cronometradas) == 1, ctx.cronometradas
     with Escenario() as e:
-        raiz = con_hosts(e.instancia(), ["codex"])
-        ctx = Falso(e.base, cwd=raiz, which={"sh": "/usr/bin/sh"}, arranques=[(100.0, 0, "")] * 3)
-        r = arranque(con_hooks_del_plugin(ctx))
-        assert r.estado == "OK" and "por sh" not in r.detalle, r
-        assert {args[:2] for args, _ in ctx.cronometradas} == {(PYTHON_PATH, str(ctx.plugin / "scripts" / "despachar.py"))}, ctx.cronometradas
+        ctx = Falso(e.base, cwd=e.instancia(), arranques=[(300.0, 0, "")])
+        codigo, salida = correr([], ctx)
+        assert codigo == 1 and "hooks-arranque" in salida and "python3 --version" not in salida, salida
+        for pedazo in ("revisa tú todo comando que borre algo", "el ítem python", "actualiza o reinstala odd-ws", "Doc/actualizar.md"):
+            assert pedazo in salida, (pedazo, salida)
+    with Escenario() as e:
+        ctx = Falso(e.base, cwd=e.instancia())
+        poner_el_comando_de_bash(ctx, None)
+        for caso in ("sin el grupo de Bash", "sin hooks.json"):
+            r = arranque(ctx)
+            assert (r.estado, r.detalle, r.ayuda) == ("FALTA", "hooks/hooks.json no trae un hook para Bash", d().AYUDA_SIN_FRENO), (caso, r)
+            (ctx.plugin / "hooks" / "hooks.json").unlink(missing_ok=True)
+        assert ctx.cronometradas == [], ctx.cronometradas
+
+
+def test_si_el_guard_frena_pero_writer_guard_no_carga_es_falta_porque_frena_a_los_writers_y_el_guard_casi_no_mira():
+    importar = d().despachar.importar
+
+    def sin_writer_guard(nombre):
+        if nombre == "writer_guard":
+            raise error
+        return importar(nombre)
+
+    with Escenario() as e:
+        raiz = e.instancia()
+        d().despachar.importar = sin_writer_guard
+        try:
+            for error in (ImportError("no\nestá"), SyntaxError("mal"), SystemExit(3)):
+                r = arranque(Falso(e.base, cwd=raiz))
+                motivo = f"{type(error).__name__}: {' '.join(str(error).split())}"
+                assert r.estado == "FALTA" and r.ayuda == d().AYUDA_ACTUALIZAR, r
+                assert r.detalle.startswith(f"{HOOK_DE_BASH} frena un push forzado de prueba con python3 en ") and r.detalle.endswith(
+                    f"; writer_guard no carga ({motivo}): frena a todo writer, y en los demás comandos solo se ve lo que no tiene vuelta"), r
+            r = arranque(Falso(e.base, cwd=raiz, arranques=[(300.0, 0, "")]))
+            assert (r.estado, r.ayuda) == ("FALTA", d().AYUDA_SIN_FRENO) and "writer_guard" not in r.detalle, r
+            con_hosts(raiz, ["codex"])
+            assert arranque(con_hooks_del_plugin(Falso(e.base, cwd=raiz))).estado == "OK", "el de Codex es experimental: solo se mide si arranca"
+        finally:
+            d().despachar.importar = importar
+        con_hosts(raiz, ["claude-code"])
+        assert arranque(Falso(e.base, cwd=raiz)).estado == "OK", "control: si carga, no dice nada"
+
+
+def test_fuera_de_una_instancia_con_el_guard_apagado_o_sin_sh_el_doctor_no_lo_da_por_bueno():
+    with Escenario() as e:
+        ctx = Falso(e.base)
+        r = arranque(ctx)
+        assert (r.estado, r.detalle) == ("NO APLICA", "esta prueba necesita una instancia aceptada: corre el doctor desde una para "
+                                                      "ver que el guard frena") and ctx.cronometradas == [], (r, ctx.cronometradas)
+        raiz = e.instancia()
+        config = json.loads((raiz / "workspace.config.json").read_text(encoding="utf-8"))
+        poner(raiz, "workspace.config.json", json.dumps({**config, "disabled_hooks": ["guard_comandos"]}))
+        ctx = Falso(e.base, cwd=raiz)
+        resultados = por_id(ctx)
+        r = resultados["hooks-arranque"]
+        assert (r.estado, r.detalle) == ("NO APLICA", "guard_comandos está apagado en workspace.config.json: lo dice el ítem hooks-apagados"), r
+        assert resultados["hooks-apagados"].estado == "AVISO" and ctx.cronometradas == [], (resultados["hooks-apagados"], ctx.cronometradas)
+        poner(raiz, "workspace.config.json", json.dumps({**config, "disabled_hooks": ["revisar_turno"]}))
+        assert arranque(ctx).estado == "OK", "control: con otro apagado, lo prueba"
+        ctx = Falso(e.base, cwd=raiz, which={"sh": None})
+        r = arranque(ctx)
+        assert (r.estado, r.detalle) == ("AVISO", f"no se probó {HOOK_DE_BASH}: no hay un sh para correrlo"), r
+        assert "Git for Windows" in r.ayuda and ctx.cronometradas == [], (r, ctx.cronometradas)
+        ctx, previo = Falso(e.base, cwd=raiz), tempfile.tempdir
+        tempfile.tempdir = str(e.base / "no-existe")
+        try:
+            r = arranque(ctx)
+        finally:
+            tempfile.tempdir = previo
+        assert r.estado == "AVISO" and r.detalle.startswith(f"no se probó {HOOK_DE_BASH}: no se pudo crear la carpeta temporal: "), r
+        assert ctx.cronometradas == [], ctx.cronometradas
 
 
 def test_el_arranque_nombra_el_alias_de_windowsapps_solo_en_windows():
     with Escenario() as e:
-        respuestas = {(ALIAS_DE_LA_STORE, "-I"): (0, "Python 3.14.3\n"), (PYTHON_DEL_MANAGER, "-I"): (0, "Python 3.14.3\n")}
-        ctx = Falso(e.base, which={"python3": ALIAS_DE_LA_STORE}, interpretes={"python3": PYTHON_DEL_MANAGER}, respuestas=respuestas)
+        raiz, respuestas = e.instancia(), {(ALIAS_DE_LA_STORE, "-I"): (0, "Python 3.14.3\n"), (PYTHON_DEL_MANAGER, "-I"): (0, "Python 3.14.3\n")}
+        ctx = Falso(e.base, cwd=raiz, which={"python3": ALIAS_DE_LA_STORE}, interpretes={"python3": PYTHON_DEL_MANAGER}, respuestas=respuestas)
         r = arranque(ctx)
         assert r.estado == "OK" and r.detalle.endswith(f"; salta el alias de WindowsApps ({ALIAS_DE_LA_STORE})"), r
-        ctx = Falso(e.base / "b", which={"python3": ALIAS_DE_LA_STORE}, respuestas=respuestas)
+        ctx = Falso(e.base, cwd=raiz, which={"python3": ALIAS_DE_LA_STORE}, respuestas=respuestas)
         ctx.windows = False
-        assert "WindowsApps" not in arranque(ctx).detalle
-        assert [args[0] for args, _ in ctx.cronometradas] == [ALIAS_DE_LA_STORE] * 3, ctx.cronometradas
-        assert "WindowsApps" not in arranque(Falso(e.base / "c")).detalle
+        r = arranque(ctx)
+        assert r.estado == "OK" and "WindowsApps" not in r.detalle, r
+        assert "WindowsApps" not in arranque(Falso(e.base, cwd=raiz)).detalle
 
 
 def test_un_arranque_que_no_cabe_en_el_margen_es_aviso_y_el_doctor_no_espera_de_mas():
     with Escenario() as e:
-        ctx = Falso(e.base, arranques=[(None, 124, "")])
-        r = arranque(ctx)
-        assert (r.estado, r.detalle) == ("AVISO", f"{MUESTRA} no arrancó con python3 en 5 s"), r
-        assert r.ayuda == d().AYUDA_ARRANQUE and "25 s" in r.ayuda and "30 s" in r.ayuda and r.arreglo is None, r
-        assert len(ctx.cronometradas) == 1, ctx.cronometradas
-    with Escenario() as e:
-        ctx = Falso(e.base, arranques=[(2000.0, 0, ""), (2500.0, 0, ""), (None, 124, "")])
-        r = arranque(ctx)
-        assert (r.estado, r.detalle) == ("OK", f"{MUESTRA} arranca con python3 en 2250 ms (mediana de 2 procesos nuevos; el más "
-                                               "lento, 2500 ms)"), r
-        assert [round(limite, 3) for _, limite in ctx.cronometradas] == [5, 3, 0.5], ctx.cronometradas
-    with Escenario() as e:
-        ctx = Falso(e.base, arranques=[(5000.0, 0, ""), (300.0, 0, "")])
-        r = arranque(ctx)
-        assert (r.estado, r.detalle) == ("OK", f"{MUESTRA} arranca con python3 en 5000 ms (1 proceso nuevo; el más lento, 5000 ms)"), r
-        assert len(ctx.cronometradas) == 1, "sin margen no se lanza otro proceso"
+        raiz = e.instancia()
+        for hosts, hook, python, sano, hace in ((["codex"], MUESTRA, "python", (0, ""), "arranca"),
+                                                (["claude-code"], HOOK_DE_BASH, "python3", (2, FRENADO), "frena un push forzado de prueba")):
+            con_hosts(raiz, hosts)
+            ctx = con_hooks_del_plugin(Falso(e.base, cwd=raiz, arranques=[(None, 124, "")]))
+            r = arranque(ctx)
+            assert (r.estado, r.detalle) == ("AVISO", f"{hook} no arrancó con {python} en 5 s"), r
+            assert r.ayuda == d().AYUDA_ARRANQUE and "25 s" in r.ayuda and "30 s" in r.ayuda and r.arreglo is None, r
+            assert len(ctx.cronometradas) == 1, ctx.cronometradas
+            ctx = con_hooks_del_plugin(Falso(e.base, cwd=raiz, arranques=[(2000.0, *sano), (2500.0, *sano), (None, 124, "")]))
+            r = arranque(ctx)
+            assert (r.estado, r.detalle) == ("OK", f"{hook} {hace} con {python} en 2250 ms (mediana de 2 procesos nuevos; el más "
+                                                   "lento, 2500 ms)"), r
+            assert [round(limite, 3) for _, limite in ctx.cronometradas] == [5, 3, 0.5], ctx.cronometradas
+            ctx = con_hooks_del_plugin(Falso(e.base, cwd=raiz, arranques=[(5000.0, *sano), (300.0, *sano)]))
+            r = arranque(ctx)
+            assert (r.estado, r.detalle) == ("OK", f"{hook} {hace} con {python} en 5000 ms (1 proceso nuevo; el más lento, 5000 ms)"), r
+            assert len(ctx.cronometradas) == 1, "sin margen no se lanza otro proceso"
 
 
-def test_un_hook_que_no_arranca_es_aviso_con_la_ultima_linea_de_python():
+def test_en_codex_un_hook_que_no_arranca_es_aviso_con_la_ultima_linea_de_python():
     error = "Traceback (most recent call last):\n  File \"x\", line 1\nModuleNotFoundError: No module named 'matriz'\n\n"
     for respuesta, motivo in (((300.0, 1, error), "ModuleNotFoundError: No module named 'matriz'"), ((300.0, 3, ""), "sale con 3"),
                               ((None, None, ""), "no se pudo ejecutar")):
         with Escenario() as e:
-            ctx = Falso(e.base, arranques=[respuesta])
+            ctx = en_codex(e, arranques=[respuesta])
             r = arranque(ctx)
-            assert (r.estado, r.detalle, r.ayuda) == ("AVISO", f"{MUESTRA} no arranca con python3: {motivo}", d().AYUDA_ARRANQUE_ROTO), r
+            assert (r.estado, r.detalle, r.ayuda) == ("AVISO", f"{MUESTRA} no arranca con python: {motivo}", d().AYUDA_ARRANQUE_ROTO), r
             assert len(ctx.cronometradas) == 1, ctx.cronometradas
 
 
@@ -1846,12 +1948,18 @@ def test_con_los_dos_hosts_en_windows_el_arranque_se_mide_con_python3_y_con_pyth
         raiz = con_hosts(e.instancia(), ["claude-code", "codex"])
         ctx = Falso(e.base, cwd=raiz, which={"python3": PYTHON3_SANO, "python": PYTHON_CLASICO},
                     respuestas={(PYTHON3_SANO, "-I"): (0, "Python 3.14.3\n"), (PYTHON_CLASICO, "-I"): (0, "Python 3.12.4\n")},
-                    arranques=[(100.0, 0, "")] * 3 + [(None, 124, "")])
+                    arranques=[(100.0, 2, FRENADO)] * 3 + [(None, 124, ""), (100.0, 0, "")])
         r = arranque(con_hooks_del_plugin(ctx))
-        assert (r.estado, r.detalle) == ("AVISO", f"{MUESTRA} arranca con python3 en 100 ms (mediana de 3 procesos nuevos; el más "
-                                                  f"lento, 100 ms); {MUESTRA} no arrancó con python en 5 s"), r
+        assert (r.estado, r.detalle) == ("AVISO", f"{HOOK_DE_BASH} frena un push forzado de prueba con python3 en 100 ms (mediana de 3 "
+                                                  f"procesos nuevos; el más lento, 100 ms); {MUESTRA} no arrancó con python en 5 s"), r
         assert r.ayuda == d().AYUDA_ARRANQUE, r
-        assert [args[0] for args, _ in ctx.cronometradas] == [PYTHON3_SANO] * 3 + [PYTHON_CLASICO], ctx.cronometradas
+        assert [args[0] for args, _ in ctx.cronometradas] == ["/usr/bin/sh"] * 3 + [PYTHON_CLASICO], ctx.cronometradas
+        ctx.arranques[:] = [(100.0, 0, "")]
+        r = arranque(ctx)
+        assert (r.estado, r.ayuda) == ("FALTA", d().AYUDA_SIN_FRENO) and f"; {MUESTRA} arranca con python en " in r.detalle, r
+        ctx.arranques[:] = [(100.0, 0, ""), (None, 124, "")]
+        r = arranque(ctx)
+        assert (r.estado, r.ayuda) == ("FALTA", f"{d().AYUDA_SIN_FRENO} {d().AYUDA_ARRANQUE}"), ("gana el estado más grave", r)
 
 
 def chequeos_en_serie(manejador):
@@ -1890,6 +1998,9 @@ def test_el_cronometro_real_mide_un_proceso_nuevo_y_lo_corta_en_su_limite():
     milisegundos, codigo, _ = ctx.cronometrar([sys.executable, "-c", "import time; time.sleep(30)"], 0.5)
     assert (milisegundos, codigo) == (None, 124)
     assert ctx.cronometrar([str(Path(tempfile.gettempdir()) / "no-existe-odd-ws.exe")], 5) == (None, None, "")
+    lee = [sys.executable, "-c", "import sys; print(sys.stdin.buffer.read())"]
+    assert ctx.cronometrar(lee, 30)[1:] == (0, "b''\n".replace("\n", os.linesep)), "sin entrada, el proceso ve el final"
+    assert ctx.cronometrar(lee, 30, None, b"hola")[1:] == (0, "b'hola'\n".replace("\n", os.linesep))
 
 
 def python3_de_prueba(carpeta):
@@ -1908,27 +2019,49 @@ def python3_de_prueba(carpeta):
             shutil.copy2(archivo, destino)
 
 
-def test_la_cadena_real_del_arranque_carga_el_despachador_y_sus_chequeos_sin_leer_la_entrada_ni_escribir_bytecode():
+def lo_que_hay_en(raiz):
+    return {ruta.relative_to(raiz).as_posix(): ruta.read_bytes() for ruta in raiz.rglob("*") if ruta.is_file()}
+
+
+def test_la_cadena_real_frena_el_push_de_prueba_sin_escribir_en_la_instancia_y_ve_un_guard_anulado():
     with Escenario() as e:
         sh = d().sh_de(d().Contexto())
         assert sh, "no hay un sh para correr el lanzador"
-        ctx = Falso(e.base, which={"sh": sh}, arranques=[(100.0, 0, "")] * 3)
-        ctx.plugin = e.base / "plugin"
-        shutil.copytree(AQUI, ctx.plugin / "scripts", ignore=shutil.ignore_patterns("*.tests.py", "__pycache__"))
-        assert "por sh y odd-python" in arranque(ctx).detalle
-        args, entorno = ctx.cronometradas[0][0], ctx.entornos_cronometrados[0]
+        raiz = e.instancia()
+        ctx = Falso(e.base, cwd=raiz, which={"sh": sh})
+        shutil.copytree(AQUI, ctx.plugin / "scripts", ignore=shutil.ignore_patterns("*.tests.py", "__pycache__"), dirs_exist_ok=True)
         python3_de_prueba(e.base / "bin")
-        carpetas = [str(e.base / "bin"), os.path.dirname(sh), *([os.path.join(os.environ["SystemRoot"], "System32")] if os.name == "nt" else [])]
-        propio = {**entorno, "PATH": os.pathsep.join(carpetas), "LOCALAPPDATA": str(e.base / "local-vacio"),
-                  **({"PYTHONHOME": sys.base_prefix} if os.name == "nt" else {})}
-        milisegundos, codigo, salida = d().Contexto().cronometrar(list(args), 30, propio)
-        assert (codigo, salida) == (0, ""), (codigo, salida)
-        assert milisegundos > 0
-        assert not list((ctx.plugin / "scripts").rglob("__pycache__")), "la sonda no deja bytecode en la carpeta del plugin"
-        roto = ctx.plugin / "scripts" / "writer_guard.py"
-        roto.write_text("import no_existe_odd_ws\n", encoding="utf-8", newline="\n")
-        _, codigo, salida = d().Contexto().cronometrar(list(args), 30, propio)
-        assert codigo == 1 and salida.strip().splitlines()[-1] == "ModuleNotFoundError: No module named 'no_existe_odd_ws'", (codigo, salida)
+        del_sistema = [os.path.join(os.environ["SystemRoot"], "System32")] if os.name == "nt" else []
+        propio = {"PATH": os.pathsep.join([str(e.base / "bin"), os.path.dirname(sh), *del_sistema]), "LOCALAPPDATA": str(e.base / "local-vacio"),
+                  "HOME": str(ctx.home), "USERPROFILE": str(ctx.home), **({"PYTHONHOME": sys.base_prefix} if os.name == "nt" else {})}
+        corridas = []
+
+        def cronometrar(args, limite, entorno, entrada):
+            corridas.append((args, entorno, entrada))
+            return d().Contexto(raiz).cronometrar(args, 60, {**propio, **entorno}, entrada)
+
+        ctx.cronometrar = cronometrar
+        antes = lo_que_hay_en(raiz)
+        r = arranque(ctx)
+        assert r.estado == "OK" and r.detalle.startswith(f"{HOOK_DE_BASH} frena un push forzado de prueba con python3 en "), r
+        assert lo_que_hay_en(raiz) == antes, "ni la medición de bloqueos, ni una falla, ni una marca"
+        guard = ctx.plugin / "scripts" / "guard_comandos.py"
+        sano = guard.read_bytes()
+        for anulado, dice in (("from odd_ws.eventos import Permitir\n\n\ndef decidir(*_, **__):\n    return Permitir()\n", ": sale con 0"),
+                              ("import no_existe_odd_ws\n", "odd-ws: el chequeo guard_comandos no carga (ModuleNotFoundError: No module named")):
+            guard.write_text(anulado, encoding="utf-8")
+            r = arranque(ctx)
+            assert r.estado == "FALTA" and dice in r.detalle and r.ayuda == d().AYUDA_SIN_FRENO, r
+        guard.write_bytes(sano)
+        propio["PATH"] = os.pathsep.join([str(e.base / "vacio"), *del_sistema])
+        r = arranque(ctx)
+        assert r.estado == "FALTA" and r.ayuda == d().AYUDA_SIN_FRENO, ("sin python3", r)
+        assert lo_que_hay_en(raiz) == antes, "tampoco cuando no frena"
+        propio["PATH"] = os.pathsep.join([str(e.base / "bin"), os.path.dirname(sh), *del_sistema])
+        args, entorno, entrada = corridas[0]
+        en_la_instancia = json.dumps({**json.loads(entrada), "cwd": str(raiz)}).encode("utf-8")
+        _, codigo, _ = cronometrar(args, 60, {**entorno, "CLAUDE_PROJECT_DIR": str(raiz)}, en_la_instancia)
+        assert codigo == 2 and ".claude/medicion/bloqueos.jsonl" in lo_que_hay_en(raiz), "control: en la instancia, sí se mide"
 
 
 def test_sin_credential_helper_es_aviso_opcional_y_sin_git_es_falta():
