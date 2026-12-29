@@ -9,7 +9,7 @@
 
 **Versión actual:** `0.76.0` ([qué cambió en cada versión](CHANGELOG.md)).
 
-[Inicio rápido](#inicio-rápido) · [Instalación](#instalación) · [Guía de uso](Doc/uso.md) · [Página del proyecto](https://sebasgc0399.github.io/odd-workspace-template/) · [La instalación en video](https://youtu.be/-92eWjnwjtw)
+[Inicio rápido](#inicio-rápido) · [Instalación](#instalación) · [Guía de uso](Doc/uso.md) · [Página del proyecto](https://sebasgc0399.github.io/odd-workspace-template/)
 
 ## ¿Te hace falta, o te basta una línea?
 
@@ -75,7 +75,7 @@ Si un día bloquea algo correcto, la corriges con `/odd-ws:graduar` y sigue bloq
 
 ## Inicio rápido
 
-Con Claude Code, en tres pasos. Con [Codex](#con-codex-cli) o [gentle-shell](#con-gentle-shell-pi) son los mismos, con sus comandos. También está [en video](https://youtu.be/-92eWjnwjtw), en 5 minutos.
+Con Claude Code, en tres pasos. Con [Codex](#con-codex-cli) o [gentle-shell](#con-gentle-shell-pi) son los mismos, con sus comandos.
 
 1. **Instala el plugin** desde una carpeta aparte, al lado de tus repos de código (puede estar vacía). Esa carpeta va a ser la instancia.
 
