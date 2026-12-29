@@ -84,6 +84,7 @@ Lo que ya se hizo o se descartó, fila por fila, como quedó en el [roadmap](roa
 | R83 | La misma ruta con otro nombre: una ruta larga de Windows pasaba sin chequeo | [la-misma-ruta-con-otro-nombre](tasks/la-misma-ruta-con-otro-nombre.md) | hecha (`0.75.0`) |
 | R84 | Dos huecos del guard: un borrado con la ruta pegada a su parámetro, y un git que no puede leer el repo | [dos-fallas-del-guard](tasks/dos-fallas-del-guard.md) | hecha (`0.74.1`) |
 | R85 | Quitar y congelar: salen `eval-reviewers` y el modo `"todo"`, y Codex, Pi y los que escriben quedan como experimentales | [quitar-y-congelar](tasks/quitar-y-congelar.md) | hecha (`0.75.0`) |
+| R86 | Fallas a la vista: sin Python se puede seguir trabajando, y lo que pasó sin protección se dice al volver | [fallas-a-la-vista](tasks/fallas-a-la-vista.md) | hecha (`0.76.0`) |
 
 ## Las ideas cerradas
 

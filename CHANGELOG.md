@@ -2,6 +2,30 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.76.0
+
+**Si odd-ws falla, te enteras, y casi nunca te frena.** Antes, si Python no arrancaba, el agente no podía editar ni correr nada en Claude Code, y lo más fácil era apagar odd-ws. Y varias fallas quitaban una revisión sin que nadie lo supiera. No tienes que hacer nada después de actualizar. En Codex CLI y gentle-shell (Pi), si Python no arranca pasa lo mismo que antes.
+
+### Si Python no arranca, en Claude Code
+
+- **Puedes seguir trabajando,** y cada mensaje tuyo trae el aviso: «odd-ws no te está protegiendo». Si Python sí corre y lo roto es odd-ws, lo dice.
+- **Lo que no tiene vuelta te pregunta antes:** borrar carpetas, `git reset --hard`, `git clean -f` y cualquier `git push`. También si tu sesión no pide permisos; si nadie puede contestar, no corre.
+- **Cuando Python vuelve, no se olvida lo que pasó.** Tu primer mensaje trae los commits y los archivos que nadie revisó. Desde ahí, cada `git push` busca antes claves y archivos de secretos en esos commits, y te pregunta si halla algo o si no puede buscar (Codex CLI lo bloquea).
+- **Los writers siguen frenados** mientras Python no arranque: son los agentes que escriben en el perfil `completo`.
+
+No ve un token suelto (`ghp_…`), igual que al commitear, ni un push que corras tú en tu terminal o detrás de un alias. Está en [Si Python no arranca](https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/hooks.md#si-python-no-arranca).
+
+### Las demás fallas
+
+- **En Claude Code te llegan a ti,** al cerrar el turno o en tu siguiente mensaje. Antes se las decíamos al agente al abrir la sesión, y a veces no te las contaba. En Codex CLI y en Pi sigue así, con más fallas anotadas.
+- **Dice fallas que antes callaba:** un paquete de reglas que no corre, una regla que dejó de frenar porque su registro no se puede leer, un archivo que git no pudo comparar o un comando que pasó sin analizarse. Las que siguen calladas son once, y cada una tiene su porqué en [el diseño](https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/diseno.md#la-falla-de-un-hook-odd_wsfallas-i2).
+- **En un repo de solo lectura, una falla del guard pregunta solo si el comando nombra git.** Antes preguntaba por cualquiera.
+
+### Además
+
+- **El doctor prueba que el guard frena de verdad:** le pasa un push forzado de prueba, como texto, al mismo hook que usa Claude Code. Nunca se ejecuta. Si no lo frena, sale en FALTA.
+- **Con una revisión abierta, un commit desde una carpeta que el mismo comando crea ya pregunta** (`mkdir docs && cd docs && git commit -am x`). Antes pasaba callado aunque lo que entraba no fuera lo revisado.
+
 ## 0.75.0
 
 **odd-ws se hace más pequeño.** Salen dos piezas que en las instancias reales casi nadie usó. Si actualizas, no pierdes nada de lo que ya guardaste, y todo lo demás funciona igual.
