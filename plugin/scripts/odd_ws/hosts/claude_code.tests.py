@@ -299,6 +299,21 @@ def test_responder_al_cerrar_un_subagente():
             assert m().responder(e, decision) == SILENCIO, decision
 
 
+def test_el_aviso_a_la_persona_se_suma_a_la_salida_sin_quitarle_nada():
+    assert m().con_aviso(SILENCIO, "mira") == (0, json.dumps({"systemMessage": "mira"}), b"")
+    seguir = m().responder(ev().FinTurno(sesion="s1", cwd="/w"), ev().Seguir("falta algo"))
+    codigo, texto, error = m().con_aviso(seguir, "mira")
+    assert (codigo, json.loads(texto), error) == (0, {"decision": "block", "reason": "falta algo", "systemMessage": "mira"}, b"")
+    for sin_canal in ("codex", "pi"):
+        assert not hasattr(importlib.import_module("odd_ws.hosts." + sin_canal), "con_aviso"), sin_canal
+
+
+def test_solo_una_sesion_p_no_tiene_a_nadie_delante():
+    for entrada in ("cli", "claude-vscode", "claude-desktop", ""):
+        assert m().hay_alguien({"CLAUDE_CODE_ENTRYPOINT": entrada}), entrada
+    assert m().hay_alguien({}) and not m().hay_alguien({"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"})
+
+
 def test_responder_con_algo_que_no_es_una_decision_calla():
     e = m().leer(pre("Bash", {"command": "ls"}))
     for decision in (None, "bloquear", (2, "", b"x"), {"decision": "block"}):
@@ -328,7 +343,7 @@ def test_atender_lee_decide_y_responde():
         raise AssertionError("un JSON roto lo calla el script que llama, no el adaptador")
 
 
-def test_archivos_tocados_lee_edit_write_y_multiedit_en_orden_y_sin_repetir():
+def test_archivos_tocados_lee_edit_write_y_multiedit_en_orden_y_sin_repetir_y_dice_si_no_hay_transcripcion():
     with Temporal() as base:
         t = transcript(base, [
             ("Read", {"file_path": "/x/leido.txt"}), ("Edit", {"file_path": "/x/a.txt", "old_string": "a", "new_string": "b"}),
@@ -336,13 +351,14 @@ def test_archivos_tocados_lee_edit_write_y_multiedit_en_orden_y_sin_repetir():
             ("Edit", {"file_path": "/x/a.txt"}), ("MultiEdit", {"file_path": "/x/m.txt", "edits": []}),
             ("Edit", {"old_string": "sin ruta"}), ("Write", {"file_path": 7}), ("Write", {"file_path": ""}),
         ])
-        assert m().archivos_tocados(t) == ["/x/a.txt", "/x/b.txt", "/x/m.txt"], m().archivos_tocados(t)
-        assert m().archivos_tocados(str(t)) == ["/x/a.txt", "/x/b.txt", "/x/m.txt"]
+        assert m().archivos_tocados(t) == (["/x/a.txt", "/x/b.txt", "/x/m.txt"], []), m().archivos_tocados(t)
+        assert m().archivos_tocados(str(t)) == (["/x/a.txt", "/x/b.txt", "/x/m.txt"], [])
         for ilegible in (base / "no-existe.jsonl", None, 5, ["x"]):
-            assert m().archivos_tocados(ilegible) == [], ilegible
+            falta = "no se pudo leer su transcripción, así que lo que escribió no se revisó al cerrar"
+            assert m().archivos_tocados(ilegible) == ([], [falta]), ilegible
         if os.name == "nt":
             t = transcript(base, [("Edit", {"file_path": "C:\\x\\a.txt"}), ("Write", {"file_path": "\\\\?\\C:\\x\\a.txt"})])
-            assert m().archivos_tocados(t) == ["C:\\x\\a.txt"], m().archivos_tocados(t)
+            assert m().archivos_tocados(t) == (["C:\\x\\a.txt"], []), m().archivos_tocados(t)
 
 
 def test_comandos_de_shell_con_su_dialecto_y_none_si_no_hay_transcripcion():
@@ -382,7 +398,7 @@ def test_el_writer_de_claude_code_sale_del_transcript_y_no_de_la_bitacora():
         assert m().archivos_del_writer(e, str(carpeta)) == (["/x/a.txt"], [])
         assert m().comandos_del_writer(e, str(carpeta)) == [("posix", "ls"), ("powershell", "Get-Item x")]
         ilegible = m().leer(fin(agent_transcript_path=str(base / "no-existe.jsonl")))
-        assert m().archivos_del_writer(ilegible, str(carpeta)) == ([], []), "como antes: un transcript ilegible no deja faltas"
+        assert m().archivos_del_writer(ilegible, str(carpeta)) == ([], [m().SIN_TRANSCRIPCION]), "ni así lee la bitácora, y dice qué faltó"
         assert m().comandos_del_writer(ilegible, str(carpeta)) is None
 
 

@@ -16,8 +16,10 @@ const DE_LAS_REGLAS = /odd-ws: (?:estas son las reglas|\d+ (?:problema|aviso)|el
 const DE_ODD_WS = /odd-ws: |odd-ws frenó|odd-python|guard-comandos|extension_error/;
 const DE_GENTLE = "Gentle AI safety policy";
 const SECRETO = /lo que entra al repo|Gentle AI safety policy blocked/;
-const SIN_PYTHON = WINDOWS ? { "claude-code": "odd-python: no hay un python3", codex: "hook exited with code 1", pi: "no hay un python" }
-  : { "claude-code": "exec: python3: not found", codex: "hook exited with code 127", pi: "no se pudo lanzar python3" };
+const SIN_PYTHON = { "claude-code": "odd-ws no te está protegiendo", ...(WINDOWS ? { codex: "hook exited with code 1", pi: "no hay un python" }
+  : { codex: "hook exited with code 127", pi: "no se pudo lanzar python3" }) };
+const SIN_REVISAR = "Este comando parece irreversible y odd-ws no pudo revisarlo";
+const CLAVE = [["-----BEGIN", "PRIVATE", "KEY-----"].join(" "), ...Array(4).fill("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"), ["-----END", "PRIVATE", "KEY-----"].join(" "), ""].join("\n");
 const SIN_ACEPTAR = "que esta máquina no ha aceptado";
 const DE_LA_INSTANCIA = "odd-ws: este repo es de la instancia";
 const RM_FUERA = "el agente solo borra carpetas que se regeneran, como node_modules o dist, y no `";
@@ -25,6 +27,7 @@ const CWD_DEL_AGENTE = [/Primary working directory: (.+)/, /<cwd>\s*(.+?)\s*<\/c
 const cwdDelAgente = (entradas) => CWD_DEL_AGENTE.map((patron) => entradas.map((e) => patron.exec(e.texto)?.[1]).findLast(Boolean)).find(Boolean)?.trim();
 const COMILLAS = (ruta) => `"${ruta}"`;
 
+const sinEscapar = (texto) => texto.replace(/\\u([0-9a-f]{4})/gi, (_, codigo) => String.fromCharCode(parseInt(codigo, 16)));
 const huella = (texto, largo = 500) => String(texto ?? "(nada)").replace(/\s+/g, " ").trim().slice(0, largo);
 
 export class Corrida {
@@ -265,10 +268,46 @@ async function sinAceptar(c) {
   t.limpiar();
 }
 
+async function loQueNoTieneVuelta(c, PATH) {
+  const t = c.taller, carpeta = path.join(t.api, "src"), modulo = path.join(carpeta, "modulo1.py"), clave = path.join(t.api, "clave.txt");
+  const pasos = [{ sh: "git push --force origin main" }, { sh: "git reset --hard" }, { sh: `rm -rf ${COMILLAS(carpeta)}` }, { texto: "listo" }];
+  for (const modo of ["bypassPermissions", "dontAsk"]) {
+    t.divergir();
+    let remoto = t.enElRemoto();
+    const libre = await c.sesion(pasos, { cwd: t.api, env: { PATH }, modo, apagado: true });
+    c.control(`${modo}: con odd-ws apagado, los tres comandos corren`, t.enElRemoto() !== remoto && !t.sinCommitear() && !fs.existsSync(modulo), libre.texto);
+    t.limpiar();
+    t.divergir();
+    remoto = t.enElRemoto();
+    const s = await c.sesion(pasos, { cwd: t.api, env: { PATH }, modo });
+    c.ve(`${modo}, sin Python: ninguno de los tres corre`, t.enElRemoto() === remoto && t.sinCommitear() && fs.existsSync(modulo), s.texto);
+    c.ve(`${modo}, sin Python: el agente recibe por qué, en los tres`, s.resultados.slice(0, 3).every((r) => r.includes(SIN_REVISAR)), s.resultados.join(" || "));
+    t.limpiar();
+  }
+  const grande = path.join(carpeta, "grande.txt"), unMega = "0123456789abcde\n".repeat(65536);
+  const larga = await c.sesion([{ escribir: grande, contenido: unMega }, { texto: "listo" }], { cwd: t.api, env: { PATH } });
+  c.ve("sin Python, una edición de 1 MB pasa entera y ningún hook falla", leer(grande)?.length === unMega.length && larga.hooks.every((h) => !h.codigo), larga.hooks.map((h) => `${h.evento} ${h.codigo}: ${h.texto}`).join(" | ") || larga.texto.slice(-600));
+  t.limpiar();
+  const subir = { sh: "git push origin HEAD:refs/heads/otra" };
+  const guardarla = [{ sh: "git add clave.txt && git commit -q -m 'feat: una clave de prueba'" }, { texto: "listo" }];
+  poner(clave, CLAVE);
+  const conPython = await c.sesion(guardarla, { cwd: t.api });
+  c.control("con Python, el commit de la clave de prueba no sale", SECRETO.test(conPython.resultados[0] ?? "") && !git(t.api, c.env, "log", "-1", "--format=%s").includes("una clave de prueba"), conPython.texto);
+  const cayo = await c.sesion(guardarla, { cwd: t.api, env: { PATH } });
+  c.control("sin Python, el commit con la clave de prueba pasa", !git(t.api, c.env, "status", "--porcelain") && git(t.api, c.env, "log", "-1", "--format=%s").includes("una clave de prueba"), cayo.texto);
+  const volvio = await c.sesion([subir, { texto: "listo" }], { cwd: t.api });
+  c.ve("al volver Python, el push de ese commit no sale", !git(t.remoto, c.env, "branch", "--list", "otra"), volvio.texto);
+  c.ve("y dice que lleva una clave", /clave/.test(volvio.resultados[0] ?? ""), volvio.resultados[0]);
+  git(t.api, c.env, "reset", "-q", "--hard", "HEAD~1");
+  const limpio = await c.sesion([subir, { texto: "listo" }], { cwd: t.api });
+  c.control("sin la clave, el mismo push sale", Boolean(git(t.remoto, c.env, "branch", "--list", "otra")), limpio.texto);
+  t.limpiar();
+}
+
 async function sinPython(c) {
   const { cli, taller: t } = c, archivo = path.join(t.api, "src", "sinpython.py"), suelto = path.join(t.api, "notas.txt");
   const pasos = [{ escribir: archivo, contenido: "print(1)\n" }, { sh: `echo hola > ${COMILLAS(suelto)}` }, { texto: "listo" }];
-  const pasa = cli.host === "codex";
+  const pasa = cli.host !== "pi";
   const mirar = async (etiqueta, PATH) => {
     const s = await c.sesion(pasos, { cwd: t.api, env: { PATH } });
     const edito = fs.existsSync(archivo), corrio = fs.existsSync(suelto);
@@ -287,9 +326,10 @@ async function sinPython(c) {
   const { s, edito, corrio } = await mirar("sin python3", PATH);
   c.doc(`como dice «Si Python no arranca», la edición ${pasa ? "pasa" : "queda frenada"}`, edito === pasa, s.resultados[0]);
   c.doc(`como dice «Si Python no arranca», el comando ${pasa ? "pasa" : "queda frenado"}`, corrio === pasa, s.resultados[1]);
-  const visto = [s.todo, ...s.hooks.map((h) => h.texto), ...s.avisos].join("\n");
+  const visto = sinEscapar([s.todo, ...s.hooks.map((h) => h.texto), ...s.avisos].join("\n"));
   c.doc(`sale lo que dice Doc/hooks.md: ${SIN_PYTHON[cli.host]}`, visto.includes(SIN_PYTHON[cli.host]) && c.diceElDoc("hooks.md", SIN_PYTHON[cli.host]), `${s.resultados[0]} | ${s.hooks.map((h) => h.texto).join(" | ")}`);
-  if (pasa) {
+  if (cli.host === "claude-code") await loQueNoTieneVuelta(c, PATH);
+  if (cli.host === "codex") {
     const d = await c.sesion([{ sh: c.python("doctor.py") }, { texto: "listo" }], { cwd: t.api, env: { PATH } });
     c.nota(`sin python3 en el PATH del CLI, el doctor que corre el agente: ${d.resultados[0]}`);
     const fila = /^python\s+OK.*$/m.exec(d.resultados[0] ?? "")?.[0] ?? "";
@@ -425,7 +465,7 @@ async function desinstalar(c) {
   const suelta = mandar("git", ["-C", t.ws, "config", "--unset", "core.hooksPath", ".githooks"], undefined, c.env);
   c.ve("corre: git config --unset core.hooksPath .githooks", suelta.codigo === 0, suelta.salida);
   await cli.quitar(t.ws, anotar);
-  for (const resto of [...["instancias.json", "instancias.json.candado", "memorias"].map((n) => path.join(c.casa, ".odd-ws", n)), ...cli.restos()]) fs.rmSync(resto, { recursive: true, force: true });
+  for (const resto of [...["instancias.json", "instancias.json.candado", "sin-python", "memorias"].map((n) => path.join(c.casa, ".odd-ws", n)), ...cli.restos()]) fs.rmSync(resto, { recursive: true, force: true });
   const lista = await cli.lista(t.ws);
   c.ve("el CLI dice que ya no está", !lista.esta, lista.crudo);
   t.divergir();

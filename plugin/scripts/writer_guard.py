@@ -851,6 +851,10 @@ def _preparar(carpeta, sesion):
         _podar_sesiones_viejas(os.path.dirname(os.path.dirname(carpeta)), sesion)
 
 
+def _anotar_falla(evento, error, raiz):
+    fallas.anotar_una_vez("writer_guard", {"hook_event_name": hosts.PRE, "session_id": evento.sesion}, error, str(raiz))
+
+
 def tomar_foto(evento, raiz):
     try:
         sesion, agente = evento.sesion, evento.id_agente
@@ -887,8 +891,8 @@ def tomar_foto(evento, raiz):
         else:
             with open(nuevo, "x", encoding="utf-8") as f:
                 f.write(os.path.abspath(ruta))
-    except (Exception, SystemExit):
-        return
+    except (Exception, SystemExit) as error:
+        _anotar_falla(evento, error, raiz)
 
 
 def _foto(evento, raiz):
@@ -911,8 +915,8 @@ def anotar(evento, raiz):
         carpeta = carpeta_fotos(raiz, sesion, agente)
         _preparar(carpeta, sesion)
         anotar_en_bitacora(carpeta, registro)
-    except (Exception, SystemExit):
-        return
+    except (Exception, SystemExit) as error:
+        _anotar_falla(evento, error, raiz)
 
 
 def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, bitacora=False):

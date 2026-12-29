@@ -514,6 +514,30 @@ CASOS = [
     ('push --force en un repo protegido igual bloquea', 'git -C «DB» push --force origin F_x', None, 'block'),
     ('clean -fd en un repo protegido igual bloquea', 'git clean -fd', '«EQ»\\db', 'block'),
     ('rm -rf de una ruta protegida igual bloquea', 'rm -rf «DB»/Sp', 'C:\\proyecto', 'block'),
+    ('rm -rf tras un salto de línea y un tabulador', 'if [ -d x ]; then\n\trm -rf c:/proyecto/x\nfi', None, 'block'),
+    ('rm con un tabulador antes de -rf', 'rm\t-rf c:/proyecto/x', None, 'block'),
+    ('rm -fr', 'rm -fr c:/proyecto/x', None, 'block'),
+    ('rm -vfr', 'rm -vfr c:/proyecto/x', None, 'block'),
+    ('ri -Recurse al empezar una línea', 'cd c:/proyecto\nri -Recurse c:/proyecto/x', None, 'block'),
+    ('rd -Recurse después de un CRLF', 'cd c:/proyecto\r\nrd -Recurse c:/proyecto/x', None, 'block'),
+    ('DEL -RECURSE en mayúsculas', 'DEL c:/proyecto/x -RECURSE', None, 'block'),
+    ('gci -r | ri', 'gci c:/proyecto/x -r | ri -Force', None, 'block'),
+    ('ls -Recurse | rm', 'ls c:/proyecto/x -Recurse | rm -Force', None, 'block'),
+    ('ls -r | del', 'ls c:/proyecto/x -r | del', None, 'block'),
+    ('ls -r | erase', 'ls c:/proyecto/x -r | erase', None, 'block'),
+    ('gci -r | ri y otro comando después', 'gci c:/proyecto/x -r | ri; echo listo', None, 'block'),
+    ('gci -Recurse | del entre paréntesis', '(gci c:/proyecto/x -Recurse | del)', None, 'block'),
+    ('gci -r |ri con el alias pegado', 'gci c:/proyecto/x -r |ri -Force', None, 'block'),
+    ('del /f/s/q con las opciones pegadas', 'cmd /c del /f/s/q c:\\proyecto\\x', None, 'block'),
+    ('rd /q/s con las opciones pegadas', 'cmd /c rd /q/s c:\\proyecto\\x', None, 'block'),
+    ('rm con -rf entre comillas simples', "rm '-rf' c:/proyecto/x", None, 'block'),
+    ('rm -dfvr', 'rm -dfvr c:/proyecto/x', None, 'block'),
+    ('RMDIR /S /Q en mayúsculas', 'cmd /c RMDIR /S /Q c:\\proyecto\\x', None, 'block'),
+    ('erase /s', 'cmd /c erase /s c:\\proyecto\\x', None, 'block'),
+    ('git clean con un tabulador antes de -fd', 'git clean\t-fd', None, 'block'),
+    ('git reset con --hard en una variable', 'O=--hard; git reset $O', None, 'block'),
+    ('rm con -rf en una variable', 'f=-rf; rm $f c:/proyecto/x', None, 'block'),
+    ('rm con comillas en medio de la palabra', "r''m -rf c:/proyecto/x", None, 'block'),
 ]
 
 
@@ -617,7 +641,7 @@ def test_casos_del_origen_con_la_decision_exacta():
             if resultado != ESPERADO[esperado]:
                 fallos.append("  %s: esperado %s, salio %s (%s)" % (nombre, esperado, resultado, motivo))
     conteo = {d: sum(1 for c in CASOS if c[3] == d) for d in ESPERADO}
-    assert len(CASOS) == 370 and conteo == {"allow": 87, "ask": 188, "block": 95}, conteo
+    assert len(CASOS) == 394 and conteo == {"allow": 87, "ask": 188, "block": 119}, conteo
     assert set(SIN_PLEGAR) <= {c[0] for c in CASOS}, set(SIN_PLEGAR) - {c[0] for c in CASOS}
     assert not fallos, "%d fallos\n" % len(fallos) + "\n".join(fallos)
 
@@ -1462,8 +1486,26 @@ def test_con_el_plazo_vencido_pregunta_si_hay_repos_marcados():
         assert correr(evento("git commit -m x", cwd=str(m.repos["db"])), entorno=entorno_de(m.inst), plazo=-1) == (0, "", b"")
     with carpeta() as base:
         inst = instancia(base, "{ rota")
-        razon = _razon(correr(evento("ls"), entorno=entorno_de(inst), plazo=-1))
+        razon = _razon(correr(evento("git status"), entorno=entorno_de(inst), plazo=-1))
         assert "no terminó dentro del plazo" in razon and "no se puede leer como JSON" in razon, razon
+        assert correr(evento("ls"), entorno=entorno_de(inst), plazo=-1) == (0, "", b""), "sin git, ningún repo marcado corre peligro"
+
+
+def test_un_comando_que_pasa_sin_analizarse_queda_anotado():
+    def revienta(*_a, **_k):
+        raise RuntimeError("falla sembrada")
+
+    original = G._escritura_de_capa
+    for prepara in (lambda: mundo(), lambda: mundo(False)):
+        with prepara() as m:
+            assert correr(evento("ls", cwd=str(m.base)), entorno=entorno_de(m.inst), plazo=-1) == (0, "", b"")
+            G._escritura_de_capa = revienta
+            try:
+                assert correr(evento("ls", cwd=str(m.base)), entorno=entorno_de(m.inst)) == (0, "", b"")
+            finally:
+                G._escritura_de_capa = original
+            assert [(f["tipo"], f["mensaje"]) for f in G.fallas.leer(m.inst)] == [
+                ("TimeoutError", "el análisis no terminó dentro del plazo y el comando pasó sin revisarse"), ("RuntimeError", "falla sembrada")]
 
 
 def test_una_falla_interna_pregunta_si_la_capa_2_esta_activa():
@@ -1882,6 +1924,90 @@ def test_cada_bloqueo_de_los_casos_del_origen_sale_con_la_clave_de_su_regla():
         *G.MENSAJES, "rm-rf", "remove-item-recurse-force", "borrado-recursivo"}, set(claves.values())
 
 
+LANZADOR = AQUI / "odd-python"
+RENGLON_DE_LA_LISTA = re.compile(r"(?m)^ +\*.*\) ;;\n")
+SOLO_ESCRIBE = {"parche-de-codex"}
+NO_LO_VE_EL_LANZADOR = {
+    "git reset con --hard en una variable": "la opción está en una variable, y sh compara el texto sin calcular su valor",
+    "rm con -rf en una variable": "la opción está en una variable, y sh compara el texto sin calcular su valor",
+    "rm con comillas en medio de la palabra": "sh compara el texto sin quitarle las comillas",
+    "rm con -rf entre comillas simples": "sh compara el texto sin quitarle las comillas",
+    "rm -dfvr": "la r va después de tres opciones más, y la lista mira hasta dos",
+}
+CORRIENTES = ("ls -la", "git status", "git diff --stat && git log --oneline -5", 'git commit -m "fix: arregla el borrado del carrito"', "git clean -n", "git reset HEAD~1",
+              "npm run format", "npm run clean", "cp -r src copia", "mkdir -p a/b", "rm archivo.txt", "rm -f archivo.txt", "rm mi-regla.txt", "rmdir vacia",
+              "grep -rf patrones.txt src", "docker run --rm -it node", "Remove-Item archivo.txt -Force", "Get-ChildItem -Recurse src | Select-Object Name",
+              "del archivo.txt", "python tools/suites.py plugin/scripts/x.tests.py")
+
+
+def lo_que_ve_el_lanzador(comandos, *listas):
+    entradas = [{"tool_name": "Bash", "tool_input": datos, "tool_use_id": "toolu_1"} for comando in comandos
+                for datos in ({"command": comando}, {"command": comando, "description": "x"}, {"description": "x", "command": comando})]
+    guion = ""
+    with carpeta() as base:
+        (base / "entradas").write_bytes("".join(json.dumps(e, ensure_ascii=False, separators=(",", ":")) + "\n" for e in entradas).encode("utf-8"))
+        for n, lista in enumerate(listas):
+            (base / ("lista-%d" % n)).write_bytes(lista.encode("ascii"))
+            guion += (". ./lista-%d\nwhile IFS= read -r entrada; do if odd_irreversible; then printf 1; else printf 0; fi; done < entradas\necho\n" % n)
+        (base / "guion.sh").write_bytes(guion.encode("ascii"))
+        sh = shutil.which("sh") or str(Path(shutil.which("git")).resolve().parents[1] / "bin" / "sh.exe")
+        r = subprocess.run([sh, "guion.sh"], cwd=base, capture_output=True, timeout=ESPERA_DEL_PROCESO)
+    assert (r.returncode, r.stderr) == (0, b""), (r.returncode, r.stderr[:2000])
+    vistos = [[visto == "1" for visto in linea] for linea in r.stdout.decode("ascii").splitlines()]
+    assert [len(linea) for linea in vistos] == [len(entradas)] * len(listas), vistos
+    por_forma = [list(zip(linea[0::3], linea[1::3], linea[2::3])) for linea in vistos]
+    distintos = [comando for linea in por_forma for comando, formas in zip(comandos, linea) if len(set(formas)) > 1]
+    assert distintos == [], "solo, con la descripción después y con ella antes, el lanzador ve lo mismo: %s" % distintos[:5]
+    return [[formas[0] for formas in linea] for linea in por_forma]
+
+
+def clases_del_guard():
+    funciones = [G._capa_1, *(getattr(G, nombre) for nombre in G._capa_1.__code__.co_names if hasattr(getattr(G, nombre, None), "__code__"))]
+    valores_ = [getattr(G, nombre, None) for funcion in funciones for nombre in funcion.__code__.co_names]
+    return {valor for valor in valores_ if isinstance(valor, str) and re.fullmatch("[a-z0-9-]+", valor)}
+
+
+def test_los_mismos_casos_pasan_por_el_guard_y_por_la_lista_del_lanzador():
+    tabla, frenados = valores(EQUIPO_SINTETICO), {}
+    for nombre, comando, cwd, _ in CASOS:
+        for herramienta in ("Bash", "PowerShell"):
+            resultado, motivo = G.analizar(_r(comando, tabla), _cwd(cwd, tabla), ENTORNO, None, herramienta)
+            if resultado == "block" and motivo not in SOLO_ESCRIBE:
+                frenados[nombre] = (_r(comando, tabla), str(motivo))
+    clases = clases_del_guard() - SOLO_ESCRIBE
+    assert {"push-forzado", "reset-hard", "clean-f", "rm-rf", "remove-item-recurse-force", "borrado-recursivo"} <= clases, clases
+    assert clases == {motivo for _, motivo in frenados.values()}, "una clase del guard sin un caso en CASOS: %s" % (clases - {m for _, m in frenados.values()})
+    texto = LANZADOR.read_text(encoding="ascii")
+    renglones = [m.group(0) for m in RENGLON_DE_LA_LISTA.finditer(texto, texto.index("odd_irreversible() {"))]
+    assert renglones and all(texto.count(renglon) == 1 for renglon in renglones), renglones
+    comandos = [comando for comando, _ in frenados.values()] + list(CORRIENTES)
+    entera, *sin_uno = lo_que_ve_el_lanzador(comandos, texto, *(texto.replace(renglon, "") for renglon in renglones))
+    perdidos = {nombre for nombre, visto in zip(frenados, entera) if not visto}
+    assert perdidos == set(NO_LO_VE_EL_LANZADOR), "el guard los frena y la lista del lanzador no los ve: %s; ya los ve, o ya no son un caso: %s" % (
+        perdidos - set(NO_LO_VE_EL_LANZADOR), set(NO_LO_VE_EL_LANZADOR) - perdidos)
+    preguntan = [comando for comando, visto in zip(CORRIENTES, entera[len(frenados):]) if visto]
+    assert preguntan == [], "el lanzador pregunta por comandos corrientes: %s" % preguntan
+    sin_caso = [renglon for renglon, vistos in zip(renglones, sin_uno) if vistos == entera]
+    assert sin_caso == [], "un renglón del lanzador sin un caso que solo él vea:\n" + "".join(sin_caso)
+
+
+def test_la_lista_del_lanzador_reconoce_los_borrados_de_powershell():
+    ordenes = ("Remove-Item", "ri", "rd", "rmdir", "del", "erase", "rm")
+    recursivas = ["-Recurse"[:largo] for largo in range(2, 9)]
+    comandos = ["%s%s" % (antes, forma % (orden, opcion)) for orden, opcion, antes, forma in itertools.product(
+        ordenes, recursivas, ("", "cd C:\\nueva\r\n", "if ($x) {\n\t"), ("%s %s -Force C:\\fuera\\x", "%s -Force C:\\fuera\\x %s"))]
+    comandos += ["%s C:\\fuera\\x %s | %s -Force" % datos for datos in itertools.product(("Get-ChildItem", "gci", "ls", "dir"), recursivas, ordenes)]
+    comandos += [forma % (opcion, orden) for forma, opcion, orden in itertools.product(
+        ("gci C:\\fuera\\x %s | %s", "gci C:\\fuera\\x %s | %s; echo listo", "(gci C:\\fuera\\x %s |%s)", "gci C:\\fuera\\x %s|%s -Force",
+         "& {gci C:\\fuera\\x %s|%s}", "gci C:\\fuera\\x %s | %s|Out-Null", "gci C:\\fuera\\x %s|%s>$null"), recursivas, ordenes)]
+    comandos += [comando.upper() for comando in comandos] + [comando.lower() for comando in comandos]
+    pasan = [comando for comando in comandos if en_powershell(comando)[0] != "block"]
+    assert pasan == [], "control: el guard los frena todos: %s" % pasan[:5]
+    [vistos] = lo_que_ve_el_lanzador(comandos, LANZADOR.read_text(encoding="ascii"))
+    callados = [comando for comando, visto in zip(comandos, vistos) if not visto]
+    assert callados == [], "%d de %d no los ve el lanzador: %s" % (len(callados), len(comandos), callados[:5])
+
+
 def test_lo_que_pasa_no_anota_nada_y_una_pregunta_queda_anotada_como_pregunta_sin_el_comando():
     with carpeta() as base:
         inst, app, db = instancia_con_todo(base)
@@ -1995,7 +2121,7 @@ def test_con_el_plazo_vencido_o_una_falla_interna_la_pregunta_tambien_queda_anot
         assert _razon(correr(evento("git status", cwd=str(m.base)), entorno=entorno_de(m.inst), plazo=-1))
         G._escritura_de_capa = revienta
         try:
-            assert _razon(correr(evento("ls", cwd=str(m.base)), entorno=entorno_de(m.inst)))
+            assert _razon(correr(evento("git status", cwd=str(m.base)), entorno=entorno_de(m.inst)))
         finally:
             G._escritura_de_capa = original
         assert claves_anotadas(m.inst) == [("repo-de-solo-lectura", "claude-code", "pregunta")] * 2, claves_anotadas(m.inst)
@@ -4137,8 +4263,9 @@ def test_entrega_un_recibo_que_no_se_puede_leer_pregunta_donde_cuenta_y_en_lo_de
         u.git("add", "a.sql", "nuevo.sql")
         rompe(u, u.recibo)
         u.calla("git commit -m x")
-        assert [f for _, f in fallas_del_guard(u)] == ["ValueError: el recibo tickets/T-1-uno/revision/2026-11-20-rapido/recibo.json no se puede leer: esa revisión no cuenta "
-                                                       "para ningún commit"], "un ticket que no es el activo no frena ningún commit, y se anota una sola vez: %s" % fallas_del_guard(u)
+        falla = "ValueError: el recibo tickets/T-1-uno/revision/2026-11-20-rapido/recibo.json no se puede leer: esa revisión no cuenta para ningún commit"
+        assert fallas_del_guard(u) == [("PreToolUse", falla), ("tool_call", falla)], (
+            "un ticket que no es el activo no frena ningún commit, y se anota una vez por sesión: %s" % fallas_del_guard(u))
         activar(u, "T-1-uno")
         assert "no se puede leer" in u.pregunta("git commit -m x"), "con ese ticket activo, sí"
         u.calla("git commit -m x", cwd=u.inst)
@@ -4156,7 +4283,7 @@ def test_entrega_un_recibo_que_no_se_puede_leer_pregunta_donde_cuenta_y_en_lo_de
             ruta.write_text("<<<<<<< HEAD\n", encoding="utf-8")
         for mensaje in ("x", "otro"):
             u.calla("git commit -m " + mensaje)
-        assert len(fallas_del_guard(u)) == 1, "la nota se guarda cortada, y así se compara: %s" % fallas_del_guard(u)
+        assert [evento_ for evento_, _ in fallas_del_guard(u)] == ["PreToolUse", "tool_call"], "la nota se guarda cortada, y así se compara: %s" % fallas_del_guard(u)
     with unidad() as u:
         u.git("add", "a.sql", "nuevo.sql")
         rompe(u, u.recibo)
@@ -4906,6 +5033,22 @@ def test_entrega_una_opcion_global_opaca_no_le_quita_al_commit_su_carpeta():
             no_se_lee_la_sustitucion(u, "cd .. && git -C app -c user.name=$(whoami) commit -m $(date +%F) -a")
 
 
+def test_entrega_un_commit_desde_una_carpeta_que_el_mismo_comando_crea_mira_el_repo_que_la_contiene():
+    en_bash = ("mkdir -p docs && cd docs && git commit -a -m x", "mkdir docs; git -C docs commit -a -m x", "(mkdir -p a/b && cd a/b && git commit -a -m x)")
+    with en_el_estado("A") as u:
+        for comando in en_bash:
+            pregunta_por_c_txt(u, _pregunta(en_claude(u, comando)), comando)
+            pregunta_por_c_txt(u, en_codex(u, comando, "posix"), comando)
+        en_ps = "New-Item -ItemType Directory docs; Set-Location docs; git commit -a -m x"
+        motivo = _pregunta(en_claude(u, en_ps, "PowerShell"))
+        assert motivo and "el mismo comando escribe" in motivo and "recibo abierto de T-1-uno" in motivo, motivo
+        assert not (u.app / "docs").exists()
+    with unidad() as u:
+        u.git("add", "a.sql", "nuevo.sql")
+        for comando in en_bash:
+            u.calla(comando)
+
+
 def test_entrega_un_backtick_que_cierra_una_sustitucion_de_otro_segmento_no_abre_otra():
     with en_el_estado("A") as u:
         motivo = _pregunta(en_claude(u, r"echo `echo it\'s; git commit`"))
@@ -5015,12 +5158,15 @@ SIN_PLAZO_CON_RECIBO = ("guard-comandos pregunta antes de correr el comando: git
                         "si no, vuelve a correrlo cuando la máquina esté menos cargada.")
 SIN_PLAZO_ANOTADO = "TimeoutError: el plazo se venció antes de comparar el commit con un recibo abierto de T-1-uno; el guard preguntó"
 SIN_PLAZO_EN_LOS_TRES = [("PreToolUse", SIN_PLAZO_ANOTADO)] * 2 + [("tool_call", SIN_PLAZO_ANOTADO)]
+SIN_ANALIZAR_EN_LOS_TRES = [(evento_, "TimeoutError: el análisis no terminó dentro del plazo y el comando pasó sin revisarse")
+                            for evento_ in ("PreToolUse", "PreToolUse", "tool_call")]
 
 
 def test_entrega_si_se_vence_el_plazo_con_un_recibo_abierto_pregunta_aunque_el_repo_no_este_protegido():
     import recibo
 
     original, demoras = recibo.git, []
+    sin_listar = "TimeoutError: no alcanzó el tiempo para ver qué entra al repo «app», y el comando pasó sin revisarse por secretos"
 
     def hasta_el_plazo(*args, **kwargs):
         demoras.append(recibo._LIMITE)
@@ -5040,10 +5186,10 @@ def test_entrega_si_se_vence_el_plazo_con_un_recibo_abierto_pregunta_aunque_el_r
                 recibo.git = original
             if protegido:
                 assert motivo == CAPA_2_COMMIT + "\n" + G.SIN_PLAZO_PARA_EL_RECIBO + cita("git commit -m x"), motivo
-                assert fallas_del_guard(u) == [], "en un repo protegido la pregunta ya lo dice, como antes"
+                assert fallas_del_guard(u) == [(evento_, sin_listar) for evento_, _ in SIN_PLAZO_EN_LOS_TRES], "la pregunta dice lo del recibo, y no lo de los secretos"
             else:
                 assert motivo == SIN_PLAZO_CON_RECIBO + cita("git commit -m x"), motivo
-                assert fallas_del_guard(u) == SIN_PLAZO_EN_LOS_TRES, fallas_del_guard(u)
+                assert fallas_del_guard(u) == [falla for uno in SIN_PLAZO_EN_LOS_TRES for falla in ((uno[0], sin_listar), uno)], fallas_del_guard(u)
     assert len(demoras) == 6 and None not in demoras, "cada git del guard corre con el plazo del hook, y el respaldo no corre git: %r" % (
         demoras,)
 
@@ -5087,14 +5233,14 @@ def test_entrega_con_el_plazo_vencido_en_cualquier_camino_solo_un_recibo_abierto
                     assert motivo == SIN_PLAZO_CON_RECIBO + cita(comando), (caso, motivo)
                     assert anotadas == SIN_PLAZO_EN_LOS_TRES, (caso, anotadas)
                 else:
-                    assert anotadas == [], (caso, anotadas)
+                    assert anotadas == ([] if camino == "en la entrega" else SIN_ANALIZAR_EN_LOS_TRES), (caso, anotadas)
                 if estado == "abierto":
                     for otro in ("git status", "git push origin main", "ls", "echo commit"):
                         u.calla(otro, plazo=-1)
                         with vence_en_la_entrega() as llamadas:
                             u.calla(otro)
                         assert llamadas == [], (caso, otro)
-                    assert fallas_del_guard(u) == SIN_PLAZO_EN_LOS_TRES, "lo que no es un commit no anota nada"
+                    assert fallas_del_guard(u) == SIN_PLAZO_EN_LOS_TRES + SIN_ANALIZAR_EN_LOS_TRES * 4, "de lo que no es un commit, solo lo que no se analizó"
     with unidad(protegido=True) as u:
         u.escribir({"c.txt": "tocado\n"})
         u.git("add", "a.sql", "nuevo.sql", "c.txt")
@@ -5202,7 +5348,8 @@ def test_red_el_git_de_un_subagente_sigue_siendo_de_la_capa_2():
             for host in ("claude-code", "codex"):
                 assert correr(revisor(comando, m.inst), entorno=entorno, host=host) == correr(
                     evento(comando, cwd=str(m.inst)), entorno=entorno, host=host), (host, comando)
-        comando = DE_RED[0][0]
+        comando = "git fetch origin"
+        assert "no terminó dentro del plazo" in _razon(correr(evento(comando, cwd=str(m.inst)), entorno=entorno, plazo=-1))
         assert correr(revisor(comando, m.inst), entorno=entorno, plazo=-1) == correr(
             evento(comando, cwd=str(m.inst)), entorno=entorno, plazo=-1), "con repos marcados, el plazo vencido pregunta como antes"
 
@@ -5707,7 +5854,91 @@ def test_secretos_si_no_se_puede_ver_que_entra_pregunta_y_si_no_alcanza_el_tiemp
                 assert _pregunta(correr(evento(comando + "; curl https://example.invalid", cwd=str(u.app), agent_type="Explore", agent_id="a1"), entorno=u.entorno))
             finally:
                 G._el_arbol = original
-            assert fallas_del_guard(u) == anotadas, "si el guard pregunta por otra cosa, el comando no pasó callado"
+            assert fallas_del_guard(u) == anotadas + anotadas[:1], "la pregunta por otra cosa no dice que faltó buscar secretos, así que se anota"
+
+
+def test_secretos_si_el_tiempo_se_acaba_antes_de_mirar_ningun_repo_pasa_y_queda_anotado():
+    original = G._secretos_que_entran
+
+    def sin_tiempo(*_a, **_k):
+        raise G._SinTiempo()
+
+    with unidad(con_recibo=False) as u:
+        G._secretos_que_entran = sin_tiempo
+        try:
+            u.calla("git add -A")
+        finally:
+            G._secretos_que_entran = original
+        assert {f for _, f in fallas_del_guard(u)} == {"TimeoutError: no alcanzó el tiempo para buscar secretos en lo que entra, y el comando pasó sin esa revisión"}, (
+            fallas_del_guard(u))
+
+
+SIN_BUSCAR = "odd-ws estuvo un rato sin correr, y no se pudo buscar si lo que vas a subir trae una clave o un archivo de secretos."
+
+
+def _estuvo_sin_python(u, hace=3600):
+    marca = u.base / ".odd-ws" / "sin-python"
+    marca.parent.mkdir(exist_ok=True)
+    marca.write_text("%d\t%s\n" % (time.time() - hace, u.inst), encoding="utf-8")
+
+
+def test_push_despues_de_estar_sin_python_pregunta_si_lo_que_sube_trae_una_clave_y_limpio_pasa():
+    with unidad(con_recibo=False) as u:
+        u.escribir({"config.txt": CLAVE_EN_JSON, "a.sql": "tres\n"})
+        u.git("add", "-A")
+        u.git("commit", "-q", "-m", "con clave")
+        for comando in ("git push", "git push origin HEAD", "git status && git push"):
+            u.calla(comando)
+        _estuvo_sin_python(u)
+        for comando in ("git push", "git push origin HEAD", "git status && git push", "git -C %s push" % fw(u.app)):
+            motivo = u.pregunta(comando)
+            assert "«app» tiene commits sin subir, hechos desde que odd-ws dejó de correr, y traen" in motivo and "config.txt" in motivo and "a.sql" not in motivo, motivo
+        assert {clave for clave, _, _ in claves_anotadas(u.inst)} == {G.CLAVE_DE_SECRETO}, claves_anotadas(u.inst)
+        u.calla("git status")
+        u.calla("ls")
+        u.git("reset", "-q", "--soft", "HEAD~1")
+        u.git("rm", "-q", "--cached", "config.txt")
+        u.git("commit", "-q", "-m", "limpio")
+        u.calla("git push")
+
+
+def test_push_despues_de_estar_sin_python_mira_lo_que_no_tiene_el_remoto_que_nombra_repo():
+    with unidad(con_recibo=False) as u:
+        for remoto in ("origin", "publico"):
+            u.git("init", "-q", "--bare", str(u.base / remoto))
+            u.git("remote", "add", remoto, str(u.base / remoto))
+        _estuvo_sin_python(u)
+        u.escribir({"config.txt": CLAVE_EN_JSON})
+        u.git("add", "-A")
+        u.git("commit", "-q", "-m", "con clave")
+        u.git("push", "-q", "origin", "HEAD")
+        for comando in ("git push", "git push --repo=origin", "git push --repo origin", "git push --repo=publico origin HEAD"):
+            u.calla(comando)
+        for comando in ("git push publico", "git push --repo=publico", "git push --repo publico"):
+            assert "config.txt" in u.pregunta(comando), comando
+
+
+def test_push_despues_de_estar_sin_python_pregunta_si_no_puede_buscar():
+    original = G._escritura_de_capa
+
+    def revienta(*_a, **_k):
+        raise RuntimeError("falla sembrada")
+
+    with unidad(con_recibo=False) as u:
+        _estuvo_sin_python(u)
+        for comando in ("git -C %s push" % fw(u.base / "no-existe"), "cd $(pwd) && git push"):
+            assert SIN_BUSCAR in u.pregunta(comando), comando
+        assert SIN_BUSCAR in u.pregunta("git push", plazo=-1)
+        u.calla("git status", plazo=-1)
+        G._escritura_de_capa = revienta
+        try:
+            assert SIN_BUSCAR in u.pregunta("git push")
+        finally:
+            G._escritura_de_capa = original
+        assert {clave for clave, _, _ in claves_anotadas(u.inst)} == {G.CLAVE_DE_SECRETOS_SIN_REVISAR}, claves_anotadas(u.inst)
+        os.remove(u.base / ".odd-ws" / "sin-python")
+        u.calla("git push", plazo=-1)
+        u.calla("cd $(pwd) && git push")
 
 
 def test_secretos_lo_hallado_en_un_repo_no_se_pierde_si_el_segundo_no_alcanza_el_tiempo():

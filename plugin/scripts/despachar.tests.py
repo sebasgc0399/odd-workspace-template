@@ -412,35 +412,116 @@ def test_sin_poder_escribir_la_medicion_la_pila_decide_igual_y_la_falla_queda_an
         assert len(bloqueos_anotados(instancias["sana"])) == 8 and instancias["sana"].fallas() == [], instancias["sana"].fallas()
 
 
-def test_un_chequeo_que_no_importa_bloquea_en_la_fase_pre_y_los_demas_corren():
+def roto(nombre, fuente="raise ImportError('%s roto a propósito')\n"):
+    return {nombre + ".py": lambda _: fuente.replace("%s", nombre)}
+
+
+NO_CARGAN = (("raise ImportError('%s roto a propósito')\n", "ImportError", "%s roto a propósito"), ("esto no es python\n", "SyntaxError", "invalid syntax"),
+             ("import sys\nsys.exit(3)\n", "SystemExit", "3"))
+
+
+def lo_anotado(instancia):
+    return [(falla["hook"], falla["evento"], falla["tipo"], falla["mensaje"]) for falla in instancia.fallas()]
+
+
+def test_en_codex_y_en_pi_un_chequeo_que_no_importa_bloquea_en_la_fase_pre_y_los_demas_corren():
+    for nombre in SHELL:
+        with temporal() as base:
+            instancia = Instancia(base, scripts=copia_de_scripts(base, roto(nombre)))
+            mensaje = no_pudo(nombre, "ImportError: %s roto a propósito" % nombre)
+            for host, herramienta in (("codex", "Bash"), ("pi", "bash")):
+                _, ((_, args),) = corren(host, herramienta)
+
+                def salida(comando, evento=None, agente="writer-sql"):
+                    entrada = payload(host, herramienta, sesion_nueva(), str(instancia.raiz), agente=agente, comando=comando, evento=evento)
+                    return instancia.correr("despachar.py", con_plazo(args), entrada)
+
+                bloqueo = salida("echo ok")
+                if host == "codex":
+                    assert razon_de_codex(bloqueo) == mensaje, bloqueo
+                else:
+                    assert decision_de_pi(bloqueo) == {"accion": "bloquear", "texto": mensaje}, bloqueo
+                if nombre == "guard_comandos":
+                    assert salida("echo ok", agente=None) == bloqueo, ("también sin un agente que escribe", host)
+                if nombre == "writer_guard":
+                    forzado = salida("git push --force origin main")
+                    texto = razon_de_codex(forzado) if host == "codex" else decision_de_pi(forzado)["texto"]
+                    assert texto.startswith(mensaje + "\n\n" + PUSH_FORZADO), (
+                        "sin cortocircuito: guard_comandos corre después del que no importó: %r" % texto)
+                assert salida("echo ok", "tool_result" if host == "pi" else "PostToolUse") == SILENCIO, "fuera de la fase pre, no bloquea"
+            assert instancia.marcas_abiertas() == [] and instancia.fallas() == [], (instancia.marcas_abiertas(), instancia.fallas())
+
+
+def con_la_entrada_en_un_archivo(instancia, args, entrada):
+    ruta = instancia.base / "entrada.json"
+    ruta.write_text(json.dumps(entrada), encoding="utf-8")
+    with open(ruta, "rb") as archivo:
+        r = subprocess.run([sys.executable, str(instancia.scripts / "despachar.py"), *args], stdin=archivo, capture_output=True, env=instancia.env,
+                           cwd=str(instancia.raiz), timeout=ESPERA)
+        return (r.returncode, r.stdout, r.stderr), os.lseek(archivo.fileno(), 0, os.SEEK_CUR), ruta.stat().st_size
+
+
+def test_en_claude_code_un_chequeo_que_no_importa_sale_con_1_sin_leer_la_entrada_y_queda_anotado():
+    for nombre, herramienta, extra in (("guard_comandos", "Bash", {"comando": "git push --force origin main"}),
+                                       ("verificar_capa", "Edit", {"ruta": "a.sql"})):
+        for agente, (fuente, tipo, motivo) in zip((None, "writer-sql", None), NO_CARGAN):
+            motivo = motivo.replace("%s", nombre)
+            with temporal() as base:
+                instancia = Instancia(base, scripts=copia_de_scripts(base, roto(nombre, fuente)))
+                _, ((_, args),) = corren("claude-code", herramienta)
+                entrada = payload("claude-code", herramienta, sesion_nueva(), str(instancia.raiz), agente=agente, **extra)
+                salida, leido, _ = con_la_entrada_en_un_archivo(instancia, con_plazo(args), entrada)
+                linea = "odd-ws: el chequeo %s no carga (%s: %s" % (nombre, tipo, motivo)
+                assert salida[:2] == (1, b"") and salida[2].startswith(linea.encode("utf-8")) and salida[2].count(b"\n") == 1, (nombre, agente, salida)
+                assert leido == 0, "la entrada le queda entera al lanzador: leyó %d" % leido
+                [anotada] = lo_anotado(instancia)
+                assert anotada[:3] == (nombre, "PreToolUse", tipo) and anotada[3].startswith(motivo), instancia.fallas()
+                assert instancia.marcas_abiertas() == [], instancia.marcas_abiertas()
     with temporal() as base:
-        scripts = copia_de_scripts(base, {"writer_guard.py": lambda _: "raise ImportError('writer_guard roto a propósito')\n"})
-        instancia = Instancia(base, scripts=scripts)
+        instancia = Instancia(base)
+        entrada = payload("claude-code", "Bash", sesion_nueva(), str(instancia.raiz), comando="echo ok")
+        salida, leido, _ = con_la_entrada_en_un_archivo(instancia, ["--plazo", "60", "otro_chequeo"], entrada)
+        assert salida[:2] == (1, b"") and leido == 0, (salida, leido)
+        assert salida[2].startswith("odd-ws: el chequeo otro_chequeo no carga (ImportError: otro_chequeo no es un chequeo del despachador".encode()), salida
+        assert [falla[0] for falla in lo_anotado(instancia)] == ["otro_chequeo"], instancia.fallas()
+        instancia.estado("fallas-de-hooks.jsonl").unlink()
+        salida, leido, tamano = con_la_entrada_en_un_archivo(instancia, ["--plazo", "60", *SHELL], entrada)
+        assert salida == SILENCIO and leido == tamano and instancia.fallas() == [], ("control: sano, la lee entera", salida, leido, tamano)
+
+
+def test_en_claude_code_un_adaptador_que_no_carga_sale_con_1_en_cada_hook_y_le_deja_la_entrada_al_lanzador():
+    for archivo in ("odd_ws/hosts/claude_code.py", "odd_ws/transcripcion.py"):
+        with temporal() as base:
+            instancia = Instancia(base, scripts=copia_de_scripts(base, {archivo: lambda _: "raise ImportError('adaptador roto')\n"}))
+            for script, args, entrada in corridas_de_cada_hook(str(instancia.raiz), str(instancia.web / "a.sql")):
+                (codigo, salida, error), leido, _ = con_la_entrada_en_un_archivo(instancia, [script, *args], entrada)
+                caso = archivo, script, entrada["hook_event_name"]
+                assert (codigo, salida, leido) == (1, b"", 0) and b"adaptador roto" in error, (caso, codigo, salida, leido, error)
+
+
+def test_en_claude_code_writer_guard_que_no_importa_frena_solo_a_un_writer_y_queda_anotado():
+    with temporal() as base:
+        instancia = Instancia(base, scripts=copia_de_scripts(base, roto("writer_guard")))
         mensaje = no_pudo("writer_guard", "ImportError: writer_guard roto a propósito")
-        for host, herramienta in (("claude-code", "Bash"), ("codex", "Bash"), ("pi", "bash")):
-            _, ((_, args),) = corren(host, herramienta)
-            entrada = payload(host, herramienta, sesion_nueva(), str(instancia.raiz), agente="writer-sql", comando="echo ok")
-            salida = instancia.correr("despachar.py", con_plazo(args), entrada)
-            if host == "claude-code":
-                assert bloqueo_de_claude(salida) == mensaje, salida
-            elif host == "codex":
-                assert razon_de_codex(salida) == mensaje, salida
-            else:
-                assert decision_de_pi(salida) == {"accion": "bloquear", "texto": mensaje}, salida
-            forzado = payload(host, herramienta, sesion_nueva(), str(instancia.raiz), agente="writer-sql", comando="git push --force origin main")
-            salida = instancia.correr("despachar.py", con_plazo(args), forzado)
-            texto = (bloqueo_de_claude(salida) if host == "claude-code" else razon_de_codex(salida) if host == "codex"
-                     else decision_de_pi(salida)["texto"])
-            assert texto.startswith(mensaje + "\n\n" + PUSH_FORZADO), (
-                "sin cortocircuito: guard_comandos corre después del que no importó: %r" % texto)
-            despues = payload(host, herramienta, sesion_nueva(), str(instancia.raiz), agente="writer-sql", comando="echo ok",
-                              evento="tool_result" if host == "pi" else "PostToolUse")
-            assert instancia.correr("despachar.py", con_plazo(args), despues) == SILENCIO, "fuera de la fase pre, no bloquea"
-        desconocido = instancia.correr("despachar.py", ["--plazo", "60", "otro_chequeo"],
-                                       payload("claude-code", "Bash", sesion_nueva(), str(instancia.raiz), comando="echo ok"))
-        assert bloqueo_de_claude(desconocido).startswith("odd-ws frenó la herramienta: su chequeo otro_chequeo no pudo correr (ImportError: otro_chequeo no es "
-                                                         "un chequeo del despachador"), desconocido
-        assert instancia.marcas_abiertas() == [] and instancia.fallas() == [], (instancia.marcas_abiertas(), instancia.fallas())
+        anotada = ("writer_guard", "PreToolUse", "ImportError", "writer_guard roto a propósito")
+
+        def salida(herramienta, agente, evento=None, **extra):
+            _, ((_, args),) = corren("claude-code", herramienta)
+            entrada = payload("claude-code", herramienta, sesion_nueva(), str(instancia.raiz), agente=agente, evento=evento, **extra)
+            return instancia.correr("despachar.py", con_plazo(args), entrada)
+
+        assert bloqueo_de_claude(salida("Bash", "writer-sql", comando="echo ok")) == mensaje
+        assert bloqueo_de_claude(salida("Edit", "writer-sql", ruta="notas.txt")) == mensaje
+        texto = bloqueo_de_claude(salida("Bash", "writer-sql", comando="git push --force origin main"))
+        assert texto.startswith(mensaje + "\n\n" + PUSH_FORZADO), "sin cortocircuito: guard_comandos corre después: %r" % texto
+        assert lo_anotado(instancia) == [anotada] * 3, instancia.fallas()
+        assert salida("Bash", "writer-sql", evento="PostToolUse", comando="echo ok") == SILENCIO, "fuera de la fase pre, no bloquea"
+        instancia.estado("fallas-de-hooks.jsonl").unlink()
+        assert salida("Edit", None, ruta=str(instancia.raiz / ".claude" / "agents" / "writer-sql.md")) == SILENCIO
+        assert salida("Bash", None, comando="echo writer-sql") == SILENCIO, "no frena"
+        assert lo_anotado(instancia) == [anotada] * 2 + [("guard_comandos", *anotada[1:])], ("el guard lo usa y dice que no miró", instancia.fallas())
+        texto = bloqueo_de_claude(salida("Bash", None, comando="git push --force origin writer-sql"))
+        assert texto.startswith(PUSH_FORZADO) and instancia.marcas_abiertas() == [], (texto, instancia.marcas_abiertas())
 
 
 def test_una_excepcion_interna_deja_pasar_y_la_anota_con_el_nombre_del_chequeo():
@@ -511,8 +592,8 @@ def test_el_prefiltro_writer_sigue_igual():
         hoy = instancia.correr("guard_comandos.py", solo("claude-code"), sin_writer)
         sin_writer = dict(sin_writer, session_id=sesion_nueva())
         junto = instancia.correr("despachar.py", con_plazo(args), sin_writer)
-        assert junto == hoy and b"no pudo correr" not in junto[1] + junto[2], (
-            "sin writer- en la entrada, el despachador ni importa writer_guard: %r, hoy %r" % (junto, hoy))
+        assert junto == hoy and b"no pudo correr" not in junto[1] + junto[2] and instancia.fallas() == [], (
+            "sin writer- en la entrada, el despachador ni importa writer_guard: %r, hoy %r, %r" % (junto, hoy, instancia.fallas()))
         con_writer = payload("claude-code", "Bash", sesion_nueva(), str(instancia.raiz), agente="writer-sql", comando="echo ok")
         assert b"su chequeo writer_guard no pudo correr" in instancia.correr("despachar.py", con_plazo(args), con_writer)[2]
     for crudo, anotan in ((b"{no es json", ["guard_comandos"]), (b"{writer-x no es json", ["writer_guard", "guard_comandos"])):
@@ -528,11 +609,17 @@ def test_el_prefiltro_writer_sigue_igual():
 
 
 def test_la_marca_de_cada_chequeo_se_abre_antes_de_importarlo():
+    for nombre, herramienta in (("writer_guard", "Bash"), ("guard_comandos", "Bash"), ("verificar_capa", "Edit")):
+        _la_marca_se_abre_antes_de_importar(nombre, herramienta)
+
+
+def _la_marca_se_abre_antes_de_importar(nombre, herramienta):
     with temporal() as base:
-        scripts = copia_de_scripts(base, {"writer_guard.py": lambda _: "import time\ntime.sleep(300)\n"})
+        scripts = copia_de_scripts(base, {nombre + ".py": lambda _: "import time\ntime.sleep(300)\n"})
         instancia = Instancia(base, scripts=scripts)
-        _, ((_, args),) = corren("claude-code", "Bash")
-        entrada = payload("claude-code", "Bash", sesion_nueva(), str(instancia.raiz), agente="writer-sql", comando="echo ok")
+        _, ((_, args),) = corren("claude-code", herramienta)
+        extra = {"comando": "echo ok"} if herramienta == "Bash" else {"ruta": "a.sql"}
+        entrada = payload("claude-code", herramienta, sesion_nueva(), str(instancia.raiz), agente="writer-sql", **extra)
         proceso = subprocess.Popen([sys.executable, str(scripts / "despachar.py"), *con_plazo(args)], stdin=subprocess.PIPE,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=instancia.env, cwd=str(instancia.raiz))
         try:
@@ -542,12 +629,13 @@ def test_la_marca_de_cada_chequeo_se_abre_antes_de_importarlo():
             while time.monotonic() < limite and not marcas and proceso.poll() is None:
                 time.sleep(0.2)
                 carpeta = instancia.estado("hooks-en-curso")
-                marcas = [json.loads((carpeta / nombre).read_text(encoding="ascii")) for nombre in instancia.marcas_abiertas()]
+                marcas = [json.loads((carpeta / abierta).read_text(encoding="ascii")) for abierta in instancia.marcas_abiertas()]
+                marcas = [marca for marca in marcas if marca["hook"] == nombre]
         finally:
             proceso.kill()
             proceso.wait()
-        assert [(marca["hook"], marca["evento"], marca["sesion"]) for marca in marcas] == [
-            ("writer_guard", "PreToolUse", entrada["session_id"])], marcas
+        sesion = entrada["session_id"] if nombre == "writer_guard" else None
+        assert [(marca["hook"], marca["evento"], marca.get("sesion")) for marca in marcas] == [(nombre, "PreToolUse", sesion)], marcas
 
 
 def test_el_arranque_importa_los_chequeos_sin_leer_la_entrada_ni_dejar_bytecode():
@@ -606,13 +694,15 @@ def corridas_de_cada_hook(cwd, ruta):
     escritor = payload("claude-code", "Edit", sesion_nueva(), cwd, agente="writer-sql", ruta=ruta)
     sesion = escritor["session_id"]
     fin = {"session_id": sesion, "cwd": cwd, "stop_hook_active": False, "last_assistant_message": "listo"}
+    transcripcion = {"agent_transcript_path": ruta + ".jsonl"}
+    Path(transcripcion["agent_transcript_path"]).write_text("{}\n", encoding="utf-8")
     return [
         ("verificar_capa.py", plazo, inicio_de_sesion(cwd)),
         ("revisar_turno.py", plazo, {"hook_event_name": "UserPromptSubmit", "prompt": "hola", "session_id": sesion, "cwd": cwd}),
         ("despachar.py", [*plazo, *EDICION], edicion),
         ("despachar.py", [*plazo, *SHELL], payload("claude-code", "Bash", sesion_nueva(), cwd, comando="git status")),
         ("verificar_capa.py", plazo, posterior),
-        ("writer_stop.py", plazo, dict(fin, hook_event_name="SubagentStop", agent_type="writer-sql", agent_id=escritor["agent_id"])),
+        ("writer_stop.py", plazo, dict(fin, **transcripcion, hook_event_name="SubagentStop", agent_type="writer-sql", agent_id=escritor["agent_id"])),
         ("revisar_turno.py", plazo, dict(fin, hook_event_name="Stop")),
     ]
 
@@ -816,6 +906,8 @@ def test_cada_camino_importa_solo_los_modulos_que_usa():
         verificar.parent.mkdir(parents=True)
         verificar.write_text("REGLAS = ()\n\n\ndef verificar(ctx):\n    return []\n", encoding="utf-8")
         Path(ruta).write_text("select 1\n", encoding="utf-8")
+        historial = str(base / "a1.jsonl")
+        Path(historial).write_text("{}\n", encoding="utf-8")
 
         def del_turno(nombre):
             return {"hook_event_name": nombre, "session_id": lectora, "cwd": cwd}
@@ -827,7 +919,7 @@ def test_cada_camino_importa_solo_los_modulos_que_usa():
              SIN_USO_EN_NINGUN_HOOK | {"shutil"}),
             ("revisar_turno.py", ["--plazo", plazo], del_turno("UserPromptSubmit"), SIN_USO_EN_NINGUN_HOOK | {"shutil"}),
             ("revisar_turno.py", ["--plazo", plazo], del_turno("Stop"), SIN_USO_EN_NINGUN_HOOK),
-            ("writer_stop.py", ["--plazo", plazo], dict(del_turno("SubagentStop"), agent_type="writer-sql", agent_id="a1"),
+            ("writer_stop.py", ["--plazo", plazo], dict(del_turno("SubagentStop"), agent_type="writer-sql", agent_id="a1", agent_transcript_path=historial),
              SIN_USO_EN_NINGUN_HOOK - {"difflib"}),
             ("verificar_capa.py", ["--plazo", plazo], inicio_de_sesion(cwd), SIN_USO_EN_NINGUN_CAMINO),
             ("despachar.py", ["--plazo", plazo, *EDICION], payload("claude-code", "Edit", sesion_nueva(), cwd, ruta=ruta),

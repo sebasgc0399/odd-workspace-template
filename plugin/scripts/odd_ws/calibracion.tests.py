@@ -519,6 +519,19 @@ def sin_aceptar(lugares, id_="SQL-01"):
     return solo_avisa("salta en %s con código que nadie corrigió ni aceptó" % lugares, DECIDIRLO, id_)
 
 
+def test_lo_ilegible_que_le_quita_el_freno_a_una_regla_se_distingue_de_una_regla_sin_probar():
+    capas = {"sql": {"SQL-01": entrada()}}
+    ilegibles = {"no se puede leer .claude/registro/calibracion.json": (m().Registro({}, "no es JSON"), fuente()),
+                 "no se puede leer .claude/registro/disputas": (m().Registro(capas, None, disputas_ilegibles=True), fuente()),
+                 "no se puede leer .claude/reglas/verificar_sql.py": (m().Registro(capas, None), fuente()._replace(huella=None))}
+    for porque, (registro, una) in ilegibles.items():
+        resultado = efectivo(hallazgo(), registro, una)
+        assert resultado["modo"] == "aviso" and dice(resultado) == solo_avisa(porque, "corre /odd-ws:doctor", corrige=False), dice(resultado)
+        assert m().sin_freno([hallazgo(), resultado, resultado]) == [porque], resultado
+    for registro in (m().Registro({}, None), registro_con({"sql": {"SQL-01": entrada(atrapa=False)}}), registro_con(capas)):
+        assert m().sin_freno([efectivo(hallazgo(), registro)]) == [], registro
+
+
 def test_con_todos_sus_aciertos_en_bloqueo_confirmados_en_su_linea_base_la_regla_pasa_y_con_uno_sin_confirmar_no():
     calibrada = entrada(aciertos=5, en_bloqueo=3)
     capas = {"sql": {"SQL-01": calibrada}}

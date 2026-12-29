@@ -46,6 +46,8 @@ SIN_TERMINAR = ("no terminó: el CLI lo cortó al vencer su timeout o el proceso
 AVISO = ("odd-ws: desde el último aviso hubo %d %s de los hooks. Un hook que falla deja pasar lo que le tocaba revisar, así que "
          "eso quedó sin chequeo:")
 CIERRE = "Cuéntaselo al usuario en el mensaje final de este turno: el detalle sale en /odd-ws:doctor, en el ítem hooks-fallas."
+A_LA_PERSONA = ("odd-ws, que revisa lo que hace el agente, tuvo %s: puede que algo quedara sin revisar, así que mira tú los últimos "
+                "cambios. El detalle sale en /odd-ws:doctor, en el ítem hooks-fallas.")
 
 
 def _ruta(raiz, relativa):
@@ -178,8 +180,8 @@ def anotar(hook, crudo, error, inicio=None, entorno=None):
 
 
 def anotar_una_vez(hook, crudo, error, raiz):
-    mensaje = _mensaje(error)
-    if not any(entrada.get("mensaje") == mensaje for entrada in leer(raiz) or ()):
+    mensaje, sesion = _mensaje(error), _sesion(_payload(crudo))
+    if not any((entrada["mensaje"], entrada.get("sesion")) == (mensaje, sesion) for entrada in _sin_ver(raiz, None)[2]):
         anotar(hook, crudo, error, raiz)
 
 
@@ -357,6 +359,10 @@ def _texto(nuevas):
     return "\n".join(partes)
 
 
+def _a_la_persona(nuevas):
+    return A_LA_PERSONA % ("una falla" if len(nuevas) == 1 else "%d fallas" % len(nuevas))
+
+
 def _sin_ver(raiz, sesion):
     entradas = leer(raiz) or []
     ids = [entrada["id"] for entrada in entradas]
@@ -364,7 +370,7 @@ def _sin_ver(raiz, sesion):
     return ids, vistas, [entrada for entrada in entradas if entrada["id"] not in vistas and _le_toca(entrada, sesion)]
 
 
-def _aviso(raiz, marcar, sesion):
+def _aviso(raiz, marcar, sesion, decir=_texto):
     try:
         sesion = _sesion_valida(sesion)
         ids, vistas, nuevas = _sin_ver(raiz, sesion)
@@ -377,7 +383,7 @@ def _aviso(raiz, marcar, sesion):
                         archivos.con_paciencia(lambda: archivos.reemplazar(_ruta(raiz, capas.FALLAS_VISTAS), marca))
                     except OSError:
                         pass
-        return _texto(nuevas) if nuevas else None
+        return decir(nuevas) if nuevas else None
     except Exception:
         return None
 
@@ -388,6 +394,10 @@ def aviso_de_inicio(raiz, sesion=None):
 
 def aviso_sin_marcar(raiz, sesion=None):
     return _aviso(raiz, False, sesion)
+
+
+def para_la_persona(raiz, marcar):
+    return _aviso(raiz, marcar, None, _a_la_persona)
 
 
 def vaciar(raiz):

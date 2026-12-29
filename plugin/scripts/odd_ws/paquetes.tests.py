@@ -312,6 +312,33 @@ def test_los_activos_de_una_capa_saltean_lo_que_no_se_puede_cargar():
         assert [p.nombre for p in m().activos(str(base), "sql", CAPAS)] == ["de-sql"]
 
 
+def test_los_activos_dicen_por_que_no_corre_cada_paquete_que_se_salta():
+    with Temporal() as base:
+        instancia_con(base, ("bueno", "go", "BUE"), ("pide-mas", "go", "PID"), ("sin-carpeta", "go", "SIN"), ("de-sql", "sql", "TSB"))
+        rotos = []
+        assert [p.nombre for p in m().activos(str(base), "go", CAPAS, rotos)] == ["bueno", "pide-mas", "sin-carpeta"] and rotos == [], rotos
+        poner_paquete(base, "pide-mas", "PID", datos=manifiesto("pide-mas", "PID", api=99))
+        for carpeta in ("sin-carpeta", "de-sql"):
+            shutil.rmtree(base / ".claude" / "reglas" / "paquetes" / carpeta)
+        assert [p.nombre for p in m().activos(str(base), "go", CAPAS, rotos)] == ["bueno"]
+        pide, sin_carpeta = rotos
+        assert pide.startswith("el paquete pide-mas no corre: pide odd_ws_api 99"), pide
+        assert sin_carpeta == "el paquete sin-carpeta no corre: falta la carpeta .claude/reglas/paquetes/sin-carpeta", sin_carpeta
+
+
+def test_un_paquete_que_ni_se_puede_leer_para_decir_por_que_no_deja_sin_correr_a_los_demas():
+    with Temporal() as base:
+        instancia_con(base, ("bueno", "go", "BUE"), ("roto", "go", "ROT"))
+        poner_paquete(base, "roto", "ROT", datos={"formato": 1})
+        original, rotos = m().huella, []
+        m().huella = lambda carpeta: (_ for _ in ()).throw(PermissionError(13, "Permission denied"))
+        try:
+            assert [p.nombre for p in m().activos(str(base), "go", CAPAS, rotos)] == ["bueno"]
+        finally:
+            m().huella = original
+        assert rotos == ["el paquete roto no corre: [Errno 13] Permission denied"], rotos
+
+
 def test_los_activos_no_miran_la_huella():
     with Temporal() as base:
         instancia_con(base, ("bueno", "go", "BUE"))

@@ -408,6 +408,39 @@ def test_sin_un_id_de_sesion_valido_el_aviso_muestra_todas_las_que_no_se_vieron_
             assert m().aviso_de_inicio(raiz, "s-a") is None and m().aviso_de_inicio(raiz, sesion) is None, sesion
 
 
+A_LA_PERSONA = ("odd-ws, que revisa lo que hace el agente, tuvo %s: puede que algo quedara sin revisar, así que mira tú los últimos "
+                "cambios. El detalle sale en /odd-ws:doctor, en el ítem hooks-fallas.")
+
+
+def test_la_persona_ve_una_vez_y_en_llano_las_fallas_de_todas_las_sesiones():
+    with Instancia() as i:
+        raiz = str(i.raiz)
+        assert m().para_la_persona(raiz, True) is None and not i.raiz.joinpath(*VISTA).exists(), "sin fallas no dice ni escribe nada"
+        anotar_en(raiz, "de a", "s-a")
+        assert m().para_la_persona(raiz, False) == A_LA_PERSONA % "una falla"
+        anotar_en(raiz, "de b", "s-b")
+        anotar_en(raiz, "sin sesión")
+        assert m().para_la_persona(raiz, False) == A_LA_PERSONA % "3 fallas", "sin marcarlas siguen pendientes"
+        assert m().para_la_persona(raiz, True) == A_LA_PERSONA % "3 fallas"
+        assert vista_de(raiz) == m().leer(raiz)[-1]["id"].encode("ascii")
+        assert m().para_la_persona(raiz, True) is None and m().aviso_de_inicio(raiz, "s-a") is None, "ya se dijo"
+
+
+def test_una_falla_que_se_repite_se_anota_una_vez_hasta_que_se_dice():
+    with Instancia() as i:
+        raiz = str(i.raiz)
+        for sesion in ("s-a", "s-a", "s-b", None, "s-a", None):
+            payload = {"hook_event_name": "Stop"} if sesion is None else {"hook_event_name": "Stop", "session_id": sesion}
+            m().anotar_una_vez("revisar_turno", payload, ValueError("la misma"), raiz)
+        m().anotar_una_vez("revisar_turno", {"session_id": "s-a"}, ValueError("otra"), raiz)
+        assert [(e["mensaje"], e.get("sesion")) for e in m().leer(raiz)] == [("la misma", "s-a"), ("la misma", "s-b"), ("la misma", None),
+                                                                            ("otra", "s-a")]
+        assert m().para_la_persona(raiz, True) == A_LA_PERSONA % "4 fallas"
+        for _ in range(2):
+            m().anotar_una_vez("revisar_turno", {"hook_event_name": "Stop", "session_id": "s-a"}, ValueError("la misma"), raiz)
+        assert m().para_la_persona(raiz, True) == A_LA_PERSONA % "una falla", "volvió a pasar después de decirla: se dice otra vez"
+
+
 def foto_del_estado(raiz):
     base = Path(raiz) / ".claude" / "estado"
     return {str(ruta.relative_to(base)): ruta.read_bytes() for ruta in base.rglob("*") if ruta.is_file()}

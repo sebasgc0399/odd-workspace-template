@@ -14,6 +14,7 @@ TOPE_DEL_MOTIVO = 200
 NO_PUDO_CORRER = ("odd-ws frenó la herramienta: su chequeo %s no pudo correr (%s). No es por lo que ibas a hacer, y hasta arreglarlo frena todo igual.\n"
                   "Actualiza o reinstala odd-ws desde tu terminal (los comandos: https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md) y abre una sesión nueva.\n"
                   "Agente: díselo al usuario; no lo intentes por otro camino.")
+NO_CARGA = "odd-ws: el chequeo %s no carga (%s)\n"
 AJENO = "%s no es un chequeo del despachador, que corre %s"
 
 
@@ -61,10 +62,35 @@ def _motivo(error):
     return texto if len(texto) <= TOPE_DEL_MOTIVO else texto[:TOPE_DEL_MOTIVO] + "..."
 
 
-def _no_pudo_correr(nombre, evento, error):
+def _todos_cargan(nombres):
+    from odd_ws import fallas, hosts
+    from odd_ws.comun import HOST_POR_DEFECTO
+
+    crudo = {"hook_event_name": "PreToolUse"}
+    for nombre in nombres:
+        marca = fallas.abrir_corrida(nombre, crudo)
+        try:
+            importar(nombre)
+            hosts.adaptador(HOST_POR_DEFECTO)
+        except (Exception, SystemExit) as error:
+            sys.stderr.buffer.write((NO_CARGA % (nombre, _motivo(error))).encode("utf-8", "replace"))
+            fallas.anotar(nombre, crudo, error)
+            return False
+        finally:
+            fallas.cerrar_corrida(marca)
+    return True
+
+
+def _no_pudo_correr(nombre, evento, entrada, host, error):
+    from odd_ws import fallas
+    from odd_ws.capas import es_writer
+    from odd_ws.comun import HOST_POR_DEFECTO
     from odd_ws.eventos import Bloquear, Herramienta, Permitir
 
-    if isinstance(evento, Herramienta) and evento.fase == "pre":
+    en_claude = host == HOST_POR_DEFECTO
+    if en_claude:
+        fallas.anotar(nombre, entrada, error)
+    if isinstance(evento, Herramienta) and evento.fase == "pre" and (es_writer(evento.agente) or not en_claude):
         return Bloquear(NO_PUDO_CORRER % (nombre, _motivo(error)))
     return Permitir()
 
@@ -80,7 +106,7 @@ def _uno(nombre, evento, entrada, plazo, host, nombrado, anotaciones):
         try:
             modulo = importar(nombre)
         except BaseException as error:
-            return _no_pudo_correr(nombre, evento, error)
+            return _no_pudo_correr(nombre, evento, entrada, host, error)
         try:
             return LLAMADAS[nombre](modulo, evento, entrada, plazo, host, anotaciones)
         except BaseException as error:
@@ -150,10 +176,20 @@ def main(argv=None):
     nombres = chequeos_de(argv)
     if ARRANQUE in argv:
         return arrancar(nombres)
+    from odd_ws.comun import con_una_busqueda
+
+    return con_una_busqueda(_con_la_entrada, argv, nombres)
+
+
+def _con_la_entrada(argv, nombres):
+    from odd_ws.comun import HOST_POR_DEFECTO, callar_la_salida, guardar_bytecode, host_de, plazo_de, sin_lo_que_imprimen
+
+    sin_prefiltro = [nombre for nombre in nombres if nombre not in PREFILTROS]
+    if host_de(argv) == HOST_POR_DEFECTO and not _todos_cargan(sin_prefiltro):
+        return 1
     try:
         entrada = sys.stdin.buffer.read()
     except Exception as error:
-        sin_prefiltro = [nombre for nombre in nombres if nombre not in PREFILTROS]
         if sin_prefiltro:
             from odd_ws import fallas
 
@@ -163,10 +199,8 @@ def main(argv=None):
     corren = activos(nombres, entrada)
     if not corren:
         return 0
-    from odd_ws.comun import callar_la_salida, con_una_busqueda, guardar_bytecode, host_de, plazo_de, sin_lo_que_imprimen
-
     with sin_lo_que_imprimen():
-        codigo, texto, crudo = con_una_busqueda(correr, entrada, corren, plazo_de(argv), host_de(argv))
+        codigo, texto, crudo = correr(entrada, corren, plazo_de(argv), host_de(argv))
     if texto:
         sys.stdout.write(texto)
         sys.stdout.flush()
@@ -183,7 +217,14 @@ def lanzar(argv):
         return main(argv)
     sys.argv = [os.path.join(os.path.dirname(sys.argv[0]), argv[0]), *argv[1:]]
     nombre = argv[0][:-len(".py")]
-    return main() if nombre == "despachar" else importlib.import_module(nombre).main()
+    if nombre == "despachar":
+        return main()
+    modulo = importlib.import_module(nombre)
+    if "--plazo" in argv:
+        from odd_ws import comun, hosts
+
+        hosts.adaptador(comun.host_de(argv))
+    return modulo.main()
 
 
 if __name__ == "__main__":

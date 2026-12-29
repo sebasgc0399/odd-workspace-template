@@ -18,9 +18,10 @@ from odd_ws import fallas
 from odd_ws import hosts
 from odd_ws import raiz_del_plugin
 from odd_ws import sesiones
+from odd_ws import sin_python
 from odd_ws.capacidades import FIN_TURNO
 from odd_ws.comun import (HOST_POR_DEFECTO, PLAZO_POR_DEFECTO, SILENCIO, buscar_instancia, cargar_por_ruta, clave_foto, correr_hook, host_de,
-                          id_valido, plazo_de, raiz_de_instancia)
+                          id_valido, plazo_de)
 from odd_ws.eventos import FinTurno, InicioTurno, Permitir, Seguir
 
 EMITE = {FIN_TURNO: (Seguir,)}
@@ -28,6 +29,7 @@ TURNOS = convencion.ESTADO + "/turnos"
 POCAS_CARPETAS = 3
 HILOS = 8
 MUCHOS = 200
+PARA_EL_AVISO = 5
 MANIFIESTO = "manifiesto.json"
 RENOMBRE = b"2"
 SIN_TRACKEAR = b"?"
@@ -53,6 +55,8 @@ SIN_PLAZO = "%s: hay %d archivos con cambios o sin agregar a git, y " + LA_MAS_L
 CORTADA = "la foto del inicio del turno no terminó: el hook se cortó antes de completarla"
 SIN_REVISAR = ("revisar-turno: hay cambios de este turno que quedaron sin revisar con las reglas de su capa. Díselo al usuario en una línea "
                "antes de terminar el turno:")
+SIN_MIRAR = "git falló en %s y lo que cambió ahí quedó sin revisar: %s"
+FOTO_ILEGIBLE = "no se pudo leer la foto de %s: lo que cambió ahí quedó sin revisar"
 REGLAS_ROTAS = ("odd-ws: el agente quiso cerrar el turno, pero en él cambió el código de unas reglas y hay algunas que ya no corren. Lo "
                 + LO_RESUELVE_EL_AGENTE + "\n" + ES_TU_UNICA_VUELTA)
 
@@ -104,10 +108,21 @@ def _marcar_anotada(marca, motivo):
         pass
 
 
-def _arriba(carpeta, limite):
+def _al_fallar(evento, config):
+    payload = _payload(evento, type(evento).__name__)
+    return lambda motivo: fallas.anotar_una_vez("revisar_turno", payload, RuntimeError(motivo), config["raiz"])
+
+
+def _sin_mirar(carpeta, r):
+    return SIN_MIRAR % (carpeta, os.fsdecode(r.stderr).strip())
+
+
+def _arriba(carpeta, limite, al_fallar):
     if os.path.exists(os.path.join(carpeta, ".git")):
         return carpeta
     r = _cierre()._git(carpeta, "rev-parse", "--show-toplevel", limite=limite)
+    if r.returncode != 0 and config_loader.raiz_principal(carpeta) is not None:
+        al_fallar(_sin_mirar(carpeta, r))
     arriba = os.fsdecode(r.stdout).strip() if r.returncode == 0 else ""
     return arriba or None
 
@@ -119,10 +134,11 @@ def _absoluta(arriba, relativa):
         return None
 
 
-def _estado(carpeta, arriba, limite):
+def _estado(carpeta, arriba, limite, al_fallar):
     r = _cierre()._git(carpeta, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--no-ahead-behind", "-z", "-uall",
                        "--", ".", limite=limite)
     if r.returncode != 0:
+        al_fallar(_sin_mirar(carpeta, r))
         return [], None
     rutas, cabeza, campos, i = [], None, r.stdout.split(b"\0"), 0
     while i < len(campos):
@@ -146,16 +162,20 @@ def _estado(carpeta, arriba, limite):
     return rutas, cabeza
 
 
-def _avanzo(carpeta, viejo, nuevo, limite):
+def _avanzo(carpeta, viejo, nuevo, limite, al_fallar):
     if not (isinstance(viejo, str) and COMMIT_RE.fullmatch(viejo)) or nuevo is None or nuevo == viejo:
         return False
-    return _cierre()._git(carpeta, "merge-base", "--is-ancestor", viejo, nuevo, limite=limite).returncode == 0
+    r = _cierre()._git(carpeta, "merge-base", "--is-ancestor", viejo, nuevo, limite=limite)
+    if r.returncode not in (0, 1):
+        al_fallar(_sin_mirar(carpeta, r))
+    return r.returncode == 0
 
 
-def _commiteados(carpeta, arriba, viejo, nuevo, limite):
+def _commiteados(carpeta, arriba, viejo, nuevo, limite, al_fallar):
     r = _cierre()._git(carpeta, "--no-optional-locks", "diff", "--name-only", "--no-relative", "-z", viejo, nuevo, "--", ".",
                        limite=limite)
     if r.returncode != 0:
+        al_fallar(_sin_mirar(carpeta, r))
         return []
     return [(ruta, False) for ruta in (_absoluta(arriba, relativa) for relativa in r.stdout.split(b"\0") if relativa) if ruta is not None]
 
@@ -165,7 +185,8 @@ def _arboles(repo):
 
 
 def _con_reglas(config, capa):
-    if _verificar_capa()._paquetes_de(config, capa):
+    errores = []
+    if _verificar_capa()._paquetes_de(config, capa, errores) or errores:
         return True
     archivo = _archivo_de_chequeos(config, capa)
     if not os.path.isfile(archivo):
@@ -203,28 +224,28 @@ def _arboles_del_ticket(config, sesion):
     return arboles | {config_loader.canonica(config["raiz"])} if arboles else None
 
 
-def _mirar(carpeta, cabezas, limite):
-    arriba = _arriba(carpeta, limite) if os.path.isdir(carpeta) else None
+def _mirar(carpeta, cabezas, limite, al_fallar):
+    arriba = _arriba(carpeta, limite, al_fallar) if os.path.isdir(carpeta) else None
     if arriba is None:
         return None
-    rutas, nuevo = _estado(carpeta, arriba, limite)
+    rutas, nuevo = _estado(carpeta, arriba, limite, al_fallar)
     id_carpeta = config_loader.canonica(carpeta)
     viejo = cabezas.get(id_carpeta)
-    if _avanzo(carpeta, viejo, nuevo, limite):
-        rutas = rutas + _commiteados(carpeta, arriba, viejo, nuevo, limite)
+    if _avanzo(carpeta, viejo, nuevo, limite, al_fallar):
+        rutas = rutas + _commiteados(carpeta, arriba, viejo, nuevo, limite, al_fallar)
     else:
         viejo = None
     return id_carpeta, nuevo, [Cambio(ruta, arriba, viejo, sin_trackear) for ruta, sin_trackear in rutas]
 
 
-def _miradas(raices, cabezas, limite):
+def _miradas(raices, cabezas, limite, al_fallar):
     if len(raices) <= POCAS_CARPETAS:
-        return [_mirar(carpeta, cabezas, limite) for carpeta in raices]
+        return [_mirar(carpeta, cabezas, limite, al_fallar) for carpeta in raices]
     from concurrent.futures import ThreadPoolExecutor
 
     _cierre()
     with ThreadPoolExecutor(max_workers=HILOS) as pool:
-        return list(pool.map(lambda carpeta: _mirar(carpeta, cabezas, limite), raices))
+        return list(pool.map(lambda carpeta: _mirar(carpeta, cabezas, limite, al_fallar), raices))
 
 
 def _la_mas_llena(cambios):
@@ -244,9 +265,9 @@ def _a_tiempo(limite, cambios):
         raise SinPlazo(SIN_PLAZO % (_verificar_capa().SIN_TIEMPO, len(cambios), *_la_mas_llena(cambios)), 0)
 
 
-def _candidatos(config, raices, cabezas, limite):
+def _candidatos(config, raices, cabezas, limite, al_fallar):
     vistos, candidatos, actuales = set(), [], {}
-    miradas = _miradas(raices, cabezas, limite)
+    miradas = _miradas(raices, cabezas, limite, al_fallar)
     todos = [cambio for mirada in miradas if mirada is not None for cambio in mirada[2]]
     for mirada in miradas:
         if mirada is None:
@@ -322,15 +343,29 @@ def _sacar_foto(raiz, sesion, turno, candidatos, cabezas, raices, ticket, cheque
     _verificar_capa()._podar(padre, sesion)
 
 
+def _instancia(raiz, cwd):
+    if raiz is not None:
+        return raiz, None
+    busqueda = buscar_instancia(os.environ, cwd or os.getcwd())
+    rota = config_loader.con_la_config_rota(busqueda)
+    return busqueda.raiz or rota, None if rota is None else busqueda.motivo.removeprefix(config_loader.CONFIG_ROTA % "")
+
+
+def _es_de_antes_del_cierre(evento, raiz):
+    return isinstance(evento, FinTurno) and (evento.continuado or not os.path.isdir(carpeta_del_turno(raiz, evento.sesion)))
+
+
 def _config(evento, raiz):
     if not id_valido(evento.sesion):
         return None
-    if raiz is None:
-        raiz = raiz_de_instancia(os.environ, evento.cwd or os.getcwd())
+    raiz, rota = _instancia(raiz, evento.cwd)
     if raiz is None:
         return None
     estado = config_loader.estado(raiz)
-    if estado.tipo != "ok" or config_loader.hook_apagado(estado.raiz, "revisar_turno"):
+    rota = estado.razon if estado.tipo == "rota" else rota
+    if rota is not None and not _es_de_antes_del_cierre(evento, raiz):
+        fallas.anotar_una_vez("revisar_turno", _payload(evento, type(evento).__name__), ValueError(rota), raiz)
+    if rota is not None or estado.tipo != "ok" or config_loader.hook_apagado(estado.raiz, "revisar_turno"):
         return None
     return estado.config
 
@@ -360,7 +395,7 @@ def _foto_del_inicio(config, evento, limite):
         return
     os.makedirs(marca)
     try:
-        candidatos, cabezas = _candidatos(config, raices, {}, limite)
+        candidatos, cabezas = _candidatos(config, raices, {}, limite, _al_fallar(evento, config))
         _sacar_foto(config["raiz"], evento.sesion, evento.turno, candidatos, cabezas, raices, ticket, _huellas(config), limite)
     except (Exception, SystemExit) as falla:
         _marcar_anotada(marca, POR_QUE % falla if isinstance(falla, SinPlazo) else "")
@@ -427,6 +462,8 @@ def _sin_correr(por_archivo, config, antes):
         for error in errores:
             if error.startswith((verificar.SIN_TIEMPO, verificar.SIN_COMPARAR)):
                 grupo = sin_tiempo
+            elif error.startswith(verificar.SIN_DIFF):
+                grupo = de_antes
             else:
                 grupo = del_turno if config_loader.clasificar(ruta, config)[0] in cambiadas else de_antes
             grupo.append((ruta, [error]))
@@ -453,7 +490,7 @@ def _sumadas(config, sesion, manifiesto):
     return {config_loader.canonica(carpeta) for carpeta in _raices(config)} if arboles is None else arboles
 
 
-def _cambiados(config, carpeta, limite, segundo_plano):
+def _cambiados(config, carpeta, limite, segundo_plano, al_fallar):
     with open(os.path.join(carpeta, MANIFIESTO), encoding="utf-8") as f:
         manifiesto = json.load(f)
     sin_foto = {clave_foto(entrada["ruta"]) for entrada in manifiesto["archivos"] if not entrada.get("foto")}
@@ -461,7 +498,7 @@ def _cambiados(config, carpeta, limite, segundo_plano):
     sumadas = _sumadas(config, os.path.basename(carpeta), manifiesto)
     raices = [carpeta for carpeta in _raices(config) if not isinstance(del_inicio, list)
               or config_loader.canonica(carpeta) in del_inicio or config_loader.canonica(carpeta) in sumadas]
-    candidatos, _ = _candidatos(config, raices, cabezas if isinstance(cabezas, dict) else {}, limite)
+    candidatos, _ = _candidatos(config, raices, cabezas if isinstance(cabezas, dict) else {}, limite, al_fallar)
     ocupados = _en_manos_de_un_writer(config["raiz"], os.path.basename(carpeta)) if segundo_plano else set()
     cambiados = []
     for cambio in candidatos:
@@ -472,7 +509,9 @@ def _cambiados(config, carpeta, limite, segundo_plano):
         base, foto = _cierre()._base_del_archivo(carpeta, ruta)
         if base == "foto":
             anterior = _leer(foto)
-            if anterior is not None and anterior != _leer(ruta):
+            if anterior is None:
+                al_fallar(FOTO_ILEGIBLE % ruta)
+            elif anterior != _leer(ruta):
                 cambiados.append((cambio, anterior))
         elif clave_foto(ruta) not in sin_foto:
             cambiados.append((cambio, None))
@@ -489,17 +528,17 @@ def _razon(bloqueos, avisos, edicion):
 
 
 def _revisar(evento, config, carpeta, limite, host):
-    verificar, raiz = _verificar_capa(), config["raiz"]
+    verificar, raiz, al_fallar = _verificar_capa(), config["raiz"], _al_fallar(evento, config)
     try:
-        cambiados, manifiesto = _cambiados(config, carpeta, limite, evento.segundo_plano is True)
+        cambiados, manifiesto = _cambiados(config, carpeta, limite, evento.segundo_plano is True, al_fallar)
     except subprocess.TimeoutExpired as falla:
         fallas.anotar("revisar_turno", _payload(evento, FinTurno.__name__), falla, raiz)
         return Seguir("%s\n- %s" % (SIN_REVISAR, falla if isinstance(falla, SinPlazo) else verificar.SIN_TIEMPO))
     bloqueos, avisos, por_archivo = _chequear(cambiados, config, limite, manifiesto.get("empezo"))
     sin_tiempo, del_turno, de_antes = _sin_correr(por_archivo, config, manifiesto.get("chequeos") or {})
-    for motivo, rutas in {**sin_tiempo, **verificar.sin_decir(de_antes, raiz, evento.sesion, "revisar-turno")}.items():
-        cuantos = "1 archivo" if len(rutas) == 1 else "%d archivos" % len(rutas)
-        fallas.anotar("revisar_turno", _payload(evento, FinTurno.__name__), RuntimeError("%s: %s" % (cuantos, motivo)), raiz)
+    sin_revisar = {motivo: [verificar._nombre_sin_git(ruta, config) for ruta in rutas] for motivo, rutas in {**sin_tiempo, **de_antes}.items()}
+    for motivo in verificar.por_anotar(sin_revisar) + verificar.calibracion.sin_freno(avisos):
+        al_fallar(motivo)
     edicion = getattr(hosts.adaptador(host), "TEXTOS", {}).get(EDICION, EDICION_POR_DEFECTO)
     partes = [_razon(bloqueos, avisos, edicion)] if bloqueos else []
     partes += ["\n".join([encabezado] + verificar.lista_sin_correr(cuales)) for encabezado, cuales in
@@ -530,9 +569,7 @@ def _sin_foto(evento, raiz):
 def _con_la_config_rota(evento, raiz):
     if not id_valido(evento.sesion):
         return Permitir()
-    if raiz is None:
-        busqueda = buscar_instancia(os.environ, evento.cwd or os.getcwd())
-        raiz = busqueda.raiz or config_loader.con_la_config_rota(busqueda)
+    raiz, _ = _instancia(raiz, evento.cwd)
     estado = config_loader.estado(raiz) if raiz is not None else None
     if estado is None or estado.tipo != "rota":
         return Permitir()
@@ -584,12 +621,39 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
     return Permitir()
 
 
-def correr(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
+def _de_sin_python(raiz, marcar, limite, payload):
     try:
-        return hosts.atender(host, evento, lambda leido: decidir(leido, raiz, plazo, host))
+        estado = config_loader.estado(raiz)
+        if estado.tipo == "ok":
+            return sin_python.aviso(estado.config, os.environ, max(limite, time.monotonic() + PARA_EL_AVISO), marcar)
+    except (Exception, SystemExit) as error:
+        fallas.anotar_una_vez("revisar_turno", payload, error, raiz)
+
+
+def _avisos(raiz, marcar, limite, payload):
+    return [_de_sin_python(raiz, marcar, limite, payload), fallas.para_la_persona(raiz, marcar)]
+
+
+def _con_avisos(salida, evento, raiz, host, limite):
+    adaptador, payload = hosts.adaptador(host), fallas._payload(evento)
+    if not hasattr(adaptador, "con_aviso") or payload.get("agent_id"):
+        return salida
+    raiz, _ = _instancia(raiz, fallas._cwd(payload))
+    avisos = [aviso for aviso in _avisos(raiz, adaptador.hay_alguien(os.environ), limite, payload) if aviso] if raiz is not None else []
+    return adaptador.con_aviso(salida, "\n\n".join(avisos)) if avisos else salida
+
+
+def correr(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
+    salida, limite = SILENCIO, time.monotonic() + plazo
+    try:
+        salida = hosts.atender(host, evento, lambda leido: decidir(leido, raiz, plazo, host))
     except (Exception, SystemExit) as error:
         fallas.anotar("revisar_turno", evento, error, raiz)
-        return SILENCIO
+    try:
+        return _con_avisos(salida, evento, raiz, host, limite)
+    except (Exception, SystemExit) as error:
+        fallas.anotar("revisar_turno", evento, error, raiz)
+        return salida
 
 
 def main():

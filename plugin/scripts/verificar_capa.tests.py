@@ -185,8 +185,8 @@ class Mundo:
         import config_loader
         return config_loader.cargar(self.raiz)
 
-    def correr(self, e, plazo=PLAZO_HOLGADO):
-        return M.correr(e, raiz=self.raiz, plazo=plazo)
+    def correr(self, e, plazo=PLAZO_HOLGADO, host="claude-code"):
+        return M.correr(e, raiz=self.raiz, plazo=plazo, host=host)
 
     def taller(self, nombre, texto, commit=False):
         p = escribir(self.raiz, "tickets/T-1-x/SQL/" + nombre, texto)
@@ -382,7 +382,7 @@ def test_con_la_capa_rota_un_parche_de_varios_archivos_lo_dice_una_vez():
 
 
 def test_la_lista_de_lo_que_no_corrio_junta_los_archivos_de_cada_motivo_y_nombra_los_primeros():
-    errores = [M.SIN_LA_LINEA_BASE + "x.cs: git falló", M.SIN_DIFF + " (más de 10 bytes)"]
+    errores = [M.SIN_LA_LINEA_BASE + "x.cs: git falló"]
     juntos = M.reglas_sin_correr([("%d.cs" % n, errores + ["roto"]) for n in range(5)] + [("a.cs", ["otro"]), ("b.cs", []), ("c.cs", ["otro"])])
     assert juntos == {"roto": ["0.cs", "1.cs", "2.cs", "3.cs", "4.cs"], "otro": ["a.cs", "c.cs"]}, juntos
     assert M.lista_sin_correr(juntos) == ["- 5 archivos (0.cs, 1.cs, 2.cs y 2 más): roto", "- a.cs y c.cs: otro"], M.lista_sin_correr(juntos)
@@ -464,8 +464,8 @@ def test_lo_que_sale_por_el_hook_al_empezar_sin_proteccion_lleva_el_pedido_de_co
         ilegible = entorno_desde_el_repo(w.base / "home-ilegible")
         escribir(w.base / "home-ilegible", ".odd-ws/instancias.json", "{roto")
 
-        def sale(entorno, cwd, dice):
-            codigo, out, err = hook_en(entorno, inicio_en("startup", cwd), cwd)
+        def sale(entorno, cwd, dice, *host):
+            codigo, out, err = hook_en(entorno, inicio_en("startup", cwd), cwd, *host)
             assert (codigo, err) == (0, b"") and dice in aviso_de(out) and AL_USUARIO in aviso_de(out), (dice, codigo, out, err)
 
         assert hook_en(en_la_instancia, inicio_en("startup", w.raiz), w.raiz) == (0, "", b""), "control: sana, no dice nada"
@@ -480,7 +480,7 @@ def test_lo_que_sale_por_el_hook_al_empezar_sin_proteccion_lleva_el_pedido_de_co
         sale(en_la_instancia, w.raiz, "falta la ruta del repo 'db'")
         local.write_bytes(sanas[1])
         M.fallas.anotar("verificar_capa", {"hook_event_name": "PostToolUse", "session_id": "s1"}, RuntimeError("x"), str(w.raiz))
-        sale(en_la_instancia, w.raiz, "de los hooks")
+        sale(en_la_instancia, w.raiz, "de los hooks", "--host", "codex")
 
 
 def test_un_repo_que_falta_se_le_cuenta_a_la_persona_una_vez_y_de_nuevo_si_cambia_o_pasa_una_semana():
@@ -2363,10 +2363,10 @@ def ticket_largo(seguimientos=True):
             "## Cierre\n\nCUERPO-CIERRE\n")
 
 
-def resumen_del_ticket(w, texto):
+def resumen_del_ticket(w, texto, **host):
     escribir(w.raiz, "tickets/T-7-algo/CLAUDE.md", texto)
     marcar_activo(w.raiz, "tickets/T-7-algo")
-    codigo, out, err = w.correr(inicio_en("startup", w.raiz))
+    codigo, out, err = w.correr(inicio_en("startup", w.raiz), **host)
     assert codigo == 0 and err == b"", (codigo, err)
     return aviso_de(out)
 
@@ -2562,10 +2562,10 @@ def ticket_grande():
             "\n## Seguimientos\n\n- SEGUIMIENTO-GRANDE → T31\n\n## Decisiones\n\n- CUERPO-DECISIONES\n\n## Bitácora\n\n" + bitacora)
 
 
-def inicio_con_el_ticket_grande(w, source="compact"):
+def inicio_con_el_ticket_grande(w, source="compact", **host):
     escribir(w.raiz, "tickets/T-9-grande/CLAUDE.md", ticket_grande())
     marcar_activo(w.raiz, "tickets/T-9-grande")
-    codigo, out, err = w.correr(inicio_en(source, w.raiz))
+    codigo, out, err = w.correr(inicio_en(source, w.raiz), **host)
     assert codigo == 0 and err == b"", (codigo, err)
     return aviso_de(out)
 
@@ -2597,12 +2597,12 @@ def test_el_inicio_con_avisos_y_un_ticket_grande_deja_los_avisos_enteros_en_su_o
     with Toque() as w, plugin_actualizado(w.raiz) as (local, datos, vieja, vigente):
         with decidir_que_falla(RuntimeError("la de antes")):
             w.correr(leer(w.sql))
-        texto = inicio_con_el_ticket_grande(w, "startup")
+        texto = inicio_con_el_ticket_grande(w, "startup", host="codex")
         assert entra_en_los_hosts(texto), (medida(texto), texto[-400:])
         avisos, ticket = texto.split("\n\nodd-ws: el ticket activo de esta instancia es tickets/T-9-grande.", 1)
         assert avisos.index("odd-ws pasó de la versión 0.13.1 a la 0.13.2.") < avisos.index("desde el último aviso hubo 1 falla"), avisos
         anotada = "- %s verificar_capa (PostToolUse): RuntimeError: la de antes" % fallas_anotadas(w.raiz)[0]["momento"]
-        assert anotada in avisos and "/odd-ws:doctor" in avisos, avisos
+        assert anotada in avisos and "$odd-ws:doctor" in avisos, avisos
         assert "NOTA-DE-ESTADO" in ticket and "| T30 |" in ticket and "SEGUIMIENTO-GRANDE" in ticket, ticket
         assert ticket.endswith("tickets/T-9-grande/CLAUDE.md"), ticket[-300:]
 
@@ -2613,7 +2613,7 @@ def test_el_aviso_de_las_fallas_solo_lo_marca_visto_la_sesion_principal():
             w.correr(leer(w.sql))
 
         def avisos(**extra):
-            codigo, out, err = w.correr(dict(inicio_en("compact", w.raiz), **extra))
+            codigo, out, err = w.correr(dict(inicio_en("compact", w.raiz), **extra), host="codex")
             assert codigo == 0 and err == b"", (codigo, err)
             return aviso_de(out) if out else ""
 
@@ -2629,7 +2629,7 @@ def test_un_ticket_activo_que_no_entra_detras_de_los_avisos_queda_nombrado_en_un
         original = M.fallas.aviso_de_inicio
         M.fallas.aviso_de_inicio = lambda raiz, sesion=None: aviso
         try:
-            texto = resumen_del_ticket(w, TICKET_ACTIVO)
+            texto = resumen_del_ticket(w, TICKET_ACTIVO, host="codex")
         finally:
             M.fallas.aviso_de_inicio = original
         assert entra_en_los_hosts(texto), medida(texto)
@@ -2644,11 +2644,11 @@ def test_un_inicio_cuyos_avisos_pasan_el_tope_se_corta_en_una_linea_y_lo_dice():
         original = M.fallas.aviso_de_inicio
         M.fallas.aviso_de_inicio = lambda raiz, sesion=None: aviso
         try:
-            texto = resumen_del_ticket(w, TICKET_ACTIVO)
+            texto = resumen_del_ticket(w, TICKET_ACTIVO, host="codex")
         finally:
             M.fallas.aviso_de_inicio = original
         assert entra_en_los_hosts(texto), medida(texto)
-        assert texto.endswith(M.CORTE_DEL_INICIO) and texto.startswith("linea 0000 de un aviso enorme\n"), texto[-400:]
+        assert texto.endswith(M.CORTE_DEL_INICIO.replace("/odd-ws:", "$odd-ws:")) and texto.startswith("linea 0000 de un aviso enorme\n"), texto[-400:]
         cortado = texto[:-len(M.CORTE_DEL_INICIO)]
         assert aviso.startswith(cortado) and aviso[len(cortado)] == "\n", cortado[-100:]
         assert medida(texto) > TOPE_CON_MARGEN - 100, medida(texto)
@@ -2813,11 +2813,11 @@ def test_inicio_el_aviso_de_entregas_va_despues_de_las_fallas_anotadas_y_antes_d
         ticket_con_rama(w.raiz, "T-7-algo", "`feat/T-7`")
         marcar_activo(w.raiz, "tickets/T-7-algo")
         M.fallas.anotar("guard_comandos", {"hook_event_name": "PreToolUse"}, RuntimeError("rota"), str(w.raiz))
-        texto = aviso_de(w.correr(inicio_en("startup", w.raiz))[1])
+        texto = aviso_de(w.correr(inicio_en("startup", w.raiz), host="codex")[1])
         fallas, entregas, ticket = texto.split("\n\n", 2)
         assert "desde el último aviso hubo 1 falla" in fallas, fallas
         assert entregas == entregas_pendientes(T7_SIN_EMPUJAR), entregas
-        assert ticket.startswith(ENCABEZADO_DEL_RESUMEN) and ticket.endswith(CIERRE_DEL_TICKET), ticket
+        assert ticket.startswith(ENCABEZADO_DEL_RESUMEN.replace("Claude Code", "Codex")) and ticket.endswith(CIERRE_DEL_TICKET), ticket
 
 
 def test_inicio_con_mas_de_20_tickets_revisa_los_20_primeros_y_dice_en_una_linea_cuantos_quedaron():
@@ -3032,7 +3032,7 @@ def inicio_pi(cwd, razon="startup"):
 
 
 IMPRIME = "import os, subprocess, sys\nprint('al cargarse')\nos.system('echo desde la shell')\nsys.__stdout__.write('sin vaciar')\n" \
-          "import atexit, threading, time\natexit.register(lambda: print('al salir'))\nthreading.Thread(target=lambda: (time.sleep(0.4), os.write(1, b'tarde'))).start()\n"
+          "import atexit, threading\natexit.register(lambda: print('al salir'))\nthreading.Thread(target=lambda: (threading.main_thread().join(), os.write(1, b'tarde'))).start()\n"
 REEMPLAZA = "import io, sys\nsys.stdout = io.TextIOWrapper(sys.stdout.detach(), encoding='utf-8')\n"
 AJUSTA = ("import codecs, io, sys\nsys.stdout.reconfigure(encoding='utf-8', errors='replace')\nsys.stdout.buffer.write(b'x')\nsys.stdout.fileno()\n"
           "sys.stdout.encoding.lower()\ncodecs.getwriter('utf-8')(sys.stdout.buffer).write('x')\nprint(chr(0x2192))\n"
@@ -3895,9 +3895,10 @@ def test_paquetes_uno_roto_no_calla_la_capa_ni_a_los_otros():
         dicho = problemas_de(err)
         assert codigo == 2 and dicho[1:4] == ["- línea 1, «MALO»: está mal → así, molde: x/y.cs (T-02)",
                                               "- línea 1: regla del paquete sano en verificar_capa_paquete_sano (ZZZ-01)", ""], err
-        assert dicho[4] == sin_correr() and [linea.split(" (")[0] for linea in dicho[5:]] == ["- Core/N.cs: el paquete " + que for que in (
+        assert dicho[4] == sin_correr() and [linea.split(" (")[0] for linea in dicho[6:]] == ["- Core/N.cs: el paquete " + que for que in (
             "excepcion falló", "fuera-de-prefijo devolvió un hallazgo mal formado", "invalido devolvió un hallazgo mal formado",
             "mezcla devolvió un hallazgo mal formado", "salida falló", "sintaxis falló", "tipo falló")], dicho
+        assert dicho[5].startswith("- Core/N.cs: el paquete pide-mas-api no corre: ") and "pide odd_ws_api 2 y este plugin da 1" in dicho[5], dicho
 
 
 def test_paquetes_un_modulo_de_la_capa_roto_no_calla_a_los_paquetes():
@@ -3929,14 +3930,14 @@ def test_paquetes_la_compuerta_del_writer_sigue_viendo_el_error_del_modulo_de_la
         else:
             raise AssertionError("con un paquete instalado, quien llama a verificar_archivo sigue viendo el error de la capa")
         no_corren = "las reglas de la capa web no corren: .claude/reglas/verificar_web.py falló (RuntimeError: boom)"
-        bloqueos, avisos, internos, sin_correr_ = writer_stop._chequear([str(ruta)], w.config(), None)
+        bloqueos, avisos, internos, sin_correr_, _ = writer_stop._chequear([str(ruta)], w.config(), None)
         assert [b["id"] for b in bloqueos] == ["ALF-01"] and avisos == [], "los hallazgos del paquete salen igual: %s" % ((bloqueos, avisos),)
         assert internos == ["%s: %s" % (ruta, no_corren)] and sin_correr_ == {no_corren: ["Core/N.cs"]}, (internos, sin_correr_)
         codigo, _, err = w.correr(evento(ruta))
         assert codigo == 2 and "ALF-01" in err.decode("utf-8"), "el hook aísla la capa y los hallazgos del paquete salen igual"
 
 
-def test_paquetes_con_el_lock_roto_se_ignoran_y_la_capa_sigue_verificando():
+def test_paquetes_con_el_lock_roto_no_corren_y_la_capa_sigue_verificando():
     for lock in ("{roto", json.dumps({"version": 2, "paquetes": {}}), json.dumps({"version": 1, "paquetes": {"Mal": {}}})):
         with git_aislado(), Mundo() as w:
             w.modulo("web", STUB_MALO)
@@ -3944,7 +3945,10 @@ def test_paquetes_con_el_lock_roto_se_ignoran_y_la_capa_sigue_verificando():
             poner_paquete(w, "alfa", "ALF")
             escribir(w.raiz, ".claude/reglas/paquetes.json", lock)
             codigo, _, err = w.correr(evento(archivo_con_malo(w)))
-            assert codigo == 2 and problemas_de(err)[1:] == ["- línea 1, «MALO»: está mal → así, molde: x/y.cs (T-02)"], (lock, err)
+            _, hallazgo, vacia, encabezado, sin_paquetes = problemas_de(err)
+            assert codigo == 2 and hallazgo == "- línea 1, «MALO»: está mal → así, molde: x/y.cs (T-02)", (lock, err)
+            assert (vacia, encabezado) == ("", sin_correr()) and sin_paquetes.startswith(
+                "- Core/N.cs: no corren las reglas de los paquetes: .claude/reglas/paquetes.json "), (lock, err)
 
 
 def test_paquetes_el_hook_no_mira_la_huella():
@@ -3964,7 +3968,10 @@ def test_paquetes_con_el_prefijo_de_una_capa_no_corren():
         w.calibrar("web")
         poner_paquete(w, "alfa", "ALF")
         codigo, _, err = w.correr(evento(archivo_con_malo(w)))
-        assert codigo == 2 and problemas_de(err)[1:] == ["- línea 1: regla del paquete beta en verificar_capa_paquete_beta (BET-01)"], err
+        _, hallazgo, vacia, encabezado, el_otro = problemas_de(err)
+        assert codigo == 2 and hallazgo == "- línea 1: regla del paquete beta en verificar_capa_paquete_beta (BET-01)", err
+        assert (vacia, encabezado) == ("", sin_correr()) and el_otro.startswith(
+            "- Core/N.cs: el paquete alfa no corre: el prefijo ALF ya lo usa layers.sql.rule_prefix"), err
 
 
 VENCIMIENTO = "verificar_capa_tests_vencimiento"
@@ -4380,10 +4387,10 @@ def test_linea_base_con_una_ruta_guardada_con_un_caracter_de_control_no_se_lee_y
         registro.write_text(json.dumps(datos), encoding="utf-8")
         otro = escribir(w.web, "Core/Otro.cs", "x // MALO\n")
         lineas = contexto_de(w.correr(evento(otro)))
-        assert lineas[1:] == ["- línea 1, «x // MALO»: regla T-30 (T-30)",
-                              "T-30 debería frenar y hoy solo avisa: el código viejo que se aceptó está en .claude/registro/linea-base.json, que no se puede leer.",
+        no_se_lee = "el código viejo que se aceptó está en .claude/registro/linea-base.json, que no se puede leer"
+        assert lineas[1:] == ["- línea 1, «x // MALO»: regla T-30 (T-30)", "T-30 debería frenar y hoy solo avisa: %s." % no_se_lee,
                               "Para que frene, corre /odd-ws:doctor."], lineas
-        assert not (w.raiz / FALLAS).exists(), "el hook no revienta"
+        assert mensajes_anotados(w) == [no_se_lee], "el hook no revienta, y la persona se entera de que la regla dejó de frenar"
 
 
 def test_linea_base_un_acierto_en_un_archivo_sin_legado_no_busca_renombres():
@@ -5284,15 +5291,144 @@ def test_el_inicio_muestra_una_sola_vez_las_fallas_anotadas_desde_el_ultimo_avis
     with Toque() as w:
         with decidir_que_falla(RuntimeError("la primera")):
             w.correr(leer(w.sql))
-        texto = aviso_de(w.correr(inicio("startup"))[1])
-        assert "verificar_capa (PostToolUse): RuntimeError: la primera" in texto and "/odd-ws:doctor" in texto, texto
-        assert w.correr(inicio("resume")) == (0, "", b""), "ya se mostró"
+        texto = aviso_de(w.correr(inicio("startup"), host="codex")[1])
+        assert "verificar_capa (PostToolUse): RuntimeError: la primera" in texto and "$odd-ws:doctor" in texto, texto
+        assert w.correr(inicio("resume"), host="codex") == (0, "", b""), "ya se mostró"
         with decidir_que_falla(ValueError("la segunda")):
             w.correr(a_escribir(w.sql))
-        texto = aviso_de(w.correr(inicio("compact"))[1])
+        texto = aviso_de(w.correr(inicio("compact"), host="codex")[1])
         assert "PreToolUse): ValueError: la segunda" in texto and "la primera" not in texto, texto
-        assert w.correr(inicio("clear")) == (0, "", b""), "ya se mostró"
+        assert w.correr(inicio("clear"), host="codex") == (0, "", b""), "ya se mostró"
         assert [a["mensaje"] for a in fallas_anotadas(w.raiz)] == ["la primera", "la segunda"], "mostrarlas no las borra"
+
+
+def mensajes_anotados(w):
+    return [anotada["mensaje"] for anotada in fallas_anotadas(w.raiz)]
+
+
+SIN_SU_DIFF = "no se pudo armar su diff (más de 2000000 bytes o git falló)"
+
+
+def test_una_edicion_cuyo_diff_no_se_puede_armar_se_dice_por_archivo_y_queda_anotada():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        escribir(w.web, ".gitignore", "generado/\n")
+        commitear(w.web)
+        grande, dichas = "a\n" * (M.TOPE_BYTES // 2 + 1), []
+        for nombre in ("Core/Uno.cs", "Core/Dos.cs"):
+            ruta = escribir(w.web, nombre, grande)
+            dichas.append("%s: %s" % (nombre, SIN_SU_DIFF))
+            assert "\n".join(contexto_de(w.correr(evento(ruta)))) == sin_correr("- " + dichas[-1])
+            assert w.correr(evento(ruta)) == (0, "", b""), "al agente, una vez por archivo en la sesión"
+            assert mensajes_anotados(w) == dichas
+        assert M.fallas.para_la_persona(str(w.raiz), True) is not None
+        assert w.correr(evento(ruta)) == (0, "", b"") and mensajes_anotados(w) == [*dichas, dichas[-1]], "a la persona, otra vez si vuelve a pasar"
+        del dichas[:]
+        os.remove(w.raiz / FALLAS)
+        assert w.correr(evento(escribir(w.web, "generado/G.cs", grande))) == (0, "", b"") and mensajes_anotados(w) == [], "git lo ignora"
+        suelta = w.base / "sin-git"
+        escribir(suelta, "Core/S.cs", "// MALO\n")
+        locales = json.loads((w.raiz / "workspace.local.json").read_text(encoding="utf-8"))
+        locales["repos"]["web"]["path"] = str(suelta)
+        escribir(w.raiz, "workspace.local.json", json.dumps(locales))
+        assert w.correr(evento(suelta / "Core" / "S.cs")) == (0, "", b"") and mensajes_anotados(w) == [], "sin git no hay contra qué comparar"
+        errores = []
+        assert M.verificar_archivo(w.web / "Core" / "NoExiste.cs", w.config(), errores=errores) is None and errores == [], "borrado, no falta nada"
+
+
+def test_con_git_fallando_en_el_repo_la_edicion_dice_que_no_se_reviso():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        ruta, original = archivo_con_malo(w), M.subprocess.run
+
+        def sin_repo(args, *a, **k):
+            if "rev-parse" in args:
+                return subprocess.CompletedProcess(args, 128, b"", b"fatal: not a git repository")
+            return original(args, *a, **k)
+
+        with subprocess_falso(sin_repo):
+            assert "\n".join(contexto_de(w.correr(evento(ruta)))) == sin_correr("- Core/N.cs: " + SIN_SU_DIFF)
+        assert mensajes_anotados(w) == ["Core/N.cs: " + SIN_SU_DIFF]
+
+
+def test_paquetes_los_que_no_corren_se_dicen_y_quedan_anotados_tambien_sin_modulo_de_la_capa():
+    roto = ("no corren las reglas de los paquetes: .claude/reglas/paquetes.json no se puede leer como JSON: Expecting property name enclosed in "
+            "double quotes: line 1 column 2 (char 1)")
+    sin_carpeta = "el paquete alfa no corre: falta la carpeta .claude/reglas/paquetes/alfa"
+    for propio in (True, False):
+        with git_aislado(), Mundo() as w:
+            if propio:
+                w.modulo("web", STUB_MALO)
+            poner_paquete(w, "alfa", "ALF")
+            ruta, lock = archivo_con_malo(w, "a\n"), (w.raiz / ".claude/reglas/paquetes.json")
+            sano = lock.read_bytes()
+            assert w.correr(evento(ruta)) == (0, "", b"") and mensajes_anotados(w) == [], "control: sano, no dice nada"
+            lock.write_bytes(b"{roto")
+            assert "\n".join(contexto_de(w.correr(evento(ruta)))) == sin_correr("- Core/N.cs: " + roto), propio
+            lock.write_bytes(sano)
+            _borrar_arbol(w.raiz / ".claude/reglas/paquetes/alfa")
+            assert "\n".join(contexto_de(w.correr(evento(ruta)))) == sin_correr("- Core/N.cs: " + sin_carpeta), propio
+            assert mensajes_anotados(w) == [roto, sin_carpeta], propio
+
+
+def test_la_config_rota_queda_anotada_una_vez_por_sesion_al_iniciar_al_leer_y_al_editar():
+    with git_aislado(), Toque() as w:
+        escribir(w.raiz, "workspace.config.json", "{rota")
+        for e in (inicio("startup"), leer(w.sql), a_escribir(w.sql), evento(w.sql), inicio("compact"), leer(w.sql, sesion="s2")):
+            w.correr(e)
+        assert [a["sesion"] for a in fallas_anotadas(w.raiz)] == ["s1", "s2"], fallas_anotadas(w.raiz)
+        assert mensajes_anotados(w)[0].startswith("workspace.config.json no se puede leer como JSON"), mensajes_anotados(w)
+
+
+def test_lo_que_el_primer_toque_no_puede_leer_queda_anotado_y_lo_demas_sale():
+    del_paquete = ".claude/reglas/paquetes/alfa/"
+    with git_aislado(), Toque() as w:
+        poner_paquete(w, "alfa", "ALF", capa="sql", no_negociables="- **ALF-01** De alfa.\n")
+
+        def toque(sesion):
+            ya = len(fallas_anotadas(w.raiz))
+            return contexto(w.correr(leer(w.sql, sesion=sesion))[1]), mensajes_anotados(w)[ya:]
+
+        assert (REGLA % "SQL") in toque("s1")[0] and mensajes_anotados(w) == [], "una matriz.csv que falta no es una falla"
+        casos = ((".claude/reglas/matriz.csv", "sin,encabezado\n", REGLA % "SQL"), (del_paquete + "matriz.csv", b"\xff\xfe\xff", REGLA % "SQL"),
+                 (del_paquete + "no-negociables.md", b"\xff\xfe\xff", REGLA % "SQL"))
+        for numero, (relativa, contenido, sale) in enumerate(casos):
+            escribir(w.raiz, relativa, contenido)
+            texto, anotadas = toque("c%d" % numero)
+            assert sale in texto and anotadas == ["no se pudo leer %s: el agente no recibió esas reglas" % relativa], (relativa, texto, anotadas)
+            os.remove(w.raiz / relativa)
+        escribir(w.raiz, del_paquete + "no-negociables.md", "- **ALF-01** De alfa.\n")
+        ilegible = skill("sql").encode("utf-8").replace(b"CENTINELA", b"\xff\xfe\x81")
+        escribir(w.raiz, ".claude/skills/capa-sql/SKILL.md", b"\xff\xfe" + ilegible)
+        texto, anotadas = toque("s5")
+        assert "De alfa." in texto and anotadas == ["no se pudo leer .claude/skills/capa-sql/SKILL.md: el agente no recibió esas reglas"], (texto, anotadas)
+        escribir(w.raiz, ".claude/skills/capa-sql/SKILL.md", skill("sql").replace(M.convencion.MARCA_CIERRA, ""))
+        texto, anotadas = toque("sin-cierre")
+        assert "De alfa." in texto and anotadas == ["no se pudo leer .claude/skills/capa-sql/SKILL.md: el agente no recibió esas reglas"], (texto, anotadas)
+        escribir(w.raiz, ".claude/skills/capa-sql/SKILL.md", skill("sql"))
+        _borrar_arbol(w.raiz / del_paquete)
+        assert toque("s6")[1] == ["el paquete alfa no corre: falta la carpeta .claude/reglas/paquetes/alfa"]
+
+
+def test_un_primer_toque_que_no_se_puede_marcar_queda_anotado_y_uno_ya_marcado_no():
+    with git_aislado(), Toque() as w:
+        assert contexto(w.correr(leer(w.sql))[1]) is not None and w.correr(leer(w.sql)) == (0, "", b"") and mensajes_anotados(w) == []
+        escribir(w.raiz, ".claude/estado/primer-toque/s2", "un archivo donde iba la carpeta de la sesión")
+        assert w.correr(leer(w.sql, sesion="s2")) == (0, "", b"")
+        assert [(a["sesion"], a["tipo"]) for a in fallas_anotadas(w.raiz)] == [("s2", "FileExistsError")], fallas_anotadas(w.raiz)
+
+
+def test_una_regla_que_no_frena_porque_no_se_lee_su_calibracion_queda_anotada_una_vez():
+    with git_aislado(), Mundo() as w:
+        w.modulo("web", STUB_MALO)
+        ruta = archivo_con_malo(w)
+        assert w.correr(evento(ruta))[0] == 0 and mensajes_anotados(w) == [], "sin calibrar todavía no es una falla"
+        w.calibrar("web")
+        assert w.correr(evento(ruta))[0] == 2 and mensajes_anotados(w) == [], "control: calibrada, bloquea"
+        escribir(w.raiz, ".claude/registro/calibracion.json", "{roto")
+        for _ in range(2):
+            assert "T-02" in "\n".join(contexto_de(w.correr(evento(ruta))))
+        assert mensajes_anotados(w) == ["no se puede leer .claude/registro/calibracion.json"], mensajes_anotados(w)
 
 
 def test_las_fallas_anotadas_tienen_tope_y_quedan_las_ultimas():
@@ -5315,13 +5451,23 @@ def test_inicio_cada_sesion_recibe_una_vez_las_fallas_de_sus_hooks_y_las_sin_ses
         falla_en(w, "s2", "de s2")
         M.fallas.anotar("guard_comandos", {"hook_event_name": "PreToolUse"}, RuntimeError("sin sesión"), str(w.raiz))
         assert [a.get("sesion") for a in fallas_anotadas(w.raiz)] == ["s1", "s2", None], fallas_anotadas(w.raiz)
-        texto = aviso_de(w.correr(inicio("compact", "s2"))[1])
+        texto = aviso_de(w.correr(inicio("compact", "s2"), host="codex")[1])
         assert "hubo 2 fallas" in texto and "RuntimeError: de s2" in texto and "RuntimeError: sin sesión" in texto, texto
         assert "de s1" not in texto, texto
-        assert w.correr(inicio("clear", "s2")) == (0, "", b"") and w.correr(inicio("startup", "s3")) == (0, "", b"")
-        texto = aviso_de(w.correr(inicio("resume", "s1"))[1])
+        assert w.correr(inicio("clear", "s2"), host="codex") == (0, "", b"") and w.correr(inicio("startup", "s3"), host="codex") == (0, "", b"")
+        texto = aviso_de(w.correr(inicio("resume", "s1"), host="codex")[1])
         assert "hubo 1 falla de los hooks" in texto and "RuntimeError: de s1" in texto and "de s2" not in texto and "sin sesión" not in texto, texto
-        assert w.correr(inicio("compact", "s1")) == (0, "", b"")
+        assert w.correr(inicio("compact", "s1"), host="codex") == (0, "", b"")
+
+
+def test_en_claude_code_el_inicio_no_lleva_las_fallas_ni_las_gasta_porque_van_a_la_persona():
+    with Toque() as w:
+        falla_en(w, "s1", "la de antes")
+        for source in ("startup", "resume", "compact", "clear"):
+            assert w.correr(inicio(source)) == (0, "", b""), source
+        assert w.correr(dict(inicio("compact"), agent_id="a1")) == (0, "", b"")
+        assert M.fallas.para_la_persona(str(w.raiz), False) is not None, "sigue pendiente para su siguiente mensaje"
+        assert "la de antes" in aviso_de(w.correr(inicio("compact"), host="codex")[1]), "en Codex sigue el aviso de inicio"
 
 
 def test_inicio_sin_id_de_sesion_recibe_todas_las_fallas_que_no_se_vieron_como_antes():
@@ -5329,9 +5475,9 @@ def test_inicio_sin_id_de_sesion_recibe_todas_las_fallas_que_no_se_vieron_como_a
         falla_en(w, "s1", "de s1")
         falla_en(w, "s2", "de s2")
         sin_id = {"hook_event_name": "SessionStart", "source": "compact"}
-        texto = aviso_de(w.correr(sin_id)[1])
+        texto = aviso_de(w.correr(sin_id, host="codex")[1])
         assert "hubo 2 fallas" in texto and "RuntimeError: de s1" in texto and "RuntimeError: de s2" in texto, texto
-        assert w.correr(sin_id) == (0, "", b"") and w.correr(inicio("compact", "s1")) == (0, "", b"")
+        assert w.correr(sin_id, host="codex") == (0, "", b"") and w.correr(inicio("compact", "s1"), host="codex") == (0, "", b"")
         vista = (w.raiz / ".claude" / "estado" / "fallas-de-hooks.vista").read_bytes()
         assert vista == fallas_anotadas(w.raiz)[-1]["id"].encode("ascii"), vista
 
@@ -5693,16 +5839,17 @@ def test_inicio_una_falla_del_aviso_de_plantillas_queda_anotada_y_los_demas_avis
 
         M.plantillas_instancia.aviso_de_inicio = rota
         try:
-            codigo, out, err = w.correr(inicio_en("startup", w.raiz))
+            codigo, out, err = w.correr(inicio_en("startup", w.raiz), host="codex")
         finally:
             M.plantillas_instancia.aviso_de_inicio = original
         assert codigo == 0 and err == b"", (codigo, err)
         texto = aviso_de(out)
         anotada = "- %s verificar_capa (SessionStart): RuntimeError: las plantillas se rompieron" % fallas_anotadas(w.raiz)[0]["momento"]
-        partes = ["odd-ws pasó de la versión 0.13.1 a la 0.13.2.", "desde el último aviso hubo 1 falla", anotada, ENCABEZADO_DEL_RESUMEN]
+        partes = ["odd-ws pasó de la versión 0.13.1 a la 0.13.2.", "desde el último aviso hubo 1 falla", anotada,
+                  ENCABEZADO_DEL_RESUMEN.replace("Claude Code", "Codex")]
         posiciones = [texto.find(parte) for parte in partes]
         assert -1 not in posiciones and posiciones == sorted(posiciones), (posiciones, texto)
-        assert "falta un paso" not in texto and "Corre /odd-ws:doctor para ver si falta algo." in texto and texto.endswith(CIERRE_DEL_TICKET), texto
+        assert "falta un paso" not in texto and "Corre $odd-ws:doctor para ver si falta algo." in texto and texto.endswith(CIERRE_DEL_TICKET), texto
         assert anotada_de(w.raiz) == ("verificar_capa", "SessionStart", "RuntimeError", "las plantillas se rompieron")
 
 
@@ -5713,7 +5860,7 @@ def test_las_fallas_que_anota_el_propio_verificar_capa_llevan_la_sesion_de_su_ev
             w.correr(editar(w.sql, "a", nombre="PreToolUse", session_id="s2"))
             w.correr(editar(w.sql, "a", nombre="PreToolUse", session_id="con espacio"))
         assert [(a["evento"], a.get("sesion")) for a in fallas_anotadas(w.raiz)] == [("PreToolUse", "s2"), ("PreToolUse", None)]
-        assert "el subchequeo se rompió" in aviso_de(w.correr(inicio("compact", "s2"))[1])
+        assert "el subchequeo se rompió" in aviso_de(w.correr(inicio("compact", "s2"), host="codex")[1])
     with git_aislado(), Toque() as w, plugin_actualizado(w.raiz) as (local, datos, vieja, vigente):
         con_plantillas_del_salto(w.raiz, vigente, "viejas")
         original = M.plantillas_instancia.aviso_de_inicio
@@ -5723,7 +5870,7 @@ def test_las_fallas_que_anota_el_propio_verificar_capa_llevan_la_sesion_de_su_ev
 
         M.plantillas_instancia.aviso_de_inicio = rota
         try:
-            texto = aviso_de(w.correr(inicio_en("startup", w.raiz, "s5"))[1])
+            texto = aviso_de(w.correr(inicio_en("startup", w.raiz, "s5"), host="codex")[1])
         finally:
             M.plantillas_instancia.aviso_de_inicio = original
         assert [(a["evento"], a.get("sesion")) for a in fallas_anotadas(w.raiz)] == [("SessionStart", "s5")], fallas_anotadas(w.raiz)
@@ -5740,6 +5887,21 @@ def test_porque_en_codex_la_pausa_bloquea_con_el_texto_de_una_edicion():
         assert motivo.endswith(adaptador.SIN_CONFIRMACION_DE_EDICION) and "comando" not in motivo, motivo
         lejos = parche_codex("*** Update File: %s" % w.ventas, "@@", "-linea 08", "+ocho")
         assert M.correr(codex(lejos), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex") == (0, "", b"")
+
+
+def test_porque_en_un_parche_de_dos_archivos_la_pausa_mira_en_cada_uno_solo_lo_suyo():
+    with git_aislado(), Porque() as w:
+        w.desviacion(5, 6)
+        otro = escribir(w.db, "src/otro.sql", "redondeo 05\n")
+        texto = parche_codex("*** Update File: %s" % otro, "@@", "-redondeo 05", "+cinco", "*** Update File: %s" % w.ventas, "@@", "-linea 08", "+ocho")
+        assert M.correr(codex(texto), raiz=w.raiz, plazo=PLAZO_HOLGADO, host="codex") == (0, "", b""), "la línea igual está en otro archivo"
+
+
+def test_editar_fuera_de_los_repos_no_pausa_ni_anota_una_falla():
+    with Porque() as w:
+        w.desviacion(5, 6)
+        suelto = escribir(w.base, "suelto.txt", "redondeo 05\n")
+        assert w.correr(editar(suelto, "redondeo 05", nombre="PreToolUse")) == (0, "", b"") and fallas_anotadas(w.raiz) == [], fallas_anotadas(w.raiz)
 
 
 def pi_evento(tipo, herramienta, entrada, cwd, pantalla=False):
@@ -6247,8 +6409,9 @@ def test_una_edicion_que_no_se_verifico_entera_no_anota_nada():
         sin_capa = escribir(w.web, "build.gradle", "a\n")
         sin_chequeo = escribir(w.db, "src/a.sql", "select 1;\n")
         sin_diff = escribir(w.web, "Core/Grande.cs", "a\n" * (M.TOPE_BYTES // 2 + 1))
-        for ruta in (sin_capa, sin_chequeo, sin_diff):
+        for ruta in (sin_capa, sin_chequeo):
             assert w.correr(evento(ruta)) == (0, "", b""), ruta
+        assert contexto_de(w.correr(evento(sin_diff))) == [sin_correr(), "- Core/Grande.cs: " + SIN_SU_DIFF]
         limpia = escribir(w.web, "Core/N.cs", "a\n")
         original = tsql.callo
         tsql.callo = lambda: True

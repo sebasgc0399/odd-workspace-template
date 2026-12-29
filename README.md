@@ -221,7 +221,7 @@ El CI (`.github/workflows/pruebas.yml`) corre todas las suites en Ubuntu, Window
 <summary><strong>Limitaciones conocidas</strong></summary>
 
 - **Codex en Windows:** los writers necesitan `[windows] sandbox` en la config de Codex. Con el sandbox `unelevated`, la medición de líneas del writer da 0/0. Afecta solo esa medición, no los bloqueos.
-- **Si Python no arranca:** con Claude Code 2.1.295 o más, y en Pi, la herramienta se bloquea con el error. Con una versión anterior de Claude Code, y siempre en Codex, la herramienta pasa sin el chequeo.
+- **Si Python no arranca,** odd-ws no revisa nada. En Claude Code te lo avisa en cada mensaje, pregunta antes de lo que no tiene vuelta y, cuando Python vuelve, te dice [qué quedó sin revisar](Doc/hooks.md#al-volver-python). En Codex la herramienta pasa sin chequeo, y en Pi se bloquea.
 
 </details>
 

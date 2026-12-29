@@ -2,14 +2,37 @@ nombre=python3
 alias='*[\\/][Mm][Ii][Cc][Rr][Oo][Ss][Oo][Ff][Tt][\\/][Ww][Ii][Nn][Dd][Oo][Ww][Ss][Aa][Pp][Pp][Ss][\\/]*'
 paquete='*[\\/][Ww][Ii][Nn][Dd][Oo][Ww][Ss][Aa][Pp][Pp][Ss][\\/]*'
 store='*[\\/][Ww][Ii][Nn][Dd][Oo][Ww][Ss][Aa][Pp][Pp][Ss][\\/]PythonSoftwareFoundation.Python.*'
+sonda='import sys; sys.exit(sys.version_info < (3, 10))'
+aviso_de_python='odd-ws no te est\u00e1 protegiendo: Python no arranca en esta m\u00e1quina. Instala Python 3.10 o m\u00e1s, comprueba en tu terminal que python3 --version responde y abre otra sesi\u00f3n; mientras tanto, revisa t\u00fa todo comando que borre algo o no se pueda deshacer.'
+aviso_de_odd_ws='odd-ws no te est\u00e1 protegiendo: Python arranca en esta m\u00e1quina, pero odd-ws no. Actual\u00edzalo o reinst\u00e1lalo desde tu terminal (los comandos: https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md) y abre otra sesi\u00f3n; mientras tanto, revisa t\u00fa todo comando que borre algo o no se pueda deshacer.'
+pregunta_de_python='Este comando parece irreversible y odd-ws no pudo revisarlo, porque Python no arranca. Apru\u00e9balo solo si t\u00fa lo pediste.'
+pregunta_de_odd_ws='Este comando parece irreversible y odd-ws no pudo revisarlo, porque odd-ws no arranca, aunque Python s\u00ed. Apru\u00e9balo solo si t\u00fa lo pediste, y despu\u00e9s actualiza o reinstala odd-ws.'
 
 odd_python() {
     despachador=${CLAUDE_PLUGIN_ROOT:-${0%/*}/..}/scripts/despachar.py
+    set +eu
+    interprete=$nombre
     case ${OSTYPE:-} in
-        msys* | cygwin*) ;;
-        *) exec "$nombre" "$despachador" "$@" ;;
+        msys* | cygwin*) odd_interprete ;;
     esac
-    set +eu -f
+    codigo=1
+    if [ -n "$interprete" ]; then
+        command "$interprete" "$despachador" "$@"
+        codigo=$?
+    else
+        printf '%s\n' "odd-python: no hay un $nombre fuera del alias de WindowsApps, ni en el PATH ni en %LOCALAPPDATA%\\Python\\bin; /odd-ws:doctor lo revisa (item python)" >&2
+    fi
+    IFS=' '
+    case "$codigo $* " in
+        0\ * | 2\ * | 130\ * | 143\ * | *\ --host\ * | *\ --arranque\ *) ;;
+        *\ --plazo\ *) odd_sin_revision "$*" ;;
+    esac
+    exit "$codigo"
+}
+
+odd_interprete() {
+    set -f
+    interprete=
     IFS=:
     for carpeta in $PATH; do
         candidato=$carpeta/$nombre.exe
@@ -24,7 +47,8 @@ odd_python() {
             $paquete) continue ;;
             *) case $candidato in $alias) continue ;; esac ;;
         esac
-        exec "$candidato" "$despachador" "$@"
+        interprete=$candidato
+        return
     done
     real=
     objetivo=${LOCALAPPDATA:-}/Python/bin/$nombre.exe.__target__
@@ -34,10 +58,74 @@ odd_python() {
     fi
     case $real in
         "" | $alias) ;;
-        *) [ -f "$real" ] && exec "$real" "$despachador" "$@" ;;
+        *) [ ! -f "$real" ] || interprete=$real ;;
     esac
-    printf '%s\n' "odd-python: no hay un $nombre fuera del alias de WindowsApps, ni en el PATH ni en %LOCALAPPDATA%\\Python\\bin; /odd-ws:doctor lo revisa (item python)" >&2
-    exit 1
+}
+
+odd_sin_revision() {
+    casa=$HOME
+    case ${OSTYPE:-} in
+        msys* | cygwin*) casa=${USERPROFILE:-$HOME} ;;
+    esac
+    casa=$casa/.odd-ws
+    {
+        [ -d "$casa" ] || command -p mkdir "$casa"
+        hora=${EPOCHSECONDS:-$(command -p date +%s)} arbol=
+        printf '%s\t%s\n' "$hora" "$CLAUDE_PROJECT_DIR" >> "$casa/sin-python"
+        [ ! -f "$CLAUDE_PROJECT_DIR/.git" ] || IFS= read -r arbol < "$CLAUDE_PROJECT_DIR/.git"
+        case $arbol in
+            "gitdir: /"*/worktrees/* | "gitdir: "?:*/worktrees/*) printf '%s\t%s\n' "$hora" "${arbol#gitdir: }" ;;
+            "gitdir: "*/worktrees/*) printf '%s\t%s/%s\n' "$hora" "$CLAUDE_PROJECT_DIR" "${arbol#gitdir: }" ;;
+        esac >> "$casa/sin-python"
+    } 2> /dev/null
+    entrada=$(command -p head -c 40000) || IFS= read -r entrada
+    case $entrada in *'"agent_type":"writer-'*) return ;; esac
+    case $1 in
+        *guard_comandos)
+            if odd_irreversible; then
+                odd_texto "$pregunta_de_python" "$pregunta_de_odd_ws"
+                printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"%s"}}\n' "$texto"
+            fi ;;
+        revisar_turno.py*)
+            case $entrada in *'"hook_event_name":"Stop"'*) exit 0 ;; esac
+            odd_texto "$aviso_de_python" "$aviso_de_odd_ws"
+            printf '{"systemMessage":"%s"}\n' "$texto" ;;
+    esac
+    exit 0
+}
+
+odd_texto() {
+    texto=$1
+    ! command "$interprete" -c "$sonda" > /dev/null 2>&1 || texto=$2
+}
+
+odd_irreversible() {
+    case $entrada in *'"command":"'*\}) ;; *) return 0 ;; esac
+    resto=${entrada#*'"command":"'}
+    [ ${#resto} -le 8000 ] || return 0
+    resto=${resto%%'","'*}
+    orden=' '
+    while :; do
+        case $resto in *\\*) ;; *) break ;; esac
+        orden=$orden${resto%%\\*}
+        resto=${resto#*\\}
+        case $resto in \\*) orden=$orden/ ;; *) orden="$orden " ;; esac
+        resto=${resto#?}
+    done
+    case "$orden$resto " in
+        *[!A-Za-z-][Rr][Mm]*\ -[Rr]* | *[!A-Za-z-][Rr][Mm]*\ --[Rr]*) ;;
+        *[!A-Za-z-][Rr][Mm]*\ -[DdFfIiVv][Rr]* | *[!A-Za-z-][Rr][Mm]*\ -[DdFfIiVv][DdFfIiVv][Rr]*) ;;
+        *[!A-Za-z-][Rr][IiDd]*\ -[Rr]*) ;;
+        *[!A-Za-z-][Dd][Ee][Ll]*\ -[Rr]* | *[!A-Za-z-][Ee][Rr][Aa][Ss][Ee]*\ -[Rr]*) ;;
+        *[Rr][Ee][Mm][Oo][Vv][Ee]-[Ii][Tt][Ee][Mm]*\ -[Rr]* | *\ -[Rr]*\|*[Rr][Ee][Mm][Oo][Vv][Ee]-[Ii][Tt][Ee][Mm]*) ;;
+        *\ -[Rr]*\|*[!A-Za-z-][Rr][IiDdMm][\ \;\)\}\"\|\>]* | *\ -[Rr]*\|[Rr][IiDdMm][\ \;\)\}\"\|\>]* | *\ -[Rr]*\|*[!A-Za-z-][Rr][Mm][Dd][Ii][Rr][\ \;\)\}\"\|\>]* | *\ -[Rr]*\|[Rr][Mm][Dd][Ii][Rr][\ \;\)\}\"\|\>]* | *\ -[Rr]*\|*[!A-Za-z-][Dd][Ee][Ll][\ \;\)\}\"\|\>]* | *\ -[Rr]*\|[Dd][Ee][Ll][\ \;\)\}\"\|\>]* | *\ -[Rr]*\|*[!A-Za-z-][Ee][Rr][Aa][Ss][Ee][\ \;\)\}\"\|\>]* | *\ -[Rr]*\|[Ee][Rr][Aa][Ss][Ee][\ \;\)\}\"\|\>]*) ;;
+        *[!A-Za-z-][Rr][Dd]*[\ QqFf]/[Ss][!A-Za-z]* | *[!A-Za-z-][Rr][Mm][Dd][Ii][Rr]*[\ QqFf]/[Ss][!A-Za-z]*) ;;
+        *[!A-Za-z-][Dd][Ee][Ll]*[\ QqFf]/[Ss][!A-Za-z]* | *[!A-Za-z-][Ee][Rr][Aa][Ss][Ee]*[\ QqFf]/[Ss][!A-Za-z]*) ;;
+        *[Gg][Ii][Tt]*[!A-Za-z-][Pp][Uu][Ss][Hh][!A-Za-z]*) ;;
+        *[Gg][Ii][Tt]*[Rr][Ee][Ss][Ee][Tt]*--[Hh]*) ;;
+        *[Gg][Ii][Tt]*[Cc][Ll][Ee][Aa][Nn]*\ -*[Ff]*) ;;
+        *) return 1 ;;
+    esac
 }
 
 [ $# -eq 0 ] || odd_python "$@"

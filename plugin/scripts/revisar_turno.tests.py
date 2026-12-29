@@ -836,7 +836,7 @@ MODULOS_ROTOS = ((STUB_EXPLOTA, "SystemExit: 7)"), ("import paquete_que_no_esta\
                  (STUB + "<<<<<<< HEAD\nA = 1\n=======\nA = 2\n>>>>>>> otra\n", "SyntaxError: "))
 
 
-def test_con_la_capa_rota_desde_antes_el_turno_cierra_sin_otra_vuelta_y_lo_anota_una_vez_por_sesion():
+def test_con_la_capa_rota_desde_antes_el_turno_cierra_sin_otra_vuelta_y_lo_anota_una_vez_hasta_que_se_dice():
     for modulo, error in MODULOS_ROTOS:
         with temporal() as base:
             repo, inst = escenario(base)
@@ -850,10 +850,14 @@ def test_con_la_capa_rota_desde_antes_el_turno_cierra_sin_otra_vuelta_y_lo_anota
                 assert not foto(inst).exists()
             [anotada] = fallas_anotadas(inst)
             assert [anotada[k] for k in ("hook", "evento", "tipo")] == ["revisar_turno", "FinTurno", "RuntimeError"], anotada
-            assert anotada["mensaje"].startswith("2 archivos: " + NO_CORREN % error) and not nombra(anotada["mensaje"], repo), anotada
+            assert anotada["mensaje"].startswith(NO_CORREN % error) and not nombra(anotada["mensaje"], repo), anotada
             assert inicio(inst, sesion="s2") == Permitir()
             agregar(repo / "db" / "a.sql", "x MALO BLOQ\n")
             assert fin(inst, sesion="s2") == Permitir() and len(fallas_anotadas(inst)) == 2, "otra sesión lo anota otra vez"
+            assert R.fallas.para_la_persona(str(inst), True) == A_LA_PERSONA % "2 fallas"
+            assert inicio(inst) == Permitir()
+            agregar(repo / "db" / "a.sql", "x MALO BLOQ\n")
+            assert fin(inst) == Permitir() and len(fallas_anotadas(inst)) == 3, "sigue sin revisarse en otro turno: se vuelve a decir"
 
 
 def test_si_la_capa_se_rompe_en_el_turno_no_cierra_una_vez_en_cada_host():
@@ -875,7 +879,8 @@ def test_si_la_capa_se_rompe_en_el_turno_no_cierra_una_vez_en_cada_host():
             assert not foto(inst).exists(), host
             assert R.correr(empezar, raiz=str(inst), plazo=60, host=host) == SILENCIO, host
             agregar(a, "y MALO BLOQ\n")
-            assert R.correr(terminar, raiz=str(inst), plazo=60, host=host) == SILENCIO, "en el turno siguiente ya no cambió: %s" % host
+            avisado = {"systemMessage": A_LA_PERSONA % "una falla"} if host == "claude-code" else {}
+            assert dicho(R.correr(terminar, raiz=str(inst), plazo=60, host=host)) == avisado, "en el turno siguiente ya no cambió: %s" % host
             assert len(fallas_anotadas(inst)) == 1, host
 
 
@@ -937,7 +942,7 @@ def test_una_regla_que_revienta_no_calla_a_su_hermana_y_solo_frena_si_su_archivo
         assert fin(inst, continuado=True) == Permitir() and inicio(inst) == Permitir()
         agregar(repo / "db" / "a.sql", "y MALO BLOQ\n")
         assert fin(inst) == Permitir()
-        assert [f["mensaje"] for f in fallas_anotadas(inst)] == ["1 archivo: " + dicho]
+        assert [f["mensaje"] for f in fallas_anotadas(inst)] == [dicho]
 
 
 def test_un_error_interno_deja_pasar():
@@ -956,7 +961,7 @@ def test_un_error_interno_deja_pasar():
             R.config_loader.estado = original
         assert not foto(inst).exists()
         for caso in ({}, [], "no es json", None, 5, b"\xff", {"hook_event_name": "Stop", "session_id": "s1"}):
-            assert R.correr(caso, raiz=str(inst)) == SILENCIO, caso
+            assert set(dicho(R.correr(caso, raiz=str(inst)))) <= {"systemMessage"}, caso
 
 
 @contextlib.contextmanager
@@ -988,7 +993,12 @@ def test_una_config_que_se_rompe_en_el_turno_se_dice_una_vez_al_cerrar_tambien_d
                 ruta.write_bytes(b"{rota")
                 a = repo / "db" / "a.sql"
                 agregar(a, "x MALO BLOQ\n")
-                texto = _motivo_de_la_salida(host, correr(terminar))
+                salida = correr(terminar)
+                if host == "claude-code":
+                    datos = dicho(salida)
+                    assert datos.pop("systemMessage") == A_LA_PERSONA % "una falla", datos
+                    salida = 0, json.dumps(datos), b""
+                texto = _motivo_de_la_salida(host, salida)
                 assert texto.startswith("odd-ws: la configuración de %s está rota (workspace.config.json no se puede leer" % inst), (host, texto)
                 assert "díselo al usuario en el mensaje final de este turno" in texto, (host, texto)
                 assert correr(continuacion) == SILENCIO and not foto(inst).exists(), "la segunda vez cierra: %s" % host
@@ -996,7 +1006,9 @@ def test_una_config_que_se_rompe_en_el_turno_se_dice_una_vez_al_cerrar_tambien_d
                 assert correr(empezar) == SILENCIO and correr(terminar) == SILENCIO, "lo de antes no es de este turno: %s" % host
                 assert correr(empezar) == SILENCIO and foto(inst).is_dir(), (host, por_registro)
                 ruta.write_bytes(b"{rota")
-                assert correr(terminar) == SILENCIO and not foto(inst).exists(), "una vez por sesión: %s" % host
+                otra_vez = dicho(correr(terminar))
+                assert otra_vez == ({"systemMessage": A_LA_PERSONA % "una falla"} if host == "claude-code" else {}), "al agente, una vez por sesión: %s" % host
+                assert not foto(inst).exists(), host
 
 
 def test_si_el_agente_arregla_la_config_en_la_vuelta_ese_cierre_revisa_el_turno():
@@ -1099,8 +1111,8 @@ def test_si_el_tiempo_no_alcanza_para_todos_los_archivos_el_turno_dice_cuantos_f
             agregar(repo / "db" / ("%02d.sql" % n), "x MALO BLOQ\n")
         original, cambios = R._cambiados, []
 
-        def con_poco_tiempo(config, carpeta, limite, segundo_plano):
-            encontrados, empezo = original(config, carpeta, limite, segundo_plano)
+        def con_poco_tiempo(*args):
+            encontrados, empezo = original(*args)
             cambios.extend(encontrados)
             return encontrados, empezo
 
@@ -1114,7 +1126,7 @@ def test_si_el_tiempo_no_alcanza_para_todos_los_archivos_el_turno_dice_cuantos_f
         assert encabezado == SIN_REVISAR and linea.startswith("- 12 archivos (") and linea.endswith(" y 9 más): no alcanzó el tiempo"), texto
         assert [nombra(linea, repo / "db" / ("%02d.sql" % n)) for n in range(12)] == [True] * 3 + [False] * 9, texto
         [anotada] = fallas_anotadas(inst)
-        assert (anotada["evento"], anotada["mensaje"]) == ("FinTurno", "12 archivos: no alcanzó el tiempo"), anotada
+        assert (anotada["evento"], anotada["mensaje"]) == ("FinTurno", "12 archivos (db/00.sql, db/01.sql, db/02.sql y 9 más): no alcanzó el tiempo"), anotada
 
 
 STUB_TODAS = '''import types
@@ -1503,7 +1515,7 @@ def test_una_falla_que_se_traga_correr_queda_anotada_sin_el_payload():
         R.decidir = falla
         try:
             e = {"hook_event_name": "Stop", "session_id": "s1", "cwd": str(inst), "last_assistant_message": "mensaje-secreto"}
-            assert R.correr(e, raiz=str(inst)) == SILENCIO
+            assert dicho(R.correr(e, raiz=str(inst))) == {"systemMessage": A_LA_PERSONA % "una falla"}
         finally:
             R.decidir = original
         crudo = (inst / convencion.ESTADO / "fallas-de-hooks.jsonl").read_bytes()
@@ -1512,7 +1524,337 @@ def test_una_falla_que_se_traga_correr_queda_anotada_sin_el_payload():
         assert [anotada[k] for k in ("hook", "evento", "tipo", "mensaje")] == ["revisar_turno", "Stop", "RuntimeError", "se rompió"]
 
 
+A_LA_PERSONA = ("odd-ws, que revisa lo que hace el agente, tuvo %s: puede que algo quedara sin revisar, así que mira tú los últimos "
+                "cambios. El detalle sale en /odd-ws:doctor, en el ítem hooks-fallas.")
+
+
+@contextlib.contextmanager
+def con_entorno(**valores):
+    previos = {clave: os.environ.get(clave) for clave in valores}
+    os.environ.update(valores)
+    try:
+        yield
+    finally:
+        for clave, valor in previos.items():
+            if valor is None:
+                os.environ.pop(clave, None)
+            else:
+                os.environ[clave] = valor
+
+
+def anotar_falla(inst, mensaje, sesion="s1"):
+    payload = {"hook_event_name": "PostToolUse", "session_id": sesion}
+    R.fallas.anotar("verificar_capa", payload, RuntimeError(mensaje), str(inst))
+
+
+def con_sesion(evento, sesion, **extra):
+    return dict(evento, session_id=sesion, **extra)
+
+
+def dicho(salida):
+    codigo, texto, error = salida
+    assert (codigo, error) == (0, b""), salida
+    return json.loads(texto or "{}")
+
+
+def test_la_persona_se_entera_de_una_falla_al_enviar_un_mensaje_y_al_cerrar_el_turno():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        empezar, terminar, continuacion = _turno_por_host("claude-code", inst)
+        anotar_falla(inst, "una")
+        assert dicho(R.correr(empezar, raiz=str(inst), plazo=60)) == {"systemMessage": A_LA_PERSONA % "una falla"}
+        assert foto(inst).is_dir(), "el turno empieza igual"
+        anotar_falla(inst, "dos")
+        anotar_falla(inst, "tres")
+        a = repo / "db" / "a.sql"
+        agregar(a, "x MALO BLOQ\n")
+        cierre = dicho(R.correr(terminar, raiz=str(inst), plazo=60))
+        assert cierre.pop("systemMessage") == A_LA_PERSONA % "2 fallas" and cierre["decision"] == "block" and nombra(cierre["reason"], a), cierre
+        assert R.correr(continuacion, raiz=str(inst), plazo=60) == SILENCIO, "cada falla se dice una vez"
+
+
+def test_un_turno_sano_no_le_avisa_nada_a_la_persona_ni_escribe_lo_del_aviso():
+    with temporal() as base:
+        _repo, inst = escenario(base)
+        empezar, terminar, _ = _turno_por_host("claude-code", inst)
+        assert R.correr(empezar, raiz=str(inst), plazo=60) == SILENCIO and R.correr(terminar, raiz=str(inst), plazo=60) == SILENCIO
+        assert not (inst / convencion.FALLAS_DE_HOOKS).exists() and not (inst / convencion.FALLAS_VISTAS).exists()
+
+
+def test_una_falla_llega_a_la_primera_sesion_donde_escriba_la_persona_y_ni_un_subagente_ni_una_p_la_gastan():
+    with temporal() as base:
+        _repo, inst = escenario(base)
+        empezar, terminar, _ = _turno_por_host("claude-code", inst)
+        anotar_falla(inst, "de otra sesión", "s9")
+        for evento in (empezar, terminar):
+            assert R.correr(dict(evento, agent_id="a1", agent_type="writer-sql"), raiz=str(inst), plazo=60) == SILENCIO
+        aviso = {"systemMessage": A_LA_PERSONA % "una falla"}
+        with con_entorno(CLAUDE_CODE_ENTRYPOINT="sdk-cli"):
+            assert dicho(R.correr(con_sesion(empezar, "s2"), raiz=str(inst), plazo=60)) == aviso, "una sesión -p lo muestra y no lo gasta"
+        with con_entorno(CLAUDE_CODE_ENTRYPOINT="cli"):
+            assert dicho(R.correr(con_sesion(empezar, "s3"), raiz=str(inst), plazo=60)) == aviso
+            assert R.correr(con_sesion(empezar, "s9"), raiz=str(inst), plazo=60) == SILENCIO, "una vez en total, no por sesión"
+
+
+def test_codex_y_gentle_shell_no_llevan_el_aviso_a_la_persona():
+    for host in ("codex", "pi"):
+        with temporal() as base:
+            repo, inst = escenario(base)
+            empezar, terminar, _ = _turno_por_host(host, inst)
+            anotar_falla(inst, "una")
+            assert R.correr(empezar, raiz=str(inst), plazo=60, host=host) == SILENCIO, host
+            agregar(repo / "db" / "a.sql", "x MALO BLOQ\n")
+            _motivo_de_la_salida(host, R.correr(terminar, raiz=str(inst), plazo=60, host=host))
+            assert R.fallas.aviso_de_inicio(str(inst), "s1") is not None, "sigue pendiente para su aviso de inicio: %s" % host
+
+
+def test_el_aviso_a_la_persona_sale_aunque_revisar_turno_este_apagado_o_reviente():
+    with temporal() as base:
+        _repo, inst = escenario(base)
+        empezar, terminar, _ = _turno_por_host("claude-code", inst)
+        apagar(inst, ["revisar_turno"])
+        anotar_falla(inst, "una")
+        assert dicho(R.correr(empezar, raiz=str(inst), plazo=60)) == {"systemMessage": A_LA_PERSONA % "una falla"}
+        original, R.decidir = R.decidir, lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("se rompió"))
+        try:
+            assert dicho(R.correr(terminar, raiz=str(inst), plazo=60)) == {"systemMessage": A_LA_PERSONA % "una falla"}, "dice la suya misma"
+        finally:
+            R.decidir = original
+
+
+def test_si_el_aviso_a_la_persona_falla_el_cierre_del_turno_sale_igual_y_queda_anotado():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        empezar, terminar, _ = _turno_por_host("claude-code", inst)
+        assert R.correr(empezar, raiz=str(inst), plazo=60) == SILENCIO
+        a = repo / "db" / "a.sql"
+        agregar(a, "x MALO BLOQ\n")
+        original, R.fallas.para_la_persona = R.fallas.para_la_persona, lambda *_a: (_ for _ in ()).throw(RuntimeError("sin aviso"))
+        try:
+            assert nombra(_motivo_de_la_salida("claude-code", R.correr(terminar, raiz=str(inst), plazo=60)), a)
+        finally:
+            R.fallas.para_la_persona = original
+        assert [f["mensaje"] for f in fallas_anotadas(inst)] == ["sin aviso"]
+
+
+@contextlib.contextmanager
+def sin_python_un_rato(base, carpeta):
+    casa = Path(base) / "casa-sin-python"
+    escribir(casa, ".odd-ws/sin-python", "%d\t%s\n" % (time.time() - 60, carpeta))
+    with con_entorno(HOME=str(casa), USERPROFILE=str(casa), CLAUDE_CODE_ENTRYPOINT="cli"):
+        yield
+
+
+def test_al_volver_python_el_primer_mensaje_de_la_persona_dice_lo_que_quedo_sin_revisar_y_sale_antes_que_las_fallas():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        empezar, terminar, _ = _turno_por_host("claude-code", inst)
+        git(repo, "commit", "-q", "--allow-empty", "-m", "el de la caída")
+        agregar(repo / "README.md", "sin revisar\n")
+        with sin_python_un_rato(base, repo):
+            for salida in (R.correr(empezar, raiz=str(inst), plazo=60, host="codex"),
+                           R.correr(dict(empezar, agent_id="a1", agent_type="writer-sql"), raiz=str(inst), plazo=60)):
+                assert salida == SILENCIO, salida
+            with con_entorno(CLAUDE_CODE_ENTRYPOINT="sdk-cli"):
+                de_una_p = dicho(R.correr(empezar, raiz=str(inst), plazo=60))["systemMessage"]
+            anotar_falla(inst, "una")
+            suyo, falla = dicho(R.correr(empezar, raiz=str(inst), plazo=1e-9))["systemMessage"].split("\n\n")
+            assert suyo == de_una_p, "una sesión -p lo muestra y no lo gasta, y sale aunque el turno haya gastado su plazo"
+            assert "«el de la caída»" in suyo and "README.md" in suyo and suyo.startswith("odd-ws estuvo sin correr"), suyo
+            assert falla == A_LA_PERSONA % "una falla", falla
+            assert R.correr(terminar, raiz=str(inst), plazo=60) == SILENCIO, "una sola vez"
+
+
+def test_si_el_aviso_de_lo_que_quedo_sin_revisar_falla_la_persona_se_entera_en_ese_mensaje_y_con_la_config_rota_espera():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        empezar, _, _ = _turno_por_host("claude-code", inst)
+        git(repo, "commit", "-q", "--allow-empty", "-m", "el de la caída")
+        with sin_python_un_rato(base, repo):
+            original, R.sin_python.aviso = R.sin_python.aviso, lambda *_a: (_ for _ in ()).throw(RuntimeError("sin aviso"))
+            try:
+                assert dicho(R.correr(empezar, raiz=str(inst), plazo=60)) == {"systemMessage": A_LA_PERSONA % "una falla"}
+            finally:
+                R.sin_python.aviso = original
+            assert [f["mensaje"] for f in fallas_anotadas(inst)] == ["sin aviso"]
+            sana = (inst / "workspace.config.json").read_bytes()
+            (inst / "workspace.config.json").write_bytes(b"{rota")
+            assert dicho(R.correr(empezar, raiz=str(inst), plazo=60)) == {"systemMessage": A_LA_PERSONA % "una falla"}
+            (inst / "workspace.config.json").write_bytes(sana)
+            assert "«el de la caída»" in dicho(R.correr(empezar, raiz=str(inst), plazo=60))["systemMessage"], "al arreglarla, lo dice"
+
+
+def test_la_persona_se_entera_de_una_config_rota_en_su_siguiente_mensaje_tambien_desde_un_repo_aparte():
+    for por_registro in (False, True):
+        with temporal() as base:
+            repo, inst = escenario(base)
+            empezar, terminar, _ = _turno_por_host("claude-code", repo if por_registro else inst)
+            (inst / "workspace.config.json").write_bytes(b"{rota")
+            with registrado(repo, inst) if por_registro else contextlib.nullcontext():
+                raiz = None if por_registro else str(inst)
+                aviso = {"systemMessage": A_LA_PERSONA % "una falla"}
+                assert dicho(R.correr(empezar, raiz=raiz, plazo=60)) == aviso, por_registro
+                assert R.correr(terminar, raiz=raiz, plazo=60) == SILENCIO, "una vez por turno"
+                assert dicho(R.correr(empezar, raiz=raiz, plazo=60)) == aviso, "sigue rota: el mensaje siguiente lo vuelve a decir"
+                assert dicho(R.correr(con_sesion(empezar, "s2"), raiz=raiz, plazo=60)) == aviso, "la sesión siguiente también"
+            assert [f["sesion"] for f in fallas_anotadas(inst)] == ["s1", "s1", "s2"], fallas_anotadas(inst)
+            assert "workspace.config.json" in fallas_anotadas(inst)[0]["mensaje"], fallas_anotadas(inst)
+
+
+def test_un_repo_de_una_instancia_que_no_lo_reclama_porque_le_falta_otro_no_se_revisa_pero_la_persona_se_entera():
+    with temporal() as base:
+        app, web, inst = escenario_de_dos(base)
+        repos = {"app": {"path": str(Path(base) / "se-movio")}, "web": {"path": str(web)}}
+        (inst / "workspace.local.json").write_text(json.dumps({"repos": repos}), encoding="utf-8")
+        with registrado(app, inst):
+            empezar, _, _ = _turno_por_host("claude-code", app)
+            assert dicho(R.correr(empezar, plazo=60)) == {"systemMessage": A_LA_PERSONA % "una falla"}
+        [anotada] = fallas_anotadas(inst)
+        assert "se-movio" in anotada["mensaje"] and not turnos(inst).exists(), anotada
+
+
 PLANTILLA = (AQUI.parent / "plantillas" / "reglas" / "verificar.py").read_text(encoding="utf-8")
+
+
+@contextlib.contextmanager
+def git_roto(orden, donde):
+    cierre = R._cierre()
+    original = cierre._git
+
+    def falso(cwd, *args, **kwargs):
+        if orden in args and canonica(cwd) == canonica(donde):
+            return subprocess.CompletedProcess(args, 128, b"", b"fatal: algo se rompi\xc3\xb3\n")
+        return original(cwd, *args, **kwargs)
+
+    cierre._git = falso
+    try:
+        yield
+    finally:
+        cierre._git = original
+
+
+def test_lo_que_git_no_deja_mirar_queda_anotado_una_vez_y_lo_demas_se_revisa_igual():
+    for orden in ("status", "merge-base", "diff"):
+        with temporal() as base:
+            app, web, inst = escenario_de_dos(base)
+            escribir(inst, convencion.chequeo("js"), STUB)
+            calibrar(inst, "js")
+            assert inicio(inst) == Permitir()
+            escribir(app, "db/a.sql", "x MALO BLOQ\n")
+            git(app, "commit", "-aqm", "malo")
+            escribir(web, "src/a.js", "x MALO BLOQ\n")
+            with git_roto(orden, app):
+                texto = motivo(fin(inst))
+                assert nombra(texto, web / "src" / "a.js") and not nombra(texto, app / "db" / "a.sql"), (orden, texto)
+                assert inicio(inst) == Permitir() and fin(inst, continuado=True) == Permitir()
+            [anotada] = fallas_anotadas(inst)
+            assert anotada["mensaje"] == "git falló en %s y lo que cambió ahí quedó sin revisar: fatal: algo se rompió" % app, (orden, anotada)
+            assert (anotada["hook"], anotada["evento"], anotada["sesion"]) == ("revisar_turno", "FinTurno", "s1"), anotada
+
+
+def test_si_git_vuelve_a_fallar_en_un_turno_posterior_la_persona_se_entera_otra_vez():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        empezar, terminar, _ = _turno_por_host("claude-code", inst)
+        aviso = {"systemMessage": A_LA_PERSONA % "una falla"}
+        for falla in (True, False, True):
+            assert R.correr(empezar, raiz=str(inst), plazo=60) == SILENCIO
+            with git_roto("status", repo) if falla else contextlib.nullcontext():
+                assert dicho(R.correr(terminar, raiz=str(inst), plazo=60)) == (aviso if falla else {}), falla
+
+
+def test_con_muchas_carpetas_la_que_git_no_deja_mirar_tambien_queda_anotada():
+    with temporal() as base:
+        _app, _web, inst = escenario_de_dos(base)
+        repos = {}
+        for nombre in ("app", "web", "tres", "cuatro", "cinco"):
+            carpeta = Path(base) / "muchas" / nombre
+            escribir(carpeta, "db/a.sql", "uno\n")
+            for orden in (("init", "-q"), ("add", "-A"), ("commit", "-qm", "base")):
+                git(carpeta, *orden)
+            repos[nombre] = {"path": str(carpeta)}
+        config = json.loads((inst / "workspace.config.json").read_text(encoding="utf-8"))
+        config["repos"] = {nombre: {} for nombre in repos}
+        config["layers"]["sql"]["repos"] = list(repos)
+        escribir(inst, "workspace.config.json", json.dumps(config))
+        escribir(inst, "workspace.local.json", json.dumps({"repos": repos}))
+        with git_roto("status", Path(base) / "muchas" / "cuatro"):
+            assert inicio(inst) == Permitir()
+        [anotada] = fallas_anotadas(inst)
+        assert anotada["mensaje"].startswith("git falló en %s y " % (Path(base) / "muchas" / "cuatro")), anotada
+
+
+def test_una_subcarpeta_de_un_repo_que_git_no_lee_queda_anotada_y_una_carpeta_sin_git_no():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        escribir(inst, "workspace.local.json", json.dumps({"repos": {"app": {"path": str(repo / "db")}}}))
+        with git_roto("rev-parse", repo / "db"):
+            assert inicio(inst) == Permitir()
+        [anotada] = fallas_anotadas(inst)
+        assert anotada["mensaje"].startswith("git falló en %s y lo que cambió ahí quedó sin revisar: " % (repo / "db")), anotada
+    with temporal() as base:
+        repo, inst = escenario(base)
+        suelta = Path(base) / "suelta"
+        suelta.mkdir()
+        escribir(inst, "workspace.local.json", json.dumps({"repos": {"app": {"path": str(suelta)}}}))
+        assert inicio(inst) == Permitir() and fallas_anotadas(inst) == [], fallas_anotadas(inst)
+
+
+def test_un_archivo_cuya_foto_no_se_puede_leer_al_cerrar_queda_anotado():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        a, b = repo / "db" / "a.sql", repo / "db" / "b.sql"
+        agregar(a, "sucio\n")
+        assert inicio(inst) == Permitir()
+        for archivo in (a, b):
+            agregar(archivo, "x MALO BLOQ\n")
+        original, R._leer = R._leer, lambda ruta: None if str(ruta).endswith(".foto") else original(ruta)
+        try:
+            texto = motivo(fin(inst))
+        finally:
+            R._leer = original
+        assert nombra(texto, b) and not nombra(texto, a), texto
+        [anotada] = fallas_anotadas(inst)
+        assert anotada["mensaje"].startswith("no se pudo leer la foto de ") and anotada["mensaje"].endswith(
+            "a.sql: lo que cambió ahí quedó sin revisar"), anotada
+
+
+def test_un_diff_que_no_se_arma_no_se_confunde_con_una_regla_que_el_turno_rompio():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        assert inicio(inst) == Permitir()
+        escribir(inst, convencion.chequeo("sql"), STUB + "\n")
+        verificar = R._verificar_capa()
+        original, verificar.TOPE_BYTES = verificar.TOPE_BYTES, 20
+        try:
+            escribir(repo, "db/grande.sql", "x MALO BLOQ y sigue y sigue\n")
+            assert fin(inst) == Permitir()
+        finally:
+            verificar.TOPE_BYTES = original
+        [anotada] = fallas_anotadas(inst)
+        assert anotada["mensaje"].startswith("db/grande.sql: no se pudo armar su diff"), anotada
+
+
+def test_un_registro_de_paquetes_que_no_se_lee_queda_anotado_aunque_la_capa_no_tenga_reglas_propias():
+    with temporal() as base:
+        repo, inst = escenario(base, modulo=PLANTILLA)
+        escribir(inst, ".claude/reglas/paquetes.json", "{roto")
+        assert inicio(inst) == Permitir()
+        agregar(repo / "db" / "a.sql", "x MALO BLOQ\n")
+        assert fin(inst) == Permitir()
+        [anotada] = fallas_anotadas(inst)
+        assert anotada["mensaje"].startswith("no corren las reglas de los paquetes: .claude/reglas/paquetes.json "), anotada
+
+
+def test_una_regla_que_frenaba_y_solo_avisa_porque_su_calibracion_no_se_lee_queda_anotada_al_cerrar():
+    with temporal() as base:
+        repo, inst = escenario(base)
+        assert inicio(inst) == Permitir()
+        agregar(repo / "db" / "a.sql", "x MALO BLOQ\n")
+        escribir(inst, convencion.CALIBRACION, "{rota")
+        assert fin(inst) == Permitir()
+        [anotada] = fallas_anotadas(inst)
+        assert convencion.CALIBRACION in anotada["mensaje"], anotada
 
 
 @contextlib.contextmanager
@@ -1625,7 +1967,7 @@ def test_un_modulo_sin_REGLAS_que_no_carga_o_una_capa_con_paquetes_cuentan_como_
         escribir(repo, "db/a.sql", "uno\ndos\nsucio\n")
         verificar = R._verificar_capa()
         original = verificar._paquetes_de
-        verificar._paquetes_de = lambda config, capa: ["un-paquete"]
+        verificar._paquetes_de = lambda *_args: ["un-paquete"]
         try:
             assert inicio(inst) == Permitir()
         finally:
@@ -1675,7 +2017,7 @@ def test_una_foto_del_inicio_que_falla_queda_anotada_y_el_fin_del_turno_lo_dice_
         repo, inst = escenario(base)
         escribir(repo, "db/a.sql", "uno\ndos\nsucio\n")
         empezar, terminar, continuacion = _turno_por_host("claude-code", inst)
-        assert R.correr(empezar, raiz=str(inst), plazo=1e-9) == SILENCIO
+        assert dicho(R.correr(empezar, raiz=str(inst), plazo=1e-9)) == {"systemMessage": A_LA_PERSONA % "una falla"}
         [anotada] = fallas_anotadas(inst)
         assert [anotada[k] for k in ("hook", "evento", "tipo")] == ["revisar_turno", "InicioTurno", "TimeoutExpired"], anotada
         agregar(repo / "db" / "b.sql", "x MALO BLOQ\n")

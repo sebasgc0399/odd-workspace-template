@@ -211,7 +211,7 @@ def lineas_reales(archivos, carpeta_fotos=None, limite=None):
 
 def _chequear(archivos, config, limite):
     verificar = _verificar_capa()
-    bloqueos, avisos, internos, por_archivo = [], [], [], []
+    bloqueos, avisos, internos, por_archivo, sin_freno = [], [], [], [], []
     for ruta in archivos:
         errores = []
         try:
@@ -224,11 +224,12 @@ def _chequear(archivos, config, limite):
         if errores:
             internos.extend("%s: %s" % (ruta, error) for error in errores)
             por_archivo.append((verificar._nombre_sin_git(ruta, config), errores))
+        sin_freno += verificar.calibracion.sin_freno(hallazgos)
         for h in hallazgos:
             registro = {"ruta": ruta, "relativa": relativa, "id": h["id"], "severidad": h.get("severidad") or "",
                         "linea": h.get("linea"), "mensaje": h["mensaje"], "texto": verificar.en_una_linea(h, relativa)}
             (bloqueos if h.get("modo") == "bloqueo" else avisos).append(registro)
-    return bloqueos, avisos, internos, verificar.reglas_sin_correr(por_archivo)
+    return bloqueos, avisos, internos, verificar.reglas_sin_correr(por_archivo), sin_freno
 
 
 def _texto_reales(numstat):
@@ -303,6 +304,11 @@ def _etapa(internos, nombre, funcion, defecto):
         return defecto
 
 
+def _anotar(raiz, sesion, motivos):
+    for motivo in motivos:
+        fallas.anotar_una_vez("writer_stop", {"hook_event_name": "SubagentStop", "session_id": sesion}, RuntimeError(motivo), str(raiz))
+
+
 def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
     if not isinstance(evento, FinSubagente) or not convencion.es_writer(evento.agente):
         return Permitir()
@@ -315,6 +321,8 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
     if raiz is None:
         return Permitir()
     estado = config_loader.estado(raiz)
+    if estado.tipo == "rota":
+        _anotar(estado.raiz, sesion, [estado.razon])
     if estado.tipo != "ok" or config_loader.hook_apagado(estado.raiz, "writer_stop"):
         return Permitir()
     config, raiz = estado.config, estado.config["raiz"]
@@ -327,10 +335,12 @@ def decidir(evento, raiz=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO):
     datos = _estado_parcial(evento, sesion, agente, archivos, activo, internos)
     _escribir_estado(raiz, sesion, agente, datos)
     numstat = _etapa(internos, "lineas reales", lambda: lineas_reales(archivos, fotos, limite), [])
-    bloqueos, avisos, por_archivo, sin_correr = _etapa(internos, "chequeos de capa", lambda: _chequear(archivos, config, limite), ([], [], [], {}))
+    bloqueos, avisos, por_archivo, sin_correr, sin_freno = _etapa(
+        internos, "chequeos de capa", lambda: _chequear(archivos, config, limite), ([], [], [], {}, []))
     campos, errores = _etapa(internos, "formato del cierre", lambda: parsear_resultado(evento.ultimo_mensaje), ({}, []))
     etapa_rota = len(internos) > len(faltas)
     escritos = _etapa(internos, "escritos por bash", lambda: escritos_por_bash(evento, fotos, anfitrion), [])
+    _anotar(raiz, sesion, [*internos, *(_verificar_capa().por_anotar(sin_correr) if sin_correr else ()), *sin_freno])
     internos.extend(por_archivo)
     total = sum(n["agregadas"] + n["quitadas"] for n in numstat)
     if campos.get("arbol", "").lower().startswith("sin cambios") and total:

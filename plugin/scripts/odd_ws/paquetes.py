@@ -260,21 +260,35 @@ def destino_enlazado(raiz, nombre):
     return None
 
 
-def activos(raiz, capa, capas):
+def _cargable(raiz, paquete, choques):
+    if paquete.nombre in choques or enlaces(raiz, paquete.nombre):
+        return False
+    try:
+        manifiesto = leer_manifiesto(os.path.join(str(raiz), carpeta(paquete.nombre)))
+    except ManifiestoInvalido:
+        return False
+    return (manifiesto["nombre"], manifiesto["prefijo"]) == (paquete.nombre, paquete.prefijo) and api_soportada(manifiesto)
+
+
+def _por_que_no_corre(raiz, paquete, capas, choques):
+    try:
+        motivos = _problemas_de(raiz, paquete, capas, choques)
+    except OSError as error:
+        motivos = [str(error)]
+    return "el paquete %s no corre: %s" % (paquete.nombre, "; ".join(motivos) or "no se pudo leer")
+
+
+def activos(raiz, capa, capas, rotos=None):
     lock = leer_lock(raiz)
     if not lock:
         return []
     choques = choques_con_las_capas(lock, capas)
     cargables = []
     for paquete in de_la_capa(lock, capa):
-        if paquete.nombre in choques or enlaces(raiz, paquete.nombre):
-            continue
-        try:
-            manifiesto = leer_manifiesto(os.path.join(str(raiz), carpeta(paquete.nombre)))
-        except ManifiestoInvalido:
-            continue
-        if (manifiesto["nombre"], manifiesto["prefijo"]) == (paquete.nombre, paquete.prefijo) and api_soportada(manifiesto):
+        if _cargable(raiz, paquete, choques):
             cargables.append(paquete)
+        elif rotos is not None:
+            rotos.append(_por_que_no_corre(raiz, paquete, capas, choques))
     return cargables
 
 

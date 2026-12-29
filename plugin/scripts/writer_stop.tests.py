@@ -303,8 +303,6 @@ def test_archivos_tocados_solo_edit_y_write_en_orden_y_sin_repetir():
             ("Edit", {"old_string": "sin ruta"}), ("Write", {"file_path": 7}),
         ])
         assert tocados(t) == ["C:/x/a.cs", "C:/x/b.cs", "C:/x/m.cs"], tocados(t)
-        assert tocados(base / "no-existe.jsonl") == []
-        assert tocados(None) == [] and tocados(5) == []
         (base / "vacio.jsonl").write_bytes(b"")
         assert tocados(base / "vacio.jsonl") == []
         (base / "bin.jsonl").write_bytes(b"\xff\xfe\x00{\n\x80")
@@ -647,8 +645,8 @@ def test_un_bloqueo_sin_calibrar_no_frena_y_queda_en_los_avisos_con_el_motivo():
         est = estado_escrito(inst)
         assert est["bloqueos"] == [] and [a["id"] for a in est["avisos"]] == ["T-02"], est
         config = W._verificar_capa().config_loader.cargar(inst)
-        bloqueos, avisos, internos, sin_correr = W._chequear([str(archivo)], config, None)
-        assert bloqueos == [] and internos == [] and len(avisos) == 1 and sin_correr == {}, (bloqueos, avisos, internos, sin_correr)
+        bloqueos, avisos, internos, sin_correr, sin_freno = W._chequear([str(archivo)], config, None)
+        assert (bloqueos, len(avisos), internos, sin_correr, sin_freno) == ([], 1, [], {}, []), (bloqueos, avisos, internos, sin_correr, sin_freno)
         assert avisos[0]["texto"] == "- Core/A/B.cs, línea 4, «MALO»: está mal → así (T-02)", avisos[0]["texto"]
 
 
@@ -1092,7 +1090,7 @@ def test_u6d_lo_escrito_por_bash_se_lee_con_el_escape_de_su_herramienta():
         assert not fallos, "\n".join(fallos)
 
 
-def test_p3_sin_instancia_o_con_la_config_rota_calla():
+def test_p3_sin_instancia_calla_y_con_la_config_rota_deja_cerrar_y_lo_anota():
     with temporal() as base:
         repo, archivo, _ = escenario(base)
         t = transcript(base, [("Edit", {"file_path": str(archivo)})])
@@ -1105,7 +1103,9 @@ def test_p3_sin_instancia_o_con_la_config_rota_calla():
         assert correr(evento(t, "Listo."), rota) == SILENCIO, "con la config rota"
         escribir(rota, "workspace.config.json", json.dumps({"schema_version": 99, "repos": {}, "layers": {}}))
         assert correr(evento(t, "Listo."), rota) == SILENCIO, "con una version que no entiende"
-        assert not (rota / ".claude").exists()
+        no_se_lee, de_otra_version = mensajes_anotados(rota)
+        assert "workspace.config.json no se puede leer" in no_se_lee and de_otra_version.startswith("schema_version 99 "), mensajes_anotados(rota)
+        assert not (rota / convencion.ESTADO_WRITERS).exists()
 
 
 def test_p5_el_sidecar_va_al_estado_de_los_writers_de_la_instancia():
@@ -1415,6 +1415,69 @@ def test_una_falla_que_se_traga_correr_queda_anotada_sin_el_payload():
         assert b"mensaje-secreto" not in crudo, crudo
         [anotada] = map(json.loads, crudo.splitlines())
         assert [anotada[k] for k in ("hook", "evento", "tipo", "mensaje")] == ["writer_stop", "SubagentStop", "RuntimeError", "se rompió"]
+
+
+def anotadas(inst):
+    ruta = Path(inst, *convencion.FALLAS_DE_HOOKS.split("/"))
+    return [json.loads(linea) for linea in ruta.read_bytes().splitlines()] if ruta.exists() else []
+
+
+def mensajes_anotados(inst):
+    for falla in anotadas(inst):
+        assert (falla["hook"], falla["evento"], falla["sesion"]) == ("writer_stop", "SubagentStop", "sesion1"), falla
+    return [falla["mensaje"] for falla in anotadas(inst)]
+
+
+def test_un_cierre_sano_o_que_solo_bloquea_no_anota_ninguna_falla():
+    with temporal() as base:
+        repo, archivo, inst = escenario(base)
+        t = transcript(base, [("Edit", {"file_path": str(archivo)})])
+        assert bloqueo(correr(evento(t, resultado("ok")), inst)[1]) is not None
+        escribir(repo, "Core/A/B.cs", "a\nB\nc\n")
+        assert correr(evento(t, resultado("ok"), activo=True), inst) == SILENCIO and anotadas(inst) == [], anotadas(inst)
+
+
+def test_si_no_se_puede_leer_la_transcripcion_del_writer_queda_anotado_una_vez():
+    with temporal() as base:
+        inst = instancia(base)
+        perdida = evento(base / "no-existe.jsonl", resultado("ok"))
+        assert correr(perdida, inst) == SILENCIO and correr(perdida, inst) == SILENCIO, "el cierre sale igual que antes"
+        falta = "no se pudo leer su transcripción, así que lo que escribió no se revisó al cerrar"
+        assert estado_escrito(inst)["errores_internos"] == ["archivos_tocados: " + falta], estado_escrito(inst)
+        assert mensajes_anotados(inst) == ["archivos_tocados: " + falta]
+
+
+def test_una_etapa_de_la_compuerta_que_se_rompe_deja_cerrar_y_queda_anotada():
+    with temporal() as base:
+        repo, archivo, inst = escenario(base)
+        t = transcript(base, [("Edit", {"file_path": str(archivo)})])
+        original = W.lineas_reales
+        try:
+            W.lineas_reales = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom git"))
+            assert correr(evento(t, resultado("ok")), inst) == SILENCIO, "con un bloqueo de capa pendiente, y nadie se enteraba"
+        finally:
+            W.lineas_reales = original
+        assert mensajes_anotados(inst) == ["lineas reales: RuntimeError('boom git')"]
+
+
+def test_las_reglas_que_no_corren_al_cerrar_el_writer_quedan_anotadas_una_vez():
+    with temporal() as base:
+        repo, archivo, inst = escenario(base, modulo=STUB_EXPLOTA)
+        t = transcript(base, [("Edit", {"file_path": str(archivo)})])
+        assert correr(evento(t, resultado("ok")), inst) == SILENCIO and correr(evento(t, resultado("ok"), activo=True), inst) == SILENCIO
+        assert mensajes_anotados(inst) == ["las reglas de la capa web no corren: .claude/reglas/verificar_web.py falló (SystemExit: 7)"]
+
+
+def test_una_regla_que_frenaba_al_writer_y_solo_avisa_porque_su_calibracion_no_se_lee_queda_anotada():
+    with temporal() as base:
+        repo, archivo, inst = escenario(base)
+        t = transcript(base, [("Edit", {"file_path": str(archivo)})])
+        escribir(inst, convencion.CALIBRACION, "{rota")
+        assert correr(evento(t, resultado("ok")), inst) == SILENCIO
+        est = estado_escrito(inst)
+        assert est["bloqueos"] == [] and [a["id"] for a in est["avisos"]] == ["T-02"], est
+        [anotado] = mensajes_anotados(inst)
+        assert convencion.CALIBRACION in anotado, anotado
 
 
 SESION_DEL_HOST = "CLAUDE_CODE_SESSION_ID"

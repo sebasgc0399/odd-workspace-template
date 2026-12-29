@@ -28,6 +28,8 @@ El mensaje dice qué pasó, si algo se frenó y qué te toca a ti. Lo que sigue 
 | `no se pudo revisar … por una clave privada pegada` | Entran más archivos de los que se leen a tiempo, o uno no se pudo leer. | Mira tú si hay una clave, o pide un `git add` con menos archivos. |
 | `no se pudo ver qué entra al repo «app»` | Git no pudo leer ese repo, así que nada se revisó. | Corre ahí `git status` y `git diff --cached`: uno de los dos dice qué falla. |
 | `tus guards de .claude/reglas/guards.json no se pueden leer` | El archivo está roto y nada se revisó contra él. | Corrige lo que dice el paréntesis. |
+| `«app» tiene commits sin subir, hechos desde que odd-ws dejó de correr` | En esos commits hay una clave o un archivo de secretos, y este push puede publicarlo. | Di que no. Saca ese commit del historial antes de subir, o borra esa rama si ya no la usas ([al volver Python](#al-volver-python)). |
+| `odd-ws estuvo un rato sin correr, y no se pudo buscar` | No se pudo leer lo que vas a subir, así que no se sabe si trae una clave. | Mira tú esos commits: `git log -p` desde la hora que dijo el aviso. |
 
 En Codex, y en Pi sin pantalla, no se puede preguntar: llega como un bloqueo que termina en «pídele al usuario que lo corra él».
 
@@ -46,14 +48,18 @@ En Codex, y en Pi sin pantalla, no se puede preguntar: llega como un bloqueo que
 | `odd-ws: el agente quiso cerrar el turno, pero en él cambió el código de unas reglas` | El agente tocó el código de tus reglas y lo dejó sin correr. | Nada: lo corrige él. Si el cambio es tuyo, te avisa. |
 | `revisar-turno: hay cambios de este turno que quedaron sin revisar` | Cambiaron tantos archivos que no alcanzó el tiempo. Dice cuántos y nombra los primeros. | Mira tú los que faltaron. Si nombra una carpeta que no es código tuyo, como `node_modules`, agrégala al `.gitignore`. |
 | `odd-ws: el agente quiso cerrar el turno con una regla sin cumplir` | Un archivo con reglas cambió en el turno y tiene un problema. | Nada: el agente lo corrige. Si el cambio es tuyo, te avisa y no lo toca. |
-| `odd-ws frenó la herramienta: su chequeo … no pudo correr` | Falta un archivo del plugin o está roto, y hasta arreglarlo frena todas las ediciones y los comandos. | [Actualiza o reinstala el plugin](actualizar.md). |
-| `odd-python: no hay un python3`, `python3: not found`, `no pudo correr (no hay un python`, `no se pudo lanzar python3` o, en Codex, `hook exited with code 1` o `127` | No hay un Python para los hooks. Cambia según el CLI y el sistema. | [Si Python no arranca](#si-python-no-arranca). |
+| `Este comando parece irreversible y odd-ws no pudo revisarlo` | Python no arranca o a odd-ws le falta una pieza: el mensaje dice cuál de las dos. | Apruébalo solo si tú lo pediste. Después, [Si Python no arranca](#si-python-no-arranca). |
+| `odd-ws no te está protegiendo` | Python no arranca, o arranca y odd-ws no. Sale en cada mensaje tuyo hasta que lo arregles. | [Si Python no arranca](#si-python-no-arranca). |
+| `odd-ws, que revisa lo que hace el agente, tuvo` | En Claude Code, uno de sus chequeos falló, y algo pudo quedar sin revisar. | Mira tú los últimos cambios, y después [Si un hook falla](#si-un-hook-falla). |
+| `odd-ws estuvo sin correr desde` | Python no arrancaba, o a odd-ws le faltaba una pieza, y esto es lo que cambió mientras nada miraba. | Revisa esos commits y archivos ([al volver Python](#al-volver-python)). |
+| `odd-ws frenó la herramienta: su chequeo … no pudo correr`, `odd-ws: el chequeo … no carga` | Sale en Codex, en Pi y en un writer: falta un archivo del plugin o está roto, y hasta arreglarlo frena todas las ediciones y los comandos. | [Actualiza o reinstala el plugin](actualizar.md). |
+| `odd-python: no hay un python3`, `python3: not found` o `python3: command not found`, `no pudo correr (no hay un python`, `no se pudo lanzar python3` o, en Codex, `hook exited with code 1` o `127` | No hay un Python para los hooks de Codex o de Pi, o para un writer en Claude Code. Cambia según el sistema. | [Si Python no arranca](#si-python-no-arranca). |
 | `Gentle AI safety policy` | Lo frenó gentle-shell, no odd-ws. Frena más: también `.env.example` y `git restore --staged .env`, y pregunta por cada `git push`. | Si lo quieres, córrelo tú. |
 | `odd-ws: la configuración de … está rota`, `odd-ws: este repo es de la instancia …, pero su configuración está rota` | Ninguna regla corre hasta que la arregles. Los comandos sí se revisan. | El mensaje dice qué está mal, como una coma en `workspace.config.json` o la ruta de un repo en `workspace.local.json`. Corrige ese archivo y corre `/odd-ws:doctor`, que te dice en `config` si ya quedó. |
 | `odd-ws: … trae reglas de odd-ws que esta máquina no ha aceptado` | Abriste una instancia que no creaste aquí, por ejemplo un clon. Sus reglas son código, y no corren. | Si confías en ella, corre `/odd-ws:doctor` y acéptala. Si es de un desconocido, no hagas nada. |
 | `odd-ws: la lista de las instancias que aceptaste … está rota` | `~/.odd-ws/aceptadas.json` quedó mal escrito, y mientras tanto no corre ninguna regla. | Corrígelo. Si lo borras, se arma solo con todas las de `~/.odd-ws/instancias.json`: quita antes de ahí la que no sea tuya. |
 | `odd-ws: … Ahí no corre ninguna regla; en los demás repos, sí` | Falta la carpeta de un repo de la instancia en esta máquina. El agente te lo cuenta una vez, y de nuevo si cambia el motivo o, más o menos, a la semana. | Si trabajas en ese repo, corre `/odd-ws:doctor`: ítem `config`. Si no, déjalo así. |
-| `odd-ws: desde el último aviso hubo`, `revisar-turno: este turno no tiene la foto de su inicio` | Un hook falló o se cortó, y algo quedó sin revisar. Si trae un «Por qué», había demasiados archivos sueltos, y nombra la carpeta. | Esa carpeta, si no es código tuyo, va al `.gitignore`. Lo demás, en [Si un hook falla](#si-un-hook-falla). |
+| En Codex y en Pi, `odd-ws: desde el último aviso hubo`; en los tres, `revisar-turno: este turno no tiene la foto de su inicio` | Un hook falló o se cortó, y algo quedó sin revisar. Si trae un «Por qué», había demasiados archivos sueltos, y nombra la carpeta. | Esa carpeta, si no es código tuyo, va al `.gitignore`. Lo demás, en [Si un hook falla](#si-un-hook-falla). |
 | `odd-ws: el registro ~/.odd-ws/instancias.json` | La carpeta de tu instancia se movió o se borró, o no reconoce este repo. Nada se revisa, tampoco los comandos. | Si la moviste o la renombraste, [dile a odd-ws dónde quedó](mudanza.md#si-solo-moviste-la-carpeta). Si no, [Desde un repo de código](#desde-un-repo-de-código). |
 | `pre-commit: no se encuentra el plugin odd-ws` | Sale al commitear en la instancia: falta anotar dónde está el plugin en esta máquina. | Corre `/odd-ws:doctor` ahí y acepta `plugin-root`. Si desinstalaste odd-ws, [suelta ese pre-commit](uso.md#desinstalar). |
 
@@ -63,7 +69,7 @@ En el perfil `completo` hay algunos más: [los mensajes de `completo`](#solo-en-
 
 | Cuándo | Qué hace | Hook |
 |---|---|---|
-| Al abrir, retomar o compactar una sesión | Avisa si la config está rota o si un hook falló, y le pide al agente que te lo diga al final de su respuesta. En `completo`, trae el ticket activo. | `verificar_capa` |
+| Al abrir, retomar o compactar una sesión | Avisa si la config está rota o, en Codex y en Pi, si un hook falló, y le pide al agente que te lo diga al final de su respuesta. En `completo`, trae el ticket activo. | `verificar_capa` |
 | Al leer por primera vez un archivo de una capa | Le da los no-negociables de esa capa (las reglas que se leen antes de escribir) y la lista de sus chequeos. | `verificar_capa` |
 | Antes de editar | Si todavía no los tiene, frena una vez y se los da. Si la edición toca una desviación conocida, pregunta. | `verificar_capa` |
 | Después de editar | Corre las reglas de la capa. | `verificar_capa` |
@@ -86,7 +92,7 @@ Los hooks frenan los errores y los atajos del agente, no a un agente que los esq
 
 **No frenan:**
 
-- **Un `git push` normal, un commit o un merge,** salvo en un repo con `agent_readonly: true`.
+- **Un `git push` normal, un commit o un merge,** salvo en un repo con `agent_readonly: true`. Un push pregunta también si odd-ws estuvo sin correr y en esos commits hay una clave ([al volver Python](#al-volver-python)).
 - **Otras formas de perder trabajo:** `git checkout -- .`, `git restore .`, `git stash drop`, `git branch -D`, `git push --delete`, `find -delete` o un `rm` sin `-r`. Los de git preguntan en un repo con `agent_readonly`.
 - **La escritura de un error.** Las reglas corren después de editar: el archivo ya cambió, y el bloqueo le pide al agente corregirlo.
 - **Un script que el agente escribe y no corre en ese mismo comando,** aunque adentro lleve un push forzado, ni cuando lo corre después. Si lo escribe y lo corre en el mismo comando, sí se mira.
@@ -218,30 +224,46 @@ Si el aviso nombra el registro, lee lo que dice de la instancia. Si su config es
 
 ## Si Python no arranca
 
-Con Claude Code 2.1.295 o más, y en Pi, el agente no puede editar ni correr comandos hasta que lo arregles tú, en tu terminal:
+**En Claude Code puedes seguir trabajando, pero odd-ws no revisa nada:** ni tus reglas ni los secretos. Te lo dice en cada mensaje. Solo mira los comandos que no tienen vuelta: si uno borra carpetas, hace `git reset --hard`, `git clean -f` o cualquier `git push`, te pregunta antes. En un modo donde Claude Code no pide permisos, ese comando no corre si nadie puede contestar.
+
+Arréglalo tú, en tu terminal:
 
 1. Instala Python 3.10 o más ([Requisitos](uso.md#requisitos-de-la-máquina)). Tiene que llamarse `python3`; en Windows, los hooks de Codex y de Pi buscan `python`.
 2. En Windows, `python3` lo crean el Python install manager de python.org y la Microsoft Store, no el instalador clásico, winget ni choco. El alias que solo abre la Store no cuenta.
 3. En macOS, el `python3` de las herramientas de Xcode suele ser 3.9 y no alcanza: instala otro.
 4. Abre una sesión nueva y corre `/odd-ws:doctor`: el ítem `python` dice cuál encontró.
 
-**Con una versión anterior de Claude Code, y siempre en Codex, pasa lo contrario:** la herramienta corre sin ningún chequeo.
+Si el aviso dice que Python sí corre, lo que falla es odd-ws: [actualízalo o reinstálalo](actualizar.md).
 
-En Linux y macOS, si falta `python3`, cada CLI lo dice a su manera:
+En Codex y en Pi es distinto:
 
-| CLI | Qué dice | La edición o el comando |
+| CLI | Qué dice, en Linux y macOS | La edición o el comando |
 |---|---|---|
-| Claude Code | `exec: python3: not found` | Se frena, desde la 2.1.295 |
 | Codex | `hook exited with code 127` | Pasa sin ningún chequeo |
 | Pi | `no se pudo lanzar python3`, con `ENOENT` | Se frena |
+
+Un [writer](#los-writers) no puede editar ni correr comandos mientras Python no arranque, en Pi y en Claude Code 2.1.295 o más.
+
+### Al volver Python
+
+Lo que pasó sin protección no se olvida:
+
+- **En Claude Code, tu primer mensaje trae la lista:** los commits (hasta 20) y los archivos sin commitear de ese rato, y si alguno de esos commits lleva una clave o un archivo de secretos. Sale una vez.
+- **Cada `git push` busca antes** claves y archivos de secretos en los commits hechos desde la primera vez que odd-ws no corrió y que ese remoto no tiene. Si están limpios, el push sale sin decirte nada. Si halla algo o no puede buscar, te pregunta; en Codex, lo bloquea. Ve también una clave que otro commit ya borró, porque sigue en el historial. Y mira todas tus ramas locales: si la clave está en una que ya no usas, bórrala y deja de preguntar.
+
+Si la clave no se ha subido, sácala del historial. Si ya se subió, cámbiala.
+
+**No ve** un token suelto ni una contraseña, como [al commitear](#los-secretos-que-entran-a-un-repo-de-código). Tampoco un push que corras en tu terminal, detrás de un alias o dentro de un script, `git subtree push` ni `gh pr create`. Ni una clave que viaje en un submódulo, en un stash o en un commit con fecha de antes de la caída. Si le cambias la dirección a un remoto, lo que ya se había subido al de antes no se vuelve a buscar. Y si el mismo comando cambia de rama y hace un `git push` a secas, mira el remoto de la rama en la que estabas.
+
+Cada caída queda anotada en `~/.odd-ws/sin-python`: solo la hora y la carpeta de tu proyecto (en un worktree, también la de su repo). No se borra sola; si la borras, odd-ws deja de buscar en esos commits.
 
 **En Codex, el doctor puede ver un Python que los hooks no ven.** Los hooks buscan `python3` con el PATH del programa que abrió Codex. El doctor lo busca desde la terminal del agente, que en macOS puede tener otro PATH. Si Codex muestra `exited with code 127` y el doctor dice que Python está bien, cierra Codex y ábrelo desde una terminal donde `python3` funcione.
 
 ## Si un hook falla
 
-Un hook que arranca y falla por dentro deja pasar lo que le tocaba revisar. El agente te lo cuenta la próxima vez que esa sesión se abra, se retome o se compacte, y el doctor lo muestra en `hooks-fallas`. Cuando esté resuelto, pídele al doctor `--arreglar hooks-fallas`, que vacía el registro.
+Un hook que arranca y falla por dentro deja pasar lo que le tocaba revisar. En Claude Code te lo dice al cerrar el turno o en tu siguiente mensaje; en Codex y en Pi, el agente te lo cuenta la próxima vez que esa sesión se abra, se retome o se compacte. El doctor lo muestra en `hooks-fallas`. Cuando esté resuelto, pídele al doctor `--arreglar hooks-fallas`, que vacía el registro.
 
-- **No siempre deja pasar.** En un repo de solo lectura, el guard pregunta. Y si un chequeo de antes de una herramienta no carga, la herramienta queda bloqueada.
+- **No siempre deja pasar.** En un repo de solo lectura, el guard pregunta si el comando nombra git. Y si el chequeo de los comandos no carga, pasa lo mismo que [sin Python](#si-python-no-arranca): solo pregunta por lo que no tiene vuelta. En Codex, en Pi y para un writer, un chequeo que no carga bloquea la herramienta.
 - **Un hook que tarda más de 30 s (60 al terminar el turno) lo corta el CLI,** y la falla queda como `Corte`. En Claude Code y en Pi, esa edición o ese comando queda bloqueado; en Codex pasa. Suele ser la máquina cargada: el doctor mide el arranque en `hooks-arranque`.
 
 Las últimas 20 fallas están en `.claude/estado/fallas-de-hooks.jsonl`. **No deja rastro** un hook que el CLI corta mientras Python todavía arranca.
@@ -252,7 +274,7 @@ Las reglas son las mismas en los tres. Lo demás:
 
 | Qué | Claude Code | Codex | Pi |
 |---|---|---|---|
-| Un hook que no arranca | Frena la edición o el comando, desde la 2.1.295 | Los deja pasar | Los frena |
+| Un hook que no arranca | Avisa, y pregunta por lo que no tiene vuelta; lo demás pasa | La edición y el comando pasan | La edición y el comando se frenan |
 | Una pregunta | Te pregunta | Es un bloqueo: lo corres tú | Te pregunta y espera 60 s. Sin pantalla, es un bloqueo |
 | Las reglas de una capa al leer un archivo | Llegan | Llegan al frenar la primera edición | Llegan |
 | Los hooks en Windows sin Git Bash | No arrancan, y la edición y la shell quedan frenadas: instala Git for Windows | Corren | Corren |

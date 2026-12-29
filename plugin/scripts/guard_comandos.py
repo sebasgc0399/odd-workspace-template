@@ -213,6 +213,12 @@ SIN_LISTAR = "no se pudo ver qué entra al repo «%s»: leerlo falló. Confirmar
 SIN_LISTAR_A_TIEMPO = "no alcanzó el tiempo para ver qué entra al repo «%s», y el comando pasó sin revisarse por secretos"
 SIN_REVISAR_CON_GUARDS = ("no se pudo revisar %s al repo «%s» por una clave privada pegada ni contra tus guards de contenido: no alcanzó el "
                           "tiempo, o leerlo falló. Confirmar solo si sabes que no hay ninguna clave ni nada que ellos frenarían.")
+SECRETO_POR_SUBIR = ("«%s» tiene commits sin subir, hechos desde que odd-ws dejó de correr, y traen lo que no debe salir de tu máquina: %s. Si van en este push, se publican, y "
+                     "borrarlo en otro commit no lo saca del historial. Si son de otra rama que ya no usas, bórrala. Confirmar solo si es deliberado y autorizado.")
+SIN_ANALIZAR = "el análisis no terminó dentro del plazo y el comando pasó sin revisarse"
+SIN_MIRAR_LO_QUE_ENTRA = "no alcanzó el tiempo para buscar secretos en lo que entra, y el comando pasó sin esa revisión"
+SIN_BUSCAR = ("odd-ws estuvo un rato sin correr, y no se pudo buscar si lo que vas a subir trae una clave o un archivo de secretos. Confirmar solo si "
+              "sabes que no.")
 GUARD_PROPIO = ("lo que entra al repo «%s» cae en tu guard %s (%s): %s. Confirmar solo si es deliberado y autorizado; si no, déjalo "
                 "fuera: súmalo al .gitignore o sácalo del stage con `git restore --staged <archivo>`.")
 GUARDS_ROTOS = ("tus guards de " + convencion.GUARDS + " no se pueden leer (%s), así que lo que entra al repo «%s» no se revisó contra "
@@ -287,13 +293,16 @@ def _es_larga(p, nombres):
 
 
 def _leer_push(args):
-    fuerza, posicionales, k = False, [], 0
+    fuerza, posicionales, remoto, k = False, [], [], 0
     while k < len(args):
         p = args[k]
         k += 1
         if _es_larga(p, FUERZAN):
             fuerza = True
+        elif p.startswith("--repo="):
+            remoto = [p[len("--repo="):]]
         elif PUSH_CON_VALOR.match(p):
+            remoto = args[k:k + 1] if p.lower() == "--repo" else remoto
             k += 1
         elif CORTA.match(p):
             letras, con_valor, resto = p[1:].partition("o")
@@ -301,7 +310,7 @@ def _leer_push(args):
             k += bool(con_valor) and not resto
         elif not p.startswith("-"):
             posicionales.append(p)
-    return fuerza or any(p.startswith("+") or p.opaca and SUMA_UN_MAS.match(p) for p in posicionales[1:]), posicionales
+    return fuerza or any(p.startswith("+") or p.opaca and SUMA_UN_MAS.match(p) for p in posicionales[1:]), posicionales or remoto
 
 
 def _globales(av):
@@ -1432,6 +1441,8 @@ def _arbol_de(carpeta, otras):
 
 
 def _raiz_del_repo(recibo, carpeta, otras, arbol):
+    while not os.path.isdir(arbol) and os.path.dirname(arbol) != arbol:
+        arbol = os.path.dirname(arbol)
     r = recibo.git(arbol, "rev-parse", "--show-toplevel")
     if r.returncode != 0 or not recibo._texto(r):
         return None, None
@@ -1901,6 +1912,45 @@ def _secretos_que_entran(comando, ordenes, variable, raiz, config, crudo=None):
     return "\n".join(lineas), claves + ([CLAVE_DE_SECRETOS_SIN_REVISAR] if sin_revisar or sin_listar else []), sin_mirar
 
 
+def _secretos_por_subir(ordenes, variable, config, entorno):
+    pasos = [paso for paso in sum(_lecturas_de_git(ordenes), []) if paso.sub == "push"]
+    if not pasos:
+        return None, []
+    from odd_ws import sin_python
+
+    desde = sin_python.desde(config, entorno)
+    if desde is None:
+        return None, []
+    lineas, claves = [], []
+    for arbol, remoto in dict.fromkeys((_arbol_de(*_carpeta_de_git(paso, variable)), (*_leer_push(paso.args)[1], "")[0]) for paso in pasos):
+        hallados, falta = sin_python.por_subir(arbol, remoto, desde, _LIMITE) if arbol else ([], True)
+        if hallados:
+            lineas.append(SECRETO_POR_SUBIR % (os.path.basename(os.path.normpath(arbol)), ", ".join(hallados)))
+            claves.append(CLAVE_DE_SECRETO)
+        if falta:
+            lineas.append(SIN_BUSCAR)
+            claves.append(CLAVE_DE_SECRETOS_SIN_REVISAR)
+    return "\n".join(dict.fromkeys(lineas)), list(dict.fromkeys(claves))
+
+
+def _push_sin_buscar(comando, protegidos, entorno):
+    if not (GIT.search(comando) and PUSH.search(comando)):
+        return False
+    try:
+        from odd_ws import sin_python
+
+        return sin_python.desde(protegidos.config, entorno) is not None
+    except Exception:
+        return True
+
+
+def _sin_nada_que_preguntar(evento, comando, porque, error, entorno, raiz, host, crudo):
+    decision = _sin_lectura_de_un_subagente(evento, comando, porque, raiz)
+    if isinstance(decision, Permitir):
+        fallas.anotar("guard_comandos", crudo, error, raiz, entorno)
+    return _anotada(decision, (CLAVE_DE_RED,), evento, raiz, host, crudo)
+
+
 def _con_medio_plazo(funcion, *argumentos):
     global _LIMITE
     limite = _LIMITE
@@ -1975,10 +2025,15 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
         try:
             secreto, del_secreto, sin_mirar = _con_medio_plazo(_secretos_que_entran, comando, ordenes, variable, raiz, protegidos.config, crudo)
         except _SinTiempo:
+            fallas.anotar("guard_comandos", crudo, TimeoutError(SIN_MIRAR_LO_QUE_ENTRA), raiz)
             secreto, del_secreto, sin_mirar = None, [], None
         except Exception as error:
             fallas.anotar("guard_comandos", crudo, error, raiz)
             secreto, del_secreto, sin_mirar = None, [], None
+        if sin_mirar:
+            fallas.anotar("guard_comandos", crudo, TimeoutError(SIN_LISTAR_A_TIEMPO % sin_mirar), raiz)
+        por_subir, del_push = _secretos_por_subir(ordenes, variable, protegidos.config, entorno)
+        secreto, del_secreto = _con(secreto, por_subir), del_secreto + del_push
         if resultado == "ask":
             claves = [CLAVE_DE_SOLO_LECTURA]
             if nota:
@@ -2001,32 +2056,32 @@ def decidir(evento, entorno=None, plazo=PLAZO_POR_DEFECTO, host=HOST_POR_DEFECTO
             motivo, clave = _red_de_un_subagente(evento, ordenes), CLAVE_DE_RED
         claves = ([clave] if motivo else []) + del_secreto
         motivo = _con(motivo, secreto)
-        if sin_mirar and not motivo:
-            fallas.anotar("guard_comandos", crudo, TimeoutError(SIN_LISTAR_A_TIEMPO % sin_mirar), raiz)
         return _anotada(_preguntar(motivo, comando), claves, evento, raiz, host, crudo) if motivo else Permitir()
     except _SinTiempo:
         motivo = _sin_leer(comando)
         if motivo:
             return _bloquear(_mensaje(motivo, comando), motivo, evento, raiz, host, crudo)
-        if protegidos is not None and protegidos.activa:
+        if protegidos is not None and _push_sin_buscar(comando, protegidos, entorno):
+            return _anotada(_preguntar(SIN_BUSCAR, comando), (CLAVE_DE_SECRETOS_SIN_REVISAR,), evento, raiz, host, crudo)
+        if protegidos is not None and protegidos.activa and GIT.search(comando):
             pregunta = _preguntar(_pregunta(protegidos, "(el análisis no terminó dentro del plazo)", "no se puede leer qué git corre",
                                             ROTA if protegidos.rota is not None else None), comando)
             return _anotada(pregunta, (CLAVE_DE_SOLO_LECTURA,), evento, raiz, host, crudo)
         pregunta = _sin_plazo_con_recibo(comando, raiz, crudo)
         if pregunta:
             return _anotada(pregunta, (CLAVE_DEL_RECIBO_SIN_PLAZO,), evento, raiz, host, crudo)
-        return _anotada(_sin_lectura_de_un_subagente(evento, comando, "el análisis no terminó dentro del plazo", raiz), (CLAVE_DE_RED,),
-                        evento, raiz, host, crudo)
+        return _sin_nada_que_preguntar(evento, comando, "el análisis no terminó dentro del plazo", TimeoutError(SIN_ANALIZAR), entorno, raiz, host, crudo)
     except (Exception, SystemExit) as error:
         motivo = _sin_leer(comando) if raiz is not None and isinstance(comando, str) else None
         if motivo:
             return _bloquear(_mensaje(motivo, comando), motivo, evento, raiz, host, crudo)
-        if protegidos is not None and protegidos.activa:
+        if protegidos is not None and _push_sin_buscar(comando, protegidos, entorno):
+            return _anotada(_preguntar(SIN_BUSCAR, comando), (CLAVE_DE_SECRETOS_SIN_REVISAR,), evento, raiz, host, crudo)
+        if protegidos is not None and protegidos.activa and GIT.search(comando):
             pregunta = _preguntar(_pregunta(protegidos, "(el guard falló al leerlo)", "error interno: %s" % error,
                                             ROTA if protegidos.rota is not None else None), comando)
             return _anotada(pregunta, (CLAVE_DE_SOLO_LECTURA,), evento, raiz, host, crudo)
-        return _anotada(_sin_lectura_de_un_subagente(evento, comando, "el guard falló al leerlo: %s" % error, raiz), (CLAVE_DE_RED,),
-                        evento, raiz, host, crudo)
+        return _sin_nada_que_preguntar(evento, comando, "el guard falló al leerlo: %s" % error, error, entorno, raiz, host, crudo)
     finally:
         _LIMITE = None
         _DIFERIDAS = None

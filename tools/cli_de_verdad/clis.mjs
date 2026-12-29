@@ -146,8 +146,10 @@ export class ClaudeCode {
     return carpetaDelPlugin(path.join(this.config, "plugins", "cache", MERCADO, "odd-ws"));
   }
 
-  async sesion({ cwd, prompt, env = {}, apagado = false }) {
-    const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--include-hook-events", "--dangerously-skip-permissions", "--model", "sonnet"];
+  async sesion({ cwd, prompt, env = {}, apagado = false, modo = "bypassPermissions" }) {
+    const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--include-hook-events", "--permission-mode", modo, "--model", "sonnet"];
+    if (modo === "bypassPermissions") args.push("--dangerously-skip-permissions");
+    else args.push("--allowedTools", "Bash,Write,Edit");
     if (apagado) args.push("--settings", JSON.stringify({ enabledPlugins: { [PLUGIN]: false } }));
     const r = await this.cli(args, cwd, env);
     const hooks = [], avisos = [];

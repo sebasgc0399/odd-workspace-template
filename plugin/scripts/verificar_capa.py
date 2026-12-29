@@ -158,6 +158,7 @@ SIN_TIEMPO = "no alcanzó el tiempo"
 REGLAS_SIN_CORRER = ("verificar-capa: hay reglas que no corrieron sobre este cambio. Un error las apaga hasta que se arregle, y esto no se repite en "
                      "la sesión. %s:")
 AVISO_SIN_CORRER = "sin-correr-%s"
+NO_SE_LEE = "no se pudo leer %s: el agente no recibió esas reglas"
 MODULO_ROTO = "verificar-capa: %s. Si lo acabas de editar, corrígelo; si no, díselo al usuario en una línea."
 ARCHIVOS_NOMBRADOS = 3
 
@@ -561,7 +562,7 @@ def reglas_sin_correr(por_archivo):
     archivos = {}
     for nombre, errores in por_archivo:
         for error in errores:
-            if not error.startswith((SIN_LA_LINEA_BASE, SIN_DIFF)):
+            if not error.startswith(SIN_LA_LINEA_BASE):
                 archivos.setdefault(_motivo_corto(error), []).append(nombre)
     return archivos
 
@@ -575,18 +576,33 @@ def lista_sin_correr(sin_correr):
     return lista
 
 
+def por_anotar(sin_correr):
+    anotar = []
+    for motivo, nombres in sin_correr.items():
+        anotar += [linea[2:] for linea in lista_sin_correr({motivo: nombres})] if motivo.startswith((SIN_DIFF, SIN_TIEMPO)) else [motivo]
+    return anotar
+
+
 def sin_decir(sin_correr, raiz, sesion, dueno):
     import hashlib
 
-    return {motivo: nombres for motivo, nombres in sin_correr.items() if motivo.startswith(SIN_TIEMPO)
-            or primera_vez_en_la_sesion(raiz, AVISO_SIN_CORRER % hashlib.sha1(motivo.encode("utf-8", "replace")).hexdigest(), sesion, dueno)}
+    def nuevo(motivo, nombres):
+        clave = " ".join([motivo, *nombres]) if motivo.startswith(SIN_DIFF) else motivo
+        return primera_vez_en_la_sesion(raiz, AVISO_SIN_CORRER % hashlib.sha1(clave.encode("utf-8", "replace")).hexdigest(), sesion, dueno)
+
+    return {motivo: nombres for motivo, nombres in sin_correr.items() if motivo.startswith(SIN_TIEMPO) or nuevo(motivo, nombres)}
 
 
-def _paquetes_de(config, capa):
+def _activos(raiz, capa, capas, errores):
     try:
-        return paquetes.activos(config["raiz"], capa, config["layers"])
-    except Exception:
+        return paquetes.activos(raiz, capa, capas, errores)
+    except Exception as falla:
+        _anotar(errores, "no corren las reglas de los paquetes: %s %s" % (paquetes.LOCK, falla))
         return []
+
+
+def _paquetes_de(config, capa, errores=None):
+    return _activos(config["raiz"], capa, config["layers"], errores)
 
 
 def _validos(encontrados, valido):
@@ -635,14 +651,15 @@ def _verificar_archivo(ruta, config, contra, errores, previo, antes, desde):
     capa, origen = info
     archivo_modulo = os.path.join(config["raiz"], convencion.chequeo(capa))
     propio = os.path.isfile(archivo_modulo)
-    de_paquetes = _paquetes_de(config, capa)
+    de_paquetes = _paquetes_de(config, capa, errores)
     if not propio and not de_paquetes:
         return None
     if previo is not None and _sin_tiempo():
         raise subprocess.TimeoutExpired("verificar-capa", 0)
     ctx = armar_ctx(ruta, capa, origen, config, contra, previo)
     if ctx is None:
-        _anotar(errores, SIN_DIFF + " (más de %d bytes, fuera de un repo git o git falló)" % TOPE_BYTES)
+        if os.path.isfile(ruta) and config_loader.raiz_principal(ruta) is not None:
+            _anotar(errores, SIN_DIFF + " (más de %d bytes o git falló)" % TOPE_BYTES)
         return None
     intacto = copy.deepcopy(ctx) if de_paquetes else None
     modulo, hallazgos = None, []
@@ -873,16 +890,18 @@ def _verificar_ruta(evento, config):
     ruta, errores, al_fallar = evento.rutas[0], [], _al_fallar(evento, config)
     resultado = verificar_archivo(ruta, config, _LIMITE, errores=errores, desde=CUALQUIER_COMMIT)
     sin_correr = reglas_sin_correr([(_nombre_sin_git(ruta, config), errores)] if errores else [])
-    if resultado is None or ((resultado[1] or sin_correr) and lo_ignora_git(ruta)):
+    hallazgos = resultado[1] if resultado is not None else []
+    if (hallazgos or sin_correr) and lo_ignora_git(ruta):
         return Permitir()
-    completa = _completa(errores)
-    _aislada(lambda una: _medir(una, config, resultado, completa), evento, al_fallar)
+    if resultado is not None:
+        completa = _completa(errores)
+        _aislada(lambda una: _medir(una, config, resultado, completa), evento, al_fallar)
+    _anotar_una_vez(evento, config["raiz"], calibracion.sin_freno(hallazgos) + por_anotar(sin_correr))
     partes, al_writer = [], convencion.es_writer(evento.agente)
     sin_correr = sin_decir(sin_correr, config["raiz"], *(_clave(evento) or (None, DUENO_DE_LOS_AVISOS)))
-    if resultado[1]:
+    if hallazgos:
         partes.append(_salida(*resultado, [error for error in errores if error.startswith(SIN_LA_LINEA_BASE)], al_writer))
     if sin_correr:
-        al_fallar(RuntimeError("; ".join(sin_correr)))
         encabezado = REGLAS_SIN_CORRER % ("Ponlo en `limites:` de tu cierre" if al_writer else "Díselo al usuario en una línea")
         partes.append(Contexto("\n".join([encabezado] + lista_sin_correr(sin_correr))))
     return combinar(partes)
@@ -893,6 +912,12 @@ def _crudo_de_la_falla(nombre, sesion):
     if id_valido(sesion):
         crudo["session_id"] = sesion
     return crudo
+
+
+def _anotar_una_vez(evento, raiz, motivos):
+    crudo = _crudo_de_la_falla(NOMBRE_DE_LA_FASE.get(getattr(evento, "fase", None), "SessionStart"), evento.sesion)
+    for motivo in motivos:
+        fallas.anotar_una_vez("verificar_capa", crudo, RuntimeError(motivo), str(raiz))
 
 
 def _al_fallar(evento, config):
@@ -963,29 +988,28 @@ def _lineas_de_la_skill(ruta):
         return texto.splitlines()
 
 
-def _bloque_de_la_capa(capa, raiz):
+def _bloque_de_la_capa(capa, raiz, rotas=None):
     ruta = os.path.join(raiz, convencion.skill(capa))
     if not os.path.isfile(ruta):
         return None
     dentro, _, estado = convencion.partir_bloque(_lineas_de_la_skill(ruta))
+    if estado == "abierto":
+        _anotar(rotas, NO_SE_LEE % convencion.skill(capa))
     texto = "\n".join(dentro).strip()
     if estado != "ok" or not texto or convencion.sin_espacios(texto) == convencion.relleno_de_la_plantilla(capa):
         return None
     return texto
 
 
-def _no_negociables_de_los_paquetes(capa, raiz, capas):
-    try:
-        activos = paquetes.activos(raiz, capa, capas)
-    except Exception:
-        return []
+def _no_negociables_de_los_paquetes(capa, raiz, capas, rotas):
     textos = []
-    for paquete in activos:
+    for paquete in _activos(raiz, capa, capas, rotas):
         relativa = "%s/%s" % (paquetes.carpeta(paquete.nombre), paquetes.NO_NEGOCIABLES)
         try:
             with open(os.path.join(raiz, relativa), encoding="utf-8-sig") as f:
                 texto = f.read().strip()
         except (OSError, ValueError):
+            _anotar(rotas, NO_SE_LEE % relativa)
             continue
         if texto:
             textos.append(CITA_DEL_PAQUETE % (paquete.nombre, paquete.etiqueta, paquete.fuente, relativa)
@@ -1000,14 +1024,15 @@ def _capas_de(raiz):
         return None
 
 
-def no_negociables(capa, raiz, capas=None):
+def no_negociables(capa, raiz, capas=None, rotas=None):
     capas = _capas_de(raiz) if capas is None else capas
-    de_paquetes = _no_negociables_de_los_paquetes(capa, raiz, capas) if capas is not None else []
+    de_paquetes = _no_negociables_de_los_paquetes(capa, raiz, capas, rotas) if capas is not None else []
     try:
-        propio = _bloque_de_la_capa(capa, raiz)
+        propio = _bloque_de_la_capa(capa, raiz, rotas)
     except (OSError, ValueError):
         if not de_paquetes:
             raise
+        _anotar(rotas, NO_SE_LEE % convencion.skill(capa))
         propio = None
     partes = ([propio] if propio else []) + de_paquetes
     return "\n\n".join(partes) if partes else None
@@ -1041,14 +1066,17 @@ def _podar(base, actual):
 def _marcar(raiz, sesion, agente, capa):
     base = _marcas_dir(raiz)
     carpeta = os.path.join(base, sesion)
+    marca = os.path.join(carpeta, "%s.%s" % (agente, capa))
     try:
         if not os.path.isdir(carpeta):
             os.makedirs(carpeta, exist_ok=True)
             _podar(base, sesion)
-        with open(os.path.join(carpeta, "%s.%s" % (agente, capa)), "x"):
+        with open(marca, "x"):
             pass
         return True
-    except OSError:
+    except OSError as falla:
+        if not os.path.exists(marca):
+            fallas.anotar_una_vez("verificar_capa", {"session_id": sesion}, falla, raiz)
         return False
 
 
@@ -1108,30 +1136,32 @@ def _precarga(evento, nombre, raiz):
     return bool(skills) and nombre in skills
 
 
-def _filas_legibles(raiz, relativa, prefijos, destinos):
+def _filas_legibles(raiz, relativa, prefijos, destinos, rotas):
     try:
         with open(os.path.join(raiz, relativa), "rb") as f:
             texto = f.read().decode("utf-8")
+    except FileNotFoundError:
+        return None
     except (OSError, UnicodeDecodeError):
+        _anotar(rotas, NO_SE_LEE % relativa)
         return None
     filas, errores = matriz.cargar_matriz(texto, prefijos, destinos)
-    return None if any(n == 1 for n, _ in errores) else filas
+    if any(n == 1 for n, _ in errores):
+        _anotar(rotas, NO_SE_LEE % relativa)
+        return None
+    return filas
 
 
-def _fuentes(capa, raiz, capas):
+def _fuentes(capa, raiz, capas, rotas=None):
     prefijos = paquetes._prefijos_de_las_capas(capas)
     propio = next((prefijo for prefijo, suya in prefijos.items() if suya == capa), None)
-    filas = _filas_legibles(raiz, convencion.MATRIZ, prefijos, matriz.DESTINOS)
+    filas = _filas_legibles(raiz, convencion.MATRIZ, prefijos, matriz.DESTINOS, rotas)
     fuentes = [Fuente(propio, "", convencion.chequeo(capa), None if filas is None else [fila for fila in filas if fila["capa"] == capa])]
-    try:
-        activos = paquetes.activos(raiz, capa, capas)
-    except Exception:
-        activos = []
-    for paquete in activos:
+    for paquete in _activos(raiz, capa, capas, rotas):
         carpeta = paquetes.carpeta(paquete.nombre)
         relativa = "%s/%s" % (carpeta, paquetes.MATRIZ)
         fuentes.append(Fuente(paquete.prefijo, ", del paquete %s (%s)," % (paquete.nombre, relativa), "%s/%s" % (carpeta, paquetes.MODULO),
-                              _filas_legibles(raiz, relativa, {paquete.prefijo: capa}, matriz.DESTINOS_DE_PAQUETE)))
+                              _filas_legibles(raiz, relativa, {paquete.prefijo: capa}, matriz.DESTINOS_DE_PAQUETE, rotas)))
     return fuentes
 
 
@@ -1175,11 +1205,13 @@ def _tocar(evento, config):
     precargada = _precarga(evento, "capa-%s" % capa, raiz)
     if os.path.exists(os.path.join(_marcas_dir(raiz), sesion, "%s.%s" % (agente, capa))):
         return None
+    rotas = []
     if precargada:
-        bloque = "\n\n".join(_no_negociables_de_los_paquetes(capa, raiz, capas)) or None
+        bloque = "\n\n".join(_no_negociables_de_los_paquetes(capa, raiz, capas, rotas)) or None
     else:
-        bloque = no_negociables(capa, raiz, capas)
-    fuentes = _fuentes(capa, raiz, capas)
+        bloque = no_negociables(capa, raiz, capas, rotas)
+    fuentes = _fuentes(capa, raiz, capas, rotas)
+    _anotar_una_vez(evento, raiz, rotas)
     listas = [_lista_de_chequeos(fuente, raiz) for fuente in fuentes if _chequeos_de(fuente)]
     if (bloque is None and not listas) or not _marcar(raiz, sesion, agente, capa):
         return None
@@ -1526,7 +1558,8 @@ def _session_start(evento, config, registro=()):
     aviso = raiz_del_plugin.seguir_al_vigente(config["raiz"])
     if aviso:
         aviso = " ".join(filter(None, (aviso, _plantillas_cambiadas(evento, config))))
-    anotadas = (fallas.aviso_sin_marcar if evento.id_agente else fallas.aviso_de_inicio)(config["raiz"], evento.sesion)
+    a_la_persona = hasattr(hosts.adaptador(_HOST), "con_aviso")
+    anotadas = None if a_la_persona else (fallas.aviso_sin_marcar if evento.id_agente else fallas.aviso_de_inicio)(config["raiz"], evento.sesion)
     pendientes = _entregas_pendientes(evento, config)
     avisos = [texto for texto in (*registro, aviso, anotadas, pendientes) if texto]
     libre = TOPE_DEL_INICIO - (_medida(SEPARADOR.join(avisos) + SEPARADOR) if avisos else 0)
@@ -1548,6 +1581,7 @@ def _post_tool_use_o_read(evento, config):
 
 
 def _aviso_de_config_rota(evento, raiz, razon):
+    _anotar_una_vez(evento, raiz, [razon])
     if isinstance(evento, Herramienta) and evento.fase == "post" and evento.tipo == "edicion":
         primera = primera_vez_en_la_sesion(str(raiz), "config-rota", *(_clave(evento) or (None, DUENO_DE_LOS_AVISOS)))
         return Contexto(CONFIG_ROTA_A_MITAD % (raiz, _motivo_corto(razon))) if primera else Permitir()

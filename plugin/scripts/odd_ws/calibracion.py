@@ -420,6 +420,8 @@ def _motivo(id_, fuente, actual, repos, capas):
     calibrada, probar = reglas.get(id_), (fuente.capa, _carpeta(id_, reglas, repos, otras, _repos_de_la_capa(capas, fuente.capa)))
     if calibrada is None:
         return _aviso(SIN_CALIBRAR, "falta probarla contra el proyecto", PROBARLA, probar)
+    if fuente.huella is None:
+        return _aviso(ROTO, "no se puede leer %s" % convencion.chequeo(fuente.capa), EN_EL_DOCTOR)
     if calibrada["huella"] != fuente.huella:
         return _aviso(VIEJA, "cambió su código y falta probarla otra vez", PROBARLA_OTRA_VEZ, probar)
     if not calibrada["atrapa_su_sembrado"]:
@@ -485,6 +487,11 @@ def para_que_frenen(avisos, antes=""):
         quienes, n, s = "" if len(por_paso) == 1 else ", ".join(ids) + " ", "n" if len(ids) > 1 else "", "s" if len(ids) > 1 else ""
         lineas.append("Para que %sfrene%s, %s%s." % (quienes, n, antes if avisos[ids[0]]["probar"] else "", paso.format(s=s)))
     return lineas
+
+
+def sin_freno(hallazgos):
+    avisos = [h[CLAVE] for h in hallazgos if isinstance(h.get(CLAVE), dict)]
+    return list(dict.fromkeys(aviso["porque"] for aviso in avisos if aviso["motivo"] in (ROTO, DISPUTAS_ILEGIBLES)))
 
 
 def por_que_solo_avisan(hallazgos):

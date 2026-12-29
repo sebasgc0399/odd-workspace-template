@@ -1537,6 +1537,12 @@ def test_s9_falla_abierto_si_la_foto_no_se_puede_escribir():
         assert correr(evento_escritura(archivo), raiz) == (0, "", b"")
         assert tapon.read_text(encoding="utf-8") == "no soy una carpeta"
         tapon.unlink()
+        tapon.mkdir()
+        (tapon / "writers").write_text("no soy una carpeta", encoding="utf-8")
+        assert correr(evento_escritura(archivo), raiz) == correr(evento_escritura(archivo), raiz) == (0, "", b"")
+        [anotada] = G.fallas.leer(raiz)
+        assert (anotada["hook"], anotada["evento"], anotada["sesion"]) == ("writer_guard", "PreToolUse", "s1") and "writers" in anotada["mensaje"], anotada
+        os.remove(tapon / "writers")
         original = G.tomar_foto
         try:
             def roto(*a, **k):
@@ -2233,6 +2239,8 @@ def test_codex_una_bitacora_que_no_se_puede_escribir_no_bloquea_la_edicion():
         assert correr(evento_parche(parche_codex("*** Update File: A.sql"), raiz), raiz, host="codex") == (0, "", b"")
         assert correr(shell_de_codex("ls", raiz), raiz, host="codex") == (0, "", b"")
         assert G.clave_foto(archivo) + ".foto" in fotos_de(raiz), "la foto se saca igual"
+        [anotada] = G.fallas.leer(raiz)
+        assert anotada["hook"] == "writer_guard" and convencion.BITACORA in anotada["mensaje"], anotada
 
 
 def test_claude_code_no_escribe_la_bitacora():

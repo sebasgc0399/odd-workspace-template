@@ -20,7 +20,7 @@ AYUDA_CLAUDE = "Actualiza Claude Code a 2.1.284 o superior."
 VERSION_ON_FAILURE = (2, 1, 295)
 AVISO_ON_FAILURE = "un hook que no arranca deja pasar"
 AYUDA_ON_FAILURE = ("Actualiza Claude Code a 2.1.295 o superior: desde esa versión, onFailure: block hace que un hook que no arranca "
-                    "(por ejemplo, sin python3) bloquee la herramienta en vez de dejarla pasar.")
+                    "o que se cuelga bloquee la herramienta en vez de dejarla pasar.")
 EXPRESABLES = {PRE: (Bloquear, Preguntar), POST: (Bloquear, Contexto), INICIO: (Contexto,), FIN_SUBAGENTE: (Seguir,),
                INICIO_TURNO: (Permitir,), FIN_TURNO: (Seguir,)}
 DEGRADACIONES = {}
@@ -86,6 +86,8 @@ ID_HOOKS_DEL_USUARIO = "hooks-usuario"
 HOOKS_APAGADOS = "disableAllHooks"
 AYUDA_HOOKS_APAGADOS = ("Si no fue a propósito, sácalo de ese archivo (es tuyo: el doctor no lo toca). Mientras siga, ningún "
                         "hook de odd-ws revisa ni frena nada en Claude Code.")
+SIN_NADIE = "sdk-cli"
+SIN_TRANSCRIPCION = "no se pudo leer su transcripción, así que lo que escribió no se revisó al cerrar"
 RAIZ_DE_PLUGINS = "CLAUDE_CODE_PLUGIN_CACHE_DIR"
 INSTALADOS = "installed_plugins.json"
 ALCANCES_DEL_PROYECTO = ("project", "local")
@@ -170,6 +172,15 @@ def atender(crudo, decidir, pre_por_defecto=False):
     return base.atender(leer, responder, crudo, decidir, pre_por_defecto)
 
 
+def con_aviso(salida, aviso):
+    codigo, texto, error = salida
+    return codigo, json.dumps(dict(json.loads(texto or "{}"), systemMessage=aviso)), error
+
+
+def hay_alguien(entorno):
+    return entorno.get("CLAUDE_CODE_ENTRYPOINT") != SIN_NADIE
+
+
 def usos(transcript, herramientas):
     leidos = transcripcion.leer(transcript)
     if leidos is None:
@@ -185,13 +196,16 @@ def usos(transcript, herramientas):
 
 
 def archivos_tocados(transcript):
+    usados = usos(transcript, HERRAMIENTAS_DE_ESCRITURA)
+    if usados is None:
+        return [], [SIN_TRANSCRIPCION]
     archivos = []
-    for _, entrada in usos(transcript, HERRAMIENTAS_DE_ESCRITURA) or []:
+    for _, entrada in usados:
         ruta = entrada.get("file_path")
         ruta = sin_prefijo_largo(ruta) if isinstance(ruta, str) else None
         if ruta and ruta not in archivos:
             archivos.append(ruta)
-    return archivos
+    return archivos, []
 
 
 def comandos_de_shell(transcript):
@@ -330,7 +344,7 @@ def hooks_registrados(ctx, raiz):
 
 
 def archivos_del_writer(evento, fotos):
-    return archivos_tocados(evento.transcript), []
+    return archivos_tocados(evento.transcript)
 
 
 def comandos_del_writer(evento, fotos):

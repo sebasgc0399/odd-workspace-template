@@ -217,7 +217,7 @@ Codex usa la misma instancia y las mismas reglas. En una nueva, dile al bootstra
 3. Corre el doctor y acepta el arreglo `codex-config`. En `completo`, también `codex-agentes`.
 4. Abre `codex` en la raíz de la instancia, confía en la carpeta y confía los hooks desde `/hooks`. Sin esa confianza no corren, y Codex la vuelve a pedir cuando actualizas el plugin.
 
-Dos cosas cambian. Lo que en Claude Code te pregunta, en Codex se bloquea, y lo corres tú a mano. Y si Python no arranca, la acción pasa sin chequeo. El resto está en [Lo que cada CLI no permite](hooks.md#lo-que-cada-cli-no-permite). Los writers piden más configuración: [Writers en Codex](tickets.md#writers-en-codex).
+Dos cosas cambian. Lo que en Claude Code te pregunta, en Codex se bloquea, y lo corres tú a mano. Y si Python no arranca, todo pasa sin chequeo. El resto está en [Lo que cada CLI no permite](hooks.md#lo-que-cada-cli-no-permite). Los writers piden más configuración: [Writers en Codex](tickets.md#writers-en-codex).
 
 ## Usarlo desde gentle-shell
 
@@ -291,13 +291,13 @@ Si es la única, sigue este orden:
 3. **Borra tú lo que queda en tu carpeta de usuario** (al agente se lo frena el guard mientras su sesión siga abierta):
 
    ```bash
-   rm -rf ~/.odd-ws/instancias.json ~/.odd-ws/instancias.json.candado ~/.odd-ws/aceptadas.json ~/.odd-ws/aceptadas.json.candado ~/.odd-ws/memorias ~/.claude/plugins/cache/odd-workspace-template
+   rm -rf ~/.odd-ws/instancias.json ~/.odd-ws/instancias.json.candado ~/.odd-ws/aceptadas.json ~/.odd-ws/aceptadas.json.candado ~/.odd-ws/sin-python ~/.odd-ws/memorias ~/.claude/plugins/cache/odd-workspace-template
    ```
 
    En PowerShell:
 
    ```powershell
-   Remove-Item -Recurse -Force -ErrorAction Ignore ~/.odd-ws/instancias.json, ~/.odd-ws/instancias.json.candado, ~/.odd-ws/aceptadas.json, ~/.odd-ws/aceptadas.json.candado, ~/.odd-ws/memorias, ~/.claude/plugins/cache/odd-workspace-template
+   Remove-Item -Recurse -Force -ErrorAction Ignore ~/.odd-ws/instancias.json, ~/.odd-ws/instancias.json.candado, ~/.odd-ws/aceptadas.json, ~/.odd-ws/aceptadas.json.candado, ~/.odd-ws/sin-python, ~/.odd-ws/memorias, ~/.claude/plugins/cache/odd-workspace-template
    ```
 
    Con Codex, borra también las tablas `[hooks.state."odd-ws@…"]` de `~/.codex/config.toml`.
