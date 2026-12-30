@@ -335,6 +335,16 @@ def test_el_lanzador_corre_tambien_como_un_script_suelto_que_es_como_lo_llama_un
         assert r.returncode == 2 and leido(r.stdout.decode("utf-8"))["argv"] == ["--plazo", "8"], r
 
 
+def test_un_comando_que_corre_el_agente_por_el_lanzador_contesta_igual_que_con_python():
+    with Temporal() as base:
+        carpetas = [python3_de_prueba(base), *(sistema_de_windows() if EN_WINDOWS else [])]
+        for script in ("doctor.py", "bootstrap.py", "ticket.py", "reglas.py"):
+            respuestas = [subprocess.run([*orden, "--esto-no-existe"], cwd=base, stdin=subprocess.DEVNULL, capture_output=True, env=entorno(base, carpetas), timeout=60)
+                          for orden in ([sys.executable, str(AQUI / script)], [localizar_sh(), LANZADOR.as_posix(), script])]
+            directo, lanzado = [(r.returncode, r.stdout, r.stderr) for r in respuestas]
+            assert directo[0] == 2 and script.encode() in directo[1] + directo[2] and lanzado == directo, (script, directo, lanzado)
+
+
 def test_un_hook_que_decide_o_que_cortan_sale_igual_y_sin_marca():
     with Temporal() as base:
         for salida_del_hook in (0, 2, 130, 143):

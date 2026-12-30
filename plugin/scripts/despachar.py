@@ -219,11 +219,15 @@ def lanzar(argv):
     nombre = argv[0][:-len(".py")]
     if nombre == "despachar":
         return main()
-    modulo = importlib.import_module(nombre)
-    if "--plazo" in argv:
-        from odd_ws import comun, hosts
+    if "--plazo" not in argv:
+        import runpy
 
-        hosts.adaptador(comun.host_de(argv))
+        runpy.run_path(sys.argv[0], run_name="__main__")
+        return 0
+    modulo = importlib.import_module(nombre)
+    from odd_ws import comun, hosts
+
+    hosts.adaptador(comun.host_de(argv))
     return modulo.main()
 
 
