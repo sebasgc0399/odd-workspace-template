@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>odd-ws: don't let your agent make the same mistake twice</title>
+<meta name="description" content="You correct your coding agent, save the correction with a command, and it becomes a rule for your project. Plugin for Claude Code; experimental on Codex CLI and gentle-shell (Pi).">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fbf8f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17150f" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://sebasgc0399.github.io/odd-ws/en/">
+<link rel="alternate" hreflang="es" href="https://sebasgc0399.github.io/odd-ws/">
+<link rel="alternate" hreflang="en" href="https://sebasgc0399.github.io/odd-ws/en/">
+<link rel="alternate" hreflang="x-default" href="https://sebasgc0399.github.io/odd-ws/">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="preload" href="../assets/fonts/shantell-sans-700.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:type" content="website">
+<meta property="og:locale" content="en_US">
+<meta property="og:site_name" content="odd-ws">
+<meta property="og:title" content="odd-ws: don't let your agent make the same mistake twice">
+<meta property="og:description" content="You correct your coding agent, save the correction with a command, and it becomes a rule for your project. Plugin for Claude Code; experimental on Codex CLI and gentle-shell (Pi).">
+<meta property="og:url" content="https://sebasgc0399.github.io/odd-ws/en/">
+<meta property="og:image" content="https://raw.githubusercontent.com/sebasgc0399/odd-ws/main/Doc/img/odd-ws-tarjeta.en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="odd-ws: don't let your agent make the same mistake twice.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="odd-ws: don't let your agent make the same mistake twice">
+<meta name="twitter:description" content="You correct your coding agent, save the correction with a command, and it becomes a rule for your project. Plugin for Claude Code; experimental on Codex CLI and gentle-shell (Pi).">
+<meta name="twitter:image" content="https://raw.githubusercontent.com/sebasgc0399/odd-ws/main/Doc/img/odd-ws-tarjeta.en.png">
+<style>
+  @font-face {
+    font-family: "Shantell Sans";
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+    src: url("../assets/fonts/shantell-sans-700.woff2") format("woff2");
+  }
+  @font-face {
+    font-family: "Red Hat Mono";
+    font-weight: 500;
+    font-style: normal;
+    font-display: swap;
+    src: url("../assets/fonts/red-hat-mono-500.woff2") format("woff2");
+  }
+  :root {
+    --papel: #fbf8f1;
+    --puntos: #e3dccb;
+    --tarjeta: #ffffff;
+    --borde: #e2dac8;
+    --sombra: #ebe4d4;
+    --texto: #1a1a1a;
+    --suave: #5a5e66;
+    --azul: #2b59c3;
+    --azul-suave: #e9eefa;
+    --sobre-azul: #ffffff;
+    --rojo: #d93a2b;
+    --etiqueta: #f1e6bf;
+    --sobre-etiqueta: #4d4a3f;
+    --codigo: #f4efe3;
+    --nav: rgba(251, 248, 241, 0.93);
+    --trazo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 12' preserveAspectRatio='none'%3E%3Cpath d='M3 8.5C70 5.5 190 3.5 297 6' fill='none' stroke='%232b59c3' stroke-width='3.5' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+    --titulos: "Shantell Sans", "Segoe Print", "Comic Sans MS", system-ui, sans-serif;
+    --mono: "Red Hat Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --papel: #17150f;
+      --puntos: #2c281f;
+      --tarjeta: #211e18;
+      --borde: #3a3428;
+      --sombra: #0d0c09;
+      --texto: #ede8dd;
+      --suave: #b4ac9d;
+      --azul: #86a5ff;
+      --azul-suave: #232a3d;
+      --sobre-azul: #0f1320;
+      --rojo: #ff7d6e;
+      --etiqueta: #4a4126;
+      --sobre-etiqueta: #f1e6bf;
+      --codigo: #2a261e;
+      --nav: rgba(23, 21, 15, 0.93);
+      --trazo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 12' preserveAspectRatio='none'%3E%3Cpath d='M3 8.5C70 5.5 190 3.5 297 6' fill='none' stroke='%2386a5ff' stroke-width='3.5' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0;
+    background: var(--papel);
+    color: var(--texto);
+    font: 17px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  [id] { scroll-margin-top: 84px; }
+  a { color: var(--azul); text-underline-offset: 0.15em; }
+  a:hover { text-decoration-thickness: 2px; }
+  :focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; border-radius: 4px; }
+  h1, h2, h3 { font-family: var(--titulos); font-weight: 700; letter-spacing: -0.01em; }
+  h1 { font-size: clamp(2.15rem, 4.6vw, 3.4rem); line-height: 1.12; margin: 0 0 18px; }
+  h2 { font-size: clamp(1.65rem, 3.2vw, 2.25rem); line-height: 1.2; margin: 0 0 14px; }
+  h3 { font-size: 1.2rem; line-height: 1.3; margin: 0 0 8px; }
+  p { margin: 0 0 14px; }
+  code { font-family: var(--mono); font-weight: 500; font-size: 0.88em; background: var(--codigo); padding: 0.1em 0.35em; border-radius: 4px; white-space: nowrap; }
+  .nw { white-space: nowrap; }
+  ul, ol { margin: 0 0 14px; padding-left: 22px; }
+  li { margin-bottom: 6px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .saltar { position: absolute; left: 12px; top: -60px; z-index: 20; background: var(--azul); color: var(--sobre-azul); padding: 8px 14px; border-radius: 8px; }
+  .saltar:focus { top: 12px; }
+  .contenedor { max-width: 1200px; margin: 0 auto; padding: 0 20px; }
+
+  .nav { position: sticky; top: 0; z-index: 10; background: var(--nav); border-bottom: 1px solid var(--borde); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .nav-fila { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; }
+  .nav-marca { font-family: var(--titulos); font-weight: 700; font-size: 1.45rem; color: var(--texto); text-decoration: none; }
+  .nav ul { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; }
+  .nav li { margin: 0; }
+  .nav ul a { display: block; padding: 6px 10px; border-radius: 8px; color: var(--texto); text-decoration: none; font-size: 0.95rem; font-weight: 600; }
+  .nav ul a:hover { background: var(--codigo); }
+
+  .hero { background: radial-gradient(circle, var(--puntos) 1.5px, transparent 2px) 0 0 / 26px 26px, var(--papel); border-bottom: 1px solid var(--borde); padding: 56px 0 64px; }
+  .hero-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; align-items: center; }
+  .trazo { background: var(--trazo) left bottom / 100% 0.32em no-repeat; padding-bottom: 0.1em; color: var(--azul); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .lema { font-size: 1.2rem; line-height: 1.55; color: var(--texto); max-width: 620px; }
+  .clis { color: var(--suave); font-weight: 600; margin-bottom: 20px; }
+  .botones { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 18px; }
+  .boton { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 22px; border-radius: 10px; text-decoration: none; font-weight: 700; border: 2px solid var(--borde); color: var(--texto); background: var(--tarjeta); box-shadow: 0 4px 0 var(--sombra); }
+  .boton:hover { text-decoration: none; transform: translateY(1px); box-shadow: 0 3px 0 var(--sombra); }
+  .boton.principal { background: var(--azul); border-color: var(--azul); color: var(--sobre-azul); }
+  .version { color: var(--suave); font-size: 0.92rem; margin: 0; }
+  .version b { color: var(--texto); }
+  .demo { margin: 0; }
+  .demo img { display: block; width: 100%; height: auto; border-radius: 10px; border: 2px solid var(--borde); box-shadow: 0 6px 0 var(--sombra); background: #fbf8f1; }
+  .demo figcaption { color: var(--suave); font-size: 0.9rem; margin-top: 12px; }
+  @media (prefers-color-scheme: dark) { .demo img { filter: brightness(0.93); } }
+  @media (min-width: 1040px) {
+    .hero { padding: 64px 0 72px; }
+    .hero-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 48px; }
+    .hero pre { font-size: 0.82rem; }
+  }
+
+  .bloque { background: var(--tarjeta); border: 2px solid var(--borde); border-radius: 10px; box-shadow: 0 4px 0 var(--sombra); margin: 10px 0 14px; overflow: hidden; }
+  .barra { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--borde); background: var(--codigo); min-height: 40px; }
+  .barra-etiqueta { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-weight: 500; font-size: 0.82rem; color: var(--suave); }
+  .copiar { display: inline-flex; align-items: center; gap: 6px; font: 600 0.82rem/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--texto); background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 7px; padding: 7px 10px; cursor: pointer; }
+  .copiar:hover { border-color: var(--azul); color: var(--azul); }
+  .copiar svg { width: 15px; height: 15px; }
+  pre { margin: 0; padding: 14px 16px; font-family: var(--mono); font-weight: 500; font-size: 0.86rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; color: var(--texto); }
+  pre code { background: none; padding: 0; font-size: inherit; white-space: inherit; overflow-wrap: anywhere; }
+  pre .l { display: block; padding-left: 2ch; text-indent: -2ch; }
+
+  .seccion { padding: 60px 0; }
+  .seccion + .seccion { border-top: 1px solid var(--borde); }
+  .par { display: grid; grid-template-columns: minmax(0, 1fr); gap: 48px; }
+  @media (min-width: 980px) { .par { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; } }
+  .instalar { max-width: 860px; }
+  .faq-lista { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+  .faq .faq-lista details { margin: 0; }
+  @media (min-width: 980px) { .faq-lista { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+  .tarjeta { background: var(--tarjeta); border: 2px solid var(--borde); border-radius: 10px; box-shadow: 0 4px 0 var(--sombra); padding: 20px; }
+  .rejilla { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 680px) { .rejilla.tres { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 980px) { .rejilla.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+  table { border-collapse: separate; border-spacing: 0; width: 100%; margin: 14px 0 16px; background: var(--tarjeta); border: 2px solid var(--borde); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--borde); vertical-align: top; }
+  th { background: var(--codigo); font-weight: 700; }
+  tr:last-child td { border-bottom: 0; }
+  @media (max-width: 640px) {
+    th, td { padding: 9px 10px; font-size: 0.95rem; }
+  }
+
+  .pestanas { margin-top: 26px; }
+  .pestanas-lista { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: -2px; position: relative; z-index: 1; }
+  .pestanas-lista [role="tab"] { flex: 1 1 auto; font: 700 0.98rem/1.25 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--suave); background: var(--codigo); border: 2px solid var(--borde); border-bottom-color: var(--borde); border-radius: 10px 10px 0 0; padding: 11px 14px; cursor: pointer; }
+  .pestanas-lista [role="tab"][aria-selected="true"] { color: var(--azul); background: var(--tarjeta); border-bottom-color: var(--tarjeta); }
+  .panel { background: var(--tarjeta); border: 2px solid var(--borde); border-radius: 10px; padding: 22px; margin-bottom: 18px; }
+  .js .panel { border-top-left-radius: 0; border-top-right-radius: 0; }
+  .js .panel-titulo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .pasos { list-style: none; padding: 0; margin: 0 0 14px; counter-reset: paso; }
+  .pasos > li { counter-increment: paso; position: relative; padding-left: 44px; margin-bottom: 18px; }
+  .pasos > li::before { content: counter(paso); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%; background: var(--azul); color: var(--sobre-azul); font-family: var(--titulos); font-weight: 700; display: grid; place-items: center; font-size: 0.95rem; }
+  .panel > p:last-child { margin-bottom: 0; }
+
+  .faq details { background: var(--tarjeta); border: 2px solid var(--borde); border-radius: 10px; margin: 0 0 12px; }
+  .faq summary { cursor: pointer; list-style: none; padding: 16px 52px 16px 18px; font-weight: 700; font-size: 1.05rem; position: relative; }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::after { content: "+"; position: absolute; right: 18px; top: 50%; transform: translateY(-50%); font-family: var(--titulos); font-size: 1.5rem; color: var(--azul); }
+  .faq details[open] summary::after { content: "–"; }
+  .faq details > div { padding: 0 18px 4px; }
+
+  .novedades { list-style: none; padding: 0; margin: 18px 0 0; }
+  .novedades li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 14px 0; border-bottom: 1px solid var(--borde); margin: 0; }
+  .novedades li:last-child { border-bottom: 0; }
+  .novedades b { font-family: var(--mono); font-weight: 500; color: var(--azul); }
+  @media (min-width: 680px) { .novedades li { grid-template-columns: 90px minmax(0, 1fr); gap: 18px; } }
+
+  .docs a.tarjeta { display: block; text-decoration: none; color: var(--texto); }
+  .docs a.tarjeta:hover { border-color: var(--azul); }
+
+  .pie { border-top: 1px solid var(--borde); padding: 36px 0 48px; color: var(--suave); font-size: 0.92rem; }
+  .pie p { margin: 0 0 8px; }
+
+  @media (max-width: 640px) {
+    body { font-size: 16px; }
+    [id] { scroll-margin-top: 100px; }
+    .contenedor { padding: 0 16px; }
+    .nav-fila { flex-wrap: wrap; gap: 0; padding: 6px 16px; min-height: 0; }
+    .nav-marca { font-size: 1.2rem; }
+    .nav nav { width: 100%; }
+    .nav ul { justify-content: space-between; gap: 0; margin: 2px 0 0; }
+    .nav ul a { padding: 5px 4px; font-size: 0.88rem; }
+    .nav ul li:first-child a { padding-left: 0; }
+    .nav ul li:last-child a { padding-right: 0; }
+    .hero { padding: 32px 0 40px; }
+    .lema { font-size: 1.08rem; }
+    .seccion { padding: 40px 0; }
+    .par { gap: 40px; }
+    .tarjeta { padding: 16px; }
+    .rejilla { gap: 12px; }
+    .docs a.tarjeta { padding: 12px 14px; box-shadow: none; }
+    .boton { flex: 1 1 auto; }
+    .panel { padding: 18px 14px; }
+    pre { padding: 12px 12px; font-size: 0.8rem; }
+    .pestanas-lista [role="tab"] { padding: 10px 8px; font-size: 0.9rem; }
+  }
+
+  .lado-a-lado { align-items: start; gap: 40px; margin-top: 22px; }
+  .hero .demo img { max-width: 520px; margin: 0 auto; }
+  .lado-a-lado .demo img { max-width: 560px; }
+  .lista { list-style: none; padding: 0; margin: 0; }
+  .lista li { margin-bottom: 14px; }
+  .tarjeta .lista li { margin-bottom: 8px; }
+  .panel { margin-bottom: 32px; }
+</style>
+</head>
+<body>
+<a class="saltar" href="#contenido">Skip to content</a>
+
+<header class="nav">
+  <div class="contenedor nav-fila">
+    <a class="nav-marca" href="#inicio">odd-ws</a>
+    <nav aria-label="Sections">
+      <ul>
+        <li><a href="#como-funciona">How it works</a></li>
+        <li><a href="#instalar">Install</a></li>
+        <li><a href="#faq">FAQ</a></li>
+        <li><a href="#documentacion">Docs</a></li>
+        <li><a href="../" hreflang="es" lang="es">Español</a></li>
+        <li><a href="https://github.com/sebasgc0399/odd-ws">GitHub</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="contenido">
+  <section class="hero" id="inicio" aria-labelledby="titulo">
+    <div class="contenedor hero-grid">
+      <div>
+        <h1 id="titulo">Don't let your agent make <span class="trazo">the same mistake</span> twice</h1>
+        <p class="lema">You correct the agent, save the correction with a command, and it becomes a rule for your project. The agent reads it before it writes. If a program can also check the rule, that program reviews every edit and, when the mistake slips through, asks the agent to fix it.</p>
+        <p class="clis">It's a plugin for <span class="nw">Claude Code</span>, free and open source. With <span class="nw">Codex CLI</span> and <span class="nw">gentle-shell (Pi)</span> it's <a href="#donde-funciona">experimental</a>.</p>
+        <div class="botones">
+          <a class="boton principal" href="#instalar">Get started</a>
+          <a class="boton" href="https://github.com/sebasgc0399/odd-ws">View on GitHub</a>
+        </div>
+        <p class="version">Current version: <b>0.77.0</b> · <a href="https://github.com/sebasgc0399/odd-ws/blob/main/CHANGELOG.md">what changed</a></p>
+      </div>
+      <figure class="demo">
+        <img src="https://raw.githubusercontent.com/sebasgc0399/odd-ws/main/Doc/img/de-la-correccion-a-la-regla.en.png" width="1600" height="2618" alt="From correction to rule, in four steps. One: the agent writes fetch, but your project uses cliente.pedir() for that. Two: you correct it in the chat. Three: you run /odd-ws:graduar, see the rule, say yes, and it stays in your rules folder as TS-01. Four: from then on, the agent reads it before writing; if it still writes fetch, a check flags the edit and the agent fixes it.">
+      </figure>
+    </div>
+  </section>
+
+  <section class="seccion" id="linea-o-regla" aria-labelledby="titulo-linea">
+    <div class="contenedor">
+      <h2 id="titulo-linea">Do you need it, or is one line enough?</h2>
+      <div class="par lado-a-lado">
+        <figure class="demo">
+          <img src="https://raw.githubusercontent.com/sebasgc0399/odd-ws/main/Doc/img/linea-o-regla.en.png" width="1600" height="1778" loading="lazy" alt="Line or rule? Start with one line in your CLAUDE.md: it's free and almost always enough. Make it a rule if the agent gets it wrong again with the line written, if the mistake can't be undone, or if you want a program to check it on every edit. They tied when we measured them: none of the 24 sessions with each one repeated the mistake.">
+        </figure>
+        <div>
+          <p>We measured it with eight conventions, in short sessions and in files that still had the old code:</p>
+          <table>
+            <thead><tr><th>Where the correction was</th><th>Sessions that repeated the mistake</th></tr></thead>
+            <tbody>
+              <tr><td>Only in an old chat, without auto memory</td><td>16 of 16</td></tr>
+              <tr><td>In one line of <code>CLAUDE.md</code></td><td>0 of 24</td></tr>
+              <tr><td>In an <code>odd-ws</code> rule</td><td>0 of 24</td></tr>
+            </tbody>
+          </table>
+          <p>What helped was that the agent read the correction before writing. In those sessions, the check had nothing to catch, and with the rule each task took about 7 seconds longer. The details are in <a href="https://github.com/sebasgc0399/odd-ws/blob/main/odd/estudios/linea-contra-regla.md">line versus rule</a>.</p>
+          <p><b>Don't expect a check for every correction.</b> In two weeks on a real project, only 2 of 20 corrections could become one. When no program can check it, <code>/odd-ws:graduar</code> suggests a line for your <code>CLAUDE.md</code>. If it was already there and the agent skipped it, the correction is saved as a rule, and the agent receives it just before its first edit in that part of the project.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="seccion" id="como-funciona" aria-labelledby="titulo-como">
+    <div class="contenedor">
+      <h2 id="titulo-como">What it does and what it doesn't</h2>
+      <div class="par lado-a-lado">
+        <figure class="demo">
+          <img src="https://raw.githubusercontent.com/sebasgc0399/odd-ws/main/Doc/img/donde-vive-cada-cosa.en.png" width="1600" height="1496" loading="lazy" alt="Where everything lives. At the top, mi-repo: your code, where you work as usual and odd-ws commits nothing. At the bottom, mi-repo-ws: your rules folder, separate and with its own git. With /odd-ws:graduar, the rule is saved in mi-repo-ws and used when you work in mi-repo.">
+        </figure>
+        <ul class="lista">
+          <li><b>Your rules live in their own folder,</b> next to your repo. Nobody pushes it for you: put it in a private remote, or it will exist on a single disk.</li>
+          <li><b>It guards the agent's commands from day one, without any rules.</b> It blocks a force push, a <code>git reset --hard</code>, and deleting a folder that has work of yours in it. It asks you before a <code>.env</code> or a private key goes into a commit.</li>
+          <li><b>It isn't a sandbox.</b> It prevents slips and shortcuts, but it doesn't stop an agent that works around it on purpose. Keep your CLI's permissions on.</li>
+          <li><b>It doesn't send your code anywhere,</b> and the checks don't call a model: they are programs that run on your machine. What uses tokens is what the agent reads: your rules, the notices and the <code>odd-ws</code> commands.</li>
+          <li><b>It makes you wait a little:</b> about 0.2 seconds per command and 0.6 per edit, measured on Windows with <code>0.74.0</code> and the machine idle.</li>
+          <li><b>It doesn't check your own edits,</b> except while the agent is working: at the end of its turn, it checks everything that changed, yours included.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="seccion" aria-labelledby="instalar">
+    <div class="contenedor"><div class="instalar">
+      <h2 id="instalar">Install</h2>
+      <div class="pestanas">
+        <div class="pestanas-lista" role="tablist" aria-label="Install with your CLI" hidden>
+          <button type="button" role="tab" id="pestana-claude" aria-controls="con-claude-code" aria-selected="true">Claude Code</button>
+          <button type="button" role="tab" id="pestana-codex" aria-controls="con-codex-cli" aria-selected="false" tabindex="-1">Codex CLI</button>
+          <button type="button" role="tab" id="pestana-pi" aria-controls="con-gentle-shell-pi" aria-selected="false" tabindex="-1">gentle-shell (Pi)</button>
+        </div>
+
+        <div class="panel" id="con-claude-code">
+          <h3 class="panel-titulo">With Claude Code</h3>
+          <ol class="pasos">
+            <li><b>Create the folder for your rules, next to your repo, and install the plugin there.</b> If your repo is called <code>mi-repo</code>, run this from the folder that contains it:
+              <div class="bloque">
+                <div class="barra"><span class="barra-etiqueta">Terminal</span><button type="button" class="copiar" hidden></button></div>
+                <pre><code><span class="l">mkdir mi-repo-ws</span><span class="l">cd mi-repo-ws</span><span class="l">claude plugin marketplace add sebasgc0399/odd-ws</span><span class="l">claude plugin install odd-ws@odd-ws --scope project</span></code></pre>
+              </div>
+              <p>With <code>--scope project</code>, it's installed only in that folder, and step 3 turns it on in your repo. Without that option, it's on in all your projects.</p>
+            </li>
+            <li><b>Open <code>claude</code> there.</b> The first thing it asks is whether you trust the folder. It's yours, so choose yes: the option selected by default is "No".</li>
+            <li><b>Type <code style="white-space: normal">/odd-ws:bootstrap please answer in English</code>.</b> Without that last part, the setup runs in Spanish, even if you reply in English. The agent tells you what it will look after and in which repos. With your yes, it also turns odd-ws on in those repos, in a local file that git ignores. Nothing is committed in your code.</li>
+            <li><b>Go back to your repo and work as usual.</b> If you already had a session open there, type <code>/reload-plugins</code>. When you correct something you don't want to see again, type <code>/odd-ws:graduar</code>.</li>
+          </ol>
+          <p>Already using it? Don't repeat these steps: to get a newer version, follow <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/actualizar.md">Updating</a>.</p>
+        </div>
+
+        <div class="panel" id="con-codex-cli">
+          <h3 class="panel-titulo">With Codex CLI</h3>
+          <ol class="pasos">
+            <li><b>Install the plugin in Codex:</b>
+              <div class="bloque">
+                <div class="barra"><span class="barra-etiqueta">Terminal</span><button type="button" class="copiar" hidden></button></div>
+                <pre><code><span class="l">codex plugin marketplace add sebasgc0399/odd-ws --ref odd-ws--v0.77.0</span><span class="l">codex plugin add odd-ws@odd-ws</span></code></pre>
+              </div>
+            </li>
+            <li><b>Open <code>codex</code> in a new folder, next to your repo,</b> and trust the folder and odd-ws's hooks when it asks you to, or from <code>/hooks</code>. Without that, they don't run.</li>
+            <li><b>Run <code>$odd-ws:bootstrap</code></b> and tell it you use Codex.</li>
+          </ol>
+          <p>Already have your rules folder? The steps to add Codex to it are in <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/uso.en.md#use-it-from-codex">Use it from Codex</a>.</p>
+        </div>
+
+        <div class="panel" id="con-gentle-shell-pi">
+          <h3 class="panel-titulo">With gentle-shell (Pi)</h3>
+          <ol class="pasos">
+            <li><b>Install gentle-shell and the odd-ws package.</b> You need <code>npm</code> on your PATH.
+              <div class="bloque">
+                <div class="barra"><span class="barra-etiqueta">Terminal</span><button type="button" class="copiar" hidden></button></div>
+                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-ws@odd-ws--v0.77.0</span></code></pre>
+              </div>
+            </li>
+            <li><b>Open gentle-shell in a new folder, next to your repo,</b> run <code>/skill:bootstrap</code> and tell it you use Pi.</li>
+            <li><b>Run <code>/skill:doctor</code>.</b> If it flags <code>pi-confianza</code>, run <code>/trust</code>: without that trust, the folder's skills don't load.</li>
+          </ol>
+          <p>Already have your rules folder? The steps to add gentle-shell to it are in <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/uso.en.md#use-it-from-gentle-shell">Use it from gentle-shell</a>.</p>
+        </div>
+      </div>
+
+      <h3>What your machine needs</h3>
+      <table>
+        <thead><tr><th>Tool</th><th>Version</th></tr></thead>
+        <tbody>
+          <tr><td>Python, callable as <code>python3</code></td><td>3.10 or later. The doctor needs 3.11 or later to read Codex's config</td></tr>
+          <tr><td>Git</td><td>On Windows, Git for Windows: its <code>sh</code> launches Claude Code's hooks</td></tr>
+          <tr><td>Claude Code</td><td>2.1.284 or later; 2.1.295 or later recommended</td></tr>
+          <tr><td>Codex CLI, if you use it</td><td>0.144 or later; 0.167 or later for the writers. On Windows, its hooks launch <code>python</code></td></tr>
+          <tr><td>Pi, if you use it</td><td>1.5.0 or later. On Windows, its hooks launch <code>python</code></td></tr>
+          <tr><td>gentle-shell, for the writers in Pi</td><td>The one from <code>npm i -g gentle-pi</code>. Without it, Pi runs the guards but not the writers</td></tr>
+        </tbody>
+      </table>
+      <p>On Windows, <code>python3</code> comes from python.org's Python install manager and from the Microsoft Store, not from the classic installer. If anything is missing, <code>/odd-ws:doctor</code> tells you.</p>
+    </div></div>
+  </section>
+
+  <section class="seccion faq" id="faq" aria-labelledby="titulo-faq">
+    <div class="contenedor">
+      <h2 id="titulo-faq">Frequently asked questions</h2>
+      <div class="faq-lista">
+      <details>
+        <summary>What if a rule is wrong?</summary>
+        <div><p>Tell the agent which one and run <code>/odd-ws:graduar</code>: it corrects the rule, and the rule keeps blocking. If you can't do it now, a <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/capas-y-reglas.md#las-disputas">dispute</a> turns it into a warning.</p></div>
+      </details>
+      <details>
+        <summary>How do I remove it?</summary>
+        <div><p>Ask the agent how to remove <code>odd-ws</code> and it takes you through it step by step. You keep your rules. It's also in <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/uso.en.md#uninstall">Uninstall</a>.</p></div>
+      </details>
+      <details>
+        <summary>What language does it speak?</summary>
+        <div><p>The commands, the messages and the files it sets up are in Spanish. For answers in English, add <code>please answer in English</code> to your first odd-ws command in each session.</p></div>
+      </details>
+      <details>
+        <summary>Does it replace gentle-ai or engram?</summary>
+        <div><p>No, and you don't need either of them. See <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/uso.en.md#alongside-gentle-ai-and-engram">how they share the work</a>.</p></div>
+      </details>
+      <details>
+        <summary>What about my linter?</summary>
+        <div><p>If it already has the rule, turn it on there, because the linter understands the syntax. An <code>odd-ws</code> check looks for a piece of text in the new lines, which is why it works in any language.</p></div>
+      </details>
+      <details>
+        <summary>Does it work with tickets?</summary>
+        <div><p>Yes, with the <code>completo</code> profile: one folder per ticket, and agents that review before the commit. You ask for it when you set odd-ws up. It's in <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/tickets.md">Tickets</a>.</p></div>
+      </details>
+      </div>
+    </div>
+  </section>
+
+  <div class="seccion">
+    <div class="contenedor par">
+    <section id="novedades" aria-labelledby="titulo-novedades">
+      <h2 id="titulo-novedades">What's new</h2>
+      <p><b>On a version before 0.75.0? Update soon:</b> 0.59.0, 0.60.0 and 0.71.0 fix security flaws, 0.74.1 closes two gaps in the guard, and 0.75.0 closes one with long paths on Windows.</p>
+      <ul class="novedades">
+        <li><b>0.77.0</b><span>The repo is now called <code>odd-ws</code>, like the plugin. In Claude Code, you don't have to change anything. In Codex and gentle-shell, you have to <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/actualizar.md">reinstall it</a>. The README and this page are shorter, and they're also in English.</span></li>
+        <li><b>0.76.0</b><span>If Python doesn't start, you can now keep working in Claude Code: every message warns you that odd-ws isn't protecting you, and anything that can't be undone asks you first. When Python is back, it tells you what went unchecked.</span></li>
+        <li><b>0.75.0</b><span>odd-ws gets smaller: what almost nobody used is gone, and Codex, gentle-shell and the agents that write code are now experimental.</span></li>
+      </ul>
+      <p><a href="https://github.com/sebasgc0399/odd-ws/blob/main/CHANGELOG.md">Every version, in the CHANGELOG</a>.</p>
+    </section>
+
+    <section id="donde-funciona" aria-labelledby="titulo-donde">
+      <h2 id="titulo-donde">Where it works</h2>
+      <table>
+        <thead><tr><th>CLI</th><th>Windows</th><th>Linux and macOS</th></tr></thead>
+        <tbody>
+          <tr><td><span class="nw">Claude Code</span></td><td>The author, on their own projects, and CI</td><td>CI</td></tr>
+          <tr><td><span class="nw">Codex CLI</span></td><td>Tested by hand, and CI</td><td>CI</td></tr>
+          <tr><td><span class="nw">gentle-shell</span> (Pi)</td><td>Tested by hand, and CI</td><td>CI</td></tr>
+        </tbody>
+      </table>
+      <p>CI runs every test on all three systems with each change. Every Monday it also installs <code>odd-ws</code> in the three actual CLIs, on Linux and macOS, where nobody uses it daily yet.</p>
+      <p>Codex, gentle-shell and the agents that write code are <b>experimental</b>: they get fixes, not new features.</p>
+      <p><code>odd-ws</code> is made by one person, who uses it on their own projects. Nobody else has used it for a week straight yet. If you try it, <a href="https://github.com/sebasgc0399/odd-ws/issues">tell me how it went</a>.</p>
+    </section>
+    </div>
+  </div>
+
+  <section class="seccion docs" id="documentacion" aria-labelledby="titulo-docs">
+    <div class="contenedor">
+      <h2 id="titulo-docs">Documentation</h2>
+      <p>The usage guide is in English. The other documents are in Spanish.</p>
+      <div class="rejilla tres">
+        <div class="tarjeta">
+          <h3>Getting started</h3>
+          <ul class="lista">
+            <li><a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/uso.en.md">Usage guide</a>: day to day, and how to remove it</li>
+            <li><a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/actualizar.md">Updating</a></li>
+          </ul>
+        </div>
+        <div class="tarjeta">
+          <h3>Something stopped me</h3>
+          <ul class="lista">
+            <li><a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/hooks.md">Messages and hooks</a>: what each message means</li>
+            <li><a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/uso.en.md#if-nothing-runs">If nothing runs</a></li>
+          </ul>
+        </div>
+        <div class="tarjeta">
+          <h3>In depth</h3>
+          <ul class="lista">
+            <li><a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/capas-y-reglas.md">Layers and rules</a>, <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/equipo.md">as a team</a> and <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/ci.md">in CI</a></li>
+            <li><a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/tickets.md">Tickets</a> and <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/mudanza.md">moving your folder</a></li>
+            <li><a href="https://github.com/sebasgc0399/odd-ws/blob/main/SECURITY.md">Security</a>: what can leave your machine</li>
+            <li><a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/porque.md">The reasons</a>, <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/diseno.md">the design</a> and <a href="https://github.com/sebasgc0399/odd-ws/blob/main/CONTRIBUTING.md">contributing</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="pie">
+  <div class="contenedor">
+    <p>odd-ws 0.77.0 · <a href="https://github.com/sebasgc0399/odd-ws">github.com/sebasgc0399/odd-ws</a> · MIT License</p>
+    <p>Icons from <a href="https://lucide.dev">Lucide</a>, under the ISC license (<a href="../assets/icons.txt">which ones, and their license</a>). Shantell Sans and Red Hat Mono fonts, under the OFL license (<a href="../assets/fonts/OFL-shantell-sans.txt">Shantell Sans</a>, <a href="../assets/fonts/OFL-red-hat-mono.txt">Red Hat Mono</a>).</p>
+  </div>
+</footer>
+
+<p class="sr-only" id="aviso-copia" aria-live="polite"></p>
+
+<script>
+(function () {
+  document.documentElement.classList.add("js");
+
+  var ICONO_COPIAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
+  var ICONO_LISTO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+  var aviso = document.getElementById("aviso-copia");
+
+  function textoDe(pre) {
+    var lineas = pre.querySelectorAll(".l");
+    if (!lineas.length) return pre.textContent;
+    return Array.prototype.map.call(lineas, function (l) { return l.textContent; }).join("\n");
+  }
+
+  function copiarConTextarea(texto) {
+    var area = document.createElement("textarea");
+    area.value = texto;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    document.body.removeChild(area);
+    return ok ? Promise.resolve() : Promise.reject();
+  }
+
+  function copiar(texto) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(texto).catch(function () { return copiarConTextarea(texto); });
+    }
+    return copiarConTextarea(texto);
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll(".copiar"), function (boton) {
+    var pre = boton.closest(".bloque").querySelector("pre");
+    var reposo = ICONO_COPIAR + "<span>Copy</span>";
+    boton.innerHTML = reposo;
+    boton.setAttribute("aria-label", "Copy this block");
+    boton.hidden = false;
+    var reloj;
+    boton.addEventListener("click", function () {
+      copiar(textoDe(pre)).then(function () {
+        boton.innerHTML = ICONO_LISTO + "<span>Copied</span>";
+        aviso.textContent = "Copied to the clipboard";
+      }, function () {
+        boton.innerHTML = ICONO_COPIAR + "<span>Couldn't copy</span>";
+        aviso.textContent = "Couldn't copy: select the text by hand";
+      });
+      clearTimeout(reloj);
+      reloj = setTimeout(function () { boton.innerHTML = reposo; aviso.textContent = ""; }, 2000);
+    });
+  });
+
+  var lista = document.querySelector('[role="tablist"]');
+  if (!lista) return;
+  var pestanas = Array.prototype.slice.call(lista.querySelectorAll('[role="tab"]'));
+  var paneles = pestanas.map(function (p) { return document.getElementById(p.getAttribute("aria-controls")); });
+  lista.hidden = false;
+  paneles.forEach(function (panel, i) {
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", pestanas[i].id);
+    panel.setAttribute("tabindex", "0");
+  });
+
+  function activar(i, enfocar) {
+    pestanas.forEach(function (p, j) {
+      var activa = i === j;
+      p.setAttribute("aria-selected", activa ? "true" : "false");
+      p.tabIndex = activa ? 0 : -1;
+      paneles[j].hidden = !activa;
+    });
+    if (enfocar) pestanas[i].focus();
+  }
+
+  pestanas.forEach(function (p, i) {
+    p.addEventListener("click", function () { activar(i, false); });
+    p.addEventListener("keydown", function (e) {
+      var destino = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: pestanas.length - 1 }[e.key];
+      if (destino === undefined) return;
+      e.preventDefault();
+      activar((destino + pestanas.length) % pestanas.length, true);
+    });
+  });
+
+  function desdeElHash() {
+    var i = paneles.findIndex(function (panel) { return "#" + panel.id === decodeURIComponent(location.hash); });
+    if (i < 0) return false;
+    activar(i, false);
+    requestAnimationFrame(function () { paneles[i].scrollIntoView(); });
+    return true;
+  }
+
+  activar(0, false);
+  desdeElHash();
+  window.addEventListener("hashchange", desdeElHash);
+})();
+</script>
+</body>
+</html>

@@ -3,14 +3,6 @@ Icons used in index.html
 The page draws these icons as inline SVG. They come from Lucide (https://lucide.dev),
 package lucide-static 0.460.0, without changes to their paths:
 
-- folder-open
-- shield-check
-- eye
-- file-check
-- graduation-cap
-- package
-- toggle-right
-- layers
 - copy
 - check
 

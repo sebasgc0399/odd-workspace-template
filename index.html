@@ -3,28 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>odd-ws: que tu agente no repita el mismo error</title>
-<meta name="description" content="odd-ws es un plugin para Claude Code, y de forma experimental para Codex CLI y gentle-shell (Pi), que convierte lo que le corriges al agente en reglas de tu repo, con chequeos que corren solos cuando el repo las hace comprobables: hooks por capa, reglas que bloquean solo después de calibrarse, writers con compuerta y revisión con recibo atado al diff.">
+<title>odd-ws: que tu agente no vuelva a cometer el mismo error</title>
+<meta name="description" content="Le corriges algo a tu agente de código, lo guardas con un comando y queda como regla de tu proyecto. Plugin para Claude Code; experimental en Codex CLI y gentle-shell (Pi).">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fbf8f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#17150f" media="(prefers-color-scheme: dark)">
-<link rel="canonical" href="https://sebasgc0399.github.io/odd-workspace-template/">
+<link rel="canonical" href="https://sebasgc0399.github.io/odd-ws/">
+<link rel="alternate" hreflang="es" href="https://sebasgc0399.github.io/odd-ws/">
+<link rel="alternate" hreflang="en" href="https://sebasgc0399.github.io/odd-ws/en/">
+<link rel="alternate" hreflang="x-default" href="https://sebasgc0399.github.io/odd-ws/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="assets/fonts/shantell-sans-700.woff2" as="font" type="font/woff2" crossorigin>
 <meta property="og:type" content="website">
 <meta property="og:locale" content="es_ES">
 <meta property="og:site_name" content="odd-ws">
-<meta property="og:title" content="odd-ws: que tu agente no repita el mismo error">
-<meta property="og:description" content="Plugin para Claude Code: lo que le corriges al agente se vuelve una regla de tu repo, y un chequeo que corre solo cuando el repo la hace comprobable.">
-<meta property="og:url" content="https://sebasgc0399.github.io/odd-workspace-template/">
-<meta property="og:image" content="https://raw.githubusercontent.com/sebasgc0399/odd-workspace-template/main/Doc/img/odd-ws-tarjeta.png">
+<meta property="og:title" content="odd-ws: que tu agente no vuelva a cometer el mismo error">
+<meta property="og:description" content="Le corriges algo a tu agente de código, lo guardas con un comando y queda como regla de tu proyecto. Plugin para Claude Code; experimental en Codex CLI y gentle-shell (Pi).">
+<meta property="og:url" content="https://sebasgc0399.github.io/odd-ws/">
+<meta property="og:image" content="https://raw.githubusercontent.com/sebasgc0399/odd-ws/main/Doc/img/odd-ws-tarjeta.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="odd-ws: que tu agente no vuelva a cometer el mismo error. A la derecha, una línea de SQL marcada en rojo y el chequeo que la frena.">
+<meta property="og:image:alt" content="odd-ws: que tu agente no vuelva a cometer el mismo error.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="odd-ws: que tu agente no repita el mismo error">
-<meta name="twitter:description" content="Plugin para Claude Code: lo que le corriges al agente se vuelve una regla de tu repo, y un chequeo que corre solo cuando el repo la hace comprobable.">
-<meta name="twitter:image" content="https://raw.githubusercontent.com/sebasgc0399/odd-workspace-template/main/Doc/img/odd-ws-tarjeta.png">
+<meta name="twitter:title" content="odd-ws: que tu agente no vuelva a cometer el mismo error">
+<meta name="twitter:description" content="Le corriges algo a tu agente de código, lo guardas con un comando y queda como regla de tu proyecto. Plugin para Claude Code; experimental en Codex CLI y gentle-shell (Pi).">
+<meta name="twitter:image" content="https://raw.githubusercontent.com/sebasgc0399/odd-ws/main/Doc/img/odd-ws-tarjeta.png">
 <style>
   @font-face {
     font-family: "Shantell Sans";
@@ -100,7 +103,6 @@
   h3 { font-size: 1.2rem; line-height: 1.3; margin: 0 0 8px; }
   p { margin: 0 0 14px; }
   code { font-family: var(--mono); font-weight: 500; font-size: 0.88em; background: var(--codigo); padding: 0.1em 0.35em; border-radius: 4px; white-space: nowrap; }
-  code.ajusta { white-space: normal; overflow-wrap: anywhere; }
   .nw { white-space: nowrap; }
   ul, ol { margin: 0 0 14px; padding-left: 22px; }
   li { margin-bottom: 6px; }
@@ -108,7 +110,6 @@
   .saltar { position: absolute; left: 12px; top: -60px; z-index: 20; background: var(--azul); color: var(--sobre-azul); padding: 8px 14px; border-radius: 8px; }
   .saltar:focus { top: 12px; }
   .contenedor { max-width: 1200px; margin: 0 auto; padding: 0 20px; }
-  .angosto { max-width: 760px; }
 
   .nav { position: sticky; top: 0; z-index: 10; background: var(--nav); border-bottom: 1px solid var(--borde); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
   .nav-fila { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; }
@@ -123,7 +124,6 @@
   .trazo { background: var(--trazo) left bottom / 100% 0.32em no-repeat; padding-bottom: 0.1em; color: var(--azul); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   .lema { font-size: 1.2rem; line-height: 1.55; color: var(--texto); max-width: 620px; }
   .clis { color: var(--suave); font-weight: 600; margin-bottom: 20px; }
-  .otros { color: var(--suave); font-size: 0.95rem; margin-top: 10px; }
   .botones { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 18px; }
   .boton { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 22px; border-radius: 10px; text-decoration: none; font-weight: 700; border: 2px solid var(--borde); color: var(--texto); background: var(--tarjeta); box-shadow: 0 4px 0 var(--sombra); }
   .boton:hover { text-decoration: none; transform: translateY(1px); box-shadow: 0 3px 0 var(--sombra); }
@@ -143,14 +143,12 @@
   .bloque { background: var(--tarjeta); border: 2px solid var(--borde); border-radius: 10px; box-shadow: 0 4px 0 var(--sombra); margin: 10px 0 14px; overflow: hidden; }
   .barra { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--borde); background: var(--codigo); min-height: 40px; }
   .barra-etiqueta { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-weight: 500; font-size: 0.82rem; color: var(--suave); }
-  .punto { width: 10px; height: 10px; border-radius: 50%; background: var(--rojo); flex: none; }
   .copiar { display: inline-flex; align-items: center; gap: 6px; font: 600 0.82rem/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--texto); background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 7px; padding: 7px 10px; cursor: pointer; }
   .copiar:hover { border-color: var(--azul); color: var(--azul); }
   .copiar svg { width: 15px; height: 15px; }
   pre { margin: 0; padding: 14px 16px; font-family: var(--mono); font-weight: 500; font-size: 0.86rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; color: var(--texto); }
   pre code { background: none; padding: 0; font-size: inherit; white-space: inherit; overflow-wrap: anywhere; }
   pre .l { display: block; padding-left: 2ch; text-indent: -2ch; }
-  .terminal pre { font-size: 0.84rem; }
 
   .seccion { padding: 60px 0; }
   .seccion + .seccion { border-top: 1px solid var(--borde); }
@@ -160,50 +158,10 @@
   .faq-lista { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
   .faq .faq-lista details { margin: 0; }
   @media (min-width: 980px) { .faq-lista { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
-  .intro { font-size: 1.1rem; color: var(--suave); max-width: 720px; }
   .tarjeta { background: var(--tarjeta); border: 2px solid var(--borde); border-radius: 10px; box-shadow: 0 4px 0 var(--sombra); padding: 20px; }
   .rejilla { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
-  @media (min-width: 680px) { .rejilla.dos, .rejilla.tres, .rejilla.cuatro { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (min-width: 980px) { .rejilla.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); } .rejilla.cuatro { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-  .etiqueta { display: inline-block; background: var(--etiqueta); color: var(--sobre-etiqueta); font-family: var(--titulos); font-weight: 700; font-size: 0.95rem; padding: 1px 10px; transform: rotate(-2deg); margin-bottom: 10px; }
-
-  .contraste { margin: 26px 0 22px; }
-  .lado p:last-child { margin-bottom: 0; }
-  .lado-titulo { font-family: var(--titulos); font-weight: 700; font-size: 1.35rem; margin-bottom: 8px; }
-  .lado-chequeo { border-color: var(--azul); }
-  .lado-chequeo .lado-titulo { color: var(--azul); }
-  .lado-nota .lado-titulo { color: var(--suave); }
-
-  .flujo { list-style: none; padding: 0; margin: 24px 0 36px; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); counter-reset: paso; }
-  .flujo li { counter-increment: paso; margin: 0; position: relative; background: var(--tarjeta); border: 2px solid var(--borde); border-radius: 10px; padding: 14px 14px 14px 56px; font-weight: 600; line-height: 1.4; min-height: 58px; display: flex; align-items: center; }
-  .flujo li::before { content: counter(paso); position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: 50%; background: var(--azul); color: var(--sobre-azul); font-family: var(--titulos); display: grid; place-items: center; font-size: 0.95rem; }
-  @media (min-width: 980px) {
-    .flujo { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-    .flujo li { padding: 50px 14px 16px; display: block; min-height: 128px; }
-    .flujo li::before { top: 14px; transform: none; }
-  }
-  .glosario { margin: 14px 0 0; }
-  .glosario div { background: var(--tarjeta); border: 2px solid var(--borde); border-radius: 10px; padding: 16px 18px; }
-  .glosario dt { font-family: var(--titulos); font-weight: 700; font-size: 1.1rem; color: var(--azul); margin-bottom: 4px; }
-  .glosario dd { margin: 0; }
-  .carpetas { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: center; margin: 16px 0 18px; }
-  .carpeta { background: var(--tarjeta); border: 2px dashed var(--borde); border-radius: 10px; padding: 16px 18px; }
-  .carpeta .ruta { font-family: var(--mono); font-weight: 500; font-size: 1rem; display: block; margin-bottom: 4px; color: var(--texto); }
-  .carpeta p { margin: 0; }
-  .flecha { color: var(--suave); text-align: center; font-size: 0.92rem; font-weight: 600; }
-  @media (min-width: 760px) { .carpetas { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); } }
-  .subtitulo { margin-top: 40px; }
-
-  .terminal { margin: 18px 0 20px; }
-
-  .ventaja { display: flex; flex-direction: column; gap: 6px; }
-  .ventaja p { margin: 0; }
-  .icono { width: 44px; height: 44px; border-radius: 10px; background: var(--azul-suave); color: var(--azul); display: grid; place-items: center; margin-bottom: 6px; }
-  .icono svg { width: 24px; height: 24px; }
-  .ventaja .nota { font-size: 0.92rem; color: var(--suave); margin-top: 6px; }
-
-  .perfil h3 { margin-bottom: 8px; }
-  .perfil p:last-child { margin-bottom: 0; }
+  @media (min-width: 680px) { .rejilla.tres { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 980px) { .rejilla.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
   table { border-collapse: separate; border-spacing: 0; width: 100%; margin: 14px 0 16px; background: var(--tarjeta); border: 2px solid var(--borde); border-radius: 10px; overflow: hidden; }
   th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--borde); vertical-align: top; }
@@ -211,11 +169,6 @@
   tr:last-child td { border-bottom: 0; }
   @media (max-width: 640px) {
     th, td { padding: 9px 10px; font-size: 0.95rem; }
-    .apilada thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-    .apilada tr { display: block; padding: 10px 12px; border-bottom: 1px solid var(--borde); }
-    .apilada tr:last-child { border-bottom: 0; }
-    .apilada td { display: block; padding: 0; border: 0; font-size: 0.97rem; }
-    .apilada td:first-child { margin-bottom: 4px; font-weight: 600; }
   }
 
   .pestanas { margin-top: 26px; }
@@ -229,7 +182,6 @@
   .pasos > li { counter-increment: paso; position: relative; padding-left: 44px; margin-bottom: 18px; }
   .pasos > li::before { content: counter(paso); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%; background: var(--azul); color: var(--sobre-azul); font-family: var(--titulos); font-weight: 700; display: grid; place-items: center; font-size: 0.95rem; }
   .panel > p:last-child { margin-bottom: 0; }
-  .aviso { border-left: 4px solid var(--rojo); background: var(--codigo); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 10px 0 0; }
 
   .faq details { background: var(--tarjeta); border: 2px solid var(--borde); border-radius: 10px; margin: 0 0 12px; }
   .faq summary { cursor: pointer; list-style: none; padding: 16px 52px 16px 18px; font-weight: 700; font-size: 1.05rem; position: relative; }
@@ -244,13 +196,8 @@
   .novedades b { font-family: var(--mono); font-weight: 500; color: var(--azul); }
   @media (min-width: 680px) { .novedades li { grid-template-columns: 90px minmax(0, 1fr); gap: 18px; } }
 
-  .limites { background: var(--tarjeta); border: 2px solid var(--borde); border-radius: 10px; padding: 0 16px; }
-  .limites summary { cursor: pointer; font-weight: 700; padding: 12px 0; }
-  .limites ul { margin-top: 0; }
   .docs a.tarjeta { display: block; text-decoration: none; color: var(--texto); }
   .docs a.tarjeta:hover { border-color: var(--azul); }
-  .docs .doc-titulo { display: block; font-family: var(--titulos); font-weight: 700; font-size: 1.1rem; color: var(--azul); margin-bottom: 4px; }
-  .docs .doc-ruta { display: block; font-family: var(--mono); font-weight: 500; font-size: 0.82rem; color: var(--suave); margin-top: 8px; }
 
   .pie { border-top: 1px solid var(--borde); padding: 36px 0 48px; color: var(--suave); font-size: 0.92rem; }
   .pie p { margin: 0 0 8px; }
@@ -272,23 +219,20 @@
     .par { gap: 40px; }
     .tarjeta { padding: 16px; }
     .rejilla { gap: 12px; }
-    .ventaja { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 12px; align-items: center; }
-    .ventaja .icono { width: 40px; height: 40px; margin: 0; }
-    .ventaja h3 { margin: 0; }
-    .ventaja p { grid-column: 1 / -1; margin-top: 8px; }
-    .ventaja .nota { margin-top: 4px; }
-    .contraste { margin: 18px 0 16px; }
-    .glosario div { padding: 12px 14px; }
     .docs a.tarjeta { padding: 12px 14px; box-shadow: none; }
-    .docs .doc-ruta { margin-top: 4px; }
-    .flujo { margin-bottom: 28px; }
-    .subtitulo { margin-top: 28px; }
     .boton { flex: 1 1 auto; }
     .panel { padding: 18px 14px; }
     pre { padding: 12px 12px; font-size: 0.8rem; }
-    .terminal pre { font-size: 0.8rem; }
     .pestanas-lista [role="tab"] { padding: 10px 8px; font-size: 0.9rem; }
   }
+
+  .lado-a-lado { align-items: start; gap: 40px; margin-top: 22px; }
+  .hero .demo img { max-width: 520px; margin: 0 auto; }
+  .lado-a-lado .demo img { max-width: 560px; }
+  .lista { list-style: none; padding: 0; margin: 0; }
+  .lista li { margin-bottom: 14px; }
+  .tarjeta .lista li { margin-bottom: 8px; }
+  .panel { margin-bottom: 32px; }
 </style>
 </head>
 <body>
@@ -301,9 +245,10 @@
       <ul>
         <li><a href="#como-funciona">Cómo funciona</a></li>
         <li><a href="#instalar">Instalar</a></li>
-        <li><a href="#faq">FAQ</a></li>
+        <li><a href="#faq">Preguntas</a></li>
         <li><a href="#documentacion">Docs</a></li>
-        <li><a href="https://github.com/sebasgc0399/odd-workspace-template">GitHub</a></li>
+        <li><a href="en/" hreflang="en" lang="en">English</a></li>
+        <li><a href="https://github.com/sebasgc0399/odd-ws">GitHub</a></li>
       </ul>
     </nav>
   </div>
@@ -314,157 +259,59 @@
     <div class="contenedor hero-grid">
       <div>
         <h1 id="titulo">Que tu agente no vuelva a cometer <span class="trazo">el mismo error</span></h1>
-        <p class="lema">Un plugin que convierte lo que le corriges al agente en un proyecto en reglas de tu repo, en vez de notas que tiene que recordar: un chequeo que corre solo cuando algo del repo la hace comprobable (una carpeta, un nombre, un patrón); si no, una regla que el agente lee antes de escribir.</p>
-        <p class="clis">Funciona con <span class="nw">Claude Code</span>. Con <span class="nw">Codex CLI</span> y <span class="nw">gentle-shell (Pi)</span>, es <a href="#donde-funciona">experimental</a>.</p>
-        <div class="bloque">
-          <div class="barra"><span class="barra-etiqueta">Claude Code</span><button type="button" class="copiar" hidden></button></div>
-          <pre><code><span class="l">claude plugin marketplace add sebasgc0399/odd-workspace-template</span><span class="l">claude plugin install odd-ws@odd-workspace-template --scope project</span></code></pre>
-        </div>
-        <p class="otros">Córrelo en una carpeta aparte, al lado de tus repos: esa carpeta va a ser la instancia. ¿Usas otro CLI? Sigue su guía: <a href="#con-codex-cli">Codex CLI</a> o <a href="#con-gentle-shell-pi">gentle-shell (Pi)</a>.</p>
+        <p class="lema">Le corriges algo al agente, lo guardas con un comando y queda como regla de tu proyecto. El agente la lee antes de escribir. Si además un programa puede comprobarla, revisa cada edición y, cuando el error se cuela, le pide al agente que lo corrija.</p>
+        <p class="clis">Es un plugin para <span class="nw">Claude Code</span>, gratis y de código abierto. Con <span class="nw">Codex CLI</span> y <span class="nw">gentle-shell (Pi)</span> es <a href="#donde-funciona">experimental</a>.</p>
         <div class="botones">
-          <a class="boton principal" href="#instalar">Instalar paso a paso</a>
-          <a class="boton" href="https://github.com/sebasgc0399/odd-workspace-template">Ver en GitHub</a>
+          <a class="boton principal" href="#instalar">Empezar</a>
+          <a class="boton" href="https://github.com/sebasgc0399/odd-ws">Ver en GitHub</a>
         </div>
-        <p class="version">Versión actual: <b>0.76.0</b> · <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">qué cambió en cada versión</a></p>
+        <p class="version">Versión actual: <b>0.77.0</b> · <a href="https://github.com/sebasgc0399/odd-ws/blob/main/CHANGELOG.md">qué cambió</a></p>
       </div>
       <figure class="demo">
-        <img src="https://raw.githubusercontent.com/sebasgc0399/odd-workspace-template/main/Doc/img/odd-ws-portada.gif" width="960" height="640" alt="Ejemplo del ciclo de odd-ws: el agente escribe una vista sin el filtro WHERE activo = 1, el usuario lo corrige en el ticket, /odd-ws:cerrar lo vuelve la regla SQL-01 y en el próximo ticket el chequeo la marca solo como SQL-01 CRITICAL.">
-        <figcaption>En el chat es un consejo; en tu repo, es un chequeo. Un ejemplo del ciclo, armado con un ticket de prueba (perfil <code>completo</code>): no es una grabación.</figcaption>
+        <img src="https://raw.githubusercontent.com/sebasgc0399/odd-ws/main/Doc/img/de-la-correccion-a-la-regla.png" width="1600" height="2438" alt="De la corrección a la regla, en cuatro pasos. Uno: el agente escribe fetch, y en tu proyecto eso va por cliente.pedir(). Dos: lo corriges en el chat. Tres: corres /odd-ws:graduar, ves la regla, dices que sí y queda en tu carpeta de reglas como TS-01. Cuatro: desde ahí el agente la lee antes de escribir; si aun así escribe fetch, un chequeo marca la edición y el agente la corrige.">
       </figure>
     </div>
   </section>
 
-  <section class="seccion" id="problema" aria-labelledby="titulo-problema">
+  <section class="seccion" id="linea-o-regla" aria-labelledby="titulo-linea">
     <div class="contenedor">
-      <h2 id="titulo-problema">Le corriges algo, y en la sesión siguiente lo repite</h2>
-      <p class="intro">La corrección quedó en el chat. Una convención que solo vive como texto depende de que el modelo la recuerde.</p>
-      <div class="rejilla dos contraste">
-        <div class="tarjeta lado lado-nota">
-          <span class="etiqueta">En el chat</span>
-          <p class="lado-titulo">es un consejo</p>
-          <p>Vive en la conversación, y el agente tiene que recordarlo. Cuando no lo recuerda, el error vuelve y lo corriges otra vez.</p>
-        </div>
-        <div class="tarjeta lado lado-chequeo">
-          <span class="etiqueta">En tu repo</span>
-          <p class="lado-titulo">es una regla</p>
-          <p>Con <code>/odd-ws:graduar</code>, la corrección se vuelve una regla de tu repo. Si algo del repo la hace comprobable (una carpeta, un nombre, un patrón), es un chequeo que corre solo desde ahí, sin que nadie tenga que recordarlo; si no, el agente la lee antes de escribir.</p>
+      <h2 id="titulo-linea">¿Te hace falta, o te basta una línea?</h2>
+      <div class="par lado-a-lado">
+        <figure class="demo">
+          <img src="https://raw.githubusercontent.com/sebasgc0399/odd-ws/main/Doc/img/linea-o-regla.png" width="1600" height="1704" loading="lazy" alt="¿Línea o regla? Empieza por una línea en tu CLAUDE.md: es gratis y casi siempre basta. Haz una regla si el agente vuelve a fallar con la línea escrita, si el error no tiene vuelta atrás o si quieres que un programa lo compruebe en cada edición. En nuestra medición empataron: ninguna de las 24 sesiones con cada una repitió el error.">
+        </figure>
+        <div>
+          <p>Lo medimos con ocho convenciones, en sesiones cortas y en archivos que todavía tenían el código viejo:</p>
+          <table>
+            <thead><tr><th>La corrección quedó…</th><th>Sesiones que repitieron el error</th></tr></thead>
+            <tbody>
+              <tr><td>Solo en un chat viejo, sin memoria automática</td><td>16 de 16</td></tr>
+              <tr><td>En una línea del <code>CLAUDE.md</code></td><td>0 de 24</td></tr>
+              <tr><td>En una regla de <code>odd-ws</code></td><td>0 de 24</td></tr>
+            </tbody>
+          </table>
+          <p>Lo que ayudó fue que el agente leyera la corrección antes de escribir. En esas sesiones el chequeo no tuvo nada que frenar, y con la regla cada tarea tardó unos 7 segundos más. Todo está en <a href="https://github.com/sebasgc0399/odd-ws/blob/main/odd/estudios/linea-contra-regla.md">línea contra regla</a>.</p>
+          <p><b>No esperes un chequeo por cada corrección.</b> En dos semanas en un proyecto real, de 20 correcciones solo 2 podían serlo. Cuando ningún programa puede comprobarla, <code>/odd-ws:graduar</code> te propone una línea para tu <code>CLAUDE.md</code>. Si ya estaba y el agente se la saltó, la guarda como una regla, y él la recibe justo antes de su primera edición en esa parte del proyecto.</p>
         </div>
       </div>
-      <p class="angosto">odd-ws sigue el principio <b>mecanismo antes que memoria</b>: lo que se aprende se vuelve una regla del repo, y un chequeo cuando se puede comprobar, no un recordatorio.</p>
     </div>
   </section>
 
   <section class="seccion" id="como-funciona" aria-labelledby="titulo-como">
     <div class="contenedor">
-      <h2 id="titulo-como">Cómo funciona</h2>
-      <ol class="flujo">
-        <li>El agente comete un error</li>
-        <li>Lo corriges</li>
-        <li><span><code>/odd-ws:graduar</code> lo vuelve regla</span></li>
-        <li>Queda como un chequeo o una skill</li>
-        <li>Corre solo la próxima vez</li>
-      </ol>
-
-      <h3>Cuatro palabras que vas a ver</h3>
-      <dl class="rejilla cuatro glosario">
-        <div><dt>Instancia</dt><dd>Una carpeta aparte, al lado de tus repos, con su propio git: tus reglas y, en el perfil <code>completo</code>, tickets y agentes. Apunta a tus repos por su ruta.</dd></div>
-        <div><dt>Ticket</dt><dd>La carpeta de una tarea, con su objetivo, sus criterios de aceptación y su alcance.</dd></div>
-        <div><dt>Capa</dt><dd>Una tecnología de tu proyecto (SQL, C#, Android…) con sus reglas.</dd></div>
-        <div><dt>Regla</dt><dd>Una corrección convertida en regla de tu repo: un chequeo cuando algo del repo la hace comprobable, o una regla que el agente lee antes de escribir. Un chequeo avisa hasta que se calibra contra tu código; después bloquea.</dd></div>
-      </dl>
-
-      <h3 class="subtitulo">Dónde va la instancia</h3>
-      <div class="carpetas">
-        <div class="carpeta"><span class="ruta">mi-proyecto-ws/</span><p>La instancia: tus reglas y su propio git.</p></div>
-        <div class="flecha" aria-hidden="true">apunta por su ruta →</div>
-        <div class="carpeta"><span class="ruta">mi-proyecto/</span><p>Tu repo de código. La instancia no lo contiene.</p></div>
-      </div>
-      <p class="angosto">Si la creas dentro de un repo de código, la instancia no tiene git propio. En una subcarpeta, el bootstrap no le hace <code>git init</code>, ni configura el hook, ni hace el primer commit. En la raíz del repo, el bootstrap te pregunta antes y te recomienda una carpeta aparte: solo con tu sí la instancia queda en el git de ese repo.</p>
-    </div>
-  </section>
-
-  <section class="seccion" id="bloqueo" aria-labelledby="titulo-bloqueo">
-    <div class="contenedor"><div class="angosto">
-      <h2 id="titulo-bloqueo">Así se ve un bloqueo</h2>
-      <p>Tu agente intenta <code>git push --force origin main</code>. El hook de comandos lo frena antes de que corra, y el agente recibe este mensaje:</p>
-      <div class="bloque terminal">
-        <div class="barra"><span class="barra-etiqueta"><span class="punto" aria-hidden="true"></span>odd-ws</span><button type="button" class="copiar" hidden></button></div>
-        <pre><code>odd-ws frenó el comando y no se subió nada: un push forzado reemplaza lo que hay en el remoto.
-Si de verdad quieres forzarlo, hazlo tú: mira `git log origin/main`, copia el último commit que esperas ver ahí y corre
-  git push --force-with-lease=main:&lt;ese commit&gt; origin main
-Agente: esto lo corre la persona, no tú, tampoco con `--force-with-lease`.
-Comando: «git push --force origin main»</code></pre>
-      </div>
-      <p>Lo mismo vale para tu stack: si el agente no cargó los no-negociables de una capa, su primera edición ahí se bloquea y los recibe, y después de cada edición corren las reglas de la capa. El detalle está en <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/hooks.md">Hooks</a>, y lo que no frenan, en <a href="#faq-guards">la FAQ</a>.</p>
-      <p><b>Qué esperar.</b> No toda corrección se vuelve un chequeo: muchas solo se pueden escribir como una regla que el agente lee. El primer día frena el guard de comandos; los chequeos llegan a medida que conviertes correcciones en reglas. <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/capas-y-reglas.md#medir-si-funciona"><code>reglas.py --medir</code></a> te da la proporción de tu instancia.</p>
-    </div></div>
-  </section>
-
-  <section class="seccion" id="que-te-da" aria-labelledby="titulo-da">
-    <div class="contenedor">
-      <h2 id="titulo-da">Qué te da</h2>
-      <div class="rejilla cuatro">
-        <div class="tarjeta ventaja">
-          <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></svg></span>
-          <h3>Tu corrección, con un solo sí</h3>
-          <p><code>/odd-ws:graduar</code> prueba la regla contra tu error y contra tu código, te muestra qué va a cambiar y, con tu sí, la guarda. <code>/odd-ws:cerrar memorias</code> propone reglas desde las memorias del proyecto.</p>
-        </div>
-        <div class="tarjeta ventaja">
-          <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg></span>
-          <h3>Hooks en cada edición</h3>
-          <p>Corren las reglas de la capa del archivo y frenan los comandos peligrosos, también cuando el agente escribe por la shell.</p>
-        </div>
-        <div class="tarjeta ventaja">
-          <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg></span>
-          <h3>Reglas que primero observan</h3>
-          <p>Una regla avisa hasta que se calibra contra tu código, y recién ahí bloquea. Si se equivoca, se corrige con <code>/odd-ws:graduar</code>; y si no puedes ahora, una disputa la vuelve aviso.</p>
-        </div>
-        <div class="tarjeta ventaja">
-          <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m9 15 2 2 4-4"/></svg></span>
-          <h3>Con <code>completo</code>, agentes con compuerta</h3>
-          <p>Los revisores dejan un recibo atado al diff, y la revisión mide cuánto cuesta y explica por qué eligió su modo. Otros escriben los cambios grandes: esos son <a href="#donde-funciona">experimentales</a>.</p>
-        </div>
-        <div class="tarjeta ventaja">
-          <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg></span>
-          <h3>Con <code>completo</code>, un ticket es una carpeta</h3>
-          <p>Con su objetivo, sus criterios de aceptación y su alcance. <code>/odd-ws:abrir</code>, <code>/odd-ws:cerrar</code> y el sello de <code>/odd-ws:revisar</code> commitean en la instancia; con <code>ask_before_commit</code> en la config, te preguntan antes.</p>
-        </div>
-        <div class="tarjeta ventaja">
-          <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"/><path d="m7.5 4.27 9 5.15"/></svg></span>
-          <h3>Reglas de otro repo</h3>
-          <p>Una instancia nueva arranca sin reglas: se suman cuando conviertes una corrección, o las traes de otro repo git, fijadas a una etiqueta, con <code>/odd-ws:paquetes</code>.</p>
-        </div>
-        <div class="tarjeta ventaja">
-          <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg></span>
-          <h3>Varios CLI, una instancia</h3>
-          <p>Claude Code, Codex CLI y gentle-shell (Pi) trabajan sobre la misma instancia, y una instancia puede usarse con varios a la vez.</p>
-        </div>
-        <div class="tarjeta ventaja">
-          <span class="icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="12" x="2" y="6" rx="6" ry="6"/><circle cx="16" cy="12" r="2"/></svg></span>
-          <h3>Un hook, apagado</h3>
-          <p>Puedes apagar un hook puntual con <code>disabled_hooks</code> en la config, sin desinstalar el plugin.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="seccion" id="para-quien" aria-labelledby="titulo-quien">
-    <div class="contenedor">
-      <h2 id="titulo-quien">Para quién es</h2>
-      <p class="intro">Para quien trabaja en un proyecto con un agente de código y ya vio que repite los mismos errores. Según lo que ya uses, tu camino cambia:</p>
-      <div class="rejilla tres">
-        <div class="tarjeta perfil">
-          <h3>Solo Claude Code</h3>
-          <p>Instala el plugin y corre el bootstrap: propone el perfil <code>controles</code>, con los guards, tus reglas y el doctor. Si quieres tickets y agentes que escriben y revisan, pídele <code>completo</code>. Es el camino de <a href="#instalar">Instalar</a>.</p>
-        </div>
-        <div class="tarjeta perfil">
-          <h3>Ya usas gentle-ai</h3>
-          <p>Lo mismo: el perfil <code>controles</code> conserva su revisión. Con el <code>completo</code>, el doctor te propone apagarla solo en el clon de la instancia.</p>
-        </div>
-        <div class="tarjeta perfil">
-          <h3>Codex o gentle-shell (Pi)</h3>
-          <p>Crea la instancia con su bootstrap: <code>$odd-ws:bootstrap</code> en Codex, <code>/skill:bootstrap</code> en Pi. La instancia puede declarar <code>["codex"]</code> o <code>["pi"]</code> solos, o junto a Claude Code.</p>
-        </div>
+      <h2 id="titulo-como">Qué hace y qué no</h2>
+      <div class="par lado-a-lado">
+        <figure class="demo">
+          <img src="https://raw.githubusercontent.com/sebasgc0399/odd-ws/main/Doc/img/donde-vive-cada-cosa.png" width="1600" height="1496" loading="lazy" alt="Dónde vive cada cosa. Arriba, mi-repo: tu código, donde trabajas como siempre y odd-ws no commitea nada. Abajo, mi-repo-ws: tu carpeta de reglas, aparte y con su propio git. Con /odd-ws:graduar, la regla se guarda en mi-repo-ws y se usa cuando trabajas en mi-repo.">
+        </figure>
+        <ul class="lista">
+          <li><b>Tus reglas viven en su propia carpeta,</b> al lado de tu repo. Nadie la sube por ti: ponla en un remoto privado o se queda en un solo disco.</li>
+          <li><b>Cuida los comandos desde el primer día, sin ninguna regla.</b> Frena un push forzado, un <code>git reset --hard</code> y el borrado de una carpeta con trabajo tuyo. Te pregunta antes de meter un <code>.env</code> o una clave privada en un commit.</li>
+          <li><b>No es un sandbox.</b> Evita errores y atajos, pero no detiene a un agente que lo esquiva a propósito. Deja puestos los permisos de tu CLI.</li>
+          <li><b>No manda tu código a ningún lado,</b> y los chequeos no llaman a un modelo: son programas que corren en tu máquina. Gasta tokens lo que lee el agente: tus reglas, los avisos y los comandos de <code>odd-ws</code>.</li>
+          <li><b>Te hace esperar un poco:</b> unos 0,2 segundos por comando y 0,6 por edición, medidos en Windows con la <code>0.74.0</code> y la máquina libre.</li>
+          <li><b>No revisa tus propias ediciones,</b> salvo mientras el agente trabaja: al terminar su turno revisa todo lo que cambió, también lo tuyo.</li>
+        </ul>
       </div>
     </div>
   </section>
@@ -472,7 +319,62 @@ Comando: «git push --force origin main»</code></pre>
   <section class="seccion" aria-labelledby="instalar">
     <div class="contenedor"><div class="instalar">
       <h2 id="instalar">Instalar</h2>
-      <p>Necesitas Python y Git, y la versión mínima de tu CLI:</p>
+      <div class="pestanas">
+        <div class="pestanas-lista" role="tablist" aria-label="Instalar con tu CLI" hidden>
+          <button type="button" role="tab" id="pestana-claude" aria-controls="con-claude-code" aria-selected="true">Claude Code</button>
+          <button type="button" role="tab" id="pestana-codex" aria-controls="con-codex-cli" aria-selected="false" tabindex="-1">Codex CLI</button>
+          <button type="button" role="tab" id="pestana-pi" aria-controls="con-gentle-shell-pi" aria-selected="false" tabindex="-1">gentle-shell (Pi)</button>
+        </div>
+
+        <div class="panel" id="con-claude-code">
+          <h3 class="panel-titulo">Con Claude Code</h3>
+          <ol class="pasos">
+            <li><b>Crea la carpeta de tus reglas, al lado de tu repo, e instala ahí el plugin.</b> Si tu repo se llama <code>mi-repo</code>, corre esto desde la carpeta que lo contiene:
+              <div class="bloque">
+                <div class="barra"><span class="barra-etiqueta">Terminal</span><button type="button" class="copiar" hidden></button></div>
+                <pre><code><span class="l">mkdir mi-repo-ws</span><span class="l">cd mi-repo-ws</span><span class="l">claude plugin marketplace add sebasgc0399/odd-ws</span><span class="l">claude plugin install odd-ws@odd-ws --scope project</span></code></pre>
+              </div>
+              <p>Con <code>--scope project</code> se instala solo en esa carpeta, y el paso 3 lo enciende en tu repo. Sin eso, queda encendido en todos tus proyectos.</p>
+            </li>
+            <li><b>Abre <code>claude</code> ahí.</b> Lo primero que te pregunta es si confías en la carpeta. Es tuya, así que elige que sí: la opción que viene marcada es «No».</li>
+            <li><b>Escribe <code>/odd-ws:bootstrap</code>.</b> El agente te dice qué va a cuidar y en qué repos. Con tu sí, lo enciende también en ellos, en un archivo local que git ignora. En tu código no se commitea nada.</li>
+            <li><b>Vuelve a tu repo y trabaja como siempre.</b> Si ya tenías una sesión abierta ahí, escribe <code>/reload-plugins</code>. Cuando corrijas algo que no quieres ver de nuevo, escribe <code>/odd-ws:graduar</code>.</li>
+          </ol>
+          <p>¿Ya lo usas? No repitas estos pasos: para subir de versión, sigue <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/actualizar.md">Actualizar</a>.</p>
+        </div>
+
+        <div class="panel" id="con-codex-cli">
+          <h3 class="panel-titulo">Con Codex CLI</h3>
+          <ol class="pasos">
+            <li><b>Instala el plugin en Codex:</b>
+              <div class="bloque">
+                <div class="barra"><span class="barra-etiqueta">Terminal</span><button type="button" class="copiar" hidden></button></div>
+                <pre><code><span class="l">codex plugin marketplace add sebasgc0399/odd-ws --ref odd-ws--v0.77.0</span><span class="l">codex plugin add odd-ws@odd-ws</span></code></pre>
+              </div>
+            </li>
+            <li><b>Abre <code>codex</code> en una carpeta nueva, al lado de tu repo,</b> y confía en la carpeta y en los hooks de odd-ws cuando te lo pida, o desde <code>/hooks</code>. Sin eso, no corren.</li>
+            <li><b>Corre <code>$odd-ws:bootstrap</code></b> y dile que usas Codex.</li>
+          </ol>
+          <p>¿Ya tienes tu carpeta de reglas? Los pasos para sumarle Codex están en <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/uso.md#usarlo-desde-codex">Usarlo desde Codex</a>.</p>
+        </div>
+
+        <div class="panel" id="con-gentle-shell-pi">
+          <h3 class="panel-titulo">Con gentle-shell (Pi)</h3>
+          <ol class="pasos">
+            <li><b>Instala gentle-shell y el paquete de odd-ws.</b> Necesitas <code>npm</code> en el PATH.
+              <div class="bloque">
+                <div class="barra"><span class="barra-etiqueta">Terminal</span><button type="button" class="copiar" hidden></button></div>
+                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-ws@odd-ws--v0.77.0</span></code></pre>
+              </div>
+            </li>
+            <li><b>Abre gentle-shell en una carpeta nueva, al lado de tu repo,</b> corre <code>/skill:bootstrap</code> y dile que usas Pi.</li>
+            <li><b>Corre <code>/skill:doctor</code>.</b> Si marca <code>pi-confianza</code>, corre <code>/trust</code>: sin esa confianza no llegan las skills de la carpeta.</li>
+          </ol>
+          <p>¿Ya tienes tu carpeta de reglas? Los pasos para sumarle gentle-shell están en <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/uso.md#usarlo-desde-gentle-shell">Usarlo desde gentle-shell</a>.</p>
+        </div>
+      </div>
+
+      <h3>Lo que necesita tu máquina</h3>
       <table>
         <thead><tr><th>Herramienta</th><th>Versión</th></tr></thead>
         <tbody>
@@ -484,134 +386,37 @@ Comando: «git push --force origin main»</code></pre>
           <tr><td>gentle-shell, para los writers en Pi</td><td>El de <code>npm i -g gentle-pi</code>. Sin él, Pi corre los guards, pero no los writers</td></tr>
         </tbody>
       </table>
-      <p>En Windows, <code>python3</code> lo crean el Python install manager de python.org y la Microsoft Store, no el instalador clásico. Los hooks no lanzan el alias de WindowsApps que no es un Python (el que abre la Store o el del install manager): buscan el siguiente en el PATH y, si no hay, el del install manager. El alias de un Python instalado desde la Store sí lo usan. El detalle y las herramientas opcionales están en <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/uso.md#requisitos-de-la-máquina">Requisitos de la máquina</a>.</p>
-
-      <div class="pestanas">
-        <div class="pestanas-lista" role="tablist" aria-label="Instalar con tu CLI" hidden>
-          <button type="button" role="tab" id="pestana-claude" aria-controls="con-claude-code" aria-selected="true">Claude Code</button>
-          <button type="button" role="tab" id="pestana-codex" aria-controls="con-codex-cli" aria-selected="false" tabindex="-1">Codex CLI</button>
-          <button type="button" role="tab" id="pestana-pi" aria-controls="con-gentle-shell-pi" aria-selected="false" tabindex="-1">gentle-shell (Pi)</button>
-        </div>
-
-        <div class="panel" id="con-claude-code">
-          <h3 class="panel-titulo">Con Claude Code</h3>
-          <ol class="pasos">
-            <li><b>Instala el plugin</b> desde la carpeta de la instancia: una carpeta aparte, no la de tu repo de código (puede estar vacía).
-              <div class="bloque">
-                <div class="barra"><span class="barra-etiqueta">Claude Code</span><button type="button" class="copiar" hidden></button></div>
-                <pre><code><span class="l">claude plugin marketplace add sebasgc0399/odd-workspace-template</span><span class="l">claude plugin install odd-ws@odd-workspace-template --scope project</span></code></pre>
-              </div>
-              <p class="aviso"><code>--scope project</code> es obligatorio: sin él, los hooks correrían en todos tus proyectos.</p>
-              <p>Si <code>marketplace add</code> falla con «its source doesn't match its extraKnownMarketplaces entry», el marketplace ya está registrado con otra fuente: sigue con <code>plugin install</code>.</p>
-            </li>
-            <li><b>Abre <code>claude</code> en esa carpeta y corre <code>/odd-ws:bootstrap</code>.</b> Encuentra los repos que están al lado, te dice qué va a vigilar y te hace una sola pregunta. Con tu sí, crea la instancia con su primer commit y enciende odd-ws en cada repo.</li>
-            <li><b>Crea tu primera regla.</b> Trabaja como siempre y, cuando le corrijas al agente algo que no quieres que repita, escribe <code>/odd-ws:graduar</code>. Si el bootstrap terminó con una FALTA, arréglala antes y corre <code>/odd-ws:doctor</code>.</li>
-          </ol>
-          <p>En el perfil <code>completo</code>, antes de tu primer ticket lee <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/tickets.md#abrir-la-sesión-de-un-ticket">cómo se abre su sesión</a>: cada ticket lleva su <code>.claude/settings.json</code> y su sesión se abre con <code>--add-dir</code>.</p>
-        </div>
-
-        <div class="panel" id="con-codex-cli">
-          <h3 class="panel-titulo">Con Codex CLI</h3>
-          <ol class="pasos">
-            <li><b>Instala el plugin en Codex:</b>
-              <div class="bloque">
-                <div class="barra"><span class="barra-etiqueta">Codex CLI</span><button type="button" class="copiar" hidden></button></div>
-                <pre><code><span class="l">codex plugin marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v0.76.0</span><span class="l">codex plugin add odd-ws@odd-workspace-template</span></code></pre>
-              </div>
-            </li>
-            <li><b>Crea o completa la instancia.</b> En una carpeta nueva, abre <code>codex</code>, corre <code>$odd-ws:bootstrap</code> y dile que usas Codex: así lo declara en los hosts de la config. En una instancia que ya existe, declara Codex en <code>workspace.config.json</code> con <code class="ajusta">"hosts": ["claude-code", "codex"]</code>, o solo <code>["codex"]</code>, y corre el doctor con <code>--arreglar codex-config</code> y <code>--arreglar codex-agentes</code>.</li>
-            <li><b>Abre <code>codex</code> en la raíz de la instancia,</b> acepta confiar en la carpeta y confía los hooks de odd-ws cuando Codex lo pida, o desde <code>/hooks</code>. Las skills se invocan con <code>$</code>, por ejemplo <code>$odd-ws:doctor</code>.</li>
-          </ol>
-          <p>Para sumar Codex a una instancia que ya existe, o configurar los writers en Windows, ve a <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/uso.md#usarlo-desde-codex">Usarlo desde Codex</a>.</p>
-        </div>
-
-        <div class="panel" id="con-gentle-shell-pi">
-          <h3 class="panel-titulo">Con gentle-shell (Pi)</h3>
-          <ol class="pasos">
-            <li><b>Instala gentle-shell y el paquete de odd-ws.</b> El paquete no está en npm: se instala desde git, con la etiqueta de la versión actual, y necesita <code>npm</code> en el <code>PATH</code>.
-              <div class="bloque">
-                <div class="barra"><span class="barra-etiqueta">gentle-shell</span><button type="button" class="copiar" hidden></button></div>
-                <pre><code><span class="l">npm i -g gentle-pi</span><span class="l">gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.76.0</span></code></pre>
-              </div>
-            </li>
-            <li><b>Crea o completa la instancia.</b> En una carpeta nueva, abre gentle-shell, corre <code>/skill:bootstrap</code> y dile que usas Pi: así lo declara en los hosts de la config. En una instancia que ya existe, declara Pi en <code>workspace.config.json</code> con <code class="ajusta">"hosts": ["claude-code", "pi"]</code>, o solo <code>["pi"]</code>; los agentes de <code>.pi/agents</code> los genera el doctor en el paso 4.</li>
-            <li><b>Abre gentle-shell en la raíz de la instancia</b> y dale confianza al proyecto con <code>/trust</code>. Sin confianza no llegan las skills de la instancia.</li>
-            <li><b>Corre <code>/skill:doctor</code>.</b> En Pi, las skills se invocan con <code>/skill:&lt;nombre&gt;</code>. En una instancia que ya existía, el doctor te ofrece generar los agentes de <code>.pi/agents</code> con <code>--arreglar pi-agentes</code>, y los escribe con tu sí.</li>
-          </ol>
-          <p>Antes de lanzar un writer, lee <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/uso.md#usarlo-desde-gentle-shell">Usarlo desde gentle-shell</a>: ahí está dónde corre el writer, qué herramientas cubren los guards y qué hacer si el doctor no arranca.</p>
-        </div>
-      </div>
+      <p>En Windows, <code>python3</code> lo crean el Python install manager de python.org y la Microsoft Store, no el instalador clásico. Si algo falta, <code>/odd-ws:doctor</code> te lo dice.</p>
     </div></div>
   </section>
-
-  <div class="seccion">
-    <div class="contenedor par">
-    <section id="skills" aria-labelledby="titulo-skills">
-      <h2 id="titulo-skills">Las skills</h2>
-      <table class="apilada">
-        <thead><tr><th>Comando</th><th>Para qué</th></tr></thead>
-        <tbody>
-          <tr><td><code>/odd-ws:bootstrap</code></td><td>Crear la instancia, o completar una que ya existe</td></tr>
-          <tr><td><code>/odd-ws:doctor</code></td><td>Revisar tu máquina y la instancia, y decir cómo arreglar lo que falta</td></tr>
-          <tr><td><code>/odd-ws:graduar</code></td><td>Convertir en regla una corrección de la sesión</td></tr>
-          <tr><td><code>/odd-ws:abrir</code></td><td>Empezar un ticket (perfil <code>completo</code>)</td></tr>
-          <tr><td><code>/odd-ws:revisar</code></td><td>Revisar un cambio antes del commit (perfil <code>completo</code>)</td></tr>
-          <tr><td><code>/odd-ws:cerrar</code></td><td>Cerrar un ticket y graduar lo aprendido; con <code>memorias</code>, las del proyecto</td></tr>
-          <tr><td><code>/odd-ws:paquetes</code></td><td>Traer, listar, cambiar de etiqueta o sacar las reglas de otro repo</td></tr>
-          <tr><td><code>/odd-ws:enlaces</code></td><td>Revisar, abrir y copiar los enlaces de un ticket o de cualquier <code>.md</code></td></tr>
-          <tr><td><code>/odd-ws:conocimiento</code></td><td>Revisar la salud de los docs del proyecto (con la clave <code>knowledge</code> en la config)</td></tr>
-        </tbody>
-      </table>
-      <p>En Codex se invocan con <code>$</code> (<code>$odd-ws:doctor</code>), y en Pi con <code>/skill:&lt;nombre&gt;</code> (<code>/skill:doctor</code>). Cuándo usar cada una y quién la dispara está en la <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/uso.md#skills">guía de uso</a>.</p>
-    </section>
-
-    <section id="junto" aria-labelledby="titulo-junto">
-      <h2 id="titulo-junto">Junto a gentle-ai y engram</h2>
-      <p>odd-ws no reemplaza a ninguno de los dos: cada uno cubre una parte distinta, y ninguno es obligatorio. Se pisan en una sola cosa, la revisión, y solo en una instancia con el perfil <code>completo</code>: ahí revisa odd-ws.</p>
-      <table class="apilada">
-        <thead><tr><th>Herramienta</th><th>De qué se encarga</th></tr></thead>
-        <tbody>
-          <tr><td>gentle-ai</td><td>Cómo trabaja el agente: el flujo, la delegación y la revisión</td></tr>
-          <tr><td>engram</td><td>Qué recuerda el agente entre sesiones</td></tr>
-          <tr><td>odd-ws</td><td>Qué se exige en cada proyecto, con lo aprendido convertido en reglas y chequeos</td></tr>
-        </tbody>
-      </table>
-      <ul>
-        <li><b>Con engram,</b> <code>/odd-ws:cerrar memorias</code> suma las memorias del proyecto a la propuesta y te muestra cuáles vale la pena convertir en reglas.</li>
-        <li><b>Con gentle-ai,</b> en el perfil completo el doctor te propone apagar su revisión nativa (<code>rdd</code>) solo en el clon de la instancia, porque ahí la instancia trae revisores propios. Lo aplica con tu sí, nunca solo, y tus otros proyectos siguen con la revisión de gentle-ai.</li>
-        <li><b>Si prefieres quedarte con la revisión de gentle-ai,</b> elige el perfil <code>controles</code>: solo los guards, las reglas por capa y el doctor. Ahí no se pisan, y el doctor no te propone apagar el RDD. Ver <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/uso.md#el-perfil-controles">El perfil <code>controles</code></a>.</li>
-      </ul>
-    </section>
-    </div>
-  </div>
 
   <section class="seccion faq" id="faq" aria-labelledby="titulo-faq">
     <div class="contenedor">
       <h2 id="titulo-faq">Preguntas frecuentes</h2>
       <div class="faq-lista">
       <details>
-        <summary>¿Es gratis?</summary>
-        <div><p>Sí. odd-ws es código abierto, con licencia MIT. Lo que gasta son corridas de tu CLI: antes de una revisión, <code>/odd-ws:revisar</code> te anuncia cuántas cuesta y, si cuesta alguna, espera tu sí.</p></div>
+        <summary>¿Y si una regla se equivoca?</summary>
+        <div><p>Dile al agente cuál y corre <code>/odd-ws:graduar</code>: la corrige y sigue bloqueando. Si no puedes ahora, una <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/capas-y-reglas.md#las-disputas">disputa</a> la vuelve aviso.</p></div>
       </details>
       <details>
-        <summary>¿Toca mi repo de código?</summary>
-        <div><p>La instancia vive en una carpeta aparte, con su propio git, y apunta a tus repos por su ruta. Los commits de las skills, como el de <code>/odd-ws:graduar</code>, van a la instancia, y ninguno hace push.</p><p>En el perfil <code>completo</code>, en un repo que marcas como tuyo (<code>own</code>), <code>/odd-ws:abrir</code> hace el <code>fetch</code> y crea el worktree del ticket, y <code>/odd-ws:cerrar</code> lo desarma si está limpio y su rama ya está en <code>origin</code>. En un repo del equipo, te da los comandos y los corres tú.</p></div>
+        <summary>¿Cómo lo quito?</summary>
+        <div><p>Pregúntale al agente cómo quitar <code>odd-ws</code> y te lleva paso a paso. Tus reglas se quedan contigo. También está en <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/uso.md#desinstalar">Desinstalar</a>.</p></div>
       </details>
       <details>
-        <summary>¿Qué pasa con un falso positivo?</summary>
-        <div><p>Una regla avisa hasta que se calibra contra tu código, y recién ahí bloquea. Si se equivoca, dile al agente cuál y corre <code>/odd-ws:graduar</code>: la corrige y sigue bloqueando. Si no puedes ahora, una disputa la vuelve aviso: es un archivo en <code>.claude/registro/disputas/</code>, que escribes tú o el agente con tu sí. Ver <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/capas-y-reglas.md#las-disputas">Las disputas</a>.</p></div>
-      </details>
-      <details id="faq-guards">
-        <summary>¿Los guards lo frenan todo?</summary>
-        <div><p>No. Frenan los errores y los atajos del agente, también cuando escribe el comando dentro de un shell (<code>bash -c '…'</code>) o llama a git por su ruta completa. No frenan a un agente que los esquiva a propósito: para eso está el sandbox de tu sistema. Y fuera de una instancia y de los repos que registró el bootstrap, dejan pasar todo. Ver <a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/hooks.md#qué-frenan-y-qué-no">Qué frenan y qué no</a>.</p></div>
+        <summary>¿Qué idioma habla?</summary>
+        <div><p>Los comandos, los mensajes y las reglas que escribe están en español. Para que te conteste en inglés, agrega <code>please answer in English</code> al primer comando de odd-ws de cada sesión.</p></div>
       </details>
       <details>
-        <summary>¿Por qué está en español?</summary>
-        <div><p>Los comandos y los mensajes de odd-ws están en español. El resto de la conversación va en tu idioma.</p></div>
+        <summary>¿Reemplaza a gentle-ai o a engram?</summary>
+        <div><p>No, y no necesitas ninguno de los dos. Mira <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/uso.md#junto-a-gentle-ai-y-engram">cómo se reparten el trabajo</a>.</p></div>
       </details>
       <details>
-        <summary>¿Necesito gentle-ai o engram?</summary>
-        <div><p>No: ninguno es obligatorio, y ningún hook los necesita. Con engram, <code>/odd-ws:cerrar memorias</code> suma sus memorias a la propuesta. Con gentle-ai, elige el perfil <code>controles</code> si quieres conservar su revisión; si no, el perfil completo, y el doctor te propone apagar su RDD solo en el clon de la instancia y lo aplica con tu sí.</p></div>
+        <summary>¿Y mi linter?</summary>
+        <div><p>Si ya trae la regla, enciéndela ahí, porque él entiende la sintaxis. Un chequeo de <code>odd-ws</code> busca un texto en las líneas nuevas, y por eso sirve en cualquier lenguaje.</p></div>
+      </details>
+      <details>
+        <summary>¿Sirve para trabajar con tickets?</summary>
+        <div><p>Sí, con el perfil <code>completo</code>: una carpeta por ticket y agentes que revisan antes del commit. Se pide al montarlo. Está en <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/tickets.md">Tickets</a>.</p></div>
       </details>
       </div>
     </div>
@@ -621,14 +426,13 @@ Comando: «git push --force origin main»</code></pre>
     <div class="contenedor par">
     <section id="novedades" aria-labelledby="titulo-novedades">
       <h2 id="titulo-novedades">Novedades</h2>
-      <p><b>¿Tienes una anterior a la 0.71.0? Actualiza pronto:</b> la 0.59.0, la 0.60.0 y la 0.71.0 cierran fallas de seguridad.</p>
+      <p><b>¿Tienes una anterior a la 0.75.0? Actualiza pronto:</b> la 0.59.0, la 0.60.0 y la 0.71.0 cierran fallas de seguridad; la 0.74.1, dos huecos del guard, y la 0.75.0, uno con rutas largas en Windows.</p>
       <ul class="novedades">
-        <li><b>0.76.0</b><span>Si Python no arranca, ya puedes seguir trabajando en Claude Code: cada mensaje te avisa que odd-ws no te protege, y lo irreversible te pregunta antes. Cuando vuelve, te dice qué commits y archivos nadie revisó, y busca claves en ellos antes de cada <code>git push</code>. Las demás fallas de odd-ws te llegan a ti, y casi ninguna te frena.</span></li>
-        <li><b>0.75.0</b><span>odd-ws se hace más pequeño: salen <code>/odd-ws:eval-reviewers</code> y el modo <code>"todo"</code> de <code>porque_al_editar</code>, que casi nadie usó. Codex CLI, gentle-shell (Pi) y los agentes que escriben quedan como experimentales. En Windows, una ruta larga (<code>\\?\C:\…</code>) ya no pasa sin chequeo. Al actualizar no pierdes nada de lo que guardaste.</span></li>
-        <li><b>0.74.1</b><span><b>Actualiza:</b> cierra dos huecos raros del guard. Algunos borrados de PowerShell con una variable pegada a su parámetro, como <code>-Path:$dir</code>, pasaban sin aviso, y un secreto podía entrar a tu repo sin la pregunta si git no lograba leerlo antes del commit.</span></li>
-        <li><b>0.74.0</b><span>En Linux y macOS, el guard ya no pierde de vista tus repos si viven en una carpeta de una sola letra, y el doctor te dice si git no va a correr el pre-commit. En Windows, una ruta de red de un servidor donde no trabajas ya no se busca antes de que des permiso.</span></li>
+        <li><b>0.77.0</b><span>El repo se llama <code>odd-ws</code>, igual que el plugin. En Claude Code no cambias nada. En Codex y en gentle-shell hay que <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/actualizar.md">reinstalarlo</a>. El README y esta página son más cortos, y también están en inglés.</span></li>
+        <li><b>0.76.0</b><span>Si Python no arranca, ya puedes seguir trabajando en Claude Code: cada mensaje te avisa que odd-ws no te protege, y lo irreversible te pregunta antes. Cuando vuelve, te dice qué quedó sin revisar.</span></li>
+        <li><b>0.75.0</b><span>odd-ws se hace más pequeño: sale lo que casi nadie usó, y Codex, gentle-shell y los agentes que escriben quedan como experimentales.</span></li>
       </ul>
-      <p><a href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md">Todas las versiones, en el CHANGELOG</a>.</p>
+      <p><a href="https://github.com/sebasgc0399/odd-ws/blob/main/CHANGELOG.md">Todas las versiones, en el CHANGELOG</a>.</p>
     </section>
 
     <section id="donde-funciona" aria-labelledby="titulo-donde">
@@ -636,20 +440,14 @@ Comando: «git push --force origin main»</code></pre>
       <table>
         <thead><tr><th>CLI</th><th>Windows</th><th>Linux y macOS</th></tr></thead>
         <tbody>
-          <tr><td><span class="nw">Claude Code</span></td><td>El autor en sus proyectos, y el CI</td><td>El CI, con el programa real</td></tr>
-          <tr><td><span class="nw">Codex CLI</span></td><td>Probado a mano con la 0.144 y la 0.177, y el CI</td><td>El CI, con el programa real</td></tr>
-          <tr><td><span class="nw">gentle-shell</span> (Pi)</td><td>Probado a mano con gentle-shell 4.8.0 y Pi 1.5.2, y el CI</td><td>El CI, con el programa real</td></tr>
+          <tr><td><span class="nw">Claude Code</span></td><td>El autor en sus proyectos, y el CI</td><td>El CI</td></tr>
+          <tr><td><span class="nw">Codex CLI</span></td><td>Probado a mano, y el CI</td><td>El CI</td></tr>
+          <tr><td><span class="nw">gentle-shell</span> (Pi)</td><td>Probado a mano, y el CI</td><td>El CI</td></tr>
         </tbody>
       </table>
-      <p>El CI corre todas las suites en Ubuntu, Windows y macOS. Además, cada lunes instala los tres programas en Ubuntu y macOS y prueba ahí odd-ws con un modelo falso. En Linux y macOS nadie lo usa a diario todavía.</p>
-      <p><b>Codex CLI, gentle-shell (Pi) y los agentes que escriben son experimentales.</b> El autor no los usa a diario, así que reciben arreglos y no funciones nuevas. Sus pruebas corren en cada cambio, como las demás.</p>
-      <details class="limites">
-        <summary>Limitaciones conocidas</summary>
-        <ul>
-          <li><b>Codex en Windows:</b> los writers necesitan <code>[windows] sandbox</code> en la config de Codex. Con el sandbox <code>unelevated</code>, la medición de líneas del writer da 0/0. Afecta solo esa medición, no los bloqueos.</li>
-          <li><b>Si Python no arranca:</b> en Claude Code puedes seguir trabajando, con un aviso en cada mensaje y una pregunta antes de lo irreversible. En Pi la herramienta se bloquea, y en Codex pasa sin el chequeo.</li>
-        </ul>
-      </details>
+      <p>El CI corre todas las pruebas en los tres sistemas con cada cambio. Además, cada lunes instala <code>odd-ws</code> en los tres programas de verdad, en Linux y macOS, donde todavía nadie lo usa a diario.</p>
+      <p>Codex, gentle-shell y los agentes que escriben código son <b>experimentales</b>: reciben arreglos, no funciones nuevas.</p>
+      <p><code>odd-ws</code> lo hace una persona, que lo usa en sus proyectos. Todavía nadie de afuera lo ha usado una semana seguida. Si lo pruebas, <a href="https://github.com/sebasgc0399/odd-ws/issues">cuéntame cómo te fue</a>.</p>
     </section>
     </div>
   </div>
@@ -657,18 +455,30 @@ Comando: «git push --force origin main»</code></pre>
   <section class="seccion docs" id="documentacion" aria-labelledby="titulo-docs">
     <div class="contenedor">
       <h2 id="titulo-docs">Documentación</h2>
-      <div class="rejilla cuatro">
-        <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/uso.md"><span class="doc-titulo">Guía de uso</span>El día a día: corregir, graduar y qué hacer si algo frena.<span class="doc-ruta">Doc/uso.md</span></a>
-        <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/tickets.md"><span class="doc-titulo">Tickets</span>El perfil completo: tickets, writers y revisores.<span class="doc-ruta">Doc/tickets.md</span></a>
-        <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/hooks.md"><span class="doc-titulo">Hooks</span>Por qué el agente frenó una edición o un comando.<span class="doc-ruta">Doc/hooks.md</span></a>
-        <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/capas-y-reglas.md"><span class="doc-titulo">Capas y reglas</span>Escribir reglas para tu stack, o traerlas de otro repo como paquete.<span class="doc-ruta">Doc/capas-y-reglas.md</span></a>
-        <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/equipo.md"><span class="doc-titulo">Uso en equipo</span>Compartir una instancia con tu equipo.<span class="doc-ruta">Doc/equipo.md</span></a>
-        <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/mudanza.md"><span class="doc-titulo">Mudar la instancia</span>Llevar tu instancia a otra máquina.<span class="doc-ruta">Doc/mudanza.md</span></a>
-        <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/SECURITY.md"><span class="doc-titulo">Seguridad</span>Qué puede salir de tu máquina y cuándo.<span class="doc-ruta">SECURITY.md</span></a>
-        <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md"><span class="doc-titulo">Actualizar el plugin</span>Los comandos de cada CLI y qué hacer después.<span class="doc-ruta">Doc/actualizar.md</span></a>
-        <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CHANGELOG.md"><span class="doc-titulo">Qué cambió</span>Las notas de cada versión.<span class="doc-ruta">CHANGELOG.md</span></a>
-        <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/diseno.md"><span class="doc-titulo">Diseño</span>El porqué de cada decisión.<span class="doc-ruta">Doc/diseno.md</span></a>
-        <a class="tarjeta" href="https://github.com/sebasgc0399/odd-workspace-template/blob/main/CONTRIBUTING.md"><span class="doc-titulo">Contribuir</span>Modificar la plantilla misma.<span class="doc-ruta">CONTRIBUTING.md</span></a>
+      <div class="rejilla tres">
+        <div class="tarjeta">
+          <h3>Empezar</h3>
+          <ul class="lista">
+            <li><a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/uso.md">Guía de uso</a>: el día a día, y cómo quitarlo</li>
+            <li><a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/actualizar.md">Actualizar</a></li>
+          </ul>
+        </div>
+        <div class="tarjeta">
+          <h3>Algo me frenó</h3>
+          <ul class="lista">
+            <li><a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/hooks.md">Mensajes y hooks</a>: qué significa cada mensaje</li>
+            <li><a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/uso.md#si-no-corre-nada">Si no corre nada</a></li>
+          </ul>
+        </div>
+        <div class="tarjeta">
+          <h3>A fondo</h3>
+          <ul class="lista">
+            <li><a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/capas-y-reglas.md">Capas y reglas</a>, <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/equipo.md">en equipo</a> y <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/ci.md">en el CI</a></li>
+            <li><a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/tickets.md">Tickets</a> y <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/mudanza.md">mudanza</a></li>
+            <li><a href="https://github.com/sebasgc0399/odd-ws/blob/main/SECURITY.md">Seguridad</a>: qué puede salir de tu máquina</li>
+            <li><a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/porque.md">El porqué</a>, <a href="https://github.com/sebasgc0399/odd-ws/blob/main/Doc/diseno.md">el diseño</a> y <a href="https://github.com/sebasgc0399/odd-ws/blob/main/CONTRIBUTING.md">contribuir</a></li>
+          </ul>
+        </div>
       </div>
     </div>
   </section>
@@ -676,7 +486,7 @@ Comando: «git push --force origin main»</code></pre>
 
 <footer class="pie">
   <div class="contenedor">
-    <p>odd-ws 0.76.0 · <a href="https://github.com/sebasgc0399/odd-workspace-template">github.com/sebasgc0399/odd-workspace-template</a> · Licencia MIT</p>
+    <p>odd-ws 0.77.0 · <a href="https://github.com/sebasgc0399/odd-ws">github.com/sebasgc0399/odd-ws</a> · Licencia MIT</p>
     <p>Íconos de <a href="https://lucide.dev">Lucide</a>, con licencia ISC (<a href="assets/icons.txt">cuáles y su licencia</a>). Fuentes Shantell Sans y Red Hat Mono, con licencia OFL (<a href="assets/fonts/OFL-shantell-sans.txt">Shantell Sans</a>, <a href="assets/fonts/OFL-red-hat-mono.txt">Red Hat Mono</a>).</p>
   </div>
 </footer>
