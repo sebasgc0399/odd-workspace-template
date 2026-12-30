@@ -1,6 +1,10 @@
 # Usar odd-ws
 
-Esta guía es para el uso diario con `controles`, el perfil que propone el bootstrap. Para instalarlo, ve al [README](../README.md#instalación). Para trabajar con tickets, writers y revisores, que son del perfil `completo`, ve a [Tickets](tickets.md).
+**Español** · [English](uso.en.md)
+
+Esta guía es para el día a día. Si todavía no lo instalaste, empieza por el [inicio rápido](../README.md#inicio-rápido).
+
+Todo lo de aquí va con el perfil `controles`, el que te propone el montaje. Los tickets y los agentes que escriben o revisan son del perfil `completo`: están en [Tickets](tickets.md).
 
 Los comandos van como en Claude Code. En Codex, `/odd-ws:graduar` se escribe `$odd-ws:graduar`; en gentle-shell, `/skill:graduar`. En Windows, si usas solo Codex o Pi, escribe `python` donde dice `python3`.
 
@@ -11,10 +15,13 @@ Los comandos van como en Claude Code. En Codex, `/odd-ws:graduar` se escribe `$o
 | Mi regla solo avisa, ¿cómo hago que bloquee? | [Hacer que una regla bloquee](#hacer-que-una-regla-bloquee) |
 | ¿Cómo lo apago? | [Apagar una regla, un hook o todo](#apagar-una-regla-un-hook-o-todo) |
 | No pasa nada, ¿está funcionando? | [Si no corre nada](#si-no-corre-nada) |
+| ¿Cómo lo uso con otro CLI? | [Codex](#usarlo-desde-codex) o [gentle-shell](#usarlo-desde-gentle-shell) |
 
 ## Dónde vive cada cosa
 
-Todo está en la instancia, la carpeta que creó el bootstrap y que tiene `workspace.config.json`. En tus repos de código no se commitea nada. Nadie empuja la instancia por ti: súbela a un remoto privado, o tus reglas quedan en un solo disco.
+Todo está en tu carpeta de reglas, la que preparó `/odd-ws:bootstrap` y que tiene `workspace.config.json`. En esta guía y en los mensajes se llama **instancia**: es lo mismo. En tus repos de código no se commitea nada, salvo que pongas la instancia dentro de uno.
+
+Nadie sube la instancia por ti: ponla en un remoto privado, o tus reglas quedan en un solo disco.
 
 | Qué | Qué es | Dónde está |
 |---|---|---|
@@ -29,21 +36,22 @@ Todo está en la instancia, la carpeta que creó el bootstrap y que tiene `works
 
 ### Corrige y gradúa
 
-Cuando le corrijas al agente algo que no quieres que repita, escribe `/odd-ws:graduar` en esa misma sesión. El agente escribe la regla, la prueba contra tu código y te muestra un ensayo. Por ejemplo, si le pediste cambiar un `SELECT *`:
+Cuando le corrijas al agente algo que no quieres que repita, escribe `/odd-ws:graduar` en esa misma sesión. El agente escribe la regla, la prueba contra tu código y te muestra un ensayo. Este es el ensayo si escribió `fetch` y le pediste usar `cliente.pedir()`. El agente te lo cuenta más corto, y te lo muestra entero si se lo pides:
 
 ```text
-Ensayo de SQL-01: no se escribió nada.
+Ensayo de TS-01: no se escribió nada.
 
 El error, tal cual:
-  db/pedidos.sql
-    SELECT * FROM pedidos
+  src/servicios/pedidos.ts
+    const respuesta = await fetch(`${URL_API}/pedidos/${id}`);
 
-La regla: Las consultas nombran sus columnas
-Busca `SELECT\s+\*` en cada línea nueva.
-Atrapa el error. Corre en los .sql. Se probó en «api»: en 120 archivos salta 2 veces.
-Desde ahora bloquea lo nuevo; lo que ya estaba (2 lugares) no se frena:
-  db/clientes.sql:14: SELECT * FROM clientes
-  db/envios.sql:3: SELECT * FROM envios
+La regla: llama a la API con cliente.pedir(), no con fetch
+Busca `\bfetch\(` en cada línea nueva, solo en src/servicios.
+Atrapa el error. Corre en los .ts, .tsx, .mts, .cts, .js, .jsx, .mjs, .cjs, .vue y .svelte. Se probó en «panel»: en 16 archivos salta 3 veces.
+Desde ahora bloquea lo nuevo; lo que ya estaba (3 lugares) no se frena:
+  src/servicios/clientes.ts:5: const respuesta = await fetch(`${URL_API}/clientes?buscar=…`);
+  src/servicios/pedidos.ts:7: const respuesta = await fetch(`${URL_API}/pedidos${filtro}`);
+  src/servicios/pedidos.ts:17: const respuesta = await fetch(`${URL_API}/pedidos/${id}/despacho`, {
 Si prefieres corregir lo que ya estaba, hazlo y repite el ensayo.
 ```
 
@@ -55,7 +63,7 @@ Con tu sí queda en un commit de tu instancia, sin push, y tu código no cambia.
 
 **Si ningún código puede comprobar la corrección,** no hay ensayo. El agente te propone una línea para el `CLAUDE.md` de ese repo, o su `AGENTS.md` si no tiene `CLAUDE.md`, y con tu sí la escribe ahí, sin commit, para que la revises. Si la línea ya estaba y el agente la incumplió, queda como una regla que se le recuerda antes de escribir en la capa. No frena nada.
 
-El agente no gradúa por su cuenta ni te lo propone: escribes `/odd-ws:graduar` cuando quieres que una corrección quede. Si lo que corriges es de gusto o de producto, y no algo que se pueda comprobar, muchas veces basta la memoria de tu agente.
+El agente no gradúa por su cuenta, aunque a veces te lo recuerde: escribes `/odd-ws:graduar` cuando quieres que una corrección quede. Si lo que corriges es de gusto o de producto, y no algo que se pueda comprobar, muchas veces basta la memoria de tu agente.
 
 Para no empezar de cero, [`/odd-ws:cerrar memorias`](tickets.md#graduar-las-memorias-del-proyecto) propone las reglas que ya están en las memorias del proyecto, y [`/odd-ws:paquetes`](#odd-wspaquetes) trae las de otro repo.
 
@@ -74,9 +82,9 @@ Para cualquier otro mensaje, búscalo por cómo empieza en [El agente me dice qu
 Calíbrala: un chequeo bloquea cuando atrapa su error y no salta en tu código. `/odd-ws:graduar` ya lo hace por ti. Si después la regla vuelve a avisar, por ejemplo porque editaste a mano el archivo de los chequeos, el aviso lo dice:
 
 ```text
-odd-ws: 1 aviso en db/pedidos.sql. El cambio ya quedó escrito y no se frenó nada; el agente corrige lo que sea suyo.
-- línea 3, «SELECT * FROM pedidos»: nombra las columnas, sin SELECT * (SQL-01)
-SQL-01 debería frenar y hoy solo avisa: cambió su código y falta probarla otra vez.
+odd-ws: 1 aviso en src/servicios/bodegas.ts. El cambio ya quedó escrito y no se frenó nada; el agente corrige lo que sea suyo.
+- línea 11, «const respuesta = await fetch(…)»: llama a la API con cliente.pedir(), no con fetch (TS-01)
+TS-01 debería frenar y hoy solo avisa: cambió su código y falta probarla otra vez.
 Para que frene, corrige lo de arriba y después corre /odd-ws:doctor y acepta que la pruebe otra vez.
 ```
 
@@ -158,7 +166,7 @@ Otras claves de ese archivo que puedes cambiar:
 
 ### `/odd-ws:doctor`
 
-Te dice qué falta en tu máquina y en la instancia, y cuántas cosas están en orden. Si las quieres ver todas, pídele la salida completa (`--todo`). Una FALTA hay que arreglarla; un AVISO lo decides tú. Si la fila trae `arreglo:`, el agente lo aplica con tu sí, de a uno. Si solo trae `cómo:`, te toca a ti.
+Te dice qué falta en tu máquina y en la instancia, y cuántas cosas están en orden. Si las quieres ver todas, pídele la salida completa (`--todo`). Una FALTA hay que arreglarla; un AVISO lo decides tú. Si la fila trae `arreglo:`, el agente lo aplica con tu sí. Si solo trae `cómo:`, te toca a ti.
 
 Estos avisos piden una decisión:
 
@@ -196,7 +204,7 @@ Trae los hooks, las reglas por capa y el doctor. Cómo trabajas y quién revisa 
 
 Lo fija `"profile": "controles"` en `workspace.config.json`. Sin esa clave, el perfil es `completo`.
 
-**Si usas gentle-ai,** la revisión sigue siendo la suya. El doctor te avisa si está apagada, en la instancia (`rdd`) o en un repo (`rdd-<repo>`), porque ahí nadie más revisa.
+**Si usas gentle-ai,** la revisión sigue siendo la suya ([cómo se reparten el trabajo](#junto-a-gentle-ai-y-engram)).
 
 ### Pasar a `completo`
 
@@ -206,38 +214,82 @@ Pasa si quieres [una carpeta por tarea, y agentes que escriben y revisan](ticket
 2. Borra el `CLAUDE.md` de la raíz de la instancia. Si lo editaste, guarda antes tus cambios.
 3. Corre `/odd-ws:bootstrap`. Crea lo que falta y no toca tus reglas.
 
+## Usarlo en otro proyecto
+
+Cada proyecto puede tener su propia carpeta de reglas. Crea una nueva y sigue el [inicio rápido](../README.md#inicio-rápido), con un comando más antes de `claude plugin install`:
+
+```text
+claude plugin marketplace update odd-ws
+```
+
+Sin él, Claude Code instala la versión que tu máquina ya tenía guardada, que puede ser vieja.
+
+**¿Instalaste odd-ws antes de la `0.77.0`?** En esa máquina se llama `odd-ws@odd-workspace-template`. Sigue con ese nombre también aquí: los comandos de un nombre no actualizan los proyectos instalados con el otro, y aun así contestan que está al día. En el paso 1 del inicio rápido, en vez de los comandos `claude plugin`, corre estos:
+
+```text
+claude plugin marketplace update odd-workspace-template
+claude plugin install odd-ws@odd-workspace-template --scope project
+```
+
+Así todos tus proyectos se actualizan con [los mismos comandos](actualizar.md#si-lo-instalaste-antes-de-la-0770).
+
 ## Usarlo desde Codex
 
-Es [experimental](../README.md#dónde-funciona).
+Es [experimental](../README.md#dónde-funciona). Codex usa la misma instancia y las mismas reglas. Las skills se llaman con `$` y su nombre completo, como `$odd-ws:graduar`.
 
-Codex usa la misma instancia y las mismas reglas. En una nueva, dile al bootstrap que usas Codex. En una que ya existe:
+1. **Instala el plugin en Codex:**
 
-1. Instala el plugin en Codex, como dice el [README](../README.md#con-codex-cli).
-2. Declara los dos CLI en `workspace.config.json`: `"hosts": ["claude-code", "codex"]`.
-3. Corre el doctor y acepta el arreglo `codex-config`. En `completo`, también `codex-agentes`.
-4. Abre `codex` en la raíz de la instancia, confía en la carpeta y confía los hooks desde `/hooks`. Sin esa confianza no corren, y Codex la vuelve a pedir cuando actualizas el plugin.
+   ```text
+   codex plugin marketplace add sebasgc0399/odd-ws --ref odd-ws--v0.77.0
+   codex plugin add odd-ws@odd-ws
+   ```
+
+   Con `--ref` se queda en esa versión. Sin eso, Codex actualiza `odd-ws` solo al abrirse, y sus hooks dejan de correr sin que lo hayas decidido.
+2. **Abre `codex` en la carpeta de reglas y confía los hooks.** Puede ser la que ya tienes, o una nueva al lado de tu repo, como `mi-repo-ws`. Acepta confiar en la carpeta y en los hooks de `odd-ws` cuando te lo pida, o desde `/hooks`. Sin esa confianza no corren, y Codex la vuelve a pedir cada vez que actualizas.
+3. **Prepara la instancia:**
+   - **Si es nueva,** corre `$odd-ws:bootstrap` y dile que usas Codex.
+   - **Si ya existe,** pon los dos CLI en `workspace.config.json`, `"hosts": ["claude-code", "codex"]`. Después corre `$odd-ws:doctor` y acepta el arreglo `codex-config`. En `completo`, también `codex-agentes`. Al terminar, cierra Codex y ábrelo otra vez.
+4. **Si tenías una sesión abierta en tu repo, ciérrala y retómala.** Hasta entonces no recibe las skills ni los chequeos.
 
 Dos cosas cambian. Lo que en Claude Code te pregunta, en Codex se bloquea, y lo corres tú a mano. Y si Python no arranca, todo pasa sin chequeo. El resto está en [Lo que cada CLI no permite](hooks.md#lo-que-cada-cli-no-permite). Los writers piden más configuración: [Writers en Codex](tickets.md#writers-en-codex).
 
 ## Usarlo desde gentle-shell
 
-gentle-shell es Pi con subagentes, y usa la misma instancia. Es [experimental](../README.md#dónde-funciona). En una nueva, dile al bootstrap que usas Pi. En una que ya existe:
+gentle-shell es Pi con subagentes. Es [experimental](../README.md#dónde-funciona). Usa la misma instancia y las mismas reglas, y las skills se llaman con `/skill:`, como `/skill:graduar`.
 
-1. Instala el paquete. Necesita `npm` en el PATH.
+1. **Instala gentle-shell y el paquete de `odd-ws`.** Necesitas `npm` en el PATH.
 
    ```text
-   gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.76.0
+   npm i -g gentle-pi
+   gentle-shell install git:github.com/sebasgc0399/odd-ws@odd-ws--v0.77.0
    ```
 
    Si abres gentle-shell con `--link`, instala con `gentle-shell --link install …`.
-2. Declara Pi en `workspace.config.json`: `"hosts": ["claude-code", "pi"]`.
-3. Abre gentle-shell en la raíz de la instancia y corre `/skill:doctor`. Si marca `pi-confianza`, corre `/trust`: sin esa confianza no llegan las skills de la instancia. En `completo`, acepta el arreglo `pi-agentes`.
+2. **Prepara la instancia.** Abre gentle-shell en la carpeta de reglas, la que ya tienes o una nueva al lado de tu repo, como `mi-repo-ws`:
+   - **Si es nueva,** corre `/skill:bootstrap` y dile que usas Pi.
+   - **Si ya existe,** pon Pi en `workspace.config.json`: `"hosts": ["claude-code", "pi"]`.
+3. **Corre `/skill:doctor`.** Si marca `pi-confianza`, corre `/trust`: sin esa confianza no llegan las skills de la instancia. En `completo`, acepta el arreglo `pi-agentes`.
+4. **Si tenías una sesión abierta en tu repo, ciérrala y retómala.** Hasta entonces no recibe las skills ni los chequeos.
 
 Los guards cubren sus herramientas de shell: `bash`, `bash_background`, `monitor` y `powershell`.
 
-**Si el doctor no arranca,** córrelo a mano desde la raíz de la instancia: `python3 <paquete>/plugin/scripts/doctor.py`. `<paquete>` es `~/.gentle-shell/agent/git/github.com/sebasgc0399/odd-workspace-template`. Con `--link`, empieza con `~/.pi/agent`.
+**Si el doctor no arranca,** córrelo a mano desde la raíz de la instancia: `python3 <paquete>/plugin/scripts/doctor.py`. `<paquete>` es `~/.gentle-shell/agent/git/github.com/sebasgc0399/odd-ws`. Con `--link`, empieza con `~/.pi/agent`.
 
 Antes de lanzar un writer, lee [Writers en gentle-shell](tickets.md#writers-en-gentle-shell).
+
+## Junto a gentle-ai y engram
+
+Si no usas [gentle-ai](https://github.com/Gentleman-Programming/gentle-ai) ni [engram](https://github.com/Gentleman-Programming/engram), sáltate esta sección. `odd-ws` no reemplaza a ninguno de los dos, y ninguno es obligatorio:
+
+| Herramienta | De qué se encarga |
+|---|---|
+| gentle-ai | Cómo trabaja el agente: el flujo, la delegación y la revisión |
+| engram | Qué recuerda el agente entre sesiones |
+| odd-ws | Qué se exige en cada proyecto: las reglas y los chequeos |
+
+- **Con engram,** `/odd-ws:cerrar memorias` lee las memorias del proyecto y te muestra cuáles vale la pena convertir en reglas.
+- **Con gentle-ai y el perfil `controles`,** la revisión sigue siendo la suya. El doctor te avisa si está apagada en uno de tus repos (`rdd-<repo>`), porque ahí nadie más revisa.
+- **Con gentle-ai y el perfil `completo`,** revisa `odd-ws`. El doctor te propone apagar la revisión automática de gentle-ai solo en el clon de la instancia, con tu sí (`--arreglar rdd`). En tus repos de código no la toca: te avisa si sigue encendida.
 
 ## Requisitos de la máquina
 
@@ -261,10 +313,10 @@ En Claude Code, el plugin se instala por carpeta:
 - **En cada repo de código, con `--scope local`.** Así los hooks corren en una sesión abierta en el repo, y no se versiona nada en él. El bootstrap lo hace con tu sí. Para hacerlo después, corre esto en el repo, y en cada worktree donde abras una sesión:
 
   ```text
-  claude plugin install odd-ws@odd-workspace-template --scope local
+  claude plugin install odd-ws@odd-ws --scope local
   ```
 
-  En una sesión que ya estaba abierta ahí, corre después `/reload-plugins`.
+  En una sesión que ya estaba abierta ahí, corre después `/reload-plugins`. Si instalaste odd-ws antes de la `0.77.0`, usa `odd-ws@odd-workspace-template`: [tu nombre es ese](actualizar.md#si-lo-instalaste-antes-de-la-0770).
 
 Además, cada repo tiene que estar en `~/.odd-ws/instancias.json`, que le dice a los hooks cuál es su instancia. Lo escribe el bootstrap y, si falta, el doctor te da el comando en `registro-repos` ([Desde un repo de código](hooks.md#desde-un-repo-de-código)).
 
@@ -283,21 +335,23 @@ Si es la única, sigue este orden:
 
    | CLI | Comandos |
    |---|---|
-   | Claude Code | `claude plugin uninstall odd-ws@odd-workspace-template --scope project` en la instancia, y con `--scope local` en cada repo y worktree donde esté. Al final, `claude plugin marketplace remove odd-workspace-template` |
-   | Codex | `codex plugin remove odd-ws@odd-workspace-template` y `codex plugin marketplace remove odd-workspace-template` |
+   | Claude Code | `claude plugin uninstall odd-ws@odd-ws --scope project` en la instancia, y con `--scope local` en cada repo y worktree donde esté. Al final, `claude plugin marketplace remove odd-ws` |
+   | Codex | `codex plugin remove odd-ws@odd-ws` y `codex plugin marketplace remove odd-ws` |
    | gentle-shell (Pi) | `gentle-shell remove <la fuente que instalaste>`, con `--link` si la instalaste así |
+
+   **Si lo instalaste antes de la `0.77.0`,** en esos comandos van los nombres viejos: `odd-ws@odd-workspace-template` y, para el marketplace, `odd-workspace-template`. Si tienes los dos, quita los dos.
 
    En Claude Code, `claude plugin list --json` dice en qué carpetas está (`projectPath`) y con qué `scope`. Si quitas antes el marketplace, `odd-ws` queda en el `enabledPlugins` de cada repo y lo borras a mano.
 3. **Borra tú lo que queda en tu carpeta de usuario** (al agente se lo frena el guard mientras su sesión siga abierta):
 
    ```bash
-   rm -rf ~/.odd-ws/instancias.json ~/.odd-ws/instancias.json.candado ~/.odd-ws/aceptadas.json ~/.odd-ws/aceptadas.json.candado ~/.odd-ws/sin-python ~/.odd-ws/memorias ~/.claude/plugins/cache/odd-workspace-template
+   rm -rf ~/.odd-ws/instancias.json ~/.odd-ws/instancias.json.candado ~/.odd-ws/aceptadas.json ~/.odd-ws/aceptadas.json.candado ~/.odd-ws/sin-python ~/.odd-ws/memorias ~/.claude/plugins/cache/odd-ws ~/.claude/plugins/cache/odd-workspace-template
    ```
 
    En PowerShell:
 
    ```powershell
-   Remove-Item -Recurse -Force -ErrorAction Ignore ~/.odd-ws/instancias.json, ~/.odd-ws/instancias.json.candado, ~/.odd-ws/aceptadas.json, ~/.odd-ws/aceptadas.json.candado, ~/.odd-ws/sin-python, ~/.odd-ws/memorias, ~/.claude/plugins/cache/odd-workspace-template
+   Remove-Item -Recurse -Force -ErrorAction Ignore ~/.odd-ws/instancias.json, ~/.odd-ws/instancias.json.candado, ~/.odd-ws/aceptadas.json, ~/.odd-ws/aceptadas.json.candado, ~/.odd-ws/sin-python, ~/.odd-ws/memorias, ~/.claude/plugins/cache/odd-ws, ~/.claude/plugins/cache/odd-workspace-template
    ```
 
    Con Codex, borra también las tablas `[hooks.state."odd-ws@…"]` de `~/.codex/config.toml`.

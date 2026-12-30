@@ -76,8 +76,9 @@ Una suite borra sus carpetas temporales con `rmtree(..., onexc=)` (con `onerror`
 
 1. Sube `version` en `plugin/.claude-plugin/plugin.json`, en `plugin/.codex-plugin/plugin.json` y en el `package.json` de la raíz (las tres tienen que coincidir: lo exige un test), escribe sus notas en una sección `## <versión>` de `CHANGELOG.md` y commitea las dos cosas juntas.
    - En el mismo commit, después de subir la versión, corre `python3 tools/huellas.py`: reescribe `plugin/plantillas/huellas.json` con la huella de cada plantilla que el bootstrap copia a la instancia, en cada etiqueta publicada y en la versión nueva. El doctor de una instancia la usa para saber qué copias quedaron viejas.
-2. En el mismo commit, sube la «Versión actual» del README y la versión de los comandos de instalación: cada `odd-ws--v` del README, de `Doc/uso.md` y de `Doc/actualizar.md` lleva el número de la versión nueva.
-3. Commitea la página de la versión en la rama `gh-pages` **antes de empujar `main`**: su «Versión actual», el pie, el comando de instalación y la tabla de requisitos, que tiene que ser igual a la de «Instalación» en el README.
+2. En el mismo commit, sube la «Versión actual» de `README.md`, la «Current version» de `README.en.md` y la versión de los comandos de instalación: cada `odd-ws--v` de los dos README, de `Doc/uso.md`, `Doc/uso.en.md`, `Doc/actualizar.md` y `Doc/ci.md` lleva el número de la versión nueva.
+   - Si cambiaste el README, la guía de uso o la página, cambia lo mismo en su versión en inglés. Ningún chequeo compara los dos textos: solo mira la versión.
+3. Commitea la página de la versión en la rama `gh-pages` **antes de empujar `main`**, en español (`index.html`) y en inglés (`en/index.html`): su «Versión actual» o «Current version», el pie, los comandos de instalación y la tabla de requisitos, que en español tiene que ser igual a la de «Instalación» en el README.
 4. Etiqueta con `claude plugin tag ./plugin --dry-run` y después sin `--dry-run`. Crea `odd-ws--v<versión>` y exige el árbol limpio.
 5. Empuja `main` y la etiqueta juntas:
 
@@ -87,7 +88,7 @@ Una suite borra sus carpetas temporales con `rmtree(..., onexc=)` (con `onerror`
 
    Con `--atomic` suben las dos o ninguna. Sin él, si `main` se rechaza, la etiqueta sube igual, publica su versión y ya no se puede borrar.
 
-   El pre-push frena un push a `main` que cambie `plugin/` si el commit no lleva la etiqueta de la versión de su `plugin.json`. También frena cualquier etiqueta `odd-ws--v*` empujada cuyo commit no tenga sus notas en `CHANGELOG.md`, cualquier push a `main` o a una etiqueta cuyo README o página no cumplan los pasos 2 y 3 con la versión de su `plugin.json`, y uno cuya tabla de huellas no sea la que sale de `tools/huellas.py` (el paso 1). La página la lee de tu rama local `gh-pages` o, si no la tienes, de `origin/gh-pages`; sin ninguna de las dos, avisa y deja pasar.
+   El pre-push frena un push a `main` que cambie `plugin/` si el commit no lleva la etiqueta de la versión de su `plugin.json`. También frena cualquier etiqueta `odd-ws--v*` empujada cuyo commit no tenga sus notas en `CHANGELOG.md`, cualquier push a `main` o a una etiqueta cuyo README o página no cumplan los pasos 2 y 3 con la versión de su `plugin.json`, y uno cuya tabla de huellas no sea la que sale de `tools/huellas.py` (el paso 1). Los archivos en inglés se revisan solo si están: si falta `README.en.md`, `Doc/uso.en.md` o `en/index.html`, pasa sin avisar. La página la lee de tu rama local `gh-pages` o, si no la tienes, de `origin/gh-pages`; sin ninguna de las dos, avisa y deja pasar.
 6. Empuja la página después:
 
    ```text
@@ -130,7 +131,9 @@ La sección `## <versión>` es lo que lee la comunidad en el release, así que v
 | `.github/workflows/release.yml` | Publica el release de cada etiqueta `odd-ws--v*` |
 | `.github/workflows/cli-de-verdad.yml` | Corre `tools/cli_de_verdad/` en Ubuntu y macOS con Claude Code, Codex, gentle-shell y Pi: cada lunes con su última versión, y a mano con la fijada. No corre en cada push, así que si cambias un hook o el texto que ve la persona, lánzalo a mano |
 | `CHANGELOG.md` | Las notas de cada versión, una sección `## <versión>` por entrega |
-| `README.md` y `Doc/` | La portada y las guías de uso: `uso.md` (el perfil `controles`), `tickets.md` (el `completo`), `hooks.md`, `capas-y-reglas.md`, `equipo.md`, `mudanza.md`, `ci.md` y `actualizar.md`. Cada sección responde una pregunta del lector, y el detalle va a `diseno.md`. `porque.md` cuenta el porqué en corto y `diseno.md` es la especificación de cada pieza |
-| `Doc/img/` | Las imágenes del README y de las redes: el banner (`odd-ws-banner.png`, con su fuente `banner.html` y el comando para renderizarlo), el GIF del ciclo y la tarjeta, que también es la imagen social del repo |
+| `README.md` y `Doc/` | La portada y las guías de uso. El README y `uso.md` también están en inglés, en `README.en.md` y `Doc/uso.en.md`. Las guías: `uso.md` (el perfil `controles`), `tickets.md` (el `completo`), `hooks.md`, `capas-y-reglas.md`, `equipo.md`, `mudanza.md`, `ci.md` y `actualizar.md`. Cada sección responde una pregunta del lector, y el detalle va a `diseno.md`. `porque.md` cuenta el porqué en corto y `diseno.md` es la especificación de cada pieza |
+| `Doc/img/` | El banner, la tarjeta para redes, que también es la imagen social del repo, y las tres ilustraciones, cada una en español y en inglés (`.en.png`). Salen de `Doc/img/fuente/`, un `.html` con sus textos en `.es.js` y `.en.js`: `CHROME=<chrome-headless-shell> node render.mjs <archivo.html> <idioma> <salida.png>` y después `python3 optimizar.py <salida.png>`, que usa Pillow. La tarjeta sale de `banner.html` con un `600` al final del primer comando. `odd-ws-portada.gif` es de la portada anterior |
 | `odd/` | La bitácora del proyecto: `roadmap.md`, `historial.md`, `tasks/` (una por feature) y `estudios/` |
-| La rama `gh-pages` | La página del proyecto: un `index.html` estático, con sus fuentes y su favicon en `assets/`. Se commitea antes de empujar `main` (ver «Una entrega») |
+| La rama `gh-pages` | La página del proyecto: un `index.html` estático y su versión en inglés, `en/index.html`, con sus fuentes en `assets/` y `favicon.svg` en la raíz. Se commitea antes de empujar `main` (ver «Una entrega») |
+
+**No crees otro repo llamado `odd-workspace-template` en esta cuenta.** Es el nombre viejo de este. GitHub lleva de ahí a `odd-ws`, y los avisos de las versiones ya instaladas dan esa dirección: otro repo con ese nombre los dejaría apuntando mal.

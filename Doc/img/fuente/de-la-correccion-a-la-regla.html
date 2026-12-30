@@ -1,0 +1,73 @@
+<!doctype html>
+<!-- Fuente de de-la-correccion-a-la-regla.png. Cómo se genera: render.mjs. -->
+<html data-nombre="de-la-correccion-a-la-regla">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="papel.css">
+<style>
+  .cuadro { position: relative; margin-bottom: 34px; }
+  .numero {
+    position: absolute; left: -78px; top: -5px; width: 52px; height: 52px;
+    font-weight: 700; font-size: 32px; line-height: 52px; text-align: center;
+  }
+  .codigo { padding-right: 34px; }
+  .codigo .marca.r { margin-left: 8px; }
+  .nota { margin-top: 15px; color: var(--lapiz); text-wrap: pretty; }
+  .nota + .impreso { margin-top: 16px; }
+  .fila { display: flex; align-items: center; gap: 128px; }
+  .regla { font-weight: 700; font-size: 42px; line-height: 1; color: var(--azul); transform: rotate(-3deg); }
+  .pie { margin: 2px 0 0 -78px; padding-top: 24px; font-weight: 500; text-wrap: balance; }
+</style>
+</head>
+<body>
+<script src="comun.js"></script>
+<script>
+  empezar((t) => {
+    t.cuadros.forEach((c, i) => {
+      const cuadro = el("section", "cuadro", el("div", "numero", String(i + 1)), el("h2", "", c.titulo));
+      if (c.codigo) cuadro.append(lineas("codigo", c.codigo));
+      if (c.chat) {
+        const chat = lineas("chat", c.chat, "> ");
+        cuadro.append(c.regla ? el("div", "fila", chat, el("div", "regla", c.regla)) : chat);
+      }
+      if (c.nota) cuadro.append(el("p", "nota", c.nota));
+      if (c.mensaje) cuadro.append(lineas("mensaje", c.mensaje));
+      if (c.traduccion) cuadro.append(el("p", "nota", c.traduccion));
+      document.body.append(cuadro);
+    });
+    document.body.append(el("p", "pie", t.pie));
+  });
+
+  window.despuesDeLasFuentes = () => {
+    const trazo = capaDeTrazos();
+    const numeros = [...document.querySelectorAll(".numero")].map((n) => n.getBoundingClientRect());
+    numeros.forEach((n, i) => {
+      trazo("t-tinta", ovalo(n.x + 26, n.y + 26, 25, 25, 0.7));
+      if (numeros[i + 1]) trazo("fino", raya(n.x + 26, n.bottom + 12, n.x + 26, numeros[i + 1].y - 12, 0));
+    });
+
+    const error = caja(".codigo .marca.r");
+    trazo("t-rojo", ovalo(error.x + error.width / 2, error.y + error.height / 2 + 1, error.width / 2 + 17, 28));
+
+    const arreglo = caja(".chat .marca.a");
+    trazo("t-azul", raya(arreglo.x, arreglo.bottom + 6, arreglo.right, arreglo.bottom + 4));
+
+    // La corrección viaja hasta la regla.
+    const chat = document.querySelectorAll(".chat")[0].getBoundingClientRect();
+    const regla = caja(".regla");
+    const [cx, cy] = [regla.x + regla.width / 2, regla.y + regla.height / 2];
+    const [x, y] = [cx + 8, cy - 48];
+    const [sx, sy] = [chat.right + 16, chat.y + chat.height / 2];
+    trazo("t-azul", `M ${sx} ${sy} C ${sx + 44} ${sy - 4}, ${x + 6} ${sy + 34}, ${x} ${y}`);
+    trazo("t-azul", `M ${x - 17} ${y - 18} L ${x} ${y} L ${x + 17} ${y - 15}`);
+    trazo("t-azul", ovalo(cx, cy, regla.width / 2 + 24, 38));
+
+    const cita = caja(".mensaje .marca.a");
+    trazo("t-azul", raya(cita.x, cita.bottom + 6, cita.right, cita.bottom + 4));
+
+    const pie = caja(".pie");
+    trazo("fino", raya(pie.x, pie.y + 4, 760, pie.y + 2));
+  };
+</script>
+</body>
+</html>

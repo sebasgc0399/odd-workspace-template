@@ -24,8 +24,10 @@ SHA = re.compile(r"^[0-9a-f]{40}$|^[0-9a-f]{64}$")
 VERSION = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$")
 USO = "uso: entrega.py   (lee de stdin las líneas del pre-push)"
 README = "README.md"
-DOCS_CON_COMANDOS = ("Doc/uso.md", "Doc/actualizar.md", "Doc/ci.md")
+README_EN_INGLES = "README.en.md"
+DOCS_CON_COMANDOS = ("Doc/uso.md", "Doc/uso.en.md", "Doc/actualizar.md", "Doc/ci.md")
 PAGINA = "index.html"
+PAGINA_EN_INGLES = "en/index.html"
 RAMAS_DE_LA_PAGINA = (("refs/heads/gh-pages", "gh-pages"), ("refs/remotes/origin/gh-pages", "origin/gh-pages"))
 SIN_PAGINA = (
     "aviso: no hay rama gh-pages, ni local ni en origin, así que no se revisa la página. "
@@ -35,7 +37,8 @@ SECCION_DEL_README = "Instalación"
 SECCION_DE_LA_PAGINA = "Instalar"
 COMANDO = re.compile(r"odd-ws--v(<[^<>\n]*>|[^\s<>\"'`()\[\]{}|*,;]*)")
 CODEX_SIN_ETIQUETA = re.compile(r"codex plugin marketplace add (?![^\s<`]+ --ref )")
-VERSION_ACTUAL = re.compile(r"Versión actual:\s*(\S*)")
+VERSION_ACTUAL = "Versión actual"
+VERSION_ACTUAL_EN_INGLES = "Current version"
 NUMERO_DE_VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]*[0-9A-Za-z])?")
 ENLACE_MD = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 NEGRITA_MD = re.compile(r"\*\*(.+?)\*\*|__(.+?)__")
@@ -209,7 +212,7 @@ def la_pagina(raiz):
             resultado = git(raiz, "show", f"{commit}:{PAGINA}")
             if resultado.returncode != 0:
                 raise NoSePuedeVerificar(f"git no pudo leer {PAGINA} de la rama {nombre}: " + error_de(resultado))
-            return nombre, resultado.stdout.decode("utf-8-sig", "replace")
+            return nombre, resultado.stdout.decode("utf-8-sig", "replace"), texto_en(raiz, commit, PAGINA_EN_INGLES)
     return None
 
 
@@ -223,15 +226,15 @@ def plano_html(texto):
     return " ".join(html.unescape(ETIQUETA_HTML.sub("", texto)).split())
 
 
-def version_actual_desfasada(texto, plano, donde, version, arreglo):
+def version_actual_desfasada(texto, plano, donde, version, arreglo, rotulo=VERSION_ACTUAL):
     halladas = [
         (numero, encontrada.group(1).rstrip(".,;:"))
         for numero, renglon in enumerate(texto.splitlines(), 1)
-        for encontrada in VERSION_ACTUAL.finditer(plano(renglon))
+        for encontrada in re.finditer(re.escape(rotulo) + r":\s*(\S*)", plano(renglon))
     ]
     if not halladas:
-        return [f"{donde} no tiene la línea «Versión actual»: escríbela con {version}"]
-    return [f"{donde}:{numero} dice «Versión actual: {dicha}»: {arreglo}" for numero, dicha in halladas if dicha != version]
+        return [f"{donde} no tiene la línea «{rotulo}»: escríbela con {version}"]
+    return [f"{donde}:{numero} dice «{rotulo}: {dicha}»: {arreglo}" for numero, dicha in halladas if dicha != version]
 
 
 def pie_desfasado(texto, donde, version):
@@ -330,21 +333,33 @@ def requisitos_distintos(readme, pagina, donde):
     return problemas
 
 
+def pagina_desfasada(texto, donde, version, rotulo=VERSION_ACTUAL):
+    return [
+        *version_actual_desfasada(texto, plano_html, donde, version, f"sube la versión de la página a {version}", rotulo),
+        *pie_desfasado(texto, donde, version),
+        *comandos_desfasados(texto, donde, version, html.unescape),
+    ]
+
+
 def desfases_de_la_entrega(raiz, sha, pagina):
     version = version_del_plugin(raiz, sha)
     readme = texto_en(raiz, sha, README)
     problemas = version_actual_desfasada(readme, plano_md, README, version, f"sube la «Versión actual» del README a {version}")
     problemas += comandos_desfasados(readme, README, version)
+    readme_en_ingles = texto_en(raiz, sha, README_EN_INGLES)
+    if readme_en_ingles:
+        arreglo = f"sube la «{VERSION_ACTUAL_EN_INGLES}» de {README_EN_INGLES} a {version}"
+        problemas += version_actual_desfasada(readme_en_ingles, plano_md, README_EN_INGLES, version, arreglo, VERSION_ACTUAL_EN_INGLES)
+        problemas += comandos_desfasados(readme_en_ingles, README_EN_INGLES, version)
     for ruta in DOCS_CON_COMANDOS:
         problemas += comandos_desfasados(texto_en(raiz, sha, ruta), ruta, version)
     de_la_pagina = []
     if pagina is not None:
-        nombre, texto = pagina
+        nombre, texto, texto_en_ingles = pagina
         donde = f"{nombre}:{PAGINA}"
-        de_la_pagina = version_actual_desfasada(texto, plano_html, donde, version, f"sube la versión de la página a {version}")
-        de_la_pagina += pie_desfasado(texto, donde, version)
-        de_la_pagina += comandos_desfasados(texto, donde, version, html.unescape)
-        de_la_pagina += requisitos_distintos(readme, texto, donde)
+        de_la_pagina = pagina_desfasada(texto, donde, version) + requisitos_distintos(readme, texto, donde)
+        if texto_en_ingles:
+            de_la_pagina += pagina_desfasada(texto_en_ingles, f"{nombre}:{PAGINA_EN_INGLES}", version, VERSION_ACTUAL_EN_INGLES)
     if not problemas and not de_la_pagina:
         return None
     lineas = [f"la página y el README no coinciden con {PLUGIN_JSON} de {sha[:7]}, que dice {version}:"]

@@ -1,0 +1,47 @@
+<!doctype html>
+<!-- Fuente de odd-ws-banner.png (800 de ancho) y de odd-ws-tarjeta.png (600 de ancho). Cómo se generan: render.mjs. -->
+<html data-nombre="banner">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="papel.css">
+<style>
+  body { height: 250px; padding: 22px 44px; font-weight: 700; }
+  .nombre { font-size: 80px; line-height: 1; }
+  .frase { margin-top: 14px; font-size: 44px; line-height: 52px; text-wrap: balance; }
+  .marca { color: var(--azul); white-space: nowrap; }
+  .borde { position: absolute; inset: 0; border: 2px solid #ddd5c3; }
+  @media (width < 700px) {
+    body { width: 600px; height: 315px; padding: 28px 44px; }
+    .frase:lang(en) { font-size: 40px; }
+  }
+</style>
+</head>
+<body>
+<script src="comun.js"></script>
+<script>
+  empezar((t) => {
+    document.body.append(el("p", "nombre", el("span", "", t.nombre)), el("p", "frase", ...conMarcas(t.frase)), el("div", "borde"));
+  });
+
+  window.despuesDeLasFuentes = () => {
+    const trazo = capaDeTrazos();
+    const error = caja(".marca");
+    trazo("t-azul", raya(error.x, error.bottom + 4, error.right, error.bottom + 1));
+
+    // El mismo error da vueltas; la corrección lo saca del círculo.
+    const nombre = caja(".nombre span");
+    const [x, meta, piso] = [nombre.right + 54, document.body.clientWidth - 48, nombre.bottom - 17];
+    const [vueltas, paso, radio] = meta - x > 250 ? [3, 56, 27] : [2, 44, 24];
+    const onda = pulso();
+    const puntos = Array.from({ length: 24 * vueltas + 1 }, (_, i) => {
+      const t = Math.PI / 2 - (i / 24) * Math.PI * 2;
+      return [x + (paso * i) / 24 + Math.cos(t) * radio, piso - radio + Math.sin(t) * radio + onda(t / 2) * 1.2];
+    });
+    trazo("t-rojo", curva(puntos));
+    const [fx, fy] = puntos.at(-1);
+    trazo("t-azul", `M ${fx + 13} ${fy} Q ${(fx + 13 + meta) / 2} ${fy + 1}, ${meta} ${fy - 3}`);
+    trazo("t-azul", `M ${meta - 17} ${fy - 20} L ${meta} ${fy - 3} L ${meta - 19} ${fy + 12}`);
+  };
+</script>
+</body>
+</html>

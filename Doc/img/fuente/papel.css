@@ -1,0 +1,22 @@
+/* El estilo «papel» que comparten las ilustraciones. Rojo: el error. Azul: la corrección y la regla. */
+@font-face { font-family: "Shantell Sans"; font-weight: 500; src: url("fuentes/shantell-sans-500.woff2"); }
+@font-face { font-family: "Shantell Sans"; font-weight: 700; src: url("fuentes/shantell-sans-700.woff2"); }
+@font-face { font-family: "Red Hat Mono"; font-weight: 500; src: url("fuentes/red-hat-mono-500.woff2"); }
+:root { --papel: #fbf8f1; --tinta: #1a1a1a; --lapiz: #55585e; --rojo: #d93a2b; --azul: #2b59c3; }
+* { box-sizing: border-box; margin: 0; }
+html { background: var(--papel); }
+body {
+  position: relative; width: 800px; padding: 34px 40px 32px 118px; color: var(--tinta);
+  background: var(--papel) radial-gradient(circle, #e3dccb 1.5px, transparent 2px) 0 0 / 28px 28px;
+  font: 500 30px/1.24 "Shantell Sans", sans-serif;
+}
+h2 { font-size: 36px; line-height: 1.15; font-weight: 700; margin-bottom: 14px; white-space: nowrap; }
+.impreso {
+  width: fit-content; padding: 14px 22px 18px; background: #fff; border: 2px solid #ddd5c3; border-radius: 6px;
+  box-shadow: 0 5px 0 #ebe4d4; font: 500 30px/40px "Red Hat Mono", monospace; white-space: pre;
+}
+.indicador { color: #8a8d93; }
+svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+svg path { fill: none; stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
+.t-tinta { stroke: var(--tinta); } .t-rojo { stroke: var(--rojo); } .t-azul { stroke: var(--azul); }
+svg path.fino { stroke-width: 3; stroke: #b9b19d; }

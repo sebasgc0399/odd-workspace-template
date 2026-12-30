@@ -1,0 +1,51 @@
+<!doctype html>
+<!-- Fuente de linea-o-regla.png. Cómo se genera: render.mjs. -->
+<html data-nombre="linea-o-regla">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="papel.css">
+<style>
+  body { padding: 38px 40px 34px; }
+  .linea { padding: 34px 34px 40px; background: #fff; border: 2px solid #ddd5c3; border-radius: 6px; box-shadow: 0 5px 0 #ebe4d4; }
+  .linea h2 { font-size: 50px; margin-bottom: 20px; }
+  .linea .impreso { background: var(--papel); box-shadow: none; }
+  .linea p { font-size: 34px; }
+  .linea > p { margin-top: 20px; }
+  .linea .impreso p { font-size: 30px; }
+  .regla { margin: 80px 0 0 96px; }
+  .regla ul { padding: 0; list-style: none; }
+  .regla li { padding-left: 44px; margin-top: 14px; text-wrap: balance; }
+  .pie { margin-top: 36px; padding-top: 26px; color: var(--lapiz); text-wrap: balance; }
+</style>
+</head>
+<body>
+<script src="comun.js"></script>
+<script>
+  empezar((t) => {
+    document.body.append(
+      el("section", "linea", el("h2", "", t.linea.titulo), lineas("", [t.linea.archivo]), el("p", "", ...conMarcas(t.linea.nota))),
+      el("section", "regla", el("h2", "", t.regla.titulo), el("ul", "", ...t.regla.casos.map((c) => el("li", "", c)))),
+      el("p", "pie", t.pie));
+  });
+
+  window.despuesDeLasFuentes = () => {
+    const trazo = capaDeTrazos();
+    const basta = caja(".marca.a");
+    trazo("t-azul", raya(basta.x, basta.bottom + 3, basta.right, basta.bottom + 1));
+
+    // De la línea a la regla: solo cuando hace falta.
+    const [desde, titulo] = [caja(".linea"), caja(".regla h2")];
+    const [x, y] = [titulo.x - 26, titulo.y + titulo.height / 2 + 2];
+    trazo("t-tinta", `M ${desde.x + 26} ${desde.bottom + 22} C ${desde.x + 20} ${y - 22}, ${desde.x + 30} ${y + 2}, ${x} ${y}`);
+    trazo("t-tinta", `M ${x - 17} ${y - 16} L ${x} ${y} L ${x - 16} ${y + 16}`);
+
+    document.querySelectorAll("li").forEach((li) => {
+      const { x, y } = li.getBoundingClientRect();
+      trazo("t-azul", raya(x + 2, y + 20, x + 24, y + 18, 0));
+    });
+    const pie = caja(".pie");
+    trazo("fino", raya(pie.x, pie.y + 4, 760, pie.y + 2));
+  };
+</script>
+</body>
+</html>

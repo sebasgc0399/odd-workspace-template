@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- Fuente de donde-vive-cada-cosa.png. Cómo se genera: render.mjs. -->
+<html data-nombre="donde-vive-cada-cosa">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="papel.css">
+<style>
+  body { padding: 36px 40px 40px; }
+  .pestana { width: fit-content; padding: 8px 40px 6px 28px; background: #fff; font: 500 32px/44px "Red Hat Mono", monospace;
+    clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 64%, 100% 100%, 0 100%); }
+  .cuerpo { padding: 22px 28px 28px; background: #fff; border-radius: 0 8px 8px 8px; }
+  .reglas .pestana, .reglas h2 { color: var(--azul); }
+  .nota { color: var(--lapiz); text-wrap: pretty; }
+  .viajes { display: grid; grid-template-columns: 1fr 1fr; align-items: center; height: 196px; }
+  .viaje { padding-left: 62px; text-wrap: balance; }
+  .viaje code { display: block; font: 500 30px/40px "Red Hat Mono", monospace; }
+</style>
+</head>
+<body>
+<script src="comun.js"></script>
+<script>
+  // Contorno a mano de una carpeta: esquinas redondas y lados apenas curvos.
+  const carpeta = (pestana, cuerpo) => {
+    const { left: x1, right: x2, top: y1, bottom: y2 } = cuerpo;
+    const puntos = [[x1, pestana.top], [pestana.right - 14, pestana.top], [pestana.right + 8, y1], [x2, y1 + 1], [x2 - 1, y2], [x1 + 1, y2 + 1]];
+    const hacia = (a, b, largo) => {
+      const total = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      return [a[0] + ((b[0] - a[0]) * largo) / total, a[1] + ((b[1] - a[1]) * largo) / total];
+    };
+    const n = puntos.length;
+    return puntos.map((p, i) => {
+      const [antes, despues] = [puntos[(i + n - 1) % n], puntos[(i + 1) % n]];
+      const [entra, sale] = [hacia(p, antes, 9), hacia(p, despues, 9)];
+      return `${i ? "L" : "M"} ${entra.join(" ")} Q ${p.join(" ")} ${sale.join(" ")}`;
+    }).join(" ") + " Z";
+  };
+
+  empezar((t) => {
+    const dibujar = (clase, c) => el("section", clase, el("div", "pestana", c.carpeta),
+      el("div", "cuerpo", el("h2", "", c.titulo), el("p", "nota", c.nota)));
+    document.body.append(
+      dibujar("codigo", t.codigo),
+      el("div", "viajes", el("p", "viaje baja", el("code", "", t.baja.comando), t.baja.texto), el("p", "viaje sube", t.sube.texto)),
+      dibujar("reglas", t.reglas));
+  });
+
+  window.despuesDeLasFuentes = () => {
+    const trazo = capaDeTrazos();
+    trazo("t-tinta", carpeta(caja(".codigo .pestana"), caja(".codigo .cuerpo")));
+    trazo("t-azul", carpeta(caja(".reglas .pestana"), caja(".reglas .cuerpo")));
+
+    const [arriba, abajo] = [caja(".codigo").bottom + 20, caja(".reglas").top - 18];
+    const flecha = (x, desde, hasta) => {
+      const s = Math.sign(hasta - desde);
+      trazo("t-azul", `M ${x - 3} ${desde} C ${x + 8} ${desde + s * 50}, ${x - 8} ${hasta - s * 60}, ${x} ${hasta}`);
+      trazo("t-azul", `M ${x - 17} ${hasta - s * 18} L ${x} ${hasta} L ${x + 17} ${hasta - s * 16}`);
+    };
+    flecha(caja(".baja").left + 32, arriba, abajo);
+    flecha(caja(".sube").left + 32, abajo, arriba);
+  };
+</script>
+</body>
+</html>

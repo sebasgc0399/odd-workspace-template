@@ -152,9 +152,13 @@ class Escenario:
         self.pagina(pagina_de(version))
         return sha
 
-    def pagina(self, contenido, ref=GH_PAGES):
-        blob = self.git("hash-object", "-w", "--stdin", entrada=contenido.encode("utf-8")).stdout.decode().strip()
-        arbol = self.git("mktree", entrada=f"100644 blob {blob}\tindex.html\n".encode()).stdout.decode().strip()
+    def pagina(self, contenido, ref=GH_PAGES, en_ingles=None):
+        def arbol_con(texto, *otras):
+            blob = self.git("hash-object", "-w", "--stdin", entrada=texto.encode("utf-8")).stdout.decode().strip()
+            entradas = "".join(f"{entrada}\n" for entrada in (*otras, f"100644 blob {blob}\tindex.html"))
+            return self.git("mktree", entrada=entradas.encode()).stdout.decode().strip()
+
+        arbol = arbol_con(contenido, *([f"040000 tree {arbol_con(en_ingles)}\ten"] if en_ingles else []))
         self.git("update-ref", ref, self.git("commit-tree", arbol, "-m", "pagina").stdout.decode().strip())
 
     def correr(self, lineas, cwd=None):
@@ -511,7 +515,7 @@ def test_la_pagina_con_otra_version_bloquea_en_main_y_en_la_etiqueta_y_las_noved
 
 
 def test_un_comando_de_codex_sin_su_etiqueta_bloquea_en_los_docs_y_en_la_pagina():
-    sin, con = ("codex plugin marketplace add acme/odd-workspace-template" + cola for cola in ("", " --ref odd-ws--v0.2.0"))
+    sin, con = ("codex plugin marketplace add acme/odd-ws" + cola for cola in ("", " --ref odd-ws--v0.2.0"))
     with Escenario() as e:
         e.entrega_inicial("0.2.0")
         for comando, codigo in ((sin, 1), (con, 0)):
@@ -558,6 +562,45 @@ def test_la_guia_del_ci_con_otra_version_bloquea_la_entrega():
         resultado = e.correr([a_main(sha)])
         asegurar(resultado, 1, "", "ENTREGA BLOQUEADA", f"Doc/uso.md:{linea(uso_de('0.1.0'), 'odd-ws--v')} tiene odd-ws--v0.1.0")
         assert "Doc/ci.md" not in resultado[2], resultado
+
+
+def test_lo_que_esta_en_ingles_con_otra_version_bloquea_y_al_dia_pasa():
+    def ingles(texto):
+        return texto.replace("Versión actual", "Current version")
+
+    with Escenario() as e:
+        e.entrega_inicial("0.2.0")
+        readme, uso, pagina = ingles(readme_de("0.2.0", actual="0.1.0", comando="0.1.0")), uso_de("0.1.0"), ingles(pagina_de("0.2.0", actual="0.1.0", pie="0.1.0", comando="0.1.0"))
+        sha = e.commit({"README.en.md": readme, "Doc/uso.en.md": uso})
+        e.pagina(pagina_de("0.2.0"), en_ingles=pagina)
+        resultado = e.correr([a_main(sha)])
+        asegurar(
+            resultado, 1, "",
+            "ENTREGA BLOQUEADA",
+            f"README.en.md:{linea(readme, 'Current version')} dice «Current version: 0.1.0»: sube la «Current version» de README.en.md a 0.2.0",
+            f"README.en.md:{linea(readme, 'odd-ws--v')} tiene odd-ws--v0.1.0: cámbialo por odd-ws--v0.2.0",
+            f"Doc/uso.en.md:{linea(uso, 'odd-ws--v')} tiene odd-ws--v0.1.0: cámbialo por odd-ws--v0.2.0",
+            f"gh-pages:en/index.html:{linea(pagina, 'Current version')} dice «Current version: 0.1.0»: sube la versión de la página a 0.2.0",
+            f"gh-pages:en/index.html:{linea(pagina, 'odd-ws 0.1.0')} dice 0.1.0 en el pie: sube la versión del pie a 0.2.0",
+            f"gh-pages:en/index.html:{linea(pagina, 'odd-ws--v')} tiene odd-ws--v0.1.0: cámbialo por odd-ws--v0.2.0",
+        )
+        assert "gh-pages:index.html" not in resultado[2] and " README.md:" not in resultado[2], resultado
+        sha = e.commit({"README.en.md": ingles(readme_de("0.2.0")), "Doc/uso.en.md": uso_de("0.2.0")})
+        en_ingles = ingles(pagina_de("0.2.0"))
+        e.pagina(pagina_de("0.2.0"), en_ingles=en_ingles)
+        asegurar(e.correr([a_main(sha)]), 0, "entrega limpia\n")
+        e.pagina(pagina_de("0.2.0", actual="0.1.0"), en_ingles=en_ingles)
+        asegurar(e.correr([a_main(sha)]), 1, "", "gh-pages:index.html:", "dice «Versión actual: 0.1.0»")
+
+
+def test_el_readme_en_ingles_sin_su_version_bloquea_aunque_no_haya_pagina():
+    with Escenario() as e:
+        sha = e.commit({PLUGIN_JSON: plugin_json("0.1.0"), **docs_al_dia("0.1.0"), "README.en.md": readme_de("0.1.0", sin_actual=True)}, "base")
+        e.etiquetar("0.1.0")
+        asegurar(
+            e.correr([a_main(sha)]), 1, "",
+            SIN_PAGINA, "README.en.md no tiene la línea «Current version»: escríbela con 0.1.0",
+        )
 
 
 def test_la_tabla_de_requisitos_distinta_entre_el_readme_y_la_pagina_bloquea_y_dice_que_fila_o_celda_difiere():
