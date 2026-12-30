@@ -505,8 +505,12 @@ export async function correrCasos(c, pedidos) {
     }
   });
   if (c.publicado) await c.caso("1b", "Instalar la versión publicada, desde GitHub", async () => {
-    const otro = c.otraCasa();
-    await instalar(c, t, otro, "sebasgc0399/odd-workspace-template", c.publicado);
+    const otro = c.otraCasa(), repo = "sebasgc0399/odd-ws";
+    const url = `https://raw.githubusercontent.com/${repo}/HEAD/.claude-plugin/marketplace.json`;
+    const manifiesto = await fetch(url).catch((error) => ({ ok: false, status: error.cause?.code ?? error.message }));
+    if (!manifiesto.ok) throw new Error(`no se pudo leer ${url} (${manifiesto.status}): el repo no responde, o cambió de nombre`);
+    otro.mercado = (await manifiesto.json()).name;
+    await instalar(c, t, otro, repo, c.publicado);
     const version = JSON.parse(leer(path.join(otro.plugin(), ".claude-plugin", "plugin.json"))).version;
     c.nota(`quedó la ${version}`);
   });

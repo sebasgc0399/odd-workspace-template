@@ -96,8 +96,11 @@ SIN_TOMLLIB = "requiere Python 3.11 o más para leer la config de Codex"
 AYUDA_SIN_TOMLLIB = "Corre el doctor con Python 3.11 o más: lo necesita para leer la config de Codex (tomllib)."
 AYUDA_PLUGIN = ("En Codex, agrega el marketplace %s, instala odd-ws y déjalo habilitado. El doctor no escribe en la carpeta de "
                 "Codex.")
+DOS_NOMBRES = "odd-ws está encendido en {} con sus dos nombres: cada hook corre dos veces"
+AYUDA_DOS_NOMBRES = ("Quita el nombre viejo: corre `codex plugin remove {}` y `codex plugin marketplace remove odd-workspace-template`, y abre "
+                     "otra sesión. El doctor no escribe en la carpeta de Codex.")
 AYUDA_FIJAR = ("Fíjalo en una versión, con tres comandos: `codex plugin marketplace remove %s`, `codex plugin marketplace add "
-               "sebasgc0399/odd-workspace-template --ref odd-ws--v%s` y `codex plugin add %s`. Después, aprueba los hooks en /hooks. El doctor no "
+               "sebasgc0399/odd-ws --ref odd-ws--v%s` y `codex plugin add %s`. Después, aprueba los hooks en /hooks. El doctor no "
                "escribe en la carpeta de Codex.")
 AYUDA_HOOKS = ("Abre Codex en la instancia, entra a /hooks y confía los hooks de odd-ws (y activa los apagados): Codex no corre un hook sin "
                "confianza, y la pide de nuevo con cada actualización del plugin. El doctor no escribe en la carpeta de Codex.")
@@ -434,15 +437,30 @@ def _versiones(carpeta):
         return []
 
 
+def _cache(ctx, clave):
+    plugin, _, marketplace = clave.partition("@")
+    return carpeta_de_codex(ctx) / "plugins" / "cache" / marketplace / plugin
+
+
+def _plugins(datos):
+    plugins = datos.get("plugins") if isinstance(datos, dict) else None
+    return plugins if isinstance(plugins, dict) else {}
+
+
+def _encendidas(datos, nucleo):
+    plugins = _plugins(datos)
+    return [clave for clave in nucleo.CLAVES if isinstance(plugins.get(clave), dict) and plugins[clave].get("enabled") is not False]
+
+
+def _la_suya(datos, nucleo):
+    return [*_encendidas(datos, nucleo), *(clave for clave in nucleo.CLAVES if clave in _plugins(datos)), nucleo.CLAVES[0]][0]
+
+
 def instalada_habilitada(ctx, raiz, nucleo):
     usuario = carpeta_de_codex(ctx) / "config.toml"
-    datos, error = leer_toml(usuario)
-    plugins = datos.get("plugins") if error is None else None
-    entrada = plugins.get(nucleo.CLAVE_PLUGIN) if isinstance(plugins, dict) else None
-    versiones = _versiones(carpeta_de_codex(ctx) / "plugins" / "cache" / nucleo.MARKETPLACE / nucleo.PLUGIN)
-    if not isinstance(entrada, dict) or entrada.get("enabled") is False or not versiones:
-        return None
-    return ", ".join(versiones), usuario
+    encendidas = _encendidas(leer_toml(usuario)[0], nucleo)
+    versiones = _versiones(_cache(ctx, encendidas[0])) if encendidas else []
+    return (", ".join(versiones), usuario) if versiones else None
 
 
 def hooks_del_repo(carpeta):
@@ -454,26 +472,26 @@ def _plugin(ctx, nucleo, usuario, datos, error):
     id = "codex-plugin"
     if error is not None:
         return nucleo.resultado(id, nucleo.FALTA, f"{usuario} no se puede leer como TOML ({error})", None, _ayuda_del_toml(error))
-    ayuda = AYUDA_PLUGIN % nucleo.MARKETPLACE
-    cache = carpeta_de_codex(ctx) / "plugins" / "cache" / nucleo.MARKETPLACE / nucleo.PLUGIN
-    versiones = _versiones(cache)
+    clave = _la_suya(datos, nucleo)
+    marketplace, cache = clave.partition("@")[2], _cache(ctx, clave)
+    ayuda, versiones = AYUDA_PLUGIN % marketplace, _versiones(cache)
     if not versiones:
         return nucleo.resultado(id, nucleo.FALTA, f"{nucleo.PLUGIN} no está instalado en Codex: no hay ninguna versión en {cache}", None, ayuda)
-    plugins = datos.get("plugins")
-    entrada = plugins.get(nucleo.CLAVE_PLUGIN) if isinstance(plugins, dict) else None
-    en_cache = ", ".join(versiones)
+    entrada, en_cache = _plugins(datos).get(clave), ", ".join(versiones)
     if not isinstance(entrada, dict):
-        return nucleo.resultado(id, nucleo.FALTA, f"{nucleo.CLAVE_PLUGIN} está en el caché ({en_cache}) pero no está en [plugins] de "
+        return nucleo.resultado(id, nucleo.FALTA, f"{clave} está en el caché ({en_cache}) pero no está en [plugins] de "
                                                   f"{usuario}: Codex no lo carga", None, ayuda)
     if entrada.get("enabled") is False:
-        return nucleo.resultado(id, nucleo.FALTA, f"{nucleo.CLAVE_PLUGIN} tiene enabled = false en {usuario}", None, ayuda)
+        return nucleo.resultado(id, nucleo.FALTA, f"{clave} tiene enabled = false en {usuario}", None, ayuda)
+    if len(_encendidas(datos, nucleo)) > 1:
+        return nucleo.resultado(id, nucleo.AVISO, DOS_NOMBRES.format(usuario), None, AYUDA_DOS_NOMBRES.format(nucleo.CLAVES[1]))
     fuentes = datos.get("marketplaces")
-    fuente = fuentes.get(nucleo.MARKETPLACE) if isinstance(fuentes, dict) else None
+    fuente = fuentes.get(marketplace) if isinstance(fuentes, dict) else None
     if isinstance(fuente, dict) and fuente.get("source_type") == "git" and fuente.get("ref") in (None, "", "main"):
         return nucleo.resultado(id, nucleo.AVISO, f"{nucleo.PLUGIN} se actualiza solo cada vez que abres Codex, y con cada versión sus hooks dejan de correr "
                                                   "hasta que los apruebas otra vez", None,
-                                AYUDA_FIJAR % (nucleo.MARKETPLACE, _la_instalada(ctx, nucleo), nucleo.CLAVE_PLUGIN))
-    return nucleo.resultado(id, nucleo.OK, f"{nucleo.CLAVE_PLUGIN} habilitado en {usuario}, con {en_cache} en el caché")
+                                AYUDA_FIJAR % (marketplace, _la_instalada(ctx, clave), clave))
+    return nucleo.resultado(id, nucleo.OK, f"{clave} habilitado en {usuario}, con {en_cache} en el caché")
 
 
 def _confiado(estado):
@@ -502,16 +520,16 @@ def anotar_corrida(raiz, plugin):
         _anotar(raiz, plugin.name)
 
 
-def _la_instalada(ctx, nucleo):
+def _la_instalada(ctx, clave):
     from odd_ws.plantillas_instancia import orden
 
-    return max(_versiones(carpeta_de_codex(ctx) / "plugins" / "cache" / nucleo.MARKETPLACE / nucleo.PLUGIN), key=orden, default=None)
+    return max(_versiones(_cache(ctx, clave)), key=orden, default=None)
 
 
 def anotar_que_es_nueva(raiz, ctx):
     import doctor
 
-    version = _la_instalada(ctx, doctor)
+    version = _la_instalada(ctx, _la_suya(leer_toml(carpeta_de_codex(ctx) / "config.toml")[0], doctor))
     if version is not None:
         _anotar(raiz, NUEVA + version)
 
@@ -541,7 +559,8 @@ def _confianza_de_hooks(ctx, raiz, nucleo, usuario, datos, error):
     del_plugin = leer_hooks(Path(ctx.plugin) / ARCHIVO_DE_HOOKS)
     if del_plugin is None:
         return nucleo.resultado(id, nucleo.AVISO, f"no se puede leer {ARCHIVO_DE_HOOKS} del plugin: no se pueden calcular sus claves")
-    claves = claves_de_confianza(del_plugin, nucleo.CLAVE_PLUGIN)
+    clave = _la_suya(datos, nucleo)
+    claves = claves_de_confianza(del_plugin, clave)
     hooks = datos.get("hooks")
     estados = hooks.get("state") if isinstance(hooks, dict) else None
     estados = {clave.strip(): valor for clave, valor in estados.items()} if isinstance(estados, dict) else {}
@@ -549,7 +568,7 @@ def _confianza_de_hooks(ctx, raiz, nucleo, usuario, datos, error):
     apagados = [clave for clave in claves if isinstance(estados.get(clave), dict) and estados[clave].get("enabled") is False]
     if not sin_confianza and not apagados:
         confiados = f"los {len(claves)} handlers de {ARCHIVO_DE_HOOKS} tienen trusted_hash en [hooks.state]"
-        version = _la_instalada(ctx, nucleo)
+        version = _la_instalada(ctx, clave)
         if raiz is None or version is None or orden(version) < orden(DESDE_QUE_ANOTA) or _sin_el_que_anota(raiz):
             return nucleo.resultado(id, nucleo.OK, f"{confiados}; {FRESCURA}")
         if _la_que_corrio(raiz) == NUEVA + version:

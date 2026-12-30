@@ -35,8 +35,20 @@ from odd_ws import rutas
 from odd_ws.comun import COMANDO_RUTAS_DE_HOOKS, VARIABLES_DE_REPO_GIT, cargar_por_ruta, decidir_hooks, host_de
 from odd_ws.rutas import programa
 
-MARKETPLACE = "odd-workspace-template"
-URL_MARKETPLACE = "https://github.com/sebasgc0399/odd-workspace-template.git"
+CLAUDE_CODE = registro_de_hosts.FUENTE
+PLUGIN, MARKETPLACES = raiz_del_plugin.PLUGIN, raiz_del_plugin.MARKETPLACES
+URL_MARKETPLACE = "https://github.com/sebasgc0399/odd-ws.git"
+
+
+def marketplace_de_esta_maquina():
+    copia = raiz_del_plugin.instalada(raiz_del_plugin.vigente())
+    nombres = [copia[0], *MARKETPLACES] if copia else MARKETPLACES
+    registrados = registro_de_hosts.adaptador(CLAUDE_CODE).marketplaces(config_loader.home_de(os.environ))
+    return next((nombre for nombre in nombres if nombre in registrados), nombres[0])
+
+
+CLAVES = tuple(f"{PLUGIN}@{nombre}" for nombre in MARKETPLACES)
+CLAVE_PLUGIN = f"{PLUGIN}@{marketplace_de_esta_maquina()}"
 UMBRAL_MS = 100
 OK, FALTA, AVISO, NO_APLICA = "OK", "FALTA", "AVISO", "NO APLICA"
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
@@ -142,8 +154,6 @@ AYUDA_INYECCION = ("Lee esas líneas: el primer toque se las pasa al agente como
                    "/odd-ws:paquetes. El doctor no toca nada.")
 COPIA_DE_EMERGENCIA = raiz_del_plugin.COPIA_DE_EMERGENCIA
 SETTINGS = ".claude/settings.json"
-PLUGIN = "odd-ws"
-CLAVE_PLUGIN = f"{PLUGIN}@{MARKETPLACE}"
 HOOKS_PATH = ".githooks"
 MIRA_EL_PRINCIPAL = "--git-common-dir"
 PRE_COMMIT = f"{HOOKS_PATH}/pre-commit"
@@ -209,15 +219,28 @@ SIN_RESPUESTA = {None: "no arrancó", 124: "se pasó del tiempo"}
 AYUDA_REMOTO = ("Súbela a un remoto privado que tu organización permita para este contenido (git remote add origin <url> y git push -u "
                 "origin <rama>), o guarda una copia con git bundle create instancia.bundle --all. Los dos caminos están en "
                 "Doc/mudanza.md, en el repo del plugin.")
-AYUDA_PLUGIN = (f'Agrega "enabledPlugins": {{"{CLAVE_PLUGIN}": true}} a {SETTINGS} de la instancia (es tu archivo: el doctor no lo toca) '
+AYUDA_PLUGIN = (f'Agrega "enabledPlugins": {{"%s": true}} a {SETTINGS} de la instancia (es tu archivo: el doctor no lo toca) '
                 "y reinicia Claude Code.")
+DOS_NOMBRES = ("odd-ws está instalado con sus dos nombres en {}: Claude Code corre ahí los hooks de uno solo, que puede ser el que no "
+               "actualizas")
+AYUDA_DOS_NOMBRES = (f"Apaga el nombre viejo solo en tu máquina: corre `claude plugin disable {CLAVES[1]} --scope local` en cada una de esas "
+                     "carpetas y abre otra sesión. No commitees el .claude/settings.local.json que escribe. No lo desinstales de la instancia "
+                     "si la compartes: eso lo quita de su .claude/settings.json, y se le apaga sin aviso a quien todavía lo usa con ese "
+                     f"nombre. Desde ahí, actualiza con el nombre nuevo (`claude plugin update {CLAVES[0]}`) y corre otra vez el doctor: puede "
+                     "pedirte que pongas al día plugin-root.")
+SOLO_EL_OTRO = ("en {}, .claude/settings.json solo enciende {}, y el que corre en esta máquina es {}: una sesión abierta ahí no corre sus "
+                "hooks")
+AYUDA_SOLO_EL_OTRO = ('Agrega "{}": true a "enabledPlugins" en el .claude/settings.json de cada una, sin quitar el otro, y commitéalo: así les '
+                      "sirve a quienes usan cualquiera de los dos nombres. El doctor no toca esos archivos. Después, abre otra sesión.")
+AYUDA_TAMBIEN_EL_OTRO = (" Como también tienes instalado {0}, corre además `claude plugin disable {0} --scope local` en cada una: si no, ahí "
+                         "puede seguir corriendo ese. No commitees el .claude/settings.local.json que escribe.")
 AYUDA_PLUGIN_ROOT_DE_PRUEBA = ("Elige qué copia corre el pre-commit de la instancia: para la del doctor, --arreglar plugin-root la anota; para "
                                "la anotada, no cambies nada, y este aviso sigue mientras el doctor corra desde la otra. Cuando dejes de "
                                "probar, vuelve a correr el doctor: el inicio de sesión no devuelve plugin_root a la instalada.")
 COPIA_DE_PRUEBA = "plugin-prueba"
 INSTALADA_EN_CLAUDE_CODE = ("la instalada {version} está habilitada en {donde}: si esta sesión cargó la copia con --plugin-dir, la instalada "
                             "no carga en ella, porque Claude Code deja una sola copia por nombre; si no, sus hooks son los de la instalada")
-SIN_CLON = "no estás en un clon de odd-workspace-template con su propio doctor (python3 plugin/scripts/doctor.py)"
+SIN_CLON = "no estás en un clon de odd-ws con su propio doctor (python3 plugin/scripts/doctor.py)"
 CAMPO_DEL_TICKET = re.compile(r"^- \*\*(Estado|Conocimiento):\*\* (.+?)\s*$", re.M)
 ID_REGISTRO = "registro-repos"
 ID_ACEPTADA = "instancia-aceptada"
@@ -233,8 +256,7 @@ SIN_REPOS_QUE_REGISTRAR = ("ningún repo de la config necesita entrada en " + co
 AYUDA_REGISTRO = ("El registro lo escribe el bootstrap, no el doctor, que no escribe fuera de la instancia. Regístralos con: {comando}. "
                   "Después, para Claude Code, haz el paso que te da esa salida.")
 REPOS_ATRASADOS = "estos repos corren un odd-ws más viejo que el {} de la instancia: {}"
-AYUDA_REPOS_ATRASADOS = (f"Corre `claude plugin update {CLAVE_PLUGIN}` dentro de cada repo atrasado: actualiza solo la carpeta en la que "
-                         "estás.")
+AYUDA_REPOS_ATRASADOS = "Corre el comando dentro de cada repo atrasado: actualiza solo la carpeta en la que estás."
 REPOS_APAGADOS = "en Claude Code, odd-ws no está instalado en {}: una sesión abierta ahí no corre ningún hook"
 WORKTREES_APAGADOS = "; en {} no está instalado: instálalo ahí si vas a abrir una sesión"
 AYUDA_REPOS_APAGADOS = (f"Corre `claude plugin install {CLAVE_PLUGIN} --scope local` dentro de cada uno, y en cada worktree donde abras una "
@@ -269,7 +291,6 @@ SIN_GUARD_DEL_WRITER = "%s no carga (%s): frena a todo writer, y en los demás c
 FUERA_DE_UNA_INSTANCIA = "esta prueba necesita una instancia aceptada: corre el doctor desde una para ver que el guard frena"
 AYUDA_HOOKS_HOST = ("Cada hook lleva el --host de su archivo (los de hooks.json pueden no llevarlo: es claude-code). Corrige el "
                     "comando: con un --host desconocido o vacío el hook calla o bloquea todo, y en Codex uno sin --host codex falla abierto.")
-CLAUDE_CODE = registro_de_hosts.FUENTE
 CLI_INSTALADO, CLI_AUSENTE, CLI_DE_OTRO_HOST = "instalado", "ausente", "ausente con otro host declarado instalado"
 SIN_CLAUDE = "claude no está instalado"
 CON_CENTINELA = re.compile(r"criterios|capa-.+")
@@ -278,7 +299,7 @@ DE_LA_PLANTILLA = frozenset({"repo-hooks", "lista-negra"})
 DE_LA_MAQUINA = frozenset({"plugin-root", "python", "git-credenciales", "claude", "marketplace", "codex", "codex-plugin", "codex-hooks",
                            "codex-proyecto", "pi", "gentle-shell", "pi-plugin", "pi-confianza", "hooks-host", "gentle-ai", "rdd",
                            "telemetria", "engram", "jq", COPIA_DE_PRUEBA, ARRANQUE, registro_de_hosts.adaptador(CLAUDE_CODE).ID_HOOKS_DEL_USUARIO})
-ENCABEZADO_PLANTILLA = "La plantilla (solo en un clon de odd-workspace-template):"
+ENCABEZADO_PLANTILLA = "La plantilla (solo en un clon de odd-ws):"
 ENCABEZADO_MAQUINA = "Tu máquina:"
 ENCABEZADO_INSTANCIA = "Esta instancia:"
 
@@ -396,7 +417,7 @@ def raiz_del_clon(ctx):
         datos = json.loads((raiz / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    es_la_plantilla = isinstance(datos, dict) and datos.get("name") == MARKETPLACE
+    es_la_plantilla = isinstance(datos, dict) and datos.get("name") == MARKETPLACES[0]
     return raiz if es_la_plantilla and misma_carpeta(raiz, Path(ctx.plugin).parent) else None
 
 
@@ -500,9 +521,8 @@ def chequear_plugin_root(ctx):
 
 
 def version_instalada(ruta):
-    carpeta = Path(os.path.abspath(str(ruta)))
-    padres = [padre.name.lower() for padre in (carpeta.parent, carpeta.parent.parent, carpeta.parent.parent.parent)]
-    return carpeta.name if padres == [PLUGIN, MARKETPLACE, "cache"] and raiz_del_plugin.VERSION.fullmatch(carpeta.name) else None
+    copia = raiz_del_plugin.instalada(ruta)
+    return copia[1] if copia else None
 
 
 def copias_mezcladas(anotado, plugin):
@@ -559,7 +579,7 @@ def chequear_instancia(ctx, hay_gentle=False):
     resultados = [chequear_config(raiz), chequear_hooks_de_instancia(ctx, raiz), chequear_eol(ctx, raiz, hay_gentle),
                   chequear_remoto(ctx, raiz)]
     if declara_claude_code(raiz):
-        resultados.append(chequear_plugin_habilitado(raiz, ctx.plugin))
+        resultados.append(chequear_plugin_habilitado(ctx, raiz))
     return resultados + [chequear_cobertura(ctx, raiz)]
 
 
@@ -653,18 +673,27 @@ def pendiente_del_registro(clave, ruta, raiz, entorno):
     return f"{clave} no tiene entrada", False
 
 
+def y(partes):
+    partes = list(partes)
+    return " y ".join(filter(None, (", ".join(partes[:-1]), partes[-1])))
+
+
 def repos_atrasados(ctx, raiz, repos):
     suya = version_instalada(ctx.plugin)
     if suya is None or CLAUDE_CODE not in (hosts_declarados(raiz)[0] or ()):
-        return None
-    atrasados = []
+        return None, None
+    atrasados, por_nombre = [], {nombre: [] for nombre in CLAVES}
     for clave, repo in repos.items():
         for arbol in (repo["path"], *repo.get("worktrees", [])):
-            instalada = registro_de_hosts.adaptador(CLAUDE_CODE).instalada_habilitada(ctx, Path(arbol), NUCLEO)
-            if (instalada and raiz_del_plugin.VERSION.fullmatch(instalada[0])
-                    and plantillas_instancia.orden(instalada[0]) < plantillas_instancia.orden(suya)):
-                atrasados.append(f"{clave}{'' if arbol == repo['path'] else f', en {arbol}'} ({instalada[0]})")
-    return REPOS_ATRASADOS.format(suya, ", ".join(atrasados)) if atrasados else None
+            instaladas = registro_de_hosts.adaptador(CLAUDE_CODE).instaladas_habilitadas(ctx, Path(arbol), NUCLEO)
+            nombre, (version, _) = next(iter(instaladas.items()), (None, ("", None)))
+            if raiz_del_plugin.VERSION.fullmatch(version) and plantillas_instancia.orden(version) < plantillas_instancia.orden(suya):
+                atrasados.append(f"{clave}{'' if arbol == repo['path'] else f', en {arbol}'} ({version})")
+                por_nombre[nombre].append(clave if arbol == repo["path"] else arbol)
+    if not atrasados:
+        return None, None
+    comandos = [f"En {y(carpetas)}: `claude plugin update {nombre}`." for nombre, carpetas in por_nombre.items() if carpetas]
+    return REPOS_ATRASADOS.format(suya, ", ".join(atrasados)), " ".join([AYUDA_REPOS_ATRASADOS, *comandos])
 
 
 def apagados_en_claude_code(ctx, raiz, repos):
@@ -673,7 +702,7 @@ def apagados_en_claude_code(ctx, raiz, repos):
     claude = registro_de_hosts.adaptador(CLAUDE_CODE)
 
     def no_corre(arbol):
-        return claude.habilitada(ctx, Path(arbol), NUCLEO)[0] is not False and claude.instalada_habilitada(ctx, Path(arbol), NUCLEO) is None
+        return claude.habilitada(ctx.entorno, ctx.home, arbol, CLAVES)[0] is not False and claude.instalada_habilitada(ctx, Path(arbol), NUCLEO) is None
 
     sin = {clave: [arbol for arbol in (repo["path"], *repo.get("worktrees", [])) if no_corre(arbol)] for clave, repo in repos.items()}
     return ([clave for clave, arboles in sin.items() if repos[clave]["path"] in arboles],
@@ -702,7 +731,8 @@ def chequear_registro(ctx):
         registrados.update({clave: repo} if registrado else {})
         if pendiente is not None:
             pendientes.append(pendiente)
-    invalidas, atrasados = config_loader.entradas_invalidas(registro), repos_atrasados(ctx, raiz, config["repos"])
+    invalidas = config_loader.entradas_invalidas(registro)
+    atrasados, ayuda_atrasados = repos_atrasados(ctx, raiz, config["repos"])
     apagados, arboles = apagados_en_claude_code(ctx, raiz, registrados)
     if not pendientes and invalidas is None and atrasados is None and not apagados:
         if not registrados:
@@ -715,7 +745,7 @@ def chequear_registro(ctx):
     detalle = "; ".join(filter(None, (f"{DESDE_ESOS_REPOS}: {'; '.join(pendientes)}" if pendientes else None, invalidas, atrasados, apagados)))
     ayuda = " ".join(filter(None, (AYUDA_REGISTRO.format(comando=comando) if pendientes else None,
                                    AYUDA_REGISTRO_INVALIDAS.format(ruta=registro.ruta) if invalidas else None,
-                                   AYUDA_REPOS_ATRASADOS if atrasados else None, AYUDA_REPOS_APAGADOS if apagados else None)))
+                                   ayuda_atrasados, AYUDA_REPOS_APAGADOS if apagados else None)))
     return [resultado(ID_REGISTRO, AVISO, detalle, None, ayuda)]
 
 
@@ -838,8 +868,12 @@ def cerrado(raiz, ticket):
     return campos.get("Estado") in ("listo", "sin desarrollo") and campos.get("Conocimiento", "").startswith(("graduado (", "descartado ("))
 
 
+def tickets_abiertos(raiz):
+    return [ticket for ticket in entregas.activos(raiz) if not cerrado(raiz, ticket)]
+
+
 def cargados_enteros(raiz):
-    tickets = [(f"{convencion.TICKETS}/{ticket}/{convencion.INDICE}", TOPE_DEL_TICKET) for ticket in entregas.activos(raiz) if not cerrado(raiz, ticket)]
+    tickets = [(f"{convencion.TICKETS}/{ticket}/{convencion.INDICE}", TOPE_DEL_TICKET) for ticket in tickets_abiertos(raiz)]
     skills = [(convencion.skill_de(ruta.parent.name), TOPE_DE_UNA_SKILL) for ruta in sorted(raiz.glob(convencion.skill_de("*")))]
     return [(convencion.INDICE, TOPE_DEL_INDICE), *tickets, *skills]
 
@@ -1082,11 +1116,34 @@ def chequear_remoto(ctx, raiz):
                      AYUDA_REMOTO)
 
 
-def chequear_plugin_habilitado(raiz, plugin):
-    id = "instancia-plugin"
-    ruta = raiz / SETTINGS
+def con_los_dos_nombres(ctx, raiz):
+    try:
+        repos = config_loader.cargar(raiz)["repos"].values()
+    except config_loader.ConfigRota:
+        repos = ()
+    claude = registro_de_hosts.adaptador(CLAUDE_CODE)
+    carpetas = dict.fromkeys([str(raiz), *(arbol for repo in repos for arbol in (repo["path"], *repo.get("worktrees", [])))])
+    return [carpeta for carpeta in carpetas if len(claude.instaladas_habilitadas(ctx, Path(carpeta), NUCLEO)) > 1]
+
+
+def con_solo_el_otro_nombre(ctx, raiz, suya, otra):
+    claude = registro_de_hosts.adaptador(CLAUDE_CODE)
+
+    def solo_el_otro(carpeta):
+        suyo, otro = (claude.habilitada(ctx.entorno, ctx.home, raiz / carpeta, [clave]) for clave in (suya, otra))
+        return suyo[0] is None and otro == (True, raiz / carpeta / SETTINGS)
+
+    carpetas = (convencion.TICKET_PLANTILLA_DIR, *(f"{convencion.TICKETS}/{ticket}" for ticket in tickets_abiertos(raiz)))
+    return [carpeta for carpeta in carpetas if solo_el_otro(carpeta)]
+
+
+def chequear_plugin_habilitado(ctx, raiz):
+    id, ruta = "instancia-plugin", raiz / SETTINGS
+    instaladas = [clave for clave in CLAVES if registro_de_hosts.adaptador(CLAUDE_CODE).entradas(ctx, clave)]
+    clave = instaladas[0] if instaladas else CLAVE_PLUGIN
+    ayuda = AYUDA_PLUGIN % clave
     if not ruta.is_file():
-        return resultado(id, AVISO, f"no hay {SETTINGS}: el plugin {PLUGIN} no está habilitado en esta instancia", None, AYUDA_PLUGIN)
+        return resultado(id, AVISO, f"no hay {SETTINGS}: el plugin {PLUGIN} no está habilitado en esta instancia", None, ayuda)
     texto = leer_texto(ruta)
     try:
         datos = json.loads(texto) if texto is not None else None
@@ -1095,14 +1152,23 @@ def chequear_plugin_habilitado(raiz, plugin):
     if not isinstance(datos, dict):
         return resultado(id, FALTA, f"{SETTINGS} no se puede leer como un objeto JSON", None, AYUDA_SETTINGS)
     habilitados = datos.get("enabledPlugins")
-    if isinstance(habilitados, dict) and habilitados.get(CLAVE_PLUGIN) is True:
-        return resultado(id, OK, f"{CLAVE_PLUGIN} habilitado en {SETTINGS}")
-    if version_instalada(plugin) is None:
-        return resultado(id, AVISO, f"{CLAVE_PLUGIN} no está habilitado en {SETTINGS}: el doctor corre desde una copia de prueba "
-                                    f"({plugin}), y la instancia no habilita odd-ws para las sesiones que no carguen esa copia", None,
-                         AYUDA_PLUGIN)
-    return resultado(id, AVISO, f"{CLAVE_PLUGIN} no está habilitado en {SETTINGS}: sin el plugin, la instancia no tiene sus hooks", None,
-                     AYUDA_PLUGIN)
+    encendidas = [suya for suya in instaladas or CLAVES if isinstance(habilitados, dict) and habilitados.get(suya) is True]
+    if encendidas:
+        dobles = con_los_dos_nombres(ctx, raiz)
+        if dobles:
+            return resultado(id, AVISO, DOS_NOMBRES.format(", ".join(dobles)), None, AYUDA_DOS_NOMBRES)
+        suya = next(iter(registro_de_hosts.adaptador(CLAUDE_CODE).instaladas_habilitadas(ctx, raiz, NUCLEO)), encendidas[0])
+        otra = next(nombre for nombre in CLAVES if nombre != suya)
+        carpetas = con_solo_el_otro_nombre(ctx, raiz, suya, otra) if instaladas else []
+        if carpetas:
+            return resultado(id, AVISO, SOLO_EL_OTRO.format(", ".join(carpetas), otra, suya), None,
+                             AYUDA_SOLO_EL_OTRO.format(suya) + (AYUDA_TAMBIEN_EL_OTRO.format(otra) if len(instaladas) > 1 else ""))
+        return resultado(id, OK, f"{encendidas[0]} habilitado en {SETTINGS}")
+    if version_instalada(ctx.plugin) is None:
+        return resultado(id, AVISO, f"{clave} no está habilitado en {SETTINGS}: el doctor corre desde una copia de prueba "
+                                    f"({ctx.plugin}), y la instancia no habilita odd-ws para las sesiones que no carguen esa copia", None,
+                         ayuda)
+    return resultado(id, AVISO, f"{clave} no está habilitado en {SETTINGS}: sin el plugin, la instancia no tiene sus hooks", None, ayuda)
 
 
 def chequear_writers(ctx):
@@ -1879,8 +1945,8 @@ def chequear_hosts(ctx, versiones):
 
 
 NUCLEO = types.SimpleNamespace(
-    OK=OK, FALTA=FALTA, AVISO=AVISO, NO_APLICA=NO_APLICA, MARKETPLACE=MARKETPLACE, URL_MARKETPLACE=URL_MARKETPLACE, PLUGIN=PLUGIN,
-    CLAVE_PLUGIN=CLAVE_PLUGIN, AYUDA_CONFIG=AYUDA_CONFIG, CLI_INSTALADO=CLI_INSTALADO, CLI_AUSENTE=CLI_AUSENTE,
+    OK=OK, FALTA=FALTA, AVISO=AVISO, NO_APLICA=NO_APLICA, MARKETPLACES=MARKETPLACES, URL_MARKETPLACE=URL_MARKETPLACE,
+    PLUGIN=PLUGIN, CLAVES=CLAVES, AYUDA_CONFIG=AYUDA_CONFIG, CLI_INSTALADO=CLI_INSTALADO, CLI_AUSENTE=CLI_AUSENTE,
     CLI_DE_OTRO_HOST=CLI_DE_OTRO_HOST, resultado=resultado, chequear_version=chequear_version, raiz_del_repo_de=raiz_del_repo_de,
     leer_version=leer_version, texto_version=texto_version, primera_linea=primera_linea, raiz_de_instancia=raiz_de_instancia,
     desde_el_home=desde_el_home, misma_carpeta=misma_carpeta,

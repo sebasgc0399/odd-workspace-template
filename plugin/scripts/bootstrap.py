@@ -1248,22 +1248,18 @@ def _lo_que_cambia(spec, plan, raiz):
 
 
 def _instalado_sin_commitear(raiz, ruta):
-    from doctor import CLAVE_PLUGIN
+    from doctor import CLAVES
 
     habilitados = (_objeto_existente(Path(ruta) / SETTINGS) or {}).get("enabledPlugins")
-    return (not _es_la_raiz(raiz, ruta) and isinstance(habilitados, dict) and habilitados.get(CLAVE_PLUGIN) is True
+    return (not _es_la_raiz(raiz, ruta) and isinstance(habilitados, dict) and any(habilitados.get(clave) is True for clave in CLAVES)
             and bool(_sin_trackear_ni_ignorar(ruta, [SETTINGS])))
 
 
 def _plugin_en(ruta):
-    from doctor import CLAVE_PLUGIN
+    from doctor import CLAVES
     from odd_ws.hosts import claude_code
 
-    def del_archivo(datos):
-        habilitados = datos.get("enabledPlugins")
-        return habilitados.get(CLAVE_PLUGIN) if isinstance(habilitados, dict) else None
-
-    valor, donde = claude_code._el_que_decide(os.environ, config_loader.home_de(os.environ), ruta, del_archivo)
+    valor, donde = claude_code.habilitada(os.environ, config_loader.home_de(os.environ), ruta, CLAVES)
     return None if valor is False and not _dentro(str(donde), str(ruta)) else valor
 
 
@@ -1553,7 +1549,7 @@ def repos_de_la_spec(spec):
 YA_ESTABA_SIN_ACEPTAR = ("{} ya es una instancia y esta máquina no la ha aceptado: no se escribió nada. Mira qué trae y, si confías en ella, acéptala con "
                          "/odd-ws:doctor desde esa carpeta y repite el comando")
 ACEPTADA_AL_REGISTRAR = "aceptada: las reglas de {} corren desde ahora en esta máquina"
-PASO_EN_LA_CARPETA = ("paso de claude-code: claude plugin install odd-ws@odd-workspace-template --scope project, corrido en {}: sin eso, las sesiones "
+PASO_EN_LA_CARPETA = ("paso de claude-code: claude plugin install {} --scope project, corrido en {}: sin eso, las sesiones "
                       "que abras en ella no tienen odd-ws")
 SIN_ANOTAR = "la instancia no quedó anotada como aceptada ({error}): sus reglas no corren hasta que lo hagas con /odd-ws:doctor"
 
@@ -1604,6 +1600,8 @@ def registrar_repos(repos, raiz, hosts, ensayo=False):
 
 
 def registrar(texto, cwd):
+    from doctor import CLAVE_PLUGIN
+
     raiz = resolver_raiz(texto, cwd)
     if not (raiz / config_loader.NOMBRE).is_file():
         raise ErrorDePlan(NO_ES_INSTANCIA.format(raiz))
@@ -1617,7 +1615,7 @@ def registrar(texto, cwd):
         config_loader.aceptar(os.environ, raiz)
     except OSError as error:
         raise ErrorDePlan(SIN_ANOTAR.format(error=error))
-    de_la_carpeta = [ACEPTADA_AL_REGISTRAR.format(raiz)] + ([PASO_EN_LA_CARPETA.format(raiz)] if "claude-code" in hosts else []) if nueva else []
+    de_la_carpeta = [ACEPTADA_AL_REGISTRAR.format(raiz)] + ([PASO_EN_LA_CARPETA.format(CLAVE_PLUGIN, raiz)] if "claude-code" in hosts else []) if nueva else []
     return de_la_carpeta + registrar_repos([(clave, repo["path"]) for clave, repo in config["repos"].items()], raiz, hosts)
 
 

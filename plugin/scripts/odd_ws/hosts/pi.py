@@ -84,7 +84,7 @@ SIN_GENTLE_SHELL_EN_CONTROLES = "el perfil controles no lo necesita: Pi a secas 
 AYUDA_GENTLE_SHELL_EN_CONTROLES = ("Si usas gentle-shell, reinstálalo o actualízalo (npm i -g gentle-pi). El perfil controles no lo "
                                    "necesita: Pi a secas corre todos sus hooks.")
 AYUDA_PAQUETE = ("Instala el paquete de odd-ws en el home activo, con gentle-shell install <fuente> (o pi install <fuente> con Pi a "
-                 "secas): la fuente es git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v<versión>, o la raíz de un clon "
+                 "secas): la fuente es git:github.com/sebasgc0399/odd-ws@odd-ws--v<versión>, o la raíz de un clon "
                  "del repositorio, no su carpeta plugin/. odd-ws no está en npm. El doctor no escribe en los homes de Pi.")
 AYUDA_SETTINGS = "Arréglalo a mano: tiene que ser un objeto JSON en UTF-8. El doctor no escribe en los homes de Pi."
 AYUDA_CONFIANZA = ("Abre Pi (o gentle-shell) en la raíz de la instancia y confía en la carpeta con /trust, que guarda la decisión. El "
@@ -124,7 +124,8 @@ IGNORADOS = (".gitignore", ".ignore", ".fdignore")
 DE_GIT = re.compile(r"(?:git:|(?:https?|ssh|git)://)")
 GIT_SIMPLE = re.compile(r"(?i)^(?:(?:https?|ssh|git)://(?:[^@/]*@)?)?((?!www\.)[^/@:]+)/([^/@]+)/([^/@]+?)(?:\.git)?/?(?:@[^/]+)?$")
 GIT_SCP = re.compile(r"^git@([^:/]+):([^/@]+)/([^/@]+?)(?:\.git)?(?:@[^/]+)?$")
-DE_ODD_WS = "odd-workspace-template"
+DE_ODD_WS = re.compile(r"(?i)(?:^|[/\\:])(?:odd-ws|odd-workspace-template)(?:-main|-odd-ws--v[^/\\@]+)?(?:\.git)?"
+                       r"(?:$|@|[/\\](?:$|(?:plugin|tree)(?:$|[/\\])))")
 NPM_DE_ODD_WS = re.compile(r"(?i)npm:(?:@[^/]+/)?(?:odd-ws|odd-workspace-template)(?:@.*)?$")
 DEL_PROYECTO = capas.PI + "/settings.json, que Pi lee solo con el proyecto en confianza"
 SIN_MANIFIESTO = "el paquete no trae pi.extensions en su package.json, así que Pi no carga shim/pi.ts"
@@ -669,7 +670,7 @@ def _revisar_entrada(paquete, base, settings, ctx, nucleo):
     if not isinstance(fuente, str):
         return nucleo.FALTA, f"{json.dumps(paquete)[:60]}, en los packages de {settings}: no tiene una fuente de texto, y Pi no la puede leer"
     texto, donde = fuente.strip(), f"{fuente}, en los packages de {settings}"
-    nombrada, de_git = DE_ODD_WS in texto.lower(), DE_GIT.match(texto)
+    nombrada, de_git = DE_ODD_WS.search(texto), DE_GIT.match(texto)
     if texto.startswith("npm:"):
         return (nucleo.FALTA, f"{donde}: {POR_NPM}") if NPM_DE_ODD_WS.match(texto) else None
     clon = _clon(texto) if de_git else None

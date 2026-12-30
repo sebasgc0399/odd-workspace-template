@@ -71,7 +71,7 @@ def test_genera_el_pre_commit_de_la_plantilla_y_el_settings_del_plugin():
         assert len(settings) == 2
         assert json.loads(settings[1].decode("utf-8")) == {"enabledPlugins": {d().CLAVE_PLUGIN: True}}
         assert settings[1] == b().serializar({"enabledPlugins": {d().CLAVE_PLUGIN: True}})
-        assert d().CLAVE_PLUGIN == "odd-ws@odd-workspace-template"
+        assert d().CLAVE_PLUGIN == "odd-ws@odd-ws"
 
 
 def test_genera_el_settings_de_la_plantilla_del_ticket_igual_al_de_la_raiz():

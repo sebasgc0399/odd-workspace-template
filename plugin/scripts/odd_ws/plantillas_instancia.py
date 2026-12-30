@@ -35,7 +35,7 @@ DEJAR_EDITADAS = "--dejar-editadas"
 QUE_HACER = {SIN_TOCAR: "sin tocar: se reemplaza",
              EDITADA: "editada: fusiónala con fusionar_plantillas.py --fusionar --escribir, o déjala como está con "
                       f"--arreglar {ID} {DEJAR_EDITADAS}"}
-DONDE_LEER = "https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md"
+DONDE_LEER = "https://github.com/sebasgc0399/odd-ws/blob/main/Doc/actualizar.md"
 AYUDA_DEL_PLUGIN = "Reinstala el plugin: le falta o tiene roto un archivo que trae de fábrica. Después, otra vez el doctor."
 TU_COPIA = "tu copia"
 

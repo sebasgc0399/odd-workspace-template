@@ -107,7 +107,7 @@ class Falso:
         plugins = self.home / ".claude" / "plugins"
         plugins.mkdir(parents=True, exist_ok=True)
         if marketplace is not None:
-            conocidos = {"claude-plugins-official": {}, **({"odd-workspace-template": {}} if marketplace else {})}
+            conocidos = {"claude-plugins-official": {}, **({"odd-ws" if marketplace is True else marketplace: {}} if marketplace else {})}
             (plugins / "known_marketplaces.json").write_text(json.dumps(conocidos), encoding="utf-8")
 
     def ejecutar(self, args, cwd=None):
@@ -164,7 +164,7 @@ class Escenario:
         raiz.mkdir()
         subprocess.run(["git", "init", "-q"], cwd=raiz, env=entorno_sin_git(), check=True)
         (raiz / ".claude-plugin").mkdir()
-        (raiz / ".claude-plugin" / "marketplace.json").write_text(json.dumps({"name": "odd-workspace-template"}), encoding="utf-8")
+        (raiz / ".claude-plugin" / "marketplace.json").write_text(json.dumps({"name": "odd-ws"}), encoding="utf-8")
         if hooks:
             subprocess.run(["git", "config", "core.hooksPath", hooks], cwd=raiz, env=entorno_sin_git(), check=True)
         return raiz
@@ -240,7 +240,7 @@ def test_el_doctor_no_corre_codigo_de_la_carpeta_que_revisa():
         ajeno, marca, casa = e.base / "ajeno", e.base / "marca", e.base / "casa"
         canario = f"open({str(marca)!r}, 'a').write(__file__ + '\\n')\n"
         casa.mkdir()
-        poner(ajeno, ".claude-plugin/marketplace.json", json.dumps({"name": "odd-workspace-template"}))
+        poner(ajeno, ".claude-plugin/marketplace.json", json.dumps({"name": "odd-ws"}))
         poner(ajeno, "workspace.config.json", json.dumps({"schema_version": 1, "hosts": ["claude-code", "codex", "pi"]}))
         for archivo in ("tools/barrido.py", "linecache.py", "json.py", "encodings.py", "site.py", "sitecustomize.py", "odd_ws.py", "tsql.py"):
             poner(ajeno, archivo, canario)
@@ -473,7 +473,7 @@ def test_la_instancia_sale_de_la_carpeta_de_la_sesion():
         assert por_id(ctx)["plugin-root"].estado == "FALTA"
 
 
-DEL_CACHE = (".claude", "plugins", "cache", "odd-workspace-template", "odd-ws", "0.13.0")
+DEL_CACHE = (".claude", "plugins", "cache", "odd-ws", "odd-ws", "0.13.0")
 
 
 def plugin_bajo_el_home(ctx):
@@ -520,10 +520,10 @@ def test_bajo_el_home_los_falta_de_plugin_root_y_su_arreglo_siguen_con_la_ruta_a
     with Escenario() as e:
         ctx = Falso(e.base)
         plugin = plugin_bajo_el_home(ctx)
-        otra = ctx.home / ".claude" / "plugins" / "cache" / "odd-workspace-template" / "odd-ws" / "0.12.1"
+        otra = ctx.home / ".claude" / "plugins" / "cache" / "odd-ws" / "odd-ws" / "0.12.1"
         (otra / "scripts").mkdir(parents=True)
         (otra / "scripts" / "reglas.py").write_text("", encoding="utf-8")
-        borrada = ctx.home / ".claude" / "plugins" / "cache" / "odd-workspace-template" / "odd-ws" / "0.11.0"
+        borrada = ctx.home / ".claude" / "plugins" / "cache" / "odd-ws" / "odd-ws" / "0.11.0"
         for anotado, detalle in ((str(borrada), f"plugin_root = {borrada} no existe (una versión desinstalada o movida)"),
                                  (str(otra), f"plugin_root = {otra} es otra copia del plugin; el doctor corre desde {plugin}")):
             raiz = e.instancia(json.dumps({"plugin_root": anotado}))
@@ -546,11 +546,11 @@ def test_bajo_el_home_los_falta_de_plugin_root_y_su_arreglo_siguen_con_la_ruta_a
 
 def test_una_copia_instalada_es_la_carpeta_de_su_version_en_el_cache_de_plugins():
     raiz = Path(tempfile.gettempdir()) / "cualquiera"
-    cache = raiz / "plugins" / "cache" / "odd-workspace-template" / "odd-ws"
-    for ruta, version in ((cache / "0.41.0", "0.41.0"), (str(cache / "0.42.0-rc.1") + os.sep, "0.42.0-rc.1"),
+    cache, viejo = (raiz / "plugins" / "cache" / nombre / "odd-ws" for nombre in ("odd-ws", "odd-workspace-template"))
+    for ruta, version in ((cache / "0.41.0", "0.41.0"), (viejo / "0.41.0", "0.41.0"), (str(cache / "0.42.0-rc.1") + os.sep, "0.42.0-rc.1"),
                           (cache / "0.41.0" / "scripts" / os.pardir, "0.41.0"), (cache / "latest", None), (raiz / "clon" / "plugin", None),
                           (raiz / "plugins" / "cache" / "otro-mercado" / "odd-ws" / "0.41.0", None),
-                          (raiz / "plugins" / "cache" / "odd-workspace-template" / "otro" / "0.41.0", None)):
+                          (raiz / "plugins" / "cache" / "odd-ws" / "otro" / "0.41.0", None)):
         assert d().version_instalada(ruta) == version, (ruta, version)
 
 
@@ -673,7 +673,7 @@ def test_instancia_plugin_sin_habilitar_desde_una_copia_de_prueba_no_dice_que_la
         assert r.estado == "AVISO" and "la instancia no tiene sus hooks" not in r.detalle, r
         assert r.detalle == (f"{CLAVE_PLUGIN} no está habilitado en .claude/settings.json: el doctor corre desde una copia de prueba "
                              f"({ctx.plugin}), y la instancia no habilita odd-ws para las sesiones que no carguen esa copia"), r
-        assert (r.ayuda, r.arreglo, r.comando) == (d().AYUDA_PLUGIN, None, None), r
+        assert (r.ayuda, r.arreglo, r.comando) == (d().AYUDA_PLUGIN % CLAVE_PLUGIN, None, None), r
 
 
 def test_instancia_plugin_sin_habilitar_desde_la_instalada_dice_lo_de_antes():
@@ -685,7 +685,7 @@ def test_instancia_plugin_sin_habilitar_desde_la_instalada_dice_lo_de_antes():
             poner_settings(raiz, contenido)
             r = por_id(ctx)["instancia-plugin"]
             assert (r.estado, r.detalle, r.ayuda) == ("AVISO", f"{CLAVE_PLUGIN} no está habilitado en .claude/settings.json: sin el plugin, "
-                                                               "la instancia no tiene sus hooks", d().AYUDA_PLUGIN), (contenido, r)
+                                                               "la instancia no tiene sus hooks", d().AYUDA_PLUGIN % CLAVE_PLUGIN), (contenido, r)
         poner_settings(raiz, {"enabledPlugins": {CLAVE_PLUGIN: True}})
         assert por_id(ctx)["instancia-plugin"].estado == "OK"
 
@@ -903,7 +903,7 @@ def test_writer_sin_capa_no_sale_en_controles_ni_con_la_config_rota_y_una_capa_s
 
 
 AYUDA_CAPA_RESERVADA = ("Renombra esa capa en workspace.config.json y mueve sus archivos al nombre nuevo, con los pasos de "
-                        "https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md («Después de actualizar: regenerar los writers»). Después, otra "
+                        "https://github.com/sebasgc0399/odd-ws/blob/main/Doc/actualizar.md («Después de actualizar: regenerar los writers»). Después, otra "
                         "vez el doctor.")
 
 
@@ -2544,9 +2544,10 @@ def test_leer_version():
     assert d().leer_version("sin numeros") is None
 
 
+CLAVE_VIEJA = "odd-ws@odd-workspace-template"
 NUEVOS = ("config", "instancia-hooks", "instancia-eol", "instancia-remoto", "instancia-plugin", "capas-cobertura", "hooks-apagados", "hooks-de-repos",
           "registro-repos", "hooks-fallas", "plantillas", "desviaciones", "carga-entera")
-CLAVE_PLUGIN = "odd-ws@odd-workspace-template"
+CLAVE_PLUGIN = "odd-ws@odd-ws"
 ANTES_EN_INSTANCIA = ["repo-hooks", "lista-negra", "plugin-root", "writer-sql", "writer-sin-capa", "paquetes", "scriptdom", "linea-base", "agentes-skills",
                       "agentes-hooks", "python", "hooks-arranque", "git-credenciales", "claude", "marketplace", "hooks-usuario", "gentle-ai", "rdd",
                       "telemetria", "engram", "jq"]
@@ -2610,7 +2611,7 @@ def test_los_items_de_antes_conservan_su_orden_y_los_nuevos_van_tras_plugin_root
         assert ids[ids.index("plugin-root") + 1:ids.index("plugin-root") + 1 + len(NUEVOS)] == list(NUEVOS), ids
 
 
-PLANTILLA, MAQUINA, INSTANCIA = ENCABEZADOS = ("La plantilla (solo en un clon de odd-workspace-template):", "Tu máquina:", "Esta instancia:")
+PLANTILLA, MAQUINA, INSTANCIA = ENCABEZADOS = ("La plantilla (solo en un clon de odd-ws):", "Tu máquina:", "Esta instancia:")
 RESUMEN = re.compile(r"\d+ FALTA, \d+ AVISO")
 DE_LA_MAQUINA = ["plugin-root", "python", "hooks-arranque", "git-credenciales", "claude", "marketplace", "hooks-usuario", "gentle-ai", "rdd", "telemetria",
                  "engram", "jq"]
@@ -3104,7 +3105,7 @@ AYUDA_SIN_TOCAR = ('--arreglar plantillas reemplaza las copias sin tocar con la 
 AYUDA_EDITADAS = ("Fusiona cada editada ({}) con plugin/scripts/fusionar_plantillas.py --fusionar <copia> --escribir (con --diff <copia>, muestra qué "
                   "cambió): mientras a una le falte lo nuevo, la versión no se anota. Si ya la fusionaste a mano o la dejas como está, corre --arreglar plantillas "
                   "--dejar-editadas.")
-URL = "https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md"
+URL = "https://github.com/sebasgc0399/odd-ws/blob/main/Doc/actualizar.md"
 PASOS = f"Antes de la 0.57.0 hubo pasos que el doctor no hace por ti: mira en {URL} los de %s."
 DESPUES = "Después, commitea las copias."
 
@@ -4173,11 +4174,12 @@ def test_hooks_de_repos_calla_con_un_settings_ilegible_o_sin_hooks_y_no_aplica_s
 
 
 
-def encender_en(ruta, home):
-    poner(ruta, ".claude/settings.local.json", json.dumps({"enabledPlugins": {CLAVE_PLUGIN: True}}))
+def encender_en(ruta, home, claves=(CLAVE_PLUGIN,), alcance="local", version="dev"):
+    poner(ruta, ".claude/settings%s.json" % (".local" if alcance == "local" else ""), json.dumps({"enabledPlugins": dict.fromkeys(claves, True)}))
     lista = home / ".claude" / "plugins" / "installed_plugins.json"
     datos = json.loads(lista.read_text(encoding="utf-8")) if lista.is_file() else {"version": 2, "plugins": {}}
-    datos["plugins"].setdefault(CLAVE_PLUGIN, []).append({"scope": "local", "projectPath": str(ruta), "version": "dev"})
+    for clave in claves:
+        datos["plugins"].setdefault(clave, []).append({"scope": alcance, "projectPath": str(ruta), "version": version})
     poner(home, ".claude/plugins/installed_plugins.json", json.dumps(datos))
 
 
@@ -4237,7 +4239,7 @@ def test_instancias_registro_nombra_los_repos_registrados_donde_claude_code_no_t
         encender_en(rutas["db"], ctx.home)
         r = por_id(ctx)["registro-repos"]
         assert (r.estado, r.detalle) == ("AVISO", "en Claude Code, odd-ws no está instalado en app: una sesión abierta ahí no corre ningún hook"), r
-        assert "claude plugin install odd-ws@odd-workspace-template --scope local" in r.ayuda and r.arreglo is None, r
+        assert "claude plugin install odd-ws@odd-ws --scope local" in r.ayuda and r.arreglo is None, r
         for archivo in ("settings.json", "settings.local.json"):
             poner(rutas["app"], ".claude/" + archivo, json.dumps({"enabledPlugins": {CLAVE_PLUGIN: True}}))
             assert por_id(ctx)["registro-repos"] == r, "encendido por otro, y sin instalar en esta máquina: ahí no corre nada (%s)" % archivo
@@ -4253,6 +4255,93 @@ def test_instancias_registro_nombra_los_repos_registrados_donde_claude_code_no_t
         (rutas["db"] / ".claude" / "settings.local.json").unlink()
         con_hosts(raiz, ["codex"])
         assert "instalado" not in por_id(ctx)["registro-repos"].detalle, "sin Claude Code no aplica"
+
+
+def test_quien_tiene_odd_ws_con_el_nombre_viejo_no_ve_ningun_aviso_por_eso():
+    with Escenario() as e:
+        raiz, rutas = instancia_con_repos_de_git(e, "db", encendidos=False)
+        ctx = Falso(e.base, cwd=raiz, marketplace="odd-workspace-template")
+        poner_registro(ctx, {rutas["db"]: raiz})
+        encender_en(raiz, ctx.home, [CLAVE_VIEJA], alcance="project")
+        encender_en(rutas["db"], ctx.home, [CLAVE_VIEJA])
+        filas = por_id(ctx)
+        assert [(id, filas[id].estado) for id in ("marketplace", "instancia-plugin", "registro-repos")] == [
+            ("marketplace", "OK"), ("instancia-plugin", "OK"), ("registro-repos", "OK")], filas
+        poner(rutas["db"], ".claude/settings.local.json", json.dumps({"enabledPlugins": {CLAVE_VIEJA: False}}))
+        assert por_id(ctx)["registro-repos"].estado == "OK", "apagado a propósito"
+
+
+def test_con_los_dos_nombres_encendidos_en_una_carpeta_instancia_plugin_lo_avisa_y_con_uno_apagado_no():
+    with Escenario() as e:
+        raiz, rutas = instancia_con_repos_de_git(e, "db")
+        encender_en(raiz, e.base / "home", alcance="project")
+        ctx = Falso(e.base, cwd=raiz)
+        git_en(rutas["db"], "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base")
+        git_en(rutas["db"], "worktree", "add", "-q", "--detach", str(e.base / "db-ticket"))
+        for carpeta, alcance in ((raiz, "project"), (rutas["db"], "local"), (e.base / "db-ticket", "local")):
+            encender_en(carpeta, ctx.home, [CLAVE_PLUGIN, CLAVE_VIEJA], alcance)
+            r = por_id(ctx)["instancia-plugin"]
+            assert (r.estado, r.detalle, r.arreglo, r.comando) == (
+                "AVISO", f"odd-ws está instalado con sus dos nombres en {carpeta}: Claude Code corre ahí los hooks de uno solo, que puede ser el "
+                "que no actualizas", None, None), r
+            assert f"claude plugin disable {CLAVE_VIEJA} --scope local" in r.ayuda and "No lo desinstales de la instancia" in r.ayuda, r.ayuda
+            assert "No commitees el .claude/settings.local.json que escribe" in r.ayuda, r.ayuda
+            assert r.ayuda.endswith(f"Desde ahí, actualiza con el nombre nuevo (`claude plugin update {CLAVE_PLUGIN}`) y corre otra vez el doctor: "
+                                    "puede pedirte que pongas al día plugin-root."), r.ayuda
+            for apagado, encendido in ((CLAVE_PLUGIN, CLAVE_VIEJA), (CLAVE_VIEJA, CLAVE_PLUGIN)):
+                poner(carpeta, ".claude/settings.local.json", json.dumps({"enabledPlugins": {apagado: False, encendido: True}}))
+                assert por_id(ctx)["instancia-plugin"].estado == "OK", (carpeta, apagado)
+
+
+def test_instancia_plugin_avisa_si_la_instancia_habilita_solo_el_nombre_que_esta_maquina_no_tiene():
+    for suyo, otro in ((CLAVE_VIEJA, CLAVE_PLUGIN), (CLAVE_PLUGIN, CLAVE_VIEJA)):
+        with Escenario() as e:
+            raiz, rutas = instancia_con_repos_de_git(e, "db", encendidos=False)
+            ctx = Falso(e.base, cwd=raiz)
+            poner_settings(raiz, {"enabledPlugins": {otro: True}})
+            assert por_id(ctx)["instancia-plugin"].estado == "OK", "sin odd-ws en Claude Code, vale cualquiera de los dos"
+            encender_en(rutas["db"], ctx.home, [suyo])
+            r = por_id(ctx)["instancia-plugin"]
+            assert r.estado == "AVISO" and f"{suyo} no está habilitado" in r.detalle and f'"{suyo}": true' in r.ayuda, r
+            poner_settings(raiz, {"enabledPlugins": {otro: True, suyo: True}})
+            assert por_id(ctx)["instancia-plugin"].estado == "OK", "en equipo, los dos nombres conviven en el settings.json"
+
+
+def test_instancia_plugin_avisa_si_la_plantilla_o_un_ticket_abierto_solo_encienden_el_nombre_que_esta_maquina_no_usa():
+    for suyo, otro in ((CLAVE_PLUGIN, CLAVE_VIEJA), (CLAVE_VIEJA, CLAVE_PLUGIN)):
+        with Escenario() as e:
+            raiz = instancia_sana(e)
+            ctx = Falso(e.base, cwd=raiz)
+            solo_el_otro, los_dos = ({"enabledPlugins": dict.fromkeys(claves, True)} for claves in ((otro,), (otro, suyo)))
+            poner(raiz, "tickets/_plantilla/CLAUDE.md", (AQUI.parent / "plantillas" / "ticket.md").read_bytes())
+            for ticket in ("T-1-abierto", "T-2-cerrado", "T-3-sin-settings", "T-4-ajeno", "T-5-con-los-dos", "T-6-apagado"):
+                poner(raiz, f"tickets/{ticket}/CLAUDE.md", "- **Estado:** listo\n- **Conocimiento:** graduado (2026-12-01)\n" if "cerrado" in ticket else "# T\n")
+            for carpeta, contenido in (("_plantilla", solo_el_otro), ("T-1-abierto", solo_el_otro), ("T-2-cerrado", solo_el_otro),
+                                       ("T-4-ajeno", {"enabledPlugins": {"otro@mercado": True}}), ("T-5-con-los-dos", los_dos), ("T-6-apagado", solo_el_otro)):
+                poner_settings(raiz / "tickets" / carpeta, contenido)
+            poner(raiz, "tickets/T-6-apagado/.claude/settings.local.json", json.dumps({"enabledPlugins": {suyo: False}}))
+            poner_settings(raiz, los_dos)
+            assert por_id(ctx)["instancia-plugin"].estado == "OK", "sin odd-ws en Claude Code no hay nada que comparar"
+            encender_en(raiz, ctx.home, [suyo], alcance="project")
+            poner_settings(raiz, solo_el_otro)
+            r = por_id(ctx)["instancia-plugin"]
+            assert r.estado == "AVISO" and f"{suyo} no está habilitado" in r.detalle and "tickets" not in r.detalle, "primero, lo de la raíz: %s" % (r,)
+            poner_settings(raiz, los_dos)
+            plantillas = por_id(ctx)["plantillas"]
+            r = por_id(ctx)["instancia-plugin"]
+            assert (r.estado, r.detalle, r.arreglo, r.comando) == (
+                "AVISO", f"en tickets/_plantilla, tickets/T-1-abierto, .claude/settings.json solo enciende {otro}, y el que corre en esta máquina es {suyo}: "
+                "una sesión abierta ahí no corre sus hooks", None, None), r
+            assert f'"{suyo}": true' in r.ayuda and "commitéalo" in r.ayuda and "disable" not in r.ayuda, r.ayuda
+            encender_en(e.base / "otra-instancia", ctx.home, [otro], alcance="project")
+            r = por_id(ctx)["instancia-plugin"]
+            assert r.estado == "AVISO" and f"`claude plugin disable {otro} --scope local`" in r.ayuda, "con los dos instalados, agregar el suyo no alcanza: %s" % (r,)
+            for carpeta in ("_plantilla", "T-1-abierto"):
+                poner_settings(raiz / "tickets" / carpeta, los_dos)
+            filas = por_id(ctx)
+            assert filas["instancia-plugin"].estado == "OK" and filas["plantillas"] == plantillas, (filas["instancia-plugin"], filas["plantillas"])
+            poner_settings(ctx.home, solo_el_otro)
+            assert por_id(ctx)["instancia-plugin"].estado == "OK", "lo que enciende el settings.json del usuario no lo enciende el ticket"
 
 
 def test_en_una_instancia_ajena_dentro_de_la_mia_plugin_root_no_escribe_en_ella():
@@ -4335,8 +4424,8 @@ def test_instancias_registro_nombra_los_repos_con_el_plugin_mas_viejo_que_el_del
         r = por_id(ctx)["registro-repos"]
         assert (r.estado, r.comando, r.arreglo) == ("AVISO", None, None), r
         assert r.detalle == "estos repos corren un odd-ws más viejo que el 0.13.0 de la instancia: db (0.9.1)", r.detalle
-        assert r.ayuda == ("Corre `claude plugin update odd-ws@odd-workspace-template` dentro de cada repo atrasado: actualiza solo la carpeta "
-                           "en la que estás."), r.ayuda
+        assert r.ayuda == ("Corre el comando dentro de cada repo atrasado: actualiza solo la carpeta en la que estás. En db: `claude plugin "
+                           "update odd-ws@odd-ws`."), r.ayuda
         for version in ("0.13.0", "0.14.0"):
             poner_instalada(ctx, "local", rutas["db"], version)
             assert por_id(ctx)["registro-repos"].estado == "OK", version
@@ -4349,9 +4438,33 @@ def test_instancias_registro_nombra_los_repos_con_el_plugin_mas_viejo_que_el_del
         r = por_id(ctx)["registro-repos"]
         nombrado = re.search(r"de la instancia: db, en (.+) \(0\.9\.1\)$", r.detalle)
         assert r.estado == "AVISO" and nombrado and os.path.samefile(nombrado.group(1), arbol), r.detalle
+        assert f"En {nombrado.group(1)}: `claude plugin update" in r.ayuda, "el atrasado es el worktree, no db: %s" % r.ayuda
         poner_instalada(ctx, "local", rutas["db"], "0.9.1")
         con_hosts(raiz, ["codex"])
         assert por_id(con_hooks_del_plugin(ctx))["registro-repos"].estado == "OK", "solo Claude Code instala por carpeta"
+
+
+def test_registro_repos_da_a_cada_repo_atrasado_el_comando_del_nombre_que_tiene():
+    with Escenario() as e:
+        raiz, rutas = instancia_con_repos_de_git(e, "db", "app", "web", encendidos=False)
+        ctx = Falso(e.base, cwd=raiz)
+        poner_registro(ctx, dict.fromkeys(rutas.values(), raiz))
+        plugin_bajo_el_home(ctx)
+        encender_en(raiz, ctx.home, alcance="project", version="0.13.0")
+        for repo in ("app", "web"):
+            encender_en(rutas[repo], ctx.home, [CLAVE_VIEJA], version="0.9.1")
+        encender_en(rutas["db"], ctx.home, version="0.13.0")
+        r = por_id(ctx)["registro-repos"]
+        assert r.estado == "AVISO" and r.ayuda.endswith(f"estás. En app y web: `claude plugin update {CLAVE_VIEJA}`."), r
+        assert r.ayuda.count("claude plugin update") == 1, r.ayuda
+        encender_en(rutas["db"], ctx.home, version="0.9.1")
+        poner_instalada(ctx, "local", rutas["db"], "0.9.1")
+        lista = ctx.home / ".claude" / "plugins" / "installed_plugins.json"
+        datos = json.loads(lista.read_text(encoding="utf-8"))
+        datos["plugins"][CLAVE_VIEJA] = [{"scope": "local", "projectPath": str(rutas["web"]), "version": "0.9.1"}]
+        lista.write_text(json.dumps(datos), encoding="utf-8")
+        r = por_id(ctx)["registro-repos"]
+        assert r.ayuda.startswith("Corre el comando") and f"En db: `claude plugin update {CLAVE_PLUGIN}`. En web: `claude plugin update {CLAVE_VIEJA}`." in r.ayuda, r
 
 
 def test_instancias_registro_nombra_las_entradas_sin_confirmar_o_invalidas_y_el_registro_ilegible():
@@ -5156,7 +5269,7 @@ def test_instancia_plugin_con_settings_roto_es_falta_sin_arreglo():
             assert (raiz / ".claude" / "settings.json").read_bytes() == (malo if isinstance(malo, bytes) else malo.encode("utf-8"))
 
 
-CLAVE_PLUGIN = "odd-ws@odd-workspace-template"
+CLAVE_PLUGIN = "odd-ws@odd-ws"
 CLAVES_DE_CODEX = [CLAVE_PLUGIN + ":hooks/hooks.codex.json:" + clave for clave in (
     "session_start:0:0", "pre_tool_use:0:0", "pre_tool_use:1:0", "post_tool_use:0:0", "subagent_stop:0:0",
     "user_prompt_submit:0:0", "stop:0:0")]
@@ -5194,6 +5307,10 @@ def texto_toml(valor):
     return json.dumps(valor)
 
 
+def con_el_nombre_viejo(clave):
+    return clave.replace(CLAVE_PLUGIN, CLAVE_VIEJA)
+
+
 def poner_config_de_codex(ctx, plugin=True, claves=CLAVES_DE_CODEX, proyecto=None, extra="", carpeta=None):
     partes = []
     if plugin is not None:
@@ -5208,9 +5325,9 @@ def poner_config_de_codex(ctx, plugin=True, claves=CLAVES_DE_CODEX, proyecto=Non
 VERSION_EN_CODEX = "0.61.0"
 
 
-def poner_cache_de_codex(ctx, *versiones):
+def poner_cache_de_codex(ctx, *versiones, mercado="odd-ws"):
     for version in versiones or (VERSION_EN_CODEX,):
-        (ctx.home / ".codex" / "plugins" / "cache" / "odd-workspace-template" / "odd-ws" / version).mkdir(parents=True)
+        (ctx.home / ".codex" / "plugins" / "cache" / mercado / "odd-ws" / version).mkdir(parents=True)
 
 
 def poner_agentes(raiz, capa="sql"):
@@ -5420,15 +5537,53 @@ def test_codex_plugin_avisa_si_codex_lo_actualiza_solo_desde_main_y_dice_como_fi
     with Escenario() as e:
         raiz, ctx = instancia_codex_sana(e)
         poner_cache_de_codex(ctx, "0.9.0", "0.10.0")
-        tabla = '[marketplaces.odd-workspace-template]\nsource_type = "%s"\nsource = "%s"\n%s'
+        tabla = '[marketplaces.odd-ws]\nsource_type = "%s"\nsource = "%s"\n%s'
         for tipo, fuente, ref, avisa in (("git", REPO_DE_ODD_WS, "", True), ("git", REPO_DE_ODD_WS, 'ref = "main"\n', True),
                                          ("git", REPO_DE_ODD_WS, 'ref = "odd-ws--v0.10.0"\n', False), ("local", "un-clon-mio", "", False)):
             poner_config_de_codex(ctx, plugin="true", proyecto=(raiz, "trusted"), extra="\n" + tabla % (tipo, fuente, ref))
             r = por_id(ctx)["codex-plugin"]
             assert (r.estado == "AVISO") == avisa and r.arreglo is None, (tipo, ref, r)
             if avisa:
-                assert "se actualiza solo" in r.detalle and "marketplace remove odd-workspace-template" in r.ayuda, r
-                assert "marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v%s`" % VERSION_EN_CODEX in r.ayuda, "la más nueva del caché: %s" % (r,)
+                assert "se actualiza solo" in r.detalle and "marketplace remove odd-ws" in r.ayuda, r
+                assert "marketplace add sebasgc0399/odd-ws --ref odd-ws--v%s`" % VERSION_EN_CODEX in r.ayuda, "la más nueva del caché: %s" % (r,)
+
+
+def test_codex_con_los_dos_nombres_encendidos_avisa_que_cada_hook_corre_dos_veces_y_con_uno_solo_todo_esta_en_orden():
+    if falta_tomllib():
+        return
+    with Escenario() as e:
+        raiz, ctx = instancia_codex_sana(e)
+        poner_cache_de_codex(ctx, "0.60.0", mercado="odd-workspace-template")
+        claves = [*CLAVES_DE_CODEX, *map(con_el_nombre_viejo, CLAVES_DE_CODEX)]
+        tabla = '\n[plugins."%s"]\nenabled = %%s\n' % CLAVE_VIEJA
+        config = poner_config_de_codex(ctx, plugin="true", claves=claves, proyecto=(raiz, "trusted"), extra=tabla % "true")
+        r = por_id(ctx)["codex-plugin"]
+        assert (r.estado, r.detalle, r.arreglo) == ("AVISO", f"odd-ws está encendido en {config} con sus dos nombres: cada hook corre dos veces", None), r
+        assert f"`codex plugin remove {CLAVE_VIEJA}` y `codex plugin marketplace remove odd-workspace-template`" in r.ayuda, r.ayuda
+        for nuevo, viejo, clave, version in (("true", "false", CLAVE_PLUGIN, VERSION_EN_CODEX), ("false", "true", CLAVE_VIEJA, "0.60.0")):
+            poner_config_de_codex(ctx, plugin=nuevo, claves=claves, proyecto=(raiz, "trusted"), extra=tabla % viejo)
+            poner(raiz, ".claude/estado/codex.version", version)
+            r = por_id(ctx)
+            assert r["codex-plugin"].estado == "OK" and r["codex-plugin"].detalle.startswith(clave + " habilitado"), r["codex-plugin"]
+            assert r["codex-hooks"].estado == "OK" and version in r["codex-hooks"].detalle, r["codex-hooks"]
+
+
+def test_quien_tiene_odd_ws_en_codex_solo_con_el_nombre_viejo_lo_ve_en_orden():
+    if falta_tomllib():
+        return
+    with Escenario() as e:
+        raiz, ctx = instancia_codex_sana(e)
+        shutil.rmtree(ctx.home / ".codex" / "plugins" / "cache")
+        poner_cache_de_codex(ctx, mercado="odd-workspace-template")
+        config = poner_config_de_codex(ctx, plugin="true", proyecto=(raiz, "trusted"))
+        config.write_text(con_el_nombre_viejo(config.read_text(encoding="utf-8")), encoding="utf-8")
+        r = por_id(ctx)
+        assert (r["codex-plugin"].estado, r["codex-hooks"].estado) == ("OK", "OK"), (r["codex-plugin"], r["codex-hooks"])
+        assert con_el_nombre_viejo(CLAVE_PLUGIN) in r["codex-plugin"].detalle and VERSION_EN_CODEX in r["codex-hooks"].detalle, r
+        assert f"en Codex, odd-ws está habilitado en {os.path.join('~', '.codex', 'config.toml')} con {VERSION_EN_CODEX}" in r["plugin-prueba"].detalle, r
+        poner(ctx.home, ".codex/config.toml", config.read_text(encoding="utf-8") + '\n[marketplaces.odd-workspace-template]\nsource_type = "git"\n')
+        r = por_id(ctx)["codex-plugin"]
+        assert r.estado == "AVISO" and "marketplace remove odd-workspace-template`" in r.ayuda and f"codex plugin add {CLAVE_VIEJA}`" in r.ayuda, r
 
 
 def test_codex_hooks_avisa_si_con_la_version_instalada_todavia_no_corrio_ninguno():
@@ -6036,7 +6191,7 @@ def test_pi_plugin_sin_gentle_shell_usa_el_home_de_pi_y_respeta_pi_coding_agent_
         assert r.estado == "FALTA" and str(otro / "settings.json") in r.detalle, r
 
 
-REPO_DE_ODD_WS = "sebasgc0399/odd-workspace-template"
+REPO_DE_ODD_WS = "sebasgc0399/odd-ws"
 
 
 def checkout_de_git(home, manifiesto=None):
@@ -6054,7 +6209,7 @@ def test_pi_plugin_reconoce_el_plugin_por_su_ruta_y_los_que_no_lo_cargan_son_fal
             poner_paquetes(aislado(ctx), "npm:otro-paquete", paquete)
             r = por_id(ctx)["pi-plugin"]
             assert r.estado == "OK", (paquete, r)
-        for paquete in ("npm:odd-ws", "git:github.com/otro/odd-workspace-template", "https://github.com/sebasgc0399/odd-workspace-template-fork",
+        for paquete in ("npm:odd-ws", "git:github.com/otro/odd-ws", "https://github.com/sebasgc0399/odd-ws-fork",
                         str(e.base / "no-existe"), str(raiz), {"source": 7}, 7):
             poner_paquetes(aislado(ctx), paquete)
             r = por_id(ctx)["pi-plugin"]
@@ -6099,6 +6254,20 @@ def test_pi_plugin_las_fuentes_que_pi_no_toma_como_git_son_rutas_que_no_existen(
             poner_paquetes(aislado(ctx), fuente)
             r = por_id(ctx)["pi-plugin"]
             assert r.estado == "AVISO" and "no sabe dónde la clona Pi" in r.detalle and fuente in r.detalle, (fuente, r)
+
+
+def test_pi_plugin_reconoce_las_dos_fuentes_de_odd_ws_y_no_un_paquete_ajeno_con_un_nombre_parecido():
+    with Escenario() as e:
+        raiz, ctx = instancia_pi_sana(e)
+        for fuente, suya in (("git:github.com/sebasgc0399/odd-ws@odd-ws--v0.77.0", True), ("git:github.com/sebasgc0399/odd-workspace-template", True),
+                             ("https://github.com/sebasgc0399/odd-workspace-template.git", True), ("git:github.com/alguien/todd-ws", False),
+                             ("git:github.com/alguien/odd-ws-extras", False), ("git:github.com/alguien/otro@odd-ws", False),
+                             ("git:github.com/odd-ws/otra-cosa", False), ("D:/odd-ws/otra-cosa", False), ("D:/clones/odd-ws/plugin", True),
+                             ("D:/descargas/odd-ws-main", True), ("D:\\descargas\\odd-workspace-template-main\\", True),
+                             ("D:/descargas/odd-ws-odd-ws--v0.77.0", True)):
+            poner_paquetes(aislado(ctx), str(ctx.plugin), fuente)
+            r = por_id(ctx)["pi-plugin"]
+            assert (r.estado, fuente in r.detalle) == (("AVISO", True) if suya else ("OK", False)), (fuente, r)
 
 
 RAIZ_DEL_REPO = AQUI.parent.parent
@@ -6194,7 +6363,7 @@ def test_pi_plugin_con_un_filtro_a_mano_es_aviso_y_dice_que_mirar():
                 assert "shim/pi.ts" in r.detalle and str(aislado(ctx) / "settings.json") in r.detalle and r.arreglo is None, (paquetes, r)
         poner_paquetes(aislado(ctx), {"source": str(ctx.plugin), "skills": [], "themes": ["x"]})
         assert por_id(ctx)["pi-plugin"].estado == "OK", "lo que filtra otra cosa no puede dejar afuera el shim"
-        poner_paquetes(aislado(ctx), {"source": str(e.base / "odd-workspace-template"), "extensions": []})
+        poner_paquetes(aislado(ctx), {"source": str(e.base / "odd-ws"), "extensions": []})
         assert por_id(ctx)["pi-plugin"].estado == "FALTA", "un filtro no tapa que la carpeta no existe"
 
 
@@ -7436,6 +7605,8 @@ def test_la_skill_sabe_como_quitar_odd_ws_con_los_mismos_pasos_de_la_guia_y_un_s
     for pedazo in [*comandos, "--scope local", "worktree", "denylist.txt", "enabledPlugins",
                    "`.claude/settings.local.json`"]:
         assert pedazo in quitar, pedazo
+    for texto in (guia, quitar):
+        assert "`odd-ws@odd-workspace-template`" in texto, "quien lo instaló antes de la 0.77.0 lo tiene con el nombre viejo: %s" % texto
     assert "Un solo sí" in quitar and "su propio sí" not in quitar and "aunque borres la carpeta" in quitar, quitar
     otra = next(linea for linea in quitar.splitlines() if linea.startswith("- **Si hay otra instancia.**"))
     assert "No le des a elegir entre esta y todas" in otra and "marketplace remove" in otra and "paso 4" in otra, "apagaría también la otra: %s" % otra
@@ -7447,8 +7618,8 @@ def test_la_skill_sabe_como_quitar_odd_ws_con_los_mismos_pasos_de_la_guia_y_un_s
     for comando in casa:
         for pieza in (config_loader.ACEPTADAS_A_LA_VISTA, config_loader.ACEPTADAS_A_LA_VISTA + ".candado", config_loader.REGISTRO_A_LA_VISTA,
                       config_loader.REGISTRO_A_LA_VISTA + ".candado", "~/.odd-ws/memorias",
-                      "~/.claude/plugins/cache/odd-workspace-template"):
-            assert pieza in comando, (pieza, comando)
+                      "~/.claude/plugins/cache/odd-ws", "~/.claude/plugins/cache/odd-workspace-template"):
+            assert pieza in comando.replace(",", "").split(), (pieza, comando)
         assert "*" not in comando, "si nada coincide, zsh no corre el comando: %s" % comando
         assert "denylist" not in comando and "~/.odd-ws " not in comando + " ", "la lista negra no se borra: %s" % comando
 

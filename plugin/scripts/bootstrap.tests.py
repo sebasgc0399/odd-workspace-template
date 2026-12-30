@@ -4290,7 +4290,7 @@ def registrado(repo, ruta, ensayo=False):
 
 
 PASOS_POR_HOST = {
-    "claude-code": ("paso de claude-code: claude plugin install odd-ws@odd-workspace-template --scope local, corrido en {}; después, "
+    "claude-code": ("paso de claude-code: claude plugin install odd-ws@odd-ws --scope local, corrido en {}; después, "
                     "/reload-plugins en la sesión que ya esté abierta ahí"),
     "codex": ("paso de codex: ninguno; el plugin es de usuario y sus hooks, con su confianza en /hooks, ya corren en {} y encuentran esta "
               "instancia por el registro"),
@@ -4409,9 +4409,18 @@ def test_al_crear_una_instancia_con_codex_anota_la_version_instalada_ahi_y_sin_c
     for hosts, versiones, esperada in ((["codex"], ("0.60.0", "0.61.0"), "nueva 0.61.0"), (["codex"], (), None), (["claude-code"], ("0.61.0",), None)):
         with Escenario() as e:
             for version in versiones:
-                (e.home / ".codex/plugins/cache/odd-workspace-template/odd-ws" / version).mkdir(parents=True)
+                (e.home / ".codex/plugins/cache/odd-ws/odd-ws" / version).mkdir(parents=True)
             marca = instancia_aplicada(e, hosts) / ".claude" / "estado" / "codex.version"
             assert (marca.read_text(encoding="utf-8") if marca.is_file() else None) == esperada, (hosts, versiones)
+
+
+def test_al_crear_una_instancia_con_codex_anota_tambien_la_version_que_codex_tiene_con_el_nombre_viejo():
+    if sys.version_info < (3, 11):
+        return
+    with Escenario() as e:
+        (e.home / ".codex/plugins/cache/odd-workspace-template/odd-ws/0.76.0").mkdir(parents=True)
+        (e.home / ".codex/config.toml").write_text('[plugins."%s"]\nenabled = true\n' % CLAVE_VIEJA, encoding="utf-8")
+        assert (instancia_aplicada(e, ["codex"]) / ".claude" / "estado" / "codex.version").read_text(encoding="utf-8") == "nueva 0.76.0"
 
 
 def test_registrar_una_instancia_que_nadie_habia_aceptado_la_acepta_y_lo_dice():
@@ -4420,7 +4429,7 @@ def test_registrar_una_instancia_que_nadie_habia_aceptado_la_acepta_y_lo_dice():
         assert git_aislado("init", "-q", cwd=e.repo)[0] == 0
         registro_del_home(e).with_name("aceptadas.json").write_text('{"version": 1, "instancias": []}', encoding="utf-8")
         codigo, salida, _ = correr(["--registrar", "--raiz", str(raiz)])
-        en_la_carpeta = ("paso de claude-code: claude plugin install odd-ws@odd-workspace-template --scope project, corrido en %s: sin eso, las "
+        en_la_carpeta = ("paso de claude-code: claude plugin install odd-ws@odd-ws --scope project, corrido en %s: sin eso, las "
                          "sesiones que abras en ella no tienen odd-ws" % raiz)
         assert codigo == 0 and salida.splitlines() == [b().ACEPTADA_AL_REGISTRAR.format(raiz), en_la_carpeta, registrado("repo-a", e.repo),
                                                        PASOS_POR_HOST["claude-code"].format(e.repo)], salida
@@ -4590,16 +4599,19 @@ def con_el_doctor(*filas):
         doctor().diagnosticar = previo
 
 
-def encender_sin_instalar(repo, archivo="settings.local.json"):
+CLAVE_NUEVA, CLAVE_VIEJA = "odd-ws@odd-ws", "odd-ws@odd-workspace-template"
+
+
+def encender_sin_instalar(repo, archivo="settings.local.json", clave=CLAVE_NUEVA):
     (repo / ".claude").mkdir(exist_ok=True)
-    (repo / ".claude" / archivo).write_text(json.dumps({"enabledPlugins": {doctor().CLAVE_PLUGIN: True}}), encoding="utf-8")
+    (repo / ".claude" / archivo).write_text(json.dumps({"enabledPlugins": {clave: True}}), encoding="utf-8")
 
 
-def encender(repo):
-    encender_sin_instalar(repo)
+def encender(repo, clave=CLAVE_NUEVA):
+    encender_sin_instalar(repo, clave=clave)
     lista = Path(os.environ["HOME"]) / ".claude" / "plugins" / "installed_plugins.json"
     datos = json.loads(lista.read_text(encoding="utf-8")) if lista.is_file() else {"version": 2, "plugins": {}}
-    datos["plugins"].setdefault(doctor().CLAVE_PLUGIN, []).append({"scope": "local", "projectPath": str(repo), "version": "0.1.0"})
+    datos["plugins"].setdefault(clave, []).append({"scope": "local", "projectPath": str(repo), "version": "0.1.0"})
     lista.parent.mkdir(parents=True, exist_ok=True)
     lista.write_text(json.dumps(datos), encoding="utf-8")
 
@@ -5006,7 +5018,7 @@ def test_el_si_enciende_odd_ws_en_cada_repo_que_no_lo_tenga_y_el_cierre_dice_cua
             codigo, salida, errores = en_palabras(e, "--aplicar")
         assert (codigo, errores) == (0, ""), errores
         assert llamadas.read_text(encoding="utf-8").splitlines() == [
-            f"{repo}: plugin install odd-ws@odd-workspace-template --scope local CLAUDECODE=" for repo in ("tienda-db", "tienda-web")]
+            f"{repo}: plugin install odd-ws@odd-ws --scope local CLAUDECODE=" for repo in ("tienda-db", "tienda-web")]
         assert "**Trabaja como siempre en `tienda-web` y `tienda-ya`.**" in salida and "**Falta encender odd-ws en `tienda-db`.**" in salida, salida
         assert "Plugin not found in marketplace" in salida and "detalle" not in salida, salida
 
@@ -5219,9 +5231,23 @@ def test_el_archivo_del_montaje_se_quita_solo_cuando_no_falta_nada_y_nada_mas_qu
         assert ruta.is_file() and (e.base / "propuesta.json").is_file(), "con --spec a secas, el archivo es de quien lo escribió"
 
 
-def apagar(ruta):
+def apagar(ruta, clave=CLAVE_NUEVA):
     ruta.parent.mkdir(parents=True, exist_ok=True)
-    ruta.write_text(json.dumps({"enabledPlugins": {doctor().CLAVE_PLUGIN: False}}), encoding="utf-8")
+    ruta.write_text(json.dumps({"enabledPlugins": {clave: False}}), encoding="utf-8")
+
+
+def test_un_repo_que_tiene_odd_ws_con_el_nombre_viejo_cuenta_igual_que_con_el_nuevo():
+    with Escenario() as e:
+        encender(repo_ts(e), CLAVE_VIEJA)
+        encender_sin_instalar(e.base / "tienda-web", "settings.json", CLAVE_VIEJA)
+        apagar(repo_ts(e, "tienda-off") / ".claude" / "settings.json", CLAVE_VIEJA)
+        b().CLAUDE = str(claude_falso(e.base / "claude-falso"))
+        salida = en_palabras(e)[1]
+        assert "**En `tienda-web`** odd-ws ya está encendido" in salida and "`tienda-off` tiene odd-ws apagado" in salida, salida
+        assert "- `tienda-web` tiene sin commitear un `.claude/settings.json` que enciende odd-ws" in salida, salida
+        with con_el_doctor():
+            en_palabras(e, "--aplicar")
+        assert not (e.base / "claude-falso" / "llamadas.txt").exists(), "no instala el otro nombre encima, ni enciende el apagado"
 
 
 def test_un_repo_que_apaga_odd_ws_en_su_configuracion_no_se_enciende_y_la_propuesta_lo_dice():
@@ -5268,7 +5294,7 @@ def test_si_el_plugin_no_quedo_en_un_repo_el_cierre_lo_dice_con_su_comando_y_no_
         with con_el_doctor():
             salida = en_palabras(e, "--aplicar")[1]
         assert "**Trabaja como siempre en `tienda-web`.**" in salida and "**Falta encender odd-ws en `tienda-db`.**" in salida, salida
-        assert "`claude plugin install odd-ws@odd-workspace-template --scope local`" in salida and "no encontré el comando `claude`" in salida, salida
+        assert "`claude plugin install odd-ws@odd-ws --scope local`" in salida and "no encontré el comando `claude`" in salida, salida
 
 
 def test_el_cierre_ofrece_volver_chequeos_las_reglas_escritas_y_nombra_sus_archivos():

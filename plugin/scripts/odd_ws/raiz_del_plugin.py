@@ -7,6 +7,8 @@ import config_loader
 from odd_ws import archivos
 
 COPIA_DE_EMERGENCIA = ".claude/plugin"
+PLUGIN = "odd-ws"
+MARKETPLACES = ("odd-ws", "odd-workspace-template")
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?")
 
 
@@ -21,6 +23,20 @@ def misma_carpeta(a, b):
         return os.path.samefile(a, b)
     except OSError:
         return False
+
+
+def instalada(ruta):
+    carpeta = Path(os.path.abspath(str(ruta)))
+    plugin, marketplace, cache = (padre.name.lower() for padre in (carpeta.parent, carpeta.parent.parent, carpeta.parent.parent.parent))
+    if (plugin, cache) != (PLUGIN, "cache") or marketplace not in MARKETPLACES or not VERSION.fullmatch(carpeta.name):
+        return None
+    return marketplace, carpeta.name
+
+
+def _de_la_misma_instalacion(a, b):
+    if misma_carpeta(a.parent, b.parent):
+        return True
+    return bool(instalada(a) and instalada(b)) and misma_carpeta(a.parent.parent.parent, b.parent.parent.parent)
 
 
 def anotar(local, datos, plugin):
@@ -46,11 +62,11 @@ def seguir_al_vigente(raiz, plugin=None):
     anterior = Path(anotado)
     if not (VERSION.fullmatch(anterior.name) and VERSION.fullmatch(plugin.name)):
         return None
-    if misma_carpeta(anterior, plugin) or not misma_carpeta(anterior.parent, plugin.parent):
+    if misma_carpeta(anterior, plugin) or not _de_la_misma_instalacion(anterior, plugin):
         return None
     if not (plugin / "scripts" / "reglas.py").is_file():
         return None
-    if orden(plugin.name) < orden(anterior.name) and (anterior / "scripts" / "reglas.py").is_file():
+    if orden(plugin.name) <= orden(anterior.name) and (anterior / "scripts" / "reglas.py").is_file():
         return None
     try:
         anotar(local, datos, plugin)

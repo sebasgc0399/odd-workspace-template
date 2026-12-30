@@ -565,8 +565,8 @@ def test_los_toml_derivados_llevan_el_arreglo_del_doctor_y_la_config_no():
 
 def test_las_claves_de_confianza_son_las_de_codex_para_cada_handler_de_hooks_codex_json():
     datos = json.loads((PLUGIN / "hooks" / "hooks.codex.json").read_text(encoding="utf-8"))
-    prefijo = "odd-ws@odd-workspace-template:hooks/hooks.codex.json:"
-    assert m().claves_de_confianza(datos, "odd-ws@odd-workspace-template") == [prefijo + clave for clave in (
+    prefijo = "odd-ws@odd-ws:hooks/hooks.codex.json:"
+    assert m().claves_de_confianza(datos, "odd-ws@odd-ws") == [prefijo + clave for clave in (
         "session_start:0:0", "user_prompt_submit:0:0", "pre_tool_use:0:0", "pre_tool_use:1:0", "post_tool_use:0:0",
         "subagent_stop:0:0", "stop:0:0")]
     dos = {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "a"}, {"type": "command", "command": "b"}]}],

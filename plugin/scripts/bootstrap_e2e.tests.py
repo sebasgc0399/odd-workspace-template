@@ -90,11 +90,11 @@ class Caja:
             "proyecto": {"nombre": "Proyecto Sintetico"},
         }
 
-    def cli(self, spec, *extra, entorno=None):
+    def cli(self, spec, *extra, entorno=None, script=SCRIPT):
         ruta = self.base / "spec.json"
         ruta.write_text(json.dumps(spec), encoding="utf-8")
         resultado = subprocess.run(
-            [sys.executable, "-W", "error", str(SCRIPT), "--spec", str(ruta), "--raiz", str(self.raiz), *extra],
+            [sys.executable, "-W", "error", str(script), "--spec", str(ruta), "--raiz", str(self.raiz), *extra],
             capture_output=True, env={**self.entorno, **(entorno or {})}, timeout=300,
         )
         return (
@@ -205,7 +205,7 @@ def test_toda_la_instancia_nueva_queda_en_lf_y_el_hook_conserva_su_linea():
     assert (nueva.caja.raiz / ".gitattributes").read_bytes() == b"* text=auto eol=lf\n.githooks/* text eol=lf\n"
 
 
-PASO_DE_CLAUDE_CODE = ("paso de claude-code: claude plugin install odd-ws@odd-workspace-template --scope local, corrido en {}; después, "
+PASO_DE_CLAUDE_CODE = ("paso de claude-code: claude plugin install odd-ws@odd-ws --scope local, corrido en {}; después, "
                        "/reload-plugins en la sesión que ya esté abierta ahí")
 
 
@@ -218,6 +218,60 @@ def test_la_instancia_nueva_registra_su_repo_y_da_el_paso_de_claude_code():
                            PASO_DE_CLAUDE_CODE.format(repo)], lineas
     registro = json.loads((nueva.caja.home / ".odd-ws" / "instancias.json").read_text(encoding="utf-8"))
     assert registro == {"version": 1, "repos": {os.path.realpath(repo): str(nueva.caja.raiz)}}, registro
+
+
+def test_el_bootstrap_y_el_doctor_dan_los_comandos_de_claude_code_con_el_nombre_que_esta_maquina_tiene():
+    nuevo, viejo = "odd-ws", "odd-workspace-template"
+    for cli, copia, conocidos, esperado in ((".claude", nuevo, [nuevo], nuevo), (".claude", viejo, [viejo], viejo), (".claude", viejo, [nuevo, viejo], viejo),
+                                            (".codex", nuevo, [viejo], viejo)):
+        caja, caso = Caja(), (cli, copia, conocidos)
+        plugin = caja.home / cli / "plugins" / "cache" / copia / "odd-ws" / "0.77.0"
+        shutil.copytree(PLUGIN, plugin, ignore=shutil.ignore_patterns("__pycache__"))
+        (caja.home / ".claude" / "plugins").mkdir(parents=True, exist_ok=True)
+        (caja.home / ".claude" / "plugins" / "known_marketplaces.json").write_text(json.dumps(dict.fromkeys(conocidos, {})), encoding="utf-8")
+        codigo, salida, errores = caja.cli(caja.spec(), script=plugin / "scripts" / "bootstrap.py")
+        assert (codigo, errores) == (0, ""), (caso, codigo, errores)
+        clave = "odd-ws@" + esperado
+        assert f"claude plugin install {clave} --scope local, corrido en {caja.repo}" in salida, (caso, salida)
+        assert json.loads((caja.raiz / ".claude" / "settings.json").read_text(encoding="utf-8")) == {"enabledPlugins": {clave: True}}, caso
+        doctor = subprocess.run([sys.executable, str(plugin / "scripts" / "doctor.py")], cwd=caja.raiz, capture_output=True, env=caja.entorno, timeout=300)
+        assert f"`claude plugin install {clave} --scope local`" in doctor.stdout.decode("utf-8"), (caso, doctor.stdout.decode("utf-8"), doctor.stderr)
+
+
+def test_quien_tiene_el_nombre_viejo_lo_ve_en_todo_lo_que_el_bootstrap_enciende_o_le_pide_correr():
+    caja, clave = Caja(), "odd-ws@odd-workspace-template"
+    plugins = caja.home / ".claude" / "plugins"
+    plugin = plugins / "cache" / "odd-workspace-template" / "odd-ws" / "0.77.0"
+    shutil.copytree(PLUGIN, plugin, ignore=shutil.ignore_patterns("__pycache__"))
+    (plugins / "known_marketplaces.json").write_text(json.dumps({"odd-workspace-template": {}}), encoding="utf-8")
+    for nombre in ("a.ts", "b.ts", "c.ts"):
+        (caja.repo / nombre).write_text("export {};\n", encoding="utf-8")
+    caja.git(caja.repo, "add", "-A")
+    caja.git(caja.repo, *IDENTIDAD, "commit", "-q", "-m", "ts")
+    falso = caja.base / "claude-falso"
+    falso.mkdir()
+    (falso / "falso.py").write_text("import pathlib, sys\nwith open(pathlib.Path(__file__).with_name('llamadas.txt'), 'a') as f:\n"
+                                    "    f.write(' '.join(sys.argv[1:]) + '\\n')\nsys.exit('sin red')\n", encoding="utf-8")
+    claude = falso / ("claude.cmd" if os.name == "nt" else "claude")
+    claude.write_text(f'@"{sys.executable}" "{falso / "falso.py"}" %*\r\n' if os.name == "nt" else
+                      f'#!/bin/sh\nexec "{sys.executable}" "{falso / "falso.py"}" "$@"\n', encoding="utf-8", newline="")
+    claude.chmod(0o755)
+    entorno = {**caja.entorno, **IDENTIDAD_ENV, "PATH": f"{falso}{os.pathsep}{caja.entorno['PATH']}"}
+
+    def bootstrap(*args):
+        r = subprocess.run([sys.executable, str(plugin / "scripts" / "bootstrap.py"), *args, "--raiz", str(caja.raiz)], cwd=caja.base,
+                           capture_output=True, env=entorno, timeout=300)
+        assert r.returncode == 0, (args, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace"))
+        return r.stdout.decode("utf-8")
+
+    en_palabras = ("--proponer", "--spec", str(caja.base / "propuesta.json"))
+    bootstrap(*en_palabras)
+    salida = bootstrap(*en_palabras, "--aplicar")
+    assert f"plugin install {clave} --scope local" in (falso / "llamadas.txt").read_text(encoding="utf-8").splitlines(), salida
+    assert "**Falta encender odd-ws en `repo-a`.**" in salida and f"Corre ahí `claude plugin install {clave} --scope local`" in salida, salida
+    (caja.home / ".odd-ws" / "aceptadas.json").write_text('{"version": 1, "instancias": []}', encoding="utf-8")
+    salida = bootstrap("--registrar")
+    assert f"claude plugin install {clave} --scope project" in salida and "odd-ws@odd-ws" not in salida, salida
 
 
 def test_el_doctor_da_ok_en_los_items_de_la_instancia_nueva():
@@ -422,7 +476,7 @@ def test_sumar_pi_a_una_instancia_que_ya_existe_deja_sus_agentes_al_doctor_y_lo_
     assert lineas[-1] == f"resumen: 0 creados, {len(archivos_esperados())} ya existían, 4 los deriva el doctor", lineas[-1]
 
 
-SETTINGS_DEL_PLUGIN = {"enabledPlugins": {"odd-ws@odd-workspace-template": True}}
+SETTINGS_DEL_PLUGIN = {"enabledPlugins": {"odd-ws@odd-ws": True}}
 COMMIT_HECHO = r"commit: [0-9a-f]{7,} con %d archivos \(el pre-commit, marcado como ejecutable\)"
 AVISO_SETTINGS = ("no entró al commit .claude/settings.json: ya existía con otro contenido que el que escribe el bootstrap; "
                   "si es tuyo, commitéalo tú")

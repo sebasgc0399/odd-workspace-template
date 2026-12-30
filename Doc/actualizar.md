@@ -2,39 +2,82 @@
 
 **Al actualizar no pierdes tus reglas:** son archivos de tu instancia, no del plugin. La versión está fijada en `plugin.json` y se actualiza a mano, entre tickets. Qué trae cada versión está en el [CHANGELOG](../CHANGELOG.md).
 
+**¿Lo instalaste antes de la `0.77.0`?** Lo tienes con otro nombre: usa [los comandos de abajo](#si-lo-instalaste-antes-de-la-0770).
+
 ## En Claude Code
+
+```text
+claude plugin marketplace update odd-ws
+claude plugin update odd-ws@odd-ws
+```
+
+**Corre el segundo comando en la instancia y también en cada repo y worktree donde esté odd-ws:** actualiza solo la carpeta en la que estás. `claude plugin list --json` dice en cuáles está y con qué versión.
+
+Después, `/plugin` dentro de una sesión debe mostrar la versión nueva, con la pestaña de errores vacía. Sin el primer comando, el segundo puede no ver la versión nueva, y no avisa.
+
+Si prefieres que se actualice solo, préndelo en `/plugin` → Marketplaces. Ten en cuenta que los hooks pueden cambiar de una sesión a otra sin que lo decidas.
+
+## Si lo instalaste antes de la `0.77.0`
+
+El marketplace se llamaba `odd-workspace-template`, y ahora se llama `odd-ws`. Las otras secciones de esta página usan el nombre nuevo.
+
+**En Claude Code, sigue con el nombre viejo.** Actualiza con tus comandos de siempre, el segundo en la instancia y en cada repo:
 
 ```text
 claude plugin marketplace update odd-workspace-template
 claude plugin update odd-ws@odd-workspace-template
 ```
 
-**Corre el segundo comando en la instancia y también en cada repo y worktree donde esté odd-ws:** actualiza solo la carpeta en la que estás. `claude plugin list --json` dice en cuáles está y con qué versión.
+No instales `odd-ws@odd-ws` encima: con los dos, Claude Code corre los hooks de uno solo, que puede ser el que no actualizas. Si ya te pasó, corre esto en cada carpeta que tenga los dos, y abre otra sesión:
 
-Después, `/plugin` dentro de una sesión debe mostrar la versión nueva, con la pestaña de errores vacía. Sin el primer comando, el segundo no ve la versión nueva y no avisa.
+```text
+claude plugin disable odd-ws@odd-workspace-template --scope local
+```
 
-Si prefieres que se actualice solo, préndelo en `/plugin` → Marketplaces. Ten en cuenta que los hooks pueden cambiar de una sesión a otra sin que lo decidas.
+No commitees el `.claude/settings.local.json` que escribe. Desde ahí, actualiza con el nombre nuevo.
+
+**¿Lo estás instalando con un video o una guía vieja y te falló el segundo comando?** Es por el nombre. Corre `claude plugin install odd-ws@odd-ws --scope project`.
+
+**En Codex, pásate una vez al nombre nuevo,** con estos cuatro comandos:
+
+```text
+codex plugin remove odd-ws@odd-workspace-template
+codex plugin marketplace remove odd-workspace-template
+codex plugin marketplace add sebasgc0399/odd-ws --ref odd-ws--v0.76.0
+codex plugin add odd-ws@odd-ws
+```
+
+No te saltes el primero: sin él quedan los dos nombres, y cada hook corre dos veces. Después, abre `codex` en la instancia y vuelve a confiar los hooks en `/hooks`. Hasta que lo hagas y abras una sesión, los commits de la instancia fallan.
+
+**En gentle-shell (Pi), quita el paquete viejo antes de instalar el nuevo:**
+
+```text
+gentle-shell remove git:github.com/sebasgc0399/odd-workspace-template
+gentle-shell install git:github.com/sebasgc0399/odd-ws@odd-ws--v0.76.0
+```
+
+Después, corre `/skill:doctor` en la instancia y acepta el arreglo de `plugin-root`: hasta entonces, sus commits fallan. Si usas `--link`, ponlo en los dos comandos.
 
 ## En Codex
 
 Con su etiqueta (`--ref`), Codex se queda en la versión que instalaste. Para pasar a la actual:
 
 ```text
-codex plugin marketplace remove odd-workspace-template
-codex plugin marketplace add sebasgc0399/odd-workspace-template --ref odd-ws--v0.76.0
-codex plugin add odd-ws@odd-workspace-template
+codex plugin marketplace remove odd-ws
+codex plugin marketplace add sebasgc0399/odd-ws --ref odd-ws--v0.76.0
+codex plugin add odd-ws@odd-ws
 ```
 
 Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. **Hazlo cada vez que actualices:** desde Codex 0.177 ningún hook corre hasta que lo apruebas otra vez. Si se te pasa, el doctor lo dice en `codex-hooks`.
 
-**Si lo instalaste antes de la `0.64.0`, corre esos tres comandos una vez.** Sin `--ref`, Codex actualiza `odd-ws` solo cada vez que lo abres. No te avisa, y tus hooks dejan de correr hasta que los apruebas otra vez.
+**No le quites el `--ref`.** Sin él, Codex actualiza `odd-ws` solo cada vez que lo abres. No te avisa, y tus hooks dejan de correr hasta que los apruebas otra vez.
 
 ## En gentle-shell (Pi)
 
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-workspace-template@odd-ws--v0.76.0
+gentle-shell install git:github.com/sebasgc0399/odd-ws@odd-ws--v0.76.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
@@ -61,7 +104,7 @@ Corre `/odd-ws:doctor` (en Codex, `$odd-ws:doctor`; en Pi, `/skill:doctor`) y di
 | `0.57.0` | Hacer que tu `AGENTS.md` se siga leyendo ([cómo](#si-tus-repos-usan-agentsmd)) | Tienes uno y usas Claude Code |
 | `0.59.0` | Si al abrir tu instancia el agente dice que esta máquina no la ha aceptado, acéptala con el doctor: mientras tanto, sus reglas no corren. Se reconocen solas las que instalaste en Claude Code con `--scope project` y las que tienen un repo en el registro | |
 | `0.64.0` | Actualizar todos el mismo día: lo que commitea alguien con una versión anterior no pasa por los chequeos nuevos ([por qué](equipo.md#todos-en-la-misma-versión)) | Trabajas en equipo |
-| `0.64.0` | Reinstalarlo una vez con su etiqueta ([los comandos](#en-codex)): sin ella se actualiza solo y apaga sus hooks | Usas Codex |
+| `0.64.0` | Reinstalarlo una vez con su etiqueta ([los comandos](#si-lo-instalaste-antes-de-la-0770)): sin ella se actualiza solo y apaga sus hooks | Usas Codex |
 | `0.75.0` | Quitar `"porque_al_editar": "todo"` de `workspace.config.json`: ese modo ya no existe y corre como `"indice"` | La habías puesto |
 | `0.75.0` | Quitar de su `CLAUDE.md` la mención de `/odd-ws:eval-reviewers`: la skill ya no existe | Editaste ese archivo y no lo fusionaste |
 

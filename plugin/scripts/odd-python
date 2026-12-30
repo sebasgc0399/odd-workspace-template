@@ -4,7 +4,7 @@ paquete='*[\\/][Ww][Ii][Nn][Dd][Oo][Ww][Ss][Aa][Pp][Pp][Ss][\\/]*'
 store='*[\\/][Ww][Ii][Nn][Dd][Oo][Ww][Ss][Aa][Pp][Pp][Ss][\\/]PythonSoftwareFoundation.Python.*'
 sonda='import sys; sys.exit(sys.version_info < (3, 10))'
 aviso_de_python='odd-ws no te est\u00e1 protegiendo: Python no arranca en esta m\u00e1quina. Instala Python 3.10 o m\u00e1s, comprueba en tu terminal que python3 --version responde y abre otra sesi\u00f3n; mientras tanto, revisa t\u00fa todo comando que borre algo o no se pueda deshacer.'
-aviso_de_odd_ws='odd-ws no te est\u00e1 protegiendo: Python arranca en esta m\u00e1quina, pero odd-ws no. Actual\u00edzalo o reinst\u00e1lalo desde tu terminal (los comandos: https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md) y abre otra sesi\u00f3n; mientras tanto, revisa t\u00fa todo comando que borre algo o no se pueda deshacer.'
+aviso_de_odd_ws='odd-ws no te est\u00e1 protegiendo: Python arranca en esta m\u00e1quina, pero odd-ws no. Actual\u00edzalo o reinst\u00e1lalo desde tu terminal (los comandos: https://github.com/sebasgc0399/odd-ws/blob/main/Doc/actualizar.md) y abre otra sesi\u00f3n; mientras tanto, revisa t\u00fa todo comando que borre algo o no se pueda deshacer.'
 pregunta_de_python='Este comando parece irreversible y odd-ws no pudo revisarlo, porque Python no arranca. Apru\u00e9balo solo si t\u00fa lo pediste.'
 pregunta_de_odd_ws='Este comando parece irreversible y odd-ws no pudo revisarlo, porque odd-ws no arranca, aunque Python s\u00ed. Apru\u00e9balo solo si t\u00fa lo pediste, y despu\u00e9s actualiza o reinstala odd-ws.'
 

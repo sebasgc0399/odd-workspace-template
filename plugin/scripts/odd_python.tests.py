@@ -48,7 +48,7 @@ PYTHON_CAIDO = ("odd-ws no te está protegiendo: Python no arranca en esta máqu
                 "responde y abre otra sesión; mientras tanto, revisa tú todo comando que borre algo o no se pueda deshacer.")
 PREGUNTA_SIN_PYTHON = "Este comando parece irreversible y odd-ws no pudo revisarlo, porque Python no arranca. Apruébalo solo si tú lo pediste."
 ODD_WS_CAIDO = ("odd-ws no te está protegiendo: Python arranca en esta máquina, pero odd-ws no. Actualízalo o reinstálalo desde tu terminal (los comandos: "
-                "https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md) y abre otra sesión; mientras tanto, revisa tú todo comando "
+                "https://github.com/sebasgc0399/odd-ws/blob/main/Doc/actualizar.md) y abre otra sesión; mientras tanto, revisa tú todo comando "
                 "que borre algo o no se pueda deshacer.")
 PREGUNTA_SIN_ODD_WS = ("Este comando parece irreversible y odd-ws no pudo revisarlo, porque odd-ws no arranca, aunque Python sí. Apruébalo solo si tú lo pediste, "
                        "y después actualiza o reinstala odd-ws.")

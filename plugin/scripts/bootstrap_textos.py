@@ -6,6 +6,7 @@ from pathlib import Path
 
 import config_loader
 import verificar_capa
+from doctor import CLAVE_PLUGIN, y
 from odd_ws import capas as convencion
 
 CLAVES = ("proyecto",)
@@ -15,7 +16,7 @@ PLANTILLA_INDICE = "CLAUDE.md"
 PLANTILLA_INDICE_DE_CONTROLES = "CLAUDE.controles.md"
 PLANTILLA_TICKET = "ticket.md"
 GRADUAR = {"claude-code": "`/odd-ws:graduar`", "codex": "`$odd-ws:graduar`", "pi": "`/skill:graduar`"}
-ENCENDER = "claude plugin install odd-ws@odd-workspace-template --scope local"
+ENCENDER = f"claude plugin install {CLAVE_PLUGIN} --scope local"
 A_LA_VISTA = 5
 NO_FRENAN = ("rdd", "telemetria", "hooks-de-repos", "capas-cobertura")
 UBICACION = """**Ubicación**
@@ -31,7 +32,7 @@ CON_SU_GIT, CON_SU_COMMIT = ", con su propio git", " y un primer commit"
 DENTRO = "Tus reglas van a vivir en `{}`, dentro de tu repo. Sus archivos {}."
 CON_EL_SETTINGS = " Entre ellos va `.claude/settings.json`: enciende odd-ws, y se lo enciende a quien lo baje."
 EN_SU_HISTORIAL, SIN_COMMITEAR = "entran al historial de tu repo, en un commit en la rama actual", "quedan sin commitear en tu repo"
-INSTALADO = "`{}` tiene sin commitear un `.claude/settings.json` que enciende odd-ws, de cuando lo instalaste. Si lo commiteas, se lo enciende a quien baje el repo. Si lo borras, odd-ws se apaga ahí: enciéndelo antes solo en tu máquina, con `claude plugin install odd-ws@odd-workspace-template --scope local`."
+INSTALADO = "`{}` tiene sin commitear un `.claude/settings.json` que enciende odd-ws, de cuando lo instalaste. Si lo commiteas, se lo enciende a quien baje el repo. Si lo borras, odd-ws se apaga ahí: enciéndelo antes solo en tu máquina, con `" + ENCENDER + "`."
 DESDE_HOY = "- **Desde hoy** freno los comandos peligrosos del agente, como `git push --force` o borrar una carpeta entera."
 CON_TUS_CORRECCIONES = "- **Con tus correcciones** nacen las reglas: cuando le corrijas algo al agente y no quieras que lo repita, escribes {}."
 EN_TUS_REPOS = "- **En {}** solo enciendo odd-ws, en tu configuración local (`.claude/settings.local.json`). Y anoto en `~/.odd-ws` dónde están sus reglas."
@@ -84,11 +85,6 @@ def generar(spec):
         return [(convencion.INDICE, _plantilla(PLANTILLA_INDICE_DE_CONTROLES).replace("{{nombre}}", nombre))]
     indice = _plantilla(PLANTILLA_INDICE).replace("{{tickets}}", convencion.TICKETS).replace("{{nombre}}", nombre)
     return [(convencion.INDICE, indice), (convencion.TICKET_PLANTILLA, _plantilla(PLANTILLA_TICKET))]
-
-
-def y(partes):
-    partes = list(partes)
-    return " y ".join(filter(None, (", ".join(partes[:-1]), partes[-1])))
 
 
 def entre_comillas(partes):

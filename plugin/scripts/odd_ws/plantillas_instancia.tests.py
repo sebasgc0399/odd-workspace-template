@@ -295,7 +295,7 @@ def test_el_aviso_de_inicio_de_un_plugin_atrasado_pide_actualizarlo_y_no_habla_d
         actual = m().version_del_plugin(PLUGIN)[0]
         aviso = m().aviso_de_inicio(raiz, PLUGIN)
         assert aviso == ("Esta instancia ya usa las plantillas de la 99.0.0, y el odd-ws de esta máquina es la %s. Díselo al usuario: hay que "
-                         "actualizarlo: https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md" % actual), aviso
+                         "actualizarlo: https://github.com/sebasgc0399/odd-ws/blob/main/Doc/actualizar.md" % actual), aviso
 
 
 def test_si_la_escritura_se_corta_la_config_y_las_copias_quedan_como_estaban():

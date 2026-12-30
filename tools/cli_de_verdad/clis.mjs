@@ -3,8 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 export const WINDOWS = process.platform === "win32";
-export const PLUGIN = "odd-ws@odd-workspace-template";
-export const MERCADO = "odd-workspace-template";
+export const MERCADO = JSON.parse(fs.readFileSync(new URL("../../.claude-plugin/marketplace.json", import.meta.url), "utf8")).name;
 const PLAZO = 240000;
 const DE_FUERA = "Allow access outside the session worktree?";
 
@@ -98,6 +97,7 @@ function carpetaDelPlugin(cache) {
 export class ClaudeCode {
   nombre = "claude-code";
   host = "claude-code";
+  mercado = MERCADO;
   skill = (nombre) => `/odd-ws:${nombre}`;
   version = ["--version"];
 
@@ -117,40 +117,46 @@ export class ClaudeCode {
     return correr(this.programa, args, { cwd, env: { ...this.env, ...env } });
   }
 
-  comandosDeInstalar(fuente) {
-    return [["plugin", "marketplace", "add", fuente], ["plugin", "install", PLUGIN, "--scope", "project"]];
+  get id() {
+    return `odd-ws@${this.mercado}`;
   }
 
-  instalarEnUnClon = [["plugin", "install", PLUGIN, "--scope", "project"]];
+  comandosDeInstalar(fuente) {
+    return [["plugin", "marketplace", "add", fuente], ["plugin", "install", this.id, "--scope", "project"]];
+  }
+
+  get instalarEnUnClon() {
+    return [["plugin", "install", this.id, "--scope", "project"]];
+  }
 
   async quitar(cwd, corre) {
-    for (const donde of JSON.parse((await this.cli(["plugin", "list", "--json"], cwd)).salida).filter((p) => p.id === PLUGIN)) {
-      await corre(["plugin", "uninstall", PLUGIN, "--scope", donde.scope], donde.projectPath);
+    for (const donde of JSON.parse((await this.cli(["plugin", "list", "--json"], cwd)).salida).filter((p) => p.id === this.id)) {
+      await corre(["plugin", "uninstall", this.id, "--scope", donde.scope], donde.projectPath);
     }
-    await corre(["plugin", "marketplace", "remove", MERCADO], cwd);
+    await corre(["plugin", "marketplace", "remove", this.mercado], cwd);
   }
 
   restos() {
-    return [path.join(this.config, "plugins", "cache", MERCADO)];
+    return [path.join(this.config, "plugins", "cache", this.mercado)];
   }
 
   async lista(cwd) {
     const r = await this.cli(["plugin", "list", "--json"], cwd);
     let datos = [];
     try { datos = JSON.parse(r.salida); } catch { return { esta: false, crudo: r.salida + r.error }; }
-    const suyos = (Array.isArray(datos) ? datos : datos.installed ?? []).filter((p) => (p.id ?? p.name) === PLUGIN);
+    const suyos = (Array.isArray(datos) ? datos : datos.installed ?? []).filter((p) => (p.id ?? p.name) === this.id);
     return { esta: suyos.some((p) => p.enabled !== false), crudo: JSON.stringify(suyos) };
   }
 
   plugin() {
-    return carpetaDelPlugin(path.join(this.config, "plugins", "cache", MERCADO, "odd-ws"));
+    return carpetaDelPlugin(path.join(this.config, "plugins", "cache", this.mercado, "odd-ws"));
   }
 
   async sesion({ cwd, prompt, env = {}, apagado = false, modo = "bypassPermissions" }) {
     const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--include-hook-events", "--permission-mode", modo, "--model", "sonnet"];
     if (modo === "bypassPermissions") args.push("--dangerously-skip-permissions");
     else args.push("--allowedTools", "Bash,Write,Edit");
-    if (apagado) args.push("--settings", JSON.stringify({ enabledPlugins: { [PLUGIN]: false } }));
+    if (apagado) args.push("--settings", JSON.stringify({ enabledPlugins: { [this.id]: false } }));
     const r = await this.cli(args, cwd, env);
     const hooks = [], avisos = [];
     let plugins = [];
@@ -170,6 +176,7 @@ export class ClaudeCode {
 export class Codex {
   nombre = "codex";
   host = "codex";
+  mercado = MERCADO;
   skill = (nombre) => `$odd-ws:${nombre}`;
   version = ["--version"];
 
@@ -193,13 +200,17 @@ export class Codex {
     return correr(this.programa, [...this.antes, ...args], { cwd, env: { ...this.env, ...env } });
   }
 
+  get id() {
+    return `odd-ws@${this.mercado}`;
+  }
+
   comandosDeInstalar(fuente) {
-    return [["plugin", "marketplace", "add", fuente], ["plugin", "add", PLUGIN]];
+    return [["plugin", "marketplace", "add", fuente], ["plugin", "add", this.id]];
   }
 
   async quitar(cwd, corre) {
-    await corre(["plugin", "remove", PLUGIN], cwd);
-    await corre(["plugin", "marketplace", "remove", MERCADO], cwd);
+    await corre(["plugin", "remove", this.id], cwd);
+    await corre(["plugin", "marketplace", "remove", this.mercado], cwd);
   }
 
   restos() {
@@ -208,12 +219,12 @@ export class Codex {
 
   async lista(cwd) {
     const r = await this.cli(["plugin", "list"], cwd);
-    const linea = (r.salida + r.error).split("\n").find((l) => l.includes(PLUGIN)) ?? "";
+    const linea = (r.salida + r.error).split("\n").find((l) => l.includes(this.id)) ?? "";
     return { esta: linea !== "" && !/not installed/i.test(linea), crudo: linea || (r.salida + r.error).slice(0, 400) };
   }
 
   plugin() {
-    return carpetaDelPlugin(path.join(this.config, "plugins", "cache", MERCADO, "odd-ws"));
+    return carpetaDelPlugin(path.join(this.config, "plugins", "cache", this.mercado, "odd-ws"));
   }
 
   async servidor(cwd, env) {
@@ -236,7 +247,7 @@ export class Codex {
     const app = await this.servidor(cwd, {});
     try {
       const r = await app.pedir("hooks/list", { cwds: [cwd] });
-      const suyos = r.data.flatMap((d) => d.hooks).filter((h) => h.key.startsWith(PLUGIN));
+      const suyos = r.data.flatMap((d) => d.hooks).filter((h) => h.key.startsWith(this.id));
       const estado = Object.fromEntries(suyos.filter((h) => h.trustStatus !== "trusted").map((h) => [h.key, { trusted_hash: h.currentHash }]));
       await app.pedir("config/batchWrite", { edits: [{ keyPath: "hooks.state", value: estado, mergeStrategy: "upsert" },
         { keyPath: "projects", value: { [fs.realpathSync.native(cwd)]: { trust_level: "trusted" } }, mergeStrategy: "upsert" }], reloadUserConfig: true });
@@ -251,7 +262,7 @@ export class Codex {
     const hooks = [], avisos = [], crudo = [];
     const guardado = path.join(this.config, "config.toml");
     const antes = fs.readFileSync(guardado, "utf8");
-    if (apagado) fs.writeFileSync(guardado, antes.replace(new RegExp(`(\\[plugins\\."${PLUGIN}"\\]\\s*enabled = )true`), "$1false"));
+    if (apagado) fs.writeFileSync(guardado, antes.replace(new RegExp(`(\\[plugins\\."${this.id}"\\]\\s*enabled = )true`), "$1false"));
     const app = await this.servidor(cwd, env);
     const atender = (m) => {
       crudo.push(JSON.stringify(m).slice(0, 4000));
@@ -325,7 +336,7 @@ export class GentleShell {
 
   async lista(cwd) {
     const r = await this.cli(["list"], cwd);
-    return { esta: /odd-ws|odd-workspace-template/.test(r.salida) || r.salida.includes(path.basename(this.fuente ?? "odd-ws")), crudo: (r.salida + r.error).trim().slice(0, 600) };
+    return { esta: /odd-ws/.test(r.salida) || r.salida.includes(path.basename(this.fuente ?? "odd-ws")), crudo: (r.salida + r.error).trim().slice(0, 600) };
   }
 
   plugin() {

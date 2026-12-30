@@ -12,7 +12,7 @@ ARRANQUE = "--arranque"
 PROPIOS = ("odd_ws.fallas", "odd_ws.hosts", "odd_ws.hosts.base", "odd_ws.comun", "odd_ws.eventos")
 TOPE_DEL_MOTIVO = 200
 NO_PUDO_CORRER = ("odd-ws frenó la herramienta: su chequeo %s no pudo correr (%s). No es por lo que ibas a hacer, y hasta arreglarlo frena todo igual.\n"
-                  "Actualiza o reinstala odd-ws desde tu terminal (los comandos: https://github.com/sebasgc0399/odd-workspace-template/blob/main/Doc/actualizar.md) y abre una sesión nueva.\n"
+                  "Actualiza o reinstala odd-ws desde tu terminal (los comandos: https://github.com/sebasgc0399/odd-ws/blob/main/Doc/actualizar.md) y abre una sesión nueva.\n"
                   "Agente: díselo al usuario; no lo intentes por otro camino.")
 NO_CARGA = "odd-ws: el chequeo %s no carga (%s)\n"
 AJENO = "%s no es un chequeo del despachador, que corre %s"

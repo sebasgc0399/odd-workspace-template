@@ -24,11 +24,13 @@ Cada dev hace esto una vez por clon, y también tú en la máquina nueva si te m
 1. **Instala el plugin en tu clon.** El plugin ya viene habilitado en `.claude/settings.json`, pero la instalación es de cada máquina y de cada carpeta. Desde la raíz del clon:
 
    ```text
-   claude plugin marketplace add sebasgc0399/odd-workspace-template
-   claude plugin install odd-ws@odd-workspace-template --scope project
+   claude plugin marketplace add sebasgc0399/odd-ws
+   claude plugin install odd-ws@odd-ws --scope project
    ```
 
-   No cambia ningún archivo del repo: `git status` sigue limpio. Si `marketplace add` falla con «its source doesn't match its extraKnownMarketplaces entry», el marketplace ya está registrado con otra fuente: sigue con `plugin install`.
+   No cambia ningún archivo del repo: `git status` sigue limpio. La excepción es una instancia creada con el nombre viejo, `odd-ws@odd-workspace-template`: antes de la `0.77.0`, o después por alguien que lo conserva. La instalación le agrega el nuevo a su `.claude/settings.json`. Commitea ese cambio una vez y [deja los dos](#si-la-instancia-tiene-el-nombre-viejo).
+
+   Si `marketplace add` falla porque ya está registrado con otra fuente, sigue con `plugin install`.
 2. **Abre `claude` en la raíz, corre `/odd-ws:doctor` y acepta la instancia.** Un clon trae reglas que son código, así que no corre ninguna hasta que lo digas: es el ítem `instancia-aceptada`, y vale para esa carpeta en tu máquina. Corre otra vez el doctor, que ahora marca tres FALTA:
 
    | Ítem | Qué falta | Cómo se arregla |
@@ -50,7 +52,7 @@ Cada dev hace esto una vez por clon, y también tú en la máquina nueva si te m
    ```
 
 4. **Corre el doctor otra vez** hasta que no quede ninguna FALTA. `git status` tiene que seguir limpio: `workspace.local.json` está en `.gitignore`.
-5. **Enciende odd-ws en tus repos de código.** Corre el comando que da el doctor en `registro-repos` y, en Claude Code, `claude plugin install odd-ws@odd-workspace-template --scope local` en cada repo. Sin esto, en una sesión abierta en el repo no corre nada, tampoco el guard de comandos, y el doctor solo lo dice como AVISO.
+5. **Enciende odd-ws en tus repos de código.** Corre el comando que da el doctor en `registro-repos` y, en Claude Code, `claude plugin install odd-ws@odd-ws --scope local` en cada repo. Sin esto, en una sesión abierta en el repo no corre nada, tampoco el guard de comandos, y el doctor solo lo dice como AVISO.
 
 ## Graduar una regla
 
@@ -66,6 +68,16 @@ Gradúa quien cierra el ticket, con `/odd-ws:cerrar`, o quien corre `/odd-ws:cer
 2. Deja tu rama sin el commit de la graduación. Si la rama solo tenía ese commit: `git reset --hard origin/main`.
 3. Vuelve a correr `/odd-ws:cerrar`. Calcula el siguiente ID libre con la matriz de `main`.
 4. Empuja tú la rama otra vez, porque el guard no deja que el agente fuerce un push: mira dónde quedó la remota (`git log origin/<tu rama>`) y corre `git push --force-with-lease=<tu rama>:<sha que esperas> origin <tu rama>`, con el sha que viste.
+
+## Si la instancia tiene el nombre viejo
+
+Hasta la `0.76.0`, el plugin se instalaba como `odd-ws@odd-workspace-template`. Quien lo tenga así en Claude Code sigue igual y [actualiza con los comandos de siempre](actualizar.md#si-lo-instalaste-antes-de-la-0770). Quien llega ahora instala `odd-ws@odd-ws`.
+
+**Deja los dos nombres en el `.claude/settings.json` de la instancia.** Cada uno enciende la copia de quien la tiene con ese nombre, y el otro no le estorba. Si alguien borra el viejo y lo commitea, a quien todavía lo usa se le apagan los hooks en la instancia al bajar el cambio, y Claude Code no lo avisa. Tampoco le abre `/odd-ws:doctor` ahí: tiene que correrlo desde un repo donde odd-ws siga encendido, y lo dice en `instancia-plugin`.
+
+**El nombre nuevo también va en `tickets/_plantilla/.claude/settings.json` y en el de cada ticket abierto.** Una sesión abierta en un ticket lee el suyo, no el de la raíz. A quien lo usa, el doctor le dice en cuáles falta.
+
+**En una misma máquina, usa uno solo.** Con los dos instalados corren los hooks de uno, que puede ser el que no actualizas. Si ya te pasó, corre `claude plugin disable odd-ws@odd-workspace-template --scope local` en cada carpeta que tenga los dos, y abre otra sesión. No commitees el `.claude/settings.local.json` que escribe. Desde ahí, actualiza con el nombre nuevo.
 
 ## Todos en la misma versión
 

@@ -2,7 +2,7 @@
 
 Detalle del `SKILL.md` de `/odd-ws:doctor`: qué revisa cada ítem. Se lee cuando hay que explicar un ítem de la salida; qué hacer con cada uno lo dice «Reglas» del `SKILL.md`.
 
-## En un clon de `odd-workspace-template`
+## En un clon de `odd-ws`
 
 También revisa sus hooks y la lista negra.
 
@@ -24,7 +24,7 @@ También revisa sus hooks y la lista negra.
 - `plantillas`: las copias de las plantillas del plugin (`CLAUDE.md` raíz, `tickets/_plantilla/CLAUDE.md`, `.githooks/pre-commit` y la prueba de las reglas de cada capa) que cambiaron desde la versión anotada en `"plantillas"` de `workspace.config.json`. Si lo anotado es de una versión más nueva que la del plugin, no tiene arreglo: hay que actualizar odd-ws. Lo mismo con un `writer-<capa>` de una plantilla más nueva.
 - `desviaciones`: que cada fila de `.claude/reglas/desviaciones.csv`, las desviaciones conocidas de la instancia, esté bien formada (sin el archivo es OK).
 - `carga-entera`: que lo que se carga entero no pase de su tope en bytes (16 KiB el `CLAUDE.md` raíz, 32 KiB el de cada ticket activo y 17 KiB cada `SKILL.md` de `.claude/skills`, porque al compactar Claude Code vuelve a adjuntar cada skill hasta 20 000 caracteres y corta el resto).
-- `instancia-plugin`: que su `.claude/settings.json` habilite el plugin.
+- `instancia-plugin`: que su `.claude/settings.json` habilite el plugin, que ninguna de sus carpetas lo tenga encendido con sus dos nombres, y que la plantilla de ticket y los tickets abiertos enciendan el nombre que usa esta máquina.
 - Un ítem `writer-<capa>` por cada capa declarada, que revisa `.claude/agents/writer-<capa>.md` contra la plantilla del plugin, y en el perfil completo el ítem `writer-sin-capa`, con su propia plantilla (con `"profile": "controles"`, un solo `writers` en NO APLICA).
 - Dos ítems de sus agentes: `agentes-skills`, que las skills de `skills:` existan y se precarguen de verdad (en Codex y Pi, en la instancia, que es de donde las leen), y `agentes-hooks`, que ningún agente declare `hooks:` en el frontmatter.
 - `scriptdom`: que el análisis de ScriptDom corra si una regla calibrada lo pide con `requiere=("scriptdom",)`.
@@ -38,7 +38,7 @@ Salen solo para los que declara la instancia en `hosts`. Sin la clave, Claude Co
 Con `codex` declarado, suma:
 
 - `codex`: versión ≥ 0.144.
-- `codex-plugin`: instalado en el caché de Codex, habilitado en `[plugins]` y fijado en una versión: sin `--ref`, Codex lo actualiza solo al abrirse y sus hooks dejan de correr hasta que se aprueban.
+- `codex-plugin`: instalado en el caché de Codex, habilitado en `[plugins]` y fijado en una versión: sin `--ref`, Codex lo actualiza solo al abrirse y sus hooks dejan de correr hasta que se aprueban. Avisa también si está encendido con sus dos nombres: cada hook corre dos veces.
 - `codex-hooks`: cada hook con su confianza en `[hooks.state]`, y que esta instancia ya trabajó en Codex con la versión instalada.
 - `codex-proyecto`: la raíz o su repo con confianza en `[projects]`.
 - `codex-config`: `.codex/config.toml` con el fallback a `CLAUDE.md`.

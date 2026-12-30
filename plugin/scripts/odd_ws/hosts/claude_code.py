@@ -291,38 +291,53 @@ def raiz_de_plugins(entorno, home):
     return Path(valor) if valor else carpeta_de_config(entorno, home) / "plugins"
 
 
-def habilitada(ctx, raiz, nucleo):
+def _con_la_clave(entorno, home, raiz, clave):
     def habilitado(datos):
         habilitados = datos.get("enabledPlugins")
-        return habilitados.get(nucleo.CLAVE_PLUGIN) if isinstance(habilitados, dict) else None
+        return habilitados.get(clave) if isinstance(habilitados, dict) else None
 
-    return _el_que_decide(ctx.entorno, ctx.home, raiz, habilitado)
+    return _el_que_decide(entorno, home, raiz, habilitado)
 
 
-def instalada_habilitada(ctx, raiz, nucleo):
-    clave = nucleo.CLAVE_PLUGIN
-    encendida, donde = habilitada(ctx, raiz, nucleo)
+def habilitada(entorno, home, raiz, claves):
+    valores = [_con_la_clave(entorno, home, raiz, clave) for clave in claves]
+    return next((valor for decide in (True, False) for valor in valores if valor[0] is decide), (None, None))
+
+
+def entradas(ctx, clave):
+    plugins = (_objeto(raiz_de_plugins(ctx.entorno, ctx.home) / INSTALADOS) or {}).get("plugins")
+    suyas = plugins.get(clave) if isinstance(plugins, dict) else None
+    return [entrada for entrada in suyas if isinstance(entrada, dict)] if isinstance(suyas, list) else []
+
+
+def _instalada_con(ctx, raiz, nucleo, clave):
+    encendida, donde = _con_la_clave(ctx.entorno, ctx.home, raiz, clave)
     if encendida is not True:
         return None
-    plugins = (_objeto(raiz_de_plugins(ctx.entorno, ctx.home) / INSTALADOS) or {}).get("plugins")
-    entradas = plugins.get(clave) if isinstance(plugins, dict) else None
-    for entrada in entradas if isinstance(entradas, list) else []:
-        if not isinstance(entrada, dict):
-            continue
+    for entrada in entradas(ctx, clave):
         alcance, proyecto, numero = entrada.get("scope"), entrada.get("projectPath"), entrada.get("version")
         if alcance == "user" or (alcance in ALCANCES_DEL_PROYECTO and isinstance(proyecto, str) and nucleo.misma_carpeta(proyecto, raiz)):
             return (numero if isinstance(numero, str) and numero else "sin versión anotada"), donde
     return None
 
 
+def instaladas_habilitadas(ctx, raiz, nucleo):
+    return {clave: instalada for clave in nucleo.CLAVES for instalada in [_instalada_con(ctx, raiz, nucleo, clave)] if instalada}
+
+
+def instalada_habilitada(ctx, raiz, nucleo):
+    return next(iter(instaladas_habilitadas(ctx, raiz, nucleo).values()), None)
+
+
+def marketplaces(home):
+    return _objeto(home / ".claude" / "plugins" / "known_marketplaces.json") or {}
+
+
 def _marketplace(ctx, nucleo):
-    try:
-        datos = json.loads((ctx.home / ".claude" / "plugins" / "known_marketplaces.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        datos = None
-    if isinstance(datos, dict) and nucleo.MARKETPLACE in datos:
-        return nucleo.resultado("marketplace", nucleo.OK, f"{nucleo.MARKETPLACE} registrado")
-    return nucleo.resultado("marketplace", nucleo.FALTA, f"{nucleo.MARKETPLACE} no está registrado",
+    registrado = next((nombre for nombre in nucleo.MARKETPLACES if nombre in marketplaces(ctx.home)), None)
+    if registrado:
+        return nucleo.resultado("marketplace", nucleo.OK, f"{registrado} registrado")
+    return nucleo.resultado("marketplace", nucleo.FALTA, f"{nucleo.MARKETPLACES[0]} no está registrado",
                             ["claude", "plugin", "marketplace", "add", nucleo.URL_MARKETPLACE])
 
 

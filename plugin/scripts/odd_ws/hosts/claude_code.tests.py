@@ -436,13 +436,14 @@ class Ctx:
 
 def test_el_puerto_del_doctor_da_la_version_de_claude_y_el_marketplace_como_antes():
     doctor = importlib.import_module("doctor")
-    with Temporal() as base:
-        ctx = Ctx(base, marketplaces={"odd-workspace-template": {}})
-        claude, instalado = m().version(ctx, doctor.NUCLEO)
-        assert (claude.id, claude.estado, claude.detalle, instalado) == ("claude", "OK", "2.1.295", True), claude
-        assert [(r.id, r.estado, r.detalle) for r in m().chequeos(ctx, None, doctor.NUCLEO, doctor.NUCLEO.CLI_INSTALADO)] == [
-            ("marketplace", "OK", "odd-workspace-template registrado")]
-        assert ctx.llamadas == [("claude", "--version")], ctx.llamadas
+    for nombre in ("odd-ws", "odd-workspace-template"):
+        with Temporal() as base:
+            ctx = Ctx(base, marketplaces={nombre: {}})
+            claude, instalado = m().version(ctx, doctor.NUCLEO)
+            assert (claude.id, claude.estado, claude.detalle, instalado) == ("claude", "OK", "2.1.295", True), claude
+            assert [(r.id, r.estado, r.detalle) for r in m().chequeos(ctx, None, doctor.NUCLEO, doctor.NUCLEO.CLI_INSTALADO)] == [
+                ("marketplace", "OK", nombre + " registrado")]
+            assert ctx.llamadas == [("claude", "--version")], ctx.llamadas
     with Temporal() as base:
         ctx = Ctx(base, version="2.1.200 (Claude Code)\n")
         claude, instalado = m().version(ctx, doctor.NUCLEO)
@@ -450,7 +451,7 @@ def test_el_puerto_del_doctor_da_la_version_de_claude_y_el_marketplace_como_ante
         for cli in (doctor.NUCLEO.CLI_INSTALADO, doctor.NUCLEO.CLI_AUSENTE):
             [marketplace] = m().chequeos(ctx, None, doctor.NUCLEO, cli)
             assert marketplace.estado == "FALTA" and marketplace.comando == [
-                "claude", "plugin", "marketplace", "add", "https://github.com/sebasgc0399/odd-workspace-template.git"], (cli, marketplace)
+                "claude", "plugin", "marketplace", "add", "https://github.com/sebasgc0399/odd-ws.git"], (cli, marketplace)
         [marketplace] = m().chequeos(ctx, None, doctor.NUCLEO, doctor.NUCLEO.CLI_DE_OTRO_HOST)
         assert (marketplace.id, marketplace.estado, marketplace.detalle, marketplace.comando) == (
             "marketplace", "NO APLICA", "claude no está instalado", None), marketplace
@@ -568,15 +569,15 @@ def test_los_hooks_del_usuario_solo_salen_en_una_instancia_y_sin_claude_no_aplic
             ("marketplace", "NO APLICA", "claude no está instalado"), ("hooks-usuario", "NO APLICA", "claude no está instalado")]
 
 
-def instalados(ctx, *entradas, raiz=None):
+def instalados(ctx, *entradas, raiz=None, clave="odd-ws@odd-ws"):
     carpeta = raiz or ctx.home / ".claude" / "plugins"
     escribir_settings(carpeta / "installed_plugins.json", {"version": 2, "plugins": {
-        "otro@mercado": [{"scope": "user", "version": "9.9.9"}], "odd-ws@odd-workspace-template": list(entradas)}})
+        "otro@mercado": [{"scope": "user", "version": "9.9.9"}], clave: list(entradas)}})
 
 
 def test_la_instalada_habilitada_para_la_instancia_sale_del_registro_y_de_enabled_plugins():
     doctor = importlib.import_module("doctor")
-    clave = "odd-ws@odd-workspace-template"
+    clave = "odd-ws@odd-ws"
     with Temporal() as base:
         ctx = CtxConHome(base)
         usuario = escribir_settings(ctx.home / ".claude" / "settings.json", {"enabledPlugins": {clave: True}})
@@ -594,9 +595,29 @@ def test_la_instalada_habilitada_para_la_instancia_sale_del_registro_y_de_enable
         assert m().instalada_habilitada(ctx, ctx.raiz, doctor.NUCLEO) == ("0.41.0", proyecto)
 
 
-def test_la_raiz_de_plugins_sale_de_claude_code_plugin_cache_dir_o_de_la_carpeta_de_config():
+def test_la_instalada_con_el_nombre_viejo_tambien_cuenta():
     doctor = importlib.import_module("doctor")
     clave = "odd-ws@odd-workspace-template"
+    with Temporal() as base:
+        ctx = CtxConHome(base)
+        usuario = escribir_settings(ctx.home / ".claude" / "settings.json", {"enabledPlugins": {clave: True}})
+        instalados(ctx, {"scope": "user", "version": "0.77.0"}, clave=clave)
+        assert m().instalada_habilitada(ctx, ctx.raiz, doctor.NUCLEO) == ("0.77.0", usuario)
+
+
+def test_con_un_nombre_apagado_y_el_otro_encendido_gana_el_encendido():
+    doctor = importlib.import_module("doctor")
+    with Temporal() as base:
+        ctx = CtxConHome(base)
+        for apagado, encendido in (doctor.CLAVES, doctor.CLAVES[::-1]):
+            compartido = escribir_settings(ctx.raiz / ".claude" / "settings.json", {"enabledPlugins": {encendido: True, apagado: True}})
+            escribir_settings(ctx.raiz / ".claude" / "settings.local.json", {"enabledPlugins": {apagado: False}})
+            assert m().habilitada({}, ctx.home, ctx.raiz, doctor.CLAVES) == (True, compartido), apagado
+
+
+def test_la_raiz_de_plugins_sale_de_claude_code_plugin_cache_dir_o_de_la_carpeta_de_config():
+    doctor = importlib.import_module("doctor")
+    clave = "odd-ws@odd-ws"
     with Temporal() as base:
         semilla, config = base / "semilla", base / "config"
         assert m().raiz_de_plugins({}, base / "casa") == base / "casa" / ".claude" / "plugins"

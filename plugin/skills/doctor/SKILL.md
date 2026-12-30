@@ -17,7 +17,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.py"
 
 En los comandos de `references/`, `<S>` es `${CLAUDE_PLUGIN_ROOT}/scripts`. Los comandos van con `python3`; solo Codex y Pi en Windows usan `python`. En Windows, si `python3` es el alias de WindowsApps (no corre o no imprime nada), córrelo desde Git Bash por el lanzador de los hooks, que salta el alias: `sh "${CLAUDE_PLUGIN_ROOT}/scripts/odd-python" doctor.py`. Desde un repo registrado en `~/.odd-ws/instancias.json`, el doctor encuentra su instancia igual que los hooks. Sale con 0 si no hay ninguna FALTA y con 1 si hay alguna. Los AVISO no hacen fallar. gentle-ai, engram y `jq` son opcionales: sin instalar no aplican, y atrasados salen como AVISO con «opcional» en el detalle, igual que git sin `credential.helper`.
 
-El doctor revisa la máquina y, en un clon de `odd-workspace-template` o en una instancia, también lo suyo, con un ítem por cada cosa. Qué revisa cada uno, y cuáles salen según los CLI que la instancia declara en `hosts`, está en `references/items.md`: léelo cuando tengas que explicar un ítem.
+El doctor revisa la máquina y, en un clon de `odd-ws` o en una instancia, también lo suyo, con un ítem por cada cosa. Qué revisa cada uno, y cuáles salen según los CLI que la instancia declara en `hosts`, está en `references/items.md`: léelo cuando tengas que explicar un ítem.
 
 **En español.** Todo lo que ve el usuario va en español, también la descripción de cada comando que corres, que el CLI muestra como título de la llamada (por ejemplo, «Correr el doctor de odd-ws»).
 

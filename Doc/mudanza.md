@@ -8,10 +8,10 @@ Le cambiaste el nombre o el lugar en el mismo computador, y al abrir una sesión
 
 ```text
 python3 "<plugin_root>/scripts/bootstrap.py" --registrar
-claude plugin install odd-ws@odd-workspace-template --scope project
+claude plugin install odd-ws@odd-ws --scope project
 ```
 
-`<plugin_root>` es la ruta que dice su `workspace.local.json`. El primero acepta la carpeta en esta máquina y registra tus repos otra vez. El segundo es solo de Claude Code, y enciende odd-ws en las sesiones que abras ahí.
+`<plugin_root>` es la ruta que dice su `workspace.local.json`. El primero acepta la carpeta en esta máquina y registra tus repos otra vez. El segundo es solo de Claude Code, y enciende odd-ws en las sesiones que abras ahí. Si lo instalaste antes de la `0.77.0`, ahí va tu nombre: `odd-ws@odd-workspace-template`.
 
 **Si también se movió el repo,** ahí no se revisa nada hasta que lo registres. Si conserva su nombre, al abrir una sesión en él sale «odd-ws: aquí no corre ninguna regla, porque este repo no está en el registro», con lo que hay que hacer. Si le cambiaste el nombre, no sale nada. Tampoco sale siempre en Claude Code, que instala odd-ws por carpeta: después de mover un repo, regístralo aunque nadie te avise.
 
@@ -89,7 +89,7 @@ odd-ws no copia la memoria ni escribe fuera de la instancia para eso: la copias 
 
 1. **Clona tus repos de código,** si puedes en las mismas rutas.
 2. **Clona la instancia.** Con el bundle, baja todas las ramas y después quita el `origin`, como dice arriba.
-3. **Instala el plugin** desde la raíz de la instancia, como en [Al clonar la instancia](equipo.md#al-clonar-la-instancia); en Codex o en Pi, como dice el [README](../README.md#instalación).
+3. **Instala el plugin** desde la raíz de la instancia, como en [Al clonar la instancia](equipo.md#al-clonar-la-instancia); en Codex o en Pi, como dice la guía de uso ([Codex](uso.md#usarlo-desde-codex), [gentle-shell](uso.md#usarlo-desde-gentle-shell)).
 4. **Copia la memoria y su registro** a su lugar, y confirma el proyecto de engram con `mem_current_project`. Si la instancia quedó sin remoto, mira que sea el mismo de antes.
 5. **En Codex, confía el proyecto y los hooks** en `/hooks`; en Pi, el proyecto con `/trust`.
 6. **Recrea los worktrees** con el comando de `/odd-ws:abrir`, y corrige la línea «Worktree y rama» del ticket, el `.code-workspace` de la raíz y el del ticket (`<ticket>/<id>.code-workspace`) si las rutas cambiaron.

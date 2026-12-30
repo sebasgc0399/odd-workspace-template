@@ -40,13 +40,12 @@ def m():
 class Cache:
     def __enter__(self):
         self.base = Path(tempfile.mkdtemp(prefix="odd-raiz-del-plugin-"))
-        self.versiones = self.base / "cache" / "odd-workspace-template" / "odd-ws"
         self.raiz = self.base / "instancia"
         self.raiz.mkdir()
         return self
 
-    def version(self, nombre, con_reglas=True):
-        carpeta = self.versiones / nombre
+    def version(self, nombre, con_reglas=True, mercado="odd-ws", cache="cache"):
+        carpeta = self.base / cache / mercado / "odd-ws" / nombre
         (carpeta / "scripts").mkdir(parents=True, exist_ok=True)
         if con_reglas:
             (carpeta / "scripts" / "reglas.py").write_text("", encoding="utf-8")
@@ -130,11 +129,44 @@ def test_una_version_borrada_o_a_medio_barrer_del_mismo_plugin_tambien_pasa_a_la
     for vieja_con_reglas in (None, False):
         with Cache() as c:
             vigente = c.version("0.13.2")
-            vieja = c.version("0.12.1", con_reglas=False) if vieja_con_reglas is False else c.versiones / "0.12.1"
+            vieja = c.version("0.12.1", con_reglas=False) if vieja_con_reglas is False else vigente.parent / "0.12.1"
             c.anotar({"plugin_root": str(vieja)})
             aviso = m().seguir_al_vigente(c.raiz, vigente)
             assert aviso and "0.12.1" in aviso and "0.13.2" in aviso, (vieja_con_reglas, aviso)
             assert c.leido() == {"plugin_root": str(vigente)}, c.leido()
+
+
+def test_instalada_da_el_nombre_y_la_version_de_las_dos_carpetas_de_odd_ws_en_el_cache_y_de_ninguna_otra():
+    cache = Path(tempfile.gettempdir()) / "cualquiera" / "cache"
+    for ruta, esperado in ((cache / "odd-ws" / "odd-ws" / "0.77.0", ("odd-ws", "0.77.0")),
+                           (cache / "odd-workspace-template" / "odd-ws" / "0.76.0", ("odd-workspace-template", "0.76.0")),
+                           (cache / "otro" / "odd-ws" / "0.77.0", None), (cache / "odd-ws" / "otro" / "0.77.0", None),
+                           (cache / "odd-ws" / "odd-ws" / "latest", None), (cache.parent / "odd-ws" / "odd-ws" / "0.77.0", None),
+                           (Path(cache.anchor) / "0.77.0", None)):
+        assert m().instalada(ruta) == esperado, ruta
+
+
+def test_el_primer_nombre_es_el_del_manifiesto():
+    manifiesto = json.loads((AQUI.parents[2] / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    assert manifiesto["name"] == m().MARKETPLACES[0] and [p["name"] for p in manifiesto["plugins"]] == [m().PLUGIN], manifiesto
+
+
+def test_la_ruta_anotada_pasa_del_nombre_viejo_al_nuevo_solo_si_la_version_sube():
+    with Cache() as c:
+        vieja = c.version("0.76.0", mercado="odd-workspace-template")
+        for nueva in ("0.75.0", "0.76.0"):
+            c.anotar({"plugin_root": str(vieja)})
+            antes = c.bytes()
+            assert m().seguir_al_vigente(c.raiz, c.version(nueva)) is None and c.bytes() == antes, nueva
+        vigente = c.version("0.77.0")
+        assert m().seguir_al_vigente(c.raiz, vigente) == "odd-ws pasó de la versión 0.76.0 a la 0.77.0."
+        assert c.leido() == {"plugin_root": str(vigente)}, c.leido()
+        assert m().seguir_al_vigente(c.raiz, vieja) is None, "otra sesión con el nombre viejo no la baja"
+        for ajena in (c.version("0.76.0", mercado="otro"), c.version("0.76.0", mercado="odd-workspace-template", cache="otro-cli/cache")):
+            c.anotar({"plugin_root": str(ajena)})
+            assert m().seguir_al_vigente(c.raiz, vigente) is None, ajena
+        c.anotar({"plugin_root": str(vieja)})
+        assert m().seguir_al_vigente(c.raiz, c.version("0.78.0", mercado="otro")) is None, "ni pasa a un marketplace ajeno"
 
 
 def test_un_numero_de_version_con_sufijo_cuenta_como_version():
