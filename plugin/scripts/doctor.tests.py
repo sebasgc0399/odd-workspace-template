@@ -4281,8 +4281,9 @@ def test_con_los_dos_nombres_encendidos_en_una_carpeta_instancia_plugin_lo_avisa
         for carpeta, alcance in ((raiz, "project"), (rutas["db"], "local"), (e.base / "db-ticket", "local")):
             encender_en(carpeta, ctx.home, [CLAVE_PLUGIN, CLAVE_VIEJA], alcance)
             r = por_id(ctx)["instancia-plugin"]
+            dicha = carpeta.resolve() if carpeta.name == "db-ticket" else carpeta
             assert (r.estado, r.detalle, r.arreglo, r.comando) == (
-                "AVISO", f"odd-ws está instalado con sus dos nombres en {carpeta}: Claude Code corre ahí los hooks de uno solo, que puede ser el "
+                "AVISO", f"odd-ws está instalado con sus dos nombres en {dicha}: Claude Code corre ahí los hooks de uno solo, que puede ser el "
                 "que no actualizas", None, None), r
             assert f"claude plugin disable {CLAVE_VIEJA} --scope local" in r.ayuda and "No lo desinstales de la instancia" in r.ayuda, r.ayuda
             assert "No commitees el .claude/settings.local.json que escribe" in r.ayuda, r.ayuda
