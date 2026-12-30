@@ -99,6 +99,9 @@ AYUDA_PLUGIN = ("En Codex, agrega el marketplace %s, instala odd-ws y déjalo ha
 DOS_NOMBRES = "odd-ws está encendido en {} con sus dos nombres: cada hook corre dos veces"
 AYUDA_DOS_NOMBRES = ("Quita el nombre viejo: corre `codex plugin remove {}` y `codex plugin marketplace remove odd-workspace-template`, y abre "
                      "otra sesión. El doctor no escribe en la carpeta de Codex.")
+NOMBRE_VIEJO = "en Codex, {} está instalado con su nombre viejo, {}, y con ese nombre no le llegan versiones nuevas"
+AYUDA_NOMBRE_VIEJO = ("Pásate una vez al nombre nuevo, con los cuatro comandos de «Si lo instalaste antes de la 0.77.0»: %s. El doctor no "
+                      "escribe en la carpeta de Codex.")
 AYUDA_FIJAR = ("Fíjalo en una versión, con tres comandos: `codex plugin marketplace remove %s`, `codex plugin marketplace add "
                "sebasgc0399/odd-ws --ref odd-ws--v%s` y `codex plugin add %s`. Después, aprueba los hooks en /hooks. El doctor no "
                "escribe en la carpeta de Codex.")
@@ -469,12 +472,15 @@ def hooks_del_repo(carpeta):
 
 
 def _plugin(ctx, nucleo, usuario, datos, error):
+    from odd_ws.plantillas_instancia import DONDE_LEER
+
     id = "codex-plugin"
     if error is not None:
         return nucleo.resultado(id, nucleo.FALTA, f"{usuario} no se puede leer como TOML ({error})", None, _ayuda_del_toml(error))
     clave = _la_suya(datos, nucleo)
     marketplace, cache = clave.partition("@")[2], _cache(ctx, clave)
-    ayuda, versiones = AYUDA_PLUGIN % marketplace, _versiones(cache)
+    es_el_viejo = clave != nucleo.CLAVES[0]
+    ayuda, versiones = AYUDA_NOMBRE_VIEJO % DONDE_LEER if es_el_viejo else AYUDA_PLUGIN % marketplace, _versiones(cache)
     if not versiones:
         return nucleo.resultado(id, nucleo.FALTA, f"{nucleo.PLUGIN} no está instalado en Codex: no hay ninguna versión en {cache}", None, ayuda)
     entrada, en_cache = _plugins(datos).get(clave), ", ".join(versiones)
@@ -485,6 +491,8 @@ def _plugin(ctx, nucleo, usuario, datos, error):
         return nucleo.resultado(id, nucleo.FALTA, f"{clave} tiene enabled = false en {usuario}", None, ayuda)
     if len(_encendidas(datos, nucleo)) > 1:
         return nucleo.resultado(id, nucleo.AVISO, DOS_NOMBRES.format(usuario), None, AYUDA_DOS_NOMBRES.format(nucleo.CLAVES[1]))
+    if es_el_viejo:
+        return nucleo.resultado(id, nucleo.AVISO, NOMBRE_VIEJO.format(nucleo.PLUGIN, clave), None, ayuda)
     fuentes = datos.get("marketplaces")
     fuente = fuentes.get(marketplace) if isinstance(fuentes, dict) else None
     if isinstance(fuente, dict) and fuente.get("source_type") == "git" and fuente.get("ref") in (None, "", "main"):

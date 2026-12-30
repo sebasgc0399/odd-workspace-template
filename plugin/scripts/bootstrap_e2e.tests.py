@@ -238,6 +238,24 @@ def test_el_bootstrap_y_el_doctor_dan_los_comandos_de_claude_code_con_el_nombre_
         assert f"`claude plugin install {clave} --scope local`" in doctor.stdout.decode("utf-8"), (caso, doctor.stdout.decode("utf-8"), doctor.stderr)
 
 
+def test_con_dos_perfiles_de_claude_code_manda_el_nombre_que_tiene_el_perfil_de_la_sesion():
+    for propio, ajeno in (("odd-ws", "odd-workspace-template"), ("odd-workspace-template", "odd-ws")):
+        caja, clave = Caja(), "odd-ws@" + propio
+        perfil = caja.base / "otro-perfil"
+        plugin = perfil / "plugins" / "cache" / propio / "odd-ws" / "0.77.0"
+        shutil.copytree(PLUGIN, plugin, ignore=shutil.ignore_patterns("__pycache__"))
+        for carpeta, nombre in ((perfil, propio), (caja.home / ".claude", ajeno)):
+            (carpeta / "plugins").mkdir(parents=True, exist_ok=True)
+            (carpeta / "plugins" / "known_marketplaces.json").write_text(json.dumps({nombre: {}}), encoding="utf-8")
+        caja.entorno["CLAUDE_CONFIG_DIR"] = str(perfil)
+        codigo, salida, errores = caja.cli(caja.spec(), script=plugin / "scripts" / "bootstrap.py")
+        assert (codigo, errores) == (0, "") and f"claude plugin install {clave} --scope local, corrido en {caja.repo}" in salida, (propio, salida, errores)
+        assert json.loads((caja.raiz / ".claude" / "settings.json").read_text(encoding="utf-8")) == {"enabledPlugins": {clave: True}}, propio
+        doctor = subprocess.run([sys.executable, str(plugin / "scripts" / "doctor.py"), "--todo"], cwd=caja.raiz, capture_output=True, env=caja.entorno, timeout=300)
+        texto = doctor.stdout.decode("utf-8")
+        assert f"`claude plugin install {clave} --scope local`" in texto and f"{propio} registrado" in texto, (propio, texto, doctor.stderr)
+
+
 def test_quien_tiene_el_nombre_viejo_lo_ve_en_todo_lo_que_el_bootstrap_enciende_o_le_pide_correr():
     caja, clave = Caja(), "odd-ws@odd-workspace-template"
     plugins = caja.home / ".claude" / "plugins"

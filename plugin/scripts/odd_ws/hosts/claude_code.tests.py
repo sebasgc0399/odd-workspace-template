@@ -424,7 +424,7 @@ def test_el_scratch_del_writer_en_claude_code_es_el_scratchpad_de_la_sesion():
 
 class Ctx:
     def __init__(self, base, version="2.1.295 (Claude Code)\n", marketplaces=None):
-        self.plugin, self.home, self.llamadas, self.version = AQUI.parent.parent.parent, base / "home", [], version
+        self.plugin, self.home, self.llamadas, self.version, self.entorno = AQUI.parent.parent.parent, base / "home", [], version, {}
         if marketplaces is not None:
             (self.home / ".claude" / "plugins").mkdir(parents=True)
             (self.home / ".claude" / "plugins" / "known_marketplaces.json").write_text(json.dumps(marketplaces), encoding="utf-8")

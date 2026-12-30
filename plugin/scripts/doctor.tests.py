@@ -5560,15 +5560,15 @@ def test_codex_con_los_dos_nombres_encendidos_avisa_que_cada_hook_corre_dos_vece
         r = por_id(ctx)["codex-plugin"]
         assert (r.estado, r.detalle, r.arreglo) == ("AVISO", f"odd-ws está encendido en {config} con sus dos nombres: cada hook corre dos veces", None), r
         assert f"`codex plugin remove {CLAVE_VIEJA}` y `codex plugin marketplace remove odd-workspace-template`" in r.ayuda, r.ayuda
-        for nuevo, viejo, clave, version in (("true", "false", CLAVE_PLUGIN, VERSION_EN_CODEX), ("false", "true", CLAVE_VIEJA, "0.60.0")):
+        for nuevo, viejo, clave, version, estado in (("true", "false", CLAVE_PLUGIN, VERSION_EN_CODEX, "OK"), ("false", "true", CLAVE_VIEJA, "0.60.0", "AVISO")):
             poner_config_de_codex(ctx, plugin=nuevo, claves=claves, proyecto=(raiz, "trusted"), extra=tabla % viejo)
             poner(raiz, ".claude/estado/codex.version", version)
             r = por_id(ctx)
-            assert r["codex-plugin"].estado == "OK" and r["codex-plugin"].detalle.startswith(clave + " habilitado"), r["codex-plugin"]
+            assert r["codex-plugin"].estado == estado and clave in r["codex-plugin"].detalle and "dos veces" not in r["codex-plugin"].detalle, r["codex-plugin"]
             assert r["codex-hooks"].estado == "OK" and version in r["codex-hooks"].detalle, r["codex-hooks"]
 
 
-def test_quien_tiene_odd_ws_en_codex_solo_con_el_nombre_viejo_lo_ve_en_orden():
+def test_quien_tiene_odd_ws_en_codex_solo_con_el_nombre_viejo_se_entera_de_que_ahi_no_llegan_versiones_y_sus_hooks_siguen_en_orden():
     if falta_tomllib():
         return
     with Escenario() as e:
@@ -5578,12 +5578,19 @@ def test_quien_tiene_odd_ws_en_codex_solo_con_el_nombre_viejo_lo_ve_en_orden():
         config = poner_config_de_codex(ctx, plugin="true", proyecto=(raiz, "trusted"))
         config.write_text(con_el_nombre_viejo(config.read_text(encoding="utf-8")), encoding="utf-8")
         r = por_id(ctx)
-        assert (r["codex-plugin"].estado, r["codex-hooks"].estado) == ("OK", "OK"), (r["codex-plugin"], r["codex-hooks"])
-        assert con_el_nombre_viejo(CLAVE_PLUGIN) in r["codex-plugin"].detalle and VERSION_EN_CODEX in r["codex-hooks"].detalle, r
+        pasarse = ("AVISO", None, "Pásate una vez al nombre nuevo, con los cuatro comandos de «Si lo instalaste antes de la 0.77.0»: "
+                   "https://github.com/sebasgc0399/odd-ws/blob/main/Doc/actualizar.md. El doctor no escribe en la carpeta de Codex.", None)
+        assert (r["codex-plugin"].estado, *r["codex-plugin"][3:]) == pasarse and r["codex-plugin"].detalle == (
+            f"en Codex, odd-ws está instalado con su nombre viejo, {CLAVE_VIEJA}, y con ese nombre no le llegan versiones nuevas"), r["codex-plugin"]
+        assert r["codex-hooks"].estado == "OK" and VERSION_EN_CODEX in r["codex-hooks"].detalle, r["codex-hooks"]
+        assert "## Si lo instalaste antes de la `0.77.0`\n" in (AQUI.parents[1] / "Doc" / "actualizar.md").read_text(encoding="utf-8")
         assert f"en Codex, odd-ws está habilitado en {os.path.join('~', '.codex', 'config.toml')} con {VERSION_EN_CODEX}" in r["plugin-prueba"].detalle, r
         poner(ctx.home, ".codex/config.toml", config.read_text(encoding="utf-8") + '\n[marketplaces.odd-workspace-template]\nsource_type = "git"\n')
         r = por_id(ctx)["codex-plugin"]
-        assert r.estado == "AVISO" and "marketplace remove odd-workspace-template`" in r.ayuda and f"codex plugin add {CLAVE_VIEJA}`" in r.ayuda, r
+        assert (r.estado, *r[3:]) == pasarse and "se actualiza solo" not in r.detalle, "sin ref tampoco: Codex rechaza un marketplace que cambió de nombre. %s" % (r,)
+        poner(ctx.home, ".codex/config.toml", config.read_text(encoding="utf-8").replace("enabled = true", "enabled = false", 1))
+        r = por_id(ctx)["codex-plugin"]
+        assert r.estado == "FALTA" and "enabled = false" in r.detalle and r.ayuda == pasarse[2], "instalar otra vez el viejo no se puede: %s" % (r,)
 
 
 def test_codex_hooks_avisa_si_con_la_version_instalada_todavia_no_corrio_ninguno():

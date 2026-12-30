@@ -43,7 +43,7 @@ URL_MARKETPLACE = "https://github.com/sebasgc0399/odd-ws.git"
 def marketplace_de_esta_maquina():
     copia = raiz_del_plugin.instalada(raiz_del_plugin.vigente())
     nombres = [copia[0], *MARKETPLACES] if copia else MARKETPLACES
-    registrados = registro_de_hosts.adaptador(CLAUDE_CODE).marketplaces(config_loader.home_de(os.environ))
+    registrados = registro_de_hosts.adaptador(CLAUDE_CODE).marketplaces(os.environ, config_loader.home_de(os.environ))
     return next((nombre for nombre in nombres if nombre in registrados), nombres[0])
 
 

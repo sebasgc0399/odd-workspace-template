@@ -38,7 +38,7 @@ Salen solo para los que declara la instancia en `hosts`. Sin la clave, Claude Co
 Con `codex` declarado, suma:
 
 - `codex`: versión ≥ 0.144.
-- `codex-plugin`: instalado en el caché de Codex, habilitado en `[plugins]` y fijado en una versión: sin `--ref`, Codex lo actualiza solo al abrirse y sus hooks dejan de correr hasta que se aprueban. Avisa también si está encendido con sus dos nombres: cada hook corre dos veces.
+- `codex-plugin`: instalado en el caché de Codex, habilitado en `[plugins]` y fijado en una versión: sin `--ref`, Codex lo actualiza solo al abrirse y sus hooks dejan de correr hasta que se aprueban. Avisa también si está encendido con sus dos nombres, porque cada hook corre dos veces, o solo con el viejo, porque ahí ya no le llegan versiones.
 - `codex-hooks`: cada hook con su confianza en `[hooks.state]`, y que esta instancia ya trabajó en Codex con la versión instalada.
 - `codex-proyecto`: la raíz o su repo con confianza en `[projects]`.
 - `codex-config`: `.codex/config.toml` con el fallback a `CLAUDE.md`.

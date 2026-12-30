@@ -329,12 +329,12 @@ def instalada_habilitada(ctx, raiz, nucleo):
     return next(iter(instaladas_habilitadas(ctx, raiz, nucleo).values()), None)
 
 
-def marketplaces(home):
-    return _objeto(home / ".claude" / "plugins" / "known_marketplaces.json") or {}
+def marketplaces(entorno, home):
+    return _objeto(raiz_de_plugins(entorno, home) / "known_marketplaces.json") or {}
 
 
 def _marketplace(ctx, nucleo):
-    registrado = next((nombre for nombre in nucleo.MARKETPLACES if nombre in marketplaces(ctx.home)), None)
+    registrado = next((nombre for nombre in nucleo.MARKETPLACES if nombre in marketplaces(ctx.entorno, ctx.home)), None)
     if registrado:
         return nucleo.resultado("marketplace", nucleo.OK, f"{registrado} registrado")
     return nucleo.resultado("marketplace", nucleo.FALTA, f"{nucleo.MARKETPLACES[0]} no está registrado",
