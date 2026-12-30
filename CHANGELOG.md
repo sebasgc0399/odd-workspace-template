@@ -2,6 +2,36 @@
 
 Las notas de cada entrega de `odd-ws`. Cada versión es una sección `## <versión>`, y su contenido es el cuerpo del release que publica `.github/workflows/release.yml` cuando llega la etiqueta `odd-ws--v<versión>`. El pre-push no deja entregar una versión sin su sección.
 
+## 0.77.0
+
+**El repo ahora se llama `odd-ws`, igual que el plugin, y el README se entiende llegando de cero.** Tus reglas y tus chequeos funcionan igual.
+
+### ¿Ya lo tenías instalado?
+
+- **En Claude Code no cambias nada.** Actualizas con los comandos de siempre, los del nombre viejo:
+
+  ```text
+  claude plugin marketplace update odd-workspace-template
+  claude plugin update odd-ws@odd-workspace-template
+  ```
+
+  No instales el nuevo encima: con los dos nombres corre uno solo, que puede ser el que ya no actualizas. Y no quites el marketplace viejo: eso apaga `odd-ws` en todas tus carpetas a la vez, y no te avisa.
+- **En Codex CLI y en gentle-shell (Pi) sí hay que reinstalarlo.** Son pocos comandos, y están en [Actualizar](https://github.com/sebasgc0399/odd-ws/blob/main/Doc/actualizar.md#si-lo-instalaste-antes-de-la-0770). Hasta entonces te quedas en la versión que tienes.
+- **Si quedaste con los dos nombres,** ahí mismo está cómo dejar uno solo.
+- **La dirección vieja del repo sigue llevando a la nueva.** La página se mudó a <https://sebasgc0399.github.io/odd-ws/>.
+
+**¿Lo instalaste ahora, con una guía o un video de antes, y falló el segundo comando?** Termina con `claude plugin install odd-ws@odd-ws --scope project`.
+
+### El README y los documentos
+
+- **El README es mucho más corto,** con un solo ejemplo de principio a fin y dos ilustraciones. También está en inglés, junto con la guía de uso y la página. Los comandos y los mensajes de `odd-ws` siguen en español.
+- **Corrige lo que no era del todo cierto.** Decía que sin `odd-ws` el agente repite el error, y no siempre pasa: a veces lo recuerda solo, o copia bien del archivo de al lado. Decía que un chequeo empieza avisando, y con `/odd-ws:graduar` bloquea desde que lo guardas, si pasa sus dos pruebas. Y daba a entender que la regla vive en tu repo: vive en una carpeta aparte.
+- **Los pasos de Codex CLI y de gentle-shell están en la [guía de uso](https://github.com/sebasgc0399/odd-ws/blob/main/Doc/uso.md#usarlo-desde-codex),** no en el README.
+
+### También se arregla
+
+- **En Windows, el comando de respaldo de `/odd-ws:doctor` ya corre.** Es el que se usa cuando `python3` es el atajo a la Microsoft Store, y salía con un error de Python en vez del diagnóstico.
+
 ## 0.76.0
 
 **Si odd-ws falla, te enteras, y casi nunca te frena.** Antes, si Python no arrancaba, el agente no podía editar ni correr nada en Claude Code, y lo más fácil era apagar odd-ws. Y varias fallas quitaban una revisión sin que nadie lo supiera. No tienes que hacer nada después de actualizar. En Codex CLI y gentle-shell (Pi), si Python no arranca pasa lo mismo que antes.

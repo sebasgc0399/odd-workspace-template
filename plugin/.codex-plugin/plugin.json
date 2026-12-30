@@ -1,6 +1,6 @@
 {
   "name": "odd-ws",
-  "version": "0.76.0",
+  "version": "0.77.0",
   "description": "Que tu agente no vuelva a cometer el mismo error: lo que le corriges se vuelve una regla de tu proyecto y, si un programa puede comprobarla, revisa cada edición",
   "hooks": "./hooks/hooks.codex.json",
   "interface": { "displayName": "ODD Workspace" }

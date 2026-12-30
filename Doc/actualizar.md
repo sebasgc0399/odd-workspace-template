@@ -43,7 +43,7 @@ No commitees el `.claude/settings.local.json` que escribe. Desde ahí, actualiza
 ```text
 codex plugin remove odd-ws@odd-workspace-template
 codex plugin marketplace remove odd-workspace-template
-codex plugin marketplace add sebasgc0399/odd-ws --ref odd-ws--v0.76.0
+codex plugin marketplace add sebasgc0399/odd-ws --ref odd-ws--v0.77.0
 codex plugin add odd-ws@odd-ws
 ```
 
@@ -53,7 +53,7 @@ No te saltes el primero: sin él quedan los dos nombres, y cada hook corre dos v
 
 ```text
 gentle-shell remove git:github.com/sebasgc0399/odd-workspace-template
-gentle-shell install git:github.com/sebasgc0399/odd-ws@odd-ws--v0.76.0
+gentle-shell install git:github.com/sebasgc0399/odd-ws@odd-ws--v0.77.0
 ```
 
 Después, corre `/skill:doctor` en la instancia y acepta el arreglo de `plugin-root`: hasta entonces, sus commits fallan. Si usas `--link`, ponlo en los dos comandos.
@@ -64,7 +64,7 @@ Con su etiqueta (`--ref`), Codex se queda en la versión que instalaste. Para pa
 
 ```text
 codex plugin marketplace remove odd-ws
-codex plugin marketplace add sebasgc0399/odd-ws --ref odd-ws--v0.76.0
+codex plugin marketplace add sebasgc0399/odd-ws --ref odd-ws--v0.77.0
 codex plugin add odd-ws@odd-ws
 ```
 
@@ -77,7 +77,7 @@ Después, abre `codex` y vuelve a confiar los hooks en `/hooks`. **Hazlo cada ve
 Instalado por git, Pi fija la etiqueta de la versión, y `pi update` no la mueve. Para pasar a la versión actual, vuelve a instalar con su etiqueta:
 
 ```text
-gentle-shell install git:github.com/sebasgc0399/odd-ws@odd-ws--v0.76.0
+gentle-shell install git:github.com/sebasgc0399/odd-ws@odd-ws--v0.77.0
 ```
 
 Usa `gentle-shell --link install …` si trabajas con el home de `~/.pi/agent`. Reinstalar reemplaza la entrada y pone el clon en la etiqueta nueva. Si lo instalaste desde un clon tuyo, actualiza el clon y corre `/reload` en gentle-shell.
