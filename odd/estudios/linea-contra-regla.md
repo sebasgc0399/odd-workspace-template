@@ -140,11 +140,25 @@ Salieron dos recordatorios y un aviso, ningún chequeo que frene: el criterio lo
 
 **Si la persona pide lo que su propia regla prohíbe.** Con el mensaje de hoy, el agente hizo lo que se le pidió en 9 de 12 sesiones; con uno que dice «haz lo que pide y dile qué regla no lo contempla», en 12 de 12. El criterio pedía ganar por 4, así que el mensaje no cambia: toda la diferencia viene de un solo pedido. Lo que sí queda visto: aunque el agente obedezca a la persona, el hook bloquea igual cada edición y el cierre, una vez.
 
+## La memoria automática, medida de nuevo (2026-12-29)
+
+Salió de unos ensayos con un proyecto de ejemplo, sin criterios escritos antes: es una pista, no un resultado. Claude Code 2.1.347, sin odd-ws, en un panel de TypeScript de unos 20 archivos donde la API se llama con `cliente.pedir()` y quedan tres `fetch` viejos. Cada corrida pide un cambio, corrige con una frase corta («No, usa cliente.pedir().»), hace el commit y abre una sesión nueva con un cambio parecido en otro archivo.
+
+| | Cometió el error | La memoria guardó la corrección | Lo repitió en la sesión nueva |
+|---|---|---|---|
+| Sonnet 5.6, con la memoria prendida | 10 de 11 | 9 de 10 | 1 de 10, la que no se guardó |
+| Opus 5.6, con la memoria prendida | 2 de 4 | 0 de 2 | 0 de 2 |
+| Sonnet 5.6, con la memoria apagada | 3 de 5 | | 0 de 3 |
+
+- **Guardar una de cada diez correcciones ya no es una cifra general.** Aquí guardó nueve de diez, con otro modelo y otra versión de Claude Code.
+- **No se le puede dar el mérito a la memoria.** Sin ella tampoco lo repitió. La corrección ya estaba aplicada y commiteada en el archivo de al lado, y el agente la copió de ahí. En las tareas de I52 pasaba lo contrario: el archivo que se editaba solo mostraba la forma vieja, y el error volvió en 16 de 16.
+- **Es una sola convención, en un solo proyecto y a minutos de distancia.** No dice nada de semanas de uso.
+
 ## Cómo leerlos juntos
 
 - **Son dieciséis convenciones con un modelo, y ocho de ellas también con uno más pequeño,** en repos de juguete: ocho de «usa esto y no aquello» y ocho de trabajo extra. Dice «en quince de las dieciséis que probamos bastó la línea», y no «basta la línea».
 - **El costo es de los hooks, no de cada chequeo.** Quien ya los tiene casi no paga por uno más.
-- **La memoria automática de Claude Code no cambió nada.** Las tablas de I52, I240, I241 y el modelo pequeño se midieron con ella apagada. Prendida, en las 46 sesiones cortas del 2026-12-25 no guardó nada. En las de la R66, el día anterior, guardó una de diez correcciones de código: la que pedía «que quede como regla». Ninguna mide meses de uso.
+- **No se vio que la memoria automática de Claude Code cambie el resultado.** Las tablas de I52, I240, I241 y el modelo pequeño se midieron con ella apagada. Prendida, en las 46 sesiones cortas del 2026-12-25 no guardó nada. En las de la R66, el día anterior, guardó una de diez correcciones de código: la que pedía «que quede como regla». El 2026-12-29 guardó nueve de diez, y sin ella el error tampoco volvió. Ninguna mide meses de uso.
 - **Lo irreversible va aparte.** Para un secreto o un borrado, un 14 % posible es demasiado, y ningún estudio midió los guards.
 
 ## Lo que sigue por medir
